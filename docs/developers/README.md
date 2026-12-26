@@ -65,6 +65,9 @@ The cgroup peak includes all concurrent compiler processes. Use a separate split
 
 ## Offline plan checks
 
+- The tools runner lists successful zero-check files with a skip reason at the end and fails zero-check files without one.
+- The tools runner executes the full plan test as a script and compares the replay helpers against the originals in a separate test.
+- The clearance test runs the command line on a plan with errors and checks that it exits with status 1.
 - Run `python3 forever/tools/plan_raid_report.py --out DIR` for one Markdown report per shipped raid.
 - Use `--plan NAME [NAME ...]` or repeat `--plan` to select shipped plans, including dungeons.
 - Each report lists which checks ran and up to 15 places to review, starting with hits immediately before boss steps.

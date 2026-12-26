@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run each Python test file in its own process and fail on a file that ran nothing.
+"""Run each Python test file in its own process, the way that file is meant to run.
 
 The files under forever/tools come in two shapes:
 
@@ -14,16 +14,20 @@ run of zero checks, not a pass. This runner reads each file, picks the mode from
 runs it from the repo root, and counts what the file actually ran:
 
   * unittest mode: the ``Ran N tests`` line; N must be at least 1.
-  * script mode: the non-empty lines the script printed on stdout (each such file prints its
-    result line; a script that prints nothing checked nothing).
+  * script mode: the reported check count or unittest summary, with success lines such as
+    "PASS" or "OK: ..." accepted from scripts that do not print counts.
+
+A successful file that ran no checks and prints SKIP with a reason is listed at the end.
+Zero checks without a reason fail the run.
 
 An unfiltered run with --dir tools loads the unittest discovery suite once to check its count against
 the sum from the isolated files. Script checks are also run and reported.
 
-A file that fails once is run once more, alone after every first attempt. Only the second result counts.
+A file that fails once is run once more (the fake-ssh census tests use flock and are timing sensitive on a
+loaded box), alone after every first attempt, and only the second result counts. A skipped file is not run again.
 Duplicate test definitions in the same module or class fail with both line numbers.
 
-A file in KNOWN_FAILING is run, reported as KNOWN, and does not fail the run: those are the
+A file in KNOWN_FAILING that ran checks is reported as KNOWN and does not fail the run: those are the
 real bugs in dev that a test catches; each entry names its issue. Never put a file there to
 get green without an issue number and a file:line in the issue.
 
@@ -34,7 +38,7 @@ Usage (from anywhere; the repo root is found from this file):
     python3 forever/tools/run_tools_tests.py test_w1 test_wl0   # only files whose name contains one of the words
     python3 forever/tools/run_tools_tests.py --no-rerun   # a failure counts on the first run
 
-Exit codes: 0 all passed (known-failing skipped), 1 a file failed or ran zero checks,
+Exit codes: 0 all passed, skipped or known-failing, 1 a file failed or ran zero checks without a reason,
 2 no file matched the name filter.
 """
 import argparse
@@ -63,6 +67,9 @@ KNOWN_FAILING = {
 
 TESTCASE_RE = re.compile(r"^\s*class\s+\w+\s*\(\s*unittest\.TestCase\s*\)\s*:", re.MULTILINE)
 RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
+CHECKS_RE = re.compile(r"\b(\d+) checks?\b")
+SCRIPT_RESULT_RE = re.compile(r"^(?:RESULT:\s*)?(?:PASS|OK)\b|:\s*(?:PASS|OK|pins hold|all checks passed)\b", re.I)
+SKIP_RE = re.compile(r"(?:[\w.-]+:\s*)?SKIP\s*(?:\(\s*\S.*\)|:\s*\S.*)")
 
 
 class TestFile:
@@ -73,8 +80,9 @@ class TestFile:
         source = read_text(os.path.join(ROOT, path))
         self.kind = classify(source)
         self.duplicate_tests = find_duplicate_tests(source, path)
-        self.checked = 0                                  # tests run (unittest) or result lines printed (script)
+        self.checked = 0                                  # tests run, or checks a script reports
         self.ok = False
+        self.skip = ""
         self.retried = False
         self.output = ""
         self.seconds = 0.0
@@ -143,11 +151,16 @@ def find_duplicate_tests(source, path):
 
 def count_checks(kind, stdout_lines, output):
     """How many checks the file ran, as the file reports it."""
-    if kind == "unittest":
-        ran = RAN_RE.findall(output)
+    ran = RAN_RE.findall(output)
+    if kind == "unittest" or ran:
         return int(ran[-1]) if ran else 0
     if kind == "script":
-        return sum(1 for line in stdout_lines if line.strip())
+        counts = CHECKS_RE.findall("\n".join(line for line in output.splitlines()
+                                             if not SKIP_RE.fullmatch(line.strip())))
+        if counts:
+            return int(counts[-1])
+        return sum(1 for line in map(str.strip, stdout_lines)
+                   if not SKIP_RE.fullmatch(line) and SCRIPT_RESULT_RE.search(line))
     return 0
 
 
@@ -230,9 +243,13 @@ def run_one(test_file, timeout=600):
     start = time.monotonic()
     test_file.code, stdout, stderr = run_child(argv, timeout)
     test_file.seconds += time.monotonic() - start
-    test_file.output = (stdout + stderr).strip()
+    test_file.output = (stdout + "\n" + stderr).strip()
     test_file.checked = count_checks(test_file.kind, stdout.splitlines(), test_file.output)
     test_file.ok = test_file.code == 0 and test_file.checked > 0
+    test_file.skip = ""
+    if test_file.code == 0 and test_file.checked == 0:
+        test_file.skip = next((line for line in map(str.strip, test_file.output.splitlines())
+                               if SKIP_RE.fullmatch(line)), "")
     return test_file
 
 
@@ -303,18 +320,20 @@ def main(argv=None):
             run(test_file)
     if not args.no_rerun:
         for test_file in tests:
-            if not test_file.ok:
+            if not test_file.ok and not test_file.skip:
                 test_file.retried = True
                 run(test_file)
 
-    failed, known, passed = [], [], []
+    failed, known, passed, skipped = [], [], [], []
     for test_file in tests:
         line = f"{test_file.kind:8} {test_file.checked:<4} {test_file.seconds:6.1f}s  {test_file.path}"
         if test_file.ok:
             passed.append(test_file)
             retry = "  (passed on the retry)" if test_file.retried else ""
             print(f"PASS     {line}{retry}")
-        elif test_file.path in KNOWN_FAILING and not test_file.duplicate_tests:
+        elif test_file.skip:
+            skipped.append(test_file)
+        elif test_file.checked > 0 and test_file.path in KNOWN_FAILING:
             known.append(test_file)
             print(f"KNOWN    {line}  ({KNOWN_FAILING[test_file.path]})")
         else:
@@ -335,8 +354,10 @@ def main(argv=None):
         status = "" if discovery_ok else "FAILED discovery count: "
         print(f"{status}{ran} unittest tests ran and {expected} were found by discovery")
 
-    print("%d files: %d passed, %d known-failing (issue listed), %d failed"
-          % (len(tests), len(passed), len(known), len(failed)))
+    print("%d files: %d passed, %d skipped, %d known-failing (issue listed), %d failed"
+          % (len(tests), len(passed), len(skipped), len(known), len(failed)))
+    for test_file in skipped:
+        print("SKIPPED  %s  |  %s" % (test_file.path, test_file.skip))
     print("Slowest files (up to 10):")
     for test_file in sorted(tests, key=lambda test: -test.seconds)[:10]:
         print(f"  {test_file.seconds:6.1f}s  {test_file.path}")

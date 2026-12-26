@@ -15,6 +15,7 @@ import test_plan_rows_forever as plans  # noqa: E402
 
 FIGHT_BACK = 67108864
 WALKS = ('move', 'move_direct')
+_PLAN_HEADER = re.compile(r'^-- ([a-z_]+): map \d+, \d+ legs', re.M)
 
 
 def lost_fight_points(steps):
@@ -38,7 +39,7 @@ def plan_names():
     names = set()
     for path in glob.glob(os.path.join(root, 'sql', 'world', '*_plan_*.sql')):
         with open(path, encoding='utf-8') as f:
-            names.update(re.findall(r"^-- ([a-z_]+): map \d+, \d+ legs", f.read(), re.M))
+            names.update(_PLAN_HEADER.findall(f.read()))
     return sorted(names)
 
 
@@ -68,4 +69,4 @@ class FightBackRows(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    sys.exit(plans.run_counted_tests())

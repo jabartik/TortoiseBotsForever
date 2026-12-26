@@ -122,8 +122,8 @@ class TestsForChangeTest(unittest.TestCase):
         self.commit(tests | {
             path: "TortoiseBots.TestSelector.Door = 0\n",
             "runtime/Door.cpp": "int ResolveDoor() { return 1; }\n",
-            "tools/test_key.py": read_config + "print('TortoiseBots.TestSelector.Door')\n",
-            "tools/test_other.py": read_config + "print('Door.cpp')\n",
+            "tools/test_key.py": read_config + "print('PASS: TortoiseBots.TestSelector.Door')\n",
+            "tools/test_other.py": read_config + "print('PASS: Door.cpp')\n",
         })
         self.write(path, "TortoiseBots.TestSelector.Door = 1\n")
         self.write("runtime/Door.cpp", "int ResolveDoor() { return 2; }\n")
@@ -186,7 +186,7 @@ class TestsForChangeTest(unittest.TestCase):
 
     def test_pushed_branch_prefers_gitlab_dev_then_origin_dev(self):
         path = "runtime/Door.cpp"
-        self.commit({path: "int ResolveDoor() { return 1; }\n", "tools/test_door.py": "print('ResolveDoor check')\n"})
+        self.commit({path: "int ResolveDoor() { return 1; }\n", "tools/test_door.py": "print('PASS: ResolveDoor check')\n"})
         origin = self.git("rev-parse", "HEAD")
         self.git("update-ref", "refs/remotes/origin/dev", origin)
         self.commit({path: "int ResolveDoor() { return 2; }\n"})
@@ -254,7 +254,7 @@ class TestsForChangeTest(unittest.TestCase):
         self.commit({
             path: "int ResolveDoor();\n",
             "tools/test_door.cpp": "int main() { return ResolveDoor(); }\n",
-            "tools/test_script.py": "print('ResolveDoor check')\n",
+            "tools/test_script.py": "print('PASS: ResolveDoor check')\n",
             "forever/tools/test_unit.py": "import unittest\n\nclass DoorTest(unittest.TestCase):\n"
                                           "    def test_door(self):\n        self.assertTrue('ResolveDoor')\n",
         })
@@ -263,6 +263,10 @@ class TestsForChangeTest(unittest.TestCase):
         output = self.check("--run", env=env)
         self.assertIn("tools/test_door.cpp: not run here", output)
         self.assertIn("2 passed, 0 failed, 1 not run", output)
+        self.write("tools/test_script.py", "print('SKIP: ResolveDoor needs node')\n")
+        output = self.check("--run", env=env)
+        self.assertIn("tools/test_script.py: not run here (names ResolveDoor; SKIP: ResolveDoor needs node)", output)
+        self.assertIn("1 passed, 0 failed, 2 not run", output)
         self.write("tools/test_script.py", "raise RuntimeError('ResolveDoor')\n")
         output = self.check("--run", expected_status=1, env=env)
         self.assertIn("1 passed, 1 failed, 1 not run", output)

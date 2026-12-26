@@ -23,8 +23,8 @@ The Turtle-route plans (TBF #546) are also regenerated from their data/sql sourc
 usage: python3 forever/tools/test_plan_rows_forever.py        (exit 0 = PASS)"""
 import atexit
 import collections
-import functools
 import glob
+from functools import lru_cache
 import csv
 import hashlib
 import io
@@ -47,6 +47,35 @@ from tools.cxx_test_build import build_cpp  # noqa: E402
 import plan_rows_forever as P  # noqa: E402
 import plan_clearance as PC  # noqa: E402
 import route_guard  # noqa: E402
+
+
+
+REPLAY_COUNTS = collections.Counter()
+
+
+def run_counted_tests():
+    import unittest
+    from contextlib import ExitStack
+    from functools import wraps
+    from unittest.mock import patch
+
+    def counted(assertion):
+        @wraps(assertion)
+        def check(*args, **kwargs):
+            REPLAY_COUNTS['checks'] += 1
+            return assertion(*args, **kwargs)
+        return check
+
+    with ExitStack() as stack:
+        for name, assertion in vars(unittest.TestCase).items():
+            if name.startswith('assert') and callable(assertion):
+                stack.enter_context(patch.object(unittest.TestCase, name, counted(assertion)))
+        result = unittest.main(exit=False).result
+    visits = REPLAY_COUNTS['statements'] + REPLAY_COUNTS['reused']
+    print(f"Coverage: {visits} logical SQL visits ({REPLAY_COUNTS['reused']} reused), "
+          f"{REPLAY_COUNTS['checks']} checks, "
+          f"{result.testsRun} cases, {len(result.skipped)} skipped")
+    return not result.wasSuccessful()
 
 
 _STEP_QUEST_DEFAULTS = {'vendor': 0, 'vendor_item': 0, 'vendor_count': 0, 'object_state': 0}
@@ -80,6 +109,8 @@ KINDS = {'move', 'move_direct', 'move_hop_exact', 'pull', 'boss', 'loot', 'open'
 
 
 def _text_key(value):
+    if value.isascii():
+        return value.casefold()
     value = unicodedata.normalize("NFKD", value)
     return "".join(ch for ch in value if not unicodedata.combining(ch)).casefold()
 
@@ -103,22 +134,27 @@ def _column_value_equal(column, left, right):
     return left == right
 
 
+_PLAN_LITERAL = re.compile(r"'((?:[^']|'')*)'")
+_PLAN_TABLE = re.compile(r"(?<![A-Za-z0-9_])ai_dungeon_plan(?![A-Za-z0-9_])", re.I)
+
+
+# Cache statement analysis shared by all shipped plans.
+@lru_cache(maxsize=32768)
+def _plan_literals(stmt):
+    return {_text_key(m[1].replace("''", "'").rstrip(" ")) for m in _PLAN_LITERAL.finditer(stmt)}
+
+
 def _statement_names_plan(stmt, name):
     if not isinstance(name, str):
         return False
     if f"'{name}'" in stmt:
         return True
     folded = name.rstrip(" ").casefold()
-    if f"'{folded}'" in stmt.casefold():
-        return True
-    for match in re.finditer(r"'((?:[^']|'')*)'", stmt):
-        if _text_equal(match.group(1).replace("''", "'"), name):
-            return True
-    return False
+    return f"'{folded}'" in stmt.casefold() or _text_key(name.rstrip(" ")) in _plan_literals(stmt)
 
 
 def _mentions_plan_table(stmt):
-    return bool(re.search(r"(?<![A-Za-z0-9_])ai_dungeon_plan(?![A-Za-z0-9_])", stmt, re.I))
+    return "_dungeon_plan" in stmt.lower() and bool(_PLAN_TABLE.search(stmt))
 
 
 def _rows_for_plan(T, table, name):
@@ -208,23 +244,27 @@ def _file_signature(path):
     return stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino
 
 
-def _load_sql_file(path):
-    """[signature, text, statements, has_step_tables] of a SQL file; split once and reloaded when the file changes."""
-    key = os.path.abspath(path)
+def _load_sql_file(path, raw=False):
+    """Cache source text and parsed statements until the file changes."""
+    key = (os.path.abspath(path), raw)
     signature = _file_signature(path)
     entry = _SQL_FILES_CACHE.get(key)
     if entry is None or entry[0] != signature:
-        with open(path, encoding='utf-8') as handle:
-            entry = [signature, handle.read(), None, None]
+        with open(path, encoding='utf-8', newline='' if raw else None) as handle:
+            entry = [signature, handle.read(), None, None, None]
         _SQL_FILES_CACHE[key] = entry
     return entry
 
 
-def _sql_file_statements(path):
+def _sql_file_statements(path, with_lines=False, raw=False):
     """(text, statements) of a SQL file, split once per file state."""
-    entry = _load_sql_file(path)
+    entry = _load_sql_file(path, raw=raw)
+    if entry[4] is None:
+        entry[4] = tuple(_split_sql_statements(entry[1], with_lines=True))
+    if with_lines:
+        return entry[1], entry[4]
     if entry[2] is None:
-        entry[2] = _split_sql_statements(entry[1])
+        entry[2] = tuple(stmt for _, stmt in entry[4])
     return entry[1], entry[2]
 
 
@@ -233,15 +273,13 @@ def _file_writes_plan_steps(path, name):
     entry = _load_sql_file(path)
     if entry[3] is None:
         # A file that names no step table writes no step rows: skip the splitter on the big data dumps.
-        entry[3] = bool(re.search(r'\bai_dungeon_step', entry[1], re.I))
+        entry[3] = '_dungeon_' in entry[1].lower()
     if not entry[3]:
         return False
-    if entry[2] is None:
-        entry[2] = _split_sql_statements(entry[1])
     cache_key = (os.path.abspath(path), entry[0], name)
     result = _WRITES_PLAN_CACHE.get(cache_key)
     if result is None:
-        result = _statements_write_plan_steps(entry[2], name)
+        result = _statements_write_plan_steps(_sql_file_statements(path)[1], name)
         _WRITES_PLAN_CACHE[cache_key] = result
     return result
 
@@ -255,15 +293,21 @@ def shipped():
     if _SHIPPED_CACHE is not None and _SHIPPED_CACHE[0] == key:
         return dict(_SHIPPED_CACHE[1])
     sql_dir = os.path.join(ROOT, 'sql', 'world')
-    texts = {}
+    texts, statements = {}, {}
     defs_by_plan = {}
     for path in sorted(glob.glob(os.path.join(sql_dir, '*.sql'))):
-        with open(path, encoding='utf-8', errors='replace') as f:
-            text = f.read()
+        try:
+            text = _load_sql_file(path)[1]
+        except UnicodeDecodeError:
+            with open(path, encoding='utf-8', errors='replace') as handle:
+                text = handle.read()
+            parsed = _split_sql_statements(text) if 'ai_dungeon_plan' in text else ()
+        else:
+            parsed = _sql_file_statements(path)[1] if 'ai_dungeon_plan' in text else ()
         if 'ai_dungeon_plan' not in text:
             continue
-        texts[path] = text
-        for stmt_index, name, map_id, comment in plan_definitions(text, os.path.basename(path)):
+        texts[path], statements[path] = text, parsed
+        for stmt_index, name, map_id, comment in plan_definitions(text, os.path.basename(path), statements=parsed):
             if name not in defs_by_plan or path >= defs_by_plan[name][0]:
                 defs_by_plan[name] = (path, stmt_index, map_id, comment)
     order = sorted(texts)
@@ -277,7 +321,7 @@ def shipped():
             return True
         if path not in unscoped:
             try:
-                apply_plan_metadata(0, '', text, '\0', source=os.path.basename(path))
+                apply_plan_metadata(0, '', text, '\0', source=os.path.basename(path), statements=statements[path])
             except ValueError:
                 unscoped[path] = True
             else:
@@ -287,7 +331,8 @@ def shipped():
     out = {}
     for name, (base_path, stmt_index, map_id, comment) in defs_by_plan.items():
         map_id, comment = apply_plan_metadata(map_id, comment, texts[base_path], name,
-                                              source=os.path.basename(base_path), define_stmt=stmt_index)
+                                              source=os.path.basename(base_path), define_stmt=stmt_index,
+                                              statements=statements[base_path])
         base_name = os.path.basename(base_path)
         for path in order:
             bname = os.path.basename(path)
@@ -295,7 +340,8 @@ def shipped():
                 continue
             text = texts[path]
             if metadata_relevant(path, text, name):
-                map_id, comment = apply_plan_metadata(map_id, comment, text, name, source=bname)
+                map_id, comment = apply_plan_metadata(map_id, comment, text, name, source=bname,
+                                                      statements=statements[path])
         out[name] = (base_path, map_id)
     _SHIPPED_CACHE = (key, dict(out))
     return dict(out)
@@ -1728,7 +1774,7 @@ def write_tsv(files, path, with_legs):
                 out.write('\t'.join(fields) + '\n')
 
 
-@functools.lru_cache(maxsize=2)
+@lru_cache(maxsize=2)
 def _build_plan_probe(source):
     start = source == 'forever/tools/test_plan_start.cpp'
     flags = ['-std=c++17', '-O0', '-Wall', '-Wextra']
@@ -2677,100 +2723,77 @@ ZF_FIX_LEGS = (9, 11)          # the only legs the fix migration may write
 ZF_RETURN = [(1706.0, 1206.0, 9.15), (1690.667, 1199.733, 9.433)]
 
 
+_SQL_QUOTES = r"'(?:[^'\\]|\\[\s\S]|'')*(?:'|\\?\Z)"
+_SQL_DOUBLE = _SQL_QUOTES.replace("'", '"')
+_SQL_BACKTICK = r"`(?:[^`]|``)*(?:`|\Z)"
+_SQL_TOKENS = re.compile(rf"(?P<quote>{_SQL_QUOTES}|{_SQL_DOUBLE}|{_SQL_BACKTICK})"
+                         r"|(?P<line>\#|--(?=\s|\Z))[^\n]*|(?P<block>/\*(?!!|M!).*?(?:\*/|\Z))|;", re.S)
+_NONSPACE = re.compile(r"\S")
+
+
 def _split_sql_statements(text, with_lines=False):
     """Split SQL outside quotes and comments, optionally returning (line, statement) pairs."""
-    out, buf = [], []
-    i, n = 0, len(text)
-    quote = None
-    start = None
+    out, chunks = [], []
+    start, last = None, 0
     line, previous = 1, 0
 
+    def append(end):
+        nonlocal start
+        if start is None and (match := _NONSPACE.search(text, last, end)):
+            start = match.start()
+        chunks.append(text[last:end])
+
     def finish():
-        nonlocal line, previous
+        nonlocal start, line, previous
         if start is not None:
-            stmt = ''.join(buf).strip()
+            statement = ''.join(chunks).strip()
             if with_lines:
                 line += text.count('\n', previous, start)
                 previous = start
-                out.append((line, stmt))
+                out.append((line, statement))
             else:
-                out.append(stmt)
+                out.append(statement)
+        chunks.clear()
+        start = None
 
-    while i < n:
-        ch = text[i]
-        if quote:
-            buf.append(ch)
-            if ch == quote and i + 1 < n and text[i + 1] == quote:
-                buf.append(text[i + 1])
-                i += 2
-                continue
-            if ch == '\\' and quote != '`' and i + 1 < n:
-                buf.append(text[i + 1])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-        elif ch == '#' or (text.startswith('--', i) and (i + 2 == n or text[i + 2].isspace())):
-            end = text.find('\n', i)
-            i = n if end == -1 else end
+    for token in _SQL_TOKENS.finditer(text):
+        if token.lastgroup == 'quote':
             continue
-        elif ch == '/' and text.startswith('/*', i) and not text.startswith(('/*!', '/*M!'), i):
-            end = text.find('*/', i + 2)
-            buf.append(' ')
-            i = n if end == -1 else end + 2
-            continue
-        elif ch == ';':
+        append(token.start())
+        if token.lastgroup == 'block':
+            chunks.append(' ')
+        elif token.lastgroup is None:
             finish()
-            buf = []
-            start = None
-        else:
-            if start is None and not ch.isspace():
-                start = i
-            if ch in "'\"`":
-                quote = ch
-            buf.append(ch)
-        i += 1
+        last = token.end()
+    append(len(text))
     finish()
     return out
 
 
+_STEP_SEPARATORS = {',': ',', r",\s*": ',', r"\s*,\s*": ',', r"\s+WHERE\s+": 'where',
+                    r"\s+AND\s+": 'and', r"\s+OR\s+": 'or', r"\s+ON\s+DUPLICATE\s+KEY\s+UPDATE\b": 'update'}
+
+
+@lru_cache(maxsize=None)
+def _outside_tokens(separator):
+    # The outside splitter historically treats each backtick as an independent quote boundary.
+    return re.compile(rf"(?P<quoted>{_SQL_QUOTES}|`[^`]*(?:`|\Z))|(?P<paren>[()])|(?P<split>{separator})", re.I)
+
+
 def _split_outside(text, sep_pattern):
-    """Split `text` on `sep_pattern` only at parenthesis depth 0 outside quotes."""
-    rx = re.compile(sep_pattern, re.I)
-    out, start = [], 0
-    i, n = 0, len(text)
-    in_sq = in_bt = False
-    depth = 0
-    while i < n:
-        ch = text[i]
-        if in_sq:
-            if ch == "'" and i + 1 < n and text[i + 1] == "'":
-                i += 2
-                continue
-            if ch == '\\' and i + 1 < n:
-                i += 2
-                continue
-            if ch == "'":
-                in_sq = False
-        elif in_bt:
-            if ch == '`':
-                in_bt = False
-        elif ch == "'":
-            in_sq = True
-        elif ch == '`':
-            in_bt = True
-        elif ch == '(':
-            depth += 1
-        elif ch == ')':
-            depth = max(0, depth - 1)
-        elif depth == 0:
-            m = rx.match(text, i)
-            if m:
-                out.append(text[start:i].strip())
-                i = m.end()
-                start = i
-                continue
-        i += 1
+    """Split text only at depth zero outside the SQL literals."""
+    needle = _STEP_SEPARATORS.get(sep_pattern)
+    if needle is None:
+        return _reference_split_outside(text, sep_pattern)
+    if needle not in text.lower():
+        return [text.strip()]
+    out, start, depth = [], 0, 0
+    for token in _outside_tokens(sep_pattern).finditer(text):
+        if token.lastgroup == 'paren':
+            depth = depth + 1 if token[0] == '(' else max(0, depth - 1)
+        elif token.lastgroup == 'split' and depth == 0:
+            out.append(text[start:token.start()].strip())
+            start = token.end()
     out.append(text[start:].strip())
     return out
 
@@ -3079,6 +3102,7 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
     vars_map = {}   # session variables set by `SET @name := (SELECT COUNT(*) FROM ...)` guards
     snapshot = None   # the rows at BEGIN: a ROLLBACK restores them (MySQL keeps a rolled-back transaction's writes nowhere)
     for stmt in statements:
+        REPLAY_COUNTS['statements'] += 1
         if re.match(r"^(?:START\s+TRANSACTION|BEGIN)\b", stmt, re.I):
             # MySQL has no nested transactions: a second BEGIN commits the open one, so the current rows become the snapshot
             snapshot = ({k: dict(v) for k, v in rows.items()}, [dict(u) for u in units])
@@ -3463,10 +3487,11 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
     return rows, units
 
 
-def plan_definitions(text, source='<migration>'):
+def plan_definitions(text, source='<migration>', *, statements=None):
     """[(statement index, plan, map, comment)] for every exporter INSERT of ai_dungeon_plan in `text`."""
     out = []
-    for index, stmt in enumerate(_split_sql_statements(text)):
+    statements = _split_sql_statements(text) if statements is None else statements
+    for index, stmt in enumerate(statements):
         target = re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?([A-Za-z0-9_]+)`?(?=\s|\(|$)",
                           stmt, re.I)
         if not target or target.group(1).lower() != 'ai_dungeon_plan':
@@ -3605,7 +3630,7 @@ def _apply_plan_metadata_statement(plan, values, stmt, source, committed_guards)
     raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
 
 
-def apply_plan_metadata(map_id, comment, text, plan, source='<migration>', define_stmt=None):
+def apply_plan_metadata(map_id, comment, text, plan, source='<migration>', define_stmt=None, *, statements=None):
     """The (map, comment) after `text`'s ai_dungeon_plan metadata writes for `plan`.
 
     Transactions restore the row as the client does; `define_stmt` is the statement index of the plan's
@@ -3616,7 +3641,8 @@ def apply_plan_metadata(map_id, comment, text, plan, source='<migration>', defin
     defined = define_stmt is None
     snapshot = None
     committed_guards = set()
-    for index, stmt in enumerate(_split_sql_statements(text)):
+    statements = _split_sql_statements(text) if statements is None else statements
+    for index, stmt in enumerate(statements):
         if re.match(r"^(?:START\s+TRANSACTION|BEGIN)\b", stmt, re.I):
             snapshot = (defined, values['map'], values['comment'])
             continue
@@ -3681,24 +3707,38 @@ def _statement_sets_plan(stmt):
     return any(re.match(r"^`?plan`?\s*=", item, re.I) for item in _split_outside(set_part, r"\s*,\s*"))
 
 
+_STEP_TABLE = re.compile(r"\b(?:ai_dungeon_step|ai_dungeon_step_unit)\b", re.I)
+
+
+_STEP_INSERT_HEAD = re.compile(
+    r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\b", re.I)
+_STEP_INSERT_VALUES = re.compile(
+    r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\s*\([^)]*\)\s*VALUES\b",
+    re.I | re.S)
+_STEP_WRITE = re.compile(r"^(?:DELETE\s+FROM|UPDATE)\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\b", re.I)
+_STEP_SESSION = re.compile(
+    r"^(?:START\s+TRANSACTION|BEGIN|COMMIT|ROLLBACK|ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", re.I)
+
+
+@lru_cache(maxsize=32768)
+def _step_statement_scope(stmt):
+    if "_dungeon_" not in stmt.lower() or not _STEP_TABLE.search(stmt):
+        return 'none', None
+    if _STEP_INSERT_HEAD.match(stmt):
+        if _GUARDED_INSERT.match(stmt) or _STEP_INSERT_VALUES.match(stmt):
+            return 'insert', None
+        return 'all', None
+    if _STEP_WRITE.match(stmt):
+        plan = _statement_plan(stmt)
+        return ('plan', plan) if plan is not None and not _statement_sets_plan(stmt) else ('all', None)
+    return ('none', None) if _STEP_SESSION.match(stmt) else ('all', None)
+
+
 def _statements_write_plan_steps(statements, name):
     for stmt in statements:
-        if not re.search(r"\b(?:ai_dungeon_step|ai_dungeon_step_unit)\b", stmt, re.I):
-            continue
-        if re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\b", stmt, re.I):
-            if not _GUARDED_INSERT.match(stmt) and not re.match(
-                    r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\s*\([^)]*\)\s*VALUES\b",
-                    stmt, re.I | re.S):
-                return True   # INSERT ... SELECT or another form the parser cannot read: apply_migration raises
-            if _statement_names_plan(stmt, name):
-                return True
-        elif re.match(r"^(?:DELETE\s+FROM|UPDATE)\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\b", stmt, re.I):
-            written_plan = _statement_plan(stmt)
-            if written_plan is None or _text_equal(written_plan, name) or _statement_sets_plan(stmt):
-                return True
-        elif re.match(r"^(?:START\s+TRANSACTION|BEGIN|COMMIT|ROLLBACK|ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
-            continue   # schema and session statements: apply_migration skips them too
-        else:
+        scope, plan = _step_statement_scope(stmt)
+        if (scope == 'all' or (scope == 'insert' and _statement_names_plan(stmt, name))
+                or (scope == 'plan' and _text_equal(plan, name))):
             return True
     return False
 
@@ -3756,13 +3796,15 @@ def final_plan(name, skip=(), upto=None):
     cache_key = (_shipped_key(), name, tuple(sorted(skip_set)), os.path.basename(upto) if upto else None)
     cached = _FINAL_PLAN_CACHE.get(cache_key)
     if cached is not None:
-        rows, units = cached
+        rows, units, statement_count = cached
+        REPLAY_COUNTS['reused'] += statement_count
         return {k: dict(v) for k, v in rows.items()}, [dict(u) for u in units]
     base_path, _mp = shipped()[name]
     base_name = os.path.basename(base_path)
     upto_name = cache_key[3]
     creatures = _creature_state_for(_mp)
     _text, base_statements = _sql_file_statements(base_path)
+    start = REPLAY_COUNTS['statements']
     # the whole base file in statement order: a base that inserts its rows and then updates them loads the updated ones
     rows, units = _apply_migration_statements({}, [], base_statements, name, base_name, creatures=creatures)
     for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
@@ -3775,7 +3817,7 @@ def final_plan(name, skip=(), upto=None):
             continue
         _text, statements = _sql_file_statements(path)
         rows, units = _apply_migration_statements(rows, units, statements, name, bname, creatures=creatures)
-    _FINAL_PLAN_CACHE[cache_key] = (rows, units)
+    _FINAL_PLAN_CACHE[cache_key] = (rows, units, REPLAY_COUNTS['statements'] - start)
     return {k: dict(v) for k, v in rows.items()}, [dict(u) for u in units]
 
 
