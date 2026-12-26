@@ -308,6 +308,7 @@ void LoadConfig()
     tuning.standPullAwayLocate = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAwayLocate", defaults.standPullAwayLocate, true);
     tuning.standPullLeaveLaterRow = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullLeaveLaterRow", defaults.standPullLeaveLaterRow, true);
     tuning.bodyPullFloorFilter = sConfigMgr->GetBoolDefault("TortoiseBots.Run.BodyPullFloorFilter", defaults.bodyPullFloorFilter, true);
+    tuning.tankFetchPath = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankFetchPath", defaults.tankFetchPath, true);
     tuning.bodyPullAfterLap = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullBodyAfterLap", defaults.bodyPullAfterLap, true);
     tuning.packMopUp = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PackMopUp", defaults.packMopUp, true);
     tuning.hazardRest = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HazardRest", defaults.hazardRest, true);

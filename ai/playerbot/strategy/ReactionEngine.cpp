@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 
 #include "ReactionEngine.h"
 #include "playerbot/BombRunoutPolicy.h"
@@ -111,7 +112,8 @@ bool ReactionEngine::FindReaction(bool isStunned)
                         reaction->setRelevance(reactionRelevance);
 
                         // Check if the reaction is useful
-                        if (reaction->isUseful() && (!isStunned || reaction->isUsefulWhenStunned()))
+                        if (TankFetchAllowsAction(ai->GetBot(), reaction, reactionEvent) && reaction->isUseful() &&
+                            (!isStunned || reaction->isUsefulWhenStunned()))
                         {
                             // Process the multipliers
                             for (std::list<Multiplier*>::iterator i = multipliers.begin(); i != multipliers.end(); i++)
@@ -270,6 +272,8 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
 
 bool ReactionEngine::ListenAndExecute(Action* action, Event& event)
 {
+    if (!TankFetchAllowsAction(ai->GetBot(), action, event))
+        return false;
     bool actionExecuted = false;
     // A reaction's actions never reach the listeners' Outcome, so the run trace is told here of one that launched a walk.
     Player* const bot = ai->GetBot();

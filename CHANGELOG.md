@@ -359,6 +359,11 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - Blackfathom Deeps trial clears the nearer murlocs first and fights the next two groups farther from the boss.
+- With `TortoiseBots.Run.TankFetchPath` enabled, the tank can walk up to 45 yd for a clear shot without waking another group.
+- The party waits at the fight point, and the healer can move within 10 yd of it to reach the tank.
+- The tank retraces the path after the pull, and the party waits for an enemy within 12 yd of the fight point.
+- A refused return, knock-off or 20-second return timeout pauses the run. Any pause or stop lets the party fight as usual.
+- If the tank finds no point in sight, the run tries a plain pull without pausing. The run records a chosen point and walking distance.
 - In bot-led dungeons, followers keep moving around a shut door and still stop if a door closes ahead.
 - Followers check once more for a clear route before a shut-door wait expires.
 - In bot-led dungeons and raids with shut-door checks enabled, bots returning to a stay place they reached can wait at a shut door. Five-man members can also go around it. Fresh orders can move right away.

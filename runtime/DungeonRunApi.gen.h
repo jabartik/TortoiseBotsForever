@@ -129,6 +129,8 @@ float StandPullStepOffAllowanceYd(const Run& r);
 
 bool StandReturnBodyRow(const Run& r);
 
+bool TankFetchActive(const Run& r);
+
 bool Resume(Run& r, ResumeKind kind = ResumeKind::Player);
 
 bool ResumeChecked(Run& r, const LeadSpot& lead, std::string& refusal, DoorRead door = DoorRead::Closed);
@@ -244,6 +246,8 @@ bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool direct, std:
 
 std::uint32_t LiveHealthPct(float pct);
 
+bool Pullable(const Run& r, const Facts& f, const UnitFact& u);
+
 void CcOrderTaken(Run& r, std::string const& order, bool accepted);
 
 bool OwnSpawnIsTheBoss(std::uint32_t currentEntry, std::uint32_t changedFrom, std::uint32_t stepEntry,
@@ -256,6 +260,8 @@ const PlanStep* StandPullStand(const Run& r, const PlanStep& s);
 const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s);
 
 const PlanStep* StandPullRowStand(const Run& r);
+
+bool TankFetchCanRead(const Run& r, const Facts& f);
 
 bool StandPullPullRow(const Run& r);
 
@@ -289,6 +295,8 @@ std::uint32_t StandReturnMoveToken(const Run& r);
 bool StandReturnMoveLive(const Run& r, std::uint32_t token);
 
 bool IsStandReturnOrder(const Run& r, const std::string& order);
+
+bool BodyPullRowOwnUnit(const Run& r, const Facts& f, const UnitFact& u);
 
 bool BodyPullScanOtherFloor(float unitZ, float scanZ, bool reachable);
 

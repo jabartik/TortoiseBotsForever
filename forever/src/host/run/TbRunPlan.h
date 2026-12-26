@@ -74,6 +74,7 @@ bool WaitWalkerStillVetted(Player* lead, Unit* walker);
 // leash of the stand fight it was paused in: the run's walks stop, the party's fight does not.
 // Read by the member's own reach (ReachTargetActions.cpp StandPullLeashVerdict). Like FightAnchorOfMember it reads the
 // run table with no lock: the table is written only by the world thread while every map is idle (see the top of this file).
+bool TankFetchHoldsMember(Player* member);
 bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash, bool& tankFighting, uint64_t& tankTarget);
 
 // The live run + step + step pass this member is bound to (the clock key for per-bot/target clocks: it changes on a step

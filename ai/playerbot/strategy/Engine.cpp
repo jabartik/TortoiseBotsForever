@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 #include <stdarg.h>
 #include <cstring>
 #include <iomanip>
@@ -537,7 +538,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                 bool isUseful = false;
                 ai->ClearLastCastCheckFail();
                 action->SetPlayerOrder(event.IsPlayerOrder());
-                if (!isStunned || action->isUsefulWhenStunned())
+                if ((!isStunned || action->isUsefulWhenStunned()) && TankFetchAllowsAction(ai->GetBot(), action, event))
                 {
                     // E2E green: PerformanceMonitor stub
                     isUseful = action->isUseful();
@@ -1012,7 +1013,7 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             // A player's own order (`do blizzard`) is carried out: isUseful knows it is one.
             bool const ordered = PlayerOrderedEvent(ai, event);
             action->SetPlayerOrder(ordered);
-            bool isUseful = action->isUseful();
+            bool isUseful = TankFetchAllowsAction(ai->GetBot(), action, event) && action->isUseful();
             action->SetPlayerOrder(false);
             if (isUseful && action->HoldsForOwnAreaChannel(ordered))
             {
