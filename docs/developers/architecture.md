@@ -99,6 +99,7 @@ The offline auction-house service scans and changes listings under its own world
 Scans retain house and auction IDs and resolve the live listings on each step.
 The character database commits a sell batch and its remaining round count together.
 The seller holds affected listings out of trade until confirmation or a database read of the affected IDs and saved round.
+A resumed sell round starts its listing scan after all held listings have been settled.
 
 The dashboard run feed takes step coordinates from the run’s in-memory dungeon plan. The 3D viewer uses the reported world height to choose a floor, so the sender needs no terrain query.
 
