@@ -524,6 +524,18 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- The dungeon run report fails when a deferred pack is still unreachable on its retry.
+- The report fails when a leg ends with a deferred pack still alive.
+- The report fails when the run's end note lists deferred packs still alive.
+- A cleared pack's nearby enemies out of reach appear as advisory lines.
+- Steps without a matching spawn and patrollers left alive appear as advisory lines.
+- When boss 10435 walks away after the wait, the report flags it for review and checks the later boss fight for a kill.
+- After three pulls with no kills, one enemy out of reach gives an advisory and two or more fail the report.
+- The report counts additional failing steps beyond the three it shows.
+- A plan-allowed skip because the target is out of reach appears as an advisory.
+- The report fails when the party passes a shared pack without fighting it.
+- The report lists living enemies from the fight record as an advisory.
+- The report flags unfamiliar step reasons that say something was skipped, left alive, or remains uncleared.
 - Added a page showing which behaviour switches ship on or off in 1.0, why, and how to change them.
 - The release check flags switches that were off in 0.4.1 and now ship on without a reason or a dungeon exception.
 - New nonzero numeric settings need a classification so a percentage or timer cannot hide a player feature.
