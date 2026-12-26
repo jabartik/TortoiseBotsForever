@@ -139,7 +139,8 @@ class StepOutWiring(unittest.TestCase):
         self.assertIn("HunterStepOutRealRangeEnabled(bot)", possible)
         self.assertRegex(possible, r'LogHunterRangedEvent\(ai, "StepOutBlocked",[\s\S]*?, 5\);')
         reason = body(H_ACT_CPP, "char const* HunterStepOutBlockedReason(")
-        for check in ("PartyReclaimHeld()", "PartyRaiseOwnsWalk()", "ReturnHeld()", "dungeonReviveHoldYd",
+        self.assertNotIn("PartyRaiseOwnsWalk()", reason)
+        for check in ("PartyReclaimHeld()", "ReturnHeld()", "dungeonReviveHoldYd",
                       "IsInRoots(bot)", "UNIT_STATE_STUNNED", "IsJumping()", "IsFalling()"):
             with self.subTest(check=check):
                 self.assertIn(check, reason)

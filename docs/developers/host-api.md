@@ -87,7 +87,7 @@ Rules the manager enforces:
 
 - **An outdoor party bot waits up to 60 seconds after reclaiming or automatically reviving itself** while its player is
   dead, a ghost or more than 100 yards away. If the player is alive, the bot catches up as soon as the teleport checks pass.
-  Normal portal entry remains available during the wait.
+  Walking to raise a party member, leaving a harmful ground effect and normal portal entry remain available during the wait.
 - **One bot session per game account**, except when the game account belongs to the same Battle.net account as the
   active owner and all bots already on it are that owner's alts.
 - **A new character gets a rolled look.** `CreateCharacter` picks one valid choice for every customisation group the race and gender have (from ForeverCore's own DB2 tables), checks the set with the core's appearance check and keeps the default look if the check refuses. Only creation rolls; an existing character keeps the look it loaded.

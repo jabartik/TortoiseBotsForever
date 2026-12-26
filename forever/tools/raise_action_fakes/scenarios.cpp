@@ -117,6 +117,12 @@ static std::vector<Player*> LiveGroupMembers(Group* group) { return group ? grou
 
 struct Player : Unit
 {
+    struct MoveSpline
+    {
+        uint32 id = 0;
+        uint32 GetId() const { return id; }
+    } spline;
+    MoveSpline* movespline = &spline;
     Group* group = nullptr;
     bool realPlayer = false;
     Group* GetGroup() const { return group; }
@@ -313,6 +319,8 @@ public:
     bool PartyRaiseManaShort(Unit*) const { return manaShort; }
     bool PartyRaiseCanRaise() const { return true; }
     bool CanMove() const { return canMove; }
+    bool PartyReclaimHeld() const { return false; }
+    void NotePartyRaiseMove(uint32) {}
     bool PartyRaiseOwnsWalk();
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid> const& packs);
@@ -400,10 +408,21 @@ namespace ai
         return walks;
     }
 
-    class ReachTargetAction
+    class MovementAction
     {
     public:
-        ReachTargetAction(PlayerbotAI* ai, std::string const&, float range) : ai(ai), bot(ai->bot), range(range) {}
+        explicit MovementAction(PlayerbotAI* ai) : ai(ai) {}
+        virtual bool isPossible() { return ai->CanMove(); }
+    protected:
+        virtual bool IsPartyRaiseWalk() const { return false; }
+        PlayerbotAI* ai;
+    };
+
+    class ReachTargetAction : public MovementAction
+    {
+    public:
+        ReachTargetAction(PlayerbotAI* ai, std::string const&, float range)
+            : MovementAction(ai), bot(ai->bot), range(range) {}
         virtual ~ReachTargetAction() = default;
         virtual std::string GetTargetName() { return ""; }
         virtual bool Execute(Event&) { return false; }
@@ -413,6 +432,7 @@ namespace ai
         virtual bool MoveIntoRange(Unit*, float) { g_walk.unchecked = true; return true; }
         template <class... Rest> bool MoveTo(uint32, float x, float y, float, Rest...)
         {
+            ++bot->movespline->id;
             g_walk.checked = true;
             g_walk.x = x;
             g_walk.y = y;
@@ -428,7 +448,6 @@ namespace ai
         Unit* target = nullptr;
         Unit* GetTarget() { return target; }
     protected:
-        PlayerbotAI* ai;
         Player* bot;
         float range;
     };

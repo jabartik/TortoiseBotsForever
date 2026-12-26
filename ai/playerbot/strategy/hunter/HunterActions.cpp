@@ -52,7 +52,7 @@ static bool HunterRunKeyOn(Player* bot, char const* key)
 // Mirror the order in CanMove so overlapping states name the same blocker.
 char const* HunterStepOutBlockedReason(PlayerbotAI* ai, Player* bot)
 {
-    if (ai->PartyReclaimHeld() && !ai->PartyRaiseOwnsWalk())
+    if (ai->PartyReclaimHeld())
         return "reclaim_hold";
     if (sPlayerbotAIConfig.dungeonReviveHoldYd > 0.0f && ai->ReturnHeld())
         return "run_return_hold";
