@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <cstring>
 #include <iomanip>
+#include <string_view>
 #include <utility>
 
 #include "Engine.h"
@@ -13,6 +14,9 @@
 // #include "playerbot/PerformanceMonitor.h" // E2E green
 #include "playerbot/BotActionLog.h"
 #include "host/TbPerfGuard.h"
+#include "host/run/TbRunHooks.h"
+#include "host/run/TbRunPlan.h"
+#include "playerbot/strategy/values/DpsTargetValue.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "../../../runtime/ObservabilityEmitter.h"
 #include "../../../runtime/WhyTrace.h"
@@ -41,6 +45,19 @@ namespace
             event.getSource() == "tb run order");
         event.SetPlayerOrder(ordered);
         return ordered;
+    }
+
+    void NoteSlowRunnerVeto(PlayerbotAI* ai, ai::Action* action, std::string_view rule, Event& event)
+    {
+        if (action->getName() != "slow runner" || !TortoiseBots::run::BotInLiveRun(ai->GetBot()))
+            return;
+        ObjectGuid target = event.getSource() == "runner to slow" ? event.getObject() : ObjectGuid();
+        if (target.IsEmpty())
+            if (Unit* const runner = ai::RunnerGuardSlowTarget(ai, ai->GetBot()))
+                target = runner->GetGUID();
+        if (!target.IsEmpty())
+            TortoiseBots::run::NoteRunnerGuard(ai->GetBot(), target, TortoiseBots::RunnerWatch::RunnerNote::SlowRefused,
+                0, "veto: " + std::string(rule));
     }
 
     bool SpellActionOnCooldown(Player* bot, ai::Action* action)
@@ -399,6 +416,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     // past every multiplier: a vetoed "reach melee" still ran as the prerequisite of
     // "melee", "shield bash" and "thunder clap". A veto holds for the whole tick.
     std::vector<Action*> vetoedActions;
+    std::string slowRunnerVeto;
 
     int iterations = 0;
     int iterationsPerTick = queue.Size() * (minimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
@@ -524,10 +542,15 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     isUseful = action->isUseful();
 // E2E green: pmo stub
                 }
+                else
+                    NoteSlowRunnerVeto(ai, action, "stunned", event);
                 action->SetPlayerOrder(false);
                 // The bot's own area channel runs on: its harmful spells wait (Action::HoldsForOwnAreaChannel).
                 if (isUseful && action->HoldsForOwnAreaChannel(event.IsPlayerOrder()))
+                {
+                    NoteSlowRunnerVeto(ai, action, "own area channel", event);
                     isUseful = false;
+                }
 
                 if (isUseful)
                 {
@@ -535,6 +558,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     {
                         relevance = 0.0f;
                         action->setRelevance(relevance);
+                        if (!slowRunnerVeto.empty())
+                            NoteSlowRunnerVeto(ai, action, slowRunnerVeto, event);
                         LogAction("A:%s - vetoed earlier this tick", action->getName().c_str());
                         NoteOutcome(action, 'V');
                     }
@@ -557,6 +582,11 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                             if (!relevance)
                             {
                                 LogAction("Multiplier %s made action %s useless", multiplier->getName().c_str(), action->getName().c_str());
+                                if (action->getName() == "slow runner")
+                                {
+                                    slowRunnerVeto = multiplier->getName();
+                                    NoteSlowRunnerVeto(ai, action, multiplier->getName(), event);
+                                }
                                 vetoedActions.push_back(action);
                                 break;
                             }
@@ -570,6 +600,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     // expiry without queue churn.
                     if (IsFailureBackedOff(action, event))
                     {
+                        if (relevance)
+                            NoteSlowRunnerVeto(ai, action, "failure backoff", event);
                         LogAction("A:%s - BACKOFF src=%s base=%.3f eff=%.3f", action->getName().c_str(), event.getSource().c_str(), oldRelevance, relevance);
                         NoteOutcome(action, 'V');
                         actionExecutionListeners.Outcome(action, ActionOutcome::Backoff, event, oldRelevance, relevance);
@@ -978,7 +1010,10 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             bool isUseful = action->isUseful();
             action->SetPlayerOrder(false);
             if (isUseful && action->HoldsForOwnAreaChannel(ordered))
+            {
+                NoteSlowRunnerVeto(ai, action, "own area channel", event);
                 isUseful = false;
+            }
 // E2E green: pmo stub
 
             if (isUseful)
@@ -1392,7 +1427,10 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
             actionExecuted = action->Execute(event);
         }
         else
+        {
+            NoteSlowRunnerVeto(ai, action, "action listener permission", event);
             actionExecuted = true;
+        }
         if (actionExecuted)
         {
             if (action->ConsumesTurn())
@@ -1403,6 +1441,8 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
             }
         }
     }
+    else
+        NoteSlowRunnerVeto(ai, action, "action listener before execution", event);
 
     if (sPlayerbotAIConfig.CanLogAction(ai, action->getName(), true, lastActionName))
     {

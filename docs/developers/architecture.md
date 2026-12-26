@@ -160,6 +160,7 @@ can repeat after recovery. A fallen companion gets one notice per death and the 
 ## Related boundaries
 
 The runner guard shares targeting, movement and pet rules across active dungeon runs and eligible player-led dungeon parties. Each scope has its own setting, and both use the same cached pack read.
+The run tick matches early casts to the runner's active effects at first sight of flight and summarizes refusals.
 
 Player-facing boundaries, gameplay quirks and project non-goals are catalogued in [Known Limitations & Quirks](../play/known-limitations.md).
 

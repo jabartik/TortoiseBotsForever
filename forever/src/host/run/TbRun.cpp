@@ -95,6 +95,7 @@
 #include "host/TbGuidKey.h"
 #include "Pet.h"
 #include "Player.h"
+#include "SpellAuraEffects.h"
 #include "WorldSession.h"
 
 #include "TbBotMgr.h"
@@ -125,6 +126,7 @@
 #include <set>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace TortoiseBots
@@ -253,7 +255,9 @@ struct PendingRunnerGuardNote
 {
     ObjectGuid target;
     RunnerWatch::Id member;
-    bool slowed;
+    RunnerWatch::RunnerNote kind;
+    uint32 spell;
+    std::string reason;
 };
 
 std::map<uint32, std::vector<PendingRunnerGuardNote>>& PendingRunnerGuardNotes()
@@ -1643,11 +1647,15 @@ void NoteWithUnit(RunRec& rec, uint32 nowMs, char const* kind, int32 step, int32
 
 void TickRunnerWatch(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* facts)
 {
-    auto const notes = TakeRunnerGuardNotes(rec.runId);
+    auto notes = TakeRunnerGuardNotes(rec.runId);
     std::vector<RunnerWatch::Enemy> engaged;
     RunnerWatch::Deaths deaths;
     if (facts)
     {
+        std::unordered_set<ObjectGuid> earlyTargets;
+        for (auto const& note : notes)
+            if (note.kind == RunnerWatch::RunnerNote::EarlySlow)
+                earlyTargets.insert(note.target);
         for (DungeonRun::UnitFact const& unit : facts->engagedUnits)
         {
             if (!unit.guid || !unit.entry || !unit.hostile)
@@ -1656,18 +1664,36 @@ void TickRunnerWatch(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* facts)
             engaged.push_back({unit.guid, unit.entry, hp, {unit.x, unit.y, unit.z}, unit.fleeing});
         }
 
+        if (!rec.runnerWatch.earlySlows.empty() || !earlyTargets.empty())
+        {
+            Player* const leader = ObjectAccessor::FindPlayer(rec.leader);
+            for (auto& enemy : engaged)
+            {
+                if (!leader || !enemy.fleeing || enemy.healthPct >= 30 || rec.runnerWatch.runners.count(enemy.id))
+                    continue;
+                ObjectGuid guid;
+                if (!ResolveHandle(rec.leader, enemy.id, guid) ||
+                    (!rec.runnerWatch.earlySlows.count(enemy.id) && !earlyTargets.count(guid)))
+                    continue;
+                if (Unit* const unit = ObjectAccessor::GetUnit(*leader, guid))
+                    for (AuraType type : {SPELL_AURA_MOD_DECREASE_SPEED, SPELL_AURA_MOD_ROOT, SPELL_AURA_MOD_STUN})
+                        for (AuraEffect const* effect : unit->GetAuraEffectsByType(type))
+                            enemy.activeSlows.emplace(GuidKeyCompat(effect->GetCasterGUID()), effect->GetId());
+            }
+        }
+
         // Engaged units only list living enemies. A missing unit needs the run's existing corpse proof.
         auto const readDeaths = [&](std::vector<DungeonRun::OwnUnitFact> const& units)
         {
             for (auto const& unit : units)
-                if (unit.state == DungeonRun::OwnUnitState::Dead && rec.runnerWatch.count(unit.guid))
+                if (unit.state == DungeonRun::OwnUnitState::Dead && rec.runnerWatch.runners.count(unit.guid))
                     deaths.emplace(unit.guid, RunnerWatch::Point{unit.x, unit.y, unit.z});
         };
         if (facts->ownFightRead)
             readDeaths(facts->ownFightUnits);
         if (facts->stepFightRead)
             readDeaths(facts->stepFightUnits);
-        if (rec.runnerWatch.count(facts->bossCorpseGuid))
+        if (rec.runnerWatch.runners.count(facts->bossCorpseGuid))
             deaths.emplace(facts->bossCorpseGuid,
                 RunnerWatch::Point{facts->bossCorpseX, facts->bossCorpseY, facts->bossCorpseZ});
     }
@@ -1683,18 +1709,28 @@ void TickRunnerWatch(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* facts)
             if (ResolveHandle(rec.leader, id, guid))
                 handles.emplace(guid, id);
         };
-        for (auto const& runner : rec.runnerWatch)
+        for (auto const& runner : rec.runnerWatch.runners)
             resolve(runner.first);
         for (auto const& enemy : engaged)
-            if (enemy.fleeing && !rec.runnerWatch.count(enemy.id))
+            if (!rec.runnerWatch.runners.count(enemy.id))
                 resolve(enemy.id);
-        for (auto const& note : notes)
+        std::vector<PendingRunnerGuardNote> unread;
+        for (auto& note : notes)
+        {
             if (auto const handle = handles.find(note.target); handle != handles.end())
-                actions.push_back({handle->second, note.member, note.slowed});
+                actions.push_back({handle->second, note.member, note.kind, note.spell, std::move(note.reason)});
+            else if (!facts && note.kind == RunnerWatch::RunnerNote::EarlySlow)
+                unread.push_back(std::move(note));
+        }
+        if (!unread.empty())
+        {
+            std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+            PendingRunnerGuardNotes()[rec.runId] = std::move(unread);
+        }
     }
 
     for (auto const& report : RunnerWatch::Tick(rec.runnerWatch, nowMs, engaged, deaths,
-             DungeonRun::Tuning().runnerGuard, actions))
+             DungeonRun::Tuning().runnerGuard, actions, facts != nullptr))
         NoteWithUnit(rec, nowMs, "runner", int32(rec.run.step), int32(report.entry), RunnerWatch::EventText(report));
 }
 
@@ -7450,7 +7486,7 @@ void NoteDoorWait(Player* member, std::uint32_t door, std::uint32_t waitedMs, ch
     NoteGateWait(member, FollowDoorWait::EventText(member->GetName(), door, waitedMs, why));
 }
 
-void NoteRunnerGuard(Player* member, ObjectGuid target, bool slowed)
+void NoteRunnerGuard(Player* member, ObjectGuid target, RunnerWatch::RunnerNote kind, uint32 spell, std::string reason)
 {
     RunRec const* rec = RunOfBot(member);
     if (!rec || target.IsEmpty())
@@ -7461,7 +7497,7 @@ void NoteRunnerGuard(Player* member, ObjectGuid target, bool slowed)
     std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
     auto& notes = PendingRunnerGuardNotes()[rec->runId];
     if (notes.size() < 512)
-        notes.push_back({target, GuidKeyCompat(guid), slowed});
+        notes.push_back({target, GuidKeyCompat(guid), kind, spell, std::move(reason)});
 }
 
 void NoteGateWait(Player* member, std::string text)

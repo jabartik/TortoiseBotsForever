@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "ObjectGuid.h"
+#include "runtime/RunnerWatchPolicy.h"
 #include "ai/playerbot/FollowTrailPolicy.h"
 #include "ai/playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "ai/playerbot/policy/combat/FightTetherPolicy.h"
@@ -47,7 +48,8 @@ bool FightAnchorOfMember(Player* member, float& x, float& y, float& z);
 
 // TortoiseBots.Run.RunnerGuard: the key is on and `member` is in a running dungeon run (bot-led or player-led).
 bool RunnerGuardOfMember(Player* member);
-void NoteRunnerGuard(Player* member, ObjectGuid target, bool slowed);
+void NoteRunnerGuard(Player* member, ObjectGuid target, RunnerWatch::RunnerNote kind,
+    std::uint32_t spell = 0, std::string reason = {});
 
 // TortoiseBots.Run.PlayerTankGuide: what the bots' hold on an enemy reads (TbRunGuidePure.h MayHarm). GuidePlayerOf: the player
 // of `bot`'s guide run while he is alive and within reach, else null (nothing is held).

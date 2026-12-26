@@ -1825,9 +1825,19 @@ Value<Unit*>* InterruptEnemyHealerTrigger::GetTargetValue()
     return context->GetValue<Unit*>("enemy healer target", spell);
 }
 
+Event RunnerToSlowTrigger::Check()
+{
+    Event event = Trigger::Check();
+    if (!event || slowTarget.IsEmpty() || IsExternalEvent())
+        return event;
+    return Event(getName(), slowTarget);
+}
+
 bool RunnerToSlowTrigger::IsActive()
 {
-    return RunnerGuardSlowTarget(ai, bot) != nullptr;
+    Unit* const target = RunnerGuardSlowTarget(ai, bot);
+    slowTarget = target ? target->GetGUID() : ObjectGuid();
+    return target != nullptr;
 }
 
 Value<Unit*>* SnareTargetTrigger::GetTargetValue()

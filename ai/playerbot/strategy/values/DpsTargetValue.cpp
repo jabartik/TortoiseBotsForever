@@ -30,6 +30,7 @@
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "host/TbGuidKey.h"
 #include "host/TbIgnore.h"
+#include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"
 #include "playerbot/BossPlanTarget.h"
 #include "runtime/BossPlanQuery.h"
@@ -719,6 +720,7 @@ namespace
     // dropped for a fresh mob. Reads the cached attackers list only.
     Unit* FinishRunnerTarget(PlayerbotAI* ai, Player* bot, Unit* current, GeneralDpsStrategy& ccProbe)
     {
+        using TortoiseBots::RunnerWatch::RunnerNote;
         ai::RunnerChaser chaser;
         chaser.healer = PlayerbotAI::IsHeal(bot);
         if (chaser.healer)
@@ -736,6 +738,7 @@ namespace
 
         auto const scope = bot != ai->GetMaster() ? RunnerGuardScopeOf(ai, bot) : ai::RunnerGuardScope::Off;
         bool const guard = scope != ai::RunnerGuardScope::Off;
+        bool const noteRefusals = guard && TortoiseBots::run::BotInLiveRun(bot);
         FightShape const shape = guard ? ReadFightShape(ai) : FightShape();
         Unit* const ccTarget = ai->GetAiObjectContext()->GetValue<Unit*>("cc target")->Get();
         Unit* best = nullptr;
@@ -745,11 +748,23 @@ namespace
             Unit* unit = ai->GetUnit(guid);
             if (!unit || unit->IsPlayer() || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId())
                 continue;
+            auto const refuse = [&](char const* reason)
+            {
+                if (noteRefusals && unit->GetHealthPct() < ai::kRunnerFinishHealthPct &&
+                    AttackersValue::IsRunningMob(unit))
+                    TortoiseBots::run::NoteRunnerGuard(bot, guid, RunnerNote::FinishRefused, 0, reason);
+            };
             if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, unit))
+            {
+                refuse("veto: crowd control");
                 continue;
+            }
             // `.tb ignore`: a listed mob is never chased down, even running - unless it is attacking the party (it attacks -> the bots defend).
             if (TortoiseBots::i13::IsIgnored(bot, guid) && !PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
+            {
+                refuse("veto: ignored enemy");
                 continue;
+            }
             ai::RunnerFacts facts;
             facts.alive = unit->IsAlive();
             facts.inPartyFight = true;
@@ -771,7 +786,10 @@ namespace
             bool const canFlee = guard && !facts.running && facts.healthPct < ai::kRunnerFinishHealthPct &&
                 TortoiseBots::run::UnitCanFlee(unit);
             if (!ai::GuardedRunner(facts, canFlee))
+            {
+                refuse("no target");
                 continue;
+            }
             // A live unpulled pack by its way: no chase (the run's own flee guard, the same rule and the same read).
             if (runBound || guard)
                 facts.besidePack = RunPackBlocksRunner(ai, bot, unit, scope);
@@ -787,15 +805,37 @@ namespace
                 scene.othersToKeep = shape.toKeep > 0;
                 scene.wakesPack = !scene.inReach && KillWakesPack(ai, bot, unit);
                 if (!ai::ShouldFinishGuardedRunner(facts, chaser, canFlee, scene))
+                {
+                    if (chaser.tank && scene.othersToKeep)
+                        refuse("veto: tank holds other enemies");
+                    else if (facts.letGo)
+                        refuse("veto: ledge");
+                    else if (scene.healerHit)
+                        refuse("veto: protect healer");
+                    else if (scene.wakesPack || (facts.running && scene.besidePack))
+                        refuse("veto: nearby pack");
+                    else if (facts.chaseVetoed)
+                        refuse("veto: chase safety");
+                    else if (facts.anchorDistance > ai::kRunnerFightLeashYd)
+                        refuse("veto: fight leash");
+                    else
+                        refuse("out of range");
                     continue;
+                }
             }
             else if (!ai::ShouldFinishRunner(facts, chaser))
                 continue;
             if (IsWastedDpsTarget(ai, unit) || HeldDpsTarget(ai, bot, unit) ||
                 AttackersValue::IsKeepoutSetAside(unit, bot))
+            {
+                refuse("veto: damage target safety");
                 continue;
+            }
             if (chaser.ranged && !bot->IsWithinLOSInMap(unit))
+            {
+                refuse("not in sight");
                 continue;
+            }
             if (!best || ai::RunnerBetter(facts, unit == current, bestFacts, best == current))
             {
                 best = unit;
@@ -837,7 +877,7 @@ bool ai::RunnerGuardStopsWalk(PlayerbotAI* ai, Player* bot, Unit* target)
         target->GetHealthPct() < ai::kRunnerFinishHealthPct && ReadFightShape(ai).toKeep;
     bool const stopped = tankHolds || RunPackBlocksRunner(ai, bot, target, scope);
     if (stopped)
-        TortoiseBots::run::NoteRunnerGuard(bot, target->GetGUID(), false);
+        TortoiseBots::run::NoteRunnerGuard(bot, target->GetGUID(), TortoiseBots::RunnerWatch::RunnerNote::HeldBack);
     return stopped;
 }
 

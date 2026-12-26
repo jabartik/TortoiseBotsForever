@@ -9,7 +9,9 @@
 #include "playerbot/PlayerbotFactory.h"
 #include "host/TbPetHelpers.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
+#include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/policy/combat/RunnerGuardPolicy.h"
+#include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"   // fu-pet-stays-at-stand-1215: the member's stand-pull leash read
 #include "playerbot/LedgeHoldGlue.h" // #1265 ledge hold v3: the pet is not sent past the ledge line nor recalled off the bridge
 #include <algorithm>
@@ -887,20 +889,70 @@ bool PetAttackAction::isUseful()
 
 bool SlowRunnerAction::Execute(Event& event)
 {
+    using TortoiseBots::RunnerWatch::RunnerNote;
     Unit* const target = ai::RunnerGuardSlowTarget(ai, bot);
+    bool const observe = TortoiseBots::run::BotInLiveRun(bot);
     if (!target)
+    {
+        if (observe && event.getSource() == "runner to slow")
+        {
+            ObjectGuid const guid = event.getObject();
+            char const* reason = "no target";
+            if (Unit* const runner = ai->GetUnit(guid); runner && runner->IsAlive() && bot->IsInMap(runner))
+            {
+                if (bot->GetDistance(runner) > ai->GetRange("spell"))
+                    reason = "out of range";
+                else if (!bot->IsWithinLOSInMap(runner))
+                    reason = "not in sight";
+            }
+            TortoiseBots::run::NoteRunnerGuard(bot, guid, RunnerNote::SlowRefused, 0, reason);
+        }
         return false;
+    }
     ObjectGuid const guid = target->GetGUID();
+    auto const castNote = observe && !AttackersValue::IsRunningMob(target) ? RunnerNote::EarlySlow : RunnerNote::Slowed;
+    uint32 castSpell = 0;
+    char const* refusal = nullptr;
     bool const slowed = ai::PickRunnerSlow([&](char const* spell)
     {
+        uint32 const spellId = observe ? ai->PayableRank(AI_VALUE2(uint32, "spell id", spell)) : 0;
+        bool const learned = spellId && ai->HasSpell(spellId);
         // Frost Nova goes out around the bot: only with the runner in it and no sheep or idle pack.
-        if (std::strcmp(spell, "frost nova") == 0 &&
-            (bot->GetDistance(target) > ai::kRunnerNovaRadiusYd || !ai::RunnerGuardNovaSafe(ai, bot)))
+        bool const nova = std::strcmp(spell, "frost nova") == 0;
+        bool const beyondNova = nova && bot->GetDistance(target) > ai::kRunnerNovaRadiusYd;
+        if (nova && (beyondNova || !ai::RunnerGuardNovaSafe(ai, bot)))
+        {
+            if (learned && !refusal)
+                refusal = beyondNova ? "out of range" : "unsafe nova";
             return false;
-        return ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target);
+        }
+        if (ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target))
+        {
+            castSpell = spellId;
+            return true;
+        }
+        if (learned && !refusal)
+        {
+            auto const failed = ai->GetLastCastCheckFail();
+            if (failed == SPELL_FAILED_OUT_OF_RANGE)
+                refusal = "out of range";
+            else if (failed == SPELL_FAILED_LINE_OF_SIGHT)
+                refusal = "not in sight";
+            else if (!sServerFacade.IsSpellReady(bot, spellId) || failed == SPELL_FAILED_NOT_READY)
+                refusal = "cooldown";
+            else
+                refusal = "veto: spell cast check";
+        }
+        return false;
     }) != nullptr;
-    if (slowed)
-        TortoiseBots::run::NoteRunnerGuard(bot, guid, true);
+    if (observe)
+    {
+        if (slowed)
+            TortoiseBots::run::NoteRunnerGuard(bot, guid, castNote, castSpell);
+        else
+            TortoiseBots::run::NoteRunnerGuard(bot, guid, RunnerNote::SlowRefused, 0,
+                refusal ? refusal : "no spell learned");
+    }
     return slowed;
 }
 

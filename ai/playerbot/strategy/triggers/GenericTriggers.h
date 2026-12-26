@@ -636,7 +636,11 @@ namespace ai
     {
     public:
         RunnerToSlowTrigger(PlayerbotAI* ai) : Trigger(ai, "runner to slow") {}
-        virtual bool IsActive() override;
+        Event Check() override;
+        bool IsActive() override;
+
+    private:
+        ObjectGuid slowTarget;
     };
     // A roaming elite the bot must not fight is coming close (out of combat).
     class DangerousEliteNearTrigger : public Trigger

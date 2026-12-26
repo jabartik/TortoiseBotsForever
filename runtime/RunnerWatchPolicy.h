@@ -9,11 +9,15 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots::RunnerWatch
 {
 using Id = std::uint64_t;
+using SlowAura = std::pair<Id, std::uint32_t>;
+
+enum class RunnerNote { Slowed, EarlySlow, HeldBack, SlowRefused, FinishRefused };
 
 struct Point
 {
@@ -27,6 +31,7 @@ struct Enemy
     double healthPct;
     Point pos;
     bool fleeing;
+    std::set<SlowAura> activeSlows = {};
 };
 
 using Deaths = std::map<Id, Point>;
@@ -35,7 +40,9 @@ struct Action
 {
     Id target;
     Id member;
-    bool slowed;
+    RunnerNote kind;
+    std::uint32_t spell = 0;
+    std::string reason = {};
 };
 
 enum class End { Dead, Back, Fetched, Lost };
@@ -51,6 +58,9 @@ struct Report
     bool guardOn = false;
     std::size_t slowed = 0;
     std::size_t heldBack = 0;
+    std::size_t slowRefused = 0;
+    std::size_t finishRefused = 0;
+    std::string mainRefusal;
 };
 
 struct TrackedRunner
@@ -64,9 +74,14 @@ struct TrackedRunner
     bool reported = false;
     std::set<Id> seenEnemies;
     std::set<Id> heldMembers;
+    std::map<std::string, std::size_t> refusals;
 };
 
-using Watch = std::map<Id, TrackedRunner>;
+struct Watch
+{
+    std::map<Id, TrackedRunner> runners;
+    std::map<Id, std::set<SlowAura>> earlySlows;
+};
 
 inline float Distance(Point a, Point b)
 {
@@ -74,13 +89,18 @@ inline float Distance(Point a, Point b)
 }
 
 inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<Enemy> const& engaged,
-    Deaths const& deaths, bool guardOn, std::vector<Action> const& actions)
+    Deaths const& deaths, bool guardOn, std::vector<Action> const& actions, bool readFight = true)
 {
+    std::map<Id, Enemy const*> started;
     for (Enemy const& enemy : engaged)
     {
-        if (!enemy.fleeing || enemy.healthPct >= 30 || watch.count(enemy.id))
+        if (!enemy.fleeing || enemy.healthPct >= 30 || watch.runners.count(enemy.id))
             continue;
-        TrackedRunner& runner = watch[enemy.id];
+        TrackedRunner& runner = watch.runners[enemy.id];
+        started.emplace(enemy.id, &enemy);
+        if (auto early = watch.earlySlows.extract(enemy.id); !early.empty())
+            for (SlowAura const& slow : early.mapped())
+                runner.report.slowed += enemy.activeSlows.count(slow);
         runner.report.entry = enemy.entry;
         runner.report.healthPct = enemy.healthPct;
         runner.report.guardOn = guardOn;
@@ -91,18 +111,53 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
     }
     for (Action const& action : actions)
     {
-        auto const it = watch.find(action.target);
-        if (it == watch.end() || it->second.reported)
+        auto const it = watch.runners.find(action.target);
+        if (it == watch.runners.end())
+        {
+            if (action.kind == RunnerNote::EarlySlow && action.spell)
+                watch.earlySlows[action.target].emplace(action.member, action.spell);
+            continue;
+        }
+        if (it->second.reported)
             continue;
         TrackedRunner& runner = it->second;
-        if (action.slowed)
-            ++runner.report.slowed;
-        else if (runner.heldMembers.insert(action.member).second)
-            ++runner.report.heldBack;
+        switch (action.kind)
+        {
+            case RunnerNote::Slowed: ++runner.report.slowed; break;
+            case RunnerNote::EarlySlow:
+                if (auto const start = started.find(action.target); start != started.end())
+                {
+                    SlowAura const slow{action.member, action.spell};
+                    if (start->second->activeSlows.count(slow))
+                        ++runner.report.slowed;
+                }
+                else
+                    ++runner.report.slowed;
+                break;
+            case RunnerNote::HeldBack:
+                if (runner.heldMembers.insert(action.member).second)
+                    ++runner.report.heldBack;
+                break;
+            case RunnerNote::SlowRefused:
+            case RunnerNote::FinishRefused:
+                if (action.kind == RunnerNote::SlowRefused)
+                    ++runner.report.slowRefused;
+                else
+                    ++runner.report.finishRefused;
+                ++runner.refusals[action.reason];
+                break;
+        }
+    }
+    for (auto it = watch.earlySlows.begin(); it != watch.earlySlows.end();)
+    {
+        Id const id = it->first;
+        bool const left = readFight && std::none_of(engaged.begin(), engaged.end(),
+            [id](Enemy const& enemy) { return enemy.id == id; });
+        it = left || deaths.count(id) ? watch.earlySlows.erase(it) : std::next(it);
     }
 
     std::vector<Report> reports;
-    for (auto it = watch.begin(); it != watch.end();)
+    for (auto it = watch.runners.begin(); it != watch.runners.end();)
     {
         Id const id = it->first;
         TrackedRunner& runner = it->second;
@@ -118,7 +173,7 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
         if (runner.reported)
         {
             // A fetched pack ends the report while the same flight can still be going on.
-            it = dead || lost || (seen && !fleeing) ? watch.erase(it) : std::next(it);
+            it = dead || lost || (seen && !fleeing) ? watch.runners.erase(it) : std::next(it);
             continue;
         }
 
@@ -157,6 +212,13 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
         report.elapsedMs = elapsed;
         report.fetched = fetched;
         report.end = fetched ? End::Fetched : dead ? End::Dead : back ? End::Back : End::Lost;
+        std::size_t most = 0;
+        for (auto const& [reason, count] : runner.refusals)
+            if (count > most)
+            {
+                most = count;
+                report.mainRefusal = reason;
+            }
         reports.push_back(report);
         if (fetched && !dead && fleeing)
         {
@@ -164,7 +226,7 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
             ++it;
         }
         else
-            it = watch.erase(it);
+            it = watch.runners.erase(it);
     }
     return reports;
 }
@@ -182,6 +244,9 @@ inline std::string EventText(Report const& report)
     return "runner " + std::to_string(report.entry) + " at " + std::to_string(static_cast<unsigned>(report.healthPct)) +
         " %, ran " + std::to_string(std::lround(report.distance)) + " yd, " + std::to_string(report.elapsedMs / 1000) +
         " s, " + outcome + "; guard " + (report.guardOn ? "on" : "off") + ": slowed " + std::to_string(report.slowed) +
-        ", held back " + std::to_string(report.heldBack);
+        ", held back " + std::to_string(report.heldBack) +
+        ", refused slows " + std::to_string(report.slowRefused) +
+        ", refused finishes " + std::to_string(report.finishRefused) +
+        (report.mainRefusal.empty() ? "" : ", main refusal: " + report.mainRefusal);
 }
 }
