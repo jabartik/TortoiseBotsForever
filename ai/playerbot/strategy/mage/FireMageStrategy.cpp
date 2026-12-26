@@ -181,6 +181,10 @@ void FireMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("flamestrike", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "tank ranged aoe::blizzard",
+        NextAction::array(0, new NextAction("blizzard", ACTION_HIGH), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "fire spells locked",
         NextAction::array(0, new NextAction("blizzard", ACTION_HIGH), NULL)));
 }

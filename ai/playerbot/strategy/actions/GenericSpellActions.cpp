@@ -31,11 +31,13 @@
 #include "GenericActions.h"
 #include "UseItemAction.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "playerbot/strategy/values/AoeValues.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/policy/combat/AreaChannelKeepPolicy.h"
+#include "playerbot/policy/combat/AreaCheckHoldPolicy.h"
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
@@ -57,6 +59,20 @@ using namespace TortoiseBots::MissingReagent;
 
 namespace
 {
+char const* AreaCastFailure(SpellCastResult result)
+{
+    switch (result)
+    {
+        case SPELL_FAILED_NO_POWER: return "mana";
+        case SPELL_FAILED_MOVING: return "moving";
+        case SPELL_FAILED_OUT_OF_RANGE: return "reach";
+        case SPELL_FAILED_LINE_OF_SIGHT: return "sight";
+        case SPELL_FAILED_SPELL_IN_PROGRESS: return "casting";
+        case SPELL_FAILED_NOT_READY: return "cooldown";
+        default: return "cast";
+    }
+}
+
 // Where an area that does not stand at the cast's destination is centred: the caster, except Fire Nova, which goes off at
 // the standing fire totem, wherever the shaman has walked to since.
 WorldObject* OwnAreaCentre(Player* bot, SpellInfo const* info)
@@ -359,7 +375,16 @@ bool CastSpellAction::Execute(Event& event)
 
     bool executed = false;
     uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-    if (spellName == "conjure food" || spellName == "conjure water")
+    if (!event.IsPlayerOrder() && HasTankAreaPoint())
+    {
+        auto const& point = tankAreaPack.point;
+        executed = ai->CastSpell(spellId, point.x, point.y, point.z, nullptr, false, &spellDuration);
+        if (executed)
+            ai->GetAiObjectContext()->GetValue<time_t>("last spell cast time", spellName)->Set(time(0));
+        else
+            NoteAreaRefusal(ai, spellName, AreaCastFailure(ai->GetLastCastCheckFail()));
+    }
+    else if (spellName == "conjure food" || spellName == "conjure water")
     {
         // The rank is picked by what one cast makes for this bot's level, not by the highest id: the newest rank
         // makes 2 items on the level it is learned (ConjureYieldPolicy.h).
@@ -483,6 +508,20 @@ bool CastSpellAction::isPossible()
 {
     if (!RefreshSchoolSwitch())
         return false;
+    if (HasTankAreaPoint())
+    {
+        bool const casting = bot->IsNonMeleeSpellCast(false, false, true);
+        if (AreaCheckHeld(casting, ai->SpellGlobalCooldownRemainingMs()))
+            return RefuseArea(casting ? "casting" : "cooldown");
+        auto const& point = tankAreaPack.point;
+        SpellCastResult result = SPELL_CAST_OK;
+        if (ai->CanCastSpell(spellId, point.x, point.y, point.z, 0, true, nullptr, false, false, false, &result) &&
+            result != SPELL_FAILED_MOVING)
+            return true;
+        ai->NoteCastCheckFail(result);
+        NoteAreaRefusal(ai, spellName, AreaCastFailure(result));
+        return false;
+    }
     if (spellName == "mount")
     {
         if (!bot->IsMounted() && !bot->IsInCombat())
@@ -529,6 +568,7 @@ bool CastSpellAction::isPossible()
 
     if(!canReach)
     {
+        NoteAreaRefusal(ai, spellName, "reach");
         botdiag::BotActionLog::Write(ai, "CAST_REFUSED", "spell=%s reason=out-of-reach", spellName.c_str());
         ai->GetHealerDiagnostics().CheckFailed(ai, spellTarget, spellId, SPELL_FAILED_OUT_OF_RANGE);
         ai->NoteCastCheckFail(SPELL_FAILED_OUT_OF_RANGE);
@@ -559,6 +599,7 @@ bool CastSpellAction::isPossible()
     }
     if (!castable)
     {
+        NoteAreaRefusal(ai, spellName, AreaCastFailure(result));
         // NOT_READY (GCD / cast in flight) is every tick's normal answer
         // between casts; logging it would bury the real refusals.
         ai->GetHealerDiagnostics().CheckFailed(ai, spellTarget, spellId, result);
@@ -571,8 +612,16 @@ bool CastSpellAction::isPossible()
     return true;
 }
 
+bool CastSpellAction::RefuseArea(char const* reason) const
+{
+    if (!playerOrder)
+        NoteAreaRefusal(ai, spellName, reason);
+    return false;
+}
+
 bool CastSpellAction::isUseful()
 {
+    tankAreaPack = {};
     if (!RefreshSchoolSwitch())
         return false;
     if (FankrissBlocksAoe(ai, spellId))
@@ -607,6 +656,16 @@ bool CastSpellAction::isUseful()
 
     if(!AI_VALUE2(bool, "spell cast useful", spellName))
         return false;
+
+    if (!playerOrder && IsTankAreaSpell(spellName))
+    {
+        tankAreaPack = TankAreaPack(ai, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE));
+        if (tankAreaPack.refusal != AreaPackRefusal::Legacy)
+        {
+            NoteAreaRefusal(ai, spellName, tankAreaPack.refusal);
+            return HasTankAreaPoint();
+        }
+    }
 
     Unit* spellTarget = GetTarget();
     if (!spellTarget)
@@ -663,14 +722,20 @@ bool CastSpellAction::isUseful()
     // a sheeped/sapped mob, the caster's own CC mark (it sheeps that mob
     // next) or a held CC mark (being or about to be sheeped) is not cast.
     if (BreaksCcInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget))
+    {
+        NoteAreaRefusal(ai, spellName, "control");
         return false;
+    }
 
     // Never pull a pack nobody wanted: an enemy-area spell whose blast would reach an idle hostile or neutral creature the
     // group is not fighting is not cast (AreaSpellSafetyPolicy.h).
     // A player's order is carried out.
     if (!playerOrder && ai::AreaSafetyVetoes(playerOrder,
             UninvolvedEnemyInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget)))
+    {
+        NoteAreaRefusal(ai, spellName, "idle");
         return false;
+    }
 
     return true;
 }
@@ -720,6 +785,8 @@ bool CastSpellAction::HoldsForOwnAreaChannel(bool ordered)
 
 NextAction** CastSpellAction::getPrerequisites()
 {
+    if (HasTankAreaPoint())
+        return Action::getPrerequisites();
     // Set the reach action as the cast spell prerequisite when needed
     const std::string reachAction = GetReachActionName();
     if (!reachAction.empty())

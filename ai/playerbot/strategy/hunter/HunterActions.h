@@ -182,7 +182,12 @@ public:
     END_SPELL_ACTION()
 
     BEGIN_RANGED_SPELL_ACTION(CastVolleyAction, "volley")
-        virtual bool isUseful() override { return HunterHasRangedAmmo(ai) && CastSpellAction::isUseful(); }
+        virtual bool isUseful() override
+        {
+            if (!HunterHasRangedAmmo(ai))
+                return RefuseArea("ammo");
+            return CastSpellAction::isUseful();
+        }
         // Hits every mob in the area, loose adds included: the party threat back-off
         // checks it against the "aoe" threat (mod-playerbots types it Aoe too).
         virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_AOE; }

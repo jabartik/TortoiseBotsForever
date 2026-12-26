@@ -114,10 +114,10 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
             self.assertIn("!playerOrder && CcGuard(ai).UninvolvedEnemyInSwingReach()", (AI / "strategy" / path).read_text())
 
     def test_a_players_order_skips_the_fight_clock_of_blizzard(self):
-        # The bot's own Blizzard waits ten seconds into a fight; `do blizzard` outside one or right at its start does not.
+        # The order and a safe tank-held pack can pass the old opener wait.
         useful = body((AI / "strategy/mage/MageActions.h").read_text(), "class CastBlizzardAction", "\n\t};")
-        self.assertRegex(useful, r"CastSpellAction::isUseful\(\) &&\s*\(playerOrder \|\|",
-                         "a player's direct order is still held by the fight clock")
+        self.assertIn("if (!CastSpellAction::isUseful())", useful)
+        self.assertIn("if (playerOrder || HasTankAreaPoint() || ai->MageAreaOpenerOver())", useful)
 
     def test_a_players_channel_outlives_the_target_count_at_its_start(self):
         # An ordered Volley or Blizzard on an idle pack has pulled nothing yet: the count of targets does not stop it.

@@ -495,6 +495,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- Mages, hunters and warlocks use area damage before filler when the tank holds three enemies in the blast and they can afford the cast (#1319).
+- Bots can place these blasts away from a controlled enemy when they can still hit three tank-held enemies.
+- A nearby enemy outside the fight still stops a blast that would reach it.
+- Run traces name why one of these area spells was held, at most once every two seconds per bot.
+- The change uses the existing area strategy and applies to ordinary fights with at least three enemies.
 - After a boss resets threat, bots leave it with a tank who already holds it.
 - Bots with older saved settings keep using mana potions and runes when potions are enabled.
 - Mage bots grouped with a player in a dungeon or raid skip Blink when the landing has no readable floor or is more than 5 yards above or below them. Floating, falling and swimming skip the check.

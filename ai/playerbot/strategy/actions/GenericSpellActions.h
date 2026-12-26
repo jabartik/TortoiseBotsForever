@@ -3,6 +3,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/HealerManaPolicy.h"
+#include "playerbot/policy/combat/AreaPackPolicy.h"
 #include "playerbot/policy/heal/HealDownrankPolicy.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
 #include "playerbot/strategy/values/PartyMemberWithoutAuraValue.h"
@@ -93,8 +94,11 @@ namespace ai
         // is keyed by spell name).
         const std::string& GetSpellName() const { return spellName; }
         const uint32& GetSpellID() const { return spellId; }
+        bool HasTankAreaPoint() const { return tankAreaPack.refusal == AreaPackRefusal::None; }
+        uint8 TankAreaThreat() const { return tankAreaPack.threat; }
 
     protected:
+        bool RefuseArea(char const* reason) const;
         void SetSpellName(const std::string& name, std::string spellIDContextName = "spell id", bool force = false);
         // Downrank swap: point this action at an already-chosen rank id
         // (same spell line) and refresh the cached range. The id is an
@@ -135,6 +139,7 @@ namespace ai
         // its own slot casts: the picked fallback while that can be cast now, the kit's own spell otherwise, no cast while its
         // school is immune and nothing can replace it. Every other cast action is answered "keep" without asking.
         bool RefreshSchoolSwitch();
+        AreaPackPlan tankAreaPack;
 
         bool schoolFiller = false;         // set by AsSchoolFiller on the kit's default row only
         std::string schoolMainNuke;        // the spec's main nuke name the filler asks the switch with

@@ -586,6 +586,9 @@ float ThreatMultiplier::GetValue(Action* action)
 
     if (action->GetThreatType() == ActionThreatType::ACTION_THREAT_AOE)
     {
+        auto const* cast = dynamic_cast<CastSpellAction const*>(action);
+        if (cast && cast->HasTankAreaPoint())
+            return cast->TankAreaThreat() >= 50 ? 0.0f : 1.0f;
         uint8 threat = AI_VALUE2(uint8, "threat", "aoe");
         if (threat >= 50)
             return 0.0f;

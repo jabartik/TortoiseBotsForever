@@ -471,6 +471,13 @@ uint8 ThreatValue::Calculate(Unit* target)
     return ThreatPctOf(botThreat, maxThreat, target->IsInCombat(), fleeing);
 }
 
+uint8 ThreatValue::AreaThreatFor(PlayerbotAI* ai, Unit* target)
+{
+    ThreatValue value(ai);
+    value.Qualify("aoe");
+    return value.Calculate(target);
+}
+
 bool ai::ThreatTankHasClaim(PlayerbotAI* ai, Unit* target)
 {
     Player* const bot = ai->GetBot();
