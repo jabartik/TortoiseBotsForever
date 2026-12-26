@@ -1,4 +1,4 @@
-// The one BotMgr call the pool makes: `CreateCharacter`, which in the fake prepares the core's character row and records the
+// `CreateCharacter` prepares the core's character row and records the
 // call in `fakePoolEvents`, between the pool's claim write and its `ready` write. Like the core, it does NOT touch the
 // character cache: the saves are queued, and the row reaches the characters database only when the commit lands. The pool then
 // confirms it by reading that table back, and only then publishes the cache entry.
@@ -67,6 +67,8 @@ public:
         static BotMgr manager;
         return manager;
     }
+
+    char const* CharacterCreationRefusal() const { return nullptr; }
 
     bool CreationInFlight(std::string const& name) const
     {

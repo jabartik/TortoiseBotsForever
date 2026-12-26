@@ -131,6 +131,17 @@ class VerbsWiring(unittest.TestCase):
         self.assertLess(remove, body.index("left your party"))
         self.assertLess(remove, body.index("!bot->m_InstanceValid"))
 
+    def test_uninvite_releases_the_engine_master_after_removal(self):
+        body = function_body(self.cmd_cpp, r"bool HandleUninvite\(")
+        release_call = "BotManager::Instance().ClearBotMaster(guid);"
+        self.assertIn(release_call, body)
+        release = body.index(release_call)
+        self.assertLess(body.index('Refuse(player, "uninvite", "refused", error)'), release)
+        self.assertLess(release, body.index("left your party"))
+        manager = read(HOST / "TbHostBotManager.cpp")
+        clear = function_body(manager, r"bool BotManager::ClearBotMaster\(")
+        self.assertIn("ai->SetMaster(nullptr);", clear)
+
 
 if __name__ == "__main__":
     unittest.main()

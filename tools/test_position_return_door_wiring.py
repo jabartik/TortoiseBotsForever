@@ -2,7 +2,10 @@
 """Position returns check the vertices that will be walked."""
 import unittest
 
-from test_own_step_door_veto_wiring import MOVES, REACH, function_body, read
+if __package__:
+    from .test_own_step_door_veto_wiring import MOVES, REACH, function_body, read
+else:
+    from test_own_step_door_veto_wiring import MOVES, REACH, function_body, read
 
 POSITION = "ai/playerbot/strategy/actions/PositionAction.cpp"
 

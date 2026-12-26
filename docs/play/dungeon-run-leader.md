@@ -844,6 +844,7 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   A pack you never came near stays the next one. `.bot run skip` goes on by hand. The guide waits while you or a bot in the
   party is dead. Once everyone in that wait is alive again, chat can show
   each instruction for the current step once more.
+  A bot already sent to open a door also checks for those deaths before opening it.
   Only steps that ask something of you are named; a room that must be
   clear is named by the nearest enemy left in it and closes by itself. You walk the route at your own pace.
 - **Fallen players:** the guide names fallen companions in your instance once and carries on with the living party.

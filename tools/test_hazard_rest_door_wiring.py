@@ -2,7 +2,10 @@
 """The run's hazard exits use the live door model during the budgeted walk read."""
 import unittest
 
-from test_own_step_door_veto_wiring import DOOR, REACH, function_body, read
+if __package__:
+    from .test_own_step_door_veto_wiring import DOOR, REACH, function_body, read
+else:
+    from test_own_step_door_veto_wiring import DOOR, REACH, function_body, read
 
 
 class HazardRestDoors(unittest.TestCase):

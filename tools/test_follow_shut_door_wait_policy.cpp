@@ -1160,8 +1160,7 @@ void TestTheWalkRoundStopsBeforeAPack()
         for (std::uint32_t now = 1000; now < 31000; now += 1000)
         {
             CHECK(HoldsWalkBack(other, On(30000), "Heal", w.lead, false, now, w));
-            CHECK(other.roundSend && other.round.empty());
-            other.roundSend = false;
+            CHECK(!other.roundSend && other.round.empty());
         }
         CHECK(!HoldsWalkBack(other, On(30000), "Heal", w.lead, false, 31000, w));
         CHECK(Free(other.state, "Heal", 161462));

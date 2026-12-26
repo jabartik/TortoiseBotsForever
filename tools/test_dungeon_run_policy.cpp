@@ -52657,6 +52657,33 @@ static void TestRequiredLootSourceLiveSpawnRePullsThenPauses()
     }
 }
 
+static void TestAbsentPatrolTimeoutKeepsRequiredLootSource()
+{
+    DungeonPlan plan = RequiredLootSourcePlan();
+    PlanStep& pull = plan.steps[0];
+    pull.patrolWaitS = 3;
+    Run r = Start(&plan);
+    r.patrolWaitMs = PatrolWaitCapMs(pull);
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    PackSpawnFact source = Spawn(21, 9956);
+    source.x = 50.0f;
+    source.walksPath = true;
+    PackSpawnFact patrol = Spawn(22, 9957, false, "patrol");
+    patrol.guid = 0;
+    patrol.unread = true;
+    f.stepPackSpawns = {source, patrol};
+    CHECK(PatrolPullPending(r, f, pull));
+    CHECK(Tick(r, f).compare(0, 9, "pullback ") == 0);
+    CHECK(r.step == 0 && r.packRepulls == 1 && !r.notCleared.count(0));
+
+    Run supplied = Start(&plan);
+    supplied.patrolWaitMs = PatrolWaitCapMs(pull);
+    supplied.heldItems.insert(11885);
+    CHECK(Tick(supplied, f).empty());
+    CHECK(supplied.step == 1 && supplied.notCleared.count(0));
+}
+
 static void TestRequiredLootSourceUnreadReReadsThenPauses()
 {
     DungeonPlan plan = RequiredLootSourcePlan();
@@ -130461,6 +130488,7 @@ int main()
     TestHoldPullRefusedUnreachableLeavesItForTheStep();
     TestUnengagedSpawnHoldIsBounded();
     TestRequiredLootSourceLiveSpawnRePullsThenPauses();
+    TestAbsentPatrolTimeoutKeepsRequiredLootSource();
     TestRequiredLootSourceUnreadReReadsThenPauses();
     TestRequiredLootSourceInactiveClears();
     TestRequiredLootSourceFoughtEvaderHolds();

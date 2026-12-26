@@ -1433,7 +1433,7 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
             Player* const guidePlayer = guideOpen ? ObjectAccessor::FindPlayer(runRec->commander) : nullptr;
             ActResult result;
             std::string methodWhy;
-            if (guideOpen && (GuideFightInInstance(guidePlayer) || !guidePlayer || !guidePlayer->IsInMap(bot)))
+            if (guideOpen && (!guidePlayer || !guidePlayer->IsInMap(bot) || GuideOpenBlocked(guidePlayer)))
                 result = ActFailed(RC::kCodeInCombat, "The party cannot open the object now.", ActStart::Retry);
             else if (task.ownerKind == OwnerKind::Run && !LeadGroupLoot(lead ? lead : bot, methodWhy))
                 result = ActFailed("loot-method", methodWhy + ": no loot or object is used while the group's loot method is not group loot or need-before-greed.");

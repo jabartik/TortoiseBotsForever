@@ -77,6 +77,14 @@ All notable changes to TortoiseBotsForever are documented here.
 - An absent patrol stops holding a pull when the run cannot reach it, gave up on reaching it, or has proof it respawned with respawn clearing enabled.
 - The boss-door gather and absent patrol wait show who is missing and how many seconds are left.
 - During dungeon runs, damage from an idle boss's aura no longer starts a self-defense attack.
+- Boats and zeppelins on older saved travel maps drop bots off at the intended stop with the startup upgrade off.
+- A bot removed with `.bot uninvite` stays online and stops following its former master.
+- A bot sent by the player-tank guide waits to open a door if the tank or a party bot dies.
+- When a patrol wait ends, the run still tries to pull a living enemy whose loot the route needs.
+- The shut-door test checks that a blocked detour waits without sending a walk.
+- The hazard, position return, and run movement door tests load when selected by file path.
+- The pool reset and registry checks support the character creation shutdown check.
+- The run facts coverage table includes the tank's route to pull enemies and the healer's approach.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - A player order given before a guide's door-opening walk takes priority over the walk.
 - A bot opening a door for the player-tank guide waits if a party member starts fighting in the same instance.

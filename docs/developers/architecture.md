@@ -139,6 +139,7 @@ Player-facing entry points:
 The `.bot dungeon` trip checks pending summons on the world thread. Automatic portal following runs independently.
 
 `.bot uninvite` uses the core's group hooks for commander bindings and leaves instance eviction to the core.
+It clears the removed bot's master in both the host record and the AI.
 
 ## Lifecycle and shutdown
 
@@ -208,7 +209,8 @@ reads and can send a bot to open an ordinary object. Its list of scripted opens 
 and gives each a warning. The guide records which states of each step it has announced so crossing the search boundary
 does not repeat chat. While the tank or a party bot is dead, it clears those records for the current step so the instructions
 can repeat after recovery. A fallen companion gets one notice per death and the steps continue.
-The guide's combat check covers party members in the same instance.
+The guide's combat check covers party members in the same instance. A bot checks for combat and deaths again before using
+the object.
 The guide and the mid-dungeon start use an open door as proof that a conversation which opens it is complete.
 
 ## Related boundaries
@@ -232,6 +234,7 @@ The tank remembers the enemy the player opened on and wakes before its action de
 The opening priority lasts at most eight seconds and yields to a valid enemy attacking the healer.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
+If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.
 
 Before pulling a boss with a marked door, a bot-led run checks the door state and each member's arrival at the preceding
 move point. Damage memory excludes idle bosses from self-defense during a running dungeon plan.

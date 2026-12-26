@@ -166,6 +166,7 @@ Your own alts are never guild bots: they stay yours only.
 ## Uninvite
 
 - Use `.bot uninvite <bot>` or the addon's **Kick from group** button to remove a bot you control and keep it online.
+- The bot stops following its former master.
 - You can be a regular member of the party. A bot outside your party is refused with `not-in-your-party`.
 - A hired companion would be dismissed if removed. Use `.bot logout <bot>` to dismiss it on purpose.
 - If the bot is in a running dungeon run, use `.bot run stop` first.

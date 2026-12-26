@@ -43,6 +43,15 @@ class KeyWiring(unittest.TestCase):
         facts = text("forever/src/host/run/TbRunFacts.cpp")
         self.assertEqual(facts.count("Tuning().respawnedPackClears ? creature->GetRespawnDelay() : 0"), 2)
 
+    def test_an_absent_patrol_cannot_skip_a_needed_loot_source(self):
+        policy = text("runtime/DungeonRunPolicy.h")
+        wait = policy.split("inline bool WaitForAbsentPatroller(", 1)[1].split("\n}", 1)[0]
+        timeout = wait[wait.index("if (r.patrolWaitMs >= capMs)"):]
+        skip = timeout.index("NextStep(")
+        self.assertIn("StepSpawnRequiredLootSource(r, f, &s, spawn)", timeout[:skip])
+        self.assertIn("StepPackSpawnHolds(r, spawn)", timeout[:skip])
+        self.assertIn("return false;", timeout[:skip])
+
 
 if __name__ == "__main__":
     unittest.main()
