@@ -34,7 +34,7 @@ def _tool_paths(root):
     """Import the plan parser and migration replay helpers from the checkout."""
     forever_tools = Path(__file__).resolve().parent.parent / "forever" / "tools"
     if str(forever_tools) not in sys.path:
-        sys.path.insert(0, str(forever_tools))
+        sys.path.append(str(forever_tools))
     import plan_rows_forever as P
     import test_plan_rows_forever as T
     return P, T

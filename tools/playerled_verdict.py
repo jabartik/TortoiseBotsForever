@@ -57,7 +57,7 @@ def event_time(row):
 
 def load_plan(plan):
     sys.dont_write_bytecode = True
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'forever' / 'tools'))
+    sys.path.append(str(Path(__file__).resolve().parents[1] / 'forever' / 'tools'))
     from plan_scout import load_plan_migrations
 
     _, map_id, steps, _ = load_plan_migrations(plan)
