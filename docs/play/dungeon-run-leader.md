@@ -904,6 +904,7 @@ To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> 
 - Hits from a check the file does not know are listed as `new check, not compared`.
 - `--write-known` refreshes moves and removals and keeps the better distance for matched hits, even within 2 yd.
 - Add `--accept-new` to record new hits and take scanned distances. This clears failures from `NEW` and `WORSE`.
+- The scout and runner tools print the path to [the known findings review](../../forever/data/plans/known-notes.md).
 - Run `--write-known` without filters to include new checks. Their hits require `--accept-new` too.
 
 C10 checks patrols from spawn and movement data. Its wait estimate excludes time in the default pack-clear band.

@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Refreshed the offline findings for four dungeon routes and documented the remaining pull risks.
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
 - With `TortoiseBots.Run.HunterStepOutRealRange` enabled, hunter movement logs show when a search went around the target and why a hunter could not move. The setting is off by default.
 - Bots keep moving around dangerous ground when they detour during a chase.

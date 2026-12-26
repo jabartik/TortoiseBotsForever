@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 import plan_scout as S
-from plan_scout_all import compare_hits
+from plan_scout_all import compare_hits, print_known_notes
 from test_plan_rows_forever import shipped
 
 FLEE_YD = 30.0
@@ -317,7 +317,10 @@ def main(argv=None):
             count = sum(row['severity'] == 'hit' for row in rows)
             more = max(0, len(rows) - args.top)
             print(f'{plan}: {count} hit{"s" if count != 1 else ""}, {more} more findings', file=report)
-        return check_known(data / KNOWN, all_rows, None if args.all else findings, args.write_known, args.accept_new)
+        known_path = data / KNOWN
+        result = check_known(known_path, all_rows, None if args.all else findings, args.write_known, args.accept_new)
+        print_known_notes(known_path)
+        return result
     except (KeyError, OSError, ValueError, SystemExit) as error:
         parser.error(str(error))
 
