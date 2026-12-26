@@ -16,6 +16,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hires with an empty ranged slot use the first thrown weapon they can equip from their bags, or try a starter weapon.
 - Hires retry starter thrown weapons at the next restock after casting, stun, combat or item cooldown refusals, or after a level or thrown skill change for lasting refusals.
 - The log shows each thrown weapon refusal code once per hire.
+- Auction house: the offline seller stocks houses over short server turns and resumes unfinished rounds after restart.
+- Auction house: listings from deleted seller characters are recognized after restart.
+- Auction house: seller cancellations refund the bidder with the cancellation or leave the listing to expire.
+- Auction house: seller status shows why selling is paused, including when a database migration is missing.
+- Auction house: the seller checks the database after 60 seconds when a write is unconfirmed and resumes from saved progress.
 - Performance: the bots look up their values by name without building a string on every lookup (the same values, the same answers)
 - Performance: the bots' action queue copies fewer arrays and names (the same actions in the same order)
 - Performance: the bots' value triggers copy their qualifier less (the same triggers and the same event names)
