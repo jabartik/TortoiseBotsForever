@@ -237,7 +237,8 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertLess(wait.index("raiseCompanyOrder_"), wait.index("LiveGroupMembers"))
         update = body(ai, "if (raiseCompanyOrder_.first ||", "UpdateEvadeProbe();")
         self.assertIn("solo = player && raiseCompanyOrder_ == PartyRaiseDeathKey(player)", update)
-        self.assertIn("(!solo && !PartyRaiseCompanyHealer())", update)
+        self.assertRegex(update, r"\(!InPlayerLedOutdoors\(\) && !solo && !PartyRaiseCompanyHealer\(\)\)\)\s*"
+                                 r"StopPartyRaiseMove\(\);")
 
     def test_unreleased_players_get_a_checked_raise_company(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")

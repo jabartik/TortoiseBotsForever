@@ -5,6 +5,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/TankTargetValue.h"   // BoundKillFirstBoss
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/BossTacticsStand.h"
@@ -50,6 +51,23 @@ namespace
             return true;
         return FindBossStand(ai, bot).valid;
     }
+}
+
+bool ai::TryWarriorRescueGapCloser(PlayerbotAI* ai, Unit* target, Event& event)
+{
+    Player* const bot = ai->GetBot();
+    auto const clearLeap = [&](Unit* landing)
+    {
+        std::vector<G3D::Vector3> const line = {{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
+            {landing->GetPositionX(), landing->GetPositionY(), landing->GetPositionZ()}};
+        return bot->IsWithinLOSInMap(landing, LINEOFSIGHT_ALL_CHECKS) &&
+            !HealSightWalkWakes(ai, bot, WorldPosition(landing), &line);
+    };
+    Unit* const victim = target->GetVictim();
+    if (victim && !ai->HasAura("intervene", victim) && ai->CanCastSpell("intervene", victim) &&
+        clearLeap(victim) && ai->CastSpell("intervene", victim))
+        return true;
+    return ai->CanCastSpell("charge", target) && clearLeap(target) && ai->DoSpecificAction("charge", event, true);
 }
 
 unsigned ai::WarriorTacticalMasteryRank(PlayerbotAI* ai, Player* bot)

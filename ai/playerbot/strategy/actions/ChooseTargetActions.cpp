@@ -18,6 +18,7 @@
 #include "playerbot/GuildOrderSources.h"
 #include "playerbot/strategy/values/WorldPvpSeekChecks.h"
 #include "playerbot/strategy/values/WorldPvpSeekLog.h"
+#include "playerbot/strategy/warrior/WarriorGapCloser.h"
 #include "../../../../runtime/policy/pvp/WorldPvpFightPolicy.h"
 #include <map>
 
@@ -33,22 +34,8 @@ bool TankAssistAction::Execute(Event& event)
     if (bot->IsWithinMeleeRange(target) || !ai->CanMove() || BossOwnerHoldsMeleeReach(ai, bot, target))
         return changed;
 
-    auto const clearLeap = [&](Unit* landing)
-    {
-        std::vector<G3D::Vector3> const line = {{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
-            {landing->GetPositionX(), landing->GetPositionY(), landing->GetPositionZ()}};
-        return bot->IsWithinLOSInMap(landing, LINEOFSIGHT_ALL_CHECKS) &&
-            !HealSightWalkWakes(ai, bot, WorldPosition(landing), &line);
-    };
-    if (bot->GetClass() == CLASS_WARRIOR)
-    {
-        Unit* const victim = target->GetVictim();
-        if (victim && !ai->HasAura("intervene", victim) && ai->CanCastSpell("intervene", victim) &&
-            clearLeap(victim) && ai->CastSpell("intervene", victim))
-            return true;
-        if (ai->CanCastSpell("charge", target) && clearLeap(target) && ai->DoSpecificAction("charge", event, true))
-            return true;
-    }
+    if (bot->GetClass() == CLASS_WARRIOR && TryWarriorRescueGapCloser(ai, target, event))
+        return true;
 
     float x, y, z;
     target->GetNearPoint(bot, x, y, z, 0.0f, target->GetAbsoluteAngle(bot));

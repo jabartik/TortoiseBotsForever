@@ -53,7 +53,9 @@ class SummonHawkHeldWiring(unittest.TestCase):
         self.assertLess(held, body.index("ai->CastSpell(") if "ai->CastSpell(" in body else len(body))
 
     def test_the_gm_test_cast_is_refused_too(self):
-        body = head(read("forever/src/TbScripts.cpp"), "static bool HandleCast(ChatHandler*", 1300)
+        source = read("forever/src/TbScripts.cpp")
+        start = source.index("static bool HandleCast(ChatHandler*")
+        body = source[start:source.index("\n    }\n", start)]
         self.assertLess(body.index("HunterHawkHeldByConfig(spellId)"), body.index("bot->CastSpell("))
         self.assertIn("return ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk);",
                       head(SPELLS, "bool ai::HunterHawkHeldByConfig(", 200))

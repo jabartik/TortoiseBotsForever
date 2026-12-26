@@ -212,8 +212,11 @@ class Glue(unittest.TestCase):
         self.assertLess(wait.index("FollowDoorWait::WalkRoundAt("), wait.index("FollowDoorWait::VetoHolds("))
         self.assertIn("FollowDoorNotes(bot, ended)", wait)
         self.assertIn("FollowDoorWait::DistanceToDoor(", wait)
-        self.assertIn("NoteRunWalkWait(ai, bot, spot, action, nowMs)", veto)
-        self.assertRegex(veto, r"NoteRunWalkWait\([^;]+;\s*return true;")
+        own_step = function_body(reach, r"bool ai::OwnStepShutDoorVetoed\(")
+        self.assertIn("return RunRouteDoorVetoed(ai, bot, route, action, true);", own_step)
+        self.assertRegex(veto, r"NoteRunRouteDoorVeto\(ai, bot, \*spot, action, recover\);\s*return true;")
+        note = function_body(reach, r"void NoteRunRouteDoorVeto\(")
+        self.assertRegex(note, r"if \(recover\)\s*NoteRunWalkWait\(ai, bot, spot, action, nowMs\);")
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
         self.assertIn("if (sec <= 0 && !steps)", net)
         self.assertIn("FollowDoorWait::StandDown(", net)
@@ -374,9 +377,11 @@ class Glue(unittest.TestCase):
         self.assertIn("DrainDoorWaitNotes()", run)
         self.assertIn("FollowShutDoorEndRun(bot, nowMs)", run)
         self.assertNotIn('"door-wait"', run)
-        policy = read(POLICY)
+        policy = function_body(read(POLICY), r"TB_RUN_FN std::string Tick\(")
         self.assertIn("r.doorWaitStatus = DoorWaitStatusText(raw)", policy)
-        self.assertIn("if (GateHoldTick(r, f, order, dt))", policy)
+        self.assertIn("bool const doorHeld = BossDoorClosedHold(r, f, dt, order) || GateHoldTick(r, f, order, dt);",
+                      policy)
+        self.assertRegex(policy, r"if \(doorHeld\)\s*\{[^}]*held = true;")
 
 
 if __name__ == "__main__":

@@ -374,7 +374,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - A bot no longer walks back to a place left over from an earlier fight (#1265)
 - A player's skull mark stays theirs, even on a unit the run marked before. A focus order still attacks its target.
 - New under `TortoiseBots.Run.`, off by default: `RestWalksToPoint`, `NoPathStepBack`, `TargetEvents`.
-- `TortoiseBots.Run.HunterStuckMelee` is off by default.
 - `TortoiseBots.Run.HoldClearOfIdle` (on by default in bot-led runs) now also keeps side steps and pets away from sleeping groups
 - `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit` (off by default): the run's skull stays while another living tank holds that enemy
 - With `TortoiseBots.Run.SideRoomGates = 1` a healer no longer targets a member behind a shut side-room gate that it would have to walk to (unseen or out of heal range) while another hurt member can be healed
@@ -822,6 +821,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
+- Pool checks share a simulated shutdown refusal for character creation.
+- The spell audit checks rescue leaps against warrior spells.
 - Pool tests cover shutdown refusals at the first character and during a job, and recovery when shutdown is cancelled.
 - The player-led dungeon check keeps ghost run-backs and counts wipes before the selected start time. It shows missing coverage when the recording starts late inside the dungeon, tolerates skipped combat record numbers without lost time, recognizes recovery during breaks, and describes what the player did when a bot was idle or left behind.
 - The all-plan scout reports hits without a spawn or entry as moved in row order when their new and gone counts match within a leg and check.
