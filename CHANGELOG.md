@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The hazard, position return, and run movement door tests load when selected by file path.
+- The pool reset and registry checks support the character creation shutdown check.
+- The run facts coverage table includes the tank's route to pull enemies and the healer's approach.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - A player order given before a guide's door-opening walk takes priority over the walk.
 - A bot opening a door for the player-tank guide waits if a party member starts fighting in the same instance.

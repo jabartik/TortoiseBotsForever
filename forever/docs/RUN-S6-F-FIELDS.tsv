@@ -90,6 +90,12 @@ rescueReadGate	2413	A	filled	1	the read is the resume gate's own (Run::rescueSca
 rescueReach	2171	A	filled	2	the hostile units the rescue read found, each with its handle, entry, position and aggro reach (ReadRescueFacts)
 fetchReach	1715	no	skipped	2	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 fetchSpots	1716	no	skipped	8	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
+tankFetchRoute	3769	no	skipped	2	live routes to pull and return to the fight point
+tankFetchPlain	3770	no	skipped	2	live target for an ordinary pull when the tank has no fetch route
+tankFetchBlocked	3771	no	skipped	2	live fetch route could not be checked or would bring in another pack
+tankFetchAutoRepeat	3772	no	skipped	1	the tank is still firing an auto-repeat attack during a fetch
+tankFetchHealer	3773	no	skipped	1	the healer chosen to move into range of the tank
+tankFetchHealPath	3774	no	skipped	2	live route for the healer to get into healing range during a fetch
 fightForward	1718	A	config	1	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 lightRest	1721	A	config	2	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 restCapExtend	2438	A	config	1	TortoiseBots.Run.RestCapExtend (tortoisebots.conf, default 1), copied once per read (TbRunFacts.cpp ReadConfig); the full rest row's cap extension

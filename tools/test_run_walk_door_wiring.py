@@ -4,7 +4,10 @@ from collections import Counter
 import re
 import unittest
 
-from test_own_step_door_veto_wiring import FOLLOW, MOVES, REACH, REACH_H, ROOT, RUN, function_body, read
+if __package__:
+    from .test_own_step_door_veto_wiring import FOLLOW, MOVES, REACH, REACH_H, ROOT, RUN, function_body, read
+else:
+    from test_own_step_door_veto_wiring import FOLLOW, MOVES, REACH, REACH_H, ROOT, RUN, function_body, read
 
 ORDERS = "forever/src/host/TbOrders.cpp"
 BRAIN = "forever/src/host/TbEngineBrain.cpp"
