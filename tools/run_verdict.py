@@ -26,16 +26,17 @@ OLD_PREFIX = re.compile(r"(?:^|\s)#(\d+)\s+t=")
 STATUS = re.compile(r"\brun\s+(?=lead=)")
 END = re.compile(r"\brun-end\s+")
 HELP = {
-    "bring", "catch-up", "door-walked-through", "help", "member-floor-rescue", "move-skip",
+    "bring", "catch-up", "door-walked-through", "far-combat-dropped", "help", "member-floor-rescue", "move-skip",
     "place-unstick", "rescue-teleport", "ride-place", "self-recover", "wipe-return",
 }
+REVIVE_HELP = ("teleported dead", "raised by the teleport", "ghost teleported")
 END_KINDS = {"stop", "until", "done"}
 NO_HELP = END_KINDS | {
     "bag-clear", "body-lap-arm", "body-lap-cache", "body-lap-handoff", "body-lap-retire", "body-pull-aggro",
     "body-pull-join", "body-pull-outsider", "body-pull-recall", "body-pull-refused", "body-pull-walk", "boss-rose",
-    "buy", "cc", "cc-clear", "chase-floor", "clawbert-eat", "clear", "cloud-step", "combat-drop", "death",
+    "buy", "cc", "cc-clear", "chase-floor", "clawbert-eat", "clear", "cloud-step", "death",
     "deferred-open-done", "deferred-open-given-up", "deferred-open-return", "direct-across-refused", "door-veto",
-    "event-hp", "event-partner-wait", "event-probe", "far-combat-dropped", "fight-end", "gate-wait",
+    "event-hp", "event-partner-wait", "event-probe", "fight-end", "gate-wait",
     "gather-stop", "gather-wait", "gossip", "guard-chase-skipped", "guide-act", "hazard-rest",
     "hazard-rest-end", "hazard-stuck", "hazard-wait", "hold", "hook", "interrupt", "item", "kill-order",
     "late-answer-dropped", "lead-corpse", "lead-dead", "lead-revive", "leave-later", "ledge-hold", "left",
@@ -43,7 +44,7 @@ NO_HELP = END_KINDS | {
     "patrol-gate-counted", "patrol-gate-narrow", "patrol-gate-second-over", "pause", "post-clear-tether",
     "post-clear-tether-end", "pull", "pull-cancelled", "pull-no-answer", "pull-skipped", "pull-step-cap",
     "quest", "raise-walk", "release", "report", "repull", "respawned-pack-cleared", "rest", "rest-walk-skipped",
-    "resume", "return-gate", "revive", "ritual", "roster", "self-recover-stop", "side-room", "skip-refused",
+    "resume", "return-gate", "ritual", "roster", "self-recover-stop", "side-room", "skip-refused",
     "stand-pull-adopt", "stand-pull-ahead-blocked", "stand-pull-away-regroup", "stand-pull-fight-back",
     "stand-pull-hold-released", "stand-pull-intercept", "stand-pull-member-recall", "stand-pull-no-los",
     "stand-pull-open", "stand-pull-order", "stand-pull-shot-abort", "stand-pull-shot-los-failed",
@@ -221,17 +222,22 @@ def tank_death_evidence(events, lead, tanks):
 def incidents(events, rows, status, gaps, final_status, tanks):
     wipes_pauses = [event.place() for event in events if event.kind in {"wipe", "pause"}]
     repeated, deaths, notices = tank_death_evidence(events, unquote(status.get("lead", "")), tanks)
-    helps, missing_help = [], list(gaps)
+    helps, missing_help, help_notes = [], list(gaps), []
     for event in events:
         kind = event.kind
         if kind in HELP:
             helps.append(event.place())
+        elif kind == "combat-drop":
+            (help_notes if "cannot be attacked" in event.why else helps).append(event.place())
         elif kind == "portal-bring":
             if step_kind(rows, event.step) != "portal":
                 helps.append(event.place())
         elif kind == "revive-teleport":
             if re.search(r"\bput beside the lead\.?$", event.why) and not re.search(
                     r"\bteleport (?:refused|held back)\b", event.why):
+                helps.append(event.place())
+        elif kind == "revive":
+            if any(phrase in event.why for phrase in REVIVE_HELP):
                 helps.append(event.place())
         elif kind not in NO_HELP:
             missing_help.append(event.place(f"unknown event kind {kind}"))
@@ -244,7 +250,7 @@ def incidents(events, rows, status, gaps, final_status, tanks):
     if not final_status or ("skips" in status and number(status, "skips") is None):
         missing_help.append(place(None, None, "final status needed for skips"))
     name = f"wipes, pauses and tank deaths (tank deaths={deaths}, lead-dead notices={notices})"
-    return (rule(2, name, wipes_pauses + repeated, gaps), rule(3, "help and skips", helps, missing_help))
+    return (rule(2, name, wipes_pauses + repeated, gaps), rule(3, "help and skips", helps, missing_help, help_notes))
 
 
 def bosses(rows, status, end, final_status):
@@ -282,6 +288,7 @@ def bosses(rows, status, end, final_status):
 def trace_frames(paths, map_id, secs):
     trace = Trace(defaultdict(dict), set(), [])
     maps, run_ids = set(), set()
+    missing_map = False
     duration = 0
     for path in paths:
         opener = gzip.open if path.suffix == ".gz" else open
@@ -302,13 +309,16 @@ def trace_frames(paths, map_id, secs):
                             raise ValueError("bad frame")
                         samples = trace.frames[t]
                         for bot in record["bots"]:
-                            position = None
-                            if bot["al"] in (True, 1):
-                                position = tuple(float(bot[axis]) for axis in ("x", "y", "z"))
-                                if not all(map(math.isfinite, position)):
-                                    raise ValueError("bad position")
+                            position = tuple(float(bot[axis]) for axis in ("x", "y", "z"))
+                            if not all(map(math.isfinite, position)):
+                                raise ValueError("bad position")
+                            ghost = bot["al"] in (False, 0) and bot.get("ghost") in (True, 1)
+                            speed = float(bot["ghost_speed"]) if ghost and "ghost_speed" in bot else None
+                            if speed is not None and (not math.isfinite(speed) or speed < 0):
+                                raise ValueError("bad ghost speed")
+                            sample = (position, speed, ghost and bot.get("mv") in (True, 1))
                             guid = bot["g"]
-                            if samples.setdefault(guid, position) != position:
+                            if samples.setdefault(guid, sample) != sample:
                                 trace.problems.append(place(t / 1000, None, "conflicting bot samples"))
                     elif kind == "end":
                         duration = max(duration, record["t"])
@@ -318,12 +328,16 @@ def trace_frames(paths, map_id, secs):
                     elif kind == "header":
                         if type(record.get("map")) is int:
                             maps.add(record["map"])
+                        else:
+                            missing_map = True
                         if record.get("scope") == "bot":
                             trace.problems.append(place(None, None, "trace covers only one bot"))
         except (OSError, EOFError, ValueError, AttributeError, TypeError, KeyError, OverflowError):
             trace.problems.append(place(None, None, "trace file missing or unreadable"))
     wrong_maps = maps - {map_id} if map_id is not None else set()
     mismatch = []
+    if missing_map or (trace.frames and not maps):
+        mismatch.append("trace map missing or invalid")
     if wrong_maps:
         mismatch.append(f"trace map {min(wrong_maps)} differs from plan map {map_id}")
     if len(run_ids) > 1:
@@ -360,14 +374,21 @@ def movement(events, rows, trace, secs, gaps):
         if t - previous_time > WINDOW_MS:
             missing.append(place(t / 1000, step, "gap between trace frames exceeds 1.5 s"))
         previous_time = t
-        living = {guid: pos for guid, pos in frames[t].items() if pos is not None}
-        history = {guid: history.get(guid, deque()) for guid in living}
-        for guid, (x, y, z) in living.items():
+        history = {guid: history.get(guid, deque()) for guid in frames[t]}
+        for guid, (position, ghost_speed, moving) in frames[t].items():
+            x, y, z = position
             samples = history[guid]
             while samples and t - samples[0][0] > WINDOW_MS:
                 samples.popleft()
-            compared |= bool(samples)
-            for earlier, (old_x, old_y, old_z) in samples:
+            if samples:
+                compared = True
+                last_t, last_position, last_speed, was_moving = samples[-1]
+                if ghost_speed is not None and last_speed is not None and (moving or was_moving):
+                    # Trace positions are rounded to tenths of a yard.
+                    walk_limit = max(ghost_speed, last_speed) * (t - last_t) / 1000 + 0.2
+                    if math.dist(last_position, position) <= walk_limit:
+                        samples.clear()
+            for earlier, (old_x, old_y, old_z), _, _ in samples:
                 flat, up = math.hypot(x - old_x, y - old_y), z - old_z
                 if flat <= 12 and up <= 6:
                     continue
@@ -388,9 +409,9 @@ def movement(events, rows, trace, secs, gaps):
                     failures.append(place(t / 1000, step, reason))
                 samples.clear()
                 break
-            samples.append((t, (x, y, z)))
+            samples.append((t, position, ghost_speed, moving))
     if not compared:
-        missing.append(place(None, None, "no comparable living bot samples"))
+        missing.append(place(None, None, "no comparable bot samples"))
     return rule(5, "jumps", failures, missing + list(gaps), explained)
 
 

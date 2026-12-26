@@ -128,6 +128,27 @@ class RunVerdict(unittest.TestCase):
                 events = (START, STEP, teleport + reason.replace(" ", "%20"), DONE)
                 self.assert_verdict(self.run_case(events=events), 1 if moved else 0, "FAIL" if moved else "PASS")
 
+    def test_revive_only_fails_when_the_run_teleports_a_member(self):
+        revive = DEATH.replace("kind=death", "kind=revive")
+        for reason in ("teleported dead to the lead bot", "raised by the teleport beside the lead",
+                       "ghost teleported to the instance entrance"):
+            with self.subTest(reason=reason):
+                event = revive + reason.replace(" ", "%20")
+                output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 1, "FAIL")
+                self.assertIn(f"3 FAIL help and skips | t=2 step=1 reason=revive: {reason}", output)
+        self.assert_verdict(self.run_case(events=(START, STEP, revive + "revive%20ordered", DONE)), 0, "PASS")
+
+    def test_combat_drop_fails_unless_it_names_an_unattackable_unit(self):
+        drop = DEATH.replace("kind=death", "kind=combat-drop")
+        for event in (drop + "123%20%28held%20at%20low%20health%29", drop,
+                      drop.replace("kind=combat-drop", "kind=far-combat-dropped")):
+            with self.subTest(event=event):
+                output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 1, "FAIL")
+                self.assertIn("3 FAIL", output)
+        event = drop + "123%20%28cannot%20be%20attacked%29"
+        output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 0, "PASS")
+        self.assertIn("3 PASS help and skips | t=2 step=1 reason=combat-drop: 123 (cannot be attacked)", output)
+
     def test_two_tank_deaths_must_be_on_the_same_step(self):
         death = DEATH + "sample%20killed%20by%20unknown"
         again = death.replace("seq=3", "seq=4")
@@ -243,12 +264,37 @@ class RunVerdict(unittest.TestCase):
                 self.assertIn("5 NOT SEEN", output)
                 self.assertIn(reason, output)
 
-    def test_window_compares_living_samples_up_to_one_and_a_half_seconds_apart(self):
+    def test_trace_without_a_map_is_not_evidence(self):
+        trace = frames(lambda t: {"z": 7 if t >= 2000 else 0})
+        del trace[0]["map"]
+        for records in (trace, trace[1:]):
+            with self.subTest(header=records[0]["k"] == "header"):
+                output = self.assert_verdict(self.run_case(trace=[records]), 3, "INCOMPLETE")
+                self.assertIn("5 NOT SEEN jumps | t=- step=- reason=trace map missing or invalid", output)
+
+    def test_window_compares_samples_up_to_one_and_a_half_seconds_apart(self):
         trace = [frames(lambda t: {"x": 5 * max(0, t - 1000) / 500})]
         output = self.assert_verdict(self.run_case(trace=trace), 1, "FAIL")
         self.assertIn("t=2.5 step=1", output)
-        trace = [frames(lambda t: {"x": 40 if t >= 2000 else 0, "al": t != 1500})]
-        self.assert_verdict(self.run_case(trace=trace), 0, "PASS")
+
+    def test_jumps_include_dead_bots_and_transitions_into_or_out_of_death(self):
+        for alive in (lambda t: False, lambda t: t != 1500, lambda t: t < 2000):
+            with self.subTest(alive_at_jump=alive(2000), alive_before_jump=alive(1500)):
+                trace = [frames(lambda t: {"x": 40 if t >= 2000 else 0, "al": alive(t)})]
+                output = self.assert_verdict(self.run_case(trace=trace), 1, "FAIL")
+                self.assertIn("5 FAIL", output)
+                self.assertIn("t=2 step=1", output)
+
+    def test_only_the_walk_of_a_released_ghost_is_exempt(self):
+        walk = frames(lambda t: {"x": min(t, 2500) / 100, "al": False, "ghost": True,
+                                 "ghost_speed": 10, "mv": 0 < t < 2500})
+        self.assert_verdict(self.run_case(trace=[walk]), 0, "PASS")
+        for ghost, moving in ((True, False), (False, True), (True, True)):
+            with self.subTest(ghost=ghost, moving=moving):
+                jump = frames(lambda t: {"z": 7 if t >= 2000 else 0, "al": False, "ghost": ghost,
+                                         "ghost_speed": 10, "mv": moving})
+                output = self.assert_verdict(self.run_case(trace=[jump]), 1, "FAIL")
+                self.assertIn("5 FAIL", output)
 
     def test_missing_status_and_short_trace_leave_only_the_affected_rules_unseen(self):
         output = self.assert_verdict(self.run_case(status=None, trace=[frames(times=(0, 500))]), 3, "INCOMPLETE")
