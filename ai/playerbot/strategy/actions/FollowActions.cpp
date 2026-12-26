@@ -2,6 +2,7 @@
 #include <cmath>
 #include "playerbot/playerbot.h"
 #include "FollowActions.h"
+#include "ReachTargetActions.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/Formations.h"
@@ -75,6 +76,18 @@ namespace
 
 bool FollowAction::Execute(Event&)
 {
+    if (Player* const healer = ai->PartyRaiseCompanyHealer())
+    {
+        if (healer == bot || ai->HasStrategy("stay", ai->GetState()) || ai->PartyReturnHoldsMovement(true))
+            return false;
+        SetDuration(sPlayerbotAIConfig.reactDelay);
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+            ai->StopMoving();
+        auto const route = RaiseCompanyLegFor(ai, bot, healer);
+        if (route.empty())
+            ai->StopPartyRaiseMove();
+        return WalkPartyRaiseLeg(route);
+    }
     Unit* const followTarget = AI_VALUE(Unit*, "follow target");
     if (!InWaterForApproach(bot))
         return ExecuteFollow(followTarget);
@@ -417,6 +430,8 @@ bool FollowAction::isUseful()
         return false;
     if (!ai->CanMove())
         return false;
+    if (Player* const healer = ai->PartyRaiseCompanyHealer(); healer && healer != bot)
+        return ai->PartyRaiseCompanyFollowNeeded(healer);
     // R1/R3: one shared hold for a raiser at its body, a bot returning at the
     // entrance, and a living bot that would follow a dead player through a pack.
     Unit* followTarget = AI_VALUE(Unit*, "follow target");

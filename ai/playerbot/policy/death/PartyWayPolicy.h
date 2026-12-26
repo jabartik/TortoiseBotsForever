@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../combat/StandPullLeashPolicy.h"
+
 // One path search per bot and goal a second (#1319). A bot held at the entrance is asked about its player from both
 // Follow and the formation station, and a raiser asks about the body for every leg of the walk. Only the path is kept,
 // never a verdict: the idle packs are read against it on every call, so "the way is free" is never older than the packs.
@@ -10,6 +12,7 @@
 // Core-free: forever/tools/test_raise_action_play.py plays it through the real raise action.
 
 #include <cmath>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -27,6 +30,60 @@ namespace partyraise
     inline constexpr std::size_t kSearchesKeptForWalk = 1; // a refused body's read leaves this many to the walk she is on
 
     struct WayPoint { float x = 0.0f, y = 0.0f, z = 0.0f; };
+
+    template <class Sees>
+    bool RaiseRouteWakes(std::vector<ai::StandPullWalkPoint> const& route, ai::StandPullIdlePack const& pack, Sees sees)
+    {
+        if (route.size() < 2 || pack.radius <= 0.0f)
+            return false;
+        ai::StandPullWalkPoint const centre{pack.x, pack.y, pack.z};
+        auto distance = [&](ai::StandPullWalkPoint const& p)
+        {
+            return ai::StandPullLeashDistance(p.x, p.y, p.z, pack.x, pack.y, pack.z);
+        };
+        float const startYd = distance(route.front());
+        bool escaping = startYd < pack.radius &&
+            (pack.floorYd <= 0.0f || std::fabs(route.front().z - pack.z) <= pack.floorYd) && sees(route.front());
+        for (std::size_t i = 1; i < route.size(); ++i)
+        {
+            ai::StandPullWalkPoint a, b;
+            if (ai::StandPullLegOnFloor(route[i - 1], route[i], pack.z, pack.floorYd, a, b) &&
+                ai::StandPullSegmentDistanceYd(a, b, centre) < pack.radius)
+            {
+                float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+                float const length = ai::StandPullLeashDistance(a.x, a.y, a.z, b.x, b.y, b.z);
+                if (length <= 0.001f)
+                    continue;
+                float const nearYd = ((pack.x - a.x) * dx + (pack.y - a.y) * dy + (pack.z - a.z) * dz) / length;
+                float const closest = std::clamp(nearYd, 0.0f, length);
+                auto point = [&](float along)
+                {
+                    float const t = along / length;
+                    return ai::StandPullWalkPoint{a.x + t * dx, a.y + t * dy, a.z + t * dz};
+                };
+                if (distance(point(closest)) < (escaping ? startYd : pack.radius) && sees(point(closest)))
+                    return true;
+                // Sight can open around a corner between navmesh vertices, even past the closest point.
+                float const start = std::max(0.0f, nearYd - pack.radius);
+                float const end = std::min(length, nearYd + pack.radius);
+                for (float along = start; along <= end; along = std::min(along + 0.5f, end))
+                {
+                    ai::StandPullWalkPoint const at = point(along);
+                    float const yd = distance(at);
+                    if (yd >= pack.radius || !sees(at))
+                        escaping = false;
+                    else if (!escaping || yd + 0.01f < startYd)
+                        return true;
+                    if (along >= end)
+                        break;
+                }
+            }
+            if (distance(route[i]) >= pack.radius ||
+                (pack.floorYd > 0.0f && std::fabs(route[i].z - pack.z) > pack.floorYd))
+                escaping = false;
+        }
+        return false;
+    }
 
     inline float WayDistance(WayPoint const& a, WayPoint const& b)
     {

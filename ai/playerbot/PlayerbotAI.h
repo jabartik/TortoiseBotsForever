@@ -39,6 +39,7 @@
 #include "playerbot/ReactionMetricsPolicy.h"
 #include "playerbot/SharedEnemyScanPolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/policy/death/PartyGhostPolicy.h"
 #include "playerbot/policy/death/PartyWayPolicy.h"
 #include "../../runtime/BotManager.h"
@@ -905,7 +906,7 @@ public:
     void PartyRaiseClearUnreachable(Unit* target);
     bool PartyRaiseUnreachable(Unit* target);
     void PartyRaiseSayManaOnce(Unit* target);
-    void PartyRaiseSayEnemiesOnce(Unit* target);
+    void PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid> const& packs);
     void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false);
     bool PartyRaiseShouldSuppressFollow();
     void NotePartyRaiseMemberState(Player* member);
@@ -926,7 +927,15 @@ public:
     bool PartyRaiseWalkPaused(Unit* target);
     bool PartyRaiseOwnsWalk();
     bool PartyReturnMarkActive();
-    bool PartyReturnHoldsMovement();
+    bool PartyReturnHoldsMovement(bool withRaiser = false);
+    Player* PartyRaiseCompanyPlayer();
+    Player* PartyRaiseCompanyHealer();
+    bool PartyRaiseCompanyFollowNeeded(Player const* healer) const;
+    bool StartPartyRaiseCompany(Unit* target);
+    bool PartyRaiseCompanyWait(Unit* target);
+    void NotePartyRaiseMove(uint32 splineId) { raiseCompanySpline_ = splineId; }
+    void StopPartyRaiseMove();
+    void NotePartyRaiseCompanyOrder();
     bool PartyReturnWayWakes(Unit* target);
     void SetPartyReturnWait();
     void SetPartyReturnWaitFor(uint32 mapId, uint32 instanceId);
@@ -1313,6 +1322,10 @@ public:
     std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;
     std::map<uint64, uint32> partyMemberDeadSinceMs_;
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
+    TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{}, raiseEnemyLineDeath_{};
+    std::vector<TortoiseBots::partyraise::RaiseSpot> raiseEnemyLinePlaces_;
+    TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
+    uint32 raiseCompanySpline_ = 0;
     std::map<uint64, float> raiserApproachYd_;
     bool partyPlayerComingToRaise_ = false;
     bool followWalkRefused_ = false;

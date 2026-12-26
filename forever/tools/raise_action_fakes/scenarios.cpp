@@ -105,6 +105,7 @@ struct Unit
     bool IsInCombat() const { return false; }
     bool IsPlayer() const { return true; }
     float GetDistance(Unit const* o) const { return WorldPosition(this).distance(WorldPosition(o)); }
+    float GetExactDist(Unit const* o) const { return GetDistance(o); }
 };
 
 enum PlayerFlags { PLAYER_FLAGS_GHOST = 16 };
@@ -191,6 +192,16 @@ static bool Crosses(std::vector<WorldPosition> const& path, Pack const& pack)
 
 class PlayerbotAI;
 
+static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI*, Player*, std::vector<WorldPosition> const& route,
+    std::vector<ObjectGuid> const*)
+{
+    std::vector<ObjectGuid> packs;
+    for (Pack const& pack : g_world.packs)
+        if (Crosses(route, pack))
+            packs.push_back(ObjectGuid{pack.id});
+    return packs;
+}
+
 static void StandLeashScanIdlePacks(PlayerbotAI*, Player*, std::vector<WorldPosition> const* route, bool& anyIdle, bool& crosses,
     float = 0.0f, bool = false, std::vector<ObjectGuid>* crossers = nullptr)
 {
@@ -244,6 +255,8 @@ public:
     int saidNoWay = 0;
     std::vector<std::string> said; // the party lines, in words
     std::map<TortoiseBots::partyraise::RaiseTargetKey, std::uint8_t> raiseLinesSaid_;
+    TortoiseBots::partyraise::RaiseTargetKey raiseEnemyLineDeath_{};
+    std::vector<TortoiseBots::partyraise::RaiseSpot> raiseEnemyLinePlaces_;
     int stopped = 0;
     RaiseContext context;
     RaiseContext* aiObjectContext = &context;
@@ -271,6 +284,7 @@ public:
             {
                 Unit& unit = packUnits[guid.id];
                 unit.guid = guid;
+                unit.name = "Patrol";
                 unit.x = pack.x;
                 unit.y = pack.y;
                 return &unit;
@@ -287,7 +301,7 @@ public:
     bool CanMove() const { return canMove; }
     bool PartyRaiseOwnsWalk();
     void PartyRaiseSayManaOnce(Unit* target);
-    void PartyRaiseSayEnemiesOnce(Unit* target);
+    void PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid> const& packs);
     void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false);
     void TellPlayer(Player* recipient, std::string line, PlayerbotSecurityLevel, bool,
         bool = false, std::string_view recipientSuffix = {})
@@ -301,6 +315,9 @@ public:
     void PartyRaiseManaHoldReset() {}
     bool PartyRaiseWalkPaused(Unit*) { return walkPaused; }
     bool InPlayerLedDungeon() const { return inPlayerLedDungeon; }
+    Player* PartyRaiseCompanyPlayer() { return inPlayerLedDungeon && !master->IsAlive() ? master : nullptr; }
+    bool StartPartyRaiseCompany(Unit*) { return true; }
+    bool PartyRaiseCompanyWait(Unit*) { return false; }
     bool InPlayerLedOutdoors() const { return false; }
     void StopMoving() { ++stopped; }
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
@@ -367,6 +384,7 @@ namespace ai
         virtual ~ReachTargetAction() = default;
         virtual std::string GetTargetName() { return ""; }
         virtual bool Execute(Event&) { return false; }
+        virtual bool ExecuteReach(Event&) { return false; }
         virtual bool isUseful() { return true; }
         virtual bool StepDownOffLedge(Unit*, bool = false) { return false; }
         virtual bool MoveIntoRange(Unit*, float) { g_walk.unchecked = true; return true; }
@@ -376,6 +394,10 @@ namespace ai
             g_walk.x = x;
             g_walk.y = y;
             return true;
+        }
+        bool WalkPartyRaiseLeg(std::vector<WorldPosition> const& path, std::vector<ObjectGuid>* = nullptr)
+        {
+            return !path.empty() && MoveTo(path.back().map, path.back().x, path.back().y, path.back().z);
         }
         Unit* target = nullptr;
         Unit* GetTarget() { return target; }
@@ -810,6 +832,29 @@ static void TheReasonIsSaidInWords()
     CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Abcdefghijkl, there are enemies in between." });
 }
 
+static void ADeadPlayersWayIsReadAgainInFifteenSeconds()
+{
+    Stage s(100.0f);
+    s.player.x = s.body.x;
+    s.player.guid = s.body.guid;
+    s.player.alive = false;
+    s.action->target = &s.player;
+    g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
+    s.Tick();
+    int const searches = g_world.searches;
+    s.StandsStill(29);
+    CHECK(g_world.searches == searches);
+    s.StandsStill(1);
+    CHECK(g_world.searches == searches + 1);
+    CHECK(s.ai.saidEnemies == 1);
+    s.bot.x = 8.0f;
+    s.StandsStill(30);
+    CHECK(s.ai.saidEnemies == 2);
+    CHECK(s.ai.said.back().find("Patrol is 52 yd away.") != std::string::npos);
+    g_world.packs[0].y = 40.0f;
+    CHECK(s.WalksWithin(4));
+}
+
 static void BuffWalkCannotPullTheHealerBack()
 {
     Stage s(550.0f);
@@ -881,6 +926,7 @@ static void TheWayIsCheckedBeforeMana()
         g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
         s.StandsStill(1);
         CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Mnopqrstuvwx, there are enemies in between. "
+            "Patrol is 60 yd away. "
             "You can wait, or release and come back in." });
     }
     for (float distance : { 20.0f, 100.0f })
@@ -992,6 +1038,7 @@ int main()
     TwoHealersBothReachOneBody();
     AHealerNearRaisesWithoutAWalk();
     TheReasonIsSaidInWords();
+    ADeadPlayersWayIsReadAgainInFifteenSeconds();
     BuffWalkCannotPullTheHealerBack();
     AStalledHealerSpeaksOnceAndKeepsTrying();
     AHealerPreventedFromMovingDoesNotReportAStall();

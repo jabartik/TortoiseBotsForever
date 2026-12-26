@@ -39,6 +39,7 @@ def func(path, signature):
 
 WORLD = r"""
 #include "ai/playerbot/SharedEnemyScanPolicy.h"
+#include "ai/playerbot/policy/death/PartyRaisePolicy.h"
 #include "ai/playerbot/strategy/ValueRefreshPolicy.h"
 
 #include <algorithm>
