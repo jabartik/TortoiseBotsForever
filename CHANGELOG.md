@@ -393,8 +393,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - A refused `.bot follow` now says `the way would wake enemies` when the sleeping-pack guard blocks it, including in combat.
 - A dead bot in a dungeon you lead now waits only for the `stay` or `wait` of somebody who may order it, not of any party member.
 - Ghosts that offer `.bot revive all here` now say how many seconds remain on an active summon cooldown.
-- With battle calls enabled (`TortoiseBots.Chat.Say`, off by default), your own bots warn when they are low on arrows
-  or bullets, including during dungeon runs. Thrown weapons have no warning.
+- A player's own character that runs low says `I am low on arrows` (bow or crossbow) or `I am low on bullets` (gun),
+  in a dungeon run too; with a thrown weapon it says nothing.
 - Raising with you: a bot with no way to the body says so instead of naming enemies, and one stopped after leaving the entrance no longer says it is at the entrance.
 - With party chat enabled (`TortoiseBots.PartyChat.Enable`, off by default), healers share the 60 s limit on drink,
   low-mana and readiness messages. In a raid, the healer with the least mana speaks if several would say the same line at once.
@@ -448,8 +448,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - A hired or pool bot in your party refills eligible ammunition out of combat below 200 rounds
   (`AiPlayerbot.DungeonRunAmmoRefill`, on by default). Free stacks cannot be sold, traded, mailed or banked and are
   taken back out of combat when the bot no longer qualifies for them.
-- Your own characters get no free ammunition from the party or run refill. With battle calls enabled, they say
-  `I am low on arrows` for a bow or crossbow and `I am low on bullets` for a gun. Thrown weapons have no warning.
+- Your own characters get no free ammunition from the party or run refill. They say `I am low on arrows` for a bow
+  or crossbow and `I am low on bullets` for a gun. Thrown weapons have no warning.
 - A bot waiting as a ghost names `.bot revive all` when you may use it on any dead bot in the party, not only on the one that speaks
 - `.bot summon` on a dead bot says what helps. Outside a dungeon or raid, it can bring and raise a distant ghost
   when no enemy is near you and the rules for `.bot revive` allow it.
