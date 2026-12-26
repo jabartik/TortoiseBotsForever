@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Followers keep their remaining route when a door shuts behind them.
 - Follow and reach-leader tests cover cached and partial paths near shut doors.
 - Dungeon runs report when the bots stop trying to open a door and explain when a blocked walk will pause the run.
+- Run verdicts count giving up on opening a door as informational.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - A player order given before a guide's door-opening walk takes priority over the walk.
 - A bot opening a door for the player-tank guide waits if a party member starts fighting in the same instance.

@@ -15087,7 +15087,7 @@ inline void LetDoorGo(Run& r, const Facts& f, std::uint8_t leg, const ai::PlanLe
     go.why = why;
     r.note = "door " + std::to_string(door.object) + " at step " + std::to_string(r.step + 1) + " stays shut: " + why +
         ". The bots stop trying to open it. The run may pause on a refused walk or after retries without progress.";
-    r.runEvents.push_back({"door-open-given-up", r.note});
+    r.runEvents.push_back(Run::EventNote{"door-open-given-up", r.note});
     r.doorLetGo = std::move(go);
     ClearDoorOpen(r);
 }
