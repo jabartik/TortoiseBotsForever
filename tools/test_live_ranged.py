@@ -16,7 +16,7 @@ def member(guid, x, y, **fields):
 
 def trace(walk=0, far=False, turn=True, channels=True, end=5500, legacy=False):
     records = [
-        dict(k="header", t=0, interval_ms=500),
+        dict(k="header", t=0, map=230, interval_ms=500),
         dict(k="party", t=0, g="tank", role="tank"),
         dict(k="party", t=0, g="mage", role="dps", **{"class": "mage"}, name="PRIVATE"),
         dict(k="party", t=0, g="heal", role="heal"),
@@ -52,14 +52,14 @@ def trace(walk=0, far=False, turn=True, channels=True, end=5500, legacy=False):
 
 
 class RangedTests(unittest.TestCase):
-    def judge(self, off, on):
+    def judge(self, off, on, same_path=False):
         with tempfile.TemporaryDirectory() as tmp:
             paths = [Path(tmp) / name for name in ("off.jsonl", "on.jsonl")]
             for path, records in zip(paths, (off, on)):
                 if records is not None:
                     path.write_text("".join(json.dumps(rec) + "\n" for rec in records))
             result = subprocess.run(
-                [sys.executable, str(JUDGE), "--off", str(paths[0]), "--on", str(paths[1])],
+                [sys.executable, str(JUDGE), "--off", str(paths[0]), "--on", str(paths[0 if same_path else 1])],
                 capture_output=True, text=True,
             )
         self.assertNotIn("PRIVATE", result.stdout + result.stderr)
@@ -70,20 +70,21 @@ class RangedTests(unittest.TestCase):
             self.assertIn(f"BOX {box} {status} ", result.stdout)
 
     def test_pass(self):
-        result = self.judge(trace(), trace())
+        result = self.judge(*armed_traces(trace()))
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.boxes(result, "PASS")
         self.assertIn("mage off=", result.stdout)
         self.assertIn("healer off=", result.stdout)
+        self.assertIn("off=1 (switch=0) on=1 (switch=1)", result.stdout)
 
     def test_fail(self):
-        result = self.judge(trace(end=1000), trace(walk=3, far=True, end=1000))
+        off, on = armed_traces(trace(end=1000), trace(walk=3, far=True, end=1000))
+        result = self.judge(off, on)
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         self.boxes(result, "FAIL")
 
     def test_not_seen(self):
-        result = self.judge(trace(turn=False, channels=False, legacy=True),
-                            trace(turn=False, channels=False, legacy=True))
+        result = self.judge(*armed_traces(trace(turn=False, channels=False, legacy=True)))
         self.assertEqual(result.returncode, 3, result.stderr + result.stdout)
         self.boxes(result, "NOT SEEN")
 
@@ -94,7 +95,7 @@ class RangedTests(unittest.TestCase):
             dict(k="event", ev="channel_start", t=500, a="hunter", n=1510),
             dict(k="event", ev="channel_end", t=1000, a="hunter", n=1510, s="enemy"),
         ])
-        result = self.judge(records, records)
+        result = self.judge(*armed_traces(records))
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.boxes(result, "PASS")
         self.assertIn("off/volley start=1 end=1 good=0 short=0 enemy=1", result.stdout)
@@ -104,22 +105,68 @@ class RangedTests(unittest.TestCase):
         for frame in records:
             if frame["k"] == "frame" and frame["t"] >= 1500:
                 del frame["mobs"][1:]
-        self.boxes(self.judge(records, records), "PASS")
+        self.boxes(self.judge(*armed_traces(records)), "PASS")
 
     def test_stock_samples_show_unattributed_end(self):
         records = trace(channels=False, legacy=True)
         for frame in records:
             if frame["k"] == "frame" and 500 <= frame["t"] <= 2000:
                 frame["bots"][1]["cs"] = 10
-        result = self.judge(records, records)
+        result = self.judge(*armed_traces(records))
         self.boxes(result, "NOT SEEN")
         self.assertIn("sample-start=1 sample-end=1", result.stdout)
 
     def test_missing_input(self):
         result = self.judge(None, trace(turn=False, channels=False, legacy=True))
+        self.reject(result, "input unavailable")
+
+    def test_wrong_or_missing_map(self):
+        for wrong_map in (289, None):
+            with self.subTest(wrong_map=wrong_map):
+                off, on = armed_traces(trace(walk=3))
+                if wrong_map is None:
+                    del off[0]["map"]
+                else:
+                    off[0]["map"] = wrong_map
+                self.reject(self.judge(off, on), "wrong map")
+
+    def test_same_path_or_contents(self):
+        off, _ = armed_traces(trace())
+        for same_path, reason in ((True, "duplicate trace path"), (False, "duplicate trace content")):
+            with self.subTest(same_path=same_path):
+                self.reject(self.judge(off, off, same_path=same_path), reason)
+
+    def test_same_run_with_different_switch_annotations(self):
+        records = trace()
+        records[0]["run"] = "run1"
+        self.reject(self.judge(*armed_traces(records)), "duplicate trace run")
+
+    def test_missing_or_wrong_switch(self):
+        for switch in (None, 0):
+            with self.subTest(switch=switch):
+                off, on = armed_traces(trace(), trace(turn=False))
+                if switch is None:
+                    del on[0]["ranged_chase_own_side"]
+                else:
+                    on[0]["ranged_chase_own_side"] = switch
+                self.reject(self.judge(off, on), "switch")
+
+    def test_frame_gap(self):
+        off, on = armed_traces(trace())
+        on = [rec for rec in on if rec["k"] != "frame" or not 2000 <= rec["t"] < 5000]
+        self.reject(self.judge(off, on), "frame gap")
+
+    def reject(self, result, reason):
         self.assertEqual(result.returncode, 3, result.stderr + result.stdout)
-        self.assertIn("input unavailable", result.stderr)
         self.boxes(result, "NOT SEEN")
+        self.assertIn(reason, result.stdout)
+
+
+def armed_traces(off, on=None):
+    if on is None:
+        on = off
+    return ([dict(off[0], ranged_chase_own_side=0), *off[1:]],
+            [dict(on[0], ranged_chase_own_side=1), *on[1:]])
 
 
 if __name__ == "__main__":

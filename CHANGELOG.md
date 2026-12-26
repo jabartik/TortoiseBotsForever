@@ -5,6 +5,10 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased (1.0)
 
 - A dungeon trace check compares ranged movement and positioning, reactions to enemy turns, and area spell channels.
+- The ranged check verifies that every trace comes from Blackrock Depths.
+- The ranged check rejects repeated trace files and copies.
+- The ranged check reports gaps in the samples.
+- The ranged check verifies each recorded switch setting and prints the try count per setting.
 
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.

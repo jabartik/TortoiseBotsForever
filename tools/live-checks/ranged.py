@@ -3,6 +3,11 @@
 Run: python3 tools/live-checks/ranged.py --off off-1.jsonl off-2.jsonl off-3.jsonl
          --on on-1.jsonl on-2.jsonl on-3.jsonl
 Use the JSONL party traces. The driver's table gives the separate run safety verdict.
+Each trace must be from Blackrock Depths (header map 230). In a copy of each
+trace, add the integer header field ranged_chase_own_side from the tester's
+recorded AiPlayerbot.RangedChaseOwnSide config line (0 for off, 1 for on).
+Use distinct files and run IDs for all tries. A frame gap over 1.5 sample intervals makes
+the comparison incomplete. The judge prints the try count and switch per arm.
 
 The movement checks use consecutive frames. Fight time is living bot time in
 combat, excluding stun and fear. Circling counts walking with the same target
@@ -29,6 +34,7 @@ all PASS, 1 for any FAIL, or 3 for incomplete evidence.
 
 import argparse
 from collections import Counter, defaultdict
+from hashlib import sha256
 from math import dist
 from pathlib import Path
 import sys
@@ -302,6 +308,36 @@ def area_spells(arms):
     return verdict(fails, missing), " ".join(values), ">=80% lasting >=5s or ending with <2 enemies"
 
 
+def checked_trace(path, switch, seen_paths, seen_hashes, seen_runs):
+    resolved = path.resolve()
+    if resolved in seen_paths:
+        raise ValueError("duplicate trace path")
+    digest = sha256(path.read_bytes()).digest()
+    if digest in seen_hashes:
+        raise ValueError("duplicate trace content")
+    trace = load_trace(path)
+    if not trace.header or not trace.complete or trace.bad_lines or not trace.frames:
+        raise ValueError("incomplete trace")
+    if trace.run and trace.run in seen_runs:
+        raise ValueError("duplicate trace run")
+    if trace.header.get("map") != 230:
+        raise ValueError("wrong map or missing map (expected 230)")
+    recorded = trace.header.get("ranged_chase_own_side")
+    if type(recorded) is not int or recorded != switch:
+        raise ValueError(f"missing or wrong RangedChaseOwnSide switch (expected {switch})")
+    counters = trace.end.get("counters", {})
+    if counters.get("dropped") or counters.get("truncated"):
+        raise ValueError("trace dropped records or was truncated")
+    for left, right in zip(trace.frames, trace.frames[1:]):
+        if right["t"] - left["t"] > trace.interval_ms * 1.5:
+            raise ValueError(f"frame gap from {left['t']} to {right['t']} ms")
+    seen_paths.add(resolved)
+    seen_hashes.add(digest)
+    if trace.run:
+        seen_runs.add(trace.run)
+    return trace
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--off", nargs="+", required=True, type=Path)
@@ -309,31 +345,26 @@ def main(argv=None):
     args = parser.parse_args(argv)
     arms = (defaultdict(Counter), defaultdict(Counter))
     casts = (defaultdict(Counter), defaultdict(Counter))
-    incomplete = False
-    for label, paths, moves, channels in zip(("off", "on"), (args.off, args.on), arms, casts):
-        for path in paths:
-            try:
-                trace = load_trace(path)
-            except OSError:
-                print(f"{label} input unavailable", file=sys.stderr)
-                incomplete = True
-                continue
-            if not trace.header or not trace.complete or trace.bad_lines or not trace.frames:
-                incomplete = True
-                continue
-            counters = trace.end.get("counters", {})
-            if counters.get("dropped") or counters.get("truncated"):
-                incomplete = True
-            movement(trace, moves)
-            channel_counts(trace, channels)
-    statuses = []
-    for name, check, data in (
+    checks = (
         ("circling", circling, arms), ("own-side", own_side, arms),
         ("target-turns", target_turns, arms), ("area-spell", area_spells, casts),
-    ):
+    )
+    seen_paths, seen_hashes, seen_runs = set(), set(), set()
+    for switch, (label, paths, moves, channels) in enumerate(zip(("off", "on"), (args.off, args.on), arms, casts)):
+        for index, path in enumerate(paths, 1):
+            try:
+                trace = checked_trace(path, switch, seen_paths, seen_hashes, seen_runs)
+            except (OSError, ValueError) as error:
+                reason = "input unavailable" if isinstance(error, OSError) else str(error)
+                for name, _, _ in checks:
+                    print(f"BOX {name} NOT SEEN {label} trace {index}: {reason}")
+                return 3
+            movement(trace, moves)
+            channel_counts(trace, channels)
+    print(f"Tries used: off={len(args.off)} (switch=0) on={len(args.on)} (switch=1)")
+    statuses = []
+    for name, check, data in checks:
         status, value, limit = check(data)
-        if status == "PASS" and incomplete:
-            status = "NOT SEEN"
         print(f"BOX {name} {status} {value} | {limit}")
         statuses.append(status)
     return 1 if "FAIL" in statuses else 3 if "NOT SEEN" in statuses else 0
