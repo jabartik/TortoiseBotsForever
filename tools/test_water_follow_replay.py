@@ -87,7 +87,7 @@ struct WorldPosition
     }
     bool isPathTo(std::vector<WorldPosition> const&, float, float) const { return true; }
 };
-enum class FormationSlotRead { Clear };
+enum class FormationSlotRead { Clear, Replaced, Waiting, NoSpot };
 struct FormationStationMemory { FormationSlotRead slotRead = FormationSlotRead::Clear; int formation = 1; };
 struct LastMovement { FormationStationMemory formationStation; };
 struct Formation
@@ -125,6 +125,16 @@ namespace ai
     bool FollowShutDoorRoundHasPriority(PlayerbotAI*, Unit*) { return false; }
     bool FormationWalkRefused(PlayerbotAI*, Unit*, float, float, float) { return false; }
     void NoteFollowPlace(Unit*, Unit*, float, float, float, char const*) {}
+    // A player's dungeon: what the door rules say about the follow spot (played by test_player_door_walk_play.py).
+    FormationSlotRead doorSays = FormationSlotRead::Clear;
+    std::optional<WorldPosition> doorSpot;
+    FormationSlotRead PlayerDungeonFollowSpot(PlayerbotAI*, Unit*, WorldPosition& goal, bool station)
+    {
+        assert(!station);
+        if (doorSpot)
+            goal = *doorSpot;
+        return doorSays;
+    }
 }
 struct WorldTimer { static inline uint32 now = 0; static uint32 getMSTime() { return now; } };
 struct ServerFacade { bool IsFriendlyTo(Unit*, Unit*) const { return true; } } sServerFacade;
@@ -254,6 +264,26 @@ int main()
     assert(!moved && !blocked.firstSwimMs && blocked.walks == 1);
     assert(blocked.walkEnd.distance(brain.formation.slot) == 0.0f);
     assert(blocked.steps == 0);
+
+    // A shut door: nothing is walked while the door rules say wait, and their spot is walked to when they give another.
+    for (FormationSlotRead const held : {FormationSlotRead::Waiting, FormationSlotRead::NoSpot})
+    {
+        ai::doorSays = held;
+        FollowAction shut(&brain, &bot, &leader);
+        shut.followStallWatch.rescuing = true;
+        shut.followStallWatch.failedWalks = 1;
+        assert(!shut.RescueStalledDungeonFollow(&leader, moved));
+        assert(shut.walks == 0 && !shut.firstSwimMs && shut.steps == 0);
+    }
+    ai::doorSays = FormationSlotRead::Replaced;
+    ai::doorSpot = WorldPosition(1, 20.0f, 4.0f, -60.0f);
+    FollowAction aside(&brain, &bot, &leader);
+    aside.followStallWatch.rescuing = true;
+    aside.followStallWatch.failedWalks = 1;
+    assert(aside.RescueStalledDungeonFollow(&leader, moved));
+    assert(aside.walks == 1 && aside.walkEnd.distance(*ai::doorSpot) == 0.0f);
+    ai::doorSays = FormationSlotRead::Clear;
+    ai::doorSpot.reset();
 
     bot.wading = true;
     leader.x = 5.0f;
