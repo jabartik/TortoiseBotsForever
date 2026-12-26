@@ -126,8 +126,10 @@ class RunTuningWiring(unittest.TestCase):
         for key in DEFAULTS:
             block = re.search(rf"(?:^#.*\n|\n)+^TortoiseBots\.Run\.{key}\s*=", self.conf, re.M)
             self.assertIsNotNone(block, f"TortoiseBots.Run.{key} has no commented block above its line")
-            self.assertIn(".reload config", block.group(0), f"TortoiseBots.Run.{key} does not say it is re-read on .reload config")
-            self.assertIn("next tick", block.group(0), f"TortoiseBots.Run.{key} does not say a running run uses it on its next tick")
+            # The text wraps: join the comment lines before looking for a phrase.
+            words = " ".join(" ".join(line.lstrip("#") for line in block.group(0).splitlines()).split())
+            self.assertIn(".reload config", words, f"TortoiseBots.Run.{key} does not say it is re-read on .reload config")
+            self.assertIn("next tick", words, f"TortoiseBots.Run.{key} does not say a running run uses it on its next tick")
 
     def test_loader_reads_every_key(self):
         for key in DEFAULTS:
