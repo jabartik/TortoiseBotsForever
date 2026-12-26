@@ -15,6 +15,7 @@ relates_to:
   - server-settings-queues
   - server-settings-performance
   - server-settings-logging
+  - server-log-messages
 ---
 
 # How Configuration Works
@@ -27,6 +28,8 @@ Bot settings live in two files:
 ## Install and update
 
 The `.dist` templates are not your live files. Create `aiplayerbot.conf` next to `worldserver.conf` and `worldserver.conf.d/tortoisebots.conf` from their templates; later updates never overwrite them. When updating, compare your files against the templates to find new keys. A key missing from your file falls back to its built-in default. A line starting with `#` is a comment and sets nothing.
+
+See [Server log messages](log-messages.md) for configuration warnings and other messages from the module.
 
 ## Restart versus reload
 

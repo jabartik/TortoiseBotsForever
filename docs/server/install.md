@@ -8,6 +8,7 @@ relates_to:
   - server-configuration
   - server-bot-pool
   - server-dashboard
+  - server-log-messages
 ---
 
 # Building, Installing & Updating TortoiseBots
@@ -158,6 +159,8 @@ and the same for the other two. With the core updater, remove the prefix in the 
 | `.bot version` | `TortoiseBots: version: <version> (commit <module commit>, core <core commit>)`, the addon line `TBM:VERSION|<version>`, and the author line. |
 | `.tb version` | The same first line, also from the server console. |
 | `.tb unported` | The closed list of unported features with the number of times the engine reached each. |
+
+For other messages from the module, see [Server log messages](log-messages.md).
 
 The version is baked in when the server is built, from `VERSION.txt` (the last release) and, in a git checkout, the commit:
 
@@ -314,6 +317,8 @@ The database commands read the user, password and host from your MySQL option fi
    ```
    It must say `CHECKED` and list the new files. `NOT CHECKED` names what it could not read. If you apply SQL by hand you have no include rows: it then always says `NOT CHECKED`, here and in step 11, and you can skip it.
 10. **Start worldserver, then bnetserver.** Before the world opens, the core applies its own new database files and the module's, one by one. This first start can take several minutes. Do not interrupt it.
+
+    <a id="first-start-after-an-update"></a>
 
     | Log line | Meaning |
     | :--- | :--- |
