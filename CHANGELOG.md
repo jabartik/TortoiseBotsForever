@@ -246,6 +246,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Route tests replay a full run with 5, 20 and 40 bots and cover late arrivals, deaths and low healer mana.
 - In bot-led dungeons, hunters check up to three routes to shooting range and prefer a new direction if a door blocks one.
 - Hunters stop looking for a Freezing Trap spot after three routes are blocked by shut doors.
+- Route tests check the full group and report failed rows and missing timing bounds with policy defaults and shipped settings.
+- Hunters stepping back to shooting range in bot-led dungeons check up to three spots for a route that avoids shut doors.
+- Hunters check for shut doors before stepping into Freezing Trap range in bot-led dungeons.
 - Rogues skip Sap for 30 seconds when a shut door blocks their approach in a bot-led dungeon.
 - Decision recording tests replay 240 turns with changing unit lists, member lists and run state.
 - Decision recording tests check state around keyframes, after size limits and when replay restarts after a cut line.
