@@ -195,6 +195,18 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("PullHoldOwnsPet(pet) ||", interrupted)
         self.assertNotIn("pullHoldPetStance_", interrupted)
 
+    def test_only_a_hold_that_owns_this_pet_stops_the_order_to_a_guard_parked_pet(self):
+        self.assertIn("bool CanDirectHeldGuardPet(ObjectGuid const& pet) const;", PLAYERBOT_H)
+        order = body(PLAYERBOT_CPP, "bool PlayerbotAI::CanDirectHeldGuardPet(ObjectGuid const& pet) const")
+        for needle in ("if (!heldBystanderPetGuard_)", "present->GetGUID() != pet", "ai::HeldGuardPetTakesOrder(",
+                       "charmHoldPetGuid_ == pet", "charmHoldPetStance_ > REACT_PASSIVE", "PullHoldOwnsPet(present)",
+                       "standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet",
+                       "idlePetHold_.held && idlePetHoldGuid_ == pet"):
+            self.assertIn(needle, order)
+        # A hold noted for an earlier pet (dismissed, another demon) says nothing about this one.
+        self.assertNotIn("pullHoldPetStance_", order)
+        self.assertNotIn("IsStandLeashPetParked()", order)
+
     def test_an_order_keeps_what_another_pet_is_owed(self):
         yield_holds = body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()")
         for hold, clear in (("pullHold", "pullHoldPetStance_ = kNoSavedStance;"),

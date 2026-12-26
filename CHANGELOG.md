@@ -66,6 +66,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - In a bot-led run a shaman bot sets no Searing Totem while an enemy that must be left alone is in its range.
 - Bots are no longer given retired items as bags.
 - While such an enemy is in sight in a bot-led dungeon run, bot pets are kept passive and attack on their owner's order.
+- A newly called pet or demon takes that order too; a pet set to passive on purpose takes none.
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 
 - Boss door gathers count nearby members who are already inside and end if the boss is down.

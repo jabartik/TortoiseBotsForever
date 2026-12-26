@@ -6960,6 +6960,20 @@ bool PlayerbotAI::PullHoldOwnsPet(Pet* pet) const
     return ai::PullHoldOwnsPet(pullHoldPetStance_ != kNoSavedStance, pullHoldPetNumber_, PetNumberOf(pet));
 }
 
+bool PlayerbotAI::CanDirectHeldGuardPet(ObjectGuid const& pet) const
+{
+    if (!heldBystanderPetGuard_)
+        return false;
+    Pet* const present = bot ? bot->GetPet() : nullptr;
+    if (!present || present->GetGUID() != pet)
+        return false;
+    // A hold noted for an earlier pet (dismissed, another demon) does not count.
+    return ai::HeldGuardPetTakesOrder(heldBystanderPetGuard_, charmHoldPetGuid_ == pet,
+        charmHoldPetStance_ > REACT_PASSIVE, PullHoldOwnsPet(present),
+        standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet,
+        idlePetHold_.held && idlePetHoldGuid_ == pet);
+}
+
 void PlayerbotAI::ParkPetForStandLeash()
 {
     if (!bot)

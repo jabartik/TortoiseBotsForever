@@ -96,6 +96,21 @@ void PullHoldPetSwapInOtherPaths()
     CHECK(!PullHoldOwnsPet(false, petA, petA));
 }
 
+// The owner's order to a pet the guard of a unit that cannot die parked: only a hold that owns this pet stops it.
+void HeldGuardPetOrder()
+{
+    CHECK(HeldGuardPetTakesOrder(true, true, true, false, false, false));
+    CHECK(!HeldGuardPetTakesOrder(true, true, true, true, false, false));   // its own pull hold
+    CHECK(!HeldGuardPetTakesOrder(true, true, true, false, true, false));   // its own stand leash
+    CHECK(!HeldGuardPetTakesOrder(true, true, true, false, false, true));   // its own idle hold
+    CHECK(!HeldGuardPetTakesOrder(false, true, true, false, false, false)); // guard off
+    CHECK(!HeldGuardPetTakesOrder(true, false, true, false, false, false)); // another pet than the guard's
+    CHECK(!HeldGuardPetTakesOrder(true, true, false, false, false, false)); // no stance saved, or a passive one
+    // A pull hold noted for an earlier pet does not stop the order to the new one.
+    constexpr std::uint32_t petA = 11, petB = 12;
+    CHECK(HeldGuardPetTakesOrder(true, true, true, PullHoldOwnsPet(true, petA, petB), false, false));
+}
+
 // The old pet was unsummoned with nothing written back, then the player orders a stance for the new pet.
 void OrderKeepsTheDebtOfAnotherPet()
 {
@@ -148,6 +163,7 @@ int main()
             PullHoldPetSwap(idleHold, pullEndsFirst);
     GroundHoldPetOrders();
     PullHoldPetSwapInOtherPaths();
+    HeldGuardPetOrder();
     OrderKeepsTheDebtOfAnotherPet();
 
     // Refused: an order whose walk wakes a pack starts the hold.
