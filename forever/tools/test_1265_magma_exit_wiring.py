@@ -184,8 +184,8 @@ class RoundTwoPins(unittest.TestCase):
         self.assertNotIn("MoveFollow(target, 0.0f", follow)              # the leader's own spot is not the goal: dry floor beside him is
 
     def test_the_rest_bars_ranged_chases_and_move_to_too(self):
-        chase = self.body("bool MovementAction::HoldChaseOutOfMagma")
-        self.assertNotIn("return !(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased);", chase)
+        chase = self.body("MovementAction::ChaseMagmaResult MovementAction::HoldChaseOutOfMagma(")
+        self.assertNotIn("!(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased)", chase)
         self.assertIn("MagmaRouteResting(MagmaMeshRoute(bot, chased->GetPositionX()", chase)
         move = self.body("bool MovementAction::MoveTo2(")
         self.assertIn("MagmaRouteResting(route)", move)
@@ -206,7 +206,7 @@ class RoundTwoPins(unittest.TestCase):
             self.assertIn(call, self.body(signature), signature)
 
     def test_no_route_is_calculated_before_the_rest_is_asked(self):
-        for signature, route in (("bool MovementAction::HoldChaseOutOfMagma", "MagmaMeshRoute("),
+        for signature, route in (("MovementAction::ChaseMagmaResult MovementAction::HoldChaseOutOfMagma(", "MagmaMeshRoute("),
                                  ("bool MovementAction::MoveTo2(", "MagmaRouteResting(route)")):
             text = self.body(signature)
             self.assertIn("magmaTurnBacks.Resting(", text, signature)
@@ -217,8 +217,8 @@ class RoundTwoPins(unittest.TestCase):
         self.assertIn("if (next == 0)\n                leaveRejects.Clear();", execute)
 
     def test_the_personal_chase_wait_is_not_limited_to_instances(self):
-        chase = self.body("bool MovementAction::HoldChaseOutOfMagma")
-        self.assertNotIn("if (!MagmaGuardOn(bot))\n        return false;", chase)
+        chase = self.body("MovementAction::ChaseMagmaResult MovementAction::HoldChaseOutOfMagma(")
+        self.assertNotIn("if (!MagmaGuardOn(bot))\n        return ChaseMagmaResult::Allow;", chase)
         self.assertIn("HoldMeleeChaseRoute(chased)", chase)
         hold = self.body("bool MovementAction::HoldMeleeChaseRoute")
         self.assertNotIn("!MagmaGuardOn(bot)", hold)
