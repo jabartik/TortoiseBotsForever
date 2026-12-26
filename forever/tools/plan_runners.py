@@ -2,23 +2,29 @@
 """Report living dungeon groups that fleeing enemies could reach for help."""
 import argparse
 from collections import Counter, defaultdict
-from contextlib import nullcontext
 import csv
+from decimal import Decimal
+from functools import cache
 from pathlib import Path
 import sys
+import tempfile
 
 import plan_scout as S
+from plan_scout_all import compare_hits
 from test_plan_rows_forever import shipped
 
 FLEE_YD = 30.0
 NEAR_FLEE_YD = 35.0
-FLOOR_YD = 6.0
+FLOOR_YD = 8.0
 FLAG_FIGHT_BACK = 67108864
 RUNNERS = 'runners.tsv'
 OVERRIDES = 'runner-spawn-overrides.tsv'
+KNOWN = 'runners-known.tsv'
+KNOWN_COLUMNS = ('plan', 'leg', 'seq', 'group_spawn', 'distance_yd')
 RUNNER_COLUMNS = ('kind', 'id', 'health_pct')
 COLUMNS = ('plan', 'leg', 'seq', 'step', 'fleeing_entries', 'fight_place', 'severity',
-           'group_entries', 'distance_yd', 'group_step')
+           'group_entries', 'distance_yd', 'group_step', 'group_spawn', 'enemies', 'elites', 'casters',
+           'group_enemies', 'group_elites', 'group_casters', 'chain_length', 'chain_enemies', 'floor')
 
 EXPORT_QUERY = """
 SELECT IF(entryorguid < 0, 'spawn', 'entry'), ABS(entryorguid),
@@ -101,11 +107,34 @@ def living_groups(hostiles, formations, pulls, matched_by_step, kill_step):
 
 
 def nearest_point(points, members, positions):
-    return min(((S._dist(point, positions[guid]), point) for point in points for guid in members
-                if S._same_storey(point, positions[guid], FLOOR_YD)), default=(float('inf'), None))
+    return min((S._dist(point, positions[guid]), point, guid) for point in points for guid in members)
 
 
-def runner_findings(plan, steps, units, spawns, formations, faction, runners, overrides):
+def group_counts(members, hostiles, templates):
+    def value(guid, field):
+        spawn = hostiles[guid]
+        local = spawn.get(field)
+        return templates.get(int(spawn['entry']), {}).get(field) if local in (None, '', '?') else local
+
+    def count(field, positive):
+        values = [value(g, field) for g in members]
+        return '?' if any(value in (None, '', '?') for value in values) else sum(int(v) in positive for v in values)
+
+    return len(members), count('rank', (1, 2, 3)), count('caster', (1,))
+
+
+def longest_chain(group, targets, sizes):
+    @cache
+    def search(node, seen):
+        choices = (target for target in targets.get(node, ()) if target in sizes and target not in seen)
+        length, enemies = max((search(target, seen | {target}) for target in choices), default=(0, 0))
+        return length + 1, enemies + sizes[node]
+
+    return search(group, frozenset({group}))
+
+
+def runner_findings(plan, steps, units, spawns, formations, faction, runners, overrides, templates=None):
+    templates = templates or {}
     hostiles = {int(s['guid']): s for s in spawns if S.is_hostile(s, ())}
     by_entry = defaultdict(list)
     for s in spawns:
@@ -121,35 +150,108 @@ def runner_findings(plan, steps, units, spawns, formations, faction, runners, ov
     entries = {guid: int(s['entry']) for guid, s in hostiles.items()}
     fleeing = {guid for guid, entry in entries.items()
                if (('spawn', guid) if guid in overrides else ('entry', entry)) in runners}
+    group_spawns = {group: min(members) for group, members in groups.items()}
+
+    findings = defaultdict(list)
+    hits = defaultdict(set)
+    excluded_by_pull = {}
 
     for key in pulls:
-        own = S._formation_closure(matched_by_step.get(key, ()), formations)
         dead = dead_before[key]
-        active = fleeing.intersection(own) - dead
+        own = (S._formation_closure(matched_by_step.get(key, ()), formations) & hostiles.keys()) - dead
+        active = fleeing & own
         if not active:
             continue
         stand = fight_place(steps, order, step_index[key])
-        fight_points = [stand] if stand is not None else [positions[g] for g in (own & positions.keys()) - dead]
+        fight_points = [stand] if stand is not None else [positions[g] for g in own]
         homes = [positions[g] for g in active]
-        excluded = own | dead
-        for group, members in groups.items():
-            if group == key:
-                continue
-            living = members - excluded
-            if not living:
-                continue
-            distance, point = nearest_point(fight_points, living, positions)
+        excluded = excluded_by_pull[key] = own | dead
+        available = {group: living for group, members in groups.items()
+                     if group != key and (living := members - excluded)}
+        enemies, elites, casters = group_counts(own, hostiles, templates)
+        for group, living in available.items():
+            distance, point, guid = nearest_point(fight_points, living, positions)
             severity = 'hit'
             if distance >= FLEE_YD:
-                home_distance, _ = nearest_point(homes, living, positions)
-                distance = min(distance, home_distance)
+                distance, start, guid = min((distance, point, guid), nearest_point(homes, living, positions))
                 severity = 'info'
+            else:
+                start = point
             if distance <= NEAR_FLEE_YD:
-                yield dict(plan=plan, leg=key[0], seq=key[1], step=step_index[key], severity=severity,
+                floor = '' if S._same_storey(start, positions[guid], FLOOR_YD) else 'other floor'
+                if severity == 'hit' and not floor:
+                    hits[key].add(group)
+                group_enemies, group_elites, group_casters = group_counts(living, hostiles, templates)
+                row = dict(plan=plan, leg=key[0], seq=key[1], step=step_index[key], severity=severity,
                            fleeing_entries=','.join(map(str, sorted({entries[g] for g in active}))),
                            fight_place=','.join(f'{v:.2f}' for v in (stand or point)),
                            group_entries=','.join(map(str, sorted({entries[g] for g in living}))),
-                           distance_yd=distance, group_step=step_index.get(group, 'none'))
+                           distance_yd=distance, group_step=step_index.get(group, 'none'),
+                           group_spawn=group_spawns[group], enemies=enemies, elites=elites, casters=casters,
+                           group_enemies=group_enemies, group_elites=group_elites, group_casters=group_casters,
+                           floor=floor)
+                findings[key].append((group, row))
+
+    for key, rows in findings.items():
+        excluded = excluded_by_pull[key]
+        sizes = {group: size for group, members in groups.items()
+                 if group != key and (size := len(members - excluded))}
+        for group, row in rows:
+            length, total = longest_chain(group, hits, sizes)
+            yield dict(row, chain_length=length + 1, chain_enemies=total + row['enemies'])
+
+
+def finding_order(row):
+    return bool(row['floor']), -row['chain_length'], -row['chain_enemies'], row['distance_yd'], row['group_spawn']
+
+
+def write_findings(out, rows):
+    writer = csv.DictWriter(out, COLUMNS, delimiter='\t', lineterminator='\n')
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(dict(row, distance_yd=f"{row['distance_yd']:.2f}"))
+
+
+def baseline_key(plan, leg, seq, spawn):
+    return plan, int(leg), int(seq), 'runner', int(spawn)
+
+
+def check_known(path, findings, checked, refresh, accept):
+    previous = {}
+    if path.is_file():
+        with path.open(encoding='utf-8', newline='') as file:
+            rows = csv.reader(file, delimiter='\t')
+            if tuple(next(rows, ())) != KNOWN_COLUMNS:
+                raise ValueError(f'{path.name} has an invalid header')
+            previous = {baseline_key(*row[:4]): Decimal(row[4]) for row in rows}
+    elif not refresh:
+        raise ValueError(f'{path.name} is missing. Use --write-known --accept-new to create it.')
+
+    current = {baseline_key(*(row[column] for column in KNOWN_COLUMNS[:-1])): Decimal(f"{row['distance_yd']:.2f}")
+               for row in findings}
+    scoped = Counter({key: 1 for key in previous if checked is None or key[0] in checked})
+    new, gone, _, worse, _, matched = compare_hits(Counter(current.keys()), scoped, current, previous)
+    for key in sorted(new):
+        print('NEW', *key[:3], key[4], current[key], sep='\t', file=sys.stderr)
+    for old, key in worse:
+        print('WORSE', *key[:3], key[4], f'{previous[old]} -> {current[key]}', sep='\t', file=sys.stderr)
+    for key in sorted(gone):
+        print('GONE', *key[:3], key[4], previous[key], sep='\t', file=sys.stderr)
+
+    if refresh:
+        saved = {key: value for key, value in previous.items() if key not in scoped}
+        saved.update((key, value) for key, value in current.items() if accept or key not in new)
+        if not accept:
+            for old, key in matched:
+                saved[key] = max(saved[key], previous[old])
+        with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+            draft = Path(directory) / path.name
+            with draft.open('w', encoding='utf-8', newline='') as file:
+                rows = csv.writer(file, delimiter='\t', lineterminator='\n')
+                rows.writerow(KNOWN_COLUMNS)
+                rows.writerows((*key[:3], key[4], f'{value:.2f}') for key, value in sorted(saved.items()))
+            draft.replace(path)
+    return int(bool(new or worse) and not accept)
 
 
 def main(argv=None):
@@ -159,41 +261,50 @@ def main(argv=None):
     source.add_argument('--all', action='store_true', help='check every shipped plan')
     source.add_argument('--export-from', help='export from a world database using this MySQL command')
     parser.add_argument('--faction', choices=('horde', 'alliance'), default=S.DEFAULTS['faction'])
-    parser.add_argument('--tsv-out', type=Path, help='write findings to this file instead of stdout')
+    parser.add_argument('--top', type=int, default=15, help='findings to show per plan (default 15)')
+    parser.add_argument('--tsv-out', type=Path, help='write all findings to this file')
+    parser.add_argument('--write-known', action='store_true', help='refresh the known findings for checked plans')
+    parser.add_argument('--accept-new', action='store_true', help='allow a refresh to record new or worse findings')
     args = parser.parse_args(argv)
+    if args.top < 0:
+        parser.error('--top must be at least zero')
+    if args.accept_new and not args.write_known:
+        parser.error('--accept-new requires --write-known')
 
     try:
         if args.export_from is not None:
             export_runners(args.export_from, Path(S.DATA))
             return 0
 
-        runners, overrides = read_runners(Path(S.DATA))
-        findings = []
+        data = Path(S.DATA)
+        runners, overrides = read_runners(data)
+        template_path = data / 'creature-templates.tsv'
+        templates = {}
+        if template_path.is_file():
+            with template_path.open(encoding='utf-8', newline='') as file:
+                templates = {int(row['entry']): row for row in csv.DictReader(file, delimiter='\t')}
+        findings = {}
         maps = {}
-        names = defaultdict(list)
-        hits = Counter()
         for name in sorted(shipped()) if args.all else [args.plan]:
             plan, map_id, steps, units = S.load_plan_migrations(name)
             if map_id not in maps:
                 maps[map_id] = S.read_spawns_tsv(S.DATA, map_id), S.read_formations_tsv(S.DATA, map_id)
-            rows = list(runner_findings(plan, steps, units, *maps[map_id], args.faction, runners, overrides))
-            findings.extend(rows)
-            names[map_id].append(plan)
-            hits[map_id] += sum(row['severity'] == 'hit' for row in rows)
+            rows = runner_findings(plan, steps, units, *maps[map_id], args.faction, runners, overrides, templates)
+            findings[plan] = sorted(rows, key=finding_order)
 
-        with (args.tsv_out.open('w', encoding='utf-8', newline='') if args.tsv_out else nullcontext(sys.stdout)) as out:
-            writer = csv.DictWriter(out, COLUMNS, delimiter='\t', lineterminator='\n')
-            writer.writeheader()
-            for row in findings:
-                writer.writerow(dict(row, distance_yd=f"{row['distance_yd']:.2f}"))
+        all_rows = [row for rows in findings.values() for row in rows]
+        if args.tsv_out:
+            with args.tsv_out.open('w', encoding='utf-8', newline='') as out:
+                write_findings(out, all_rows)
+        write_findings(sys.stdout, (row for rows in findings.values() for row in rows[:args.top]))
         report = sys.stdout if args.tsv_out else sys.stderr
-        print('Hits per dungeon', file=report)
-        for map_id, plans in sorted(names.items(), key=lambda item: item[1]):
-            count = hits[map_id]
-            print(f'{", ".join(plans)}: {count} hit{"s" if count != 1 else ""}', file=report)
+        for plan, rows in findings.items():
+            count = sum(row['severity'] == 'hit' for row in rows)
+            more = max(0, len(rows) - args.top)
+            print(f'{plan}: {count} hit{"s" if count != 1 else ""}, {more} more findings', file=report)
+        return check_known(data / KNOWN, all_rows, None if args.all else findings, args.write_known, args.accept_new)
     except (KeyError, OSError, ValueError, SystemExit) as error:
         parser.error(str(error))
-    return 0
 
 
 if __name__ == '__main__':
