@@ -96,18 +96,42 @@ class WaterReachWiring(unittest.TestCase):
 
     def test_stalled_swimmer_tries_a_checked_leg_and_changes_the_failed_goal(self):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
-        self.assertIn("InWaterForApproach(bot) && InWaterForApproach(followTarget)", rescue)
-        self.assertIn("followStallWatch.failedWalks % 2", rescue)
+        self.assertIn("inWater && bot->GetMap() == followTarget->FindMap() && InWaterForApproach(followTarget)", rescue)
         self.assertIn("SwimRescueLegLimit(", rescue)
-        self.assertIn("WorldPosition const leader(followTarget);", rescue)
-        self.assertRegex(rescue, r"if \(retry\)\s+destination = leader;")
-        self.assertLess(rescue.index("TrySwimLeg(destination,"), rescue.index("MoveTo2(destination,"))
+        self.assertIn("followStallWatch.failedWalks", rescue)
+        self.assertLess(rescue.index("TrySwimLeg("), rescue.index("MoveTo2(destination,"))
         self.assertIn("followStallWatch.Walked(nowMs, moved);", rescue)
         leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
         self.assertIn("bot->GetPhaseShift()", leg)
         self.assertIn("SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface)", leg)
         self.assertIn("z <= liquid.level", body(MOVE, "bool SwimApproachWaterAt("))
         self.assertIn("&leg, false, false, nullptr, true, true", leg)
+
+    def test_blocked_rescue_swim_leaves_the_full_walk_available(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        swim = body(rescue, 'if (auto const swim = TrySwimLeg(end, "move_follow"))')
+        self.assertIn("moved = *swim;", swim)
+        self.assertIn("followStallWatch.Walked(nowMs, moved);", swim)
+        self.assertIn("return true;", swim)
+        self.assertRegex(rescue, r'MoveTo2\(destination, false, false, false, false, nullptr, "move_follow",')
+        self.assertNotIn("destination = WorldPosition(start.", rescue)
+
+    def test_wading_keeps_the_rescue_steps_available(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        self.assertIn("BotSwimPolicy::IsDeep(", rescue)
+        steps = body(rescue, "if (!deepWater)")
+        self.assertIn("StepUpToLeaderInDungeon(followTarget, moved)", steps)
+        self.assertIn("StepDownOffLedge(followTarget)", steps)
+
+    def test_targetless_combat_reach_prefers_the_checked_swim(self):
+        reach = body(FOLLOW, "bool ReachLeaderFightAction::Execute(")
+        self.assertIn('TrySwimApproach(anchor, stop, "reach leader", false, {}, true)', reach)
+        self.assertLess(reach.index("SurfacingForBreath(ai)"), reach.index("TrySwimApproach("))
+        self.assertLess(reach.index("TrySwimApproach("), reach.index("MoveTo2("))
+        approach = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
+        self.assertIn("if (!preferDirect)", approach)
+        self.assertIn("goal.getPathStepFrom(", body(approach, "if (!preferDirect)"))
+        self.assertIn("return TrySwimLeg(end, site, true);", approach)
 
     def test_surface_slot_uses_the_water_column_and_a_checked_swim(self):
         settle = body(FORMATIONS, "auto const settle =")

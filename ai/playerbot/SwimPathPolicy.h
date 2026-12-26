@@ -132,10 +132,10 @@ namespace ai
         return distance > stop ? std::min(distance - stop, legYd) / distance : 0.0f;
     }
 
-    inline float SwimRescueLegLimit(float slotDistance, float maxLeg, bool retry)
+    inline float SwimRescueLegLimit(float slotDistance, float maxLeg, std::uint32_t failedWalks)
     {
         // The leader can lie on the same ray as the failed slot.
-        return std::min(slotDistance, maxLeg) * (retry ? 0.5f : 1.0f);
+        return std::min(slotDistance, maxLeg) / (1.0f + failedWalks);
     }
 
     inline float SwimFormationSlotZ(float z, float ground, float level, float floor, float bodyHeight)

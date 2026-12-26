@@ -695,11 +695,14 @@ static void TestStalledFollowSwimsToADifferentPointOnRetry()
     float const x = -452.0f, y = 272.3f, z = -54.2f;
     float const slotDistance = std::hypot(-420.8f - x, 315.1f - y, -66.9f - z);
     float const leaderDistance = std::hypot(-411.0f - x, 334.0f - y, -71.0f - z);
-    CHECK(SwimRescueLegLimit(slotDistance, kSwimMaxLineYd, false) == slotDistance);
+    CHECK(SwimRescueLegLimit(slotDistance, kSwimMaxLineYd, 0) == slotDistance);
     float const retry = SwimApproachFraction(leaderDistance, 0.0f,
-        SwimRescueLegLimit(slotDistance, kSwimMaxLineYd, true));
+        SwimRescueLegLimit(slotDistance, kSwimMaxLineYd, 1));
     CHECK(retry > 0.0f && retry < 0.5f);
-    CHECK(SwimRescueLegLimit(100.0f, kSwimMaxLineYd, true) < kSwimMaxLineYd);
+    CHECK(SwimRescueLegLimit(100.0f, kSwimMaxLineYd, 1) < kSwimMaxLineYd);
+    for (unsigned failed = 1; failed < 5; ++failed)
+        CHECK(SwimRescueLegLimit(slotDistance, kSwimMaxLineYd, failed) <
+            SwimRescueLegLimit(slotDistance, kSwimMaxLineYd, failed - 1));
     auto const pool = [&](float px, float, float, std::uint32_t, std::uint32_t& flags)
     {
         flags = kLiquidTypeWater;

@@ -132,7 +132,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - A reach or follow in water leaves other actions a turn when it cannot start or continue moving.
 - Swimmers can take checked straight legs toward allies in deep water when there is no ground route.
 - Swimmers try ordinary routes when a straight swim is blocked.
-- Stalled swimmers can swim to a checked follow point and try a different point if the first move fails.
+- Bots in combat without a target can swim directly toward their fighting leader when the way is clear.
+- Stalled swimmers try different swim points and use normal routes when the line is blocked. Bots in shallow water can still step up or down.
 - When you float at the surface, bots take formation spots just under the water and keep spots on shore or land.
 - Healers can cast as soon as their patient is in spell range and in sight under water.
 - Bots finish coming up for air before they resume swimming to a party member.
