@@ -883,6 +883,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
+- The decision recorder test uses warmed-up CPU timings and fails when the tick budget is exceeded in strict or relaxed mode.
 - Tagged releases use the written notes when available and link to files at the release tag, followed by merged changes.
 - Releasing a version keeps its written changelog entries and moves the next version's entries under Unreleased.
 - Release notes are written even when every merged change is already in the changelog.
