@@ -28,6 +28,7 @@ TortoiseBots.Run.PatrollerShotGate	dungeon	The tank can wait for a patrol to ent
 TortoiseBots.Run.StandHoldRangedHitKeep	dungeon	The tank can hold its position when an enemy shoots or casts at another party member from beyond the fighting spot.	The tests behind these defaults ran without this extra hold.
 TortoiseBots.Run.PullShotStop	dungeon	A bot can stop moving to fire a weapon shot when it starts a pull on its own.	Dungeon plans can already ask the bot to stop for specific pulls.
 AiPlayerbot.MovementReasonLog	combat	The log shows why grouped bots move out of combat.	For diagnosing movement.
+AiPlayerbot.ChaseKeepsSide	combat	Bots starting a ranged chase aim for their current side.	Not compared live yet.
 AiPlayerbot.ReactionMetrics	combat	The log records bot reaction times.	For measuring combat responses.
 AiPlayerbot.SharedEnemyScan	combat	Bots can reuse a nearby enemy search.	Performance option.
 AiPlayerbot.TurnCostLog	combat	The log shows how long bot turns take.	For diagnosing slow updates.

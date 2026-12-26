@@ -215,7 +215,7 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     dungeonRunRangedOnly = config.GetBoolDefault("AiPlayerbot.DungeonRunRangedOnly", false);
     rangedReachHoverTarget = config.GetBoolDefault("AiPlayerbot.RangedReachHoverTarget", false);
     rangedChaseOwnSide = config.GetBoolDefault("AiPlayerbot.RangedChaseOwnSide", false);
-    // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him.
+    chaseKeepsSide = config.GetBoolDefault("AiPlayerbot.ChaseKeepsSide", false);
     healerSightWalk = config.GetBoolDefault("AiPlayerbot.HealerSightWalk", true);
     airborneWandYieldsToNukes = config.GetBoolDefault("AiPlayerbot.AirborneWandYieldsToNukes", false);
     hoverCastHoldsSpread = config.GetBoolDefault("AiPlayerbot.HoverCastHoldsSpread", false);
