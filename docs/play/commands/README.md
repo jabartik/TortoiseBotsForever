@@ -154,6 +154,7 @@ The full row-by-row list, with every argument and refusal, is `forever/docs/TB-C
 
 In bot-led dungeons, followers can search for a route round a shut door, including via stairs, and retry it if interrupted.
 Ordinary follow, formation and stay returns wait while that walk is active or ready to retry.
+A door that shuts behind a follower leaves its remaining route in use.
 They check again before the wait expires. During combat they go round for a target behind the door and give enemies on
 their side priority. Hunters check up to three routes to shooting range and prefer a different direction after a shut
 door blocks a route. For Freezing Trap, they stop after three blocked routes and can try every spot if no shut door

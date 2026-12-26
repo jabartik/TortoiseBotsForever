@@ -2,7 +2,7 @@
 // The follow-shut-door wait glue (TortoiseBots.Run.FollowShutDoorWaitSec, default 30): defined in
 // strategy/actions/ReachTargetActions.cpp. The rules are runtime/FollowShutDoorWaitPolicy.h; here the game is read and the
 // bot is stopped or walked. Each wait is one `gate-wait` run event at its end.
-#include "../../runtime/RunDoorWatchPolicy.h"
+#include "../../runtime/OwnStepDoorVetoPolicy.h"
 #include "MotionMaster.h"
 
 #include <cstdint>
@@ -25,7 +25,8 @@ namespace ai
     bool RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32_t id, float x, float y, float z, bool generatePath,
         char const* action, MovementWalkRunSpeedSelectionMode mode = MovementWalkRunSpeedSelectionMode::Default);
 
-    bool RunLeadTrackWalk(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition>& route);
+    TortoiseBots::DoorVeto::FollowWalk RunFollowDoorWalk(PlayerbotAI* ai, Player* bot,
+        std::vector<WorldPosition> path, char const* action, std::vector<WorldPosition>& track);
 
     bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to);
 

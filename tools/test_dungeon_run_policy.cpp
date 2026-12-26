@@ -19497,9 +19497,7 @@ static void TestBotsAloneOpenTheDoor()
     CHECK(rogue.note.find("Sneak picks its lock for the party (1 of 3)") != std::string::npos);
 }
 
-// Bots alone: three orders kDoorOpenWaitMs apart; still shut -> no pause, one `door-walked-through` run event naming the
-// door, step and reason, a counter in the status and the end line, and the run goes on. No living opener at all gives
-// the same event once.
+// Stopping open orders is reported. A later observed crossing counts once.
 static void TestBotsAloneDoorWalkedThroughEvent()
 {
     DungeonPlan plan = DoorPlan();
@@ -19512,8 +19510,9 @@ static void TestBotsAloneDoorWalkedThroughEvent()
             ++orders;
     CHECK(orders == 3);
     CHECK(r.state == State::Running && !r.doorPaused);
-    // Let go, but nobody is through it yet: no event, no count, and no fourth order.
-    CHECK(TakeRunEvents(r).empty() && r.doorWalkedThrough == 0 && r.doorsPassed.empty());
+    auto const gaveUp = TakeRunEvents(r);
+    CHECK(gaveUp.size() == 1 && gaveUp.front().name == "door-open-given-up");
+    CHECK(r.doorWalkedThrough == 0 && r.doorsPassed.empty());
     f.leadX = 53.0f; // the row's end in front of the door
     CHECK(Tick(r, f).rfind("open ", 0) != 0);
     CHECK(TakeRunEvents(r).empty() && r.doorWalkedThrough == 0);
@@ -19538,6 +19537,8 @@ static void TestBotsAloneDoorWalkedThroughEvent()
     Facts nf = BotsDoorFacts(true);
     CHECK(Tick(none, nf).rfind("move ", 0) == 0);
     CHECK(none.state == State::Running && none.doorLetGo.object == 170560 && none.doorWalkedThrough == 0);
+    auto const noOpenerGaveUp = TakeRunEvents(none);
+    CHECK(noOpenerGaveUp.size() == 1 && noOpenerGaveUp.front().name == "door-open-given-up");
     nf.leadX = 57.5f;
     Tick(none, nf);
     CHECK(none.legNeedDecided.count(1) == 1);
@@ -19553,6 +19554,8 @@ static void TestBotsAloneDoorWalkedThroughEvent()
     Facts sf = BotsDoorFacts(true);
     CHECK(Tick(script, sf).rfind("move ", 0) == 0);
     CHECK(script.doorLetGo.object == 170560);
+    auto const scriptGaveUp = TakeRunEvents(script);
+    CHECK(scriptGaveUp.size() == 1 && scriptGaveUp.front().name == "door-open-given-up");
     sf.doorNeedState = 1;
     sf.leadX = 54.0f;
     Tick(script, sf);
@@ -19574,6 +19577,8 @@ static void TestDoorWalkedThroughCountsOnce()
     Run r = Start(&plan);
     Facts f = BotsDoorFacts(true); // no opener at all
     CHECK(Tick(r, f).rfind("move ", 0) == 0);
+    auto const gaveUp = TakeRunEvents(r);
+    CHECK(gaveUp.size() == 1 && gaveUp.front().name == "door-open-given-up");
     f.leadX = 50.0f; // the first row ends in front of the door
     r.step = 1;
     EnterPhase(r, Phase::Begin);

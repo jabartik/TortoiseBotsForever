@@ -3829,13 +3829,25 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     }
 
     bool leadTrackPath = false;
+    std::optional<TravelPath> shortenedDoorPath;
     if (!exactPath && !noPath && startPos.GetMapId() == endPos.GetMapId() &&
         (getName() == "follow" || getName() == "reach leader") && ai::RunWalkDoorGate(ai, bot) &&
-        TortoiseBots::BotCommands::RunNearGates(bot) &&
-        ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath()), getName().c_str(), false))
+        TortoiseBots::BotCommands::RunNearGates(bot) && !movePath.empty())
     {
+        if (cloudRoute.empty())
+        {
+            shortenedDoorPath = movePath;
+            shortenedDoorPath->makeShortCut(startPos, sPlayerbotAIConfig.reactDistance, bot);
+        }
+        TravelPath& remaining = shortenedDoorPath ? *shortenedDoorPath : movePath;
         std::vector<WorldPosition> track;
-        if (ai::RunLeadTrackWalk(ai, bot, track))
+        auto const choice = ai::RunFollowDoorWalk(ai, bot, remaining.GetPointPath(), getName().c_str(), track);
+        if (choice == TortoiseBots::DoorVeto::FollowWalk::Refuse)
+        {
+            lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
+            return false;
+        }
+        if (choice == TortoiseBots::DoorVeto::FollowWalk::TakeTrack)
         {
             movePath = TravelPath();
             movePath.addPath(track);
@@ -3884,7 +3896,9 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     }
 
 
-    if (!exactPath && !leadTrackPath && cloudRoute.empty() && !bot->GetTransport())
+    if (!leadTrackPath && shortenedDoorPath)
+        movePath = std::move(*shortenedDoorPath);
+    else if (!exactPath && !leadTrackPath && cloudRoute.empty() && !bot->GetTransport())
         movePath.makeShortCut(startPos, sPlayerbotAIConfig.reactDistance, bot);
 
     if (movePath.empty())
