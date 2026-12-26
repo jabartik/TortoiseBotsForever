@@ -559,7 +559,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.HireMaxBotsPerPlayer` | `4` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp` +1 more |
 | `AiPlayerbot.HireMaxLevelAboveHirer` | `0` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRaid.cpp` |
 | `AiPlayerbot.HireFreeMinSecurity` | `0` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRaid.cpp` +1 more |
-| `AiPlayerbot.HireAnywhere` | `0` | bool | yes | `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireProvisionPure.h`, `forever/src/host/hire/TbHireRaid.cpp` +1 more |
+| `AiPlayerbot.HireAnywhere` | `0` | bool | yes | `forever/src/host/TbAddonVerbsPure.h`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireProvisionPure.h` +2 more |
 | `AiPlayerbot.HireAllowPvP` | `0` | bool | yes | `forever/src/host/hire/TbHireConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRaid.cpp` +3 more |
 | `AiPlayerbot.HireCrossFactionNeutralInns` | `0` | bool | yes | `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRecruiter.cpp` |
 | `AiPlayerbot.HireLoot` | `0` | bool | yes | `ai/playerbot/LootObjectStack.cpp`, `ai/playerbot/strategy/actions/LootRollAction.cpp`, `runtime/policy/hire/HireLootPolicy.h` |
