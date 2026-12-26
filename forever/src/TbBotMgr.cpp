@@ -383,22 +383,22 @@ BotMgr& BotMgr::Instance()
 
 void BotMgr::LoadConfig()
 {
-    _enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Enable", true);
-    _loginsPerPass = uint32(std::clamp(sConfigMgr->GetIntDefault("TortoiseBots.LoginsPerPass", 1), 0, 100));
-    _followDistance = sConfigMgr->GetFloatDefault("TortoiseBots.Spike.FollowDistance", 3.0f);
-    _engineByDefault = sConfigMgr->GetBoolDefault("TortoiseBots.Slice.EngineByDefault", false);
-    _raidsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.Raid.Enable", false);
-    _capitalErrandsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.CapitalErrands", true);
-    _duelPercent = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.DuelPercent", 25), 0, 100));
-    _guildMailEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildMail", true);
-    _guildMailAllowMixed = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildMail.AllowMixedGuild", false);
-    _guildsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Guilds", true);
-    _guildFormingEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildForming", false);
-    _guildAcceptPlayers = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false);
-    _guildAcceptMinLevel = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.GuildAcceptPlayers.MinLevel", 10), 1, 255));
-    _groupQuestsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GroupQuests", true);
-    _professionsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Professions", true);
-    _fishingEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Fishing", true);
+    _enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Enable", true, true);
+    _loginsPerPass = uint32(std::clamp(sConfigMgr->GetIntDefault("TortoiseBots.LoginsPerPass", 1, true), 0, 100));
+    _followDistance = sConfigMgr->GetFloatDefault("TortoiseBots.Spike.FollowDistance", 3.0f, true);
+    _engineByDefault = sConfigMgr->GetBoolDefault("TortoiseBots.Slice.EngineByDefault", false, true);
+    _raidsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.Raid.Enable", false, true);
+    _capitalErrandsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.CapitalErrands", true, true);
+    _duelPercent = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.DuelPercent", 25, true), 0, 100));
+    _guildMailEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildMail", true, true);
+    _guildMailAllowMixed = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildMail.AllowMixedGuild", false, true);
+    _guildsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Guilds", true, true);
+    _guildFormingEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildForming", false, true);
+    _guildAcceptPlayers = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false, true);
+    _guildAcceptMinLevel = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.GuildAcceptPlayers.MinLevel", 10, true), 1, 255));
+    _groupQuestsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GroupQuests", true, true);
+    _professionsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Professions", true, true);
+    _fishingEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Fishing", true, true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     tbhost::altguild::LoadConfig();
     for (auto& entry : _bots)
@@ -410,42 +410,42 @@ void BotMgr::LoadConfig()
     tbhost::thievery::LoadConfig(); // the host thievery services are slice-only, like their tick
     tbhost::downtime::LoadConfig(); // TortoiseBots.World.Downtime.* (off by default)
 #endif
-    _disenchantUpkeepEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Disenchant", true);
-    _enchantGearEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.EnchantGear", true);
+    _disenchantUpkeepEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Disenchant", true, true);
+    _enchantGearEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.EnchantGear", true, true);
     // R10 (S2): how long a bot waits for a master that logged out. Default 300 s, the hire lifecycle's own: AiPlayerbot.HireDisconnectGracePeriod,
     // default 300 (ai/playerbot/PlayerbotAIConfig.h:621, read at PlayerbotAIConfig.cpp:1050, capped at 3600 on the next line, used by
     // HireLifecycle::SweepGracePeriod, runtime/HireLifecycle.cpp:781-896). The same cap here; 0 = no grace, the bots log out with their master.
-    int32 const graceSeconds = sConfigMgr->GetIntDefault("TortoiseBots.Slice.MasterGraceSeconds", 300);
+    int32 const graceSeconds = sConfigMgr->GetIntDefault("TortoiseBots.Slice.MasterGraceSeconds", 300, true);
     _masterGraceMs = uint32(std::clamp<int32>(graceSeconds, 0, 3600)) * 1000;
-    _deadBackstopMs = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Slice.DeadBackstopSeconds", DeadBackstopDefaultMs / 1000), 10, 3600)) * 1000;
+    _deadBackstopMs = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Slice.DeadBackstopSeconds", DeadBackstopDefaultMs / 1000, true), 10, 3600)) * 1000;
     // F-population: how many free bots one map of each kind holds before another free bot is refused its entry (0 = no cap).
-    _freeMapCaps.dungeon = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Dungeon", 5), 0, 1000));
-    _freeMapCaps.raid10 = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Raid10", 10), 0, 1000));
-    _freeMapCaps.raid20 = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Raid20", 20), 0, 1000));
-    _freeMapCaps.raid40 = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Raid40", 40), 0, 1000));
+    _freeMapCaps.dungeon = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Dungeon", 5, true), 0, 1000));
+    _freeMapCaps.raid10 = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Raid10", 10, true), 0, 1000));
+    _freeMapCaps.raid20 = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Raid20", 20, true), 0, 1000));
+    _freeMapCaps.raid40 = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Raid40", 40, true), 0, 1000));
     // #24: pool bots leave camps and quest mobs to the real players working them. The switch is OFF until the live rows prove it;
     // the radii, the workers one quest spot feeds and the give-up time are clamped by the policy (5-100, near-150, 1-10, 60-3600).
     world::ShareMobsConfig shareMobs;
-    shareMobs.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.PoolShareMobs", false);
-    shareMobs.nearYd = sConfigMgr->GetFloatDefault("TortoiseBots.World.PoolShareMobs.NearYd", 30.0f);
-    shareMobs.farYd = sConfigMgr->GetFloatDefault("TortoiseBots.World.PoolShareMobs.FarYd", 60.0f);
-    shareMobs.questSpotCap = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.PoolShareMobs.QuestSpotCap", 3), 0, 1000));
-    shareMobs.giveUpSeconds = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.PoolShareMobs.GiveUpSeconds", 600), 0, 100000));
+    shareMobs.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.PoolShareMobs", false, true);
+    shareMobs.nearYd = sConfigMgr->GetFloatDefault("TortoiseBots.World.PoolShareMobs.NearYd", 30.0f, true);
+    shareMobs.farYd = sConfigMgr->GetFloatDefault("TortoiseBots.World.PoolShareMobs.FarYd", 60.0f, true);
+    shareMobs.questSpotCap = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.PoolShareMobs.QuestSpotCap", 3, true), 0, 1000));
+    shareMobs.giveUpSeconds = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.PoolShareMobs.GiveUpSeconds", 600, true), 0, 100000));
     _shareMobs = world::ClampShareMobsConfig(shareMobs);
     // #42: a pool bot that fights the same quest mob as a real player offers him a group. Off until the live rows prove it; the
     // five numbers are clamped by the pure rule (range 10-60 yd, cooldowns 5-240 and 1-120 min, invite 20-120 s, group 5-120 min).
     tbhost::quest_offer::QuestOfferConfig questOffer;
-    questOffer.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false);
-    questOffer.rangeYd = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.RangeYd", int32(tbhost::quest_offer::kDefaultRangeYd)),
+    questOffer.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false, true);
+    questOffer.rangeYd = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.RangeYd", int32(tbhost::quest_offer::kDefaultRangeYd), true),
         int32(tbhost::quest_offer::kMinRangeYd), int32(tbhost::quest_offer::kMaxRangeYd)));
     questOffer.playerCooldownMin = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.PlayerCooldownMin",
-        int32(tbhost::quest_offer::kDefaultPlayerCooldownMin)), int32(tbhost::quest_offer::kMinPlayerCooldownMin), int32(tbhost::quest_offer::kMaxPlayerCooldownMin)));
+        int32(tbhost::quest_offer::kDefaultPlayerCooldownMin), true), int32(tbhost::quest_offer::kMinPlayerCooldownMin), int32(tbhost::quest_offer::kMaxPlayerCooldownMin)));
     questOffer.botCooldownMin = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.BotCooldownMin",
-        int32(tbhost::quest_offer::kDefaultBotCooldownMin)), int32(tbhost::quest_offer::kMinBotCooldownMin), int32(tbhost::quest_offer::kMaxBotCooldownMin)));
+        int32(tbhost::quest_offer::kDefaultBotCooldownMin), true), int32(tbhost::quest_offer::kMinBotCooldownMin), int32(tbhost::quest_offer::kMaxBotCooldownMin)));
     questOffer.inviteExpireSec = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.InviteExpireSec",
-        int32(tbhost::quest_offer::kDefaultInviteExpireSec)), int32(tbhost::quest_offer::kMinInviteExpireSec), int32(tbhost::quest_offer::kMaxInviteExpireSec)));
+        int32(tbhost::quest_offer::kDefaultInviteExpireSec), true), int32(tbhost::quest_offer::kMinInviteExpireSec), int32(tbhost::quest_offer::kMaxInviteExpireSec)));
     questOffer.maxMinutes = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.MaxMinutes",
-        int32(tbhost::quest_offer::kDefaultMaxMinutes)), int32(tbhost::quest_offer::kMinMaxMinutes), int32(tbhost::quest_offer::kMaxMaxMinutes)));
+        int32(tbhost::quest_offer::kDefaultMaxMinutes), true), int32(tbhost::quest_offer::kMinMaxMinutes), int32(tbhost::quest_offer::kMaxMaxMinutes)));
     _questOfferConfig = tbhost::quest_offer::ClampQuestOfferConfig(questOffer);
     if (_engineByDefault && !engine::Built())
     {

@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <future>
+#include <memory>
 
 namespace ai
 {
@@ -93,6 +94,7 @@ namespace ai
     };
 
     class TravelDestination;
+    class TravelPartitionTask;
 
     using DestinationList = std::vector<TravelDestination*>;
 
@@ -111,6 +113,9 @@ namespace ai
     // generation it was requested at. A quest destination reload advances the
     // generation before reclaiming the old destinations, so a ready or pending
     // result from an older generation is stale and must not be used.
+    // One resumable task lives here per bot context (never a shared table), so
+    // its memory is bounded by the loaded bots (at most 200 bots -> 200 tasks)
+    // and is freed on completion, reset, death or logout.
     class FutureDestinations
     {
     public:
@@ -122,15 +127,29 @@ namespace ai
 
         FutureDestinations& operator=(std::future<PartitionedTravelList>&& future)
         {
+            task_.reset();
             future_ = std::move(future);
             generation_ = TravelDestinationGeneration();
             reloaded_ = false;
             return *this;
         }
 
+        void SetResumable(std::shared_ptr<TravelPartitionTask> task, std::uint64_t generation)
+        {
+            future_ = std::future<PartitionedTravelList>();
+            task_ = std::move(task);
+            generation_ = generation;
+            reloaded_ = false;
+        }
+
+        bool hasResumable() const { return task_ != nullptr; }
+        std::shared_ptr<TravelPartitionTask> const& resumable() const { return task_; }
+        void ClearResumable() { task_.reset(); }
+
         void InvalidateForReload()
         {
             future_ = std::future<PartitionedTravelList>();
+            task_.reset();
             generation_ = 0;
             reloaded_ = true;
         }
@@ -143,6 +162,7 @@ namespace ai
 
     private:
         std::future<PartitionedTravelList> future_;
+        std::shared_ptr<TravelPartitionTask> task_;
         std::uint64_t generation_ = 0;
         bool reloaded_ = false;
     };

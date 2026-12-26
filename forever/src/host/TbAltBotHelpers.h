@@ -17,10 +17,11 @@
 //   2. a key of this file's enums (TbW2U32Key, TbW2BoolKey, TbW2FloatKey) for a setting ForeverCore does not have: the helper returns
 //      the Turtle default (the second argument of setConfig in the Turtle World.cpp, cited per key) and logs it once. Never a value
 //      of our own. "Rate.Talent" is the one exception that has a ForeverCore spelling as a config-file key and not as a World
-//      member: TraitMgr.cpp:95-105 reads it with sConfigMgr->GetFloatDefault, same meaning (talent points per level times it).
+//      member: TraitMgr.cpp:95-105 reads it from the config, same meaning (talent points per level times it).
 // The per-key table (Turtle key and default, ForeverCore enumerator, its default, file:line) is in WIDE-PASS-R2-NOTES.md.
 // =====================================================================================================================
 #include <atomic>
+#include "host/TbLiveKeys.h"
 
 // Settings ForeverCore has no member for. The enumerator is the Turtle name; the helper below returns the Turtle default.
 enum TbW2U32Key : uint32
@@ -95,7 +96,7 @@ inline float WorldFloatConfigW2(TbW2FloatKey key)
     switch (key)
     {
         case CONFIG_FLOAT_RATE_TALENT:
-            return sConfigMgr->GetFloatDefault("Rate.Talent", 1.0f);   // TraitMgr.cpp:105, default 1 (worldserver.conf.dist:2758)
+            return tbhost::livekeys::Get().rateTalent;   // TraitMgr.cpp:105, default 1 (worldserver.conf.dist:2758)
         default:
             break;
     }

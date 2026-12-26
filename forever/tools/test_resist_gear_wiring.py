@@ -514,9 +514,9 @@ class ResistGearWiring(unittest.TestCase):
 
     def test_config_keys_and_read(self):
         code = code_only(read(HOST_CPP))
-        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.Enable", 0)', code)
-        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.Range", 60)', code)
-        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.ReleaseSeconds", 15)', code)
+        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.Enable", 0, true)', code)
+        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.Range", 60, true)', code)
+        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.ReleaseSeconds", 15, true)', code)
         conf = read(CONF)
         for line in ("TortoiseBots.RaidResistGear.Enable = 0",
                      "TortoiseBots.RaidResistGear.Range = 60",

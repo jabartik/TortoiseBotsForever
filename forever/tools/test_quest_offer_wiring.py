@@ -124,7 +124,7 @@ def check_bot_mgr(src):
     load = func(mgr, "void BotMgr::LoadConfig(")
     for key, _default, _range in KEYS:
         assert '"%s"' % key in load, key
-    assert 'GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false)' in load, "the switch defaults to off"
+    assert 'GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false, true)' in load, "the switch defaults to off"
     assert "_questOfferConfig = tbhost::quest_offer::ClampQuestOfferConfig(questOffer);" in load, "every number goes through the clamp"
 
     # The tick sits beside TickQuestGroups, in the slice-only block (the host cpp is compiled there only).
@@ -395,7 +395,7 @@ class QuestOfferMutations(unittest.TestCase):
             CONF: (ROOT / CONF).read_text().replace(
                 "\nTortoiseBots.World.QuestGroupOffer = 0\n", "\nTortoiseBots.World.QuestGroupOffer = 1\n"),
             MGR: (ROOT / MGR).read_text().replace(
-                'GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false)',
+                'GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false, true)',
                 'GetBoolDefault("TortoiseBots.World.QuestGroupOffer", true)'),
         }
         self.assertFails(check_conf, sources(overrides))

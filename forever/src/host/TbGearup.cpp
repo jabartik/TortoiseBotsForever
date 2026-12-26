@@ -8,6 +8,7 @@
 // is destroyed again. With `replace` the displaced piece is destroyed too, on a test or run bot on a pool or test account only (DestroyReplaced;
 // a real player's bot keeps it). Engine-facing like the other test-kit commands, so the option-OFF build answers through TbH3Off.cpp.
 #include "host/TbH3.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbLootHelpers.h"
 #include "host/TbPetFactory.h"
@@ -375,7 +376,7 @@ bool ReplacedPieceAccountAllowed(Player* target)
     std::string accountName;
     if (!session || !AccountMgr::GetName(session->GetAccountId(), accountName))
         return false;
-    return TortoiseBots::world::CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", ""));
+    return TortoiseBots::world::CreateAccountAllowed(accountName, tbhost::livekeys::Get().testAccounts);
 }
 
 // `replace` destroys the piece the swap put in the bags, when TbGearupPure.h DestroysReplacedPiece says so: a test or run bot on a pool or test

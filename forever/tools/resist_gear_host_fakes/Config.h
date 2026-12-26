@@ -7,7 +7,7 @@
 class FakeConfigMgr
 {
 public:
-    int GetIntDefault(char const* key, int fallback) const
+    int GetIntDefault(char const* key, int fallback, bool /*quiet*/ = false) const
     {
         auto const it = _values.find(key ? key : "");
         return it == _values.end() ? fallback : it->second;

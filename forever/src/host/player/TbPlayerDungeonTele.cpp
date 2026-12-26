@@ -343,11 +343,11 @@ void SummonBots(Player* player, Trip& trip, dtele::CallerPlace place, bool waitO
 
 void LoadConfig()
 {
-    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleport", true);
-    s_cooldownS = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportCooldown", 60), 0,
+    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleport", true, true);
+    s_cooldownS = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportCooldown", 60, true), 0,
         int32(dtele::kCooldownCapS)));
-    s_minGroup = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportMinGroup", 5), 0, 40));
-    s_requireRoles = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleportRequireRoles", true);
+    s_minGroup = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportMinGroup", 5, true), 0, 40));
+    s_requireRoles = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleportRequireRoles", true, true);
 }
 
 bool Enabled()

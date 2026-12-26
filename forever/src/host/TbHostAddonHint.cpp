@@ -154,9 +154,9 @@ void Refuse(ChatHandler* handler, std::string const& text)
 
 void LoadConfig()
 {
-    g_enabled = sConfigMgr->GetBoolDefault(kKeyEnabled, false);
-    g_delayMs = pure::ClampDelaySeconds(sConfigMgr->GetIntDefault(kKeyDelay, kDefaultDelaySeconds)) * 1000;
-    g_url = sConfigMgr->GetStringDefault(kKeyUrl, kDefaultUrl);
+    g_enabled = sConfigMgr->GetBoolDefault(kKeyEnabled, false, true);
+    g_delayMs = pure::ClampDelaySeconds(sConfigMgr->GetIntDefault(kKeyDelay, kDefaultDelaySeconds, true)) * 1000;
+    g_url = sConfigMgr->GetStringDefault(kKeyUrl, kDefaultUrl, true);
 }
 
 void LoadAtStartup()

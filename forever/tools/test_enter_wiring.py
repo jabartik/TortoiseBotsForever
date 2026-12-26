@@ -362,7 +362,7 @@ class Wiring(unittest.TestCase):
     # ---- the switch ----
 
     def test_the_key_defaults_to_off_and_keeps_the_old_answer(self):
-        key = 'sConfigMgr->GetBoolDefault("TortoiseBots.Run.EnterServerAreaTriggers", false)'
+        key = 'tbhost::livekeys::Get().enterServerAreaTriggers'
         self.assertIn(key, self.body, "the key is not read, or not with its shipped default (0)")
         # The key-off path answers exactly as before, before any spawn is read or the index is asked.
         guard = self.body.index('if (!' + key + ')')

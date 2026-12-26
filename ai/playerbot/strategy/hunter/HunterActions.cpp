@@ -16,6 +16,9 @@
 #include "../generic/ClassChoicePolicy.h"
 #include "../../../../runtime/PetRevivePolicy.h"
 #include "host/TbFeignDeath.h"
+#include "host/TbLiveKeys.h"
+
+#include <string>
 
 using namespace ai;
 
@@ -24,8 +27,10 @@ namespace
 // TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: the key is asked first; off, no map or run is read.
 static bool HunterRunKeyOn(Player* bot, char const* key)
 {
-    // Quiet read: a server with an older config (no new keys) must not warn on every read.
-    bool const keyOn = sConfigMgr->GetBoolDefault(key, false, true);
+    // Read at config load with the other live keys.
+    bool const keyOn = std::string(key) == "TortoiseBots.Run.HunterStuckMelee"
+        ? tbhost::livekeys::Get().hunterStuckMelee
+        : tbhost::livekeys::Get().hunterStepOutRealRange;
     if (!keyOn)
         return false;
     if (!bot || !bot->IsInWorld() || !bot->GetMap())

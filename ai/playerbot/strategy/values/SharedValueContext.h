@@ -53,7 +53,7 @@ namespace ai
         SharedObjectContext() { valueContexts.Add(new SharedValueContext()); };
 
     public:
-        virtual UntypedValue* GetUntypedValue(const std::string& name)
+        virtual UntypedValue* GetUntypedValue(std::string_view name)
         {
             // The creators only need a PlayerbotAI to hand to the value they build (shared values are not
             // bound to a bot). Building and deleting a whole PlayerbotAI per lookup was pure churn, and the
@@ -64,22 +64,24 @@ namespace ai
         }
 
         template<class T>
-        Value<T>* GetValue(const std::string& name)
+        Value<T>* GetValue(std::string_view name)
         {
-            return dynamic_cast<Value<T>*>(GetUntypedValue(name));
+            UntypedValue* const value = GetUntypedValue(name);
+            return value ? value->AsValue<T>() : nullptr;
         }
 
         template<class T>
-        Value<T>* GetValue(const std::string& name, const std::string& param)
+        Value<T>* GetValue(std::string_view name, std::string_view param)
         {
-            return GetValue<T>((std::string(name) + "::" + param));
+            JoinedValueName const key(name, param);
+            return GetValue<T>(key.View());
         }
 
         template<class T>
-        Value<T>* GetValue(const std::string& name, int32 param)
+        Value<T>* GetValue(std::string_view name, int32 param)
         {
-            std::ostringstream out; out << param;
-            return GetValue<T>(name, out.str());
+            JoinedValueName const key(name, param);
+            return GetValue<T>(key.View());
         }
     protected:
         NamedObjectContextList<UntypedValue> valueContexts;

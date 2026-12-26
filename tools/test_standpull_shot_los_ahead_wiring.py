@@ -24,7 +24,7 @@ def text(rel):
 class KeyIsReadAndDefaultsOff(unittest.TestCase):
     def test_loader_reads_the_key(self):
         loader = text("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn('tuning.standPullShotLosAhead = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullShotLosAhead", defaults.standPullShotLosAhead);', loader)
+        self.assertIn('tuning.standPullShotLosAhead = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullShotLosAhead", defaults.standPullShotLosAhead, true);', loader)
 
     def test_tuning_struct_defaults_off(self):
         tuning = text("runtime/DungeonRunTuning.h")

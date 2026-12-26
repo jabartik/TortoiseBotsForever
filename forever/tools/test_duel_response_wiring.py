@@ -146,7 +146,7 @@ class DuelPercentShare(unittest.TestCase):
     def test_the_config_key_is_read_and_clamped_with_default_25(self):
         mgr = read(MGR)
         self.assertIn('TortoiseBots.World.DuelPercent", 25', mgr)
-        self.assertIn("std::clamp<int32>(sConfigMgr->GetIntDefault(\"TortoiseBots.World.DuelPercent\", 25), 0, 100)", mgr)
+        self.assertIn("std::clamp<int32>(sConfigMgr->GetIntDefault(\"TortoiseBots.World.DuelPercent\", 25, true), 0, 100)", mgr)
         self.assertIn("uint32 DuelPercent() const", read("forever/src/TbBotMgr.h"))
         conf = read("forever/conf/tortoisebots.conf.dist")
         self.assertIn("TortoiseBots.World.DuelPercent = 25", conf)

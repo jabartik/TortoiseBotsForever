@@ -390,9 +390,9 @@ void Cycle(State& s)
 void LoadConfig()
 {
     State& s = Get();
-    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Runs", true);
-    s.intervalMs = uint32(std::max(500, sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.IntervalMs", 2000)));
-    s.summaryDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.RunSummaryDir", "");
+    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Runs", true, true);
+    s.intervalMs = uint32(std::max(500, sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.IntervalMs", 2000, true)));
+    s.summaryDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.RunSummaryDir", "", true);
     s.summaryDirWarned = false;
     run::SetEndListener(&OnRunEnded);
     link::Load();

@@ -26,8 +26,10 @@ class KeyAndScope(unittest.TestCase):
         """A bot outside a bot-led run asks no key at all; the key is never looked up by name per cast."""
         self.assertNotIn("sConfigMgr", self.on)
         self.assertLess(self.on.index("RunRoleOf(bot)"), self.on.index("tuning::BlinkMindsLandingOn()"))
-        self.assertIn(f'blinkMindsLanding = sConfigMgr->GetBoolDefault("{KEY}", true);',
-                      text("forever/src/host/run/TbRunTuning.cpp"))
+        tuning = text("forever/src/host/run/TbRunTuning.cpp")
+        self.assertIn("return tbhost::livekeys::Get().blinkMindsLanding;",
+                      function_body(tuning, "bool BlinkMindsLandingOn()"))
+        self.assertIn(f'k.blinkMindsLanding = flag("{KEY}", true);', text("forever/src/host/TbLiveKeys.cpp"))
 
     def test_bot_led_dungeon_only_never_a_players_bot(self):
         for needle in ("map->IsDungeon()", "map->IsRaid()", "ai::OwnerRunRole::BotLed", "ai->HasRealPlayerMaster()"):

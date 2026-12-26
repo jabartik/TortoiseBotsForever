@@ -38,7 +38,7 @@ class DashRunsWiring(unittest.TestCase):
 
     def test_off_with_the_config_keys(self):
         cpp = text("forever/src/dash/TbDashRuns.cpp")
-        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Runs", true)', cpp)
+        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Runs", true, true)', cpp)
         active = re.search(r"bool Active\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
         self.assertIn("Get().enabled", active)          # Dashboard.Runs
         self.assertIn("link::Active()", active)         # Dashboard.Enable and an open socket
@@ -46,7 +46,7 @@ class DashRunsWiring(unittest.TestCase):
         upd = re.search(r"void Update\(uint32 diff\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
         self.assertRegex(upd, r"if \(!Active\(\)\)\s*return;")
         link = text("forever/src/dash/TbDashLink.cpp")
-        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Enable", true)', link)
+        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Enable", true, true)', link)
 
     def test_hooked_once(self):
         scripts = text("forever/src/TbScripts.cpp")

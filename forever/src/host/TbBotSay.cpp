@@ -20,7 +20,7 @@ std::atomic<bool> g_enabled{false};
 
 void LoadConfig()
 {
-    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.Chat.Say", false), std::memory_order_relaxed);
+    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.Chat.Say", false, true), std::memory_order_relaxed);
 }
 
 bool Enabled()

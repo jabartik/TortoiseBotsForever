@@ -1,4 +1,5 @@
 // forever/src/host/TbOwnedReturn.cpp itself against a fake world (run by test_owned_return_host.py).
+#include "host/TbLiveKeys.h"
 #include "host/TbOwnedReturn.h"
 #include "World.h"
 
@@ -11,6 +12,13 @@ static int g_checks = 0, g_fail = 0;
 namespace ret = TortoiseBots::ownedreturn;
 
 static ObjectGuid const kA{ 1 }, kB{ 2 }, kX{ 10 }, kY{ 11 };
+
+// The settings the server reads at config load: the host file asks them for the return minutes. The defaults here.
+tbhost::livekeys::Keys const& tbhost::livekeys::Get()
+{
+    static Keys const keys;
+    return keys;
+}
 
 static bool Added(char const* name)
 {

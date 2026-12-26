@@ -2,7 +2,7 @@
 """Wiring checks for the Blink idle-pack guard (TortoiseBots.Run.BlinkIdleGuard, off by default).
 
 The landing check is tested in C++ (tools/test_blink_idle_guard_policy.cpp). This file pins the pieces that connect it: the key
-read on use with default false, the dungeon-run gate, the ground-height landing read, the mage's Blink action asking the guard
+cached at config load with default false, the dungeon-run gate, the ground-height landing read, the mage's Blink action asking the guard
 before the cast, the guard declaration, the shipped conf default, and the docs rows.
 
 No compiler is needed: `python3 -m unittest tools/test_blink_idle_guard_wiring.py`
@@ -39,10 +39,10 @@ class KeyIsReadAndDefaultsOff(unittest.TestCase):
             self.glue, "bool ai::BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float jumpYd)")
 
     def test_guard_reads_the_key_on_use_with_default_false(self):
-        self.assertIn(f'if (!sConfigMgr->GetBoolDefault("{KEY}", false))', self.body)
+        self.assertIn("if (!tbhost::livekeys::Get().blinkIdleGuard)", self.body)
 
     def test_key_off_is_checked_before_the_run_and_idle_reads(self):
-        key = self.body.index("GetBoolDefault")
+        key = self.body.index("livekeys::Get().blinkIdleGuard")
         run = self.body.index("TortoiseBots::BotCommands::IsInRunningDungeonRun(bot)")
         idle = self.body.index("StandLeashIdlePacksOf(ai, bot, packs)")
         self.assertLess(key, run)

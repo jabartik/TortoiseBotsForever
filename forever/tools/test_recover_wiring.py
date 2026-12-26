@@ -20,6 +20,7 @@ def text(rel):
 class RecoverWiring(unittest.TestCase):
     def test_call_order(self):
         run = text("forever/src/host/run/TbRun.cpp")
+        run = run[run.index("void TickRun(RunRec& rec, uint32 nowMs)"):]
         self.assertIn("recover::Decide(rec.recover", run)
         self.assertIn("DungeonRun::Resume(run, DungeonRun::ResumeKind::Automatic)", run)
         tick = run.index("DungeonRun::Tick(run, facts, dt)")
@@ -51,7 +52,7 @@ class RecoverWiring(unittest.TestCase):
 
     def test_option_on_by_default(self):
         run = text("forever/src/host/run/TbRun.cpp")
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.SelfRecover", true)', run)
+        self.assertIn('tbhost::livekeys::Get().selfRecover', run)
         conf = text("forever/conf/tortoisebots.conf.dist")
         self.assertIn("TortoiseBots.Run.SelfRecover = 1", conf)
 

@@ -199,7 +199,7 @@ class ReviveReturnWiring(unittest.TestCase):
         self.assertIn("bool reviveStandRead = false;", tuning)
         self.assertIn("a.reviveStandRead == b.reviveStandRead", tuning)
         loader = text("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.ReviveStandRead", defaults.reviveStandRead)', loader)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.ReviveStandRead", defaults.reviveStandRead, true)', loader)
 
 
 if __name__ == "__main__":

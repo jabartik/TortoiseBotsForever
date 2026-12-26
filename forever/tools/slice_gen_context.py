@@ -149,7 +149,7 @@ SLICE11_KEYS = {
 W1_KEYS = {
     "strategy": "grind",
     "action": "attack anything, avoid elite, idle wander, find corpse, revive from corpse, spirit healer",
-    "trigger": "no target, dangerous elite near, dead, corpse near, val",
+    "trigger": "no target, dangerous elite near, dead, corpse near, val, travel request",
     "value": "grind target, can fight elite, dangerous elite, graveyard, best graveyard, should spirit healer, can move around",
 }
 # World slice W0-A (FOREVER-W0-W4-SPEC.md, round W0-A): the pool composes and creates characters host-side (host/pool), so it registers
@@ -426,7 +426,7 @@ S209_KEYS = {
     "trigger": "not dps aoe target active, "
                "has blessing of salvation, has greater blessing of salvation",
     "value": "all targets, "
-             "keepout set aside, runners let go, unreachable entries, unreachable targets, "
+             "keepout set aside, buff walk notes, runners let go, unreachable entries, unreachable targets, "
              "current position, time since last change",
 }
 # The pull rows slice 3 left out. A tank's kit keeps "pull" and "pull back" on the combat engine, so the one row that

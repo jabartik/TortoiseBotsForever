@@ -143,7 +143,7 @@ bool MoveToSpot(Player* bot, pure::Spot const& spot, bool& teleportRefused)
 
 void LoadConfig()
 {
-    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.AltBots.LevelZone", true);
+    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.AltBots.LevelZone", true, true);
 }
 
 void BuildIndex()

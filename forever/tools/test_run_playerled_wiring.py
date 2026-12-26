@@ -51,7 +51,8 @@ class PlayerTankGuide(unittest.TestCase):
     """The player-tank guide (TbRunGuidePure.h): off by default, its own tick, and every end gives the roles back."""
 
     def test_off_by_default_and_reached_only_by_wanted(self):
-        self.assertIn('GetBoolDefault("TortoiseBots.Run.PlayerTankGuide", false)', RUN_CPP)
+        self.assertIn('flag("TortoiseBots.Run.PlayerTankGuide", false)', (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text())
+        self.assertIn("tbhost::livekeys::Get().playerTankGuide", RUN_CPP)
         cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
         self.assertEqual(cmd.count("run::StartGuideRun("), 1)
         self.assertIn("if (guided)\n        return StartGuide(player, lead, plan, start);", cmd)
@@ -211,8 +212,8 @@ class GuideDeeds(unittest.TestCase):
 
     def test_objects_outside_the_rows_search_range_get_directions(self):
         read = func(MIDBIND, "guide::Progress ReadGuideInteraction(")
-        self.assertIn("object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd", read)
-        self.assertRegex(read, r"if \(object && !near\)\s+return P::Approach;")
+        self.assertIn("closeBy = object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd", read)
+        self.assertRegex(read, r"if \(object && !closeBy\)\s+return P::Approach;")
         self.assertIn("available ? P::Ready : P::Waiting", read)
         line = func(RUN_CPP, "std::string GuideLine(")
         self.assertLess(line.index("progress == guide::Progress::Approach"), line.index("GuideBotOpens("))

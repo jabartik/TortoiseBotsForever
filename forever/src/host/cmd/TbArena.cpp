@@ -13,6 +13,7 @@
 #include "TbBotMgr.h"
 #include "host/TbH3.h"
 #include "host/TbHostAbandoned.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbSpellHelpers.h"
 #include "host/run/TbRunHooks.h"
 #include "host/cmd/TbArenaPure.h"
@@ -29,7 +30,6 @@
 #include "Creature.h"
 #include "Group.h"
 #include "GroupMgr.h"
-#include "Config.h"
 #include "CreatureAI.h"
 #include "CreatureData.h"
 #include "GridDefines.h"
@@ -967,7 +967,7 @@ char const* CheckGroupMember(Player* bot)
     WorldSession* const session = bot->GetSession();
     std::string accountName;
     if (!session || !AccountMgr::GetName(session->GetAccountId(), accountName) ||
-        !world::CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", "")))
+        !world::CreateAccountAllowed(accountName, tbhost::livekeys::Get().testAccounts))
         return "account-not-allowed";
     return nullptr;
 }

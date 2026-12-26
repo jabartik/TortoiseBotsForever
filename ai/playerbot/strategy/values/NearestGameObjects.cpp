@@ -111,7 +111,7 @@ std::list<ObjectGuid> NearestDynamicObjects::Calculate()
     DynamicObjectsInRangeCheck u_check(bot, range);
     // A dynamic object lives only in the grid container; the world containers
     // (players, creatures, corpses) never hold one, so visit the grid only.
-    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, range);
+    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, range, GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
 
     std::list<ObjectGuid> result;
     for (std::list<WorldObject*>::iterator tIter = targets.begin(); tIter != targets.end(); ++tIter)
@@ -579,9 +579,17 @@ bool ai::StandsInGroundCloud(PlayerbotAI* ai, Player* bot)
 {
     if (!TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm)
         return false;
+    float const x = bot->GetPositionX();
+    float const y = bot->GetPositionY();
+    float const z = bot->GetPositionZ();
+    bool cached = false;
+    if (ai->HazardStandMemoLookup(x, y, z, cached))
+        return cached;
     std::vector<AoeHazardCircle> clouds;
     CollectDamagingDynObjHazards(ai, bot, clouds, true);
-    return LandingInsideHazard(clouds, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    bool const standing = LandingInsideHazard(clouds, x, y, z);
+    ai->HazardStandMemoStore(x, y, z, standing);
+    return standing;
 }
 
 void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, float y, float z,
@@ -606,7 +614,8 @@ void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, f
         return;
     std::list<WorldObject*> targets;
     DynObjsNearPointCheck u_check(bot->GetMapId(), x, y, z, kTrapScanRangeYd);
-    TortoiseBots::units::VisitGridObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd);
+    TortoiseBots::units::VisitGridObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd,
+        GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
     for (WorldObject* wo : targets)
         PushDynObjHazard(ai, bot, static_cast<DynamicObject*>(wo), out, creatureCastersOnly);
     // The same far-point query for live ground rings (see above).

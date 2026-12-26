@@ -25,7 +25,7 @@ class Wiring(unittest.TestCase):
         # `.tb login` takes a character from any account with owned = false, so the owned flag alone is not enough.
         server = body(SKILLS, "bool OnServerAccount(Player* bot)")
         for needle in ("return FeralCombatServerBot(", "IsOwnedBot(bot->GetGUID())", "hire::IsHireAccount(accountId)",
-                       "world::CreateAccountAllowed(accountName,", '"TortoiseBots.Create.TestAccounts", ""'):
+                       "world::CreateAccountAllowed(accountName,", "tbhost::livekeys::Get().testAccounts"):
             self.assertIn(needle, server)
         self.assertIn("!AccountMgr::GetName(accountId, accountName)", server)
 

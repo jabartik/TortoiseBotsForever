@@ -16,7 +16,7 @@ def read(*parts):
 class ReturnGateWiringTest(unittest.TestCase):
     def test_key_is_loaded_and_ships_off(self):
         tuning = read('forever', 'src', 'host', 'run', 'TbRunTuning.cpp')
-        self.assertIn('GetBoolDefault("TortoiseBots.Run.ReturnMindsGates", defaults.returnMindsGates)', tuning)
+        self.assertIn('GetBoolDefault("TortoiseBots.Run.ReturnMindsGates", defaults.returnMindsGates, true)', tuning)
         self.assertIn('bool returnMindsGates = false;', read('runtime', 'DungeonRunTuning.h'))
         self.assertIn('\nTortoiseBots.Run.ReturnMindsGates = 0\n', read('forever', 'conf', 'tortoisebots.conf.dist'))
 

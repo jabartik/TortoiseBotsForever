@@ -36,7 +36,7 @@ def function_body(source, signature):
 class KeyPlumbing(unittest.TestCase):
     def test_run_glue_reads_the_key_with_default_false(self):
         glue = text("forever/src/host/run/TbRun.cpp")
-        self.assertIn(f'out.holdAfterChecks = sConfigMgr->GetBoolDefault("{KEY}", false);', glue)
+        self.assertIn("out.holdAfterChecks = tbhost::livekeys::Get().tetherHoldAfterChecks;", glue)
 
     def test_policy_carries_the_flag_and_defaults_off(self):
         policy = text("ai/playerbot/policy/combat/FightTetherPolicy.h")

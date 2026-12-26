@@ -79,6 +79,9 @@ Rules the manager enforces:
 
 The module registers no core patch. `AddSC_tortoisebots` creates the scripts below.
 
+Both config hooks load `host/TbLiveKeys.cpp` before the module's other settings. The run tuning loader uses the shared
+cache for the shut-door, idle-pack floor and Blink gates. `OnConfigLoad` reports a single count of missing settings.
+
 At world start the engine reads its settings. If hiring is enabled, the world script removes overlapping core hire brokers.
 The script removes their spawn records before quest travel indexes them and queues their deletion from the world database.
 If a config reload first enables hiring while overlapping brokers are present, the log calls for a restart because loaded
