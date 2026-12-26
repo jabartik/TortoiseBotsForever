@@ -53,7 +53,7 @@ struct Report
     std::size_t heldBack = 0;
 };
 
-struct Runner
+struct TrackedRunner
 {
     Report report;
     Point pos{};
@@ -66,7 +66,7 @@ struct Runner
     std::set<Id> heldMembers;
 };
 
-using Watch = std::map<Id, Runner>;
+using Watch = std::map<Id, TrackedRunner>;
 
 inline float Distance(Point a, Point b)
 {
@@ -80,7 +80,7 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
     {
         if (!enemy.fleeing || enemy.healthPct >= 30 || watch.count(enemy.id))
             continue;
-        Runner& runner = watch[enemy.id];
+        TrackedRunner& runner = watch[enemy.id];
         runner.report.entry = enemy.entry;
         runner.report.healthPct = enemy.healthPct;
         runner.report.guardOn = guardOn;
@@ -94,7 +94,7 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
         auto const it = watch.find(action.target);
         if (it == watch.end() || it->second.reported)
             continue;
-        Runner& runner = it->second;
+        TrackedRunner& runner = it->second;
         if (action.slowed)
             ++runner.report.slowed;
         else if (runner.heldMembers.insert(action.member).second)
@@ -105,7 +105,7 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
     for (auto it = watch.begin(); it != watch.end();)
     {
         Id const id = it->first;
-        Runner& runner = it->second;
+        TrackedRunner& runner = it->second;
         auto const sample = std::find_if(engaged.begin(), engaged.end(),
             [id](Enemy const& enemy) { return enemy.id == id; });
         auto const death = deaths.find(id);
