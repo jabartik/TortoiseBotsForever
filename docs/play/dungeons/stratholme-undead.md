@@ -1,0 +1,102 @@
+---
+id: "play-dungeons-stratholme-undead"
+title: "Stratholme Undead Guide"
+category: "play"
+summary: "The undead-side route through Stratholme, with its gates, courtyard waves and six boss steps at level 60. Full run pending."
+tags: [guide, dungeon, stratholme-undead, run-leader, route, bosses]
+relates_to:
+  - play-dungeon-reference
+  - play-dungeons-and-raids
+  - play-dungeon-run-leader
+  - play-known-limitations
+plan: "stratholme_undead"
+map: 329
+dungeon: "Stratholme (undead side)"
+order: 18
+reference_order: 28
+level: 60
+status: "Draft (not live-checked)"
+players_blurb: "Six legs, 97 pulls and six boss steps at level 60. Full run pending."
+guide_blurb: "six legs, 97 pulls and six boss steps at level 60, with a full run still pending"
+---
+
+# Stratholme Undead Guide
+
+**Draft.** A full run of the shipped route has yet to be verified.
+
+This guide covers the undead side of Stratholme (map 329). The `stratholme_undead` plan has six legs, 361 steps,
+97 pulls and 313 unit rows.
+
+## Level and party
+
+- **Level** 60.
+- **Party** Five bots with a tank, a healer and damage dealers. Use a warrior, bear druid or protection paladin as the tank.
+- **You** A Game Master outside the party to start and watch the run.
+
+## Before you start
+
+1. Repair, stock food and water, and check ammunition if needed. Leave 12 ordinary loot slots free per bot.
+2. Use group loot or need before greed. Bring the whole party inside the Service Entrance near the first point
+   (`3636.060 -3636.820 138.697`) and let the bots finish buffing.
+3. Make sure you can open the locked gates. The Service Entrance Gate (175368) and Gauntlet Gate (175357) take
+   the Key to the City (12382) or Lockpicking 300. The key drops from Magistrate Barthilas, whom the route fights
+   before crossing the Gauntlet Gate. Bring a key or a lockpicker to get through the Service Entrance. The shipped
+   undead route has no key or door-opening row for the Gauntlet Gate, so be ready to open it before the party crosses.
+
+## How to start the run
+
+`<LeadBot>` is the tank that leads the party. `<Commander>` is your Game Master character.
+
+```text
+.tb master party <LeadBot> <Commander>
+.tb run start <LeadBot> stratholme_undead
+```
+
+Use `.tb run status <LeadBot>` to check the current step. The shipped settings are enough to start the route.
+Keep `AiPlayerbot.DungeonSelfClear = 1`, `TortoiseBots.Run.OwnStepsShutDoors = 1` and
+`TortoiseBots.Run.FollowShutDoorWaitSec = 30` so the run is enabled and bots account for closed gates.
+
+## The route
+
+| Leg | Steps | Pulls | What it covers |
+| :--- | ---: | ---: | :--- |
+| 0 | 110 | 24 | Service Entrance streets. The party circles past Barthilas, clears street packs and patrols, then returns to fight him. |
+| 1 | 148 | 27 | Road and hall patrols, the Gauntlet Gate, Nerub'enkan and the acolytes in his ziggurat. |
+| 2 | 35 | 20 | The undead trap passage, street packs, Maleki and the acolytes in his ziggurat. |
+| 3 | 26 | 12 | Back along the streets to Anastari and the acolytes in her ziggurat. |
+| 4 | 34 | 14 | Three-crystal check, Slaughter Square abominations, Ramstein and the waves that follow. |
+| 5 | 8 | 0 | The approach to the inner gate, the walk into the room and the Baron fight. |
+
+## Bosses and events
+
+The interrupt spells below are the ones named in the shipped tactics rows.
+
+| Boss | What the route and tactics cover |
+| :--- | :--- |
+| Magistrate Barthilas | Crowd Pummel (10887). The route stays back on the first pass, then comes close enough to make him attackable. The tactics set positions for the healer and ranged bots. |
+| Nerub'enkan | Encasing Webs (4962). His death opens door 175379. The run waits for the door and then pulls the acolytes inside. |
+| Maleki the Pallid | Ice Tomb (16869). The plan prioritizes the adds and the tactics set positions for the healer, ranged and melee bots. His death opens door 175381, then the run pulls the acolytes inside. |
+| Baroness Anastari | Banshee Wail (16565). Her death opens door 175380. The run waits for the door before pulling the acolytes inside. |
+| Ramstein the Gorger | The last abomination's death opens door 175405 and summons him. The run allows up to 180 seconds for him to appear. |
+| Baron Rivendare | Raise Dead (17473). Starting the fight shuts the inner gate (175796). |
+
+- **Trap gates.** A nearby non-Game Master player or their pet triggers the pairs at the Scarlet-side passage
+  (175351 and 175350) and undead-side passage (175355 and 175354). The script closes both gates of the pair,
+  spawns plagued creatures after 2 seconds and reopens the gates after 20 seconds.
+- **Ziggurats.** Killing the acolytes destroys each crystal. When all three crystals are gone, the way into
+  Slaughter Square opens through portcullises 175374 and 175373. The run checks the crystals before moving on.
+- **Slaughter Square.** The first abomination to engage closes portcullis 175374. Ramstein's death opens the
+  Slaughter Square Gate (175358) on a timer and starts a wave of 34 Mindless Undead. After 60 seconds the script
+  releases five Black Guards and opens 175405 and 175796. The run waits for 175796 to open, then pulls and checks
+  the courtyard for surviving waves before proceeding.
+
+## Known limits
+
+- Some street and hall pulls wait for a patrol to come into range. Leave those pulls to the run leader.
+- The shipped route gathers in front of gate 175796 before the final walk. A bot still outside when the Baron fight
+  begins can be shut out. Check that all five are inside before the pull. The script reopens the gate when the
+  boss dies or the fight resets.
+- The full route still needs a completed run with all six boss kills and the party together through the last gate.
+
+If the run pauses, use `.tb run status <LeadBot>` to see why. `.tb run resume <LeadBot>` retries the step, and
+`.tb run stop <LeadBot>` ends the run. See the [run leader guide](../dungeon-run-leader.md) for the full commands.

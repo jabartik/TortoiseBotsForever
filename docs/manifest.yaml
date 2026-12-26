@@ -217,6 +217,10 @@ nodes:
     path: play/dungeons/stratholme-live.md
     category: play
     summary: The living-side route through Stratholme, with its doors, four boss steps and one full run at level 60.
+  - id: play-dungeons-stratholme-undead
+    path: play/dungeons/stratholme-undead.md
+    category: play
+    summary: The undead-side route through Stratholme, with its gates, courtyard waves and six boss steps at level 60. Full run pending.
   - id: play-dungeons-ragefire-chasm
     path: play/dungeons/ragefire-chasm.md
     category: play
