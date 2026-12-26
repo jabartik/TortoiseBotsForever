@@ -1,0 +1,361 @@
+"""Offline dungeon verdicts from short runs with made-up events and frames."""
+
+import contextlib
+import gzip
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_verdict
+
+
+START = "event seq=1 t=0 kind=start step=0 leg=0 why=example"
+STEP = "event seq=2 t=1 kind=step step=1 leg=0 why=arrived"
+DEATH = "event seq=3 t=2 kind=death step=1 leg=0 why="
+DONE = "event seq=4 t=3 kind=done why=plan%20done"
+STATUS = ("run lead=unused plan=example state=done step=3 steps=3 boss=123:dead "
+          "deaths=1 member_deaths=1 wipes=0 pauses=0 elapsed=3 ev=4")
+ROWS = {(0, 0): {"kind": "move"}, (0, 1): {"kind": "move"}, (0, 2): {"kind": "boss", "entry": 123}}
+
+
+def frames(change=None, times=range(0, 3001, 500), map_id=1, end=3000):
+    records = [{"k": "header", "scope": "party", "map": map_id, "interval_ms": 500, "t": 0}]
+    for t in times:
+        bot = {"g": "0x1", "al": True, "x": 0, "y": 0, "z": 0}
+        if change:
+            bot.update(change(t))
+        records.append({"k": "frame", "t": t, "bots": [bot]})
+    records.append({"k": "end", "t": end, "counters": {}})
+    return records
+
+
+class RunVerdict(unittest.TestCase):
+    def run_case(self, events=(START, STEP, DEATH, DONE), status=STATUS, trace=True, rows=ROWS, json_output=False):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            event_path = root / "events.txt"
+            event_path.write_text("\n".join(events) + "\n", encoding="utf-8")
+            args = [str(event_path)]
+            if status is not None:
+                status_path = root / "status.txt"
+                status_path.write_text(status + "\n", encoding="utf-8")
+                args += ["--status", str(status_path)]
+            if trace:
+                parts = [frames()] if trace is True else trace
+                for i, records in enumerate(parts):
+                    trace_path = root / ("move.jsonl" if i == 0 else f"move{i}.jsonl.gz")
+                    opener = gzip.open if i else open
+                    with opener(trace_path, "wt", encoding="utf-8") as handle:
+                        for record in records:
+                            print(json.dumps(record), file=handle)
+                    args += ["--trace", str(trace_path)]
+            if json_output:
+                args += ["--json"]
+            output = io.StringIO()
+            with patch.object(run_verdict, "load_plan_migrations", return_value=("example", 1, rows, [])):
+                with contextlib.redirect_stdout(output):
+                    code = run_verdict.main(args)
+            return code, output.getvalue()
+
+    def assert_verdict(self, result, code, verdict):
+        actual, output = result
+        self.assertEqual(actual, code, output)
+        self.assertTrue(output.splitlines()[-1].startswith(f"RUN-VERDICT {verdict} "), output)
+        return output
+
+    def test_clean_run_counts_deaths_once(self):
+        output = self.assert_verdict(self.run_case(), 0, "PASS")
+        self.assertEqual(output.splitlines()[-1], "RUN-VERDICT PASS plan=example steps=3 deaths=1 secs=3")
+        self.assertEqual(len(output.splitlines()), 6)
+
+    def test_placed_start_and_until_stop_fail_rule_one(self):
+        output = self.assert_verdict(self.run_case(events=(START.replace("step=0", "step=1"), STEP, DEATH, DONE)),
+                                     1, "FAIL")
+        self.assertIn("1 FAIL", output)
+        early = DONE.replace("why=plan%20done", "step=2 why=stopped%20before%20step%203%20%28until%20step%203%29")
+        output = self.assert_verdict(self.run_case(events=(START, STEP, DEATH, early)), 1, "FAIL")
+        self.assertIn("t=3 step=2", output)
+        self.assertIn("stopped before step 3 (until step 3)", output)
+
+    def test_wipe_or_pause_fails_rule_two(self):
+        for kind in ("wipe", "pause"):
+            with self.subTest(kind=kind):
+                event = DEATH.replace("kind=death", f"kind={kind}")
+                output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 1, "FAIL")
+                self.assertIn("2 FAIL", output)
+                self.assertIn(f"t=2 step=1 reason={kind}", output)
+
+    def test_help_or_skip_fails_rule_three(self):
+        for kind in ("bring", "member-floor-rescue", "door-walked-through", "self-recover", "help", "wipe-return",
+                     "move-skip", "rescue-teleport", "place-unstick", "ride-place", "catch-up"):
+            with self.subTest(kind=kind):
+                event = DEATH.replace("kind=death", f"kind={kind}")
+                output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 1, "FAIL")
+                self.assertIn("3 FAIL", output)
+                self.assertIn(f"t=2 step=1 reason={kind}", output)
+        output = self.assert_verdict(self.run_case(status=STATUS + " skips=1"), 1, "FAIL")
+        self.assertIn("t=3 step=3 reason=skips=1", output)
+
+    def test_unknown_event_kind_leaves_help_unseen(self):
+        for kind in ("new-kind", "skip", "replan"):
+            with self.subTest(kind=kind):
+                event = DEATH.replace("kind=death", f"kind={kind}")
+                output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 3, "INCOMPLETE")
+                self.assertIn(f"3 NOT SEEN help and skips | t=2 step=1 reason=unknown event kind {kind}", output)
+        event = DEATH.replace("kind=death", "kind=zero-match")
+        self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 0, "PASS")
+
+    def test_portal_bring_needs_a_crossing_on_its_step(self):
+        portal = DEATH.replace("kind=death", "kind=portal-bring")
+        events = (START, STEP, portal, DONE)
+        output = self.assert_verdict(self.run_case(events=events), 1, "FAIL")
+        self.assertIn("3 FAIL", output)
+        rows = {**ROWS, (0, 1): {"kind": "portal"}}
+        trace = [frames(lambda t: {"z": 7 if t >= 2000 else 0})]
+        self.assert_verdict(self.run_case(events=events, rows=rows, trace=trace), 0, "PASS")
+
+    def test_revive_teleport_fails_only_when_it_put_the_bot_beside_the_lead(self):
+        teleport = DEATH.replace("kind=death", "kind=revive-teleport")
+        for reason in ("put beside the lead", "sample is put beside the lead", "teleport refused (unreachable)",
+                       "teleport held back, the party is in combat"):
+            with self.subTest(reason=reason):
+                moved = "put beside" in reason
+                events = (START, STEP, teleport + reason.replace(" ", "%20"), DONE)
+                self.assert_verdict(self.run_case(events=events), 1 if moved else 0, "FAIL" if moved else "PASS")
+
+    def test_revive_only_fails_when_the_run_teleports_a_member(self):
+        revive = DEATH.replace("kind=death", "kind=revive")
+        for reason in ("teleported dead to the lead bot", "raised by the teleport beside the lead",
+                       "ghost teleported to the instance entrance"):
+            with self.subTest(reason=reason):
+                event = revive + reason.replace(" ", "%20")
+                output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 1, "FAIL")
+                self.assertIn(f"3 FAIL help and skips | t=2 step=1 reason=revive: {reason}", output)
+        self.assert_verdict(self.run_case(events=(START, STEP, revive + "revive%20ordered", DONE)), 0, "PASS")
+
+    def test_combat_drop_fails_unless_it_names_an_unattackable_unit(self):
+        drop = DEATH.replace("kind=death", "kind=combat-drop")
+        for event in (drop + "123%20%28held%20at%20low%20health%29", drop,
+                      drop + "123%20%28cannot%20be%20attacked%29%2C%20456%20%28held%20at%20low%20health%29",
+                      drop.replace("kind=combat-drop", "kind=far-combat-dropped")):
+            with self.subTest(event=event):
+                output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 1, "FAIL")
+                self.assertIn("3 FAIL", output)
+        event = drop + "123%20%28cannot%20be%20attacked%29"
+        output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 0, "PASS")
+        self.assertIn("3 PASS help and skips | t=2 step=1 reason=combat-drop: 123 (cannot be attacked)", output)
+
+    def test_two_tank_deaths_must_be_on_the_same_step(self):
+        death = DEATH + "sample%20killed%20by%20unknown"
+        again = death.replace("seq=3", "seq=4")
+        end = DONE.replace("seq=4", "seq=5")
+        status = STATUS.replace("lead=unused", "lead=sample").replace("ev=4", "ev=5")
+        output = self.assert_verdict(self.run_case(events=(START, STEP, death, again, end), status=status), 1, "FAIL")
+        self.assertIn("2 FAIL", output)
+        self.assertIn("tank died twice at this step", output)
+        self.assertIn("deaths=2", output.splitlines()[-1])
+        events = (START, STEP, death, again.replace("step=1", "step=2"), end)
+        output = self.assert_verdict(self.run_case(events=events, status=status), 0, "PASS")
+        self.assertIn("tank deaths=2", output)
+
+    def test_lead_dead_note_does_not_duplicate_the_member_death(self):
+        death = DEATH + "sample%20killed%20by%20unknown"
+        notice = "event seq=4 t=3 kind=lead-dead step=1 why=the%20lead%20bot%20sample%20has%20been%20dead%20for%201%20s"
+        status = STATUS.replace("lead=unused", "lead=sample").replace("ev=4", "ev=5")
+        for step in (1, 2):
+            with self.subTest(step=step):
+                events = (START, STEP, death, notice.replace("step=1", f"step={step}"), DONE.replace("seq=4", "seq=5"))
+                output = self.assert_verdict(self.run_case(events=events, status=status), 0, "PASS")
+                self.assertIn("tank deaths=1, lead-dead notices=1", output)
+
+    def test_traced_tank_deaths_use_a_trace_from_the_plan_map(self):
+        death = DEATH + "sample%20killed%20by%20unknown"
+        events = (START, STEP, death, death.replace("seq=3", "seq=4"), DONE.replace("seq=4", "seq=5"))
+        status = STATUS.replace("ev=4", "ev=5")
+        trace = frames()
+        trace.insert(1, {"k": "party", "g": "0x1", "name": "sample", "role": "tank"})
+        output = self.assert_verdict(self.run_case(events=events, status=status, trace=[trace]), 1, "FAIL")
+        self.assertIn("2 FAIL", output)
+        trace[0]["map"] = 2
+        output = self.assert_verdict(self.run_case(events=events, status=status, trace=[trace]), 3, "INCOMPLETE")
+        self.assertIn("2 PASS", output)
+
+    def test_living_or_unread_boss_fails_rule_four(self):
+        for boss in ("123:alive", ""):
+            with self.subTest(boss=boss):
+                output = self.assert_verdict(self.run_case(status=STATUS.replace("123:dead", boss)), 1, "FAIL")
+                self.assertIn("4 FAIL", output)
+                self.assertIn("t=3 step=2 reason=boss 123", output)
+
+    def test_only_a_boss_waived_by_its_plan_row_is_optional(self):
+        rows = {**ROWS, (0, 0): {"kind": "boss", "entry": 456, "flags": 4096}}
+        output = self.assert_verdict(self.run_case(rows=rows), 0, "PASS")
+        self.assertIn("optional boss 456", output)
+
+    def test_done_note_waiver_fails_even_if_status_says_dead(self):
+        done = DONE + "%20%28boss%20skipped%2C%20not%20seen%20killed%3A%20boss%20123%20%28step%203%2C%20waived%29%29"
+        events = (START, STEP, DEATH, done)
+        output = self.assert_verdict(self.run_case(events=events), 1, "FAIL")
+        self.assertIn("boss 123 waived", output)
+        rows = {**ROWS, (0, 2): {"kind": "boss", "entry": 123, "flags": 4096}}
+        output = self.assert_verdict(self.run_case(events=events, rows=rows), 0, "PASS")
+        self.assertIn("optional boss 123 waived", output)
+
+    def test_plan_without_boss_rows_has_incomplete_boss_proof(self):
+        rows = {**ROWS, (0, 2): {"kind": "hold", "entry": 1}}
+        output = self.assert_verdict(self.run_case(rows=rows), 3, "INCOMPLETE")
+        self.assertIn("shipped plan has no boss rows", output)
+
+    def test_plan_can_explicitly_leave_an_unavailable_summon(self):
+        rows = {**ROWS, (0, 0): {"kind": "boss", "entry": 456,
+                                "comment": "boss cannot be summoned here, so the run waits and goes on"}}
+        output = self.assert_verdict(self.run_case(rows=rows), 0, "PASS")
+        self.assertIn("optional boss 456", output)
+
+    def test_plan_waiver_for_an_absent_boss_does_not_cover_a_living_boss(self):
+        rows = {**ROWS, (0, 2): {"kind": "boss", "entry": 123, "comment": "waived when absent after 30 s"}}
+        done = DONE + "%20%28boss%20123%20%28step%203%2C%20waived%3A%20"
+        for why, code, verdict in (("not%20found", 0, "PASS"), ("still%20alive", 1, "FAIL")):
+            with self.subTest(why=why):
+                events = (START, STEP, DEATH, done + why + "%29%29")
+                self.assert_verdict(self.run_case(events=events, rows=rows), code, verdict)
+
+    def test_jump_fails_rule_five_unless_the_step_explains_it(self):
+        for kind in ("move", "move_direct", "move_hop_exact", "ride", "lift"):
+            with self.subTest(kind=kind):
+                rows = {**ROWS, (0, 1): {"kind": kind}}
+                trace = [frames(lambda t: {"z": 7 if t >= 2000 else 0})]
+                explained = kind in ("move_hop_exact", "ride", "lift")
+                output = self.assert_verdict(self.run_case(trace=trace, rows=rows),
+                                              0 if explained else 1, "PASS" if explained else "FAIL")
+                if explained:
+                    self.assertIn("explained", output)
+                else:
+                    self.assertIn("5 FAIL", output)
+                self.assertIn("t=2 step=1", output)
+
+    def test_jump_can_finish_the_marked_hop_step(self):
+        rows = {**ROWS, (0, 0): {"kind": "move_hop_exact"}}
+        trace = [frames(lambda t: {"x": 13 if t >= 1000 else 0})]
+        output = self.assert_verdict(self.run_case(trace=trace, rows=rows), 0, "PASS")
+        self.assertIn("t=1 step=0", output)
+
+    def test_ride_placement_fails_even_when_the_step_explains_the_jump(self):
+        trace = frames(lambda t: {"z": 7 if t >= 2000 else 0})
+        ride = "event seq=3 t=2 kind=ride-place step=1 leg=0 why=sample%20from%200%200%200%20to%200%200%207"
+        rows = {**ROWS, (0, 1): {"kind": "ride"}}
+        output = self.assert_verdict(self.run_case(events=(START, STEP, ride, DONE), trace=[trace], rows=rows),
+                                     1, "FAIL")
+        self.assertIn("3 FAIL", output)
+        self.assertIn("5 PASS", output)
+        self.assertIn("explained by ride", output)
+
+    def test_wrong_map_or_overlong_trace_is_not_evidence(self):
+        jump = lambda t: {"z": 7 if t >= 2000 else 0}
+        for trace, reason in ((frames(jump, map_id=2), "trace map 2 differs from plan map 1"),
+                              (frames(jump, times=range(0, 60001, 500), end=60000), "trace is longer than the run"),
+                              (frames(jump, end=60000), "trace is longer than the run")):
+            with self.subTest(reason=reason, frames=len(trace)):
+                output = self.assert_verdict(self.run_case(trace=[trace]), 3, "INCOMPLETE")
+                self.assertIn("5 NOT SEEN", output)
+                self.assertIn(reason, output)
+
+    def test_trace_without_a_map_is_not_evidence(self):
+        trace = frames(lambda t: {"z": 7 if t >= 2000 else 0})
+        del trace[0]["map"]
+        for records in (trace, trace[1:]):
+            with self.subTest(header=records[0]["k"] == "header"):
+                output = self.assert_verdict(self.run_case(trace=[records]), 3, "INCOMPLETE")
+                self.assertIn("5 NOT SEEN jumps | t=- step=- reason=trace map missing or invalid", output)
+
+    def test_window_compares_samples_up_to_one_and_a_half_seconds_apart(self):
+        trace = [frames(lambda t: {"x": 5 * max(0, t - 1000) / 500})]
+        output = self.assert_verdict(self.run_case(trace=trace), 1, "FAIL")
+        self.assertIn("t=2.5 step=1", output)
+
+    def test_jumps_include_dead_bots_and_transitions_into_or_out_of_death(self):
+        for alive in (lambda t: False, lambda t: t != 1500, lambda t: t < 2000):
+            with self.subTest(alive_at_jump=alive(2000), alive_before_jump=alive(1500)):
+                trace = [frames(lambda t: {"x": 40 if t >= 2000 else 0, "al": alive(t)})]
+                output = self.assert_verdict(self.run_case(trace=trace), 1, "FAIL")
+                self.assertIn("5 FAIL", output)
+                self.assertIn("t=2 step=1", output)
+
+    def test_only_the_walk_of_a_released_ghost_is_exempt(self):
+        walk = frames(lambda t: {"x": min(t, 2500) / 100, "al": False, "ghost": True,
+                                 "ghost_speed": 10, "mv": 0 < t < 2500})
+        self.assert_verdict(self.run_case(trace=[walk]), 0, "PASS")
+        for ghost, moving in ((True, False), (False, True), (True, True)):
+            with self.subTest(ghost=ghost, moving=moving):
+                jump = frames(lambda t: {"z": 7 if t >= 2000 else 0, "al": False, "ghost": ghost,
+                                         "ghost_speed": 10, "mv": moving})
+                output = self.assert_verdict(self.run_case(trace=[jump]), 1, "FAIL")
+                self.assertIn("5 FAIL", output)
+
+    def test_missing_status_and_short_trace_leave_only_the_affected_rules_unseen(self):
+        output = self.assert_verdict(self.run_case(status=None, trace=[frames(times=(0, 500))]), 3, "INCOMPLETE")
+        self.assertIn("1 PASS", output)
+        self.assertIn("2 PASS", output)
+        for rule in (3, 4, 5):
+            self.assertIn(f"{rule} NOT SEEN", output)
+
+    def test_ring_that_lost_its_start_and_missing_status_or_trace(self):
+        output = self.assert_verdict(self.run_case(events=(STEP, DEATH, DONE), status=None, trace=False),
+                                      3, "INCOMPLETE")
+        for rule in range(1, 6):
+            self.assertIn(f"{rule} NOT SEEN", output)
+
+    def test_internal_sequence_gap_and_missing_tail(self):
+        output = self.assert_verdict(self.run_case(events=(START, DEATH, DONE)), 3, "INCOMPLETE")
+        self.assertIn("2 NOT SEEN", output)
+        self.assertIn("3 NOT SEEN", output)
+        output = self.assert_verdict(self.run_case(status=STATUS.replace("ev=4", "ev=5")), 3, "INCOMPLETE")
+        self.assertIn("3 NOT SEEN", output)
+
+    def test_status_requires_final_state_event_number_and_matching_elapsed(self):
+        for field in (" ev=4", " state=done", " elapsed=3"):
+            with self.subTest(field=field):
+                output = self.assert_verdict(self.run_case(status=STATUS.replace(field, "")), 3, "INCOMPLETE")
+                self.assertIn("3 NOT SEEN", output)
+                self.assertIn("4 NOT SEEN", output)
+        self.assert_verdict(self.run_case(status=STATUS.replace("elapsed=3", "elapsed=9999")), 3, "INCOMPLETE")
+
+    def test_damaged_line_cannot_hide_an_event(self):
+        damaged = "event seq=5 t=4 ki"
+        output = self.assert_verdict(self.run_case(events=(START, STEP, DEATH, DONE, damaged)), 3, "INCOMPLETE")
+        self.assertIn("damaged event", output)
+        self.assert_verdict(self.run_case(events=(START, "event seq=2 t=1 ki", STEP, DEATH, DONE)), 0, "PASS")
+
+    def test_two_runs_with_continuing_sequence_do_not_pass(self):
+        stop = STEP.replace("kind=step", "kind=stop")
+        restart = START.replace("seq=1 t=0", "seq=3 t=2").replace("step=0", "step=2")
+        output = self.assert_verdict(self.run_case(events=(START, stop, restart, DONE)), 1, "FAIL")
+        self.assertIn("1 FAIL", output)
+        self.assertIn("multiple start events", output)
+
+    def test_overlapping_reads_with_clock_and_old_print_form(self):
+        events = ("run-begin", "12:00:03 " + DONE, DEATH, "run-end last=4",
+                  "12:00:00 " + START, "#2 t=1 step step=1 leg=0 why=arrived at point", STEP, DEATH, DONE)
+        output = self.assert_verdict(self.run_case(events=events), 0, "PASS")
+        self.assertIn("deaths=1", output.splitlines()[-1])
+        old_help = "12:00:02 #3 t=2 help step=1 leg=0 why=manual help at point"
+        output = self.assert_verdict(self.run_case(events=(START, STEP, old_help, DONE)), 1, "FAIL")
+        self.assertIn("manual help at point", output)
+
+    def test_json_and_gzip(self):
+        records = frames()
+        result, output = self.run_case(trace=[records[:4], records[3:]], json_output=True)
+        self.assertEqual(result, 0)
+        report = json.loads(output)
+        self.assertEqual(report["verdict"], "PASS")
+        self.assertEqual(report["deaths"], 1)
+        self.assertEqual([rule["number"] for rule in report["rules"]], list(range(1, 6)))
+
+
+if __name__ == "__main__":
+    unittest.main()

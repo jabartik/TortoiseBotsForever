@@ -402,6 +402,10 @@ nodes:
     path: server/test-scenarios.md
     category: server
     summary: Run a shared dummy bench or a dungeon leg without a game client and check the results.
+  - id: server-player-led-check
+    path: server/player-led-check.md
+    category: server
+    summary: Offline checks for wipes, boss kills, tank response, bots left behind, and raises in a player-led dungeon.
   - id: server-decision-capture
     path: server/decision-capture.md
     category: server

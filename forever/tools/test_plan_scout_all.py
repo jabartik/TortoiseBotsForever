@@ -106,6 +106,35 @@ class ScoutAllTests(unittest.TestCase):
         self.assertIn('MOVED\tdungeon\t0\t10 -> 11\tC2\tspawn:42\t1', output)
         self.assertNotIn('WORSE\t', output)
 
+    def test_hits_without_identity_move_in_row_order_only_with_equal_counts(self):
+        steps, _ = self.rows['dungeon']
+        steps[0, 1]['x'] = 5
+        steps[0, 10] = dict(kind='move', x=2, y=0, z=0)
+        scout = A.S.scout
+
+        def scout_without_identity(*args):
+            findings, meta = scout(*args)
+            return [finding._replace(spawns='', units='') for finding in findings], meta
+
+        with patch.object(A.S, 'scout', side_effect=scout_without_identity):
+            self.seed_known()
+            steps[0, 11] = steps.pop((0, 10))
+            steps[0, 2] = steps.pop((0, 1))
+            code, output, _ = self.run_all('--plan', 'dungeon')
+            self.assertEqual(code, 0)
+            self.assertIn('MOVED\tdungeon\t0\t1 -> 2\tC2\t-\t1', output)
+            self.assertIn('MOVED\tdungeon\t0\t10 -> 11\tC2\t-\t1', output)
+            self.assertNotIn('NEW\t', output)
+            self.assertNotIn('GONE\t', output)
+            steps[0, 3] = steps[0, 2]
+            code, output, _ = self.run_all('--plan', 'dungeon')
+        self.assertEqual(code, 1)
+        self.assertNotIn('MOVED\t', output)
+        for seq in (2, 3, 11):
+            self.assertIn(f'NEW\tdungeon\t0\t{seq}\tC2\t-\t1', output)
+        for seq in (1, 10):
+            self.assertIn(f'GONE\tdungeon\t0\t{seq}\tC2\t-\t1', output)
+
     def test_smaller_distance_is_worse_at_two_yards_for_exact_and_moved_hits(self):
         steps, _ = self.rows['dungeon']
         steps[0, 1]['x'] = 5.01
@@ -161,6 +190,51 @@ class ScoutAllTests(unittest.TestCase):
         self.run_all('--plan', 'dungeon', '--write-known')
         self.assertIn('dungeon\t0\t1\tC2\tspawn:42\t1\t0.00\n', self.known.read_text(encoding='utf-8'))
 
+    def test_missing_distance_is_reported_for_exact_and_moved_hits(self):
+        self.seed_known()
+        scout = A.S.scout
+
+        def scout_without_distance(*args):
+            findings, meta = scout(*args)
+            return [finding._replace(value_yd='') for finding in findings], meta
+
+        with patch.object(A.S, 'scout', side_effect=scout_without_distance):
+            code, output, _ = self.run_all('--plan', 'dungeon')
+            self.assertEqual(code, 1)
+            self.assertIn('NO DISTANCE\tdungeon\t0\t1\tC2\tspawn:42\n', output)
+            steps, _ = self.rows['dungeon']
+            steps[0, 2] = steps.pop((0, 1))
+            code, output, _ = self.run_all('--plan', 'dungeon', '--write-known', '--accept-new')
+        self.assertEqual(code, 1)
+        self.assertIn('NO DISTANCE\tdungeon\t0\t2\tC2\tspawn:42\n', output)
+        self.assertIn('dungeon\t0\t2\tC2\tspawn:42\t1\t0.00\n', self.known.read_text(encoding='utf-8'))
+
+    def test_three_small_distance_regressions_are_reported_after_refreshes(self):
+        steps, _ = self.rows['dungeon']
+        steps[0, 1]['x'] = 5
+        scout = A.S.scout
+
+        def scout_with_range_check(*args):
+            findings, meta = scout(*args)
+            return findings + [finding._replace(check='C8', value_yd=20 - finding.value_yd)
+                               for finding in findings], meta
+
+        with patch.object(A.S, 'scout', side_effect=scout_with_range_check):
+            self.seed_known()
+            baseline = self.known.read_bytes()
+            args = ('--plan', 'dungeon', '--write-known')
+            for distance, expected_code in ((4.2, 0), (3.4, 0), (2.6, 1)):
+                steps[0, 1]['x'] = distance
+                code, output, _ = self.run_all(*args)
+                self.assertEqual(code, expected_code)
+            self.assertIn('WORSE\tdungeon\t0\t1\tC2\tspawn:42\t1\t5.00 -> 2.60', output)
+            self.assertIn('WORSE\tdungeon\t0\t1\tC8\tspawn:42\t1\t15.00 -> 17.40', output)
+            self.assertEqual(self.known.read_bytes(), baseline)
+            self.assertEqual(self.run_all(*args, '--accept-new')[0], 0)
+        baseline = self.known.read_text(encoding='utf-8')
+        self.assertIn('dungeon\t0\t1\tC2\tspawn:42\t1\t2.60\n', baseline)
+        self.assertIn('dungeon\t0\t1\tC8\tspawn:42\t1\t17.40\n', baseline)
+
     def test_write_refuses_new_and_worse_until_accepted(self):
         steps, _ = self.rows['dungeon']
         for seq, distance in ((1, 5), (2, 4), (3, 6)):
@@ -212,16 +286,21 @@ class ScoutAllTests(unittest.TestCase):
         self.assertIn('GONE\tdungeon\t0\t2\tC8\tentry:15\t1', output)
 
     def test_missing_spawn_list_keeps_the_plan_visible_and_preserves_known_hits(self):
+        self.rows['dungeon'][0][0, 2] = dict(kind='move', x=2, y=0, z=0)
         self.seed_known()
+        known = self.known.read_bytes()
         (self.data / 'spawns-map1.tsv').unlink()
         code, output, times = self.run_all('--times')
-        self.assertEqual(code, 0)
-        self.assertIn('dungeon\t1\t', output)
+        self.assertEqual(code, 1)
+        self.assertEqual([line for line in output.splitlines() if line.startswith('NOT CHECKED')],
+                         ['NOT CHECKED\tdungeon\t2'])
+        self.assertIn('dungeon\t2\t', output)
         self.assertEqual(output.count('not checked: no spawn list'), 2)
         self.assertNotIn('GONE\t', output)
         self.assertRegex(times, r'missing\t\d+\.\d+s')
-        self.run_all('--write-known')
-        self.assertIn('dungeon\t0\t1\tC2\tspawn:42\t1', self.known.read_text(encoding='utf-8'))
+        self.assertEqual(self.run_all('--plan', 'missing')[0], 0)
+        self.assertEqual(self.run_all('--write-known', '--accept-new')[0], 1)
+        self.assertEqual(self.known.read_bytes(), known)
 
     def test_raid_dungeon_and_repeated_plan_filters(self):
         self.seed_known()

@@ -19,7 +19,7 @@ class SmallLeftovers(unittest.TestCase):
         start = triggers.index("class WarlockCurseOnAttackerTrigger : public DebuffOnAttackerTrigger")
         self.assertIn("bool IgnoresDebuffCap() override { return CurseOrderReplacesOwnCurse(ai, spell, GetTarget()); }",
                       triggers[start:triggers.index("};", start)])
-        for curse in ("Agony", "Doom", "TheElements", "Recklessness", "Weakness"):
+        for curse in ("Agony", "Doom", "TheElements", "Recklessness", "Weakness", "Tongues"):
             self.assertRegex(triggers, r"class CurseOf%sOnAttackerTrigger : public WarlockCurseOnAttackerTrigger\b" % curse)
 
     def test_an_area_spell_ignores_a_controlled_fighter_on_another_floor(self):

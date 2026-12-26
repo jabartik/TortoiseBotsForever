@@ -144,7 +144,9 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertLess(scan.index("ai::SpellHitsUnit("), scan.index("IsValidAttackTarget("))
         self.assertIn("f.combatReach = unit->GetCombatReach();", scan)
         stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
-        self.assertIn("ai::CountsAsFightingInChannel(", stop)
+        # The stop asks the area's one enemy count, which the own channel's kept casts read too.
+        self.assertIn("FightingInArea(info, x, y, z, mapId, radius, 1) > 0", stop)
+        self.assertIn("ai::CountsAsFightingInChannel(", body(TARGET, "uint32 CcGuard::FightingInArea("))
         veto = body(GENERIC, "bool UninvolvedEnemyInArea(")
         self.assertIn("ai::IsEmergencyAreaSpell(info->Id) && HitInMelee(ai, bot)", veto)
         self.assertIn("ConeDegreesOf(info)", veto)
@@ -165,7 +167,26 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
             self.assertIn("ccGuard.AreaChannelStop(spell)", text, name)
         stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
         self.assertIn("ai::AreaChannelShouldStop(watch, info->Id, now,", stop)
-        self.assertIn("look.fightingEnemyInside = true;", stop)
+        self.assertIn("look.fightingEnemyInside = FightingInArea(", stop)
+
+    def test_the_engine_keeps_the_own_area_channel(self):
+        # Both ways an action runs: the queue of a tick and a directly executed action.
+        self.assertIn("if (isUseful && action->HoldsForOwnAreaChannel(event.IsPlayerOrder()))", ENGINE)
+        self.assertIn("if (isUseful && action->HoldsForOwnAreaChannel(ordered))", ENGINE)
+        holds = body(GENERIC, "bool CastSpellAction::HoldsForOwnAreaChannel(")
+        self.assertIn("facts.threatDrop = DropsThreat();", holds)
+        self.assertIn("guard.RunningAreaEnemies(channel, ai::kAreaChannelKeepEnemies,", holds)
+        hunter = (AI / "strategy/hunter/HunterActions.h").read_text()
+        disengage = body(hunter, "class CastDisengageAction", "\n    };\n")
+        self.assertIn("bool DropsThreat() const override { return true; }", disengage)
+
+    def test_the_area_check_is_held_while_the_bot_cannot_cast(self):
+        hold = body(TRIGGERS, "bool AoeTrigger::HoldCheck()")
+        self.assertIn("ai::AreaCheckHeld(bot->IsNonMeleeSpellCast(false, false, true), "
+                      "ai->SpellGlobalCooldownRemainingMs())", hold)
+        self.assertIn("bool HoldCheck() override;", (AI / "strategy/triggers/GenericTriggers.h").read_text())
+        self.assertIn("ai::TriggerCheckDue(lastCheckTime, time(0), checkInterval, HoldCheck())",
+                      (AI / "strategy/Trigger.h").read_text())
 
     def test_wander_margin_is_in_the_crowd_control_scan(self):
         scan = body(TARGET, "bool CcGuard::BreakableCcNear(float x")

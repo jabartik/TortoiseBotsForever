@@ -136,6 +136,7 @@ as wait endings. Each round ending includes the spline ID, start time and positi
 another movement took over.
 
 The hazard rest reads current door states from the run's cached list of nearby doors, including when the follow wait is off.
+It records door refusals per candidate walk so the scan can check nearer exits when the normal search finds no clean one.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 
@@ -279,6 +280,9 @@ Before claiming a module/core pair works:
 [`UNPORTED.md`](../../forever/docs/UNPORTED.md) and the notes in `forever/docs/` record why a feature is out and what porting it needs.
 
 Placement order lifetime: a successful `guard` cancels queued automatic walk-backs and replaces the hold; a failed guard keeps it. `resume` waits for its own follow result even when another order is queued. A failed follow keeps the placement and tells the connected commander. Automatic walk-backs and row-release follows do not supersede a pending minimap ping; explicit commands still do.
+
+For a long rest walk, the host checks that the path reaches the point and that each route scan has enough coverage.
+The run uses the lead bot's movement and stay position to confirm a stop before resting.
 
 ### Instance-data holds and combat
 

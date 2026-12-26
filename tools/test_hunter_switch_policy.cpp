@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -39,6 +40,8 @@ using ai::kHunterStepOutRetryMs;
 using ai::IsShootingSpotSafeFromUnpulled;
 using ai::IsShootingSpotSafeFromEnemy;
 using ai::ScoreShootingSpot;
+using ai::ShootingSpotCandidate;
+using ai::ChooseShootingSpot;
 
 int main()
 {
@@ -254,6 +257,51 @@ int main()
         CHECK(ScoreShootingSpot(15.0f, 0.0f) > ScoreShootingSpot(15.0f, 0.5f));
         CHECK(ScoreShootingSpot(15.0f, 0.5f) > ScoreShootingSpot(10.0f, 0.0f));
         std::cout << "  [PASS] shooting spot safety and scoring\n";
+    }
+
+    {
+        std::vector<ShootingSpotCandidate> candidates = {
+            {0.0f, true, 20.0f}, {0.1f, true, 19.0f}, {-0.1f, true, 18.0f},
+            {3.0f, false, 17.0f}, {0.2f, true, 16.0f}
+        };
+        CHECK(ChooseShootingSpot(candidates) == 0);
+        candidates[0].refused = true;
+        CHECK(ChooseShootingSpot(candidates) == 3);
+        candidates[1].refused = true;
+        candidates[2].refused = true;
+        CHECK(ChooseShootingSpot(candidates) == 3);
+        std::cout << "  [PASS] shooting spot retries prefer a different direction\n";
+    }
+
+    {
+        std::vector<ShootingSpotCandidate> const candidates = {
+            {-0.1f, true, 20.0f, true}, {1.5f, true, 19.0f, true},
+            {6.24f, true, 18.0f}, {1.6f, true, 17.0f}, {-1.3f, true, 16.0f}, {3.0f, false, 21.0f}
+        };
+        CHECK(ChooseShootingSpot(candidates) == 4);
+        CHECK(ChooseShootingSpot({{0.0f, true, 20.0f, true}, {1.0f, true, 19.0f}, {1.0471976f, true, 18.0f}}) == 2);
+        std::cout << "  [PASS] shooting spot retries use the 60 degree cutoff across angle wraparound\n";
+    }
+
+    {
+        std::vector<ShootingSpotCandidate> const candidates = {
+            {0.0f, false, 22.0f}, {0.1f, true, 18.0f}, {0.2f, true, 20.0f}, {0.3f, true, 20.0f}
+        };
+        CHECK(ChooseShootingSpot(candidates) == 2);
+        std::cout << "  [PASS] shooting spot choice keeps sight, score and input order without refusals\n";
+    }
+
+    {
+        std::vector<ShootingSpotCandidate> candidates = {
+            {0.0f, true, 20.0f, true}, {0.1f, true, 18.0f}, {0.2f, true, 19.0f}
+        };
+        CHECK(ChooseShootingSpot(candidates) == 2);
+        candidates.pop_back();
+        CHECK(ChooseShootingSpot(candidates) == 1);
+        candidates[1].refused = true;
+        CHECK(ChooseShootingSpot(candidates) == candidates.size());
+        CHECK(ChooseShootingSpot({}) == 0);
+        std::cout << "  [PASS] shooting spot choice uses the best remaining spot when directions are close\n";
     }
 
     // The kit's idle action: the ranged kit keeps Auto Shot; the close kit

@@ -30,6 +30,7 @@ int main()
     CHECK(IsAreaSpellAction("whirlwind"));
     CHECK(IsAreaSpellAction("cleave"));
     CHECK(IsAreaSpellAction("thunder clap"));
+    CHECK(IsAreaSpellAction("thunder clap on pack"));
     CHECK(IsAreaSpellAction("hurricane"));
     CHECK(IsAreaSpellAction("swipe (bear)"));
     CHECK(IsAreaSpellAction("chain lightning"));

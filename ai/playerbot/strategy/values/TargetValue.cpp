@@ -826,31 +826,14 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
     }
     uint32 const now = WorldTimer::getMSTime();
     SpellInfo const* const info = spell->m_spellInfo;
-    bool const stop = ai::AreaChannelShouldStop(watch, info->Id, now, [this, bot, info, x, y, z, mapId, radius, reach]()
+    bool const stop = ai::AreaChannelShouldStop(watch, info->Id, now, [this, info, x, y, z, mapId, radius, reach]()
     {
         ai::AreaChannelLook look;
         look.ccInReach = BreakableCcNear(x, y, z, mapId, ai::AreaChannelCcReach(reach));
         if (look.ccInReach)
             return look;
-        // Any living enemy that fights the group inside the radius keeps the channel going (the unit's own reach counts,
-        // as the core's area test adds it).
-        std::list<ObjectGuid> const possible =
-            ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
-        for (ObjectGuid const& guid : possible)
-        {
-            Unit* const unit = ai->GetUnit(guid);
-            if (!unit || !unit->IsAlive() || unit->GetMapId() != mapId)
-                continue;
-            if (!ai::SpellHitsUnit(unit->GetExactDist2d(x, y), unit->GetPositionZ() - z, radius, unit->GetCombatReach()))
-                continue;
-            bool const playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
-            if (ai::CountsAsFightingInChannel(playerControlled, playerControlled && bot->IsValidAttackTarget(unit, info),
-                    !playerControlled && FightsGroup(unit)))
-            {
-                look.fightingEnemyInside = true;
-                break;
-            }
-        }
+        // Any living enemy that fights the group inside the radius keeps the channel going.
+        look.fightingEnemyInside = FightingInArea(info, x, y, z, mapId, radius, 1) > 0;
         return look;
     }, ai->OrderedChannelSpared(spell));
     {
@@ -858,6 +841,39 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
         AreaChannelWatches()[key] = watch;
     }
     return stop;
+}
+
+uint32 CcGuard::FightingInArea(SpellInfo const* info, float x, float y, float z, uint32 mapId, float radius, uint32 enough)
+{
+    Player* const bot = ai->GetBot();
+    // The unit's own reach counts, as the core's area test adds it.
+    std::list<ObjectGuid> const possible =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
+    uint32 count = 0;
+    for (ObjectGuid const& guid : possible)
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsAlive() || unit->GetMapId() != mapId)
+            continue;
+        if (!ai::SpellHitsUnit(unit->GetExactDist2d(x, y), unit->GetPositionZ() - z, radius, unit->GetCombatReach()))
+            continue;
+        bool const playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
+        if (ai::CountsAsFightingInChannel(playerControlled, playerControlled && bot->IsValidAttackTarget(unit, info),
+                !playerControlled && FightsGroup(unit)) && ++count >= enough)
+            break;
+    }
+    return count;
+}
+
+bool CcGuard::RunningAreaEnemies(Spell const* spell, uint32 enough, unsigned& enemies, bool& ccInReach)
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f, radius = 0.0f, reach = 0.0f;
+    uint32 mapId = 0;
+    if (!RunningAreaOf(ai->GetBot(), spell, x, y, z, mapId, radius, reach))
+        return false;
+    ccInReach = BreakableCcNear(x, y, z, mapId, ai::AreaChannelCcReach(reach));
+    enemies = FightingInArea(spell->m_spellInfo, x, y, z, mapId, radius, enough);
+    return true;
 }
 
 bool CcGuard::GroupCastsCcAt(Unit* unit)

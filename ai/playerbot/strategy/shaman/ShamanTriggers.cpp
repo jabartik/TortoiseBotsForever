@@ -5,6 +5,9 @@
 #include "ShamanActions.h"
 #include "playerbot/policy/class/ShamanFireGatePolicy.h"
 #include "playerbot/strategy/values/ThreatValues.h"
+#include "playerbot/InstanceBoss.h"
+#include "playerbot/ServerFacade.h"
+#include "host/TbSpellHelpers.h"
 
 using namespace ai;
 
@@ -52,9 +55,14 @@ bool ShockTrigger::IsActive()
     if (!ai->HasSpell("earth shock") && !ai->HasSpell("flame shock") && !ai->HasSpell("frost shock"))
         return false;
 
-    // Earth Shock filler waits for 40% mana; the interrupt rows use their
-    // own triggers and actions, so a kick still lands at any mana.
-    if (!EarthShockManaAllows(AI_VALUE2(uint8, "mana", "self target")))
+    // Earth Shock filler leaves the mana for one Flame Shock; the interrupt rows
+    // use their own triggers and actions, so a kick still lands at any mana.
+    auto shockCost = [&](char const* shock)
+    {
+        uint32 const id = AI_VALUE2(uint32, "spell id", shock);
+        return TbSpellHelpers::PowerCost(id ? sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE) : nullptr, bot);
+    };
+    if (!EarthShockManaAllows(bot->GetPower(POWER_MANA), shockCost("earth shock"), shockCost("flame shock")))
         return false;
 
     // Flame shock is exempt here: it owns the shared shock cooldown via the
@@ -95,6 +103,64 @@ namespace
             ai->GetAiObjectContext()->GetValue<std::string>("manual saved string", TotemOrderKey(1))->Get());
         return stored.empty() || stored == "auto";
     }
+}
+
+bool ManaTideEarlyTrigger::IsActive()
+{
+    if (!ai->HasSpell("mana tide totem"))
+        return false;
+    // An automatic totem row: manual mode, a manual water strategy or a `.bot totem water` order wins.
+    if (!TotemAutoRowActive(ai, bot, bot->IsInCombat()))
+        return false;
+    for (char const* manual : { "totem water cleansing", "totem water resistance", "totem water healing",
+        "totem water mana", "totem water poison" })
+    {
+        if (ai->HasStrategy(manual, BotState::BOT_STATE_COMBAT))
+            return false;
+    }
+    std::string const stored = NormalizeSavedTotemOrder(2, AI_VALUE2(std::string, "manual saved string", TotemOrderKey(2)));
+    if (!stored.empty() && stored != "auto")
+        return false;
+    uint32 const spellId = AI_VALUE2(uint32, "spell id", "mana tide totem");
+    if (!spellId || !sServerFacade.IsSpellReady(bot, spellId))
+        return false;
+
+    ManaTideEarlyInput in;
+    in.inCombat = bot->IsInCombat();
+    Group* const group = bot->GetGroup();
+    in.battlegroundOrRaid = bot->InBattleground() || (bot->GetMap() && bot->GetMap()->IsRaid()) ||
+        (group && group->isRaidGroup());
+    if (!in.inCombat || in.battlegroundOrRaid)
+        return false;
+
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* const enemy = ai->GetUnit(guid);
+        if (!enemy || !enemy->IsAlive())
+            continue;
+        ++in.enemies;
+        Creature const* const creature = enemy->ToCreature();
+        in.bossFight = in.bossFight || ai::IsInstanceBoss(creature);
+    }
+
+    // The shaman, then the other healers of his own party the totem would reach.
+    in.healers = 1;
+    in.healerManaSum = AI_VALUE2(uint8, "mana", "self target");
+    if (group)
+    {
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member || member == bot || !sServerFacade.IsAlive(member) || !member->IsInWorld() ||
+                !group->SameSubGroup(bot, member) || member->GetMapId() != bot->GetMapId() ||
+                bot->GetDistance(member) > kManaTideReachYd)
+                continue;
+            if (!member->GetMaxPower(POWER_MANA) || !PlayerbotAI::IsHeal(member))
+                continue;
+            ++in.healers;
+            in.healerManaSum += ai->GetManaPercent(*member);
+        }
+    }
+    return ManaTideEarly(in);
 }
 
 bool TankFightTargetTrigger::IsActive()

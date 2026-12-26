@@ -165,6 +165,9 @@ namespace ai
         // the blast's reach (the one the cast-start guard used, wander margin included), or no enemy that fights the group
         // inside the radius for 1 s. A new idle creature walking in never stops it. Every channel check calls this.
         bool AreaChannelStop(Spell const* spell);
+        // Of the same running area: the enemies fighting the group inside it (counted up to `enough`) and whether a
+        // unit under damage-breakable crowd control is in its reach. False: the spell has no enemy area.
+        bool RunningAreaEnemies(Spell const* spell, uint32 enough, unsigned& enemies, bool& ccInReach);
         // An enemy the group is not fighting yet (see AreaSpellSafetyPolicy.h IsUninvolvedEnemy) stands within `reach` of
         // the point. Reads "possible targets no los" (every unfriendly unit within AiPlayerbot.SightDistance, 60 yd, of the
         // bot: the cast range 30-35 yd plus the blast reach of at most 10 yd is inside it), so no new grid search.
@@ -204,6 +207,9 @@ namespace ai
         bool ProtectedEnemyNearImpl(std::function<bool(Unit*)> inReach, std::function<float(Unit*)> heightOf, float radius,
             bool includeMarks, Unit* skip, SpellInfo const* spell);
         bool IgnoredMobNearPoint(float x, float y, float z, float blastRadius);
+        // The living enemies fighting the group inside `radius` of the point, counted up to `enough`. Reads the cached
+        // "possible targets no los" list, so no new grid search.
+        uint32 FightingInArea(SpellInfo const* info, float x, float y, float z, uint32 mapId, float radius, uint32 enough);
         // "possible targets no los" around one point: the list a
         // crowd-controlled unit stays in while it attacks nobody.
         bool BreakableCcNear(float x, float y, float z, uint32 mapId, float radius);

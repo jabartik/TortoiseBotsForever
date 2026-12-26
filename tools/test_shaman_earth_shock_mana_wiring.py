@@ -1,4 +1,4 @@
-"""Earth Shock keeps a 40 % mana floor; Flame Shock, Stormstrike and kicks stay.
+"""Earth Shock keeps the mana for one Flame Shock; Stormstrike and kicks stay.
 
 Enhancement was spending its last mana on Earth Shock filler (19 % of the
 fight under 10 % mana, 0-40 %). The shared shock trigger now asks the pure
@@ -18,8 +18,8 @@ class ShamanEarthShockManaWiring(unittest.TestCase):
         triggers = (SHAMAN / "ShamanTriggers.cpp").read_text()
         start = triggers.index("bool ShockTrigger::IsActive()")
         body = triggers[start:triggers.index("\n}", start)]
-        self.assertIn('AI_VALUE2(uint8, "mana", "self target")', body)
-        self.assertIn("EarthShockManaAllows(", body)
+        self.assertIn("TbSpellHelpers::PowerCost(", body)
+        self.assertIn('EarthShockManaAllows(bot->GetPower(POWER_MANA), shockCost("earth shock"), shockCost("flame shock"))', body)
 
     def test_enhancement_keeps_flame_and_stormstrike_rows(self):
         enh = (SHAMAN / "EnhancementShamanStrategy.cpp").read_text()

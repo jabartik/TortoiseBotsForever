@@ -114,6 +114,7 @@ class ChaseOnlyWiring(unittest.TestCase):
         self.assertIn("LedgeHoldReachBlocked(ai, bot, target)", melee)
         spell = body(header, r"class ReachSpellAction : public ReachTargetAction[\s\S]*?bool isUseful\(\) override")
         self.assertIn("LedgeHoldReachBlocked(ai, bot, target)", spell)
+        self.assertIn("Unit* const target = GetTarget();", spell)
         cast = body(header, r"class CastReachTargetSpellAction[\s\S]*?virtual bool isUseful\(\) override")
         self.assertLess(cast.index('LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell")'), cast.index('HasStrategy("stay"'))
         for sig in ("bool ai::LedgeHoldBeyondFor(", "bool ai::LedgeHoldReachBlocked(", "bool ai::LedgeHoldReachHeld(",
@@ -346,7 +347,7 @@ class HazardRestKeepsTheLine(unittest.TestCase):
         self.assertLess(read.index("ai::LedgeHoldExitAllowed(line,"), read.index("scan.points.push_back(c);"))
         self.assertIn("ReadHazardWalk(bot, from, scan.points[at], idle, line, circles);", read)
         self.assertIn("!sameLine", read)
-        self.assertIn("pending, checkOwed, line.on ? &hereClearYd : nullptr);", read)
+        self.assertIn("pending, checkOwed, line.on ? &hereClearYd : nullptr,", read)
         policy = text("runtime/DungeonRunPolicy.h")
         self.assertIn("HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);", policy)
         walk = body(facts, r"void ReadHazardWalk\(")
@@ -359,7 +360,9 @@ class HazardRestKeepsTheLine(unittest.TestCase):
         self.assertLess(near, tick.index("recheck(at);"))              # the near-edge pick takes the same last check
         # A last check without a read never orders, with a line or without: the unread pick is owed a read instead.
         self.assertLess(tick.index("if (!read(at))"), tick.index("checkOwed = true;"))
-        self.assertNotIn("kHazardRestFallbackWaitMs", tick)
+        # The wait limit is used once, for the edge beside a shut door, never for a pick that is not read again.
+        self.assertEqual(tick.count("kHazardRestFallbackWaitMs"), 1)
+        self.assertIn("addDoorEdge && (allRead || insideMs < kHazardRestFallbackWaitMs)", tick)
         walk = body(text("forever/src/host/run/TbRunFacts.cpp"), r"void ReadHazardWalk\(")
         self.assertIn("ai::LedgeHoldExitAllowed(line, {from.getX(), from.getY()}, way)", walk)
 

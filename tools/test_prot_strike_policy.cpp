@@ -88,8 +88,38 @@ static void TestHammerOwnsTheSharedStrikeSlotOnceLearned()
     CHECK(!OffersHolyStrikeFallback(true, false));
 }
 
+static SwiftTauntInput LostEnemy()
+{
+    SwiftTauntInput in;
+    in.furySealUp = true;
+    in.judgementOnCooldown = true;
+    in.enemyTauntable = true;
+    return in;
+}
+
+static void TestSwiftJudgementIsTheSecondTaunt()
+{
+    CHECK(OffersSwiftTaunt(LostEnemy()));
+    SwiftTauntInput in = LostEnemy();
+    in.furySealUp = false; // no taunt without the Seal
+    CHECK(!OffersSwiftTaunt(in));
+    in = LostEnemy();
+    in.judgementOnCooldown = false; // Judgement answers first
+    CHECK(!OffersSwiftTaunt(in));
+    in = LostEnemy();
+    in.enemyTauntable = false; // a player
+    CHECK(!OffersSwiftTaunt(in));
+    in = LostEnemy();
+    in.enemyOnTank = true; // nothing lost: the Fury Swift Judgement is not a damage button
+    CHECK(!OffersSwiftTaunt(in));
+    in = LostEnemy();
+    in.tauntUp = true; // just taunted, the enemy has not turned yet
+    CHECK(!OffersSwiftTaunt(in));
+}
+
 int main()
 {
+    TestSwiftJudgementIsTheSecondTaunt();
     TestTankInMeleeGetsTheHammer();
     TestLowFloorKeepsTheRowUp();
     TestHammerOwnsTheSharedStrikeSlotOnceLearned();

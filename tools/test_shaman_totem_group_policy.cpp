@@ -74,6 +74,38 @@ int main()
     CHECK(!ManaTideShouldFire(false, false, false));
     std::puts("  [PASS] tide fires for subgroup healer/caster low mana, not just self");
 
+    // Tide early: a fight that will last and the healers' average mana under 60 %.
+    ai::ManaTideEarlyInput early;
+    early.inCombat = true;
+    early.enemies = 2;
+    early.healers = 1; // five-man, the shaman is the only healer
+    early.healerManaSum = 59;
+    CHECK(ai::ManaTideEarly(early));
+    early.healerManaSum = 60;
+    CHECK(!ai::ManaTideEarly(early));
+    early.healers = 2; // one healer above the line neither stops nor frees it alone
+    early.healerManaSum = 90 + 25;
+    CHECK(ai::ManaTideEarly(early));
+    early.healerManaSum = 90 + 40;
+    CHECK(!ai::ManaTideEarly(early));
+    early.healers = 4;
+    early.healerManaSum = 4 * 50;
+    CHECK(ai::ManaTideEarly(early));
+    early.enemies = 1; // one ordinary enemy: not worth a 5 minute cooldown
+    CHECK(!ai::ManaTideEarly(early));
+    early.bossFight = true;
+    CHECK(ai::ManaTideEarly(early));
+    early.inCombat = false; // never on the walk
+    CHECK(!ai::ManaTideEarly(early));
+    early.inCombat = true;
+    early.battlegroundOrRaid = true;
+    CHECK(!ai::ManaTideEarly(early));
+    early.battlegroundOrRaid = false;
+    early.healers = 0;
+    early.healerManaSum = 0;
+    CHECK(!ai::ManaTideEarly(early));
+    std::puts("  [PASS] tide early in a long fight below 60 % healer mana");
+
     // Earth: melee -> strength; caster groups -> empty (no buff-nobody SoE).
     CHECK(BestEarthTotemForSubgroup(melee, true) == "strength of earth totem");
     CHECK(BestEarthTotemForSubgroup(melee, false) == "");

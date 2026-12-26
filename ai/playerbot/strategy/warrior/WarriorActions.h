@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/WarriorWwStancePolicy.h"
 #include "playerbot/WarriorRageGatePolicy.h"
 #include "playerbot/BattleShoutPolicy.h"
@@ -18,6 +19,7 @@
 namespace ai
 {
     bool PatchwerkThreatTank(PlayerbotAI* ai, Unit* target);
+    bool CanSpendRageBeforeShieldBash(PlayerbotAI* ai, std::string const& spender);
 
     // stances
     BUFF_ACTION_U(CastBattleStanceAction, "battle stance", !ai->IsTank(bot) && CastBuffSpellAction::isUseful());
@@ -158,7 +160,20 @@ namespace ai
 
         uint32 lastCastMs = 0; // WorldTimer ms of the last threat cast, 0 for never
     };
-    MELEE_DEBUFF_ACTION_R(CastDemoralizingShoutAction, "demoralizing shout", 8.0f); // low range debuff
+    class CastDemoralizingShoutAction : public CastMeleeDebuffSpellAction
+    {
+    public:
+        CastDemoralizingShoutAction(PlayerbotAI* ai) : CastMeleeDebuffSpellAction(ai, "demoralizing shout")
+        {
+            range = 8.0f;
+        }
+
+        bool isUseful() override
+        {
+            return CastMeleeDebuffSpellAction::isUseful() &&
+                (!ai->IsTank(bot) || CanSpendRageBeforeShieldBash(ai, GetSpellName()));
+        }
+    };
     // The AoE taunt: re-walks the loose-add count at cast time, uncached, because a shout queued while loose adds
     // were on a non-tank outlives its reach prerequisite and would otherwise fire after the pack settled, inside
     // the "trigger active" value's one-second cache.
@@ -232,16 +247,40 @@ namespace ai
         }
         bool isUseful() override
         {
+            return StanceAndSpecAllow() && CastMeleeDebuffSpellAction::isUseful();
+        }
+
+    protected:
+        bool StanceAndSpecAllow()
+        {
             if (!ThunderClapStanceAvailable(ai->HasAura("battle stance", bot), ai->HasAura("defensive stance", bot)))
                 return false;
             Group* group = bot->GetGroup();
-            if (ShouldSkipThunderClapForArms(ai->IsTank(bot),
+            return !ShouldSkipThunderClapForArms(ai->IsTank(bot),
                 ai->HasStrategy("arms", BotState::BOT_STATE_COMBAT),
                 group && !group->isBGGroup(),
-                bot->InBattleground() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
-                return false;
-            return CastMeleeDebuffSpellAction::isUseful();
+                bot->InBattleground() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT));
         }
+    };
+    // The Protection pack row: the same clap without the "target lost the debuff" rule (ShouldThunderClapPack). These
+    // extra casts also hold for an idle enemy in the blast, which a tank's own area is otherwise not judged for, and they
+    // never walk the tank anywhere. A sheeped or sleeping one stops every clap (CastSpellAction::isUseful).
+    class CastThunderClapOnPackAction : public CastThunderClapAction
+    {
+    public:
+        CastThunderClapOnPackAction(PlayerbotAI* ai) : CastThunderClapAction(ai) {}
+        std::string getName() override { return "thunder clap on pack"; }
+        bool isUseful() override
+        {
+            if (!StanceAndSpecAllow() || !CastSpellAction::isUseful())
+                return false;
+            return playerOrder || !CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(),
+                bot->GetPositionZ(), WARRIOR_THUNDER_CLAP_RADIUS_YD + kAreaUninvolvedMarginYd,
+                sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE));
+        }
+
+    protected:
+        std::string GetReachActionName() override { return ""; }
     };
     class CastThunderClapSnareAction : public CastSnareSpellAction
     {
@@ -782,10 +821,12 @@ namespace ai
             if (!target)
                 return false;
 
+            const bool isTank = ai->IsTank(bot);
+            if (isTank && !CanSpendRageBeforeShieldBash(ai, GetSpellName()))
+                return false;
+
             if (PatchwerkThreatTank(ai, target))
                 return !ai->CanCastSpell("shield slam", target) && !ai->CanCastSpell("revenge", target);
-
-            const bool isTank = ai->IsTank(bot);
 
             if (isTank)
             {

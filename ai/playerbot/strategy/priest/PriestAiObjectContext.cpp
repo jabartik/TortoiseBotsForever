@@ -192,6 +192,7 @@ namespace ai
                 creators["party member fast damage"] = [](PlayerbotAI* ai) { return new PartyMemberFastDamageTrigger(ai); };
                 creators["tank needs renew"] = [](PlayerbotAI* ai) { return new TankRenewTrigger(ai); };
                 creators["prayer of mending"] = [](PlayerbotAI* ai) { return new PrayerOfMendingTrigger(ai); };
+                creators["prayer of mending first"] = [](PlayerbotAI* ai) { return new PrayerOfMendingFirstTrigger(ai); };
                 creators["low health loose pack"] = [](PlayerbotAI* ai) { return new LowHealthLoosePackTrigger(ai); };
                 creators["prayer of healing party"] = [](PlayerbotAI* ai) { return new PrayerOfHealingPartyTrigger(ai); };
                 // Fade rows arm only while the spell is trained and off

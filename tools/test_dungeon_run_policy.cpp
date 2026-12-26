@@ -123794,6 +123794,111 @@ static void TestHazardRestShutDoorChoices()
         }
 }
 
+static void TestHazardRestShutDoorReadsTheNearEdge()
+{
+    struct Row
+    {
+        bool door;
+        bool normalPath;
+        bool edgeDoor;
+        float edgeSlack;
+        float edgeClear;
+        float hereClear;
+        int pick;
+        std::size_t reads;
+        float normalSlack = 1000.0f;
+    };
+    Row const rows[] = {
+        {true, false, false, 1000.0f, 1.0f, -4.0f, 2, 3},
+        {true, false, true,  1000.0f, 1.0f, -4.0f, -1, 3},
+        {true, false, false,   -1.0f, 1.0f, -4.0f, -1, 3},
+        {true, false, false, 1000.0f, -0.5f, -0.25f, -1, 2},
+        {true, true, false,  1000.0f, 1.0f, -4.0f, 1, 2},
+        {true, true, true,   1000.0f, 1.0f, -4.0f, 1, 4, 1.0f},
+        {true, true, false,    1.0f, 1.0f, -4.0f, 1, 4, -1.0f},
+        {false, true, false, 1000.0f, 1.0f, -4.0f, 1, 2},
+        {false, false, false, 1000.0f, 1.0f, -4.0f, -1, 2},
+    };
+    for (Row const& row : rows)
+    {
+        std::vector<HazardRestCandidate> points = {LedgeExit(8.0f, 0.0f, 8.5f), LedgeExit(12.0f, 0.0f, 12.5f)};
+        for (HazardRestCandidate& c : points)
+            c.pathOk = false;
+        std::size_t next = 0;
+        std::vector<std::uint32_t> readMs(points.size(), 0);
+        std::vector<std::size_t> reads;
+        std::size_t budget = 1;
+        bool appended = false;
+        auto const addDoorEdge = [&]
+        {
+            if (appended)
+                return;
+            appended = true;
+            auto c = LedgeExit(1.0f, 0.0f, row.edgeClear);
+            c.pathOk = false;
+            c.doorEdge = true;
+            points.push_back(c);
+        };
+        auto const read = [&](std::size_t at)
+        {
+            if (reads.size() == budget)
+                return false;
+            reads.push_back(at);
+            auto& c = points[at];
+            c.doorBlocked = at == 2 ? row.edgeDoor : row.door && (at == 0 || !row.normalPath);
+            c.pathOk = !c.doorBlocked && (at == 2 || (at == 1 && row.normalPath));
+            c.routeSlackYd = at == 2 ? row.edgeSlack : row.normalSlack;
+            return true;
+        };
+        auto const recheck = [](std::size_t) {};
+        bool pending = false, owed = false;
+        CHECK(HazardRestScanTick(points, next, readMs, 1000, true, 0, read, recheck, pending, owed, nullptr,
+            row.hereClear, addDoorEdge) == -1);
+        CHECK(pending && !appended && reads == std::vector<std::size_t>({0}));
+        budget = 2;
+        int pick = HazardRestScanTick(points, next, readMs, 1500, true, 500, read, recheck, pending, owed, nullptr,
+            row.hereClear, addDoorEdge);
+        CHECK(appended == (row.door && (!row.normalPath || row.normalSlack < kHazardRestAggroMarginYd)));
+        CHECK(reads == std::vector<std::size_t>({0, 1}));
+        if (row.reads >= 3)
+        {
+            CHECK(pick == -1 && pending);
+            budget = row.reads;
+            pick = HazardRestScanTick(points, next, readMs, 2000, true, 1000, read, recheck, pending, owed, nullptr,
+                row.hereClear, addDoorEdge);
+            CHECK(reads.size() >= 3 && reads[2] == 2 && readMs[2] == 2000);
+        }
+        CHECK(pick == row.pick && !pending && !owed && reads.size() == row.reads);
+        CHECK(readMs[0] == 1000 && readMs[1] == (row.reads == 4 ? 2000u : 1500u));
+    }
+}
+
+static void TestHazardRestShutDoorKeepsTheWaitLimit()
+{
+    std::vector<HazardRestCandidate> points = {LedgeExit(8.0f, 0.0f), LedgeExit(12.0f, 0.0f), LedgeExit(16.0f, 0.0f)};
+    for (auto& c : points)
+        c.pathOk = false;
+    std::size_t next = 0;
+    std::vector<std::uint32_t> readMs(points.size(), 0);
+    auto const read = [&](std::size_t at)
+    {
+        if (at == 2)
+            return false;
+        points[at].doorBlocked = at == 0;
+        points[at].pathOk = at == 1;
+        points[at].routeSlackYd = -1.0f;
+        return true;
+    };
+    auto const recheck = [](std::size_t) {};
+    auto const addDoorEdge = [] { CHECK(false); };
+    bool pending = false, owed = false;
+    CHECK(HazardRestScanTick(points, next, readMs, 1000, true, 0, read, recheck, pending, owed, nullptr,
+        -4.0f, addDoorEdge) == -1 && pending && !owed);
+    CHECK(HazardRestScanTick(points, next, readMs, 2000, true, kHazardRestFallbackWaitMs, read, recheck,
+        pending, owed, nullptr, -4.0f, addDoorEdge) == 1 && !pending && !owed);
+    CHECK(readMs[1] == 2000 && readMs[2] == 0);
+}
+
 // No exit on this side is clear of the effect: the point farthest from it that is farther than where he stands.
 static void TestHazardRestFarthestPointOnTheAllowedSide()
 {
@@ -123819,11 +123924,18 @@ static void TestHazardRestScanReadsTheNearEdgeWithALine()
         std::size_t next = 0;
         std::vector<std::uint32_t> readMs(points.size(), 0);
         std::vector<std::size_t> reads;
-        auto const read = [&](std::size_t at) { reads.push_back(at); points[at].pathOk = at != 0; return true; };
+        auto const read = [&](std::size_t at)
+        {
+            reads.push_back(at);
+            points[at].pathOk = at != 0;
+            points[at].doorBlocked = line && at == 0;
+            return true;
+        };
         auto const recheck = [](std::size_t) {};
+        auto const addDoorEdge = [] { CHECK(false); };
         bool pending = false, checkOwed = false;
         int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed,
-            line ? &here : nullptr);
+            line ? &here : nullptr, here, addDoorEdge);
         if (line)
             CHECK(pick == 1 && !pending && reads == std::vector<std::size_t>({0, 1}));
         else
@@ -128428,24 +128540,35 @@ static void TestRestWalkSleepingPackNoPointStandPointAndKeyOff()
     }
 }
 
-// TortoiseBots.Run.RestWalksToPoint: a point more than 45 yd away is a stale plan point (Stratholme living 0/69 lies
-// 152 yd off): the party rests where it stands with the one event naming the distance.
-static void TestRestWalkPointOver45YdRestsWhereItStands()
+static void TestRestWalkShortPointNeedsOnlyOneRead()
 {
-    // 45 yd is the last distance walked to.
+    RestWalkKeyGuard guard(true);
+    for (float const pointX : {40.0f, 45.0f})
     {
-        RestWalkKeyGuard guard(true);
-        DungeonPlan plan = RestWalkPlan(45.0f, 0.0f, 0.0f);
-        Run r = Start(&plan);
-        Facts f = RestWalkFacts(0.0f);
-        CHECK(Tick(r, f).empty());
-        CHECK(r.restWalkOn && r.restWalkWanted == 0 && CountEvents(r, "rest-walk-skipped") == 0);
-    }
-    for (float const pointX : {45.1f, 152.0f})
-    {
-        RestWalkKeyGuard guard(true);
         DungeonPlan plan = RestWalkPlan(pointX, 0.0f, 0.0f);
         Run r = Start(&plan);
+        Facts f = RestWalkFacts(0.0f);
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 0);
+        f.restWalkRead = true;
+        f.restWalkFor = 0;
+        f.restWalkPathOk = true;
+        CHECK(Tick(r, f) == MoveOrder(pointX, 0.0f, 0.0f, false));
+        f = RestWalkFacts(pointX);
+        CHECK(Tick(r, f) == "rest" && CountEvents(r, "rest-walk-skipped") == 0);
+    }
+}
+
+static void TestRestWalkLongStalePointsRestInPlace()
+{
+    RestWalkKeyGuard guard(true);
+    for (float const pointX : {45.1f, 60.0f, 90.0f, 130.0f})
+    {
+        DungeonPlan plan = RestWalkPlan(pointX, 0.0f, 0.0f);
+        if (pointX == 90.0f)
+            plan.steps.insert(plan.steps.begin(), {Step(PlanStepKind::Move, 80.0f), Step(PlanStepKind::Move, 20.0f)});
+        if (pointX == 130.0f)
+            plan.steps.insert(plan.steps.begin(), Step(PlanStepKind::Move, 120.0f));
+        Run r = Start(&plan, plan.steps.size() - 2);
         Facts f = RestWalkFacts(0.0f);
         CHECK(Tick(r, f) == "rest");
         CHECK(r.phase == Phase::Rest && r.state == State::Running && r.stepRested);
@@ -128454,9 +128577,101 @@ static void TestRestWalkPointOver45YdRestsWhereItStands()
         bool named = false;
         for (const Run::EventNote& e : r.runEvents)
             if (e.name == "rest-walk-skipped")
-                named = e.why.find("45") != std::string::npos && e.why.find("stands") != std::string::npos;
+                named = e.why.find("(over 45.0 yd, a stale plan point)") != std::string::npos &&
+                    e.why.find(Num(pointX)) != std::string::npos;
         CHECK(named);
     }
+}
+
+static void TestRestWalkLongPointStopsWhenTheRouteIsRefused()
+{
+    struct Case
+    {
+        bool enabled;
+        bool pathOk;
+        std::uint32_t pack;
+        const char* reason;
+    };
+    const Case cases[] = {
+        {true, true, 1234, "a sleeping pack 1234"},
+        {false, true, 1234, "a sleeping pack 1234"},
+        {true, false, 0, "no path reaches the rest point"},
+        {true, true, 0, "the way could not be read clear of packs"},
+    };
+    for (const Case& test : cases)
+    {
+        RestWalkKeyGuard guard(test.enabled);
+        DungeonPlan plan = RestWalkPlan(60.0f, 0.0f, 0.0f, test.enabled ? 0 : ai::kPlanFlagExact);
+        plan.steps.insert(plan.steps.begin(), {Step(PlanStepKind::Move, 15.0f), Step(PlanStepKind::Rest)});
+        Run r = Start(&plan, 2);
+        Facts f = RestWalkFacts(0.0f);
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 2 && !r.stepRested);
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 2);
+        f.restWalkRead = true;
+        f.restWalkFor = 2;
+        f.restWalkPathOk = true;
+        CHECK(Tick(r, f) == "move 60.0 0.0 0.0");
+
+        f.leadX = 39.0f;
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == static_cast<std::size_t>(-1));
+        f.leadX = 40.0f;
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 2);
+        f.restWalkRead = false;
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 2 && !r.stepRested);
+        f.restWalkRead = true;
+        f.restWalkPathOk = test.pathOk;
+        f.restWalkBlocked = test.pathOk;
+        f.restWalkBlockEntry = test.pack;
+        f.leadMoving = true;
+        f.members.front().staying = true;
+        f.members.front().stayKnown = true;
+        f.members.front().stayX = 60.0f;
+        CHECK(Tick(r, f) == "stay " + f.carrier && !r.restWalkOn && r.restWalkRefused && !r.stepRested);
+        CHECK(Tick(r, f).empty() && !r.stepRested);
+        f.leadMoving = false;
+        CHECK(Tick(r, f).empty() && !r.stepRested);
+        f.members.front().stayX = f.leadX;
+        f.leadMoving = true;
+        CHECK(Tick(r, f).empty() && !r.stepRested);
+        f.leadMoving = false;
+        CHECK(Tick(r, f) == "rest" && r.phase == Phase::Rest && r.stepRested);
+        CHECK(CountEvents(r, "rest-walk-skipped") == 1);
+        CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(), [&](const Run::EventNote& e)
+        {
+            return e.name == "rest-walk-skipped" && e.why.find(test.reason) != std::string::npos;
+        }));
+    }
+}
+
+static void TestRestWalkLongPointRechecksEvery40Yd()
+{
+    DungeonPlan plan = RestWalkPlan(120.0f, 0.0f, 0.0f);
+    plan.steps.insert(plan.steps.begin(), Step(PlanStepKind::Move, 100.0f));
+    Facts f = RestWalkFacts(0.0f);
+    {
+        RestWalkKeyGuard guard(false);
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, f) == "rest" && !r.restWalkOn);
+        CHECK(r.restWalkWanted == static_cast<std::size_t>(-1) && CountEvents(r, "rest-walk-skipped") == 0);
+    }
+    RestWalkKeyGuard guard(true);
+    Run r = Start(&plan, 1);
+    CHECK(Tick(r, f).empty() && r.restWalkWanted == 1);
+    f.restWalkRead = true;
+    f.restWalkFor = 1;
+    f.restWalkPathOk = true;
+    CHECK(Tick(r, f) == "move 120.0 0.0 0.0");
+    for (float const leadX : {40.0f, 80.0f})
+    {
+        f.leadX = leadX;
+        f.restWalkRead = false;
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 1);
+        f.restWalkRead = true;
+        Tick(r, f);
+        CHECK(r.restWalkWanted == static_cast<std::size_t>(-1) && !r.stepRested);
+    }
+    f = RestWalkFacts(118.0f);
+    CHECK(Tick(r, f) == "rest" && CountEvents(r, "rest-walk-skipped") == 0);
 }
 
 static void TestRestWalkRefusedMoveRestsAndPathRule()
@@ -128470,9 +128685,14 @@ static void TestRestWalkRefusedMoveRestsAndPathRule()
     p.endY = 0.0f;
     p.endZ = 0.0f;
     CHECK(fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
+    CHECK(fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f, true));
+    p.points.back().x = 12.0f;
+    CHECK(!fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f, true));
+    p.points.back().x = 20.0f;
     p.incomplete = true;
     p.endX = 12.0f; // 8 yd short: within the move row's reach tolerance
     CHECK(fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
+    CHECK(!fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f, true));
     p.endX = 8.0f; // 12 yd short: no path reaches
     CHECK(!fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
     p.endX = 20.0f;
@@ -131321,6 +131541,8 @@ int main()
     TestHazardRestCloudEndsEarly();
     TestHazardRestExitKeepsToTheLedgeLine();
     TestHazardRestShutDoorChoices();
+    TestHazardRestShutDoorReadsTheNearEdge();
+    TestHazardRestShutDoorKeepsTheWaitLimit();
     TestHazardRestFarthestPointOnTheAllowedSide();
     TestHazardRestLedgeRowBefore();
     TestHazardRestScanReadsTheNearEdgeWithALine();
@@ -131431,7 +131653,10 @@ int main()
     TestRestWalkFightGoesFirstThenWalkGoesOn();
     TestRestWalkSkipsEventsDeadAndPlayers();
     TestRestWalkSleepingPackNoPointStandPointAndKeyOff();
-    TestRestWalkPointOver45YdRestsWhereItStands();
+    TestRestWalkShortPointNeedsOnlyOneRead();
+    TestRestWalkLongStalePointsRestInPlace();
+    TestRestWalkLongPointStopsWhenTheRouteIsRefused();
+    TestRestWalkLongPointRechecksEvery40Yd();
     TestRestWalkRefusedMoveRestsAndPathRule();
     RetryRefusedMoveCases();
     std::cout << "test_dungeon_run_policy: ok\n";

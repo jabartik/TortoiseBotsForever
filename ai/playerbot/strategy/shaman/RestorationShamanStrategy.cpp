@@ -59,6 +59,12 @@ void RestorationShamanStrategy::InitCombatTriggers(std::list<TriggerNode*> &trig
     triggers.push_back(new TriggerNode(
         "healer low mana",
         NextAction::array(0, new NextAction("mana tide totem", ACTION_EMERGENCY), NULL)));
+
+    // Earlier in a fight that will last (ManaTideEarly): under every critical heal, above the routine ones. Its own
+    // action name, so a refused totem does not fall back to the mana potion of the low-mana rows.
+    triggers.push_back(new TriggerNode(
+        "mana tide early",
+        NextAction::array(0, new NextAction("mana tide totem early", ACTION_MEDIUM_HEAL + 5), NULL)));
     // No Earth Shocks mid heal fight at all (live raid 2026-10-14: the
     // gated row still fired — `healer should attack` reads the wound scan,
     // and with 7 healers sharing the load nobody's own target looks hurt,

@@ -877,11 +877,10 @@ constexpr std::uint32_t kDeadFightDropMs = 30000;  // a bot in combat that fight
 constexpr std::uint32_t kStaleConfirmMs = 3000;      // ... and it must stand this long without a break before a wait_object is finished over it
 constexpr std::uint32_t kRestCapMs = 120000;
 static_assert(RunTuning{}.restCapMs == kRestCapMs, "TortoiseBots.Run.RestCapSec default is kRestCapMs");
-// TortoiseBots.Run.RestWalksToPoint: a rest row with a point farther than kRestWalkMinYd from the tank walks the tank
-// there first (the normal move row's walk and arrival rule) before resting. A point farther than kRestWalkMaxYd is a
-// stale row point (Stratholme living 0/69 lies 152 yd off): the party rests where it stands with the event note.
 constexpr float kRestWalkMinYd = 5.0f;
 constexpr float kRestWalkMaxYd = 45.0f;
+constexpr float kRestWalkLongMaxYd = 120.0f;
+constexpr float kRestWalkRecheckYd = 40.0f;
 // The rest cap extension (TortoiseBots.Run.RestCapExtend): a full-flag rest row's cap waits on while nobody fights
 // the party, no hostile holds a member within its aggro reach and every short reading rose since one window ago, to
 // a hard cap of 3 x the rest cap (TortoiseBots.Run.RestCapSec). The window is the age of the readings a still-recovering
@@ -4081,11 +4080,14 @@ struct Run
     bool leadWalkReset = false;
     // TortoiseBots.Run.RestWalksToPoint: the walk to a `rest` row's own point before the rest begins. restWalkOn: the
     // read or walk for this step is under way; restWalkRefused: the row rests where the party stands (arrived, no
-    // path, a pack on the way, a point over kRestWalkMaxYd, or the walk's limit spent), no retry this step; restWalkWanted: the host read the way
+    // path, a pack on the way, a stale point, or the walk's limit spent), no retry this step; restWalkWanted: read the way
     // next tick; restWalkPauseGuard/restWalkPauseHit: inside that WalkTo a pause is turned into the row's fallback.
     bool restWalkOn = false;
     bool restWalkRefused = false;
     std::size_t restWalkWanted = static_cast<std::size_t>(-1);
+    float restWalkLastReadYd = 0.0f; // distance to the point at the last route read, 0 for a short walk
+    bool restWalkMoveSent = false; // a long walk sent a move and must stop before resting on refusal
+    bool restWalkStopSent = false;
     bool restWalkPauseGuard = false;
     bool restWalkPauseHit = false;
     bool stepRested = false; // a `rest` step has had its gate
@@ -8793,6 +8795,9 @@ TB_RUN_FN void ResetStep(Run& r)
     r.restWalkOn = false;
     r.restWalkRefused = false;
     r.restWalkWanted = static_cast<std::size_t>(-1);
+    r.restWalkLastReadYd = 0.0f;
+    r.restWalkMoveSent = false;
+    r.restWalkStopSent = false;
     r.restWalkPauseGuard = false;
     r.restWalkPauseHit = false;
     r.orderSent = false;
@@ -62579,8 +62584,8 @@ TB_RUN_FN float HazardRestHostileSlack(float reachYd, float dist2dYd, float dzYd
 // the choice: a longer walk is not clean, the scan goes on.
 TB_RUN_FN bool HazardRestIsClean(const HazardRestCandidate& c)
 {
-    return c.floorOk && c.pathOk && c.pathLenYd <= kHazardRestMaxWalkYd && c.cloudClearYd >= kHazardRestLandYd &&
-        std::min(c.hostileSlackYd, c.routeSlackYd) >= kHazardRestAggroMarginYd;
+    return !c.doorEdge && c.floorOk && c.pathOk && c.pathLenYd <= kHazardRestMaxWalkYd &&
+        c.cloudClearYd >= kHazardRestLandYd && std::min(c.hostileSlackYd, c.routeSlackYd) >= kHazardRestAggroMarginYd;
 }
 
 // The order the glue reads the exits' walks in: those whose end is clear of the effects and outside every idle reach first, then by
@@ -62620,7 +62625,7 @@ TB_RUN_FN int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points
     for (std::size_t i = 0; i < points.size(); ++i)
     {
         const HazardRestCandidate& c = points[i];
-        if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd)
+        if (c.doorEdge || !c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd)
             continue;
         std::size_t const over = c.crossesCloud ? 1u : 0u;
         float const slack = std::min(c.hostileSlackYd, c.routeSlackYd);
@@ -62650,7 +62655,8 @@ TB_RUN_FN int HazardRestShortestOut(const std::vector<HazardRestCandidate>& poin
     for (std::size_t i = 0; i < points.size(); ++i)
     {
         const HazardRestCandidate& c = points[i];
-        if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd || c.cloudClearYd <= kHazardRestEdgeYd)
+        if (c.doorEdge || !c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd ||
+            c.cloudClearYd <= kHazardRestEdgeYd)
             continue;
         HazardRestCandidate const* const held = best < 0 ? nullptr : &points[static_cast<std::size_t>(best)];
         if (!held || (held->crossesCloud && !c.crossesCloud) ||
@@ -62706,7 +62712,8 @@ TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& poin
 // TortoiseBots.Run.LedgeHold: the scan's points keep to the row's line (ai::LedgeHoldExitAllowed). With none of the picks above, a member
 // standing IN the effect takes the walkable point farthest out of it, if that is farther out than where he stands (`hereClearYd`,
 // his distance past the edge, negative inside) by a yard or more; else -1 and the hold ends by its cap.
-TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& points, float hereClearYd)
+TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& points, float hereClearYd,
+    bool keepClearOfHostiles = false)
 {
     int best = -1;
     float farthest = hereClearYd + 1.0f;
@@ -62715,6 +62722,7 @@ TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& po
         const HazardRestCandidate& c = points[i];
         // Equal clearances: the first in the glue's order, the nearest.
         if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd || c.cloudClearYd < farthest ||
+            (keepClearOfHostiles && std::min(c.hostileSlackYd, c.routeSlackYd) < kHazardRestAggroMarginYd) ||
             (best >= 0 && c.cloudClearYd == farthest))
             continue;
         farthest = c.cloudClearYd;
@@ -62727,16 +62735,17 @@ TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& po
 // effect, which HazardRestScanTick never reads for their own sake, are read now, farthest out first and within the tick's reads, until
 // none unread lies farther out than the best walkable one (HazardRestFarthestPoint). -1 with `pending`: no read left this tick.
 TB_RUN_FN int HazardRestNearEdge(std::vector<HazardRestCandidate>& points, std::vector<std::uint32_t>& readMs, std::uint32_t nowMs,
-    float hereClearYd, const std::function<bool(std::size_t)>& read, bool& pending)
+    float hereClearYd, const std::function<bool(std::size_t)>& read, bool& pending, bool keepClearOfHostiles = false)
 {
     for (;;)
     {
-        int const best = HazardRestFarthestPoint(points, hereClearYd);
+        int const best = HazardRestFarthestPoint(points, hereClearYd, keepClearOfHostiles);
         int next = -1;
         for (std::size_t i = 0; i < points.size(); ++i)
         {
             const HazardRestCandidate& c = points[i];
-            if (!readMs[i] && c.floorOk && c.cloudClearYd <= kHazardRestEdgeYd && c.cloudClearYd >= hereClearYd + 1.0f &&
+            if (!readMs[i] && c.floorOk && (c.doorEdge || c.cloudClearYd <= kHazardRestEdgeYd) &&
+                c.cloudClearYd >= hereClearYd + 1.0f &&
                 (next < 0 || c.cloudClearYd > points[static_cast<std::size_t>(next)].cloudClearYd))
                 next = static_cast<int>(i);
         }
@@ -62762,11 +62771,12 @@ TB_RUN_FN int HazardRestNearEdge(std::vector<HazardRestCandidate>& points, std::
 // `allRead` is always "no point left unread", never "a clean one is known". -1: no point; `pending`: points or a check are still to be read.
 // `lineHereClearYd`: null without a ledge line; with one, the member's distance past the effect's edge, and once every point is read
 // with none to take, the near-edge points are read too (HazardRestNearEdge).
-// A scan is kept while the member moves, so with a line no pick goes out without its walk read this tick from where he stands now,
-// however long he has been inside.
+// A shut door can extend an exhausted scan with a ring near the edge. This fallback requires aggro clearance.
+// A scan is kept while the member moves, so every pick needs a walk read this tick from where he stands now.
 TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
     std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
-    const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed, const float* lineHereClearYd)
+    const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed, const float* lineHereClearYd,
+    float hereClearYd = 0.0f, const std::function<void()>& addDoorEdge = nullptr)
 {
     checkOwed = false;
     std::uint32_t reads = 0;
@@ -62791,6 +62801,29 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
             pick = HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);
             if (pick < 0)
                 return -1;
+        }
+        else if (inside && !lineHereClearYd && addDoorEdge && (allRead || insideMs < kHazardRestFallbackWaitMs) &&
+            (pick < 0 || !HazardRestIsClean(points[static_cast<std::size_t>(pick)])) &&
+            std::any_of(points.begin(), points.end(), [](const HazardRestCandidate& c) { return c.doorBlocked; }))
+        {
+            if (!allRead)
+            {
+                pending = true;
+                return -1;
+            }
+            addDoorEdge();
+            readMs.resize(points.size());
+            next = points.size();
+            auto const readEdge = [&](std::size_t at)
+            {
+                recheck(at);
+                return read(at);
+            };
+            int const edgePick = HazardRestNearEdge(points, readMs, nowMs, hereClearYd, readEdge, pending, true);
+            if (pending)
+                return -1;
+            if (edgePick >= 0)
+                pick = edgePick;
         }
         if (pick < 0 || readMs[static_cast<std::size_t>(pick)] == nowMs)
         {
@@ -63428,22 +63461,55 @@ inline bool PullStepCapTick(Run& r, const Facts& f, const PlanStep& s)
     return true;
 }
 
-// With TortoiseBots.Run.RestWalksToPoint or kPlanFlagExact, a `rest` row whose point lies farther than kRestWalkMinYd
-// and at most kRestWalkMaxYd from the tank walks the tank there first, with the ordinary move walk and arrival rule
-// (WalkTo), before the rest begins. The host read answers next tick with a path to the point and whether a sleeping
-// pack's waking reach plus kLiveHostileMarginYd meets the way. No path, a pack on the way, a point over
-// kRestWalkMaxYd (a stale plan point) or a walk that would hit its normal limit rests the party where it stands with
-// one run event, never a pause. A fight goes first (the fight block returns before this helper), then the walk goes
-// on. Rest starts immediately for rows without a point, points within 5 yd, events, dead members and player-led parties.
+inline bool RestWalkHasNearPriorPoint(const Run& r, const PlanStep& rest)
+{
+    if (!r.plan || r.step >= r.plan->steps.size())
+        return false;
+    for (std::size_t i = r.step; i > 0; --i)
+    {
+        const PlanStep& prior = r.plan->steps[i - 1];
+        if (prior.x != 0.0f || prior.y != 0.0f || prior.z != 0.0f)
+            return ai::PlanDistance(prior.x, prior.y, prior.z, rest.x, rest.y, rest.z) <= kRestWalkMaxYd;
+    }
+    return false;
+}
+
+inline bool RestWalkStopTick(Run& r, const Facts& f, std::string& order)
+{
+    if (!r.restWalkMoveSent || r.playerLed || !f.players.empty())
+        return false;
+    if (!f.leadAlive || f.anyInCombat || f.leadInCombat)
+        return true;
+    const MemberFact* const lead = MemberNamed(f, f.carrier);
+    // The old move also uses stay. Only a stay at the tank's feet keeps it from walking on during rest.
+    if (r.restWalkStopSent && !f.leadMoving && lead && lead->staying && lead->stayKnown &&
+        ai::PlanDistance(lead->stayX, lead->stayY, lead->stayZ, f.leadX, f.leadY, f.leadZ) <= kArriveYd)
+    {
+        r.restWalkMoveSent = false;
+        r.restWalkStopSent = false;
+        return false;
+    }
+    if (!r.restWalkStopSent && !f.carrier.empty())
+    {
+        order = "stay " + f.carrier;
+        r.restWalkStopSent = true;
+        r.stepIdleMs = 0; // the walk can have spent the step's idle time before the stop went out
+    }
+    r.note = "waiting for the lead bot to stop before resting";
+    return true;
+}
+
+// A fight goes first: the fight block returns before this helper, so the walk can resume when the fight ends.
 inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, bool wipeReturnComing,
     std::string& order)
 {
-    if (!(Tuning().restWalksToPoint || (s.flags & ai::kPlanFlagExact)) || s.kind != PlanStepKind::Rest ||
-        r.stepRested || r.phase == Phase::Rest)
-        return false;
-    if (s.x == 0.0f && s.y == 0.0f && s.z == 0.0f)
+    if (s.kind != PlanStepKind::Rest || r.stepRested || r.phase == Phase::Rest)
         return false;
     if (r.restWalkRefused)
+        return RestWalkStopTick(r, f, order);
+    if (!(Tuning().restWalksToPoint || (s.flags & ai::kPlanFlagExact)))
+        return false;
+    if (s.x == 0.0f && s.y == 0.0f && s.z == 0.0f)
         return false;
     bool const blocked = f.anyInCombat || f.leadInCombat || !f.leadAlive || f.dead > 0 || !f.players.empty() ||
         r.playerLed || InEvent(r) || EscortEventOn(r) || EventRestHolds(r, f) || wipeReturnComing || r.regroup ||
@@ -63458,7 +63524,7 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
             if (r.phase == Phase::Walk)
                 EnterPhase(r, Phase::Begin);
         }
-        return false;
+        return RestWalkStopTick(r, f, order);
     }
     std::string const step = "step " + std::to_string(r.step + 1);
     std::string const point = Num(s.x) + " " + Num(s.y) + " " + Num(s.z);
@@ -63474,17 +63540,23 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
         event.name = "rest-walk-skipped";
         event.why = "rest walk: " + why + " (" + step + " " + point + "); resting where the party stands";
         r.runEvents.push_back(std::move(event));
-        return false;
+        return RestWalkStopTick(r, f, order);
     };
-    if (!r.restWalkOn)
+    float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z);
+    bool const recheck = r.restWalkWanted != r.step && r.restWalkLastReadYd - yd >= kRestWalkRecheckYd;
+    if (!r.restWalkOn || recheck)
     {
-        float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z);
-        if (yd <= kRestWalkMinYd)
-            return false;
-        if (yd > kRestWalkMaxYd)
-            return giveUp("the rest point is " + Num(yd) + " yd away (over " + Num(kRestWalkMaxYd) +
-                " yd, a stale plan point)");
-        r.restWalkOn = true;
+        if (!r.restWalkOn)
+        {
+            if (yd <= kRestWalkMinYd)
+                return false;
+            bool const longWalk = yd > kRestWalkMaxYd;
+            if (longWalk && (yd > kRestWalkLongMaxYd || !RestWalkHasNearPriorPoint(r, s)))
+                return giveUp("the rest point is " + Num(yd) + " yd away (over " + Num(kRestWalkMaxYd) +
+                    " yd, a stale plan point)");
+            r.restWalkLastReadYd = longWalk ? yd : 0.0f;
+            r.restWalkOn = true;
+        }
         r.restWalkWanted = r.step;
         r.note = "looking for the way to the rest point of " + step;
         return true;
@@ -63508,6 +63580,8 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
                     " + margin " + Num(kLiveHostileMarginYd) + " yd)");
             return giveUp("the way could not be read clear of packs");
         }
+        if (r.restWalkLastReadYd > 0.0f)
+            r.restWalkLastReadYd = yd;
     }
     r.note = "walking to the rest point of " + step;
     r.restWalkPauseGuard = true;
@@ -63520,6 +63594,7 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
     {
         r.restWalkOn = false;
         r.restWalkRefused = true;
+        r.restWalkMoveSent = false;
         r.restWalkWanted = static_cast<std::size_t>(-1);
         if (r.phase == Phase::Walk)
             EnterPhase(r, Phase::Begin);
@@ -63527,6 +63602,8 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
     }
     if (pauseHit || r.stepIdleMs > kStepIdleCapMs)
         return giveUp("the lead bot did not reach the rest point within the walk's limit");
+    if (r.restWalkLastReadYd > 0.0f && !order.empty())
+        r.restWalkMoveSent = true;
     if (r.state != State::Running)
         r.restWalkOn = false;
     return true;
@@ -65766,6 +65843,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // A joiner skirmish that leaves a member under the walk floor still owes the rest: a pull, boss or hold step
         // has no walk-floor gate of its own, and the spent sum alone would let the pull go out at that health.
         r.restDue = !fleeLive && (!skirmishEnd || r.skirmishRestMs < kRestCapMs || f.minHealthPct < kWalkFloorHealthPct);
+        r.restWalkStopSent = false; // a fight can replace the stay the rest walk is waiting for
         r.eatWaitMs = 0;
         r.restForPullMana = false; // a fight ended the hold's rest: the rest due now is an ordinary rest, not the mana line's
         // The wait so far does not eat the rest's cap after the fight (each stretch given back once); the 30 s stay
