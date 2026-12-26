@@ -4,6 +4,7 @@
 
 #include "TbBotMgr.h"
 #include "host/TbBackpackSlots.h"
+#include "host/gear/TbGearSourceTier.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/RunGivenItemRegistry.h"
 #include "runtime/HireLifecycle.h"
@@ -216,7 +217,7 @@ void BuildCatalog()
 
     for (auto const& [itemId, proto] : sObjectMgr->GetItemTemplateStore())
     {
-        if (proto.GetRequiredExpansion() != 0)
+        if (proto.GetRequiredExpansion() != 0 || gear::GearItemIsRetired(itemId))
             continue;
         std::uint32_t const slots = proto.GetContainerSlots();
         if (!slots || slots > kMaxBagSlots)

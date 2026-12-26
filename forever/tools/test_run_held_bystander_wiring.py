@@ -33,6 +33,18 @@ class HeldBystanderWiring(unittest.TestCase):
         self.assertIn("AvoidHeldTarget(bot, target)", source("ai/playerbot/strategy/actions/PullActions.cpp",
                                                             "bool PullAction::Execute("))
 
+    def test_no_searing_totem_is_set_beside_a_held_bystander(self):
+        # The standing totem picks its next target by itself and can hit entry 4444: it is not set in its range.
+        text = (ROOT / "forever/src/slice/SliceCharmYield.cpp").read_text()
+        self.assertIn("constexpr float kSearingTotemRangeYd = 20.0f;", text)
+        veto = source("forever/src/slice/SliceCharmYield.cpp", "bool HeldBystanderBlocksSpell(")
+        rule = veto[veto.find('== "Searing Totem"'):veto.find("bool atTarget")]
+        self.assertIn('== "Searing Totem"', rule)
+        self.assertIn("return ai->HeldRunTargetNear(bot->GetPositionX()", rule)
+        self.assertIn("kSearingTotemRangeYd + kCcAreaGuardMarginYd", rule)
+        # Only a bot-led run asks: the early return for every other group stands above.
+        self.assertLess(veto.index("BotLedRunLeadOfParty(bot).IsEmpty()"), veto.index('== "Searing Totem"'))
+
     def test_plan_units_are_no_bystanders(self):
         avoid = source(POLICY, "bool AvoidHeldTarget(")
         self.assertIn("!PlanOwnsHeldEntry(r, entry)", avoid)

@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <set>
+#include <string_view>
 
 using namespace ai;
 
@@ -102,6 +103,8 @@ constexpr std::uint64_t kNoDamageBreakMechanicMask =
     (1ull << MECHANIC_KNOCKOUT) | (1ull << MECHANIC_POLYMORPH) | (1ull << MECHANIC_BANISH) |
     (1ull << MECHANIC_SHACKLE) | (1ull << MECHANIC_TURN) | (1ull << MECHANIC_HORROR) |
     (1ull << MECHANIC_INTERRUPT) | (1ull << MECHANIC_SAPPED);
+// How far a standing Searing Totem picks its own targets.
+constexpr float kSearingTotemRangeYd = 20.0f;
 // The player-tank guide's control-spell check still counts a pure snare (no damage), as before the damage-break mask
 // dropped MECHANIC_SNARE for Frostbolt.
 constexpr std::uint64_t kGuideControlMechanicMask = kNoDamageBreakMechanicMask | (1ull << MECHANIC_SNARE);
@@ -595,6 +598,12 @@ bool HeldBystanderBlocksSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* inf
     if (TortoiseBots::spelltarget::TargetsEnemy(info->Id, info->IsPositive()) &&
         TortoiseBots::run::AvoidHeldTarget(bot, target))
         return true;
+    // A standing Searing Totem picks its next target by itself, so none is set while a held bystander is in its range
+    // (plus the margin: the totem lands a step from the shaman). A totem already standing is not followed.
+    char const* const name = TbSpellHelpers::SpellName(info);
+    if (name && std::string_view(name) == "Searing Totem")
+        return ai->HeldRunTargetNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            kSearingTotemRangeYd + kCcAreaGuardMarginYd);
     bool atTarget = false;
     float radius = 0.0f, reach = 0.0f;
     if (SpellIsCleaveToggle(info->Id, TbSpellHelpers::SpellName(info)))
@@ -602,20 +611,10 @@ bool HeldBystanderBlocksSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* inf
     else if (!GuardedAreaOf(info, atTarget, radius, reach))
         return false;
 
-    WorldObject const* center = bot;
+    WorldObject const* center = OwnAreaCentre(bot, info);    // the standing fire totem for Fire Nova
     if (Pet* pet = bot->GetPet(); pet && pet->HasSpell(info->Id))
         center = pet;
-    if (FiresFromFireTotem(info->Id))
-        if (Creature const* totem = ObjectAccessor::GetCreature(*bot, bot->m_SummonSlot[SUMMON_SLOT_TOTEM]))
-            center = totem;
-    reach = std::max(reach, UninvolvedReach(info->Id, radius, reach));
-    if (IsChainSpell(info))
-    {
-        float const firstJumpReach = reach;
-        for (auto const& effect : info->GetEffects())
-            if (effect.ChainTargets > 2)
-                reach = std::max(reach, firstJumpReach + radius * static_cast<float>(effect.ChainTargets - 2));
-    }
+    reach = ChainJumpsReach(info, radius, std::max(reach, UninvolvedReach(info->Id, radius, reach)));
     if (atTarget && dest)
         return ai->HeldRunTargetNear(dest[0], dest[1], dest[2], reach);
     if (atTarget && target)
@@ -646,10 +645,16 @@ bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* 
     float reach = 0.0f;
     bool const enemyArea = !cleave && (charmed.playerLed
         ? GuardedAreaOf(info, areaAtTarget, areaRadius, reach) : EnemyAreaOf(info, areaAtTarget, areaRadius));
+    // A chain counts every jump, as the held bystander's guard does.
+    if (reach > 0.0f)
+        reach = ChainJumpsReach(info, areaRadius, reach);
     // Blizzard, Volley, Rain of Fire and Hurricane show no enemy area in the spell data: they are ground blasts of a known
     // radius, judged from the point the cast lands on (CharmYieldPolicy.h CharmedAllyScriptedAreaVeto).
     bool const scripted = !cleave && CharmedAllyScriptedAreaYd(info->Id) > 0.0f && (info->Targets & TARGET_FLAG_DEST_LOCATION);
-    bool const area = scripted || (!cleave && CharmedAllyBlocksAreaShape(positive, enemyArea, IsEnemyAreaSpell(info)));
+    // Fire Nova is a dummy on the shaman: the standing fire totem deals the blast, so it is an area there.
+    bool const totemBlast = FiresFromFireTotem(info->Id);
+    bool const area = totemBlast || scripted ||
+        (!cleave && CharmedAllyBlocksAreaShape(positive, enemyArea, IsEnemyAreaSpell(info)));
     if (!cleave && !area)
         return false;
 
@@ -664,6 +669,13 @@ bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* 
             x = dstX;
             y = dstY;
             z = dstZ;
+        }
+        else if (totemBlast)
+        {
+            WorldObject const* const centre = OwnAreaCentre(bot, info);
+            x = centre->GetPositionX();
+            y = centre->GetPositionY();
+            z = centre->GetPositionZ();
         }
         else if (info->Targets & TARGET_FLAG_DEST_LOCATION)
         {
@@ -687,6 +699,8 @@ bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* 
         }
     }
 
+    // What a chain's further jumps add beyond the first circle: an ally counts as that much nearer.
+    float const jumpsYd = ChainJumpsReach(info, areaRadius, kCharmedAllyAreaYd) - kCharmedAllyAreaYd;
     for (std::size_t i = 0; i < charmed.count; ++i)
     {
         if (charmed.playerLed)
@@ -701,11 +715,11 @@ bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* 
         Player* const member = charmed.members[i];
         if (!member || member->GetMapId() != bot->GetMapId())
             continue;
-        float const toPoint = selfCentred ? 0.0f : member->GetDistance(x, y, z);
+        float const toPoint = selfCentred ? 0.0f : member->GetDistance(x, y, z) - jumpsYd;
         bool const vetoed = scripted && !selfCentred
             ? CharmedAllyScriptedAreaVeto(keyOn, charmed.breakBelowPct[i] != 0, info->Id, toPoint)
             : CharmedAllyAreaActionVeto(keyOn, charmed.breakBelowPct[i] != 0, cleave, toPoint,
-                bot->GetDistance(member), selfCentred);
+                bot->GetDistance(member) - jumpsYd, selfCentred);
         if (vetoed)
             return true;
     }

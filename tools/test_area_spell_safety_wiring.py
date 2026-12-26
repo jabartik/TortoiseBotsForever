@@ -15,6 +15,10 @@ TARGET = (AI / "strategy/values/TargetValue.cpp").read_text()
 AOE = (AI / "strategy/values/AoeValues.cpp").read_text()
 TRIGGERS = (AI / "strategy/triggers/GenericTriggers.cpp").read_text()
 POLICY = (AI / "policy/combat/AreaSpellSafetyPolicy.h").read_text()
+CHARM = (ROOT / "forever/src/slice/SliceCharmYield.cpp").read_text()
+# The definition, not the forward declaration above the action veto.
+CHARM_AREA_VETO = ("bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, bool explicitDst,\n"
+                   "    float dstX, float dstY, float dstZ)\n{")
 CHANNELS = {
     "mage": (AI / "strategy/mage/MageTriggers.cpp").read_text(),
     "hunter": (AI / "strategy/hunter/HunterTriggers.cpp").read_text(),
@@ -98,6 +102,34 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         for guard in ("bool BreaksCcInArea(", "bool UninvolvedEnemyInArea("):
             self.assertIn("atTarget ? static_cast<WorldObject*>(spellTarget) : OwnAreaCentre(bot, info);",
                           body(GENERIC, guard), guard)
+
+    def test_the_charm_veto_judges_fire_nova_at_the_fire_totem(self):
+        # A mind-controlled ally beside the totem, the shaman 18 yd away: the blast comes from the totem.
+        veto = body(CHARM, CHARM_AREA_VETO)
+        self.assertIn("bool const totemBlast = FiresFromFireTotem(info->Id);", veto)
+        # The spell is a dummy with no area in its data, so it is named an area, in a bot-led run too.
+        self.assertIn("bool const area = totemBlast || scripted ||", veto)
+        centre = veto[veto.index("else if (totemBlast)"):veto.index("else if (info->Targets & TARGET_FLAG_DEST_LOCATION)")]
+        self.assertIn("OwnAreaCentre(bot, info)", centre)
+        self.assertNotIn("selfCentred = true", centre)    # else a bot-led run measures from the shaman again
+        # One helper for the charmed ally and the held bystander: no second reading of the totem slot.
+        self.assertIn("OwnAreaCentre(bot, info)", body(CHARM, "bool HeldBystanderBlocksSpell("))
+        self.assertNotIn("SUMMON_SLOT_TOTEM", CHARM)
+        self.assertIn("WorldObject* OwnAreaCentre(Player* bot, SpellInfo const* spellInfo);", ENEMY_AREA)
+
+    def test_the_charm_veto_counts_every_jump_of_a_chain(self):
+        # Chain Lightning and a mind-controlled ally two jumps from the target.
+        helper = body(ENEMY_AREA, "inline float ChainJumpsReach(", "\n    }\n")
+        self.assertIn("if (IsChainSpell(spellInfo))", helper)
+        self.assertIn("reach + radius * static_cast<float>(effect.ChainTargets - 2)", helper)
+        veto = body(CHARM, CHARM_AREA_VETO)
+        self.assertIn("reach = ChainJumpsReach(info, areaRadius, reach);", veto)    # a player leads
+        self.assertIn("ChainJumpsReach(info, areaRadius, kCharmedAllyAreaYd) - kCharmedAllyAreaYd;", veto)
+        self.assertIn("member->GetDistance(x, y, z) - jumpsYd;", veto)            # a bot leads
+        self.assertIn("bot->GetDistance(member) - jumpsYd, selfCentred);", veto)
+        bystander = body(CHARM, "bool HeldBystanderBlocksSpell(")
+        self.assertIn("ChainJumpsReach(info, radius,", bystander)
+        self.assertNotIn("ChainTargets", bystander)
 
     def test_a_players_order_reaches_the_veto(self):
         # `do blizzard`: PlayerbotAI chat -> DoSpecificAction -> Engine::ExecuteAction -> isUseful

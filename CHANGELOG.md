@@ -43,6 +43,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bot-led parties avoid attacking or pulling enemies that are kept alive from the start, including with pets and area spells.
 - When only those enemies remain, the party follows the route on foot and drops combat only if it still holds after 60 seconds.
 - With a real player in such a fight, the step goes on after 10 seconds instead.
+- With a mind-controlled ally, bots now judge Fire Nova at the fire totem and count every jump of a chain spell.
+- In a bot-led run a shaman bot sets no Searing Totem while an enemy that must be left alone is in its range.
+- Bots are no longer given retired items as bags.
 - While such an enemy is in sight in a bot-led dungeon run, bot pets are kept passive and attack on their owner's order.
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 

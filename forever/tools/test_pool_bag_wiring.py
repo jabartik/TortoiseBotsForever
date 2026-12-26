@@ -77,6 +77,14 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("std::uint32_t FillEmptySlots(Player* bot);", HEADER)
         self.assertIn("std::uint32_t FillEmptySlots(Player* /*bot*/) { return 0; }", HOST)
 
+    def test_a_retired_bag_is_never_in_the_catalog(self):
+        # The catalog is the one choice of pool bots, hires and `.tb gearup`: a retired item is left out of it.
+        build = body(HOST, "void BuildCatalog()\n", "catalog.built = true;")
+        ask = "if (proto.GetRequiredExpansion() != 0 || gear::GearItemIsRetired(itemId))\n            continue;"
+        self.assertIn(ask, build)
+        for push in ("catalog.plain.push_back(candidate);", "catalog.ammo.push_back(candidate);"):
+            self.assertLess(build.index(ask), build.index(push))
+
     def test_catalog_is_not_a_database_read(self):
         for needle in ("CharacterDatabase", "WorldDatabase", "Query(", "TbCharStore", "SELECT "):
             self.assertNotIn(needle, HOST)

@@ -57,6 +57,19 @@
 using namespace ai;
 using namespace TortoiseBots::MissingReagent;
 
+namespace ai
+{
+// Where an area that does not stand at the cast's destination is centred: the caster, except Fire Nova, which goes off at
+// the standing fire totem, wherever the shaman has walked to since.
+WorldObject* OwnAreaCentre(Player* bot, SpellInfo const* info)
+{
+    if (ai::FiresFromFireTotem(info->Id))
+        if (Creature* const totem = ObjectAccessor::GetCreature(*bot, bot->m_SummonSlot[SUMMON_SLOT_TOTEM]))
+            return totem;
+    return bot;
+}
+} // namespace ai
+
 namespace
 {
 char const* AreaCastFailure(SpellCastResult result)
@@ -71,16 +84,6 @@ char const* AreaCastFailure(SpellCastResult result)
         case SPELL_FAILED_NOT_READY: return "cooldown";
         default: return "cast";
     }
-}
-
-// Where an area that does not stand at the cast's destination is centred: the caster, except Fire Nova, which goes off at
-// the standing fire totem, wherever the shaman has walked to since.
-WorldObject* OwnAreaCentre(Player* bot, SpellInfo const* info)
-{
-    if (ai::FiresFromFireTotem(info->Id))
-        if (Creature* const totem = ObjectAccessor::GetCreature(*bot, bot->m_SummonSlot[SUMMON_SLOT_TOTEM]))
-            return totem;
-    return bot;
 }
 
 // True when `info` hits enemies in an area that would reach crowd control:
