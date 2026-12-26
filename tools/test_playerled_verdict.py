@@ -217,6 +217,28 @@ class PlayerLedVerdict(unittest.TestCase):
         report = self.check(self.recording(sample=sample), 0, 1, 'PASS')
         self.assertEqual(report['rules'][0]['wipes'], 0)
 
+    def test_wipe_counts_healer_still_dead_from_previous_fight(self):
+        def sample(t, row):
+            row['bots'].update({bot: unit(hp=0 if 89 <= t < 93 else 100)
+                                for bot in (TANK, 'fixture-c', 'fixture-d')})
+            row['bots'][HEAL]['hp'] = 0 if 81 <= t < 93 else 100
+            row['me']['c'] = t == 80 or 86 <= t < 89
+            if 89 <= t < 93:
+                row['me'].update(dead=True, ghost=True)
+
+        report = self.check(self.recording(sample=sample), 1, 1)
+        self.assertEqual(report['rules'][0]['wipes'], 1)
+
+    def test_wipe_counts_after_bots_drop_combat_while_player_is_dead(self):
+        def sample(t, row):
+            if 85 <= t < 93:
+                row['me'].update(dead=True, ghost=True)
+            for bot in (TANK, HEAL, 'fixture-c', 'fixture-d'):
+                row['bots'][bot] = unit(hp=0 if 89 <= t < 93 else 100, c=84 <= t < 89 and t != 87)
+
+        report = self.check(self.recording(sample=sample), 1, 1)
+        self.assertEqual(report['rules'][0]['wipes'], 1)
+
     def test_wipe_reports_first_attacker_joiners_and_healer_mana(self):
         def sample(t, row):
             row['me']['c'] = 84 <= t < 89

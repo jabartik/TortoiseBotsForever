@@ -35,7 +35,8 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 
 ## Rules
 
-1. **No wipe.** A wipe counts when every party member dies in the same fight and no living member is still fighting.
+1. **No wipe.** A wipe counts when a complete sample shows the whole party dead, even if someone died in an earlier fight.
+   It also counts when every party member dies in the same fight and no living member is still fighting.
    A release or return to the entrance before the last death still counts toward that fight's single wipe.
    Zero health counts as dead even when the death flag is false.
    A member with neither health nor a death flag has unknown life status.
