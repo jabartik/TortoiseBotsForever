@@ -30,7 +30,7 @@ LIFT_END = "event seq=2 t=2 kind=step step=5 why=lift%3A%20reached%20the%20landi
 
 
 class TraceClimbs(unittest.TestCase):
-    def run_case(self, *traces, events=None, json_output=True):
+    def run_case(self, *traces, events=None, json_output=True, offset=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             args = []
@@ -40,8 +40,11 @@ class TraceClimbs(unittest.TestCase):
                 args.append(str(path))
             if events is not None:
                 event_path = root / "events.txt"
-                event_path.write_text("\n".join(events) + "\n", encoding="utf-8")
+                if events is not False:
+                    event_path.write_text("\n".join(events) + "\n", encoding="utf-8")
                 args += ["--events", str(event_path)]
+            if offset is not None:
+                args += ["--events-offset", str(offset)]
             if json_output:
                 args.append("--json")
             output, error = io.StringIO(), io.StringIO()
@@ -99,10 +102,51 @@ class TraceClimbs(unittest.TestCase):
         trace = frames(LEDGE, times=[1000, 1500, 2000])
         filtered = self.report(trace, events=[START, LIFT_END])
         self.assertEqual(filtered["places"], [])
-        self.assertEqual(filtered["notes"], ["Steps excluded by events: 4"])
+        self.assertEqual(len(filtered["notes"]), 2)
+        self.assertIn("not provable", filtered["notes"][0])
+        self.assertEqual(filtered["notes"][1], "Steps excluded by events: 4")
         report = self.report(trace)
         self.assertEqual(len(report["places"]), 1)
         self.assertIn("were not removed", report["notes"][0])
+
+    def test_event_pairing(self):
+        pulls = [f"event seq={i + 2} t={t} kind=pull unit={101 + i}" for i, t in enumerate(range(20, 101, 20))]
+        events = [START, *pulls]
+        cases = [
+            ("fit", range(20, 101, 20), events, None, 0, ""),
+            ("80 percent", range(25, 86, 20), events, None, 0, ""),
+            ("other run", range(20, 61, 20), events, None, 2, "other run"),
+            ("other map", range(20, 101, 20), [START.replace("why=start", "why=ragefire_chasm"), *pulls],
+             None, 2, "map"),
+            ("shift", [56, 84, 96, 124, 136], events, None, 2, "shifted by 40 s"),
+            ("offset", [56, 84, 96, 124, 136], events, 40, 0, ""),
+            ("four pulls", range(20, 101, 20), events[:-1], None, 0, "not provable"),
+            ("gaps", range(19, 100, 20), events, None, 0, "not provable"),
+            ("many offsets", range(120, 181), [START, *(row.rsplit("=", 1)[0] + "=101" for row in pulls)],
+             None, 2, "other run"),
+            ("missing file", [], False, None, 2, "cannot read events"),
+        ]
+        for case, hostile_times, rows, offset, expected, message in cases:
+            with self.subTest(case=case):
+                times = list(range(181))
+                if case == "gaps":
+                    times = [t for t in times if t not in range(20, 101, 20)]
+                trace = frames([(0, 0)] * len(times), times=[t * 1000 for t in times])
+                entries = {t: 101 if case == "many offsets" else 101 + i for i, t in enumerate(hostile_times)}
+                trace[2:2] = [{"k": "mobs", "g": str(entry), "entry": entry} for entry in sorted(set(entries.values()))]
+                for row in trace:
+                    if row["k"] == "frame" and (entry := entries.get(row["t"] // 1000)):
+                        row["mobs"] = [{"g": str(entry)}]
+                code, output, error = self.run_case(trace, events=rows, offset=offset)
+                self.assertEqual(code, expected, output + error)
+                if expected == 2:
+                    self.assertEqual(output, "")
+                    self.assertEqual(len(error.splitlines()), 1)
+                    self.assertIn(message, error)
+                else:
+                    self.assertEqual(error, "")
+                    notes = json.loads(output)["notes"]
+                    self.assertEqual(sum("not provable" in note for note in notes), int(bool(message)))
 
     def test_crossing_and_skip_events_are_matched_by_step(self):
         for kind in ("ride-place", "portal-bring", "move-skip"):

@@ -15,7 +15,8 @@ import sys
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-from run_verdict import WINDOW_MS, read_events
+from run_verdict import WINDOW_MS
+from trace_events_fit import load_events
 from trace_score import load_trace
 
 
@@ -179,28 +180,35 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("traces", nargs="+", metavar="TRACE", type=Path)
     parser.add_argument("--events", metavar="FILE", type=Path, help="saved run events aligned to trace time zero")
+    parser.add_argument("--events-offset", type=int, default=0, metavar="N", help="add N seconds to all event times")
     parser.add_argument("--json", action="store_true", help="write a JSON report")
     args = parser.parse_args(argv)
 
-    events = []
+    saved = None
     if args.events is not None:
         try:
-            events, _, _ = read_events(args.events.read_text(encoding="utf-8").splitlines())
-        except (OSError, UnicodeError) as error:
+            saved = load_events(args.events, args.events_offset)
+        except (OSError, ValueError) as error:
             print(f"{args.events}: cannot read events ({error})", file=sys.stderr)
             return 2
-    step_at, excluded = event_steps(events)
+    step_at, excluded = event_steps(saved.events if saved else [])
     seen, groups = set(), defaultdict(list)
     notes = [NO_EVENTS] if args.events is None else []
+    pairing_note = None
     if excluded:
         notes.append("Steps excluded by events: " + ", ".join(map(str, sorted(excluded))))
     for path in args.traces:
         try:
             trace = load_run(path, seen)
+            if saved:
+                note = saved.check(trace.header["map"], ((f["t"], f.get("mobs", [])) for f in trace.frames), trace.mobs)
+                pairing_note = pairing_note or note
             collect_places(trace, step_at, excluded, groups, notes)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
             print(f"{path}: {error}", file=sys.stderr)
             return 2
+    if pairing_note:
+        notes.insert(0, pairing_note)
 
     places = [place for key in sorted(groups) for place in groups[key]]
     for place in places:

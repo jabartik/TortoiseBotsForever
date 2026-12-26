@@ -14,7 +14,8 @@ import sys
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-from run_verdict import read_events, trace_records
+from run_verdict import trace_records
+from trace_events_fit import load_events
 
 
 MISSING = "not recorded"
@@ -89,13 +90,8 @@ def load_trace(path):
     return header, end["t"] / 1000 if capped else None, party, bosses, hostiles, frames, events
 
 
-def run_deaths(path):
+def run_deaths(events):
     deaths = defaultdict(dict)
-    if path is None:
-        return deaths
-    events, _, problems = read_events(path.read_text(encoding="utf-8").splitlines())
-    if not events or problems:
-        raise ValueError("run event file is empty or damaged")
     for event in events:
         name, separator, detail = event.why.partition(" killed by ")
         if event.kind != "death" or not separator:
@@ -382,11 +378,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
     parser.add_argument("--events", type=Path)
+    parser.add_argument("--events-offset", type=int, default=0, metavar="N", help="add N seconds to all event times")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    note = None
     try:
         header, cap, party, registry, hostiles, frames, events = load_trace(args.trace)
-        recorded = run_deaths(args.events)
+        run_events = []
+        if args.events is not None:
+            saved = load_events(args.events, args.events_offset)
+            note = saved.check(header.get("map"), ((t, mobs.values()) for t, (_, mobs) in frames.items()), hostiles)
+            run_events = saved.events
+        recorded = run_deaths(run_events)
         caps = header.get("caps")
         fire = "in_fire" in caps if isinstance(caps, list) else any(
             "fr" in bot for bots, _ in frames.values() for bot in bots.values())
@@ -402,8 +405,13 @@ def main(argv=None):
         return 2
     comparisons = compare_attempts(attempts)
     if args.json:
-        print(json.dumps({"attempts": attempts, "comparisons": comparisons, "size_cap_s": cap}))
+        report = {"attempts": attempts, "comparisons": comparisons, "size_cap_s": cap}
+        if note:
+            report["notes"] = [note]
+        print(json.dumps(report))
     else:
+        if note:
+            print(note)
         print_report(attempts, comparisons, cap)
     return 0
 
