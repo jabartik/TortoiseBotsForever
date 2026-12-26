@@ -18,6 +18,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - Raid hire entries can specify a class, role, spec, race, and gender.
 
 ### Dungeons
+- Bot-led parties avoid attacking or pulling enemies known to be kept alive, including with pets and area spells.
+- When only those enemies remain, the party follows the route on foot and drops combat only if it still holds after 60 seconds.
+- Bosses and enemies named by the plan stay in the fight through low-health phases.
+
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 
 - Boss door gathers count nearby members who are already inside and end if the boss is down.

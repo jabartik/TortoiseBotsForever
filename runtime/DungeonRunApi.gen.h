@@ -489,6 +489,11 @@ void RevivePartySent(Run& r, const Facts& f);
 
 void DeadLeadRaiseRefused(Run& r, std::string const& why);
 
+bool ScriptHoldsBystander(std::uint32_t map, std::uint32_t entry);
+
+bool AvoidHeldTarget(const Run& r, std::uint64_t guid, std::uint32_t entry, std::uint32_t originalEntry,
+    bool heldFromStart, bool encounterUnit);
+
 bool CannotDieNow(const Run& r, std::uint64_t guid);
 
 bool CombatLetGo(const Run& r);

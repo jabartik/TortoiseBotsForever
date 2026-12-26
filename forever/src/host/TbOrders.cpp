@@ -798,6 +798,8 @@ bool LeadAttackerEligible(Player* bot, PlayerbotAI* ai, Unit* attacker)
         return false;
     if (attacker->IsCreature() && static_cast<Creature*>(attacker)->IsInEvadeMode())
         return false;
+    if (run::AvoidHeldTarget(bot, attacker))
+        return false;
     if (ai::AttackersValue::CharmedAllyOffLimits(attacker, bot))
         return false;
     // A held crowd-control mark stays untouched while other enemies fight; committing it as the explicit attack target would

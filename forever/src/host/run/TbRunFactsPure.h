@@ -2962,6 +2962,9 @@ struct EngagedObs
 {
     std::uint64_t handle = 0;
     std::uint32_t entry = 0;
+    std::uint32_t formOf = 0;
+    bool heldFromStart = false;
+    bool coreBoss = false;
     bool aquatic = false;           // Creature::IsAquatic (UnitFact::aquatic)
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float distLead = 0.0f;
@@ -3003,6 +3006,9 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     UnitFact u;
     u.guid = e.handle;
     u.entry = e.entry;
+    u.formOf = e.formOf;
+    u.heldFromStart = e.heldFromStart;
+    u.coreBoss = e.coreBoss;
     u.aquatic = e.aquatic;
     u.distLead = e.distLead;
     u.x = e.x;

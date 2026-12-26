@@ -93,6 +93,8 @@ struct RunRec
     // The living kill-first boss of the row in the fight (DungeonRun::KillFirstBossInFight on this tick's facts, the
     // facts' handle; 0: none), read by the tank's target and taunt picks (BotCommands::RunKillFirstBoss). Set every tick.
     std::uint64_t killFirstBossGuid = 0;
+    std::set<ObjectGuid> heldBystanders;
+    unsigned heldTargetPlanGeneration = 0;
     // #1265: where the lead bot (the tank) stood when the fight under way began, the pull's arrival (TankFightAnchorOfMember).
     bool pullAtKnown = false;
     float pullAtX = 0.0f, pullAtY = 0.0f, pullAtZ = 0.0f;
@@ -291,6 +293,7 @@ bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun = true);
 // A leader or bound member of a run whose live read let its whole fight go (DungeonRun::CombatLetGo): the setup
 // teleport and summon paths read its combat flag as quiet.
 bool CombatLetGoFor(ObjectGuid bot);
+bool AvoidHeldTarget(RunRec const& rec, Unit const& target);
 bool GuideOpenBlocked(Player* player);
 RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0,
     bool captureTicks = true);

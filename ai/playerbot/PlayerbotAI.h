@@ -1271,6 +1271,7 @@ public:
     // TortoiseBots.Run.IgnoreUnattackable: while the run's walk covers this bot, a target the bot cannot attack is
     // ignored (no self-defence order, no combat start, no attacker list entry). Checked cheaply before the run lookup.
     bool WalkIgnoresUnattackable(Unit* target);
+    bool HeldRunTargetNear(float x, float y, float z, float radius);
     // The most recent live hostile damager inside the answer window, if any.
     Unit* RecentHostileDamager();
     bool WasRecentlyDamagedBy(Unit* unit);
@@ -1685,6 +1686,7 @@ protected:
     // PetAI would otherwise retaliate or keep swinging on the member for the ten seconds of the charm. Guid-keyed,
     // so a pet summoned during the hold is not handed another pet's stance, and only a non-passive stance is saved.
     bool charmHoldActive_ = false;
+    bool heldBystanderPetGuard_ = false;
     ObjectGuid charmHoldPetGuid_;
     int charmHoldPetStance_ = kNoSavedStance;
     std::map<ObjectGuid, int> charmHoldGuardianStances_;
@@ -1736,6 +1738,11 @@ public:
     void ClearIdlePetHold(bool restore);
     bool IsIdlePetHoldParked() const { return idlePetHold_.held; }
     bool IsStandLeashPetParkedByLeash() const { return standLeashPetStance_ != kNoSavedStance; }
+    bool CanDirectHeldGuardPet(ObjectGuid const& pet) const
+    {
+        return heldBystanderPetGuard_ && charmHoldPetGuid_ == pet && charmHoldPetStance_ != kNoSavedStance &&
+            pullHoldPetStance_ == kNoSavedStance && !IsStandLeashPetParked();
+    }
     ai::PetIdleHoldState& IdlePetHold() { return idlePetHold_; }
     ai::PetIdleHoldState const& IdlePetHold() const { return idlePetHold_; }
     ObjectGuid const& IdlePetHoldTarget() const { return idlePetHoldTarget_; }

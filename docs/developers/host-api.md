@@ -350,6 +350,9 @@ The host returns the path type for an accepted member walk so the run can detect
 
 ### Instance-data holds and combat
 
+The run uses permanent creature flags and its own held-unit history to avoid targeting bystanders.
+Dungeon combat references can survive a walk away, so the host leaves them to creature evade until the 60-second fallback.
+
 The existing unit damage hook forwards the party leader's opening hit and the tank's hit on the same enemy.
 
 An instance-data hold with listed creature entries reads those units inside the existing bounded event area as well as the instance completion value. The combat guard needs the awake units even when combat starts before the hold's first non-combat tick. That read enables the event guard; the instance value remains the completion authority. Dormant, immune, evading and held-CC units remain excluded from attack orders. A hold without listed entries and object-completed holds retain their existing read behavior.

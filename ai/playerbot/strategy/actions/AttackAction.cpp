@@ -3,6 +3,7 @@
 #include "host/TbGuidKey.h"
 #include "host/TbPetHelpers.h"
 #include "host/run/TbRunTuning.h"
+#include "host/run/TbRunHooks.h"
 #include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "TbBotMgr.h"
 #include "AttackAction.h"
@@ -637,7 +638,7 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
     }
 
     // Don't send the pet to attack if set to passive
-    if (pet->GetReactState() == REACT_PASSIVE)
+    if (pet->GetReactState() == REACT_PASSIVE && !ai->CanDirectHeldGuardPet(pet->GetGUID()))
         return false;
 
     // Keep pet off CC'd targets unless RTI mark says to ignore it, plus damage immunity gate
@@ -735,7 +736,13 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
             UnitAI* creatureAI = ((Creature*)pet)->AI();
             if (creatureAI && CanPetAttack(ai, pet, target))
             {
-                creatureAI->AttackStart(target);
+                if (ai->CanDirectHeldGuardPet(pet->GetGUID()) && bot->GetSession() && pet->GetVictim() != target)
+                {
+                    uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_ATTACK);
+                    tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, target->GetGUID());
+                }
+                else
+                    creatureAI->AttackStart(target);
             }
         }
 
@@ -912,6 +919,8 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
 
 bool AttackAction::IsTargetValid(Player* requester, Unit* target, float maxDistance)
 {
+    if (TortoiseBots::run::AvoidHeldTarget(bot, target))
+        return false;
     if (!target)
     {
         if (verbose)

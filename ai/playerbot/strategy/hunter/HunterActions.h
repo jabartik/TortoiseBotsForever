@@ -79,7 +79,7 @@ namespace ai
         {
             (void)event;
             Unit* target = AI_VALUE(Unit*, "current target");
-            if (!ai::HunterStuckMeleeActive(ai, target))
+            if (!ai::HunterStuckMeleeActive(ai, target) || ai->WalkIgnoresUnattackable(target))
                 return false;
             if (!sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
                 sServerFacade.SetFacingTo(bot, target);

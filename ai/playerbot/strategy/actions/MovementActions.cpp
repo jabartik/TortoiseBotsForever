@@ -5720,7 +5720,7 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
 bool MovementAction::HoldMeleeChaseOutOfMagma(WorldObject* target)
 {
     Unit* const chased = dynamic_cast<Unit*>(target);
-    if (!chased)
+    if (!chased || TortoiseBots::run::AvoidHeldTarget(bot, chased))
         return false;
     // The core's random attack point sits on a ring around the target: at
     // most the target radius plus the bot's combat reach out.
@@ -6418,6 +6418,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // Player control first: a chase of the bot's player-issued attack target carries that target identity into its moves and is
     // not the stand-pull leash's (the party's own chases keep it).
     Unit* const orderedUnit = obj ? obj->ToUnit() : nullptr;
+    if (TortoiseBots::run::AvoidHeldTarget(bot, orderedUnit))
+        return false;
     ObjectGuid const orderedTarget = orderedUnit && ai::StandPullPlayerOrdered(ai, orderedUnit->GetGUID()) ?
         orderedUnit->GetGUID() : ObjectGuid();
     bool const playerOrdered = !orderedTarget.IsEmpty();

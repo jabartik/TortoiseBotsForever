@@ -1930,6 +1930,7 @@ struct UnitFact
     // group cannot attack is never pulled, picked up, engaged, focused or crowd-controlled by the run, and a
     // fight with only such units left is no fight (UnattackableOnlyFight). Unread: true.
     bool attackable = true;
+    bool heldFromStart = false;
     // No UNIT_FLAG_NOT_SELECTABLE on it: with attackable, the guard clock's hittable test (a boss still in the air
     // is neither). Unread: true.
     bool selectable = true;
@@ -2416,6 +2417,7 @@ struct MemberFact
     // attacker-specific check, unlike UnitFact::attackable's party judge): a walk drop never stops a member
     // in a fight it can win.
     bool attackablePartner = false;
+    bool attackableControlledPartner = false;
     // Dire Maul West r38 slot B (2026-10-24): the bot is not on the plan's map (the glue: its map id is not the
     // plan's; outside the instance). It is no part of the party's fight (PlanMapFightView). Unread: false.
     bool offPlanMap = false;
@@ -6937,14 +6939,13 @@ struct Run
     std::uint64_t heldProbeEmitMs = 0;
     // The plan leg hpWatch was filled on (0xFF: none): ResetStep clears the watch when the current leg differs.
     std::uint8_t hpWatchLeg = 0xFF;
-    // HeldCombatDropTick: how long the party has stood in a fight the run lets go (unattackable-only, or units the
-    // watch proved held) while its flags still stand, and whether the glue's drop of every party bot's combat is due.
-    // A unit the watch proved held drops at once (its kHpHeldMs stand is the bound); an only-unattackable fight after
-    // kHeldCombatDropMs, so a rest never waits on a flag no per-bot drop clears. The drop re-arms heldCombatMs and
-    // heldCombatNextMs: the same hold is due again only kHeldCombatDropMs later.
+    // The whole-party fallback clock starts when the run can walk away from a held fight.
     std::uint32_t heldCombatMs = 0;
     bool heldCombatDue = false;
     std::uint64_t heldCombatNextMs = 0;     // runMs before which the next whole-party drop is not due (0: none yet)
+    std::unordered_set<std::uint64_t> heldBystanders;
+    std::unordered_set<std::uint32_t> heldTargetPlanEntries;
+    bool walkPastHeld = false;
     // FightProgressTick: per unit engaged in this fight (guid) the low mark of its hp (tenths of a percent of its
     // most): the hp it last set a new low at, kFightProgressPermille or more under the mark before, and when, by the
     // watch's own clock (fight ticks watched); also its high since the last counted loss, for a unit that heals itself
@@ -12912,6 +12913,11 @@ TB_RUN_FN std::string PlayerPackPauseNote(const std::string& note)
 
 TB_RUN_FN void NextStep(Run& r, const std::string& note)
 {
+    if (r.walkPastHeld && !r.heldCombatDue && r.plan && r.step + 1 == r.plan->steps.size())
+    {
+        r.note = "waiting for combat to end at the last stop";
+        return;
+    }
     ClearHopLandingProgress(r);
     r.hopCrossed.clear(); // issue #1265: the crossings noted for the row end with the row
     r.hopCrossedRow = static_cast<std::size_t>(-1);
@@ -23201,10 +23207,12 @@ inline bool RunnerOutOfThisFightsReach(const Run& r, const Facts& f, const UnitF
 }
 
 // Whether a unit may be pulled or crowd-controlled now (PickPull's rules).
+inline bool AvoidHeldTargetFact(const Run& r, const UnitFact& u);
+
 TB_RUN_FN bool Pullable(const Run& r, const Facts& f, const UnitFact& u)
 {
     return u.hostile && u.attackable && !u.evading && !u.stealthed && !r.passed.count(u.guid) && !UnitLeftToLaterRow(f, u) &&
-        !r.unreachable.count(u.guid) && !UnitRunnerBeyondLeash(r, f, u);
+        !r.unreachable.count(u.guid) && !AvoidHeldTargetFact(r, u) && !UnitRunnerBeyondLeash(r, f, u);
 }
 
 // The unit of `guid` among the step's units, null when it is gone (dead, or out of the read).
@@ -57459,6 +57467,36 @@ inline bool HpHeldLow(const UnitFact& u)
     return u.health == 1 || (u.health && u.maxHealth && static_cast<std::uint64_t>(u.health) * 100u <= u.maxHealth);
 }
 
+inline bool PlanOwnsHeldEntry(const Run& r, std::uint32_t entry)
+{
+    return entry && r.plan && (r.heldTargetPlanEntries.count(entry) || r.plan->KillFirstRank(entry) >= 0 ||
+        std::any_of(r.plan->steps.begin(), r.plan->steps.end(), [entry](const PlanStep& step)
+        {
+            return step.entry == entry || std::find(step.entries.begin(), step.entries.end(), entry) != step.entries.end() ||
+                std::find(step.tacticEntries.begin(), step.tacticEntries.end(), entry) != step.tacticEntries.end();
+        }));
+}
+
+TB_RUN_FN bool ScriptHoldsBystander(std::uint32_t map, std::uint32_t entry)
+{
+    constexpr std::pair<std::uint32_t, std::uint32_t> scripted[] = {
+        {33, 4444}, // The prisoner's health floor has no public script flag.
+    };
+    return std::find(std::begin(scripted), std::end(scripted), std::make_pair(map, entry)) != std::end(scripted);
+}
+
+TB_RUN_FN bool AvoidHeldTarget(const Run& r, std::uint64_t guid, std::uint32_t entry, std::uint32_t originalEntry,
+    bool heldFromStart, bool encounterUnit)
+{
+    return !r.playerLed && !encounterUnit && (heldFromStart || r.heldBystanders.count(guid)) &&
+        !PlanOwnsHeldEntry(r, entry) && (originalEntry == entry || !PlanOwnsHeldEntry(r, originalEntry));
+}
+
+inline bool AvoidHeldTargetFact(const Run& r, const UnitFact& u)
+{
+    return AvoidHeldTarget(r, u.guid, u.entry, u.formOf, u.heldFromStart, u.coreBoss);
+}
+
 // The unit CannotDieTick has watched at HpHeldLow's band for kHpHeldMs, or one a skip let go (Run::heldWaived: a held unit
 // of an event the skip left, held until its hp moves again): it is no kill target any more.
 TB_RUN_FN bool CannotDieNow(const Run& r, std::uint64_t guid)
@@ -57490,7 +57528,11 @@ inline bool UnitFought(const Run& r, const UnitFact& u)
 // reach): the fight of such units alone is let go on a step that lets it go. A later pull's units are never let go this way.
 inline bool KeepsNoFightOn(const Run& r, const UnitFact& u)
 {
-    if (!u.attackable || CannotDieNow(r, u.guid))
+    if (!r.playerLed && !u.attackable && !r.heldWaived.count(u.guid) &&
+        (u.coreBoss || PlanOwnsHeldEntry(r, u.entry) || PlanOwnsHeldEntry(r, u.formOf)))
+        return false;
+    if (!u.attackable || AvoidHeldTargetFact(r, u) ||
+        ((r.playerLed || r.heldWaived.count(u.guid)) && CannotDieNow(r, u.guid)))
         return true;
     return !r.heldWaived.empty() && r.heldSkipFight.count(u.guid) != 0 && !UnitFought(r, u);
 }
@@ -58172,10 +58214,36 @@ inline bool UnattackableFightLetGo(const Run& r, const Facts& f)
 // that lets it go (UnattackableFightLetGo) for this long without a break before the fight counts as no fight.
 constexpr std::uint32_t kUnattackableGraceMs = 10000;
 
-// A unit the watch proved held drops at once (kHpHeldMs is its bound), but an only-unattackable fight can stand
-// longer: the glue drops every party bot's combat with it after this long, so the flags cannot hold a rest or the step
-// for minutes (Shadowfang Keep's Deathstalker Vincent 4444; the core kept him on the bots' threat lists).
+// The ordinary unattackable sweep and the longer fallback for a party walking away.
 constexpr std::uint32_t kHeldCombatDropMs = 30000;
+constexpr std::uint32_t kHeldWalkDropMs = 60000;
+
+inline bool HasHeldBystander(const Run& r, const Facts& f)
+{
+    return std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(),
+        [&](const UnitFact& u) { return AvoidHeldTargetFact(r, u); });
+}
+
+inline bool WalkPastHeldFight(const Run& r, const Facts& f)
+{
+    if (r.playerLed || r.state != State::Running || !f.anyInCombat || !f.engagedRead ||
+        std::any_of(f.players.begin(), f.players.end(), [](const PlayerFact& p)
+            { return p.alive && p.onMap && !p.otherCopy && p.inCombat; }))
+        return false;
+    auto const canLeave = [&](const UnitFact& u)
+    {
+        return AvoidHeldTargetFact(r, u) || (!u.attackable && !u.coreBoss &&
+            !PlanOwnsHeldEntry(r, u.entry) && !PlanOwnsHeldEntry(r, u.formOf));
+    };
+    if ((!r.walkPastHeld && !HasHeldBystander(r, f)) ||
+        !std::all_of(f.engagedUnits.begin(), f.engagedUnits.end(), canLeave))
+        return false;
+    return std::all_of(f.members.begin(), f.members.end(), [&](const MemberFact& m)
+    {
+        return !m.inCombat || (!m.attackableControlledPartner && m.engagedRead &&
+            std::all_of(m.engaged.begin(), m.engaged.end(), canLeave));
+    });
+}
 
 // The run's live read let its whole fight go (Run::unattackableFight): the party is in combat only with units it
 // cannot attack, the same set for kUnattackableGraceMs (UnattackableGraceTick). Such a fight cannot be won, so it is
@@ -58258,8 +58326,8 @@ inline bool HeldCombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     r.heldCombatDue = false;
     WaterReleaseGuard gate;
-    bool letGo = false;
-    if (r.state == State::Running && f.anyInCombat && UnattackableLetGoStep(r))
+    bool letGo = r.walkPastHeld;
+    if (!letGo && r.state == State::Running && f.anyInCombat && UnattackableLetGoStep(r) && !HasHeldBystander(r, f))
     {
         gate = WaterReleaseGuardOf(r, f);
         letGo = (UnattackableOnlyFightOrHeld(r, f) || WaterReleasedFight(r, f, gate)) && !gate.bossOrHold;
@@ -58267,7 +58335,7 @@ inline bool HeldCombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
     // Every member's own read too: a bot is never stopped in a fight it can win (a unit the party-level read has not
     // in its list is still in the member's).
     bool allHeld = letGo;
-    if (allHeld)
+    if (allHeld && !r.walkPastHeld)
         for (const MemberFact& m : f.members)
         {
             if (!m.inCombat || !m.engagedRead)
@@ -58290,10 +58358,12 @@ inline bool HeldCombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
     // read budget the sweep names nobody, and the rest must go on waiting for the flags rather than trust a queue that
     // stops nothing. A member read whole since then makes it due at once.
     bool const sweepable = HeldCombatSweepPossible(f);
-    if (!sweepable || r.runMs < r.heldCombatNextMs || !(provenHeld || r.heldCombatMs >= kHeldCombatDropMs))
+    bool const due = r.walkPastHeld ? r.heldCombatMs >= kHeldWalkDropMs
+        : provenHeld || r.heldCombatMs >= kHeldCombatDropMs;
+    if (!sweepable || r.runMs < r.heldCombatNextMs || !due)
         return false;
     r.heldCombatDue = true;
-    r.heldCombatNextMs = r.runMs + kHeldCombatDropMs;
+    r.heldCombatNextMs = r.runMs + (r.walkPastHeld ? kHeldWalkDropMs : kHeldCombatDropMs);
     r.heldCombatMs = 0;
     return true;
 }
@@ -59098,6 +59168,8 @@ inline void UpdatePlayerLedWalkCover(Run& r, const Facts& f, const std::string& 
 // kCombatDropRepeatMs so a unit reapplying combat every tick cannot keep resetting the active walk.
 inline bool WalkUnattackableAllowed(const Run& r, const Facts& f, const MemberFact& m)
 {
+    if (r.walkPastHeld)
+        return false;
     if (!Tuning().ignoreUnattackable || r.state != State::Running || r.walkCover == Run::WalkCover::None)
         return false;
     if (r.walkCover == Run::WalkCover::Member && r.walkMembers.count(m.name) == 0)
@@ -59314,6 +59386,13 @@ inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
     // The host clears Run::combatDrops before this tick (a tick's outputs are its own), so the names dropped after
     // the last tick are read from the set kept for the left-over flag, which that reset leaves alone.
     r.combatDrops.clear();
+    if (r.walkPastHeld || HasHeldBystander(r, f))
+    {
+        r.combatDrop.clear();
+        r.combatDropLeftOver.clear();
+        r.combatDropWedged.clear();
+        return {};
+    }
     std::unordered_set<std::string> prevLeftOver;
     prevLeftOver.swap(r.combatDropLeftOver);
     r.combatDropWedged.clear();
@@ -59421,7 +59500,7 @@ inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
                 planUnit = true;
         bool const unattackable = letGo && !planUnit && HeldByNoKill(r, m, f);
         bool const farHeld = !unattackable && !planUnit && farOff && HeldByFarUnitsOnly(m);
-        std::uint32_t stillMs = 0;
+    std::uint32_t stillMs = 0;
         auto const still = r.still.find(m.name);
         if (still != r.still.end())
             stillMs = still->second.ms;
@@ -59635,7 +59714,11 @@ inline std::string CannotDieTick(Run& r, const Facts& f, std::uint32_t dt)
         // band stands, though the focus left it (the pack's skull moved on).
         if (had != r.hpWatch.end() && had->second.hp == u.health && (u.partyHits || wasHeld))
             w.ms = had->second.ms + dt;
-        if (!wasHeld && w.ms >= kHpHeldMs && !pauseWanted && note.empty())
+        if (!r.playerLed && !u.coreBoss && w.ms >= kHpHeldMs &&
+            !PlanOwnsHeldEntry(r, u.entry) && !PlanOwnsHeldEntry(r, u.formOf))
+            r.heldBystanders.insert(u.guid);
+        if (!wasHeld && w.ms >= kHpHeldMs && !pauseWanted && note.empty() &&
+            (r.playerLed || AvoidHeldTargetFact(r, u)))
         {
             std::string const at = w.hp == 1 ? std::string("1 hp") : std::to_string(w.hp) + " hp (1 % or less)";
             note = "entry " + std::to_string(w.entry) + " stays at " + at +
@@ -59736,6 +59819,10 @@ inline bool HpHeldTick(Run& r, const Facts& f, std::uint32_t dt)
     for (const auto& [guid, w] : r.hpWatch)
     {
         if (w.ms < kHpHeldMs || r.heldWaived.count(guid) != 0)
+            continue;
+        if (!r.playerLed && (PlanOwnsHeldEntry(r, w.entry) || r.heldBystanders.count(guid) ||
+                std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), [&](const UnitFact& u)
+                { return u.guid == guid && (u.coreBoss || PlanOwnsHeldEntry(r, u.formOf)); })))
             continue;
         std::string tail;
         if (const PlanStep* const hold = HoldStepOfEntry(r, w.entry))
@@ -59859,22 +59946,17 @@ inline std::string HeldUnitsNote(const Run& r, const Facts& f)
 // that is engaged. False (out untouched) when no engaged unit is held.
 inline bool CannotDieView(const Run& r, const Facts& f, Facts& out)
 {
-    if (r.hpWatch.empty())
-        return false;
-    bool any = false;
-    for (const UnitFact& u : f.engagedUnits)
-        if (CannotDieNow(r, u.guid))
-        {
-            any = true;
-            break;
-        }
-    if (!any)
+    auto const avoid = [&](const UnitFact& u)
+    {
+        return AvoidHeldTargetFact(r, u) || ((r.playerLed || r.heldWaived.count(u.guid)) && CannotDieNow(r, u.guid));
+    };
+    if (!std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), avoid))
         return false;
     out = f;
-    auto const mark = [&r](std::vector<UnitFact>& units)
+    auto const mark = [&avoid](std::vector<UnitFact>& units)
     {
         for (UnitFact& u : units)
-            if (CannotDieNow(r, u.guid))
+            if (avoid(u))
                 u.attackable = false;
     };
     mark(out.engagedUnits);
@@ -59887,7 +59969,12 @@ inline bool CannotDieView(const Run& r, const Facts& f, Facts& out)
     mark(out.nestUnits);
     mark(out.ccHeld);
     mark(out.raid.walkAttackers);
-    if (CannotDieNow(r, out.leadAttacker.guid))
+    for (auto* list : {&out.ownFightUnits, &out.stepFightUnits})
+        for (OwnUnitFact& u : *list)
+            if (r.heldBystanders.count(u.guid) || std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(),
+                    [&](const UnitFact& e) { return e.guid == u.guid && avoid(e); }))
+                u.attackable = u.evading = false;
+    if (avoid(out.leadAttacker))
         out.leadAttacker.attackable = false;
     for (MemberFact& m : out.members)
         mark(m.engaged);
@@ -62411,6 +62498,9 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // The units a script holds at 1 hp (or 1 % or less) are watched first, on the party's own read: a unit held
     // long enough is no kill target (CannotDieNow), and a step that lets it go treats its fight as no fight.
     std::string const heldNote = CannotDieTick(r, in, dt);
+    if (r.focusGuid && std::any_of(in.engagedUnits.begin(), in.engagedUnits.end(), [&](const UnitFact& u)
+            { return u.guid == r.focusGuid && AvoidHeldTargetFact(r, u); }))
+        DropFocus(r);
     HeldProbeTick(r, base);
     // Combat with units the group cannot attack only, or that cannot die now, is no fight (UnattackableOnlyFight,
     // UnattackableOnlyFightOrHeld) once the same units have stood so for the grace (UnattackableGraceTick): the step
@@ -62420,7 +62510,15 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     WaterReleaseTick(r, in);
     WaterReleaseBegin(r, in);
     WaterReleaseStepTick(r, in);
-    bool const unattackable = UnattackableGraceTick(r, in, dt);
+    bool const walkPastHeld = WalkPastHeldFight(r, in);
+    bool const walkPastStarted = walkPastHeld && !r.walkPastHeld;
+    if (walkPastHeld != r.walkPastHeld)
+    {
+        r.heldCombatMs = 0;
+        r.heldCombatNextMs = 0;
+    }
+    r.walkPastHeld = walkPastHeld;
+    bool const unattackable = r.walkPastHeld || (!HasHeldBystander(r, in) && UnattackableGraceTick(r, in, dt));
     Facts quiet;
     // A combat only a respawn nest holds is no fight, at once: the step runs on the same quiet view (NestOnlyCombat),
     // so a bot left fighting the pit's trolls does not hold the regroup ("13 dead: fighting on") or a walk.
@@ -62456,7 +62554,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     r.ghostRescues.clear(); // this tick's revive+teleports only (the glue carries them out after Tick)
     r.ghostRescueAt = RaiseSpot();
     std::string const dropNote = CombatDropTick(r, in, dt);
-    HeldCombatDropTick(r, in, dt);
+    HeldCombatDropTick(r, in, walkPastStarted ? 0 : dt);
     const Facts& beforeRelease = quietFlags ? quiet : src;
     Facts releaseView;
     bool const releaseFiltered = !beforeRelease.anyInCombat && WaterReleaseView(r, beforeRelease, releaseView);
@@ -66629,7 +66727,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // to keep watching (GuardTarget). One still alive (evading, say) keeps it.
         // A held unit (CannotDieNow) is no kill target: the run's skull comes off it, so the pack's fallback may
         // take the next unit, and no new focus is sent at it.
-        if (r.focusGuid != 0 && CannotDieNow(r, r.focusGuid))
+        if (r.focusGuid != 0 && (r.playerLed || r.heldWaived.count(r.focusGuid)) && CannotDieNow(r, r.focusGuid))
             DropFocus(r);
         SettleFocusIcons(r, f);
         for (const UnitFact& u : f.engagedUnits)
@@ -67355,7 +67453,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (r.joinerRest)
     {
         r.joinerRest = false;
-        if (!Rested(f, gate) && !InEvent(r) && !combatLetGo)
+        if (!Rested(f, gate) && !InEvent(r) && !combatLetGo && !r.walkPastHeld)
         {
             EnterPhase(r, Phase::Rest);
             ResetRestCapExtend(r);
@@ -67418,7 +67516,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s->x, s->y, s->z) > kHoldReturnYd;
     bool const holdRestOnSpot = s->kind == PlanStepKind::Hold && !holdNpcAnchor && r.phase == Phase::Hold && r.holdArrived &&
         r.restDue && !r.holdUnstayed && f.seen && !f.anyInCombat && !holdRestAway;
-    if ((r.phase == Phase::Begin || holdRestOnSpot) && !holdRestAway && !wipeReturnComing &&
+    if ((r.phase == Phase::Begin || holdRestOnSpot) && !holdRestAway && !wipeReturnComing && !r.walkPastHeld &&
         (r.restDue || (r.wipeFullRestDue && !InEvent(r) && !(restRow && r.restRowMs >= Tuning().restCapMs)) ||
          (s->kind == PlanStepKind::Rest && !r.stepRested)))
     {
@@ -67992,6 +68090,12 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             break;
         }
         case PlanStepKind::Rest:
+            if (r.walkPastHeld)
+            {
+                NextStep(r, "rest delayed while the party walks away");
+                r.restDue = true;
+                break;
+            }
             // The short-at-cap outcome is the run's (Run::fullRestCapShort), not the tick's: a player hold that returned
             // before this case on the cap tick, or a recovery that spent it, still pauses the row when the party is under
             // the ordinary lines on the tick that reaches it; a party back at them goes on.

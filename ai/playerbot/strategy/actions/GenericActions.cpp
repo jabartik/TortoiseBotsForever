@@ -456,6 +456,8 @@ bool SetPetAction::Execute(Event& event)
         {
             if (!requester->GetTarget().IsEmpty())
             {
+                if (TortoiseBots::run::AvoidHeldTarget(bot, ai->GetUnit(requester->GetTarget())))
+                    return false;
                 constexpr uint32 PET_IMP = 416;
                 constexpr uint32 PHASE_SHIFT = 4511;
                 if (bot->GetClass() == CLASS_WARLOCK &&

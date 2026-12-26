@@ -247,7 +247,7 @@ class SelfDefenceFilterWired(unittest.TestCase):
         self.assertIn("budget.Take()", veto)
         self.assertIn("bot->IsValidAttackTarget(unit)", veto)
         engaged = function_body(facts, "void ReadEngaged(Ctx& c, Facts& f)")
-        self.assertIn("ControlledUnitsHaveAttackablePartner(bot, pet, budget, attackablePartner)", engaged)
+        self.assertIn("ControlledUnitsHaveAttackablePartner(*c.rec, bot, pet, budget, controlledAttackable)", engaged)
         self.assertIn("DungeonRun::Tuning().ignoreUnattackable", engaged)
 
 

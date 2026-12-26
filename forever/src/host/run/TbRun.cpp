@@ -95,6 +95,8 @@
 #include "host/TbGuidKey.h"
 #include "Pet.h"
 #include "Player.h"
+#include "Spell.h"
+#include "SpellInfo.h"
 #include "SpellAuraEffects.h"
 #include "WorldSession.h"
 
@@ -133,6 +135,29 @@ namespace TortoiseBots
 {
 namespace run
 {
+bool AvoidHeldTarget(RunRec const& rec, Unit const& target)
+{
+    Creature const* creature = target.ToCreature();
+    if (rec.run.playerLed || !creature || !rec.run.plan || target.GetMapId() != rec.run.plan->map ||
+        (rec.instanceId && target.GetInstanceId() != rec.instanceId))
+        return false;
+
+    bool staticHold = false;
+    if (creature->HasFlag(CREATURE_STATIC_FLAG_UNKILLABLE))
+    {
+        CreatureDifficulty const* difficulty = creature->GetCreatureDifficulty();
+        CreatureStaticFlagsOverride const* flags = sObjectMgr->GetCreatureStaticFlagsOverride(
+            creature->GetSpawnId(), creature->GetMap()->GetDifficultyID());
+        staticHold = flags && flags->StaticFlags1
+            ? (*flags->StaticFlags1 & CREATURE_STATIC_FLAG_UNKILLABLE) != 0
+            : difficulty && difficulty->StaticFlags.HasFlag(CREATURE_STATIC_FLAG_UNKILLABLE);
+    }
+    bool const scripted = staticHold || DungeonRun::ScriptHoldsBystander(target.GetMapId(), target.GetEntry()) ||
+        rec.heldBystanders.count(target.GetGUID());
+    return DungeonRun::AvoidHeldTarget(rec.run, 0, target.GetEntry(), target.GetGUID().GetEntry(), scripted,
+        creature->IsDungeonBoss() || creature->isWorldBoss());
+}
+
 namespace
 {
 // Codex follow-up (1215): the table and the quarantine are never destroyed. A corrupt record's containers are cyclic, so the static
@@ -553,6 +578,15 @@ void SetFlushListener(FlushListener listener)
     FlushHook = listener;
 }
 
+static void ReadHeldTargetPlanEntries(RunRec& rec)
+{
+    rec.run.heldTargetPlanEntries.clear();
+    if (rec.run.plan)
+        for (StepUnit const& unit : UnitsOfPlan(rec.run.plan->name))
+            rec.run.heldTargetPlanEntries.insert(unit.entry);
+    rec.heldTargetPlanGeneration = UnitStoreGeneration();
+}
+
 RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep,
     bool captureTicks)
 {
@@ -563,6 +597,7 @@ RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan
     rec->leaderName = leaderName;
     rec->planName = plan->name;
     rec->run = DungeonRun::Start(plan, fromStep);
+    ReadHeldTargetPlanEntries(*rec);
     rec->run.startStep = fromStep;      // a placed start: a walk back never goes before it (DungeonRun::ReplayFloor)
     rec->startedMs = nowMs;
     rec->runId = NextRunId();
@@ -2795,6 +2830,75 @@ std::string WipeRefusalNote(Player* lead, RunRec& rec, std::uint32_t team, std::
 // Run::heldCombatDue (HeldCombatDropTick) drops every party bot in combat, the leader included, and no bot out of it:
 // a member whose flag a unit only holds on its threat list has no engaged read to be named by, and the rest gate must
 // not wait on it. The drop is a run event (combat-drop) naming the held unit, not only a debug line.
+void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool wasWalking)
+{
+    if (IsPlayerLed(rec))
+        return;
+    bool holding = false;
+    for (DungeonRun::UnitFact const& u : facts.engagedUnits)
+    {
+        if (!u.heldFromStart && !rec.run.heldBystanders.count(u.guid))
+            continue;
+        holding = true;
+        ObjectGuid guid;
+        if (rec.run.heldBystanders.count(u.guid) && ResolveHandle(rec.leader, u.guid, guid))
+            rec.heldBystanders.insert(guid);
+    }
+    if (!holding && !rec.run.walkPastHeld)
+        return;
+    auto const stopTarget = [&rec](Unit* attacker)
+    {
+        Unit* victim = attacker->GetVictim();
+        if (victim && AvoidHeldTarget(rec, *victim))
+        {
+            attacker->AttackStop();
+            attacker->GetMotionMaster()->Remove(CHASE_MOTION_TYPE);
+        }
+        for (CurrentSpellTypes type : {CURRENT_MELEE_SPELL, CURRENT_GENERIC_SPELL,
+                CURRENT_AUTOREPEAT_SPELL, CURRENT_CHANNELED_SPELL})
+            if (Spell* spell = attacker->GetCurrentSpell(type))
+            {
+                Unit* target = spell->m_targets.GetUnitTarget();
+                if ((target && AvoidHeldTarget(rec, *target)) ||
+                    (rec.run.walkPastHeld && !spell->m_spellInfo->IsPositive()))
+                    attacker->InterruptSpell(type);
+            }
+    };
+    for (ObjectGuid guid : PartyGuids(rec))
+    {
+        Player* bot = InWorld(guid);
+        PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+        if (!ai || !bot->IsAlive())
+            continue;
+        stopTarget(bot);
+        if (Pet* pet = bot->GetPet())
+            stopTarget(pet);
+
+        ai::AiObjectContext* context = ai->GetAiObjectContext();
+        auto const held = [&](ObjectGuid guid)
+        {
+            Unit* unit = guid.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*bot, guid);
+            return unit && AvoidHeldTarget(rec, *unit);
+        };
+        if (Unit* target = context->GetValue<Unit*>("current target")->Get(); target && AvoidHeldTarget(rec, *target))
+            context->GetValue<Unit*>("current target")->Set(nullptr);
+        for (char const* name : {"attack target", "explicit attack target", "automated attack target"})
+            if (auto* target = context->GetValue<ObjectGuid>(name); held(target->Get()))
+                target->Set(ObjectGuid());
+        if (Unit* pull = context->GetValue<Unit*>("pull target")->Get(); pull && AvoidHeldTarget(rec, *pull))
+            h3::EndRunPull(bot);
+        if (held(bot->GetTarget()))
+            bot->SetSelection(ObjectGuid());
+
+        if (rec.run.walkPastHeld)
+        {
+            if (!wasWalking && guid != rec.leader)
+                ai->SetMovementStrategy("follow");
+            ai->ChangeEngine(BotState::BOT_STATE_NON_COMBAT);
+        }
+    }
+}
+
 void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
 {
     DungeonRun::Run const& run = rec.run;
@@ -2859,7 +2963,8 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
     bool held = false;
     auto const nameUnit = [&](DungeonRun::UnitFact const& u)
     {
-        if (u.attackable && !DungeonRun::CannotDieNow(run, u.guid))
+        if (u.attackable && !u.heldFromStart && !run.heldBystanders.count(u.guid) &&
+            !DungeonRun::CannotDieNow(run, u.guid))
             return;
         std::string const one = DungeonRun::UnitDropName(u) +
             (u.attackable ? " (held at low health)" : " (cannot be attacked)");
@@ -4102,6 +4207,8 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // A run holding in escort mode past its plan (DungeonRun::EscortWaitDue) has no step left to skip: its step is the
     // stop it ended at, shown only so the facts have a row to read.
     // #1265: the unit store was replaced during the run (a plan reload): the binding is taken again from the new rows.
+    if (rec.heldTargetPlanGeneration != UnitStoreGeneration())
+        ReadHeldTargetPlanEntries(rec);
     if (rec.repullOn && rec.repullGen != UnitStoreGeneration())
         if (Player* bound = ObjectAccessor::FindPlayer(rec.leader); bound && bound->IsInWorld())
             TakeRepullBinding(rec, bound->GetMap());
@@ -4201,7 +4308,10 @@ void TickRun(RunRec& rec, uint32 nowMs)
     ReadGateWaitFacts(rec, lead, facts, nowMs); // FollowShutDoorWaitSec: the gate hold's key and packs
     sneakrow::ReadFacts(rec, lead, facts);  // #1265: a sneak row's creatures near the line's start and each member's item, cooldown and aura
     if (!facts.anyInCombat)
+    {
         rec.pullAtKnown = false;
+        run.walkPastHeld = false;
+    }
     else if (!rec.pullAtKnown)
     {
         rec.pullAtKnown = true;
@@ -4274,6 +4384,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     run.combatDrops.clear();
     run.combatDropWedged.clear();
     run.heldCombatDue = false;
+    bool const wasWalkingPastHeld = run.walkPastHeld;
     // Decision capture wraps the bot-led policy tick only: a player-led run is a different driver (TB's hook sites).
     uint64_t const captureKey = CaptureKey(rec.leader);
     // The death maps are walked by the decision capture's encode: check them before either encode so a corrupt record never
@@ -4372,6 +4483,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // cannot finish (an unfought flag, a unit the watch proved held, far units, another floor), and every party bot
     // when the held fight's bound is due. Both drivers carry them out at once, bots only (a player-led run's real
     // player is never touched); DropCombatNames re-checks each name for the kind it was named for.
+    StopAttackingHeldTargets(rec, facts, wasWalkingPastHeld);
     ApplyCombatDrops(rec, facts, nowMs);
     // A ghost of the full wipe's return that its own run back did not bring back (the policy's kWipeGhostRunBackMs
     // bound): raised and teleported before the same tick's orders, as a live party would not be. The drops above have
@@ -6499,6 +6611,18 @@ bool BotInRunningRun(Player* bot)
 {
     RunRec* rec = RunOfBot(bot);
     return rec && rec->run.state == State::Running;
+}
+
+bool AvoidHeldTarget(Player* bot, Unit const* target)
+{
+    RunRec const* rec = target && bot && target->FindMap() == bot->FindMap() ? RunOfBot(bot) : nullptr;
+    return rec && AvoidHeldTarget(*rec, *target);
+}
+
+bool WalkingPastHeldFight(Player* bot)
+{
+    RunRec const* rec = RunOfBot(bot);
+    return rec && rec->run.state == State::Running && rec->run.walkPastHeld;
 }
 
 bool BotInLiveRun(Player* bot)

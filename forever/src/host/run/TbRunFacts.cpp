@@ -1676,7 +1676,7 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
     o.stealthed = IsStealthed(creature);
     o.evading = creature->IsInEvadeMode();
     o.fleeing = IsFleeingMob(creature);
-    o.attackable = !c.judge || c.judge->IsValidAttackTarget(creature);
+    o.attackable = (!c.judge || c.judge->IsValidAttackTarget(creature)) && !AvoidHeldTarget(*c.rec, *creature);
     o.selectable = !HasUnitFlagCompat(creature, UNIT_FLAG_UNINTERACTIBLE);
     o.caster = creature->GetMaxPower(POWER_MANA) > 0;
     o.normalRank = CreatureRankCompat(creature) == 0;
@@ -2251,6 +2251,12 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     fx::EngagedObs e;
     e.handle = c.H(other->GetGUID());
     e.entry = other->GetEntry();
+    if (Creature const* creature = other->ToCreature())
+    {
+        e.formOf = creature->GetGUID().GetEntry();
+        e.heldFromStart = AvoidHeldTarget(*c.rec, *creature);
+        e.coreBoss = creature->IsDungeonBoss() || creature->isWorldBoss();
+    }
     e.aquatic = other->IsCreature() && static_cast<Creature const*>(other)->IsAquatic();
     e.x = other->GetPositionX();
     e.y = other->GetPositionY();
@@ -2453,9 +2459,10 @@ bool ReadPassedLeftAliveUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& out)
 // ApplyCombatDrops stops every unit in m_Controlled (CombatStopWithPets): an attackable fight held only by a guardian
 // or totem is this member's too, so the veto read scans the same controlled units SelfDefenceTarget recognizes, under
 // the shared budget. A cut read fails the scan and keeps the drop unread (no drop).
-bool ControlledUnitsHaveAttackablePartner(Player* bot, Pet* pet, fx::CombatBudget& budget, bool& attackable)
+bool ControlledUnitsHaveAttackablePartner(RunRec const& rec, Player* bot, Pet* pet, fx::CombatBudget& budget,
+    bool& attackable)
 {
-    if (!bot || !DungeonRun::Tuning().ignoreUnattackable || attackable)
+    if (!bot)
         return true;
     bool ok = true;
     TortoiseBots::units::ForEachControlledUnit(bot, [&](Unit* controlled)
@@ -2472,7 +2479,7 @@ bool ControlledUnitsHaveAttackablePartner(Player* bot, Pet* pet, fx::CombatBudge
                 ok = false;
                 return;
             }
-            if (bot->IsValidAttackTarget(unit))
+            if (bot->IsValidAttackTarget(unit) && !AvoidHeldTarget(rec, *unit))
                 attackable = true;
         };
         for (Unit* attacker : controlled->getAttackers())
@@ -2491,7 +2498,7 @@ bool ControlledUnitsHaveAttackablePartner(Player* bot, Pet* pet, fx::CombatBudge
                 break;
             }
             Unit* other = ref.second ? ref.second->GetOther(controlled) : nullptr;
-            if (other && bot->IsValidAttackTarget(other))
+            if (other && bot->IsValidAttackTarget(other) && !AvoidHeldTarget(rec, *other))
                 attackable = true;
         }
     });
@@ -2528,6 +2535,7 @@ void ReadEngaged(Ctx& c, Facts& f)
     // (detection, visibility and reputation), and the run never drops a member from a fight the member can win.
     std::unordered_map<Player*, bool> attackablePartners;
     attackablePartners.reserve(c.bots.size());
+    std::unordered_set<Player*> controlledFights;
     auto visit = [&](Unit* unit) -> bool
     {
         if (!unit)
@@ -2619,8 +2627,16 @@ void ReadEngaged(Ctx& c, Facts& f)
         // The bot and its pet carry the combat flag separately: each one in combat must have a partner read to explain it, and every
         // partner must be ambient. A pet in combat with a unit of a kind this read does not list (a PvE reference of the pet) keeps
         // the fight, never a critter-only answer.
-        if (ok)
-            ok = ControlledUnitsHaveAttackablePartner(bot, pet, budget, attackablePartner);
+        if (ok && (!c.rec->run.playerLed || DungeonRun::Tuning().ignoreUnattackable))
+        {
+            bool controlledAttackable = false;
+            ok = ControlledUnitsHaveAttackablePartner(*c.rec, bot, pet, budget, controlledAttackable);
+            if (controlledAttackable)
+            {
+                controlledFights.insert(bot);
+                attackablePartner = true;
+            }
+        }
         fx::CombatPartners read;
         read.inCombat = botInCombat || petInCombat;
         read.read = (!botInCombat || botSaw) && (!petInCombat || petSaw);
@@ -2661,6 +2677,7 @@ void ReadEngaged(Ctx& c, Facts& f)
         Player* bot = known->second;
         auto const ownAttack = attackablePartners.find(bot);
         m.attackablePartner = ownAttack != attackablePartners.end() && ownAttack->second;
+        m.attackableControlledPartner = controlledFights.count(bot) != 0;
         std::unordered_set<ObjectGuid> mseen;
         std::vector<fx::EngagedObs> mobs;
         std::unordered_map<ObjectGuid, std::vector<uint64>> const none;
@@ -2792,7 +2809,7 @@ void ReadGuard(Ctx& c, Facts& f)
         {
             c.lo.hit = true;
             float const yd = lead->GetDistance(attacker);
-            if (attacker->IsCreature() && !c.partyGuids.count(attacker->GetGUID()) &&
+            if (attacker->IsCreature() && !c.partyGuids.count(attacker->GetGUID()) && !AvoidHeldTarget(*c.rec, *attacker) &&
                 !sServerFacade.IsFriendlyTo(attacker, lead) && (!nearestHit || yd < nearestHitYd))
             {
                 nearestHit = attacker;
@@ -2869,7 +2886,7 @@ void ReadGuard(Ctx& c, Facts& f)
             u.victimHealer = healer;
             u.victimPet = petVictim;
             u.victimTank = tankVictim;
-            u.attackable = lead->IsValidAttackTarget(attacker);
+            u.attackable = lead->IsValidAttackTarget(attacker) && !AvoidHeldTarget(*c.rec, *attacker);
             u.selectable = !HasUnitFlagCompat(attacker, UNIT_FLAG_UNINTERACTIBLE);
             f.partyAttackers.push_back(u);
         }
@@ -4615,7 +4632,7 @@ public:
                 continue;
             // A training dummy is no pull: the bot refuses the order (AttackersValue::IgnoresTrainingDummy), so a walk that chose
             // one would pause on the refusal.
-            if (ai::AttackersValue::IsTrainingDummyUnit(unit))
+            if (ai::AttackersValue::IsTrainingDummyUnit(unit) || AvoidHeldTarget(*_c.rec, *unit))
                 continue;
             if (out.size() >= fx::kMaxHopUnits)
             {
@@ -4906,7 +4923,8 @@ public:
         Cell::VisitAllObjects(lead, searcher, range);
         for (Unit* unit : around)
         {
-            if (!unit->IsCreature() || !unit->IsAlive() || !unit->GetOwnerGUID().IsEmpty() || !lead->IsHostileTo(unit))
+            if (!unit->IsCreature() || !unit->IsAlive() || !unit->GetOwnerGUID().IsEmpty() || !lead->IsHostileTo(unit) ||
+                AvoidHeldTarget(*_c.rec, *unit))
                 continue;
             if (out.size() >= 4 * fx::kMaxListed)
             {
