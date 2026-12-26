@@ -292,6 +292,7 @@ void LoadConfig()
     tuning.heldLeadJoinsOwnRow = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HeldLeadJoinsOwnRow", defaults.heldLeadJoinsOwnRow, true);
     tuning.patrolGateDirection = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PatrolGateDirection", defaults.patrolGateDirection, true);
     tuning.patrolGateEndPull = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PatrolGateEndPull", defaults.patrolGateEndPull, true);
+    tuning.leaveFarPatroller = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LeaveFarPatroller", defaults.leaveFarPatroller, true);
     tuning.repullSharedSpawns = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RepullSharedSpawns", defaults.repullSharedSpawns, true);
     tuning.deferredOpenAnyStep = sConfigMgr->GetBoolDefault("TortoiseBots.Run.DeferredOpenAnyStep", defaults.deferredOpenAnyStep, true);
     tuning.torchBodyMarginYd = BoundedFloat("TortoiseBots.Run.TorchBodyMarginYd",

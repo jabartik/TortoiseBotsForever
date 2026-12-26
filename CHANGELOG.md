@@ -264,7 +264,14 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- In bot-led dungeons, followers can take stairs or another clear route to rejoin the lead bot around a shut door.
+- Followers check once more for a clear route before a shut-door wait expires.
+- In bot-led dungeons and raids with shut-door checks enabled, bots returning to a stay place they reached can wait at a shut door. Five-man members can also go around it. Fresh orders can move right away.
+- A stay return held by a shut door records a door veto and shows up as a failed walk for the run leader.
+- A bot already walking a checked route back to its stay place keeps walking along it.
 - In bot-led dungeon and raid runs, healers stay in place to attack. They still move to heal, avoid danger and follow.
+- With `TortoiseBots.Run.LeaveFarPatroller` enabled, a run can continue after waiting for one distant patrol.
+
 - Added an offline report that shows when a pull has no enemy in reach, even as its patrols move.
 - The pull reach report marks a distant pull for review when a wandering enemy has no recorded wander distance.
 - Route tests replay a full run with 5, 20 and 40 bots and cover late arrivals, deaths and low healer mana.
@@ -286,6 +293,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - The plan scout explains that a run can try a pull before it pauses for a patrol.
 - The plan scout still flags missing pull targets after a door or event that does not name those targets.
 - The plan scout flags targets that may be missed even when other targets in the pull have fixed spawns.
+- The all-plan scout fails when a selected plan with known hits has no spawn list and reports the number of unchecked hits.
+- The all-plan scout reports and fails when a matched hit is missing its stored distance in the new scan.
+- Refreshing known scout hits keeps the better distance unless new results are explicitly accepted.
+- The all-plan scout reports hits without a spawn or entry as moved in row order when their new and gone counts match within a leg and check.
 - `.bot dungeon` reports which bots it could not summon. Bots may still follow you after you use the entrance portal.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
 - Route updates preserve custom plans in Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps.
@@ -352,7 +363,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A bot's pet that is dismissed, mounted away or replaced while the bot holds it passive no longer stays passive: the same pet gets its old stance back when it returns.
 - Dungeon runs, on in bot-led runs (30): with `TortoiseBots.Run.FollowShutDoorWaitSec = N` a five-man run member waits up to N s at a shut door instead of following through it, and the lead bot waits for him; one `gate-wait` event per wait
 - Dungeons: with `TortoiseBots.Run.HoldClearOfIdle` no bot starts a reach or charge up to an enemy on another floor for the first 8 s, and a formation place walk stays put when its place or way wakes a sleeping pack.
-- Dungeon runs, on in bot-led runs: with `TortoiseBots.Run.OwnStepsShutDoors` a bot's own steps (set behind, side steps, flee, blink back, cloud/hazard exits, reaches, charge, formation, loot, buff) cross no shut door; run orders and returns are free
+- With `TortoiseBots.Run.OwnStepsShutDoors` on, bots in dungeon runs check shut doors when stepping behind, dodging, fleeing, blinking, reaching, charging, forming up, looting, or walking to buff.
 - Dungeon runs: a pull row that passes over a living enemy ends `pack skipped, not cleared` with a `pull-skipped` event; the skip counts at the run's end only while that unit reads alive (a replan carries it)
 - Run: a bot stuck on terrain at a gathering point, which the walk and the summon did not move, is teleported to the lead bot once a step before the run pauses (#1265)
 - Bots in a fight: a creature that runs for help at low health is no longer sent home by the stale-combat rule, and no creature the rule sends home stays passive (#1265)
@@ -424,7 +435,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A pet's idle-pack hold keeps its passive stance when a charm hold ends; the old stance returns when the idle hold ends
 - `TortoiseBots.Run.RestChaseClear` (off by default): no bot runs from a rest into a sleeping group; a ranged bot is judged by where it will stand
 - `TortoiseBots.Run.HoldClearOfIdle`: flee, `blink back`, climbs to another floor and formation places also keep clear of sleeping groups
-- `TortoiseBots.Run.OwnStepsShutDoors` (on by default in bot-led runs): a bot's own steps cross no shut door; the run's orders and returns stay free
+- Shut-door checks leave fresh run orders, wipe returns and regrouping free to move.
 - A run reports each shut door a bot walked through (`door-walked-through`), and an enemy it passed alive (`pull-skipped`) instead of calling the group cleared
 - `door-walked-through` is no longer written for a bot that stops in front of a shut door, and a bot standing in a gate as it shuts is no longer missed: a door counts as crossed when the bot passes its middle
 - New `TortoiseBots.Run.RetryRefusedMove` (on by default in bot-led runs): a bot-led five-man run orders a move refused as unreachable again up to 3 times, 2 s apart, before it pauses.
@@ -578,6 +589,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - `.tb spellcheck` restores full bot health before each damage cast.
 - `.tb spellcheck` waits for channels, counts their triggered ticks, and reports channels cut before half their duration.
+- `.bot summon` checks all nine nearby spots before using your position, which needs no line of sight.
 - Roster refreshes keep behaviour settings and the last known bag and gift details for bots you can manage through Behaviour. Opening one bot's Behaviour panel keeps the other bots' settings visible.
 - Mailing from a bot's bag menu uses the same checks as a whisper and reports whether the mail was sent, submitted, or refused.
 - The addon spell panel can read crafting spells and receives the spell list beyond the first 50 rows (up to 150).

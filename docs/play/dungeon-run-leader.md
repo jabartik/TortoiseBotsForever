@@ -870,15 +870,19 @@ To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> 
 - Run `python3 forever/tools/plan_scout_all.py --out <directory>` to check all shipped plans using committed data.
 - Repeat `--plan NAME` to select plans, or use `--raids` or `--dungeons` to select a group.
 - Each plan shows its step count and hits and warnings per check, or says `not checked: no spawn list`.
+- `NOT CHECKED` lists each selected plan with no spawn list and the number of its known hits, if any.
 - The sorted `scout-all.tsv` contains every finding. Use `--times` to print the time per plan to standard error.
 - The tool compares hits with `forever/data/plans/scout-known.tsv` and counts warnings in the table.
 - After exact matches, hits with the same check and spawn or entry in a leg pair in sequence order as `MOVED`.
-- `value_yd` stores the worst distance for each finding key to two decimals and is blank when no distance is available.
+- Hits with no spawn or entry also pair as `MOVED` in sequence order when the new and gone counts match within the same plan, leg and check.
+- `value_yd` stores the baseline distance for each finding key to two decimals and is blank when no distance has been recorded.
 - `WORSE` means the distance worsened by at least 2 yd, including moves. Older files without distances skip this check.
+- `NO DISTANCE` lists matched hits with a stored distance and no scanned distance, including moves.
 - Shorter distances are worse for proximity checks. Longer distances are worse for C1, C8 and C10.
-- `NEW` and `WORSE` are listed first and give exit code 1. Moves and gone hits alone give exit code 0.
+- `NEW`, `WORSE`, `NO DISTANCE` and `NOT CHECKED` give exit code 1. Moves and gone hits alone give exit code 0.
 - Hits from a check the file does not know are listed as `new check, not compared`.
-- `--write-known` refreshes moves, removals and distances. Add `--accept-new` to also record new or worse hits.
+- `--write-known` refreshes moves and removals and keeps the better distance for matched hits, even within 2 yd.
+- Add `--accept-new` to record new hits and take scanned distances. This clears failures from `NEW` and `WORSE`.
 - Run `--write-known` without filters to include new checks. Their hits require `--accept-new` too.
 
 C10 checks patrols from spawn and movement data. Its wait estimate excludes time in the default pack-clear band.
@@ -975,6 +979,7 @@ The run's own numbers are `TortoiseBots.Run.*` keys in `tortoisebots.conf`, read
 | `WalkFloorHealthPct` | `50` | 1-100 | A member under this health rests before a walk step. |
 | `RestCapSec` | `120` | 10-600 | The longest one rest holds the party. |
 | `PatrolWaitSec` | `60` | 5-600 | How long a pull step waits for a patrol outside its radius (a shorter row `timeout_s` and `PatrolWaitCapSec` still cap it). |
+| `LeaveFarPatroller` | `0` | 0/1 | When the patrol wait ends, a lone walking patrol more than 20 yd beyond its waking range from the pull point can be left alive. The pull is not cleared, the log names the patrol, and later pulls and rests still treat it as a possible visitor. Bosses and enemies needed for boss fights, keys, objects or doors keep their usual waits. |
 | `PatrolLapSec` | `90` | 10-600 | One patrol loop when the glue could not read the loop from the waypoint path. |
 | `PatrolWaitCapSec` | `1800` | 60-3600 | The hard ceiling of any patrol wait. |
 | `TwoLapRowTimeout` | `0` | 0/1 | With `1`, an unread patrol lap's stand-pull wait is capped by the row's own `timeout_s`, as a read lap is; `0` keeps the fixed loops. |
@@ -1008,4 +1013,4 @@ The run's own numbers are `TortoiseBots.Run.*` keys in `tortoisebots.conf`, read
 | `StandPullLeaveLaterRow` | `1` | 0/1 | When a stand-pull row's own formations have every own spawn of the row read dead and a living member belongs to a unit row of a later step (exact-matched there), out of combat and not evading, the away wait and the away-formation check skip that formation and the row's ordinary clear rules decide. A member not loaded or not read keeps the wait. A run event `leave-later` names the spawn and the later row once per row. Runs led by bots only; not on a raid map. `0` keeps the wait. |
 | `StandPullAwayLocate` | `0` | 0/1 | A stand-pull row whose own formation is alive out of sight at the end of its wait locates a living body or eligible escort (72-120 yd from the row's point) and pulls it where it stands when the actual route from the lead bot is complete and no other live pack's reach plus 8 yd lies along it; the route is re-read while the pull is in flight. Otherwise the row is passed with `formation X away N yd: passed`, never paused. `0` keeps the pause. |
 | `FollowShutDoorWaitSec` | `30` | 0-600 | [Shut-door waits](../server/configuration.md#shut-door-waits) and a 60 yd route. |
-| `OwnStepsShutDoorsRaid` | `0` | 0/1 | Requires `OwnStepsShutDoors` and blocks the same steps in bot-led raids. Refusals expire after `FollowShutDoorWaitSec` seconds (30 if `0`). Raid follow waits stay off. Not tried live yet. |
+| `OwnStepsShutDoorsRaid` | `0` | 0/1 | Requires `OwnStepsShutDoors` and checks the same steps in bot-led raids. Refusals expire after `FollowShutDoorWaitSec` seconds (30 if `0`). Returning to a reached stay place also needs a positive wait time. Raid follow waits stay off. Not tried live yet. |

@@ -1,3 +1,8 @@
+## Base values are for level 60 without talents.
+## The rows come from `.tb spellcheck <bot> export`, run on one level 60 bot per class.
+## To renew, export all nine classes from one core version and replace the data rows without the `[SPELLREF]` prefix.
+## Update the source note below and sort the rows by spell ID and effect index, with one row per pair.
+## Run `python3 forever/tools/gen_data_tables.py` and rebuild.
 # The server build did not report its core version, so every row records unknown.
 # spell	effect	rank	name	base_low	base_high	coefficient	ap_coefficient	school	cast_ms	core
 75	0	1	Auto Shot	0.0	0.0	0.287	0.000	1	0	unknown

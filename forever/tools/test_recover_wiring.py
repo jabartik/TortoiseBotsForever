@@ -26,7 +26,7 @@ class RecoverWiring(unittest.TestCase):
         tick = run.index("DungeonRun::Tick(run, facts, dt)")
         gather = run.index("gather::Decide(rec.gatherExt")
         recover = run.index("recover::Decide(rec.recover")
-        issue = run.index("Issue(rec, order, nowMs")
+        issue = run.index("Issue(rec, order, nowMs, DungeonRun::IsGatherOrder(run, order)")
         observe = run.rindex("Observe(rec, nowMs, &facts)")
         self.assertLess(tick, gather)
         self.assertLess(gather, recover)          # after the gather block

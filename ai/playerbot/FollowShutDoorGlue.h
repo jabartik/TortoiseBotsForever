@@ -10,12 +10,16 @@
 
 class Player;
 class PlayerbotAI;
+namespace G3D { class Vector3; }
 
 namespace ai
 {
     class WorldPosition;
 
     bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to);
+
+    bool FollowShutDoorHoldsPositionReturn(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& vertices,
+        std::string const& action, std::int32_t waitSec);
 
     // Before a follow or a formation station walk toward this point: true when the caller sends nothing (the member waits
     // at a shut door, or was sent to the point short of it). Key 0 returns false first.
@@ -54,7 +58,8 @@ struct FollowShutDoorWalkScope
 
     // A reach of this member was refused at this door in a fight: true when the door stands between him and the lead bot
     // and the lead's recorded way goes round it. The periodic check hands it to the retry (FollowDoorWait::VetoSendsRound).
-    bool FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, std::uint32_t nowMs);
+    bool FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, std::uint32_t nowMs,
+        bool lastTry = false);
 
     // The point of the lead bot's recorded way it may walk back to for this waiting member (MemberFact::doorWaitBack), only
     // where that way went through the door (FollowDoorWait::LeadBackPoint).

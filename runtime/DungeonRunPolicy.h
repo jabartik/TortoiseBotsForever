@@ -1689,6 +1689,7 @@ static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.Ste
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrolGateDirection == true, "TortoiseBots.Run.PatrolGateDirection default is on");
 static_assert(RunTuning{}.patrolGateEndPull == true, "TortoiseBots.Run.PatrolGateEndPull default is on");
+static_assert(!RunTuning{}.leaveFarPatroller, "TortoiseBots.Run.LeaveFarPatroller default is off");
 static_assert(RunTuning{}.repullSharedSpawns == true, "TortoiseBots.Run.RepullSharedSpawns default is on");
 static_assert(RunTuning{}.deferredOpenAnyStep == true, "TortoiseBots.Run.DeferredOpenAnyStep default is on");
 static_assert(RunTuning{}.torchBodyMarginYd == 8.0f, "TortoiseBots.Run.TorchBodyMarginYd default is 8 (kLiveHostileMarginYd)");
@@ -1960,8 +1961,9 @@ struct UnitFact
     // destination, the next waypoint). nextKnown false: not read, or it stands (between splines, at a node).
     bool nextKnown = false;
     float nextX = 0.0f, nextY = 0.0f, nextZ = 0.0f;
-    // Facts::standPatrols: a dungeon or world boss by the core's own flags (never counted into a pull).
+    // Patrol reads: a dungeon or world boss by the core's flags or the map's boss table.
     bool coreBoss = false;
+    float patrolWakeYd = -1.0f; // the lead bot's waking range for a confirmed walking patrol, or unread
     // Facts::engagedUnits only: a same-group party member a creature holds with a damage-break charm (Possess 17244,
     // CharmYieldPolicy.h). The member's entry is left 0 so no plan row matches it; the charmer's entry names the
     // possession in notes and the member's name is carried for EngagedUnitsNote ("possessed by 10436: Gamag at 62 %").
@@ -13775,22 +13777,27 @@ inline std::string StandPullRowUnit(const Run& r, const Facts& f, const PlanStep
 // pack left alive would stand in the way of (a hold, a wait, an open, a gossip, a loot, a
 // ritual, a use_on, a direct or exact move, a boss) within that step's radius (kDeferGateYd
 // when it has none) plus the pack's radius of the pack (3D). Otherwise the old pause.
-inline bool PullMayBeDeferred(const Run& r)
+// A patrol timeout checks only the walker, including earlier boss rows and the next door or object gate.
+inline bool PullMayBeDeferred(const Run& r, std::uint32_t patrollerEntry = 0)
 {
     const PlanStep* s = Current(r);
-    if (!s || s->kind != PlanStepKind::Pull || (s->flags & ai::kPlanFlagNoDefer) || StandPullNoWalk(*s))
+    if (!s || s->kind != PlanStepKind::Pull || (s->flags & ai::kPlanFlagNoDefer) ||
+        (!patrollerEntry && StandPullNoWalk(*s)))
         return false;
-    std::vector<std::uint32_t> mine = s->entries;
-    if (s->entry)
+    std::vector<std::uint32_t> mine = patrollerEntry ? std::vector<std::uint32_t>{patrollerEntry} : s->entries;
+    if (!patrollerEntry && s->entry)
         mine.push_back(s->entry);
     auto named = [&](std::uint32_t e) { return e && std::find(mine.begin(), mine.end(), e) != mine.end(); };
     for (std::uint32_t e : mine)
         if (r.plan->KillFirstRank(e) >= 0)
             return false;
-    for (std::size_t i = r.step + 1; i < r.plan->steps.size(); ++i)
+    bool nextFight = false;
+    for (std::size_t i = patrollerEntry ? 0 : r.step + 1; i < r.plan->steps.size(); ++i)
     {
         const PlanStep& n = r.plan->steps[i];
         PlanStepKind const k = n.kind;
+        if (i <= r.step && k != PlanStepKind::Boss)
+            continue;
         bool const plain = k == PlanStepKind::Pull || k == PlanStepKind::Move || k == PlanStepKind::MoveDirect ||
             k == PlanStepKind::Rest || k == PlanStepKind::UseItem;
         if (!plain)
@@ -13815,6 +13822,11 @@ inline bool PullMayBeDeferred(const Run& r)
                                 return false;
             }
         }
+        if (i <= r.step)
+            continue;
+        nextFight = nextFight || k == PlanStepKind::Pull || k == PlanStepKind::Boss;
+        if (patrollerEntry && !nextFight && ai::PlanStepIsRouteGate(k))
+            return false;
         if (n.leg != s->leg)
             continue;
         bool const gate = k == PlanStepKind::Hold || k == PlanStepKind::WaitClear || k == PlanStepKind::WaitObject ||
@@ -39060,6 +39072,15 @@ inline bool MopUpPull(Run& r, const Facts& f, const PlanStep& s, const UnitFact&
     return true;
 }
 
+TB_RUN_FN std::uint32_t PatrolWaitCapMs(const PlanStep& s)
+{
+    std::uint32_t const limitMs = std::min(RowPatrolWaitMs(s), Tuning().patrolLapMaxWaitMs);
+    std::uint32_t const rowMs = StandPullRowTimeoutMs(&s);
+    return rowMs && rowMs < limitMs ? rowMs : limitMs;
+}
+
+inline bool LeaveFarPatroller(Run& r, const Facts& f, const PlanStep& s, const UnitFact& u, std::uint32_t waitedMs);
+
 inline bool WaitForPatroller(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order,
     std::string& timedOut)
 {
@@ -39089,9 +39110,7 @@ inline bool WaitForPatroller(Run& r, const Facts& f, const PlanStep& s, std::uin
             }
     if (!p)
         return false;
-    std::uint32_t const limitMs = std::min(RowPatrolWaitMs(s), Tuning().patrolLapMaxWaitMs);
-    std::uint32_t const rowMs = StandPullRowTimeoutMs(&s);
-    std::uint32_t const capMs = rowMs && rowMs < limitMs ? rowMs : limitMs;
+    std::uint32_t const capMs = PatrolWaitCapMs(s);
     std::string const what = std::to_string(p->entry) + " " + GuidArg(p->guid);
     if (r.patrolWaitMs >= capMs)
     {
@@ -39110,6 +39129,8 @@ inline bool WaitForPatroller(Run& r, const Facts& f, const PlanStep& s, std::uin
             owned = p;
         if (owned)
         {
+            if (Tuning().leaveFarPatroller && waits.size() == 1 && LeaveFarPatroller(r, f, s, *owned, capMs))
+                return true;
             if (Tuning().patrollerShotGate && StandPullNoWalk(s) && StandPullRowStand(r))
             {
                 MarkStandPullSpent(r);
@@ -42961,6 +42982,56 @@ inline std::string SpawnHoldExpiredNote(Run const& r, Facts const& f)
         std::to_string(kSpawnHoldMs / 1000) + " s (" + list + ")";
 }
 
+inline void RecordPullLeftAlive(Run& r, std::uint64_t guid, std::uint32_t entry, float distLead)
+{
+    Run::EventNote event;
+    event.name = "pull-skipped";
+    event.why = "entry=" + std::to_string(entry) + " step=" + std::to_string(r.step) +
+        " distance=" + Num(distLead) + " yd";
+    r.runEvents.push_back(event);
+    for (Run::PassedLeftAlive& p : r.passedLeftAlive)
+        if (p.guid == guid)
+        {
+            p.aliveMs = r.runMs;
+            return;
+        }
+    if (r.passedLeftAlive.size() < kMaxPassedLeftAlive)
+        r.passedLeftAlive.push_back(Run::PassedLeftAlive{guid, entry, r.step, r.runMs});
+}
+
+inline bool LeaveFarPatroller(Run& r, const Facts& f, const PlanStep& s, const UnitFact& u, std::uint32_t waitedMs)
+{
+    float const distance = ai::PlanDistance(s.x, s.y, s.z, u.x, u.y, u.z);
+    if (!u.entry || u.patrolWakeYd < 0.0f || distance <= u.patrolWakeYd + 20.0f || u.evading || u.fleeing ||
+        u.coreBoss || r.stragglerGuid || !r.plan || !PullMayBeDeferred(r, u.entry) || f.standPullOwnUnread)
+        return false;
+    for (const UnitFact& other : f.units)
+        if (other.guid != u.guid && other.hostile)
+            return false;
+    for (const UnitFact& other : f.packResidue)
+        if (other.guid != u.guid && ((other.hostile && other.spawnOwned) || PackResidueOpenUnit(r, f, other)))
+            return false;
+    for (const UnitFact& other : f.patrollers)
+        if (other.guid != u.guid && other.hostile && other.spawnOwned)
+            return false;
+    for (const PackSpawnFact& other : f.stepPackSpawns)
+        if (other.guid != u.guid && (!u.spawnId || other.spawnId != u.spawnId) &&
+            !other.poolInactive && (other.unread || (other.alive && other.hostile)))
+            return false;
+    for (const OwnUnitFact& other : f.stepFightUnits)
+        if (StepFightRecordHolds(r, f, other))
+            return false;
+    for (std::uint64_t formation : f.standPullOwnAlive)
+        if (formation != u.formation && !StandPullOwnLeftToLaterRow(f, formation))
+            return false;
+
+    RecordPullLeftAlive(r, u.guid, u.entry, u.distLead);
+    r.notCleared.insert(r.step);
+    NextStep(r, "pack not cleared: left patroller " + std::to_string(u.entry) + " " + GuidArg(u.guid) +
+        " alive " + Num(distance) + " yd from the pull after " + std::to_string(waitedMs / 1000) + " s");
+    return true;
+}
+
 // The end of a cleared pull row: the clear note's positive evidence, the fight-forward
 // mark and the next step. The stand-pull completion out of sight uses the same end
 // as the ordinary cleared pack.
@@ -43051,21 +43122,7 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
         if (laterOwned(a))
             continue;
         leftAlive += (leftAlive.empty() ? "" : ", ") + std::to_string(a.entry);
-        Run::EventNote event;
-        event.name = "pull-skipped";
-        event.why = "entry=" + std::to_string(a.entry) + " step=" + std::to_string(clearedStep) +
-            " distance=" + Num(a.distLead) + " yd";
-        r.runEvents.push_back(event);
-        bool listed = false;
-        for (Run::PassedLeftAlive& p : r.passedLeftAlive)
-            if (p.guid == a.guid)
-            {
-                p.aliveMs = r.runMs;
-                listed = true;
-                break;
-            }
-        if (!listed && r.passedLeftAlive.size() < kMaxPassedLeftAlive)
-            r.passedLeftAlive.push_back(Run::PassedLeftAlive{a.guid, a.entry, clearedStep, r.runMs});
+        RecordPullLeftAlive(r, a.guid, a.entry, a.distLead);
     }
     ArmPostClearTether(r, f, s);
     bool const armPostClear = r.postClearOn;

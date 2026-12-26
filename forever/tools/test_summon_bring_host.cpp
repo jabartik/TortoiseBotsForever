@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <string>
 
 static int g_checks = 0, g_fail = 0;
@@ -71,6 +72,7 @@ int main()
     Player bot(7, &session, "Bot");
     Player botAboard(8, &session, "BotAboard");
     Player botNoSpot(9, &session, "BotNoSpot");
+    Player botFallback(10, &session, "BotFallback");
 
     // A ready destination: the probe hands back its landing spot, the ghost is raised once, and the summon starts on
     // that exact spot.
@@ -130,21 +132,49 @@ int main()
         CHECK(out.spot.origin == nullptr);
     }
 
-    // A second refused destination (no walkable landing beside the summon point): same untouched ghost.
+    // With no room beside the player, the ghost is raised and brought to the player's own spot.
+    {
+        fake::players.clear();
+        fake::teleports.clear();
+        fake::players[player.guid.counter] = &player;
+        fake::players[botFallback.guid.counter] = &botFallback;
+        player.onTransport = false;
+        player.losOk = false;
+        player.groundFound = false;
+        botFallback.alive = false;
+        botFallback.corpsePresent = true;
+        std::uint64_t reviveWait = 0;
+
+        BringOutcome const out = BringDead(&player, &botFallback, 10000, reviveWait);
+        CHECK(!out.refused && out.started);
+        CHECK(out.code.empty() && out.text.empty());
+        CHECK(out.raised && botFallback.resurrections == 1 && botFallback.corpseBones == 1);
+        CHECK(!botFallback.corpsePresent && botFallback.alive);
+        CHECK(reviveWait == 10000);
+        CHECK(out.spot.origin == &player);
+        CHECK(fake::teleports.size() == 1);
+        if (fake::teleports.size() == 1)
+        {
+            FakeTeleport const& teleport = fake::teleports.back();
+            CHECK(teleport.bot == &botFallback && teleport.origin == &player);
+            CHECK(teleport.hasLanding && teleport.mapId == player.mapId);
+            CHECK(teleport.x == player.posX && teleport.y == player.posY && teleport.z == player.posZ);
+        }
+    }
+
+    // The player's own position is invalid, so the ghost stays untouched.
     {
         fake::players.clear();
         fake::teleports.clear();
         fake::players[player.guid.counter] = &player;
         fake::players[botNoSpot.guid.counter] = &botNoSpot;
-        player.onTransport = false;
-        player.losOk = false;
-        player.groundFound = false;
+        player.posZ = std::numeric_limits<float>::quiet_NaN();
         botNoSpot.alive = false;
         botNoSpot.corpsePresent = true;
         std::uint64_t reviveWait = 777;
 
         BringOutcome const out = BringDead(&player, &botNoSpot, 10000, reviveWait);
-        CHECK(out.refused);
+        CHECK(out.refused && !out.started);
         CHECK(out.code == "no-spot");
         CHECK(!out.code.empty() && !out.text.empty());
         CHECK(!out.raised && botNoSpot.resurrections == 0 && botNoSpot.corpseBones == 0);

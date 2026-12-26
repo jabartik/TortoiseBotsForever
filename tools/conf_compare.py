@@ -74,6 +74,12 @@ def show_value(name, value):
     return value if value else '""'
 
 
+def show_setting(name, value, detail=""):
+    if PRIVATE_KEY.search(name):
+        return f"{name} (value not shown)"
+    return f"{name}{detail} = {show_value(name, value)}"
+
+
 def print_list(heading, rows):
     print(heading)
     for row in rows or ["None."]:
@@ -84,14 +90,12 @@ def print_owner_report(mine, new, old, duplicates):
     mine = {key: setting for key, setting in mine.items() if setting.value is not None}
     old_defaults, changed, missing, removed, repeated = [], [], [], [], []
     for key, (name, value, line) in sorted(mine.items()):
-        shown_value = show_value(name, value)
-        shown = f"{name} = {shown_value}"
         if key in duplicates:
-            repeated.append(f"{name} uses line {line} = {shown_value}")
+            repeated.append(show_setting(name, value, f" uses line {line}"))
         if key not in new:
-            removed.append(shown)
+            removed.append(show_setting(name, value))
         elif not same_value(value, new[key].value):
-            row = shown
+            row = f"{name} = {show_value(name, value)}"
             if not PRIVATE_KEY.search(name):
                 row += f" (new default: {show_value(name, new[key].value)})"
             if old is not None and key in old and same_value(value, old[key].value):
@@ -102,7 +106,7 @@ def print_owner_report(mine, new, old, duplicates):
     for key, (name, value, _) in sorted(new.items()):
         previous = old.get(key) if old is not None else None
         if key not in mine and not same_value(value, previous.value if previous is not None else None):
-            missing.append(f"{name} = {show_value(name, value)}")
+            missing.append(show_setting(name, value))
 
     if old is not None:
         print_list("old default, probably never chosen by you", old_defaults)
@@ -154,9 +158,11 @@ def main(argv=None):
     new, _ = parse_config(new_text, legacy)
     old = parse_config(old_text, legacy)[0] if old_text is not None else None
     mine, duplicates = parse_config(mine_text, legacy) if mine_text is not None else (None, None)
-    for path, settings in ((args.new, new), (args.old, old), (args.mine, mine)):
-        if settings is not None and all(setting.value is None for setting in settings.values()):
-            print(f"no settings found in {path}", file=sys.stderr)
+    mine_has_settings = mine is not None and any(setting.value is not None for setting in mine.values())
+    for path, has_settings in ((args.new, bool(new)), (args.old, bool(old)), (args.mine, mine_has_settings)):
+        if path is not None and not has_settings:
+            print(f"no settings found in {path}. The file must be plain text (UTF-8).", file=sys.stderr)
+            return 2
     if args.markdown:
         print_markdown(old, new)
     else:

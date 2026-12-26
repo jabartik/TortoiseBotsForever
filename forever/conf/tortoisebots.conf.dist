@@ -2169,12 +2169,12 @@ TortoiseBots.Run.ChaseSlotFloor = 0
 #    TortoiseBots.Run.OwnStepsShutDoors
 #        Description: In a bot-led dungeon run, a fixed list of a bot's own steps (set behind, side steps, flee, blink back,
 #                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk,
-#                     hunter step out, freezing trap step, Sap approach)
+#                     hunter step out, freezing trap step, Sap approach, straight follow rescue, walk to the
+#                     stand edge, escape after revival, and walk to raise a party member)
 #                     is refused when its route hits the collision model of a shut DOOR at both heights of door-seen
-#                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch. Every run
-#                     order and every way back to the party is free, but not through a shut door while the
-#                     member waits for it: with FollowShutDoorWaitSec above 0 the run's own walk back (the
-#                     fight tether, the stand-pull leash) is held for as long as that wait runs. A refused destination and
+#                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch.
+#                     In five-man runs with FollowShutDoorWaitSec above 0, the fight tether and stand-pull walk back
+#                     are held until the door opens or the wait runs out. A refused destination and
 #                     action is not asked again for 2 s. Runs led by bots only. Raid maps also require
 #                     OwnStepsShutDoorsRaid.
 #                     A refusal ends: after FollowShutDoorWaitSec (30 s when that is 0), counted per member
@@ -2182,6 +2182,10 @@ TortoiseBots.Run.ChaseSlotFloor = 0
 #                     is seen open. A clock the member has not asked about for 6 s (and is not waiting
 #                     on) starts anew; a door already free for him lapses only when he then asks from more
 #                     than 10 yd away.
+#                     With a positive FollowShutDoorWaitSec, bots check their own return to a reached stay place in
+#                     bot-led dungeons and opted-in raids. They can wait until a door opens or the timer runs out.
+#                     Five-man members can also take the lead bot's route around the door. Run orders can move right
+#                     away and cancel a pending detour. 0 disables the OwnStepsShutDoors checks.
 #        Default:     1
 #
 
@@ -2270,6 +2274,18 @@ TortoiseBots.Run.PatrolGateDirection = 1
 #
 
 TortoiseBots.Run.PatrolGateEndPull = 1
+
+#
+#    TortoiseBots.Run.LeaveFarPatroller
+#        Description: When a pull's patrol wait ends, continue if its only remaining enemy is a walking patrol more
+#                     than 20 yd beyond its waking range from the pull point. The run marks the pull not cleared and
+#                     logs which enemy is still alive. Later pulls and rests treat it as a possible visitor.
+#                     Bosses and enemies needed by boss fights, keys, objects or doors still hold the run.
+#                     Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.LeaveFarPatroller = 0
 
 #
 #    TortoiseBots.Run.RepullSharedSpawns

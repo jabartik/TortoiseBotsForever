@@ -72,6 +72,7 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 | `end` | once, last | `reason`, `counters`. |
 
 **Bot sample** (in `frame.bots`): always `g`, `al` (alive), `cb` (in combat), `st` (engine state: `c` combat, `n` non-combat, `d` dead, `r` reaction), `hp`, `mhp`, `pw`, `mpw`, `pt` (power type: 0 mana, 1 rage, 2 focus, 3 energy), `x`, `y`, `z`, `mv` (movement generator active). When set: `tg` (target), `fa` (facing in degrees), `cs` (spell being cast), `fr` (harmful ground aura spell id), `act` (last executed action), `strat` (strategies, only when they changed).
+Released ghosts also have `ghost: true` and `ghost_speed` (run speed in yards per second).
 
 **Hostile sample** (in `frame.mobs`): `g`, `hp` (% of max), `x`, `y`, `z`, `cb`, and when set `tg`, `cs`, `ev` (evading), `cc` (controlled), `thr` (top three threat entries). Hostiles are what the bots fight, target or are attacked by (at most 24 per frame).
 
@@ -142,6 +143,39 @@ Ten oracles, all pure functions of the trace (no server needed):
 | `rest_failure` | eat/drink/rest fails `rest_fail_count` (5) times within `rest_fail_window_ms` (30 s), or a bot below `rest_low_mana_pct` (30) % mana stops recovering for `rest_stall_ms` (20 s). |
 
 Thresholds can be overridden with `--set key=value`.
+
+## Dungeon run verdict
+
+```bash
+python3 tools/run_verdict.py events.txt --status status.txt --trace run.jsonl.gz
+```
+
+Save the event reads for one run in a single file with the final `.tb run status` line there or in `--status`.
+The reader accepts both event print forms, decodes reasons, and joins overlapping reads by sequence number.
+An unreadable event leaves a gap unless another read supplies its sequence. Status needs a final state, `ev=`, and elapsed time matching the end event.
+Use `--plan NAME` to supply the shipped plan name when it is missing from the status and start event.
+Repeat `--trace` for plain or gzip JSONL from the same party trace. Align trace time zero with the run start.
+Rule 5 is `NOT SEEN` without a valid map in the trace header or if the map differs from the plan's map.
+It is also `NOT SEEN` if the trace extends beyond the run by more than the larger of five seconds or ten percent.
+
+1. The file must describe one run that starts at step 0 and finishes with `done`. Stopping before an `until` step fails.
+2. A wipe, a pause, or two tank deaths at the same step fails. The line shows total tank deaths and the number of `lead-dead` notices.
+3. Bring, wipe return, shut door crossing, move skip, rescue teleport, unstuck placement, ride placement,
+   catch-up, floor rescue, self-recovery, and help all fail. A portal bring needs a crossing on that plan step.
+   A revive teleport fails when it moves the bot, including when the run teleports a dead bot before raising it.
+   A combat drop fails unless its reason says `cannot be attacked`, in which case the unit is listed.
+   Dropping combat with far enemies for a wipe return fails.
+   Status skips fail. An unclassified event makes this rule `NOT SEEN` and is named.
+4. Each required boss row needs a death in the final status. A waived boss fails unless its plan row allows the waiver. Allowed exceptions are listed by entry. A plan without boss rows gives `NOT SEEN`.
+5. Bot positions over 12 yd apart flat or over 6 yd up within 1.5 seconds count as jumps, including for dead bots.
+   A move between released-ghost samples is exempt when movement is active and the distance fits the recorded speed.
+   Plan rides, lifts, marked hops and portal crossings explain jumps.
+
+Each rule shows up to three places with elapsed time, the zero-based step and a reason.
+Missing evidence shows as `NOT SEEN` on the affected rule, and known failures still count. The last line always shows total party deaths.
+The last line is `RUN-VERDICT PASS|FAIL|INCOMPLETE plan= steps= deaths= secs=` with unknown values shown as `-`.
+The exits are 0 for five passing rules, 1 for a failure and 3 for incomplete evidence.
+Use `--json` for the same result as a JSON object. The tool reads files and writes its report to standard output.
 
 ## Cost and limits
 
