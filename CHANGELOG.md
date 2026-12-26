@@ -163,6 +163,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A follower beside the leader keeps waiting if its formation spot is across a shut door. A stalled detour can still time out.
 - A closed door no longer completes the conversation that opens it, even if a later step waits for it to close.
 - Raid bots check for shut doors when choosing where to escape a hazard.
+- Bots keep walking out of hazards while waiting for a raise and check swim routes half a yard above their feet.
 - The dungeon teleport service clears completed orders when pending trips no longer need them.
 - The addon shows the current free bag slot count when it refreshes a bot's status.
 

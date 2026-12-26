@@ -5,8 +5,11 @@ The rule is tools/test_avoid_aoe_policy.cpp's (AoeKeptJudge); these pin the glue
 
 Run: python3 -m unittest tools/test_avoid_aoe_keep_landing_wiring.py
 """
-import unittest
+import os
 from pathlib import Path
+import subprocess
+import tempfile
+import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
 MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
@@ -17,7 +20,118 @@ def body(signature):
     return MOVE[start:MOVE.index("\n}\n", start)]
 
 
+FIXTURE = r"""
+#include "ai/playerbot/AvoidAoePolicy.h"
+#include <cassert>
+
+using namespace ai;
+using uint32 = std::uint32_t;
+struct Event {};
+struct ObjectGuid { bool IsEmpty() const { return true; } };
+struct WorldPosition { float getX() const { return 0; } float getY() const { return 0; } };
+namespace G3D { using Vector3 = AoePoint; }
+namespace ai { enum class StandLeashSource { Hazard }; }
+struct LeashSourceScope { LeashSourceScope(class AvoidAoeAction&, StandLeashSource) {} };
+struct Spline
+{
+    uint32 id = 1;
+    G3D::Vector3 destination{4, 0, 0};
+    uint32 GetId() const { return id; }
+    bool Initialized() const { return true; }
+    bool Finalized() const { return false; }
+    G3D::Vector3 FinalDestination() const { return destination; }
+    uint32 Duration() const { return 300; }
+};
+struct Bot
+{
+    Spline* movespline;
+    float x = 0;
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return 0; }
+    float GetPositionZ() const { return 0; }
+};
+namespace TortoiseBots::aoe { bool KeepLandingOn(Bot*) { return false; } }
+struct Brain
+{
+    bool PartyReclaimHeld() const { return true; }
+    void NoteReactionHazardOrder(float, float) {}
+};
+namespace ai { bool LedgeHoldStepOutArmed(Brain*, Bot*) { return false; } }
+struct WorldTimer { static inline uint32 now = 100; static uint32 getMSTime() { return now; } };
+struct Config { bool reactionMetrics = false; uint32 reactDelay = 100; } sPlayerbotAIConfig;
+enum class AoeStepOutcome { None, LedgeHeld };
+struct AvoidAoeAction
+{
+    Brain* ai;
+    Bot* bot;
+    AoeKeptStep keptStep;
+    ObjectGuid keepoutSource;
+    int* keepoutRow = nullptr;
+    uint32 keepoutNoLandingUntilMs = 0;
+    bool hazardIsMine = false, ledgeStepExempt = false, stepFromCloud = true;
+    AoeStayClock ledgeStay;
+    uint32 launchId = 0;
+    bool OwnsHazardWalk() const;
+    bool Execute(Event&);
+    bool AvoidAuraWithDynamicObj(float&, WorldPosition&) { return true; }
+    bool AvoidDamagingTrap(float&, WorldPosition&) { return false; }
+    bool AvoidTriggerNpc(float&, WorldPosition&) { return false; }
+    void RecallPetFromHazard(float, WorldPosition const&) {}
+    void SetDuration(uint32) {}
+    void LogMineStep(AoeStepOutcome, bool) {}
+    void LogLedgeStay() {}
+    uint32 CreatureAuraNoLandingUntilMs(int, uint32) { return 0; }
+    bool StrafeToSafety(WorldPosition const&, float, AoeStepOutcome*)
+    {
+        if (launchId)
+        {
+            bot->movespline->id = launchId;
+            keptStep.way = {{0, 0, 0}, {4, 0, 0}};
+        }
+        return true;
+    }
+};
+"""
+
+REPLAY = r"""
+int main()
+{
+    Spline spline;
+    Bot bot{&spline};
+    Brain brain;
+    Event event;
+    AvoidAoeAction action{&brain, &bot};
+
+    action.launchId = 2;
+    assert(action.Execute(event) && action.OwnsHazardWalk());
+
+    action.launchId = 0;
+    bot.x = 1;
+    WorldTimer::now += 100;
+    assert(action.Execute(event) && action.OwnsHazardWalk());
+    assert(action.keptStep.landing.x == spline.destination.x && action.keptStep.last.x == bot.x);
+    assert(action.keptStep.movedMs == WorldTimer::now && action.keptStep.way.size() == 2);
+
+    spline.id = 3;
+    assert(action.Execute(event) && !action.OwnsHazardWalk());
+}
+"""
+
+
 class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
+    def test_reclaim_hold_keeps_only_the_hazard_walk(self):
+        owns = body("bool AvoidAoeAction::OwnsHazardWalk() const") + "\n}\n"
+        execute = body("bool AvoidAoeAction::Execute(Event& event)") + "\n}\n"
+        with tempfile.TemporaryDirectory() as folder:
+            fixture = Path(folder) / "replay.cpp"
+            executable = fixture.with_suffix("")
+            fixture.write_text(FIXTURE + owns + execute + REPLAY)
+            subprocess.run(
+                [os.environ.get("CXX", "c++"), "-std=c++17", "-I", str(ROOT), str(fixture), "-o", str(executable)],
+                check=True,
+            )
+            subprocess.run([str(executable)], check=True)
+
     def test_no_config_line_is_on_in_a_five_man_run_only(self):
         config = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
         self.assertIn('avoidAoeKeepLanding = config.GetBoolDefault("AiPlayerbot.AvoidAoeKeepLanding", false);', config)
