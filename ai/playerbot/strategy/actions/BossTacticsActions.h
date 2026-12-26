@@ -402,6 +402,7 @@ namespace ai
 
     bool CharmedAllyBlocksSpell(PlayerbotAI* ai, uint32 spellId, Unit* target);
     bool CharmedAllyBlocksAreaSpell(PlayerbotAI* ai, uint32 spellId, float x, float y, float z);
+    bool PlayerLedCharmBlocksRunningSpell(PlayerbotAI* ai, Spell* spell, bool weaponAttack);
     // The player-tank guide's hold (SliceCharmYield.cpp): the current target is not the player's yet; and the stop of what
     // already runs against an enemy that is not.
     bool GuideHoldsTarget(PlayerbotAI* ai);

@@ -887,6 +887,7 @@ public:
     // five-man dungeon (or outdoors for the rules marked so), not a raid, battleground or live run.
     TortoiseBots::partyraise::RaiseScope PlayerPartyRaiseScope() const;
     bool InPlayerLedDungeon() const;
+    bool PlayerLedCharmProtection() const;
     bool InPlayerLedOutdoors() const;
     // R1: raise a dead party member far from the fight.
     bool PartyRaiseCanRaise() const;
