@@ -14,6 +14,29 @@ void Require(bool condition, char const* message)
         throw std::runtime_error(message);
 }
 
+void WriteMap(fs::path const& directory, std::string const& map, int maxPolys, bool hasHeader,
+    std::uint32_t version = MMAP_VERSION, bool cut = false)
+{
+    dtNavMeshParams params{};
+    params.tileWidth = params.tileHeight = 64;
+    params.maxTiles = 4;
+    params.maxPolys = maxPolys;
+    std::ofstream mapFile(directory / (map + ".mmap"), std::ios::binary);
+    if (hasHeader)
+    {
+        std::uint32_t const magic = MMAP_MAGIC;
+        mapFile.write(reinterpret_cast<char const*>(&magic), sizeof(magic));
+        mapFile.write(reinterpret_cast<char const*>(&version), sizeof(version));
+    }
+    mapFile.write(reinterpret_cast<char const*>(&params), sizeof(params));
+    if (hasHeader && !cut)
+    {
+        std::uint32_t const connections = 0;
+        mapFile.write(reinterpret_cast<char const*>(&connections), sizeof(connections));
+    }
+    Require(bool(mapFile), "could not write test map");
+}
+
 void WriteMesh(fs::path const& directory, std::string const& map, bool bridge)
 {
     unsigned short const vertices[] = {
@@ -51,13 +74,7 @@ void WriteMesh(fs::path const& directory, std::string const& map, bool bridge)
     int size = 0;
     Require(dtCreateNavMeshData(&tile, &data, &size), "could not build test tile");
 
-    dtNavMeshParams params{};
-    params.tileWidth = params.tileHeight = 64;
-    params.maxTiles = 4;
-    params.maxPolys = 16;
-    std::ofstream mapFile(directory / (map + ".mmap"), std::ios::binary);
-    mapFile.write(reinterpret_cast<char const*>(&params), sizeof(params));
-    Require(bool(mapFile), "could not write test map");
+    WriteMap(directory, map, 16, bridge);
     MmapTileHeader header{};
     header.mmapMagic = MMAP_MAGIC;
     header.dtVersion = DT_NAVMESH_VERSION;
@@ -68,6 +85,29 @@ void WriteMesh(fs::path const& directory, std::string const& map, bool bridge)
     tileFile.write(reinterpret_cast<char const*>(data), size);
     dtFree(data);
     Require(bool(tileFile), "could not write test tile");
+}
+
+void TestMapHeaders(fs::path const& directory)
+{
+    auto check = [&](int maxPolys, bool hasHeader, std::uint32_t version, bool cut, int expected)
+    {
+        WriteMap(directory, "0004", maxPolys, hasHeader, version, cut);
+        std::istringstream hops("4 test 0:1 0:2 5 5 0 5 35 0\n");
+        std::ostringstream output, errors;
+        Require(CheckHops(directory, hops, output, errors, true) == expected, "unexpected map header result");
+        return errors.str();
+    };
+    for (int maxPolys : {0, -1})
+    {
+        check(maxPolys, false, MMAP_VERSION, false, 2);
+        check(maxPolys, true, MMAP_VERSION, false, sizeof(dtPolyRef) == 8 ? 0 : 2);
+    }
+    std::string const wrong = check(16, true, MMAP_VERSION + 1, false, 2);
+    Require(wrong.find("version " + std::to_string(MMAP_VERSION + 1)) != std::string::npos &&
+        wrong.find("expected " + std::to_string(MMAP_VERSION)) != std::string::npos,
+        "wrong header version must report both versions");
+    std::string const cut = check(16, true, MMAP_VERSION, true, 2);
+    Require(cut.find("cannot read walking map file") != std::string::npos, "cut header must report a read error");
 }
 
 void TestHops(fs::path const& directory)
@@ -137,6 +177,7 @@ int main()
     {
         TestHops(name);
         TestWays(name);
+        TestMapHeaders(name);
         std::cout << "Plan mesh hole checks passed\n";
     }
     catch (std::exception const& error)

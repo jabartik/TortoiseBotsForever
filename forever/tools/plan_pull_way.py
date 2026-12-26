@@ -15,7 +15,7 @@ from test_plan_rows_forever import shipped
 
 AGGRO_YD = S.DEFAULTS['aggro_yd'] + 2
 FLOOR_YD = 6
-COLUMNS = ('plan', 'leg', 'seq', 'step', 'kind', 'severity', 'status', 'members', 'distance_yd',
+COLUMNS = ('plan', 'leg', 'seq', 'step', 'kind', 'severity', 'status', 'members', 'distance_yd', 'near',
            'point', 'later_row', 'way_yd', 'straight_yd')
 
 
@@ -133,10 +133,12 @@ def pull_findings(plan, steps, units, spawns, formations, faction, hops, ways):
 
         severity = 'hit' if len(passed) >= 2 or length > 1.5 * straight else 'warn'
         for living, (distance, point) in passed:
-            later = sorted({kill_step[g][0] for g in living if g in kill_step and kill_step[g][0] > key})
-            yield dict(base, severity=severity, distance_yd=distance, point=','.join(f'{v:.2f}' for v in point),
+            kills = {kill_step[g][0] for g in living if g in kill_step}
+            later = ','.join(map(row_id, sorted(kills - {key})))
+            near = 'close' if distance < 12 else 'middle' if distance < 15 else 'far'
+            yield dict(base, severity=severity, distance_yd=distance, near=near, point=','.join(f'{v:.2f}' for v in point),
                        members=','.join(f'{hostiles[g]["entry"]}:{g}' for g in living),
-                       later_row=','.join(map(row_id, later)) or 'none')
+                       later_row=later or ('this row' if key in kills else 'none'))
 
 
 def main(argv=None):
@@ -147,6 +149,7 @@ def main(argv=None):
     parser.add_argument('--mmaps', type=Path, required=True, help='directory containing the walking map files')
     parser.add_argument('--checker', default='./plan_mesh_holes', help='path to the built checker')
     parser.add_argument('--tsv-out', type=Path, help='write the findings to this file instead of stdout')
+    parser.add_argument('--max-yd', type=float, help='omit groups farther than this many yards from the way')
     parser.add_argument('--faction', choices=('horde', 'alliance'), default=S.DEFAULTS['faction'])
     args = parser.parse_args(argv)
 
@@ -162,10 +165,13 @@ def main(argv=None):
             hops = list(pull_hops(steps, args.faction))
             ways = read_ways(args.checker, args.mmaps, map_id, plan, hops)
             findings.extend(pull_findings(plan, steps, units, *maps[map_id], args.faction, hops, ways))
+        findings.sort(key=lambda row: (row['plan'], row.get('near') != 'close'))
         with (args.tsv_out.open('w', encoding='utf-8', newline='') if args.tsv_out else nullcontext(sys.stdout)) as out:
             writer = csv.DictWriter(out, COLUMNS, delimiter='\t', lineterminator='\n')
             writer.writeheader()
             for row in findings:
+                if args.max_yd is not None and 'distance_yd' in row and row['distance_yd'] > args.max_yd:
+                    continue
                 writer.writerow({k: f'{v:.2f}' if isinstance(v, float) else v for k, v in row.items()})
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError, SystemExit) as error:
         parser.error(str(error))
