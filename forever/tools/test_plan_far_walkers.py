@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plan_far_walkers as F
+import plan_doors as D
 import plan_scout as S
 from plan_doors import CoreScripts
 from test_plan_scout import spawn, step, unit
@@ -130,16 +131,34 @@ class FarWalkers(unittest.TestCase):
                 patch.object(F, 'load_leg_needs', return_value=[]), \
                 patch.object(F, 'read_spawns_tsv', return_value=self.spawns), \
                 patch.object(F, 'read_paths_tsv', return_value=self.paths), \
-                patch.object(F, 'read_formations_tsv', return_value=[]), contextlib.redirect_stdout(summary):
+                patch.object(F, 'read_formations_tsv', return_value=[]), \
+                patch.object(F, 'load_spawns_mysql', return_value=(self.spawns, self.paths, [])), \
+                patch.object(F, 'load_loot_mysql', return_value={}), \
+                patch.object(D, '_mysql_query') as query, contextlib.redirect_stdout(summary):
             F.main(['--plan', 'fixture'])
             F.main(['--plan', 'fixture', '--core', str(self.core)])
             self.spawns[0]['entry'] = self.rows[(0, 0)]['entry'] = 702
             self.rows[(0, 0)]['entries'] = ''
             F.main(['--plan', 'fixture', '--core', str(self.core)])
-        unknown, scripted, safe = [line for line in summary.getvalue().splitlines() if line.startswith('# ')]
-        self.assertTrue(unknown.endswith('not proven: script 0, unknown 2; entries 700, 702'), unknown)
-        self.assertTrue(scripted.endswith('not proven: script 1, unknown 0; entries 700'), scripted)
-        self.assertTrue(safe.endswith('safe to switch on'), safe)
+            query.side_effect = SystemExit('query failed')
+            F.main(['--plan', 'fixture', '--core', str(self.core), '--mysql', 'fixture'])
+            query.side_effect = None
+            query.return_value = [('creature', '702', '', 'fixture_creature')]
+            F.main(['--plan', 'fixture', '--core', str(self.core), '--mysql', 'fixture'])
+            self.rows[(0, 0)]['flags'] = F.NO_DEFER
+            F.main(['--plan', 'fixture'])
+        unknown, scripted, free, failed, bound, kept = [
+            line.split('\t', 2)[-1] for line in summary.getvalue().splitlines() if line.startswith('# ')]
+        read = '(read: rows, spawns, paths; not read: '
+        no_mysql = read + 'script bindings, smart_scripts)'
+        self.assertEqual(unknown, 'not proven: script 0, unknown 2, free 0; entries 700, 702 '
+                         + read + 'core sources, script bindings, smart_scripts)')
+        self.assertEqual(scripted, 'not proven: script 1, unknown 0, free 1; entries 700, 702 ' + no_mysql)
+        self.assertEqual(free, 'not proven: script 0, unknown 0, free 2; entries 702 ' + no_mysql)
+        self.assertEqual(failed, free)
+        self.assertEqual(bound, 'not proven: script 2, unknown 0, free 0; entries 702 ' + read + 'smart_scripts)')
+        self.assertEqual(kept, 'no walker found that would be left '
+                         + read + 'core sources, script bindings, smart_scripts)')
 
 
 if __name__ == '__main__':

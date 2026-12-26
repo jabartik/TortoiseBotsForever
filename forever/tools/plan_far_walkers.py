@@ -230,7 +230,15 @@ def main(argv=None):
     if args.core and not (args.core / 'src/server/scripts').is_dir():
         parser.error('--core must point to a tree containing src/server/scripts')
     names = sorted(shipped()) if args.all else [args.plan]
-    core = CoreScripts(args.core, load_script_entries_mysql(args.mysql) if args.mysql else {}) if args.core else None
+    script_entries = load_script_entries_mysql(args.mysql) if args.core and args.mysql else {}
+    core = CoreScripts(args.core, script_entries) if args.core else None
+    not_read = []
+    if core is None:
+        not_read.append('core sources')
+    if not script_entries:
+        not_read.append('script bindings')
+    not_read.append('smart_scripts')
+    coverage = f"(read: rows, spawns, paths; not read: {', '.join(not_read)})"
     bosses, kill_first = load_shipped_metadata(ROOT / 'forever/sql/world')
     maps = {}
     print('\t'.join(COLUMNS))
@@ -248,12 +256,13 @@ def main(argv=None):
         for row in findings:
             print('\t'.join(f'{row[col]:.1f}' if col == 'far_yd' else str(row[col]) for col in COLUMNS))
         counts = Counter(row['verdict'] for row in findings)
-        unresolved = {row['entry'] for row in findings if row['verdict'] in ('script', 'unknown')}
-        result = 'safe to switch on'
-        if unresolved:
-            entries = ', '.join(map(str, sorted(unresolved)))
-            result = f"not proven: script {counts['script']}, unknown {counts['unknown']}; entries {entries}"
-        print(f'# {plan}\t{len(findings)} walkers\t{result}')
+        candidates = {row['entry'] for row in findings if row['verdict'] != 'kept'}
+        result = 'no walker found that would be left'
+        if candidates:
+            entries = ', '.join(map(str, sorted(candidates)))
+            counts_text = f"script {counts['script']}, unknown {counts['unknown']}, free {counts['free']}"
+            result = f'not proven: {counts_text}; entries {entries}'
+        print(f'# {plan}\t{len(findings)} walkers\t{result} {coverage}')
     return 0
 
 
