@@ -47,13 +47,15 @@ class PlayerLedVerdict(unittest.TestCase):
                 stream.write(json.dumps(row) + '\n')
         return str(path)
 
-    def trace(self, start, end, kills, gap=(), zipped=False, sightings=None, lost_event=False, actions=()):
+    def trace(self, start, end, kills, gap=(), zipped=False, sightings=None, lost_event=False, actions=(),
+              classes=(None, None), server_alive=None):
         def record(kind, t, **fields):
             return dict(v=1, k=kind, run=f'r{start}', src='server', t=(t - start) * 1000, **fields)
 
         rows = [record('header', start, schema='bt-trace', start_unix=EPOCH + start, map=189, interval_ms=500)]
-        for guid, name, role in [('server-a', TANK, 'tank'), ('server-b', HEAL, 'heal')]:
-            rows.append(record('party', start, g=guid, name=name, role=role))
+        party = [('server-a', TANK, 'tank'), ('server-b', HEAL, 'heal')]
+        for (guid, name, role), cls in zip(party, classes):
+            rows.append(record('party', start, g=guid, name=name, role=role, **({'class': cls} if cls else {})))
         for half in range(start * 2, end * 2):
             t = half / 2
             if t in gap:
@@ -64,14 +66,22 @@ class PlayerLedVerdict(unittest.TestCase):
             for at, guid, action, outcome in actions:
                 if at == t:
                     rows.append(record('action', t, g=guid, name=action, res=outcome))
-            rows.append(record('frame', t, bots=[], mobs=(sightings or {}).get(t, [])))
+            bots = [dict(g=guid, al=True) for guid, _, _ in party]
+            if server_alive:
+                alive = server_alive(t)
+                if alive is None:
+                    del bots[0]['al']
+                else:
+                    bots[0]['al'] = alive
+            rows.append(record('frame', t, bots=bots, mobs=(sightings or {}).get(t, [])))
         rows.append(record('end', end, reason='stop', counters=dict(dropped=0, truncated=False,
                                                                    records=len(rows) + lost_event)))
         return self.write(f'trace-{start}.jsonl' + ('.gz' if zipped else ''), rows)
 
     def recording(self, end=100, tank_delay=2, missing_boss=False, wipe=False, left=False, deaths=(),
                   gap=(), split=False, openers=False, extra_events=(), window=False, json_output=True,
-                  lost_event=False, sample=None, missed=(), actions=(), client_gap=(), max_gap=None, combat_cut=None):
+                  lost_event=False, sample=None, missed=(), actions=(), client_gap=(), max_gap=None, combat_cut=None,
+                  classes=(None, None), server_alive=None, chat=(), trace_rows=None, client_cut=False):
         kills = [(10, BOSSES[0], 'server-enemy'), (81, BOSSES[1], 'server-boss')]
         if missing_boss:
             kills.pop()
@@ -79,8 +89,11 @@ class PlayerLedVerdict(unittest.TestCase):
         if split:
             traces = [self.trace(0, 30, kills), self.trace(30, end, kills, zipped=True)]
         else:
-            traces = [self.trace(0, end, kills, gap, sightings=sightings, lost_event=lost_event, actions=actions)]
-        client = []
+            traces = [self.trace(0, end, kills, gap, sightings=sightings, lost_event=lost_event, actions=actions,
+                                 classes=classes, server_alive=server_alive)]
+            if trace_rows:
+                traces = [self.write('trace-edited.jsonl', trace_rows(list(verdict.rows(traces[0]))))]
+        client = list(chat)
         for t in range(end + 1):
             if t in client_gap:
                 continue
@@ -103,6 +116,9 @@ class PlayerLedVerdict(unittest.TestCase):
             event['seq'] = seq
         args = ['--trace', *traces, '--client', self.write('client.jsonl', client),
                 '--events', self.write('events.jsonl', events), '--plan', 'scarlet_graveyard']
+        if client_cut:
+            with (self.directory / 'client.jsonl').open('a', encoding='utf-8') as stream:
+                stream.write('{"t":')
         if window:
             args += ['--from', '23:59:32', '--to', '00:01:08']
         if openers:
@@ -390,6 +406,141 @@ class PlayerLedVerdict(unittest.TestCase):
         self.assertEqual(report['rules'][2]['count'], 11)
         self.assertEqual(report['rules'][2]['median'], 2.0)
         self.assertEqual(report['rules'][2]['never'], 0)
+
+    def test_cut_client_line_after_window_does_not_affect_verdict(self):
+        self.check(self.recording(client_cut=True), 3, 4, 'NOT SEEN')
+        self.check(self.recording(window=True, client_cut=True), 0, 4, 'PASS')
+
+    def test_server_silences_reset_left_and_report_each_long_gap(self):
+        def sample(t, row):
+            row['bots'][HEAL]['x'] = 45 if 20 <= t < 55 else 0
+
+        gap = {t / 2 for t in (*range(61, 116), *range(121, 134), *range(141, 146), *range(181, 192))}
+        options = dict(gap=gap, sample=sample)
+        report = self.check(self.recording(**options), 3, 4, 'NOT SEEN')
+        self.assertEqual(report['rules'][3]['left'], 0)
+        self.assertEqual([silence['seconds'] for silence in report['server_silences']], [28, 7])
+        self.assertEqual(report['short_server_silences'], dict(count=2, seconds=9))
+        result = self.recording(**options, json_output=False)
+        silence = [line for line in result.stdout.splitlines() if 'server silent for' in line]
+        self.assertEqual(silence, [
+            f"{(START + timedelta(seconds=at)).isoformat(timespec='milliseconds')} server silent for {duration} s"
+            for at, duration in ((30, 28), (60, 7))
+        ])
+        self.assertIn('2 short server silences, 9 s total', result.stdout)
+
+    def test_real_left_failure_survives_beside_server_silence(self):
+        for first, last, failure in ((5, 30, 26), (58, 83, 79)):
+            with self.subTest(first=first):
+                def sample(t, row):
+                    row['bots'][HEAL]['x'] = 45 if first <= t <= last else 0
+
+                gap = {t / 2 for t in range(61, 116)}
+                report = self.check(self.recording(gap=gap, sample=sample), 1, 4)
+                left = report['rules'][3]
+                self.assertEqual(left['left'], 1)
+                self.assertTrue(any(place['time'] == (START + timedelta(seconds=failure)).isoformat(timespec='milliseconds')
+                                    and 'over 40 yd' in place['reason'] for place in left['places']))
+
+        def sample(t, row):
+            row['bots'][HEAL]['x'] = 45 if 20 <= t < 55 else 0
+
+        for keep in ('frame', 'action'):
+            with self.subTest(keep=keep):
+                def trace_rows(rows):
+                    for row in rows:
+                        if row['k'] != 'frame' or not 30_000 < row['t'] < 58_000:
+                            yield row
+                        elif keep == 'frame':
+                            yield dict(row, bots=row['bots'][:1])
+                        else:
+                            yield dict(k='action', t=row['t'], g='server-a', name='check values', res='FAILED')
+
+                report = self.check(self.recording(sample=sample, trace_rows=trace_rows), 1, 4)
+                self.assertEqual(report['rules'][3]['left'], 1)
+
+    def test_missing_bot_position_resets_only_that_bot(self):
+        for other_far in (False, True):
+            with self.subTest(other_far=other_far):
+                def sample(t, row):
+                    row['bots'][TANK]['x'] = 45 if other_far and t >= 70 else 0
+                    healer = row['bots'][HEAL]
+                    healer['x'] = 45 if t >= 70 else 0
+                    if t == 85:
+                        healer['x'] = None
+                    if t == 86:
+                        del healer['z']
+                    if t == 87:
+                        row['bots'][HEAL] = None
+
+                report = self.check(self.recording(sample=sample), 1 if other_far else 3, 4,
+                                    'FAIL' if other_far else 'NOT SEEN')
+                self.assertEqual(report['rules'][3]['left'], int(other_far))
+                self.assertEqual(report['rules'][3]['idle'], int(other_far))
+
+    def test_client_chat_rows_are_skipped(self):
+        chat = [dict(t=EPOCH, chat='sample text'), dict(chat='sample text')]
+        for samples in (True, False):
+            with self.subTest(samples=samples):
+                options = dict(chat=chat, client_gap=() if samples else range(101))
+                report = self.check(self.recording(**options), 0 if samples else 3, 4, 'PASS' if samples else 'NOT SEEN')
+                self.assertEqual(report['rules'][0]['status'], 'PASS' if samples else 'NOT SEEN')
+                self.assertEqual(report['rules'][4]['status'], 'NOT NEEDED' if samples else 'NOT SEEN')
+                self.assertIn('skipped 2 non-sample client rows', self.recording(**options, json_output=False).stdout)
+
+    def test_tank_death_in_either_recording_prevents_idle(self):
+        for source in ('trace', 'combat', 'client'):
+            with self.subTest(source=source):
+                def sample(t, row):
+                    row['me']['c'] = t >= 80
+                    row['bots'][HEAL]['x'] = (t % 2) * 5
+                    if source == 'client':
+                        row['bots'][TANK]['dead'] = t >= 85
+
+                events = [combat(85, 'unit_died', target_guid=f'client-{TANK}')] if source == 'combat' else []
+                alive = {'trace': lambda t: t < 85, 'combat': lambda t: None}.get(source)
+                report = self.check(self.recording(end=110, sample=sample, extra_events=events, server_alive=alive),
+                                    0, 4, 'PASS')
+                self.assertEqual(report['rules'][3]['idle'], 0)
+
+        def sample(t, row):
+            row['me']['c'] = t >= 80
+            row['bots'][HEAL]['x'] = (t % 2) * 5
+
+        report = self.check(self.recording(end=110, sample=sample, server_alive=lambda t: not 80 <= t < 87), 1, 4)
+        self.assertEqual(report['rules'][3]['idle'], 1)
+        self.assertEqual(report['rules'][3]['places'][0]['time'],
+                         (START + timedelta(seconds=108)).isoformat(timespec='milliseconds'))
+
+    def test_unconfirmed_combat_death_does_not_hide_left_behind_bot(self):
+        def sample(t, row):
+            if t >= 50:
+                row['bots'][HEAL]['x'] = 45
+
+        events = [combat(20, 'unit_died', target=HEAL, target_guid=f'client-{HEAL}')]
+        report = self.check(self.recording(sample=sample, extra_events=events), 1, 4)
+        self.assertEqual(report['rules'][3]['left'], 1)
+
+    def test_raise_is_not_needed_if_no_bot_class_can_raise(self):
+        for cls in ('mage', 'priest', 'paladin', 'shaman', 'druid', None):
+            with self.subTest(cls=cls):
+                def sample(t, row):
+                    row['me']['released'] = False
+
+                no_raiser = cls == 'mage'
+                report = self.check(self.recording(end=380, deaths=range(20, 381), sample=sample, classes=('warrior', cls)),
+                                    0 if no_raiser else 1, 5, 'NOT NEEDED' if no_raiser else 'FAIL')
+                if no_raiser:
+                    self.assertEqual(report['rules'][4]['places'][0]['reason'], 'no bot class in the party can raise')
+
+    def test_wrong_empty_and_cut_traces_are_incomplete(self):
+        for label, trace_rows in (
+            ('wrong map', lambda rows: [dict(rows[0], map=1), *rows[1:]]),
+            ('empty', lambda rows: []),
+            ('cut', lambda rows: rows[:-1]),
+        ):
+            with self.subTest(trace=label):
+                self.check(self.recording(trace_rows=trace_rows), 3, 4, 'NOT SEEN')
 
     def test_trace_gap_leaves_missing_boss_not_seen(self):
         self.check(self.recording(missing_boss=True, gap=(45,)), 3, 2, 'NOT SEEN')
