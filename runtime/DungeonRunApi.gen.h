@@ -85,6 +85,8 @@ void ClearApproachStand(Run& r);
 
 void EndRunEarly(Run& r, const std::string& note);
 
+std::string PlayerPackPauseNote(const std::string& note);
+
 void NextStep(Run& r, const std::string& note);
 
 BringRoute const* BringRouteAt(const DungeonPlan& plan, std::size_t index, const PlanStep& s);

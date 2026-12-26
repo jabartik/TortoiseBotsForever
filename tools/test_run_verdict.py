@@ -269,6 +269,10 @@ class RunVerdict(unittest.TestCase):
         event = DEATH.replace("kind=death", "kind=zero-match")
         self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 0, "PASS")
 
+    def test_rest_walk_stop_refused_is_informational(self):
+        event = "event seq=3 t=2 kind=rest-walk-stop-refused step=1 leg=0 why=tries%3D5"
+        self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 0, "PASS")
+
     def test_portal_bring_needs_a_crossing_on_its_step(self):
         portal = DEATH.replace("kind=death", "kind=portal-bring")
         events = (START, STEP, portal, DONE)
