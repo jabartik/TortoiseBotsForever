@@ -74,6 +74,12 @@ With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), in a five-playe
 
 Your orders and a healer's walk to a party member take priority.
 
+With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), in a five-player dungeon you lead outside a dungeon run:
+
+- A hunter bot too close to shoot, while another member holds the enemy, looks for points around the enemy when it cannot step back.
+- After three attempts it fights in melee, or walks at most 8 yards into melee reach.
+- With stay, hold position or your attack order it does not move in any new way.
+
 ## Fleeing enemies
 
 - `TortoiseBots.Player.RunnerGuard` is off by default. With it on, bots use the runner guard in five-player dungeons when their master is a player in the group and they are outside an active dungeon run.

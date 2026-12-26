@@ -20,13 +20,16 @@ namespace ai
     // fallback has to stay available for that hunter.
     bool HunterHasLoadedRangedWeapon(PlayerbotAI* ai);
 
-    // TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: on only in a
-    // bot-led dungeon run (never a raid). Read on use so `.reload config` applies.
+    // TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: on in a bot-led dungeon run; both are also on in a
+    // dungeon group a player leads with TortoiseBots.Player.HunterDeadZone. Never a raid. Read on use so
+    // `.reload config` applies.
     bool HunterStepOutRealRangeEnabled(Player* bot);
     bool HunterStuckMeleeEnabled(Player* bot);
     // The stuck-melee row: the mob is held by the tank/party, in melee reach,
     // the dead-zone step is Stuck, and the key and its run gate are on.
     bool HunterStuckMeleeActive(PlayerbotAI* ai, Unit* target);
+    // A player-led group only: the player's stay, hold position or attack order, or a mob on the hunter himself.
+    bool HunterPlayerStepStandsBack(PlayerbotAI* ai, Unit* target);
 
     // [Turtle] Steady Shot weave gate: true when a Steady Shot started now
     // ends early enough that the next Auto Shot is not delayed. Shared by the
@@ -61,8 +64,8 @@ namespace ai
 
     // Trades no kit and walks nowhere: when the hunter is stuck in the shot's
     // dead zone with no safe step left, faces the tank-held mob in melee reach
-    // and arms the auto-attack swing (the pet is never ordered). Only in a
-    // bot-led dungeon run, key TortoiseBots.Run.HunterStuckMelee.
+    // and arms the auto-attack swing (the pet is never ordered). Only where
+    // HunterStuckMeleeEnabled answers yes.
     class HunterStuckMeleeAction : public Action
     {
     public:

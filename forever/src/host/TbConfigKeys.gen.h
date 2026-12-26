@@ -91,6 +91,7 @@ inline constexpr char const* kConfigKeys[] = {
     "TortoiseBots.Player.DungeonTeleportCooldown",
     "TortoiseBots.Player.DungeonTeleportMinGroup",
     "TortoiseBots.Player.DungeonTeleportRequireRoles",
+    "TortoiseBots.Player.HunterDeadZone",
     "TortoiseBots.Player.KeepClearOfIdle",
     "TortoiseBots.Player.MaxBots",
     "TortoiseBots.Player.ReturnBotsMinutes",
