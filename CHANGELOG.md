@@ -19,6 +19,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The ranged check reports missing samples at the start or end of a trace.
 - The ranged check requires at least three tries per switch setting.
 
+- Added a dummy and arena check for nine level 60 measurements with distinct finished fights, build revisions for damage comparisons, and minimum windows for observations marked by hand.
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
 - The test selector reports every skipped file after the test list or results and shows how to run the full check.
