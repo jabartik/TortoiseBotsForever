@@ -3002,9 +3002,12 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
         sPlayerbotAIConfig.logEvent(ai, "BreathWatchSurface", "surface",
             "breath=" + std::to_string(breathLeft) + "ms");
     }
-    uint32 const splineBefore = bot->movespline->GetId();
-    if (reclaim && reclaim->walk.Owns(splineBefore, !bot->movespline->Finalized()))
-        return true;
+    if (reclaim && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        if (reclaim->OwnsSwim(end.x, end.y, end.z))
+            return true;
+    }
     if (reclaim && ai::ExitLatchBlocks(ai, bot))
         return false;
     // The surface to swim to: the deep-water read when it holds, else the bot's own liquid read (a lava or slime pool, or a pool
@@ -3025,7 +3028,7 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     if (!ai::RunDoorPoint(ai, bot, 0, bot->GetPositionX(), bot->GetPositionY(), surfaceZ, false, "surface for breath"))
         return false;
     if (reclaim)
-        reclaim->walk.Note(splineBefore, bot->movespline->GetId(), !bot->movespline->Finalized());
+        reclaim->OrderSwim(bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     LogMovementReason(ai, bot, "surface for breath", "MovePoint", bot->GetMapId(),
         bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     return true;

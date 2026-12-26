@@ -50,16 +50,53 @@ namespace WorldTimer { static uint32 getMSTime() { return gNowMs; } }
 enum { BREATH_TIMER = 1, SPELL_AURA_WATER_BREATHING = 82, LIQUID_MAP_NO_WATER = 0, LIQUID_MAP_ABOVE_WATER = 1,
     LIQUID_MAP_UNDER_WATER = 8 };
 
-// The bot as the two functions read it: one pool whose surface is at z 0.
+namespace G3D { struct Vector3 { float x = 0.0f, y = 0.0f, z = 0.0f; }; }
+
+enum { UNIT_FLAG_FLEEING = 1, UNIT_FLAG_CONFUSED = 2 };
+
+// The bot's motion master and spline in one, for one pool whose surface is at z 0. As on the server, MovePoint only
+// queues the walk: its spline (a new id, its end) starts at the next movement update, Update().
 struct MotionMaster
 {
     int moves = 0;
-    float z = 0.0f;
+    float z = 0.0f; // the last ordered z
+    bool queued = false;
+    G3D::Vector3 order;
+    G3D::Vector3 end;
     uint32 id = 0;
     bool finalized = true;
     uint32 GetId() const { return id; }
     bool Finalized() const { return finalized; }
-    void MovePoint(int, float, float, float to, bool) { ++moves; ++id; z = to; finalized = false; }
+    G3D::Vector3 FinalDestination() const { return end; }
+    void MovePoint(int, float x, float y, float to, bool)
+    {
+        ++moves;
+        z = to;
+        order = { x, y, to };
+        queued = true;
+    }
+    void Update()
+    {
+        if (!queued)
+            return;
+        queued = false;
+        ++id;
+        end = order;
+        finalized = false;
+    }
+    void Stop()
+    {
+        queued = false;
+        finalized = true;
+    }
+    // A walk somebody else started, already running.
+    void Foreign()
+    {
+        queued = false;
+        ++id;
+        end = { 40.0f, 50.0f, -9.0f };
+        finalized = false;
+    }
 };
 
 struct Player
@@ -75,6 +112,8 @@ struct Player
     bool GetTransport() const { return false; }
     bool IsInFlight() const { return false; }
     bool IsFlying() const { return false; }
+    bool IsStopped() const { return motion.finalized; }
+    bool HasUnitFlag(int) const { return false; }
     uint32 GetMapId() const { return 48; }
     bool IsUnderWater() const { return underWater; }
     int32 GetMirrorTimerLeft(int) const { return breathMs; }
@@ -140,6 +179,9 @@ struct PlayerbotAI
     }
     MovePurpose CurrentReclaimWalkPurpose();
     bool CanSurfaceForBreath();
+    bool IsJumping() const { return false; }
+    void StopMoving() { bot->motion.Stop(); }
+    void ServerUpdate(); // the real UpdateAI lines from the force stop to the breath watch
 };
 
 static struct { void logEvent(PlayerbotAI*, char const*, char const*, std::string const&) {} } sPlayerbotAIConfig;
@@ -250,6 +292,49 @@ static void StaleFlagIsDropped()
     }
 }
 
+// The walk starts only at the next movement update: the swim must still be the bot's own when it does.
+static void SwimGoesOnAfterItsSplineStarts()
+{
+    gRunSwimOn = false; // outdoors: only the reclaim wait runs the watch
+    Player bot;
+    bot.breathMs = 5000;
+    PlayerbotAI ai(&bot);
+    ai.waiting = true;
+    ai.ServerUpdate();
+    CHECK(bot.motion.moves == 1 && bot.motion.finalized, "ordered, not started yet");
+    CHECK(ai::SurfaceForBreath(&ai, &bot), "the action asks again in the same update");
+    bot.motion.Update();
+    uint32 const swim = bot.motion.id;
+    int const orders = bot.motion.moves;
+    for (int i = 0; i < 3; ++i, gNowMs += 200, bot.motion.Update())
+    {
+        ai.ServerUpdate();
+        CHECK(!bot.motion.finalized && bot.motion.id == swim, "still swimming, update " << i);
+    }
+    CHECK(bot.motion.moves == orders, "no new order while the swim runs");
+
+    bot.underWater = false; // the head is out, the rest of the walk goes on
+    bot.breathMs = 20000;
+    ai.ServerUpdate();
+    CHECK(!bot.motion.finalized && bot.motion.id == swim, "the swim reaches its end");
+
+    bot.underWater = true; // a walk of somebody else is stopped, and the swim is ordered again
+    bot.breathMs = 5000;
+    bot.motion.Foreign();
+    ai.ServerUpdate();
+    CHECK(bot.motion.finalized && bot.motion.queued && bot.motion.moves == orders + 1, "foreign walk stopped");
+    bot.motion.Update();
+    ai.ServerUpdate();
+    CHECK(!bot.motion.finalized, "the new swim goes on");
+
+    bot.underWater = false;
+    bot.breathMs = -1; // full: the watch ends, and a walk to the same spot is no longer the swim
+    ai.ServerUpdate();
+    bot.motion.finalized = false;
+    CHECK(ai.CurrentReclaimWalkPurpose() == PlayerbotAI::MovePurpose::Ordinary, "the surfacing is over");
+    gRunSwimOn = true;
+}
+
 static void ReclaimWait()
 {
     enum Walk { None, Swim, Other };
@@ -280,21 +365,29 @@ static void ReclaimWait()
         Player bot;
         PlayerbotAI ai(&bot);
         ai.waiting = test.waiting;
-        bot.underWater = test.submerged;
         bot.overPool = test.overPool;
-        bot.breathMs = test.breathMs;
-        bot.motion.id = test.walk == Swim ? 1 : 2;
-        bot.motion.finalized = test.walk == None;
-        if (test.walk == Swim || (test.overPool && !test.submerged))
+        if (test.walk == Swim) // the rule's own order, started by the next movement update
         {
-            ai.reclaimBreath_.surfaceSinceMs = gNowMs;
-            ai.reclaimBreath_.walk.Note(0, 1, true);
+            bot.underWater = true;
+            bot.breathMs = 5000;
+            CHECK(ai::SurfaceForBreath(&ai, &bot), "swim ordered, row " << row);
+            bot.motion.Update();
         }
+        bot.underWater = test.submerged;
+        bot.breathMs = test.breathMs;
+        if (test.walk == Other)
+            bot.motion.Foreign();
+        if (test.walk != Swim && test.overPool && !test.submerged)
+            ai.reclaimBreath_.surfaceSinceMs = gNowMs;
+        int const movesBefore = bot.motion.moves;
         CHECK(ai.CanMove(false, ai.CurrentReclaimWalkPurpose()) == test.mayKeepWalk, "keep walk, row " << row);
         CHECK(ai::SurfaceForBreath(&ai, &bot) == test.action, "action result, row " << row);
-        CHECK(bot.motion.moves == test.launches, "new launch, row " << row);
+        CHECK(bot.motion.moves - movesBefore == test.launches, "new launch, row " << row);
         if (test.launches)
-            CHECK(ai.CurrentReclaimWalkPurpose() == PlayerbotAI::MovePurpose::Breath, "action records its new spline");
+        {
+            bot.motion.Update();
+            CHECK(ai.CurrentReclaimWalkPurpose() == PlayerbotAI::MovePurpose::Breath, "ordered swim known, row " << row);
+        }
         if (test.waiting && test.overPool && test.action)
             CHECK(ai::SurfacingForBreath(&ai), "watch remains active until full");
         ai.waiting = false; // A player's order clears the wait before dispatch.
@@ -335,10 +428,18 @@ int main()
     SurfacesAndComesBack();
     SurfacesWhereTheProbeSaysShallow();
     StaleFlagIsDropped();
+    SwimGoesOnAfterItsSplineStarts();
     ReclaimWait();
     return failed ? 1 : 0;
 }
 """
+
+
+def server_update():
+    """The real UpdateAI lines from the force stop to the breath watch, as a member of the stand-in."""
+    update = func(AI, "void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)")
+    lines = update.split("// force stop if moving but should not", 1)[1].split("// land after knockback/jump", 1)[0]
+    return "void PlayerbotAI::ServerUpdate()\n{\n    //" + lines + "}"
 
 
 def build_source():
@@ -348,6 +449,7 @@ def build_source():
         func(AI, "bool PlayerbotAI::CanSurfaceForBreath()"),
         func(ACTIONS, "bool ai::SurfacingForBreath(PlayerbotAI* ai)"),
         func(ACTIONS, "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)"),
+        server_update(),
     ])
     # Inside the namespace, as in the source file (`using namespace ai` there).
     return WORLD + "\nusing namespace ai;\n" + real + "\n" + CASES
@@ -360,7 +462,10 @@ class BreathSurfacingAction(unittest.TestCase):
         self.assertIn("CanMove(false, CurrentReclaimWalkPurpose())", update)
         self.assertIn("SurfaceForBreath(this, bot)", update)
         current = func(AI, "PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()")
-        self.assertIn("reclaimBreath_.walk.Owns(", current)
+        self.assertIn("reclaimBreath_.OwnsSwim(end.x, end.y, end.z)", current)
+        watch = func(ACTIONS, "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)")
+        self.assertIn("reclaim->OwnsSwim(end.x, end.y, end.z)", watch)
+        self.assertIn("reclaim->OrderSwim(bot->GetPositionX(), bot->GetPositionY(), surfaceZ)", watch)
         self.assertIn("MovePurpose::Breath", current)
         action = ACTION_HEADER.read_text().split("class SurfaceForBreathAction", 1)[1].split("\n    };", 1)[0]
         self.assertIn("ai->CanSurfaceForBreath()", action)

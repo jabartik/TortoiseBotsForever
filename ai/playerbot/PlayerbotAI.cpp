@@ -7935,9 +7935,10 @@ PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()
 {
     if (!partyReclaimHold_.Started() || bot->movespline->Finalized())
         return MovePurpose::Ordinary;
-    uint32 const splineId = bot->movespline->GetId();
-    if (reclaimBreath_.walk.Owns(splineId, true))
+    G3D::Vector3 const end = bot->movespline->FinalDestination();
+    if (reclaimBreath_.OwnsSwim(end.x, end.y, end.z))
         return MovePurpose::Breath;
+    uint32 const splineId = bot->movespline->GetId();
     if (reclaimMagmaWalk_.Owns(splineId, true))
         return MovePurpose::Hazard;
     if (partyRaiseSpline_ && bot->movespline->GetId() == partyRaiseSpline_)
