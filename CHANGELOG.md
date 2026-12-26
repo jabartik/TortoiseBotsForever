@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Patrol steps with a set wait give an absent enemy time to return and report a skip if the wait expires.
 - When one bot cannot take an item from a remembered corpse, the run asks the other bots in loot order and names those it tried if it pauses.
 - An early loot order stopped by combat is tried once after the fight if the corpse has at least 20 seconds left.
 - Bot character creation pauses during shutdown, and pending saves get up to five seconds before bots are logged out.

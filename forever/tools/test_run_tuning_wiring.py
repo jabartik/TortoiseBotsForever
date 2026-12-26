@@ -181,6 +181,20 @@ class RunTuningWiring(unittest.TestCase):
         self.assertLess(wait.index("r.patrolWaitMs >= capMs"), wait.index("LeaveFarPatroller(r,"))
         self.assertLess(wait.index("LeaveFarPatroller(r,"), wait.index("MopUpPull(r,"))
 
+    def test_absent_patrol_waits_before_the_pull_step_ends(self):
+        policy = POLICY.read_text()
+        end = function_body(policy, r"inline FightEnd FightStepEnd\([^;{}]+\)\s*(?=\{)")
+        pending = "PatrolPullPending(r, f, s)"
+        self.assertIn(pending, end)
+        self.assertLess(end.index(pending), end.index("return FightEnd::Friendly;"))
+        self.assertLess(end.index(pending), end.index("return FightEnd::Cleared;"))
+        fight = function_body(policy, r"inline void FightStep\(")
+        self.assertLess(fight.index("WaitForAbsentPatroller(r, f, s, dt)"), fight.index("CompletePullRowClear(r, f, s,"))
+        wait = function_body(policy, r"inline bool WaitForAbsentPatroller\(")
+        self.assertLess(wait.index("r.patrolWaitMs >= capMs"), wait.index("NextStep(r,"))
+        self.assertIn("PatrolWaitCapMs(s)", wait)
+        self.assertIn("r.notCleared.insert(r.step);", wait)
+
     def test_fight_back_ranged_follow_is_read_by_the_policy(self):
         policy = POLICY.read_text()
         self.assertIn("Tuning().fightBackRangedFollow", policy)

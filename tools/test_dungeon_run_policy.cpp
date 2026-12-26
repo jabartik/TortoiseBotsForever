@@ -51898,6 +51898,57 @@ static void TestPatrollerOutsideTheRadiusIsWaitedForThenPulled()
     CHECK(r.step == 1 && r.note == "pack cleared");
 }
 
+static void TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut()
+{
+    DungeonPlan plan = StewardPlan(3);
+    PlanStep& pull = plan.steps[0];
+    pull.patrolWaitS = 175;
+    Facts f = Party();
+    Run waiting = Start(&plan);
+    CHECK(FightStepEnd(waiting, f, pull) == FightEnd::NotYet);
+    f.stepPackSpawns = {Spawn(9, 4860, false, "patrol")};
+    f.stepPackSpawns[0].unread = true;
+    CHECK(FightStepEnd(waiting, f, pull) == FightEnd::NotYet);
+    CHECK(Tick(waiting, f).empty());
+    CHECK(waiting.step == 0 && Has(waiting.note, "waiting for the patroller"));
+
+    f.units = {Unit(9, 4860, 28.0f)};
+    f.units[0].hostile = false;
+    f.stepPackSpawns[0].unread = false;
+    f.stepPackSpawns[0].alive = true;
+    f.stepPackSpawns[0].hostile = false;
+    CHECK(FightStepEnd(waiting, f, pull) == FightEnd::NotYet);
+    CHECK(Tick(waiting, f).empty());
+    CHECK(waiting.step == 0);
+
+    Run returning = waiting;
+    f.units[0].hostile = true;
+    f.stepPackSpawns[0].hostile = true;
+    CHECK(Tick(returning, f).compare(0, 9, "pullback ") == 0);
+    f.units.clear();
+    f.stepPackSpawns[0].alive = false;
+    returning.phase = Phase::Begin;
+    Tick(returning, f);
+    CHECK(returning.step == 1 && returning.note == "pack cleared");
+
+    f.stepPackSpawns[0].unread = true;
+    Tick(waiting, f);
+    CHECK(waiting.step == 0);
+    Tick(waiting, f);
+    CHECK(waiting.step == 1 && waiting.notCleared.count(0));
+    CHECK(Has(waiting.note, "patrol skipped") && Has(waiting.note, "3 s"));
+
+    f.stepPackSpawns[0].role = "pack";
+    Run pack = Start(&plan);
+    CHECK(FightStepEnd(pack, f, pull) == FightEnd::Cleared);
+    f.units = {Unit(9, 4860, 28.0f)};
+    f.units[0].hostile = false;
+    CHECK(FightStepEnd(pack, f, pull) == FightEnd::Friendly);
+    pull.patrolWaitS.reset();
+    f = Party();
+    CHECK(FightStepEnd(pack, f, pull) == FightEnd::Cleared);
+}
+
 // A hostile unit that joins a pull step's fight is the step's fight even when the step's own reads never listed it
 // (a neighbour pack's unit, a row's spawn whose plan row resolved elsewhere): the record is what the pull read asks
 // back ("did this step fight it"), so a survivor of the fight is the row's own wherever it stands. A unit that cannot
@@ -129900,6 +129951,7 @@ int main()
     TestLinkedDeathStateNotesOncePerChange();
     TestRunArmsAMoveTriggerUntilItFired();
     TestPatrollerOutsideTheRadiusIsWaitedForThenPulled();
+    TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut();
     TestPatrollerWaitIsBounded();
     TestPatrollerGiveUpIsRunWide();
     TestPatrollerOwnedByALaterStepIsLeftToIt();
