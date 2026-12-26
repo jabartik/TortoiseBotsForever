@@ -41,8 +41,8 @@ not walk back through a cleared room.
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
 - Open the *entrance hall gates* and the *Iron Gate* yourself. Use the alcove for mana breaks. Pull the lane walkers
   and crossing room separately, then pull the east and west ghoul packs one at a time before Jandice Barov.
-- Take the party past the hatchery to the stair landing. The route uses Invisibility Potions there and on the way back.
-  Let the healer drink before Rattlegore. Watch for Knock Away and make sure you get his Viewing Room Key.
+- Take the party past the hatchery to the stair landing. Clear what stands close to your way. Only a run led by a bot
+  drinks Invisibility Potions there; the bots you lead don't. Let the healer drink before Rattlegore. Watch for Knock Away and make sure you get his Viewing Room Key.
 - Open the *Viewing Room Door* with the key and click the *gates on the way to Vectus, Ras and Malicia* as you reach
   them. Clear the students' room, then fight Vectus. Kill Marduk Blackpool first to remove his Defiling Aura.
 - Fight Ras Frostwhisper, Instructor Malicia, The Ravenian and Lorekeeper Polkelt in that order. Interrupt

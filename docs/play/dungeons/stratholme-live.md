@@ -40,7 +40,8 @@ This guide covers the living side of Stratholme (map 329). The `stratholme_live`
 - Bring the Scarlet Key or Lockpicking 175. In the streets, pull the walking ghoul on its own and take the nearby
   pack before the Patchwork Horror. Watch for Timmy the Cruel after the Crimson Guardsman dies.
 - Open the *Bastion Door*. Let the healer drink before each pull of guards in the middle hall. Be ready for both
-  pairs to come together. The route uses Invisibility Potions to pass the patrols farther down the hall.
+  pairs to come together. Farther down the hall, let a patrol walk past or fight it on its own. Only a run led by a bot
+  drinks Invisibility Potions there; the bots you lead don't.
 - Pull the four guards outside the *Hall of the High Command door*. Open it and pull the two inside. Give the
   healer time to drink before Archivist Galford and interrupt Burning Winds if you can.
 - Rest after Galford. Fight Grand Crusader Dathrohan, who turns into Balnazzar. Interrupt Sleep if you can.
