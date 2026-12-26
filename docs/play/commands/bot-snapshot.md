@@ -57,12 +57,12 @@ suffix or a bonus list reports what that piece has, never its base template.
 
 ```
 snapshot-begin #b1
-bot name=Mtank class=warrior spec=arms spec_src=bot level=19 talents=3 items=4
-talent bot=Mtank id=127 kind=talent spell=772 rank=3 max=3 tab=0 name=Improved%20Rend
-talent bot=Mtank id=130 kind=talent spell=16462 rank=1 max=5 tab=0 name=Deflection
-item bot=Mtank slot=0 item=1029 ilvl=30 req=0 quality=2 enchant=0 temp=0 bonus=0 stats=5:5;7:6 source=spawn
-item bot=Mtank slot=4 item=6502 ilvl=25 req=20 quality=2 enchant=0 temp=0 bonus=0 stats=3:2;7:3 source=unknown
-snapshot-end count=5 records=5 bots=1 matched=1 page=1 limit=5 more=no omitted=0 trunc=no target=Mtank #b1
+bot name=<bot> class=warrior spec=arms spec_src=bot level=19 talents=2 items=2
+talent bot=<bot> id=127 kind=talent spell=772 rank=3 max=3 tab=0 name=Improved%20Rend
+talent bot=<bot> id=130 kind=talent spell=16462 rank=1 max=5 tab=0 name=Deflection
+item bot=<bot> slot=0 item=1029 ilvl=30 req=0 quality=2 enchant=0 temp=0 bonus=0 stats=5:5;7:6 source=spawn
+item bot=<bot> slot=4 item=6502 ilvl=25 req=20 quality=2 enchant=0 temp=0 bonus=0 stats=3:2;7:3 source=unknown
+snapshot-end count=5 records=5 bots=1 matched=1 page=1 limit=5 more=no omitted=0 trunc=no target=<bot> #b1
 ```
 
 `source` says what the module knows, and never guesses. Only the generated spawn kit is tracked: `spawn` is the piece the

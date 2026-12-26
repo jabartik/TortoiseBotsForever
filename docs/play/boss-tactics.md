@@ -195,8 +195,7 @@ A change or a reset works at once, also in combat. If the preferred target canno
 
 No raid is proven by a live run with these rules yet; raids come after 1.0. The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
-`heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
-`AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows. The raid rule kinds keep their own
+`heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. The general switch, `AiPlayerbot.DungeonTactics`, is on by default. Commanded groups can also use the rules when that general switch is off. The raid rule kinds keep their own
 keys, off by default except the first: `AiPlayerbot.DungeonRunAuraTactics` (the aura holds and the swap window; on by default
 since 1.0 in five-man dungeons only: in a raid it also needs `AiPlayerbot.DungeonRunRaidAuraTactics = 1`, off by default
 because the raid behaviour is unproven),
@@ -225,7 +224,7 @@ Viscidus spread is a fallback for unseated ranged bots: a valid 18-yard stand se
 
 Naxxramas supplies add priorities, Loatheb's spore gather, Patchwerk threat roles, Gluth tank swaps, Grobbulus runout, Sapphiron spread, Kel'Thuzad add/post/runout rules and never-dispel Horsemen marks. It does not supply Heigan dance/platform seats, Thaddius polarity/platform/pet routing, Sapphiron ice-block hide seats, Horsemen corner seats or Razuvious mind control.
 
-**Part of #537**: those omitted rules/seats and encounter-wide live acceptance remain outstanding; these rows do not close the raid parity issue. Movement ownership is inactive when all five ownership feature keys are off, which is the case in a raid with the shipped defaults (`DungeonRunAuraTactics` counts there only with `DungeonRunRaidAuraTactics`).
+The shipped raid settings leave the rules that take over a bot's movement off. The aura rules need `AiPlayerbot.DungeonRunRaidAuraTactics = 1` in a raid.
 
 The rows do not move a bot along a scripted path or pick a side from a charge. Heigan's section walk, Thaddius' polarity
 side by charge and balcony descent, Sapphiron hiding behind an ice block, Razuvious' mind control of an understudy, and

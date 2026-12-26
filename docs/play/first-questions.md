@@ -39,7 +39,7 @@ Type `.bot stats <Name>` to see whether the bot follows, stays or is free. If it
 
 ### A bot died. How do I get it back?
 
-Type `.bot revive <Name>`, or `.bot revive all`. Add `here` to ask the bot to come to you after it is raised. The reply tells you if the bot could not come. You must be alive and both of you must be out of combat. Summon and revive share a 300-second wait per bot by default. See [Getting Started](getting-started.md#your-first-party) for the wait setting. The server can turn off player revive with `TortoiseBots.Player.Revive = 0`.
+Type `.bot revive <Name>`, or `.bot revive all`. Add `here` to raise the bot and bring it to you. An active summon wait blocks the raise. You must be alive and both of you must be out of combat. Summon and revive have separate waits of 300 seconds per bot by default. See [Getting Started](getting-started.md#your-first-party) for the wait setting. The server can turn off player revive with `TortoiseBots.Player.Revive = 0`.
 
 ### What happens when I die?
 

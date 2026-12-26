@@ -71,7 +71,7 @@ A plan also carries its own walk points, pull groups, doors, loot, object use an
 
 ## Raid plans
 
-The same tables carry raid routes; a raid group runs one only with `AiPlayerbot.DungeonRunRaid = 1` (see the [run leader](dungeon-run-leader.md#raids)). Every raid plan is a draft and none is live-checked: the route loads and its steps are stored, while the bots fight with their own combat AI and any [boss tactics](boss-tactics.md#raids) available for that raid.
+The same tables carry raid routes; a raid group runs one only with `AiPlayerbot.DungeonRunRaid = 1`, which is off by default (see the [run leader](dungeon-run-leader.md#raids)). Every raid plan is a draft and none is live-checked: the route loads and its steps are stored, while the bots fight with their own combat AI and any [boss tactics](boss-tactics.md#raids) available for that raid.
 
 <!-- BEGIN generated: raid-plans -->
 | Raid | Map | Plan | Bosses in plan order | Run status |
