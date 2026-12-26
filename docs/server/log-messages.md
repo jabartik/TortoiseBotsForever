@@ -47,7 +47,7 @@ for the database updater messages.
 
 | Log line | Level | What it means | What to do |
 | :--- | :--- | :--- | :--- |
-| `TortoiseBots <version> (commit <module commit>, core <core commit>): enabled` (or `disabled`) | info | The module reports the same build details as `.tb version` and whether bots are enabled. | Check `TortoiseBots.Enable` if the status is unexpected. |
+| `TortoiseBots <version>: <state>` | info | `<version>` is what `.tb version` reports, with the module's commit and the core's commit. `<state>` is `enabled` or `disabled`: whether bots are on. | Check `TortoiseBots.Enable` if the status is unexpected. |
 | `Bot configuration read from <path>.` | info | The bot engine opened this settings file. | Nothing. Use the path to check which file it read. |
 | `AI Playerbot is Disabled. No configuration file at <paths>.` | info | The engine could not read a settings file at the paths it tried. | Install `aiplayerbot.conf` as shown in [Configuration](configuration.md). |
 | `AI Playerbot is Disabled in aiplayerbot.conf` | info | `AiPlayerbot.Enabled` is off. | Nothing if intended. Set it to `1` if you want the engine to run. |

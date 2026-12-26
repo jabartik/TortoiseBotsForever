@@ -67,14 +67,19 @@ class HazardRestDoors(unittest.TestCase):
     def test_walk_uses_the_shared_collision_test_and_current_door_state(self):
         walk = function_body(read(REACH), r"bool ai::RouteCrossesShutDoor\(")
         self.assertIn("RunNearGates(bot)", walk)
-        self.assertIn("WalkCrossesShutDoor(door, phase, route, &to)", walk)
+        self.assertIn("return FirstShutDoorOnRoute(bot, gates, route, &to) != nullptr;", walk)
+        first = function_body(read(REACH), r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, std::vector<DoorWatch::NearDoor> const\* gates,")
+        self.assertIn("for (DoorWatch::NearDoor const& spot : *gates)", first)
+        self.assertRegex(first, r"if \(WalkCrossesShutDoor\(FollowDoorObject\(bot, spot\), bot->GetPhaseShift\(\), route, to\)\)\s+"
+                         r"return &spot;")
         crossing = function_body(read(REACH), r"bool WalkCrossesShutDoor\(")
         self.assertIn("FollowDoorShut(door)", crossing)
         self.assertIn("crosses(route[i - 1], route[i])", crossing)
         self.assertIn("OwnStepDoorCrossed(door, phase, a, b)", crossing)
         self.assertIn("crosses(route.back(), *to)", crossing)
-        self.assertNotIn("GetPathTo(", walk)
-        self.assertNotIn("VetoHolds(", walk)
+        for part in (walk, first):
+            self.assertNotIn("GetPathTo(", part)
+            self.assertNotIn("VetoHolds(", part)
 
         refresh = function_body(read(DOOR), r"void RefreshNearDoors\(")
         self.assertIn("tuning::FollowShutDoorWaitSec() > 0 || DungeonRun::Tuning().hazardRest", refresh)
