@@ -790,6 +790,12 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   the guide, except after a guide run: then a plain `.bot run start` is the guide again,
   also with a bot that could tank. Your class must be a warrior,
   paladin or druid. No `from`, no `until`.
+- **Other players can come along:** they may be anywhere at the start, including offline. You get one line naming them.
+- **Their roles and movement stay theirs:** the guide never gives them orders, moves them or counts them as bots of the run.
+- **Their bots:** if another player commands a bot in the party at the start, the guide refuses and names its commander.
+- **Party changes:** when another player joins, leaves or logs out, the guide continues and sends you at most one line per change.
+- **Guide chat and controls:** the player tank gets the guide's messages and can skip, pause, resume or stop it.
+  Other players have no guide controls. The server console and scripts keep their usual controls.
 - **What changes:** for the run you count as the party's tank and bot tanks as damage dealers, and every end puts both back.
   The bots follow, assist and heal you as they do without a run, and your `.bot` orders reach them. The run never pulls,
   never moves you and never targets for you.
@@ -797,6 +803,7 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   once when it turns to you and you have more threat on it. Area spells go out only when every enemy in their area is yours in
   that way. An enemy that stays on the healer or on a member under half health for more than 3 s may be taken by single targets
   (in melee by the nearest bot). Your own `.bot` attack and crowd-control orders always go through. Healing is never held.
+  Another player's hit does not release the bots. The same healer and low-health rules apply when an enemy attacks them.
   With you dead or more than 40 yd away they fight as usual. A wipe, or 5 s out of combat, starts your hits over.
 - **While you are away:** when you are dead or outside the dungeon, a bot that comes back in waits where it came in and follows
   you again when you are in.
@@ -804,11 +811,14 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   and which way (`.bot run status` reads from where you stand). A step is done when its units are dead, whoever pulled them.
   An unspawned pack closes by itself. Kill a later pack and the steps you walked past (within 30 yd, same floor)
   count as passed. Doors and keys are required steps. The guide names passed bosses and objects in chat.
-  A pack you never came near stays the next one. `.bot run skip` goes on by hand. The guide pauses while anyone in the
-  party is dead. Once everyone is alive again, chat can show each instruction for the current step once more.
+  A pack you never came near stays the next one. `.bot run skip` goes on by hand. The guide waits while you or a bot in the
+  party is dead. Once everyone in that wait is alive again, chat can show
+  each instruction for the current step once more.
   Only steps that ask something of you are named; a room that must be
   clear is named by the nearest enemy left in it and closes by itself. You walk the route at your own pace.
-- **Doors, levers and chests:** a nearby free bot can open ordinary ones while the party is out of combat and the spot
+- **Fallen players:** the guide names fallen companions in your instance once and carries on with the living party.
+  Bot healers can heal and raise them as usual.
+- **Doors, levers and chests:** a nearby free bot can open ordinary ones while nobody in your instance is fighting and the spot
   is safe. The guide gives directions to an object farther than 60 yards away. Within reach it tells you if the object
   still has to appear. You can open it yourself, and the bot turns back when the guide sees it open.
   With `AiPlayerbot.DungeonRunBotKeysForPlayers = 0` (the default), you open locks yourself.
