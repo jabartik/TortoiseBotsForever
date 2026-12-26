@@ -35,6 +35,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Waiting party bots can still follow you through a nearby dungeon portal when the entry checks pass.
 - In player-led dungeons, hunter bots step back within 27 yards of the living tank or move closer if already farther away.
 - Offline raid and climb reports require at least five matching pulls and 90% agreement to confirm that saved events match the trace.
+- The Blackrock Depths group 11 trial rests before the boss, clears the lower-floor groups on their own pulls, and approaches group 11 from the west.
 - A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
 - An offline trace report counts steep climbs and drops by place, shows recording gaps, and lists steps excluded by run events.
 - Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.
