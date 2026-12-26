@@ -1603,7 +1603,7 @@ static void TestCombatLockedDirectStragglerPausesOnTime()
     CHECK(r.state == State::Paused && r.stepSummons["Jinkla"].count == 1);
     CHECK(r.directRefusedOn && pausedAt - r.directRefusedMs >= 2ull * kDirectPauseMs);
     CHECK(pausedAt - r.directRefusedMs < 2ull * kDirectPauseMs + kGatherCapMs + kTickMs);
-    CHECK(r.note.find("the party did not gather within") == 0);
+    CHECK(r.note.find("could not join the lead bot for the direct step") != std::string::npos);
 }
 
 // The module's glue as the policy sees it: the test is read on the ticks DirectJoinWanted asked for (with the run
@@ -48569,8 +48569,7 @@ static void TestRouteReturnTeleportsToTheLeadAfterTheStall()
     CHECK(r.routeReturn.count("Healer") == 0);
 }
 
-// #801 review: a lead bot hanging off the floor is no landing for a teleport (the glue's own rule for the summon and the
-// teleport return): the route spends the budget and the member walks on; a lead bot that stays off the floor ends at the gather.
+// A member keeps walking while the lead bot is off the floor. If the route budget runs out, the run pauses.
 static void TestRouteReturnNoTeleportOntoALeadOffTheFloor()
 {
     DungeonPlan p;
@@ -106391,7 +106390,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.x = 103.0f; // > routeReturnFarYd and closer to folded step 3 (104) than corner step 2 (200)
         f.members = {tank, strag};
         f.maxMemberYd = 167.0f;
-        r.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r.runMs), 0, 97.0f, true, 4};
+        r.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r.runMs), 0, 97.0f, true, false, 4};
         PausePlayer(r, "paused with waitFor still active");
         CHECK(Resume(r));
         CHECK(Tick(r, f) == "walk Strag 200.0 0.0 0.0");
@@ -106418,7 +106417,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.x = 255.0f; // within kGatherYd (20 yd) of lead at 270, before corner step 2 (200)
         f.members = {tank, strag};
         f.maxMemberYd = 15.0f;
-        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 5.0f, true, 3};
+        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 5.0f, true, false, 3};
         CHECK(Tick(r, f) == "walk Strag 200.0 0.0 0.0"); // 5 yd from 260 is arrived: on to the corner at 200
         CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").idx == 2);
         PausePlayer(r, "paused while within gather distance across wall");
@@ -106446,7 +106445,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.x = 260.0f; // at penultimate step 1 (260), <= kGatherYd (20 yd) from lead at 270
         f.members = {tank, strag};
         f.maxMemberYd = 10.0f;
-        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 0.0f, true, 2};
+        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 0.0f, true, false, 2};
         CHECK(Tick(r, f) == "walk Strag 270.0 0.0 0.0");
         CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").idx == 2);
         // Between waypoint resends while Strag is still within gather distance across the wall,
@@ -106471,7 +106470,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.yd = 10.0f;
         f.members[1] = strag;
         f.maxMemberYd = 10.0f;
-        r2.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r2.runMs), 0, 10.0f, true, 2};
+        r2.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r2.runMs), 0, 10.0f, true, false, 2};
         PausePlayer(r2, "paused with cursor on stopIdx across wall");
         CHECK(Resume(r2));
         CHECK(Tick(r2, f) == "walk Strag 270.0 0.0 0.0");
