@@ -137,6 +137,8 @@ struct EnemyWay
     float botX = 0.0f, botY = 0.0f, botZ = 0.0f;
     float enemyX = 0.0f, enemyY = 0.0f, enemyZ = 0.0f;
     bool shut = false; // the way goes through a shut door
+    float reach = 0.0f; // how far from the enemy the asking walk can act, in whole yards; 0: the whole way is walked
+    bool stopped = false; // a running walk was stopped at a door: the answer holds for any reach
 };
 
 // Whether the way to this enemy is shut: the kept read, else `read` searches the way again.
@@ -145,6 +147,7 @@ bool EnemyWayShut(Ways& ways, Key const& enemy, EnemyWay now, Read read)
 {
     auto const kept = ways.find(enemy);
     if (kept != ways.end() && now.readMs - kept->second.readMs < kEnemyWayMs &&
+        (kept->second.stopped || std::fabs(kept->second.reach - now.reach) <= 1.0f) &&
         DoorWatch::Distance3d(kept->second.botX, kept->second.botY, kept->second.botZ,
             now.botX, now.botY, now.botZ) <= kSameDestinationYd &&
         DoorWatch::Distance3d(kept->second.enemyX, kept->second.enemyY, kept->second.enemyZ,

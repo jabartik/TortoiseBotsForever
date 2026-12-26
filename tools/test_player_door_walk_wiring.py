@@ -40,7 +40,7 @@ class PlayerDoorWalkWiringTest(unittest.TestCase):
 
     def test_every_reach_to_an_enemy_asks_before_it_moves(self):
         execute = body(ACTIONS, "virtual bool ExecuteReach(Event& event)", "\n        // How a reach action closes")
-        ask = execute.index("if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target))")
+        ask = execute.index("if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target, false, range))")
         for move in ("StepDownOffLedge(", "MoveIntoRange(", "MoveNear("):
             self.assertLess(ask, execute.index(move))
         # Before the give-up clock: a shut door does not put the enemy's kind on the "unreachable" list.

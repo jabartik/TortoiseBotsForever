@@ -205,6 +205,20 @@ void TestEnemyWayTable()
     CHECK(!ask(1, 2999, 3.0f, 45.0f) && reads == 3);
     CHECK(ask(1, 3000, 3.0f, 45.0f) && reads == 4); // a second later
     CHECK(ask(2, 3000, 3.0f, 45.0f) && reads == 5); // another enemy has its own read
+    auto reachAsk = [&](std::uint32_t ms, float reach)
+    {
+        ++cases;
+        return TortoiseBots::DoorVeto::EnemyWayShut(ways, 2, {ms, 3.0f, 0.0f, 0.0f, 45.0f, 0.0f, 0.0f, false, reach}, read);
+    };
+    shut = false;
+    CHECK(!reachAsk(3100, 28.0f) && reads == 6); // another reach is another question
+    CHECK(!reachAsk(3200, 29.0f) && reads == 6); // within a yard: the kept read
+    shut = true;
+    CHECK(reachAsk(3300, 0.0f) && reads == 7);
+    ways[2].stopped = true; // a running walk met the door: the note holds for any reach
+    shut = false;
+    CHECK(reachAsk(3400, 28.0f) && reads == 7);
+    CHECK(!reachAsk(4300, 28.0f) && reads == 8); // a second later
     for (int enemy = 3; enemy < 200; ++enemy)
         ask(enemy, 3000, 0.0f, 50.0f);
     CHECK(ways.size() <= 65);

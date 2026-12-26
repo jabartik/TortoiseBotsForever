@@ -31,6 +31,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 - In a five-player dungeon you lead, a healer no longer walks through a shut door to raise somebody, and says so once.
 - In a five-player dungeon you lead, bots no longer walk or chase through a shut door to reach an enemy.
+- In such a group, casters and hunters no longer drop an enemy in sight when the shut door is past the spot they cast from.
 - Bot-led dungeon runs open a gate the route needs when it shuts a bot out after its door wait has ended, holding for up to 60 seconds.
 - Added player-led routes for 17 dungeons, with boss order, doors, events and places to stop for mana.
 - Added routes for players leading four bots through fourteen dungeons and wings.

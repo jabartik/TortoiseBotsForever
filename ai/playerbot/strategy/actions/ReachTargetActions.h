@@ -311,7 +311,7 @@ namespace ai
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
                 // A player's dungeon group: no walk to an enemy through a shut door.
-                if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target))
+                if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target, false, range))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_SHUT_DOOR);
                 // TortoiseBots.Run.HoldClearOfIdle / RestChaseClear: judge where this reach will really end: the stop band
                 // it walks to with sight, near the target when a hostile target is out of sight (its walk goes on to get
