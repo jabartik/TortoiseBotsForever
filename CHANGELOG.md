@@ -10,6 +10,15 @@ All notable changes to TortoiseBotsForever are documented here.
 - The Lower Blackrock Spire route trial lets the party approach the lone pit Grunt instead of holding at the firing spot.
 - The Blackrock Depths route trial adds a rest before the descent and pulls two groups from farther away.
 - The Scholomance live check covers tank targets, loose adds, gates, clouds and healer mana in three matched tries per group.
+- A dungeon trace check compares ranged movement and positioning, reactions to enemy turns, and area spell channels.
+- The ranged check verifies that every trace comes from Blackrock Depths.
+- The ranged check rejects repeated trace files and copies.
+- The ranged check reports gaps in the samples.
+- The ranged check verifies each recorded switch setting and prints the try count per setting.
+- The ranged check requires a run ID and an end record for that run.
+- The ranged check reports missing samples at the start or end of a trace.
+- The ranged check requires at least three tries per switch setting.
+
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
 - The test selector reports every skipped file after the test list or results and shows how to run the full check.
