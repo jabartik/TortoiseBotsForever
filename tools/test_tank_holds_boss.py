@@ -408,6 +408,7 @@ static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld)
     value.rescueActive = TankPlayerRescueWanted(true, true, false, false, 50.0f, 1);
     Player* const leader = &gMage;
     Player* const bot = &gTank;
+    ObjectGuid& rescueBossLeader = value.rescueBossLeader;
     if (bossHeld)
     {
         auto const pick = [](Unit* unit, targetchange::TargetPick) { return unit; };

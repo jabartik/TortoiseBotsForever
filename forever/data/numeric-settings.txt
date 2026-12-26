@@ -26,6 +26,7 @@ TortoiseBots.Run.RestLines  # Health and mana thresholds for normal rests.
 TortoiseBots.Run.RestSettleMs
 TortoiseBots.Run.SelfAdjustMaxKills
 TortoiseBots.Run.SelfAdjustMaxPerRun
+TortoiseBots.Run.StandPullAdoptMaxYd
 TortoiseBots.Run.TorchBodyMarginYd
 TortoiseBots.Run.WadeDepthYd
 TortoiseBots.Run.WalkFloorHealthPct

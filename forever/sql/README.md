@@ -43,6 +43,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_26_08_tortoisebots_boss_tactics_five_mans_instant.sql` | The Deadmines and Uldaman: removes the rows that told the party to step away while Mr. Smite casts Smite Stomp and Galgann Firehammer casts Fire Nova. Both spells land at once, so there is no time to move. Safe to rerun. | 2 tactic rows removed |
 | `world/2026_12_26_08_tortoisebots_plan_shadowfang_keep_rat_walks.sql` | Shadowfang Keep: walks past the level 1 rats on three steps. Guarded and safe to rerun. | 309 steps unchanged, 64 to 61 pull groups, 138 to 135 unit rows |
 | `world/2026_12_26_07_tortoisebots_plan_stratholme_undead_pet_approach.sql` | Stratholme undead side: changes the destination of the move on leg 5, step 5. Guarded and safe to rerun. | 1 step row updated, none added or removed |
 | `world/2026_12_26_06_tortoisebots_plan_ruins_of_lordaeron_route_1226.sql` | Ruins of Lordaeron: narrows the first pull's radius on leg 1 to 6 yards and widens the next to 39 yards. Guarded and safe to rerun. | 183 steps, 141 pull groups, 259 unit rows, unchanged |
