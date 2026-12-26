@@ -60,9 +60,7 @@ std::string Reload();
 struct EmptyResult
 {
     std::uint32_t removed = 0;
-    char const* busyReason = nullptr;
-
-    std::string BusyMessage() const;
+    std::string refusal{};
 };
 
 // `.tb ahbot empty`: remove seller listings and refund bids once earlier writes have settled.

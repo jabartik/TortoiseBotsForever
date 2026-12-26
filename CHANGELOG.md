@@ -63,7 +63,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Auction house: seller cancellations refund the bidder with the cancellation or leave the listing to expire.
 - Auction house: seller status shows why selling is paused, including when a database migration is missing.
 - Auction house: the seller checks the database after 60 seconds when a write is unconfirmed and resumes from saved progress.
-- Auction house: empty reports why the seller is still saving earlier listings and asks you to try again.
+- Auction house status shows when the seller is off, stopped, or busy. If empty cannot remove listings, it gives the reason and asks you to retry only when busy.
 - Auction house: resumed sell rounds count restored listings toward each item's limit.
 - Auction house: tests cover when seller listings are restored or removed, when bids are refunded and when totals change.
 - Bots walk to the boarding point and can stay aboard boats and zeppelins until the dock their route calls for.

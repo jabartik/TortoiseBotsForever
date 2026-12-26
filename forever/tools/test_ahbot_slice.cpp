@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <string_view>
 
 using namespace tbhost::ahbot;
 
@@ -15,6 +16,43 @@ using namespace tbhost::ahbot;
 } while (0)
 
 using Listing = std::pair<std::uint32_t, std::uint32_t>;
+
+void CheckSellerStatus()
+{
+    using Status = SellerState;
+    char const* const readFailure = "could not read seller data, retrying in 60 seconds";
+    struct Case
+    {
+        SellerFacts facts;
+        Status state;
+        char const* reason;
+    };
+    Case const cases[] = {
+        {{true, false, nullptr, true, false, true, false}, Status::On, nullptr},
+        {{false, false, nullptr, true, false, true, false}, Status::Off, "disabled by configuration"},
+        {{true, true, nullptr, true, false, true, false}, Status::Off, "the core auction house bot is enabled"},
+        {{true, false, readFailure, true, false, true, false}, Status::Stopped, readFailure},
+        {{true, false, "sell round table missing, apply the characters migrations", true, false, false, false},
+            Status::Stopped, "sell round table missing, apply the characters migrations"},
+        {{true, false, "a write was not confirmed, checking listings in 60 seconds", true, false, false, false},
+            Status::Stopped, "a write was not confirmed, checking listings in 60 seconds"},
+        {{true, false, nullptr, false, false, true, false}, Status::Stopped, "seller characters are not ready"},
+        {{true, false, nullptr, true, true, true, false}, Status::Busy, "waiting for a seller write to finish"},
+        {{true, false, nullptr, true, false, false, false}, Status::Busy, "reading the sell round"},
+        {{true, false, nullptr, true, false, true, true}, Status::Busy, "settling earlier listings"},
+        {{false, false, nullptr, true, true, true, false}, Status::Off, "disabled by configuration"},
+        {{true, false, readFailure, true, false, false, false}, Status::Stopped, readFailure},
+        {{true, false, nullptr, false, true, true, false}, Status::Stopped, "seller characters are not ready"}
+    };
+    for (Case const& test : cases)
+    {
+        auto const status = ClassifySeller(test.facts);
+        CHECK(status.state == test.state);
+        CHECK((status.reason == nullptr) == (test.reason == nullptr));
+        if (test.reason)
+            CHECK(std::string_view(status.reason) == test.reason);
+    }
+}
 
 void CheckSellerWrites()
 {
@@ -107,6 +145,7 @@ void CheckSellerWrites()
 
 int main()
 {
+    CheckSellerStatus();
     CheckSellerWrites();
     struct Case
     {

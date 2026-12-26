@@ -1400,23 +1400,10 @@ std::uint32_t CountHouseListings(std::uint32_t houseId)
     return count;
 }
 
-char const* SellerStopReason(State const& state)
+SellerFacts ReadSellerFacts(State const& state)
 {
-    if (!Enabled())
-        return "disabled by configuration";
-    if (CoreAhBotConfigured())
-        return "the core auction house bot is enabled";
-    if (state.sellerStopped)
-        return state.sellerStopped;
-    if (state.sliceCommit.valid())
-        return "waiting for a seller write to finish";
-    if (!state.checkpointReady)
-        return "reading the sell round";
-    if (state.sellerSettling)
-        return "settling earlier listings";
-    if (!Seller::Instance().Ready())
-        return "seller characters are not ready";
-    return nullptr;
+    return {Enabled(), CoreAhBotConfigured(), state.sellerStopped, Seller::Instance().Ready(),
+        state.sliceCommit.valid(), state.checkpointReady, state.sellerSettling};
 }
 
 } // namespace
@@ -1573,17 +1560,17 @@ std::string Reload()
     return {};
 }
 
-std::string EmptyResult::BusyMessage() const
-{
-    return std::string("AH bot is still saving earlier listings (") + busyReason +
-        "); nothing was removed, try again in a minute.";
-}
-
 EmptyResult Empty()
 {
     State& state = Get();
     if (!SellerWritesReady(state, std::chrono::steady_clock::now(), sPlayerbotAIConfig.ahBotTickBudgetUs))
-        return {0, SellerStopReason(state)};
+    {
+        SellerStatus const seller = ClassifySeller(ReadSellerFacts(state));
+        if (seller.state == SellerState::Busy)
+            return {0, std::string("AH bot is still saving earlier listings (") + seller.reason +
+                "); nothing was removed, try again in a minute."};
+        return {0, std::string("AH bot did not remove anything: ") + seller.reason + "."};
+    }
 
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     std::uint32_t removed = 0;
@@ -1654,10 +1641,19 @@ std::string Status()
     char const* buyerStopped = BuyerRefusal(state);
     if (state.purchase.Stopped())
         buyerStopped = "a purchase was not confirmed by the database, restart the server";
-    char const* sellerStopped = SellerStopReason(state);
+    SellerStatus const seller = ClassifySeller(ReadSellerFacts(state));
+    bool const sellerBusy = seller.state == SellerState::Busy;
     std::ostringstream out;
-    out << "seller=" << (sellerStopped ? "off" : "on")
-        << " seller-stopped=[" << (sellerStopped ? sellerStopped : "no") << "]"
+    out << "seller=";
+    switch (seller.state)
+    {
+        case SellerState::Off: out << "off"; break;
+        case SellerState::Stopped: out << "stopped"; break;
+        case SellerState::Busy: out << "busy"; break;
+        case SellerState::On: out << "on"; break;
+    }
+    out << " seller-stopped=[" << (seller.reason && !sellerBusy ? seller.reason : "no") << "]"
+        << " seller-busy=[" << (sellerBusy ? seller.reason : "no") << "]"
         << " core-ahbot=" << (CoreAhBotConfigured() ? "on (TortoiseBots seller refused)" : "off")
         << " account=[" << Seller::Instance().Status() << "]"
         << " item-pool=[" << ItemPool::Instance().Status() << "]";
@@ -1743,8 +1739,8 @@ bool HandleCommand(ChatHandler* handler, Trinity::ChatCommands::Tail args)
     if (action == "empty")
     {
         EmptyResult const result = Empty();
-        if (result.busyReason)
-            handler->PSendSysMessage("TortoiseBots: %s", result.BusyMessage().c_str());
+        if (!result.refusal.empty())
+            handler->PSendSysMessage("TortoiseBots: %s", result.refusal.c_str());
         else
             handler->PSendSysMessage("TortoiseBots: AH bot removed %u seller listing(s).", result.removed);
         return true;
