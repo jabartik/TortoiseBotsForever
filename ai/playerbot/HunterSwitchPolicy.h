@@ -198,6 +198,8 @@ namespace ai
         // Out-of-LOS melee fallback episode (per target).
         uint64_t losMeleeTarget = 0;
         uint32_t losMeleeStartMs = 0;
+        // The CC target of a freezing trap walk the walk rule granted (HunterTrapCcChoice); 0: none under way.
+        uint64_t trapWalkTarget = 0;
     };
 
     inline void BeginHunterLosMeleeFallback(HunterKitState& state, uint64_t target, uint32_t nowMs)
@@ -387,6 +389,10 @@ namespace ai
         return edgeDistYd <= kHunterTrapReachYd;
     }
 
+    // The freezing trap on a CC target the bot picked itself, in a dungeon led by a player: the longest walk to it,
+    // edge to edge. A walk of 29 yd woke two more groups.
+    inline constexpr float kHunterTrapWalkMaxYd = 8.0f;
+
     // A laid trap fires on an enemy whose centre is within this radius plus its
     // own combat reach, and it stands 60 s.
     inline constexpr float kHunterTrapRadiusYd = 2.5f;
@@ -400,6 +406,26 @@ namespace ai
     inline constexpr bool HunterTrapCatches(float centerDistYd, float enemyReachYd, float edgeDistYd, bool comingAtHunter)
     {
         return HunterTrapGoesOff(centerDistYd, enemyReachYd) || (comingAtHunter && HunterTrapTargetInReach(edgeDistYd));
+    }
+
+    // How the freezing trap on a CC target goes on.
+    enum class HunterTrapChoice : uint8_t
+    {
+        LayHere,    // it catches from where the hunter stands: no walk
+        Walk,       // the walk to the target, then the trap
+        Hold        // the trap row is not useful: the lower rows (shots) run
+    };
+
+    // `ownPick`: the bot chose the target itself, no player's CC mark and no player's order. Every other case walks as
+    // before (marked or ordered targets, bot-led runs, the open world, raids, battlegrounds).
+    inline constexpr HunterTrapChoice HunterTrapCcChoice(bool playerLedDungeon, bool ownPick, bool catchesNow,
+        float edgeDistYd, bool wakesGroup)
+    {
+        if (!playerLedDungeon || !ownPick)
+            return HunterTrapChoice::Walk;
+        if (catchesNow)
+            return HunterTrapChoice::LayHere;
+        return edgeDistYd <= kHunterTrapWalkMaxYd && !wakesGroup ? HunterTrapChoice::Walk : HunterTrapChoice::Hold;
     }
 
     // Raptor Strike / Mongoose Bite / Wing Clip against a mob that is already

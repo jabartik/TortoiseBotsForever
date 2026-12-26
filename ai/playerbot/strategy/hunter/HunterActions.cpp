@@ -813,7 +813,7 @@ bool CastFeignDeathAction::isUseful()
     return TortoiseBots::HunterFeignDeathRaidAllowed(group && group->isRaidGroup(), mobOnHunter, threat);
 }
 
-bool TrapOnTargetAction::Catches(Unit* enemy)
+bool TrapOnTargetAction::Catches(Player* bot, Unit* enemy)
 {
     bool const coming = enemy->GetVictim() == bot && !enemy->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED);
     return HunterTrapCatches(bot->GetExactDist(enemy), enemy->GetCombatReach(), bot->GetDistance(enemy), coming);
@@ -840,14 +840,14 @@ bool TrapOnTargetAction::HasCatch()
         return false;
     bool const inPlace = target == bot;
     bool const freezing = GetTrapSpellName() == "freezing trap";
-    bool caught = !inPlace && Catches(target) && !(freezing && PartyHits(target));
+    bool caught = !inPlace && Catches(bot, target) && !(freezing && PartyHits(target));
     if (!inPlace && !freezing)
         return caught;
     // In place any attacker counts; a freezing trap is not laid under a mob the party is hitting.
     for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
     {
         Unit* const enemy = ai->GetUnit(guid);
-        if (!enemy || !enemy->IsAlive() || !Catches(enemy))
+        if (!enemy || !enemy->IsAlive() || !Catches(bot, enemy))
             continue;
         if (freezing && PartyHits(enemy))
             return false;
@@ -863,7 +863,9 @@ bool TrapOnTargetAction::isUseful()
     if (!WalksToTrapTarget())
         return HasCatch();
     Unit* const target = AI_VALUE2(Unit*, GetTrapTargetName(), GetTrapSpellName());
-    return target && !(GetTrapSpellName() == "freezing trap" && PartyHits(target));
+    if (!target || (GetTrapSpellName() == "freezing trap" && PartyHits(target)))
+        return false;
+    return HunterTrapWalkChoice(ai, bot, target, HasCatch()) != HunterTrapChoice::Hold;
 }
 
 bool TrapOnTargetAction::isPossible()
@@ -875,13 +877,59 @@ bool HunterFreezeTrapStepAction::isUseful()
 {
     Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");
     return target && bot->IsWithinMeleeRange(target) &&
-        !HunterTrapGoesOff(bot->GetExactDist(target), target->GetCombatReach()) && MovementAction::isUseful();
+        !HunterTrapGoesOff(bot->GetExactDist(target), target->GetCombatReach()) && MovementAction::isUseful() &&
+        HunterTrapWalkChoice(ai, bot, target, TrapOnTargetAction::Catches(bot, target)) == HunterTrapChoice::Walk;
 }
 
 bool HunterFreezeTrapStepAction::Execute(Event& event)
 {
     Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");
     return MoveNear(target, sPlayerbotAIConfig.contactDistance, nullptr, false, "trap step");
+}
+
+HunterTrapChoice ai::HunterTrapWalkChoice(PlayerbotAI* ai, Player* bot, Unit* target, bool catchesNow)
+{
+    bool const playerLed = ai->InPlayerLedDungeon();
+    bool const ownPick = playerLed &&
+        target != ai->GetAiObjectContext()->GetValue<Unit*>("rti cc target")->Get() && !StandPullPlayerOrdered(ai, target);
+    float const edgeDistYd = bot->GetDistance(target);
+    HunterTrapChoice choice = HunterTrapCcChoice(playerLed, ownPick, catchesNow, edgeDistYd, false);
+    if (!ownPick || choice != HunterTrapChoice::Walk)
+        return choice;
+    // The path query last: only a walk that every cheap fact allows reads the sleeping groups and the way.
+    std::vector<StandPullIdlePack> packs;
+    CollisionIdlePacksRead(ai, bot, packs);
+    bool const wakes = WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(target), packs);
+    choice = HunterTrapCcChoice(playerLed, ownPick, catchesNow, edgeDistYd, wakes);
+    if (choice == HunterTrapChoice::Walk)
+        if (HunterKitState* const state = GetHunterKitState(ai))
+            state->trapWalkTarget = GuidKeyCompat(target->GetGUID());
+    return choice;
+}
+
+// Called every engine tick (TbOrders.cpp). The walk onto the trap target is a chase, which follows a target that runs
+// off and goes on when no trap row asks any more: it ends here once the walk rule no longer grants it.
+void ai::HunterTrapWalkSupervise(PlayerbotAI* ai, Player* bot)
+{
+    if (bot->GetClass() != CLASS_HUNTER)
+        return;
+    HunterKitState* const state = GetHunterKitState(ai);
+    if (!state || !state->trapWalkTarget)
+        return;
+    Unit* const target = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE ?
+        sServerFacade.GetChaseTarget(bot) : nullptr;
+    // No chase of that unit any more, or it is the unit the bot fights now: the chase is not the trap's.
+    if (!target || GuidKeyCompat(target->GetGUID()) != state->trapWalkTarget ||
+        target == ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get())
+    {
+        state->trapWalkTarget = 0;
+        return;
+    }
+    if (HunterTrapWalkChoice(ai, bot, target, TrapOnTargetAction::Catches(bot, target)) == HunterTrapChoice::Walk)
+        return;
+    state->trapWalkTarget = 0;
+    ai->StopMoving();
+    ai->ClearActionClock();
 }
 
 namespace ai
