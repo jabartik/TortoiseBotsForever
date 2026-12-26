@@ -115,8 +115,8 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         for needle in ("model.GetWorldModel()", "getGroupModels()", "GetMeshTreeBound()", "model.GetInvRot()",
                        "model.GetPosition()", "model.GetScale()", "box.known = true;"):
             self.assertIn(needle, box)
-        add = function_body(cpp, r"void AddNearDoor\([^)]*\)\s*\{")
-        self.assertIn("door.box = ReadDoorBox(*go->m_model);", add)
+        read_door = function_body(cpp, r"DoorWatch::NearDoor ReadNearDoor\([^)]*\)\s*\{")
+        self.assertIn("door.box = ReadDoorBox(*go->m_model);", read_door)
 
     def test_door_types_and_steady_state_sample_to_sample(self):
         cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")

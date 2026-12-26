@@ -2172,8 +2172,8 @@ TortoiseBots.Run.ChaseSlotFloor = 0
 #                     order and every way back to the party is free, but not through a shut door while the
 #                     member waits for it: with FollowShutDoorWaitSec above 0 the run's own walk back (the
 #                     fight tether, the stand-pull leash) is held for as long as that wait runs. A refused destination and
-#                     action is not asked again for 2 s. Runs led by bots only; not on a raid map. 0 keeps the
-#                     base.
+#                     action is not asked again for 2 s. Runs led by bots only. Raid maps also require
+#                     OwnStepsShutDoorsRaid.
 #                     A refusal ends: after FollowShutDoorWaitSec (30 s when that is 0), counted per member
 #                     and door on the wait's own clock, the lead bot too, the step is allowed until the door
 #                     is seen open. A clock the member has not asked about for 6 s (and is not waiting
@@ -2183,6 +2183,15 @@ TortoiseBots.Run.ChaseSlotFloor = 0
 #
 
 TortoiseBots.Run.OwnStepsShutDoors = 1
+
+#
+#    TortoiseBots.Run.OwnStepsShutDoorsRaid
+#        Description: Applies OwnStepsShutDoors to bot-led raids when both settings are on. Follow waits stay off
+#                     in raids. An own step can pass after FollowShutDoorWaitSec seconds (30 when that is 0).
+#        Default:     0
+#
+
+TortoiseBots.Run.OwnStepsShutDoorsRaid = 0
 
 #
 #    TortoiseBots.Run.ReturnMindsGates

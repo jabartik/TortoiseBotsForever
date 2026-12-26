@@ -38,6 +38,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -143,17 +144,13 @@ DoorWatch::DoorBox ReadDoorBox(GameObjectModel const& model)
     return box;
 }
 
-void AddNearDoor(std::vector<DoorWatch::NearDoor>& out, GameObject* go, std::uint32_t map, std::uint32_t instance)
+DoorWatch::NearDoor ReadNearDoor(GameObject* go, std::uint32_t map, std::uint32_t instance)
 {
     ObjectGuid const guid = go->GetGUID();
-    std::uint64_t const hi = guid.GetRawValue(1), lo = guid.GetRawValue(0);
-    for (DoorWatch::NearDoor const& door : out)
-        if (door.guidHi == hi && door.guidLo == lo)
-            return;
     DoorWatch::NearDoor door;
     door.entry = go->GetEntry();
-    door.guidHi = hi;
-    door.guidLo = lo;
+    door.guidHi = guid.GetRawValue(1);
+    door.guidLo = guid.GetRawValue(0);
     door.map = map;
     door.instance = instance;
     door.x = go->GetPositionX();
@@ -161,7 +158,45 @@ void AddNearDoor(std::vector<DoorWatch::NearDoor>& out, GameObject* go, std::uin
     door.z = go->GetPositionZ();
     if (go->m_model)
         door.box = ReadDoorBox(*go->m_model);
-    out.push_back(door);
+    return door;
+}
+
+void AddNearDoor(std::vector<DoorWatch::NearDoor>& out, GameObject* go, std::uint32_t map, std::uint32_t instance)
+{
+    ObjectGuid const guid = go->GetGUID();
+    for (DoorWatch::NearDoor const& door : out)
+        if (door.guidHi == guid.GetRawValue(1) && door.guidLo == guid.GetRawValue(0))
+            return;
+    out.push_back(ReadNearDoor(go, map, instance));
+}
+
+std::vector<DoorWatch::NearDoor> const& RaidShutDoors(Map* map, std::uint32_t nowMs)
+{
+    struct Read
+    {
+        std::uint32_t at;
+        std::vector<DoorWatch::NearDoor> doors;
+    };
+    static std::map<std::pair<std::uint32_t, std::uint32_t>, Read> reads;
+    auto const key = std::make_pair(map->GetId(), map->GetInstanceId());
+    auto const fresh = [nowMs](Read const& read) { return nowMs >= read.at && nowMs - read.at < 1000u; };
+    auto const found = reads.find(key);
+    if (found != reads.end() && fresh(found->second))
+        return found->second.doors;
+    for (auto it = reads.begin(); it != reads.end();)
+        if (!fresh(it->second))
+            it = reads.erase(it);
+        else
+            ++it;
+    // Keep only observations across ticks because a grid can unload between reads.
+    Read& read = reads.emplace(key, Read{nowMs, {}}).first->second;
+    for (auto const& pair : map->GetObjectsStore().Data.FindContainer<GameObject>())
+    {
+        GameObject* const go = pair.second;
+        if (ShutWithModel(go) && go->IsInWorld())
+            read.doors.push_back(ReadNearDoor(go, key.first, key.second));
+    }
+    return read.doors;
 }
 
 void CollectNearDoors(Player* bot, std::vector<DoorWatch::NearDoor>& out)
@@ -207,9 +242,26 @@ void RefreshNearDoors(RunRec& rec, std::uint32_t nowMs)
         return;
     state.nearDoorsMs = nowMs ? nowMs : 1u;
     std::vector<DoorWatch::NearDoor> doors;
-    CollectNearDoors(ObjectAccessor::FindPlayer(rec.leader), doors);
+    bool const raidVeto = tuning::OwnStepsShutDoorsOn() && tuning::OwnStepsShutDoorsRaidOn();
+    std::map<Map*, std::vector<Player*>> raidMembers;
+    auto const collect = [&](Player* bot)
+    {
+        if (raidVeto && bot && bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsRaid())
+        {
+            if (!bot->IsBeingTeleported() && bot->IsAlive())
+                raidMembers[bot->GetMap()].push_back(bot);
+            return;
+        }
+        CollectNearDoors(bot, doors);
+    };
+    collect(ObjectAccessor::FindPlayer(rec.leader));
     for (auto const& entry : rec.bound)
-        CollectNearDoors(ObjectAccessor::FindPlayer(entry.first), doors);
+        collect(ObjectAccessor::FindPlayer(entry.first));
+    for (auto const& [map, members] : raidMembers)
+        for (DoorWatch::NearDoor const& door : RaidShutDoors(map, nowMs))
+            if (std::any_of(members.begin(), members.end(), [&](Player const* member)
+                { return member->GetExactDist(door.x, door.y, door.z) <= DoorWatch::kNearYd; }))
+                doors.push_back(door);
     std::sort(doors.begin(), doors.end(), [](DoorWatch::NearDoor const& a, DoorWatch::NearDoor const& b)
     {
         if (a.map != b.map)
@@ -224,9 +276,14 @@ void RefreshNearDoors(RunRec& rec, std::uint32_t nowMs)
     state.nearGates.clear();
     if (tuning::FollowShutDoorWaitSec() > 0)
     {
-        CollectNearGates(ObjectAccessor::FindPlayer(rec.leader), state.nearGates);
+        auto const collectGates = [&](Player* bot)
+        {
+            if (!raidVeto || !bot || !bot->IsInWorld() || !bot->GetMap() || !bot->GetMap()->IsRaid())
+                CollectNearGates(bot, state.nearGates);
+        };
+        collectGates(ObjectAccessor::FindPlayer(rec.leader));
         for (auto const& entry : rec.bound)
-            CollectNearGates(ObjectAccessor::FindPlayer(entry.first), state.nearGates);
+            collectGates(ObjectAccessor::FindPlayer(entry.first));
     }
     for (auto it = state.shutSince.begin(); it != state.shutSince.end();)
     {
@@ -294,6 +351,7 @@ void DoorWatchTick(RunRec& rec, uint32 nowMs)
     }
     RefreshNearDoors(rec, nowMs);
     ClearOpenDoors(state);
+    bool const raidVeto = tuning::OwnStepsShutDoorsOn() && tuning::OwnStepsShutDoorsRaidOn();
 
     struct Candidate
     {
@@ -356,6 +414,8 @@ void DoorWatchTick(RunRec& rec, uint32 nowMs)
             if (!candidate.go)
                 continue;
             if (candidate.spot.map != now.map || candidate.spot.instance != now.instance)
+                continue;
+            if (raidVeto && map->IsRaid() && !candidate.go->InSamePhase(bot))
                 continue;
             DoorWatch::NearDoor const& spot = candidate.spot;
             DoorWatch::Spot from;

@@ -191,6 +191,11 @@ bool OwnStepsShutDoorsOn()
     return ownStepsShutDoors;
 }
 
+bool OwnStepsShutDoorsRaidOn()
+{
+    return DungeonRun::Tuning().ownStepsShutDoorsRaid;
+}
+
 bool IdlePackFloorOn()
 {
     return idlePackFloor;
@@ -224,6 +229,7 @@ void LoadConfig()
     chaseSlotFloor = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChaseSlotFloor", false);
     RunTuning const defaults{};
     RunTuning tuning = defaults;
+    tuning.ownStepsShutDoorsRaid = sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoorsRaid", false);
     std::string clamped;
     followShutDoorWaitSec = Bounded<std::int32_t>("TortoiseBots.Run.FollowShutDoorWaitSec",
         sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 30), 0, 600, clamped);

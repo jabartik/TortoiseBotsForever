@@ -2250,10 +2250,9 @@ bool OwnStepDoorCrossed(GameObject* door, PhaseShift const& phaseShift, WorldPos
         OwnStepDoorHitAt(door, phaseShift, from, to, DoorWatch::kHighHeightYd)});
 }
 
-std::unordered_map<std::uint64_t, DoorVeto::Ask>& OwnStepDoorAsks()
+bool OwnStepDoorGate(bool steps, bool raid)
 {
-    static thread_local std::unordered_map<std::uint64_t, DoorVeto::Ask> asks;
-    return asks;
+    return DoorVeto::GateOpen({steps, true, raid, raid && TortoiseBots::run::tuning::OwnStepsShutDoorsRaidOn()});
 }
 }
 
@@ -2270,15 +2269,15 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
         return false;
     if (!TortoiseBots::run::tuning::OwnStepsShutDoorsOn())
         return false;
-    if (!DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()}))
+    if (!OwnStepDoorGate(true, bot->GetMap()->IsRaid()))
         return false;
 
     std::uint32_t const botMap = bot->GetMapId(), botInstance = bot->GetInstanceId();
     WorldPosition const& end = route.back();
     std::string const actionName = action && *action ? action : "move";
     std::uint32_t const nowMs = WorldTimer::getMSTime();
-    std::uint64_t const botKey = TortoiseBots::guid::Key(bot->GetGUID());
-    if (DoorVeto::RefusedBefore(OwnStepDoorAsks()[botKey], botMap, end.getX(), end.getY(), end.getZ(), actionName, nowMs))
+    LastMovement& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    if (DoorVeto::RefusedBefore(movement.ownStepDoorAsk, botMap, end.getX(), end.getY(), end.getZ(), actionName, nowMs))
         return true;
 
     std::vector<DoorWatch::NearDoor> const* nearDoors = TortoiseBots::BotCommands::RunNearShutDoors(bot);
@@ -2328,8 +2327,7 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
     // The refusal ends: the follow wait's clock of this member and door, the lead bot's too (VetoHolds). After its seconds
     // the step is allowed.
     {
-        TortoiseBots::FollowDoorWait::Memory& waits =
-            ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().followShutDoor;
+        TortoiseBots::FollowDoorWait::Memory& waits = movement.followShutDoor;
         std::uint32_t const waitMs =
             TortoiseBots::FollowDoorWait::VetoWaitMs(TortoiseBots::run::tuning::FollowShutDoorWaitSec());
         std::vector<TortoiseBots::FollowDoorWait::Ending> ended;
@@ -2355,16 +2353,14 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
     if (!DoorVeto::RouteVetoed(gate, sightings))
         return false;
 
-    static thread_local std::map<std::uint64_t, std::uint32_t> lastLog;
     for (Hit const& hit : hits)
     {
-        std::uint64_t const logKey = botKey ^ (std::uint64_t(hit.entry) * 0x9e3779b97f4a7c15ULL);
-        if (DoorVeto::LogDue(lastLog, logKey, nowMs))
+        if (DoorVeto::LogDue(movement.ownStepDoorLog, hit.entry, nowMs))
             sLog.outString("TortoiseBots: %s's own step %s refused at shut door %u (%.1f yd)",
                 bot->GetName().c_str(), actionName.c_str(), hit.entry, hit.yd);
         TortoiseBots::BotCommands::NoteDoorVeto(bot, hit.entry, actionName);
     }
-    DoorVeto::NoteRefused(OwnStepDoorAsks()[botKey], botMap, end.getX(), end.getY(), end.getZ(), actionName, nowMs);
+    DoorVeto::NoteRefused(movement.ownStepDoorAsk, botMap, end.getX(), end.getY(), end.getZ(), actionName, nowMs);
     return true;
 }
 
@@ -2376,14 +2372,14 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
         return false;
     if (!TortoiseBots::run::tuning::OwnStepsShutDoorsOn())
         return false;
-    if (!DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()}))
+    if (!OwnStepDoorGate(true, bot->GetMap()->IsRaid()))
         return false;
     std::string const actionName = action && *action ? action : "move";
     std::uint32_t const nowMs = WorldTimer::getMSTime();
-    std::uint64_t const botKey = TortoiseBots::guid::Key(bot->GetGUID());
     std::uint32_t const mapId = bot->GetMapId();
+    DoorVeto::Ask& ask = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().ownStepDoorAsk;
     // The destination memory is read before any path query.
-    if (DoorVeto::RefusedBefore(OwnStepDoorAsks()[botKey], mapId, x, y, z, actionName, nowMs))
+    if (DoorVeto::RefusedBefore(ask, mapId, x, y, z, actionName, nowMs))
         return true;
 
     std::vector<DoorWatch::NearDoor> const* nearDoors = TortoiseBots::BotCommands::RunNearShutDoors(bot);
@@ -2414,7 +2410,7 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
     }
     bool const vetoed = OwnStepShutDoorVetoed(ai, bot, route, actionName.c_str());
     if (vetoed)
-        DoorVeto::NoteRefused(OwnStepDoorAsks()[botKey], mapId, x, y, z, actionName, nowMs);
+        DoorVeto::NoteRefused(ask, mapId, x, y, z, actionName, nowMs);
     return vetoed;
 }
 
@@ -2900,9 +2896,14 @@ void ai::FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot)
     if (!bot->IsAlive() || !FollowDoorWait::Eligible(gate))
     {
         // The own-step veto's clocks stay with a member of a bot-led run, the lead bot too (no wait holds him).
-        bool const keep = steps && bot->IsAlive() && !bot->IsBeingTeleported() && bot->GetMap() &&
-            bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid() &&
+        bool const keep = bot->IsAlive() && !bot->IsBeingTeleported() && bot->GetMap() &&
+            (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()) && OwnStepDoorGate(steps, bot->GetMap()->IsRaid()) &&
             TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+        if (!keep)
+        {
+            memory->ownStepDoorAsk = {};
+            memory->ownStepDoorLog.clear();
+        }
         FollowDoorWorld world{bot, *memory, nullptr, nullptr};
         if (door.roundSplineId)
             TortoiseBots::run::NoteGateWait(bot, FollowDoorRoundNote(bot, door,
@@ -3111,11 +3112,18 @@ ai::FollowShutDoorWalkScope::~FollowShutDoorWalkScope()
 std::vector<std::string> ai::FollowShutDoorEndRun(Player* bot, std::uint32_t nowMs)
 {
     std::vector<std::string> out;
-    if (!bot || !bot->IsInWorld())
+    if (!bot)
         return out;
     LastMovement* const memory = FollowDoorMemoryOf(PlayerbotAIStorage::Instance().GetAI(bot));
     if (!memory)
         return out;
+    memory->ownStepDoorAsk = {};
+    memory->ownStepDoorLog.clear();
+    if (!bot->IsInWorld())
+    {
+        memory->followShutDoor = {};
+        return out;
+    }
     if (memory->followShutDoor.roundSplineId)
         out.push_back(FollowDoorRoundNote(bot, memory->followShutDoor, "run ended"));
     std::vector<FollowDoorWait::Ending> ended;
