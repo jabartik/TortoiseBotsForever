@@ -6,6 +6,15 @@
 
 namespace ai
 {
+    // A mesh query has a bounded corridor. Longer trips use saved links.
+    constexpr float kMaxTravelPathSearchYd = 300.0f;
+    constexpr char kTravelTooFarWithoutLink[] = "too far without a link";
+
+    constexpr bool CanSearchTravelPath(bool sameMap, float distanceSq)
+    {
+        return sameMap && distanceSq <= kMaxTravelPathSearchYd * kMaxTravelPathSearchYd;
+    }
+
     // This is deliberately a route preference, not the spline's physical
     // speed. The original Tortoise implementation and current upstream
     // playerbots both divide taxi-path length by (450 * 8): long-distance bots

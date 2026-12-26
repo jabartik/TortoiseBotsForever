@@ -134,6 +134,7 @@ struct RunTuning
     bool stallShortStepOff = false;                      // TortoiseBots.Run.StallShortStepOff (off: a goal needs 3 yd of motion)
     bool ignoreUnattackable = false;                     // TortoiseBots.Run.IgnoreUnattackable (off: none of a run walk's unattackable-only combat is let go)
     bool bodyPullFloorFilter = true;                     // TortoiseBots.Run.BodyPullFloorFilter (off: every scanned unit vetoes; on: another floor's unreached unit is not counted)
+    bool tankFetchPath = false;                         // TortoiseBots.Run.TankFetchPath
     bool bodyPullAfterLap = true;                        // TortoiseBots.Run.StandPullBodyAfterLap (off: a body pull only arms inside the no-LOS band)
     bool packMopUp = true;                               // TortoiseBots.Run.PackMopUp (off: a far living pack unit the wait gave up on pauses the step)
     bool crewSweepInsideRadius = false;                  // TortoiseBots.Run.CrewSweepInsideRadius (off: a crew-guard row's 120 s reach tier pulls to radius + 8)
@@ -191,7 +192,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAwayLocate == b.standPullAwayLocate &&
         a.standPullLeaveLaterRow == b.standPullLeaveLaterRow &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
-        a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
+        a.tankFetchPath == b.tankFetchPath && a.bodyPullFloorFilter == b.bodyPullFloorFilter &&
+        a.bodyPullAfterLap == b.bodyPullAfterLap &&
         a.packMopUp == b.packMopUp && a.hazardRest == b.hazardRest && a.crewSweepInsideRadius == b.crewSweepInsideRadius &&
         a.gossipWaitCountsFight == b.gossipWaitCountsFight && a.questLootTooFarNext == b.questLootTooFarNext &&
         a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&

@@ -41,6 +41,7 @@ PRIVACY_ALLOW = {
     "doorPassedStep": "the plan row at which a door was passed (a number), no password",
     "bossWakeY": "bossPoint",
     "bossWakeYd": "bossReach",
+    "patrolWakeYd": "patrolReach",
     "respawnPassed": "pullPassed",
     "passedLeftAlive": "pullPassed",
     "passedLeftAliveUnits": "pullPassed",

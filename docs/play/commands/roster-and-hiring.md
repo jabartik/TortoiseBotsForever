@@ -25,6 +25,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion by chat with `AiPlayerbot.HireAnywhere = 1`. Otherwise use the recruiter’s menu. |
 | [`.bot summon`](#summon) | owner, hirer, guild bot controller or GM; a party member for a world bot nobody owns | Brings a bot to your side. |
 | [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Your own bot, or a guild bot you control, joins your party. |
+| [`.bot uninvite`](#uninvite) | owner, guild bot controller or GM | Removes a bot from your party and keeps it online. |
 | [`.bot revive`](#revive) | owner, hirer, guild bot controller or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
 | [`.bot dungeon`](#dungeon) | any player with a full group; GM for the rest | Teleports you to a dungeon's meeting stone, then summons the party bots. |
@@ -95,8 +96,9 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 - Gear tiers are `t0` (Standard) to `t6` (Naxxramas). `t7` is read as tier 6 and the reply says so. Any other tier token (`t8`, `tier10`) is refused before the fee is taken: nothing is charged and the reply names the valid tiers.
 - The hire is a new character on a hire account, levelled and geared on the world tick, then logged in and invited to your party. It is temporary: `.bot logout` / `.bot remove` on it ends the hire and deletes the character with no fee returned; leaving your party or entering a battleground also ends it (`AiPlayerbot.HireAllowPvP = 1` lifts the PvP rule), and a server restart ends every hire the same way (a companion never survives one). A hire that goes is a member leaving: with fewer than two of the others online the game disbands the party, also when the one offline is you and a friend is left (see [Hiring settings](../../server/settings/hiring.md)).
 - Once it joins your party, the companion introduces itself in party chat once: its spec, class and role with the talent split (for example, `My spec is frost mage (dps), talents 0/7/0.`), then up to ten key spells it actually knows.
-- Hired rogues and warriors with an empty ranged slot equip a thrown weapon from their bags at restock while alive and
-  out of combat. A companion can equip its starter thrown weapon directly even with full bags.
+- Hired rogues and warriors with an empty ranged slot equip the first thrown weapon they can use from their bags at
+  restock while alive and out of combat. If none is usable, they try a starter weapon even with full bags.
+  If casting or a stun blocks the starter weapon, they try again at the next restock. Other refusals are retried after a level or thrown skill change.
 - `AiPlayerbot.HireMaxBotsPerPlayer` (default 4) caps your live companions. The fee is `AiPlayerbot.HireBaseCostCopper` escalated by the party multipliers and scaled by level; it is charged only once the character exists, and a hire that fails later is undone with the fee returned. `AiPlayerbot.HireFreeMinSecurity` waives it for staff accounts.
 - Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `group-full`, `poor`, `tier-locked`, `failed`.
 - **Raid entry (ForeverCore 0.1.44).** The server asks for an attunement or a key item at Onyxia's Lair, Blackwing Lair and Naxxramas. A companion gets them when you have them yourself; you are never given anything. A raid preset for a raid you cannot enter, and a hire made from inside an instance whose entry you do not meet, is refused with the server's own sentence before anything is created or charged. A companion hired before you earned the attunement does not get it: hire it again. A hire by composition (`3t 12h 24d`) from outside names no raid, so it is not refused.
@@ -149,6 +151,14 @@ Invite a wandering pool bot into your guild with the normal guild invite. When i
 - **Release:** remove it from the guild (the Guild tab's Release does this) and it is an ordinary pool bot again.
 
 Your own alts are never guild bots: they stay yours only.
+
+## Uninvite
+
+- Use `.bot uninvite <bot>` or the addon's **Kick from group** button to remove a bot you control and keep it online.
+- You can be a regular member of the party. A bot outside your party is refused with `not-in-your-party`.
+- A hired companion would be dismissed if removed. Use `.bot logout <bot>` to dismiss it on purpose.
+- If the bot is in a running dungeon run, use `.bot run stop` first.
+- You can remove a bot inside a dungeon. The reply warns you when the game will send the bot out in about a minute.
 
 ## Summon
 
@@ -373,4 +383,4 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Not on ForeverCore Yet
 
-`.bot uninvite`, `.bot gear` tier and preset names and role spec ids are not in this build.
+`.bot gear` tier and preset names and role spec ids are not in this build.

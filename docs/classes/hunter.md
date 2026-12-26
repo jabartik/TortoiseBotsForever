@@ -38,7 +38,8 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - Keeps *Serpent Sting* ticking on high-health targets (skipping targets near death).
 - Replaces Serpent Sting with *Viper Sting* when the hunter's mana is below 50% and the target has mana (10% or more); a `.bot choice <bot> sting ...` order overrides this gate.
 - [`.bot choice <bot> sting <serpent|scorpid|viper|auto>`](../play/commands/bot-panel.md#choices) orders one sting per hunter: it goes on any target without a sting, and the automatic Serpent and Viper rows stand down while it is set.
-- Beast Mastery activates *Bestial Wrath* on cooldown. *Rapid Fire* fires for all specs on cooldown.
+- Beast Mastery uses *Bestial Wrath* in hard fights or against [healthy bosses](overview.md#shared-bot-behaviors).
+  *Rapid Fire* fires for all specs on cooldown.
 - Switches between *Aspect of the Hawk* for damage and *Aspect of the Viper* when low on mana. On ForeverCore no trainer teaches the Viper (415423), so the switch only fires for a hunter that has been given the spell (see [Custom abilities](#custom-abilities)). [`.bot choice`](../play/commands/bot-panel.md#choices) orders one aspect per hunter instead; the Hawk upkeep and the low-mana Viper switch both stand down.
 - Threat handling (Feign Death, Disengage, multi-mob kiting): see [Threat drops](#threat-drops).
 
@@ -51,9 +52,15 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - If enemies close inside Auto Shot minimum range, ranged hunters trade into melee using *Wing Clip*, *Raptor Strike*, and *Mongoose Bite*, then step back out.
 - In the melee kit the hunter always swings: the kit's own attack row arms the auto-attack, so *Raptor Strike* and *Mongoose Bite* (both on-next-swing) land even while the pet or a tank holds the mob's attention.
 - When stepping out to shooting range, the hunter prefers a spot with line of sight to its target that steers clear of unpulled hostile packs and enemies approaching from the sides or behind, fanning out away from threats. The step always names why each candidate point was refused (`idlePack`, `sight`, `path`, `tether`, `floor`, `tooNear`) in its log line and the run trace. With `TortoiseBots.Run.HunterStepOutRealRange` on (off by default, only in a bot-led dungeon run and never a raid) it also judges sleeping packs by their real 3D waking range, floor height and line of sight along the whole walk and waits 1 s after a failed attempt.
-- In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, hunters check up to three step-out spots. After a shut
-  door blocks a route, they prefer the best spot at least 60 degrees from every blocked direction, or the best remaining spot.
-- With `TortoiseBots.Run.HunterStuckMelee` on (off by default, same bot-led dungeon gate) a hunter stuck in the shot's dead zone with no step left faces the tank-held mob already in melee reach and swings at it with Raptor Strike, Mongoose Bite, Wing Clip on a mob that hits him and his auto-attack, without a reach walk or kit switch, returning to shooting as soon as he can; he never pulls a mob not in the fight, never leaves his stand or tether for it, and never touches his pet.
+- If every step back is refused with that setting on, the hunter checks two rings around the target, 1.5 and 5 yd beyond minimum shot range, measured edge to edge. It tries the shortest safe walk first, up to 25 yd, and stays clear of other enemies' melee reach along the way.
+- The ring search runs at most every 3 s per hunter and counts as part of the same step attempt. Its log records the search and refusal counts. When the hunter cannot move, a separate event names the reason at most every 5 s.
+- In a player-led five-player dungeon, both step-out moves stay within 27 yards of the living tank, counting height, or move closer if the hunter is already farther away.
+- In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, a shut door can block a route. When trying another
+  step back, the hunter prefers the best spot at least 60 degrees from each blocked direction. The limit is three spots
+  with the real-range setting off.
+- With `TortoiseBots.Run.HunterStuckMelee` on (off by default, bot-led dungeons only), a hunter still inside Auto Shot's minimum range after three attempts to step out can melee an enemy already held by another party member. In melee reach, the hunter faces and swings at the enemy and can use Raptor Strike and Mongoose Bite with the ranged kit.
+- Outside melee reach, the hunter tries a direct walk of at most 8 yd into reach. The hunter refuses a path that crosses a shut door or ledge line, wakes idle enemies, leaves the stand or fight tether, or ends in a harmful ground effect. A refused walk is checked again after 3 s.
+- The hunter stops closing in when the enemy moves into shooting range or starts attacking the hunter. After 10 s from the first attempt to step out, another attempt to move out to shooting range takes priority.
 - In a party, an open-world hunter walking in sight holds while its path would pass within aggro distance of an idle hostile pack; in dungeons the approach steps back to a pack-safe spot when one exists and still fights when none does.
 - When a target is out of line of sight, the hunter moves (rate-limited) to the nearest walkable spot with clear line of sight inside shooting range (outside the dead zone); if none is found after a few tries (or on the first try when the target is already inside minimum range), it switches to melee and closes in.
 - The bot switches back to ranged attacks once the mob is pulled off the hunter by the tank or pet, or is rooted (and any active no-LOS melee fallback episode has cleared) — not on distance alone.

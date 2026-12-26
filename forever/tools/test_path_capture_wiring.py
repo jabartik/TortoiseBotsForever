@@ -28,7 +28,7 @@ def body(name):
 
 
 check(re.search(r"^TortoiseBots\.Dashboard\.PathCapture = 0$", CONF, re.M), "conf.dist ships the key at 0")
-check('GetBoolDefault("TortoiseBots.Dashboard.PathCapture", false)' in body("LoadFeeds"), "read with default off")
+check('GetBoolDefault("TortoiseBots.Dashboard.PathCapture", false, true)' in body("LoadFeeds"), "read with default off")
 check("s.paths.Clear()" not in body("LoadFeeds"), "switching it off keeps what was sent until it is taken back")
 calls = [line.strip() for line in FEEDS.splitlines() if "SendPaths(" in line and not line.startswith("void ")]
 check(len(calls) == 2, "two calls of SendPaths: the watch, and the take-back with the feeds off")

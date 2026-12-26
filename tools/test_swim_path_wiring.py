@@ -168,7 +168,7 @@ class SwimHandoffWiringTest(unittest.TestCase):
     def test_moveto2_asks_after_the_route_and_in_the_collapse(self):
         resolve = self.move2.index("movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending);")
         first = self.move2.index("switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))")
-        empty = self.move2.index("lastMove.moveFailReason = MOVE_FAIL_EMPTY_ROUTE;")
+        empty = self.move2.index("lastMove.moveFailReason = doorHeld ?")
         self.assertLess(resolve, first)
         self.assertLess(first, empty)
         # an exact route (the mine step-out's scored path) is never handed off: the hand-off replaces it

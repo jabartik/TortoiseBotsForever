@@ -21,6 +21,7 @@
 #include "playerbot/policy/pull/PullReachPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/OwnSideReachPolicy.h"
+#include "playerbot/ReachChaseAngle.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "playerbot/policy/combat/TrainingDummyPolicy.h"   // ExemptOrderedTrainingDummyFromGiveUp (#18 bench)
 #include "playerbot/HunterSwitchPolicy.h"
@@ -28,13 +29,17 @@
 #include "host/bg/TbBgObjective.h"
 #include "playerbot/policy/combat/EvadeChasePolicy.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
+#include "playerbot/policy/combat/SpellReachIdlePolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/BossTacticsStand.h"
+#include "playerbot/BossPlanTarget.h"
 #include "host/run/TbRunHooks.h"   // BotInLiveRun
 #include "host/run/TbRunTuning.h"   // RangedWalkForSightOn
 #include "CreatureAI.h"
@@ -98,11 +103,9 @@ namespace ai
     bool StandPullWalkEntersMineRing(Player* bot, float x, float y, float z);
     // The same over the points a walk actually dispatches (a bent, replayed or swim route, not a fresh path to its endpoint).
     bool StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route);
-    // Whether a shot or cast of `bot` sees the unit: by the reach's ray from the bot, and by the cast's, which the core runs
-    // from the target (Spell::IsWithinLOS). One alone can call a spot good that refuses every shot.
-    bool SightCastSees(Player* bot, Unit* target);
     // HealSightWalkPolicy.h: what the member's run holds him to, for a ranged damage dealer's sight walk.
-    SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot);
+    SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot, bool ledgeWalk = false);
+    bool LedgeSightWalkWanted(PlayerbotAI* ai, Player* bot, Unit* target, LedgeHold& ledge);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
     // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
@@ -148,6 +151,24 @@ namespace ai
         ObjectGuid arrivalTarget;
 
     private:
+        struct SpellReachWalkCheck
+        {
+            Player* bot;
+            std::vector<StandPullIdlePack> packs;
+            bool refused = false;
+            bool retrying = false;
+
+            bool Clear(WorldPosition const& spot)
+            {
+                if (packs.empty() || !ai::WalkWakesIdlePack(bot, WorldPosition(bot), spot, packs))
+                    return true;
+                refused = true;
+                return false;
+            }
+        };
+
+        virtual bool CheckSpellReachIdle(Unit*) const { return false; }
+
         // Give-up bookkeeping for a hostile target that is out of line of sight (see Execute).
         ObjectGuid noLosTarget;
         uint32 noLosSinceMs = 0;
@@ -227,7 +248,20 @@ namespace ai
             }
         }
 
-        virtual bool Execute(Event& event) override
+        bool Execute(Event& event) final
+        {
+            Unit* const target = GetTarget();
+            if (!InWaterForApproach(bot) && !InWaterForApproach(target))
+                return ExecuteReach(event);
+            if (SurfacingForBreath(ai))
+                return false;
+            uint32 const splineBefore = bot->movespline->GetId();
+            bool const moved = ExecuteReach(event);
+            return WaterMovementResult(moved, splineBefore, target);
+        }
+
+    protected:
+        virtual bool ExecuteReach(Event& event)
         {
             Unit* target = GetTarget();
             // Patchwerk: DPS do not walk in during the opening hold.
@@ -238,8 +272,12 @@ namespace ai
                 UpdateMovementState();
 
                 const float distanceToTarget = bot->GetDistance(target);
-                const bool inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                 const bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
+                bool const waterSupport = isFriend && (InWaterForApproach(bot) || InWaterForApproach(target));
+                const bool inLos = waterSupport ? SightCastSees(bot, target) :
+                    bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+                if (waterSupport && inLos && IsWithinReach(target))
+                    return false;
                 bool const rangedReach = range > ATTACK_DISTANCE && !RequiresAttackableTarget();
                 bool const ownSide = rangedReach && UsesOwnSideReach(range);
                 OwnSideReachStep ownSideStep = OwnSideReachStep::NormalChase;
@@ -247,7 +285,7 @@ namespace ai
                 if (rangedReach)
                 {
                     bool belowMinRange = false;
-                    bool const inRange = ownSide ? IsWithinReach(target, &belowMinRange) :
+                    bool const inRange = (ownSide || waterSupport) ? IsWithinReach(target, &belowMinRange) :
                         RangedApproachInPosition(distanceToTarget, range, true);
                     if (ownSide)
                         ownSideStep = OwnSideReachStepFor(ownSide, inLos, inRange, belowMinRange);
@@ -622,6 +660,8 @@ namespace ai
 
                 if (inLos && isFriend && (range <= ai->GetRange("follow")))
                 {
+                    if (auto const swim = TrySwimApproach(target, chaseDist, "move_reach"))
+                        return *swim;
                     // dmn-r10: the near point is the core's; each candidate is a point move of the support walk, judged (destination and
                     // route) by the stand-leash policy in MoveTo2 and its dispatch.
                     return MoveNear(target, chaseDist);
@@ -670,12 +710,47 @@ namespace ai
         // a firing position (see ReachPullAction and issue #389).
         virtual bool MoveIntoRange(Unit* target, float distance)
         {
-            if (sPlayerbotAIConfig.rangedReachHoverTarget && MoveIntoRangeUnderHover(target, distance))
+            SpellReachWalkCheck check{bot, {}};
+            SpellReachRetry* retry = nullptr;
+            SpellReachRetry attempt;
+            bool pathCooling = false;
+            if (CheckSpellReachIdle(target))
+            {
+                LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+                retry = &lm.spellReachRetry;
+                attempt = {GuidKeyCompat(target->GetGUID()),
+                    {target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()}, WorldTimer::getMSTime()};
+                if (!SpellReachSearchDue(*retry, attempt.target, attempt.position, attempt.refusedMs))
+                    return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
+                check.retrying = retry->target != 0;
+                *retry = {};
+                ai::CollisionIdlePacksRead(ai, bot, check.packs);
+                // A path failure on this tick should still get one try at the fallback.
+                pathCooling = !check.packs.empty() && !check.retrying &&
+                    RangedPathApproachFailCooldownActive(lm.rangedLosSearch, attempt.target, attempt.refusedMs);
+            }
+
+            if (sPlayerbotAIConfig.rangedReachHoverTarget && MoveIntoRangeUnderHover(target, distance, check))
                 return true;
 
             // On a run a healer out of sight of a hurt friend walks until he sees him, or holds; never the walks below.
             HealSightFacts const facts = HealSightFactsOf(ai, bot, target, range);
             bool const wanted = HealSightWalkWanted(facts);
+            if (InWaterForApproach(bot) && InWaterForApproach(target) && !HealSightHeldByPull(facts))
+            {
+                auto const clear = [&](WorldPosition const& point)
+                {
+                    if (!check.Clear(point))
+                        return false;
+                    if (!wanted)
+                        return true;
+                    std::vector<G3D::Vector3> const leg = WorldPosition().toPointsArray({WorldPosition(bot), point});
+                    return !HealSightWalkWakes(ai, bot, point, &leg);
+                };
+                float const swimStop = distance > 0.0f ? distance : bot->GetMeleeRange(target) - 0.5f;
+                if (auto const swim = TrySwimApproach(target, swimStop, "move_reach", false, clear))
+                    return *swim;
+            }
             HealSightStep const sight =
                 HealSightStepFor(HealSightHeldByPull(facts), wanted, wanted && WalkIntoSight(target, false));
             if (sight == HealSightStep::Hold)
@@ -687,10 +762,10 @@ namespace ai
             if (sight != HealSightStep::Other)
                 return sight == HealSightStep::Walk;
 
-            if (MoveIntoRangeAlongPath(target, distance))
+            if (MoveIntoRangeAlongPath(target, distance, check))
                 return true;
 
-            if (MoveIntoRangeToLos(target, distance))
+            if (MoveIntoRangeToLos(target, distance, check))
                 return true;
 
             // The core chase is a walk like the others: a hostile unit the member would have to leave the fight tether's bound for is
@@ -732,7 +807,42 @@ namespace ai
                 }
             }
 
-            return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
+            bool chase = check.packs.empty();
+            if (!chase && ai->IsSafe(target))
+            {
+                WorldPosition const targetPosition(target);
+                bool const handOff = WorldPosition(bot).distance(targetPosition) > sPlayerbotAIConfig.sightDistance ||
+                    !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+                // The far or hidden chase walks to the target itself. A visible chase can move past a checked stop.
+                if (handOff)
+                    chase = !check.refused && check.Clear(targetPosition);
+                else if (distance > 0.0f && !pathCooling)
+                {
+                    ApproachPoint const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+                    ApproachPoint const stop = SpellReachStopPoint(from, attempt.position, distance);
+                    WorldPosition const destination(bot->GetMapId(), stop.x, stop.y, stop.z);
+                    if (ApproachDistanceSq(from, stop) > 0.0f && check.Clear(destination))
+                    {
+                        if (MoveTo(destination.getMapId(), stop.x, stop.y, stop.z,
+                                false, false, false, false, "move_reach"))
+                            return true;
+                        LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+                        NoteRangedPathApproachResult(lm.rangedLosSearch, attempt.target, attempt.refusedMs, false);
+                    }
+                }
+            }
+
+            if (chase && !check.refused)
+                return ChaseTo(target, distance, ReachChaseAngle(bot, target, sPlayerbotAIConfig.chaseKeepsSide));
+            if (check.refused)
+            {
+                *retry = attempt;
+                if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
+                    sServerFacade.GetChaseTarget(bot) == target)
+                    ai->StopMoving();
+                return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
+            }
+            return false;
         }
 
         // Inside a dungeon the core's chase generator refuses a destination
@@ -748,7 +858,7 @@ namespace ai
         // point-move there. False leaves the move to the chase:
         // outside dungeons, within melee distance, no usable path
         // or point, a hazard at the point, or a move that does not start.
-        bool MoveIntoRangeAlongPath(Unit* target, float distance)
+        bool MoveIntoRangeAlongPath(Unit* target, float distance, SpellReachWalkCheck& check)
         {
             Map* map = bot->GetMap();
             if (!map || !target || bot->GetTransport())
@@ -767,7 +877,7 @@ namespace ai
                 return false;
 
             if (!bot->IsStopped() && !bot->movespline->Finalized())
-                return true;
+                return (!InWaterForApproach(bot) && !InWaterForApproach(target)) || WaterMovementLive(target);
 
             if (!ai->CanMove() || !ai->IsSafe(target))
                 return false;
@@ -775,14 +885,14 @@ namespace ai
             uint64 const targetRaw = GuidKeyCompat(target->GetGUID());
             uint32 const nowMs = WorldTimer::getMSTime();
             LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
-            if (RangedPathApproachFailCooldownActive(lm.rangedLosSearch, targetRaw, nowMs))
+            if (!check.retrying && RangedPathApproachFailCooldownActive(lm.rangedLosSearch, targetRaw, nowMs))
                 return false;
 
             // Out of sight the chase would walk to the target's own spot and
             // no tick stops it on the way (casts are refused while moving),
             // so the path point below is picked without sight as well.
             bool const startInSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
-            if (RangedPathApproachOnCooldown(lm.rangedLosSearch, targetRaw, nowMs, startInSight))
+            if (!check.retrying && RangedPathApproachOnCooldown(lm.rangedLosSearch, targetRaw, nowMs, startInSight))
                 return false;
 
             auto failApproach = [&]() -> bool
@@ -910,12 +1020,13 @@ namespace ai
             // if the out-of-sight path point landed inside the dead zone, step
             // back along the path to an earlier in-LOS point outside it, or let
             // MoveIntoRangeToLos search for a lateral firing spot / close to melee.
+            float minCenterDist = 0.0f;
             if (bot->GetClass() == CLASS_HUNTER && !sServerFacade.IsFriendlyTo(bot, target))
             {
                 float shotMax = 0.0f, shotMin = 0.0f;
                 if (ai->GetSpellRange("auto shot", &shotMax, &shotMin) && shotMin > 0.0f)
                 {
-                    float const minCenterDist = shotMin + bot->GetCombatReach() + target->GetCombatReach();
+                    minCenterDist = shotMin + bot->GetCombatReach() + target->GetCombatReach();
                     if (!RangedApproachPointOutsideMinRange(choice.point, goal, minCenterDist))
                     {
                         auto const outsideDeadZone = [this, &goal, minCenterDist](ApproachPoint const& point)
@@ -931,6 +1042,20 @@ namespace ai
                             return failApproach();
                     }
                 }
+            }
+
+            if (!check.packs.empty())
+            {
+                auto const clear = [&](ApproachPoint const& point)
+                {
+                    WorldPosition const spot(bot->GetMapId(), point.x, point.y, point.z);
+                    return RangedApproachPointOutsideMinRange(point, goal, minCenterDist) &&
+                        FightTetherAllowsPoint(ai, bot, point.x, point.y, point.z) &&
+                        !IsHazardNearPosition(spot) && check.Clear(spot);
+                };
+                choice = SelectClearSpellReachPoint(points, choice, goal, stop, seesTarget, clear);
+                if (!choice.valid)
+                    return failApproach();
             }
 
             WorldPosition const destination(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
@@ -981,11 +1106,8 @@ namespace ai
             return moved;
         }
 
-        // HealSightWalkPolicy.h: walk the navmesh path towards the unit (a healer's friend, AiPlayerbot.HealerSightWalk, or
-        // with `hostile` a ranged damage dealer's target) up to the first spot that sees him, never through a closed door, over a ledge or into a ground effect; RangedReachWalkSupervise ends
-        // the walk when he comes into view earlier or the pick moves on. False: no walk at all, so he holds
-        // and instant heals go on.
-        bool WalkIntoSight(Unit* target, bool hostile)
+        // Walk the navmesh to a spot with sight. A ledge walk can begin inside a hunter's minimum range.
+        bool WalkIntoSight(Unit* target, bool hostile, LedgeHold const* ledge = nullptr)
         {
             Map* map = bot->GetMap();
             if (!map || bot->GetTransport())
@@ -1001,7 +1123,24 @@ namespace ai
 
             WorldPosition const botPosition(bot);
             WorldPosition const targetPosition(target);
-            std::vector<WorldPosition> const path = targetPosition.getPathStepFrom(botPosition, bot);
+            SightWalkFence const fence = hostile ? SightWalkFenceOf(ai, bot, ledge != nullptr) : SightWalkFence();
+            if (fence.closed)
+                return false;
+            float shotMax = 0.0f, shotMin = 0.0f;
+            bool const hunter = hostile && bot->GetClass() == CLASS_HUNTER &&
+                ai->GetSpellRange("auto shot", &shotMax, &shotMin);
+            bool const ranged = !ledge || ai->IsRanged(bot);
+            float const reaches = ranged ? bot->GetCombatReach() + target->GetCombatReach() :
+                std::max(1.5f, bot->GetCombatReach()) + std::max(1.5f, target->GetCombatReach());
+            float const deadZoneYd = hunter && shotMin > 0.0f ? shotMin + reaches : 0.0f;
+            WorldPosition goal = targetPosition;
+            if (ledge && bot->GetExactDist(target) < deadZoneYd)
+            {
+                LedgeHoldXY const away = LedgeHoldSightGoal(*ledge, {botPosition.getX(), botPosition.getY()},
+                    {targetPosition.getX(), targetPosition.getY()}, kRangedSightMaxWalkYd);
+                goal = WorldPosition(bot->GetMapId(), away.x, away.y, botPosition.getZ());
+            }
+            std::vector<WorldPosition> const path = goal.getPathStepFrom(botPosition, bot);
             if (path.size() < 2)
                 return false;
 
@@ -1021,15 +1160,7 @@ namespace ai
                 points.push_back(point);
             }
 
-            // A damage dealer's walk keeps inside what the run holds him to, out of a hunter's dead zone, and clear of every
-            // sleeping pack's waking range by a margin.
-            SightWalkFence const fence = hostile ? SightWalkFenceOf(ai, bot) : SightWalkFence();
-            if (fence.closed)
-                return false;
-            float deadZoneYd = 0.0f;
-            float shotMax = 0.0f, shotMin = 0.0f;
-            if (hostile && bot->GetClass() == CLASS_HUNTER && ai->GetSpellRange("auto shot", &shotMax, &shotMin) && shotMin > 0.0f)
-                deadZoneYd = shotMin + bot->GetCombatReach() + target->GetCombatReach();
+            // A hostile sight walk leaves extra room for sleeping groups.
             std::vector<ApproachIdlePack> idlePacks;
             if (hostile)
                 for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible targets no los"))
@@ -1050,10 +1181,22 @@ namespace ai
             CollectDamagingDynObjHazards(ai, bot, rings, true);
             float const eye = bot->GetCollisionHeight();
             float const friendEye = target->GetCollisionHeight();
-            float const maxDist = range + bot->GetCombatReach() + target->GetCombatReach();
+            float const maxDist = range + reaches;
+            auto const onOwnFloor = [&](ApproachPoint const& point)
+            {
+                float const floorZ = map->GetHeight(bot->GetPhaseShift(), point.x, point.y, point.z + 1.0f, true);
+                return LedgeHoldSightFloor(front.z, point.z, floorZ);
+            };
             auto const sees = [&](ApproachPoint const& point)
             {
                 float const dx = point.x - target->GetPositionX(), dy = point.y - target->GetPositionY();
+                if (ledge)
+                {
+                    float const dz = point.z - target->GetPositionZ();
+                    float const dist = std::max(0.0f, std::sqrt(dx * dx + dy * dy + dz * dz) - reaches);
+                    if (LedgeHoldBeyond(*ledge, point.x, point.y) || !RangedSightInRange(dist, shotMin, range))
+                        return false;
+                }
                 if (dx * dx + dy * dy > maxDist * maxDist ||
                     !map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y, point.z + eye, target->GetPositionX(),
                         target->GetPositionY(), target->GetPositionZ() + friendEye, LINEOFSIGHT_ALL_CHECKS,
@@ -1061,7 +1204,7 @@ namespace ai
                     return false;
                 if (!hostile)
                     return true;
-                if (dx * dx + dy * dy <= deadZoneYd * deadZoneYd)
+                if (!ledge && dx * dx + dy * dy <= deadZoneYd * deadZoneYd)
                     return false;
                 if (fence.point && !map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y, point.z + eye, fence.pointX,
                         fence.pointY, fence.pointZ + 2.0f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
@@ -1069,12 +1212,13 @@ namespace ai
                 // The cast's own ray, from the target's side (SightCastSees at this spot).
                 Position const from = target->GetHitSpherePointFor(Position(point.x, point.y, point.z + eye));
                 return map->isInLineOfSight(bot->GetPhaseShift(), from.GetPositionX(), from.GetPositionY(),
-                    from.GetPositionZ(), point.x, point.y, point.z + friendEye, LINEOFSIGHT_ALL_CHECKS,
+                    from.GetPositionZ(), point.x, point.y, point.z + (ledge ? eye : friendEye), LINEOFSIGHT_ALL_CHECKS,
                     VMAP::ModelIgnoreFlags::M2);
             };
             auto const stepOk = [&](ApproachPoint const& from, ApproachPoint const& to)
             {
-                if (HealSightDrop(from, to))
+                if (HealSightDrop(from, to) ||
+                    (ledge && (LedgeHoldSignedYd(*ledge, to.x, to.y) < 0.0f || !onOwnFloor(to))))
                     return false;
                 // A closed door is a game object in the way; the navmesh runs through it.
                 if (!map->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + eye, to.x, to.y, to.z + eye,
@@ -1095,29 +1239,61 @@ namespace ai
                 return !IsHazardNearPosition(spot);
             };
 
-            // With or without a stand leash, no walk past a sleeper or to a spot by one.
             auto const clearOfSleepers = [&](ApproachPoint const& point)
             {
-                return !HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), nullptr);
+                if (ledge)
+                {
+                    float const minWalk = sPlayerbotAIConfig.targetPosRecalcDistance;
+                    return ApproachDistanceSq(front, point) >= minWalk * minWalk;
+                }
+                WorldPosition const spot(bot->GetMapId(), point.x, point.y, point.z);
+                return !HealSightWalkWakes(ai, bot, spot, nullptr);
             };
 
+            std::size_t nearestSegment = 0;
             RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk, clearOfSleepers,
-                hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd);
+                hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd, ledge ? &nearestSegment : nullptr);
             if (!choice.valid)
                 return false;
 
-            // A healer goes past the stand pull's edge once the pull is here; a damage dealer never walks on a stand-pull row.
-            // The idle-pack guard reads the route as for every walk.
             LeashSourceScope const sightScope(*this, hostile ? StandLeashSource::HostileReach : StandLeashSource::HealSight);
             uint32 const splineBefore = bot->movespline->GetId();
-            // The route the core really launches can differ from the one read above: it is judged again before the launch.
             WorldPosition const spot(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
             launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
             {
-                return !HealSightWalkWakes(ai, bot, spot, &vertices);
+                WorldPosition landing = spot;
+                if (ledge)
+                {
+                    if (vertices.size() < 2 || LedgeHoldRouteRefused(ai, bot, vertices))
+                        return false;
+                    std::vector<WorldPosition> walkedRoute{botPosition};
+                    walkedRoute.reserve(vertices.size());
+                    ApproachPoint from = front;
+                    for (std::size_t i = 1; i < vertices.size(); ++i)
+                    {
+                        ApproachPoint const to{vertices[i].x, vertices[i].y, vertices[i].z};
+                        if (!stepOk(from, to))
+                            return false;
+                        from = to;
+                        walkedRoute.emplace_back(bot->GetMapId(), to.x, to.y, to.z);
+                    }
+                    landing = walkedRoute.back();
+                    if (!sees(from) || RouteCrossesShutDoor(bot, walkedRoute, landing))
+                        return false;
+                }
+                return !HealSightWalkWakes(ai, bot, landing, &vertices);
             };
-            bool const moved = MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false,
-                "move_reach");
+            std::vector<WorldPosition> route;
+            if (ledge)
+            {
+                route.push_back(botPosition);
+                route.insert(route.end(), path.begin(), path.begin() + (nearestSegment - 1));
+                route.push_back(spot);
+            }
+            bool const moved = ledge ?
+                MoveTo2(spot, false, false, false, false, nullptr, "move_reach", &route, false, false, nullptr, true) :
+                MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false,
+                    "move_reach");
             launchGuard = nullptr;
             if (!moved)
                 return false;
@@ -1130,6 +1306,7 @@ namespace ai
                 lm.reachWalkTarget = target->GetGUID();
                 lm.reachWalkSight = true;
                 lm.reachWalkHostile = hostile;
+                lm.reachWalkLedge = ledge != nullptr;
                 lm.reachWalkHealPick = !hostile && AI_VALUE(Unit*, "party member to heal") == target;
                 lm.reachWalkEndX = choice.point.x;
                 lm.reachWalkEndY = choice.point.y;
@@ -1146,7 +1323,7 @@ namespace ai
         // the target and stop where the centre distance reaches the trigger's own measure, combat
         // reaches included. The BossReachHover row names the step that decided, so a walk can tell
         // "no floor to aim at" from "no point on the path" from "a hazard".
-        bool MoveIntoRangeUnderHover(Unit* target, float distance)
+        bool MoveIntoRangeUnderHover(Unit* target, float distance, SpellReachWalkCheck& check)
         {
             Map* map = bot->GetMap();
             if (!map || !target || bot->GetTransport())
@@ -1256,6 +1433,8 @@ namespace ai
                 HoverReachRow(HoverReachResult::Hazard, target, distance, groundZ, path.size());
                 return false;
             }
+            if (!check.Clear(destination))
+                return false;
 
             bool const moved = MoveTo(destination.getMapId(), destination.getX(), destination.getY(), destination.getZ());
             HoverReachRow(moved ? (noLos ? HoverReachResult::MovedNoLos : HoverReachResult::Moved)
@@ -1304,7 +1483,7 @@ namespace ai
         // paths): probes nearby navmesh points (rate-limited) for the nearest
         // walkable spot with LOS in range; hunters close to melee after a few
         // failed tries (or on the first try when already close).
-        bool MoveIntoRangeToLos(Unit* target, float distance)
+        bool MoveIntoRangeToLos(Unit* target, float distance, SpellReachWalkCheck& check)
         {
             if (range <= ATTACK_DISTANCE || RequiresAttackableTarget())
                 return false;
@@ -1350,14 +1529,18 @@ namespace ai
             };
 
             RangedLosStep const step = DecideRangedLosStep(lm.rangedLosSearch, targetRaw, nowMs,
-                false, moving, isRangedHunter, targetClose);
+                false, moving, isRangedHunter && !check.refused, targetClose);
             if (step == RangedLosStep::HoldMoving)
-                return true;
+                return !check.refused;
             if (step == RangedLosStep::FallbackMelee)
                 return triggerHunterMeleeFallback();
-            if (step == RangedLosStep::HoldCooldown)
-                return isRangedHunter || (map->IsDungeon() && bot->GetGroup());
-            if (step != RangedLosStep::Search)
+            if (step == RangedLosStep::HoldCooldown && !check.retrying)
+            {
+                if (InWaterForApproach(bot) || InWaterForApproach(target))
+                    return false;
+                return !check.refused && (isRangedHunter || (map->IsDungeon() && bot->GetGroup()));
+            }
+            if (step != RangedLosStep::Search && step != RangedLosStep::HoldCooldown)
                 return false;
 
             WorldPosition const botPos(bot);
@@ -1476,6 +1659,8 @@ namespace ai
                     ++radiusPathChecks;
                     if (!CanShootAndPathToLosCandidate(map, botPos, targetPos, cand, botHeight, targetHeight))
                         continue;
+                    if (!check.Clear(cand))
+                        continue;
 
                     foundSafe = true;
                     safeCand = cand;
@@ -1493,6 +1678,8 @@ namespace ai
                     ++pathChecks;
                     if (!CanShootAndPathToLosCandidate(map, botPos, targetPos, cand, botHeight, targetHeight))
                         continue;
+                    if (!check.Clear(cand))
+                        continue;
                     hasChoice = true;
                     chosen = cand;
                     break;
@@ -1506,15 +1693,16 @@ namespace ai
                     false, false, false, false, "move_reach");
             }
 
-            NoteRangedLosSearchResult(lm.rangedLosSearch, targetRaw, nowMs, moved);
+            if (moved || !check.refused)
+                NoteRangedLosSearchResult(lm.rangedLosSearch, targetRaw, nowMs, moved);
             if (moved)
                 return true;
 
-            if (isRangedHunter && DecideRangedLosStep(lm.rangedLosSearch, targetRaw, nowMs,
+            if (isRangedHunter && !check.refused && DecideRangedLosStep(lm.rangedLosSearch, targetRaw, nowMs,
                     false, false, true, targetClose) == RangedLosStep::FallbackMelee)
                 return triggerHunterMeleeFallback();
 
-            return isRangedHunter;
+            return isRangedHunter && !check.refused;
         }
 
         // True for reach actions whose target is always meant to be attacked
@@ -1533,6 +1721,7 @@ namespace ai
             return ReachTargetInRange(ai, bot, target, spellName, range, range <= 0.0f && RequiresAttackableTarget(), belowMinRange);
         }
 
+    public:
         virtual bool isUseful() override
 		{
             // Do not move if stay strategy is set
@@ -1584,9 +1773,14 @@ namespace ai
                         }
 
                         bool const rangedReach = range > ATTACK_DISTANCE && !RequiresAttackableTarget();
-                        bool const inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+                        bool const waterSupport = sServerFacade.IsFriendlyTo(bot, target) &&
+                            (InWaterForApproach(bot) || InWaterForApproach(target));
+                        bool const inLos = waterSupport ? SightCastSees(bot, target) :
+                            bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                         bool walks = true;
-                        if (rangedReach && UsesOwnSideReach(range))
+                        if (waterSupport)
+                            walks = !inLos || !IsWithinReach(target);
+                        else if (rangedReach && UsesOwnSideReach(range))
                         {
                             bool belowMinRange = false;
                             bool const inRange = IsWithinReach(target, &belowMinRange);
@@ -1708,7 +1902,7 @@ namespace ai
 
         // The boss movement owner first (MeleeReachHeld): this reach is also run directly, past the multipliers, by
         // AttackAction::Attack (kill-first, assist) and the target choosers.
-        bool Execute(Event& event) override
+        bool ExecuteReach(Event& event) override
         {
             arrivalTarget.Clear();   // the leash's own edge walk below is no walk-up
             Unit* const target = GetTarget();
@@ -1717,8 +1911,9 @@ namespace ai
             LeashReachScope const leashReachScope(*this, sPlayerbotAIConfig.meleeDistance);
             if (BossOwnerHoldsMeleeReach(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_BOSS_OWNER);
-            // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
-            if (LedgeHoldReachHeld(ai, bot, GetTarget()))
+            LedgeHold ledge;
+            bool const ledgeApproach = LedgeHoldReachHeld(ai, bot, GetTarget());
+            if (ledgeApproach && !LedgeHoldMeleeLine(ai, bot, target, ledge))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
             // TortoiseBots.Run.OwnStepsShutDoors: reach melee is an own step (its walk or chase); a shut DOOR on the way
             // refuses it and returns false.
@@ -1733,6 +1928,8 @@ namespace ai
                 case 1: return false;
                 case 2:
                 {
+                    if (ledgeApproach)
+                        return WalkToLedgeMelee(target, ledge, wx, wy, wz);
                     LeashSourceScope const leashScope(*this, StandLeashSource::HostileReach); // the leash's own edge point: the reach's rule
                     return MoveTo(bot->GetMapId(), wx, wy, wz);
                 }
@@ -1741,7 +1938,13 @@ namespace ai
             // #1049: a runner past the fight tether's bound is not chased (a melee member is tethered only then).
             if (FightTetherReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_TETHER);
-            return ReachTargetAction::Execute(event);
+            if (ledgeApproach)
+            {
+                LedgeHoldXY const end = LedgeHoldNearPoint(ledge,
+                    {target->GetPositionX(), target->GetPositionY()}, kLedgeHoldMeleeMarginYd);
+                return WalkToLedgeMelee(target, ledge, end.x, end.y, target->GetPositionZ());
+            }
+            return ReachTargetAction::ExecuteReach(event);
         }
 
         // Nothing to walk for while the target is in melee reach. A melee
@@ -1762,11 +1965,50 @@ namespace ai
             if (BossOwnerHoldsMeleeReach(ai, bot, target))
                 return false;
             if (LedgeHoldReachBlocked(ai, bot, target))
-                return false;
+            {
+                LedgeHold ledge;
+                if (!LedgeHoldMeleeLine(ai, bot, target, ledge))
+                    return false;
+            }
             if (target && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                 return false;
 
             return ReachTargetAction::isUseful();
+        }
+
+    private:
+        bool WalkToLedgeMelee(Unit* target, LedgeHold const& ledge, float x, float y, float z)
+        {
+            if (!isUseful() || IdleClearReachHeld(ai, bot, target, 0.0f))
+                return false;
+            if (Creature* const creature = target->ToCreature(); creature && creature->IsInEvadeMode())
+                return false;
+            if (!bot->IsStopped() && !bot->movespline->Finalized())
+            {
+                G3D::Vector3 const end = bot->movespline->FinalDestination();
+                if (LedgeHoldMeleeEndAllowed(ledge, end.x, end.y) &&
+                    target->GetExactDist(end.x, end.y, end.z) < bot->GetMeleeRange(target))
+                    return true;
+            }
+            if (!LedgeHoldMeleeEndAllowed(ledge, x, y) || LedgeHoldWalkRefused(ai, bot, x, y, z))
+                return false;
+
+            WorldPosition const spot(bot->GetMapId(), x, y, z);
+            LeashSourceScope const walkScope(*this, StandLeashSource::HostileReach);
+            launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
+            {
+                if (vertices.size() < 2)
+                    return false;
+                auto const& landing = vertices.back();
+                return LedgeHoldMeleeEndAllowed(ledge, landing.x, landing.y) &&
+                    FightTetherAllowsPointForTarget(ai, bot, target, landing.x, landing.y, landing.z) &&
+                    target->GetExactDist(landing.x, landing.y, landing.z) < bot->GetMeleeRange(target);
+            };
+            bool const moved = MoveTo(spot, false, false, false, false, "move_reach");
+            launchGuard = nullptr;
+            if (moved)
+                arrivalTarget = target->GetGUID();
+            return moved;
         }
     };
 
@@ -1789,7 +2031,7 @@ namespace ai
             return ReachTargetAction::isUseful();
         }
 
-        bool Execute(Event& event) override
+        bool ExecuteReach(Event& event) override
         {
             Unit* const target = GetTarget();
             if (RunHealerReachHeld(ai, bot, target))
@@ -1822,7 +2064,7 @@ namespace ai
             // #1049: no walk to a unit the member would have to leave the fight tether's bound for.
             if (FightTetherReachHeld(ai, bot, GetTarget(), range))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_TETHER);
-            return ReachTargetAction::Execute(event);
+            return ReachTargetAction::ExecuteReach(event);
         }
 
         // A stand set that seats this bot (ai_boss_stand) wins over the walk into range: the bot is on its way to
@@ -1835,6 +2077,18 @@ namespace ai
                 return false;
             return ReachTargetAction::MoveIntoRange(target, distance);
         }
+
+    private:
+        bool CheckSpellReachIdle(Unit* target) const override
+        {
+            bool const playerLedDungeon = target && ai->InPlayerLedDungeon();
+            if (!playerLedDungeon)
+                return false;
+            bool const ordered = context->GetValue<ObjectGuid>("explicit attack target")->Get() == target->GetGUID() &&
+                ai::TargetOrderedByPlayer(ai, bot);
+            return SpellReachIdleApplies(playerLedDungeon, ai->IsRanged(bot), ai->IsHeal(bot),
+                sServerFacade.IsHostileTo(bot, target), ordered, target->GetVictim() == bot);
+        }
     };
 
     // The bot's shooting range: a hunter's Auto Shot, else the spell range.
@@ -1846,8 +2100,7 @@ namespace ai
         return ai->GetRange("spell");
     }
 
-    // A ranged damage dealer whose target stayed out of sight (RangedSightSupervise): the healer's sight walk towards it,
-    // inside what the run holds him to. With no such spot he stays as he is, on the same target.
+    // Ranged damage dealers and healers on ledge rows share the healer's sight walk with ranged damage dealers out of sight.
     class RangedSightWalkAction : public ReachTargetAction
     {
     public:
@@ -1866,17 +2119,28 @@ namespace ai
             return GetTarget() != nullptr;
         }
 
-        bool Execute(Event& event) override
+        bool ExecuteReach(Event& event) override
         {
-            if (!TortoiseBots::run::tuning::RangedWalkForSightOn())
-                return false;
             Unit* target = GetTarget();
             std::uint64_t const bound = std::strtoull(event.getParam().c_str(), nullptr, 10);
             if (!target || bound == 0 || GuidKeyCompat(target->GetGUID()) != bound ||
-                BossSeatVetoesReach(ai, bot) || BossOwnerHoldsCasterReach(ai, bot, target) ||
-                LedgeHoldReachHeld(ai, bot, target))
+                BossSeatVetoesReach(ai, bot) || BossOwnerHoldsCasterReach(ai, bot, target))
                 return false;
             LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+            if (event.getSource() == "ledge sight")
+            {
+                LedgeHold ledge;
+                uint32 const nowMs = WorldTimer::getMSTime();
+                if (!LedgeSightWalkWanted(ai, bot, target, ledge) ||
+                    !RangedSightDue(lm.ledgeSightClock, bound, true, nowMs, kLedgeSightWaitMs))
+                    return false;
+                range = RangedSightRange(ai, bot);
+                bool const moved = WalkIntoSight(target, true, &ledge);
+                lm.ledgeSightClock = {bound, nowMs};
+                return moved;
+            }
+            if (!TortoiseBots::run::tuning::RangedWalkForSightOn() || LedgeHoldReachHeld(ai, bot, target))
+                return false;
             if (!RangedSightDue(lm.sightClock, bound, true, WorldTimer::getMSTime()))
                 return false;
             range = RangedSightRange(ai, bot);
@@ -1962,7 +2226,7 @@ namespace ai
             return ReachTargetAction::isUseful();
         }
 
-        bool Execute(Event& event) override
+        bool ExecuteReach(Event& event) override
         {
             // The queued pull path runs this action as the "pull action"
             // prerequisite without touching PullAction, so sample the
@@ -1999,7 +2263,7 @@ namespace ai
             // tick only after the reach really ran (commands/Action.cpp, PullWalkStarted).
             if (PullStrategy* strategy = PullStrategy::Get(ai))
                 strategy->NoteReachPullAttempted();
-            return ReachTargetAction::Execute(event);
+            return ReachTargetAction::ExecuteReach(event);
         }
 
         // How far the firing position's ground may sit above or below the
@@ -2037,6 +2301,10 @@ namespace ai
                 }
                 // A run's tank never chases at the bow's distance: no ammo or a broken bow keeps that range on this reach.
                 bool const runTank = PlayerbotAI::IsTank(bot, true) && TortoiseBots::run::BotInLiveRun(bot);
+
+                float const swimStop = runTank || distance <= 0.0f ? bot->GetMeleeRange(target) - 0.5f : distance;
+                if (auto const swim = TrySwimApproach(target, swimStop, "move_reach"))
+                    return *swim;
 
                 // A body pull at a target hanging above the floor (a hovering boss, a
                 // flier): its melee contact point lies below the target, which no chase
@@ -2081,7 +2349,8 @@ namespace ai
                             break;
                     }
                 }
-                return ChaseTo(target, runTank ? 0.0f : distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
+                return ChaseTo(target, runTank ? 0.0f : distance,
+                    ReachChaseAngle(bot, target, sPlayerbotAIConfig.chaseKeepsSide));
             }
 
             bool const inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
@@ -2094,6 +2363,9 @@ namespace ai
             if (strategy->GetRange() > 0.0f && inLos &&
                 bot->GetDistance(target) <= strategy->GetRange())
                 return true;
+
+            if (auto const swim = TrySwimApproach(target, distance, "move_reach"))
+                return *swim;
 
             // Out of sight: advance towards the mob, the way the mature reach
             // path does, and take the firing position on the next tick once the
@@ -2144,11 +2416,11 @@ namespace ai
         virtual std::string GetTargetName() override { return "party member to heal"; }
 
         // The boss movement owner first, before the base Execute's ledge step or spline stop (HealReachHeld).
-        bool Execute(Event& event) override
+        bool ExecuteReach(Event& event) override
         {
             if (BossOwnerHoldsHealReach(ai, bot, GetTarget()))
                 return false;
-            return ReachTargetAction::Execute(event);
+            return ReachTargetAction::ExecuteReach(event);
         }
 
         // A stand set that seats this healer (ai_boss_stand) wins over the walk to its patient, as it does over the
@@ -2188,14 +2460,14 @@ namespace ai
             : ReachTargetAction(ai, "reach party member to resurrect", ai->GetRange("spell")) {}
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
 
-        bool Execute(Event& event) override
+        bool ExecuteReach(Event& event) override
         {
             Unit* const target = GetTarget();
             if (target && !target->IsAlive() && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
                 ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
                     target->GetPositionZ(), "raise walk"))
                 return false;
-            return ReachTargetAction::Execute(event);
+            return ReachTargetAction::ExecuteReach(event);
         }
 
         // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
@@ -2213,7 +2485,7 @@ namespace ai
                     ai->PartyRaiseClearUnreachable(target);
                     return false;
                 }
-                if (ai->PartyRaiseWalkPaused(target))
+                if (ai->PartyRaiseWalkPaused(target) || !ai->CanMove())
                 {
                     raiseStall_.Reset();
                     return false;

@@ -12,6 +12,13 @@ from typing import NamedTuple, Optional
 COMMENTED_KEY = re.compile(r"[A-Za-z0-9_.-]+\.[A-Za-z0-9_.-]+")
 PRIVATE_KEY = re.compile(r"account|login|password|database|host|token", re.IGNORECASE)
 HIDDEN_KEY = re.compile(r"pass|secret|info", re.IGNORECASE)
+PUBLIC_NUMERIC_KEYS = {
+    "aiplayerbot.hireminaccountsecurity",
+    "tortoisebots.pool.loginsperminute",
+    "tortoisebots.loginsperpass",
+}
+SHORT_INTEGER = re.compile(r"[0-9]{1,6}")
+PRIVATE_VALUE = "(value not shown)"
 
 
 class Setting(NamedTuple):
@@ -66,7 +73,7 @@ def same_value(left, right):
 
 def show_value(name, value):
     if PRIVATE_KEY.search(name):
-        return "changed"
+        return PRIVATE_VALUE
     if value is None:
         return "no line"
     if HIDDEN_KEY.search(name):
@@ -76,8 +83,18 @@ def show_value(name, value):
 
 def show_setting(name, value, detail=""):
     if PRIVATE_KEY.search(name):
-        return f"{name} (value not shown)"
+        return f"{name}{detail} {PRIVATE_VALUE}"
     return f"{name}{detail} = {show_value(name, value)}"
+
+
+def show_comparison(name, before, after):
+    if not PRIVATE_KEY.search(name):
+        return show_value(name, before), show_value(name, after)
+    if before is None or after is None:
+        return None, PRIVATE_VALUE
+    if name.lower() in PUBLIC_NUMERIC_KEYS and SHORT_INTEGER.fullmatch(before) and SHORT_INTEGER.fullmatch(after):
+        return before, after
+    return None, "changed"
 
 
 def print_list(heading, rows):
@@ -95,9 +112,8 @@ def print_owner_report(mine, new, old, duplicates):
         if key not in new:
             removed.append(show_setting(name, value))
         elif not same_value(value, new[key].value):
-            row = f"{name} = {show_value(name, value)}"
-            if not PRIVATE_KEY.search(name):
-                row += f" (new default: {show_value(name, new[key].value)})"
+            before, after = show_comparison(name, value, new[key].value)
+            row = f"{name} = {after}" if before is None else f"{name} = {before} (new default: {after})"
             if old is not None and key in old and same_value(value, old[key].value):
                 old_defaults.append(row)
             else:
@@ -125,8 +141,8 @@ def print_markdown(old, new):
         before = old[key].value if key in old else None
         after = new[key].value if key in new else None
         if not same_value(before, after):
-            before_cell = "" if PRIVATE_KEY.search(name) else show_value(name, before)
-            cells = (name, before_cell, show_value(name, after))
+            before_cell, after_cell = show_comparison(name, before, after)
+            cells = (name, before_cell or "", after_cell)
             escaped = [escape(cell, quote=False).replace("|", "&#124;") for cell in cells]
             print("| " + " | ".join(escaped) + " |")
 

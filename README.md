@@ -28,29 +28,39 @@ The same as TortoiseBots: the server should feel like a living, populated server
 player levels and gears up at their own pace, and bots fill the world and their group the way real players would.
 
 - **Organic living world:** Pool bots quest, grind and travel by foot, flight path and boat.
-- **Earned progression:** Equipment and gold come from playing the game, not from handouts.
-- **Player control first:** Explicit player orders always override automation.
+- **Progression:** Bots can equip better gear they loot. New pool bots at level 5 or higher start with a gear kit.
+- **Player control first:** Give your party direct orders through chat or the addon.
 - **Modern AI standard:** Gameplay and class AI adapt modern mod-playerbots behavior.
 
 ### ✨ Highlights
 
 - [Your Own Characters](docs/play/features.md#your-own-characters): Log your own characters in as bots, summon them and
   take them into your party.
+- [Hired Companions](docs/play/features.md#hired-companions): Hire temporary bots at a recruiter.
+  Hiring away from a recruiter is off by default.
 - [Party Controls](docs/play/features.md#party-controls): Follow, stay, attack, pull and pullback, focus, roles, and the
   addon's action buttons.
-- [Combat & Classes](docs/play/features.md#combat--classes): Combat rotations for all nine classes, spec-based roles
-  (tank, healer, DPS) and talent builds.
-- [Dungeons & Raids](docs/play/features.md#dungeons--raids): Instance runs, pulls, death and revive, and wipe recovery.
+- [Combat & Classes](docs/play/features.md#combat--classes): Combat rotations for all nine classes and roles based
+  on talents.
+- [Dungeons](docs/play/features.md#dungeons--raids): Bots fight, interrupt and loot in your party.
+  Use `.bot run` to let a bot lead a stored dungeon route.
 - [The Living World](docs/play/features.md#the-living-world): A pool of free bots that log in on a schedule, quest,
   grind, level and travel on their own.
-- [Guild Orders](docs/play/features.md#guild-orders): Bots in your guild farm or craft items for the guild.
-- [Economy](docs/play/features.md#economy-auction-house): Free bots sell their own loot on the Auction House.
-- [Group Finder & Battlegrounds](docs/play/features.md#dungeon-fill--battlegrounds): Group Finder listings are filled after a timer, searches show bot-led groups, and `.bot lfg join` fills missing roles
-  with free bots. Battleground fill covers Warsong Gulch and Arathi Basin by default, with Alterac Valley as an option.
-- [Server & Monitoring](docs/play/features.md#server--monitoring): Live browser map, bot roster and character sheets.
+- [Guild Orders](docs/play/features.md#guild-orders): Use the addon's Guild tab to order eligible bots to farm or
+  craft for the guild bank. Buy orders are off by default.
+- [Economy](docs/play/features.md#economy-auction-house): Free bots list their own loot on the Auction House.
+- [Group Finder](docs/play/features.md#dungeon-fill--battlegrounds): For five-player dungeons, free bots can fill
+  open roles after a wait (15 seconds by default). Searches can show bot-led groups.
+  Use `.bot lfg join` to request fill directly.
+- [Battlegrounds](docs/world/queues.md#battlegrounds-warsong-gulch-arathi-basin-alterac-valley-and-the-random-queue):
+  Bots fill player queues for Warsong Gulch and Arathi Basin by default. You can also enable Alterac Valley.
+- [Server & Monitoring](docs/play/features.md#server--monitoring): The dashboard feed is on by default.
+  The dashboard program shows a live map, bot roster and character profiles.
 
-Not on WoW Forever yet: arenas, boss rules for some raids, and the Turtle WoW
-custom content. See [Known limitations](docs/play/known-limitations.md).
+Bots have led proven runs in 32 [five-player dungeons](docs/play/dungeon-reference.md#shipped-plans), counting wings separately.
+Raid runs are off by default and have no proven clear. Some raids still lack boss rules.
+Arena queues get no bot fill. Turtle WoW custom content is unavailable.
+See [Known limitations](docs/play/known-limitations.md).
 
 ## 📚 Documentation
 
@@ -59,8 +69,8 @@ custom content. See [Known limitations](docs/play/known-limitations.md).
 | **[Getting Started](docs/play/getting-started.md)** | **Start here:** client setup, `/tbfm` addon, your own characters as bots, first party |
 | [First Questions](docs/play/first-questions.md) | Short answers for new players and server owners |
 | [What Bots Can Do](docs/play/features.md) | Feature catalog, defaults, and configuration flags |
-| [Known Limitations](docs/play/known-limitations.md) | What is not on WoW Forever yet, and timers you will notice |
-| [Documentation Start Page](docs/README.md) | Central switchboard, quick task finder, and audience directory |
+| [Known Limitations](docs/play/known-limitations.md) | Missing features and timers |
+| [Documentation Start Page](docs/README.md) | Guides by task and audience |
 | [Player Commands](docs/play/commands/README.md) | `.bot` command reference and the addon |
 | [Class AI & Rotations](docs/classes/overview.md) | Rotations, specs and roles for all classes |
 | [Dungeons & Raids](docs/play/dungeons-and-raids.md) | Pulls, crowd control and wipe recovery |
@@ -72,12 +82,10 @@ custom content. See [Known limitations](docs/play/known-limitations.md).
 
 ## 🛠️ Quick Build
 
-The module is its own repository: clone it into `src/modules/TortoiseBots` of the pinned ForeverCore checkout and
-build from the core root.
-
-The tested core is the commit in [`forever/PINNED_CORE`](forever/PINNED_CORE), a release commit of branch `forever`.
-The core author's `forever-bots` branch adds his own bot module (PlayerbotV2); this module does not need it, and the
-build stops with an error if both bot modules are switched on (`BUILD_PLAYERBOT_V2=0` is the default).
+Use the tested ForeverCore commit in [`forever/PINNED_CORE`](forever/PINNED_CORE) on branch `forever`.
+From the root of that checkout, clone the module into `src/modules/TortoiseBots`.
+Build from the core root. The core’s `forever-bots` branch adds PlayerbotV2.
+Leave `BUILD_PLAYERBOT_V2` off (the default). CMake rejects a build with both bot modules enabled.
 
 ```bash
 # Inside your ForeverCore checkout on Linux
@@ -90,16 +98,15 @@ cmake --build build --parallel
 cmake --install build
 ```
 
-- `BUILD_TORTOISEBOTS=1` turns the module on. `TORTOISEBOTS_SLICE1=ON` builds the ported bot engine; without it the
-  GameMaster login can bring bots into the world without the bot AI.
-- Install copies the config templates into `worldserver.conf.d/`. A fresh install of the engine build is populated:
-  the module, the pool (`TargetOnline = 20`) and the battleground fill ship on, so pool bots arrive once the engine
-  config is in place. For a quiet server, set `TortoiseBots.Enable = 0` or turn the pool and battleground fill off.
-- The engine's own settings file, `aiplayerbot.conf`, must sit next to `worldserver.conf` (copy it from
-  `forever/conf/aiplayerbot.conf.dist`); the module says so at startup when it is missing.
-- World database rows (dungeon plans and bosses) are in [`forever/sql/world`](forever/sql/world). The core's updater
-  applies them once their folder is listed in `updates_include`; [`forever/sql/README.md`](forever/sql/README.md) has the
-  steps.
+- `BUILD_TORTOISEBOTS` builds the module. `TORTOISEBOTS_SLICE1` adds the bot engine and `.bot` commands.
+  Both build options are off by default. With the module alone, a GameMaster can log bots in without bot AI.
+- Install puts `tortoisebots.conf.dist` and, with the engine, `aiplayerbot.conf.dist` in `worldserver.conf.d/`.
+  Copy the first to `worldserver.conf.d/tortoisebots.conf`. Copy the second to `aiplayerbot.conf` beside `worldserver.conf`. The module reports a missing engine config at startup.
+- With the engine configured, the module, pool and battleground fill are on by default.
+  The pool's base target is `TortoiseBots.Pool.TargetOnline = 20`. Set `TortoiseBots.Enable = 0` to turn the module off, or turn off the pool and battleground fill for a quiet server.
+- The install also copies the dashboard program if available and generated map art if present.
+- Set up SQL for the world, characters and hotfixes databases using the [SQL instructions](forever/sql/README.md).
+  The core applies the SQL when the module’s folders are listed in `updates_include`.
 
 See [Install](docs/server/install.md) for prerequisites and the Windows build, and
 [Configuration & Tuning](docs/server/configuration.md) for settings.

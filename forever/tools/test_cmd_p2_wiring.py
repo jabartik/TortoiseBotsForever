@@ -200,7 +200,7 @@ class Wiring(unittest.TestCase):
 
     def test_persistence_is_off_by_default_and_every_read_is_guarded(self):
         self.assertIn("TortoiseBots.Commander.KeepBindings = 0", self.conf)
-        self.assertIn('GetBoolDefault("TortoiseBots.Commander.KeepBindings", false)', self.store)
+        self.assertIn('GetBoolDefault("TortoiseBots.Commander.KeepBindings", false, true)', self.store)
         # The ForeverCore schema guard: information_schema before any SELECT, and the CREATE on a synchronous connection before the check. The raw
         # characters statements live in host/TbCharStore.h (host/TbWorldQueryHelpers.h is the world twin), so the store itself makes none.
         guard = function_body(self.store, r"QueryResult CharacterQueryCompat\(char const\* sql, bool\* schemaMissing = nullptr\)\s*\{")

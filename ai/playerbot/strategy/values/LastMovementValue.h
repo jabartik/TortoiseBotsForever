@@ -1,4 +1,6 @@
 #pragma once
+#include <optional>
+
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
@@ -10,10 +12,13 @@
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
+#include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
+#include "playerbot/policy/combat/SoloPackPolicy.h"
+#include "playerbot/policy/combat/SpellReachIdlePolicy.h"
 #include "playerbot/policy/travel/TravelRefusedGoalPolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
 #include "../../../../runtime/StayArrivalPolicy.h"
@@ -57,6 +62,7 @@ namespace ai
         MOVE_FAIL_HELD_CLEAR_IDLE = 24, // ReachTargetAction: a chase held clear of an idle pack
         MOVE_FAIL_HELD_BOSS_OWNER = 25, // ReachMelee/ReachSpell: a reach held by the boss movement owner
         MOVE_FAIL_HELD_SHUT_DOOR = 26,
+        MOVE_FAIL_GROUND_CLOUD = 27,
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -89,6 +95,7 @@ namespace ai
             case MOVE_FAIL_HELD_CLEAR_IDLE: return "held-clear-idle";
             case MOVE_FAIL_HELD_BOSS_OWNER: return "held-boss-owner";
             case MOVE_FAIL_HELD_SHUT_DOOR: return "held-shut-door";
+            case MOVE_FAIL_GROUND_CLOUD: return "ground-cloud";
             default: return "none";
         }
     }
@@ -113,6 +120,10 @@ namespace ai
     class LastMovement
     {
     public:
+        std::vector<AoeHazardCircle> walkClouds;
+        Map const* walkCloudMap = nullptr;
+        uint32 walkCloudTick = 0;
+
         LastMovement()
         {
             clear();
@@ -124,7 +135,6 @@ namespace ai
             taxiMaster = other.taxiMaster;
             lastFollow = other.lastFollow;
             lastAreaTrigger = other.lastAreaTrigger;
-            lastTransportEntry = other.lastTransportEntry;
             lastPath = other.lastPath;
             plannedRouteEnd = other.plannedRouteEnd;
             plannedRouteEndSet = other.plannedRouteEndSet;
@@ -143,6 +153,7 @@ namespace ai
             spreadFailures = other.spreadFailures;
             lastSpreadStepMs = other.lastSpreadStepMs;
             fleeNoSpotMs = other.fleeNoSpotMs;
+            soloFlee = other.soloFlee;
             memberFleeRefusedMs = other.memberFleeRefusedMs;
             memberFleeRefusedKey = other.memberFleeRefusedKey;
             moveFailReason = other.moveFailReason;
@@ -165,6 +176,7 @@ namespace ai
             heldReason = other.heldReason;
             heldEntry = other.heldEntry;
             magmaLogAt = other.magmaLogAt;
+            blinkFloorRefusedLogMs = other.blinkFloorRefusedLogMs;
             playerOrderMs = other.playerOrderMs;
             exitLatch = other.exitLatch;
             magmaTurnBacks = other.magmaTurnBacks;
@@ -190,19 +202,23 @@ namespace ai
             idleClear = other.idleClear;
             sideRoom = other.sideRoom;
             followShutDoor = other.followShutDoor;
+            runDoorAction = other.runDoorAction;
             ownStepDoorAsk = other.ownStepDoorAsk;
             ownStepDoorLog = other.ownStepDoorLog;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
+            spellReachRetry = other.spellReachRetry;
             reachWalkSplineId = other.reachWalkSplineId;
             reachWalkRange = other.reachWalkRange;
             reachWalkTarget = other.reachWalkTarget;
             reachWalkSight = other.reachWalkSight;
             reachWalkHealPick = other.reachWalkHealPick;
             reachWalkHostile = other.reachWalkHostile;
+            reachWalkLedge = other.reachWalkLedge;
             reachWalkOwnSide = other.reachWalkOwnSide;
             reachWalkSpell = other.reachWalkSpell;
             sightClock = other.sightClock;
+            ledgeSightClock = other.ledgeSightClock;
             healSightRefused = other.healSightRefused;
             healSightRefusedMs = other.healSightRefusedMs;
             reachWalkEndX = other.reachWalkEndX;
@@ -224,7 +240,6 @@ namespace ai
             routeCache = TravelRouteCacheEntry();
             lastFollow = NULL;
             lastAreaTrigger = 0;
-            lastTransportEntry = 0;
             lastFlee = 0;
             fleeCount = 0;
             lastFleeAttempt = 0;
@@ -232,6 +247,7 @@ namespace ai
             spreadFailures.Clear();
             lastSpreadStepMs = 0;
             fleeNoSpotMs = 0;
+            soloFlee = SoloFleeClock();
             memberFleeRefusedMs = 0;
             memberFleeRefusedKey = 0;
             lastMoveShort = WorldPosition();
@@ -240,9 +256,11 @@ namespace ai
             movePathType = 0;
             splineId = 0;
             reachWalkSplineId = 0;
+            reachWalkLedge = false;
             reachWalkOwnSide = false;
             reachWalkSpell.clear();
             sightClock = RangedSightClock();
+            ledgeSightClock = RangedSightClock();
             splineTravel = false;
             splineWalk = false;
             travelDestSet = false;
@@ -285,7 +303,6 @@ namespace ai
         ObjectGuid taxiMaster;
         Unit* lastFollow;
         uint32 lastAreaTrigger;
-        uint32 lastTransportEntry;
         time_t lastFlee;
         // Number of flee actions dispatched in quick succession (within returnDelay of each
         // other). Used to detect a "subsequent" flee loop so spellcasting can take priority.
@@ -304,6 +321,8 @@ namespace ai
         // WorldTimer ms of the last pool-bot flee search that found no spot
         // (PoolFleePolicy.h backoff). 0 = none.
         uint32 fleeNoSpotMs = 0;
+        // #1317: the running flee of a solo bot from a pack (its time limit).
+        SoloFleeClock soloFlee;
         // WorldTimer ms of the last flee to a group member the pack veto refused (#947, PoolFleePolicy.h PoolFleeMemberBackedOff): the path
         // check is not repeated every tick while the bot is hit. 0 = none.
         uint32 memberFleeRefusedMs = 0;
@@ -353,7 +372,9 @@ namespace ai
         bool reachWalkSight = false;
         bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
         bool reachWalkHostile = false;  // a ranged damage dealer's walk into sight of his target (RangedSightSupervise)
+        bool reachWalkLedge = false;
         RangedSightClock sightClock;    // how long that target has been out of sight
+        RangedSightClock ledgeSightClock;
         ObjectGuid healSightRefused;    // the friend whose sight walk was last refused, and when
         uint32 healSightRefusedMs = 0;
         float reachWalkEndX = 0.0f;
@@ -395,6 +416,7 @@ namespace ai
         // Wall-clock of the last "move refused: magma" log line (one per bot
         // per 10 s, MovementActions.cpp); clear() leaves it alone.
         time_t magmaLogAt = 0;
+        std::optional<uint32> blinkFloorRefusedLogMs;
         // #1265: WorldTimer ms of the last explicit movement order a player gave this bot (follow, stay, come, move: not the run's own
         // orders; TbOrders.cpp RunVerb), 0 = none. The leave-the-magma rule does not turn such an order back for 3 s. clear() leaves it alone.
         uint32 playerOrderMs = 0;
@@ -462,6 +484,7 @@ namespace ai
         // TortoiseBots.Run.FollowShutDoorWaitSec: this bot's follow wait clocks per door and its check memos
         // (FollowDoorWait::Memory). clear() leaves it alone (a move's clear must not stop a wait).
         TortoiseBots::FollowDoorWait::Memory followShutDoor;
+        std::string runDoorAction = "move";
         TortoiseBots::DoorVeto::Ask ownStepDoorAsk;
         std::map<std::uint64_t, std::uint32_t> ownStepDoorLog;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).
@@ -470,6 +493,7 @@ namespace ai
         // Out-of-LOS spot search rate limit and retry counter (RangedApproachPolicy.h);
         // clear() leaves it alone so MoveTo2 arrival clears do not wipe the retry count.
         RangedLosSearchState rangedLosSearch;
+        SpellReachRetry spellReachRetry;
         Event moveEvent;
     };
 

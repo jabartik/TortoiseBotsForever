@@ -421,7 +421,7 @@ void ForgetSlot(Pool& pool, uint64_t botGuidCounter, RouteKind kind)
             if (job->state != JobState::Running)
                 return;
         }
-        pool.gate->RunSlice(std::chrono::microseconds(2000));
+        pool.gate->RunSlice(std::chrono::microseconds(2000), false);
     }
     TC_LOG_ERROR("tortoisebots", "TortoiseBots: travel path worker: the search of bot {} did not end at logout", botGuidCounter);
 }

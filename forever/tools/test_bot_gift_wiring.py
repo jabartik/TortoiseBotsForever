@@ -3,7 +3,7 @@
 
 The rule lives in `forever/src/host/TbBotGiftPure.h` (checked by `forever/tools/test_bot_gift_pure.cpp`); these pins
 prove the live half uses it:
-  * the BOTSTATE fields carry the last explicit bag and gift read, ahead of `specs=`;
+  * the BOTSTATE fields carry a live free slot count and the last explicit gift read, ahead of `specs=`;
   * only a tradeable piece the master can use is offered (`CanBeTraded`, `IsBindedNotWith`, `CanUseItem`);
   * a masterless bot or a bot with a bot master gets no offer.
 
@@ -19,10 +19,11 @@ SRC = (ROOT / "forever/src/host/TbAddonBehaviorService.cpp").read_text()
 
 class BotGiftWiring(unittest.TestCase):
     def test_fields_in_state_line_before_specs(self):
-        call = "TortoiseBots::gift::FormatFields(*bags.freeSlots, offer)"
+        call = "TortoiseBots::gift::FormatFields(bot->GetFreeInventorySlotCount(), offer)"
         self.assertIn(call, SRC)
         self.assertLess(SRC.index(call), SRC.index('",specs="'))
-        self.assertIn("bags.freeSlots = bot->GetFreeInventorySlotCount()", SRC)
+        self.assertIn("bags.checked = true", SRC)
+        self.assertLess(SRC.index("if (bags.checked)"), SRC.index(call))
         self.assertIn("bags.offer = BestGiftFor(bot, master, bags.item)", SRC)
         self.assertIn("bags.recipient == requester->GetGUID()", SRC)
         self.assertIn("item->GetGUID() == bags.item", SRC)

@@ -125,8 +125,8 @@ four Diemetradons, from it after a rest to 95 %, before the route walks through 
   then entry 12220, then entry 12217. It orders the focus inside a fight; it does not make a pack hit the party at once.
 - **Automatic crowd control was off on 18 December** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The plan's
   `cc_priority` names the Celebrian Dryad (11793) and the Sister of Celebrian (11794); the run placed no automatic mark.
-- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect here, so
-  its value in that run (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
+- **The stand-before-pull search setting has no effect** (`AiPlayerbot.DungeonRunStandPullPreCc`). The approach row of a
+  stand pull walks to the plan's point. The recorded run left it at `0`.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. The proof runs had none.
 - **The sight pull was on in the run of 18 December** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
@@ -151,7 +151,7 @@ The table is of the 2026-12-18 run. Nothing needs to be set today: these are the
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | This setting has no effect. The approach row walks to the plan's point. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `410` | That run's time cap. The default is `720` since 1.0, so there is nothing to set. |

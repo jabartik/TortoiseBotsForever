@@ -33,11 +33,12 @@ class HealSightWalkWiringTest(unittest.TestCase):
         self.assertIn("lm.healSightRefused = target->GetGUID();", move)
         self.assertIn("candidate.walkRefused = HealSightStillRefused(", VALUE_CPP)
         self.assertIn("if (sight != HealSightStep::Other)\n                return sight == HealSightStep::Walk;", move)
-        self.assertLess(move.index("WalkIntoSight(target, false)"), move.index("MoveIntoRangeAlongPath(target, distance)"))
+        self.assertLess(move.index("WalkIntoSight(target, false)"), move.index("MoveIntoRangeAlongPath("))
 
     def test_the_walk_follows_the_path_and_keeps_its_limits(self):
-        fn = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile)", "\n        }\n")
-        self.assertIn("targetPosition.getPathStepFrom(botPosition, bot)", fn)
+        fn = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,", "\n        }\n")
+        self.assertIn("WorldPosition goal = targetPosition;", fn)
+        self.assertIn("goal.getPathStepFrom(botPosition, bot)", fn)
         self.assertIn("SelectHealSightPoint(points, sees, stepOk, clearOfSleepers,", fn)
         self.assertIn("HealSightDrop(from, to)", fn)                 # no ledge, no hop
         self.assertIn("LINEOFSIGHT_CHECK_GOBJECT", fn)               # no closed door
@@ -47,7 +48,7 @@ class HealSightWalkWiringTest(unittest.TestCase):
         self.assertIn("lm.reachWalkSight = true;", fn)
 
     def test_every_walk_is_judged_against_sleepers_with_or_without_a_leash(self):
-        fn = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile)", "\n        }\n")
+        fn = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,", "\n        }\n")
         self.assertIn("SelectHealSightPoint(points, sees, stepOk, clearOfSleepers,", fn)
         self.assertIn("launchGuard = [&](std::vector<G3D::Vector3> const& vertices)", fn)   # what is really walked
         self.assertEqual(fn.count("HealSightWalkWakes("), 2)
@@ -56,7 +57,7 @@ class HealSightWalkWiringTest(unittest.TestCase):
         self.assertNotIn("StandLeashFacts", scan)
 
     def test_the_ledge_step_waits_for_the_pull_and_wakes_nobody(self):
-        fn = body(REACH_H, "virtual bool Execute(Event& event) override", "\n        // How a reach action closes")
+        fn = body(REACH_H, "virtual bool ExecuteReach(Event& event)", "\n        // How a reach action closes")
         self.assertIn("!HealSightNoLedgeStep(ledge) && StepDownOffLedge(target, ledge.keyOn && ledge.inRun && ledge.healer)", fn)
         step = body(MOVE_CPP, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)")
         self.assertIn("ai::HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), &legs)", step)

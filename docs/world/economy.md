@@ -12,88 +12,115 @@ relates_to:
 
 # Economy & auction house
 
-This page explains how bots generate gold, repair their equipment, sell surplus items to vendors, and take part in the auction house. The settings live in `aiplayerbot.conf` and `tortoisebots.conf`; see [Economy & auction house settings](../server/settings/economy.md).
+See [Economy & auction house settings](../server/settings/economy.md) for server controls.
 
-## Economic philosophy
+## Earning gold and gear
 
-The Forever build gives a new pool bot a one-time starting purse: the pool creates plain level-1 characters with only the core's own starting items, and on its single spawn a bot rolls a start level, receives gold from the level-based [`AiPlayerbot.PoolStartingPurseCurve`](../server/settings/economy.md#aiplayerbotpoolstartingpursecurve) (default 0 g at level 1, 2 g at 10, 8 g at 20, 25 g at 30, 60 g at 40, 120 g at 50, 220 g at 60, interpolated, with a +/-50% spread from [`AiPlayerbot.PoolStartingPurseSpreadPercent`](../server/settings/economy.md#aiplayerbotpoolstartingpursespreadpercent)) and, at level 5 or above, one spawn kit ([`TortoiseBots.Pool.GearOnCreate`](../server/configuration.md#forevercore-module-keys-tortoisebotsconf), on by default). The purse is seeded only while the bot has no money, so re-logging, re-gearing, repairs or purchases never refill it; everything after the spawn is earned.
+A new pool bot rolls a starting level on its first login.
+It receives a one-time purse if it has no money. The
+[default purse curve](../server/settings/economy.md#aiplayerbotpoolstartingpursecurve)
+is 0 gold at level 1, 2 at 10, 8 at 20, 25 at 30, 60 at 40, 120 at 50 and 220 at 60.
+Values between those levels are interpolated, with a
+[random spread](../server/settings/economy.md#aiplayerbotpoolstartingpursespreadpercent) of plus or minus 50%.
+The spawn gear kit is on by default and starts at level 5.
 
-- **Looted and crafted goods:** Bots list goods from creature drops, quest rewards, gathering, crafting and limited-supply vendors.
-- **Drop rates:** [`AiPlayerbot.BotLootRateUncommon` / `BotLootRateRare`](../server/settings/economy.md#aiplayerbotbotlootrateuncommon--botlootraterare) can roll extra greens and blues on a masterless pool bot's own kills; both ship at `1.0`, which leaves the server's rates untouched.
-- **Earned gold:** after the spawn purse, bots earn coin from quests, kills and vendor sales. Nothing else is granted.
-- **Equipment:** after the spawn kit, a pool bot wears what it loots, crafts, buys or is given; the optional [`AiPlayerbot.PoolGearTopUpOnLevel`](../server/settings/economy.md#aiplayerbotpoolgeartopuponlevel) only fills empty or badly outdated slots at level-up. The autogear command can dress a bot on demand.
-- **Food and tools:** [`TortoiseBots.AutoFood`](../server/configuration.md#forevercore-module-keys-tortoisebotsconf) keeps free and pool bots, hired companions and owned companion bots with a real-player master supplied with level-fitting food and water, and [`TortoiseBots.AutoTools`](../server/configuration.md#forevercore-module-keys-tortoisebotsconf) supplies the tool of each profession they know. Eligible bots can receive free ammunition. Reagents and crafting materials can be bought, looted or crafted.
+Pool bots earn more gold from quests, kills and sales. An optional
+[gold top-up](../server/settings/economy.md#aiplayerbotpoolmoneytopup) helps broke pool bots pay for training
+when they level up. It ships off, as does the optional
+[gear top-up](../server/settings/economy.md#aiplayerbotpoolgeartopuponlevel) for empty or outdated slots.
+Pool bots wear gear they loot, craft, buy or receive. Players can also use autogear on eligible characters.
 
-## Vendor liquidation & repairs
+Bots list goods from creature drops, quest rewards, gathering, crafting and limited-stock vendors.
 
-Bots manage their own money by balancing earnings against repairs, training and travel:
+[Extra green and blue drops](../server/settings/economy.md#aiplayerbotbotlootrateuncommon--botlootraterare)
+apply to masterless pool bots' own kills. Both rates ship at 1.0, so they add no extra drops.
+Automatic food, water and tools are on by default. Free and pool bots, hired companions and owned companions
+with a real-player master get level-appropriate rations and tools for the professions they know. Eligible bots
+can receive free ammunition. Bots can buy, loot or craft ammunition, reagents and materials.
 
-| Activity | Behavior | Control |
-| :--- | :--- | :--- |
-| **Vendor sales** | Bots sell grey junk and surplus gear in batches to avoid needless travel. | [`AiPlayerbot.VendorBatchMinCount`](../server/settings/economy.md#aiplayerbotvendorbatchmincount--vendorbatchminbagspace) |
-| **Low-level vendor trips** | Bots below level 5 sell early items to nearby camp vendors. | [`AiPlayerbot.LowLevelVendorMaxDistance`](../server/settings/economy.md#aiplayerbotlowlevelvendormaxdistance) |
-| **Spell money** | A bot short on gold for a trainable spell rank liquidates bags to fund training. | Automatic AI logic |
-| **Equipment repairs** | Bots visit a repair vendor when overall durability drops below 30%, or any item below 10%. | Automatic AI logic |
-| **Inventory cleanup** | When bags fill and no vendor is reachable, bots destroy low-value items in a fixed order. | Automatic AI logic |
+## Vendor sales and repairs
 
-<details>
-<summary>Vendor trip batching & low-level sales in detail</summary>
+- **Batch sales.** From level 5, the default
+  [batch thresholds](../server/settings/economy.md#aiplayerbotvendorbatchmincount--vendorbatchminbagspace)
+  are 8 sellable items and 60% full bags. Below level 5 they are
+  [3 items and 25%](../server/settings/economy.md#aiplayerbotlowlevelvendorbatchmincount--lowlevelvendorbatchminbagspace).
+  Masterless pool bots below level 5 can travel up to
+  [600 yards](../server/settings/economy.md#aiplayerbotlowlevelvendormaxdistance) to reach a vendor.
+- **Other reasons to sell.** Bots can make a trip if selling covers the shortfall for the next trainable spell rank.
+  At 85% bag fill, sellable stock is also a reason to visit a nearby vendor.
+- **Repair trips.** The usual thresholds are below 30% overall durability or below 10% on any equipped item.
+- **Vendor purchases.** Bots may buy limited stock to resell. A vendor visit allows one purchase per nonstackable
+  item and up to 10 purchases per stackable item. Bots can refill ammunition before it runs out.
+- **Mount travel.** The [mount distance factor](../server/settings/economy.md#aiplayerbotmountbreakevenfactor)
+  is 1.5 by default. With a three-second cast, the break-even distance is about 53 yards for a 60% mount
+  and 32 yards for a 100% mount. A factor of 0 removes this distance threshold.
 
-- **Standard batching (level 5+):** a bot starts a vendor trip when its vendor-usable stock reaches [`AiPlayerbot.VendorBatchMinCount`](../server/settings/economy.md#aiplayerbotvendorbatchmincount--vendorbatchminbagspace) items and its bags are at least `VendorBatchMinBagSpace` percent full. A bot short on gold for its next trainable spell rank also heads to a vendor when its stock would cover the price, and bags at 80% or more also make it sell.
-- **Beginner batching (levels 1-4):** the lower pair [`AiPlayerbot.LowLevelVendorBatchMinCount` / `LowLevelVendorBatchMinBagSpace`](../server/settings/economy.md#aiplayerbotlowlevelvendorbatchmincount--lowlevelvendorbatchminbagspace) lets new characters sell early pelts and broken weapons without waiting for full bags.
-- **Camp distance:** masterless bots below level 5 only use vendors within [`AiPlayerbot.LowLevelVendorMaxDistance`](../server/settings/economy.md#aiplayerbotlowlevelvendormaxdistance).
-- **Flip buys:** bots buy limited-supply stock to relist on the Auction House. Recipes and gear are bought once per item per visit; stackable stock is bought up to 10. Hunters and gun users buy ammo when they do not carry any.
+### Protected items and bag cleanup
 
-</details>
+<a id="protected-inventory-items--cleanup-order-in-detail"></a>
 
-<details>
-<summary><a id="protected-inventory-items--cleanup-order-in-detail"></a>Protected inventory items & cleanup order in detail</summary>
+Bots usually keep supplies they can use, such as food, bandages, potions, reagents and matching ammunition.
+They sell grey junk and other stock they no longer need.
 
-- **Protected goods:** the usage classifier, not a sell filter, keeps rations the bot eats, bandages, potions, spell reagents and ammunition matching the equipped weapon out of vendor trash. Usable food, drink, potions and bandages are kept at any level.
-- **Liquidated stock:** only grey trash, unneeded profession materials, and surplus equipment scoring lower than equipped gear are sold.
-- **Destruction order:** when bags reach 90% and no vendor can be reached, bots destroy useless items first, then quest-class items only when coin is needed for a spell rank, then the cheapest grey trash, then materials and consumables last.
-
-</details>
-
-<details>
-<summary>Mount savings & trainer reserves in detail</summary>
-
-- **Trainer reserve:** bots keep back the money for upcoming class ranks. A trainer visit charges only ranks the bot can learn at its level.
-- **Mount travel:** [`AiPlayerbot.MountBreakEvenFactor`](../server/settings/economy.md#aiplayerbotmountbreakevenfactor) keeps bots on foot for short trips: roughly 50 yards on a 60% mount and 30 yards on a 100% mount with the default `1.5` (`0` mounts for any trip).
-
-</details>
+At 90% bag fill, a free bot can make room by throwing out useless items first.
+If it needs gold, it keeps stock it can sell and may discard quest items if it has nothing to sell.
+Cheap grey junk goes before profession supplies and consumables.
 
 ## Living Auction House
 
-Free bots sell their own loot on the Auction House and buy upgrades there with their own gold, so the house fills the way it would on a busy server. The living loop ships on (`TortoiseBots.World.Auction = 1` and `AiPlayerbot.AhMarketEnabled` / `AhMarketBuyer = 1`), needs online bots ([Managing & Resetting the Bot Pool](../server/bot-pool.md)), and either side can be turned off with its own switch. A standalone seller account also stocks the houses on its own, on by default (`AiPlayerbot.AhBot.Enabled = 1`), whether or not the organic market is on.
+- **Free pool bots sell and buy by default.** They sell their own surplus and buy gear with their own gold.
+  The market needs the world auction switch and [free-bot sales](../server/settings/economy.md#aiplayerbotahmarketenabled).
+  [Free-bot buying](../server/settings/economy.md#aiplayerbotahmarketbuyer) has an additional switch.
+- **The offline seller is enabled in the module by default.** It stocks the houses through dedicated characters
+  that stay offline. It stays idle if either switch for the built-in auction bot is on.
+  The [settings guide](../server/settings/economy.md#aiplayerbotahbotenabled) lists the built-in bot as on in the
+  bundled realm preset.
+- **The offline buyer ships off.** [`AiPlayerbot.AhBot.Buyer.Enabled`](../server/settings/economy.md#aiplayerbotahbotbuyerenabled)
+  ships at `0`. When enabled, it uses the same seller characters to buy players' listings. It needs the offline
+  seller service enabled and the built-in auction bot off.
 
-```mermaid
-flowchart TD
-    Loot["Bots loot mobs and craft goods"] --> Appraise["Own sell rules accept the item"]
-    Appraise --> Lift["Lifted onto the auctioneer a trip is heading for, or walk to one (500 yd)"]
-    Lift --> Post["Post natively"]
-    Post --> Trade["Players and other bots browse, bid and buy out"]
-    Trade --> Mail["Native mail settlement"]
-```
+### Free pool bots
 
-- **Bot sellers:** [`AiPlayerbot.AhMarketEnabled`](../server/settings/economy.md#aiplayerbotahmarketenabled) runs the seller pass every [`AiPlayerbot.AhMarketInterval`](../server/settings/economy.md#aiplayerbotahmarketinterval) seconds. A free bot with sellable stock (including green/blue weapon or armour it will not wear) that is out of combat, ungrouped and on an open-world map posts at once if it already stands at a faction auctioneer. A bot already on an auction-house trip is lifted onto the auctioneer it is heading for, wherever that house stands on its map; a bot within 300 yards of a same-map faction auctioneer is lifted onto the nearest one. A bot farther out walks to a faction auctioneer within 500 yards. A lifted bot holds a trading lease (two seller passes plus a minute, kept between three and ten minutes) so the engine leaves it at the house until it posts. A free bot with loot to post, or with empty/white gear slots and at least 5 gold spare, also travels to its nearest faction auction house by the ordinary travel errand, with a per-bot 10-minute trip cooldown.
-- **Bot buyers:** [`AiPlayerbot.AhMarketBuyer`](../server/settings/economy.md#aiplayerbotahmarketbuyer) lets a free bot that is already standing at a faction auctioneer scan the house (on a [`AiPlayerbot.AhMarketChanceBuy`](../server/settings/economy.md#aiplayerbotahmarketchancebuy) roll) and buy an affordable weapon or armour upgrade with its own gold. The buyer itself never walks, never teleports, equips a bought upgrade at once and skips its own listings.
-- **Native mail settlement:** all bot auction transactions use the core's auction and mail systems. Gold owed to a player arrives in that player's mailbox.
-- **Standalone seller:** [`AiPlayerbot.AhBot.Enabled`](../server/settings/economy.md#aiplayerbotahbotenabled) (on by default) stocks the neutral, alliance and horde houses from its own seller account, with no bot online. Listings appear and expire like any other; unsold ones are removed shortly before they expire. It adds at most three copies of one item and only one beside a player's or bot's listing, and keeps its price near the cheapest other listing, so it fills the house beside the bots' own postings instead of flooding it. It stays off while the core's own AuctionHouseBot is enabled, which the stock WoW Forever realm settings do; see [beside the core's AuctionHouseBot](../server/settings/economy.md#aiplayerbotahbotenabled). The Forever build ships this seller on with a target of a few hundred listings per house; TortoiseBots ships it off with 3000, a deliberate choice recorded in [ADR 0008](../adr/0008-living-auction-house-defaults.md).
+The market runs with online bots. The [market pass](../server/settings/economy.md#aiplayerbotahmarketinterval)
+runs every 60 seconds by default. A free bot with stock can post when it is at a faction auctioneer.
+The seller pass can move it to a same-map auctioneer on its current trip. It can also move the bot
+to the nearest faction auctioneer within 300 yards in its zone. The bot can walk to one within 500 yards in its zone.
+After a move, it waits at the house for a later seller pass to post.
 
-<details>
-<summary>Organic buyer mechanics in detail</summary>
+Bots can also plan their own trips to a same-map faction house.
+After choosing a trip, a bot waits 10 minutes before requesting another.
+A bot can plan a selling trip from level 5 if it can pay the deposit on its stock.
+From level 10, it can plan a buying trip if it has at least 5 gold spare and needs better gear.
 
-- Only a free, idle, ungrouped, alive bot on an open-world map, already within interact range of a faction auctioneer, can buy. The trip to the house is the ordinary travel errand (empty/white gear slots with spare gold, or loot to sell), rate-limited per bot by a 10-minute trip cooldown.
+- Only a free, idle, ungrouped, alive bot on an open-world map, already within interact range of a faction auctioneer, can buy. Buying uses the ordinary travel errand.
 - Each market pass selects up to `AiPlayerbot.AhMarketBatchSize` buyers; each rolls `AiPlayerbot.AhMarketChanceBuy` percent. A selected buyer scans one page of the house, rotating through pages.
-- Candidates are weapons and armour the bot can equip now (effective required level and proficiency), uncommon quality or better, item level no higher than its level plus `AiPlayerbot.AhMarketBuyMaxItemLevelAboveLevel` (default 5) or the global `AiPlayerbot.RandomGearMaxLevel` cap, not PvP or raid gear, and an upgrade for its class/role and slot (an empty slot, or clearly better than the worn piece); its own and its account's listings are skipped.
+- Candidates are weapons and armour the bot can equip now (effective required level and proficiency), uncommon quality or better, item level no higher than its level plus [`AiPlayerbot.AhMarketBuyMaxItemLevelAboveLevel`](../server/settings/economy.md#aiplayerbotahmarketbuymaxitemlevelabovelevel) (default 5) and within the global `AiPlayerbot.RandomGearMaxLevel` cap, not PvP or raid gear, and an upgrade for its class/role and slot (an empty slot, or clearly better than the worn piece); its own and its account's listings are skipped.
 - The price ceiling is the highest of three times the item's unit value, four times the vendor buy price and ten times the vendor sell price. [`AiPlayerbot.AhMarketMaxSpendPercent`](../server/settings/economy.md#aiplayerbotahmarketmaxspendpercent) (default 25 % of current gold) and [`AiPlayerbot.AhMarketMaxSpendPerBot`](../server/settings/economy.md#aiplayerbotahmarketmaxspendperbot) bound a single purchase.
 - The buyer filters each item id it reaches on the page. It stops the scan at [`AiPlayerbot.AhMarketMaxOperations`](../server/settings/economy.md#aiplayerbotahmarketmaxoperations) probes, at [`AiPlayerbot.AhMarketBudgetUs`](../server/settings/economy.md#aiplayerbotahmarketbudgetus) microseconds, or after eight candidates on the page.
 - A bought upgrade equips at once and logs `[W8] ah-market-buy bot=... item=... price=... slot=... old_ilvl=...->...`.
 
-</details>
+The [sell blacklist](../server/settings/economy.md#aiplayerbotahsellblacklist) blocks specific items from the
+free-bot market. The offline seller skips goods that any vendor stocks without a limit.
+
+### Offline seller and buyer
+
+The seller targets 300 listings per active house by default.
+It adds up to three listings of one item per house, or up to one while someone else lists the same item.
+It can remove listings without bids shortly before they expire.
+
+The seller works in [small steps](../server/settings/economy.md#aiplayerbotahbottickbudgetus) across server updates.
+After a restart, the seller continues its unfinished sell round from the saved count.
+When the seller cancels a listing with a bid, it mails the bidder a refund as part of the cancellation.
+The seller clears listings left by deleted seller characters when it can remove them safely.
+The offline buyer uses a fair price for each item and checks the listing against the database before a buyout or bid.
+The offline buyer skips the last three minutes of a listing and only bids against players if [bidding is on][bidding].
+
+[bidding]: ../server/settings/economy.md#aiplayerbotahbotbuyerbidagainstplayers
 
 ## Market administration
 
-- **Watch it:** the server log prints one `[W8] ah-market` line per seller pass and one `[W8] ah-market-buy` line per buyer scan, with the bot and result. `.tb ahbot status` shows the standalone seller: the account and its characters, each house's listings against its target, the counters, and the offline buyer's `Buyer=`/`Bought=`/`Bids=`/`SkippedBid=`/`SkippedPrice=`/`Spent=`; `.tb ahbot reload|empty|update` reloads it, clears its listings or forces a cycle.
-- **Keep the house honest:** [`AiPlayerbot.AhSellBlacklist`](../server/settings/economy.md#aiplayerbotahsellblacklist) names item ids bots never list; items any vendor sells without a stock limit are skipped automatically.
+The auction house uses in-game mail for payments and refunds.
+The server log records free-bot market passes and buyer scans.
+`.tb ahbot status` shows offline seller and buyer activity.
+Use `.tb ahbot reload` to reread settings, `.tb ahbot empty` to clear seller listings,
+or `.tb ahbot update` to request a round.

@@ -1,4 +1,5 @@
 #include "../ai/playerbot/policy/combat/RangedApproachPolicy.h"
+#include "../ai/playerbot/policy/combat/SpellReachIdlePolicy.h"
 #include "../ai/playerbot/CombatSpreadPolicy.h"
 
 #include <cmath>
@@ -43,6 +44,67 @@ static float Dist(ApproachPoint const& a, ApproachPoint const& b)
 static bool Near(ApproachPoint const& a, ApproachPoint const& b)
 {
     return Dist(a, b) < 0.01f;
+}
+
+static void TestSpellReachIdle()
+{
+    struct ScopeCase
+    {
+        bool playerLedDungeon, ranged, healer, hostile, ordered, attacksBot, expected;
+    };
+    for (ScopeCase const& test : {
+        ScopeCase{true, true, false, true, false, false, true},
+        ScopeCase{true, false, true, true, false, false, true},
+        ScopeCase{false, true, false, true, false, false, false},
+        ScopeCase{true, false, false, true, false, false, false},
+        ScopeCase{true, true, false, false, false, false, false},
+        ScopeCase{true, true, false, true, true, false, false},
+        ScopeCase{true, true, false, true, false, true, false}})
+        CHECK(ai::SpellReachIdleApplies(test.playerLedDungeon, test.ranged, test.healer, test.hostile,
+            test.ordered, test.attacksBot) == test.expected);
+
+    ApproachPoint const target = P(50, 0);
+    std::vector<ApproachPoint> const points{P(0, 0), P(27, 0), P(33, 0), target};
+    RangedApproachChoice const first{true, points[2]};
+    auto const seesTarget = [](ApproachPoint const&) { return true; };
+    struct SpotCase
+    {
+        float packX;
+        bool valid;
+        float chosenX;
+    };
+    for (SpotCase const& test : {SpotCase{50, true, 33}, SpotCase{34, true, 27}, SpotCase{28, false, 0}})
+    {
+        ai::StandPullIdlePack const pack{test.packX, 0, 2, 0};
+        auto const clear = [&pack](ApproachPoint const& spot)
+        {
+            return !ai::MoveOutCollisionRouteRefused({{0, 0, 0}, {spot.x, spot.y, spot.z}}, &pack, 1);
+        };
+        auto const choice = ai::SelectClearSpellReachPoint(points, first, target, 25, seesTarget, clear);
+        CHECK(choice.valid == test.valid);
+        if (choice.valid)
+            CHECK(choice.point.x == test.chosenX);
+        if (test.packX == target.x)
+        {
+            CHECK(!clear(target));
+            auto const stop = ai::SpellReachStopPoint(points.front(), target, 25);
+            CHECK(Near(stop, P(25, 0)));
+            CHECK(clear(stop));
+        }
+    }
+
+    ai::SpellReachRetry const refusal{1, target, 1000};
+    CHECK(ai::SpellReachSearchDue({}, 1, target, 1000));
+    struct RetryCase
+    {
+        std::uint64_t targetId;
+        ApproachPoint position;
+        std::uint32_t nowMs;
+        bool due;
+    };
+    for (RetryCase const& test : {RetryCase{1, target, 2999, false}, RetryCase{1, target, 3000, true},
+        RetryCase{2, target, 1001, true}, RetryCase{1, P(50, 0, 3), 1001, false}, RetryCase{1, P(50, 0, 3.1f), 1001, true}})
+        CHECK(ai::SpellReachSearchDue(refusal, test.targetId, test.position, test.nowMs) == test.due);
 }
 
 // TortoiseBots.Run.ChaseSlotFloor: a core chase is not started where the floor the core would read for its slot, or for one of
@@ -583,6 +645,7 @@ int main()
 
 
     TestChaseSlotFloor();
+    TestSpellReachIdle();
 
     std::cout << "Ranged approach policy tests: OK\n";
     return 0;

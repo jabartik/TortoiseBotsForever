@@ -39954,10 +39954,12 @@ def main():
                       ('scholomance students room 1222', test_scholomance_students_room_1222),
                       ('scholomance geographic order 1222', test_scholomance_geographic_order_1222),
                       ('scholomance route 1225 live rows and pins', test_scholomance_route_1225),
+                      ('scholomance west pull mana rest', test_scholomance_route_1226),
                       ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
+                      ('gnomeregan patrol splits', test_gnomeregan_patrol_splits),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
                       ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
@@ -39985,6 +39987,7 @@ def main():
                       ('lbrs lbrsscout0 step 55/58 ledge design 1222', test_lbrs_lbrsscout0_s55_58_ledge_design_1222),
                       ('lbrs ledge line v3 steps 53-58 design 1222', test_lbrs_ledge_line_v3_1265),
                       ('lbrs route 1225 live rows and pins', test_lbrs_route_1225),
+                      ('lbrs pit grunt plain pull', test_lbrs_route_1226),
                       ('lbrs lbrsscout0 step 58 9098 entries 1222', test_lbrs_lbrsscout0_s58_9098_entries_1222)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
@@ -41714,7 +41717,7 @@ def test_lbrs_route_1225():
     before, before_units = final_plan('lower_blackrock_spire', skip=name, upto=name)
     if (len(before), len(before_units)) != (422, 335):
         problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 422/335')
-    got, got_units = final_plan('lower_blackrock_spire')
+    got, got_units = final_plan('lower_blackrock_spire', upto=name)
     applied, applied_units = apply_migration(before, before_units, text, 'lower_blackrock_spire', source=name)
     if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
         problems.append('applying the migration to the committed rows does not give final_plan')
@@ -41779,6 +41782,47 @@ def test_lbrs_route_1225():
     if kept != edited:
         problems.append('a hand edit after the migration is reset by a second run')
     return problems
+
+
+def _test_route_row_update(plan, name, key, changes):
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    got, got_units = final_plan(plan)
+    problems = []
+    expected = dict(before)
+    expected[key] = {**before[key], **changes}
+    if got.get(key) != expected[key]:
+        problems.append(f'leg {key[0]} seq {key[1]} does not hold {changes}')
+    if {k: v for k, v in got.items() if k != key} != {k: v for k, v in before.items() if k != key}:
+        problems.append('other step rows changed')
+    if got_units != before_units:
+        problems.append('unit rows changed')
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.isfile(path):
+        return problems + [f'{name} is missing']
+    with open(path, encoding='utf-8') as handle:
+        sql = handle.read()
+    if apply_migration(got, got_units, sql, plan, source=name) != (got, got_units):
+        problems.append('a second apply changes the route')
+    wrong = dict(before)
+    wrong[(0, 0)] = {**wrong[(0, 0)], 'comment': 'Local edit'}
+    if apply_migration(wrong, before_units, sql, plan, source=name) != (wrong, before_units):
+        problems.append('the migration changes a route with an edited step')
+    wrong_units = [{**before_units[0], 'comment': 'Local edit'}, *before_units[1:]]
+    if apply_migration(before, wrong_units, sql, plan, source=name) != (before, wrong_units):
+        problems.append('the migration changes a route with an edited unit')
+    return problems
+
+
+def test_lbrs_route_1226():
+    return _test_route_row_update(
+        'lower_blackrock_spire', '2026_12_26_00_tortoisebots_plan_lower_blackrock_spire_route_1226.sql',
+        (1, 7), {'flags': 0, 'param': 0, 'step_off_yd': None})
+
+
+def test_scholomance_route_1226():
+    return _test_route_row_update(
+        'scholomance', '2026_12_26_01_tortoisebots_plan_scholomance_route_1226.sql',
+        (2, 34), {'rest_mana_pct': 100})
 
 
 SCHOLO_SCOLOSCOUT0_MIG = os.path.join(
@@ -42618,7 +42662,7 @@ def test_scholomance_route_1225():
     before, before_units = final_plan('scholomance', skip=name, upto=name)
     if (len(before), len(before_units)) != (451, 338):
         problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 451/338')
-    got, got_units = final_plan('scholomance')
+    got, got_units = final_plan('scholomance', upto=name)
     applied, applied_units = apply_migration(before, before_units, text, 'scholomance', source=name)
     if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
         problems.append('applying the migration to the committed rows does not give final_plan')
@@ -42934,6 +42978,65 @@ def test_dire_maul_north_route_1225():
     if (sorted(stored('ai_dungeon_step_unit', u) for u in units)
             != sorted(stored('ai_dungeon_step_unit', u) for u in expected_units)):
         problems.append('the split pull or later steps have the wrong unit rows')
+    return problems
+
+
+def test_gnomeregan_patrol_splits():
+    """Both patrol pulls follow their packs, with every other step and unit carried forward."""
+    plan = 'gnomeregan'
+    name = '2026_12_26_02_tortoisebots_plan_gnomeregan_patrol_splits.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    problems = []
+
+    def shifted(leg, seq):
+        return seq + (int(seq > 7) + int(seq > 11) if leg == 1 else 0)
+
+    expected = {(leg, shifted(leg, seq)): dict(row, seq=shifted(leg, seq)) for (leg, seq), row in before.items()}
+    expected[(1, 7)]['entries'] = '6223'
+    for seq, x, y, z, radius, wait, group in (
+            (8, -428.941, 240.286, -211.544, 12, 192, 5),
+            (13, -446.458, 229.621, -207.906, 8, 148, 7)):
+        row = dict(plan=plan, leg=1, seq=seq, kind='pull', x=x, y=y, z=z, radius=radius, entries='6233',
+                   patrol_wait_s=wait, comment=f'patrol after group {group}')
+        _fill_schema_defaults(row, STEP_COLUMNS, name, '')
+        expected[(1, seq)] = row
+    changed = sorted(key for key in expected.keys() | rows.keys() if expected.get(key) != rows.get(key))
+    if changed:
+        problems.append(f'steps differ from the split route at {changed}')
+
+    split_units = {
+        (1, 7): [(8, 0, 'patrol'), (7, 0, 'pack'), (8, 1, 'patrol')],
+        (1, 11): [(13, 0, 'patrol'), (12, 0, 'pack'), (12, 1, 'pack')],
+    }
+    expected_units = []
+    for unit in before_units:
+        leg, seq, idx = (unit[c] for c in ('leg', 'seq', 'idx'))
+        if (leg, seq) in split_units:
+            seq, idx, role = split_units[(leg, seq)][idx]
+        else:
+            seq, role = shifted(leg, seq), unit['role']
+        expected_units.append(dict(unit, seq=seq, idx=idx, role=role))
+    if sorted(units, key=_unit_key) != sorted(expected_units, key=_unit_key):
+        problems.append('the split pulls or shifted steps have the wrong unit rows')
+
+    if not os.path.exists(path):
+        return problems + [f'{name} is missing']
+    if header_counts(path, plan) != (5, 184, 81, 168):
+        problems.append('the route header has the wrong counts')
+    text = open(path, encoding='utf-8').read()
+    again, again_units = apply_migration(rows, units, text, plan, source=name)
+    if again != rows or sorted(again_units, key=_unit_key) != sorted(units, key=_unit_key):
+        problems.append('a second apply changes the route')
+
+    edited = {key: dict(row) for key, row in before.items()}
+    edited[(3, 36)]['x'] += 1
+    edited_units = [dict(unit, comment='owner edit') if i == 0 else unit for i, unit in enumerate(before_units)]
+    for owner_rows, owner_units in ((edited, before_units), (before, edited_units)):
+        kept, kept_units = apply_migration(owner_rows, owner_units, text, plan, source=name)
+        if kept != owner_rows or sorted(kept_units, key=_unit_key) != sorted(owner_units, key=_unit_key):
+            problems.append("the migration changes an owner's edited route")
     return problems
 
 

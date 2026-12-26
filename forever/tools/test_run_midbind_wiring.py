@@ -31,7 +31,9 @@ class MidBindWiring(unittest.TestCase):
 
     def test_the_key_is_read_with_default_true_at_each_start(self):
         cmd = text("forever/src/host/player/TbPlayerCmdRun.cpp")
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.MidBindResume", true)', cmd)
+        self.assertIn('tbhost::livekeys::Get().midBindResume', cmd)
+        # read at config load (TbLiveKeys.cpp); it ships on
+        self.assertIn('flag("TortoiseBots.Run.MidBindResume", true)', (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text(encoding="utf-8"))
         self.assertIn("bool const midBindOn =", func(cmd, "bool StartRun(Player* player", "void ControlRun("))
         other = "\n".join(text(p) for p in (
             "forever/src/host/run/TbRun.cpp",

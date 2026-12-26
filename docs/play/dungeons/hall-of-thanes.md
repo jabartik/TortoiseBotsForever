@@ -148,8 +148,8 @@ the navmesh.
   control, dispels and movement there come from the general class AI.
 - **Automatic crowd control was off in the run of 14 December** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
   placed no automatic mark.
-- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect here, so
-  its value in that run (`0`) changes nothing. The plan's own authored stand pulls, moves and rest are the rows that happen.
+- **The stand-before-pull search setting has no effect** (`AiPlayerbot.DungeonRunStandPullPreCc`). The approach row of a
+  stand pull walks to the plan's point. The recorded run left it at `0`.
 - **The stall guards and the sight pull were on in the run of 14 December** (`AiPlayerbot.DungeonRunStallGuards = 1` and
   `AiPlayerbot.DungeonRunLosPull = 1`, both on by default since 1.0). With the guards on, a walk re-sent without motion is
   named and a partial route pauses as `stall:partial`; with the sight pull on, a pack's ranged units that stand and
@@ -174,7 +174,7 @@ the navmesh.
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | This setting has no effect. The approach row walks to the plan's point. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
 

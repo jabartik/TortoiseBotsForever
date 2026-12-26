@@ -7,6 +7,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import gzip
+from itertools import chain
 import json
 import math
 from pathlib import Path
@@ -16,11 +17,15 @@ import sys
 
 
 CLIENT_STEP = 1500
+IDLE_WINDOW = 20_000
 RAISE_LIMIT = 360_000
+SHORT_SILENCE = 2_500
+LONG_SILENCE = 6_000
+NON_RAISING_CLASSES = {'hunter', 'mage', 'rogue', 'warlock', 'warrior'}
 DEATH_EVENTS = {'death', 'unit_died', 'unit_death', 'party_kill'}
 RELEASE_EVENTS = {'release', 'release_spirit', 'spirit_release'}
 ITEM_ACTIONS = {
-    'anti-venom', 'boss protection potion', 'dark rune', 'free action potion', 'goblin sapper',
+    'anti-venom', 'boss protection potion', 'dark rune', 'drink', 'food', 'free action potion', 'goblin sapper',
     'healing potion', 'healthstone', 'hearthstone', 'mana potion', 'oil of immolation', 'rocket boots',
     'stoneshield potion', 'thistle tea', 'use bandage', 'use consumable', 'use trinket', 'whipper root tuber',
 }
@@ -45,6 +50,19 @@ def ms(seconds):
 
 def xyz(unit):
     return unit['x'], unit['y'], unit['z']
+
+
+def bot_position(unit):
+    pos = tuple(unit.get(axis) for axis in ('x', 'y', 'z'))
+    return pos if None not in pos else None
+
+
+def bot_dead(unit):
+    return unit['dead'] or unit.get('hp_pct') == 0 or unit.get('hp') == 0
+
+
+def player_sample(row):
+    return isinstance(row.get('me'), dict)
 
 
 def name(value):
@@ -93,6 +111,8 @@ class Trace:
     kills: list = field(default_factory=list)
     gaps: list = field(default_factory=list)
     activity: dict = field(default_factory=lambda: defaultdict(set))
+    member_records: set = field(default_factory=set)
+    life: list = field(default_factory=list)
 
 
 def read_trace(path, map_id, sightings, times):
@@ -110,6 +130,8 @@ def read_trace(path, map_id, sightings, times):
     complete = False
     clean = True
     lines = 1
+    member_guids = set()
+    alive = {}
     for row in stream:
         if row is None or complete:
             clean = False
@@ -126,18 +148,35 @@ def read_trace(path, map_id, sightings, times):
             if at - previous_frame > trace.cadence:
                 trace.gaps.append((previous_frame, at))
             previous_frame = at
+            if row['bots']:
+                trace.member_records.add(at)
             for bot in row['bots']:
                 if bot.get('cs'):
                     trace.activity[bot['g']].add(at)
+                if 'al' in bot and alive.get(bot['g']) != bot['al']:
+                    alive[bot['g']] = bot['al']
+                    trace.life.append((at, bot['g'], bot['al']))
             for index in range(bisect_left(times, at - 2000), bisect_right(times, at + 2000)):
                 for mob in row['mobs']:
                     sightings[index].consider(path, at, mob)
         elif kind == 'party':
-            trace.party.append((at, name(row['name']), row['role'], row['g']))
-        elif kind == 'event' and row.get('ev') == 'boss_kill':
-            trace.kills.append((at, row.get('n'), (path, row.get('a'))))
-        elif kind == 'action' and row.get('res') == 'OK' and row.get('name') in ITEM_ACTIONS:
-            trace.activity[row['g']].update((at, start + row.get('tl', row['t'])))
+            trace.party.append((at, name(row['name']), row['role'], row['g'], str(row.get('class', '')).casefold()))
+            member_guids.add(row['g'])
+            trace.member_records.add(at)
+        elif kind == 'event':
+            actor = row.get('a')
+            if actor in member_guids or row.get('b') in member_guids:
+                trace.member_records.add(at)
+            if row.get('ev') == 'death' and actor in member_guids:
+                alive[actor] = False
+                trace.life.append((at, actor, False))
+            if row.get('ev') == 'boss_kill':
+                trace.kills.append((at, row.get('n'), (path, actor)))
+        elif kind == 'action':
+            last_action = start + row.get('tl', row['t'])
+            trace.member_records.update((at, last_action))
+            if row.get('res') == 'OK' and row.get('name') in ITEM_ACTIONS:
+                trace.activity[row['g']].update((at, last_action))
         elif kind == 'end':
             complete = True
             counters = row.get('counters', {})
@@ -198,6 +237,15 @@ def trace_gaps(traces, unknown, low, high):
         yield covered, high
 
 
+def server_silences(traces, low, high):
+    records = sorted({at for trace in traces for at in trace.member_records if low < at < high})
+    before = low
+    for at in chain(records, (high,)):
+        if at - before >= SHORT_SILENCE:
+            yield before, at
+        before = at
+
+
 @dataclass
 class Findings:
     count: int = 0
@@ -231,7 +279,7 @@ def score_bosses(expected, traces, gap, low, high):
 def is_damage(row):
     kind = name(row.get('kind'))
     return (row.get('party') is True and row.get('amount', 0) > 0
-            and (kind in ('melee', 'damage', 'periodic') or kind.endswith('_damage')))
+            and (kind == 'melee' or kind.endswith('_damage')))
 
 
 def is_attack(kind):
@@ -274,20 +322,25 @@ def score_tank(path, player, player_guid, tank, bots, deaths, low, high):
     pulls = []
     pending = defaultdict(list)
     last_damage = {}
+    last_event = {}
     prev_at = None
     for at, row, gap in timed_combat(path):
         if row is None:
             if not unknown.count:
                 unknown.add(low, 'combat log', 'unreadable record')
             continue
-        if at > high:
-            break
-        if gap and max(at, prev_at) >= low - 4000:
+        if gap and max(at, prev_at) >= low - 4000 and (at <= high or prev_at < high):
             unknown.add(max(low, min(at, prev_at)), 'combat log', 'gap in combat events')
         prev_at = at
+        if at > high:
+            break
         kind = row.get('kind')
         source, target_name = name(row.get('source')), name(row.get('target'))
         source_guid, target = name(row.get('source_guid')), name(row.get('target_guid'))
+        if source_guid:
+            last_event[source_guid] = at
+        if target:
+            last_event[target] = at
         from_player = (player and source == player) or (player_guid and source_guid == player_guid)
         to_player = (player and target_name == player) or (player_guid and target == player_guid)
         if kind in DEATH_EVENTS:
@@ -307,7 +360,8 @@ def score_tank(path, player, player_guid, tank, bots, deaths, low, high):
                 pull.hit = at
         last_damage[target] = at
 
-    quick = never = 0
+    quick = never = unresolved = 0
+    covered_until = min(high, prev_at) if prev_at is not None else low
     delays = []
     for death_times in deaths.values():
         death_times.sort()
@@ -317,8 +371,10 @@ def score_tank(path, player, player_guid, tank, bots, deaths, low, high):
         death = death_times[index] if index < len(death_times) and death_times[index] <= high else math.inf
         if death - pull.at <= 5000:
             quick += 1
-        elif high - pull.at < 5000:
+        elif covered_until - pull.at < 5000:
             unknown.add(pull.at, 'tank', 'recording ends before the five-second death check')
+        elif pull.hit is None and death == math.inf and last_event[pull.target] - pull.at <= 5000:
+            unresolved += 1
         else:
             delay = math.inf if pull.hit is None or pull.hit > death else pull.hit - pull.at
             delays.append(delay)
@@ -328,6 +384,12 @@ def score_tank(path, player, player_guid, tank, bots, deaths, low, high):
             elif delay > 4000:
                 findings.add(pull.at, 'tank', f'first hit after {delay / 1000:g} s')
     median = statistics.median(delays) if delays else None
+    if covered_until < high:
+        unknown.add(covered_until, 'combat log', 'missing final combat records')
+    if unresolved * 10 > len(pulls):
+        unknown.add(low, 'tank', 'over 10% of openers are unresolved')
+    elif unresolved:
+        unknown.add(low, 'tank', 'unresolved tank openers')
     if not tank or len(delays) < 10 or unknown.count:
         status = 'NOT SEEN'
         if not unknown.count:
@@ -338,7 +400,7 @@ def score_tank(path, player, player_guid, tank, bots, deaths, low, high):
     median_text = 'na' if median is None else 'never' if median == math.inf else str(median / 1000)
     return result(status, unknown if unknown.count else findings, count=len(delays),
                   median=median / 1000 if median not in (None, math.inf) else None,
-                  median_text=median_text, never=never, quick_deaths=quick)
+                  median_text=median_text, never=never, unresolved=unresolved, quick_deaths=quick)
 
 
 def timed_combat(path):
@@ -483,6 +545,7 @@ class ClientCombat:
 
     def through(self, at, previous):
         acted = set()
+        life = []
         evidence = Recovery()
         attacked = False
         while self.next and (self.next[0] is None or self.next[0] <= at):
@@ -499,6 +562,8 @@ class ClientCombat:
                 continue
             evidence.gap |= gap
             kind = name(row.get('kind'))
+            if target and target != 'player' and kind in DEATH_EVENTS:
+                life.append((when, target, False))
             if kind in RELEASE_EVENTS and 'player' in (source, target):
                 evidence.release = when if evidence.release is None else min(evidence.release, when)
             offer = kind == 'resurrect_request'
@@ -518,62 +583,91 @@ class ClientCombat:
                     attacked = True
             elif self.fight.first and source and active:
                 self.fight.join(source)
-        return acted, evidence, attacked
+        return acted, evidence, attacked, life
 
 
-def score_client(path, members, combat, activity, trace_holes, low, high):
+def party_health(me, bots):
+    """Return None when an unlabeled health value could change the result."""
+    healthy = True
+    for unit in (me, *bots.values()):
+        percent = unit.get('hp_pct')
+        if unit['dead'] or (percent is None and unit.get('hp') is None):
+            return False
+        if percent is None or not 0 <= percent <= 100:
+            healthy = None
+        elif percent < 90:
+            return False
+    return healthy
+
+
+def score_client(path, members, combat, activity, trace_holes, silences, life, no_raise, low, high, max_gap):
     wipes, left, gaps, missing_bots = Findings(), Findings(), Findings(), Findings()
-    stalled, action_gaps = Findings(), Findings()
+    stalled, action_gaps, health_gaps, position_gaps = Findings(), Findings(), Findings(), Findings()
     raises = Raises()
     still, inactive = {}, {}
     holes = deque(trace_holes)
+    silences = deque(silences)
+    if silences:
+        action_gaps.add(silences[0][0], 'party', 'gap in bot activity records')
+    life = deque(life)
+    server_alive, dead_bots = {}, set()
+    combat_deaths = {}
+    skipped = 0
+    saw_sample = False
+    past_window = False
     previous = None
     wiping = False
     living_seconds = False
     walked = 0.0
-    fight_start = None
+    pause_anchor = None
+    last_player_active = -math.inf
     for row in rows(path):
         if row is None:
-            if previous is not None:
+            if not past_window and previous is not None:
                 gaps.add(previous[0], 'client log', 'unreadable player sample')
                 raises.interrupt()
                 previous = None
                 still.clear()
                 inactive.clear()
             continue
+        if not player_sample(row):
+            skipped += 1
+            continue
+        if past_window:
+            continue
         at = ms(row['t'])
         if at < low:
             continue
         if at > high:
-            break
+            past_window = True
+            continue
+        saw_sample = True
         me = row['me']
-        if previous is None and at - low > CLIENT_STEP and not gaps.count:
+        if previous is None and at - low > max_gap and not gaps.count:
             gaps.add(low, 'client log', 'missing initial player samples')
-        if previous is not None and not 0 < at - previous[0] <= CLIENT_STEP:
+        if previous is not None and not 0 < at - previous[0] <= max_gap:
             gaps.add(previous[0], 'client log', 'gap in player samples')
             raises.interrupt()
             previous = None
             still.clear()
             inactive.clear()
         before, before_me, before_bots = previous or (at, me, {})
-        bots = {name(bot): unit for bot, unit in row['bots'].items()}
+        bots = {name(bot): unit for bot, unit in row['bots'].items() if isinstance(unit, dict)}
         anyone_alive = not me['dead'] or any(not bot['dead'] for bot in bots.values())
         if wiping and anyone_alive:
             combat.fight = Fight(combat.party)
-        acted, recovery, attacked = combat.through(at, before if previous else None)
+        acted, recovery, attacked, life_changes = combat.through(at, before if previous else None)
+        combat_deaths.update((bot, when) for when, bot, _ in life_changes)
         raises.observe(at, me, previous, recovery)
         ready = {bot for bot, (joined, _) in members.items() if joined <= at}
         full_party = bool(bots) and ready <= bots.keys()
         if not full_party:
             if not missing_bots.count:
                 missing_bots.add(at, 'party', 'missing bot samples')
-        fighting = not me['dead'] and me['c']
-        if fighting:
+        player_fighting = not me['dead'] and me['c']
+        fighting = player_fighting
+        if player_fighting:
             combat.fight.join('player')
-            if fight_start is None or previous is None:
-                fight_start = at
-        else:
-            fight_start = None
         for bot, unit in bots.items():
             if not unit['dead'] and unit['c']:
                 combat.fight.join(bot)
@@ -586,14 +680,47 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
         if not fighting and not attacked and not wiping and not me['dead']:
             combat.fight = Fight(combat.party)
 
-        next_still = {}
+        while life and life[0][0] <= at:
+            when, bot, alive = life.popleft()
+            if not alive or server_alive.get(bot) is False:
+                life_changes.append((when, bot, alive))
+            server_alive[bot] = alive
         for bot, unit in bots.items():
-            if me['dead'] or unit['dead'] or math.dist(xyz(me), xyz(unit)) <= 40:
+            if bot_dead(unit):
+                continue
+            recovered = bot in before_bots and bot_dead(before_bots[bot])
+            unconfirmed_death = bot in combat_deaths and combat_deaths[bot] < at and server_alive.get(bot) is True
+            if recovered or unconfirmed_death:
+                life_changes.append((at, bot, True))
+        for when, bot, alive in sorted(life_changes, key=lambda change: (change[0], change[2] is False)):
+            if alive:
+                dead_bots.discard(bot)
+                if combat_deaths.get(bot, math.inf) < when:
+                    del combat_deaths[bot]
+            else:
+                dead_bots.add(bot)
+            still.pop(bot, None)
+            inactive.pop(bot, None)
+
+        positions = {bot: bot_position(unit) for bot, unit in bots.items()
+                     if bot not in dead_bots and server_alive.get(bot) is not False and not bot_dead(unit)}
+        if not position_gaps.count and any(pos is None for pos in positions.values()):
+            position_gaps.add(at, 'party', 'missing bot position')
+        crossed_silence = False
+        while silences and silences[0][1] <= at:
+            crossed_silence |= silences.popleft()[1] > before
+        if crossed_silence:
+            still.clear()
+        server_silent = bool(silences) and silences[0][0] < at
+        next_still = {}
+        for bot, pos in positions.items():
+            if server_silent or me['dead'] or pos is None or math.dist(xyz(me), pos) <= 40:
                 continue
             start, flagged = still.get(bot, (at, False))
-            if bot not in before_bots or math.dist(xyz(unit), xyz(before_bots[bot])) >= (at - before) / 1000:
+            prior_pos = bot_position(before_bots.get(bot, {}))
+            if prior_pos is None or math.dist(pos, prior_pos) >= (at - before) / 1000:
                 start, flagged = at, False
-            if at - start > 20_000 and not flagged:
+            if at - start > IDLE_WINDOW and not flagged:
                 left.add(at, combat.party.get(bot, 'bot'), 'over 40 yd away and still for over 20 s')
                 flagged = True
             next_still[bot] = start, flagged
@@ -603,34 +730,101 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
         trace_missing = bool(holes) and holes[0][0] < at
         if (trace_missing or recovery.gap) and not action_gaps.count:
             action_gaps.add(at, 'party', 'gap in bot activity records')
-        if me['dead'] or before_me['dead'] or me.get('map') != before_me.get('map') or trace_missing or recovery.gap:
+        if (me['dead'] or before_me['dead'] or me.get('map') != before_me.get('map')
+                or trace_missing or server_silent or crossed_silence or recovery.gap):
             inactive.clear()
+            pause_anchor = None
         else:
-            walked += math.dist(xyz(me), xyz(before_me))
+            player_pos = xyz(me)
+            if previous is None or pause_anchor is None:
+                pause_anchor, last_progress, furthest = player_pos, at, 0.0
+                last_player_active = -math.inf
+                walked = 0.0
+                departure = None
+            distance = math.dist(player_pos, pause_anchor)
+            if furthest is not None:
+                walked += math.dist(player_pos, xyz(before_me))
+            if distance > 3:
+                if furthest is None:
+                    walked = distance
+                pause_anchor, last_progress, furthest = player_pos, at, 0.0
+            elif furthest is not None:
+                # New ground within the radius can still be part of a slow walk.
+                if distance > furthest:
+                    last_progress, furthest = at, distance
+                elif at - last_progress >= 3_000:
+                    walked = 0.0
+                    furthest = None
+                    departure = at, player_pos, 0.0
+            departed_at = None
+            if departure is not None:
+                candidate_at, candidate_pos, candidate_distance = departure
+                if candidate_distance <= 3:
+                    away = math.dist(player_pos, candidate_pos)
+                    departure = (candidate_at, candidate_pos, away) if away > candidate_distance else (at, player_pos, 0.0)
+                if walked > 15 and departure[2] > 3:
+                    departed_at = departure[0]
+            player_active = walked > 15 or player_fighting
+            wide_gap = at - before > CLIENT_STEP
+            player_was_on_break = last_player_active < before
+            if player_active:
+                last_player_active = at
+                departure = (at, player_pos, 0.0) if furthest is None else None
+            party_healthy = full_party and positions.keys() == bots.keys() and party_health(me, bots)
             for bot in inactive.keys() - bots.keys():
                 del inactive[bot]
             for bot, unit in bots.items():
-                if unit['dead']:
+                pos = positions.get(bot)
+                if pos is None:
                     inactive.pop(bot, None)
                     continue
                 times = activity.get(bot, ())
                 acted_in_trace = bisect_right(times, at) > bisect_right(times, before)
-                pos = xyz(unit)
-                start, distance, origin, flagged = inactive.get(bot, (at, walked, pos, False))
-                if bot not in before_bots or bot in acted or acted_in_trace or math.dist(pos, origin) > 3:
-                    start, distance, origin, flagged = at, walked, pos, False
-                fighting_long_enough = fight_start is not None and at - max(start, fight_start) > 20_000
-                if not flagged and at - start > 20_000 and (walked - distance > 15 or fighting_long_enough):
-                    stalled.add(at, combat.party.get(bot, 'bot'), 'idle for over 20 s while the player walked or fought')
-                    flagged = True
-                inactive[bot] = start, distance, origin, flagged
+                state = inactive.get(bot, (at, pos, False, -math.inf, at, False, False, -math.inf))
+                start, origin, flagged, last_gain, last_activity, prior_health, prior_hold, health_unknown_until = state
+                prior = before_bots.get(bot, {})
+                prior_pos = bot_position(prior)
+                recovering_before = prior.get('sit') and before - last_gain <= 5_000
+                if not prior.get('dead') and any(
+                    prior.get(bar) is not None and unit.get(bar) is not None and unit[bar] > prior[bar]
+                    for bar in ('mp', 'hp', 'hp_pct')
+                ):
+                    last_gain = at
+                recovering = unit.get('sit') and at - last_gain <= 5_000
+                if bot not in before_bots or bot in acted or acted_in_trace or recovering or math.dist(pos, origin) > 3:
+                    start, origin, flagged, last_activity = at, pos, False, at
+                distance_to_player = math.dist(pos, player_pos)
+                health = combat.party.get(bot) == 'healer' and distance_to_player <= 40 and party_healthy
+                held_for_health = False if False in (prior_health, health) else prior_health and health
+                # The first sample after a wide gap cannot establish when a break or recovery ended inside it.
+                held_before_gap = wide_gap and (recovering_before or (
+                    player_was_on_break and prior_pos is not None and math.dist(prior_pos, xyz(before_me)) <= 15))
+                if prior_hold or held_for_health or held_before_gap:
+                    start = last_activity = at
+                if prior_hold is None or held_for_health is None:
+                    health_unknown_until = at
+                if departed_at is not None and start > departed_at:
+                    start = max(departed_at, last_activity)
+                if not player_active and distance_to_player <= 15:
+                    start = at
+                if not flagged and at - start > IDLE_WINDOW:
+                    if at - health_unknown_until > IDLE_WINDOW:
+                        reason = ('idle for over 20 s while the player walked or fought' if last_player_active > start
+                                  else f'idle for over 20 s, {distance_to_player:.1f} yd away from the player')
+                        stalled.add(at, combat.party.get(bot, 'bot'), reason)
+                        flagged = True
+                    elif not health_gaps.count:
+                        health_gaps.add(at, 'healer', 'client health unit is unknown')
+                inactive[bot] = (start, origin, flagged, last_gain, last_activity, health, held_for_health,
+                                 health_unknown_until)
 
         if previous and not me['dead'] and not before_me['dead'] and before_bots.keys() & bots.keys():
             living_seconds = True
         still = next_still
         previous = at, me, bots
+        no_raise = no_raise and bots.keys() <= members.keys()
 
-    if previous is None or high - previous[0] > CLIENT_STEP:
+    if previous is None or high - previous[0] > max_gap:
         gaps.add(previous[0] if previous else low, 'client log', 'missing final player samples')
     wipe_gap = gaps if gaps.count else missing_bots if missing_bots.count else None
     party_gap = wipe_gap
@@ -638,10 +832,15 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
         party_gap = Findings()
         party_gap.add(low, 'party', 'no consecutive living player samples with bots')
     movement = Findings(left.count + stalled.count, sorted(left.first + stalled.first, key=lambda place: place[0])[:3])
-    movement_gap = party_gap or (action_gaps if action_gaps.count else None)
+    movement_gap = party_gap or next((gap for gap in (action_gaps, position_gaps, health_gaps) if gap.count), None)
+    raise_rule = raises.result(gaps if gaps.count else None)
+    if saw_sample and no_raise and not raises.raised:
+        reason = Findings()
+        reason.add(low, 'party', 'no bot class in the party can raise')
+        raise_rule = result('NOT NEEDED', reason, raises=0, runbacks=raises.runbacks.count)
     return (checked(wipes, wipe_gap, wipes=wipes.count),
             checked(movement, movement_gap, left=left.count, idle=stalled.count),
-            raises.result(gaps if gaps.count else None))
+            raise_rule, skipped)
 
 
 def judge(args):
@@ -656,10 +855,16 @@ def judge(args):
     reads = [read_trace(path, map_id, sightings, times) for path in args.trace]
     traces = sorted((trace for trace in reads if trace is not None), key=lambda trace: trace.start)
     members, server_deaths, activity = {}, {}, defaultdict(set)
+    party_classes = defaultdict(set)
+    life = []
     for trace in traces:
-        for at, bot, role, bot_guid in trace.party:
+        names = {}
+        for at, bot, role, bot_guid, cls in trace.party:
             members.setdefault(bot, (at, role))
+            names[bot_guid] = bot
+            party_classes[bot].add(cls)
             activity[bot].update(trace.activity.get(bot_guid, ()))
+        life.extend((at, names[bot_guid], alive) for at, bot_guid, alive in trace.life if bot_guid in names)
         for at, _, key in trace.kills:
             server_deaths[key] = at
     deaths = defaultdict(list)
@@ -669,34 +874,48 @@ def judge(args):
             deaths[sighting.guid].append(at)
 
     client = rows(args.client)
-    first_client = next((row for row in client if row is not None), {})
+    first_client = next((row for row in client if row is not None and player_sample(row)), {})
     client.close()
     player, guid, zone = combat_identity(args.events, first_client, members.keys())
     start = traces[0].start if traces else ms(first_client.get('t', 0))
     end = max(trace.end for trace in traces) if traces else start
     low, high = time_window(start, end, zone, args.after, args.before)
     tanks = {bot for trace in traces if trace.start <= high and trace.end >= low
-             for at, bot, role, _ in trace.party if at <= high and role == 'tank'}
+             for at, bot, role, _, _ in trace.party if at <= high and role == 'tank'}
     holes = sorted(trace_gaps(traces, None in reads, low, high))
     gap = holes[0][0] if holes else None
     bosses = score_bosses(expected, traces, gap, low, high)
     tank = score_tank(args.events, player, guid, next(iter(tanks)) if len(tanks) == 1 else None,
                       members.keys(), deaths, low, high)
     combat = ClientCombat(args.events, player, guid, members, low)
-    wipes, left, raises = score_client(args.client, members, combat, {bot: sorted(times) for bot, times in activity.items()},
-                                      holes, low, high)
-    return [wipes, bosses, tank, left, raises], zone
+    silences = list(server_silences(traces, low, high)) if traces else []
+    long_silences = [(start, end) for start, end in silences if end - start > LONG_SILENCE]
+    short_silences = [end - start for start, end in silences if end - start <= LONG_SILENCE]
+    no_raise = bool(party_classes) and all(classes <= NON_RAISING_CLASSES for classes in party_classes.values())
+    wipes, left, raises, skipped = score_client(
+        args.client, members, combat, {bot: sorted(times) for bot, times in activity.items()},
+        holes, long_silences, sorted(life), no_raise, low, high, ms(args.max_gap))
+    diagnostics = dict(
+        server_silences=[dict(time=datetime.fromtimestamp(start / 1000, zone).isoformat(timespec='milliseconds'),
+                              seconds=(end - start) / 1000) for start, end in long_silences],
+        short_server_silences=dict(count=len(short_silences), seconds=sum(short_silences) / 1000),
+        skipped_client_rows=skipped)
+    return [wipes, bosses, tank, left, raises], zone, diagnostics
 
 
-def report(plan, rules, zone, as_json):
+def report(plan, rules, zone, as_json, max_gap, diagnostics):
     statuses = {rule['status'] for rule in rules}
     verdict = 'FAIL' if 'FAIL' in statuses else 'INCOMPLETE' if 'NOT SEEN' in statuses else 'PASS'
     wipe, boss, tank, left, raise_rule = rules
     details = [f"wipes={wipe['wipes']}", f"bosses={boss['killed']}/{boss['expected']}",
                f"count={tank['count']} median={tank['median_text']} s never={tank['never']} "
-               f"quick_deaths={tank['quick_deaths']}", f"left={left['left']}", f"raises={raise_rule['raises']}"]
+               f"unresolved={tank['unresolved']} quick_deaths={tank['quick_deaths']}",
+               f"left={left['left']}", f"raises={raise_rule['raises']}"]
     summary = (f'PLAYER-LED {verdict} plan={plan} {details[0]} {details[1]} '
                f"tank_median={tank['median_text']} {details[3]} {details[4]}")
+    gap_text = f'client gap limit {max_gap:g} s' if max_gap != CLIENT_STEP / 1000 else ''
+    if gap_text:
+        summary += f' {gap_text}'
     for number, (rule, label, detail) in enumerate(zip(rules, RULE_NAMES, details), 1):
         places = [{'time': datetime.fromtimestamp(at / 1000, zone).isoformat(timespec='milliseconds')
                    if at is not None else '-',
@@ -710,8 +929,19 @@ def report(plan, rules, zone, as_json):
             examples = ' | '.join(f"{place['time']} {place['who']} {place['reason']}" for place in places)
             print(f"{number}. {label} {rule['status']} {detail}" + (f' | {examples}' if examples else ''))
     if as_json:
-        print(json.dumps(dict(verdict=verdict, plan=plan, rules=rules, summary=summary), indent=2))
+        print(json.dumps(dict(verdict=verdict, plan=plan, rules=rules, summary=summary, max_gap=max_gap,
+                              **diagnostics), indent=2))
     else:
+        for silence in diagnostics.get('server_silences', ()):
+            print(f"{silence['time']} server silent for {silence['seconds']:g} s")
+        short = diagnostics.get('short_server_silences')
+        if short and short['count']:
+            print(f"{short['count']} short server silences, {short['seconds']:g} s total")
+        skipped = diagnostics.get('skipped_client_rows')
+        if skipped:
+            print(f'skipped {skipped} non-sample client rows')
+        if gap_text:
+            print(gap_text)
         print(summary)
     return {'PASS': 0, 'FAIL': 1, 'INCOMPLETE': 3}[verdict]
 
@@ -725,18 +955,23 @@ def main(argv=None):
     parser.add_argument('--openers')
     parser.add_argument('--from', dest='after', type=clock)
     parser.add_argument('--to', dest='before', type=clock)
+    parser.add_argument('--max-gap', type=float, default=CLIENT_STEP / 1000, metavar='SECONDS',
+                        help='maximum client sample gap in seconds (default 1.5, range 1.5 to 10)')
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
+    if not 1.5 <= args.max_gap <= 10:
+        parser.error('--max-gap must be between 1.5 and 10 seconds')
     try:
-        rules, zone = judge(args)
+        rules, zone, diagnostics = judge(args)
     except (OSError, EOFError, KeyError, TypeError, ValueError):
         unknown = Findings()
         unknown.add(None, 'recording', 'a file could not be read in the expected format')
         rules = [result('NOT SEEN', unknown, wipes=0), result('NOT SEEN', expected=0, killed=0),
-                 result('NOT SEEN', count=0, median=None, median_text='na', never=0, quick_deaths=0),
+                 result('NOT SEEN', count=0, median=None, median_text='na', never=0, unresolved=0, quick_deaths=0),
                  result('NOT SEEN', left=0, idle=0), result('NOT SEEN', raises=0, runbacks=0)]
         zone = None
-    return report(args.plan, rules, zone, args.json)
+        diagnostics = {}
+    return report(args.plan, rules, zone, args.json, args.max_gap, diagnostics)
 
 
 if __name__ == '__main__':

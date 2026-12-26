@@ -28,28 +28,27 @@ arms	spell	victory rush	yes	trainer level 20	ai/playerbot/strategy/warrior/ArmsW
 arms	spell	whirlwind	yes	trainer level 36	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:101
 fury	spell	battle shout	yes	trainer level 1	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:353
 fury	spell	battle stance	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:366
-fury	spell	berserker rage	yes	trainer level 30	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:254
-fury	spell	berserker stance	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:246
+fury	spell	berserker rage	yes	trainer level 30	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:250
+fury	spell	berserker stance	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:242
 fury	spell	bloodrage	yes	trainer level 10	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:357
 fury	spell	bloodthirst	yes-talent	talent node is in the build	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:71
 fury	spell	charge	yes	trainer level 4	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:56
 fury	spell	cleave	yes	trainer level 20	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:245
-fury	spell	death wish	yes-talent	talent node is in the build	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:310
+fury	spell	death wish	yes-talent	talent node is in the build	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:306
 fury	spell	defensive stance	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:124
 fury	spell	execute	yes	trainer level 24	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:60
-fury	spell	heroic strike	yes	trainer level 8	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:83
-fury	spell	intercept	yes	trainer level 42	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:87
+fury	spell	heroic strike	yes	trainer level 8	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:79
+fury	spell	intercept	yes	trainer level 42	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:83
 fury	spell	intimidating shout	yes	trainer level 22	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:52
-fury	spell	piercing howl	yes-talent	talent node is in the build	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:376
-fury	spell	pummel	yes	trainer level 38	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:368
-fury	spell	recklessness	yes	trainer level 50	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:318
-fury	spell	retaliation	yes	trainer level 20	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:196
+fury	spell	piercing howl	yes-talent	talent node is in the build	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:372
+fury	spell	pummel	yes	trainer level 38	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:364
+fury	spell	recklessness	yes	trainer level 50	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:314
+fury	spell	retaliation	yes	trainer level 20	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:192
 fury	spell	shield bash	yes	trainer level 12	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:141
-fury	spell	slam	yes	trainer level 20	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:75
-fury	spell	sunder armor	yes	trainer level 22	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:96
+fury	spell	sunder armor	yes	trainer level 22	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:92
 fury	spell	thunder clap	yes	trainer level 6	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:249
 fury	spell	victory rush	yes	trainer level 20	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:67
-fury	spell	whirlwind	yes	trainer level 36	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:79
+fury	spell	whirlwind	yes	trainer level 36	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:75
 protection	spell	battle shout	yes	trainer level 1	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:371
 protection	spell	battle stance	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:249
 protection	spell	berserker rage	yes	trainer level 30	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:349
@@ -185,8 +184,8 @@ arms	condition	HasAura(VICTORY_RUSH_WINDOW, bot)	unread	the regex cannot read VI
 arms	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:104
 arms	condition	HasSpell("mocking blow")	live	trainer level 16	ai/playerbot/strategy/warrior/WarriorTriggers.h:131
 arms	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:134
-arms	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:197
-arms	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:211
+arms	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:204
+arms	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:218
 fury	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:456
 fury	condition	HasSpell(12292)	dead	spell id 12292 is in no row the spec knows	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:457
 fury	condition	HasAura(12292)	dead	spell id 12292 is in no row the spec knows	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:459
@@ -220,8 +219,8 @@ fury	condition	HasAura(VICTORY_RUSH_WINDOW, bot)	unread	the regex cannot read VI
 fury	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:104
 fury	condition	HasSpell("mocking blow")	live	trainer level 16	ai/playerbot/strategy/warrior/WarriorTriggers.h:131
 fury	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:134
-fury	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:197
-fury	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:211
+fury	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:204
+fury	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:218
 protection	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:456
 protection	condition	HasSpell(12292)	dead	spell id 12292 is in no row the spec knows	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:457
 protection	condition	HasAura(12292)	dead	spell id 12292 is in no row the spec knows	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:459
@@ -255,8 +254,8 @@ protection	condition	HasAura(VICTORY_RUSH_WINDOW, bot)	unread	the regex cannot r
 protection	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:104
 protection	condition	HasSpell("mocking blow")	live	trainer level 16	ai/playerbot/strategy/warrior/WarriorTriggers.h:131
 protection	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:134
-protection	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:197
-protection	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:211
+protection	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:204
+protection	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:218
 -	forever-only	anger management	not-cast	sources line,talent; ids 12296	forever/data/spell-audit/class-spells.csv:1300
 -	forever-only	anticipation	not-cast	sources line,talent; ids 12297;12750;12751;12752;12753	forever/data/spell-audit/class-spells.csv:1301
 -	forever-only	bastion	not-cast	sources line,talent; ids 16538;16539;16540;16541;16542	forever/data/spell-audit/class-spells.csv:1302

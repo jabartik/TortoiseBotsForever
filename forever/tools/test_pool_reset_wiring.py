@@ -52,7 +52,7 @@ def func(text, signature):
 class Wiring(unittest.TestCase):
     def test_the_key_is_host_scoped_and_off_by_default(self):
         self.assertIn('TortoiseBots.Pool.Reset = "off"', CONF)
-        self.assertIn('GetStringDefault("TortoiseBots.Pool.Reset", "off")', SCRIPTS)
+        self.assertIn('GetStringDefault("TortoiseBots.Pool.Reset", "off", true)', SCRIPTS)
         self.assertIn("| `TortoiseBots.Pool.Reset` | `off` |", DOCS_CONF)
 
     def test_the_reset_is_planned_only_at_world_startup(self):

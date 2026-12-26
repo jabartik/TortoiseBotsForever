@@ -33,12 +33,12 @@ def body(text, start, end):
 class HoverReachWiringTest(unittest.TestCase):
     def test_base_move_asks_the_hover_walk_first(self):
         move = body(ACTIONS, "virtual bool MoveIntoRange(Unit* target, float distance)", "\n        }")
-        self.assertIn("if (sPlayerbotAIConfig.rangedReachHoverTarget && MoveIntoRangeUnderHover(target, distance))", move)
+        self.assertIn("sPlayerbotAIConfig.rangedReachHoverTarget && MoveIntoRangeUnderHover(target, distance, check)", move)
         self.assertLess(move.index("MoveIntoRangeUnderHover"), move.index("MoveIntoRangeAlongPath"))
         self.assertLess(move.index("MoveIntoRangeAlongPath"), move.index("ChaseTo"))
 
     def test_hover_walk_paths_to_the_ground_under_the_target(self):
-        fn = body(ACTIONS, "bool MoveIntoRangeUnderHover(Unit* target, float distance)", "\n        }")
+        fn = body(ACTIONS, "bool MoveIntoRangeUnderHover(", "\n        }")
         self.assertIn("float groundZ = map->GetHeight(hoverPhase, targetX, targetY, targetZ + 2.0f, true);", fn)
         self.assertIn("bool const groundValid = groundZ > INVALID_HEIGHT + 1.0f;", fn)
         self.assertIn("if (!HoverReachApplies(true, map->IsDungeon()", fn)
@@ -59,7 +59,7 @@ class HoverReachWiringTest(unittest.TestCase):
         self.assertIn("lastHoverLogMs != 0 && nowMs - lastHoverLogMs < kHoverLogMs", fn)
 
     def test_neutral_or_unattackable_target_cannot_select_a_hover_destination(self):
-        fn = body(ACTIONS, "bool MoveIntoRangeUnderHover(Unit* target, float distance)", "\n        }")
+        fn = body(ACTIONS, "bool MoveIntoRangeUnderHover(", "\n        }")
         # EnemyOutOfSpellRangeTrigger judges with IsHostileTo; !IsFriendlyTo also
         # takes neutral units, which would get a hover destination.
         self.assertIn("bool const hostile = sServerFacade.IsHostileTo(bot, target);", fn)
@@ -71,7 +71,7 @@ class HoverReachWiringTest(unittest.TestCase):
                         fn.index("if (!HoverReachApplies(true, map->IsDungeon()"))
 
     def test_only_ranged_damage_dealers_select_a_hover_destination(self):
-        fn = body(ACTIONS, "bool MoveIntoRangeUnderHover(Unit* target, float distance)", "\n        }")
+        fn = body(ACTIONS, "bool MoveIntoRangeUnderHover(", "\n        }")
         # The reach path is shared by melee, CC and pull reaches, so a tank or a melee
         # damage dealer that got here would be walked toward the boss (off its post).
         # The roles are read with the module's helpers (ai->IsRanged for the ranged

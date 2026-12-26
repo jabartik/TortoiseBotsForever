@@ -38,6 +38,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -170,39 +171,40 @@ namespace slice
     public:
         explicit GuardedContext(PlayerbotAI* ai) : Base(ai) {}
 
-        Strategy* GetStrategy(std::string const& name) override
+        Strategy* GetStrategy(std::string_view name) override
         {
             Strategy* s = Base::GetStrategy(name);
             if (!s)
-                MissingKeyLog::Report("strategy", name);
+                MissingKeyLog::Report("strategy", std::string(name));
             return s;
         }
 
-        Trigger* GetTrigger(std::string const& name) override
+        Trigger* GetTrigger(std::string_view name) override
         {
             Trigger* t = Base::GetTrigger(name);
             if (!t)
-                MissingKeyLog::Report("trigger", name);
+                MissingKeyLog::Report("trigger", std::string(name));
             return t;
         }
 
-        Action* GetAction(std::string const& name) override
+        Action* GetAction(std::string_view name) override
         {
             Action* a = Base::GetAction(name);
             if (!a)
-                MissingKeyLog::Report("action", name);
+                MissingKeyLog::Report("action", std::string(name));
             return a;
         }
 
-        UntypedValue* GetUntypedValue(std::string const& name) override
+        UntypedValue* GetUntypedValue(std::string_view name) override
         {
             UntypedValue* v = Base::GetUntypedValue(name);
             if (v)
                 return v;
-            MissingKeyLog::Report("value", name);
-            std::unique_ptr<SliceInertValue>& stand = standIns[name];
+            MissingKeyLog::Report("value", std::string(name));
+            std::string const key(name);
+            std::unique_ptr<SliceInertValue>& stand = standIns[key];
             if (!stand)
-                stand = std::make_unique<SliceInertValue>(this->ai, name);
+                stand = std::make_unique<SliceInertValue>(this->ai, key);
             return stand.get();
         }
 

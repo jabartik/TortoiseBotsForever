@@ -1,3 +1,4 @@
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbAutoProfs.h"
 #include "host/TbAutoToolsPure.h"
@@ -100,8 +101,7 @@ static_assert(kSkillMining == uint32_t(SKILL_MINING) && kSkillHerbalism == uint3
 // off nothing of the trips runs: no node index, no boot area scan, no need answer and no log line.
 bool GatherTripsOn()
 {
-    return sConfigMgr->GetBoolDefault("TortoiseBots.World.GatherTrips", true) &&
-        sConfigMgr->GetBoolDefault("TortoiseBots.World.Professions", true);
+    return tbhost::livekeys::Get().gatherTrips && tbhost::livekeys::Get().professions;
 }
 
 // The keys as they were when the node index was built (GameObjectPurposes, once at boot). Latched on first use, which is

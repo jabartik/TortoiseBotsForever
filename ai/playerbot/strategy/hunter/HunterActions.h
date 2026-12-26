@@ -50,6 +50,7 @@ namespace ai
             std::string targetName = "current target", bool waitsAfterFailedStep = true)
             : MovementAction(ai, std::move(name)), targetName(std::move(targetName)),
               waitsAfterFailedStep(waitsAfterFailedStep) {}
+        bool isPossible() override;
         bool Execute(Event& event) override;
 
     private:

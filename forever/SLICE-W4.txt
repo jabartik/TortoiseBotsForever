@@ -324,6 +324,7 @@ ai/playerbot/strategy/actions/TravelAction.cpp
 ai/playerbot/strategy/values/MaintenanceValues.cpp
 runtime/BotNameService.cpp
 ai/playerbot/strategy/actions/ResetAiAction.cpp
+ai/playerbot/strategy/hunter/HunterCloseIn.cpp
 
 # Guard and collision files the W1 list no longer carries (the slice still builds them).
 ai/playerbot/strategy/generic/GuardStrategy.cpp
@@ -576,3 +577,4 @@ ai/playerbot/strategy/actions/TradeAction.cpp
 ai/playerbot/strategy/actions/PoolMoneyTopUpAction.cpp
 # Dungeon area triggers: a bot fires the script it walks into. Appended so the W1 prefix stays verbatim.
 ai/playerbot/BotAreaTriggers.cpp
+ai/playerbot/strategy/hunter/HunterCloseIn.cpp

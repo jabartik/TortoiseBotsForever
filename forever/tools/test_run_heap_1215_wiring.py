@@ -93,7 +93,7 @@ class TheGlueUsesThem(unittest.TestCase):
         self.assertLess(check.index("std::fflush(stderr)"), check.index("std::abort()"))
         self.assertIn("tuning::CorruptAbortOn()", check)
         self.assertIn('"run record corrupt"', check)
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true)', text("host/run/TbRunTuning.cpp"))
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true, true)', text("host/run/TbRunTuning.cpp"))
         self.assertIn("TortoiseBots.Run.CorruptAbort = 1", (ROOT / "forever/conf/tortoisebots.conf.dist").read_text())
         self.assertIn("`TortoiseBots.Run.CorruptAbort`", (ROOT / "docs/server/configuration.md").read_text())
 

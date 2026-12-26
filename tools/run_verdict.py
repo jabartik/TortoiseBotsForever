@@ -44,7 +44,8 @@ NO_HELP = END_KINDS | {
     "patrol-gate-counted", "patrol-gate-narrow", "patrol-gate-second-over", "pause", "post-clear-tether",
     "post-clear-tether-end", "pull", "pull-cancelled", "pull-no-answer", "pull-skipped", "pull-step-cap",
     "quest", "raise-walk", "release", "report", "repull", "respawned-pack-cleared", "rest", "rest-walk-skipped",
-    "resume", "return-gate", "ritual", "roster", "self-recover-stop", "side-room", "skip-refused",
+    "rest-walk-stop-refused", "resume", "return-gate", "ritual", "roster", "runner", "self-recover-stop",
+    "side-room", "skip-refused",
     "stand-pull-adopt", "stand-pull-ahead-blocked", "stand-pull-away-regroup", "stand-pull-fight-back",
     "stand-pull-hold-released", "stand-pull-intercept", "stand-pull-member-recall", "stand-pull-no-los",
     "stand-pull-open", "stand-pull-order", "stand-pull-shot-abort", "stand-pull-shot-los-failed",
@@ -56,6 +57,28 @@ CROSSING_KINDS = {"ride", "lift", "move_hop_exact", "portal"}
 OPTIONAL_BOSS = 4096  # kPlanFlagSkipUnreachable
 OPTIONAL_SUMMON = re.compile(r"\bcannot be summoned here\b.*\bthe run\b.*\bgoes on\.?$")
 WAIVED_BOSS = re.compile(r"\bboss (\d+) \(step (\d+), waived(?:: ([^)]*))?\)")
+SKIPPED_PACK = re.compile(
+    r"\b(?:pack(?: at [^;]+?)? skipped, not cleared: [^;]+"
+    r"|shared pack not cleared: [^;]+(?:; [^;]+?, \d+(?:\.\d+)? yd from the lead)?"
+    r"|the end of leg [^;]+?: the deferred pack of step [^;]+? was never within reach: skipped, not cleared"
+    r"|\d+ packs? left alive \(deferred, not reachable from this floor\): [^;)]+)"
+)
+FIGHT_RECORD_UNIT = r"\d+ 0x\S+ (?:last )?\d+% \((?:[^()]|\([^()]*\))*\)"
+PACK_LOOK = re.compile(
+    r"\b(?:\d+ left within \d+(?:\.\d+)? yd out of the party's reach \([^;)]+\)"
+    r"|not-cleared: no member of the step matched a spawn of this map"
+    r"|pack not cleared: left patroller [^;]+"
+    r"|[^;]+?: skipped, not cleared \(the plan marks him out of reach\)"
+    rf"|its fight record left alive: {FIGHT_RECORD_UNIT}(?:, {FIGHT_RECORD_UNIT})*)"
+)
+STEP_REASON_KEYWORDS = re.compile(r"not cleared|left alive|skipped")
+ONE_UNREACHABLE = "pack skipped, not cleared: 1 units out of reach after 3 pulls that killed nothing"
+WALKED_AWAY_BOSS = "10435"
+BOSS_WALKED_AWAY = re.compile(
+    rf"\bboss {WALKED_AWAY_BOSS} is alive\b[^;]*?: skipped, not cleared \(he stays alive elsewhere after his wait\)"
+)
+NEAREST_LEFT = re.compile(r"\bnearest of its units left: (\d+) 0x\S+ (\d+(?:\.\d+)?) yd from the centre"
+                          r"[^;()]*\(([^()]+)\)")
 WINDOW_MS = 1500
 LIMIT = 3
 
@@ -254,7 +277,7 @@ def incidents(events, rows, status, gaps, final_status, tanks):
     return (rule(2, name, wipes_pauses + repeated, gaps), rule(3, "help and skips", helps, missing_help, help_notes))
 
 
-def bosses(rows, status, end, final_status):
+def bosses(rows, status, end, final_status, events):
     if rows is None:
         return rule(4, "bosses", missing=[place(None, None, "shipped plan unavailable")])
     have_states = final_status and "boss" in status
@@ -262,6 +285,11 @@ def bosses(rows, status, end, final_status):
     done_note = end.why if end else ""
     note = unquote(status.get("note", "")) if final_status else ""
     waivers = {(entry, int(step) - 1): why for entry, step, why in WAIVED_BOSS.findall(done_note + " " + note)}
+    last_walkaway_boss_row = max((i for i, row in enumerate(rows)
+                                 if row["kind"] == "boss" and str(row["entry"]) == WALKED_AWAY_BOSS), default=-1)
+    # A step event names the row entered after the boss walked away.
+    walkaways = {event.step - 1 for event in events if event.kind == "step" and event.step is not None
+                 and BOSS_WALKED_AWAY.search(event.why)}
     failures, notes, missing = [], [], []
     if not have_states:
         missing.append(place(None, None, "final boss status missing"))
@@ -273,6 +301,8 @@ def bosses(rows, status, end, final_status):
         found = True
         entry = str(row["entry"])
         waiver = waivers.get((entry, step))
+        if entry == WALKED_AWAY_BOSS and step < last_walkaway_boss_row and step in walkaways and waiver == "still alive":
+            continue
         state = "waived" if waiver is not None else states.get(entry, "unread")
         comment = row.get("comment") or ""
         optional = (row.get("flags") or 0) & OPTIONAL_BOSS or OPTIONAL_SUMMON.search(comment)
@@ -286,53 +316,63 @@ def bosses(rows, status, end, final_status):
     return rule(4, "bosses", failures, missing, notes)
 
 
+def trace_records(path):
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as handle:
+        for line_no, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                raise ValueError(f"invalid JSON on trace line {line_no}") from None
+            if not isinstance(record, dict):
+                raise ValueError(f"invalid record on trace line {line_no}")
+            yield record
+
+
 def trace_frames(paths, map_id, secs):
     trace = Trace(defaultdict(dict), set(), [])
     maps, run_ids = set(), set()
     missing_map = False
     duration = 0
     for path in paths:
-        opener = gzip.open if path.suffix == ".gz" else open
         try:
-            with opener(path, "rt", encoding="utf-8") as handle:
-                for line in handle:
-                    if not line.strip():
-                        continue
-                    record = json.loads(line)
-                    kind = record.get("k")
-                    if record.get("run"):
-                        run_ids.add(record["run"])
-                    if kind == "party" and record.get("role") == "tank" and record.get("name"):
-                        trace.tanks.add(record["name"])
-                    elif kind == "frame":
-                        t = record["t"]
-                        if type(t) is not int or t < 0 or not isinstance(record["bots"], list):
-                            raise ValueError("bad frame")
-                        samples = trace.frames[t]
-                        for bot in record["bots"]:
-                            position = tuple(float(bot[axis]) for axis in ("x", "y", "z"))
-                            if not all(map(math.isfinite, position)):
-                                raise ValueError("bad position")
-                            ghost = bot["al"] in (False, 0) and bot.get("ghost") in (True, 1)
-                            speed = float(bot["ghost_speed"]) if ghost and "ghost_speed" in bot else None
-                            if speed is not None and (not math.isfinite(speed) or speed < 0):
-                                raise ValueError("bad ghost speed")
-                            sample = (position, speed, ghost and bot.get("mv") in (True, 1))
-                            guid = bot["g"]
-                            if samples.setdefault(guid, sample) != sample:
-                                trace.problems.append(place(t / 1000, None, "conflicting bot samples"))
-                    elif kind == "end":
-                        duration = max(duration, record["t"])
-                        counters = record.get("counters", {})
-                        if counters.get("dropped") or counters.get("truncated"):
-                            trace.problems.append(place(record["t"] / 1000, None, "trace dropped records or was cut short"))
-                    elif kind == "header":
-                        if type(record.get("map")) is int:
-                            maps.add(record["map"])
-                        else:
-                            missing_map = True
-                        if record.get("scope") == "bot":
-                            trace.problems.append(place(None, None, "trace covers only one bot"))
+            for record in trace_records(path):
+                kind = record.get("k")
+                if record.get("run"):
+                    run_ids.add(record["run"])
+                if kind == "party" and record.get("role") == "tank" and record.get("name"):
+                    trace.tanks.add(record["name"])
+                elif kind == "frame":
+                    t = record["t"]
+                    if type(t) is not int or t < 0 or not isinstance(record["bots"], list):
+                        raise ValueError("bad frame")
+                    samples = trace.frames[t]
+                    for bot in record["bots"]:
+                        position = tuple(float(bot[axis]) for axis in ("x", "y", "z"))
+                        if not all(map(math.isfinite, position)):
+                            raise ValueError("bad position")
+                        ghost = bot["al"] in (False, 0) and bot.get("ghost") in (True, 1)
+                        speed = float(bot["ghost_speed"]) if ghost and "ghost_speed" in bot else None
+                        if speed is not None and (not math.isfinite(speed) or speed < 0):
+                            raise ValueError("bad ghost speed")
+                        sample = (position, speed, ghost and bot.get("mv") in (True, 1))
+                        guid = bot["g"]
+                        if samples.setdefault(guid, sample) != sample:
+                            trace.problems.append(place(t / 1000, None, "conflicting bot samples"))
+                elif kind == "end":
+                    duration = max(duration, record["t"])
+                    counters = record.get("counters", {})
+                    if counters.get("dropped") or counters.get("truncated"):
+                        trace.problems.append(place(record["t"] / 1000, None, "trace dropped records or was cut short"))
+                elif kind == "header":
+                    if type(record.get("map")) is int:
+                        maps.add(record["map"])
+                    else:
+                        missing_map = True
+                    if record.get("scope") == "bot":
+                        trace.problems.append(place(None, None, "trace covers only one bot"))
         except (OSError, EOFError, ValueError, AttributeError, TypeError, KeyError, OverflowError):
             trace.problems.append(place(None, None, "trace file missing or unreadable"))
     wrong_maps = maps - {map_id} if map_id is not None else set()
@@ -416,6 +456,39 @@ def movement(events, rows, trace, secs, gaps):
     return rule(5, "jumps", failures, missing + list(gaps), explained)
 
 
+def enemies_left(events, gaps):
+    skipped, nearby = defaultdict(list), defaultdict(list)
+    for event in events:
+        look_notes = PACK_LOOK.findall(event.why) + BOSS_WALKED_AWAY.findall(event.why)
+        skipped_packs = SKIPPED_PACK.findall(event.why)
+        if "the row's own pack is dead" not in event.why:
+            for entry, yards, why in NEAREST_LEFT.findall(event.why):
+                look_notes.append(f"entry {entry} {yards} yd ({why})")
+        if not (skipped_packs or look_notes) and event.kind == "step" and STEP_REASON_KEYWORDS.search(event.why):
+            look_notes.append(f"unknown text: {event.why}")
+        for note in skipped_packs:
+            (nearby if note.startswith(ONE_UNREACHABLE) else skipped)[event.step].append((event.t, note))
+        for note in look_notes:
+            nearby[event.step].append((event.t, note))
+
+    failures = []
+    for step, notes in skipped.items():
+        t, reason = notes[0]
+        if len(notes) > 1:
+            rest = "; ".join(f"t={time}: {note}" for time, note in notes[1:])
+            reason = f"{len(notes)} notes: {reason}; {rest}"
+        failures.append(place(t, step, reason))
+    result = rule(6, "steps with enemies left", failures, gaps)
+    extra = len(failures) - LIMIT
+    if extra > 0:
+        result["places"][-1]["reason"] += f" ({extra} more failing {'step' if extra == 1 else 'steps'})"
+    for step, notes in nearby.items():
+        count = f"{len(notes)} notes: " if len(notes) > 1 else ""
+        reason = "; ".join(note for _, note in notes)
+        result["places"].append(place(notes[0][0], step, f"LOOK {count}{reason}"))
+    return result
+
+
 def evaluate(lines, status, paths, requested_plan):
     events, last, gaps = read_events(lines)
     starts = [event for event in events if event.kind == "start"]
@@ -449,8 +522,9 @@ def evaluate(lines, status, paths, requested_plan):
     rules = [
         completion(starts, ends, status if final_status else {}, gaps),
         *incidents(events, rows, status if final_status else {}, gaps, final_status, trace.tanks),
-        bosses(rows, status, end, final_status),
+        bosses(rows, status, end, final_status, events),
         movement(events, rows, trace, secs, gaps),
+        enemies_left(events, gaps),
     ]
     states = {entry["verdict"] for entry in rules}
     verdict = "FAIL" if "FAIL" in states else "INCOMPLETE" if "NOT SEEN" in states else "PASS"
@@ -488,8 +562,17 @@ def main(argv=None):
         print(json.dumps(report))
     else:
         for result in report["rules"]:
-            places = [f"t={display(p['t'])} step={display(p['step'])} reason={p['reason']}" for p in result["places"]]
+            places, looks = [], []
+            for p in result["places"]:
+                location = f"t={display(p['t'])} step={display(p['step'])}"
+                reason = p["reason"]
+                if result["number"] == 6 and reason.startswith("LOOK "):
+                    looks.append(f"LOOK {location} reason={reason.removeprefix('LOOK ')}")
+                else:
+                    places.append(f"{location} reason={reason}")
             print(" | ".join([f"{result['number']} {result['verdict']} {result['name']}", *places]))
+            for line in looks:
+                print(line)
         summary = " ".join(f"{key}={display(report[key])}" for key in ("plan", "steps", "deaths", "secs"))
         print(f"RUN-VERDICT {report['verdict']} {summary}")
     return {"PASS": 0, "FAIL": 1, "INCOMPLETE": 3}[report["verdict"]]

@@ -197,11 +197,14 @@ class BossMovementOwnerWiring(unittest.TestCase):
         # MoveIntoRange, so the owner is asked in isUseful and Execute, with the reach's own target.
         spell = REACH[REACH.index("class ReachSpellAction"):]
         spell = spell[:spell.index("\n    };\n")]
-        useful = spell[spell.index("bool isUseful() override"):spell.index("bool Execute(Event& event) override")]
-        execute = spell[spell.index("bool Execute(Event& event) override"):spell.index("bool MoveIntoRange(")]
-        self.assertIn("Unit* const target = GetTarget();", useful)
-        self.assertLess(useful.index("BossOwnerHoldsCasterReach(ai, bot, target)"), useful.index("ReachTargetAction::isUseful()"))
-        self.assertLess(execute.index("BossOwnerHoldsCasterReach(ai, bot, GetTarget())"), execute.index("ReachTargetAction::Execute(event)"))
+        useful = spell[spell.index("bool isUseful() override"):spell.index("bool ExecuteReach(Event& event) override")]
+        execute = spell[spell.index("bool ExecuteReach(Event& event) override"):spell.index("bool MoveIntoRange(")]
+        target_read = useful.index("Unit* const target = GetTarget();")
+        owner_check = useful.index("BossOwnerHoldsCasterReach(ai, bot, target)")
+        self.assertLess(target_read, owner_check)
+        self.assertLess(owner_check, useful.index("ReachTargetAction::isUseful()"))
+        self.assertLess(execute.index("BossOwnerHoldsCasterReach(ai, bot, GetTarget())"),
+                        execute.index("ReachTargetAction::ExecuteReach(event)"))
         hold = body(SLICE, "bool BossOwnerHoldsCasterReach(")
         self.assertIn("if (!ai || !bot || !OwnershipOn(bot)) return false;", hold)  # keys off: the reach as before
         self.assertIn("FindBossKillFirst(ai,bot,fight)==target || KillFirstListed(fight,target)", hold)
@@ -211,8 +214,9 @@ class BossMovementOwnerWiring(unittest.TestCase):
     def test_the_heal_reach_asks_before_moving(self):
         heal = REACH[REACH.index("class ReachPartyMemberToHealAction"):]
         heal = heal[:heal.index("\n    };\n")]
-        execute = heal[heal.index("bool Execute(Event& event) override"):]
-        self.assertLess(execute.index("BossOwnerHoldsHealReach(ai, bot, GetTarget())"), execute.index("ReachTargetAction::Execute(event)"))
+        execute = heal[heal.index("bool ExecuteReach(Event& event) override"):]
+        self.assertLess(execute.index("BossOwnerHoldsHealReach(ai, bot, GetTarget())"),
+                        execute.index("ReachTargetAction::ExecuteReach(event)"))
         useful = heal[heal.index("virtual bool isUseful() override"):]
         self.assertLess(useful.index("BossOwnerHoldsHealReach(ai, bot, GetTarget())"), useful.index("ReachTargetAction::isUseful()"))
         hold = body(SLICE, "bool BossOwnerHoldsHealReach(")
@@ -231,8 +235,9 @@ class BossMovementOwnerWiring(unittest.TestCase):
         # Extra review of 17a75960e: AttackAction::Attack runs "reach melee" directly, past the multipliers.
         melee = REACH[REACH.index("class ReachMeleeAction"):]
         melee = melee[:melee.index("\n    };\n")]
-        execute = melee[melee.index("bool Execute(Event& event) override"):]
-        self.assertLess(execute.index("BossOwnerHoldsMeleeReach(ai, bot, GetTarget())"), execute.index("ReachTargetAction::Execute(event)"))
+        execute = melee[melee.index("bool ExecuteReach(Event& event) override"):]
+        self.assertLess(execute.index("BossOwnerHoldsMeleeReach(ai, bot, GetTarget())"),
+                        execute.index("ReachTargetAction::ExecuteReach(event)"))
         useful = melee[melee.index("bool isUseful() override"):]
         self.assertLess(useful.index("BossOwnerHoldsMeleeReach(ai, bot, target)"), useful.index("ReachTargetAction::isUseful()"))
         hold = body(SLICE, "bool BossOwnerHoldsMeleeReach(")

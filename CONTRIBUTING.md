@@ -88,6 +88,12 @@ feature branch, see above), never `main`.
 
 ## Pull requests
 
+Run `python3 tools/tests_for_change.py --list` while editing to find tests that mention changed code, settings or files.
+Use `--run` to run the matches and `--base REF` to choose a revision if the printed base gives `NOT COMPARED`.
+The default uses the merge base with a different upstream tip, then tries `gitlab/dev` and `origin/dev`, then uses `HEAD`.
+Files mentioned by more than 40 tests do not qualify by themselves.
+Run the full checks before submitting the change.
+
 The description is for a person who has not seen your code. Keep it short and
 plain, and include these fields:
 

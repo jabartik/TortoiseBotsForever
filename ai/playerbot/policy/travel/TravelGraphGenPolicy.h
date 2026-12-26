@@ -18,6 +18,11 @@ namespace ai
 {
     using TravelGenSkippedMaps = std::map<std::uint32_t, std::uint32_t>;
 
+    inline bool TravelGenPruneProgressDue(std::uint32_t now, std::uint32_t lastLogMs)
+    {
+        return now - lastLogMs >= 15000;
+    }
+
     inline bool TravelGenAcceptMap(std::uint32_t mapId, bool hasMapEntry, TravelGenSkippedMaps* skipped)
     {
         if (hasMapEntry)

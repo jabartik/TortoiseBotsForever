@@ -636,6 +636,8 @@ namespace ai
                 WorldPackets::Spells::SelfRes packet{ WorldPacket(CMSG_SELF_RES) };
                 packet.SpellID = spellId;
                 session->HandleSelfResOpcode(packet);
+                if (bot->IsAlive() && !event.GetOwner())
+                    ai->StartPartyReclaimHold();
                 bool const used = bot->IsAlive() || bot->m_activePlayerData->SelfResSpells.FindIndex(spellId) < 0;
                 // A whispered word answers; the dead-engine row runs with no owner and stays quiet.
                 if (event.GetOwner())

@@ -23,7 +23,7 @@ class OwnSideReviewRegressions(unittest.TestCase):
     def test_01_dead_zone_only_holds_in_sight(self):
         self.assertIn("*belowMinRange = distance < minRange;", SPELL_H)
         self.assertIn("SpellInCastReach(ai, bot, target, spellName, range, info, belowMinRange)", REACH_H)
-        self.assertIn("ownSide ? IsWithinReach(target, &belowMinRange)", REACH_H)
+        self.assertIn("(ownSide || waterSupport) ? IsWithinReach(target, &belowMinRange)", REACH_H)
         self.assertIn("OwnSideReachStepFor(ownSide, inLos, inRange, belowMinRange)", REACH_H)
         self.assertIn("if (ownSideStep == OwnSideReachStep::Hold)", REACH_H)
         self.assertIn("walks = step == OwnSideReachStep::Walk || step == OwnSideReachStep::NormalChase;", REACH_H)
@@ -76,7 +76,7 @@ class RangedChaseWiring(unittest.TestCase):
         self.assertNotIn("GetOrientation()", bearing)
         walk = CHASE[CHASE.rindex("if (ownSide)"):CHASE.index("MotionMaster& mm")]
         self.assertIn('return MoveTo(obj->GetMapId(), x, y, z, false, false, false, false, "move_reach");', walk)
-        point = MOVES[MOVES.index(" bool MovementAction::MoveTo2("):MOVES.index("bool MovementAction::MoveTo(uint32")]
+        point = MOVES[MOVES.index("bool MovementAction::MoveTo2("):MOVES.index("bool MovementAction::MoveTo(uint32")]
         checked = point[point.index("RouteEntersMagma(bot, startPos, movePath, magmaAt)"):
                         point.index("if (!DispatchMovement(")]
         self.assertIn('RefuseMagmaMove(bot, lastMove, endPos, magmaAt, &startPos, "route");\n        return false;', checked)
@@ -111,7 +111,7 @@ class RangedChaseWiring(unittest.TestCase):
     def test_core_walks_to_the_slot_the_guards_judged(self):
         # One `angle` for the leash gate, the magma guard and the core chase: no launch without it at a distance.
         self.assertNotIn("ChaseRange(", CHASE)
-        self.assertIn("if (distance <= 0.0f) mm.MoveChase((Unit*)obj); else mm.MoveChase((Unit*)obj, distance, angle);", CHASE)
+        self.assertIn("GuardedChase((Unit*)obj, distance, angle)", CHASE)
         self.assertIn("angle = GetFollowAngle() / 3 + obj->GetOrientation() + M_PI;", CHASE)
 
     def test_old_chase_is_cleared_before_an_own_side_walk(self):
@@ -148,14 +148,14 @@ class ChaseSlotFloorWiring(unittest.TestCase):
 
     def setUp(self):
         self.start = CHASE.index("if (chaseSlotSinks(target, slot))")
-        self.launch = CHASE.index("if (distance <= 0.0f) mm.MoveChase((Unit*)obj);")
+        self.launch = CHASE.index("GuardedChase((Unit*)obj, distance, angle)")
         self.block = CHASE[self.start:self.launch]
         start = CHASE.index("auto const chaseSlotSinks")
         self.rule = CHASE[start:CHASE.index("const G3D::Vector3 directionToTarget", start)]
 
     def test_key_off_by_default_and_read_at_config_load(self):
         tuning = read("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn('chaseSlotFloor = sConfigMgr->GetBoolDefault("%s", false);' % self.KEY, tuning)
+        self.assertIn('chaseSlotFloor = sConfigMgr->GetBoolDefault("%s", false, true);' % self.KEY, tuning)
         self.assertIn("bool chaseSlotFloor = false;", tuning)
         self.assertIn("bool ChaseSlotFloorOn();", read("forever/src/host/run/TbRunTuning.h"))
         self.assertIn("\n%s = 0\n" % self.KEY, read("forever/conf/tortoisebots.conf.dist"))

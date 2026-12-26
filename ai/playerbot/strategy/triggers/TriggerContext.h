@@ -6,6 +6,7 @@
 #include "playerbot/strategy/actions/FankrissFocusActions.h"
 #include "playerbot/strategy/actions/VictimEscapeActions.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
+#include "playerbot/strategy/actions/SayAction.h"
 #include "GenericTriggers.h"
 #include "LootTriggers.h"
 #include "GenericTriggers.h"
@@ -78,6 +79,7 @@ namespace ai
             creators["critical health"] = [](PlayerbotAI* ai) { return new CriticalHealthTrigger(ai); };
             creators["run tank potion"] = [](PlayerbotAI* ai) { return new RunTankPotionTrigger(ai); };
             creators["low health"] = [](PlayerbotAI* ai) { return new LowHealthTrigger(ai); };
+            creators["ammo warning empty"] = [](PlayerbotAI* ai) { return new AmmoWarningEmptyTrigger(ai); };
             creators["medium health"] = [](PlayerbotAI* ai) { return new MediumHealthTrigger(ai); };
             creators["almost full health"] = [](PlayerbotAI* ai) { return new AlmostFullHealthTrigger(ai); };
 
@@ -194,6 +196,9 @@ namespace ai
             creators["panic"] = [](PlayerbotAI* ai) { return new PanicTrigger(ai); };
             creators["outnumbered"] = [](PlayerbotAI* ai) { return new OutNumberedTrigger(ai); };
             creators["critical health no master"] = [](PlayerbotAI* ai) { return new CriticalHealthNoMasterTrigger(ai); };
+            creators["solo pack"] = [](PlayerbotAI* ai) { return new SoloPackTrigger(ai); };
+            creators["solo pack fear"] = [](PlayerbotAI* ai) { return new SoloPackFearTrigger(ai); };
+            creators["solo pack escape"] = [](PlayerbotAI* ai) { return new SoloPackEscapeTrigger(ai); };
             creators["behind target"] = [](PlayerbotAI* ai) { return new IsBehindTargetTrigger(ai); };
             creators["not behind target"] = [](PlayerbotAI* ai) { return new IsNotBehindTargetTrigger(ai); };
             creators["rear flank needed"] = [](PlayerbotAI* ai) { return new RearFlankNeededTrigger(ai); };
@@ -314,6 +319,7 @@ namespace ai
             creators["in raid fight"] = [](PlayerbotAI* ai) { return new InRaidFightTrigger(ai); };
 
             creators["val"] = [](PlayerbotAI* ai) { return new ValueTrigger(ai); };
+            creators["travel request"] = [](PlayerbotAI* ai) { return new TravelRequestTrigger(ai); };
 
             creators["rpg"] = [](PlayerbotAI* ai) { return new RpgTrigger(ai); };
             creators["rpg camp"] = [](PlayerbotAI* ai) { return new RpgCampTrigger(ai); };

@@ -38,8 +38,61 @@ p::BotFacts OtherBot()
 }
 }
 
+static void SummonUsageListsAbsentOwnedBots()
+{
+    CHECK(p::SummonUsageText({}) == ".bot summon <bot>");
+    CHECK(p::SummonUsageText({{"A", true, 41}}) == ".bot summon <bot>. Your bots that are not with you: A.");
+    CHECK(p::SummonUsageText({{"A", true, 40}, {"B", true, 10}}) == ".bot summon <bot>. All your bots are with you.");
+    CHECK(p::SummonUsageText({{"A", false, 0}, {"B", true, 39}}) ==
+        ".bot summon <bot>. Your bots that are not with you: A.");
+    CHECK(p::SummonUsageText({{"A", false, 0}, {"B", true, 41}, {"C", false, 0}, {"D", false, 0}, {"E", false, 0},
+        {"F", false, 0}, {"G", false, 0}, {"H", false, 0}, {"I", false, 0}}) ==
+        ".bot summon <bot>. Your bots that are not with you: A, B, C, D, E, F, G, H.");
+}
+
+static void UninviteRights()
+{
+    p::BotFacts owned = OwnerBot();
+    owned.groupLeader = Stranger.guid;
+    p::BotFacts stranger = OtherBot();
+    stranger.groupLeader = Owner.guid;
+    stranger.commandedByCaller = true;
+    p::BotFacts hire = stranger;
+    hire.hirer = Owner.guid;
+    p::BotFacts noParty = owned;
+    noParty.groupLeader = 0;
+    p::BotFacts running = owned;
+    running.inRun = true;
+    running.runOrders = true;
+
+    struct Case
+    {
+        p::BotFacts bot;
+        bool sameParty;
+        bool hired;
+        std::string_view code;
+    };
+    Case const cases[] = {
+        {owned, true, false, ""},
+        {stranger, true, false, "not-yours"},
+        {hire, true, true, "would-dismiss-hire"},
+        {owned, false, false, "not-in-your-party"},
+        {noParty, false, false, "not-in-your-party"},
+        {running, true, false, "in-run"},
+        {running, false, false, "not-in-your-party"},
+    };
+    for (Case const& test : cases)
+        CHECK(p::CheckUninvite(Owner, test.bot, test.sameParty, test.hired).code == test.code);
+    CHECK(std::string_view(p::CheckUninvite(Owner, hire, true, true).text).find(".bot logout") != std::string_view::npos);
+    CHECK(std::string_view(p::CheckUninvite(Owner, running, true, false).text).find("stop the run first")
+        != std::string_view::npos);
+}
+
 int main()
 {
+    SummonUsageListsAbsentOwnedBots();
+    UninviteRights();
+
     // THE FAILING CASE: the owner (the bot's own Battle.net account) may order its alt, and follow is a tactical verb.
     // case: owner_same_account_follow_allowed
     {

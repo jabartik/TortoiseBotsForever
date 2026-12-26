@@ -22,7 +22,8 @@ ActionBasket* Queue::Push(ActionBasket *action, QueuePushInfo* info, bool markQu
         // two share its entry as dev's merge by name had them (a plain row that failed this tick does not leave the filler
         // retrying the same spell). With it on the filler may cast another school's nuke, so it keeps its own entry: the plain
         // row owns only its own basket, and when it cannot land (an immune main school) the filler still gets its turn.
-        std::string const name = action->getAction()->getName();
+        // The request node's own name: the node lives until the merge of the request itself, the last use below.
+        std::string const& name = action->getAction()->getName();
         bool const switchOn = SchoolSwitchOn();
         std::string_view const entry = QueueEntry(name, switchOn);
 

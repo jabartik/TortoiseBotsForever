@@ -136,7 +136,6 @@ public:
     std::list<std::string> toggleAlwaysOnlineAccounts;
     std::list<std::string> toggleAlwaysOnlineChars;
     bool enableMinimalMove;
-    uint32 transportTeleportType;
     uint32 randomGearMaxLevel;
     uint32 randomGearMaxDiff;
     // Owner rule (Oct 2026): generated gear is bounded by the bot's own level,
@@ -1175,6 +1174,7 @@ public:
     // A ranged bot or healer walks into range on its own side, to a point that stays put when the target turns.
     // The bot stops where it can cast (default off).
     bool rangedChaseOwnSide = false;
+    bool chaseKeepsSide = false;
     // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him
     // (HealSightWalkPolicy.h). Outside a run nothing changes.
     bool healerSightWalk = true;
@@ -1224,6 +1224,7 @@ public:
     // again under 85 %, Auto Shot under 80 % (its SINGLE veto). A 0 reference (a tank Hex) never stops them
     // (ThreatCapPolicy.h SuccessorWhiteLatch). Off = as before.
     bool dungeonRunThreatSuccessorStrict = false;
+    bool dungeonRunLooseTrash = false;
     // The successor pick keeps a tank wearing Delusions of Jin'do (24306, on its Shade by design) as on the boss, like a
     // Hexed one, while its threat is above 0 and at least half the highest tank's (ThreatCapPolicy.h
     // ThreatCapCursedOnBoss). A charmed tank is still skipped. Off = as before.
@@ -1622,6 +1623,7 @@ public:
     // First-boot travel graph generation (TravelNode.cpp): when the travel tables are empty, node seeding and walk linking
     // run once, synchronously, during startup, before bots log in; later boots load the saved graph. Opt-out.
     bool generateTravelNodes;
+    bool upgradeStoredShipRoutes;
     // Milliseconds slept every 50 finished walk-link nodes of the first-boot build; 0 runs without a pause. The build
     // already yields CPU and disk through its priority class and keeps a bounded tile working set; this is the manual
     // pace knob for a very small box.

@@ -215,7 +215,7 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     dungeonRunRangedOnly = config.GetBoolDefault("AiPlayerbot.DungeonRunRangedOnly", false);
     rangedReachHoverTarget = config.GetBoolDefault("AiPlayerbot.RangedReachHoverTarget", false);
     rangedChaseOwnSide = config.GetBoolDefault("AiPlayerbot.RangedChaseOwnSide", false);
-    // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him.
+    chaseKeepsSide = config.GetBoolDefault("AiPlayerbot.ChaseKeepsSide", false);
     healerSightWalk = config.GetBoolDefault("AiPlayerbot.HealerSightWalk", true);
     airborneWandYieldsToNukes = config.GetBoolDefault("AiPlayerbot.AirborneWandYieldsToNukes", false);
     hoverCastHoldsSpread = config.GetBoolDefault("AiPlayerbot.HoverCastHoldsSpread", false);
@@ -312,8 +312,8 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
         sLog.outString("TortoiseBots: AiPlayerbot.BotLfgGroups = 1 needs AiPlayerbot.DungeonSelfClear = 1: bot LFG groups stay dormant.");
     if (dungeonRunThreatResetWindow && !dungeonRunSeekAura)
         sLog.outString("TortoiseBots: AiPlayerbot.DungeonRunThreatResetWindow = 1 needs AiPlayerbot.DungeonRunSeekAura = 1: the reset clock is the seek fight's charm scan, so the window stays shut.");
-    dungeonRunSkullStaysOnHeldUnit =
-        config.GetBoolDefault("AiPlayerbot.DungeonRunSkullStaysOnHeldUnit", false);
+    dungeonRunSkullStaysOnHeldUnit = config.GetBoolDefault("AiPlayerbot.DungeonRunSkullStaysOnHeldUnit", false);
+    dungeonRunLooseTrash = config.GetBoolDefault("AiPlayerbot.DungeonRunLooseTrash", false);
 }
 
 void PlayerbotAIConfig::LoadObservabilityRaids()
@@ -387,8 +387,8 @@ void PlayerbotAIConfig::LoadAhBotServiceKeys()
     ahBotTickBudgetUs = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.TickBudgetUs", 2000);
     if (ahBotTickBudgetUs < 100)
         ahBotTickBudgetUs = 100;
-    if (ahBotTickBudgetUs > 50000)
-        ahBotTickBudgetUs = 50000;
+    if (ahBotTickBudgetUs > 20000)
+        ahBotTickBudgetUs = 20000;
     ahBotMaxListingsPerTick = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.MaxListingsPerTick", 10);
     if (ahBotMaxListingsPerTick < 1)
         ahBotMaxListingsPerTick = 1;
@@ -701,7 +701,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     // message that names a file but not where it looked for it. Three places are
     // tried now, most explicit first: a path given in mangosd.conf, then next to
     // whichever mangosd.conf is actually in use, then the compiled-in default.
-    std::string botConfigFile = sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "");
+    std::string botConfigFile = sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "", true);
 
     if (botConfigFile.empty())
     {
@@ -939,9 +939,9 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     }
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
 
-    transportTeleportType = config.GetIntDefault("AiPlayerbot.TransportTeleportType", 2);
     randomBotsMaxLoginsPerInterval = config.GetIntDefault("AiPlayerbot.RandomBotsMaxLoginsPerInterval", 30);
     maxRandomBotsPriceChangeInterval = config.GetIntDefault("AiPlayerbot.MaxRandomBotsPriceChangeInterval", 48 * 3600);
+
     //Auction house settings
     shouldQueryAHListingsOutsideOfAH = config.GetBoolDefault("AiPlayerbot.ShouldQueryAHListingsOutsideOfAH", true);
     LoadList<std::list<uint32> >(config.GetStringDefault("AiPlayerbot.AhOverVendorItemIds", ""), ahOverVendorItemIds);
@@ -1550,7 +1550,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     healerDiagnostics = config.GetBoolDefault("AiPlayerbot.HealerDiagnostics", false);
     botLogFile = config.GetStringDefault("AiPlayerbot.BotLogFile", "");
     {
-        std::string logsDir = sConfigMgr->GetStringDefault("LogsDir", "");
+        std::string logsDir = sConfigMgr->GetStringDefault("LogsDir", "", true);
         bool botLogDebug = config.GetBoolDefault("AiPlayerbot.BotLogDebug", false);
         BotLog::Instance().Initialize(botLogFile.c_str(), logsDir.c_str(), botLogDebug);
     }
@@ -1620,6 +1620,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     autoShareConjuredOnTrade = config.GetBoolDefault("AiPlayerbot.AutoShareConjuredOnTrade", true);
     partyHealthstones = config.GetBoolDefault("AiPlayerbot.PartyHealthstones", true);
     generateTravelNodes = config.GetBoolDefault("AiPlayerbot.GenerateTravelNodes", true);
+    upgradeStoredShipRoutes = config.GetBoolDefault("AiPlayerbot.UpgradeStoredShipRoutes", false);
     travelGraphBuildPause = static_cast<uint32>(std::min(1000, std::max(0, config.GetIntDefault("AiPlayerbot.TravelGraphBuildPause", 5))));
     asyncTravelPartitions = config.GetBoolDefault("AiPlayerbot.AsyncTravelPartitions", false); // false = travel/terrain lookups on main thread only (crash-safe on cores without concurrent terrain load)
     travelPathWorkers = std::min(16, std::max(-1, config.GetIntDefault("AiPlayerbot.TravelPathWorkers", -1)));
@@ -2074,7 +2075,7 @@ bool PlayerbotAIConfig::openLogLocked(std::string const& fileName, char const* m
 
 std::string PlayerbotAIConfig::logsDirPath()
 {
-    std::string logsDir = sConfigMgr->GetStringDefault("LogsDir", "");
+    std::string logsDir = sConfigMgr->GetStringDefault("LogsDir", "", true);
     if (!logsDir.empty())
     {
         if ((logsDir.at(logsDir.length() - 1) != '/') && (logsDir.at(logsDir.length() - 1) != '\\'))

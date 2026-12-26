@@ -2,10 +2,21 @@
 #include "playerbot/playerbot.h"
 #include "Unit.h"
 #include "PriestActions.h"
+#include "PriestTriggers.h"
 #include "playerbot/strategy/values/HealerCoverage.h"
 #include "../../../../runtime/policy/class/ShadowWordDeathPolicy.h"
 
 using namespace ai;
+
+Unit* CastHolyNovaAction::GetTarget()
+{
+    return PriestHolyNovaTarget(ai, requirePack, range);
+}
+
+bool PriestPartyBuffAction::isUseful()
+{
+    return (playerOrder || PriestPartyBuffAllowed(ai)) && BuffOnPartyAction::isUseful();
+}
 
 bool ai::ShadowWordDeathWouldFinish(PlayerbotAI* ai, Unit* target)
 {

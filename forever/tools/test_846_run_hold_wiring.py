@@ -279,7 +279,7 @@ class TheSkullDefersToTheTanksFight(unittest.TestCase):
         self.assertLess(queue.index("!tuning::TargetEventsOn()"), queue.index("LedgeHoldNoteMutex"))
         orders = text("host/run/TbRunOrders.cpp")
         self.assertIn("ctx.fromRun && ctx.runRec && tuning::TargetEventsOn()", orders)
-        self.assertIn('GetBoolDefault("TortoiseBots.Run.TargetEvents", false)', text("host/run/TbRunTuning.cpp"))
+        self.assertIn('GetBoolDefault("TortoiseBots.Run.TargetEvents", false, true)', text("host/run/TbRunTuning.cpp"))
         self.assertIn("BotInLiveRun(member)", queue)
         self.assertIn("ai::targetchange::EventDue(", queue)
         self.assertIn("notes.size() >= 512", queue)

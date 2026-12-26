@@ -28,7 +28,7 @@ def body(text, start, end="\n}"):
 class RangedSightWalkWiringTest(unittest.TestCase):
     def test_both_keys_are_off_by_default(self):
         for key in ("RangedWalkForSight", "TankHoldsKillFirstBoss"):
-            self.assertIn(f'GetBoolDefault("TortoiseBots.Run.{key}", false)', TUNING)
+            self.assertIn(f'GetBoolDefault("TortoiseBots.Run.{key}", false, true)', TUNING)
 
     def test_asked_every_engine_tick_and_queued(self):
         self.assertIn("ai::RangedSightSupervise(ai, bot);", ORDERS)
@@ -39,7 +39,7 @@ class RangedSightWalkWiringTest(unittest.TestCase):
         self.assertNotIn("DoSpecificAction", fn)
 
     def test_the_walk_keeps_its_limits(self):
-        fn = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile)", "\n        }\n")
+        fn = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,", "\n        }\n")
         self.assertIn("wakeRadius + kRangedSightPackMarginYd", fn)
         self.assertIn("if (fence.closed)\n                return false;", fn)
         self.assertIn("hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd", fn)
@@ -59,8 +59,9 @@ class RangedSightWalkWiringTest(unittest.TestCase):
     def test_the_walk_ends_on_sight_and_a_cast_probe_does_not_stop_it(self):
         fn = body(REACH_CPP, "void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)")
         self.assertIn("if (lm.reachWalkSight && lm.reachWalkHostile)", fn)
-        self.assertLess(CASTS.index("if (TortoiseBots::run::tuning::RangedWalkForSightOn())"),
+        self.assertLess(CASTS.index("if (rangedSight || ledgeSight)"),
                         CASTS.index("LastMovement const& walk ="))
+        self.assertIn("walk.reachWalkLedge ? ledgeSight : rangedSight", CASTS)
         self.assertIn("if (!sightWalk && !HasActivePlayerMaster()", CASTS)
 
 

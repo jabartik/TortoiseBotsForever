@@ -24,6 +24,8 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 ## What the bot does in combat
 
+Outside bot-led runs, a mage grouped with a player in a dungeon or raid skips *Blink* when the spell would land more than 5 yards above or below the mage or when the floor cannot be read. It checks the intended direction, away from the attacker for *Blink Back*, using the spell's distance and where walls stop it. This check is skipped while floating, falling or swimming.
+
 ### Frost Mage
 - Defaults to *Frostbolt* in combat; pulls open with Shoot (wand).
 - If enemies close within 8 yards and attack the mage, turns away and casts *Blink* to reset distance. With `.bot behavior <bot> noblink on` it never casts *Blink* inside a dungeon or raid and keeps fighting instead. In a dungeon run with `TortoiseBots.Run.BlinkIdleGuard = 1`, it skips *Blink* when the landing point is within an idle pack's pull-aggro clearance (it may still walk). In a bot-led dungeon run with `TortoiseBots.Run.HoldClearOfIdle = 1`, it skips the blink back for 2 s when its straight way or landing would wake a sleeping pack. With `TortoiseBots.Run.BlinkMindsLanding = 1` (the default) a bot-led dungeon run's mage works out the landing point first and turns or does not *Blink* when it lies over the step's ledge line, by a pack nobody has pulled, behind a shut door or over a drop.
@@ -40,6 +42,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 ### Fire Mage
 - Casts *Fireball* as primary filler and weaves *Scorch* to maintain Fire Vulnerability when it has the Improved Scorch talent (refreshing when 7 seconds or less remain).
+- Uses *Combustion* in hard fights or against [healthy bosses](overview.md#shared-bot-behaviors).
 - On Forever, critical strikes with *Fireball*, *Frostfire Bolt*, *Fire Blast* and *Scorch* stack *Heating Up* on the mage (up to the client's 3 stacks, 20 seconds). Each stack shortens the next *Pyroblast*'s cast time; the bot spends the proc at the last stack, and also spends a partial stack in the last 3 seconds before the aura expires rather than let it go unused. The Turtle *Hot Streak* row is not on Forever: its proc ids are absent from the client.
 - Consumes a *Missile Barrage* proc (talent) with a free, faster *Arcane Missiles* channel before the next *Fireball*, and waits only for the shortened channel.
 - Consumes *Presence of Mind* with instant *Pyroblast*.

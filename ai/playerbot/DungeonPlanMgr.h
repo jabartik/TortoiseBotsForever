@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+class Unit;
+
 namespace ai
 {
     // The current plan table, filled by LoadDungeonPlans() and read-only afterwards. A `.bot run reloadplans` replaces it
@@ -19,6 +21,8 @@ namespace ai
     // pointer owns the table, so the reload cannot free it under the reader. Take it once per read or tick, use it, drop it; keep
     // no reference or raw pointer into the table past it. (GetDungeonPlans() is the world-thread view.)
     std::shared_ptr<DungeonPlanTable const> DungeonPlanSnapshot();
+
+    bool IsBossUnit(Unit* unit);
 
     // Reads `ai_dungeon_plan`, `ai_dungeon_leg`, `ai_dungeon_step` and `ai_dungeon_boss` once at
     // startup (one pass over each) and seals the table. A second call does nothing.

@@ -8,8 +8,11 @@ from test_own_step_door_veto_wiring import DOOR, REACH, function_body, read
 class HazardRestDoors(unittest.TestCase):
     def test_raid_members_contribute_gates_when_hazard_escape_uses_them(self):
         refresh = function_body(read(DOOR), r"void RefreshNearDoors\(")
-        self.assertRegex(refresh, r"if \(DungeonRun::Tuning\(\).hazardRest \|\| !raidVeto[^;]+?\)\s+"
-                         r"CollectNearGates\(bot, state.nearGates\);")
+        collect = function_body(refresh, r"auto const collectGates = \[&\]")
+        self.assertIn("raidVeto || bot->GetMap()->IsDungeon() ||", collect)
+        self.assertIn("(DungeonRun::Tuning().hazardRest && bot->GetMap()->IsRaid())", collect)
+        self.assertRegex(collect, r"maps\.insert\(bot->GetMap\(\)\)\.second\)\s+"
+                         r"CollectMapGates\(bot->GetMap\(\), state.nearGates\);")
 
     def test_every_pick_uses_the_budgeted_door_read(self):
         facts = read("forever/src/host/run/TbRunFacts.cpp")
@@ -64,8 +67,9 @@ class HazardRestDoors(unittest.TestCase):
         self.assertIn("WalkCrossesShutDoor(door, phase, route, &to)", walk)
         crossing = function_body(read(REACH), r"bool WalkCrossesShutDoor\(")
         self.assertIn("FollowDoorShut(door)", crossing)
-        self.assertIn("OwnStepDoorCrossed(door, phase, route[i - 1], route[i])", crossing)
-        self.assertIn("OwnStepDoorCrossed(door, phase, route.back(), *to)", crossing)
+        self.assertIn("crosses(route[i - 1], route[i])", crossing)
+        self.assertIn("OwnStepDoorCrossed(door, phase, a, b)", crossing)
+        self.assertIn("crosses(route.back(), *to)", crossing)
         self.assertNotIn("GetPathTo(", walk)
         self.assertNotIn("VetoHolds(", walk)
 

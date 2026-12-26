@@ -77,7 +77,7 @@ namespace ai
 		void calculateDistanceToCreatures(FleePoint *point);
 		void cleanup(std::list<FleePoint*> &points);
 		FleePoint* selectOptimalDestination(std::list<FleePoint*> &points,
-            FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& veto = {});
+            FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& skip = {});
 		bool isBetterThan(FleePoint* point, FleePoint* other);
 		bool isTooCloseToEdge(float x, float y, float z, float angle);
 

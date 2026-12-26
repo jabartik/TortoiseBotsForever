@@ -73,7 +73,8 @@ class MealSleepWiring(unittest.TestCase):
         self.assertIn("[&] { ai->ClearActionClock(); },", ORDERS)
 
     def test_a_players_chat_command_wakes_the_bot(self):
-        self.assertIn("if (&fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() && !isWaiting)", ENGINE)
+        self.assertIn("bool const fromRealPlayer = &fromPlayer != bot && fromSession && !fromSession->IsBot();", ENGINE)
+        self.assertIn("if (fromRealPlayer && !isWaiting)", ENGINE)
         self.assertIn("if (ai::OrderStandsBot(verb) && bot->IsSitState() && !bot->IsInCombat())", ENGINE)
 
     def test_automatic_pull_needs_sight(self):

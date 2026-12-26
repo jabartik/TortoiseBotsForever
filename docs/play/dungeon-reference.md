@@ -37,7 +37,7 @@ For general pulling, crowd control, and wipe recovery tactics, see the [Dungeon 
 | City of Dalaran | 2959 | `city_of_dalaran` | Atrexis (247126), Lyn the Ignored (247032), Unstable Sentinel (246017), Arcanic Enigma (246016), Arcane Anomaly (245999), Mana Devourer (246008), Fel Ancient (246003), Shade of the Archmage (246020) | Proven: full run, level 33, 2026-12-23 (passed once on core 0.1.44: 175 of 175 steps, 34 of 34 pulls, all eight bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps) |
 | Dire Maul (East) | 429 | `dire_maul_east` | Zevrim Thornhoof (11490), Hydrospawn (13280), Lethtendris (14327), Alzzin the Wildshaper (11492) | Proven: full run, level 60, 2026-12-23 (passed once on core 0.1.44: 380 of 380 steps, 94 of 94 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps; Pusillin left alone) |
 | Dire Maul (North) | 429 | `dire_maul_north` | Guard Mol'dar (14326), Guard Fengus (14321), Captain Kromcrush (14325), King Gordok (11501, with Cho'Rush the Observer 14324) | Proven: full run, level 60, 2026-12-25 (passed once on core 0.1.44: 195 of 195 steps in 1 hour 38 minutes, bots only, four boss steps including Cho'Rush with King Gordok, 0 deaths, 0 wipes, 0 pauses, 0 outside help. Guard Slip'kik left alone. One pull corrected live) |
-| Gnomeregan | 90 | `gnomeregan` | Viscous Fallout (7079), Electrocutioner 6000 (6235), Crowd Pummeler 9-60 (6229), Mekgineer Thermaplugg (7800) | Proven: full run, level 34, 2026-12-23 (passed once on core 0.1.44: 180 of 180 steps, 79 of 79 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps) |
+| Gnomeregan | 90 | `gnomeregan` | Viscous Fallout (7079), Electrocutioner 6000 (6235), Crowd Pummeler 9-60 (6229), Mekgineer Thermaplugg (7800) | Proven: full run, level 34, 2026-12-23 (earlier route on core 0.1.44: 180 of 180 steps, 79 of 79 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps) |
 | Krol'dok Stronghold | 3039 | `kroldok_stronghold` | Slavecrusher Grox (258966), Twilight Commander Zarmok (258972), Nar'gurk (258964), War Handler Ashka (259281, with Snarlfang 259283 and Terrorhowl 259285 as first adds), Bossman Toof (264773), Overlord Mugg (258968) | Proven: full run, level 45, 2026-12-23 (passed once on core 0.1.44: 134 of 134 steps, 63 of 63 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps) |
 | The Hall of Thanes | 3065 | `hall_of_thanes` | Faldrim Anvilmar (261306), Magmatus (261316), Plunder (261311), Durgen Dirgehammer (261319) | Proven: full run, level 16, 2026-12-23 (passed once on core 0.1.44: 78 of 78 steps, 59 of 59 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps) |
 | Lower Blackrock Spire | 229 | `lower_blackrock_spire` | Highlord Omokk (9196), Shadow Hunter Vosh'gajin (9236), War Master Voone (9237), Mother Smolderweb (10596), Quartermaster Zigris (9736), Halycon (10220), Gizrul the Slavener (10268), Overlord Wyrmthalak (9568) | Proven: full run, level 60, 2026-12-25 (passed once on core 0.1.44: 535 of 535 steps, 123 of 123 pulls, all eight bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, in 9464 seconds; lowest party health 37 % at step 534) |
@@ -65,6 +65,9 @@ For general pulling, crowd control, and wipe recovery tactics, see the [Dungeon 
 <!-- END generated: shipped-plans -->
 
 A plan also carries its own walk points, pull groups, doors, loot, object use and waits. The [dungeon run leader](dungeon-run-leader.md) explains which steps the run can perform.
+
+- In Lower Blackrock Spire, the party can approach the lone pit Grunt during the pull.
+- In Scholomance, the party rests for full mana before the West B pull.
 
 ## Raid plans
 

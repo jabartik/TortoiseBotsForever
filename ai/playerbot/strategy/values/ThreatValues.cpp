@@ -2,15 +2,20 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/InstanceBoss.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "ThreatValues.h"
 
 #include "Creature.h"
+#include "Map.h"
+#include "TbBotMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/ThreatCapPolicy.h"
 #include "ThreatManager.h"
 #include "host/TbGuidKey.h"
+#include "runtime/CommandedGroupQuery.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <iterator>
@@ -52,18 +57,8 @@ uint8 ThreatValue::Calculate()
             if (!unit || !sServerFacade.IsAlive(unit))
                 continue;
 
-            // #1265: one loose non-elite (the tank never touched it: 100) must not hold every area spell back.
-            if (Creature* const mob = sPlayerbotAIConfig.aoeIgnoresLooseTrash ? unit->ToCreature() : nullptr)
-            {
-                Unit* const victim = mob->GetVictim();
-                Player* const holder = victim ? victim->ToPlayer() : nullptr;
-                Group* const group = bot->GetGroup();
-                bool const tanked = holder && group && group->IsMember(holder->GetGUID()) && PlayerbotAI::IsTank(holder);
-                if (AoeThreatIgnores(true, mob->IsElite() || mob->IsDungeonBoss() || mob->isWorldBoss(),
-                        mob->HasBreakableByDamageCrowdControlAura() || mob->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED),
-                        victim != nullptr, tanked, victim == bot && bot->GetHealthPct() < sPlayerbotAIConfig.mediumHealth))
-                    continue;
-            }
+            if (ThreatIgnoresLooseTrash(bot, unit, true))
+                continue;
 
             // An enemy no tank has or could take soon holds no area spell back.
             uint8 threat = Calculate(unit);
@@ -80,6 +75,55 @@ uint8 ThreatValue::Calculate()
         target = target->GetVictim();
 
     return Calculate(target);
+}
+
+bool ai::ThreatIgnoresLooseTrash(Player* bot, Unit* target, bool area)
+{
+    bool const legacyArea = area && sPlayerbotAIConfig.aoeIgnoresLooseTrash;
+    bool const looseTrashOn = sPlayerbotAIConfig.dungeonRunLooseTrash;
+    if ((!legacyArea && !looseTrashOn) || !target)
+        return false;
+
+    Creature* const mob = target->ToCreature();
+    if (!mob)
+        return false;
+
+    Unit* const victim = mob->GetVictim();
+    Player* const holder = victim ? victim->ToPlayer() : nullptr;
+    Group* const group = bot->GetGroup();
+    bool const groupMember = holder && group && group->IsMember(holder->GetGUID());
+    bool const tanked = groupMember && PlayerbotAI::IsTank(holder);
+    bool const eliteOrBoss = mob->IsElite() || mob->IsDungeonBoss() || mob->isWorldBoss();
+    bool const heldDown = mob->HasBreakableByDamageCrowdControlAura() ||
+        mob->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED);
+    bool const hurtBot = victim == bot && bot->GetHealthPct() < sPlayerbotAIConfig.mediumHealth;
+    if (AoeThreatIgnores(legacyArea, eliteOrBoss, heldDown, victim != nullptr, tanked, hurtBot))
+        return true;
+    if (!looseTrashOn || sServerFacade.IsFriendlyTo(mob, bot))
+        return false;
+
+    DungeonRunLooseTrashFacts facts;
+    facts.keyOn = looseTrashOn;
+    facts.normalRank = mob->GetCreatureClassification() == CreatureClassifications::Normal;
+    facts.eliteOrBoss = eliteOrBoss;
+    facts.heldDown = heldDown;
+    facts.victimIsLivingGroupMember = groupMember && holder->IsAlive();
+    facts.victimIsGroupTank = tanked;
+    facts.victimIsHurtBot = hurtBot;
+    facts.damageDealer = !PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot);
+    Map* const map = bot->GetMap();
+    facts.botLedDungeon = group && !group->isRaidGroup() && map && map->IsNonRaidDungeon() &&
+        TortoiseBots::BotCommands::IsInServerLedDungeonRun(bot) &&
+        TortoiseBots::BotCommands::BoundRunPlanMap(bot) == bot->GetMapId();
+    if (facts.botLedDungeon)
+    {
+        auto const& slots = group->GetMemberSlots();
+        facts.hasRealPlayer = std::any_of(slots.begin(), slots.end(), [](Group::MemberSlot const& slot)
+        {
+            return !TortoiseBots::BotMgr::Instance().IsBot(slot.guid);
+        });
+    }
+    return DungeonRunLooseTrashIgnores(facts, area) && !IsInstanceBoss(mob) && !ThreatSuccessorTarget(mob);
 }
 
 namespace

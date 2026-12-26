@@ -130,6 +130,7 @@ namespace ai
                 creators["sweeping strikes near cc"] = [](PlayerbotAI* ai) { return new SweepingStrikesNearCcTrigger(ai); };
                 creators["hamstring"] = [](PlayerbotAI* ai) { return new HamstringTrigger(ai); };
                 creators["death wish"] = [](PlayerbotAI* ai) { return new DeathWishTrigger(ai); };
+                creators["fury death wish"] = [](PlayerbotAI* ai) { return new FuryDeathWishTrigger(ai); };
                 creators["battle shout"] = [](PlayerbotAI* ai) { return new BattleShoutTrigger(ai); };
                 creators["rend"] = [](PlayerbotAI* ai) { return new RendDebuffTrigger(ai); };
                 creators["rend on attacker"] = [](PlayerbotAI* ai) { return new RendDebuffOnAttackerTrigger(ai); };
@@ -157,6 +158,7 @@ namespace ai
                 creators["bloodthirst"] = [](PlayerbotAI* ai) { return new BloodthirstTrigger(ai); };
                 creators["whirlwind"] = [](PlayerbotAI* ai) { return new WhirlwindTrigger(ai); };
                 creators["heroic strike"] = [](PlayerbotAI* ai) { return new HeroicStrikeTrigger(ai); };
+                creators["fury heroic strike"] = [](PlayerbotAI* ai) { return new FuryHeroicStrikeTrigger(ai); };
                 creators["spearing strike"] = [](PlayerbotAI* ai) { return new SpearingStrikeTrigger(ai); };
                 creators["victory rush"] = [](PlayerbotAI* ai) { return new VictoryRushTrigger(ai); };
                 creators["berserker rage"] = [](PlayerbotAI* ai) { return new BerserkerRageBuffTrigger(ai); };
@@ -169,7 +171,6 @@ namespace ai
                 creators["warrior gap closer charge"] = [](PlayerbotAI* ai) { return new WarriorGapCloserTrigger(ai, "warrior gap closer charge", WarriorGapCloser::Charge); };
                 creators["warrior gap closer intercept"] = [](PlayerbotAI* ai) { return new WarriorGapCloserTrigger(ai, "warrior gap closer intercept", WarriorGapCloser::Intercept); };
                 creators["sudden death"] = [](PlayerbotAI* ai) { return new SuddenDeathTrigger(ai); };
-                creators["instant slam"] = [](PlayerbotAI* ai) { return new SlamInstantTrigger(ai); };
                 creators["taste for blood"] = [](PlayerbotAI* ai) { return new TasteForBloodTrigger(ai); };
                 creators["thunder clap and rage"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "thunder clap", "medium rage available"); };
                 creators["thunder clap and rage and aoe"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "thunder clap and rage", "ranged light aoe"); };

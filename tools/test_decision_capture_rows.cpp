@@ -214,17 +214,38 @@ static void TestCut()
     CHECK_EQ(Cut("", 240), "");
     std::string const exact(kRowTextBytes, 'x');
     CHECK_EQ(Cut(exact, kRowTextBytes), exact);
-    // One byte over is cut to the cap, not dropped and not kept whole.
-    CHECK_EQ(Cut(exact + "y", kRowTextBytes), exact);
-    // A cut never leaves half of a UTF-8 sequence behind.
-    std::string utf8;
-    for (int i = 0; i < 200; ++i)
-        utf8 += "\xC3\xA9";   // e-acute, two bytes
-    CHECK_EQ(std::to_string(Cut(utf8, 9).size()), "8");
-    CHECK_EQ(std::to_string(Cut(utf8, 240).size()), "240");
-    // The cut is on a byte boundary of the cap, never past it.
-    for (std::size_t cap = 1; cap < 16; ++cap)
-        CHECK(Cut(utf8, cap).size() <= cap);
+    CHECK_EQ(Cut(exact + "y", kRowTextBytes), exact.substr(0, kRowTextBytes - 3) + "...");
+    std::string const prefix(kRowTextBytes - 4, 'x');
+    CHECK_EQ(Cut(prefix + "\xC3\xA9 tail", kRowTextBytes), prefix + "...");
+    CHECK_EQ(Cut("long", 2), "..");
+    CHECK_EQ(Cut("long", 0), "");
+}
+
+static void TestCutWithStatus()
+{
+    std::string const exact(kRowTextBytes, 'x');
+    std::string const prefix(kRowTextBytes - 4, 'x');
+    struct Case
+    {
+        std::string input;
+        std::string expected;
+        bool truncated;
+        std::string_view suffix = "...";
+    };
+    Case const cases[] = {
+        {exact.substr(1), exact.substr(1), false},
+        {exact, exact, false},
+        {exact.substr(2) + "\xC3\xA9", exact.substr(2) + "\xC3\xA9", false},
+        {exact + "y", exact.substr(3) + "...", true},
+        {prefix + "\xC3\xA9 tail", prefix + "...", true},
+        {exact.substr(1) + "\xC3\xA9", exact.substr(1), true, {}},
+    };
+    for (Case const& test : cases)
+    {
+        auto const value = CutWithStatus(test.input, kRowTextBytes, test.suffix);
+        CHECK_EQ(value.text, test.expected);
+        CHECK(value.truncated == test.truncated);
+    }
 }
 
 static void TestRecordMarker()
@@ -312,6 +333,7 @@ int main()
     TestLimitClamp();
     TestTextFieldOrder();
     TestCut();
+    TestCutWithStatus();
     TestRecordMarker();
     TestStoredTextIsBounded();
     TestOneRowIsOneLine();

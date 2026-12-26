@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Wiring checks for TortoiseBots.Run.BlinkMindsLanding (on by default).
+"""Wiring checks for bot-led Blink landing and the floor check for player groups.
 
-The rule is tested in C++ (tools/test_blink_landing_policy.cpp). This file pins that it sits in the real cast path: both Blink
-actions ask it before the cast and turn before it, the glue reads what walks read, and with the key off the base code runs.
+The policies are tested in C++ (tools/test_blink_landing_policy.cpp). Both Blink actions check their landings for usefulness
+and again before casting. The bot-led rule can choose a turn, and the player group check uses the intended heading.
 
 No compiler is needed: `python3 -m unittest tools/test_blink_landing_wiring.py`
 """
@@ -26,8 +26,10 @@ class KeyAndScope(unittest.TestCase):
         """A bot outside a bot-led run asks no key at all; the key is never looked up by name per cast."""
         self.assertNotIn("sConfigMgr", self.on)
         self.assertLess(self.on.index("RunRoleOf(bot)"), self.on.index("tuning::BlinkMindsLandingOn()"))
-        self.assertIn(f'blinkMindsLanding = sConfigMgr->GetBoolDefault("{KEY}", true);',
-                      text("forever/src/host/run/TbRunTuning.cpp"))
+        tuning = text("forever/src/host/run/TbRunTuning.cpp")
+        self.assertIn("return tbhost::livekeys::Get().blinkMindsLanding;",
+                      function_body(tuning, "bool BlinkMindsLandingOn()"))
+        self.assertIn(f'k.blinkMindsLanding = flag("{KEY}", true);', text("forever/src/host/TbLiveKeys.cpp"))
 
     def test_bot_led_dungeon_only_never_a_players_bot(self):
         for needle in ("map->IsDungeon()", "map->IsRaid()", "ai::OwnerRunRole::BotLed", "ai->HasRealPlayerMaster()"):
@@ -85,6 +87,63 @@ class CastPath(unittest.TestCase):
         useful = function_body(self.mage, "bool CastBlinkAction::isUseful()")
         for needle in ("StandLeashBlinkHeld(ai, bot, heading, 20.0f)", "BlinkIdleGuardHeld(ai, bot, heading, 20.0f)"):
             self.assertIn(needle, useful)
+
+
+class PlayerGroupFloor(unittest.TestCase):
+    def setUp(self):
+        self.mage = text(MAGE)
+
+    def test_scope_uses_the_group_and_exempts_air_and_water(self):
+        signature = "bool ShouldCheckPlayerBlinkFloor("
+        self.assertIn(signature, self.mage)
+        scope = function_body(self.mage, signature)
+        for needle in ("map->IsNonRaidDungeon()", "map->IsRaid()", "LiveGroupMembers(bot->GetGroup())",
+                       "ai->IsRealPlayer(member)", "RunRoleOf(bot)", "OwnerRunRole::BotLed", "bot->IsFalling()",
+                       "bot->IsFlying()", "bot->IsHovering()", "bot->IsInWater()", "MOVEMENTFLAG_SWIMMING"):
+            self.assertIn(needle, scope)
+        self.assertNotIn("BlinkMindsLanding", scope)
+
+    def test_refusal_reads_the_final_core_destination_and_floor(self):
+        signature = "bool ReadBlinkDestination("
+        self.assertIn(signature, self.mage)
+        landing = function_body(self.mage, signature)
+        for needle in ("TARGET_DEST_CASTER_FRONT_LEAP", "effect.CalcRadius(bot, index).Max",
+                       "heading - bot->GetOrientation()", "SPELL_ATTR9_FORCE_DEST_LOCATION",
+                       "bot->MovePositionToFirstCollision(land, radius, turn)"):
+            self.assertIn(needle, landing)
+        check = function_body(self.mage, "bool CastBlinkAction::CheckPlayerBlinkFloor(")
+        self.assertIn("bot->GetMapHeight(land.GetPositionX(), land.GetPositionY(), landingZ)", check)
+        self.assertIn("PlayerGroupBlinkFloorRefused(floorZ > INVALID_HEIGHT, fromZ, landingZ, floorZ)", check)
+        self.assertNotIn("LandingHeading(", check)
+        self.assertNotIn("SetFacingTo(", check)
+        self.assertIn('"CAST_GATE", "spell=%u reason=blink-floor"', check)
+        self.assertIn('AI_VALUE(LastMovement&, "last movement").blinkFloorRefusedLogMs', check)
+        self.assertIn("nowMs - *lastLogMs", check)
+        self.assertIn(">= 5000", check)
+
+    def test_both_usefulness_checks_ask_the_floor_at_the_action_heading(self):
+        useful = function_body(self.mage, "bool CastBlinkAction::isUseful()")
+        self.assertIn("!ShouldCheckPlayerBlinkFloor(ai, bot) || CheckPlayerBlinkFloor(heading)", useful)
+        check = useful.index("CheckPlayerBlinkFloor(heading)")
+        for needle in ("bot->GetOrientation()", "dynamic_cast<CastBlinkBackAction*>(this)",
+                       "heading = bot->GetAbsoluteAngle(threat) + M_PI_F", "if (ai::BlinkLandingRuleOn(ai, bot))"):
+            self.assertLess(useful.index(needle), check)
+        back = function_body(self.mage, "bool CastBlinkBackAction::isUseful()")
+        self.assertRegex(back, r"if \(!CastBlinkAction::isUseful\(\).*\)\s*return false;")
+
+    def test_both_execute_checks_refuse_before_facing_or_casting(self):
+        blink = function_body(self.mage, "bool CastBlinkAction::Execute(Event& event)")
+        self.assertRegex(blink, r"else if \(ShouldCheckPlayerBlinkFloor\(ai, bot\) && "
+                                r"!CheckPlayerBlinkFloor\(bot->GetOrientation\(\)\)\)\s*return false;")
+        self.assertLess(blink.index("CheckPlayerBlinkFloor(bot->GetOrientation())"),
+                        blink.index("CastBuffSpellAction::Execute(event)"))
+        back = function_body(self.mage, "bool CastBlinkBackAction::Execute(Event& event)")
+        self.assertRegex(back, r"else if \(checkPlayerFloor && !CheckPlayerBlinkFloor\(away\)\)\s*return false;")
+        check = back.index("CheckPlayerBlinkFloor(away)")
+        self.assertLess(back.index("ShouldCheckPlayerBlinkFloor(ai, bot)"), back.index("ai->StopMoving()"))
+        self.assertLess(back.index("float away = bot->GetAbsoluteAngle(threat) + M_PI_F"), check)
+        self.assertLess(check, back.index("sServerFacade.SetFacingTo(bot, away, true)"))
+        self.assertLess(check, back.index("CastBuffSpellAction::Execute(event)"))
 
 
 if __name__ == "__main__":

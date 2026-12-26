@@ -2,7 +2,7 @@
 id: server-settings-hiring
 title: Mercenary Hiring & Recruiter Settings
 category: server
-summary: Hired companions, their fees, level, cap and PvP rules, and the AiPlayerbot.Hire settings that control them.
+summary: Hired companions, their fees, level, cap and PvP rules, and the AiPlayerbot.Hire* settings that control them.
 tags: [config, hiring, mercenaries]
 relates_to:
   - server-bot-pool

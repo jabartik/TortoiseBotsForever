@@ -102,9 +102,10 @@ namespace ai
     // further on. stepOk(from, to) refuses a leg (door, ledge, cloud): nothing past it is walked to, and nothing past
     // maxWalkYd of walking. clear(spot) judges the whole walk to a spot and its end: refused, the first spot
     // with sight and then later ones are tried, kHealSightTries in all. None: no walk.
+    // A caller keeping the path prefix gets the first clear sample and its segment, without the extra step past sight.
     template <typename SeesFn, typename StepFn, typename ClearFn>
     inline RangedApproachChoice SelectHealSightPoint(std::vector<ApproachPoint> const& path, SeesFn sees, StepFn stepOk,
-        ClearFn clear, float maxWalkYd = kHealSightMaxWalkYd)
+        ClearFn clear, float maxWalkYd = kHealSightMaxWalkYd, std::size_t* nearestSegment = nullptr)
     {
         std::vector<ApproachPoint> seen;   // every spot with sight, in walking order
         std::vector<float> at;             // the yards walked to each
@@ -130,10 +131,18 @@ namespace ai
                 open = walked <= maxWalkYd && stepOk(from, to);
                 if (open && sees(to))
                 {
-                    seen.push_back(to);
-                    at.push_back(walked);
-                    if (!lost)
-                        stretch = seen.size();
+                    if (!nearestSegment)
+                    {
+                        seen.push_back(to);
+                        at.push_back(walked);
+                        if (!lost)
+                            stretch = seen.size();
+                    }
+                    else if (clear(to))
+                    {
+                        *nearestSegment = i;
+                        return {true, to};
+                    }
                 }
                 else
                     lost = !seen.empty();
@@ -175,6 +184,7 @@ namespace ai
     // without sight of Cannon Master Willey; "reach spell" was useless because he was in range).
 
     constexpr std::uint32_t kRangedSightWaitMs = 2000;   // out of sight for longer than this before he walks
+    constexpr std::uint32_t kLedgeSightWaitMs = 3000;
     constexpr float kRangedSightMaxWalkYd = 25.0f;
     constexpr float kRangedSightPackMarginYd = 5.0f;     // added to a sleeping pack's waking range
 
@@ -199,7 +209,13 @@ namespace ai
         std::uint32_t sinceMs = 0;
     };
 
-    inline bool RangedSightDue(RangedSightClock& clock, std::uint64_t target, bool wanted, std::uint32_t nowMs)
+    inline bool RangedSightInRange(float distance, float minRange, float maxRange)
+    {
+        return distance >= minRange && distance < maxRange;
+    }
+
+    inline bool RangedSightDue(RangedSightClock& clock, std::uint64_t target, bool wanted, std::uint32_t nowMs,
+        std::uint32_t waitMs = kRangedSightWaitMs + 1)
     {
         if (!wanted)
         {
@@ -211,7 +227,7 @@ namespace ai
             clock.target = target;
             clock.sinceMs = nowMs;
         }
-        return nowMs - clock.sinceMs > kRangedSightWaitMs;
+        return nowMs - clock.sinceMs >= waitMs;
     }
 
     // What a run holds the member to (TortoiseBots.Run.RangedWalkForSight). He walks inside it or stays: no target is

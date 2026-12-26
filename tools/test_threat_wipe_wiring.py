@@ -12,6 +12,15 @@ def read(path):
     return (ROOT / path).read_text()
 
 
+def compile_and_run(source):
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory)
+        (path / 'test.cpp').write_text(source)
+        command = ['g++', '-std=c++17', '-pthread', '-I', str(ROOT), str(path / 'test.cpp'), '-o', str(path / 'test')]
+        subprocess.run(command, check=True)
+        subprocess.run([str(path / 'test')], check=True)
+
+
 class ThreatWipeWiringTest(unittest.TestCase):
     def test_wipe_taunt_leaves_a_boss_held_by_another_tank(self):
         strategy = read('ai/playerbot/strategy/generic/ThreatStrategy.cpp')
@@ -52,6 +61,12 @@ class ThreatWipeWiringTest(unittest.TestCase):
         self.assertRegex(role, r'else if \(session && session->IsBot\(\) &&[^\n]*\)\s*role = WipeRole::DamageBot;')
         hold = strategy.split('bool ai::ThreatWipeHolds(', 1)[1].split('\n}', 1)[0]
         self.assertIn('!session || !session->IsBot()', hold.split('g_threatWipeFights.find', 1)[0])
+
+    def test_boss_check_follows_fight_lookup(self):
+        strategy = read('ai/playerbot/strategy/generic/ThreatStrategy.cpp')
+        hold = strategy.split('bool ai::ThreatWipeHolds(', 1)[1].split('\n}', 1)[0]
+        self.assertLess(hold.index('g_threatWipeFights.find'), hold.index('WipeBoss(boss)'))
+        self.assertLess(hold.index('kThreatWipeLimitMs'), hold.index('WipeBoss(boss)'))
 
     @unittest.skipUnless(shutil.which('g++'), 'g++ unavailable')
     def test_boss_eligibility_table(self):
@@ -99,12 +114,168 @@ int main()
     assert(!WipeBoss(nullptr));
 }
 '''
-        with tempfile.TemporaryDirectory() as directory:
-            path = pathlib.Path(directory)
-            (path / 'test.cpp').write_text(source)
-            command = ['g++', '-std=c++17', '-I', str(ROOT), str(path / 'test.cpp'), '-o', str(path / 'test')]
-            subprocess.run(command, check=True)
-            subprocess.run([str(path / 'test')], check=True)
+        compile_and_run(source)
+
+    @unittest.skipUnless(shutil.which('g++'), 'g++ unavailable')
+    def test_hold_lookup_table(self):
+        strategy = read('ai/playerbot/strategy/generic/ThreatStrategy.cpp')
+
+        def function(signature):
+            start = strategy.index(signature)
+            return strategy[start:strategy.index('\n}', start) + 2]
+
+        state = strategy[strategy.index('constexpr uint32 kThreatWipePollMs'):strategy.index('bool WipeInstance(')]
+        source = r'''
+#include "ai/playerbot/ThreatCapPolicy.h"
+#include <atomic>
+#include <cassert>
+#include <map>
+#include <mutex>
+#include <unordered_map>
+
+using namespace ai;
+using uint32 = std::uint32_t;
+enum class HighGuid { Player };
+struct ObjectGuid
+{
+    unsigned value;
+    operator unsigned() const { return value; }
+    unsigned GetCounter() const { return value; }
+    template<HighGuid> static ObjectGuid Create(unsigned id) { return {id}; }
+};
+template<> struct std::hash<ObjectGuid> : std::hash<unsigned> {};
+
+struct Creature;
+struct Player;
+struct Map { bool IsDungeon() const { return true; } };
+struct Group
+{
+    ObjectGuid id{1};
+    ObjectGuid GetGUID() const { return id; }
+    bool IsMember(ObjectGuid) const { return true; }
+};
+struct WorldSession { bool IsBot() const { return true; } };
+struct Unit
+{
+    ObjectGuid id;
+    Map* map;
+    uint32 instance = 1;
+    Unit(unsigned id, Map* map) : id{id}, map(map) {}
+    ObjectGuid GetGUID() const { return id; }
+    Map* GetMap() const { return map; }
+    uint32 GetInstanceId() const { return instance; }
+    bool IsInWorld() const { return true; }
+    bool IsAlive() const { return true; }
+    bool IsCreature() { return ToCreature() != nullptr; }
+    virtual Creature* ToCreature() { return nullptr; }
+    virtual Player* ToPlayer() { return nullptr; }
+};
+struct Player : Unit
+{
+    Group* group;
+    WorldSession session;
+    Player(unsigned id, Map* map, Group* group) : Unit(id, map), group(group) {}
+    Group* GetGroup() const { return group; }
+    WorldSession* GetSession() { return &session; }
+    Player* ToPlayer() override { return this; }
+};
+struct ThreatReference
+{
+    Unit* GetVictim() const { return nullptr; }
+    float GetThreat() const { return 0; }
+};
+struct ThreatManager
+{
+    float amount = 71;
+    float GetThreat(Player*, bool) const { return amount; }
+    std::vector<ThreatReference const*> GetSortedThreatList() const { return {}; }
+};
+struct Creature : Unit
+{
+    using Unit::Unit;
+    Player* victim = nullptr;
+    bool active = true;
+    bool boss = true;
+    ThreatManager threat;
+    Creature* ToCreature() override { return this; }
+    bool IsInCombat() const { return active; }
+    bool IsInEvadeMode() const { return false; }
+    Player* GetVictim() const { return victim; }
+    ThreatManager const& GetThreatManager() const { return threat; }
+};
+namespace ai
+{
+    bool ThreatWipeHolds(Player*, Unit*);
+    void ClearThreatWipeFight(Unit*);
+}
+namespace WorldTimer
+{
+    uint32 now = 1000;
+    uint32 getMSTime() { return now; }
+}
+namespace ObjectAccessor { Player* GetPlayer(Creature&, ObjectGuid) { return nullptr; } }
+struct { bool threatWipeHold = true; } sPlayerbotAIConfig;
+unsigned bossChecks = 0;
+bool WipeBoss(Creature* creature) { ++bossChecks; return creature->boss; }
+bool WipeTank(Player* player, Group const*) { return player != nullptr; }
+bool OtherTankTaunted(Creature*, Group const*, Player*) { return false; }
+''' + state + r'''
+WipeRole WipeRoleOf(ThreatWipeFight&, Player*) { return WipeRole::Tank; }
+''' + '\n'.join(function(signature) for signature in (
+            'bool WipeInstance(', 'bool WipeFightActive(', 'ThreatWipeState ObserveThreatWipe(',
+            'bool ai::ThreatWipeHolds(', 'void ai::ClearThreatWipeFight(',
+        )) + r'''
+int main()
+{
+    Map map;
+    Group group;
+    Player tank(1, &map, &group);
+    Player bot(2, &map, &group);
+    Creature boss(3, &map);
+    boss.victim = &tank;
+    auto check = [&](bool held, unsigned calls) {
+        bossChecks = 0;
+        assert(ThreatWipeHolds(&bot, &boss) == held);
+        assert(bossChecks == calls);
+    };
+
+    assert(g_threatWipeFightCount.load() == 0);
+    check(false, 0);
+    ObserveThreatWipe(&bot, &boss);
+    assert(g_threatWipeFightCount.load() == 1);
+    check(false, 0);
+    WorldTimer::now += kThreatWipePollMs;
+    ObserveThreatWipe(&bot, &boss);
+    assert(g_threatWipeFightCount.load() == 1);
+    auto& fight = g_threatWipeFights.at({boss.GetInstanceId(), boss.GetGUID()});
+    fight.state.open = true;
+    fight.state.openedMs = WorldTimer::now;
+    fight.roles.emplace(bot.GetGUID(), WipeRole::DamageBot);
+    fight.highestTankThreat = 100;
+
+    check(true, 1);
+    boss.threat.amount = 70;
+    check(false, 1);
+    boss.threat.amount = 71;
+    boss.boss = false;
+    check(false, 1);
+    boss.boss = true;
+    ++bot.instance;
+    check(false, 0);
+    --bot.instance;
+    ++group.id.value;
+    check(false, 0);
+    --group.id.value;
+    WorldTimer::now += kThreatWipeLimitMs;
+    check(false, 0);
+
+    ClearThreatWipeFight(&boss);
+    assert(g_threatWipeFights.empty());
+    assert(g_threatWipeFightCount.load() == 0);
+    check(false, 0);
+}
+'''
+        compile_and_run(source)
 
 
 if __name__ == '__main__':

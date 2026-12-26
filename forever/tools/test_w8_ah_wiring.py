@@ -59,7 +59,7 @@ class TestW8AhWiring(unittest.TestCase):
         state = read("forever/src/host/TbPartyState.cpp")
         self.assertIn('"ah"', state)
         host = read("forever/src/host/TbHostAuction.cpp")
-        self.assertIn("TortoiseBots.World.Auction", host)
+        self.assertIn("livekeys::Get().worldAuction", host)
 
     def test_stackable_and_host_wiring(self):
         sell_policy = read("ai/playerbot/policy/ah/AhSellPolicy.h")

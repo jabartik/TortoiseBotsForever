@@ -1,3 +1,4 @@
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/TankPostLifetime.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/BossTacticsMgr.h"
@@ -186,6 +187,8 @@ public:
                     IsHazardNearPosition(WorldPosition(bot->GetMapId(),p.x,p.y,p.z))) return false;
             }
         }
+        if (ai::RunWalkDoorVetoed(ai, bot, points, getName().c_str()))
+            return false;
         Movement::MoveSplineInit move(bot);
         move.MovebyPath(points);move.SetWalk(false);
         if (facing) { bot->SetFacingToObject(facing);move.SetOrientationFixed(true); }

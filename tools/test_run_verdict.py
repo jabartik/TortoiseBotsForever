@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_verdict
@@ -21,6 +22,10 @@ DONE = "event seq=4 t=3 kind=done why=plan%20done"
 STATUS = ("run lead=unused plan=example state=done step=3 steps=3 boss=123:dead "
           "deaths=1 member_deaths=1 wipes=0 pauses=0 elapsed=3 ev=4")
 ROWS = {(0, 0): {"kind": "move"}, (0, 1): {"kind": "move"}, (0, 2): {"kind": "boss", "entry": 123}}
+NEAREST = ("nearest of its units left: 634 0x000c 32.5 yd from the centre, 33.0 yd in 3D, "
+           "5.7 yd above (outside the 32.0 yd band)")
+SKIPPED = "pack skipped, not cleared: 8892, 8896 left alive"
+EXTRA = "; 123 spawn 456 did not hold: not hostile"
 
 
 def frames(change=None, times=range(0, 3001, 500), map_id=1, end=3000):
@@ -71,7 +76,161 @@ class RunVerdict(unittest.TestCase):
     def test_clean_run_counts_deaths_once(self):
         output = self.assert_verdict(self.run_case(), 0, "PASS")
         self.assertEqual(output.splitlines()[-1], "RUN-VERDICT PASS plan=example steps=3 deaths=1 secs=3")
-        self.assertEqual(len(output.splitlines()), 6)
+        self.assertEqual(output.splitlines()[-2], "6 PASS steps with enemies left")
+        self.assertEqual(len(output.splitlines()), 7)
+
+    def test_nearest_units_are_grouped_as_look_and_keep_the_run_passing(self):
+        first = STEP.replace("arrived", quote("pack cleared; " + NEAREST + EXTRA))
+        nearest = "nearest of its units left: 635 0x..0d 10.0 yd from the centre (other floor)"
+        second = DEATH + quote(nearest + EXTRA)
+        events = (START, first, second, DONE)
+        output = self.assert_verdict(self.run_case(events=events), 0, "PASS")
+        looks = [line for line in output.splitlines() if line.startswith("LOOK ")]
+        reason = "2 notes: entry 634 32.5 yd (outside the 32.0 yd band); entry 635 10.0 yd (other floor)"
+        self.assertEqual(looks, [f"LOOK t=1 step=1 reason={reason}"])
+        code, output = self.run_case(events=events, json_output=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output)["rules"][-1], {
+            "number": 6, "name": "steps with enemies left", "verdict": "PASS",
+            "places": [{"t": 1, "step": 1, "reason": "LOOK " + reason}],
+        })
+
+    def test_dead_pack_and_another_formation_do_not_get_a_look(self):
+        for note in (NEAREST.replace("units left", "entries left, another formation's"),
+                     "the row's own pack is dead (formation 0x0030); " + NEAREST):
+            with self.subTest(note=note):
+                event = STEP.replace("arrived", quote("pack cleared; " + note + EXTRA))
+                output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 0, "PASS")
+                self.assertNotIn("LOOK", output)
+
+    def test_skipped_packs_fail_once_per_step_and_name_entries_and_times(self):
+        first = STEP.replace("arrived", quote(SKIPPED + EXTRA))
+        second = DEATH + quote("hold ended; pack skipped, not cleared: 8897 left alive" + EXTRA)
+        output = self.assert_verdict(self.run_case(events=(START, first, second, DONE)), 1, "FAIL")
+        failure = next(line for line in output.splitlines() if line.startswith("6 FAIL"))
+        self.assertIn("t=1 step=1 reason=2 notes: " + SKIPPED, failure)
+        self.assertIn("t=2: pack skipped, not cleared: 8897 left alive", failure)
+        self.assertEqual(failure.count("step=1"), 1)
+        self.assertNotIn("did not hold", failure)
+
+    def test_pack_failure_still_shows_a_look_in_the_same_event(self):
+        event = STEP.replace("arrived", quote(SKIPPED + "; " + NEAREST + EXTRA))
+        output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 1, "FAIL")
+        self.assertIn(f"6 FAIL steps with enemies left | t=1 step=1 reason={SKIPPED}\n", output)
+        self.assertIn("LOOK t=1 step=1 reason=entry 634 32.5 yd (outside the 32.0 yd band)\n", output)
+
+    def test_unreachable_pack_retry_fails(self):
+        note = "pack at 1.0 -2.0 3.0 skipped, not cleared: still not reachable from this floor on its retry (no stand)"
+        event = STEP.replace("arrived", quote(note + EXTRA))
+        output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 1, "FAIL")
+        self.assertIn(f"6 FAIL steps with enemies left | t=1 step=1 reason={note}\n", output)
+
+    def test_deferred_pack_left_at_end_of_leg_fails(self):
+        note = "the end of leg 2: the deferred pack of step 1 at 1.0 -2.0 3.0 was never within reach: skipped, not cleared"
+        event = STEP.replace("arrived", quote("pack cleared; " + note + EXTRA))
+        output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 1, "FAIL")
+        self.assertIn(f"6 FAIL steps with enemies left | t=1 step=1 reason={note}\n", output)
+
+    def test_deferred_packs_in_done_note_fail(self):
+        for report in ("1 pack left alive", "2 packs left alive"):
+            with self.subTest(report=report):
+                note = report + " (deferred, not reachable from this floor): step 2 at 1.0 -2.0 3.0"
+                if report.startswith("2"):
+                    note += ", step 3 at 2.0 -3.0 4.0"
+                done = DONE + quote(" (" + note + EXTRA + ")")
+                output = self.assert_verdict(self.run_case(events=(START, STEP, DEATH, done)), 1, "FAIL")
+                self.assertIn(f"6 FAIL steps with enemies left | t=3 step=- reason={note}\n", output)
+
+    def test_out_of_reach_residue_lists_entries_as_look(self):
+        note = "2 left within 32.0 yd out of the party's reach (8892 0x000c: unreachable, 8896 0x000d: unreachable)"
+        event = STEP.replace("arrived", quote("pack cleared; " + note + EXTRA))
+        output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 0, "PASS")
+        self.assertIn(f"LOOK t=1 step=1 reason={note}\n", output)
+
+    def test_unmatched_spawn_and_left_patroller_are_grouped_as_look(self):
+        unmatched = "not-cleared: no member of the step matched a spawn of this map"
+        patroller = "pack not cleared: left patroller 8892 0x000c alive 24.0 yd from the pull after 60 s"
+        first = STEP.replace("arrived", quote(unmatched + EXTRA))
+        second = DEATH + quote(patroller + EXTRA)
+        output = self.assert_verdict(self.run_case(events=(START, first, second, DONE)), 0, "PASS")
+        self.assertIn(f"LOOK t=1 step=1 reason=2 notes: {unmatched}; {patroller}\n", output)
+
+    def test_one_unit_out_of_reach_after_three_pulls_is_look_but_two_fail(self):
+        for n, code, verdict in ((1, 0, "PASS"), (2, 1, "FAIL")):
+            with self.subTest(n=n):
+                note = f"pack skipped, not cleared: {n} units out of reach after 3 pulls that killed nothing"
+                event = STEP.replace("arrived", quote(note + EXTRA))
+                output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), code, verdict)
+                prefix = "LOOK" if n == 1 else "6 FAIL steps with enemies left |"
+                self.assertIn(f"{prefix} t=1 step=1 reason={note}\n", output)
+
+    def test_boss_10435_walking_away_is_look_and_later_boss_step_still_counts(self):
+        note = ("boss 10435 is alive at 1.0 -2.0 3.0, 32.0 yd from his spot (an instance search after 60 s), "
+                "42.0 yd from the lead bot (2.0 yd above it): skipped, not cleared "
+                "(he stays alive elsewhere after his wait)")
+        event = STEP.replace("arrived", quote(note + EXTRA))
+        rows = {**ROWS, (0, 0): {"kind": "boss", "entry": 10435}, (0, 2): {"kind": "boss", "entry": 10435}}
+        for state, code, verdict in (("dead", 0, "PASS"), ("alive", 1, "FAIL"), ("waived", 1, "FAIL")):
+            with self.subTest(state=state):
+                waivers = "boss 10435 (step 1, waived: still alive)"
+                if state == "waived":
+                    waivers += ", boss 10435 (step 3, waived: still alive)"
+                done = DONE + quote(" (boss skipped, not seen killed: " + waivers + ")")
+                status = STATUS.replace("123:dead", f"10435:{'dead' if state == 'waived' else state}")
+                output = self.assert_verdict(
+                    self.run_case(events=(START, event, DEATH, done), status=status, rows=rows), code, verdict)
+                self.assertIn(f"LOOK t=1 step=1 reason={note}\n", output)
+                self.assertIn("6 PASS steps with enemies left\n", output)
+                if code:
+                    self.assertIn(f"4 FAIL bosses | t=3 step=2 reason=boss 10435 {state}\n", output)
+
+    def test_enemy_failures_count_omitted_steps(self):
+        events = [run_verdict.Event(i + 1, i, "step", i, SKIPPED) for i in range(5)]
+        events.append(run_verdict.Event(6, 5, "step", 4, SKIPPED))
+        result = run_verdict.enemies_left(events, [])
+        self.assertEqual([p["step"] for p in result["places"]], [0, 1, 2])
+        self.assertIn("2 more failing steps", result["places"][-1]["reason"])
+
+    def test_plan_allowed_stand_pull_skip_is_look(self):
+        note = ("the tank has no ranged pull for a stand pull: skipped, not cleared "
+                "(the plan marks him out of reach)")
+        event = STEP.replace("arrived", quote(note + EXTRA))
+        output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 0, "PASS")
+        self.assertIn(f"LOOK t=1 step=1 reason={note}\n", output)
+
+    def test_shared_pack_left_alive_fails(self):
+        note = ("shared pack not cleared: stand pull: 8892 0x000c cannot be shot from the stand (out of shot); "
+                ".bot run resume waits another lap at the stand for it, or .bot run skip, 34.5 yd from the lead")
+        event = STEP.replace("arrived", quote(note + EXTRA))
+        output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 1, "FAIL")
+        self.assertIn(f"6 FAIL steps with enemies left | t=1 step=1 reason={note}\n", output)
+
+    def test_fight_record_left_alive_lists_entries_as_look(self):
+        note = ("its fight record left alive: 8892 0x000c last 14% (fled; let go after 12 s: the map does not find it), "
+                "8896 0x000d 42% (out of the party's reach at the water's surface (released))")
+        event = STEP.replace("arrived", quote("pack cleared; " + note + EXTRA))
+        output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 0, "PASS")
+        self.assertIn(f"LOOK t=1 step=1 reason={note}\n", output)
+
+    def test_unknown_step_reasons_get_look(self):
+        for note in ("the group was not cleared", "a guard was left alive", "the row was skipped"):
+            with self.subTest(note=note):
+                event = STEP.replace("arrived", quote(note))
+                output = self.assert_verdict(self.run_case(events=(START, event, DEATH + quote(note), DONE)),
+                                             0, "PASS")
+                looks = [line for line in output.splitlines() if line.startswith("LOOK ")]
+                self.assertEqual(looks, [f"LOOK t=1 step=1 reason=unknown text: {note}"])
+
+    def test_not_cleared_marker_is_not_a_second_pack_report_or_a_jump_transition(self):
+        skipped = DEATH.replace("kind=death", "kind=step").replace("step=1", "step=2")
+        skipped += quote("not-cleared: its shared spawn 8892 was alive when the row ended")
+        trace = [frames(lambda t: {"z": 7 if t >= 2000 else 0})]
+        rows = {**ROWS, (0, 1): {"kind": "ride"}}
+        output = self.assert_verdict(self.run_case(events=(START, STEP, skipped, DONE), trace=trace, rows=rows),
+                                     0, "PASS")
+        self.assertIn("explained by ride", output)
+        self.assertIn("6 PASS steps with enemies left\n", output)
+        self.assertNotIn("LOOK", output)
 
     def test_placed_start_and_until_stop_fail_rule_one(self):
         output = self.assert_verdict(self.run_case(events=(START.replace("step=0", "step=1"), STEP, DEATH, DONE)),
@@ -108,6 +267,10 @@ class RunVerdict(unittest.TestCase):
                 output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 3, "INCOMPLETE")
                 self.assertIn(f"3 NOT SEEN help and skips | t=2 step=1 reason=unknown event kind {kind}", output)
         event = DEATH.replace("kind=death", "kind=zero-match")
+        self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 0, "PASS")
+
+    def test_rest_walk_stop_refused_is_informational(self):
+        event = "event seq=3 t=2 kind=rest-walk-stop-refused step=1 leg=0 why=tries%3D5"
         self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 0, "PASS")
 
     def test_portal_bring_needs_a_crossing_on_its_step(self):
@@ -354,7 +517,7 @@ class RunVerdict(unittest.TestCase):
         report = json.loads(output)
         self.assertEqual(report["verdict"], "PASS")
         self.assertEqual(report["deaths"], 1)
-        self.assertEqual([rule["number"] for rule in report["rules"]], list(range(1, 6)))
+        self.assertEqual([rule["number"] for rule in report["rules"]], list(range(1, 7)))
 
 
 if __name__ == "__main__":

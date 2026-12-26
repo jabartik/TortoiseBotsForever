@@ -9994,10 +9994,11 @@ static void TestLootStepIsDoneWhenAnyPartyBotHasTheItem()
     Run r = Start(&plan);
     Facts f = Party(0);
     f.members = {Mem("Tanky", 0), Mem("Healy", 5)};
+    f.members.back().healer = true;
     f.partyHasItem = true;
     f.itemHolder = "Healy";
     CHECK(Tick(r, f).empty());
-    CHECK(r.step == 1 && r.note.find("Healy already carries item 7741") != std::string::npos);
+    CHECK(r.step == 1 && r.note.find("the healer already carries item 7741") != std::string::npos);
     // After a refusal (Healy took the item while the order was out).
     Run q = Start(&plan);
     Facts g = Party(0);
@@ -11124,6 +11125,28 @@ static void TestLootFfaOrderSequence()
     // The next running tick reads the method back and lets the flag go, with no second order.
     CHECK(Tick(r, f).compare(0, 11, "lootmethod ") != 0);
     CHECK(!r.lootFfaLive && r.lootRestoreTries == 0);
+}
+
+static void TestLootFfaUsesCurrentBagRead()
+{
+    struct Case { bool complete; bool loading; };
+    for (Case const& c : {Case{true, false}, Case{false, false}, Case{false, true}})
+    {
+        DungeonPlan plan = FfaPlan();
+        Run r = Start(&plan);
+        Facts f = FfaParty();
+        f.taskBagsRow = 0;
+        OrderRefused(r, Tick(r, f), kFfaRights);
+        CHECK(Tick(r, f) == "lootmethod ffa");
+        f.lootMethod = RemoteCommander::kLootFfa;
+        f.taskBagsComplete = c.complete;
+        f.taskBagsLoading = c.loading;
+        if (!c.complete)
+            f.taskBagsUnresolved = {399};
+        CHECK(Has(Tick(r, f), "loot ") && r.lootFfa == LootFfa::Looting && r.step == 0);
+        f.taskReply = 1;
+        CHECK(Tick(r, f) == "lootmethod group" && r.lootFfa == LootFfa::Restoring);
+    }
 }
 
 // An ERR answer restores too, then the old path goes on (the next bot), without a second ffa.
@@ -15788,7 +15811,7 @@ static void TestTorchChainRecheckOnFailure()
     auto incomplete = [&](Facts f)
     {
         f.taskBagsComplete = false;
-        f.taskBagsUnresolved = {0xBEEF};
+        f.taskBagsRow = static_cast<std::size_t>(-1);
         return f;
     };
 
@@ -15800,7 +15823,7 @@ static void TestTorchChainRecheckOnFailure()
         CHECK(r.note.find("retrying once") != std::string::npos);
         CHECK(Tick(r, rogueHolds(base())).empty());
         CHECK(r.state == State::Running && r.step == 1);
-        CHECK(r.note.find("Rogue") != std::string::npos);
+        CHECK(r.note.find("a damage dealer already carries item 11885") != std::string::npos);
     }
     // Dispatch: the clean empty read after the retry sends the order as before; a persistently incomplete read pauses unreadable.
     {
@@ -15812,7 +15835,6 @@ static void TestTorchChainRecheckOnFailure()
         CHECK(Tick(q, incomplete(base())).empty());
         CHECK(q.state == State::Paused && q.step == 0 && !q.orderSent);
         CHECK(q.note.find("unreadable") != std::string::npos);
-        CHECK(q.note.find("0x000000000000beef") != std::string::npos);
         Run w = Start(&plan, 0);
         Facts wrong = base();
         wrong.taskBagsRow = 2; // another row's negative
@@ -52541,6 +52563,37 @@ static void TestDeferredBrazierOpenReturnAndSeparateTorch()
     }
 }
 
+static void TestLootReturnsToDeferredOpenWithCurrentBagRead()
+{
+    CHECK(!Tuning().deferredOpenAnyStep);
+    PlanStep const open = RequiredOpenStep(174744, 20.0f, 0.0f, 0.0f);
+    PlanStep const loot = RequiredLootStep(40.0f, 0.0f, 0.0f);
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 20.0f), open, loot, Step(PlanStepKind::Move, 60.0f)};
+    struct Case { bool complete; bool loading; };
+    for (Case const& c : {Case{true, false}, Case{false, false}, Case{false, true}})
+    {
+        Run r = Start(&plan, 2);
+        r.deferredOpen.active = true;
+        r.deferredOpen.standStep = 0;
+        r.deferredOpen.openStep = 1;
+        r.deferredOpen.openEntry = open.entry;
+        r.deferredOpen.item = loot.item;
+        Facts f = Party(loot.x);
+        f.taskBagsRow = r.step;
+        f.taskBagsComplete = c.complete;
+        f.taskBagsLoading = c.loading;
+        if (!c.complete)
+            f.taskBagsUnresolved = {399};
+        f.carrierHasItem = f.partyHasItem = true;
+        f.itemHolder = f.carrier;
+        std::string order;
+        TaskStep(r, f, loot, order);
+        CHECK(order.empty() && r.state == State::Running && r.step == 0);
+        CHECK(r.deferredOpen.returning && r.deferredOpen.resumeStep == 3);
+    }
+}
+
 // #1265: an expired torch (historical heldItems only, no current holder) at brazier 174745 can still use the existing
 // deferred-open return: the open defers, drops the stale hold, the later keeper loot secures a fresh torch, the run
 // returns to the stand and clicks the brazier, then resumes after the refill loot row.
@@ -58643,12 +58696,113 @@ static void TestZeroPullClearNamesNearestLeft()
         CHECK(r.note == "pack cleared; nearest of its units left: 14750 0x000000000000c025 64.0 yd from the centre, "
                         "64.0 yd in 3D, 0.4 yd below (outside the 30.5 yd band)");
     }
-    // A step that pulled something is no diagnostic: no suffix.
+    // A step that pulled something omits the nearest-unit note.
     {
         Run r = Start(&plan);
         r.pulls = 1;
         CHECK(Tick(r, f).empty());
         CHECK(r.step == 1 && r.note == "pack cleared");
+    }
+
+    DungeonPlan listed;
+    PlanStep later = PullStep(150.0f, {9259});
+    later.radius = 1.0f;
+    listed.steps = {PullStep(10.0f, {9259}), later};
+    PackSpawnFact const dead = Spawn(1, 9259, false);
+    PackSpawnFact far = Spawn(2, 9259);
+    far.spawnId = 20043762;
+    far.posRead = true;
+    far.x = 122.0f;
+    far.z = 90.0f;
+    PackSpawnFact unread = Spawn(3, 9259, false);
+    unread.unread = true;
+    PackSpawnFact pooled = Spawn(4, 9259, false);
+    pooled.poolInactive = true;
+    PackSpawnFact unknown = Spawn(5, 9259);
+    PackSpawnFact laterSpawn = Spawn(6, 9259);
+    laterSpawn.homeRead = true;
+    laterSpawn.homeX = 150.0f;
+    auto at = [](std::uint32_t id, float x)
+    {
+        PackSpawnFact p = Spawn(id, 9259);
+        p.posRead = true;
+        p.x = x;
+        return p;
+    };
+    struct Case
+    {
+        std::vector<PackSpawnFact> spawns;
+        const char* note;
+        bool namedInFight = false;
+    };
+    for (const Case& c : {
+             Case{{dead, Spawn(7, 9259, true, "patrol")}, "pack cleared"},
+             Case{{dead, far}, "pack cleared; of its 2 listed: 1 dead, 1 alive (9259 spawn 20043762 112.0 yd from the row), "
+                 "0 not read, 0 not in the pool"},
+             Case{{unread}, "pack cleared; of its 1 listed: 0 dead, 0 alive, 1 not read, 0 not in the pool"},
+             Case{{pooled}, "pack cleared; of its 1 listed: 0 dead, 0 alive, 0 not read, 1 not in the pool"},
+             Case{{unknown}, "pack cleared; of its 1 listed: 0 dead, 1 alive (9259 spawn 5 place unknown), "
+                 "0 not read, 0 not in the pool"},
+             Case{{far, at(14, 50), unknown, at(13, 40), at(12, 30)},
+                 "pack cleared; of its 5 listed: 0 dead, 5 alive (9259 spawn 12 20.0 yd from the row, "
+                 "9259 spawn 13 30.0 yd from the row, 9259 spawn 14 40.0 yd from the row, +2), "
+                 "0 not read, 0 not in the pool"},
+             Case{{dead, laterSpawn}, "pack cleared"},
+             Case{{dead, far, unread}, "pack cleared; its fight record left alive: 9259 0x0000000000000002 "
+                 "25% (not hostile); of its 2 others listed: 1 dead, 0 alive, 1 not read, 0 not in the pool", true},
+         })
+    {
+        Run r = Start(&listed);
+        r.pulls = 1;
+        Facts read = Party(10);
+        read.stepPackSpawns = c.spawns;
+        if (c.namedInFight)
+        {
+            OwnUnitFact unit;
+            unit.guid = far.guid;
+            unit.entry = far.entry;
+            unit.state = OwnUnitState::Alive;
+            unit.health = 25;
+            read.stepFightUnits = {unit};
+        }
+        CompletePullRowClear(r, read, listed.steps.front());
+        CHECK(r.step == 1 && r.note == c.note);
+    }
+    {
+        Run r = Start(&listed);
+        r.pulls = 1;
+        r.passed.insert(far.guid);
+        Facts read = Party(10);
+        read.stepPackSpawns = {far};
+        CompletePullRowClear(r, read, listed.steps.front());
+        CHECK(r.step == 1 && r.note == "pack skipped, not cleared: 9259 left alive");
+    }
+}
+
+static void TestPlayerPackPauseNote()
+{
+    struct Case { const char* event; const char* chat; };
+    const Case cases[] = {
+        {"pack cleared; the row's own pack is dead (formation 0x0000000000000010); "
+         "nearest of its units left: 9259 0x0000000000000020 64.0 yd from the centre",
+         "pack cleared; the row's own pack is dead; nearest of its units left: 9259 64.0 yd from the centre"},
+        {"pack skipped, not cleared: 2 units out of reach; open units: 9259 0x0000000000000020 at -10.0 20.0 30.0, "
+         "64.0 yd from the lead bot; 9260 spawn 132 did not hold: dead",
+         "pack skipped, not cleared: 2 units out of reach; open units: 9259, 64.0 yd from the lead bot; "
+         "9260 did not hold: dead"},
+        {"pack cleared; engaged but judged not the row's: 0x0000000000000020, 0x0000000000000030", "pack cleared"},
+        {"pack at -10.0 20.0 30.0 skipped, not cleared: the stand 1.0 2.0 3.0 did not bring it within 60.0 yd",
+         "pack skipped, not cleared: the stand did not bring it within 60.0 yd"},
+        {"waiting for a door", "waiting for a door"},
+    };
+    DungeonPlan plan;
+    plan.steps = {PullStep(10.0f, {9259}), Step(PlanStepKind::Rest)};
+    for (Case const& c : cases)
+    {
+        Run r = Start(&plan);
+        NextStep(r, c.event);
+        CHECK(PlayerPackPauseNote(r.note) == c.chat);
+        CHECK(r.stepEndNote == c.event);
     }
 }
 
@@ -64556,7 +64710,7 @@ static void TestPatrollerShotGateKeepsStandPositioningDuringPatrolWait()
 static void TestFarPatrollerTimeout()
 {
     PatrollerShotGateGuard guard;
-    enum class Hold { None, Boss, BossAdd, Loot, Door, SecondPatrol, UnreadSpawn };
+    enum class Hold { None, Boss, BossAdd, LinkedDeath, Loot, Door, SecondPatrol, UnreadSpawn };
     struct Case
     {
         bool enabled;
@@ -64570,6 +64724,7 @@ static void TestFarPatrollerTimeout()
         {true, 40.0f, Hold::None, false},
         {true, 77.8f, Hold::Boss, false},
         {true, 77.8f, Hold::BossAdd, false},
+        {true, 77.8f, Hold::LinkedDeath, false},
         {true, 77.8f, Hold::Loot, false},
         {true, 77.8f, Hold::Door, false},
         {true, 77.8f, Hold::SecondPatrol, false},
@@ -64583,6 +64738,7 @@ static void TestFarPatrollerTimeout()
         tuning.packMopUp = false;
         SetTuning(tuning);
         DungeonPlan plan;
+        plan.map = 309;
         plan.steps = {PullStep(0, {1, 2}), Step(PlanStepKind::Rest)};
         plan.steps[0].radius = 20.0f;
         plan.steps[0].patrolWaitS = 60;
@@ -64612,6 +64768,25 @@ static void TestFarPatrollerTimeout()
         walker.spawnOwned = true;
         walker.coreBoss = c.hold == Hold::Boss;
         f.patrollers = {walker};
+        ai::BossTacticTable tactics;
+        if (c.hold == Hold::LinkedDeath)
+        {
+            ai::BossTacticRow row;
+            row.map = plan.map;
+            row.bossEntry = 3;
+            row.kind = ai::BossTacticKind::LinkedDeath;
+            row.targetEntry = walker.entry;
+            row.priority = 1;
+            row.param = 2.0f;
+            CHECK(tactics.Add(row));
+            row.targetEntry = 4;
+            CHECK(tactics.Add(row));
+            tactics.Seal();
+            r.liveTactics = &tactics;
+            f.linkedDeath = true;
+            f.engagedUnits = {Unit(30, 3, 10), Unit(40, 4, 12)};
+            CHECK(LinkedDeathMemberEntry(r, f, walker.entry));
+        }
         PackSpawnFact companion;
         companion.entry = 2;
         companion.spawnId = 12;
@@ -67523,6 +67698,10 @@ static void TestNoWalkRowPausesWhereAPlainRowSkips()
         Run r = Start(&plan, 1);
         Facts f = PatrolPullFacts(22.0f);
         f.standPatrols.clear();
+        UnitFact& target = f.units.front();
+        target.x = -12259.0f;
+        target.y = -1487.0f;
+        target.homeYd = 5.0f;
         int pulls = 0;
         for (int i = 0; i < 3000 && r.state == State::Running && r.step == 1; ++i)
         {
@@ -67536,13 +67715,16 @@ static void TestNoWalkRowPausesWhereAPlainRowSkips()
             }
         }
         CHECK(pulls >= 1);
+        CHECK(Has(r.note, "after 3 pulls that killed nothing"));
+        CHECK(Has(r.note, "14750 0x0000000000000009 at -12259.0 -1487.0 130.9, "
+            "22.0 yd from the lead bot, 5.0 yd from its spawn point"));
         if (k)
         {
             CHECK(r.state == State::Paused && r.step == 1 && r.notCleared.count(1) == 0);
             CHECK(r.note.find("stand pull: ") == 0 && r.note.find(".bot run resume, or .bot run skip") != std::string::npos);
         }
         else
-            CHECK(r.step == 2 && r.notCleared.count(1) == 1 && r.note.find("skipped, not cleared") != std::string::npos);
+            CHECK(r.step == 2 && r.notCleared.count(1) == 1 && r.note.find("pack skipped, not cleared:") == 0);
     }
     // 3. Never deferred as unreachable from this floor: the old pause.
     {
@@ -103192,19 +103374,25 @@ static void TestBossStepDoesNotSkipOnFruitlessPullsOrOutOfReach()
         plan.steps = {boss, Step(PlanStepKind::Move, 30)};
         Run r = Start(&plan);
         Facts f = Party(0);
-        f.units = {Unit(1, 63131, 10), Unit(2, 63138, 12)};
-        for (int i = 0; i < 3000 && r.state == State::Running && r.step == 0; ++i)
-        {
-            f.anyInCombat = false;
-            if (Tick(r, f).compare(0, 9, "pullback ") == 0)
-            {
-                f.anyInCombat = true;
-                for (int k = 0; k < 5; ++k)
-                    Tick(r, f);
-            }
-        }
+        f.units = {Unit(1, 63131, 10), Unit(2, 63138, 12), Unit(3, 63138, 13), Unit(4, 63138, 14), Unit(5, 63138, 15)};
+        f.units.front().x = 10.0f;
+        f.units.front().y = 4.0f;
+        f.units.front().z = 2.0f;
+        f.units.front().hasSpawn = true;
+        f.units.front().spawnX = 14.0f;
+        f.units.front().spawnY = 4.0f;
+        f.units.front().spawnZ = 2.0f;
+        r.passed.insert(2);
+        r.pulls = kFruitlessPulls;
+        r.fruitlessPulls = kFruitlessPulls - 1;
+        r.openAtLastPull = 4;
+        Tick(r, f);
         CHECK(r.state == State::Paused && r.step == 0);
-        CHECK(r.note.find("out of reach") != std::string::npos);
+        CHECK(Has(r.note, "boss 63131 out of reach after 3 pulls that killed nothing"));
+        CHECK(Has(r.note, "63131 0x0000000000000001 at 10.0 4.0 2.0, "
+            "10.0 yd from the lead bot, 4.0 yd from its spawn point"));
+        CHECK(!Has(r.note, "63138 0x0000000000000002") && Has(r.note, "63138 0x0000000000000003") &&
+            Has(r.note, "63138 0x0000000000000004") && !Has(r.note, "63138 0x0000000000000005"));
     }
 
     // A boss step without kPlanFlagSkipUnreachable pauses on OutOfReach (e.g. invalid-target).
@@ -107671,10 +107859,350 @@ static void TestLootRowDecisionThroughTheRun()
     }
 }
 
-// Loot-ahead: a unit that dies in a fight and whose entry is the entry of a later loot row of the same leg (with
-// an item no party bag holds) is remembered at the fight's end and looted before the rest and the next row's
-// pull. One try per fight end, within 40 yd of the lead, out of combat; a refusal or a gone body forgets the mark
-// and the run goes on.
+static void TestCreatureLootRefusedWithPartyKey()
+{
+    PlanStep loot = Step(PlanStepKind::Loot, 100);
+    loot.entry = 11622;
+    loot.item = 13873;
+    PlanStep door = Step(PlanStepKind::Open, 100);
+    door.entry = 175167;
+    door.item = loot.item;
+    DungeonPlan plan;
+    plan.steps = {loot, door};
+    struct Case
+    {
+        bool remembered;
+        bool heldBeforeOrder;
+        bool heldAfterRefusal;
+        bool dead;
+        bool countOnly;
+        bool loading = false;
+        bool offline = false;
+    };
+    Case const cases[] = {
+        {true, true, false, false, false},
+        {true, false, true, false, false},
+        {true, false, false, false, false},
+        {false, false, false, false, false},
+        {false, true, false, false, true},
+        {true, false, true, true, false},
+        {true, true, false, false, false, true},
+        {true, false, true, true, false, true},
+        {true, true, false, false, false, false, true},
+        {true, false, false, false, false, false, true},
+    };
+    for (Case const& c : cases)
+    {
+        Run r = Start(&plan);
+        if (c.remembered)
+            r.corpses[loot.entry] = {116, 100, 0, 0};
+        Facts f = Party(100);
+        f.taskBagsRow = 0;
+        f.taskBagsLoading = c.loading;
+        f.taskBagsComplete = !(c.loading || c.offline);
+        if (!f.taskBagsComplete)
+            f.taskBagsUnresolved = {399};
+        f.members = {Mem(f.carrier, 0)};
+        if (c.dead)
+        {
+            TortoiseBots::RezHold::Member healer;
+            healer.name = "healer";
+            healer.healer = true;
+            healer.dead = true;
+            f.rezMembers = {healer};
+        }
+        else
+        {
+            f.members.push_back(Mem("healer", 4));
+            f.members.back().healer = true;
+        }
+        auto held = [&]
+        {
+            ItemHolderFact h;
+            h.name = "healer";
+            h.itemGuid = c.countOnly ? 0 : 138;
+            h.eligible = !c.dead;
+            h.holdsAll = true;
+            if (c.dead)
+                h.away = "dead";
+            f.taskItemHolders = {h};
+            f.partyHasItem = true;
+            f.itemHolder = h.name;
+        };
+        int pauses = 0;
+        auto tick = [&]
+        {
+            std::string order;
+            TaskStep(r, f, plan.steps[r.step], order);
+            pauses += r.state == State::Paused;
+            return order;
+        };
+        if (c.heldBeforeOrder)
+        {
+            held();
+            CHECK(tick().empty());
+        }
+        else
+        {
+            if (c.loading)
+                f.taskBagsLoading = false; // it starts loading while the first order is out
+            CHECK(tick().find("loot ") == 0 && r.lootOrderCorpseGuid == 0);
+            f.taskBagsLoading = c.loading;
+            f.taskReply = 2;
+            f.taskText = kLootItemAbsentText;
+            f.taskLootCorpse = true;
+            if (c.heldAfterRefusal)
+                held();
+            CHECK(tick().empty() && pauses == 0);
+        }
+        if (c.heldBeforeOrder || c.heldAfterRefusal)
+        {
+            CHECK(r.step == 1 && pauses == 0 && r.note.find("the healer") != std::string::npos);
+            if (!c.dead)
+            {
+                f.taskReply = 0;
+                f.taskBagsRow = 1;
+                f.taskBagsComplete = true;
+                CHECK(tick() == "open " + EntryArg(door.entry, door.x, door.y, door.z) + " healer");
+            }
+        }
+        else
+        {
+            f.taskReply = 0;
+            f.corpseChecked = c.remembered;
+            CHECK(tick().find(" healer 13873") != std::string::npos && pauses == 0);
+            f.taskReply = 2;
+            f.carrier = "healer";
+            CHECK(tick().empty() && pauses == 0);
+            f.taskReply = 0;
+            CHECK(tick().empty() && pauses == 1 && r.step == 0);
+            CHECK(Resume(r));
+            held();
+            CHECK(tick().empty() && r.step == 1 && pauses == 1);
+        }
+    }
+    for (bool loading : {false, true})
+    {
+        Run r = Start(&plan);
+        r.corpses[loot.entry] = {116, 100, 0, 0};
+        Facts f = Party(100);
+        f.taskBagsRow = 0;
+        f.taskBagsComplete = false;
+        f.taskBagsUnresolved = {399};
+        f.taskBagsLoading = loading;
+        std::string order;
+        TaskStep(r, f, loot, order);
+        if (loading)
+        {
+            CHECK(order.empty() && r.state == State::Running);
+            r.runMs = 9999;
+            TaskStep(r, f, loot, order);
+            CHECK(order.empty() && r.state == State::Running);
+            r.runMs = 10000;
+            TaskStep(r, f, loot, order);
+        }
+        CHECK(order.find("loot ") == 0 && r.state == State::Running);
+    }
+}
+
+static void TestRememberedLootAsksParty()
+{
+    PlanStep loot = Step(PlanStepKind::Loot, 100);
+    loot.entry = 11622;
+    loot.item = 13873;
+    DungeonPlan plan;
+    plan.steps = {loot, Step(PlanStepKind::Move, 100)};
+    for (bool immediate : {false, true})
+        for (bool playerTurn : {false, true})
+        {
+            Run r = Start(&plan);
+            r.corpses[loot.entry] = {116, 104, 0, 0};
+            Facts f = Party(100);
+            f.carrier = "carrier";
+            f.members = {Mem("carrier", 0), Mem("second", 2), Mem("third", 4)};
+            f.taskBagsRow = 0;
+            f.taskBagsComplete = true;
+            auto tick = [&]
+            {
+                std::string order;
+                TaskStep(r, f, loot, order);
+                return order;
+            };
+            auto refuse = [&](const std::string& order)
+            {
+                if (immediate)
+                    OrderRefused(r, order, kLootItemAbsentText, &f);
+                else
+                {
+                    f.taskReply = 2;
+                    f.taskText = kLootItemAbsentText;
+                    CHECK(tick().empty());
+                    f.taskReply = 0;
+                }
+                CHECK(r.state == State::Running && r.step == 0);
+            };
+            std::string const stem = "loot " + GuidArg(116) + " ";
+            std::string order = tick();
+            CHECK(order == stem + "carrier 13873" && r.lootOrderCorpseGuid == 0);
+            refuse(order);
+            f.corpseChecked = true;
+            f.corpseHasItem = true;
+            f.lootTurn = playerTurn ? "player" : "third";
+            if (playerTurn)
+            {
+                PlayerFact player;
+                player.name = f.lootTurn;
+                f.players = {player};
+                f.lootTurnPlayer = player.name;
+            }
+            std::string const next = playerTurn ? "second" : "third";
+            std::string const last = playerTurn ? "third" : "second";
+            order = tick();
+            CHECK(order == stem + next + " 13873" && r.lootOrderCorpseGuid == 0);
+            f.carrier = next;
+            refuse(order);
+
+            Run held = r;
+            Facts taken = f;
+            taken.partyHasItem = true;
+            taken.itemHolder = last;
+            taken.corpseHasItem = false;
+            std::string afterPickup;
+            TaskStep(held, taken, loot, afterPickup);
+            CHECK(afterPickup.empty() && held.step == 1 && held.state == State::Running);
+
+            order = tick();
+            CHECK(order == stem + last + " 13873");
+            f.carrier = last;
+            refuse(order);
+            CHECK(tick().empty() && r.state == State::Paused && r.step == 0);
+            CHECK(r.note.find("tried carrier " + next + " " + last) != std::string::npos);
+            if (playerTurn)
+                CHECK(r.note.find("it is player's turn") != std::string::npos);
+        }
+}
+
+static void TestRememberedLootKeepsGoneAndEmptyOutcomes()
+{
+    PlanStep loot = Step(PlanStepKind::Loot, 100);
+    loot.entry = 11622;
+    loot.item = 13873;
+    DungeonPlan plan;
+    plan.steps = {loot, Step(PlanStepKind::Move, 100)};
+    for (bool immediate : {false, true})
+        for (bool gone : {false, true})
+        {
+            Run r = Start(&plan);
+            r.corpses[loot.entry] = {116, 104, 0, 0};
+            r.lootCorpseSeen.insert(loot.entry);
+            Facts f = Party(100);
+            f.members = {Mem(f.carrier, 0), Mem("second", 2)};
+            f.taskBagsRow = 0;
+            f.taskBagsComplete = true;
+            std::string order;
+            TaskStep(r, f, loot, order);
+            CHECK(order == "loot " + GuidArg(116) + " " + f.carrier + " 13873" && !r.lootOrderCorpseGuid);
+            f.taskLootCorpse = true;
+            f.taskReply = 2;
+            f.taskText = kLootItemAbsentText;
+            order.clear();
+            TaskStep(r, f, loot, order);
+            CHECK(order.empty() && r.state == State::Running);
+            f.taskReply = 0;
+            f.corpseChecked = true;
+            f.corpseHasItem = true;
+            TaskStep(r, f, loot, order);
+            CHECK(order == "loot " + GuidArg(116) + " second 13873" && !r.lootOrderCorpseGuid);
+            f.carrier = "second";
+            f.corpseHasItem = false;
+            std::string const answer = gone ? "invalid-target: The object is gone." : "Nothing is left to loot.";
+            if (immediate)
+                OrderRefused(r, order, answer, &f);
+            else
+            {
+                f.taskReply = 2;
+                f.taskText = answer;
+                order.clear();
+                TaskStep(r, f, loot, order);
+                CHECK(order.empty());
+                f.taskReply = 0;
+            }
+            order.clear();
+            f.corpseChecked = !gone;
+            if (r.state == State::Running)
+                TaskStep(r, f, loot, order);
+            CHECK(order.empty() && r.step == 0 && r.state == State::Paused && r.lootRejected.empty());
+            CHECK(r.note.find(gone ? "its corpse decayed" : "Nothing is left to loot") != std::string::npos);
+            CHECK(r.corpses.count(loot.entry) == (gone ? 0u : 1u));
+        }
+}
+
+static void TestLootAheadRetriesOnceAfterCombat()
+{
+    PlanStep loot = Step(PlanStepKind::Loot, 100);
+    loot.entry = 11622;
+    loot.item = 13873;
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 100), loot};
+    struct Case
+    {
+        bool immediate;
+        int remain;
+    };
+    Case const cases[] = {{false, 270}, {true, 270}, {false, 20}, {true, 10}, {false, 10}, {false, -1}};
+    for (Case const c : cases)
+    {
+        Run r = Start(&plan);
+        Facts f = Party(100);
+        f.members = {Mem(f.carrier, 0)};
+        f.lootAheadCarrier = f.carrier;
+        f.lootAheadRead = true;
+        f.lootAheadBodyState = LootAheadBodyState::Present;
+        f.lootAheadBodyRemainSec = 270;
+        f.rescueRead = true;
+        f.rescueReadX = 100;
+        OwnUnitFact body;
+        body.guid = 116;
+        body.entry = loot.entry;
+        body.state = OwnUnitState::Dead;
+        body.x = 100;
+        body.corpseRemainSec = 270;
+        CHECK(NoteLootAheadDeath(r, f, body));
+        std::string order;
+        CHECK(LootAheadTick(r, f, order) && !order.empty());
+        std::string const first = order;
+        std::string const refusal = "in-combat: The bot is in combat and stopped.";
+        auto refuse = [&]
+        {
+            if (c.immediate)
+                OrderRefused(r, first, refusal, &f);
+            else
+            {
+                f.lootAheadReply = 2;
+                f.lootAheadText = refusal;
+                LootAheadTick(r, f, order);
+                f.lootAheadReply = 0;
+            }
+        };
+        order.clear();
+        refuse();
+        f.anyInCombat = true;
+        CHECK(!LootAheadTick(r, f, order) && order.empty() && r.step == 0);
+        f.anyInCombat = false;
+        f.lootAheadBodyRemainSec = c.remain;
+        if (c.remain < 20)
+        {
+            CHECK(!LootAheadTick(r, f, order) && order.empty() && !r.lootAhead.active && r.step == 0);
+            continue;
+        }
+        CHECK(LootAheadTick(r, f, order) && order == first && r.step == 0);
+        order.clear();
+        refuse();
+        CHECK(!LootAheadTick(r, f, order) && order.empty() && !r.lootAhead.active);
+    }
+}
+
+// Loot-ahead remembers a later loot row's corpse and tries it before the next pull.
 static void TestLootAheadAndDecayedPause()
 {
     PlanStep pull = PullStep(100.0f, {9956});
@@ -122709,6 +123237,23 @@ static void TestLedgeHoldOffWithoutLine()
     CHECK(!ai::LedgeHoldFromText("0 0 0.1 0", hold) && !hold.on && !ai::LedgeHoldBeyond(hold, -5.0f, 5.0f));
 }
 
+static void TestLedgeHoldNearSideMelee()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("190 115 215 115", line));
+    for (auto const& enemy : {ai::LedgeHoldXY{200.8f, 116.1f}, {200.8f, 115.1f}})
+    {
+        CHECK(ai::LedgeHoldBeyond(line, enemy.x, enemy.y));
+        CHECK(ai::LedgeHoldMeleeTargetAllowed(line, enemy.x, enemy.y));
+        auto const end = ai::LedgeHoldNearPoint(line, enemy, ai::kLedgeHoldMeleeMarginYd);
+        CHECK(ai::LedgeHoldMeleeEndAllowed(line, end.x, end.y));
+        CHECK(!ai::LedgeHoldRouteCrosses(line, {{200.2f, 125.0f}, end}));
+    }
+    CHECK(ai::LedgeHoldMeleeEndAllowed(line, 200.8f, 115.5f));
+    CHECK(!ai::LedgeHoldMeleeEndAllowed(line, 200.8f, 115.49f));
+    CHECK(!ai::LedgeHoldMeleeTargetAllowed(line, 200.8f, 114.0f));
+}
+
 static void TestLedgeHoldArmedRules()
 {
     CHECK(ai::LedgeHoldArmed(true, false, true, true, false));
@@ -128679,18 +129224,24 @@ static void TestRestWalkLongStalePointsRestInPlace()
 
 static void TestRestWalkLongPointStopsWhenTheRouteIsRefused()
 {
+    enum class Stop { Accepted, RefusedTwice, Pushed, Limit, Fight };
     struct Case
     {
         bool enabled;
         bool pathOk;
         std::uint32_t pack;
         const char* reason;
+        Stop stop = Stop::Accepted;
     };
     const Case cases[] = {
         {true, true, 1234, "a sleeping pack 1234"},
         {false, true, 1234, "a sleeping pack 1234"},
         {true, false, 0, "no path reaches the rest point"},
         {true, true, 0, "the way could not be read clear of packs"},
+        {true, false, 0, "no path reaches the rest point", Stop::RefusedTwice},
+        {true, false, 0, "no path reaches the rest point", Stop::Pushed},
+        {true, false, 0, "no path reaches the rest point", Stop::Limit},
+        {true, false, 0, "no path reaches the rest point", Stop::Fight},
     };
     for (const Case& test : cases)
     {
@@ -128720,20 +129271,79 @@ static void TestRestWalkLongPointStopsWhenTheRouteIsRefused()
         f.members.front().staying = true;
         f.members.front().stayKnown = true;
         f.members.front().stayX = 60.0f;
-        CHECK(Tick(r, f) == "stay " + f.carrier && !r.restWalkOn && r.restWalkRefused && !r.stepRested);
-        CHECK(Tick(r, f).empty() && !r.stepRested);
-        f.leadMoving = false;
-        CHECK(Tick(r, f).empty() && !r.stepRested);
-        f.members.front().stayX = f.leadX;
-        f.leadMoving = true;
-        CHECK(Tick(r, f).empty() && !r.stepRested);
-        f.leadMoving = false;
-        CHECK(Tick(r, f) == "rest" && r.phase == Phase::Rest && r.stepRested);
+        std::string const stay = "stay " + f.carrier;
+        CHECK(Tick(r, f) == stay && !r.restWalkOn && r.restWalkRefused && !r.stepRested);
+        auto checkNextOrder = [&](const std::string& expected)
+        {
+            CHECK(Tick(r, f).empty() && !r.stepRested);
+            CHECK(Tick(r, f).empty() && !r.stepRested);
+            CHECK(Tick(r, f) == expected);
+        };
+        if (test.stop == Stop::RefusedTwice)
+            for (int i = 0; i < 2; ++i)
+            {
+                OrderRefused(r, stay, "refused", &f);
+                checkNextOrder(stay);
+            }
+        if (test.stop == Stop::Pushed)
+        {
+            f.members.front().stayX = f.leadX;
+            f.leadX += 4.0f;
+            f.leadMoving = false;
+            checkNextOrder(stay);
+        }
+        if (test.stop == Stop::Limit || test.stop == Stop::Fight)
+            for (int i = 1; i < 5; ++i)
+            {
+                if (test.stop == Stop::Limit)
+                    OrderRefused(r, stay, "refused", &f);
+                checkNextOrder(stay);
+            }
+        if (test.stop == Stop::Fight)
+        {
+            Facts fight = f;
+            fight.anyInCombat = fight.leadInCombat = fight.engagedRead = true;
+            fight.engagedUnits = {Unit(71, 1234, 4.0f)};
+            Tick(r, fight);
+            CHECK(r.fighting && !r.stepRested);
+            CHECK(Tick(r, f) == stay && !r.stepRested);
+            for (int i = 1; i < 5; ++i)
+                checkNextOrder(stay);
+        }
+        if (test.stop == Stop::Accepted)
+        {
+            CHECK(Tick(r, f).empty() && !r.stepRested);
+            f.leadMoving = false;
+            CHECK(Tick(r, f).empty() && !r.stepRested);
+        }
+        if (test.stop == Stop::Limit)
+            OrderRefused(r, stay, "refused", &f);
+        CHECK(CountEvents(r, "rest-walk-stop-refused") == 0);
+        bool const stopLimit = test.stop == Stop::Limit || test.stop == Stop::Fight;
+        if (stopLimit)
+            checkNextOrder("rest");
+        else
+        {
+            f.members.front().stayX = f.leadX;
+            f.leadMoving = false;
+            CHECK(Tick(r, f) == "rest");
+        }
+        CHECK(r.phase == Phase::Rest && r.state == State::Running && r.stepRested);
         CHECK(CountEvents(r, "rest-walk-skipped") == 1);
         CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(), [&](const Run::EventNote& e)
         {
             return e.name == "rest-walk-skipped" && e.why.find(test.reason) != std::string::npos;
         }));
+        CHECK(CountEvents(r, "rest-walk-stop-refused") == (stopLimit ? 1 : 0));
+        if (stopLimit)
+        {
+            CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(), [](const Run::EventNote& e)
+            {
+                return e.name == "rest-walk-stop-refused" && e.why == "tries=5";
+            }));
+            Tick(r, f);
+            CHECK(CountEvents(r, "rest-walk-stop-refused") == 1);
+        }
     }
 }
 
@@ -129313,6 +129923,7 @@ int main()
     TestRequiredLootSourceFoughtEvaderHolds();
     TestRequiredLootSourceDeathClears();
     TestDeferredBrazierOpenReturnAndSeparateTorch();
+    TestLootReturnsToDeferredOpenWithCurrentBagRead();
     TestExpiredTorchOpenDefersToLaterLoot();
     TestCutReadSurvivorIsRecordedAndPulledAgain();
     TestStepFightRecordKeepsLaterRowsAndTrapsOut();
@@ -129421,6 +130032,7 @@ int main()
     TestStepFoughtHandlesAreKeptForTheStep();
     TestSettleNoteNamesTheUnpullableResidue();
     TestZeroPullClearNamesNearestLeft();
+    TestPlayerPackPauseNote();
     TestNoPatrollerWaitWithoutALivingHostilePatroller();
     TestBigPackStandWalkWaitsForTheParty();
     TestBigPackGateHoldsOnAJoinerRestTick();
@@ -129768,6 +130380,7 @@ int main()
     TestLootAlreadyOpenOnTheFirstAnswerIsDone();
     TestGoneChestForeverCoreRefusalIsDone();
     TestLootFfaOrderSequence();
+    TestLootFfaUsesCurrentBagRead();
     TestLootFfaRestoresOnAnErrAnswerAndNeverTwice();
     TestLootFfaStaysLiveThroughAPause();
     TestLootRestoreKeepsMethodAndThreshold();
@@ -131562,6 +132175,10 @@ int main()
     TestLootTargetDecisionNamedRows();
     TestLootCandidatesOfTheFacts();
     TestLootRowDecisionThroughTheRun();
+    TestCreatureLootRefusedWithPartyKey();
+    TestRememberedLootAsksParty();
+    TestRememberedLootKeepsGoneAndEmptyOutcomes();
+    TestLootAheadRetriesOnceAfterCombat();
     TestLootAheadAndDecayedPause();
     TestLootAheadOnDeath();
     TestLootAheadOnDeathReviewRound1();
@@ -131589,6 +132206,7 @@ int main()
     TestQuestNoMoneyPausesWithText();
     TestLedgeHoldBeyondFarSide();
     TestLedgeHoldOffWithoutLine();
+    TestLedgeHoldNearSideMelee();
     TestLedgeHoldArmedRules();
     TestLedgeHoldChaseBlockedByLiquidEscape();
     TestLedgeHoldV3NoReleaseOnALedgeRow();

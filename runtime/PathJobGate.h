@@ -18,6 +18,7 @@
 //
 // Pure C++17 with no core types: tools/test_path_job_gate.cpp drives it with plain threads.
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -71,7 +72,10 @@ public:
     bool TakeJob(std::uint64_t& id)
     {
         std::unique_lock<std::mutex> lock(_mutex);
-        _cv.wait(lock, [this] { return _stop || (_open && _running < _maxRunning && !_logicHeld && !_queue.empty()); });
+        _cv.wait(lock, [this]
+        {
+            return _stop || (CanEnterSlice() && _running < _maxRunning && !_logicHeld && !_queue.empty());
+        });
         if (_stop)
             return false;
         id = _queue.front();
@@ -97,7 +101,10 @@ public:
     bool Enter(bool logic)
     {
         std::unique_lock<std::mutex> lock(_mutex);
-        _cv.wait(lock, [this, logic] { return _stop || (_open && _running < _maxRunning && (!logic || !_logicHeld)); });
+        _cv.wait(lock, [this, logic]
+        {
+            return _stop || (CanEnterSlice() && _running < _maxRunning && (!logic || !_logicHeld));
+        });
         if (_stop)
             return false;
         ++_running;
@@ -126,24 +133,38 @@ public:
 
     // World thread: open a slice for at most `budget`, or until no job is left, then wait for every worker to park.
     // No job, no slice: an idle server pays one lock.
-    SliceStats RunSlice(std::chrono::microseconds budget)
+    SliceStats RunSlice(std::chrono::microseconds budget, bool accountOverrun = true)
     {
         using Clock = std::chrono::steady_clock;
         SliceStats stats;
         std::unique_lock<std::mutex> lock(_mutex);
-        if (_stop || _active == 0 || budget.count() <= 0)
+        if (_stop || budget.count() <= 0)
+            return stats;
+        auto const debtLimit = budget <= budget.max() / 10 ? budget * 10 : budget.max();
+        if (accountOverrun)
+        {
+            _sliceDebt = std::min(_sliceDebt, debtLimit);
+            auto const repaid = std::min(_sliceDebt, budget);
+            _sliceDebt -= repaid;
+            budget -= repaid;
+        }
+        if (_active == 0 || budget.count() == 0)
             return stats;
         Clock::time_point const start = Clock::now();
+        _sliceDeadline = start + budget;
         stats.opened = true;
         _open = true;
         _cv.notify_all();
-        _cv.wait_until(lock, start + budget, [this] { return _active == 0 || _stop; });
+        _cv.wait_until(lock, _sliceDeadline, [this] { return _active == 0 || _stop; });
         _open = false;
         Clock::time_point const closing = Clock::now();
         _cv.wait(lock, [this] { return _running == 0; });
         Clock::time_point const end = Clock::now();
+        auto const elapsed = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+        if (accountOverrun && elapsed > budget)
+            _sliceDebt = std::min(_sliceDebt + (elapsed - budget), debtLimit);
         stats.closeWaitUs = std::uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(end - closing).count());
-        stats.waitedUs = std::uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
+        stats.waitedUs = std::uint64_t(elapsed.count());
         return stats;
     }
 
@@ -169,6 +190,11 @@ public:
     }
 
 private:
+    bool CanEnterSlice() const
+    {
+        return _open && std::chrono::steady_clock::now() < _sliceDeadline;
+    }
+
     unsigned const _maxRunning;
     std::size_t const _maxActive;
     mutable std::mutex _mutex;
@@ -179,5 +205,7 @@ private:
     bool _logicHeld = false;
     bool _open = false;
     bool _stop = false;
+    std::chrono::steady_clock::time_point _sliceDeadline;
+    std::chrono::microseconds _sliceDebt{0};
 };
 }

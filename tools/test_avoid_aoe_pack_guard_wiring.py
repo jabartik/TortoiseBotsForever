@@ -70,13 +70,31 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertLess(launch.index("if (route.size() < 2)\n            return false;"), launch.index("MoveTo2("))
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         single = dispatch.index("if (!generatePath && launchGuard)")
-        self.assertLess(single, dispatch.index("mm.MovePoint(movePosition.GetMapId(),"))
+        self.assertLess(single, dispatch.index("ai::RunDoorPoint(ai, bot, movePosition.GetMapId(),"))
         self.assertIn("return false;", dispatch[single:single + 250])
+
+    def test_cloud_exit_with_ledge_hold_off_keeps_the_resumable_point_generator(self):
+        launch = STEP[STEP.index("auto guardedMove = ["):STEP.index("#1265 ledge hold: a landing")]
+        self.assertIn("&route);", launch)
+        self.assertNotIn("fixedSpline", launch)
+        self.assertIn("bool fixedSpline = false", text("ai/playerbot/strategy/actions/MovementActions.h"))
+        move = body(MOVE, "bool MovementAction::MoveTo2(")
+        self.assertIn("walkStartRestored, clouds, leadTrackPath, fixedSpline, swimLeg)", move)
+        self.assertIn("if (!fixedSpline && FlyDirect(", move)
+        self.assertIn("if (!fixedSpline)\n            TryPlaceUnstick(lastMove);", move)
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertIn("if (path.size() < 2 && (!singlePointMove || fixedSpline))", dispatch)
+        exit_check = dispatch.index("if (ai::PathCrossesExit(bot, pointPath)")
+        branch = dispatch[exit_check:dispatch.index("init.MovebyPath(pointPath);", exit_check)]
+        self.assertRegex(branch, r"if \(fixedSpline\)[\s\S]+?mm\.MoveIdle\(\);[\s\S]+?else\s+\{[^}]+"
+                                 r"mm\.Add\(new DispatchedPathPointGenerator\(")
 
     def test_a_guarded_walk_breaks_a_cast_only_once_it_launched(self):
         move = body(MOVE, "bool MovementAction::MoveTo2(")
-        self.assertIn("bool const castCutWaits = supportWalkRouteGuard || ledgeStep || static_cast<bool>(launchGuard);", move)
-        self.assertIn("if ((ledgeStep || launchGuard) && !dispatchLaunched)", move)
+        self.assertIn("bool const castCutWaits = supportWalkRouteGuard || ledgeStep || "
+                      "static_cast<bool>(launchGuard) || clouds || swimLeg;", move)
+        self.assertIn("if ((swimLeg || ledgeStep || launchGuard) && !dispatchLaunched)", move)
+        self.assertIn("if (castCutWaits && dispatchLaunched && bot == mover", move)
 
     def test_the_trail_is_tried_before_it_stays_and_every_branch_is_named(self):
         self.assertLess(STEP.index("AoeRingSearch("), STEP.index("AoeTrailBack("))

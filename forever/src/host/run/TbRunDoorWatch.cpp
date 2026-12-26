@@ -217,23 +217,18 @@ void CollectNearDoors(Player* bot, std::vector<DoorWatch::NearDoor>& out)
     }
 }
 
-// Include open doors so the follow wait and hazard walk can see a door shut before the next list refresh.
-void CollectNearGates(Player* bot, std::vector<DoorWatch::NearDoor>& out)
+// A loop can reach a door beyond the party's sight. Keep the loaded doors of each active instance,
+// including open ones that can close before the next refresh.
+void CollectMapGates(Map* map, std::vector<DoorWatch::NearDoor>& out)
 {
-    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive() || !bot->GetMap())
-        return;
-    std::uint32_t const map = bot->GetMapId(), instance = bot->GetInstanceId();
-    std::list<GameObject*> nearby;
-    FindGameObjectOptions options;
-    options.GameObjectType = GAMEOBJECT_TYPE_DOOR;
-    options.IsSpawned = true;
-    bot->GetGameObjectListWithOptionsInGrid(nearby, DoorWatch::kNearYd, options);
-    for (GameObject* go : nearby)
-        if (WatchDoorType(go) && go->m_model && go->GetMapId() == map && go->GetInstanceId() == instance)
-            AddNearDoor(out, go, map, instance);
+    for (auto const& pair : map->GetObjectsStore().Data.FindContainer<GameObject>())
+    {
+        GameObject* const go = pair.second;
+        if (WatchDoorType(go) && go->IsInWorld() && go->isSpawned() && go->m_model)
+            out.push_back(ReadNearDoor(go, map->GetId(), map->GetInstanceId()));
+    }
 }
 
-// The shut DOOR game objects with a collision model within kNearYd of a living member: read once a second per run.
 void RefreshNearDoors(RunRec& rec, std::uint32_t nowMs)
 {
     DoorWatch::State& state = rec.doorWatch;
@@ -273,13 +268,16 @@ void RefreshNearDoors(RunRec& rec, std::uint32_t nowMs)
     });
     state.nearDoors = std::move(doors);
     state.nearGates.clear();
-    if (tuning::FollowShutDoorWaitSec() > 0 || DungeonRun::Tuning().hazardRest)
+    if (tuning::FollowShutDoorWaitSec() > 0 || DungeonRun::Tuning().hazardRest || tuning::OwnStepsShutDoorsOn())
     {
+        std::set<Map*> maps;
         auto const collectGates = [&](Player* bot)
         {
-            if (DungeonRun::Tuning().hazardRest || !raidVeto || !bot || !bot->IsInWorld() ||
-                !bot->GetMap() || !bot->GetMap()->IsRaid())
-                CollectNearGates(bot, state.nearGates);
+            if (bot && bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMap() &&
+                (raidVeto || bot->GetMap()->IsDungeon() ||
+                    (DungeonRun::Tuning().hazardRest && bot->GetMap()->IsRaid())) &&
+                maps.insert(bot->GetMap()).second)
+                CollectMapGates(bot->GetMap(), state.nearGates);
         };
         collectGates(ObjectAccessor::FindPlayer(rec.leader));
         for (auto const& entry : rec.bound)

@@ -3,12 +3,11 @@
 //   - key 0 is the base; a player-led run is not vetoed
 //   - the destination memory: same action and destination within 2 yd for 2 s; another destination (the next cloud
 //     exit) or another action is asked anew; another map is asked anew
-//   - one log line per member and door in 10 s; one event per member, door and step
+//   - one log line per member and door in 10 s; one event per member every 5 s
 #include "../runtime/OwnStepDoorVetoPolicy.h"
 
 #include <iostream>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -91,6 +90,11 @@ void TestRouteTable()
 
 void TestRefusalTable()
 {
+    TortoiseBots::DoorWatch::NearDoor door;
+    CHECK(WithinPathQueryRange(0.0f, 0.0f, 59.9f, door));
+    CHECK(WithinPathQueryRange(0.0f, 0.0f, 60.0f, door));
+    CHECK(!WithinPathQueryRange(0.0f, 0.0f, 60.1f, door));
+
     Ask ask;
     ++cases;
     CHECK(!RefusedBefore(ask, 33, 10.0f, 10.0f, 0.0f, "reach melee", 1000)); // never refused yet
@@ -121,22 +125,18 @@ void TestLogAndEventTable()
     CHECK(!LogDue(log, key, 20999));
     CHECK(LogDue(log, key + 1, 11001));  // another door has its own line
 
-    std::set<VetoEventKey> seen;
+    std::map<TortoiseBots::DoorWatch::MemberId, std::uint32_t> seen;
     TortoiseBots::DoorWatch::MemberId const member{1, 100};
     TortoiseBots::DoorWatch::MemberId const other{1, 200};
     ++cases;
-    CHECK(VetoEventDue(seen, member, 175353, 117));      // first for member, door and step
-    CHECK(!VetoEventDue(seen, member, 175353, 117));     // once
-    CHECK(VetoEventDue(seen, member, 175353, 118));      // another step
-    CHECK(VetoEventDue(seen, member, 175354, 117));      // another door
-    CHECK(VetoEventDue(seen, other, 175353, 117));       // another member
-    CHECK(VetoEventText(175353, "Tanky", 117, "reach target") ==
-        "door 175353 Tanky step 117: vetoed (reach target)");
-    seen.clear();
-    for (std::size_t step = 0; step < kMaxVetoEvents; ++step)
-        CHECK(VetoEventDue(seen, member, 175353, step));
-    CHECK(!VetoEventDue(seen, member, 175353, kMaxVetoEvents));
-    CHECK(seen.size() == kMaxVetoEvents);
+    CHECK(VetoEventDue(seen, member, 1000));
+    CHECK(!VetoEventDue(seen, member, 1000));
+    CHECK(!VetoEventDue(seen, member, 5999));
+    CHECK(VetoEventDue(seen, other, 5999));
+    CHECK(VetoEventDue(seen, member, 6000));
+    CHECK(!VetoEventDue(seen, member, 10999));
+    CHECK(VetoEventText(18895, "member", 14, "reach leader", 2.9f) ==
+        "door 18895 member step 14: vetoed (reach leader, 2.9 yd)");
 }
 }
 

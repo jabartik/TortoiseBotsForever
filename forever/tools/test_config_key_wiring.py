@@ -34,6 +34,8 @@ CORE_SETTINGS = {"Logger.tortoisebots"}
 KEY = r"[A-Za-z][\w.]*"
 READ = r"(?:\.|->)\s*Get(?:Bool|Int|Float|String)Default|\b(?:ConfigMs|DataFilePath|SecondsOf|ReadRestLines)"
 CONFIG_CALL = re.compile(r'(?:(?:' + READ + r')\s*\(\s*|\bHunterRunKeyOn\(\w+,\s*)(?:"(' + KEY + r')"|(\w+))')
+CACHED_CONFIG_CALL = re.compile(r'\b(?:flag|number)\(\s*"(' + KEY + r')"')
+LIVE_KEYS = pathlib.Path("forever/src/host/TbLiveKeys.cpp")
 NAMED_KEY = re.compile(r'\b(\w+)\s*=\s*"(' + KEY + r')"\s*;')
 ASSIGNMENT = re.compile(r'^[ \t]*(?:#[ \t]*)?(' + KEY + r')[ \t]*=', re.M)
 
@@ -41,9 +43,12 @@ ASSIGNMENT = re.compile(r'^[ \t]*(?:#[ \t]*)?(' + KEY + r')[ \t]*=', re.M)
 def source_readers(files):
     readers = set()
     for file in files:
-        code = USAGE.strip_comments((ROOT / file).read_text(errors="replace"))
+        source = ROOT / file
+        code = USAGE.strip_comments(source.read_text(errors="replace"))
         names = dict(NAMED_KEY.findall(code))
         readers.update(key or names.get(name) for key, name in CONFIG_CALL.findall(code))
+        if source == ROOT / LIVE_KEYS:
+            readers.update(CACHED_CONFIG_CALL.findall(code))
     return readers - {None}
 
 

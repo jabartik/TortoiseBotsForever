@@ -189,6 +189,10 @@ and the same for the other two. With the core updater, remove the prefix in the 
 
 ## Checking the build
 
+The first start can spend several minutes building the bot travel map. While it removes redundant paths, the log reports how many locations it has checked every 15 seconds.
+Later starts load the saved map and write only changed locations or routes, including any [ship route upgrade](#first-start-after-an-update).
+Route points and refreshed flight or custom ship costs are compared at the database's six-digit precision.
+
 | Where | What you should see |
 | :--- | :--- |
 | Server startup log | `TortoiseBots (ForeverCore port, spike): enabled` (or `disabled` when `TortoiseBots.Enable = 0`). |
@@ -327,7 +331,14 @@ The database commands read the user, password and host from your MySQL option fi
      echo "Step 7 done"
    )
    ```
-   If you apply SQL by hand instead, do not run this block: run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
+   If you apply SQL by hand, skip this block and [apply every new module SQL file](#applying-a-file-by-hand) in file-name order. Follow the core's update steps too.
+   For an update from 0.4.1, that includes these files in [`forever/sql/characters/`](../../forever/sql/characters/):
+
+   - `2026_12_10_00_tb_pool_pause.sql` saves the pool's paused state.
+   - `2026_12_22_00_tb_boss_plan.sql` adds storage for player boss plans.
+   - `2026_12_23_20_tb_run_given_item_old.sql` keeps the retired run-item records under a new table name.
+   - `2026_12_23_21_tb_ahbot_buyout_old.sql` keeps the retired buyer records under a new table name.
+   - `2026_12_26_00_tb_ahbot_sell_round.sql` saves the auction seller's progress so it can resume after restart.
 
    If you changed dungeon plan rows yourself, read [Dungeon routes you changed](#dungeon-routes-you-changed).
 8. **Review your settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`.
@@ -341,49 +352,77 @@ The database commands read the user, password and host from your MySQL option fi
    ```
    Add `--old` with the matching template from your previous release to see which settings missing from your file have
    new defaults and which of your lines still match the old defaults. The report also shows removed and repeated keys.
-   Private settings (account, login, password, database, host and token) show `changed` for differing values in the lists and Markdown table, and `(value not shown)` in the missing, removed and repeated lists.
+   Private settings show `changed` when two values differ and `(value not shown)` in other entries. Repeated settings show the last line used.
+   Comparisons show `HireMinAccountSecurity`, `LoginsPerMinute` and `LoginsPerPass` values when both contain only one to six digits.
    Without `--old`, the missing settings list includes only active defaults in the new template.
    With no readable settings, the tool names the file, asks for plain text (UTF-8), and exits with code 2 without a report. Commented settings count in templates. Your installed file needs an active setting.
    The report is read-only. A setting without a line uses its built-in default.
    See [How configuration works](configuration.md#install-and-update).
 
-   At start the module logs one line naming every dungeon setting your files set to a value other than the tested default: `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`. It never changes your files.
+   At startup, if a checked dungeon setting has an explicit value that differs from the tested one, the module logs
+   `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`.
 
    ### Defaults that changed since the last release
 
-   The table shows changes to dungeon settings listed in the 0.4.1 templates and three run settings added in 1.0.
+   This table shows changes to values set in both releases, removed template values, and selected settings added in 1.0. “No line” means the template gives no value.
    For a current setting, remove your old line to use the built-in default or set it to the new value.
 
    | Setting | 0.4.1 | 1.0 | What changed |
    | :--- | :---: | :---: | :--- |
+   | `AiPlayerbot.AhMarketBatchSize` | `1` | `5` | More free bots can take part in each automatic market sweep. |
+   | `AiPlayerbot.AhMarketChanceBuy` | `10` | `100` | Free bots try to buy more often when eligible. |
+   | `AiPlayerbot.AhMarketInterval` | `120` | `60` | Free bots can check the market more often. |
+   | `AiPlayerbot.CampJoinChancePct` | `10` | `30` | Free bots are more likely to join a campfire. |
+   | `AiPlayerbot.CampSitDurationSec` | `1200` | `900` | Campfire rests are shorter. |
    | `AiPlayerbot.DungeonRunAggroRingYd` | `20.0` | no line | Removed the unused setting for how far enemies call for help. |
    | `AiPlayerbot.DungeonRunAuraTactics` | `0` | `1` | Bots act on a boss's aura rules (five-man dungeons). |
-   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | Off in five-man runs and on in raids. An old `0` line keeps it off. |
+   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | An omitted line keeps automatic crowd control off in five-man runs. An explicit value still takes effect. |
    | `AiPlayerbot.DungeonRunGuardLeavesAssignedTank` | `0` | no line | Removed the unused raid tank assignment setting. |
    | `AiPlayerbot.DungeonRunInterruptOrder` | `0` | `1` | Bots share out interrupts. |
    | `AiPlayerbot.DungeonRunLosPull` | `0` | `1` | The tank pulls casters around a corner when it can. |
-   | `AiPlayerbot.DungeonRunMaxMinutes` | `180` | `720` | Long runs are no longer stopped after three hours. |
+   | `AiPlayerbot.DungeonRunMaxMinutes` | `180` | `720` | The run time limit rises from three hours to twelve. |
    | `AiPlayerbot.DungeonRunPackFocusSparesTacticUnits` | `0` | no line | Removed the unused boss-tactic kill mark rule. |
-   | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | A walk that cannot go on is named instead of hanging. |
-   | `TortoiseBots.Run.RecallWalkFirst` | no line | `1` | A recalled member walks to the fight point before its next cast. |
-   | `TortoiseBots.Run.RestCapSec` | no line | `120` | A rest may last 120 seconds. |
+   | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | The run can pause and report a walk that repeatedly fails. |
+   | `AiPlayerbot.GenerateFishLocations` | `0` | no line | Removed the unused fish location generation setting. |
+   | `AiPlayerbot.JumpBackwardChance` | `0.10` | no line | Removed the unused chance to jump backward. |
+   | `AiPlayerbot.JumpInPlaceChance` | `0.50` | no line | Removed the unused chance to jump in place. |
+   | `AiPlayerbot.TransportTeleportType` | `2` | no line | Removed the unused boat and zeppelin teleport setting. |
+   | `TortoiseBots.LoginsPerPass` | no line | `1` | At most one loaded bot enters the world per tick. |
+   | `TortoiseBots.Run.RecallWalkFirst` | no line | `1` | A bot called back to the fight point walks before starting another cast. |
+   | `TortoiseBots.Run.RestCapSec` | no line | `120` | The normal cap on a rest is 120 seconds. |
    | `TortoiseBots.Run.RogueShank` | no line | `1` | Rogue bots use Shank. |
+   | `TortoiseBots.World.GatherTrips` | `0` | `1` | Free bots can make trips to gather herbs and ore. |
 
-   Other dungeon settings added in 1.0 use their built-in defaults when your file has no line for them.
-   For the full table for either file, run `conf_compare.py --old OLD.dist --new NEW.dist --markdown`.
+   Neither release's template sets `AiPlayerbot.AvoidAoeKeepLanding`. In 1.0, an omitted line lets bots finish a selected escape move in five-man runs.
+
+   Other settings added in 1.0 use their built-in defaults when your file has no line for them.
+   From the module checkout, use the tagged templates to see the full comparison:
+   ```bash
+   for name in aiplayerbot tortoisebots; do
+     template="forever/conf/$name.conf.dist"
+     python3 tools/conf_compare.py --old <(git show "v0.4.1:$template") --new "$template" --markdown
+   done
+   ```
 9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. Without them it says `NOT CHECKED`.
    ```bash
    python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \
      --db-defaults ~/.my.cnf --source-dir "${SRC:?}" --worldserver-conf "${CONF:?}/worldserver.conf" \
      --world-db "${WORLD_DB:?}" --characters-db "${CHARACTERS_DB:?}" --hotfixes-db "${HOTFIXES_DB:?}"
    ```
-   It must say `CHECKED` and list the new files. `NOT CHECKED` names what it could not read. If you apply SQL by hand you have no include rows: it then always says `NOT CHECKED`, here and in step 11, and you can skip it.
-10. **Start worldserver, then bnetserver.** Before the world opens, the core applies its own new database files and the module's, one by one. This first start can take several minutes. Do not interrupt it.
+   Look for `CHECKED` and the list of pending module files, or a message that none would run. `NOT CHECKED` names what it could not read. If you apply SQL by hand and have no include rows, skip this check here and in step 11.
+10. **Start worldserver, then bnetserver.** With the updater enabled, the core applies pending SQL from the core and the module before the world opens. This first start can take several minutes. Do not interrupt it.
 
     <a id="first-start-after-an-update"></a>
 
+    Allow extra time for the bot travel map on the first start after an update. If it has to rebuild, the log shows
+    progress about every 15 seconds while it checks for redundant paths.
+
     After updating the extracted client data, empty `ai_playerbot_travelnode_path`, `ai_playerbot_travelnode_link` and
     `ai_playerbot_travelnode` in the world database before starting so the travel map is built again.
+
+    Set `AiPlayerbot.UpgradeStoredShipRoutes = 1` in `aiplayerbot.conf` to try updating a saved map with old boat or zeppelin
+    routes or without current ship routes. The setting defaults to `0` and requires `AiPlayerbot.GenerateTravelNodes = 1`.
+    The update uses the server's paths and keeps the walking map intact. If it fails, startup logs why and uses the old routes.
 
     | Log line | Meaning |
     | :--- | :--- |
@@ -391,21 +430,27 @@ The database commands read the user, password and host from your MySQL option fi
     | `>> Applying update "..."` | A new file runs. |
     | `>> Re-hashing update "..." (only comment lines changed)` | Normal: nothing is run. |
     | `>> Reapplying update "..."` | The core runs a changed file again. Normal if the start goes on. |
-    | `Missing name ... in config file ...` | A setting your file does not have; the built-in default is used. Expect about 200 such lines. They name `worldserver.conf` also for keys that belong in `tortoisebots.conf`. |
+    | `TortoiseBots: N settings are missing in the conf and use their defaults` | The module summarizes missing settings. Their names appear at debug log level. |
     | `Applying of file '...' to database '...' failed` or `Could not update the ... database` | **The update failed** and the server stops. Keep the log and go back (below). |
+    | `TortoiseBots: AhBot seller paused: sell round table missing, apply the characters migrations` | Apply the seller migration in step 7. |
+    | `TortoiseBots: building the bot travel map; it can take several minutes.` | The server is building a travel map from scratch. |
+    | `TortoiseBots: removing useless travel paths on map <map>, pass <pass>: <done>/<total> nodes done.` | The bot travel map is still building. |
     | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |
     | `World initialized in ...` | The server is up. |
 
-11. **Check that it worked.** Go through [Checking the build](#checking-the-build), and run the command of step 9 with `--world running`: it must now say `ALLOW`. If you apply SQL by hand, skip the preflight check as in step 9. Then log in and check one character and one bot.
+11. **Check that it worked.** Go through [Checking the build](#checking-the-build). If you use the updater, rerun
+    step 9 with `--world running` and verify it reports `ALLOW` with no module SQL files pending. Then log in and
+    check one character and one bot.
 
 ### Dungeon routes you changed
 
 This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `ai_boss_tactic`).
 
-- **Newer route files keep your edit, and you get no more route fixes for that dungeon.** Such a file compares what is in the rows. When they differ from what it expects it changes nothing, and the later files for that dungeon skip too. The server says so at every start, one line per file: `dungeon <map>: rows differ from the shipped ones (your edit, or another core than the pinned one), so the update <file> was not applied`. The same list: `SELECT * FROM ai_route_skip WHERE skipped = 1;` in the world database.
+- **Newer route files check the rows they expect to replace.** If those rows differ, the file skips its route changes. Later updates skip if their own checks find differences. The server logs recorded skips at startup, one line per file: `dungeon <map>: rows differ from the shipped ones (your edit, or another core than the pinned one), so the update <file> was not applied`. You can also run `SELECT * FROM ai_route_skip WHERE skipped = 1;` in the world database.
 - The route files of 25 December 2026 for Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps
   compare the rows too. The server names those four updates when they skip. If the rows already match the shipped
-  routes, the update clears the skip notice.
+  routes, the updater clears the skip notice. This includes Lower Blackrock Spire and Scholomance with their
+  26 December route updates already applied.
 - **Some older route files can replace your rows**, even if you kept the same row count. If an older file replaced your
   rows, restore your edits from the backup in step 2.
 
@@ -468,8 +513,9 @@ This returns the server to the moment of the backup: everything played since the
 If you have copied new SQL under a world that is still running, check from the core root whether a restart would run it:
 
 ```bash
-python3 src/modules/TortoiseBots/tools/module_update_preflight.py --world running --db-defaults ~/.my.cnf \
-  --source-dir "/path/to/SourceDirectory" --worldserver-conf "/path/to/worldserver.conf"
+python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world running \
+  --db-defaults ~/.my.cnf --source-dir "${SRC:?}" --worldserver-conf "${CONF:?}/worldserver.conf" \
+  --world-db "${WORLD_DB:?}" --characters-db "${CHARACTERS_DB:?}" --hotfixes-db "${HOTFIXES_DB:?}"
 ```
 
 It only reads the core updater's tables (`updates_include`, `updates`) in the world, characters and hotfixes databases, and applies the updater's own rules to work out which module SQL files it would run at the next start. It never changes a database or stops a service. `ALLOW` (exit 0): the updater would run no module file, so restart. `REFUSE` (exit 1): it names each file the updater would run (not applied yet, changed, or a copy of an applied file that is still there), or the database it could not read (no connection, or no `updates_include` row). Then stop the world and start it as an offline update, so the updater applies the files at start, or apply them by hand and run the check again.

@@ -27,17 +27,6 @@ namespace
         return pull && pull->IsCommandActive() && !pull->CommandWantsRanged() && pull->GetTarget() == target;
     }
 
-    // A boss as the paladin and warlock boss checks define it: a rank 3 (world boss) elite or the boss of a dungeon
-    // plan. A creature with only boss-tactics rows (a trash creature's interrupt or dispel row) is no boss.
-    bool IsBossUnit(Unit* unit)
-    {
-        Creature* creature = unit ? dynamic_cast<Creature*>(unit) : nullptr;
-        if (!creature)
-            return false;
-        return WarriorGapCloserBossUnit(creature->isWorldBoss(),
-            DungeonPlanSnapshot()->IsBossEntry(creature->GetMapId(), creature->GetEntry()));
-    }
-
     // The tank is the victim of a boss among the fight's attackers (it holds one).
     bool TankHoldsBoss(PlayerbotAI* ai, Player* bot)
     {

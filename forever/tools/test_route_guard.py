@@ -40,6 +40,9 @@ EXCEPTIONS = os.path.join(ROOT, 'forever', 'tools', 'route_guard_exceptions.txt'
 LAST_EXCEPTION = '2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql'
 # The migration that creates ai_route_skip: a file that writes there comes after it.
 SKIP_TABLE = '2026_12_25_09_tortoisebots_route_skips.sql'
+EARLY_RECONCILE = '2026_12_26_00_tortoisebots_reconcile_route_skips.sql'
+LBRS_PIT_ROUTE = '2026_12_26_00_tortoisebots_plan_lower_blackrock_spire_route_1226.sql'
+UPDATED_RECONCILE = '2026_12_26_03_tortoisebots_reconcile_updated_route_skips.sql'
 # These four files shipped before they recorded their results in the skip table.
 EARLY_ROUTES = {
     f'2026_12_25_{number}_tortoisebots_plan_{plan}_route_1225.sql': (plan, map_id, steps)
@@ -238,9 +241,11 @@ def _one_transaction(statements):
 def _skip_record(var, records, last_set, name):
     for at, statement in records:
         literal = re.search(r"SELECT\s+'([^']*)'\s*,\s*(\d+)", statement)
-        if (literal and at > last_set and statement.strip() == G.record_sql(var, literal.group(1), literal.group(2))[:-1]
-                and name in (None, literal.group(1))):
-            return []
+        if literal and at > last_set and name in (None, literal.group(1)):
+            masked, literals = _mask(statement)
+            expected, expected_literals = _mask(G.record_sql(var, *literal.groups())[:-1])
+            if ' '.join(masked.split()) == expected and literals == expected_literals:
+                return []
     return [f'no record of a skip: put the ai_route_skip line (route_guard.record_sql; guard_sql writes it) with this '
             f'file\'s name after the last SET @{var}. The name must sort after {SKIP_TABLE}']
 
@@ -596,6 +601,23 @@ class Repository(unittest.TestCase):
             name = os.path.basename(path)
             with open(path, encoding='utf-8') as handle:
                 sql = handle.read()
+            if name == LBRS_PIT_ROUTE:
+                with open(os.path.join(SQL_DIR, EARLY_RECONCILE), encoding='utf-8') as handle:
+                    original = handle.read()
+                for source, skipped in ((replay, 0), (edited, 1)):
+                    prior = Replay(schema_ready=False)
+                    self.addCleanup(prior.db.close)
+                    source.db.backup(prior.db)
+                    wrong = prior.apply(EARLY_RECONCILE, original)
+                    if not skipped:
+                        self.assertEqual(wrong, [])
+                    for early_route in EARLY_ROUTES:
+                        self.assertEqual(prior.db.execute('SELECT skipped FROM ai_route_skip WHERE file = ?',
+                                                         (early_route,)).fetchone()[0], skipped)
+            if name == UPDATED_RECONCILE:
+                for early_route, (plan, _, _) in EARLY_ROUTES.items():
+                    if plan in ('lower_blackrock_spire', 'scholomance'):
+                        replay.db.execute('UPDATE ai_route_skip SET skipped = 1 WHERE file = ?', (early_route,))
             replay.apply(name, sql)
             if name in EARLY_ROUTES:
                 replay.db.execute('DELETE FROM ai_route_skip WHERE file = ?', (name,))
@@ -645,7 +667,8 @@ class Repository(unittest.TestCase):
         for path in sorted(glob.glob(os.path.join(SQL_DIR, '*.sql'))):
             with open(path, encoding='utf-8') as f:
                 texts.append((os.path.basename(path), f.read()))
-        self.assertEqual(unmet(texts, skip=set(exceptions())), [])
+        # The historical reconciliation is checked above against its original routes.
+        self.assertEqual(unmet(texts, skip={*exceptions(), EARLY_RECONCILE}), [])
 
     def test_the_replay_leaves_the_rows_the_plan_tests_leave(self):
         import test_plan_rows_forever as T
@@ -784,6 +807,9 @@ class Rule(unittest.TestCase):
 
     def test_a_content_guard_records_its_skip(self):
         record = STEP_GUARD[STEP_GUARD.index('INSERT INTO `ai_route_skip`'):STEP_GUARD.index('SELECT @g AS')]
+        for wrapped in (record.replace(' FROM DUAL ', '\n  FROM DUAL\n  '),
+                        record.replace(' SELECT ', '\n  SELECT ').replace(' FROM DUAL ', '\n  FROM DUAL ')):
+            self.assertAccepted(STEP_GUARD.replace(record, wrapped) + REPLACE)
         self.assertRefused(STEP_GUARD.replace(record, '') + REPLACE, 'ai_route_skip')
         self.assertRefused(STEP_GUARD.replace(NAME, 'another_file.sql') + REPLACE, 'ai_route_skip')
         self.assertRefused(STEP_GUARD + "SET @g := @g = 1 AND 0;\n" + REPLACE, 'ai_route_skip')

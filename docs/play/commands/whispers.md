@@ -225,7 +225,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | `pull back` | none | Group member | Pulls your target and returns to the spot. |
 | `pull rti` | `<mark>` | Group member | A tank pulls the enemy with that raid mark. |
 | `stance` | `[stance]` | Group member | Shows or sets the combat stance (near, tank, turnback, behind). |
-| `wait for attack time` | `<seconds>` | Group member | Sets how long the bot holds its attacks for the tank's swing timer (1-99). |
+| `wait for attack time` | `<seconds>` | Group member | Sets how long the bot holds its attacks for the tank's swing timer (1-99). When the dungeon run's runner guard is on, the bot can still slow a runner. |
 | `buff` | none | Owner or GM | Lists the buff items the bot carries (elixirs, flasks, scrolls, food, enchants). |
 | `emote` | `[emote name]` | Group member | Plays an emote at your selected target, or a random one. |
 | `chat` | `[channel]` | Owner or GM | Shows or sets the channel the bot chats in. |
@@ -384,7 +384,9 @@ Two settings decide what happens, and they are independent:
 | Setting | Default | What it turns on |
 | :--- | :--- | :--- |
 | `TortoiseBots.ObjectUse.Commands` | `0` | The words themselves, and the holds they start: `use` walks one bot to the object, `ritual` casts and holds the bots that click the portal. These holds are not released because the fill is off. |
-| `TortoiseBots.RitualFill.Enable` | `0` | The automatic fill: your bots join any multi-user object you use, without a word. Its holds are released when it is switched off; a hold a word started is not. |
+
+With `TortoiseBots.RitualFill.Enable` on, your bots join multi-user objects you use. Turning it off releases the
+automatic holds. Holds started by a command continue until their usual release conditions are met.
 
 A bot's owner saying `follow`, `stay` or `attack` to it — by whisper or in party chat, and `.bot follow`/`stay`/`attack` too — always frees it, whichever hold it is in and whichever setting is on.
 

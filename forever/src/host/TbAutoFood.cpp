@@ -158,7 +158,7 @@ uint32_t StockRations(Player* bot, bool onlyWhenLow, char const* why, bool food,
 
 void LoadConfig()
 {
-    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.AutoFood", true);
+    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.AutoFood", true, true);
 }
 
 bool Enabled()

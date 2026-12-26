@@ -72,7 +72,7 @@ class BagCleanupAndVendorWiring(unittest.TestCase):
         self.assertEqual(LOOT_ROLL.count("BotOnTestOrPoolAccount(bot)"), 2)
         self.assertIn("pick.gearReason != 0, pick.onTestOrPoolAccount))", LOOT_ROLL)
         self.assertIn("c.requiresHigherLevel = item->GetRequiredLevel() > int32(bot->GetLevel());", LOOT_ROLL)
-        self.assertIn("CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault(\"TortoiseBots.Create.TestAccounts\"", LOOT_ROLL)
+        self.assertIn("CreateAccountAllowed(accountName, tbhost::livekeys::Get().testAccounts)", LOOT_ROLL)
         self.assertIn("c.isEquipped = item->IsEquipped();", LOOT_ROLL)
         # the level is its own tier (asked without the template's level check); a refusal is for good only for a
         # class, race or faction mismatch, or a proficiency the class never learns (DB2 skill table, no row for the race/class)

@@ -124,7 +124,7 @@ class TestBotSayWiring(unittest.TestCase):
             shutil.rmtree(work, ignore_errors=True)
 
     def test_strategy_creates_the_four_rows(self):
-        text = read(STRATEGY)
+        text, _, _ = read(STRATEGY).partition("void SayStrategy::InitNonCombatTriggers")
         pattern = re.compile(
             r'"([a-z ]+)"\s*,\s*NextAction::array\(0,\s*new NextAction\("say::([a-z ]+)",\s*([A-Z0-9_.f]+)\),\s*NULL\)\)')
         self.assertEqual(pattern.findall(text), list(ROWS))
@@ -157,6 +157,50 @@ class TestBotSayWiring(unittest.TestCase):
         self.assertIn("class HunterLowAmmoTrigger", read(HUNTER_TRIGGERS))
         self.assertIn('AI_VALUE2(uint32, "item count", "ammo") < 100', read(HUNTER_TRIGGERS))
 
+    def test_both_ammo_rows_check_the_warning_and_only_spoken_lines_use_it_up(self):
+        action = read(ACTION_CPP)
+        execute = action[action.index("bool SayAction::Execute"):action.index("bool SayAction::isUseful")]
+        useful = action[action.index("bool SayAction::isUseful"):action.index("bool SayAction::CanSpeak")]
+        gate = action[action.index("bool SayAction::CanSpeak"):action.index("bool AmmoWarningEmptyTrigger::IsActive")]
+        self.assertIn("FindKind(qualifier)", execute)
+        self.assertIn("FindKind(qualifier)", useful)
+        self.assertIn("IsAmmoCall(row->kind)", execute)
+        self.assertIn("IsAmmoCall(row->kind)", useful)
+        self.assertIn("ReadAmmoWarning(context, ranged, row->kind, bot->GetGroup())", execute)
+        self.assertIn("ReadAmmoWarning(context, ranged, row->kind, bot->GetGroup())", useful)
+        self.assertIn("pure::PendingAmmoWarning(state, kind, rounds, grouped)", action)
+        self.assertIn("!bot->IsAlive()", execute)
+        self.assertIn("!bot->IsAlive()", useful)
+        self.assertIn('HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT)', gate)
+        self.assertIn('MaySay(AI_VALUE(time_t, "last said"), time(nullptr))', gate)
+        self.assertIn("!CanSpeak()", execute)
+        self.assertIn("!CanSpeak()", useful)
+        self.assertGreater(execute.index("MarkAmmoWarningSaid"), execute.index("!ai->Say(text)"))
+
+    def test_empty_ammo_is_checked_even_without_replacement_ammo(self):
+        strategy = read(STRATEGY)
+        _, separator, noncombat = strategy.partition("void SayStrategy::InitNonCombatTriggers")
+        self.assertTrue(separator)
+        self.assertIn('"ammo warning empty"', noncombat)
+        self.assertIn('"say::no ammo"', noncombat)
+        self.assertIn('creators["ammo warning empty"]', read(GENERATED))
+        self.assertIn('creators["ammo warning"]', read(GENERATED))
+        action = read(ACTION_CPP)
+        empty = action[action.index("bool AmmoWarningEmptyTrigger::IsActive"):]
+        self.assertIn(
+            "ReadAmmoWarning(context, ranged, pure::SayKind::NoAmmo, bot->GetGroup()) == pure::AmmoWarning::Empty",
+            empty,
+        )
+
+    def test_empty_ammo_warning_uses_the_bots_group(self):
+        action = read(ACTION_CPP)
+        empty = action.split("bool AmmoWarningEmptyTrigger::IsActive", 1)[1].split("namespace", 1)[0]
+        self.assertIn("ReadAmmoWarning(context, ranged, pure::SayKind::NoAmmo, bot->GetGroup())", empty)
+
+    def test_ammo_warning_observes_weapon_subclass(self):
+        action = read(ACTION_CPP)
+        self.assertIn("pure::ObserveAmmo(state, subclass, rounds)", action)
+
     def test_slice_build_and_generated_context(self):
         self.assertIn("ai/playerbot/strategy/generic/SayStrategy.cpp", read(SLICE_LIST).splitlines())
         check = subprocess.run([sys.executable, str(GENERATOR), "--check"], capture_output=True, text=True)
@@ -174,7 +218,7 @@ class TestBotSayWiring(unittest.TestCase):
     def test_switch_is_shipped_and_read_once(self):
         host = read(HOST_CPP)
         # The key ships in the module template with the default the code has.
-        self.assertRegex(host, r'GetBoolDefault\("TortoiseBots\.Chat\.Say", false\)')
+        self.assertRegex(host, r'GetBoolDefault\("TortoiseBots\.Chat\.Say", false, true\)')
         conf = read(CONF)
         self.assertRegex(conf, r"(?m)^TortoiseBots\.Chat\.Say = 0$")
         self.assertRegex(conf, r"TortoiseBots\.Chat\.Say\n#        Description:")
@@ -189,7 +233,7 @@ class TestBotSayWiring(unittest.TestCase):
         self.assertEqual(host.count('GetBoolDefault("TortoiseBots.Chat.Say"'), 1)
         load = re.search(r"void LoadConfig\(\)\s*\{(.*?)\n\}", host, re.S)
         self.assertIsNotNone(load, "the say switch is not read by a LoadConfig")
-        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Say", false)', load.group(1))
+        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Say", false, true)', load.group(1))
         enabled = re.search(r"bool Enabled\(\)\s*\{(.*?)\n\}", host, re.S)
         self.assertIsNotNone(enabled, "the host has no Enabled()")
         self.assertNotIn("sConfigMgr", enabled.group(1))
@@ -220,7 +264,7 @@ class TestBotSayWiring(unittest.TestCase):
 
     def test_combat_call_yields_to_interrupt_and_does_not_consume_turn(self):
         priorities = parse_priorities()
-        say_src = read(STRATEGY)
+        say_src, _, _ = read(STRATEGY).partition("void SayStrategy::InitNonCombatTriggers")
         say_rows = re.findall(r'new NextAction\("say::([a-z ]+)",\s*([A-Z0-9_.f]+)\)', say_src)
         self.assertEqual(len(say_rows), 4)
         say_priorities = {name: resolve_priority(tok, priorities) for name, tok in say_rows}
@@ -317,7 +361,11 @@ class TestBotSayWiring(unittest.TestCase):
         body = factory[start:end]
         block = re.search(r"if \(tbhost::botsay::Enabled\(\)\)\s*\n\s*combatEngine->addStrategy\(\"say\"\);", body)
         self.assertIsNotNone(block, "the say strategy is not gated by the switch in the combat kit")
-        self.assertNotIn('addStrategy("say")', factory.replace(body, ""))
+        noncombat_end = factory.index("Engine* AiFactory::create", end)
+        noncombat = factory[end:noncombat_end]
+        self.assertRegex(noncombat, r'if \(nonCombatEngine && player->GetClass\(\) == CLASS_HUNTER && '
+                         r'tbhost::botsay::Enabled\(\)\)\s*\n\s*nonCombatEngine->addStrategy\("say"\);')
+        self.assertNotIn('addStrategy("say")', factory[:start] + factory[noncombat_end:])
 
     def test_catalog_rows_are_english(self):
         catalog = read(CATALOG)

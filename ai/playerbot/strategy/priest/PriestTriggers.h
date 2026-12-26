@@ -21,6 +21,16 @@ namespace ai
     BUFF_TRIGGER_A(ShadowformTrigger, "shadowform");
     BUFF_TRIGGER(InnerFocusTrigger, "inner focus");
 
+    Unit* PriestHolyNovaTarget(PlayerbotAI* ai, bool requirePack, float& radius);
+    bool PriestPartyBuffAllowed(PlayerbotAI* ai);
+
+    class PriestHolyNovaTrigger : public HealerShouldAttackTrigger
+    {
+    public:
+        PriestHolyNovaTrigger(PlayerbotAI* ai) : HealerShouldAttackTrigger(ai, "healer holy nova") {}
+        bool IsActive() override;
+    };
+
     // mod-playerbots parity (PRI-7): Inner Focus pre-cast when mana is low
     // and a heal target exists. Self-gated on the trained spell, the
     // cooldown, medium-or-lower mana and a medium-or-worse heal target, so
@@ -210,7 +220,11 @@ namespace ai
     {
     public:
         PowerWordFortitudeOnPartyTrigger(PlayerbotAI* ai) : BuffOnPartyTrigger(ai, "power word: fortitude", 4) {}
-        virtual bool IsActive() override { return BuffOnPartyTrigger::IsActive() && !ai->HasAura("prayer of fortitude", GetTarget()); }
+        bool IsActive() override
+        {
+            return BuffOnPartyTrigger::IsActive() && !ai->HasAura("prayer of fortitude", GetTarget()) &&
+                PriestPartyBuffAllowed(ai);
+        }
     };
 
     class PowerWordFortitudeTrigger : public BuffTrigger
@@ -224,7 +238,11 @@ namespace ai
     {
     public:
         DivineSpiritOnPartyTrigger(PlayerbotAI* ai) : BuffOnPartyTrigger(ai, "divine spirit", 4) {}
-        virtual bool IsActive() override { return BuffOnPartyTrigger::IsActive() && !ai->HasAura("prayer of spirit", GetTarget()); }
+        bool IsActive() override
+        {
+            return BuffOnPartyTrigger::IsActive() && !ai->HasAura("prayer of spirit", GetTarget()) &&
+                PriestPartyBuffAllowed(ai);
+        }
     };
 
     class DivineSpiritTrigger : public BuffTrigger

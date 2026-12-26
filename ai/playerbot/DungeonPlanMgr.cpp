@@ -4,6 +4,7 @@
 #include "DungeonPlanDataCheck.h"
 #include "host/run/TbRunSneakQuery.h"
 
+#include "Creature.h"
 #include "DB2Stores.h"
 
 #include <array>
@@ -29,6 +30,14 @@ DungeonPlanTable& ai::GetDungeonPlans()
 std::shared_ptr<DungeonPlanTable const> ai::DungeonPlanSnapshot()
 {
     return DungeonPlanHolder().Snapshot();
+}
+
+bool ai::IsBossUnit(Unit* unit)
+{
+    Creature* creature = unit ? unit->ToCreature() : nullptr;
+    // Trash can have boss-tactics interrupt or dispel rows without being a plan boss.
+    return creature && (creature->isWorldBoss() ||
+        DungeonPlanSnapshot()->IsBossEntry(creature->GetMapId(), creature->GetEntry()));
 }
 
 bool ai::DungeonRunSwimOn(std::uint32_t mapId)

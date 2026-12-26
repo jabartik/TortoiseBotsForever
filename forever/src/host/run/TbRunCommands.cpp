@@ -897,8 +897,15 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 .S("phase", DungeonRun::PhaseName(static_cast<DungeonRun::Phase>(row.phase)))
                 .N("step", int64(row.step))
                 .S("record", DecisionCapture::RecordName(row.record));
+            bool truncated = false;
             for (DecisionCapture::TextField const& field : DecisionCapture::TextFields(row))
-                out.T(field.key, *field.value, DecisionCapture::kRowTextBytes);
+            {
+                auto const value = DecisionCapture::CutWithStatus(*field.value, DecisionCapture::kRowTextBytes);
+                out.S(field.key, value.text);
+                truncated |= value.truncated;
+            }
+            if (truncated)
+                out.B("trunc", true);
             reply.Line(out);
         }
         Rec end("run");

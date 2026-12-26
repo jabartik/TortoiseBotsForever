@@ -2,9 +2,11 @@
 // MovementAction::MoveTo2 and the formation station trigger):
 //   g++ -std=c++17 -Wall -Wextra -Werror tools/test_magma_hazard_policy.cpp -o /tmp/test_magma_hazard_policy && /tmp/test_magma_hazard_policy
 #include "../ai/playerbot/MagmaHazardPolicy.h"
+#include "../ai/playerbot/ReachChaseAngle.h"
 
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <vector>
 
@@ -71,6 +73,22 @@ static bool Basin(MagmaPoint const& p)
 {
     return p.x >= 10.0f && p.x <= 20.0f;
 }
+
+struct ChasePosition
+{
+    float x, y, facing;
+
+    float GetAbsoluteAngle(ChasePosition const* other) const
+    {
+        float const angle = std::atan2(other->y - y, other->x - x);
+        return angle < 0.0f ? angle + kTwoPi : angle;
+    }
+
+    float GetRelativeAngle(ChasePosition const* other) const
+    {
+        return GetAbsoluteAngle(other) - facing;
+    }
+};
 
 int main()
 {
@@ -450,6 +468,35 @@ int main()
         MagmaPoint const melee = ChaseGoalPoint(tx, ty, facing, 0.0f, facing + pi);
         CHECK(melee.x == tx && melee.y == ty);
         std::cout << "  [PASS] the chase guard's goal is the angled MoveChase slot, not a radial point\n";
+    }
+
+    {
+        constexpr float distance = 10.0f;
+        constexpr ChasePosition bots[] = {{33.0f, 12.0f, 0.0f}, {-24.0f, 38.0f, 0.0f},
+            {-18.0f, -30.0f, 0.0f}, {45.0f, -22.0f, 0.0f}};
+        for (int i = 0; i < 8; ++i)
+        {
+            ChasePosition const target{3.0f, 7.0f, i * (kTwoPi / 8.0f)};
+            ChasePosition const turned{target.x, target.y, ((i + 4) % 8) * (kTwoPi / 8.0f)};
+            for (ChasePosition const& bot : bots)
+            {
+                float const legacy = bot.GetAbsoluteAngle(&target);
+                float const disabled = ai::ReachChaseAngle(&bot, &target, false);
+                CHECK(std::memcmp(&disabled, &legacy, sizeof(legacy)) == 0);
+
+                float const angle = ai::ReachChaseAngle(&bot, &target, true);
+                CHECK(angle >= 0.0f && angle <= kTwoPi);
+                MagmaPoint const goal = ChaseGoalPoint(target.x, target.y, target.facing, distance, angle);
+                float const dx = bot.x - target.x, dy = bot.y - target.y;
+                float const scale = distance / std::hypot(dx, dy);
+                CHECK(std::hypot(goal.x - (target.x + dx * scale), goal.y - (target.y + dy * scale)) < 0.01f);
+
+                float const turnedAngle = ai::ReachChaseAngle(&bot, &turned, true);
+                MagmaPoint const turnedGoal = ChaseGoalPoint(turned.x, turned.y, turned.facing, distance, turnedAngle);
+                CHECK(std::hypot(goal.x - turnedGoal.x, goal.y - turnedGoal.y) < 0.01f);
+            }
+            CHECK(std::isfinite(ai::ReachChaseAngle(&target, &target, true)));
+        }
     }
 
     // A zero-offset (melee) chase has no angle of its own: the core paths to

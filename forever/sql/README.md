@@ -1,23 +1,37 @@
 # forever/sql: database rows the module ships
 
-`world/` holds world-database rows; `characters/` holds the module's characters-database tables (the same delivery rules, applied to the characters
-database: copy the folder and add its own `updates_include` row, or run the file by hand). `hotfixes/` holds rows for the separate hotfixes database
-(Forever keeps `broadcast_text` there, not in `world`): copy it to `<SourceDirectory>/sql/tortoisebots/hotfixes/` and add
-`('$/sql/tortoisebots/hotfixes', 'RELEASED')` to the **hotfixes** database's `updates_include` (the existing rows are `$/sql/custom/hotfixes` and
-`$/sql/updates/hotfixes`), or run the file by hand against `hotfixes`.
+`world/`, `characters/` and `hotfixes/` each go to the database with the matching purpose.
+The build and install leave SQL application to the server operator.
 
-The core's auto-updater (`DBUpdater<WorldDatabase>::Update`, DBUpdater.cpp:304) reads the directories listed in the world database's `updates_include` table (UpdateFetcher.cpp:98-118: `$` = the configured `SourceDirectory`,
-a directory that does not exist is skipped with a warning, :107-114), takes every `.sql` file in them, recursively (:61-73, the `.sql` test at :73), and applies the files in FILE NAME order (names must be unique across all included directories, :80-88; a file is recorded in `updates` by its name and hash and applied again when its hash changes, :326-332; the fork runs each file over its own connection and checks a marker, DBUpdater.cpp:421-). The module's files are therefore delivered by ONE data row, no core change:
+1. With worldserver stopped, copy all three folders from `forever/sql/` into
+   `<SourceDirectory>/sql/tortoisebots/`. Use the `SourceDirectory` from worldserver's configuration.
+2. Add one row to each database's `updates_include` table if the row is missing. In the path, `$` is `SourceDirectory`.
 
-1. the test setup copies `forever/sql/world/` to `<SourceDirectory>/sql/tortoisebots/world/` and `forever/sql/characters/` to `<SourceDirectory>/sql/tortoisebots/characters/` (the test server has `SourceDirectory = "/sqlsrc"`, so `~/forever-run/sqlsrc/sql/tortoisebots/{world,characters}/`);
-2. once, `INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/world', 'RELEASED');` in the `world` database and `INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/characters', 'RELEASED');` in the `characters` database (the existing rows are `$/sql/custom/world` and `$/sql/updates/world` RELEASED and the ARCHIVED `$/sql/old/*`, read on a test server);
-3. restart the worldserver: the updater applies the files that are new or changed. A directory outside `/custom/` is not in the fork's "re-apply every later custom file" chain (UpdateFetcher.cpp:291).
+   | Database | Path | State |
+   | :--- | :--- | :--- |
+   | World | `$/sql/tortoisebots/world` | `RELEASED` |
+   | Characters | `$/sql/tortoisebots/characters` | `RELEASED` |
+   | Hotfixes | `$/sql/tortoisebots/hotfixes` | `RELEASED` |
 
-Every file here is idempotent (`CREATE TABLE IF NOT EXISTS`, `INSERT IGNORE`, or an `INSERT ... SELECT` guarded by `NOT EXISTS`), has a unique name (`YYYY_MM_DD_NN_<what>.sql`, the date and number put it after the core's own files of that day), and ends with a statement and a newline (the fork appends its marker statement to the file text). Nothing in this folder is applied by the build, by `setup.sh` or by any package: whoever sets up a test server does it, and says so in the notes.
-Every file here lives in the same folder, so with the `updates_include` row it is applied by the updater too; the hand command further down still works on a server that has no such row.
+   For example, in the world database run:
+
+   ```sql
+   INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/world', 'RELEASED');
+   ```
+
+3. Start worldserver with database updates enabled. The updater looks for `.sql` files under each included
+   folder and processes them in file-name order. It records them in `updates`. New files and changed files
+   that need reapplying run at startup. A change to one module file does not rerun all later files.
+
+If you apply SQL by hand, run the files in name order against the matching database and skip the include rows.
+If your world database has a different name, some files need their explicit `world` prefix removed from the copy
+you apply. See [Applying a file by hand](../../docs/server/install.md#applying-a-file-by-hand) for the files and commands.
+
+Give each migration a unique `YYYY_MM_DD_NN_<what>.sql` name and end it with a statement and a newline.
 The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was removed at integration batch 3: it taught Defensive Stance, Taunt and Sunder Armor as trainer rows, which is wrong in Classic (they come from the level-10 warrior quest chain, Path of Defense 8121), and the module teaches them with `.tb learn` / the class skill-line pass of `.tb train` instead (forever/docs/SLICE4-M-NOTES.md section 2, forever/docs/SLICE9-K9-NOTES.md).
 
-**A file that replaces dungeon plan rows** checks the contents of the committed rows before applying the new route.
+**New guarded route updates** check the contents of the committed dungeon plan rows before applying the new route.
+Older route files may replace edited rows. See [Dungeon routes you changed](../../docs/server/install.md#dungeon-routes-you-changed).
 The checksum pattern is in [`forever/tools/route_guard.py`](../tools/route_guard.py).
 
 1. One transaction: `START TRANSACTION;` first, `COMMIT;` last. The updater runs a stopped file again, and a half-applied one would then fail its own guard for good. What commits by itself cannot be rolled back (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, `PREPARE`), and neither can a change to a MyISAM table: a route file holds none of these.

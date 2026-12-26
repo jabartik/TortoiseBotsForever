@@ -20,6 +20,7 @@
 #include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
 #include "runtime/DungeonRunTypes.h"
 #include "runtime/RunDoorWatchPolicy.h"
+#include "runtime/RunnerWatchPolicy.h"
 #include "runtime/OwnStepDoorVetoPolicy.h"
 #include "runtime/PlayerLedTypes.h"
 
@@ -158,7 +159,8 @@ struct RunRec
     uint32 ticks = 0;
     // The door watch (TbRunDoorWatch): the last watched spot of each member and the shut doors they walked through.
     DoorWatch::State doorWatch;
-    std::set<DoorVeto::VetoEventKey> doorVetoEvents; // `door-veto` events written: once per member, door and step
+    RunnerWatch::Watch runnerWatch;
+    std::map<DoorWatch::MemberId, std::uint32_t> doorVetoEvents;
     bool releasePending = false;                 // #805: the run has ended in a fight, its party release (stay, hold, roles, bindings, cleanup) waits for the fight to end
     bool endFight = false;                        // the run ended while something attacked the party: the pending release is that end's
     uint32 endQuietSinceMs = 0;                  // ... and since when nothing has (stoppolicy::DecideEndRelease)

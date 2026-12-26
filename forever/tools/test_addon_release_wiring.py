@@ -30,14 +30,16 @@ class AddonReleaseWiring(unittest.TestCase):
         self.assertLess(handler.index("Admitted(bot, sender)"), handler.index("HandleSendMailWhisper("))
         self.assertLess(handler.index("GetAI(bot)"), handler.index("HandleSendMailWhisper("))
 
-    def test_roster_reuses_behavior_state_without_refreshing_bags(self):
+    def test_roster_reuses_the_gift_offer_and_refreshes_the_free_slot_count(self):
         roster = body(HOST / "TbAddonRoster.cpp", "void HandleRoster(", "void HandleAlts(")
         behavior = HOST / "TbAddonBehaviorService.cpp"
         wire = body(behavior, "std::string BotStateLine(Player* requester, Player* bot, PlayerbotAI* ai)\n{",
                     "} // namespace")
         self.assertIn("behsvc::RosterBotStateLine(requester, bot, ai, caller, FactsOf(requester, bot, scope))", roster)
         self.assertIn("BotStateLine(requester, bot, ai)", behavior.read_text().split("void SendBotState(", 1)[1])
-        for search in ("BestGiftFor(", "GetFreeInventorySlotCount(", "ObjectAccessor::", "GetMaster("):
+        self.assertIn("if (bags.checked)", wire)
+        self.assertIn("gift::FormatFields(bot->GetFreeInventorySlotCount(), offer)", wire)
+        for search in ("BestGiftFor(", "ObjectAccessor::", "GetMaster("):
             self.assertNotIn(search, wire)
 
     def test_roster_requires_behavior_permission_to_show_more_than_movement(self):

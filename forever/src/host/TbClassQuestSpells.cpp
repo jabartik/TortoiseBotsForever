@@ -119,7 +119,7 @@ std::shared_ptr<Index const> CurrentIndex()
 
 void LoadConfig()
 {
-    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.ClassQuestSpells", false);
+    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.ClassQuestSpells", false, true);
 }
 
 bool Enabled()

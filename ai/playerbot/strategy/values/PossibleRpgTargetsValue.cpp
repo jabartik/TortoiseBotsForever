@@ -47,13 +47,15 @@ PossibleRpgTargetsValue::PossibleRpgTargetsValue(PlayerbotAI* ai, float range) :
 
 void PossibleRpgTargetsValue::FindUnits(std::list<Unit*> &targets)
 {
+    // Looked up once per scan; AcceptUnit is asked for every unit found.
+    scanTravelTarget = context->GetValue<TravelTarget*>("travel target")->Get();
     AnyUnitInObjectRangeCheck u_check(bot, range);
     TortoiseBots::units::VisitUnits(bot, targets, u_check, range);
 }
 
 bool PossibleRpgTargetsValue::AcceptUnit(Unit* unit)
 {
-    TravelTarget* travelTarget = context->GetValue<TravelTarget*>("travel target")->Get();
+    TravelTarget* const travelTarget = scanTravelTarget;
 
     if (travelTarget->GetDestination() && travelTarget->GetDestination()->GetEntry() == unit->GetEntry())
         return true;

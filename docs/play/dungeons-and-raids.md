@@ -22,6 +22,15 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - Bring a tank and a healer. A bot picks its role from its talents; a protection warrior, a protection paladin or a bear druid tanks, a holy/restoration bot heals.
 - Everything in the instance, including the loot rules below, applies to bots in your group. A free bot that is not grouped with you is not yours to order.
 
+## Swimming with the party
+
+- When a reach or follow in water cannot move, the bot can try other actions.
+- With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
+- If the straight swim is blocked, bots try their usual follow or reach route.
+- Followers on land keep their usual waits when the party leader is in water.
+- Healers cast from the water as soon as the patient is in spell range and in sight.
+- A bot coming up for air finishes that move before it resumes the approach.
+
 ## Pulling
 
 | You want | Order | What happens |
@@ -36,12 +45,17 @@ The pull waits are `AiPlayerbot.PullDpsJoinDelay` (10 seconds before damage deal
 
 While it waits, a bot moves out to casting distance on its own side of the enemy, never to a spot or along a way that would wake an enemy that is not fighting yet, and not through the enemy it is waiting on. With no such spot it stays put.
 
+In a five-player dungeon you lead outside a dungeon run, ranged bots and healers look for a firing spot they can reach without waking an idle group. If a walk is refused and no clear spot is available, they stay put, keep their target, and try again after two seconds, or sooner if the target changes or moves more than three yards. A hunter who cannot see the target can still switch to melee if no walk was refused. Your attack orders and enemies attacking that bot bypass this check.
+
+In a five-player dungeon you lead, hunter bots step out to spots within 27 yards of the living tank, counting height, or move closer if already farther away. This limit applies while a living tank is in the same dungeon instance.
+
 ## Fleeing enemies
 
 - `TortoiseBots.Player.RunnerGuard` is off by default. With it on, bots use the runner guard in five-player dungeons when their master is a player in the group and they are outside an active dungeon run.
 - Damage dealers prioritize enemies that can flee below 30% health and use available slows or stuns. Bots and pets stop chasing a runner near an unpulled group. Bots in range keep attacking from where they stand.
 - The tank stays with the other enemies. Bots obey a player's attack order.
 - Active dungeon runs use `TortoiseBots.Run.RunnerGuard`.
+- Mages trying to slow a runner more than 10 yards away go straight to Frostbolt.
 
 ## Crowd control
 
@@ -59,9 +73,16 @@ The addon's `interrupt` action picks one party member that can interrupt the cur
 
 Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardEvasionDistance` (12 yards) and `AiPlayerbot.AvoidCreatureAuras` (on) apply. With `AiPlayerbot.AvoidAoePackGuard` on (off by default) that step never leads into another group of enemies: a bot with no free way out goes towards a party member who stands clear, or else stays in the effect and goes on casting. This is a general reaction, not per-boss scripting: a boss mechanic that needs a specific movement (a kite, a jump, a lineup) is still your call. The same goes for Gnomeregan's Dark Iron Land Mines: every bot but a pack-holding tank steps out of a mine's ring; the tank waits until the walk out fits in the arming time left (about 2.5 seconds at normal speed), then steps out before the mine can fire, dragging its target along. Neither the stand-pull leash nor the fight tether walks anyone into one, follow and chase hold outside a live mine's ring when the bot or its goal stands on that mine's level, and the stand-pull walk is judged by the route it really takes (the navmesh path, or the straight line when none is found), so a walk out of a ring is never refused. A leash or tether walk already under way is checked again twice a second: a mine that appears on its way, or a re-path after a root, stops the walk.
 
+- When firm hazard avoidance and keeping the dodge landing both apply, a bot outside a hostile ground cloud skips ordinary walks that would end inside one. Healers use their usual movement rules.
+- If a follow slot is inside a cloud, a follower covered by this rule stops at the first clear spot within reach and sight of the leader, or at the last clear spot before the cloud. The follower can continue when the cloud clears or the leader moves.
+- At dispatch, the rule lets a tank in combat or a melee bot facing a target too deep to reach from clear ground walk into the cloud.
+- A melee walk aimed into a cloud tries up to four clear positions within reach of its target.
+- A melee bot that can already hit its target from clear ground stays there if its flank or rear position is in a cloud.
+- Ordinary walks share one cloud check per bot update, covering ground effects up to 50 yards away.
+
 ## Following and catching up
 
-- When you walk through a dungeon portal, a bot of your party that stands within 40 yd of it walks in after you, into your copy of the dungeon; one the dungeon does not take (its level, another instance lock) stays outside and you are told why. One that is farther off, in a fight or told to stay waits outside: `.bot summon <Name>` brings it. After a server restart, or when you log out and add the bot again, a bot starts with its saved settings: it can stand on a `stay` that was saved with them, even when you said `follow` since. That stay no longer counts as your order: the bot walks through the portal after you, and follows you again when a dungeon run ends. Say `stay` again to keep it there. A bot is never teleported into an instance to catch up.
+- When you walk through a dungeon portal, a bot of your party that stands within 40 yd of it walks in after you, into your copy of the dungeon; one the dungeon does not take (its level, another instance lock) stays outside and you are told why. One that is farther off, in a fight or told to stay waits outside: `.bot summon <Name>` brings it, and a message names followers still out of portal reach after combat. After a server restart, or when you log out and add the bot again, a bot starts with its saved settings: it can stand on a `stay` that was saved with them, even when you said `follow` since. That stay no longer counts as your order: the bot walks through the portal after you, and follows you again when a dungeon run ends. Say `stay` again to keep it there. A bot is never teleported into an instance to catch up.
 - Followers that fall far behind mount up when `AiPlayerbot.BoostFollow = 1` (on by default).
 - With `TortoiseBots.Player.ReturnThroughPortal = 1` (off by default), living party bots that were moved to you outside can
   follow you back into the same five-player dungeon copy from beyond 40 yd. They wait for combat to end and use the portal
@@ -73,6 +94,20 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 
 ## Dead bots
 
+- When you lead a five-player dungeon party and leave as a ghost, your bots stay in your copy and keep fighting if attacked.
+- They follow you again when you return to the same copy.
+- The wait ends after 60 seconds alive outside, when you enter another instance or log out, or for a bot you order with `.bot summon` or `.bot follow`.
+- Passing the lead or converting the party to a raid ends the wait and lets the bots catch up once you are alive outside.
+- If you leave alive, your bots can follow you out as usual.
+- If a bot releases outside, it walks to the door and revives inside while you are a ghost or in the same copy. It waits at the entrance until you are alive inside and the way to you is clear.
+- If the bot cannot reach a known door within five minutes, it uses that door to revive inside.
+- In your outdoor party, bots reclaim their bodies only where enemy patrols and wandering enemies stay out of aggro range.
+- If you are more than 100 yards away when a bot reclaims outdoors, it waits in place and catches up as soon as the usual teleport checks pass, without the 10-second sight wait.
+- If you are dead or a ghost, the bot waits where it revived and defends itself. The wait ends when it catches up, you are alive within 100 yards, you give an order, or 60 seconds pass.
+- A healer can still walk to a dead party member along a route it has checked for enemies. It only reports a stall when it
+  can move.
+- A bot that uses its soulstone or ankh on its own outdoors waits under the same rules.
+- A waiting bot near the dungeon portal you used can still follow you through it when the entry checks pass.
 - A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` on a dead bot says what helps; a released ghost farther than 60 yd (or a map) from you, with no enemy within 60 yd of you and not in a dungeon or raid, is brought to you and raised there by the same rules and wait as `.bot revive`.
 - A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance. The same goes for a bot of yours in your own party, once nobody of the party is fighting and no boss encounter runs.
 - A GameMaster can raise a bot directly with `.tb revive`.
@@ -125,6 +160,8 @@ See [Dungeon run leader](dungeon-run-leader.md) for the full command set and rou
 
 No raid is proven by a live run; raid work comes after 1.0. Upper Blackrock Spire has no plan of ours.
 
+Administrators can use the [raid checklist](../server/before-a-raid.md) to prepare a run on a test server.
+
 - Generic raid behaviour runs: assist, tank assignment, healing, dispels, hazard avoidance and loot.
 - **Universal raid survival is behind `AiPlayerbot.RaidReactions` (off by default).** With it on, every bot runs out with a bomb, flanks a dragon's breath, splits a stacked caster line, rotates off a Four Horsemen mark at three stacks and steps out of environmental hazards. Nothing is tied to one boss: a dragonkin target, a known bomb spell, the Four Horsemen marks and group distance are the data.
 - **The rule engine runs on five-man and raid maps; the rows decide what a fight does.** The shared kinds (interrupt, kill-first, hold and gate holds, linked death, damage holds, freeze, flee, dispel ranking, tank swap, taunt-after, tank post, stand seats, use object, seek, spread, burn mana, ranged-only, anchor, heal reserve, protection potion and threat caps) are in the build. Deadmines, Uldaman, Zul'Farrak, Scholomance, Stratholme, Ragefire Chasm and Wailing Caverns ship interrupt, kill-first, stay-behind, avoid-cast and stand-seat rows. Naxxramas and Ahn'Qiraj ship raid boss rows (`ai_boss_tactic`); Molten Core, Blackwing Lair, Onyxia's Lair and Zul'Gurub have no boss rows yet. See [Boss tactics](boss-tactics.md).
@@ -135,7 +172,7 @@ No raid is proven by a live run; raid work comes after 1.0. Upper Blackrock Spir
 The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has had a full run to its end also has a guide, which says whether that run counts as a proof:
 
 <!-- BEGIN generated: dungeon-guides -->
-- [Gnomeregan](dungeons/gnomeregan.md): the five legs, 79 pulls and four bosses, proven at level 34.
+- [Gnomeregan](dungeons/gnomeregan.md): five legs, 81 pulls and four bosses, with proof from an earlier route.
 - [Uldaman](dungeons/uldaman.md): the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 47.
 - [Sunken Temple](dungeons/sunken-temple.md): the eight legs, 101 pull groups and six bosses, run to the end at level 54.
 - [Razorfen Downs](dungeons/razorfen-downs.md): the three legs, the 59 pulls and the three bosses, proven at level 40.

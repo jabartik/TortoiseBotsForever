@@ -84,12 +84,12 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         # mine on map 90 stops both starts and clearing it lets both resume independently.
         follow = body(MOVEMENT, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
         guard = follow.index("if (sPlayerbotAIConfig.avoidCreatureAuras && HoldFollowOutsideKeepout(target, distance, angle))")
-        self.assertLess(guard, follow.index("mm.MoveFollow(target, distance, ChaseAngle(angle));"))
+        self.assertLess(guard, follow.index("GuardedFollow(target, distance, angle)"))
         self.assertLess(guard, follow.index("StandLeashGuardedFollow("))
         chase = body(MOVEMENT, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)")
         chase_guard = chase.index("if (sPlayerbotAIConfig.avoidCreatureAuras && HoldChaseOutsideKeepout(obj, distance))")
         self.assertLess(chase_guard, chase.index("return MoveTo(targetPosition.GetMapId()"))
-        self.assertLess(chase_guard, chase.index("mm.MoveChase("))
+        self.assertLess(chase_guard, chase.index("GuardedChase("))
         self.assertLess(chase_guard, chase.index("MoveTo(obj->GetMapId(), destX, destY, destZ)"))
 
     FOLLOW_GUARD = "if (sPlayerbotAIConfig.avoidCreatureAuras && HoldFollowOutsideKeepout(target, distance, angle))"

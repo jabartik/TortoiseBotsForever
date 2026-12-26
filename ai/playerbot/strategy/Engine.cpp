@@ -1,8 +1,10 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 #include <stdarg.h>
 #include <cstring>
 #include <iomanip>
+#include <string_view>
 #include <utility>
 
 #include "Engine.h"
@@ -13,6 +15,9 @@
 // #include "playerbot/PerformanceMonitor.h" // E2E green
 #include "playerbot/BotActionLog.h"
 #include "host/TbPerfGuard.h"
+#include "host/run/TbRunHooks.h"
+#include "host/run/TbRunPlan.h"
+#include "playerbot/strategy/values/DpsTargetValue.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "../../../runtime/ObservabilityEmitter.h"
 #include "../../../runtime/WhyTrace.h"
@@ -41,6 +46,19 @@ namespace
             event.getSource() == "tb run order");
         event.SetPlayerOrder(ordered);
         return ordered;
+    }
+
+    void NoteSlowRunnerVeto(PlayerbotAI* ai, ai::Action* action, std::string_view rule, Event& event)
+    {
+        if (action->getName() != "slow runner" || !TortoiseBots::run::BotInLiveRun(ai->GetBot()))
+            return;
+        ObjectGuid target = event.getSource() == "runner to slow" ? event.getObject() : ObjectGuid();
+        if (target.IsEmpty())
+            if (Unit* const runner = ai::RunnerGuardSlowTarget(ai, ai->GetBot()))
+                target = runner->GetGUID();
+        if (!target.IsEmpty())
+            TortoiseBots::run::NoteRunnerGuard(ai->GetBot(), target, TortoiseBots::RunnerWatch::RunnerNote::SlowRefused,
+                0, "veto: " + std::string(rule));
     }
 
     bool SpellActionOnCooldown(Player* bot, ai::Action* action)
@@ -199,7 +217,8 @@ bool Engine::AllowBackgroundRetry(Action* action, Event& event) const
 
 bool Engine::IsFailureBackedOff(Action* action, Event& event) const
 {
-    if (!AllowBackgroundRetry(action, event))
+    // Nothing failed: no key to build (a target lookup, "rpg target" and five strings per candidate).
+    if (!actionFailures.Size() || !AllowBackgroundRetry(action, event))
         return false;
     return actionFailures.IsBackedOff(FailureKey(action, event, ACTION_RESULT_FAILED),
         WorldTimer::getMSTime()) ||
@@ -399,6 +418,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     // past every multiplier: a vetoed "reach melee" still ran as the prerequisite of
     // "melee", "shield bash" and "thunder clap". A veto holds for the whole tick.
     std::vector<Action*> vetoedActions;
+    std::string slowRunnerVeto;
 
     int iterations = 0;
     int iterationsPerTick = queue.Size() * (minimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
@@ -472,7 +492,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                 ++turnCost->counts.actionsTried;
             // The candidate is the unit the timing names: its construction, usefulness check, multipliers,
             // prerequisites and possibility check all run under it, not under the action the loop ran
-            // before. The name is only built while the guard records (ActionNode::getName returns a copy).
+            // before.
             if (TortoiseBots::perfguard::Recording())
                 TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str(),
                     queue.Size(), triggerCheckCount);
@@ -518,16 +538,21 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                 bool isUseful = false;
                 ai->ClearLastCastCheckFail();
                 action->SetPlayerOrder(event.IsPlayerOrder());
-                if (!isStunned || action->isUsefulWhenStunned())
+                if ((!isStunned || action->isUsefulWhenStunned()) && TankFetchAllowsAction(ai->GetBot(), action, event))
                 {
                     // E2E green: PerformanceMonitor stub
                     isUseful = action->isUseful();
 // E2E green: pmo stub
                 }
+                else
+                    NoteSlowRunnerVeto(ai, action, "stunned", event);
                 action->SetPlayerOrder(false);
                 // The bot's own area channel runs on: its harmful spells wait (Action::HoldsForOwnAreaChannel).
                 if (isUseful && action->HoldsForOwnAreaChannel(event.IsPlayerOrder()))
+                {
+                    NoteSlowRunnerVeto(ai, action, "own area channel", event);
                     isUseful = false;
+                }
 
                 if (isUseful)
                 {
@@ -535,6 +560,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     {
                         relevance = 0.0f;
                         action->setRelevance(relevance);
+                        if (!slowRunnerVeto.empty())
+                            NoteSlowRunnerVeto(ai, action, slowRunnerVeto, event);
                         LogAction("A:%s - vetoed earlier this tick", action->getName().c_str());
                         NoteOutcome(action, 'V');
                     }
@@ -557,6 +584,11 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                             if (!relevance)
                             {
                                 LogAction("Multiplier %s made action %s useless", multiplier->getName().c_str(), action->getName().c_str());
+                                if (action->getName() == "slow runner")
+                                {
+                                    slowRunnerVeto = multiplier->getName();
+                                    NoteSlowRunnerVeto(ai, action, multiplier->getName(), event);
+                                }
                                 vetoedActions.push_back(action);
                                 break;
                             }
@@ -570,6 +602,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     // expiry without queue churn.
                     if (IsFailureBackedOff(action, event))
                     {
+                        if (relevance)
+                            NoteSlowRunnerVeto(ai, action, "failure backoff", event);
                         LogAction("A:%s - BACKOFF src=%s base=%.3f eff=%.3f", action->getName().c_str(), event.getSource().c_str(), oldRelevance, relevance);
                         NoteOutcome(action, 'V');
                         actionExecutionListeners.Outcome(action, ActionOutcome::Backoff, event, oldRelevance, relevance);
@@ -943,6 +977,10 @@ bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool sk
 bool Engine::MultiplyAndPush(const std::vector<NextAction>& actions, float forceRelevance,
                              bool skipPrerequisites, const Event& event, const char* pushType, Trigger* source)
 {
+    // Most strategies have no default actions: no array for nothing.
+    if (actions.empty())
+        return false;
+
     NextAction** compatibleActions = new NextAction*[actions.size() + 1];
     size_t index = 0;
     for (const NextAction& action : actions)
@@ -975,10 +1013,13 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             // A player's own order (`do blizzard`) is carried out: isUseful knows it is one.
             bool const ordered = PlayerOrderedEvent(ai, event);
             action->SetPlayerOrder(ordered);
-            bool isUseful = action->isUseful();
+            bool isUseful = TankFetchAllowsAction(ai->GetBot(), action, event) && action->isUseful();
             action->SetPlayerOrder(false);
             if (isUseful && action->HoldsForOwnAreaChannel(ordered))
+            {
+                NoteSlowRunnerVeto(ai, action, "own area channel", event);
                 isUseful = false;
+            }
 // E2E green: pmo stub
 
             if (isUseful)
@@ -1192,15 +1233,13 @@ void Engine::ProcessTriggers(bool minimal)
             }
         }
 
-        if (TortoiseBots::perfguard::Recording())
-            TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
-                queue.Size(), triggerCheckCount);
-
         if (trigger->IsAlreadyTriggered() || trigger->needCheck())
         {
             if (minimal && node->getFirstRelevance() < 100)
                 continue;
             ++triggerCheckCount;
+            // The one mark of a checked trigger, ahead of every Check (an override's own reads too): BOTHANG and BOTSLOW
+            // name it. A row whose turn is not due gets none, the pass mark "triggers.isactive" covers the walk.
             if (TortoiseBots::perfguard::Recording())
                 TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
                     queue.Size(), triggerCheckCount);
@@ -1392,7 +1431,10 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
             actionExecuted = action->Execute(event);
         }
         else
+        {
+            NoteSlowRunnerVeto(ai, action, "action listener permission", event);
             actionExecuted = true;
+        }
         if (actionExecuted)
         {
             if (action->ConsumesTurn())
@@ -1403,6 +1445,8 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
             }
         }
     }
+    else
+        NoteSlowRunnerVeto(ai, action, "action listener before execution", event);
 
     if (sPlayerbotAIConfig.CanLogAction(ai, action->getName(), true, lastActionName))
     {
@@ -1462,6 +1506,17 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
 
 void Engine::LogAction(const char* format, ...)
 {
+    Player* bot = ai->GetBot();
+    bool const logged = !sPlayerbotAIConfig.logInGroupOnly || bot->GetGroup();
+    // Formatting every line of every turn is for a reader: the log (above), or `debug action` and the run trace, which
+    // read the last lines of a bot nobody groups only once they have asked. What is no longer written is dropped, so
+    // nobody is handed an old fight's lines as current ones.
+    if (!logged && !ai->ActionTextAsked())
+    {
+        lastAction.clear();
+        return;
+    }
+
     char buf[1024];
 
     va_list ap;
@@ -1477,8 +1532,7 @@ void Engine::LogAction(const char* format, ...)
         lastAction = (pos == std::string::npos ? "" : lastAction.substr(pos));
     }
 
-    Player* bot = ai->GetBot();
-    if (sPlayerbotAIConfig.logInGroupOnly && !bot->GetGroup())
+    if (!logged)
         return;
 
     sLog.outDetail( "%s %s", CStrCompat(bot->GetName()), buf);

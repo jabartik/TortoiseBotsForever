@@ -19,7 +19,7 @@ import sys
 import time
 
 from test_plan_rows_forever import _split_sql_statements
-from test_route_guard import G, ROUTE_TABLE, SKIP_TABLE, Replay, _full_rows
+from test_route_guard import EARLY_ROUTES, G, ROUTE_TABLE, SKIP_TABLE, Replay, _full_rows
 
 HERE = Path(__file__).resolve().parent
 WORLD = HERE.parent / 'sql' / 'world'
@@ -229,7 +229,7 @@ def run(args):
     c_failures, c_checked, guarded, edit_cases = [], 0, 0, 0
     applied = 0
     for migration in current.values():
-        if migration.guard_line and not migration.note_line:
+        if migration.guard_line and not migration.note_line and migration.name not in EARLY_ROUTES:
             problems.append(f'E {migration.name}:{migration.guard_line}: content guard has no skip record')
         try:
             wrong = replay_file(fresh, migration, outside)

@@ -27,6 +27,7 @@ def main():
     if "DungeonRun::OrderRefused(run, failure.order, failure.text, &facts, failure.orderNo);" not in run:
         bad.append("the late failure's number does not reach OrderRefused")
 
+    run = run[run.index("void TickRun(RunRec& rec, uint32 nowMs)"):]
     tick = run.find("DungeonRun::Tick(run, facts, dt);")
     window = run.find("DungeonRun::NoteOrderWindow(run, h3::LatestOrderSeq() + 1);")
     leg = run.find("TakeTooFarLeg(rec, lead, facts, order")

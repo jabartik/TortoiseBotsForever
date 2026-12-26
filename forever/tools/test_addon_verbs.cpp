@@ -29,13 +29,26 @@ int main()
         for (char const* verb : {"add", "logout", "remove", "summon", "invite", "revive", "stats", "who", "maintenance",
                                  "autogear", "hire", "formation", "strategy", "downtime", "armory", "role", "talents",
                                  "status", "lease", "command", "cc", "ready", "loot", "focus", "release", "corpse",
-                                 "corpserun", "learn", "dungeon"})
+                                 "corpserun", "learn", "dungeon", "uninvite"})
             CHECK(v::IsPassthroughVerb(verb));
-        for (char const* verb : {"roster", "list", "alts", "action", "uninvite",
+        for (char const* verb : {"roster", "list", "alts", "action",
                                  "run", "features", "config", "help",
                                  "follow", "stay", "attack", "flee"})
             CHECK(!v::IsPassthroughVerb(verb));
-        CHECK(v::PassthroughVerbs().size() == 29);
+        CHECK(v::PassthroughVerbs().size() == 30);
+    }
+
+    {
+        char const* line = "TortoiseBots: uninvite TestBot: ok left your party";
+        v::ReplyLine const reply = v::ParseReplyLine("uninvite", line);
+        CHECK(reply.kind == v::ReplyLine::Kind::Ok);
+        CHECK(reply.name == "TestBot");
+        CHECK(reply.text == "left your party");
+        v::Outcome const out = v::Summarize("uninvite", {line});
+        CHECK(out.answered && out.ok && out.scope == "bot:TestBot" && out.count == 1);
+        v::Outcome const refused = v::Summarize("uninvite",
+            {"TortoiseBots: uninvite: refused not-in-your-party: that bot is not in your party"});
+        CHECK(refused.answered && !refused.ok && refused.code == "not-in-your-party");
     }
 
     // A revive of one bot acks that bot; the `all` aggregate line acks the party and counts the bots it raised, and the

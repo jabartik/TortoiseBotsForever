@@ -21,26 +21,58 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 - Start the [party trace](run-trace.md) and client recording before the first pull. Keep the client samples and combat events through the end of the run and through any wait for a raise.
 - Pass successive plain or gzip traces together. The default time range runs from the first trace start to the last trace end.
 - Use `--from HH:MM:SS --to HH:MM:SS` to select a time range using the first combat timestamp's UTC offset. An end time earlier than the start is on the next day.
+  Once a player sample passes the end time, unreadable client lines do not affect the verdict.
 - Pass `--openers openers.jsonl` to use the driver's enemy positions. A server sighting must be within 10 yards and 2 seconds of the recorded position to link a server boss kill to a client enemy.
 - Use `--json` for a JSON report with the same verdict line in its `summary` field.
+- Use `--max-gap SECONDS` to set the client gap limit from 1.5 to 10 seconds. The default is 1.5 seconds.
+  The report and summary show a custom limit, and JSON records the limit in `max_gap`. The server trace uses its own gap limit.
+- The report counts and skips client rows without a player sample, including chat. With no player samples, the client rules say `NOT SEEN`.
 
 ## Rules
 
-1. **No wipe.** Every wipe fails the check. A wipe starts when a sample shows the player and all bots dead. Each example gives the first recorded attacker and target, who else joined, and the healer's mana at the wipe when recorded. The report uses party roles and enemy numbers so a reader can judge the cause.
+1. **No wipe.** Every wipe fails the check, even if the player caused it. A wipe starts when a sample shows the player
+   and all bots dead. Use the first recorded attacker and target to judge how the fight started. Each example also
+   lists who joined and the healer's mana at the wipe when recorded. The report uses party roles and enemy numbers.
 2. **All bosses.** The trace records a kill for every boss in the shipped plan. An unrecorded kill is `NOT SEEN` if there is a trace gap.
 3. **Tank.** The tool matches the trace's tank by name. A player hit starts a measurement after four seconds with no party damage to that enemy. Passing requires at least ten measured openers, a median of at most four seconds, and a tank hit on every measured enemy. Enemies that die within five seconds are counted separately.
+   If combat coverage ends less than five seconds after an opener and no quick death is recorded, the check for
+   that opener is `NOT SEEN`. With five seconds of coverage, an opener with no tank hit, no enemy death, and no
+   later enemy event after those five seconds is counted separately as `unresolved`, outside the median and `never`.
+   An unresolved opener makes the rule `NOT SEEN`. The report calls out when more than 10% are unresolved.
+   The rule also returns `NOT SEEN` when the last combat record comes before the end of the selected time range.
 4. **Nobody left.** A living bot more than 40 yards from the living player and moving less than one yard per second fails after more than 20 seconds, including in combat.
-   A living bot at any distance also fails if it neither moves nor acts for over 20 seconds while the living player walks more than 15 yards in that time or fights for over 20 seconds. The report counts these cases as `idle`.
+   A living bot is counted as `idle` after more than 20 seconds without activity or a reset.
+   A client gap within the configured limit counts toward either timer when the samples at both ends support it.
+   When the server trace has no record of any party member for more than six seconds, both timers start again after the
+   silence and this rule says `NOT SEEN` unless there is a failure. The report lists each long silence with its start time
+   and duration. For silences from 2.5 through six seconds, it prints the count and total duration.
+   A bot without a position is `NOT SEEN` for that sample. Its timers restart and other bots are still checked.
+   Dead bots are excluded from both checks. After a combat log death, movement checks resume if a later client sample
+   and the server trace both show the bot alive.
+   The healer's idle timer is held when two consecutive samples show the healer within 40 yards of the player and
+   the whole party alive with each member at 90% health or higher. A dead party member, a health percentage below 90%,
+   or a missing health value leaves the usual idle rules in place. Samples can label health percentages with
+   `hp_pct` from 0 to 100. If a possible healer idle failure depends on `hp` values with an unknown unit,
+   the rule is `NOT SEEN`.
+   The timer resets for bots within 15 yards when the player is out of combat and has walked at most 15 yards since
+   their last break. Small steps within three yards of where the player stopped count as a break after three seconds
+   without moving farther from that spot. Once the player leaves that area, walking distance counts from that spot.
+   When walking resumes, timers held by the break start at the last sample before the player moved steadily beyond three yards.
+   Strolling in a circle counts as walking once the player has walked more than 15 yards without a break.
+   The idle reason says whether the player had walked more than 15 yards or fought during the idle period, or gives
+   the bot's distance from the player to one decimal place if neither happened.
 5. **Raise.** A player who stays unreleased must receive a raise offer from a bot and return to life within six minutes
    of dying. A recorded release followed by a return to life is counted separately as a `runback` when no bot raise
    followed the release. With no death that needs a raise, the rule is `NOT NEEDED`.
+   The rule also says `NOT NEEDED` when the trace identifies every bot's class and none is a priest, paladin, shaman, or druid.
 
 Each rule gives up to three examples with a time, role or boss entry, and reason. The final verdict is `PASS` (exit 0), `FAIL` (exit 1), or `INCOMPLETE` (exit 3). A proved failure takes precedence over missing evidence.
 
 The check uses one-second client samples for life and movement. Bot activity includes casting a spell, landing a hit or
-heal, using an item, or walking more than three yards from the last activity position. Checks and waits leave the idle
-timer running.
-Periodic damage counts toward the tank check. The idle check uses direct hits and heals.
+heal, using an item (including food and drink), or walking more than three yards from the last activity position.
+A bot recorded as sitting counts as active if its mana or health rose in the last five seconds.
+Checks and waits leave the idle timer running.
+Periodic damage (`spell_periodic_damage`) counts toward the tank check. The idle check uses direct hits and heals.
 Keep recording through releases and raises. Record a release as a combat event or a client `ghost` or `released` flag.
 The client records its own player's raise offers as `resurrect_request` events with the caster. A death with no verified
 outcome and missing release information is `NOT SEEN`.
