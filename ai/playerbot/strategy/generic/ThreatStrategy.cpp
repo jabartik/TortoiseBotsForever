@@ -26,6 +26,7 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../../../runtime/RemoteCommanderPolicy.h"
 
+#include <atomic>
 #include <cstdio>
 #include <iterator>
 #include <map>
@@ -62,6 +63,7 @@ struct ThreatWipeFight
 
 std::mutex g_threatWipeMutex;
 std::map<std::pair<uint32, ObjectGuid>, ThreatWipeFight> g_threatWipeFights;
+std::atomic<std::size_t> g_threatWipeFightCount{0};
 
 bool WipeInstance(Player* bot)
 {
@@ -118,6 +120,7 @@ ThreatWipeState ObserveThreatWipe(Player* bot, Unit* target)
     if (!WipeFightActive(boss))
     {
         g_threatWipeFights.erase(key);
+        g_threatWipeFightCount.store(g_threatWipeFights.size(), std::memory_order_relaxed);
         return {};
     }
 
@@ -126,6 +129,7 @@ ThreatWipeState ObserveThreatWipe(Player* bot, Unit* target)
     if (it != g_threatWipeFights.end() && now - it->second.state.last.timeMs > kThreatWipeIdleMs)
     {
         g_threatWipeFights.erase(it);
+        g_threatWipeFightCount.store(g_threatWipeFights.size(), std::memory_order_relaxed);
         it = g_threatWipeFights.end();
     }
     if (it != g_threatWipeFights.end())
@@ -150,8 +154,10 @@ ThreatWipeState ObserveThreatWipe(Player* bot, Unit* target)
                     return now - a.second.state.last.timeMs < now - b.second.state.last.timeMs;
                 });
             g_threatWipeFights.erase(oldest);
+            g_threatWipeFightCount.store(g_threatWipeFights.size(), std::memory_order_relaxed);
         }
         it = g_threatWipeFights.try_emplace(key).first;
+        g_threatWipeFightCount.store(g_threatWipeFights.size(), std::memory_order_relaxed);
         it->second.group = group->GetGUID();
     }
 
@@ -359,6 +365,7 @@ void ai::UpdateThreatWipeHold(PlayerbotAI* ai)
         {
             std::lock_guard<std::mutex> lock(g_threatWipeMutex);
             g_threatWipeFights.erase({bot->GetInstanceId(), guid});
+            g_threatWipeFightCount.store(g_threatWipeFights.size(), std::memory_order_relaxed);
             continue;
         }
         ThreatWipeState const state = ObserveThreatWipe(bot, boss);
@@ -378,23 +385,32 @@ bool ai::ThreatWipeHolds(Player* bot, Unit* target)
 {
     if (!sPlayerbotAIConfig.threatWipeHold)
         return false;
+    if (g_threatWipeFightCount.load(std::memory_order_relaxed) == 0)
+        return false;
     WorldSession const* const session = bot ? bot->GetSession() : nullptr;
     if (!session || !session->IsBot() || !WipeInstance(bot))
         return false;
     Creature* const boss = target ? target->ToCreature() : nullptr;
-    if (!WipeFightActive(boss) || boss->GetMap() != bot->GetMap() || !WipeBoss(boss))
+    if (!WipeFightActive(boss) || boss->GetMap() != bot->GetMap())
         return false;
-    // The damage hook can run on a map thread, where looking up roles can walk players on other maps.
-    std::lock_guard<std::mutex> lock(g_threatWipeMutex);
-    auto const it = g_threatWipeFights.find({bot->GetInstanceId(), target->GetGUID()});
-    if (it == g_threatWipeFights.end() || it->second.group != bot->GetGroup()->GetGUID())
-        return false;
-    ThreatWipeFight const& fight = it->second;
-    if (!fight.state.open || WorldTimer::getMSTime() - fight.state.openedMs >= kThreatWipeLimitMs)
-        return false;
-    auto const role = fight.roles.find(bot->GetGUID());
-    return role != fight.roles.end() && role->second == WipeRole::DamageBot &&
-        ThreatWipeDamageHeld(true, boss->GetThreatManager().GetThreat(bot, true), fight.highestTankThreat);
+
+    bool damageBot;
+    float highestTankThreat;
+    {
+        // The damage hook can run on a map thread, where looking up roles can walk players on other maps.
+        std::lock_guard<std::mutex> lock(g_threatWipeMutex);
+        auto const it = g_threatWipeFights.find({bot->GetInstanceId(), target->GetGUID()});
+        if (it == g_threatWipeFights.end() || it->second.group != bot->GetGroup()->GetGUID())
+            return false;
+        ThreatWipeFight const& fight = it->second;
+        if (!fight.state.open || WorldTimer::getMSTime() - fight.state.openedMs >= kThreatWipeLimitMs)
+            return false;
+        auto const role = fight.roles.find(bot->GetGUID());
+        damageBot = role != fight.roles.end() && role->second == WipeRole::DamageBot;
+        highestTankThreat = fight.highestTankThreat;
+    }
+    return WipeBoss(boss) && damageBot &&
+        ThreatWipeDamageHeld(true, boss->GetThreatManager().GetThreat(bot, true), highestTankThreat);
 }
 
 bool ai::ThreatWipeReservesTaunt(Player* bot, Unit* target, uint32 spellId)
@@ -426,6 +442,7 @@ void ai::ClearThreatWipeFight(Unit* target)
         return;
     std::lock_guard<std::mutex> lock(g_threatWipeMutex);
     g_threatWipeFights.erase({target->GetInstanceId(), target->GetGUID()});
+    g_threatWipeFightCount.store(g_threatWipeFights.size(), std::memory_order_relaxed);
 }
 
 bool ai::ThreatResetHolds(PlayerbotAI* ai, Player* bot, Unit* target)

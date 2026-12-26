@@ -252,6 +252,27 @@ namespace ai
         return key && !elite && !heldDown && hasVictim && !victimIsGroupTank && !victimIsHurtBot;
     }
 
+    struct DungeonRunLooseTrashFacts
+    {
+        bool keyOn = false;
+        bool botLedDungeon = false;
+        bool hasRealPlayer = false;
+        bool damageDealer = false;
+        bool normalRank = false;
+        bool eliteOrBoss = false;
+        bool heldDown = false;
+        bool victimIsLivingGroupMember = false;
+        bool victimIsGroupTank = false;
+        bool victimIsHurtBot = false;
+    };
+
+    inline bool DungeonRunLooseTrashIgnores(DungeonRunLooseTrashFacts const& facts, bool area)
+    {
+        return facts.keyOn && facts.botLedDungeon && !facts.hasRealPlayer && facts.damageDealer && facts.normalRank &&
+            AoeThreatIgnores(true, facts.eliteOrBoss, facts.heldDown, facts.victimIsLivingGroupMember,
+                facts.victimIsGroupTank, area && facts.victimIsHurtBot);
+    }
+
     // One tank on the target as the caller resolved it from the raid's tank order (GetRaidTankRoles): index 0 is the
     // main tank, every later one an assigned off-tank.
     struct ThreatCapTank

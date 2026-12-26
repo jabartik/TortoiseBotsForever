@@ -511,6 +511,21 @@ How many residue pulls a pull step may send before it pauses for a human.
 
 Read on every pull step: the row's own 40 yd rule holds with [`AiPlayerbot.DungeonRunPackClearMarginYd`](#aiplayerbotdungeonrunpackclearmarginyd) at `0` too. The same budget covers a survivor of the step's own fight that the pull read no longer lists (one that leashed home): each re-pull goes to it where it stands, and at the cap the run pauses naming its entry, handle and health. A re-pull of it refused as unreachable is a residue pull refused: the unit is left for the step (named in the clear note), the pull is given back, and the row clears as it would without the hold.
 
+### `TortoiseBots.Run.LeaveFarPatroller`
+
+This setting defaults to `0`. When enabled, a run can advance after waiting for a lone patrol more than 20 yards beyond
+its waking range, leaving the pull uncleared. Before enabling it, run `python3 forever/tools/plan_far_walkers.py --all --core DIR`
+or use `--plan NAME` for one plan. The read-only report shows walking spawns, their farthest waypoint distances, and why
+each is kept or flagged. Another spawn in the row gives no evidence that it will still be alive when the wait ends.
+The summary counts `script`, `unknown`, and `free` walkers and lists their entries. If every walker is kept or there are
+no walkers, it says `no walker found that would be left`. Each summary names the inputs it skipped. Review the listed
+entries for doors or events that may need the kill. Walkers with no known reason to keep them read `unknown` when map
+sources are unavailable.
+Use `--faction alliance` for Alliance routes. Optional `--mysql COMMAND` supplies world spawns, loot and C++ script bindings.
+Without it, needed loot is recognized only from plan loot rows. The summary lists script bindings under `not read`
+when the binding lookup is skipped or returns no data. Check database death events separately, including those in
+`smart_scripts`, before enabling the setting.
+
 ### `AiPlayerbot.DungeonRunPlaceUnstick`
 Puts a bot whose path is cut off beside its master instead of leaving it stuck.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)

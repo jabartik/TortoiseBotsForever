@@ -136,7 +136,6 @@ public:
     std::list<std::string> toggleAlwaysOnlineAccounts;
     std::list<std::string> toggleAlwaysOnlineChars;
     bool enableMinimalMove;
-    uint32 transportTeleportType;
     uint32 randomGearMaxLevel;
     uint32 randomGearMaxDiff;
     // Owner rule (Oct 2026): generated gear is bounded by the bot's own level,
@@ -1224,6 +1223,7 @@ public:
     // again under 85 %, Auto Shot under 80 % (its SINGLE veto). A 0 reference (a tank Hex) never stops them
     // (ThreatCapPolicy.h SuccessorWhiteLatch). Off = as before.
     bool dungeonRunThreatSuccessorStrict = false;
+    bool dungeonRunLooseTrash = false;
     // The successor pick keeps a tank wearing Delusions of Jin'do (24306, on its Shade by design) as on the boss, like a
     // Hexed one, while its threat is above 0 and at least half the highest tank's (ThreatCapPolicy.h
     // ThreatCapCursedOnBoss). A charmed tank is still skipped. Off = as before.

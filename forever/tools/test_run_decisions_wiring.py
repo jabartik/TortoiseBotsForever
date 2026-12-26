@@ -113,7 +113,10 @@ class RunDecisionsWiring(unittest.TestCase):
         body = decision_body()
         self.assertIn("DecisionCapture::kRowTextBytes", body)
         self.assertIn('S("record", DecisionCapture::RecordName(row.record))', body)
-        self.assertIn("out.T(field.key, *field.value", body)
+        self.assertIn("DecisionCapture::CutWithStatus(*field.value, DecisionCapture::kRowTextBytes)", body)
+        self.assertIn("out.S(field.key, value.text)", body)
+        self.assertIn("truncated |= value.truncated", body)
+        self.assertRegex(body, r'if \(truncated\)\s+out\.B\("trunc", true\);')
         rows = text("runtime/DecisionCaptureRows.h")
         self.assertIn("static_assert(kWorstRowLineBytes <= kRowLineBytes", rows)
         self.assertIn("inline constexpr std::size_t kRowLineBytes = 3000", rows)
@@ -121,6 +124,14 @@ class RunDecisionsWiring(unittest.TestCase):
         self.assertIn('{ "order", &row.order }, { "note", &row.note }, { "say", &row.say }', rows)
         self.assertIn("inline constexpr int kMaxRows = 200", rows)
         self.assertIn("inline constexpr int kDefaultRows = 50", rows)
+
+    def test_record_writer_uses_the_shared_cut_without_an_ellipsis(self):
+        host = text("forever/src/host/TbH3.cpp")
+        writer = host.split("Rec& Rec::T(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("DecisionCapture::CutWithStatus(text, cap, {})", writer)
+        self.assertRegex(writer, r'if \(value.truncated\)\s*\{\s*if \(_kind == "error"\)')
+        self.assertIn('value.text += "..."', writer)
+        self.assertIn("_truncated = true", writer)
 
     def test_a_finished_run_keeps_its_rows_for_the_bounded_window(self):
         body = decision_body()

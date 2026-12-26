@@ -209,13 +209,13 @@ bool FleeManager::isBetterThan(FleePoint* point, FleePoint* other)
 }
 
 FleePoint* FleeManager::selectOptimalDestination(std::list<FleePoint*> &points,
-    FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& veto)
+    FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& skip)
 {
     FleePoint* best = nullptr;
     FleePoint* fallback = nullptr;
     for (FleePoint* point : points)
     {
-        if (veto && veto(point->x, point->y, point->z))
+        if (skip && skip(point->x, point->y, point->z))
             continue;
         if (!fallback || isBetterThan(point, fallback))
             fallback = point;
@@ -236,12 +236,36 @@ bool FleeManager::CalculateDestination(float* rx, float* ry, float* rz,
     std::list<FleePoint*> points;
     calculatePossibleDestinations(points);
 
-    FleePoint* point = selectOptimalDestination(points, failures, nowMs);
-    if (point && veto && veto(point->x, point->y, point->z))
+    constexpr unsigned maxVetoChecks = 3;
+    float refusedHeadings[maxVetoChecks - 1];
+    unsigned refusedCount = 0;
+    auto headingTo = [this](float x, float y, float z)
     {
+        return startPosition.GetAngleTo(WorldPosition(startPosition.GetMapId(), x, y, z));
+    };
+    auto nearRefusedHeading = [&](float x, float y, float z)
+    {
+        float const heading = headingTo(x, y, z);
+        for (unsigned i = 0; i < refusedCount; ++i)
+            if (FleeHeadingDistance(heading, refusedHeadings[i]) < M_PI_F / 3.0f)
+                return true;
+        return false;
+    };
+
+    FleePoint* point = selectOptimalDestination(points, failures, nowMs);
+    while (point && veto && veto(point->x, point->y, point->z))
+    {
+        if (refusedCount == maxVetoChecks - 1)
+        {
+            point = nullptr;
+            break;
+        }
+        refusedHeadings[refusedCount++] = headingTo(point->x, point->y, point->z);
         points.remove(point);
         delete point;
-        point = selectOptimalDestination(points, failures, nowMs, veto);
+        point = selectOptimalDestination(points, failures, nowMs, nearRefusedHeading);
+        if (!point)
+            point = selectOptimalDestination(points, failures, nowMs);
     }
     if (!point)
     {

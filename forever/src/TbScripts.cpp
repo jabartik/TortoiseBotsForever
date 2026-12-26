@@ -406,6 +406,10 @@ public:
 #endif
             }
         }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (reload)
+            tbhost::ahbot::LoadAtStartup();
+#endif
         if (reload)
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
@@ -647,6 +651,7 @@ public:
         // The one release lookup behind TBM:LATEST (AiPlayerbot.UpdateCheck); off means no thread and no curl.
         TortoiseBots::updatecheck::Start();
         tbhost::ahbot::SettleOldPurchases();   // the buyer's journal of an older version, before anyone can log in
+        tbhost::ahbot::LoadAtStartup();
 #endif
     }
 

@@ -298,7 +298,6 @@ namespace ai
     public:
 
         static bool MinimalMove(PlayerbotAI* ai);
-        static bool UseTransport(PlayerbotAI* ai, uint32 entry, WorldPosition dockPosition, WorldPosition exitPosition, bool doTeleport);
 
         // BOTPERF window counters for ResolveMovePath: a call answered from the cached
         // route is a reuse, a call that plans the route again is a rebuild. BotManager
@@ -354,7 +353,6 @@ namespace ai
         static bool UseTaxi(PlayerbotAI* ai, uint32 entry = 0, bool needNpc = true);
 
 
-        bool WaitForTransport();
 
 
         // `routePending` is set when the long route is being searched by the travel path workers: no route this turn.

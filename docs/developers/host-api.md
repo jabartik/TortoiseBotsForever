@@ -109,7 +109,7 @@ creatures stay in the world when their spawn records are removed.
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
-The host tick publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) when an interval ends.
+The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
 
 The shut-door check runs before the bot's actions. A walk round deferred by that check can retry after ordinary actions
 have run, so an order they send takes priority. The run drains round endings through the same `gate-wait` event queue
@@ -146,14 +146,19 @@ With portal return enabled, both door picks use the copy the bot manager recorde
 
 Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
-Hire restock uses the guarded equip path for bagged thrown weapons and logs an equip refusal once per hire.
+Hire restock uses the guarded equip path for bagged thrown weapons. It logs each lasting equip refusal once per hire and result code until the log cache clears above 4096 pairs.
+A failed swap after a successful equip check logs once per hire in the same cache.
+The offline seller uses the core's cancellation mail in the same transaction as listing removal.
+
+Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
+Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
 | Pool | `pool/TbPoolCreate`, `TbPoolRegistry`, `TbPoolReset`, `TbPoolScheduler`, `TbPoolDayRhythm` | Pool accounts/characters, the registry, reset, the login/logout scheduler, and the day rhythm: the world clock, the real-player snapshot, the busy fact, the walking departures and the stored logout points. |
 | Commander/orders | `cmd/TbCmdBinding`, `TbCmdOrders`, `TbCmdFeeds`, `TbPlace`, `TbOrders` | Commander bindings, party orders, position feeds, placement, stored orders. |
 | Guild | `TbHostGuild`, `TbHostGuildJoin`, `TbHostAltGuild`, `TbHostCharterSign`, `TbHostGuildMail`, `TbHostGuildOrders*`, `TbHostGuildOrder*` | Guild participation, the player-asked invite into a bot-run guild, the owner's invite and charter for an owned alt, the security-checked charter answer of every other bot (pool/free and hired), mail, order board, farm/craft/enchant/disenchant/fish services. |
-| Auction house | `TbHostAuction`, `TbHostAhMarket*` | Market reading/supply and the seller/buyer service the engine consumes. |
+| Auction house | `TbHostAuction`, `TbHostAhMarket*`, `TbHostAhBot` | Market reads and supply, with a shared tick budget for the offline seller and buyer. |
 | Errands/professions | `TbHostCapitalErrands`, `TbHostDowntime`, `TbHostProfession`, `TbHostFishing`, `TbHostThievery` | Capital errands, the player-ordered downtime town errand (walk to a class trainer, vendor, repair NPC and back; the engine and Think stand down while the window walks the bot), profession travel/craft, fishing, pickpocketing. |
 | Mail and trade gold | `TbHostMail`, `TbHostMailPure` | The `sendmail` and `trade <money>` whispers: a mailbox send through the core's mail handler, the item/money refusal rules (soulbound, conjured, guild-order stock, more than the purse), cash-on-delivery for an unclaimed pool bot's item, and the coins placed through the core's trade-gold handler. |
 | Group Finder fill and bot crews | `TbHostLfgFill`, `TbHostGroupFinder`, `TbHostBotLfg`, `TbHostLfgRoles` | The Classic Group Finder listing board and the dungeon fill: a listing starts a fill timer, a search posts bot-led listings through `GroupFinderListings`, and an Apply or invite joins the player to one. `TbHostLfgRoles` remembers the role a player picked in the Group Finder window or with `CMSG_SET_ROLE` (the core drops a solo player's role) so the fill counts it, and answers a party role poll for bots through the core's set-role handler. `TbHostBotLfg` also forms server-owned crews of four free bots from `ai_bot_lfg_plan`, advertises them in LookingForGroup and takes a whisperer into the open role. Nothing writes `sLFGMgr`. |
@@ -245,6 +250,11 @@ Run control accepts the player tank and retains the usual access for the server 
 | Durable module tables | Module migrations in `forever/sql/{world,characters}` |
 | Module settings | `forever/conf/tortoisebots.conf.dist` |
 | Engine settings | `forever/conf/aiplayerbot.conf.dist` (generated from the code's reads) |
+
+### Engine config path
+
+Set `AiPlayerbot.ConfigFile` in `worldserver.conf` to read the engine settings from a custom path.
+When it is empty, the module looks for `aiplayerbot.conf` beside `worldserver.conf`.
 
 ## 10. Checks
 

@@ -352,8 +352,11 @@ AiPlayerbot.BotLfgOnlyWithPlayersOnline = 1
 # AiPlayerbot.BotLfgChat  (bool, PlayerbotAIConfig.cpp:310)
 AiPlayerbot.BotLfgChat = 1
 
-# AiPlayerbot.DungeonRunSkullStaysOnHeldUnit  (bool, PlayerbotAIConfig.cpp:316)
+# AiPlayerbot.DungeonRunSkullStaysOnHeldUnit  (bool, PlayerbotAIConfig.cpp:315)
 AiPlayerbot.DungeonRunSkullStaysOnHeldUnit = 0
+
+# AiPlayerbot.DungeonRunLooseTrash  (bool, PlayerbotAIConfig.cpp:316)
+AiPlayerbot.DungeonRunLooseTrash = 0
 
 # AiPlayerbot.ObservabilityRaids  (bool, PlayerbotAIConfig.cpp:321)
 AiPlayerbot.ObservabilityRaids = 0
@@ -1193,10 +1196,7 @@ AiPlayerbot.PinnedBots =
 # AiPlayerbot.EnableMinimalMove  (bool, PlayerbotAIConfig.cpp:940)
 AiPlayerbot.EnableMinimalMove = 1
 
-# AiPlayerbot.TransportTeleportType  (int, PlayerbotAIConfig.cpp:942)
-AiPlayerbot.TransportTeleportType = 2
-
-# AiPlayerbot.MaxRandomBotsPriceChangeInterval  (int, PlayerbotAIConfig.cpp:944)
+# AiPlayerbot.MaxRandomBotsPriceChangeInterval  (int, PlayerbotAIConfig.cpp:943)
 AiPlayerbot.MaxRandomBotsPriceChangeInterval = 172800
 
 # AiPlayerbot.ShouldQueryAHListingsOutsideOfAH  (bool, PlayerbotAIConfig.cpp:946)

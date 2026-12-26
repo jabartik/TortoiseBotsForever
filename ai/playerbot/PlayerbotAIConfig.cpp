@@ -312,8 +312,8 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
         sLog.outString("TortoiseBots: AiPlayerbot.BotLfgGroups = 1 needs AiPlayerbot.DungeonSelfClear = 1: bot LFG groups stay dormant.");
     if (dungeonRunThreatResetWindow && !dungeonRunSeekAura)
         sLog.outString("TortoiseBots: AiPlayerbot.DungeonRunThreatResetWindow = 1 needs AiPlayerbot.DungeonRunSeekAura = 1: the reset clock is the seek fight's charm scan, so the window stays shut.");
-    dungeonRunSkullStaysOnHeldUnit =
-        config.GetBoolDefault("AiPlayerbot.DungeonRunSkullStaysOnHeldUnit", false);
+    dungeonRunSkullStaysOnHeldUnit = config.GetBoolDefault("AiPlayerbot.DungeonRunSkullStaysOnHeldUnit", false);
+    dungeonRunLooseTrash = config.GetBoolDefault("AiPlayerbot.DungeonRunLooseTrash", false);
 }
 
 void PlayerbotAIConfig::LoadObservabilityRaids()
@@ -387,8 +387,8 @@ void PlayerbotAIConfig::LoadAhBotServiceKeys()
     ahBotTickBudgetUs = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.TickBudgetUs", 2000);
     if (ahBotTickBudgetUs < 100)
         ahBotTickBudgetUs = 100;
-    if (ahBotTickBudgetUs > 50000)
-        ahBotTickBudgetUs = 50000;
+    if (ahBotTickBudgetUs > 20000)
+        ahBotTickBudgetUs = 20000;
     ahBotMaxListingsPerTick = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.MaxListingsPerTick", 10);
     if (ahBotMaxListingsPerTick < 1)
         ahBotMaxListingsPerTick = 1;
@@ -939,9 +939,9 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     }
     enableMinimalMove = config.GetBoolDefault("AiPlayerbot.EnableMinimalMove", true);
 
-    transportTeleportType = config.GetIntDefault("AiPlayerbot.TransportTeleportType", 2);
     randomBotsMaxLoginsPerInterval = config.GetIntDefault("AiPlayerbot.RandomBotsMaxLoginsPerInterval", 30);
     maxRandomBotsPriceChangeInterval = config.GetIntDefault("AiPlayerbot.MaxRandomBotsPriceChangeInterval", 48 * 3600);
+
     //Auction house settings
     shouldQueryAHListingsOutsideOfAH = config.GetBoolDefault("AiPlayerbot.ShouldQueryAHListingsOutsideOfAH", true);
     LoadList<std::list<uint32> >(config.GetStringDefault("AiPlayerbot.AhOverVendorItemIds", ""), ahOverVendorItemIds);

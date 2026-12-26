@@ -262,7 +262,7 @@ class LinkTypes(unittest.TestCase):
         self.assertIn("tbhost::taxi::Fly(bot, npc, TaxiPathToCompat(taxiPath), &fail)", COMPAT_FN)
         self.assertNotIn("BotInstantFlightFinish", COMPAT_FN)
         # Graph transport legs arm the W5 ride; the legacy teleport to the far dock never runs on ForeverCore.
-        self.assertIn("tbhost::travel::RideBoard(ai, entry, nullptr)", move)
+        self.assertIn("tbhost::travel::RideBoard(ai, boarding.entry, nullptr, &destinationDock)", move)
         self.assertIn("tbhost::ride::StartRide(bot, entry, &fail)", COMPAT_FN)
         self.assertNotIn("TravelTransportTeleportCompat()", move)
         # Spellcaster portals are clicked through the core's typed game-object use instead of being refused.

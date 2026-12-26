@@ -396,7 +396,11 @@ class OwnStepsAsk(unittest.TestCase):
 
         flee = read("ai/playerbot/FleeManager.cpp")
         pick = function_body(flee, r"FleePoint\* FleeManager::selectOptimalDestination\(")
-        skip = "if (veto && veto(point->x, point->y, point->z))\n            continue;"
+        calculate = function_body(flee, r"bool FleeManager::CalculateDestination\(")
+        self.assertNotIn("veto(", pick)
+        self.assertEqual(calculate.count("veto(point->x, point->y, point->z)"), 1)
+        self.assertLess(calculate.index("veto(point->x, point->y, point->z)"), calculate.index("*rx = point->x;"))
+        skip = "if (skip && skip(point->x, point->y, point->z))\n            continue;"
         self.assertIn(skip, pick)
         self.assertLess(pick.index(skip), pick.index("fallback = point;"))
         self.assertLess(pick.index(skip), pick.index("best = point;"))

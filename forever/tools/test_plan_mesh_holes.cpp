@@ -96,6 +96,35 @@ void TestHops(fs::path const& directory)
     std::istringstream broken("1 test 0:1 0:2 5 5\n");
     Require(CheckHops(directory, broken, output, errors) == 2, "broken hop must exit nonzero");
 }
+
+void TestWays(fs::path const& directory)
+{
+    std::istringstream hops(
+        "2 test 0:1 0:2 5 5 0 5 35 0\n"
+        "1 test 0:1 0:2 5 5 0 5 35 0\n"
+        "2 test 0:2 0:3 5 35 0 5 75 0\n"
+        "2 test 0:3 0:4 5 5 0 5 5 0\n"
+        "3 test 0:1 0:2 5 5 0 5 35 0\n");
+    std::ostringstream output, errors;
+    Require(CheckHops(directory, hops, output, errors, true) == 0, "ways must exit zero");
+    std::istringstream ways(output.str());
+    std::string full, partial, none, stationary, missing, extra;
+    Require(bool(std::getline(ways, full) && std::getline(ways, partial) && std::getline(ways, none) &&
+        std::getline(ways, stationary) && std::getline(ways, missing) && !std::getline(ways, extra)),
+        "ways must give one line per hop");
+
+    std::string const prefix = "full\t2\ttest\t0:1\t0:2\t";
+    Require(full.compare(0, prefix.size(), prefix) == 0, "connected mesh must give a full way");
+    Require(std::abs(std::stof(full.substr(prefix.size())) - (20 + 2 * std::hypot(5.f, 15.f))) < 0.01f,
+        "the length must follow the corners around the gap");
+    Require(full.substr(full.find('\t', prefix.size())) == "\t5,5,0\t20,10,0\t20,30,0\t5,35,0",
+        "the way must give the corners in world coordinates");
+    Require(partial.find("partial\t1\ttest\t0:1\t0:2\t") == 0, "disconnected mesh must give a partial way");
+    Require(partial.rfind("\t5,5,0\t5,10,0") != std::string::npos, "partial way must end on the reachable polygon");
+    Require(none == "none\t2\ttest\t0:2\t0:3\t0", "off-mesh end must give no way");
+    Require(stationary == "full\t2\ttest\t0:3\t0:4\t0\t5,5,0", "stationary hop must give the stand point");
+    Require(missing == "none\t3\ttest\t0:1\t0:2\t0", "missing map must give no way");
+}
 }
 
 int main()
@@ -107,6 +136,7 @@ int main()
     try
     {
         TestHops(name);
+        TestWays(name);
         std::cout << "Plan mesh hole checks passed\n";
     }
     catch (std::exception const& error)

@@ -211,7 +211,7 @@ class Glue(unittest.TestCase):
     def test_the_follow_scan_uses_the_door_box_for_the_free_zone(self):
         policy = read(PURE)
         doors = function_body(policy, r"std::vector<DoorWatch::NearDoor> DoorsWithin\(")
-        self.assertIn("DistanceToDoor(self, door) <= kFreeKeptYd", doors)
+        self.assertIn("Asked(it->second, nowMs, DistanceToDoor(self, door))", doors)
 
     def test_the_station_walk_asks_the_wait_before_the_veto(self):
         """A vetoed station walk must not skip the wait: the member would stand at the shut gate with no clock and no event."""
@@ -282,6 +282,12 @@ class Glue(unittest.TestCase):
         self.assertIn("WayRound(", rejoin)
         self.assertIn("RoundStartSafe(", rejoin)
         self.assertIn("FollowDoorWait::ForgetRound(door,", retry)
+
+    def test_launch_starts_the_running_route_check_clock(self):
+        launch = function_body(read(REACH), r"void FollowDoorLaunchRound\(")
+        self.assertIn("FollowDoorWait::RoundLaunched(door, bot->movespline->GetId(), nowMs);", launch)
+        recorded = function_body(read(PURE), r"void RoundLaunched\(")
+        self.assertIn("memory.routeMs = nowMs ? nowMs : 1;", recorded)
 
     def test_a_round_chosen_before_combat_can_retry_for_a_target_behind_its_door(self):
         reach = read(REACH)

@@ -2746,10 +2746,7 @@ void FollowDoorLaunchRound(Player* bot, FollowDoorWait::Memory& door, std::uint3
     init.Launch();
     if (!bot->movespline->Initialized() || bot->movespline->Finalized())
         return;
-    door.roundSplineId = bot->movespline->GetId();
-    door.roundStart = door.round.front();
-    door.roundStartedMs = nowMs;
-    door.roundEnd = door.round.back();
+    FollowDoorWait::RoundLaunched(door, bot->movespline->GetId(), nowMs);
 }
 
 void FollowDoorWalkRound(PlayerbotAI* ai, Player* bot, FollowDoorWait::Memory& door, std::uint32_t waitMs,

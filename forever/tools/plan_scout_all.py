@@ -23,6 +23,7 @@ DISTANCE_DIRECTION = {
     'C1': 1,  # Missing unit to its nearest spawn, if one exists.
     'C8': 1,  # Stand to unit home.
     'C10': 1,  # Pull point to the farthest reach of a walker.
+    'C13': 1,  # Pull point to the farthest listed unit outside the band.
 }
 
 

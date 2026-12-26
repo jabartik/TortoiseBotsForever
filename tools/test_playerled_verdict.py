@@ -71,7 +71,7 @@ class PlayerLedVerdict(unittest.TestCase):
 
     def recording(self, end=100, tank_delay=2, missing_boss=False, wipe=False, left=False, deaths=(),
                   gap=(), split=False, openers=False, extra_events=(), window=False, json_output=True,
-                  lost_event=False, sample=None, missed=(), actions=()):
+                  lost_event=False, sample=None, missed=(), actions=(), client_gap=()):
         kills = [(10, BOSSES[0], 'server-enemy'), (81, BOSSES[1], 'server-boss')]
         if missing_boss:
             kills.pop()
@@ -82,6 +82,8 @@ class PlayerLedVerdict(unittest.TestCase):
             traces = [self.trace(0, end, kills, gap, sightings=sightings, lost_event=lost_event, actions=actions)]
         client = []
         for t in range(end + 1):
+            if t in client_gap:
+                continue
             everyone_dead = t == (99 if window else 89) and (wipe or window)
             dead = t in deaths or everyone_dead
             client.append(dict(t=EPOCH + t, me=unit(dead=dead, map=189),
@@ -161,26 +163,175 @@ class PlayerLedVerdict(unittest.TestCase):
         for walks in (True, False):
             with self.subTest(walks=walks):
                 def sample(t, row):
-                    row['me'].update(x=min(t, 16) if walks else 0, c=not walks)
-                    row['bots'][HEAL]['x'] = 39
+                    row['me'].update(x=(20 - abs(20 - min(t, 40))) * 1.9 if walks else 0, c=not walks)
+                    row['bots'][HEAL]['x'] = 0 if walks else 39
 
                 report = self.check(self.recording(sample=sample), 1, 4)
                 self.assertEqual(report['rules'][3]['left'], 0)
                 self.assertEqual(report['rules'][3]['idle'], 1 if walks else 2)
                 self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
+                self.assertEqual(report['rules'][3]['places'][0]['reason'],
+                                 'idle for over 20 s while the player walked or fought')
+
+    def test_idle_bot_at_a_distance_reports_what_happened_during_the_window(self):
+        for fought in (False, True):
+            with self.subTest(fought=fought):
+                def sample(t, row):
+                    row['me']['c'] = fought and t == 10
+                    row['bots'][HEAL]['x'] = 23.4817
+
+                report = self.check(self.recording(sample=sample), 1, 4)
+                self.assertEqual(report['rules'][3]['idle'], 1)
+                reason = ('idle for over 20 s while the player walked or fought' if fought
+                          else 'idle for over 20 s, 23.5 yd away from the player')
+                self.assertEqual(report['rules'][3]['places'][0]['reason'], reason)
+
+    def test_idle_bot_fails_when_player_walks_38_yards_then_stops(self):
+        def sample(t, row):
+            row['me']['x'] = min(t, 20) * 1.9
+
+        report = self.check(self.recording(end=95, sample=sample), 1, 4)
+        self.assertEqual(report['rules'][3]['left'], 0)
+        self.assertEqual(report['rules'][3]['idle'], 1)
+        self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
+
+    def test_one_idle_bot_fails_when_player_stops_twice_while_walking(self):
+        def sample(t, row):
+            walking = t - min(5, max(0, t - 6)) - min(5, max(0, t - 17))
+            row['me']['x'] = row['bots'][TANK]['x'] = min(walking, 20) * 1.9
+
+        report = self.check(self.recording(sample=sample), 1, 4)
+        self.assertEqual(report['rules'][3]['idle'], 1)
+        self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
+
+    def test_idle_bot_fails_when_player_walks_one_yard_every_two_seconds(self):
+        def sample(t, row):
+            row['me']['x'] = row['bots'][TANK]['x'] = min(t // 2, 38)
+
+        report = self.check(self.recording(sample=sample), 1, 4)
+        self.assertEqual(report['rules'][3]['idle'], 1)
+
+    def test_bots_follow_after_a_break_with_a_step_every_two_seconds(self):
+        for pause in (12, 18, 60):
+            for delay in (3, 10):
+                with self.subTest(pause=pause, delay=delay):
+                    departure = 4 + pause
+
+                    def route(seconds):
+                        step = max(0, seconds) % 10
+                        return 7 * min(step, 10 - step)
+
+                    def sample(t, row):
+                        start = 7 * min(t, 4)
+                        shuffle = (max(0, min(t, departure - 1) - 4) // 2) % 2
+                        row['me']['x'] = start + shuffle + route(t - departure)
+                        for bot in row['bots'].values():
+                            bot['x'] = start - min(t, 5) + route(t - departure - delay)
+
+                    self.check(self.recording(sample=sample), 0, 4, 'PASS')
+
+    def test_idle_time_starts_when_the_player_leaves_a_break(self):
+        for speed in (7, 2.5):
+            for delay in (19, 21):
+                with self.subTest(speed=speed, delay=delay):
+                    def sample(t, row):
+                        x = min(38, speed * max(0, t - 60))
+                        row['me']['x'] = row['bots'][TANK]['x'] = x
+                        row['bots'][HEAL]['x'] = x if t > 60 + delay else 0
+
+                    late = delay > 20
+                    report = self.check(self.recording(sample=sample), int(late), 4, 'FAIL' if late else 'PASS')
+                    self.assertEqual(report['rules'][3]['idle'], int(late))
+                    if late:
+                        place = report['rules'][3]['places'][0]
+                        self.assertEqual(place['time'], (START + timedelta(seconds=81)).isoformat(timespec='milliseconds'))
+                        self.assertEqual(place['reason'], 'idle for over 20 s while the player walked or fought')
+
+    def test_a_step_out_and_back_does_not_end_a_break(self):
+        def sample(t, row):
+            row['me']['x'] = 2 if t == 61 else 0
+
+        self.check(self.recording(sample=sample), 0, 4, 'PASS')
+
+    def test_each_departure_starts_its_own_idle_time(self):
+        for gap in ((), (102,)):
+            with self.subTest(gap=gap):
+                def sample(t, row):
+                    x = min(38, 2.5 * max(0, t - 60)) - min(38, 2.5 * max(0, t - 100))
+                    row['me']['x'] = row['bots'][TANK]['x'] = x
+                    row['bots'][HEAL]['x'] = 0 if t <= 79 else 38 if t <= 121 else x
+
+                recording = self.recording(end=140, sample=sample, client_gap=gap)
+                report = self.check(recording, 3 if gap else 1, 4, 'NOT SEEN' if gap else 'FAIL')
+                self.assertEqual(report['rules'][3]['idle'], int(not gap))
+                if not gap:
+                    place = report['rules'][3]['places'][0]
+                    self.assertEqual(place['time'], (START + timedelta(seconds=121)).isoformat(timespec='milliseconds'))
+
+    def test_bots_follow_after_a_break_with_small_shuffles(self):
+        for pause, delay in ((18, 3), (18, 10), (18, 21), (60, 3), (60, 10), (60, 20), (60, 21)):
+            with self.subTest(pause=pause, delay=delay):
+                departure = 2 + pause
+                shuffle = (pause - 1) // 15
+                bot_departure = departure + delay
+
+                def route(seconds):
+                    step = max(0, seconds) % 10
+                    return 7 * min(step, 10 - step)
+
+                def sample(t, row):
+                    row['me']['x'] = 7 * min(t, 2) + min(shuffle, max(0, t - 2) // 15) + route(t - departure)
+                    for bot in row['bots'].values():
+                        bot['x'] = 7 * min(t, 2) + route(t - bot_departure)
+
+                late = delay > 20
+                report = self.check(self.recording(sample=sample), int(late), 4, 'FAIL' if late else 'PASS')
+                self.assertEqual(report['rules'][3]['left'], 0)
+                if late:
+                    self.assertGreater(report['rules'][3]['idle'], 0)
+                    self.assertEqual(report['rules'][3]['places'][0]['time'],
+                                     (START + timedelta(seconds=departure + 21)).isoformat(timespec='milliseconds'))
 
     def test_successful_item_use_keeps_stationary_bot_active(self):
         def sample(t, row):
             row['me']['c'] = True
 
-        actions = [(t, 'server-b', 'use trinket', 'OK') for t in range(10, 100, 10)]
-        actions += [(t, 'server-a', 'healing potion', 'OK') for t in range(10, 100, 10)]
-        report = self.check(self.recording(sample=sample, actions=actions), 0, 4, 'PASS')
-        self.assertEqual(report['rules'][3]['idle'], 0)
+        for action in ('use trinket', 'drink', 'food'):
+            with self.subTest(action=action):
+                actions = [(t, 'server-b', action, 'OK') for t in range(10, 100, 10)]
+                actions += [(t, 'server-a', 'healing potion', 'OK') for t in range(10, 100, 10)]
+                report = self.check(self.recording(sample=sample, actions=actions), 0, 4, 'PASS')
+                self.assertEqual(report['rules'][3]['idle'], 0)
+
+    def test_seated_recovery_counts_as_activity(self):
+        for bar, sitting in (('mp', True), ('hp', True), (None, True), ('mp', None)):
+            with self.subTest(bar=bar, sitting=sitting):
+                def sample(t, row):
+                    row['me']['x'] = min(18, 7 * max(0, t - 25)) + max(0, min(t, 49) - 28)
+                    row['bots'][TANK]['x'] = row['me']['x']
+                    healer = row['bots'][HEAL]
+                    healer.update(x=7 * max(0, min(t, 53) - 48), mp=100, hp=100)
+                    if sitting is not None:
+                        healer['sit'] = sitting and t <= 30
+                    if bar:
+                        healer[bar] = min(t, 30) // 3 * 10
+
+                idle = int(not (bar and sitting))
+                report = self.check(self.recording(sample=sample), idle, 4, 'FAIL' if idle else 'PASS')
+                self.assertEqual(report['rules'][3]['idle'], idle)
+
+    def test_seated_recovery_expires_after_five_seconds(self):
+        def sample(t, row):
+            row['me']['c'] = t <= 85
+            row['bots'][HEAL].update(sit=True, mp=100 if t else 99)
+
+        report = self.check(self.recording(sample=sample), 1, 4)
+        self.assertEqual(report['rules'][3]['places'][0]['time'],
+                         (START + timedelta(seconds=27)).isoformat(timespec='milliseconds'))
 
     def test_checks_waits_and_failed_item_use_leave_stationary_bot_idle(self):
         def sample(t, row):
-            row['me']['x'] = min(t, 38)
+            row['me']['x'] = row['bots'][TANK]['x'] = min(t, 38)
 
         for action, outcome in [('check values', 'OK'), ('check mount state', 'OK'),
                                 ('wait for attack keep safe distance', 'OK'), ('use trinket', 'FAILED')]:
@@ -205,7 +356,7 @@ class PlayerLedVerdict(unittest.TestCase):
         def sample(t, row):
             row['me']['c'] = t <= 85
 
-        for kind, fields in [('melee', {'data': {'reason': 'miss'}}), ('periodic', {'amount': 5})]:
+        for kind, fields in [('melee', {'data': {'reason': 'miss'}}), ('spell_periodic_damage', {'amount': 5})]:
             with self.subTest(kind=kind):
                 events = [combat(t, kind, HEAL, **fields) for t in range(10, 90, 10)]
                 report = self.check(self.recording(sample=sample, extra_events=events), 1, 4)
@@ -266,7 +417,7 @@ class PlayerLedVerdict(unittest.TestCase):
         self.assertEqual(report['rules'][2]['never'], 5)
 
     def test_recent_party_damage_and_client_death_exclude_two_openers(self):
-        earlier_hit = combat(3, 'periodic', HEAL, 'client-0', amount=1)
+        earlier_hit = combat(3, 'spell_periodic_damage', HEAL, 'client-0', amount=1)
         death = combat(18, 'unit_died', target_guid='client-1')
         report = self.check(self.recording(extra_events=[earlier_hit, death]), 3, 3, 'NOT SEEN')
         self.assertEqual(report['rules'][2]['count'], 9)
@@ -314,11 +465,15 @@ class PlayerLedVerdict(unittest.TestCase):
         self.check(result, 3, 5, 'NOT SEEN')
 
     def test_idle_needs_more_than_twenty_seconds_of_combat(self):
-        def sample(t, row):
-            row['me']['c'] = 60 <= t <= 80
-            row['bots'][HEAL]['x'] = t / 10 if t < 60 else 6
+        for duration in (20, 21):
+            with self.subTest(duration=duration):
+                def sample(t, row):
+                    row['me']['c'] = 60 <= t < 60 + duration
+                    row['bots'][HEAL]['x'] = min(t, 60) / 10
 
-        self.check(self.recording(sample=sample), 0, 4, 'PASS')
+                idle = int(duration > 20)
+                report = self.check(self.recording(sample=sample), idle, 4, 'FAIL' if idle else 'PASS')
+                self.assertEqual(report['rules'][3]['idle'], idle)
 
 
 if __name__ == '__main__':

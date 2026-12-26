@@ -5,6 +5,7 @@
 #include "../runtime/DungeonRunPolicy.h"
 #include <cstdio>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -49,20 +50,31 @@ struct World
     std::vector<Door::Point> station; // a formation point he is sent to instead (empty: none)
     std::vector<Door::Point> running; // a running follow walk (empty: none)
     NearDoor door = Spot();
+    std::optional<NearDoor> detourDoor;
+    bool detourShut = false;
     std::size_t safe = 64;
     mutable int pathQueries = 0;
     int roundSearches = 0;
     bool stairsOpen = false;
 
     Door::Point Self() const { return self; }
-    std::vector<NearDoor> Doors() const { return listed ? std::vector<NearDoor>{door} : std::vector<NearDoor>{}; }
-    bool Shut(NearDoor const&) const { return shut; }
-    bool Crosses(NearDoor const&, Door::Point const& a, Door::Point const& b) const
+    std::vector<NearDoor> Doors() const
     {
-        if (!shut || (a.y > 0.0f) == (b.y > 0.0f))
+        auto doors = listed ? std::vector<NearDoor>{door} : std::vector<NearDoor>{};
+        if (detourDoor)
+            doors.push_back(*detourDoor);
+        return doors;
+    }
+    bool Shut(NearDoor const& spot) const
+    {
+        return spot.entry == door.entry ? shut : detourShut && detourDoor && spot.entry == detourDoor->entry;
+    }
+    bool Crosses(NearDoor const& spot, Door::Point const& a, Door::Point const& b) const
+    {
+        if (!Shut(spot) || (a.y > 0.0f) == (b.y > 0.0f))
             return false;
         float const t = a.y / (a.y - b.y);
-        return std::fabs(a.x + (b.x - a.x) * t) < 6.0f;
+        return std::fabs(a.x + (b.x - a.x) * t - spot.x) < 6.0f;
     }
     std::vector<Door::Point> Way() const
     {
@@ -333,7 +345,7 @@ void TestTheWaitRunsOut()
         log.push_back(Tick(r, f));
     }
     CHECK(mage.ended.size() == 1 && mage.ended[0].why == Door::Why::TimeUp);
-    CHECK(mage.world.self.y < 0.0f); // free: nobody is cut off for good
+    CHECK(mage.world.self.y < 0.0f); // The member can pass now that the wait has ended.
     CHECK(Pulls(log) > 0);
 }
 
@@ -486,6 +498,51 @@ void TestTheFightCannotHoldTheDoorForever()
     }
 }
 
+void TestTheRunningRoundKeepsMovingUnlessADoorShuts()
+{
+    constexpr std::uint32_t launch = 1000, waitMs = 30000;
+    for (bool closes : {false, true})
+    {
+        ++cases;
+        Follower member = Lagging("member", 14.0f, 5.5f);
+        World& world = member.world;
+        Door::Memory& memory = member.memory;
+        world.self.z = 12.0f;
+        world.stairsOpen = true;
+        world.track = {{-14.0f, -8.0f}, {-14.0f, -5.5f}};
+        world.target = world.track.back();
+        NearDoor detourDoor = Spot();
+        ++detourDoor.entry;
+        ++detourDoor.guidLo;
+        detourDoor.x = 15.0f;
+        detourDoor.z = 6.0f;
+        world.detourDoor = detourDoor;
+        CHECK(Door::Net(memory, Key(30), member.name, false, launch, world, member.ended) == Door::Action::Follow);
+        CHECK(Door::VetoSendsRound(memory, member.name, world.door, waitMs, launch, true, world, member.ended));
+        memory.roundSend = false;
+        memory.roundLaunch = true;
+        CHECK(Door::RejoinRound(memory, member.name, world, launch, waitMs));
+        CHECK(memory.roundViaPath && memory.round.size() >= 4);
+        if (memory.round.size() < 4)
+            continue;
+        memory.roundLaunch = false;
+        Door::RoundClock(memory, member.name, launch, waitMs, false);
+        Door::RoundLaunched(memory, 1, launch);
+        world.running = memory.round;
+        CHECK(Door::Net(memory, Key(30), member.name, false, launch, world, member.ended) == Door::Action::Follow);
+        world.self = Door::PointAlong(memory.round, kRunYdPerTick);
+        CHECK(Door::Yd(world.self, memory.round.front()) > Door::kRoundStartYd);
+        world.running = {world.self, memory.round[2], memory.round[3]};
+        world.detourShut = closes;
+        Door::Action const action = Door::Net(memory, Key(30), member.name, false, launch + 500, world, member.ended);
+        CHECK(action == (closes ? Door::Action::Wait : Door::Action::Follow));
+        std::uint32_t waitingDoor = 0;
+        CHECK(Door::Waiting(memory.state, member.name, &waitingDoor) == closes);
+        if (closes)
+            CHECK(waitingDoor == detourDoor.entry);
+    }
+}
+
 void TestAPatrolCutsTheRunningRound()
 {
     for (std::size_t safe : {1u, 3u})
@@ -561,7 +618,7 @@ void TestTheLeadComesBack()
     CHECK(mage.ended.size() == 1 && mage.ended[0].why == Door::Why::Through);
     CHECK(!Door::Waiting(mage.memory.state, "Mage"));
     CHECK(!FactsFor(north, party, 25).members.back().doorWait);
-    // Met shut again: the first clock goes on, so one gate never costs more than one wait.
+    // The member returns within two seconds, so the first clock continues.
     mage.world.self = Door::Point{0.0f, 7.0f, 0.0f};
     now += 2000;
     CHECK(Follow(mage, 25, false, now, kLead) == Door::Action::Wait);
@@ -1047,6 +1104,7 @@ int main()
     TestShadowfangCourtyardRound();
     TestTheLastSearchBeforePassingTheDoor();
     TestTheFightCannotHoldTheDoorForever();
+    TestTheRunningRoundKeepsMovingUnlessADoorShuts();
     TestAPatrolCutsTheRunningRound();
     TestTheRunTimeLimitClearsADeferredRound();
     TestTheLeadComesBack();

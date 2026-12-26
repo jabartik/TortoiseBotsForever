@@ -70,7 +70,6 @@
 #include "playerbot/SideRoomGlue.h"
 #include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/FollowShutDoorGlue.h"
-#include "playerbot/strategy/values/LastMovementValue.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/FollowShutDoorWaitPolicy.h"
 #include "runtime/BossPlanQuery.h"
@@ -3165,8 +3164,6 @@ bool MemberWaitsForTransport(Player* member)
     PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(member);
     if (!ai || !ai->GetAiObjectContext())
         return false;
-    if (ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().lastTransportEntry != 0)
-        return true;
     if (ai::MoveToTravelTargetAction* const lift = dynamic_cast<ai::MoveToTravelTargetAction*>(
             ai->GetAiObjectContext()->GetAction("move to travel target")))
         if (lift->IsRidingLift() || lift->IsWaitingForLift())

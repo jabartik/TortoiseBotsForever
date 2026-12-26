@@ -149,8 +149,8 @@ and the same for the other two. With the core updater, remove the prefix in the 
 ## Checking the build
 
 The first start can spend several minutes building the bot travel map. While it removes redundant paths, the log reports how many locations it has checked every 15 seconds.
-Later starts load the saved map and write only changes to its locations or routes.
-Route points and flight costs are compared at the database's six-digit precision.
+Later starts load the saved map and write only changed locations or routes, including any [ship route upgrade](#first-start-after-an-update).
+Route points and refreshed flight or custom ship costs are compared at the database's six-digit precision.
 
 | Where | What you should see |
 | :--- | :--- |
@@ -346,6 +346,10 @@ The database commands read the user, password and host from your MySQL option fi
 
     After updating the extracted client data, empty `ai_playerbot_travelnode_path`, `ai_playerbot_travelnode_link` and
     `ai_playerbot_travelnode` in the world database before starting so the travel map is built again.
+
+    If a saved map is still present at startup, the server refreshes its ship stops and routes when it finds old
+    boat or zeppelin links or no current ship links. The refresh uses the server's paths and keeps the walking map intact.
+    If the refresh fails, startup logs the failure and uses the old ship routes. The next start can retry it.
 
     | Log line | Meaning |
     | :--- | :--- |

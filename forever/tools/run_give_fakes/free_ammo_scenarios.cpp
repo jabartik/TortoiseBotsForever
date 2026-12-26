@@ -488,13 +488,18 @@ static void HireWithFullBagsGetsStarterThrown()
 static void HireRestockEquipsLootedThrownNormally()
 {
     Kit hire = Make(false, false, false, true, CLASS_ROGUE, false);
+    Item* refused = Put(hire.bot, INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, kThrown, 1);
+    refused->m_lootGenerated = true;
     Item* thrown = hire.bot->Loot(kThrown, 1);
     EXPECT(thrown, "the hire could not loot the thrown weapon");
     if (!thrown)
         return;
 
+    uint64 const nextGuid = Item::NextGuid();
     fieldkit::StockThrown(hire.bot);
     EXPECT(hire.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) == thrown, "the looted weapon stayed bagged");
+    EXPECT(!refused->IsEquipped() && refused->m_lootGenerated, "restock changed the refused bagged weapon");
+    EXPECT(Item::NextGuid() == nextGuid, "restock created a starter despite having a usable weapon");
     EXPECT(!thrown->m_lootGenerated && RunGivenItems::All().empty(), "the looted weapon acquired a guard");
     hire.bot->Save();
     EXPECT(gDb.items.count(thrown->GetGUID().GetCounter()) == 1, "the looted weapon lost its save state");
@@ -534,10 +539,15 @@ static void HireRestockLogsAnEquipRefusalOnce()
     hire.bot->SwapItem(thrown->GetPos(), At(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START));
 
     hire.bot->equipResult = EQUIP_ERR_NOT_EQUIPPABLE;
+    uint64 const nextGuid = Item::NextGuid();
     fieldkit::StockThrown(hire.bot);
+    EXPECT(Item::NextGuid() == nextGuid + 1, "a refused bagged weapon prevented the starter attempt");
+    fieldkit::StockThrown(hire.bot);
+    EXPECT(Item::NextGuid() == nextGuid + 1, "the refused starter was created again");
+    hire.bot->equipResult = EQUIP_ERR_WRONG_SLOT;
     fieldkit::StockThrown(hire.bot);
     EXPECT(!thrown->IsEquipped() && Guarded(thrown, RunGivenItems::Kind::StarterAmmo), "the refused weapon lost its guard");
-    EXPECT(gLogged.size() == 1, "the repeated equip refusal did not log exactly once");
+    EXPECT(gLogged.size() == 2, "the equip refusal did not log once for each reason");
     hire.bot->equipResult = EQUIP_ERR_OK;
     fieldkit::StockThrown(hire.bot);
     EXPECT(thrown->IsEquipped(), "restock did not retry the refused equip");

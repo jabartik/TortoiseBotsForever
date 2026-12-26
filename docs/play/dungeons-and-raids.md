@@ -125,6 +125,8 @@ See [Dungeon run leader](dungeon-run-leader.md) for the full command set and rou
 
 No raid is proven by a live run; raid work comes after 1.0. Upper Blackrock Spire has no plan of ours.
 
+Administrators can use the [raid checklist](../server/before-a-raid.md) to prepare a run on a test server.
+
 - Generic raid behaviour runs: assist, tank assignment, healing, dispels, hazard avoidance and loot.
 - **Universal raid survival is behind `AiPlayerbot.RaidReactions` (off by default).** With it on, every bot runs out with a bomb, flanks a dragon's breath, splits a stacked caster line, rotates off a Four Horsemen mark at three stacks and steps out of environmental hazards. Nothing is tied to one boss: a dragonkin target, a known bomb spell, the Four Horsemen marks and group distance are the data.
 - **The rule engine runs on five-man and raid maps; the rows decide what a fight does.** The shared kinds (interrupt, kill-first, hold and gate holds, linked death, damage holds, freeze, flee, dispel ranking, tank swap, taunt-after, tank post, stand seats, use object, seek, spread, burn mana, ranged-only, anchor, heal reserve, protection potion and threat caps) are in the build. Deadmines, Uldaman, Zul'Farrak, Scholomance, Stratholme, Ragefire Chasm and Wailing Caverns ship interrupt, kill-first, stay-behind, avoid-cast and stand-seat rows. Naxxramas and Ahn'Qiraj ship raid boss rows (`ai_boss_tactic`); Molten Core, Blackwing Lair, Onyxia's Lair and Zul'Gurub have no boss rows yet. See [Boss tactics](boss-tactics.md).

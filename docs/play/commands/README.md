@@ -147,7 +147,8 @@ They check again before the wait expires. During combat they go round for a targ
 their side priority. Hunters check up to three routes to shooting range and prefer a different direction after a shut
 door blocks a route. For Freezing Trap, they stop after three blocked routes and can try every spot if no shut door
 blocks a route. The door check also covers rogue walks to Sap. Bots also check for shut doors before taking a straight
-rescue step, walking to the edge of their stand area, escaping after revival, or walking to raise a party member. See
+rescue step, walking to the edge of their stand area, escaping after revival, or walking to raise a party member. After revival, a bot checks up to three escape routes and uses the first one clear of
+shut doors; after a blocked route it prefers a direction at least 60 degrees from every blocked direction. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 
 With shut-door checks on, bots returning to a stay place they have reached can wait until a shut door opens or
@@ -160,6 +161,8 @@ See [healer combat behavior](../../classes/overview.md#healer-off-dps-offdps).
 Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`) and `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.
 
 A bot-only party formed with `.tb party` stays together without `.tb master`: the orphaned-party sweep skips it until the group disbands or a real player joins or leaves, and a free bot leader keeps leading the party on its travels.
+
+When a travel route calls for a boat or zeppelin, bots walk to the boarding point and ride to the dock selected by the route.
 
 Automatic gear upgrades, including `.tb gear <bot> upgrade`, do not replace a worn item with a broken copy. A healthy duplicate in the bags can still replace broken gear. Explicit item equip commands remain available.
 

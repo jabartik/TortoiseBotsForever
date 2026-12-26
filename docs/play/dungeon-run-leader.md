@@ -194,7 +194,8 @@ With `RestWalksToPoint` enabled or flag `64` on the row, the tank walks to a res
 For a point over 45 yd and up to 120 yd, the nearest earlier step with a point must be within 45 yd of the rest point.
 The route is checked before the first move and again after every 40 yd the tank gets closer on a longer walk.
 The tank waits for each check before getting another move order. A fight takes priority.
-A longer walk needs a complete path. If the walk is abandoned, the party waits for the tank to stop before resting.
+A longer walk needs a complete path. If the walk is abandoned, the run asks the tank to stop and retries every 3 seconds
+until the tank stops or the run has given five orders. The party then rests in place. A fight resets the count.
 The party follows the tank, and the usual move arrival rule applies (3 yd, or 6 yd if stalled).
 The party rests in place and records `rest-walk-skipped` if the point fails the distance rules, the path is missing,
 the scan cannot clear the path, a sleeping pack's waking reach plus 8 yd meets the path, or the walk times out.
@@ -353,7 +354,7 @@ Each row is one `decision` line, **one line per decision, never split**, with th
 | `say` | The say text after the tick. |
 | `trunc` | `yes` when a value was cut to fit the line; absent otherwise. |
 
-Values are percent-encoded like every other `.tb` reply (a space is `%20`), so a value with spaces stays one word. A free-text value (`order`, `note`, `say`) longer than 240 bytes is cut and the row carries `trunc=yes`: the full text is in the capture file. Every tick the capture saw has its row, even when the file has no record for it (a record the sink refused, a `stub` record over the size cap): the row is the decision, the record is the evidence, and `record=` tells the two apart. The one tick without a row is a repeat of `done`, which is not a new decision.
+Values are percent-encoded like every other `.tb` reply (a space is `%20`), so a value with spaces stays one word. A free-text value (`order`, `note`, `say`) longer than 240 bytes ends in `...` within that limit and the row carries `trunc=yes`. The full text is in the capture file. Every tick the capture saw has its row, even when the file has no record for it (a record the sink refused, a `stub` record over the size cap): the row is the decision, the record is the evidence, and `record=` tells the two apart. The one tick without a row is a repeat of `done`, which is not a new decision.
 
 The command refuses with the grammar's `error` line: `capture-off` (the capture is off; the message names `AiPlayerbot.DecisionCapture.Enabled`), `no-run` (no run or run id of that name), `no-capture` (no rows to read: a player-led run, or the finished window is past its bound or was replaced by the leader's next run), and `bad-argument` (a `since=` or `limit=` that is not a number). It uses the same access check as the run's controlling commands: the console, a GameMaster, or the run's owner or observer.
 
@@ -878,7 +879,7 @@ To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> 
 - `value_yd` stores the baseline distance for each finding key to two decimals and is blank when no distance has been recorded.
 - `WORSE` means the distance worsened by at least 2 yd, including moves. Older files without distances skip this check.
 - `NO DISTANCE` lists matched hits with a stored distance and no scanned distance, including moves.
-- Shorter distances are worse for proximity checks. Longer distances are worse for C1, C8 and C10.
+- Shorter distances are worse for proximity checks. Longer distances are worse for C1, C8, C10 and C13.
 - `NEW`, `WORSE`, `NO DISTANCE` and `NOT CHECKED` give exit code 1. Moves and gone hits alone give exit code 0.
 - Hits from a check the file does not know are listed as `new check, not compared`.
 - `--write-known` refreshes moves and removals and keeps the better distance for matched hits, even within 2 yd.
@@ -899,6 +900,12 @@ Hostiles estimated to join the current fight appear as info when no later row ow
 Only listed scripted groups are checked, using approximate positions and showing their planned pull when one is found.
 Pooled spawns are marked when the input identifies them. Use `--ignore-entries 4075` to skip rats.
 
+C13 lists pack units beyond the pull row's radius plus 10 yd horizontally or more than 10 yd above or below the row point.
+It uses the row point for stand pulls and runs on faction-allowed pulls in dungeon and raid plans.
+A row is a hit if any of those units is still alive in the simulation, has no covering row or formation link to a unit
+inside the band, and has no movement that C10 can read. Other findings are info and name the covering row when available.
+Only faction-allowed pull and boss rows provide cover. The finding says whether the covering row comes earlier or later.
+
 C11 reports pull unit rows with no fixed spawn as hints. It also lists targets with neither a fixed spawn nor a
 unit row, including on pulls with other targets that have fixed spawns. Loot immediately before the pull can
 trigger the spawn. A units hold immediately after the pull can wait and fight if it covers those targets. The scout
@@ -916,6 +923,15 @@ The report uses straight lines, spawn locations and the scout's simulated kills,
 It uses the scout's 8 yd height threshold and its fixed 20 yd aggro estimate plus the run's 8 yd margin.
 In game, the run uses each creature's actual aggro reach.
 The summary says `ready to switch on` when no rest row is `far`, `pack-at-point` or `pack-on-way`.
+Use `--summons-query` to print read-only SQL for shipped maps, then export its results as a TSV with headers and pass it with `--summons FILE`.
+The export tags summoners as `creature:ID` or `map:ID`.
+Enemies placed directly by scripts are absent from the file.
+With that file, the report checks every rest and hold and looks for waves within 40 yd flat and 10 yd vertically.
+The wave columns give its distance, creature entry, group, summoner and the planned encounter row if known, with upcoming waves shown first.
+Before the summoner's encounter, a wave under 25 yd blocks enabling `TortoiseBots.Run.RestWalksToPoint` at a rest or hold. The `wave near` verdict warns at 25 to 40 yd.
+After the summoner's encounter, `wave after` warns until a later pull, hold or boss names the wave's creature entry.
+For each wave warning, the report suggests the closest earlier move, rest or stand that clears the wave by over 40 yd and passes the standing-spawn check, or shows `none`.
+Without `--summons`, the report keeps its usual rest-only output. The planner does all checks offline.
 
 Run `python3 forever/tools/plan_pull_reach.py` for every shipped pull, or pass `--plan NAME` for one plan. The TSV
 goes to standard output. The summary and one suggested change per `far` row go to standard error. Step numbers start
@@ -943,6 +959,14 @@ Build the optional checker with Detour from the pinned core checkout. Use the sa
 in place of `plan_mesh_holes` to build the synthetic map test, then run `./test_plan_mesh_holes`. The usual test run
 needs no Detour build.
 
+Check pull and boss approaches with `python3 forever/tools/plan_pull_way.py --plan blackrock_depths --mmaps /path/to/mmaps`.
+Use `--all` for every shipped plan, `--faction` for the route's faction (Horde by default), `--checker` for a different checker
+location, and `--tsv-out` to save the report. The checker uses `--ways` to return the walking corners from the previous
+row to the pull point or stand. The report lists living foreign groups within 22 yd of the way and within 6 yd of its
+height, with their closest point on the way and the row that later kills them in the scout's simulation. A finding is
+`hit` when the way is over 1.5 times the direct distance or passes two or more groups, and `warn` otherwise. Partial
+and missing ways are also reported as `no-way`. Findings exit zero. Missing inputs such as the checker exit two.
+
 ```sh
 CORE=/path/to/ForeverCore
 DETOUR=$(dirname "$(find "$CORE/dep" -name DetourNavMesh.h -print -quit)")
@@ -950,6 +974,16 @@ MAP_HEADERS=$(dirname "$(find "$CORE/src" -name MapDefines.h -print -quit)")
 c++ -std=c++17 -O2 -I"$DETOUR" -I"$MAP_HEADERS" -I"$CORE/src/common" \
     forever/tools/plan_mesh_holes.cpp "$DETOUR"/../Source/*.cpp -o plan_mesh_holes
 ```
+
+- Export flee scripts and spawn overrides with `python3 forever/tools/plan_runners.py --export-from "mysql world"`. The read-only export writes `runners.tsv` and `runner-spawn-overrides.tsv` in `forever/data/plans`. Both files are required. Spawn scripts replace entry scripts, and health percent is recorded when the flee action uses a health event.
+- Check one route with `python3 forever/tools/plan_runners.py --plan blackrock_depths` or every route with `--all`. Use `--faction` to select the route's faction, which defaults to Horde, and `--tsv-out` to save the findings.
+- The check uses the fight-back point, firing stand, or nearest home of a living enemy in the pulled pack, in that order.
+  It looks for groups still alive in the scout's simulation at the start of the pull.
+- The report gives the fleeing entries, fight point, nearby group entries, distance and planned pull step.
+  A group less than 30 yd from the fight is a `hit`. Other groups up to 35 yd from the fight or a fleeing enemy's
+  home are `info`. Both checks allow a height difference of up to 6 yd. Hit totals by dungeon follow the report
+  and go to standard error when findings go to standard output.
+- The check judges a fleeing enemy from its estimated starting position only.
 
 ### Cost
 

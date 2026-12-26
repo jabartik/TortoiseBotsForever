@@ -1533,7 +1533,7 @@ void DumpActionCounts()
 
 std::vector<std::string> TakeTurnCostLines()
 {
-    if (!g_configReady || !sPlayerbotAIConfig.turnCostLog)
+    if (!g_configReady)
         return {};
     return ai::turncost::globalRecorder.TakeLines(ai::turncost::Clock::now(), sPlayerbotAIConfig.turnCostLog);
 }
