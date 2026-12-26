@@ -42,6 +42,9 @@ relates_to:
 
 ## Pulls
 
+- A pack clear note counts listed spawns still alive, unread or out of the pool alongside the dead, and names up to three living ones with their flat distances from the row when known. It omits spawns already named in the note or owned by a later row.
+- When three pulls kill nothing, the skip or pause note names up to three open units with their entry, guid, position, and distances from the lead bot and from their spawn point when known.
+
 | Kind | What happened | `why` | `step` | `unit` | How to read it |
 | --- | --- | --- | --- | --- | --- |
 | `pull` | The executor accepted a pull or pullback order. | Empty. | Current | Plan entry | Normal |

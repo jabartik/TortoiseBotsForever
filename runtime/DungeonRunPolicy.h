@@ -19838,7 +19838,7 @@ TB_RUN_FN const PlanStep* EventHoldAhead(const Run& r);
 TB_RUN_FN bool InEvent(const Run& r);
 inline bool EscortFollowTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order);
 inline bool EscortFollowWanted(const Run& r, const Facts& f);
-inline std::size_t OpenUnits(const Run& r, const Facts& f);
+inline std::size_t OpenUnits(const Run& r, const Facts& f, std::vector<const UnitFact*>* units = nullptr);
 inline bool KillFirstEntry(const Run& r, std::uint32_t entry);
 inline bool RespawnedUnitClears(const Run& r, const Facts& f, const UnitFact& u);
 // The runner leash's rules, read by the pull guards too (their definitions sit with the step's fight record).
@@ -20276,7 +20276,8 @@ inline std::string WaitSpawnDropWhy(const Run& r, const PackSpawnFact& s)
 
 // The cleared note's drop list: every pack walker (role "pack", walksPath) of the row that did not hold it, with the
 // why. Notes only: nothing in the decision reads it.
-inline std::string WaitSpawnDropNotes(const Run& r, const std::vector<PackSpawnFact>& facts)
+inline std::string WaitSpawnDropNotes(const Run& r, const std::vector<PackSpawnFact>& facts,
+    std::unordered_set<std::uint32_t>* named = nullptr)
 {
     std::string note;
     for (const PackSpawnFact& w : facts)
@@ -20287,6 +20288,8 @@ inline std::string WaitSpawnDropNotes(const Run& r, const std::vector<PackSpawnF
         if (why.empty())
             continue;
         note += "; " + std::to_string(w.entry) + " spawn " + std::to_string(w.spawnId) + " did not hold: " + why;
+        if (named)
+            named->insert(w.spawnId);
     }
     return note;
 }
@@ -22816,7 +22819,7 @@ inline bool RespawnedUnitClears(const Run& r, const Facts& f, const UnitFact& u)
 // attacked yet. A runner past this fight's leash counts no more: it is no pull
 // and no wait (RunnerOutOfThisFightsReach: a released runner only while it is
 // that far from this fight too).
-inline std::size_t OpenUnits(const Run& r, const Facts& f)
+inline std::size_t OpenUnits(const Run& r, const Facts& f, std::vector<const UnitFact*>* units)
 {
     const PlanStep* const s = Current(r);
     bool const boss = s && s->kind == PlanStepKind::Boss;
@@ -22825,7 +22828,11 @@ inline std::size_t OpenUnits(const Run& r, const Facts& f)
         if (u.hostile && (u.attackable || u.evading || boss || r.pullOwed.count(u.guid)) && !r.passed.count(u.guid) &&
             !r.unreachable.count(u.guid) && !RunnerOutOfThisFightsReach(r, f, u) && !RespawnedUnitClears(r, f, u) &&
             !UnitLeftToLaterRow(f, u))
+        {
             ++n;
+            if (units)
+                units->push_back(&u);
+        }
     return n;
 }
 
@@ -27313,16 +27320,45 @@ inline bool PatrollerToWaitFor(const Run& r, const Facts& f, const UnitFact& u);
 
 // Units the step still has open plus the secondary targets the pull can still go for: a residue unit the run will
 // re-pull or a patroller it waits for. The pull's progress count and a body pull's baseline read the same number.
-inline std::size_t OpenPullUnits(const Run& r, const Facts& f)
+inline std::size_t OpenPullUnits(const Run& r, const Facts& f, std::vector<const UnitFact*>* units = nullptr)
 {
-    std::size_t n = OpenUnits(r, f);
+    std::size_t n = OpenUnits(r, f, units);
+    auto const add = [&](const UnitFact& u)
+    {
+        ++n;
+        if (units)
+            units->push_back(&u);
+    };
     for (const UnitFact& u : f.packResidue)
         if (Pullable(r, f, u) && PackResidueOpenUnit(r, f, u))
-            ++n;
+            add(u);
     for (const UnitFact& u : f.patrollers)
         if (Pullable(r, f, u) && PatrollerToWaitFor(r, f, u))
-            ++n;
+            add(u);
     return n;
+}
+
+inline std::string OpenPullUnitNote(const Run& r, const Facts& f)
+{
+    std::vector<const UnitFact*> units;
+    OpenPullUnits(r, f, &units);
+    std::string note;
+    std::unordered_set<std::uint64_t> named;
+    for (const UnitFact* u : units)
+    {
+        if (!named.insert(u->guid).second)
+            continue;
+        note += note.empty() ? "; open units: " : "; ";
+        note += std::to_string(u->entry) + " " + GuidArg(u->guid) + " at " + StandHoldPoint(u->x, u->y, u->z) +
+            ", " + Num(u->distLead) + " yd from the lead bot";
+        float const homeYd = u->homeYd < 0.0f && u->hasSpawn
+            ? std::hypot(u->x - u->spawnX, u->y - u->spawnY) : u->homeYd;
+        if (homeYd >= 0.0f)
+            note += ", " + Num(homeYd) + " yd from its spawn point";
+        if (named.size() == 3)
+            break;
+    }
+    return note;
 }
 
 // Whether the run treats a unit as under crowd control: a live control aura, or a step order sent that was not given up
@@ -42966,7 +43002,7 @@ inline std::string FightRecordEndText(Run const& r, Facts const& f)
 
 // The note of a pull row cleared because its own spawn, never engaged, stood for kSpawnHoldMs: the entry and spawn id,
 // as NearestLeftNote names a unit, so a live run shows what it left behind. Empty: no spawn bound was spent this step.
-inline std::string SpawnHoldExpiredNote(Run const& r, Facts const& f)
+inline std::string SpawnHoldExpiredNote(Run const& r, Facts const& f, std::unordered_set<std::uint32_t>& named)
 {
     if (!r.spawnHoldSpent)
         return std::string();
@@ -42978,7 +43014,10 @@ inline std::string SpawnHoldExpiredNote(Run const& r, Facts const& f)
             continue;
         ++n;
         if (list.size() < 160)
+        {
             list += (list.empty() ? "" : ", ") + std::to_string(s.entry) + " spawn " + std::to_string(s.spawnId);
+            named.insert(s.spawnId);
+        }
     }
     if (!n)
         return std::string();
@@ -43046,9 +43085,10 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
     if (fought || r.deathRoundCleanFight)
         ClearDeathRoundAreaWon(r);
     // Read before NextStep: its ResetStep clears the step's passes, zeroes its pulls and puts the spawn bound back.
+    std::unordered_set<std::uint32_t> namedSpawns;
     std::string const passedNote = PassedResidueNote(r, f, s);
     std::string const nearestNote = NearestLeftNote(r, f, s);
-    std::string const spawnNote = SpawnHoldExpiredNote(r, f);
+    std::string const spawnNote = SpawnHoldExpiredNote(r, f, namedSpawns);
     std::string const recordNote = FightRecordNote(r, f);
     r.stealthPassed.erase(r.step);
     std::size_t const clearedStep = r.step;
@@ -43122,19 +43162,69 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
         return false;
     };
     std::string leftAlive;
+    std::unordered_set<std::uint64_t> namedUnits;
     for (ReadAlive const& a : readAlive)
     {
         if (laterOwned(a))
             continue;
         leftAlive += (leftAlive.empty() ? "" : ", ") + std::to_string(a.entry);
+        namedUnits.insert(a.guid);
+        if (a.spawnId)
+            namedSpawns.insert(a.spawnId);
         RecordPullLeftAlive(r, a.guid, a.entry, a.distLead);
     }
     ArmPostClearTether(r, f, s);
     bool const armPostClear = r.postClearOn;
     float const armX = r.postClearX, armY = r.postClearY, armZ = r.postClearZ, armYd = r.postClearYd;
+    std::string const unitNotes = timedOut + passedNote + nearestNote + recordNote;
+    std::string const dropNote = WaitSpawnDropNotes(r, f.stepPackSpawns, &namedSpawns);
+    std::size_t dead = 0, unread = 0, pooled = 0;
+    std::vector<std::pair<float, const PackSpawnFact*>> alive;
+    for (const PackSpawnFact& p : f.stepPackSpawns)
+    {
+        if (p.role != "pack" || namedSpawns.count(p.spawnId) || namedUnits.count(p.guid) ||
+            (p.guid && unitNotes.find(GuidArg(p.guid)) != std::string::npos))
+            continue;
+        auto const assignedLater = [&](const OwnUnitFact& u) { return u.spawnOfLaterRow && u.spawnId == p.spawnId; };
+        bool const later = p.spawnId && (std::any_of(f.stepFightUnits.begin(), f.stepFightUnits.end(), assignedLater) ||
+            std::any_of(f.ownFightUnits.begin(), f.ownFightUnits.end(), assignedLater));
+        if (laterOwned(ReadAlive{p.guid, p.entry, 0.0f, p.homeRead || p.posRead, p.homeRead ? p.homeX : p.x,
+                p.homeRead ? p.homeY : p.y, p.homeRead ? p.homeZ : p.z, later, p.spawnId}))
+            continue;
+        if (p.poolInactive)
+            ++pooled;
+        else if (p.unread)
+            ++unread;
+        else if (!p.alive)
+            ++dead;
+        else
+            alive.emplace_back(p.posRead ? std::hypot(p.x - s.x, p.y - s.y) : std::numeric_limits<float>::infinity(), &p);
+    }
+    std::string listedNote;
+    if (!alive.empty() || unread || pooled)
+    {
+        std::size_t const listed = dead + alive.size() + unread + pooled;
+        listedNote = "; of its " + std::to_string(listed) + " listed: " + std::to_string(dead) + " dead, " +
+            std::to_string(alive.size()) + " alive";
+        if (!alive.empty())
+        {
+            std::stable_sort(alive.begin(), alive.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::size_t const shown = std::min<std::size_t>(3, alive.size());
+            listedNote += " (";
+            for (std::size_t i = 0; i < shown; ++i)
+            {
+                auto const& [yd, p] = alive[i];
+                listedNote += (i ? ", " : "") + std::to_string(p->entry) + " spawn " + std::to_string(p->spawnId) +
+                    (p->posRead ? " " + Num(yd) + " yd from the row" : " place unknown");
+            }
+            if (shown < alive.size())
+                listedNote += ", +" + std::to_string(alive.size() - shown);
+            listedNote += ")";
+        }
+        listedNote += ", " + std::to_string(unread) + " not read, " + std::to_string(pooled) + " not in the pool";
+    }
     NextStep(r, (leftAlive.empty() ? std::string("pack cleared") : "pack skipped, not cleared: " + leftAlive + " left alive") +
-        timedOut + passedNote + nearestNote + spawnNote + recordNote +
-        WaitSpawnDropNotes(r, f.stepPackSpawns));
+        timedOut + passedNote + nearestNote + spawnNote + recordNote + dropNote + listedNote);
     if (armPostClear)
     {
         const PlanStep* const next = Current(r);
@@ -44575,18 +44665,21 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         }
         if (r.fruitlessPulls >= kFruitlessPulls)
         {
+            std::string const openNote = OpenPullUnitNote(r, f);
             if (s.kind == PlanStepKind::Boss && FailedPullPauses(s))
             {
                 Pause(r, "boss " + std::to_string(s.entry) + " out of reach after " +
                     std::to_string(kFruitlessPulls) +
-                    " pulls that killed nothing: bring the party where it can reach him, then .bot run resume, or .bot run skip");
+                    " pulls that killed nothing: bring the party where it can reach him, then .bot run resume, "
+                    "or .bot run skip" + openNote);
                 return;
             }
             if (StandPullNoWalk(s))
             {
                 Pause(r, "stand pull: " + StandPullRowUnit(r, f, s) + " out of reach: " + std::to_string(open) +
                     " units after " + std::to_string(kFruitlessPulls) +
-                    " pulls that killed nothing: pull it where the party can, then .bot run resume, or .bot run skip");
+                    " pulls that killed nothing: pull it where the party can, then .bot run resume, "
+                    "or .bot run skip" + openNote);
                 return;
             }
             for (const UnitFact& u : f.units)
@@ -44597,7 +44690,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
                 NoteWaivedBoss(r);
             NextStep(r, std::string(s.kind == PlanStepKind::Boss ? "boss" : "pack") + " skipped, not cleared: " +
                 std::to_string(open) + " units out of reach after " + std::to_string(kFruitlessPulls) +
-                " pulls that killed nothing");
+                " pulls that killed nothing" + openNote);
             return;
         }
         CcPick ccPick = PickCcOrder(r, f, pick->guid);
