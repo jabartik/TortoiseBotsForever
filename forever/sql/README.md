@@ -27,8 +27,6 @@ The checksum pattern is in [`forever/tools/route_guard.py`](../tools/route_guard
 
 When the guard does not hold the file changes nothing, and later guarded files for that dungeon skip too. A file for one step may instead compare every column of the rows it changes (same rules: one transaction, one guard, guarded inserts and the `record_sql` line), and an `UPDATE` that compares the old value of every column it sets needs no guard. `forever/tools/test_route_guard.py` fails a new file that breaks the pattern or expects other rows than the earlier files leave; with `TB_SCRATCH_MYSQL` set it also runs the guard on a real MySQL 8 or MariaDB. The files merged before the rule are listed in `forever/tools/route_guard_exceptions.txt` and are never edited.
 
-The four route files numbered 10 to 13 on 25 December run before the skip table exists, so they skip without logging.
-
 | File | What | Rows |
 |---|---|---|
 | `world/2026_12_25_18_tortoisebots_boss_tactics_zulfarrak_ward.sql` | Prioritize Greater Healing Wards | 1 tactic row |
