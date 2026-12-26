@@ -1097,7 +1097,9 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
                 if (!player->IsInCombat() && player->getAttackers().empty())
                 {
                     Unit* rtiTarget = nullptr;
-                    if (!playerAi->HasActivePlayerMaster())
+                    // `player` is not always the bot: a group member or the master without a running bot AI has no
+                    // mark of its own to read.
+                    if (!playerAi->HasActivePlayerMaster() && PlayerbotAIStorage::Instance().GetAI(player))
                         rtiTarget = PAI_VALUE(Unit*, "rti target");
                     if (target != rtiTarget)
                         return false;
@@ -1510,7 +1512,10 @@ bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
             Player* player = ai->GetMaster();
 
             //When master is traveling a long distance.
-            if (PAI_VALUE(bool, "travel target traveling") && PAI_VALUE2(float, "distance", "travel target") > sPlayerbotAIConfig.reactDistance)
+            // A master without a running bot AI (a headless commander, a bot with its engine off) has no travel
+            // target: PAI_VALUE would dereference null.
+            if (PlayerbotAIStorage::Instance().GetAI(player) &&
+                PAI_VALUE(bool, "travel target traveling") && PAI_VALUE2(float, "distance", "travel target") > sPlayerbotAIConfig.reactDistance)
                 return true;
         }
     }
