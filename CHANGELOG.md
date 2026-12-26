@@ -576,7 +576,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The change uses the existing area strategy and applies to ordinary fights with at least three enemies.
 - Blizzard and Frost's Flamestrike keep the first 10 seconds of a fight for the tank.
 - Parties without a living tank present can still use area spells under the usual rules.
-- Fights where enemies must die together keep their usual area spell rules.
+- Ground spells avoid protected enemies when the linked-death rule is enabled. Outside bot-led runs, they count enemies held by party pets or by damage-dealing players above half health who hold at least three.
 - Bots using the `behind` strategy chase to evenly spaced group spots within 50 degrees of straight behind, even when the enemy turns.
 - The bot the enemy is attacking uses its normal chase.
 - Melee bots immediately try their normal approach when their rear spot or the route to it is blocked.

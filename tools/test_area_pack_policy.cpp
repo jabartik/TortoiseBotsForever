@@ -1,5 +1,6 @@
 #include "../ai/playerbot/policy/combat/AreaPackPolicy.h"
 #include "../ai/playerbot/policy/combat/AreaCheckHoldPolicy.h"
+#include "../ai/playerbot/BossTacticsPolicy.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -41,22 +42,83 @@ int main()
 
     auto const packed = find({});
     CHECK(packed.refusal == Refusal::None && packed.count == 8);
-    enemies[4].tankHeld = false;
+    enemies[4].held = false;
     CHECK(find({{{0.0f, 0.0f, 0.0f}, 13.0f}}).refusal == Refusal::Control);
-    enemies[4].tankHeld = true;
+    enemies[4].held = true;
 
-    enemies.back().tankHeld = false;
+    enemies.back().held = false;
     auto const edge = find({{{4.0f, 0.0f, 0.0f}, 13.0f}});
     CHECK(edge.refusal == Refusal::None && edge.count >= 3);
     CHECK((AreaPackDistance(edge.point, {4.0f, 0.0f, 0.0f}) > 13.0f));
-    enemies.back().tankHeld = true;
+    enemies.back().held = true;
     CHECK(find({}, {{-4, 1, 0}, {-1, 1, 0}, {2, 1, 0}, {-4, -1, 0}, {-1, -1, 0}, {2, -1, 0}})
         .refusal == Refusal::Idle);
 
     for (auto& enemy : enemies)
         enemy.position = {};
-    enemies.back().tankHeld = false;
+    enemies.back().held = false;
     CHECK(find({}).refusal == Refusal::Loose);
+
+    using Holder = AreaPackHolder;
+    struct HoldCase
+    {
+        Holder holder;
+        std::size_t heldCount;
+        float healthPct;
+        std::size_t tankCount;
+        bool botLed;
+        Refusal refusal;
+        std::size_t count;
+    };
+    HoldCase const holdCases[] = {
+        {Holder::Pet, 4, 80, 0, false, Refusal::None, 4},
+        {Holder::Player, 3, 80, 0, false, Refusal::None, 3},
+        {Holder::Player, 3, 50, 0, false, Refusal::Loose, 0},
+        {Holder::Player, 3, 40, 0, false, Refusal::Loose, 0},
+        {Holder::Loose, 3, 80, 0, false, Refusal::Loose, 0}, // Healer or damage bot.
+        {Holder::Player, 2, 80, 3, false, Refusal::Loose, 0},
+        {Holder::Pet, 1, 80, 2, false, Refusal::None, 3},
+        {Holder::Pet, 4, 80, 0, true, Refusal::Loose, 0},
+        {Holder::Player, 3, 80, 0, true, Refusal::Loose, 0},
+        {Holder::Tank, 3, 40, 0, true, Refusal::None, 3},
+    };
+    for (auto const& row : holdCases)
+    {
+        enemies.assign(row.tankCount, {{}, 0.0f, true, true});
+        bool const held = AreaPackHeld(row.holder, row.botLed, row.heldCount, row.healthPct);
+        enemies.insert(enemies.end(), row.heldCount, {{}, 0.0f, held, true});
+        auto const plan = find({});
+        CHECK(plan.refusal == row.refusal && plan.count == row.count);
+    }
+
+    struct LinkedCase
+    {
+        bool active;
+        int partnerHealth;
+        float heldPosition;
+        Refusal refusal;
+        std::size_t count;
+    };
+    LinkedCase const linkedCases[] = {
+        {false, 80, 0, Refusal::None, 4},
+        {true, 20, 0, Refusal::None, 4},
+        {true, 80, 0, Refusal::Control, 0},
+        {true, 80, 30, Refusal::None, 3},
+    };
+    for (auto const& row : linkedCases)
+    {
+        std::vector<LinkedMember> const members{{1, 100, 20, true, true}, {2, 101, row.partnerHealth, true, true}};
+        CHECK(!AreaLinkedDeathHeld(row.active, 25, members, 3));
+        bool const protectedMember = AreaLinkedDeathHeld(row.active, 25, members, 1);
+        enemies.assign(4, {{}, 0.0f, true, true});
+        enemies.back().position.x = row.heldPosition;
+        enemies.back().damageable = !protectedMember;
+        std::vector<AreaPackCircle> control;
+        if (protectedMember)
+            control.push_back({enemies.back().position, 10.0f});
+        auto const plan = find(control);
+        CHECK(plan.refusal == row.refusal && plan.count == row.count);
+    }
 
     CHECK(AreaPackPowerRefusal(299, 300) == Refusal::Mana);
     CHECK(AreaPackPowerRefusal(300, 300) == Refusal::None);
