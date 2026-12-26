@@ -1130,10 +1130,9 @@ gnomeregan	3	50	C9	spawn:20033498	1	18.87
 gnomeregan	4	0	C2	spawn:20030337	1	0.00
 gnomeregan	4	0	C2	spawn:20033491	1	8.62
 gnomeregan	4	1	C6	spawn:20033491	1	8.62
-hall_of_thanes	0	15	C2	spawn:21400004	1	4.21
-hall_of_thanes	0	16	C2	spawn:21400033	1	7.31
-hall_of_thanes	0	19	C6	spawn:21400008	1	2.87
-hall_of_thanes	0	19	C6	spawn:21400138	1	8.42
+hall_of_thanes	0	6	C2	spawn:21400013	1	1.66
+hall_of_thanes	0	10	C6	spawn:21400008	1	2.87
+hall_of_thanes	0	10	C6	spawn:21400138	1	8.42
 hall_of_thanes	1	0	C2	spawn:21400113	1	0.00
 hall_of_thanes	1	0	C2	spawn:21400114	1	9.22
 hall_of_thanes	1	0	C2	spawn:21400115	1	9.92

@@ -31920,8 +31920,8 @@ def test_hall_of_thanes_north_room_r3():
     if not os.path.exists(path):
         return [f'{HOT_NORTH_R3} is missing']
     text = open(path, encoding='utf-8').read()
-    rows, units = final_plan('hall_of_thanes')
-    old, old_units = final_plan('hall_of_thanes', skip='north_room_r3')
+    rows, units = final_plan('hall_of_thanes', upto=HOT_NORTH_R3)
+    old, old_units = final_plan('hall_of_thanes', skip='north_room_r3', upto=HOT_NORTH_R3)
 
     counts = header_counts(path, 'hall_of_thanes')
     pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
@@ -32047,6 +32047,136 @@ def test_hall_of_thanes_north_room_r3():
             r = rows[k]
             print('   ', k, r['kind'], r['entry'], r['x'], r['y'], r['z'], r['radius'],
                   r['flags'], r['param'], repr(r['entries']))
+    return problems
+
+
+HOT_NORTH_WAY = '2026_12_26_09_tortoisebots_plan_hall_of_thanes_north_way.sql'
+HOT_NORTH_WAY_PULL_X = {7: -12.35, 8: 26.0, 9: 47.67, 10: 84.62, 13: 67.46, 14: 79.62, 15: 74.18, 16: 83.14,
+                        17: 70.4, 18: 51.02, 19: 27.81, 20: 34.49, 21: 27.86, 22: 55.61}
+
+
+def test_hall_of_thanes_north_way():
+    """The Hall of Thanes leg 0 behind the Iron Door 645392: the core opens it only with the switch in the last room, so
+    a run from the entrance was refused at the first pull behind it and helped through. The party now goes down through
+    the open Portcullis 642858, pulls the north room first, climbs the east ramp through the open Portcullis 642026 and
+    pulls the hall from its east end. The pull and boss rows keep every column but seq."""
+    from test_route_guard import Replay
+
+    problems = []
+    path = os.path.join(ROOT, 'sql', 'world', HOT_NORTH_WAY)
+    if not os.path.exists(path):
+        return [f'{HOT_NORTH_WAY} is missing']
+    text = open(path, encoding='utf-8').read()
+    rows, units = final_plan('hall_of_thanes', upto=HOT_NORTH_WAY)
+    old, old_units = final_plan('hall_of_thanes', upto=HOT_NORTH_R3)
+
+    counts = header_counts(path, 'hall_of_thanes')
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    if counts != (5, 80, 59, 117):
+        problems.append(f'the header count line reads {counts}, want (5, 80, 59, 117)')
+    if (len(rows), pulls, len(units)) != (80, 59, 117):
+        problems.append(f'the plan has {len(rows)} steps, {pulls} pulls, {len(units)} units, want 80/59/117')
+    if sorted(k[1] for k in rows if k[0] == 0) != list(range(26)):
+        problems.append('leg 0 is not seq 0-25')
+
+    for seq, x in HOT_NORTH_WAY_PULL_X.items():
+        r = rows.get((0, seq), {})
+        if r.get('kind') != 'pull' or round(float(r.get('x', 0)), 2) != x:
+            problems.append(f'leg 0 seq {seq} is {r.get("kind")} at x {r.get("x")}, want pull at x {x}')
+    for seq, kind, entry in ((23, 'boss', 261306), (24, 'wait_object', 642024), (25, 'wait_object', 642025)):
+        r = rows.get((0, seq), {})
+        if (r.get('kind'), int(r.get('entry', 0))) != (kind, entry):
+            problems.append(f'leg 0 seq {seq} is {r.get("kind")} {r.get("entry")}, want {kind} {entry}')
+    early = [k[1] for k, r in sorted(rows.items())
+             if k[0] == 0 and k[1] < 13 and k[1] != 12 and float(r['x']) > 0 and float(r['z']) > 495]
+    if early:
+        problems.append(f'leg 0 seq {early} stand on the hall floor behind the Iron Door before the east ramp')
+
+    def unit_tuple(u):
+        return (int(u['entry']), float(u['x']), float(u['y']), float(u['z']), str(u['role']), int(u['idx']))
+
+    def rows_with_units(steps, unit_rows):
+        """Every leg 0 row without its seq, with the units that move with it."""
+        out = []
+        for (leg, seq), r in steps.items():
+            if leg != 0 or seq >= len(steps):
+                continue
+            own = sorted(unit_tuple(u) for u in unit_rows if (int(u['leg']), int(u['seq'])) == (0, seq))
+            out.append((tuple(sorted((c, str(v)) for c, v in r.items() if c != 'seq')), tuple(own)))
+        return out
+
+    was, now = rows_with_units(old, old_units), rows_with_units(rows, units)
+    gone = [dict(r)['comment'] for r, _own in was if (r, _own) not in now]
+    added = [dict(r) for r, _own in now if (r, _own) not in was]
+    if len(gone) != 2 or not all(c.startswith(('M_A:', 'M_B:')) for c in gone):
+        problems.append(f'rows that are gone or changed: {gone}, want only the two moves on the west ramp')
+    if len(added) != 4 or any(r['kind'] != 'move' or r['flags'] != '0' or r['entries'] != '' for r in added):
+        problems.append(f'new rows: {[(r["kind"], r["x"], r["y"]) for r in added]}, want four plain moves')
+    for k in sorted(set(old) | set(rows)):
+        if k[0] != 0 and old.get(k) != rows.get(k):
+            problems.append(f'row {k} outside leg 0 changed')
+
+    leg0 = [u for u in units if int(u['leg']) == 0]
+    if len(leg0) != 30:
+        problems.append(f'leg 0 has {len(leg0)} unit rows, want 30')
+    for u in leg0:
+        r = rows[(0, int(u['seq']))]
+        far = math.dist((float(u['x']), float(u['y'])), (float(r['x']), float(r['y'])))
+        if far > max(float(r['radius']), 0.01):
+            problems.append(f'unit {u["entry"]} of leg 0 seq {u["seq"]} is {far:.2f} yd out, radius {r["radius"]}')
+
+    old_errors = PC.clearance_errors(old, old_units, 3065, scope=PC.scope_rows((0, 0, 23)))
+    new_errors = PC.clearance_errors(rows, units, 3065, scope=PC.scope_rows((0, 0, 25)))
+    # Faldrim walks a loop in the middle of the hall (path 214000230): no walk may come near it, and no pull point the
+    # old order did not already use may stand within his reach.
+    def near_faldrim(errors, steps):
+        hits = [(e, re.match(r'leg 0 seq (\d+) (walk|pull)', e)) for e in errors if 'living lane 214000230 ' in e]
+        walks = [e for e, m in hits if m is None or m[2] == 'walk']
+        points = {(steps[(0, int(m[1]))]['x'], steps[(0, int(m[1]))]['y']) for _e, m in hits if m and m[2] == 'pull'}
+        return walks, points
+
+    old_walks, old_points = near_faldrim(old_errors, old)
+    new_walks, new_points = near_faldrim(new_errors, rows)
+    if new_walks or old_walks or not new_points <= old_points:
+        problems.append(f'Faldrim\'s patrol is nearer than before: walks {new_walks}, new points {new_points - old_points}')
+
+    again, again_units = apply_migration(rows, units, text, 'hall_of_thanes')
+    if again != rows or sorted(again_units, key=repr) != sorted(units, key=repr):
+        problems.append('a second run of the migration changes the step/unit rows')
+
+    for edit in (False, True):
+        replay = Replay()
+        try:
+            for other in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
+                if os.path.basename(other) < HOT_NORTH_WAY:
+                    replay.apply_path(other)
+            if edit:
+                replay.db.execute("UPDATE ai_dungeon_step SET x = x + 1 "
+                                  "WHERE plan = 'hall_of_thanes' AND leg = 0 AND seq = 9")
+            select = ('SELECT * FROM {} WHERE plan = \'hall_of_thanes\' ORDER BY leg, seq')
+            before = [[dict(r) for r in replay.db.execute(select.format(t))]
+                      for t in ('ai_dungeon_step', 'ai_dungeon_step_unit')]
+            replay.apply_path(path)
+            replay.apply_path(path)
+            after = [[dict(r) for r in replay.db.execute(select.format(t))]
+                     for t in ('ai_dungeon_step', 'ai_dungeon_step_unit')]
+            note = replay.db.execute('SELECT map, skipped FROM ai_route_skip WHERE file = ?',
+                                     (HOT_NORTH_WAY,)).fetchone()
+            got = None if note is None else (note['map'], note['skipped'])
+            if got != (3065, int(edit)):
+                problems.append(f'edited plan {edit}: the skip record is {got}, want (3065, {int(edit)})')
+            if edit and after != before:
+                problems.append('a plan with one changed x in leg 0 is changed by the migration')
+            if not edit and len(after[0]) != 80:
+                problems.append(f'the shipped plan has {len(after[0])} steps after the migration, want 80')
+        finally:
+            replay.db.close()
+
+    if problems:
+        print(f'  plan_clearance: old {len(old_errors)} errors, new {len(new_errors)} errors')
+        for k in sorted(k for k in rows if k[0] == 0):
+            r = rows[k]
+            print('   ', k, r['kind'], r['entry'], r['x'], r['y'], r['z'], r['radius'])
     return problems
 
 
@@ -39853,6 +39983,11 @@ def main():
     bad += bool(problems)
     problems = test_hall_of_thanes_north_room_r3()
     print('hall_of_thanes north room r3:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_hall_of_thanes_north_way()
+    print('hall_of_thanes north way:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

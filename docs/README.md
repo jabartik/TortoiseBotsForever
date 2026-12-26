@@ -112,7 +112,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Dire Maul East guide](play/dungeons/dire-maul-east.md) | The proven route, four bosses, the Conservatory Door and Pusillin, and the level-60 proof's limits. |
 | [Krol'dok Stronghold guide](play/dungeons/kroldok-stronghold.md) | The proven route, six legs, 63 pulls, six bosses and the level-45 proof's limits. |
 | [Maraudon Orange guide](play/dungeons/maraudon-orange.md) | The proven route, its seven legs, 139 pulls, six bosses, the sludge pull's known gap and the level-52 proof's limits. |
-| [Hall of Thanes guide](play/dungeons/hall-of-thanes.md) | The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 run's limits. |
+| [Hall of Thanes guide](play/dungeons/hall-of-thanes.md) | The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room. Full run to repeat. |
 | [Maraudon Purple guide](play/dungeons/maraudon-purple.md) | The route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 run's limits. |
 | [Blackfathom Deeps guide](play/dungeons/blackfathom-deeps.md) | The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits. |
 | [Dire Maul West guide](play/dungeons/dire-maul-west.md) | Level 60, about two hours 20 minutes, five bosses, the pylons, the hard spots and the hall the run goes around. |
