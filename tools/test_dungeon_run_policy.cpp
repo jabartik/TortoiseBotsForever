@@ -84991,6 +84991,49 @@ static void TestPlanUnitAtOnePercentStaysInTheFight()
     CHECK(r.heldBystanders.empty() && Pullable(r, f, phase));
 }
 
+static void TestPackUnitAtOnePercentIsLetGoAndABossIsNot()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 9), PullStep(50, {6207}), BossStep(0, 3977)};
+    auto held = [](std::uint32_t entry)
+    {
+        UnitFact u = Engaged(Unit(1, entry, 4));
+        u.health = 1;
+        u.maxHealth = 100;
+        u.partyHits = true;
+        return u;
+    };
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {held(6207)}; // a later row's pack unit
+    Run r = Start(&plan);
+    CHECK(!r.playerLed);
+    // Held after 30 s: no kill target, the fight is let go after the grace and the step goes on, with no pause.
+    for (std::uint32_t ms = 0; ms <= kHpHeldMs; ms += kTickMs)
+        Tick(r, f);
+    Facts view;
+    CHECK(CannotDieNow(r, 1) && CannotDieView(r, f, view) && !view.engagedUnits[0].attackable && r.focusGuid != 1);
+    for (std::uint32_t ms = 0; ms < kUnattackableGraceMs; ms += kTickMs)
+        Tick(r, f);
+    CHECK(r.state == State::Running && CombatLetGo(r));
+    for (int i = 0; i < 20 && r.step == 0 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1);
+    // A boss of the plan, or of the core, stays a target and keeps the fight.
+    UnitFact coreOwn = held(10000);
+    coreOwn.coreBoss = true;
+    for (UnitFact const& boss : {held(3977), coreOwn})
+    {
+        Facts b = f;
+        b.engagedUnits = {boss};
+        Run k = Start(&plan);
+        for (std::uint32_t ms = 0; ms <= kHpHeldMs + kUnattackableGraceMs; ms += kTickMs)
+            Tick(k, b);
+        Facts marked;
+        CHECK(k.state == State::Running && CannotDieNow(k, 1) && !CannotDieView(k, b, marked) && !CombatLetGo(k));
+    }
+}
+
 static void TestHeldBystanderWithAPlayerInCombatIsLetGo()
 {
     DungeonPlan plan;
@@ -132784,6 +132827,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHeldCombatDropRefusesAMemberFightingAnAttackableUnit)
     RUN_CASE(TestShadowfangBystanderWalksBeforeAnyCombatDrop)
     RUN_CASE(TestPlanUnitAtOnePercentStaysInTheFight)
+    RUN_CASE(TestPackUnitAtOnePercentIsLetGoAndABossIsNot)
     RUN_CASE(TestHeldBystanderWithAPlayerInCombatIsLetGo)
     RUN_CASE(TestUnattackablePlanPackUnitIsLeft)
     RUN_CASE(TestHeldCombatDropWaitsForAReadableParty)

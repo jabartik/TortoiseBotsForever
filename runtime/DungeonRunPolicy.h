@@ -57507,18 +57507,12 @@ TB_RUN_FN bool CannotDieNow(const Run& r, std::uint64_t guid)
     return it != r.hpWatch.end() && it->second.ms >= kHpHeldMs;
 }
 
-inline const PlanStep* HoldStepOfEntry(const Run& r, std::uint32_t entry);
-
-// A unit that cannot die now and is no kill target under the older rule: in a player-led run, once a skip let it go, or
-// when it is an event's own unit (a hold step's entry). Any other plan unit stays in a bot-led fight through such a phase.
-inline bool HeldIsNoTarget(const Run& r, std::uint64_t guid)
+// A unit that cannot die now is no kill target. A bot-led run spares a boss (a Boss step's entry, also by its original
+// form, or the core's own) until a skip lets it go: it stays in the fight through such a phase. A pack unit is let go.
+inline bool HeldIsNoTarget(const Run& r, const UnitFact& u)
 {
-    if (!CannotDieNow(r, guid))
-        return false;
-    if (r.playerLed || r.heldWaived.count(guid) != 0)
-        return true;
-    auto const it = r.hpWatch.find(guid);
-    return it != r.hpWatch.end() && HoldStepOfEntry(r, it->second.entry);
+    return CannotDieNow(r, u.guid) && (r.playerLed || r.heldWaived.count(u.guid) != 0 ||
+        (!u.coreBoss && !PlanBossEntry(r, u.entry) && !PlanBossEntry(r, u.formOf)));
 }
 
 // Somebody fights this unit (HpHeldTick's "can still be hurt", and the let-go rules once a skip waived units): a party member
@@ -57546,7 +57540,7 @@ inline bool KeepsNoFightOn(const Run& r, const UnitFact& u)
     if (!r.playerLed && !u.attackable && !r.heldWaived.count(u.guid) &&
         (u.coreBoss || PlanBossOrHoldEntry(r, u.entry) || PlanBossOrHoldEntry(r, u.formOf)))
         return false;
-    if (!u.attackable || AvoidHeldTargetFact(r, u) || HeldIsNoTarget(r, u.guid))
+    if (!u.attackable || AvoidHeldTargetFact(r, u) || HeldIsNoTarget(r, u))
         return true;
     return !r.heldWaived.empty() && r.heldSkipFight.count(u.guid) != 0 && !UnitFought(r, u);
 }
@@ -59843,7 +59837,7 @@ inline bool HpHeldTick(Run& r, const Facts& f, std::uint32_t dt)
     {
         if (w.ms < kHpHeldMs || r.heldWaived.count(guid) != 0)
             continue;
-        // A bot-led run fights a boss or a pack unit of the plan through such a phase; an event's unit still pauses.
+        // A bot-led run pauses for an event's unit only: a boss is fought through the phase, a pack unit is no target.
         if (!r.playerLed && !HoldStepOfEntry(r, w.entry) &&
             (PlanOwnsHeldEntry(r, w.entry) || r.heldBystanders.count(guid) ||
                 std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), [&](const UnitFact& u)
@@ -59973,7 +59967,7 @@ inline bool CannotDieView(const Run& r, const Facts& f, Facts& out)
 {
     auto const avoid = [&](const UnitFact& u)
     {
-        return AvoidHeldTargetFact(r, u) || HeldIsNoTarget(r, u.guid);
+        return AvoidHeldTargetFact(r, u) || HeldIsNoTarget(r, u);
     };
     if (!std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), avoid))
         return false;
@@ -66753,7 +66747,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // to keep watching (GuardTarget). One still alive (evading, say) keeps it.
         // A held unit (CannotDieNow) is no kill target: the run's skull comes off it, so the pack's fallback may
         // take the next unit, and no new focus is sent at it.
-        if (r.focusGuid != 0 && HeldIsNoTarget(r, r.focusGuid))
+        if (r.focusGuid != 0 && CannotDieNow(r, r.focusGuid) && std::none_of(f.engagedUnits.begin(), f.engagedUnits.end(),
+                [&](const UnitFact& u) { return u.guid == r.focusGuid && !HeldIsNoTarget(r, u); }))
             DropFocus(r);
         SettleFocusIcons(r, f);
         for (const UnitFact& u : f.engagedUnits)
