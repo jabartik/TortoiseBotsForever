@@ -87,6 +87,19 @@ class StepOutWiring(unittest.TestCase):
         # An enemy in combat without a victim (feared, running in) is not an idle pack: it keeps the 9 yd check.
         self.assertIn("!unit->IsInCombat()", self.step)
 
+    def test_both_step_out_actions_check_the_player_led_tank_bound(self):
+        for name in ("hunter step out", "hunter kite step out"):
+            self.assertRegex(H_CTX, rf'creators\["{name}"\] = .*new HunterStepOutAction\(ai')
+        self.assertEqual(self.step.count("ai->InPlayerLedDungeon()"), 1)
+        self.assertIn("LiveGroupMembers(bot->GetGroup())", self.step)
+        for check in ("member->IsInWorld()", "member->IsAlive()", "member->GetMap() != bot->GetMap()",
+                      "PlayerbotAI::IsTank(member)"):
+            self.assertIn(check, self.step)
+        self.assertRegex(self.step, r"FightTetherAllowsPoint\([^\n]+\)\s*\|\|\s*!HunterKiteLandingAllowed"
+                                    r"\([^;]+\)\s*\{\s*\+\+refused\.tether;\s*continue;")
+        self.assertLess(self.step.index("HunterKiteLandingAllowed("), self.step.index("candidates.push_back("))
+        self.assertIn("return moved;", self.step)
+
     def test_one_counter_per_check_in_the_log_line(self):
         refused = body(POLICY, "struct HunterStepOutRefusals", "\n    };")
         for field in ("idlePack", "sight", "path", "tether", "floor", "tooNear"):

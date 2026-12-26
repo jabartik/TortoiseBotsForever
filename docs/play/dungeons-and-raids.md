@@ -38,6 +38,8 @@ While it waits, a bot moves out to casting distance on its own side of the enemy
 
 In a five-player dungeon you lead outside a dungeon run, ranged bots and healers look for a firing spot they can reach without waking an idle group. If a walk is refused and no clear spot is available, they stay put, keep their target, and try again after two seconds, or sooner if the target changes or moves more than three yards. A hunter who cannot see the target can still switch to melee if no walk was refused. Your attack orders and enemies attacking that bot bypass this check.
 
+In a five-player dungeon you lead, hunter bots step out to spots within 27 yards of the living tank, counting height, or move closer if already farther away. This limit applies while a living tank is in the same dungeon instance.
+
 ## Fleeing enemies
 
 - `TortoiseBots.Player.RunnerGuard` is off by default. With it on, bots use the runner guard in five-player dungeons when their master is a player in the group and they are outside an active dungeon run.

@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- In player-led dungeons, hunter bots step back within 27 yards of the living tank or move closer if already farther away.
 - A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
