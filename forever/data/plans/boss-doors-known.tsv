@@ -1,4 +1,6 @@
-plan	door	boss	reason
-lower_blackrock_spire	175705	9816	The route skips this boss and stays at least 86 yd from the door.
-stratholme_live	175405	10440	The route skips this boss and stays on the living side, more than 326 yd from the door.
-stratholme_live	175796	10440	The route skips this boss and stays on the living side, more than 317 yd from the door.
+plan	door	boss	distance_yd	reason
+deadmines	17153	47296	3.62	The classic route opens this door without the fight from the other instance script.
+lower_blackrock_spire	175705	9816	86.27	The route skips the fight and the door.
+stratholme_live	175374	10439	386.76	The route stays on the living side and skips the fight and the door.
+stratholme_live	175405	10440	351.21	The route stays on the living side and skips the fight and the door.
+stratholme_live	175796	10440	344.31	The route stays on the living side and skips the fight and the door.

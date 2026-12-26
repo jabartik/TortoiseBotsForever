@@ -1008,9 +1008,11 @@ Run `python3 forever/tools/plan_boss_doors.py` for all shipped plans, or pass `-
 It reads the local core source at `~/ForeverCore` by default, or from `--core DIR`.
 
 - The check covers doors that open outside a fight and calls that close or toggle a door at the start of a fight. A door or boss it cannot identify shows `not read` with the script file and line.
-- The check matches boss rows and hold rows that list the boss. A door with no matching row or a boss row with no entry shows `not checked`. An unchecked dungeon door listed in `forever/data/plans/boss-doors-known.tsv` shows `known` with the reason the route skips both the fight and the door. An entry that no longer matches shows `stale known`.
+- The check matches boss, pull, and hold rows using their combat entries and units. Unmatched findings show `not checked` with any rows naming the boss and the closest party rows to script summon points when available.
+- An unchecked dungeon door listed in `forever/data/plans/boss-doors-known.tsv` shows `known` with the reason and the closest party point. The distance is measured in three dimensions from a recorded party point to the door spawn. A missing match or measurement, or a difference greater than 5 yd, shows `stale known`.
 - Each finding lists the door, the last party point, and its distance from the door line. If the final move crosses the doorway, the check uses the point before that move.
-- `outside` includes the door line, `margin` means inside by less than 6 yd, and `ok` means at least 6 yd inside. `unknown` gives the reason. The check estimates the line from the approach when the door angle is missing.
+- `outside` includes the door line, `margin` means inside by less than 6 yd, and `ok` means at least 6 yd inside. When the door angle is missing, the check marks the line as estimated and shows the route rows on either side of a recorded move through the doorway.
+- `other floor` means the boss and the last party point are on the same floor, at least 8 yd above or below the door. `unknown` gives the reason when the check cannot establish the door or party position.
 - For `outside` and `margin`, the check suggests the nearest recorded mesh or route point 6–12 yd inside and its distance to the boss, or says that no point is known.
 - The TSV lists findings for every selected plan. The summary on standard error names plans where the check found no boss door. The check exits 1 for `outside` or `not checked` in a dungeon, or for any `stale known` entry. Raid findings are printed for review. Read the TSV for `unknown` and `not read` even on exit 0.
 

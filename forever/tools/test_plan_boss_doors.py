@@ -133,7 +133,8 @@ class BossDoorTest(unittest.TestCase):
                                                      encoding='utf-8')
         data_dir = self.core / 'forever/data/plans'
         (data_dir / 'reference').mkdir(parents=True)
-        (data_dir / 'boss-doors-known.tsv').write_text('plan\tdoor\tboss\treason\n' + known, encoding='utf-8')
+        header = 'plan\tdoor\tboss\tdistance_yd\treason\n'
+        (data_dir / 'boss-doors-known.tsv').write_text(header + known, encoding='utf-8')
         if raid:
             (data_dir / 'reference/test.json').write_text(f'{{"group": "raid", "map": {map_id}}}', encoding='utf-8')
         out, err = io.StringIO(), io.StringIO()
@@ -166,20 +167,28 @@ class BossDoorTest(unittest.TestCase):
                          [(None, 777, '38'), (900001, None, '51')])
 
     def test_known_closure_passes(self):
-        known = 'test\t900001\t777\tThe route skips this fight and door.\n'
+        known = 'test\t900001\t777\t8\tThe route skips this fight and door.\n'
         script = SCRIPT.replace('state != IN_PROGRESS', 'state == DONE')
-        code, rows, summary = self.report(steps(step('boss', 22, 778)), script, known)
+        code, rows, summary = self.report(steps(step('move', 8), step('boss', 22, 778)), script, known)
         self.assertEqual([(r['door_entry'], r['detail']) for r in rows if r['verdict'] == 'known'],
-                         [('900001', 'The route skips this fight and door.')])
+                         [('900001', 'The route skips this fight and door. no matching fight row; entry rows: none')])
         self.assertEqual(code, 0)
         self.assertIn('1 known', summary)
 
     def test_known_closure_is_stale_when_the_boss_matches(self):
-        known = 'test\t900001\t777\tThe route skips this fight and door.\n'
+        known = 'test\t900001\t777\t8\tThe route skips this fight and door.\n'
         code, rows, _ = self.report(steps(step('move', 8), step('boss', 22, 777)), known=known)
         self.assertEqual(code, 1)
         self.assertEqual([(r['door_entry'], r['boss_entry']) for r in rows if r['verdict'] == 'stale known'],
                          [('900001', '777')])
+
+    def test_known_distance_is_checked(self):
+        script = SCRIPT.replace('state != IN_PROGRESS', 'state == DONE')
+        known = 'test\t900001\t777\t40\tThe route skips this fight and door.\n'
+        code, rows, _ = self.report(steps(step('move', 8), step('boss', 22, 778)), script, known)
+        self.assertEqual(code, 1)
+        self.assertEqual([(r['party_row'], r['door_yd']) for r in rows if r['verdict'] == 'stale known'],
+                         [('0:0', '8.00')])
 
     def test_plan_without_doors_is_named(self):
         code, rows, summary = self.report(steps(step('boss', 22, 777)), SCRIPT.split('enum')[0])
@@ -218,6 +227,26 @@ class BossDoorTest(unittest.TestCase):
         self.assertEqual([(row['boss_row'], row['boss_entry'], row['boss_point'], row['verdict']) for row in found],
                          [('0:1', 777, '24.000,0.000,0.000', 'outside')] * 2)
 
+    def test_pull_matches_listed_and_pack_entries(self):
+        pull = dict(step('pull', 14, 778), entries='777', flags=S.FLAG_STAND_PULL)
+        rows = steps(step('move', 8), pull)
+        places = {900001: [door(0)]}
+        self.assertEqual(self.inspect(rows, places)[0]['boss_row'], '0:1')
+        pull['entries'] = ''
+        units = [dict(step('boss', 18, 777), leg=0, seq=1, role='pack')]
+        found = B.inspect_plan('test', 999, rows, units, places, [B.Closure(900001, 777, 'fixture')])
+        self.assertEqual((found[0]['boss_row'], found[0]['boss_point']), ('0:1', '18.000,0.000,0.000'))
+
+    def test_unmatched_summon_lists_nearby_rows(self):
+        path = self.folder / 'instance_test.cpp'
+        script = SCRIPT + '\nvoid Use() { player->SummonCreature(777, 20.f, 0.f, 0.f, 1.f); }\n'
+        path.write_text(script, encoding='utf-8')
+        rows = steps(step('move', 22), step('stand', 24, 777))
+        found = self.inspect(rows, {900001: [door(0)]})
+        self.assertEqual((found[0]['verdict'], found[0]['boss_point']), ('not checked', '20.000,0.000,0.000'))
+        self.assertIn('0:0 move', found[0]['detail'])
+        self.assertIn('entry rows: 0:1 stand', found[0]['detail'])
+
     def test_unmatched_closures_are_not_checked_and_fail(self):
         rows = steps(step('move', -3), step('boss', 22, 778))
         out, err = io.StringIO(), io.StringIO()
@@ -247,6 +276,27 @@ class BossDoorTest(unittest.TestCase):
         rows = steps(step('move', -4), step('move', 9), step('rest', 9), step('boss', 22, 777))
         found = self.inspect(rows, places)
         self.assertEqual((found[0]['party_row'], found[0]['verdict']), ('0:2', 'ok'))
+
+    def test_estimate_uses_recorded_move_crossing(self):
+        places = {900001: [dict(x=0, y=0, z=0)]}
+        rows = steps(step('move', -4), step('boss', 22, 777))
+        self.assertEqual(self.inspect(rows, places)[0]['verdict'], 'unknown')
+        rows = steps(step('move', -4), step('move', 9), step('rest', 9), step('boss', 22, 777))
+        row = self.inspect(rows, places)[0]
+        self.assertEqual((row['verdict'], row['party_row']), ('ok', '0:2'))
+        self.assertIn('estimated from rows 0:0 and 0:1', row['detail'])
+        rows = steps(step('move', -4), step('move', 0), step('move', 9), step('rest', 9), step('boss', 22, 777))
+        row = self.inspect(rows, places)[0]
+        self.assertEqual((row['verdict'], row['party_row']), ('ok', '0:3'))
+        self.assertIn('estimated from rows 0:0 and 0:2', row['detail'])
+
+    def test_other_floor_requires_last_party_point_on_boss_floor(self):
+        places = {900001: [dict(x=0, y=0, z=0)]}
+        for party_z, expected in ((8, 'other floor'), (0, 'unknown')):
+            with self.subTest(party_z=party_z):
+                rows = steps(step('move', 9, z=party_z), step('boss', 22, 777, z=8))
+                row = self.inspect(rows, places)[0]
+                self.assertEqual((row['verdict'], row['party_row']), (expected, '0:0'))
 
     def test_tsv_summary_and_exit(self):
         rows = steps(step('move', -3), step('boss', 22, 777))
