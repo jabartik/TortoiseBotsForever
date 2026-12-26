@@ -8,6 +8,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A summon without a bot name lists up to eight of your online bots or hires that are away.
 - Hunters with callouts enabled only warn that they are out of ammo when in a group.
 - Switching between weapons that use the same ammo no longer repeats a warning while ammo is low.
+- An offline patrol config check flags patrols that setup could kill and checks the plan, map, row range, and start point before a try.
 - An offline combat report lists idle stretches by role and class, with separate results for healthy parties and recorded reasons a member could not act.
 - The Blackrock Depths throne approach trial pulls group 60 back from the next group.
 - The player-led check accepts an optional client gap limit.

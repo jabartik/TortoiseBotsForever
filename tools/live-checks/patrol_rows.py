@@ -21,12 +21,17 @@ Use --check-points REF:PATH [REF:PATH ...] to compare trial walk, stand and
 rest points with the same map's mesh probes and recorded routes. Local SQL
 paths work too. The plan name comes from reach-PLAN.sql or --plan. Exit 1
 if any point is unconfirmed. This check does not test the way to the point.
+
+Use --check-config CONFIG [CONFIG ...] --row ROW:SPAWN[,SPAWN] before
+setting up a patrol try. Repeat --row as needed and use --trial for a batch
+that shares a trial overlay. The check uses local files and exits 1 for a fault.
 """
 
 import argparse
 from bisect import bisect_right
 from collections import defaultdict
 from difflib import SequenceMatcher
+import json
 import math
 from pathlib import Path
 import re
@@ -34,9 +39,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "forever" / "tools")]
 from live_evidence import checked_tries, event_batches
-from plan_scout import MOVE_KINDS, STAND_POINT_KINDS, load_plan_migrations
+from plan_scout import MOVE_KINDS, STAND_POINT_KINDS, load_plan_migrations, match_plan_units, read_spawns_tsv
 from test_plan_rows_forever import apply_migration
 
 POINT_KINDS = {*MOVE_KINDS, *STAND_POINT_KINDS, "stand", "walk"}
@@ -52,7 +57,7 @@ def xyz(row):
     return tuple(float(row[axis]) for axis in "xyz")
 
 
-def trial_rows(plan, source, steps, units):
+def trial_plan(plan, source, steps, units):
     path = Path(source)
     if path.is_file():
         sql = path.read_text(encoding="utf-8")
@@ -61,7 +66,7 @@ def trial_rows(plan, source, steps, units):
         if not sep:
             raise ValueError("trial SQL is missing")
         sql = subprocess.check_output(["git", "show", f"{ref}:{file}"], cwd=ROOT, text=True)
-    return apply_migration(steps, units, sql, plan, source)[0]
+    return apply_migration(steps, units, sql, plan, source)
 
 
 def known_point(point, points):
@@ -111,7 +116,7 @@ def check_points(sources, plan_name):
     for source in sources:
         plan = plan_name or Path(source.rsplit(":", 1)[-1]).stem.removeprefix("reach-")
         _, map_id, steps, units = load_plan_migrations(plan)
-        trial = trial_rows(plan, source, steps, units)
+        trial, _ = trial_plan(plan, source, steps, units)
         points = list(recorded_points(map_id))
         print(source)
         changes = list(changed_points(steps, trial))
@@ -121,6 +126,82 @@ def check_points(sources, plan_name):
             known = known_point(point, points)
             failed |= not known
             print(f"  {leg}/{seq} {kind} {point}: {'recorded point nearby' if known else 'not known to be walkable'}")
+    return int(failed)
+
+
+def judged_rows(specs):
+    rows = defaultdict(set)
+    for spec in specs:
+        row, spawns = spec.split(":")
+        rows[int(row)].update(map(int, spawns.split(",")))
+    return rows
+
+
+def earlier_spawns(steps, order, units, map_id, first, judged):
+    indices = {key: index for index, key in enumerate(order[:first]) if steps[key]["kind"] in ("pull", "boss")}
+    earlier = [unit for unit in units if (unit["leg"], unit["seq"]) in indices]
+    if not earlier:
+        return {}
+    by_entry = defaultdict(list)
+    for spawn in read_spawns_tsv(ROOT / "forever" / "data" / "plans", map_id):
+        by_entry[spawn["entry"]].append(spawn)
+    whole, _ = match_plan_units(units, by_entry)
+    prefix, _ = match_plan_units(earlier, by_entry)
+    # Prekill uses the earlier rows' own match when the full plan has no exact match for a unit.
+    bindings = {(unit["leg"], unit["seq"], unit["idx"]): unit["spawn_id"]
+                for unit in whole if unit["result"] == "matched"}
+    found = {}
+    for unit in prefix:
+        key = unit["leg"], unit["seq"]
+        spawn = bindings.get((*key, unit["idx"]), unit["spawn_id"] if unit["result"] == "matched" else None)
+        if spawn in judged:
+            found.setdefault(spawn, indices[key])
+    return found
+
+
+def config_faults(config, rows, trial):
+    plan = config["plan"]
+    _, map_id, steps, units = load_plan_migrations(plan)
+    if config["map"] != map_id:
+        yield f"map {config['map']} does not match plan map {map_id}"
+        return
+    if trial:
+        steps, units = trial_plan(plan, trial, steps, units)
+    order = sorted(steps)
+    first, stop = config["from"], config["until"] - 1
+    if not 0 <= first < stop < len(order):
+        yield "from and until do not define a run window in the plan"
+        return
+    if first:
+        distance = math.dist(config["start"], xyz(steps[order[first - 1]]))
+        if not math.isfinite(distance) or distance > 25:
+            yield f"start is {distance:.1f} yd from row {first - 1} (limit 25 yd)"
+    judged = set().union(*rows.values())
+    for spawn in sorted(judged):
+        if spawn in config.get("must_be_dead", []):
+            yield f"spawn {spawn} is in must_be_dead"
+        if spawn not in config.get("allow_alive", []):
+            yield f"spawn {spawn} is missing from allow_alive"
+    for row in rows:
+        if not first <= row < stop:
+            yield f"judged row {row} is outside the run window (from {first}, until {stop + 1})"
+        elif steps[order[row]]["kind"] != "pull":
+            yield f"row {row} is not a pull row"
+    for spawn, row in sorted(earlier_spawns(steps, order, units, map_id, first, judged).items()):
+        yield f"spawn {spawn} is listed at earlier row {row} before from {first}"
+
+
+def check_configs(paths, rows, trial):
+    failed = False
+    for path in paths:
+        faults = []
+        try:
+            config = json.loads(path.read_text(encoding="utf-8"))
+            faults.extend(config_faults(config, rows, trial))
+        except (ValueError, OSError, TypeError, KeyError, IndexError, SystemExit, subprocess.CalledProcessError) as error:
+            faults.append(str(error))
+        print(f"{path}: " + (" | ".join(faults) if faults else "OK"))
+        failed |= bool(faults)
     return int(failed)
 
 
@@ -269,24 +350,27 @@ def main(argv=None):
     parser.add_argument("--tries", type=int, default=5)
     parser.add_argument("--guid", action="append", default=[])
     parser.add_argument("--offset", action="append", default=[])
-    parser.add_argument("--check-points", nargs="+")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--check-points", nargs="+")
+    checks.add_argument("--check-config", type=Path, nargs="+")
     args = parser.parse_args(argv)
     try:
         if args.check_points:
             return check_points(args.check_points, args.plan)
+        if args.check_config:
+            if not args.row:
+                parser.error("--check-config needs --row ROW:SPAWN")
+            return check_configs(args.check_config, judged_rows(args.row), args.trial)
         if not (args.plan and args.row and args.tries > 0):
-            parser.error("use --check-points or give --plan, --row and a positive try count")
+            parser.error("use --check-points, --check-config with --row, or give --plan, --row and a positive try count")
         _, map_id, steps, units = load_plan_migrations(args.plan)
         if args.trial:
-            steps = trial_rows(args.plan, args.trial, steps, units)
+            steps, _ = trial_plan(args.plan, args.trial, steps, units)
         ordered = [steps[key] for key in sorted(steps)]
-        rows, mappings, offsets = defaultdict(set), defaultdict(dict), {}
-        for item in args.row:
-            step, spawns = item.split(":")
-            index = int(step)
-            if not 0 <= index < len(ordered) or ordered[index]["kind"] != "pull":
+        rows, mappings, offsets = judged_rows(args.row), defaultdict(dict), {}
+        for step in rows:
+            if not 0 <= step < len(ordered) or ordered[step]["kind"] != "pull":
                 raise ValueError(f"row {step} is not a pull row")
-            rows[index].update(map(int, spawns.split(",")))
         for item in args.guid:
             tries, spawn, guid = item.lower().split(":")
             if not re.fullmatch(GUID, guid):
