@@ -36,6 +36,9 @@ Technical documentation, architecture invariants, strategy engine details, host 
 
 ## Offline plan checks
 
+- The tools runner fails any file that reports zero checks or prints no test result, including known failures.
+- The tools runner executes the full plan test as a script and compares the replay helpers against the originals in a separate test.
+- The clearance test runs the command line on a plan with errors and checks that it exits with status 1.
 - Run `python3 forever/tools/plan_raid_report.py --out DIR` for one Markdown report per shipped raid.
 - Use `--plan NAME [NAME ...]` or repeat `--plan` to select shipped plans, including dungeons.
 - Each report lists which checks ran and up to 15 places to review, starting with hits immediately before boss steps.

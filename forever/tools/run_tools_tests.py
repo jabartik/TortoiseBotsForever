@@ -14,13 +14,13 @@ run of zero checks, not a pass. This runner reads each file, picks the mode from
 runs it from the repo root, and counts what the file actually ran:
 
   * unittest mode: the ``Ran N tests`` line; N must be at least 1.
-  * script mode: the non-empty lines the script printed on stdout (each such file prints its
-    result line; a script that prints nothing checked nothing).
+  * script mode: the reported check count or unittest summary, with success lines such as
+    "PASS" or "OK: ..." accepted from scripts that do not print counts.
 
 A file that fails once is run once more (the fake-ssh census tests use flock and are timing
 sensitive on a loaded box), and only the second result counts.
 
-A file in KNOWN_FAILING is run, reported as KNOWN, and does not fail the run: those are the
+A file in KNOWN_FAILING that ran checks is reported as KNOWN and does not fail the run: those are the
 real bugs in dev that a test catches; each entry names its issue. Never put a file there to
 get green without an issue number and a file:line in the issue.
 
@@ -54,6 +54,8 @@ KNOWN_FAILING = {
 
 TESTCASE_RE = re.compile(r"^\s*class\s+\w+\s*\(\s*unittest\.TestCase\s*\)\s*:", re.MULTILINE)
 RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
+CHECKS_RE = re.compile(r"\b(\d+) checks?\b")
+SCRIPT_RESULT_RE = re.compile(r"^(?:RESULT:\s*)?(?:PASS|OK)\b|:\s*(?:PASS|OK|pins hold|all checks passed)\b", re.I)
 
 
 class TestFile:
@@ -90,11 +92,14 @@ def classify(text):
 
 def count_checks(kind, stdout_lines, output):
     """How many checks the file ran, as the file reports it."""
-    if kind == "unittest":
-        ran = RAN_RE.findall(output)
+    ran = RAN_RE.findall(output)
+    if kind == "unittest" or ran:
         return int(ran[-1]) if ran else 0
     if kind == "script":
-        return sum(1 for line in stdout_lines if line.strip())
+        counts = CHECKS_RE.findall(output)
+        if counts:
+            return int(counts[-1])
+        return sum(1 for line in stdout_lines if SCRIPT_RESULT_RE.search(line.strip()))
     return 0
 
 
@@ -118,7 +123,7 @@ def run_one(test_file, rerun=True, timeout=600):
             stdout = (expired.stdout or b"").decode("utf-8", "replace") if isinstance(expired.stdout, bytes) else (expired.stdout or "")
             stderr = "timed out after %s s" % timeout
         test_file.seconds = time.monotonic() - start
-        test_file.output = (stdout + stderr).strip()
+        test_file.output = (stdout + "\n" + stderr).strip()
         test_file.checked = count_checks(test_file.kind, stdout.splitlines(), test_file.output)
         test_file.ok = code == 0 and test_file.checked > 0
         if test_file.ok or not rerun or attempt == 2:
@@ -167,7 +172,7 @@ def main(argv=None):
             passed.append(test_file)
             print("PASS     %-8s %-4d %6.1fs  %s%s" % (test_file.kind, test_file.checked, test_file.seconds,
                                                         test_file.path, "  (passed on the retry)" if test_file.retried else ""))
-        elif test_file.path in KNOWN_FAILING:
+        elif test_file.checked > 0 and test_file.path in KNOWN_FAILING:
             known.append(test_file)
             print("KNOWN    %-8s %-4d %6.1fs  %s  (%s)" % (test_file.kind, test_file.checked, test_file.seconds,
                                                           test_file.path, KNOWN_FAILING[test_file.path]))
@@ -175,7 +180,7 @@ def main(argv=None):
             failed.append(test_file)
             print("FAILED   %-8s %-4d %6.1fs  %s" % (test_file.kind, test_file.checked, test_file.seconds, test_file.path))
             if test_file.checked == 0:
-                print("         ran zero checks (unittest exit 5 is not a pass)")
+                print("         ran zero checks")
             for line in test_file.output.splitlines()[-40:]:
                 print("         | " + line)
 

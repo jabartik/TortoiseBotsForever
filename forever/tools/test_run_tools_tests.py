@@ -77,18 +77,22 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("ran zero checks", out)
         self.assertIn("0 passed, 0 known-failing (issue listed), 1 failed", out)
 
-    def test_a_unittest_file_without_tests_exits_five_and_fails(self):
-        # unittest exits 5 ("NO TESTS RAN") on a file with no TestCase; the runner must not read that as a pass.
-        write_file(self.root, "test_none.py", "import unittest\n")
-        test_file = runner.TestFile("forever/tools/test_none.py")
-        self.assertEqual(test_file.kind, "script")
-        write_file(self.root, "test_green.py",
-                   "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n")
-        files = {f.path: f for f in (runner.TestFile(p) for p in runner.find_tests())}
-        self.assertEqual(files["forever/tools/test_none.py"].kind, "script")
-        self.assertEqual(files["forever/tools/test_green.py"].kind, "unittest")
-        self.assertTrue(runner.run_one(files["forever/tools/test_green.py"]).ok)
-        self.assertEqual(files["forever/tools/test_green.py"].checked, 1)
+    def test_zero_checks_fail_in_either_mode_even_for_known_failures(self):
+        cases = (
+            ("script", "print('starting checks')\n"),
+            ("script", "print('PASS: 0 checks, 0 failed')\n"),
+            ("script", "from unittest import main\nprint('starting checks')\nmain(exit=False)\n"),
+            ("unittest", "import unittest\nclass T(unittest.TestCase):\n    pass\n"),
+        )
+        for index, (kind, body) in enumerate(cases):
+            name = "test_empty_%d.py" % index
+            with self.subTest(kind=kind, body=body):
+                write_file(self.root, name, body)
+                runner.KNOWN_FAILING["forever/tools/" + name] = "issue #1: dev bug"
+                code, out = self.run_main(["--no-rerun", name])
+                self.assertEqual(code, 1, out)
+                self.assertIn("FAILED   " + kind, out)
+                self.assertIn("ran zero checks", out)
 
     def test_a_failure_is_retried_once(self):
         marker = os.path.join(self.root, "first-run-done")
@@ -110,7 +114,7 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("1 failed", out)
 
     def test_known_failing_is_reported_and_skipped(self):
-        write_file(self.root, "test_known.py", "raise SystemExit(1)\n")
+        write_file(self.root, "test_known.py", "print('1 checks, 1 failed')\nraise SystemExit(1)\n")
         runner.KNOWN_FAILING = {"forever/tools/test_known.py": "issue #1: dev bug"}
         code, out = self.run_main(["--no-rerun"])
         self.assertEqual(code, 0, out)

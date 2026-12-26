@@ -363,7 +363,10 @@ class ChangedRows(unittest.TestCase):
         self.assertTrue(any('seq 1 walk into pull' in e for e in errs), errs)
 
     def test_cli_exit_status(self):
-        self.assertEqual(call_main('ragefire_chasm', '--scope', '0:0-1').returncode, 1)   # unwaived errors
+        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
+        result = subprocess.run([sys.executable, cli, 'ragefire_chasm', '--scope', '0:0-1'],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(call_main('ragefire_chasm', '--scope', '0:2-3').returncode, 0)   # warnings only / clean
 
     def test_cli_applies_custom_map_spawn_policy(self):
@@ -803,8 +806,8 @@ class Tbf1061(unittest.TestCase):
         self.assertEqual(got[(0, 1)]['flags'], 8192)
 
     def test_main_help_prints_usage_and_exits_zero(self):
-        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
-        for res in (subprocess.run([sys.executable, cli, '--help'], capture_output=True, text=True), call_main('-h')):
+        for flag in ('--help', '-h'):
+            res = call_main(flag)
             self.assertEqual(res.returncode, 0)
             self.assertIn('usage: plan_clearance.py', res.stdout)
         # the usage names the real options, so a help reader is not told about a flag main() does not read
