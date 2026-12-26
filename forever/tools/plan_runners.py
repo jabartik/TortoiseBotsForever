@@ -17,6 +17,12 @@ FLEE_YD = 30.0
 NEAR_FLEE_YD = 35.0
 FLOOR_YD = 8.0
 FLAG_FIGHT_BACK = 67108864
+# Keep the area of the observed wipe visible even when other pulls have longer estimated chains.
+WIPE_AREA_PAIRS = {
+    ('blackrock_depths', 3, 73, 20047757),
+    ('blackrock_depths', 3, 74, 20047749),
+    ('blackrock_depths', 3, 75, 20090623),
+}
 RUNNERS = 'runners.tsv'
 OVERRIDES = 'runner-spawn-overrides.tsv'
 KNOWN = 'runners-known.tsv'
@@ -202,7 +208,9 @@ def runner_findings(plan, steps, units, spawns, formations, faction, runners, ov
 
 
 def finding_order(row):
-    return bool(row['floor']), -row['chain_length'], -row['chain_enemies'], row['distance_yd'], row['group_spawn']
+    pair = row['plan'], row['leg'], row['seq'], row['group_spawn']
+    return (bool(row['floor']), pair not in WIPE_AREA_PAIRS, -row['chain_length'], -row['chain_enemies'],
+            row['distance_yd'], row['group_spawn'])
 
 
 def write_findings(out, rows):
