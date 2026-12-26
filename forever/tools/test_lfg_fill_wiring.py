@@ -15,6 +15,7 @@ standalone by forever/tools/test_lfg_fill_policy.cpp. Each assertion fails on th
  10 the header names no core or legacy type, so both builds and the OFF stub can include it
  11 the role commit is `.tb role`'s: stored role, snapshots, kit rebuild, then follow of the new master
  12 the fill brings its own claims into the player's dungeon copy through the group-summon service, once per code logged
+ 13 the fill revalidates its entry after GroupWith/SetBotRole and never writes through a corrupt claims vector
 """
 import pathlib
 import re
@@ -280,6 +281,18 @@ class Wiring(unittest.TestCase):
         # The reason is logged once per code, and a summon already on its cooldown is on its way, not a refusal.
         self.assertIn("outcome.code != claim.bringRefusal", self.service)
         self.assertIn('outcome.code != "on-cooldown"', self.service)
+
+    def test_fill_revalidates_its_entry_after_grouping(self):
+        # GroupWith and SetBotRole run heavy machinery under the fill; the entry identity is captured up front
+        # and re-checked before the claims push, and the pick index and claims vector are sanity-checked.
+        self.assertIn("Entry const* const entryAddr = &entry;", self.service)
+        self.assertIn("auto itr = S().entries.find(entryKey);", self.service)
+        self.assertIn("&itr->second == entryAddr", self.service)
+        self.assertIn("if (!entryIntact())", self.service)
+        self.assertIn("std::size_t(choice.index) >= facts.size()", self.service)
+        self.assertIn("std::size_t(choice.index) >= pool.size()", self.service)
+        self.assertIn("entry.claims.begin() > entry.claims.end()", self.service)
+        self.assertIn("entry.claims.begin() + entry.claims.capacity()", self.service)
 
 
 if __name__ == "__main__":
