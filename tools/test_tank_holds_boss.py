@@ -165,7 +165,11 @@ struct PossibleAttackTargetsValue
     static std::list<ObjectGuid> WithImmune(PlayerbotAI*) { return gPossible; }
     static bool IsValid(Unit*, Player*) { return true; }
 };
-struct AttackersValue { static bool CharmedAllyDamageBreakCharmed(Unit*, Player*) { return false; } };
+struct AttackersValue
+{
+    static bool CharmedAllyDamageBreakCharmed(Unit*, Player*) { return false; }
+    static bool IsKeepoutSetAside(Unit*, Player*) { return false; }
+};
 struct CcGuard
 {
     CcGuard(PlayerbotAI*) {}
@@ -200,6 +204,9 @@ static std::shared_ptr<DungeonPlanTable> DungeonPlanSnapshot() { return gPlans; 
 Unit* HeldKillFirstBoss(PlayerbotAI* ai, Player* bot);
 bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
+static bool PlayerOpeningYieldsToHealer(PlayerbotAI*, Unit*, Unit*) { return false; }
+static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
+static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit*) { return false; }
 }
 using namespace ai;
 @FUNCTIONS@

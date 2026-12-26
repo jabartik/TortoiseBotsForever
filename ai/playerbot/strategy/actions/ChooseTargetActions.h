@@ -30,6 +30,7 @@ namespace ai
     public:
         TankAssistAction(PlayerbotAI* ai) : AttackAction(ai, "tank assist") {}
         std::string GetTargetName() override { return "tank target"; }
+        bool Execute(Event& event) override;
     };
 
     class AttackAnythingAction : public AttackAction

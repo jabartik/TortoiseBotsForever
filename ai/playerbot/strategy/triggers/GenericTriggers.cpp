@@ -1575,6 +1575,8 @@ bool TankAssistTrigger::IsActive()
         return currentTarget != boss;
 
     Unit* tankTarget = AI_VALUE(Unit*, "tank target");
+    if (Unit* const rescue = TankPlayerRescueTarget(ai))
+        return currentTarget != rescue || !bot->IsWithinMeleeRange(rescue);
     // TortoiseBots.Run.TankTakesReachEnemy: onto the enemy in reach and back off it, held or not.
     if (TankTargetValue* const value = dynamic_cast<TankTargetValue*>(context->GetValue<Unit*>("tank target")))
         if (value->ReachSwitches(currentTarget, tankTarget))
@@ -1600,6 +1602,11 @@ bool TankAssistTrigger::IsActive()
     // Finish a held mob that is already low before peeling a loose add; the
     // add waits a few seconds, a half-dead mob left behind waits forever.
     return TankPeelsToLooseAdd(holdsCurrent, currentTarget->GetHealthPct(), sPlayerbotAIConfig.lowHealth);
+}
+
+bool ProtectPartyMemberTrigger::IsActive()
+{
+    return !TankPlayerRescueHandlesIntervene(ai) && AI_VALUE(Unit*, "party member to protect");
 }
 
 bool IsBehindTargetTrigger::IsActive()

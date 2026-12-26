@@ -15,6 +15,9 @@ namespace ai
     bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 
     bool PlayerOpeningYieldsToHealer(PlayerbotAI* ai, Unit* opened, Unit* candidate);
+    Unit* TankPlayerRescueTarget(PlayerbotAI* ai);
+    bool TankPlayerRescueHandlesIntervene(PlayerbotAI* ai);
+    bool TankPlayerRescueRefuses(PlayerbotAI* ai, Unit* unit);
 
     // The living kill-first boss of the run's row that binds this tank bot (TankBoundToKillFirstBoss), or null: what the
     // tank's target and its taunt pick read, so both keep the same rule.
@@ -31,6 +34,9 @@ namespace ai
 
     public:
         Unit* Calculate() override;
+        Unit* PlayerRescueTarget();
+        bool PlayerRescueHandlesIntervene();
+        bool PlayerRescueRefuses(Unit* unit);
         // TortoiseBots.Run.TankTakesReachEnemy: whether the assist changes from `current` to `tankTarget` for that rule.
         bool ReachSwitches(Unit* current, Unit* tankTarget);
         // ... and for a melee damage dealer's own value: the enemy he takes instead of the run's `focus` order, or null.
@@ -39,12 +45,17 @@ namespace ai
         bool StandInIs(Unit* unit) const;
 
     private:
+        Unit* PickPlayerRescue(Player* leader, Unit* heldBoss);
         // The enemy in melee range taken instead of `picked`, whose walk is refused; null: `picked`.
         Unit* ReachStandIn(Unit* picked);
         bool ReachWalkRefused(Unit* target);
         bool ReachPickStronger(Unit* picked, std::list<ObjectGuid> const& targets);
 
         TargetPickNote lastTargetPick;
+        ObjectGuid rescueVictim;
+        bool rescueActive = false;
+        bool rescueKeepsBoss = false;
+        std::vector<ObjectGuid> refusedRescues;
         TankReachState reach;
         TankReachFollowState follow;
     };
