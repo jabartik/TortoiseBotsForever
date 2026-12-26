@@ -11,6 +11,8 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/GroupMembers.h"
+#include "playerbot/HunterKitePolicy.h"
 #include "HunterActions.h"
 #include "HunterValues.h"
 #include "../generic/ClassChoicePolicy.h"
@@ -23,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <optional>
 
 using namespace ai;
 
@@ -395,6 +398,20 @@ bool HunterStepOutAction::Execute(Event& event)
     float const step = HunterStepOutLength(edge, minRange, state->stepOutAttempt);
     float const away = target->GetAbsoluteAngle(bot);
     WorldPosition const botPos(bot);
+    HunterKitePoint const hunterPos{botPos.getX(), botPos.getY(), botPos.getZ()};
+    bool const playerLedDungeon = ai->InPlayerLedDungeon();
+    std::optional<HunterKitePoint> tankPos;
+    if (playerLedDungeon)
+    {
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        {
+            if (member == bot || !member->IsInWorld() || !member->IsAlive() ||
+                member->GetMap() != bot->GetMap() || !PlayerbotAI::IsTank(member))
+                continue;
+            tankPos = HunterKitePoint{member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()};
+            break;
+        }
+    }
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (realRange)
         ai::CollisionIdlePacksRead(ai, bot, idlePacks);
@@ -468,7 +485,8 @@ bool HunterStepOutAction::Execute(Event& event)
             continue;
         }
         // #1049: a kite lands inside the fight tether's bound of the tank (30 yd): a hunter kited 70-110 yd off along a patrol lane.
-        if (!ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ()))
+        if (!ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ()) ||
+            !HunterKiteLandingAllowed(playerLedDungeon, tankPos, hunterPos, {cand.getX(), cand.getY(), cand.getZ()}))
         {
             ++refused.tether;
             continue;

@@ -112,11 +112,59 @@ inline bool IsAmmoCall(SayKind kind)
     return kind == SayKind::LowAmmo || kind == SayKind::NoAmmo;
 }
 
-inline char const* AmmoWord(std::uint32_t weaponSubclass)
+enum class AmmoWarning : std::uint8_t { None, Low, VeryLow, Empty };
+enum class AmmoKind : std::uint8_t { None, Arrows, Bullets };
+
+inline AmmoKind AmmoKindFor(std::uint32_t weaponSubclass)
 {
     if (ai::RangedSubUsesArrows(weaponSubclass))
-        return "arrows";
+        return AmmoKind::Arrows;
     if (ai::RangedSubUsesBullets(weaponSubclass))
+        return AmmoKind::Bullets;
+    return AmmoKind::None;
+}
+
+struct AmmoWarningState
+{
+    AmmoKind ammo = AmmoKind::None;
+    AmmoWarning lowSaid = AmmoWarning::None;
+    bool emptySaid = false;
+};
+
+inline void ObserveAmmo(AmmoWarningState& state, std::uint32_t weaponSubclass, std::uint32_t rounds)
+{
+    AmmoKind const ammo = AmmoKindFor(weaponSubclass);
+    if (ammo != AmmoKind::None && (state.ammo != ammo || rounds >= ai::kRangedAmmoEnough))
+        state = {ammo};
+}
+
+inline AmmoWarning PendingAmmoWarning(AmmoWarningState const& state, SayKind kind, std::uint32_t rounds, bool grouped)
+{
+    if (kind == SayKind::NoAmmo && grouped && rounds == 0 && !state.emptySaid)
+        return AmmoWarning::Empty;
+    if (kind != SayKind::LowAmmo || rounds == 0)
+        return AmmoWarning::None;
+    if (rounds < 30 && state.lowSaid != AmmoWarning::VeryLow)
+        return AmmoWarning::VeryLow;
+    if (rounds < ai::kRangedAmmoEnough && state.lowSaid == AmmoWarning::None)
+        return AmmoWarning::Low;
+    return AmmoWarning::None;
+}
+
+inline void MarkAmmoWarningSaid(AmmoWarningState& state, AmmoWarning step)
+{
+    if (step == AmmoWarning::Empty)
+        state.emptySaid = true;
+    else if (step != AmmoWarning::None)
+        state.lowSaid = step;
+}
+
+inline char const* AmmoWord(std::uint32_t weaponSubclass)
+{
+    AmmoKind const ammo = AmmoKindFor(weaponSubclass);
+    if (ammo == AmmoKind::Arrows)
+        return "arrows";
+    if (ammo == AmmoKind::Bullets)
         return "bullets";
     return nullptr;
 }

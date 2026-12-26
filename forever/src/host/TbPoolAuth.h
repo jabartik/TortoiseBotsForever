@@ -10,6 +10,12 @@
 
 namespace TortoiseBots::pool
 {
+inline QueryCallback ReadAccountNameAsync(std::uint32_t accountId)
+{
+    std::string const sql = "SELECT `username` FROM `account` WHERE `id` = " + std::to_string(accountId);
+    return LoginDatabase.AsyncQuery(sql.c_str());
+}
+
 // Takes out the ids whose account answers with a name that is no pool name, in one read (AccountMgr::GetName asks once per id).
 // An id without an answer (a deleted account, or the auth database silent) stays: unknown is counted.
 inline void DropForeignAccounts(std::set<std::uint32_t>& ids)

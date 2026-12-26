@@ -673,8 +673,8 @@ EMOTE_KEYS = {
 SAY_KEYS = {
     "strategy": "say",
     "action": "say",
-    "trigger": "",
-    "value": "last said",
+    "trigger": "ammo warning empty",
+    "value": "last said, ammo warning",
 }
 # TBF #335 (suggestion and role-play rows): the two idle suggestion rows of the Turtle EmoteStrategy (`suggest what to
 # do`, `suggest trade`) and the `rpg ai chat` row of RpgStrategy. The actions (actions/SuggestAction.cpp,

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "ObjectGuid.h"
+#include "runtime/RunnerWatchPolicy.h"
 #include "ai/playerbot/FollowTrailPolicy.h"
 #include "ai/playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "ai/playerbot/policy/combat/FightTetherPolicy.h"
@@ -47,6 +48,8 @@ bool FightAnchorOfMember(Player* member, float& x, float& y, float& z);
 
 // TortoiseBots.Run.RunnerGuard: the key is on and `member` is in a running dungeon run (bot-led or player-led).
 bool RunnerGuardOfMember(Player* member);
+void NoteRunnerGuard(Player* member, ObjectGuid target, RunnerWatch::RunnerNote kind,
+    std::uint32_t spell = 0, std::string reason = {});
 
 // TortoiseBots.Run.PlayerTankGuide: what the bots' hold on an enemy reads (TbRunGuidePure.h MayHarm). GuidePlayerOf: the player
 // of `bot`'s guide run while he is alive and within reach, else null (nothing is held).
@@ -71,6 +74,7 @@ bool WaitWalkerStillVetted(Player* lead, Unit* walker);
 // leash of the stand fight it was paused in: the run's walks stop, the party's fight does not.
 // Read by the member's own reach (ReachTargetActions.cpp StandPullLeashVerdict). Like FightAnchorOfMember it reads the
 // run table with no lock: the table is written only by the world thread while every map is idle (see the top of this file).
+bool TankFetchHoldsMember(Player* member);
 bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash, bool& tankFighting, uint64_t& tankTarget);
 
 // The live run + step + step pass this member is bound to (the clock key for per-bot/target clocks: it changes on a step

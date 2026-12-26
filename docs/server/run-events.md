@@ -60,6 +60,21 @@ relates_to:
 | `los-pull-end` | A line-of-sight pull hold ended. | Reason the party left cover or stopped waiting. | Current | Plan entry | Normal. Look at it if the move was refused or the party could not reach cover |
 | `respawned-pack-cleared` | A respawn the row already saw die was allowed to stay behind. | Row, spawn ID, entry, handle, respawn time, and when it was seen dead. | Current | Plan entry | Look at it |
 
+## Compare hard fights
+
+`python3 tools/hard_fights.py --plan PLAN EVENTS [EVENTS ...] [--below 55] [--json] [--all]`
+
+- Each row shows its leg, sequence, comment, listed units, and each run's lowest health, fight count, kills, and extra kills.
+- Pull and step events place each fight. `row?` shows the possible rows when the fight's start row is unclear.
+- Skipped or uncleared packs come first with named kills. The report names a later row if it alone fits all the named kills,
+  including at least one entry outside the skipped pack.
+- Rows below the health limit follow, in order of mean run minimum. `again` marks two or more runs below the limit.
+- The report checks row counts, legs, and recorded plan entries. Include run status for an explicit row count.
+  Event files only show part of each row's content. Empty, incomplete, or repeated event files give a reason and exit 2.
+- The same recording under different names counts once. The report names the first file and exits 2.
+- A complete run with pull events and no fight-end events gives a warning and stays in the report.
+- Text shows at most 40 lines. Use `--all` for the rest or `--json` for every row in JSON.
+
 ## Stand pulls
 
 A stand is the point where the party gathers to pull a pack and fight it.
@@ -84,7 +99,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `stand-pull-shot-abort` | The run cancelled a shot approach before combat opened. | Distance walked and the reason for cancelling. | Current | Plan entry | Look at it |
 | `stand-pull-shot-recall` | The run recalled the tank before combat opened. | Distance off the stand, allowed bound, and recall reason. | Current | Plan entry | Look at it |
 | `leave-later` | The run left living spawns for a later pull row. | Spawn IDs and entries, with the later row's leg and sequence. | Current | Plan entry | Normal |
-| `body-pull-walk` | The tank walked out to draw enemies by proximity. | Target, point, and distance from the stand. | Current | Plan entry | Normal |
+| `body-pull-walk` | The tank walked out to draw enemies by proximity. | Target, point, and distance from the stand, or path length for a corner approach. | Current | Plan entry | Normal |
 | `body-pull-aggro` | The walk drew an enemy into combat. | Enemy entry, handle, and distance from the lead bot. | Current | Plan entry | Normal |
 | `body-pull-outsider` | An enemy from outside the row joined the pull. | Enemy entry, handle, and spawn ID. | Current | Plan entry | Look at it |
 | `body-pull-join` | An unexpected outside enemy joined the body pull. | Enemy entry and handle, and distance from the fight point. | Current | Plan entry | Look at it |
@@ -111,6 +126,13 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `event-hp` | The run sampled a living escort's health. | Escort entry and health percent. | Current | Plan entry | Normal |
 | `hazard-wait` | A hostile ground effect delayed a pull. | Hazard wait and its time limit. | Current | Plan entry | Normal |
 | `guard-chase-skipped` | The run skipped chasing a fleeing wait guard after the pack check gave up. | Guard entry and why the check stopped. | Current | Plan entry | Look at it |
+| `runner` | The run finished tracking an enemy first seen fleeing below 30% health. | Starting health, sampled distance, time, and outcome. See the runner event notes below. | Current | Runner entry | Look at it if enemies joined |
+
+- Outcomes are `dead`, `back` after 3 seconds of fighting without a new enemy, `fetched` when enemies join within 5 seconds and 30 yards, or `lost` after 10 seconds without a sighting. A fetch counts arrivals until 1 second passes without another qualifying enemy, up to 3 seconds from the first arrival. A runner that dies during this wait is reported as `fetched`.
+- After a fetched event, a living runner must return to fighting for 3 seconds without a new enemy before another flight can be reported, unless it is lost in the meantime.
+- Events include the starting guard setting, slow casts during flight or still in effect when first seen fleeing, and the number of distinct members held back. Casts during flight can count even if the enemy is immune.
+- Refused slow orders before and during flight count toward the runner's total. Events also summarize rejected finish picks and the most frequent refusal reason. Spell failures without a named reason include the cast result number when available.
+- Only enemies observed fleeing are reported.
 
 ## Rest
 
@@ -148,7 +170,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `deferred-open-return` | The run turned back for a postponed open task. | Object, its row, needed item, return count, target row, and row to resume. | Current | Plan entry | Normal |
 | `deferred-open-done` | A postponed open task was settled. | Object, its row, needed item, return count, and how it finished. | Current | Plan entry | Normal |
 | `deferred-open-given-up` | An attempt at a postponed open ended without opening the object. | Object, its row, needed item, return count, and why it stopped. | Current | Plan entry | Look at it |
-| `door-veto` | A shut door blocked a movement action. | Door entry, member, row, and refused action. | Current | Plan entry | Look at it |
+| `door-veto` | A shut door blocked a movement action, at most once every 5 s per member. | Door entry, member, row, refused action and distance. | Current | Plan entry | Look at it |
 | `door-walked-through` | The party was seen past a door that had been read as shut. | Door entry and row, plus either the crossing member and distance or the reason the run tried to pass. | Current | — or plan entry | The run did not pass |
 | `gate-wait` | A wait behind a shut door was reported. | Member, door, wait time, and outcome. | Current | Plan entry | Look at it |
 | `return-gate` | A door affected the choice of where to return after a wipe. | Door entry, return points, and whether the gate blocked the way. | Current | Plan entry | Look at it |

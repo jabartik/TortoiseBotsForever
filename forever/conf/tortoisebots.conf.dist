@@ -1731,24 +1731,14 @@ TortoiseBots.Run.FleeFinishJoinerPct = 0
 
 #
 #    TortoiseBots.Run.FollowShutDoorWaitSec
-#        Description: In a bot-led five-man dungeon run (never a raid), a member (never the lead bot) whose follow or
-#                     formation walk would cross a shut DOOR waits for it up to this many seconds for that member and
-#                     that door; after that the door is free for him until it is seen open again. The wait begins with
-#                     the door within 8 yd along his way (a walk from farther out ends 3 yd short of it) and ends at once
-#                     when the door is open, his way no longer crosses it, or a fight has him. While he waits out of a
-#                     fight he is not gathered: the lead bot stands (or, where its own way went through the door, comes back
-#                     to within 15 yd of it on its side, with no unpulled pack within 25 yd) and the run starts no pull and
-#                     no walk on. A key door of the leg with the lead bot at it and no pack by it gets one open order and
-#                     one retry 10 s later. One `gate-wait` run event per wait or launched walk round. Where the lead
-#                     bot's own recent way reaches him without crossing the door, the member walks along it (at most 60 yd)
-#                     with no wait. In a fight the member goes round for a target behind the door and fights first if an
-#                     enemy on his side is in melee reach or attacking him. It stops and checks again if the remaining
-#                     route becomes unsafe. Combat can pause the clock for at most this many extra
-#                     seconds in total per door and member. After these seconds without progress the door is free
-#                     for him. A member who reaches the lead with a clear way stays there. A way that crosses the
-#                     door (the lead went through before it shut) or none: the wait. Runs led by bots only; off in
-#                     raids and player-led runs. 0 keeps the base. Range 0-600. Re-read by .reload config; a running run
-#                     uses the new value on its next tick.
+#        Description: In bot-led five-man dungeon runs, each follower can wait this long at a shut door.
+#                     When a shut door blocks the route, the member tries the lead's recent track for up to 60 yd.
+#                     Combat can pause the clock for up to one wait per door and member. When the wait is over,
+#                     OwnStepsShutDoors still refuses routes through the shut door. With that key off, only
+#                     the legacy follow and formation wait applies, and expiry lets those walks proceed.
+#                     While a member waits out of combat, the lead can come back on its recent route.
+#                     The run can try to open a door needed in that leg. One gate-wait event per wait or round.
+#                     0 disables follow waits. Range 0-600. Re-read by .reload config.
 #        Default:     30
 #
 
@@ -1995,13 +1985,13 @@ TortoiseBots.Run.HunterStepOutRealRange = 0
 
 #
 #    TortoiseBots.Run.HunterStuckMelee
-#        Description: With 1, a hunter stuck in Auto Shot's minimum range with no dead-zone step left swings at a mob
-#                     in melee reach already held by the tank or another party member: he faces it and auto-attacks,
-#                     casts Raptor Strike and Mongoose Bite (and Wing Clip on a mob that hits him) without the reach
-#                     prerequisite and without switching kit, and goes back to shooting as soon as he can. Never
-#                     pulls a mob that is not in the fight, never leaves his stand or tether for it, and never
-#                     touches his pet. Only in a dungeon, never a raid, in a run led by bots; solo hunters, parties
-#                     with a real player and raids stay as they are. Read at config load, so `.reload config` applies it.
+#        Description: With 1, after three attempts to step out of Auto Shot's minimum range, the hunter can melee
+#                     an enemy held by another party member while keeping the ranged kit. If needed, the hunter
+#                     walks directly into melee reach along a path of at most 8 yd. A shut door, idle pack, ledge
+#                     line, stand or fight tether boundary, or harmful ground effect at the landing blocks the
+#                     walk for 3 s before another check. The walk ends when the enemy moves into shooting range
+#                     or turns on the hunter. Another attempt out takes priority 10 s after the first.
+#                     Applies to bot-led dungeon runs only. Read at config load, so `.reload config` applies it.
 #        Default:     0
 #
 
@@ -2167,25 +2157,11 @@ TortoiseBots.Run.ChaseSlotFloor = 0
 
 #
 #    TortoiseBots.Run.OwnStepsShutDoors
-#        Description: In a bot-led dungeon run, a fixed list of a bot's own steps (set behind, side steps, flee, blink back,
-#                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk,
-#                     hunter step out, freezing trap step, Sap approach, straight follow rescue, walk to the
-#                     stand edge, escape after revival, and walk to raise a party member)
-#                     is refused when its route hits the collision model of a shut DOOR at both heights of door-seen
-#                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch.
-#                     In five-man runs with FollowShutDoorWaitSec above 0, the fight tether and stand-pull walk back
-#                     are held until the door opens or the wait runs out. A refused destination and
-#                     action is not asked again for 2 s. Runs led by bots only. Raid maps also require
-#                     OwnStepsShutDoorsRaid.
-#                     A refusal ends: after FollowShutDoorWaitSec (30 s when that is 0), counted per member
-#                     and door on the wait's own clock, the lead bot too, the step is allowed until the door
-#                     is seen open. A clock the member has not asked about for 6 s (and is not waiting
-#                     on) starts anew; a door already free for him lapses only when he then asks from more
-#                     than 10 yd away.
-#                     With a positive FollowShutDoorWaitSec, bots check their own return to a reached stay place in
-#                     bot-led dungeons and opted-in raids. They can wait until a door opens or the timer runs out.
-#                     Five-man members can also take the lead bot's route around the door. Run orders can move right
-#                     away and cancel a pending detour. 0 disables the OwnStepsShutDoors checks.
+#        Description: In bot-led runs, checks each bot's route before launch and while it is moving.
+#                     A walk is refused if it crosses a shut door's collision model at 0.5 and 1.5 yd.
+#                     A bot following or reaching the lead can try the lead's recent track when blocked.
+#                     The check still applies after a wait expires. A refusal names the order, door and distance at most once per
+#                     bot every 5 s. Raid maps also require OwnStepsShutDoorsRaid. 0 disables the check.
 #        Default:     1
 #
 
@@ -2193,8 +2169,8 @@ TortoiseBots.Run.OwnStepsShutDoors = 1
 
 #
 #    TortoiseBots.Run.OwnStepsShutDoorsRaid
-#        Description: Applies OwnStepsShutDoors to bot-led raids when both settings are on. Follow waits stay off
-#                     in raids. An own step can pass after FollowShutDoorWaitSec seconds (30 when that is 0).
+#        Description: Applies OwnStepsShutDoors to bot-led raids when both settings are on.
+#                     Follow waits stay off in raids.
 #        Default:     0
 #
 
@@ -2541,6 +2517,17 @@ TortoiseBots.Run.BodyPullFloorFilter = 1
 TortoiseBots.Run.StandPullBodyAfterLap = 1
 
 #
+#    TortoiseBots.Run.TankFetchPath
+#        Description: If a body pull cannot find a step-off point, look for a shot along up to 45 yd of clear
+#                     walking path. The tank comes back along that path. A pause or stop lets the party
+#                     fight as usual. Re-read by .reload config.
+#                     A running run uses the new setting on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.TankFetchPath = 0
+
+#
 #    TortoiseBots.Run.PackMopUp
 #        Description: A pull step whose fight is over, whose only living pack unit spawned in the step's radius but now
 #                     stands out of combat past it (within 50 yd of the pull point) and did not come within the patrol
@@ -2689,10 +2676,14 @@ TortoiseBots.Run.RogueShank = 1
 #                     (`ai_dungeon_step.ledge`, "ax ay bx by", near side = LEFT of the directed line a -> b; NULL/empty =
 #                     off) and the run's lead bot or the member itself is in combat now, a hostile unit beyond the ledge
 #                     (signed distance < +2 yd: past the line or within 2 yd of it on the near side) is never chased by
-#                     any member including the tank: reach melee / reach spell / MoveIntoRange do not walk toward it, a
+#                     any member including the tank: ordinary reach walks toward it are held, a
 #                     core chase of it under way is ended every engine tick, and Charge, Intercept, Feral Charge and the
 #                     warrior gap closer are not cast at it. Members keep it as their target and still attack it from
-#                     where they stand when in reach (casts, taunts, melee in range). Target picks, follows, point moves,
+#                     where they stand when in reach (casts, taunts, melee in range). After 3 s without a cast or
+#                     shot because the target is out of sight or range, ranged damage dealers and healers look for
+#                     a safe firing position on their floor at least 2 yd inside the line. Melee damage dealers can
+#                     walk into reach of a held enemy on their side if they stop at least 0.5 yd inside the line.
+#                     Target picks, follows, point moves for other jobs,
 #                     boss-tactic moves, flees, Blink, raw splines, the fight tether, the leash's own walks and player orders are
 #                     not changed by the hold. Player-led runs and parties with a real player have no hold; a run
 #                     paused on the row keeps it. On a row with a ledge line the

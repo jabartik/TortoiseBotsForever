@@ -375,8 +375,13 @@ namespace ai
         // height-clamped), behind the bot's own start, before the launch: a support walk that would cross an idle pack is no
         // walk at all. `exactRoute`: the caller's points are the checked route, so the hazard rewrite and the stored-leg
         // replay (which both re-path it) are skipped.
-        bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute,
-            bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored, bool fixedSpline);
+        bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false,
+            bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
+            std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false);
+        std::vector<AoeHazardCircle> const* CloudsForWalk();
+        CloudWalk CloudWalkVerdict(std::vector<AoeHazardCircle> const* clouds, float x, float y, float z,
+            Unit* target = nullptr);
+        Unit* CloudWalkMeleeTarget();
         // Whether this action's walks are the way out of a damaging liquid: the ledge hold never refuses them.
         virtual bool LeavesDamagingLiquid() const { return false; }
         // Set by DispatchMovement when the ledge hold refused a step out of a ground effect or a mine.
@@ -417,7 +422,7 @@ namespace ai
         bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false,
             bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
-            bool keepWalkStart = false, bool fixedSpline = false);
+            bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false);
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         // A chase to a unit walks through the same interrupt: the site names the reason there too.
@@ -430,10 +435,15 @@ namespace ai
         // answer is NORMAL (or an INCOMPLETE that closes the gap); NOPATH, a
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
-        bool WalkChecked(const WorldPosition& endPos, bool walk = false);
+        bool GuardedFollow(Unit* target, float distance, float angle);
+        bool GuardedChase(Unit* target, float distance, float angle);
+        bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true);
         float GetFollowAngle();
         bool Follow(Unit* target, float distance = 0);
         bool Follow(Unit* target, float distance, float angle);
+        bool FollowOutsideCloud(Unit* target, float x, float y, float z);
+        std::vector<WorldPosition> FindCloudFollowRoute(std::vector<AoeHazardCircle> const& clouds,
+            Unit* target, WorldPosition const& destination);
         float MoveDelay(float distance);
         void HoldTransportFollow();
         bool FollowOnTransport(Unit* target);

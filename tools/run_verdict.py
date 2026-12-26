@@ -44,7 +44,7 @@ NO_HELP = END_KINDS | {
     "patrol-gate-counted", "patrol-gate-narrow", "patrol-gate-second-over", "pause", "post-clear-tether",
     "post-clear-tether-end", "pull", "pull-cancelled", "pull-no-answer", "pull-skipped", "pull-step-cap",
     "quest", "raise-walk", "release", "report", "repull", "respawned-pack-cleared", "rest", "rest-walk-skipped",
-    "resume", "return-gate", "ritual", "roster", "self-recover-stop", "side-room", "skip-refused",
+    "resume", "return-gate", "ritual", "roster", "runner", "self-recover-stop", "side-room", "skip-refused",
     "stand-pull-adopt", "stand-pull-ahead-blocked", "stand-pull-away-regroup", "stand-pull-fight-back",
     "stand-pull-hold-released", "stand-pull-intercept", "stand-pull-member-recall", "stand-pull-no-los",
     "stand-pull-open", "stand-pull-order", "stand-pull-shot-abort", "stand-pull-shot-los-failed",
@@ -315,53 +315,63 @@ def bosses(rows, status, end, final_status, events):
     return rule(4, "bosses", failures, missing, notes)
 
 
+def trace_records(path):
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as handle:
+        for line_no, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                raise ValueError(f"invalid JSON on trace line {line_no}") from None
+            if not isinstance(record, dict):
+                raise ValueError(f"invalid record on trace line {line_no}")
+            yield record
+
+
 def trace_frames(paths, map_id, secs):
     trace = Trace(defaultdict(dict), set(), [])
     maps, run_ids = set(), set()
     missing_map = False
     duration = 0
     for path in paths:
-        opener = gzip.open if path.suffix == ".gz" else open
         try:
-            with opener(path, "rt", encoding="utf-8") as handle:
-                for line in handle:
-                    if not line.strip():
-                        continue
-                    record = json.loads(line)
-                    kind = record.get("k")
-                    if record.get("run"):
-                        run_ids.add(record["run"])
-                    if kind == "party" and record.get("role") == "tank" and record.get("name"):
-                        trace.tanks.add(record["name"])
-                    elif kind == "frame":
-                        t = record["t"]
-                        if type(t) is not int or t < 0 or not isinstance(record["bots"], list):
-                            raise ValueError("bad frame")
-                        samples = trace.frames[t]
-                        for bot in record["bots"]:
-                            position = tuple(float(bot[axis]) for axis in ("x", "y", "z"))
-                            if not all(map(math.isfinite, position)):
-                                raise ValueError("bad position")
-                            ghost = bot["al"] in (False, 0) and bot.get("ghost") in (True, 1)
-                            speed = float(bot["ghost_speed"]) if ghost and "ghost_speed" in bot else None
-                            if speed is not None and (not math.isfinite(speed) or speed < 0):
-                                raise ValueError("bad ghost speed")
-                            sample = (position, speed, ghost and bot.get("mv") in (True, 1))
-                            guid = bot["g"]
-                            if samples.setdefault(guid, sample) != sample:
-                                trace.problems.append(place(t / 1000, None, "conflicting bot samples"))
-                    elif kind == "end":
-                        duration = max(duration, record["t"])
-                        counters = record.get("counters", {})
-                        if counters.get("dropped") or counters.get("truncated"):
-                            trace.problems.append(place(record["t"] / 1000, None, "trace dropped records or was cut short"))
-                    elif kind == "header":
-                        if type(record.get("map")) is int:
-                            maps.add(record["map"])
-                        else:
-                            missing_map = True
-                        if record.get("scope") == "bot":
-                            trace.problems.append(place(None, None, "trace covers only one bot"))
+            for record in trace_records(path):
+                kind = record.get("k")
+                if record.get("run"):
+                    run_ids.add(record["run"])
+                if kind == "party" and record.get("role") == "tank" and record.get("name"):
+                    trace.tanks.add(record["name"])
+                elif kind == "frame":
+                    t = record["t"]
+                    if type(t) is not int or t < 0 or not isinstance(record["bots"], list):
+                        raise ValueError("bad frame")
+                    samples = trace.frames[t]
+                    for bot in record["bots"]:
+                        position = tuple(float(bot[axis]) for axis in ("x", "y", "z"))
+                        if not all(map(math.isfinite, position)):
+                            raise ValueError("bad position")
+                        ghost = bot["al"] in (False, 0) and bot.get("ghost") in (True, 1)
+                        speed = float(bot["ghost_speed"]) if ghost and "ghost_speed" in bot else None
+                        if speed is not None and (not math.isfinite(speed) or speed < 0):
+                            raise ValueError("bad ghost speed")
+                        sample = (position, speed, ghost and bot.get("mv") in (True, 1))
+                        guid = bot["g"]
+                        if samples.setdefault(guid, sample) != sample:
+                            trace.problems.append(place(t / 1000, None, "conflicting bot samples"))
+                elif kind == "end":
+                    duration = max(duration, record["t"])
+                    counters = record.get("counters", {})
+                    if counters.get("dropped") or counters.get("truncated"):
+                        trace.problems.append(place(record["t"] / 1000, None, "trace dropped records or was cut short"))
+                elif kind == "header":
+                    if type(record.get("map")) is int:
+                        maps.add(record["map"])
+                    else:
+                        missing_map = True
+                    if record.get("scope") == "bot":
+                        trace.problems.append(place(None, None, "trace covers only one bot"))
         except (OSError, EOFError, ValueError, AttributeError, TypeError, KeyError, OverflowError):
             trace.problems.append(place(None, None, "trace file missing or unreadable"))
     wrong_maps = maps - {map_id} if map_id is not None else set()

@@ -1094,7 +1094,8 @@ void RunOnAfterJump(Brain* brain, Player* bot)
     if (!to || to.GetMapId() != bot->GetMapId() || !bot->movespline->Finalized())
         return;
     MotionMaster* mm = bot->GetMotionMaster();
-    mm->MovePoint(0, to.getX(), to.getY(), to.getZ(), true);
+    if (!ai::RunDoorPoint(brain->ai, bot, 0, to.getX(), to.getY(), to.getZ(), true, "run on after jump"))
+        return;
     // The point generator would launch its spline at the next motion update: launch it in this one.
     mm->Update(0);
 }

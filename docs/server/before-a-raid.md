@@ -81,6 +81,21 @@ No raid is proven by a live run. Raid work comes after 1.0. Use this checklist a
 - [ ] At the end, use `.tb trace stop <run_id>`. Save `<run_id>.jsonl` and `<run_id>.summary.json` from
   `AiPlayerbot.RunTrace.Dir` (default `traces` under the server log directory). Check the end reason and any dropped records.
 
+### Review boss attempts
+
+- [ ] Run `python3 tools/raid_attempts.py TRACE [--events FILE] [--json]` with the saved party trace (plain JSONL or gzip).
+  See the [trace format](run-trace.md). Use `--events` for saved run events whose time zero matches the trace. A death within one second can supply the cause and place.
+  The report checks for at least five matching pulls and 90% agreement in order within three seconds per pull,
+  warns when it can compare fewer than five, and stops on a mismatch or suggests `--events-offset N` if one shift fits.
+- An attempt starts when a recorded boss enters combat. Bosses fighting at the same time share an attempt, which continues through phases with adds.
+- The result is KILL when all involved bosses die, WIPE when no bot lives, or RESET after ten seconds out of combat for all living bots.
+- Review the duration, lowest health of each boss, roster, and mean mana percentages at the first, nearest midpoint, and last samples.
+- Review the first five deaths for position, ground effect, distance to the nearest living tank, and each boss's target.
+- Review each boss's time targeting a non-tank and each role's total bot-seconds in harmful ground effects between samples.
+- Compare repeat attempts by lowest health and most frequent first death. The report uses numbered roles for individual bots.
+- Missing evidence, including the result if recording stopped mid-fight, shows as `not recorded`. Death clues can show the last recorded attacker or a ground effect present.
+- Empty, cut, or doubled traces exit with code 2 and a reason. A capped trace reports the end record's time in seconds.
+
 ## 7. Stop rules
 
 - [ ] Stop after a second wipe at the same `step` in `.tb run events <leader>`, if `.tb state party <leader>` shows members

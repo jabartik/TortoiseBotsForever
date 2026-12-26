@@ -1068,6 +1068,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     ObjectGuid const leaving = player->GetGUID();
     kb::Forget(leaving);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    _portalOutside.erase(leaving);
     // The owning player is leaving: no window it opened outlives it.
     if (WorldSession* session = player->GetSession())
         tbhost::downtime::OnOwnerLogout(session->GetBattlenetAccountId());
@@ -3289,6 +3290,7 @@ void BotMgr::Update(uint32 diff)
 
     TickQuestGroups(diff);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    TellPortalOutside();
     // #24: the real-player table the pool-share rule reads, rebuilt once a second on this thread (the engine's own pick runs in the
     // same world-thread pass, so no lock is taken). One branch a tick while the switch is off.
     tbhost::sharemobs::Tick(diff);
@@ -3523,14 +3525,58 @@ void BotMgr::NoteBehind(Bot& bot, Player* me, Player* master)
 #endif
 }
 
-bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
-{
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+bool BotMgr::PortalStaysOutside(Bot const& bot, Player* me) const
+{
     // Told to stay or guard, or walking somewhere of its own: it stays outside. After the first pass the engine is gone (Think drops it).
     h3::OrderStatus const order = h3::LastOrder(me->GetGUID());
     bool const onTrip = bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip;
-    bool const stays = StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId())) || onTrip || me->IsInFlight() ||
-        tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+    return StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId()))
+        || onTrip || me->IsInFlight() || tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+}
+
+void BotMgr::TellPortalOutside()
+{
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (auto& [playerGuid, batch] : _portalOutside)
+    {
+        if (batch.bots.empty())
+            continue;
+        Player* const master = ObjectAccessor::FindPlayer(playerGuid);
+        bool const inDungeon = InFivePlayerInstance(master) && !master->IsBeingTeleported()
+            && TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty();
+        if (!batch.Due(inDungeon ? master->GetInstanceId() : 0, nowMs))
+            continue;
+
+        std::vector<std::string> names;
+        std::erase_if(batch.bots, [&](ObjectGuid guid)
+        {
+            auto const it = _bots.find(guid);
+            if (it == _bots.end() || it->second.master != playerGuid || it->second.session->LogoutRequested())
+                return true;
+            Bot const& bot = it->second;
+            Player* const me = bot.session->GetPlayer();
+            if (!me || !me->IsInWorld() || me->IsBeingTeleported() || me->GetMap()->Instanceable() || !me->IsAlive()
+                || bot.entry.active || !me->GetGroup() || !me->GetGroup()->IsMember(playerGuid)
+                || PortalStaysOutside(bot, me))
+                return true;
+            if (me->IsInCombat())
+                return false;
+            names.push_back(me->GetName());
+            return true;
+        });
+        std::string const line = PortalOutsideLine(names);
+        if (!line.empty())
+            ChatHandler(master->GetSession()).SendSysMessage(("TortoiseBots: " + line).c_str());
+        batch.Finish(!line.empty(), nowMs);
+    }
+}
+#endif
+
+bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    bool const stays = PortalStaysOutside(bot, me);
     bool const tried = bot.portalTriedInstance == master->GetInstanceId();
     bool const inHisParty = me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID());
     bool const returning = PortalReturnFor(master, _returnThroughPortal, bot.returnInstance);
@@ -3547,7 +3593,10 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
     DoorPick const door = PortalDoorFor(me, master, returning);
     if (!door.triggerId || !follows(door.nearestYd))
     {
-        bot.portalTriedInstance = master->GetInstanceId();   // no door in reach, and a bot without its engine gets no nearer: not searched again
+        // A bot without its engine gets no nearer, so do not look for the door again.
+        bot.portalTriedInstance = master->GetInstanceId();
+        if (InFivePlayerInstance(master) && TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty())
+            _portalOutside[master->GetGUID()].Add(master->GetInstanceId(), GameTime::GetGameTimeMS(), me->GetGUID());
         return false;
     }
     uint32 const triggerId = door.triggerId;
@@ -3638,11 +3687,17 @@ void BotMgr::Think(Bot& bot, Player* me)
     // N2 (package N): the catch-up teleport has brakes. A bound bot is put next to its master only in the open world: never while the bot or the
     // master is in combat, dead, being teleported or changing maps; never into or inside an instance map and never between instances (a bot gets into
     // a dungeon by its own entry in slice 4, or by an explicit console command); on the same continent map only when it is over 100 yd away and has
-    // been out of line of sight for 10 s; on another (non-instance) map at once; at most once per 30 s per bot. A refused catch-up sets the blocked
-    // reason `.tb state` shows (`stuck=blocked:<reason>`); a bot whose master is in sight or close just follows.
+    // waited 10 s out of line of sight unless it just reclaimed its body. Catch-up has a 30 s cooldown.
+    // A refused catch-up sets the blocked reason shown by `.tb state`.
     bool const sameMap = me->GetMap() == master->GetMap();
     bool const sameMapId = me->GetMapId() == master->GetMapId();
     bool const far = sameMap && !me->IsWithinDist(master, 100.0f);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    PlayerbotAI* const catchUpAI = PlayerbotAIStorage::Instance().GetAI(me);
+    bool const reclaimHeld = catchUpAI && catchUpAI->PartyReclaimHeld();
+#else
+    bool const reclaimHeld = false;
+#endif
     if (sameMap && !far)
         bot.outOfSightMs = 0;
     else if (far)
@@ -3707,7 +3762,7 @@ void BotMgr::Think(Bot& bot, Player* me)
 #endif
         else if (me->IsInCombat() || master->IsInCombat())
             reason = "in combat";
-        else if (!me->IsAlive() || !master->IsAlive())
+        else if (!me->IsAlive() || !master->IsAlive() || (reclaimHeld && master->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
             reason = "dead";
         else if (me->IsBeingTeleported() || master->IsBeingTeleported() || !master->IsInWorld())
             reason = "teleporting";
@@ -3738,7 +3793,7 @@ void BotMgr::Think(Bot& bot, Player* me)
             reason = "bot in an instance";
         else if (sameMap && !bot.placed && !far)
             wanted = false;
-        else if (far && bot.outOfSightMs < 10000)
+        else if (far && bot.outOfSightMs < 10000 && !reclaimHeld)
         {
             wanted = false;                     // in sight (or not yet 10 s out of it): the engine's own follow walks
             bot.followBlocked = false;
@@ -3828,6 +3883,10 @@ void BotMgr::Think(Bot& bot, Player* me)
                         bot.instanceExit = false;
                         bot.instanceExitMaster.Clear();
                         ++bot.catchups;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+                        if (reclaimHeld)
+                            catchUpAI->ClearPartyReclaimHold();
+#endif
                         return;
                     }
                     reason = "Player::TeleportTo refused the teleport";
@@ -3851,11 +3910,11 @@ void BotMgr::Think(Bot& bot, Player* me)
             // (DeadBackstop) covers a brain that cannot be built. An alive bot inside an instance its party stands in keeps its engine too
             // (EngineKeptOnOtherMap): it follows the group's leader there, and the bots that entered while their commander stayed outside must go on.
             // A bot aboard a transport keeps it as well: the ride's dock end is host state, and dropping the brain mid-crossing was how a ship ride
-            // never saw its destination.
-            bool kept = false;
+            // never saw its destination. A bot holding at its reclaimed body also keeps its engine so it can defend itself.
+            bool kept = reclaimHeld;
             if (!sameMap)
             {
-                if (me->IsAlive())
+                if (me->IsAlive() && !kept)
                 {
                     // A party stands beside the bot when one OTHER member is in the world, not between maps, on the bot's exact map (same instance): the
                     // group's leader is no proxy for that. A bot that leads its own group (a run's leader) still has its party in the instance and keeps

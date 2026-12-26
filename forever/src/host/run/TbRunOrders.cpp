@@ -53,12 +53,14 @@
 #include "TbBotMgr.h"
 #include "host/TbUnitHelpers.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/SideRoomGlue.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/BossPlanQuery.h"
@@ -2348,8 +2350,83 @@ OrderAnswer Issue(Party const& party, std::string const& order, uint32 nowMs, bo
     return answer;
 }
 
+OrderAnswer IssueTankFetch(RunRec& rec, std::string const& order)
+{
+    auto const& fetch = rec.run.tankFetch;
+    Player* const lead = ObjectAccessor::FindPlayer(rec.leader);
+    if (!DungeonRun::TankFetchActive(rec.run) || !LeadAvailable(lead) || !Usable(lead))
+        return Refuse("unavailable", "The tank is unavailable.");
+    if (order == "tank-fetch-shot")
+    {
+        ObjectGuid guid;
+        if (!ResolveHandle(rec.leader, fetch.route.target, guid))
+            return Refuse("invalid-target", "The pull target is no longer available.");
+        Unit* const target = ObjectAccessor::GetUnit(*lead, guid);
+        PlayerbotAI* const ai = AiOf(lead);
+        ai::PullStrategy* const pull = ai ? ai::PullStrategy::Get(ai) : nullptr;
+        if (!target || !target->IsAlive() || !lead->IsValidAttackTarget(target) ||
+            !pull || pull->StationaryShotBlocked(target))
+            return Refuse("unreachable", "The tank cannot shoot from the step-off point.");
+        std::string const spell = pull->GetSpellName();
+        if (spell.empty() || !ai->CastSpell(spell, target))
+            return Refuse("unreachable", "The tank could not take the shot.");
+    }
+    else
+    {
+        Player* bot = lead;
+        if (order == "tank-fetch-heal")
+        {
+            bot = nullptr;
+            for (auto const& member : rec.bound)
+                if (Player* const candidate = ObjectAccessor::GetPlayer(*lead, member.first))
+                    if (candidate->GetName() == fetch.healer)
+                    {
+                        bot = candidate;
+                        break;
+                    }
+        }
+        PlayerbotAI* const ai = AiOf(bot);
+        if (!LeadAvailable(bot) || !Usable(bot) || !ai || !ai->CanMove() || fetch.walk.empty())
+            return Refuse("unreachable", "The bot cannot walk the checked path.");
+        auto const& start = fetch.walk.front();
+        if (ai::PlanDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), start.x, start.y, start.z) >
+            DungeonRun::kStandPullStepOffArriveYd)
+            return Refuse("unreachable", "The bot has moved off the checked path.");
+        std::vector<G3D::Vector3> path;
+        path.reserve(fetch.walk.size());
+        for (auto const& point : fetch.walk)
+            path.push_back(G3D::Vector3(point.x, point.y, point.z));
+        ai->DropQueuedMovementOrders();
+        bot->AttackStop();
+        if (bot == lead && fetch.returning)
+            bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+        if (path.size() == 1)
+            ai->StopMoving();
+        else
+        {
+            bot->GetMotionMaster()->Clear();
+            MoveSplineInitCompat move(*bot, "tank-fetch");
+            move.MovebyPath(path);
+            move.SetWalk(false);
+            if (move.Launch() <= 0)
+                return Refuse("unreachable", "The checked path could not be walked.");
+            ai::StandLeashRouteExempt(bot);
+        }
+        if (bot == lead && fetch.returning)
+        {
+            auto const& end = fetch.walk.back();
+            auto& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+            positions["stay"].Set(end.x, end.y, end.z, bot->GetMapId());
+            h3::ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::RunMove, end.x, end.y, end.z, bot->GetMapId());
+        }
+    }
+    return Accept(OrderAnswer{}, "tank fetch", 1);
+}
+
 OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gather, uint32 losSerial)
 {
+    if (order == "tank-fetch-walk" || order == "tank-fetch-shot" || order == "tank-fetch-heal")
+        return IssueTankFetch(rec, order);
     perfguard::ScopedWork perfIssue("pass", "run", "issue");
     Party party;
     party.leader = rec.leader;

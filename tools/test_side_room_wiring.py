@@ -178,7 +178,7 @@ class CallSites(unittest.TestCase):
         self.assertIn("return false;", follow[follow_at:follow_at + 200])
         self.assertLess(follow_at, follow.index("FOLLOW_MOTION_TYPE"))
         self.assertLess(follow_at, follow.index("HoldFollowOutOfMagma("))
-        self.assertLess(follow_at, follow.index("mm.MoveFollow("))
+        self.assertLess(follow_at, follow.index("GuardedFollow("))
         chase = function_body(self.moves, "bool MovementAction::ChaseTo(")
         target_hook = chase.index("ai::SideRoomWalkRefused(ai, bot, obj->getPositionX()") if "obj->getPositionX()" in chase else chase.index("ai::SideRoomWalkRefused(ai, bot, obj->GetPositionX()")
         order_if = chase.index("if (!playerOrdered)")

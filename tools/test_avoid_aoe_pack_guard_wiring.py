@@ -70,7 +70,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertLess(launch.index("if (route.size() < 2)\n            return false;"), launch.index("MoveTo2("))
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         single = dispatch.index("if (!generatePath && launchGuard)")
-        self.assertLess(single, dispatch.index("mm.MovePoint(movePosition.GetMapId(),"))
+        self.assertLess(single, dispatch.index("ai::RunDoorPoint(ai, bot, movePosition.GetMapId(),"))
         self.assertIn("return false;", dispatch[single:single + 250])
 
     def test_cloud_exit_with_ledge_hold_off_keeps_the_resumable_point_generator(self):
@@ -79,7 +79,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertNotIn("fixedSpline", launch)
         self.assertIn("bool fixedSpline = false", text("ai/playerbot/strategy/actions/MovementActions.h"))
         move = body(MOVE, "bool MovementAction::MoveTo2(")
-        self.assertIn("walkStartRestored, fixedSpline)", move)
+        self.assertIn("walkStartRestored, clouds, leadTrackPath, fixedSpline)", move)
         self.assertIn("if (!fixedSpline && FlyDirect(", move)
         self.assertIn("if (!fixedSpline)\n            TryPlaceUnstick(lastMove);", move)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
@@ -91,7 +91,8 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
 
     def test_a_guarded_walk_breaks_a_cast_only_once_it_launched(self):
         move = body(MOVE, "bool MovementAction::MoveTo2(")
-        self.assertIn("bool const castCutWaits = supportWalkRouteGuard || ledgeStep || static_cast<bool>(launchGuard);", move)
+        self.assertIn("bool const castCutWaits = supportWalkRouteGuard || ledgeStep || "
+                      "static_cast<bool>(launchGuard) || clouds;", move)
         self.assertIn("if ((ledgeStep || launchGuard) && !dispatchLaunched)", move)
 
     def test_the_trail_is_tried_before_it_stays_and_every_branch_is_named(self):

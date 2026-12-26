@@ -87,6 +87,19 @@ class StepOutWiring(unittest.TestCase):
         # An enemy in combat without a victim (feared, running in) is not an idle pack: it keeps the 9 yd check.
         self.assertIn("!unit->IsInCombat()", self.step)
 
+    def test_both_step_out_actions_check_the_player_led_tank_bound(self):
+        for name in ("hunter step out", "hunter kite step out"):
+            self.assertRegex(H_CTX, rf'creators\["{name}"\] = .*new HunterStepOutAction\(ai')
+        self.assertEqual(self.step.count("ai->InPlayerLedDungeon()"), 1)
+        self.assertIn("LiveGroupMembers(bot->GetGroup())", self.step)
+        for check in ("member->IsInWorld()", "member->IsAlive()", "member->GetMap() != bot->GetMap()",
+                      "PlayerbotAI::IsTank(member)"):
+            self.assertIn(check, self.step)
+        self.assertRegex(self.step, r"FightTetherAllowsPoint\([^\n]+\)\s*\|\|\s*!HunterKiteLandingAllowed"
+                                    r"\([^;]+\)\s*\{\s*\+\+refused\.tether;\s*continue;")
+        self.assertLess(self.step.index("HunterKiteLandingAllowed("), self.step.index("candidates.push_back("))
+        self.assertIn("return moved;", self.step)
+
     def test_one_counter_per_check_in_the_log_line(self):
         refused = body(POLICY, "struct HunterStepOutRefusals", "\n    };")
         for field in ("idlePack", "sight", "path", "tether", "floor", "tooNear"):
@@ -161,6 +174,46 @@ class StuckMeleeWiring(unittest.TestCase):
         self.assertIn('"hunter stuck melee"', row)
         self.assertLess(row.index('"hunter stuck melee"'), row.index('"raptor strike"', row.index('"hunter stuck melee"')))
         self.assertIn('"wing clip on attacker"', row[row.index('"hunter stuck melee"'):])
+
+
+class CloseInWiring(unittest.TestCase):
+    def test_guarded_walk_and_melee_handoff(self):
+        self.assertIn('new HunterCloseInTrigger(ai)', H_CTX)
+        self.assertIn('new HunterCloseInAction(ai)', H_CTX)
+        row = body(H_STRAT, "void HunterStrategy::InitCombatTriggers")
+        self.assertIn('new NextAction("hunter close in"', row)
+        self.assertLess(row.index('"hunter close in"'), row.index('"hunter dead zone step out"'))
+        self.assertIn('#include "HunterCloseIn.h"', H_TRIG_H)
+        source = (ROOT / "ai/playerbot/strategy/hunter/HunterCloseIn.cpp").read_text()
+        self.assertIn("ai/playerbot/strategy/hunter/HunterCloseIn.cpp", (ROOT / "forever/SLICE-W4.txt").read_text())
+
+        choice = body(source, "bool CloseInWanted(")
+        for check in ("HunterStuckMeleeEnabled(bot)", "HunterTargetInDeadZone(ai, target)",
+                      "HunterStepOutEpisodeOpen(", "IsWithinMeleeRange(target)", "victim == bot",
+                      "SkipsCrowdControlledTarget(ai, target)", "target->IsInCombat()", "IsInSameRaidWith(owner)"):
+            with self.subTest(check=check):
+                self.assertIn(check, choice)
+        self.assertIn("HunterStepOutChoice::CloseIn", choice)
+
+        trigger = body(source, "bool HunterCloseInTrigger::IsActive()")
+        self.assertIn("HunterCloseInWalking(bot, *state)", trigger)
+        self.assertIn("ai->StopMoving()", trigger)
+        self.assertIn("HunterCloseInRetryWait(", trigger)
+        outward = body(H_TRIG_H, "inline HunterDeadZoneStep HunterDeadZoneStepFor(", "\n    }")
+        self.assertIn("HunterCloseInWalking(bot, *state)", outward)
+        self.assertIn("HunterStepOutEpisodeOpen(*state, targetRaw, now)", outward)
+
+        walk = body(source, "bool HunterCloseInAction::Walk(")
+        for guard in ("RouteCrossesShutDoor(", "LINEOFSIGHT_CHECK_GOBJECT", "HealSightWalkWakes(",
+                      "LedgeHoldStepOutRefused(", "FightTetherAllowsPoint(", "LandingInsideHazard(",
+                      "kHunterCloseInMaxYd"):
+            with self.subTest(guard=guard):
+                self.assertIn(guard, walk)
+                self.assertLess(walk.index(guard), walk.index("LaunchLandWalk("))
+        self.assertIn("&guard", walk)
+        action = body(source, "bool HunterCloseInAction::Execute(")
+        self.assertRegex(action, r"if \(!Walk\(target\)\)\s*\{\s*state->closeInRefusedMs =")
+        self.assertIn("state->closeInSplineId = bot->movespline->GetId()", action)
 
 
 class TraceAndDocs(unittest.TestCase):

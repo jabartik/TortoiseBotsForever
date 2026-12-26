@@ -1104,13 +1104,10 @@ gnomeregan	0	12	C6	spawn:20033449	1	5.28
 gnomeregan	0	20	C2	spawn:20030235	1	6.59
 gnomeregan	0	21	C2	spawn:20030235	1	6.52
 gnomeregan	0	22	C2	spawn:20030235	1	7.17
-gnomeregan	1	7	C10	spawn:20030239	1	166.69
-gnomeregan	1	7	C10	spawn:20030245	1	173.88
-gnomeregan	1	11	C10	spawn:20030330	1	142.16
-gnomeregan	1	16	C2	spawn:20019225	1	7.89
-gnomeregan	1	40	C6	spawn:20030180	1	10.27
-gnomeregan	1	40	C6	spawn:20030181	1	6.08
-gnomeregan	1	40	C6	spawn:20030182	1	8.50
+gnomeregan	1	18	C2	spawn:20019225	1	7.89
+gnomeregan	1	42	C6	spawn:20030180	1	10.27
+gnomeregan	1	42	C6	spawn:20030181	1	6.08
+gnomeregan	1	42	C6	spawn:20030182	1	8.50
 gnomeregan	2	14	C2	spawn:20030329	1	7.39
 gnomeregan	3	19	C2	spawn:20033481	1	7.72
 gnomeregan	3	19	C2	spawn:20033482	1	8.51
@@ -1268,7 +1265,6 @@ lower_blackrock_spire	0	90	C3	spawn:20043515	1	23.67
 lower_blackrock_spire	0	90	C6	spawn:20043518	1	5.89
 lower_blackrock_spire	0	101	C3	spawn:20043467	1	23.32
 lower_blackrock_spire	1	3	C3	spawn:20044331	1	22.49
-lower_blackrock_spire	1	7	C3	spawn:20043762	1	20.85
 lower_blackrock_spire	1	7	C6	spawn:20044318	1	6.96
 lower_blackrock_spire	1	11	C3	spawn:20043566	1	23.66
 lower_blackrock_spire	1	11	C3	spawn:20044270	1	20.74

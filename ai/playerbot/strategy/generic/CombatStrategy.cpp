@@ -1,7 +1,9 @@
 
 #include "playerbot/playerbot.h"
+#include "host/run/TbRunPlan.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/strategy/generic/CombatStrategy.h"
+#include "host/run/TbRunPlan.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/BossTacticsFiveManPolicy.h"
 #endif
@@ -256,10 +258,23 @@ bool IsStandPullHealerSupport(Action* action, Player* bot)
 }
 }
 
+bool ai::TankFetchAllowsAction(Player* bot, Action* action, Event const& event)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (!event.IsPlayerOrder() && TortoiseBots::run::TankFetchHoldsMember(bot))
+        return action->getName() == "surface for breath" ||
+            (PlayerbotAI::IsHeal(bot, true) && IsStandPullHealerSupport(action, bot) &&
+                !dynamic_cast<ReachSpellAction*>(action) && !dynamic_cast<ReachPartyMemberToHealAction*>(action));
+#endif
+    return true;
+}
+
 float WaitForAttackMultiplier::GetValue(Action* action)
 {
     // Allow some movement and targeting actions
     const std::string& actionName = action->getName();
+    if (actionName == "slow runner" && TortoiseBots::run::RunnerGuardOfMember(ai->GetBot()))
+        return 1.0f;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (BossTacticsMap(ai->GetBot()->GetMapId()) && FiveManPullWaitAllowed(actionName) &&
         ai->HasStrategy("boss tactics",BotState::BOT_STATE_COMBAT) && ai->HasPullWindow() &&

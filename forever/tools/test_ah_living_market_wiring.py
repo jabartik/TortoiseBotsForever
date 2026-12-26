@@ -74,7 +74,7 @@ class TestLivingAuctionHouseWiring(unittest.TestCase):
         self.assertIn("bot->TeleportTo(trip.mapId, trip.x, trip.y, trip.z, trip.orientation)", self.market_cpp)
         self.assertIn("| A bot already heading to or standing near an auctioneer is lifted onto it and posts | Yes |",
                       self.features)
-        self.assertIn("is lifted onto the nearest one", self.economy)
+        self.assertIn("nearest faction auctioneer within 300 yards", self.economy)
         self.assertNotIn("Nobody is teleported", self.economy)
         self.assertIn("trading lease", self.economy_settings)
         self.assertIn("Living auction house", self.living_world)

@@ -81,6 +81,7 @@ DEFAULTS = {
     "StandPullLeaveLaterRow": "1",
     "BodyPullFloorFilter": "1",
     "StandPullBodyAfterLap": "1",
+    "TankFetchPath": "0",
     "PackMopUp": "1",
     "HazardRest": "1",
     "CrewSweepInsideRadius": "0",

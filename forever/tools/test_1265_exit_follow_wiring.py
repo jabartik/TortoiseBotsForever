@@ -51,6 +51,7 @@ class ExitFollowWiring(unittest.TestCase):
             at = MOVES.index("ai::PathCrossesExit(bot, " + path + ")")
             spline = MOVES.index("init.MovebyPath(" + path + ");", at)
             self.assertIn("new DispatchedPathPointGenerator(", MOVES[at:spline])
+            self.assertLess(spline, MOVES.index("init.Launch()", at))
 
     def test_a_master_who_left_is_followed(self):
         start = FORMATIONS.index("bool ai::PathCrossesExit(")

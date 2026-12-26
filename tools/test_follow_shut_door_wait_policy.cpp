@@ -1481,6 +1481,74 @@ void TestAStoppedSplineRetriesUnlessItReachedItsEnd()
     }
 }
 
+void TestCourtyardTrack()
+{
+    using TortoiseBots::DoorWatch::Spot;
+    struct Courtyard
+    {
+        NearDoor door = ::Door(18895, -242.58f, 2159.05f, 90.62f);
+        bool shut = true;
+        bool walkable = true;
+        Point Self() const { return {-232.0f, 2147.0f, 77.0f}; }
+        std::vector<Point> LeadTrack() const
+        {
+            // The two traced yard positions and the lead's position, with intermediate yard samples.
+            return {{-239.0f, 2134.0f, 81.0f}, Self(), {-230.5f, 2156.0f, 77.0f},
+                {-229.0f, 2165.0f, 77.0f}, {-227.5f, 2174.0f, 77.0f}, {-226.0f, 2183.0f, 77.0f},
+                {-224.5f, 2193.0f, 79.0f}, {-223.0f, 2203.0f, 80.0f}};
+        }
+        std::vector<NearDoor> Doors() const { return {door}; }
+        bool Shut(NearDoor const&) const { return shut; }
+        bool Walkable(Point const&, Point const&) const { return walkable; }
+        std::vector<Point> RoundPathTo(Point const&) const { return {}; }
+        bool Crosses(NearDoor const& gate, Point const& a, Point const& b) const
+        {
+            return TortoiseBots::DoorWatch::PlaneCrossed(gate.box,
+                Spot{gate.map, gate.instance, a.x, a.y, a.z, true}, Spot{gate.map, gate.instance, b.x, b.y, b.z, true});
+        }
+    } world;
+    auto& box = world.door.box;
+    box.known = true;
+    box.x = world.door.x;
+    box.y = world.door.y;
+    box.z = world.door.z;
+    box.low[1] = -0.2f;
+    box.high[0] = 5.0f;
+    box.high[1] = 0.2f;
+    box.high[2] = 4.0f;
+
+    std::vector<Point> const walkway{world.Self(), {-224.0f, 2123.0f, 80.0f}, {-207.0f, 2105.0f, 77.0f},
+        {-203.0f, 2106.0f, 80.0f}, {-193.0f, 2141.0f, 85.0f}, {-201.0f, 2144.0f, 88.0f},
+        {-238.7f, 2155.5f, 90.6f}, {-238.9f, 2161.8f, 90.6f}, {-223.0f, 2203.0f, 80.0f}};
+    auto clearPath = world.LeadTrack();
+    clearPath.erase(clearPath.begin());
+    clearPath.back().y -= 2.0f;
+    using TortoiseBots::DoorVeto::RouteVetoed;
+    struct Row { bool shut, walkable; std::vector<Point> const& path; bool vetoed, useTrack; };
+    for (Row const row : {Row{true, true, walkway, true, true}, Row{false, true, walkway, false, false},
+            Row{true, false, walkway, true, false}, Row{true, true, clearPath, false, false}})
+    {
+        ++cases;
+        world.shut = row.shut;
+        world.walkable = row.walkable;
+        bool crosses = false;
+        for (std::size_t i = 1; i < row.path.size(); ++i)
+            crosses |= world.Crosses(world.door, row.path[i - 1], row.path[i]);
+        bool const vetoed = RouteVetoed({true, true}, {{world.shut, crosses, crosses}});
+        CHECK(vetoed == row.vetoed);
+        CHECK(!RouteVetoed({true, false}, {{world.shut, crosses, crosses}}));
+        Memory memory;
+        auto const track = vetoed ? WayRound(memory, "member", world, 1000, nullptr, false, true) : std::nullopt;
+        CHECK(bool(track && track->points.size() >= 2) == row.useTrack);
+        if (track && row.useTrack)
+        {
+            CHECK(track->points.size() > 2);
+            CHECK(FirstCrossing(world, track->points, ShutRoundDoors(memory, "member", world, true),
+                kRoundMaxYd, nullptr) < 0.0f);
+        }
+    }
+}
+
 void TestARetryStillSeesTheLeafEdge()
 {
     ++cases;
@@ -1547,6 +1615,7 @@ int main()
     TestRoundRetry();
     TestRoundRetryChecksTheActualFirstLeg();
     TestAStoppedSplineRetriesUnlessItReachedItsEnd();
+    TestCourtyardTrack();
     TestARetryStillSeesTheLeafEdge();
     TestTheLeadComesBackOnlyThroughHisOwnDoor();
     TestKeyZeroAndGates();

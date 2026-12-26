@@ -38,7 +38,7 @@ class Joint2(unittest.TestCase):
     def test_the_engine_stays_for_an_instance_party(self):
         mgr = text("TbBotMgr.cpp")
         self.assertIn('#include "host/TbEngineMapPure.h"', mgr)
-        branch = block(mgr, "bool kept = false;", "if (changed)")
+        branch = block(mgr, "bool kept = reclaimHeld;", "if (changed)")
         self.assertIn("kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove, me->IsInCombat());", branch)
         self.assertRegex(branch, r"else if \(!kept\)\s*\{[\s\S]*?DropBrain\(bot\);")
         self.assertIn("if (!sameMap && !kept)", mgr)
@@ -71,7 +71,7 @@ class Joint2(unittest.TestCase):
     def test_the_party_is_the_members_on_the_bot_map(self):
         mgr = text("TbBotMgr.cpp")
         self.assertIn('#include "host/TbEngineMapPure.h"', mgr)
-        branch = block(mgr, "bool kept = false;", "if (changed)")
+        branch = block(mgr, "bool kept = reclaimHeld;", "if (changed)")
         # The group LEADER's identity is no proxy for the party: a run's leader bot answers itself as its group's leader and still has its members
         # standing beside it, while a lone leader has none. The rule scans the group's members and asks the pure predicate about each.
         self.assertNotIn("GetLeaderGUID", branch)

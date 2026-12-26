@@ -33,10 +33,11 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Log my own alt in as a bot and summon it | [Getting started](play/getting-started.md) |
 | See every bot feature and switch in one place | [What bots can do](play/features.md) |
 | Pull a pack around a corner | [Pullback](play/commands/party-actions.md#addon-action-buttons) |
-| Stop bots from breaking crowd control | [Toggles](play/commands/party-actions.md#toggles) |
+| Stop bots from breaking crowd control | [Crowd control](play/commands/party-actions.md#crowd-control) |
 | Direct my party to interrupt a caster | [Interrupt](play/commands/party-actions.md#addon-action-buttons) |
 | Inspect a bot's stats | [Bot panel](play/commands/bot-panel.md#inspection) |
-| Read the kill orders and mechanics of a 5-man dungeon | [Dungeon reference](play/dungeon-reference.md) (Turtle data: layouts only, not Forever IDs) |
+| Check a five-player dungeon's boss order and run status | [Shipped dungeon plans](play/dungeon-reference.md#shipped-plans) |
+| Start a bot-led dungeon run | [The run leader](play/dungeons-and-raids.md#the-run-leader) |
 | Run Gnomeregan with a bot party | [Gnomeregan guide](play/dungeons/gnomeregan.md) |
 | Run Uldaman with a bot party | [Uldaman guide](play/dungeons/uldaman.md) |
 | Run Sunken Temple with a bot party | [Sunken Temple guide](play/dungeons/sunken-temple.md) |
@@ -71,17 +72,17 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Run Lower Blackrock Spire with a bot party | [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) |
 | Run Scholomance with a bot party | [Scholomance guide](play/dungeons/scholomance.md) |
 | Handle a wipe and get back to the instance | [Dead bots and wipes](play/dungeons-and-raids.md#dead-bots) |
-| Fill a missing tank or healer role with free bots | [Dungeon fill](play/commands/roster-and-hiring.md) and [Queues](world/queues.md) |
-| Send a bot in my guild to farm, buy or craft for the bank | [Guild orders](play/guild-orders.md) |
-| Join a bot-run guild by whispering one of its bots | [Social](world/social.md#guilds) |
+| Fill a missing tank or healer role with free bots | [Group Finder and dungeon fill](world/queues.md#group-finder-and-the-dungeon-fill) |
+| Order a guild bot to farm or craft for the bank (Buy orders are off by default) | [Guild orders](play/guild-orders.md#quick-start) |
+| Ask a bot-run guild for an invite by whisper (off by default) | [Guild invites](world/social.md#guilds) |
 | See how bots use the auction house | [Living AH](world/economy.md#living-auction-house) |
 | Summon a lost or stuck companion | [Summon](play/commands/roster-and-hiring.md#summon) |
 | Understand the class AI | [Class overview](classes/overview.md) |
 | Watch the bot fleet on a live web map | [Observability dashboard](server/dashboard.md) |
 | Create, start or reset the bot pool | [Bot pool](server/bot-pool.md) |
-| Trace a party's dungeon run | [Run trace](server/run-trace.md) |
-| Build the module from source | [Server install](server/install.md) |
-| Port a feature or fix a bug | [Developer index](developers/README.md) |
+| Trace a party's dungeon run (off by default) | [Run trace](server/run-trace.md) |
+| Build the module from source | [Quick build](server/install.md#quick-build) |
+| Port a feature or fix a bug | [Contribution guidelines and tools](developers/README.md#contribution-guidelines--tools) |
 
 ## Players
 
@@ -97,10 +98,10 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Addon (TortoiseBotsForeverManager)](play/commands/addon.md) | The `/tbfm` UI and the `TBM:` message protocol. |
 | [Line of sight query](play/commands/los-query.md) | Ask the server whether two units can see each other, with the distance: `.tb los`. |
 | [Bot snapshot](play/commands/bot-snapshot.md) | What a bot has, as data: talents with their ranks, and worn items with their level, stats, enchant and source. |
-| [Guild orders](play/guild-orders.md) | Sending a bot in your guild to farm, buy or craft; order states and delivery. |
-| [Dungeons and raids](play/dungeons-and-raids.md) | Pulling, CC, interrupts, hazards, wipes, loot and the GameMaster run leader. |
-| [Dungeon reference](play/dungeon-reference.md) | Creature IDs and events of Turtle WoW 5-mans; layouts only for Forever. |
-| [Gnomeregan guide](play/dungeons/gnomeregan.md) | The proven route, 79 pulls, four bosses and the level-34 proof's limits. |
+| [Guild orders](play/guild-orders.md) | Farm and craft orders, states and delivery. Buy orders are off by default. |
+| [Dungeons and raids](play/dungeons-and-raids.md) | Pulling, crowd control, interrupts, hazards, wipes, loot and how to start a bot-led run. |
+| [Dungeon reference](play/dungeon-reference.md) | Shipped plans, Forever creature IDs, boss order and run status. |
+| [Gnomeregan guide](play/dungeons/gnomeregan.md) | The 81-pull route, its four bosses and what the earlier level-34 run proved. |
 | [Uldaman guide](play/dungeons/uldaman.md) | The proven route, its fourteen legs, the bosses' rows and the level-47 proof's limits. |
 | [Sunken Temple guide](play/dungeons/sunken-temple.md) | The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits. |
 | [Razorfen Downs guide](play/dungeons/razorfen-downs.md) | The proven route, the three bosses and the level-40 proof's limits. |
@@ -133,9 +134,9 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Blackrock Depths guide](play/dungeons/blackrock-depths.md) | Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning. |
 | [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | Level 60, about two and a half hours, eight parts, 123 pulls and eight bosses, the walked route, the three drops and the hard spots. |
 | [Scholomance guide](play/dungeons/scholomance.md) | Level 60, about two hours 40 minutes, eleven parts, 129 pulls and eleven bosses, the doors, the hatchery sneak and the side rooms. |
-| [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
-| [Boss tactics](play/boss-tactics.md) | The five-man per-boss rows and stand seats, and what of the raid rules still does not run. |
-| [Resist gear](play/resist-gear.md) | The raid-boss resistance swap, its settings, read-outs and crash-safe store. |
+| [Run leader](play/dungeon-run-leader.md) | Player and admin run commands and the plan tables. |
+| [Boss tactics](play/boss-tactics.md) | Dungeon boss rules, positioning and limits of raid tactics. |
+| [Resist gear](play/resist-gear.md) | Raid resistance gear swaps (off by default), settings and recovery after a crash. |
 | [Known limitations](play/known-limitations.md) | Missing features, the unported list, timers and workarounds. |
 | [Glossary](play/glossary.md) | Abbreviations and TortoiseBots terms. |
 | [Classes overview](classes/overview.md) | Shared class AI, spec detection, roles and interrupts. |
@@ -147,7 +148,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | :--- | :--- |
 | [Living world](world/living-world.md) | Questing, grinding, gear upkeep, professions and travel. |
 | [Social](world/social.md) | Invites, guild participation, greetings and trading. |
-| [Queues and matchmaking](world/queues.md) | The dungeon fill and WSG/AB battlegrounds. |
+| [Queues and matchmaking](world/queues.md) | Dungeon fill and battlegrounds. Alterac Valley and random battleground fill are off by default. |
 | [Economy](world/economy.md) | Vendors, repairs, the auction market and gold flow. |
 
 ## Server Admins

@@ -197,9 +197,9 @@ def rest_rows(plan, steps, units, spawns, formations, faction=S.DEFAULTS['factio
     named = encounter_rows(steps, route, matched) if summons else {}
     wave_steps = {}
     for wave in summons or ():
-        encounters = () if wave.map_wide else named.get(wave.summoner, ())
-        meet = next(iter(encounters), None)
-        clear = next((key for key in named.get(wave.entry, ()) if key > meet), None) if meet else None
+        wave_rows = named.get(wave.entry, ())
+        meet = next(iter(wave_rows if wave.map_wide else named.get(wave.summoner, ())), None)
+        clear = next((key for key in wave_rows if key > meet), None) if meet and not wave.map_wide else None
         wave_steps[wave] = meet, clear
     earlier = []
     previous = None
@@ -239,7 +239,7 @@ def rest_rows(plan, steps, units, spawns, formations, faction=S.DEFAULTS['factio
                             report['verdict'] = 'wave near' if before_hit is not None else 'wave after'
                         proposal = wave_proposal(earlier, point, wave, active, hostiles, dead, previous)
                     tag = 'map' if wave.map_wide else 'creature'
-                    meet_label = row_label(meet) if meet else None
+                    meet_label = row_label(meet) if meet and not wave.map_wide else None
                     values = yd, wave.entry, wave.group, f'{tag}:{wave.summoner}', meet_label, proposal
                 report.update(zip(WAVE_COLUMNS, values))
             yield report

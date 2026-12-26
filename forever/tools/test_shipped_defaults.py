@@ -440,7 +440,7 @@ UNPROVEN = (
     'TortoiseBots.Run.OwnStepsShutDoorsRaid',
     'TortoiseBots.Run.PlayerTankGuide', 'TortoiseBots.Run.PullStepCapSec',
     'TortoiseBots.Run.QuestLootTooFarNext', 'TortoiseBots.Run.RangedWalkForSight',
-    'TortoiseBots.Run.TankTakesReachEnemy',
+    'TortoiseBots.Run.TankFetchPath', 'TortoiseBots.Run.TankTakesReachEnemy',
     'TortoiseBots.Run.RefusedTeleportRetry', 'TortoiseBots.Run.ReplanWalkToStand',
     'TortoiseBots.Run.RescueArrivalCancel', 'TortoiseBots.Run.RespawnedPackClears',
     'TortoiseBots.Run.RestDrinkFirst', 'TortoiseBots.Run.RestFightIdleMates',

@@ -3,7 +3,7 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 695 keys, 683 with a literal default, 12 computed.
+# 696 keys, 684 with a literal default, 12 computed.
 # 18 reads with a non-literal key are skipped except for the generated gear progression table.
 # 78 key(s) the loader reads are consumed by no compiled file and are omitted.
 # See docs/server/config-keys.md for details.
@@ -140,6 +140,9 @@ AiPlayerbot.RangedReachHoverTarget = 0
 
 # AiPlayerbot.RangedChaseOwnSide  (bool, PlayerbotAIConfig.cpp:217)
 AiPlayerbot.RangedChaseOwnSide = 0
+
+# AiPlayerbot.ChaseKeepsSide  (bool, PlayerbotAIConfig.cpp:218)
+AiPlayerbot.ChaseKeepsSide = 0
 
 # AiPlayerbot.HealerSightWalk  (bool, PlayerbotAIConfig.cpp:219)
 AiPlayerbot.HealerSightWalk = 1

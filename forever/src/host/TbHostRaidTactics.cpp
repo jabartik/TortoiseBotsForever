@@ -2,6 +2,7 @@
 //
 // Everything here is one-shot world-thread work: the status read asks the bot's own strategy graph, the two orders move or
 // cast once and return. No strategy is changed, no threat is touched and nothing runs on a later tick.
+#include "playerbot/FollowShutDoorGlue.h"
 #include "host/TbHostRaidTactics.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -25,6 +26,7 @@
 #include "TbBotSession.h"
 #include "host/TbRaidTacticsPure.h"
 #include "host/TbTactics.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "host/data/TbDouseData.gen.h"
 
 #include <algorithm>
@@ -196,6 +198,11 @@ Outcome TankFace(Player* bot, Unit* enemy)
     // The route the checks accepted is the route the tank walks. MovePoint would path again at launch and again after an
     // interrupt, and that generator accepts the straight-line fallback a missing navmesh tile returns; the charge
     // generator replays exactly these points and ends when the spline is interrupted instead of re-pathing across a gap.
+    if (ai::RunWalkDoorVetoed(PlayerbotAIStorage::Instance().GetAI(bot), bot, path.GetPath(), "tank face"))
+    {
+        out.code = "shut-door";
+        return out;
+    }
     bot->GetMotionMaster()->MoveCharge(path, bot->GetSpeed(MOVE_RUN));
     out.ok = true;
     return out;

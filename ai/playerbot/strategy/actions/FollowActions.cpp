@@ -305,6 +305,9 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
         float const dx = target.x - bot->GetPositionX();
         float const dy = target.y - bot->GetPositionY();
         float const speed = std::max(4.0f, std::min(30.0f, std::sqrt(dx * dx + dy * dy) / (float(airMs) / 1000.0f)));
+        WorldPosition const landing(bot->GetMapId(), target.x, target.y, target.z);
+        if (ai::OwnStepShutDoorVetoed(ai, bot, {WorldPosition(bot), landing}, getName().c_str()))
+            return true;
         ai->InterruptSpell(false, "jump");
         ai->StopMoving();
         bot->SetFacingTo(std::atan2(dy, dx));
@@ -318,7 +321,8 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
     {
         // The first step is where the navmesh route the probe checked ends, so it is walked on that route. The steps after it are where he
         // ran, with no link on the mesh: straight moves.
-        bot->GetMotionMaster()->MovePoint(0, target.x, target.y, target.z, target.ms == st.joinStepMs);
+        if (!ai::RunDoorPoint(ai, bot, 0, target.x, target.y, target.z, target.ms == st.joinStepMs, getName().c_str()))
+            return true;
         LogMovementReason(ai, bot, getName().c_str(), "MovePoint", bot->GetMapId(), target.x, target.y, target.z);
         st.issuedStepMs = target.ms;
     }
@@ -582,7 +586,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         return true;
     }
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
-    moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow");
+    moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow",
+        nullptr, false, false, followTarget);
     followStallWatch.Walked(nowMs, moved);
     if (moved)
         ai->TellDebug(GetMaster(), "Core follow stood still in a dungeon - walking the path to you", "debug move");
@@ -766,14 +771,10 @@ bool FollowAction::RescueStalledOpenFollow(Unit* followTarget, bool& moved)
         if (!groundAt(botX + sdx * t, botY + sdy * t, stepT * t, sampleZ))
             return true;
     }
-    std::vector<WorldPosition> const route{
-        WorldPosition(bot), WorldPosition(bot->GetMapId(), step.x, step.y, stepGroundZ)};
-    if (ai::OwnStepShutDoorVetoed(ai, bot, route, "follow rescue"))
-        return true;
-
     float const startDist = bot->GetDistance(followTarget);
-    bot->GetMotionMaster()->MovePoint(bot->GetMapId(), step.x, step.y, stepGroundZ, false, {}, {},
-        MovementWalkRunSpeedSelectionMode::ForceRun);
+    if (!ai::RunDoorPoint(ai, bot, bot->GetMapId(), step.x, step.y, stepGroundZ, false, "follow rescue",
+            MovementWalkRunSpeedSelectionMode::ForceRun))
+        return true;
     LogMovementReason(ai, bot, getName().c_str(), "MovePoint", bot->GetMapId(), step.x, step.y, stepGroundZ);
     WaitForReach(bot->GetDistance(step.x, step.y, stepGroundZ));
     moved = true;
@@ -848,7 +849,8 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
             destination = WorldPosition(loc);
     }
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");
-    moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");
+    moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow",
+        nullptr, false, false, followTarget);
 
     // MoveTo2 can return without launching a move (path collapsed, no route, a
     // clip that left nothing). A core follow started before the gate opened would
@@ -1021,7 +1023,8 @@ bool ReachLeaderFightAction::Execute(Event& event)
     float const x = anchor->GetPositionX() + dx * t;
     float const y = anchor->GetPositionY() + dy * t;
     float const z = anchor->GetPositionZ() + (bot->GetPositionZ() - anchor->GetPositionZ()) * t;
-    return MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, false, false, false, nullptr, "reach leader");
+    return MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, false, false, false, nullptr, "reach leader",
+        nullptr, false, false, anchor);
 }
 
 bool FleeToMasterAction::Execute(Event& event)

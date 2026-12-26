@@ -65,6 +65,9 @@ BotMgr::Update(diff)            <- WorldScript::OnBeforeMapsUpdate
 
 Rules the manager enforces:
 
+- **An outdoor party bot waits up to 60 seconds after reclaiming or automatically reviving itself** while its player is
+  dead, a ghost or more than 100 yards away. If the player is alive, the bot catches up as soon as the teleport checks pass.
+  Normal portal entry remains available during the wait.
 - **One session per game account**, except owned bots of the same Battle.net account under the stated conditions. No caller can put two characters of an account into the world.
 - **A new character gets a rolled look.** `CreateCharacter` picks one valid choice for every customisation group the race and gender have (from ForeverCore's own DB2 tables), checks the set with the core's appearance check and keeps the default look if the check refuses. Only creation rolls; an existing character keeps the look it loaded.
 - **A bot is always a free bot when it has no master** and the engine is wanted: it grinds, loots and corpse-runs on its own. A masterless bot without the engine stands still.
@@ -72,6 +75,7 @@ Rules the manager enforces:
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs out. An owned (`.bot add`) bot does not wait: it logs out with its owner.
 - **Shutdown.** The world script saves and logs out every bot while the world is still up.
+- **Travel workers.** The travel pass deducts slice overruns from later passes. Logout lets a cancelled search reach its next checkpoint so it releases the player before deletion.
 - **Module verbosity.** With the bot engine built, the world script applies `TortoiseBots.LogLevel` at startup and on
   config reload. The level gates `TB_LOG_BASIC`, `TB_LOG_DETAIL` and `TB_LOG_DEBUG` at their call sites.
 
@@ -111,7 +115,7 @@ Bot scheduling and the per-tick budget are described in [Strategy Engine & Actio
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
 
-The shut-door check runs before the bot's actions. A walk round deferred by that check can retry after ordinary actions
+The shut-door check runs at movement launch and on active run splines before the maps update. A walk round deferred by that check can retry after ordinary actions
 have run, so an order they send takes priority. The run drains round endings through the same `gate-wait` event queue
 as wait endings. Each round ending includes the spline ID, start time and position, and the replacement spline ID if
 another movement took over.
@@ -139,6 +143,7 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 The `.bot dungeon` order takes its landing and same-map outside portal from the meeting stone, safe location and exit data.
 It reads the caller's destination during a teleport and rechecks party membership while late bots are pending.
 With portal return enabled, both door picks use the copy the bot manager recorded on exit.
+The bot manager sends grouped notices for followers outside portal reach in player-led dungeons through the existing system chat.
 
 ## 7. Host services
 
@@ -149,6 +154,7 @@ direct mail when the bags are full, so that path checks the temporary item regis
 Hire restock uses the guarded equip path for bagged thrown weapons. It logs each lasting equip refusal once per hire and result code until the log cache clears above 4096 pairs.
 A failed swap after a successful equip check logs once per hire in the same cache.
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
+The seller uses the write confirmation or a later read of the listing to settle the held listing and update counters.
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
@@ -178,6 +184,8 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Lua API | `TbLuaBots` | Provider for the ForeverLua bot API; compiled only with the engine and `BUILD_FOREVER_LUA`. |
 
 `TbOnyxiaGround` exposes the held pet's previous stance to the module's pet save and dismissal hooks.
+
+`NoteRunnerGuard` queues casts, holds, and refusals for the active dungeon run's `runner` event, including slow refusals before flight.
 
 `host/TbHostRaidTactics.cpp` is one-shot world-thread code with no engine key and no new registry entry: `raid status` reads each bot's own strategy graph and the boss-tactic map tables, `raid tankface` refuses a tank that is feared, charmed, confused, stunned, possessed or rooted (the step would replace the core's own control movement at equal top priority), then picks a landing point from the live group's centroid, checks the route to it and walks that checked route once (no second pathing at launch or after an interrupt), and `raid douse` casts the table item's on-use spell on the nearest rune the owning instance script does not record as doused, counting only that record's move to done. It reads no database: the douse rows are checked against the object manager's item and game-object stores at startup, and a row the core does not know is logged and dropped; the rune record ids are only read in the instance script that owns them. The pure half (`host/TbRaidTacticsPure.h`) holds the geometry, the path rule, the pick, the rune-record test, the refusal text and the answer caps, and is tested standalone.
 
@@ -274,6 +282,12 @@ Placement order lifetime: a successful `guard` cancels queued automatic walk-bac
 
 For a long rest walk, the host checks that the path reaches the point and that each route scan has enough coverage.
 The run uses the lead bot's movement and stay position to confirm a stop before resting.
+
+### Body-pull routes
+
+The host reads the navmesh, enemy waking ranges and sight lines. The run policy owns the choice and return.
+The host launches the checked points through the core's movement spline API. A refused return pauses the run
+and releases the party's attack hold.
 
 ### Instance-data holds and combat
 

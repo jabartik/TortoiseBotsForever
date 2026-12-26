@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -77,6 +78,7 @@ namespace ai
         // within one level, and a landing keeps landOutYd more than that.
         bool flat = false;
         float landOutYd = 0.0f;
+        float contactRadius = 0.0f; // The landing margin can expand radius while the aura lingers.
     };
 
     constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
@@ -102,6 +104,7 @@ namespace ai
     inline void AoeFloorCircle(AoeHazardCircle& circle, AoeAuraClock& clock, bool hasAura, float x, float y, std::uint32_t nowMs)
     {
         circle.flat = true;
+        circle.contactRadius = circle.radius;
         if (hasAura)
             clock.auraMs = nowMs ? nowMs : 1u;
         bool const poisoned = clock.auraMs && static_cast<std::uint32_t>(nowMs - clock.auraMs) < kAoeAuraGoneMs;
@@ -345,13 +348,103 @@ namespace ai
 
     // A step-out's landing must clear every damaging circle, not only the one it
     // leaves: the next fire is usually beside the one under the bot.
-    inline bool LandingInsideHazard(const std::vector<AoeHazardCircle>& hazards, float x, float y, float z)
+    inline bool LandingInsideHazard(const std::vector<AoeHazardCircle>& hazards, float x, float y, float z,
+        bool hostileOnly = false)
     {
         for (AoeHazardCircle hazard : hazards)
         {
+            if (hostileOnly && hazard.friendlyCaster)
+                continue;
             hazard.radius += hazard.landOutYd; // no landing just at the edge of a ground cloud
             if (InsideAoeHazard(hazard, x, y, z))
                 return true;
+        }
+        return false;
+    }
+
+    enum class CloudWalk { Allow, Refuse, FindMeleePoint };
+
+    inline bool CloudWalkAppliesTo(bool healer) { return !healer; }
+
+    inline float CloudContactRadius(AoeHazardCircle const& cloud)
+    {
+        return cloud.contactRadius > 0.0f ? cloud.contactRadius : cloud.radius;
+    }
+
+    inline bool CloudWalkEnters(bool rule, const std::vector<AoeHazardCircle>& clouds, AoePoint from, AoePoint to)
+    {
+        return rule && LandingInsideHazard(clouds, to.x, to.y, to.z, true) &&
+            std::none_of(clouds.begin(), clouds.end(), [&](AoeHazardCircle const& cloud)
+            {
+                return !cloud.friendlyCaster &&
+                    AoeHazardDistance(cloud, from.x, from.y, from.z) < CloudContactRadius(cloud);
+            });
+    }
+
+    inline CloudWalk CloudWalkFor(bool enters, bool tankFighting,
+        const std::vector<AoeHazardCircle>& clouds, AoePoint target, float reach)
+    {
+        if (!enters || tankFighting)
+            return CloudWalk::Allow;
+        if (reach <= 0.0f)
+            return CloudWalk::Refuse;
+        for (AoeHazardCircle const& cloud : clouds)
+            if (!cloud.friendlyCaster && InsideAoeEffect(cloud, target.x, target.y, target.z) &&
+                AoeHazardDistance(cloud, target.x, target.y, target.z) + reach <= CloudContactRadius(cloud))
+                return CloudWalk::Allow;
+        return CloudWalk::FindMeleePoint;
+    }
+
+    template <class InSight>
+    inline bool CloudFollowInReachAndSight(AoePoint spot, AoePoint leader, float reach, InSight inSight)
+    {
+        return std::hypot(spot.x - leader.x, spot.y - leader.y, spot.z - leader.z) <= reach && inSight(spot);
+    }
+
+    template <class Usable>
+    inline std::optional<AoePoint> CloudFollowStopOnSegment(const std::vector<AoeHazardCircle>& clouds,
+        AoePoint from, AoePoint to, Usable usable)
+    {
+        constexpr float sampleSpacing = 0.5f;
+        float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        float const length = std::hypot(dx, dy, dz);
+        int const steps = static_cast<int>(std::ceil(length / sampleSpacing));
+        AoePoint lastClear = from;
+        for (int step = 1; step <= steps; ++step)
+        {
+            float const fraction = float(step) * sampleSpacing / length;
+            AoePoint const point = step == steps ? to :
+                AoePoint{from.x + dx * fraction, from.y + dy * fraction, from.z + dz * fraction};
+            if (LandingInsideHazard(clouds, point.x, point.y, point.z, true))
+                return lastClear;
+            if (usable(point))
+                return point;
+            lastClear = point;
+        }
+        return std::nullopt;
+    }
+
+    template <class TryPoint>
+    inline bool FindCloudMeleePoint(const std::vector<AoeHazardCircle>& clouds, AoePoint target, AoePoint goal,
+        float reach, TryPoint tryPoint)
+    {
+        for (AoeHazardCircle cloud : clouds)
+        {
+            cloud.radius += cloud.landOutYd;
+            if (cloud.friendlyCaster || !InsideAoeHazard(cloud, goal.x, goal.y, goal.z))
+                continue;
+            float const away = std::atan2(target.y - cloud.y, target.x - cloud.x);
+            constexpr float halfPi = 1.5707963268f;
+            constexpr float offsets[] = {0.0f, halfPi, -halfPi, 2.0f * halfPi};
+            for (float offset : offsets)
+            {
+                float const angle = away + offset;
+                float const radius = reach * 0.99f;
+                AoePoint const point{target.x + radius * std::cos(angle), target.y + radius * std::sin(angle), target.z};
+                if (!LandingInsideHazard(clouds, point.x, point.y, point.z, true) && tryPoint(point))
+                    return true;
+            }
+            break;
         }
         return false;
     }

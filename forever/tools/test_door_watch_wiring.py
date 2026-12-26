@@ -75,9 +75,9 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         body = function_body(run, r"void Update\(uint32 diffMs\)\s*\{")
         self.assertIn("TortoiseBots::DoorWatch::kSampleMs", body)
         self.assertIn("doorWatchTick", body)
-        self.assertIn("DoorWatchTick(*rec, doorNowMs)", body)
-        self.assertIn("!Ended(*rec)", body)
-        self.assertLess(body.index("DoorWatchTick(*rec, doorNowMs)"), body.index("if (!tick)"))
+        self.assertIn("DoorWatchTick(rec, doorNowMs)", body)
+        self.assertIn("if (Ended(rec))", body)
+        self.assertLess(body.index("DoorWatchTick(rec, doorNowMs)"), body.index("if (!tick)"))
 
     def test_each_doors_own_model_at_both_heights(self):
         cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")

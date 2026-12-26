@@ -155,7 +155,7 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     require(update_body, "Update", "FinishPurchase(state);", "BuyerRefusal(state);")
     if not (0 <= update_body.find("FinishPurchase(state);") < update_body.find("if (!Enabled())")):
         raise AssertionError("a purchase in flight must be finished whatever the service switch")
-    for name in ("std::string Reload()", "std::uint32_t Empty()"):
+    for name in ("std::string Reload()", "EmptyResult Empty()"):
         if "state.purchase" in function_body(service, name):
             raise AssertionError(f"{name} must not touch the purchase in flight or lift a stop")
 
@@ -199,8 +199,10 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
         raise AssertionError("the scan must wait for the owner lookup before stepping past the listing")
     if not (0 <= step.find("if (!candidate)") < step.find("job.candidateIds.pop_back()")):
         raise AssertionError("the purchase step must keep a picked candidate while its owner lookup is pending")
-    require(owner, "OwnerKindFor", "OwnerKind::Unknown", "LoginDatabase.AsyncQuery", "AccountRegistered",
+    require(owner, "OwnerKindFor", "OwnerKind::Unknown", "ReadAccountNameAsync(accountId)", "AccountRegistered",
             "IsPoolAccountName", "state.ownerRetryMs[accountId] = NowMs()")
+    auth_lookup = function_body(read("forever/src/host/TbPoolAuth.h"), "inline QueryCallback ReadAccountNameAsync(")
+    require(auth_lookup, "ReadAccountNameAsync", "LoginDatabase.AsyncQuery", "SELECT `username` FROM `account`")
     require(facts, "CandidateFactsFor", "if (!owner)", "return std::nullopt")
     require(guild, "ClassifyPoolOwnership", "IsPoolAccountName", "AccountRegistered")
 
@@ -308,7 +310,7 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     # The cycle interval and reload/empty clear the buy queue and the scan; status reports the buyer.
     if "ahBotMinutesBetweenBuyCycle" not in update_body:
         raise AssertionError("Update must roll the buy interval from AiPlayerbot.AhBot.MinutesBetweenBuyCycle")
-    for name in ("std::string Reload()", "std::uint32_t Empty()"):
+    for name in ("std::string Reload()", "EmptyResult Empty()"):
         body = function_body(service, name)
         if "pendingBuy.clear()" not in body:
             raise AssertionError(f"{name} must clear the pending buy queue")

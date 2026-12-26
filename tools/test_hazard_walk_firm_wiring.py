@@ -28,7 +28,7 @@ class HazardWalkFirmWiring(unittest.TestCase):
     def test_second_order_stops_what_holds_him_before_the_move(self):
         orders = text("forever/src/host/TbOrders.cpp")
         block = orders[orders.index("if (staying && o.fromRun && o.precisePoint"):]
-        block = block[:block.index("MovePointCompat(") + 40]
+        block = block[:block.index("ai::RunDoorPoint(")]
         for part in ("if (o.hazardFirm)", "InterruptNonMeleeSpells(false)", "SPELL_AURA_FEIGN_DEATH",
                      "UNIT_STAND_STATE_STAND"):
             self.assertIn(part, block)
@@ -87,8 +87,9 @@ class HazardWalkFirmWiring(unittest.TestCase):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         step = moves[moves.index("AoeLineExitPick(spots"):]
         step = step[:step.index("*outcome = AoeStepOutcome::LastResort;")]
-        self.assertLess(step.index("bot->InterruptNonMeleeSpells(false);"), step.index("MovePoint(0, out.x"))
-        self.assertLess(step.index("MovePoint(0, out.x"), step.index("ai::StandLeashRouteExempt(bot);"))
+        launch = step.index("ai::RunDoorPoint(ai, bot, 0, out.x")
+        self.assertLess(step.index("bot->InterruptNonMeleeSpells(false);"), launch)
+        self.assertLess(launch, step.index("ai::StandLeashRouteExempt(bot);"))
         self.assertIn("ai::StandLeashRouteExemptEnd(bot);",
                       moves[moves.index("bool AvoidAoeAction::ReactionEndsEarly() const"):moves.index("bool AvoidAoeAction::Execute(")])
         self.assertIn("readClouds && c.pathOk", text("forever/src/host/run/TbRunFacts.cpp"))

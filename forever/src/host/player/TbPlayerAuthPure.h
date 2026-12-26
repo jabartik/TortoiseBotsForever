@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -201,6 +202,32 @@ struct SummonRight
     Verdict verdict = Verdict::NotYours;
     bool ownRights = false;
 };
+
+struct SummonRosterBot
+{
+    std::string name;
+    bool sameMap;
+    float distance;
+};
+
+inline std::string SummonUsageText(std::vector<SummonRosterBot> const& bots)
+{
+    std::string text = ".bot summon <bot>";
+    if (bots.empty())
+        return text;
+
+    std::size_t listed = 0;
+    for (SummonRosterBot const& bot : bots)
+    {
+        if (bot.sameMap && bot.distance <= 40.0f)
+            continue;
+        text += listed == 0 ? ". Your bots that are not with you: " : ", ";
+        text += bot.name;
+        if (++listed == 8)
+            break;
+    }
+    return text + (listed == 0 ? ". All your bots are with you." : ".");
+}
 
 inline SummonRight DecideSummon(Caller const& caller, BotFacts const& bot, bool inCallersParty)
 {

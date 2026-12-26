@@ -40,6 +40,50 @@ class AhBotSliceWiring(unittest.TestCase):
         self.assertIn("state.pendingSell.empty() && !state.sellWritePending", sell)
         self.assertIn("!state.purchase.InFlight()", update)
 
+    def test_status_and_empty_share_the_seller_policy(self):
+        status = function_body(self.service, "std::string Status()")
+        empty = function_body(self.service, "EmptyResult Empty()")
+        for caller in (status, empty):
+            self.assertIn("ClassifySeller(ReadSellerFacts(state))", caller)
+        self.assertIn("seller-busy=", status)
+
+    def test_empty_reports_the_reason_only_when_writes_are_not_ready(self):
+        empty = function_body(self.service, "EmptyResult Empty()")
+        self.assertNotIn("sliceCommit.wait()", empty)
+        self.assertRegex(empty, r"State& state = Get\(\);\s+if \(!SellerWritesReady\(")
+        refusal = empty[:empty.index("BeginTransaction()")]
+        self.assertIn("SellerState::Busy", refusal)
+        self.assertIn("AH bot is still saving earlier listings (", refusal)
+        self.assertIn("nothing was removed, try again in a minute.", refusal)
+        self.assertIn("AH bot did not remove anything: ", refusal)
+        self.assertRegex(empty, r"if \(removed > 0\)\s+TC_LOG_INFO\(")
+        for source, signature in ((self.service, "bool HandleCommand("),
+                                  ((HOST / "player/TbPlayerCmd.cpp").read_text(), "bool HandleAhBot(")):
+            command = function_body(source, signature)
+            self.assertLess(command.index("result.refusal"), command.index("removed "))
+
+    def test_resumed_scan_starts_once_after_all_held_listings_are_restored(self):
+        self.assertNotIn("BeginSellScan(", function_body(self.service, "void LoadSellRound("))
+        settle = function_body(self.service, "bool SellerWritesReady(")
+        self.assertEqual(settle.count("BeginSellScan(state)"), 1)
+        self.assertLess(settle.index("state.sellerSettling = false;"), settle.index("BeginSellScan(state)"))
+        self.assertIn("state.resumingSales && !state.sellScanning", settle)
+        for caller in ("void Update(std::uint32_t diff)", "void ForceUpdate()"):
+            self.assertEqual(function_body(self.service, caller).count("BeginSellScan(state)"), 1)
+
+    def test_unconfirmed_write_discards_the_old_scan_range(self):
+        settle = function_body(self.service, "bool SellerWritesReady(")
+        stopped = settle[settle.index("if (SellerWriteNeedsRead(evidence))"):settle.index("RetrySellerRead(state")]
+        self.assertIn("state.sellWalk = {};", stopped)
+
+    def test_seller_uses_the_policy_for_refund_and_settlement(self):
+        self.assertIn('#include "host/TbHostAhBotSellerPolicy.h"', self.service)
+        remove = function_body(self.service, "bool RemoveSellerListing(")
+        self.assertIn("PlanSellerRemoval(", remove)
+        settle = function_body(self.service, "bool SellerWritesReady(")
+        self.assertIn("SettleSellerListing(", settle)
+        self.assertEqual(self.service.count("SendAuctionCancelledToBidder("), 1)
+
     def test_checkpoint_is_written_with_the_auction_changes(self):
         step = function_body(self.service, "void RunBudgetedSlice(")
         self.assertIn("SaveSellRound(state, trans)", step)
@@ -76,7 +120,7 @@ class AhBotSliceWiring(unittest.TestCase):
     def test_retired_listing_uses_the_account_counter_and_refunds_bids(self):
         retired = function_body(self.service, "bool IsRetiredListing(")
         self.assertIn("posting.OwnerAccount.GetCounter()", retired)
-        for caller in ("bool StepExpireRemoval(", "std::uint32_t Empty()"):
+        for caller in ("bool StepExpireRemoval(", "EmptyResult Empty()"):
             self.assertIn("RemoveSellerListing(", function_body(self.service, caller))
         remove = function_body(self.service, "bool RemoveSellerListing(")
         refund = remove.index("SendAuctionCancelledToBidder(auction, trans)")

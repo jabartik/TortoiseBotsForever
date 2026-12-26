@@ -138,7 +138,8 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
         self.assertLess(execute.index("FollowOwnerSteps("), execute.index("FollowHoldingBeforePacks("))
         walk = body(FOLLOW, "bool FollowAction::FollowOwnerSteps(")
         for needle in ("ai::TrailReindex(", "ai::TrailStepFor(", "action == ai::TrailAction::Jump", "MoveJump(EVENT_JUMP,",
-                       "ai::TrailAction::Done", "MovePoint(0, target.x, target.y, target.z, target.ms == st.joinStepMs)", "kOwnerStepsLostPauseMs",
+                       "ai::TrailAction::Done", "RunDoorPoint(ai, bot, 0, target.x, target.y, target.z,",
+                       "target.ms == st.joinStepMs", "kOwnerStepsLostPauseMs",
                        "ai::OwnerStepsWanted(sPlayerbotAIConfig.followOwnerSteps, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks,"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, walk)

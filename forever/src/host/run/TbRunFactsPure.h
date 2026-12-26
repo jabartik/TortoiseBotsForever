@@ -2073,6 +2073,44 @@ inline bool ScanStepOffProbes(float sx, float sy, float dx, float dy, float limi
 }
 
 
+// Keep the mesh corners in the prefix, including when the sight point falls inside a leg.
+template <class Sees>
+inline bool TankFetchPrefix(const std::vector<ai::ApproachPoint>& path, float maxYd, Sees&& sees,
+    std::vector<ai::ApproachPoint>& prefix, float& length)
+{
+    length = 0.0f;
+    prefix.clear();
+    if (path.empty())
+        return false;
+    prefix.push_back(path.front());
+    for (std::size_t i = 1; i < path.size() && length < maxYd; ++i)
+    {
+        auto const& a = path[i - 1];
+        auto const& b = path[i];
+        float const leg = ai::PlanDistance(a.x, a.y, a.z, b.x, b.y, b.z);
+        if (leg <= 0.0f)
+            continue;
+        float const end = std::min(leg, maxYd - length);
+        for (float yd = std::min(1.0f, end); ; yd = std::min(yd + 1.0f, end))
+        {
+            float const t = yd / leg;
+            ai::ApproachPoint const point{a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)};
+            if (sees(point))
+            {
+                prefix.push_back(point);
+                length += yd;
+                return true;
+            }
+            if (yd >= end)
+                break;
+        }
+        prefix.push_back(b);
+        length += end;
+    }
+    prefix.clear();
+    return false;
+}
+
 // UnitFact::losLead and UnitFact::patrols of a stand-pull row's units, residue and patrollers (the lists
 // PatrolStandPullGate and the boss stand pull judge), read only when the row has a shot (Facts::leadShotYd past the
 // margin: fx::LeadShotYd sets it on an authored stand-pull step with a ranged pull alone), so every other row keeps the

@@ -408,6 +408,7 @@ namespace ai
         std::vector<G3D::Vector3> toPointsArray(const std::vector<WorldPosition>& path) const;
 
         //Pathfinding
+        bool CanSearchPathTo(const WorldPosition& end) const;
         // The core PathFinder's type for the last getPathStepFrom on this thread
         // (0 = none since the caller reset it): the action log's FAILED line reads it
         // for a failed move (MoveFailNotePolicy.h).
@@ -450,6 +451,7 @@ namespace ai
         bool GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange = true); //Generic terrain.
         std::vector<WorldPosition> ComputePathToRandomPoint(const Player* bot, const float radius, const bool randomRange = true); //For use with transports.
 
+        static float ReviveAggroRange(Unit const* unit, Player const* bot);
         uint32 getUnitsAggro(const std::list<ObjectGuid>& units, const Player* bot) const;
         uint32 GetUnitsAggro(const std::list<ObjectGuid>& units, const Player* bot) const { return getUnitsAggro(units, bot); }
 

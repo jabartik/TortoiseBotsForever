@@ -63,7 +63,7 @@ class PortalFollow(unittest.TestCase):
         combat = update[update.index("if (me->IsInCombat())"):update.index("bool leaderIn = true;")]
         self.assertIn("bot.portalTriedInstance = 0;", combat)
         self.assertIn("else if (e.portalRangeBypassed)", update)
-        self.assertIn('GetBoolDefault("TortoiseBots.Player.ReturnThroughPortal", false)', MGR)
+        self.assertIn('GetBoolDefault("TortoiseBots.Player.ReturnThroughPortal", false, true)', MGR)
         conf = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
         self.assertRegex(conf, r"(?m)^TortoiseBots.Player.ReturnBotsMinutes = 10\n(?:\n|#[^\n]*\n)*"
                                r"TortoiseBots.Player.ReturnThroughPortal = 0$")
@@ -83,15 +83,17 @@ class PortalFollow(unittest.TestCase):
         self.assertIn("PortalDoorFor(me, player, returning)", entry)
         self.assertIn("SummonAfterEntry(me, e.leader);", entry)
         # A bot told to stay (a `.bot` order or a chat one), guarding, or walking a destination of its own is not taken in.
-        self.assertIn("StaysOutside(", body)
-        self.assertIn("bot.move.On(me->GetMapId())", body)
-        self.assertIn("bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip", body)
+        self.assertIn("PortalStaysOutside(bot, me)", body)
+        stays = MGR[MGR.index("bool BotMgr::PortalStaysOutside("):MGR.index("void BotMgr::TellPortalOutside()")]
+        self.assertIn("StaysOutside(", stays)
+        self.assertIn("bot.move.On(me->GetMapId())", stays)
+        self.assertIn("bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip", stays)
         self.assertNotIn("TeleportTo", body)
 
     def test_a_follower_left_behind_is_said_and_not_moved(self):
         think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]
         self.assertIn("if (far && me->GetMap()->IsDungeon())\n        NoteBehind(bot, me, master);", think)
-        body = MGR[MGR.index("void BotMgr::NoteBehind("):MGR.index("bool BotMgr::FollowThroughPortal(")]
+        body = MGR[MGR.index("void BotMgr::NoteBehind("):MGR.index("bool BotMgr::PortalStaysOutside(")]
         for needle in ("BotLedRunLead(me).IsEmpty()", "engine::FollowsNow(me)", "StaysOutside(",
                        "WatchBehind(bot.behind,", "BehindLine(names, farthest, master->IsAlive())"):
             self.assertIn(needle, body)
@@ -151,6 +153,23 @@ class PortalFollow(unittest.TestCase):
         body = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
         self.assertIn("TellStaysOutside(master, me, started.text)", body)
         self.assertIn("bot.entry.portal = true;", body)
+
+    def test_only_the_unreachable_door_queues_the_grouped_notice(self):
+        body = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
+        branch = body[body.index("if (!door.triggerId || !follows(door.nearestYd))"):body.index("uint32 const triggerId")]
+        self.assertEqual(body.count("_portalOutside["), 1)
+        self.assertIn("_portalOutside[", branch)
+        self.assertIn("InFivePlayerInstance(master)", branch)
+        self.assertIn("BotLedRunLeadOfParty(master).IsEmpty()", branch)
+
+    def test_the_notice_rechecks_the_copy_and_the_bots_before_sending(self):
+        update = MGR[MGR.index("void BotMgr::Update(uint32 diff)"):MGR.index("void BotMgr::TickQuestGroups(")]
+        self.assertLess(update.index("updateOne(guid,"), update.index("TellPortalOutside();"))
+        body = MGR[MGR.index("void BotMgr::TellPortalOutside()"):MGR.index("bool BotMgr::FollowThroughPortal(")]
+        for needle in ("InFivePlayerInstance(master)", "master->GetInstanceId()", "master->IsBeingTeleported()",
+                       "BotLedRunLeadOfParty(master).IsEmpty()", "batch.Due(", "me->GetMap()->Instanceable()",
+                       "me->GetGroup()->IsMember(", "PortalStaysOutside(", "me->IsInCombat()", "PortalOutsideLine(names)"):
+            self.assertIn(needle, body)
 
 
 if __name__ == "__main__":

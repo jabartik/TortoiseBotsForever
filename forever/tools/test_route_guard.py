@@ -238,9 +238,11 @@ def _one_transaction(statements):
 def _skip_record(var, records, last_set, name):
     for at, statement in records:
         literal = re.search(r"SELECT\s+'([^']*)'\s*,\s*(\d+)", statement)
-        if (literal and at > last_set and statement.strip() == G.record_sql(var, literal.group(1), literal.group(2))[:-1]
-                and name in (None, literal.group(1))):
-            return []
+        if literal and at > last_set and name in (None, literal.group(1)):
+            masked, literals = _mask(statement)
+            expected, expected_literals = _mask(G.record_sql(var, *literal.groups())[:-1])
+            if ' '.join(masked.split()) == expected and literals == expected_literals:
+                return []
     return [f'no record of a skip: put the ai_route_skip line (route_guard.record_sql; guard_sql writes it) with this '
             f'file\'s name after the last SET @{var}. The name must sort after {SKIP_TABLE}']
 
@@ -740,6 +742,9 @@ class Rule(unittest.TestCase):
 
     def test_a_content_guard_records_its_skip(self):
         record = STEP_GUARD[STEP_GUARD.index('INSERT INTO `ai_route_skip`'):STEP_GUARD.index('SELECT @g AS')]
+        for wrapped in (record.replace(' FROM DUAL ', '\n  FROM DUAL\n  '),
+                        record.replace(' SELECT ', '\n  SELECT ').replace(' FROM DUAL ', '\n  FROM DUAL ')):
+            self.assertAccepted(STEP_GUARD.replace(record, wrapped) + REPLACE)
         self.assertRefused(STEP_GUARD.replace(record, '') + REPLACE, 'ai_route_skip')
         self.assertRefused(STEP_GUARD.replace(NAME, 'another_file.sql') + REPLACE, 'ai_route_skip')
         self.assertRefused(STEP_GUARD + "SET @g := @g = 1 AND 0;\n" + REPLACE, 'ai_route_skip')
