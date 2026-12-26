@@ -69,5 +69,5 @@ struct FollowShutDoorWalkScope
         float& z);
 
     // The run ended: return the ending trace lines before the run releases the party.
-    std::vector<std::string> FollowShutDoorEndRun(Player* bot, std::uint32_t nowMs);
+    std::vector<std::string> FollowShutDoorEndRun(Player* bot);
 }
