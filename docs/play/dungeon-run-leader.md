@@ -791,6 +791,7 @@ It finishes by flag `8` when the instance data reads `param` (with flag `32` rea
 ### Keys and doors
 
 Inside a marked boss door, the party has up to 90 seconds to gather.
+Bots keep pets passive during the gather and restore their stance when the boss engages or the run pauses or ends.
 A member confirmed inside counts within 20 yd of the point on the same floor.
 If the door's sides cannot be read, the arrival distance is 1.5 yd.
 The status names the missing members and shows how many seconds are left.

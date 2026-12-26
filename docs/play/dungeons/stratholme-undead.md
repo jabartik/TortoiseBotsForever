@@ -89,6 +89,7 @@ The interrupt spells below are the ones named in the shipped tactics rows.
   Slaughter Square Gate (175358) on a timer and starts a wave of 34 Mindless Undead. After 60 seconds the script
   releases five Black Guards and opens 175405 and 175796. The run waits for 175796 to open, then pulls and checks
   the courtyard for surviving waves before proceeding.
+- The last approach stops about 38 yards from the boss so bots can set their pets passive before moving inside.
 
 ## Known limits
 

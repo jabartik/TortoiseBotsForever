@@ -3,6 +3,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 import csv
 import io
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -324,6 +325,10 @@ class BossDoorTest(unittest.TestCase):
         found = B.inspect_plan(plan, map_id, rows, units, B.door_places(map_id), closures)
         row = next(row for row in found if row['door_entry'] == 175796)
         self.assertEqual((row['verdict'], row['party_row'], row['boss_row']), ('outside', '5:5', '5:7'))
+
+    def test_shipped_approach_leaves_room_to_hold_pets(self):
+        _, _, rows, _ = S.load_plan_migrations('stratholme_undead')
+        self.assertGreater(math.dist(B.point(rows[5, 5]), B.point(rows[5, 7])), 37.5)
 
 
 if __name__ == '__main__':
