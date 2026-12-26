@@ -114,7 +114,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Follow and reach-leader tests cover cached and partial paths near shut doors.
 - Dungeon runs report when the bots stop trying to open a door and explain when a blocked walk will pause the run.
 - Run verdicts count giving up on opening a door as informational.
-- In dungeons you lead, the tank gives the enemy you hit first up to eight seconds of priority, ending when the tank hits it.
+- In dungeons you lead, the tank faces your opening enemy and starts swinging as soon as it reaches melee range.
+- The tank aims its first damaging ability at that enemy before taking on loose enemies, for up to eight seconds.
+- The tank uses an opening taunt only if the enemy is attacking someone else.
 - The tank gives an enemy attacking a healer priority over a different opening target that threatens no healer.
 - Bot-led dungeon parties gather inside the marked boss door before pulling and wait while the door is shut.
 - At marked boss doors, the lead bot gathers within 1.5 yards of the point and the other bots within 3.5 yards.

@@ -80,7 +80,33 @@ class TankPlayerPullWiring(unittest.TestCase):
 
 
 class PlayerOpenedTargetWiring(unittest.TestCase):
-    def test_the_leaders_damage_names_the_enemy_until_the_tank_hits_it(self):
+    def test_taunt_pull_arms_swing_before_the_action_engine(self):
+        # 15:51:27: approached by +2.0 s, Taunt at +3.1 s, first damage at +4.3 s.
+        update = ENGINE.split("void PlayerbotAI::UpdateAI(", 1)[1].split("bool PlayerbotAI::UpdateAIReaction(", 1)[0]
+        self.assertIn("StartPlayerPullSwing();", update)
+        self.assertLess(update.index("StartPlayerPullSwing();"), update.index("&& CanUpdateAIInternal()"))
+        start = ENGINE.split("void PlayerbotAI::StartPlayerPullSwing()", 1)[1].split("\n}", 1)[0]
+        self.assertLess(start.index("IsWithinMeleeRange(target)"), start.index("attack.AttackAction::Execute(event)"))
+        self.assertIn("UNIT_STATE_MELEE_ATTACKING", start)
+        self.assertIn("CAST_ANGLE_IN_FRONT", start)
+
+    def test_stun_pull_holds_the_opener_until_a_damaging_ability(self):
+        # 15:55:42: Taunt and stun by +2.5 s, then a different enemy, first damage at +5.3 s.
+        spell = SCRIPTS.split("void OnDamageSpell(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("if (damage && spellInfo)\n            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);",
+                      spell)
+        feed = HIT.split("void NoteDungeonPullHit(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(feed.index("if (ability)"), feed.index("botAI->NotePlayerPullHit(victim)"))
+
+    def test_switch_pull_checks_the_opening_before_queued_actions_walk_or_cast(self):
+        # 16:28:16: arrived at +1.4 s, turned to adds at +3.4 and +5.4 s, first damage at +14.8 s.
+        decide = DECIDE.split("bool Engine::DoNextAction(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("PlayerOpeningAllowsAction(", decide)
+        self.assertLess(decide.index("PlayerOpeningAllowsAction("), decide.index("actionNode->getPrerequisites()"))
+        pick = ENGINE.split("Unit* PlayerbotAI::PlayerPullPriorityTarget()", 1)[1].split("\n}", 1)[0]
+        self.assertIn('GetValue<Unit*>("tank target")->Get() == opened', pick)
+
+    def test_the_leaders_damage_names_the_enemy_until_the_tank_lands_a_damaging_ability(self):
         damage = SCRIPTS.split("void OnDamage(Unit* attacker, Unit* victim, uint32& damage)", 1)[1].split("\n    }", 1)[0]
         self.assertIn("if (damage)\n            tbhost::botai::NoteDungeonPullHit(attacker, victim);", damage)
         feed = HIT.split("void NoteDungeonPullHit(", 1)[1].split("\n}", 1)[0]

@@ -838,6 +838,10 @@ public:
     {
         TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo);
         TortoiseBots::arena::OnDamageSpell(attacker, victim, damage, spellInfo);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (damage && spellInfo)
+            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);
+#endif
         if (spellInfo && victim)
             TortoiseBots::engine::NoteHazardDamage(victim->ToPlayer(), spellInfo->Id, damage);
     }

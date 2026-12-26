@@ -77,12 +77,14 @@
 #include "GridNotifiersImpl.h"
 #include "CellImpl.h"
 #include "strategy/values/LastMovementValue.h"
+#include "strategy/actions/ChooseTargetActions.h"
 #include "strategy/actions/LogLevelAction.h"
 #include "strategy/actions/EmoteAction.h"
 #include "strategy/values/LastSpellCastValue.h"
 #include "strategy/values/TargetValue.h"
 #include "LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "strategy/generic/CombatStrategy.h"
 #include "strategy/generic/ThreatStrategy.h"
 #include "PlayerbotAI.h"
 #include "BotAreaTriggers.h"
@@ -1359,6 +1361,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     }
 
     UpdatePlayerPull();
+    StartPlayerPullSwing();
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
 
 #ifdef PLAYERBOT_ELUNA
@@ -2231,6 +2234,39 @@ void PlayerbotAI::UpdatePlayerPull()
     // The tank's core combat flag may stay off until it reaches the player's enemy.
     if (!isWaiting && !bot->IsNonMeleeSpellCast(true))
         ResetAIInternalUpdateDelay();
+}
+
+Unit* PlayerbotAI::PlayerPullPriorityTarget()
+{
+    Unit* const opened = PlayerPullTarget();
+    return opened && aiObjectContext->GetValue<Unit*>("tank target")->Get() == opened ? opened : nullptr;
+}
+
+void PlayerbotAI::StartPlayerPullSwing()
+{
+    Unit* const target = PlayerPullTarget();
+    if (!target || !bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) ||
+        WaitForAttackStrategy::ShouldWait(this))
+        return;
+
+    bool const facing = sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT);
+    if (bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && facing &&
+        aiObjectContext->GetValue<Unit*>("current target")->Get() == target)
+        return;
+
+    // A spell turn can take the first decision after a reach, even though it never starts the swing.
+    TankAssistAction attack(this);
+    if (!attack.isPossible() || PlayerPullPriorityTarget() != target)
+        return;
+
+    Event event("player pull arrival");
+    if (!attack.AttackAction::Execute(event) || bot->GetVictim() != target ||
+        !bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+        return;
+
+    if (!facing && CanMove(true))
+        sServerFacade.SetFacingTo(bot, target, true);
+    aiObjectContext->GetValue<bool>("invalid target", "current target")->Reset();
 }
 
 void PlayerbotAI::OnCombatStarted()
