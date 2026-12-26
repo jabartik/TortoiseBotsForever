@@ -19,8 +19,8 @@ struct SummonSpotProbe
     virtual bool InLineOfSight(float x, float y, float z) const = 0;
 };
 
-// When no nearby point is safe and visible, the summoner is already standing at the fallback point.
-// This point needs no sight check. Only a non-finite summoner position returns false.
+// The fallback uses the summoner's current position without a sight check, even while jumping or falling.
+// Only a non-finite summoner position returns false.
 inline bool SummonSpotBeside(SummonSpotProbe const& probe, float followRange, float followAngle, float maxDrop,
     float& outX, float& outY, float& outZ)
 {
