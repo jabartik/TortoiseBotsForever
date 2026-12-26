@@ -168,6 +168,19 @@ class PlayerLedVerdict(unittest.TestCase):
         report = self.check(self.recording(wipe=True, sample=sample), 1, 1)
         self.assertEqual(report['rules'][0]['wipes'], 1)
 
+    def test_wipe_after_unknown_life_state_and_early_release(self):
+        def sample(t, row):
+            row['me'].update(c=t == 1, dead=t == 2, ghost=t == 3)
+            row['bots'][TANK]['dead'] = 5 <= t <= 6
+            row['bots'][HEAL].update(c=1 <= t < 6, dead=t == 6)
+            if t == 4:
+                del row['bots'][TANK]['dead']
+
+        for after in (None, '23:59:37'):
+            with self.subTest(after=after):
+                report = self.check(self.recording(sample=sample, after=after), 1, 1)
+                self.assertEqual(report['rules'][0]['wipes'], 1)
+
     def test_zero_health_bots_count_toward_wipe_even_with_a_gap(self):
         for gap in ((), (83,)):
             with self.subTest(gap=gap):

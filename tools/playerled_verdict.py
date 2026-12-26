@@ -772,7 +772,7 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         if fight.dead_at_start:
             fight.dead_at_start.difference_update(member for member, dead in states.items() if dead is False)
         fight.deaths.update(member for member, dead in states.items()
-                            if dead and bot_dead(before_units.get(member, {})) is False)
+                            if dead and bot_dead(before_units.get(member, {})) is not True)
         has_death = True in states.values()
         missing_member = has_death and not fight.roster <= units.keys()
         if (at >= wipe_from and known_party and has_death and not missing_member and not fighters and not wiping
