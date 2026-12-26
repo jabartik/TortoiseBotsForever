@@ -124,39 +124,56 @@ static void AmmoWarningsFollowTheRemainingRounds()
     };
     for (Row const& row : rows)
     {
-        pure::ObserveAmmo(state, 1, row.rounds);
-        Step const step = pure::PendingAmmoWarning(state, row.kind, row.rounds);
+        pure::ObserveAmmo(state, ai::kRangedSubBow, row.rounds);
+        Step const step = pure::PendingAmmoWarning(state, row.kind, row.rounds, true);
         CHECK(step == row.expected);
         pure::MarkAmmoWarningSaid(state, step);
     }
 }
 
-static void AmmoWarningsSurviveBlockedSpeechAndResetForNewWeapons()
+static void EmptyAmmoWarningRequiresAGroup()
 {
     using Kind = pure::SayKind;
     using Step = pure::AmmoWarning;
     pure::AmmoWarningState state;
-    pure::ObserveAmmo(state, 1, 120);
-    pure::ObserveAmmo(state, 1, 20);
-    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20) == Step::VeryLow);
+    pure::ObserveAmmo(state, ai::kRangedSubBow, 0);
+    CHECK(pure::PendingAmmoWarning(state, Kind::NoAmmo, 0, false) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::NoAmmo, 0, true) == Step::Empty);
+}
+
+static void AmmoWarningsSurviveBlockedSpeechAndResetForNewAmmo()
+{
+    using Kind = pure::SayKind;
+    using Step = pure::AmmoWarning;
+    pure::AmmoWarningState state;
+    pure::ObserveAmmo(state, ai::kRangedSubBow, 120);
+    pure::ObserveAmmo(state, ai::kRangedSubBow, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::VeryLow);
     for (std::int64_t now = 128; now <= 130; ++now)
     {
-        Step const step = pure::PendingAmmoWarning(state, Kind::LowAmmo, 20);
+        Step const step = pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true);
         CHECK(step == Step::VeryLow);
         if (pure::MaySay(100, now))
             pure::MarkAmmoWarningSaid(state, step);
     }
-    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20) == Step::None);
-    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 50) == Step::None);
-    CHECK(pure::PendingAmmoWarning(state, Kind::NoAmmo, 20) == Step::None);
-    CHECK(pure::PendingAmmoWarning(state, Kind::LowHealth, 20) == Step::None);
-    CHECK(pure::PendingAmmoWarning(state, Kind::LowMana, 20) == Step::None);
-    pure::ObserveAmmo(state, 2, 20);
-    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20) == Step::VeryLow);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 50, true) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::NoAmmo, 20, true) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowHealth, 20, true) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowMana, 20, true) == Step::None);
+    pure::ObserveAmmo(state, ai::kRangedSubBow, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::None);
+    pure::ObserveAmmo(state, ai::kRangedSubCrossbow, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::None);
+    pure::ObserveAmmo(state, ai::kRangedSubNone, 0);
+    pure::ObserveAmmo(state, ai::kRangedSubBow, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::None);
+    pure::ObserveAmmo(state, ai::kRangedSubGun, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::VeryLow);
     pure::MarkAmmoWarningSaid(state, Step::VeryLow);
     state = {};
-    pure::ObserveAmmo(state, 2, 20);
-    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20) == Step::VeryLow);
+    pure::ObserveAmmo(state, ai::kRangedSubGun, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::VeryLow);
 }
 
 // The four rows the strategy creates are exactly the four the pure table knows: no row can name a line the host cannot
@@ -199,7 +216,8 @@ int main()
     AmmoWordsMatchTheWeapon();
     RepeatWindowIsThirtySeconds();
     AmmoWarningsFollowTheRemainingRounds();
-    AmmoWarningsSurviveBlockedSpeechAndResetForNewWeapons();
+    EmptyAmmoWarningRequiresAGroup();
+    AmmoWarningsSurviveBlockedSpeechAndResetForNewAmmo();
     TableCoversEveryRow();
 
     if (g_fail == 0)

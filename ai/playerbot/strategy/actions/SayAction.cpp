@@ -16,20 +16,18 @@ uint32 RangedSubclass(Item const* ranged)
     return weapon && weapon->GetClass() == ITEM_CLASS_WEAPON ? weapon->GetSubClass() : kRangedSubNone;
 }
 
-pure::AmmoWarning ReadAmmoWarning(AiObjectContext* context, Item const* ranged, pure::SayKind kind)
+pure::AmmoWarning ReadAmmoWarning(AiObjectContext* context, Item const* ranged, pure::SayKind kind, bool grouped)
 {
-    auto* value = context->GetValue<pure::AmmoWarningState>("ammo warning");
-    if (!pure::AmmoWord(RangedSubclass(ranged)))
-    {
-        value->Reset();
+    uint32 const subclass = RangedSubclass(ranged);
+    if (!pure::AmmoWord(subclass))
         return pure::AmmoWarning::None;
-    }
 
     uint32 const rounds = AI_VALUE2(uint32, "item count", "ammo");
+    auto* value = context->GetValue<pure::AmmoWarningState>("ammo warning");
     auto state = value->Get();
-    pure::ObserveAmmo(state, ranged->GetGUID().GetCounter(), rounds);
+    pure::ObserveAmmo(state, subclass, rounds);
     value->Set(state);
-    return pure::PendingAmmoWarning(state, kind, rounds);
+    return pure::PendingAmmoWarning(state, kind, rounds, grouped);
 }
 }
 
@@ -45,7 +43,7 @@ bool SayAction::Execute(Event& /*event*/)
     {
         if (!bot->IsAlive() || !CanSpeak())
             return false;
-        step = ReadAmmoWarning(context, ranged, row->kind);
+        step = ReadAmmoWarning(context, ranged, row->kind, bot->GetGroup());
         if (step == pure::AmmoWarning::None)
             return false;
     }
@@ -78,7 +76,7 @@ bool SayAction::isUseful()
         if (!bot->IsAlive())
             return false;
         Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-        return ReadAmmoWarning(context, ranged, row->kind) != pure::AmmoWarning::None;
+        return ReadAmmoWarning(context, ranged, row->kind, bot->GetGroup()) != pure::AmmoWarning::None;
     }
     return true;
 }
@@ -97,7 +95,7 @@ bool AmmoWarningEmptyTrigger::IsActive()
     if (!tbhost::botsay::Enabled() || !bot->IsAlive())
         return false;
     Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-    return ReadAmmoWarning(context, ranged, pure::SayKind::NoAmmo) == pure::AmmoWarning::Empty;
+    return ReadAmmoWarning(context, ranged, pure::SayKind::NoAmmo, bot->GetGroup()) == pure::AmmoWarning::Empty;
 }
 
 namespace
