@@ -17,8 +17,8 @@ reference_order: 10
 level: 34
 proof: "full run"
 proof_date: "2026-12-23"
-proof_note: "passed once on core 0.1.44: 180 of 180 steps, 79 of 79 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
-players_blurb: "The route, 81 pulls, four bosses and the level-34 proof's limits."
+proof_note: "earlier route on core 0.1.44: 180 of 180 steps, 79 of 79 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
+players_blurb: "The 81-pull route, its four bosses and what the earlier level-34 run proved."
 guide_blurb: "five legs, 81 pulls and four bosses, with proof from an earlier route"
 ---
 
@@ -37,7 +37,13 @@ The proof keeps the step and pull numbers of the runs it describes.
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+With a bot tank in your party, start the run in game chat:
+
+```text
+.bot run start gnomeregan
+```
+
+GameMasters can also bind a bot party to its tank and start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>

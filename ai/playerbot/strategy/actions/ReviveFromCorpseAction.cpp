@@ -25,6 +25,7 @@
 #include "ObjectAccessor.h"
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
+#include "WaypointManager.h"
 #include "TbBotMgr.h"
 #include "host/TbLiveKeys.h"
 #include "host/TbGridHelpers.h"
@@ -142,6 +143,52 @@ namespace
                 if (creature->IsTrigger() || creature->GetCreatureType() == CREATURE_TYPE_CRITTER)
                     continue;
             foes.push_back(unit->GetGUID());
+        }
+        return foes;
+    }
+
+    std::vector<TortoiseBots::partyghost::EnemyMovement> PartyFoeMovementAround(Player* bot, WorldPosition const& centre,
+        float radius)
+    {
+        using namespace TortoiseBots::partyghost;
+        auto const spotOf = [](Position const& at)
+        {
+            return Spot{ at.GetPositionX(), at.GetPositionY(), at.GetPositionZ() };
+        };
+        std::vector<EnemyMovement> foes;
+        // A patrol can reach the reclaim area from beyond the range of a stationary enemy.
+        float const scanYd = radius + bot->GetMap()->GetVisibilityRange();
+        for (ObjectGuid const& guid : PartyFoesAround(bot, centre, scanYd))
+        {
+            Unit* const unit = ObjectAccessor::GetUnit(*bot, guid);
+            if (!unit)
+                continue;
+            EnemyMovement& enemy = foes.emplace_back();
+            enemy.now = spotOf(unit->GetPosition());
+            enemy.wakeYd = WorldPosition::ReviveAggroRange(unit, bot);
+            Creature* const creature = unit->ToCreature();
+            if (!creature)
+                continue;
+            if (creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE)
+            {
+                creature->GetRespawnPosition(&enemy.wanderYd);
+                enemy.home = spotOf(creature->GetHomePosition());
+            }
+            bool const waypointActive =
+                creature->GetMotionMaster()->GetCurrentMovementGeneratorType() == WAYPOINT_MOTION_TYPE;
+            if (!waypointActive && creature->GetDefaultMovementType() != WAYPOINT_MOTION_TYPE)
+                continue;
+            uint32 pathId = waypointActive ? creature->GetCurrentWaypointInfo().second : 0;
+            if (!pathId)
+                pathId = creature->GetWaypointPathId();
+            if (WaypointPath const* path = pathId ? sWaypointMgr->GetPath(pathId) : nullptr)
+            {
+                enemy.waypoints.reserve(path->Nodes.size() + 1);
+                for (WaypointNode const& node : path->Nodes)
+                    enemy.waypoints.push_back({ node.X, node.Y, node.Z });
+                if (enemy.waypoints.size() > 1 && !path->Flags.HasFlag(WaypointPathFlags::FollowPathBackwardsFromEndToStart))
+                    enemy.waypoints.push_back(enemy.waypoints.front());
+            }
         }
         return foes;
     }
@@ -856,7 +903,8 @@ uint32 ai::MapEntranceFallbackDoor(Player* bot)
 bool ai::PartyReviveSafeHere(Player* bot)
 {
     WorldPosition const here(bot);
-    return here.GetUnitsAggro(PartyFoesAround(bot, here, TortoiseBots::kReviveAggroScanYd), bot) == 0;
+    return TortoiseBots::partyghost::PartySpotClear({ here.getX(), here.getY(), here.getZ() },
+        PartyFoeMovementAround(bot, here, TortoiseBots::kReviveAggroScanYd));
 }
 
 bool ReviveFromCorpseAction::Execute(Event& event)
@@ -966,6 +1014,7 @@ bool ReviveFromCorpseAction::Execute(Event& event)
         sLog.outDetail("[BOT CORPSE] %s: revive from corpse - RECLAIM DROPPED by core (still dead), retrying next tick", (bot->GetName().c_str()));
         return false;
     }
+    ai->StartPartyReclaimHold();
 
     sLog.outDetail("Bot #%llu %s:%d <%s> revives at body", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
     ai->safeReviveUnsafeSinceMs_ = 0;
@@ -1051,7 +1100,8 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
         if (bot->IsBeingTeleported())
             return true;
         ghostWait_.wayOut = false;
-        if (PartyReviveSafeHere(bot))
+        WorldPosition const here(bot);
+        if (here.GetUnitsAggro(PartyFoesAround(bot, here, TortoiseBots::kReviveAggroScanYd), bot) == 0)
         {
             bot->ResurrectPlayer(0.5f, false);
             if (bot->IsAlive())
@@ -1089,7 +1139,7 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
         now - AI_VALUE2(time_t, "manual time", "party ghost pick failed") < TortoiseBots::partyghost::kPickAgainSec)
         return true;
 
-    std::list<ObjectGuid> const foes = PartyFoesAround(bot, corpsePos,
+    auto const foes = PartyFoeMovementAround(bot, corpsePos,
         TortoiseBots::partyghost::kOuterRingYd + TortoiseBots::kReviveAggroScanYd);
     TortoiseBots::partyghost::Spot const body{ corpsePos.getX(), corpsePos.getY(), corpsePos.getZ() };
     TortoiseBots::partyghost::Spot const ghost{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
@@ -1104,7 +1154,8 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
             if (spot.z <= INVALID_HEIGHT)
                 return false;
             WorldPosition const point(bot->GetMapId(), spot.x, spot.y, spot.z);
-            return corpsePos.distance(point) < CORPSE_RECLAIM_RADIUS - 2.0f && point.GetUnitsAggro(foes, bot) == 0;
+            return corpsePos.distance(point) < CORPSE_RECLAIM_RADIUS - 2.0f &&
+                TortoiseBots::partyghost::PartySpotClear(spot, foes);
         },
         [&](TortoiseBots::partyghost::Spot const& spot)
         {

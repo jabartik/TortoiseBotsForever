@@ -576,3 +576,4 @@ ai/playerbot/strategy/actions/TradeAction.cpp
 ai/playerbot/strategy/actions/PoolMoneyTopUpAction.cpp
 # Dungeon area triggers: a bot fires the script it walks into. Appended so the W1 prefix stays verbatim.
 ai/playerbot/BotAreaTriggers.cpp
+ai/playerbot/strategy/hunter/HunterCloseIn.cpp

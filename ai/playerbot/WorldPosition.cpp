@@ -2146,6 +2146,17 @@ std::vector<WorldPosition> WorldPosition::ComputePathToRandomPoint(const Player*
     return path;
 }
 
+float WorldPosition::ReviveAggroRange(Unit const* unit, Player const* bot)
+{
+    // The extra space buys time when a creature moves toward a bot that just came back at half health.
+    float const melee = unit->GetMeleeRange(bot);
+    if (Creature const* creature = unit->ToCreature())
+        if (creature->HasReactState(REACT_AGGRESSIVE) && creature->IsHostileTo(bot))
+            return std::max(melee, ai::AggroWakeRangeYd(creature->GetAttackDistance(bot), creature->m_CombatDistance,
+                creature->GetCombatReach(), bot->GetCombatReach()) + TortoiseBots::kReviveAggroMarginYd);
+    return melee;
+}
+
 uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Player* bot) const
 {
     uint32 count = 0;
@@ -2155,17 +2166,7 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
         if (!unit) continue;
 
-        // A hostile, aggressive creature pulls from the range it wakes on, not from melee range: counting only melee range let a
-        // ghost revive inside the camp that killed it and die again within seconds. The waking range is the core's own
-        // (PullAggroEstimatePolicy.h AggroWakeRangeYd: GetAttackDistance, the creature's combat distance and both bodies'
-        // combat reaches, in every direction), plus the revive slack for a mob that wanders in while the fresh bot stands at
-        // half health (SafeRevivePolicy.h).
-        float attackDistance = unit->GetMeleeRange(bot);
-        if (Creature const* creature = unit->ToCreature())
-            if (creature->HasReactState(REACT_AGGRESSIVE) && creature->IsHostileTo(bot))
-                attackDistance = std::max(attackDistance, ai::AggroWakeRangeYd(creature->GetAttackDistance(bot),
-                    creature->m_CombatDistance, creature->GetCombatReach(), bot->GetCombatReach()) +
-                    TortoiseBots::kReviveAggroMarginYd);
+        float const attackDistance = ReviveAggroRange(unit, bot);
         if (this->sqDistance(unit) > attackDistance * attackDistance)
             continue;
 

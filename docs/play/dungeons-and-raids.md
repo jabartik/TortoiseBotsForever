@@ -38,6 +38,8 @@ While it waits, a bot moves out to casting distance on its own side of the enemy
 
 In a five-player dungeon you lead outside a dungeon run, ranged bots and healers look for a firing spot they can reach without waking an idle group. If a walk is refused and no clear spot is available, they stay put, keep their target, and try again after two seconds, or sooner if the target changes or moves more than three yards. A hunter who cannot see the target can still switch to melee if no walk was refused. Your attack orders and enemies attacking that bot bypass this check.
 
+In a five-player dungeon you lead, hunter bots step out to spots within 27 yards of the living tank, counting height, or move closer if already farther away. This limit applies while a living tank is in the same dungeon instance.
+
 ## Fleeing enemies
 
 - `TortoiseBots.Player.RunnerGuard` is off by default. With it on, bots use the runner guard in five-player dungeons when their master is a player in the group and they are outside an active dungeon run.
@@ -83,6 +85,13 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 
 ## Dead bots
 
+- In your outdoor party, bots reclaim their bodies only where enemy patrols and wandering enemies stay out of aggro range.
+- If you are more than 100 yards away when a bot reclaims outdoors, it waits in place and catches up as soon as the usual teleport checks pass, without the 10-second sight wait.
+- If you are dead or a ghost, the bot waits where it revived and defends itself. The wait ends when it catches up, you are alive within 100 yards, you give an order, or 60 seconds pass.
+- A healer can still walk to a dead party member along a route it has checked for enemies. It only reports a stall when it
+  can move.
+- A bot that uses its soulstone or ankh on its own outdoors waits under the same rules.
+- A waiting bot near the dungeon portal you used can still follow you through it when the entry checks pass.
 - A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` on a dead bot says what helps; a released ghost farther than 60 yd (or a map) from you, with no enemy within 60 yd of you and not in a dungeon or raid, is brought to you and raised there by the same rules and wait as `.bot revive`.
 - A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance. The same goes for a bot of yours in your own party, once nobody of the party is fighting and no boss encounter runs.
 - A GameMaster can raise a bot directly with `.tb revive`.

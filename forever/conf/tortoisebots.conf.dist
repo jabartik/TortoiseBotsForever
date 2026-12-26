@@ -1995,13 +1995,13 @@ TortoiseBots.Run.HunterStepOutRealRange = 0
 
 #
 #    TortoiseBots.Run.HunterStuckMelee
-#        Description: With 1, a hunter stuck in Auto Shot's minimum range with no dead-zone step left swings at a mob
-#                     in melee reach already held by the tank or another party member: he faces it and auto-attacks,
-#                     casts Raptor Strike and Mongoose Bite (and Wing Clip on a mob that hits him) without the reach
-#                     prerequisite and without switching kit, and goes back to shooting as soon as he can. Never
-#                     pulls a mob that is not in the fight, never leaves his stand or tether for it, and never
-#                     touches his pet. Only in a dungeon, never a raid, in a run led by bots; solo hunters, parties
-#                     with a real player and raids stay as they are. Read at config load, so `.reload config` applies it.
+#        Description: With 1, after three attempts to step out of Auto Shot's minimum range, the hunter can melee
+#                     an enemy held by another party member while keeping the ranged kit. If needed, the hunter
+#                     walks directly into melee reach along a path of at most 8 yd. A shut door, idle pack, ledge
+#                     line, stand or fight tether boundary, or harmful ground effect at the landing blocks the
+#                     walk for 3 s before another check. The walk ends when the enemy moves into shooting range
+#                     or turns on the hunter. Another attempt out takes priority 10 s after the first.
+#                     Applies to bot-led dungeon runs only. Read at config load, so `.reload config` applies it.
 #        Default:     0
 #
 

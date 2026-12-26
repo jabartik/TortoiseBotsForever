@@ -65,6 +65,9 @@ BotMgr::Update(diff)            <- WorldScript::OnBeforeMapsUpdate
 
 Rules the manager enforces:
 
+- **An outdoor party bot waits up to 60 seconds after reclaiming or automatically reviving itself** while its player is
+  dead, a ghost or more than 100 yards away. If the player is alive, the bot catches up as soon as the teleport checks pass.
+  Normal portal entry remains available during the wait.
 - **One session per game account**, except owned bots of the same Battle.net account under the stated conditions. No caller can put two characters of an account into the world.
 - **A new character gets a rolled look.** `CreateCharacter` picks one valid choice for every customisation group the race and gender have (from ForeverCore's own DB2 tables), checks the set with the core's appearance check and keeps the default look if the check refuses. Only creation rolls; an existing character keeps the look it loaded.
 - **A bot is always a free bot when it has no master** and the engine is wanted: it grinds, loots and corpse-runs on its own. A masterless bot without the engine stands still.

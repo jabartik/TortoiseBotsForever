@@ -3,6 +3,44 @@
 namespace tbhost::ahbot
 {
 
+enum class SellerState { Off, Stopped, Busy, On };
+
+struct SellerFacts
+{
+    bool enabled;
+    bool coreAhBot;
+    char const* stopped;
+    bool charactersReady;
+    bool writePending;
+    bool checkpointReady;
+    bool settling;
+};
+
+struct SellerStatus
+{
+    SellerState state;
+    char const* reason;
+};
+
+constexpr SellerStatus ClassifySeller(SellerFacts const& facts)
+{
+    if (!facts.enabled)
+        return {SellerState::Off, "disabled by configuration"};
+    if (facts.coreAhBot)
+        return {SellerState::Off, "the core auction house bot is enabled"};
+    if (facts.stopped)
+        return {SellerState::Stopped, facts.stopped};
+    if (!facts.charactersReady)
+        return {SellerState::Stopped, "seller characters are not ready"};
+    if (facts.writePending)
+        return {SellerState::Busy, "waiting for a seller write to finish"};
+    if (!facts.checkpointReady)
+        return {SellerState::Busy, "reading the sell round"};
+    if (facts.settling)
+        return {SellerState::Busy, "settling earlier listings"};
+    return {SellerState::On, nullptr};
+}
+
 enum class SellerRemoval { Keep, Remove, RefundAndRemove };
 
 // A bid refund commits together with the removal, so settling a held listing cannot send a second refund.

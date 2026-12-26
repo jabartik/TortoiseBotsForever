@@ -5,6 +5,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased (1.0)
 
 - Gnomeregan gives three patrolling enemies two separate pulls after their standing packs.
+- The combat idle report rejects recordings without member samples or a frame count and flags low combat coverage. The runner report keeps pinned places ranked after route rows move and warns when a pin cannot be found.
 - An offline combat report lists idle stretches by role and class, with separate results for healthy parties and recorded reasons a member could not act.
 - The Blackrock Depths throne approach trial pulls group 60 back from the next group.
 - The player-led check accepts an optional client gap limit.
@@ -13,17 +14,33 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hunters with callouts enabled warn once below 100 rounds, again below 30, and once when out of ammo.
 - Updated the first player guides with current bot commands, dungeon run limits, and party chat replies.
 
+- Corrected the README feature and build notes, documentation links, and database setup steps.
+- The economy guide explains who trades by default, how offline sales resume, and when bidders get refunds.
+- The offline hard-fight report shows skipped packs, counts copies once, and warns when pulls have no recorded fights.
+- With the optional stuck melee setting, hunters in bot-led dungeons can walk up to 8 yd into melee reach after three failed attempts to reach shooting range.
+- Hunters wait 3 s before retrying a walk blocked by a shut door, an idle pack, a ledge line, the fight boundary, or a harmful ground effect.
+- Hunters stop closing in when their target moves into shooting range or turns on them, and try stepping out again 10 s after the first attempt.
+- An offline route check flags unsafe gathering points at doors that close during boss fights and suggests recorded points farther inside. It covers holds that list the boss and reports missing boss steps.
+- Party bots reclaiming outdoors choose spots clear of enemy patrol routes and wandering areas.
+- After reclaiming outdoors, a party bot more than 100 yards from you waits in place and skips the usual 10-second catch-up wait.
+- A party bot that reclaims while you are dead or a ghost stays where it revived and defends itself for up to 60 seconds.
+- A healer waiting after reviving outdoors can still take a checked route to raise a party member and only reports a stall
+  when it can move.
+- Party bots that use a soulstone or ankh on their own outdoors wait under the same rules as bots that reclaim their bodies.
+- Waiting party bots can still follow you through a nearby dungeon portal when the entry checks pass.
+- In player-led dungeons, hunter bots step back within 27 yards of the living tank or move closer if already farther away.
 - A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
 - An offline trace report counts steep climbs and drops by place, shows recording gaps, and lists steps excluded by run events.
 - Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.
 - Slow travel searches reduce the time available for searches in later server passes.
+- Slow travel searches can delay new searches by at most 10 passes at the current time limit. Runner events count enemies that arrive in stages, even if the runner dies during those arrivals.
 - The offline raid report compares boss attempts and shows deaths, mana, boss targets, and ground effects.
 - The dungeon runner check puts the same-floor pairs near the Blackrock Depths runner wipe first, ranks other pairs by chain length and enemy count, marks other floors, and reports changes against saved findings.
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
 - The Stratholme living-side trial sets 95% health and mana recovery targets before three courtyard pulls.
 - The Stratholme undead route trial fights the trap-side pack farther back with full mana, caps the bait wait at two minutes, and assigns the crossing patrols once.
-- The Lower Blackrock Spire route trial lets the party approach the lone pit Grunt instead of holding at the firing spot.
+- In Lower Blackrock Spire, the party can approach the lone pit Grunt during the pull.
 - The Blackrock Depths route trial adds a rest before the descent and pulls two groups from farther away.
 - The Scholomance live check covers tank targets, loose adds, gates, clouds and healer mana in three matched tries per group.
 - A dungeon trace check compares ranged movement and positioning, reactions to enemy turns, and area spell channels.
@@ -38,7 +55,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Added a dummy and arena check for nine level 60 measurements with distinct finished fights, build revisions for damage comparisons, and minimum windows for observations marked by hand.
 - Added an evening check for spell damage, hunter traps, combat reaction times and scenario results.
 
-- Added a Scholomance trial that asks for full mana before the West B pull.
+- In Scholomance, the party rests for full mana before the West B pull.
 - Dungeon live checks for patrols, doors, rest walks, Stratholme and player tanks require complete, matching recordings from separate tries and proof of each test setting.
 
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
@@ -73,7 +90,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Auction house: seller cancellations refund the bidder with the cancellation or leave the listing to expire.
 - Auction house: seller status shows why selling is paused, including when a database migration is missing.
 - Auction house: the seller checks the database after 60 seconds when a write is unconfirmed and resumes from saved progress.
-- Auction house: empty reports why the seller is still saving earlier listings and asks you to try again.
+- Auction house status shows when the seller is off, stopped, or busy. If empty cannot remove listings, it gives the reason and asks you to retry only when busy.
 - Auction house: resumed sell rounds count restored listings toward each item's limit.
 - Auction house: tests cover when seller listings are restored or removed, when bids are refunded and when totals change.
 - Bots walk to the boarding point and can stay aboard boats and zeppelins until the dock their route calls for.

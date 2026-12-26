@@ -2324,7 +2324,7 @@ namespace ai
                     ai->PartyRaiseClearUnreachable(target);
                     return false;
                 }
-                if (ai->PartyRaiseWalkPaused(target))
+                if (ai->PartyRaiseWalkPaused(target) || !ai->CanMove())
                 {
                     raiseStall_.Reset();
                     return false;

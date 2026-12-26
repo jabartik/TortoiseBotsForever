@@ -34,10 +34,14 @@ def read(rel):
 class TestReviveSafety(unittest.TestCase):
     def test_aggro_count_uses_aggro_radius(self):
         src = read("ai/playerbot/WorldPosition.cpp")
-        body = src[src.index("uint32 WorldPosition::getUnitsAggro"):]
-        body = body[:body.index("return count;")]
-        self.assertIn("creature->HasReactState(REACT_AGGRESSIVE) && creature->IsHostileTo(bot)", body)
-        self.assertIn("creature->GetAttackDistance(bot)", body)
+        range_start = src.index("float WorldPosition::ReviveAggroRange")
+        count_start = src.index("uint32 WorldPosition::getUnitsAggro")
+        count = src[count_start:]
+        self.assertIn("ReviveAggroRange(unit, bot)", count[:count.index("return count;")])
+        range_check = src[range_start:count_start]
+        self.assertIn("creature->HasReactState(REACT_AGGRESSIVE) && creature->IsHostileTo(bot)", range_check)
+        self.assertIn("creature->GetAttackDistance(bot)", range_check)
+        self.assertIn("kReviveAggroMarginYd", range_check)
 
     def test_sick_free_bot_starts_no_fight(self):
         src = read("ai/playerbot/strategy/actions/ChooseTargetActions.cpp")

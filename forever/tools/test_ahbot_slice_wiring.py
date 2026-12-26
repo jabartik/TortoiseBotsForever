@@ -40,19 +40,27 @@ class AhBotSliceWiring(unittest.TestCase):
         self.assertIn("state.pendingSell.empty() && !state.sellWritePending", sell)
         self.assertIn("!state.purchase.InFlight()", update)
 
-    def test_empty_reports_busy_without_removing_or_queuing_listings(self):
+    def test_status_and_empty_share_the_seller_policy(self):
+        status = function_body(self.service, "std::string Status()")
         empty = function_body(self.service, "EmptyResult Empty()")
-        self.assertTrue(empty, "Empty must return a count or a busy reason")
+        for caller in (status, empty):
+            self.assertIn("ClassifySeller(ReadSellerFacts(state))", caller)
+        self.assertIn("seller-busy=", status)
+
+    def test_empty_reports_the_reason_only_when_writes_are_not_ready(self):
+        empty = function_body(self.service, "EmptyResult Empty()")
         self.assertNotIn("sliceCommit.wait()", empty)
-        self.assertLess(empty.index("return {0, SellerStopReason(state)};"), empty.index("BeginTransaction()"))
+        self.assertRegex(empty, r"State& state = Get\(\);\s+if \(!SellerWritesReady\(")
+        refusal = empty[:empty.index("BeginTransaction()")]
+        self.assertIn("SellerState::Busy", refusal)
+        self.assertIn("AH bot is still saving earlier listings (", refusal)
+        self.assertIn("nothing was removed, try again in a minute.", refusal)
+        self.assertIn("AH bot did not remove anything: ", refusal)
         self.assertRegex(empty, r"if \(removed > 0\)\s+TC_LOG_INFO\(")
         for source, signature in ((self.service, "bool HandleCommand("),
                                   ((HOST / "player/TbPlayerCmd.cpp").read_text(), "bool HandleAhBot(")):
             command = function_body(source, signature)
-            self.assertIn("result.BusyMessage()", command)
-            self.assertLess(command.index("result.busyReason"), command.index("removed "))
-        self.assertIn("nothing was removed, try again in a minute.", self.service)
-        self.assertIn("SellerStopReason(state)", function_body(self.service, "std::string Status()"))
+            self.assertLess(command.index("result.refusal"), command.index("removed "))
 
     def test_resumed_scan_starts_once_after_all_held_listings_are_restored(self):
         self.assertNotIn("BeginSellScan(", function_body(self.service, "void LoadSellRound("))

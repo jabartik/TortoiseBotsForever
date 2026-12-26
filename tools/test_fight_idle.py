@@ -154,6 +154,50 @@ class FightIdle(unittest.TestCase):
         exact_gap = [*range(0, 10000, 500), *range(10500, 20001, 500)]
         self.assertEqual(self.report(trace(lambda t: [bot(ROGUE)], times=exact_gap))["stretches"][0]["seconds"], 20)
 
+    def test_frames_without_members_are_rejected(self):
+        code, output, error = self.run_case(trace(lambda t: []))
+        self.assertEqual((code, output), (2, ""))
+        self.assertIn("no member samples", error)
+
+    def test_end_requires_frame_count(self):
+        records = trace(lambda t: [bot(HUNTER)])
+        for fields in ({}, {"counters": {}}):
+            with self.subTest(fields=fields):
+                code, output, error = self.run_case(records[:-2] + [rec("end", t=20000, **fields)])
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn("counters.frames", error)
+
+    def test_combat_coverage_at_30_and_90_percent(self):
+        for judged, code in ((6, 3), (18, 0)):
+            with self.subTest(judged=judged):
+                times = [*range(0, judged * 1000 + 1, 500), 20000]
+                records = trace(lambda t: [bot(HUNTER), bot(ROGUE), bot(TANK), bot(HEAL, cb=False)], times=times)
+                result, output, error = self.run_case(records)
+                self.assertEqual((result, error), (code, ""))
+                report = json.loads(output)
+                self.assertEqual(report["coverage"], {
+                    "combat_seconds": 20, "judged_seconds": judged, "judged_pct": judged * 5,
+                    "judged_seconds_by_role": {"dps": judged, "heal": 0, "tank": judged},
+                    "combat_gap_count": 1, "combat_gap_seconds": 20 - judged,
+                })
+                result, output, error = self.run_case(records, json_output=False)
+                self.assertEqual((result, error), (code, ""))
+                last = output.splitlines()[-1]
+                self.assertEqual(last.startswith("NOT JUDGED ENOUGH"), code == 3)
+                self.assertIn(f"{judged:.3f}/20.000 s ({judged * 5:.1f}%)", last)
+                self.assertIn(f"dps {judged:.3f} s, heal 0.000 s, tank {judged:.3f} s", last)
+                self.assertIn(f"combat gaps 1 ({20 - judged:.3f} s)", last)
+
+    def test_slow_combat_frames_and_gap_outside_combat(self):
+        records = trace(lambda t: [bot(TANK, cb=20000 <= t <= 24500)],
+                        times=[0, 10000, 20000, 21500, 23000, 24500])
+        code, output, error = self.run_case(records)
+        self.assertEqual((code, error), (3, ""))
+        report = json.loads(output)
+        self.assertEqual(report["stretches"], [])
+        self.assertEqual(report["coverage"]["combat_gap_count"], 3)
+        self.assertEqual(report["coverage"]["combat_gap_seconds"], 4.5)
+
     def test_merged_failures_are_counted_inside_each_stretch(self):
         records = trace(lambda t: [bot(ROGUE, al=t != 20000)], times=range(0, 40001, 500),
                         actions=[action(ROGUE, "attack", "FAILED", 19000, 5, 21000)])

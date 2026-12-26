@@ -250,6 +250,7 @@ public:
     bool manaShort = false;
     bool inPlayerLedDungeon = true;
     bool walkPaused = false;
+    bool canMove = true;
     TortoiseBots::partyraise::Ways partyWays_;
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
@@ -283,6 +284,7 @@ public:
     TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target) { return { target->guid.id, deaths }; }
     bool PartyRaiseManaShort(Unit*) const { return manaShort; }
     bool PartyRaiseCanRaise() const { return true; }
+    bool CanMove() const { return canMove; }
     bool PartyRaiseOwnsWalk();
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target);
@@ -444,7 +446,7 @@ struct Stage
         NewTick(ai.partyWays_, 0);
         int const before = g_world.searches;
         g_walk = Walk();
-        if (action->isUseful() && bot.GetDistance(action->target) > 30.0f - 0.5f)
+        if (action->isUseful() && ai.CanMove() && bot.GetDistance(action->target) > 30.0f - 0.5f)
             action->MoveIntoRange(action->target, 30.0f);
         worstTick = std::max(worstTick, g_world.searches - before);
         if (!g_walk.checked)
@@ -854,6 +856,19 @@ static void AStalledHealerSpeaksOnceAndKeepsTrying()
         "I am not getting closer to Mnopqrstuvwx. You can wait, or release and come back in." });
 }
 
+static void AHealerPreventedFromMovingDoesNotReportAStall()
+{
+    Stage s(100.0f);
+    s.Tick();
+    CHECK(g_walk.checked);
+    s.ai.canMove = false;
+    s.StandsStill(80);
+    CHECK(s.ai.said.empty());
+    s.ai.canMove = true;
+    CHECK(s.WalksWithin(4));
+    CHECK(s.ai.said.empty());
+}
+
 static void TheWayIsCheckedBeforeMana()
 {
     {
@@ -979,6 +994,7 @@ int main()
     TheReasonIsSaidInWords();
     BuffWalkCannotPullTheHealerBack();
     AStalledHealerSpeaksOnceAndKeepsTrying();
+    AHealerPreventedFromMovingDoesNotReportAStall();
     TheWayIsCheckedBeforeMana();
     ADeadPlayerIsRaisedBeforeANearerBot();
     for (uint32 const tickMs : { 100u, 300u, 500u })
