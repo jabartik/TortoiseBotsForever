@@ -50,7 +50,7 @@ An eligible pool bot in your guild can become a **guild bot** you or your guildâ
 - `.bot stats` shows the fleet in one line; `.bot stats <Name>` shows one bot's level, class, health, mana, money, zone and whether it follows, stays or is free.
 - `.bot summon <Name>` brings a bot to safe ground in your sight. Combat normally blocks the summon, although a bot fighting alone outdoors may qualify after a wait. Summon and revive track separate waits using the same setting (`AiPlayerbot.OwnedBotSummonCooldown`, 300 seconds by default). The reply tells you why a summon failed. See [Summon](commands/roster-and-hiring.md#summon) for the combat, travel and instance rules.
 - Invite a bot to your party from the game client. A bot that accepts follows you. With `AiPlayerbot.OwnedBotSummonWhenGroup = 1` it is summoned to you on the accept when it stands farther than sight range on your map. A warlock's Ritual of Summoning, or a meeting stone or innkeeper used with a bot of yours selected, also brings the bot to you (or you to a bot standing at a stone); see [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game).
-- A dead bot is raised where its body or ghost is with `.bot revive <Name>` (or `.bot revive all`); add `here` to ask the bot to come to you as well. The reply tells you if it was raised but could not come. You must be alive, and both of you must be out of combat. The same wait applies.
+- A dead bot is raised where its body or ghost is with `.bot revive <Name>` (or `.bot revive all`); add `here` to ask the bot to come to you as well. With `here`, an active summon wait blocks the raise too. You must be alive, and both of you must be out of combat.
 - To travel the other way, `.bot goto <Name>` takes you to one of your own bots when the server enables `AiPlayerbot.PlayerGotoOwnBot` (off by default), with its own wait and fee and the same instance rules. Both default to zero (`AiPlayerbot.PlayerGotoOwnBotCooldown` and `AiPlayerbot.PlayerGotoOwnBotCostCopper`). See [Go to](commands/roster-and-hiring.md#go-to).
 
 `.bot help` shows command syntax and what each command does, including commands that need a server switch. For example: `add`, `logout`, `who`, `stats`, `summon`, `revive`, `goto`, `follow`, `stay`, `attack`, `flee`, `maintenance`, `autogear`, `totem`, `behavior`, `blessing`, `choice`, `service`, `lfg`, `version`, `features`, `hire`, `dungeon` and `run`. The full list is in [Player commands](commands/README.md).
@@ -64,7 +64,7 @@ Use the addonâ€™s party action buttons or type `.bot action` followed by an orde
 | Attack your target | `attack` | Attacks the unit you have selected. |
 | Pull a pack | `pull` (optionally seconds, `ranged` or `body`) | The tank pulls and brings the pack to the group. |
 | Pull around a corner | `pullback` | The tank pulls from range and runs back to your spot. |
-| Stop a pull | `end pull` | Gives up the pull and returns. |
+| Stop a pull | `end pull` | Cancels the pull. |
 | Stop moving | `stay` | Holds position. |
 | Follow again | `follow` | Follows you in formation. |
 | Come here | `come`, `hold`, `comestay` | Walks to your spot. |

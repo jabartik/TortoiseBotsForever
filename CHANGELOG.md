@@ -934,6 +934,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The tank check needs a complete combat recording and counts unresolved openers separately.
 - A nearby healer gets an idle break when everyone is alive and at least 90% healthy. An unknown health unit can leave the idle check incomplete.
 - Updated the first player guides with current bot commands, dungeon run limits, and party chat replies.
+- Corrected the player guides for reviving, hiring, pulling, raid settings and command replies.
 - Corrected the README feature and build notes, documentation links, and database setup steps.
 - The economy guide explains who trades by default, how offline sales resume, and when bidders get refunds.
 - The offline hard-fight report shows skipped packs, counts copies once, and warns when pulls have no recorded fights.

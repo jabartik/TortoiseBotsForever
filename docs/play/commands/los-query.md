@@ -79,9 +79,8 @@ The line of sight is the server's own test for an attack target: the ray leaves 
 apply the attack rules about distance, friendliness or immunities — it answers geometry, and the distance is printed so you
 can judge reach yourself.
 
-At most five queries a second per caller are answered; the sixth answers `reason=rate`. A caller is a character, and the
-console and SOAP have no character, so every tool call is one caller: console and SOAP queries together get five a second.
-That bucket is per caller, so it never affects anyone else.
+Each caller starts with room for five queries at once and gets one query back every 200 milliseconds, up to five.
+A valid query that exceeds this allowance answers `reason=rate`. Each character has its own allowance. The server console and SOAP share one.
 
 The full command table, with every key and refusal, is `forever/docs/TB-COMMANDS.md` (section 24).
 

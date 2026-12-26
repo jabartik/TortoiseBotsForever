@@ -14,7 +14,7 @@ relates_to:
 
 Many raid bosses lean on one spell school (Ragnaros and most of Molten Core on fire, the Shadow bosses on shadow, Sapphiron on frost). A tank or a damage dealer in the wrong resistance set takes far more damage than it needs to, so the module can put the resistance pieces a bot already carries into the slots they fit, then put the bot's own pieces back afterwards.
 
-The swap is **in place**: `Player::SwapItem`, the piece that leaves a slot lands in the bag row the incoming piece came from. Nothing is bought, created, sold or destroyed, and the bot's kit is the same kit afterwards.
+Resistance gear swapping is off by default. When enabled, the piece that leaves an equipment slot goes into the bag slot the replacement came from. Nothing is bought, created, sold or destroyed, and the bot's kit is the same kit afterwards.
 
 ## When a bot puts the set on
 

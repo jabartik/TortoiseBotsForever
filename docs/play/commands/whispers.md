@@ -210,7 +210,7 @@ Use `spells tailoring` to list tailoring spells. For crafted items, `spells 5-` 
 | `max dps` | none | Group member | Spends everything on damage for a while. |
 | `save mana` | `[on\|off]` | Group member | Trades damage for mana. |
 | `pull` | none | Group member | Pulls your target. |
-| `end pull` | none | Owner or GM | Aborts a pull; the tank returns to follow. |
+| `end pull` | none | Owner or GM | Cancels the pull. |
 | `attack rti` | `<mark>` | Group member | Attacks the enemy with that raid mark. |
 | `rti` | `<mark>` | Group member | Sets the raid mark the bot works on. |
 | `formation` | `[style]` | Group member | Sets or shows the follow formation. |
