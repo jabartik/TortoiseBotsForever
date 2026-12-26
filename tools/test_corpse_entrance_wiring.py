@@ -110,7 +110,7 @@ class CorpseEntranceWiringTest(unittest.TestCase):
             "entranceTrigger, entranceTeleport)", find)
         self.assertIn("float const triggerRadius = std::max(5.0f, entranceTrigger->Radius);", find)
         self.assertIn("moveToPos = portalPos;", find)
-        self.assertIn("reached instance entrance portal", find)
+        self.assertIn("using instance entrance portal", find)
 
     def test_the_five_minute_timeout_revives_before_the_teleport(self):
         find = func(ACTION, "bool FindCorpseAction::Execute(")

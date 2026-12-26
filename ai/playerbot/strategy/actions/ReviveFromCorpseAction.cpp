@@ -1317,13 +1317,13 @@ bool FindCorpseAction::Execute(Event& event)
         AreaTriggerTeleport const* entranceTeleport = nullptr;
         if (FindInstanceEntranceTrigger(corpsePos.GetMapId(), botPos.GetMapId(), botPos, corpsePos, false, entranceTrigger, entranceTeleport))
         {
-            // Near the door: step into the instance. Otherwise walk to it on this map.
+            // A stalled return uses the same door so the bot still revives inside the dungeon.
             float const triggerRadius = std::max(5.0f, entranceTrigger->Radius);
             WorldPosition const portalPos(entranceTrigger->ContinentID, entranceTrigger->Pos.X, entranceTrigger->Pos.Y, entranceTrigger->Pos.Z);
             float const distToPortal = botPos.fDist(portalPos);
-            if (distToPortal <= triggerRadius + 2.0f)
+            if (distToPortal <= triggerRadius + 2.0f || (returnCopy && deadTime >= 5 * MINUTE))
             {
-                sLog.outBasic("[BOT CORPSE] %s: reached instance entrance portal %u (dist=%.1f <= %.1f), entering instance %u",
+                sLog.outBasic("[BOT CORPSE] %s: using instance entrance portal %u (dist=%.1f, range=%.1f), entering map %u",
                     (bot->GetName().c_str()), entranceTrigger->ID, distToPortal, triggerRadius + 2.0f, corpsePos.GetMapId());
                 bot->GetMotionMaster()->Clear();
                 TeleportToOptions const options = returnCopy ? TELE_REVIVE_AT_TELEPORT : TELE_TO_NONE;

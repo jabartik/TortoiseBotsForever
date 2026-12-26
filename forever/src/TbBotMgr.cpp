@@ -3768,8 +3768,10 @@ void BotMgr::Think(Bot& bot, Player* me)
     bool const sameMap = me->GetMap() == master->GetMap();
     bool const sameMapId = me->GetMapId() == master->GetMapId();
     bool const far = sameMap && !me->IsWithinDist(master, 100.0f);
-    if (bot.dungeonWait.copy && (master->GetMap()->Instanceable() || !PlayerLeadsDungeonParty(me, master)))
+    if (bot.dungeonWait.copy && master->GetMap()->Instanceable())
         bot.EndDungeonReleaseWait();
+    else if (bot.dungeonWait.Holding() && !PlayerLeadsDungeonParty(me, master))
+        bot.dungeonWait.Override();
     if (bot.dungeonWait.Holding())
         bot.dungeonWait.Update(master->IsAlive(), master->HasPlayerFlag(PLAYER_FLAGS_GHOST), GameTime::GetGameTimeMS());
     bool const dungeonExitHeld = bot.dungeonWait.Holding() &&

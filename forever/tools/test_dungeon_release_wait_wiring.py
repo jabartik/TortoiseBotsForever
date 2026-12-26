@@ -47,6 +47,24 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertIn("EndDungeonReleaseWaits(player)", MAP_CHANGE)
         self.assertLess(MAP_CHANGE.index("EndDungeonReleaseWaits"), MAP_CHANGE.index("AllowInstanceExit"))
 
+    def assert_party_change_allows_catch_up(self, eligibility_check):
+        party = body(MGR, "bool PlayerLeadsDungeonParty(", "bool PartyInFivePlayerInstance(")
+        self.assertIn(eligibility_check, party)
+        self.assertRegex(
+            THINK,
+            r"if \(bot\.dungeonWait\.copy && master->GetMap\(\)->Instanceable\(\)\)\s+"
+            r"bot\.EndDungeonReleaseWait\(\);\s+"
+            r"else if \(bot\.dungeonWait\.Holding\(\) && !PlayerLeadsDungeonParty\(me, master\)\)\s+"
+            r"bot\.dungeonWait\.Override\(\);",
+        )
+        self.assertIn("bot.instanceExit && bot.instanceExitMaster == master->GetGUID()", THINK)
+
+    def test_leader_change_outside_ends_the_wait_and_keeps_exit_permission(self):
+        self.assert_party_change_allows_catch_up("group->IsLeader(master->GetGUID())")
+
+    def test_raid_conversion_outside_ends_the_wait_and_keeps_exit_permission(self):
+        self.assert_party_change_allows_catch_up("!group->isRaidGroup()")
+
     def test_follow_and_summon_override_the_wait(self):
         order = body(MGR, "void BotMgr::NoteMovementOrder(", "void BotMgr::GiveMovementBack(")
         self.assertIn('if (verb == "follow" || verb == "summon")', order)
@@ -70,6 +88,14 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertIn("SetPartyReturnWaitFor(", corpse)
         useful = body(source, "bool FindCorpseAction::isUseful(", "bool SpiritHealerAction::")
         self.assertIn("DungeonCorpseForReturn(bot, ai->GetGroupMaster())", useful)
+
+    def test_a_stalled_returning_ghost_can_enter_after_five_minutes(self):
+        source = read("ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp")
+        corpse = body(source, "bool FindCorpseAction::Execute(", "bool FindCorpseAction::isUseful(")
+        door = body(corpse, "if (botPos.GetMapId() != corpsePos.GetMapId())", "moveToPos = portalPos;")
+        self.assertIn("if (distToPortal <= triggerRadius + 2.0f || (returnCopy && deadTime >= 5 * MINUTE))", door)
+        self.assertIn("returnCopy ? TELE_REVIVE_AT_TELEPORT : TELE_TO_NONE", door)
+        self.assertIn("SetPartyReturnWaitFor(dungeonMapId, returnCopy)", door)
 
     def test_a_bot_still_fighting_keeps_its_engine_during_release(self):
         self.assertIn("kept = kept || dungeonExitHeld", THINK)
