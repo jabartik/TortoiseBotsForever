@@ -2002,7 +2002,10 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     SpellCastResult coordPrep = spell->prepare(targets);
     botdiag::BotActionLog::LogCastResult(this, spellId, coordPrep, "PREPARE-coord");
     if (coordPrep != SPELL_CAST_OK)
+    {
+        NoteCastCheckFail(coordPrep);
         return false;
+    }
     NoteSpellGlobalCooldown(pSpellInfo);
     if (sPlayerbotAIConfig.castEvents)
         NoteCastEvent(pSpellInfo, nullptr);

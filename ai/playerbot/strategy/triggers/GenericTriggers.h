@@ -410,14 +410,19 @@ namespace ai
     class AoeTrigger : public AttackerCountTrigger, public Qualified
     {
     public:
-        AoeTrigger(PlayerbotAI* ai, int amount = 3, float range = 40.0f) : AttackerCountTrigger(ai, amount), range(range) {}
+        AoeTrigger(PlayerbotAI* ai, int amount = 3, float range = 40.0f, bool tankPackOnly = false)
+            : AttackerCountTrigger(ai, amount), range(range), tankPackOnly(tankPackOnly) {}
         std::string getName() override { return "aoe"; }
         bool IsActive() override;
         // A check that falls into an own cast, channel or global cooldown waits for the first tick the bot can cast.
         bool HoldCheck() override;
 
+    protected:
+        virtual bool AreaOpenerReady() const { return true; }
+
     private:
         float range;
+        bool tankPackOnly;
     };
 
     class MeleeLightAoeTrigger : public AoeTrigger

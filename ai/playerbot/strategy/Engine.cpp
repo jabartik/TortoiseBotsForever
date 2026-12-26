@@ -18,6 +18,7 @@
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
+#include "playerbot/strategy/values/AoeValues.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "../../../runtime/ObservabilityEmitter.h"
 #include "../../../runtime/WhyTrace.h"
@@ -545,12 +546,16 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
 // E2E green: pmo stub
                 }
                 else
+                {
                     NoteSlowRunnerVeto(ai, action, "stunned", event);
+                    NoteAreaRefusal(ai, action->getName(), "control");
+                }
                 action->SetPlayerOrder(false);
                 // The bot's own area channel runs on: its harmful spells wait (Action::HoldsForOwnAreaChannel).
                 if (isUseful && action->HoldsForOwnAreaChannel(event.IsPlayerOrder()))
                 {
                     NoteSlowRunnerVeto(ai, action, "own area channel", event);
+                    NoteAreaRefusal(ai, action->getName(), "casting");
                     isUseful = false;
                 }
 
@@ -583,6 +588,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                                 LogAction("A:%s - MULT %s x%.3f (%.3f->%.3f)", action->getName().c_str(), multiplier->getName().c_str(), factor, beforeMult, relevance);
                             if (!relevance)
                             {
+                                NoteAreaRefusal(ai, action->getName(),
+                                    multiplier->getName() == "threat" ? "threat" : "veto");
                                 LogAction("Multiplier %s made action %s useless", multiplier->getName().c_str(), action->getName().c_str());
                                 if (action->getName() == "slow runner")
                                 {
@@ -602,6 +609,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     // expiry without queue churn.
                     if (IsFailureBackedOff(action, event))
                     {
+                        NoteAreaRefusal(ai, action->getName(), "backoff");
                         if (relevance)
                             NoteSlowRunnerVeto(ai, action, "failure backoff", event);
                         LogAction("A:%s - BACKOFF src=%s base=%.3f eff=%.3f", action->getName().c_str(), event.getSource().c_str(), oldRelevance, relevance);

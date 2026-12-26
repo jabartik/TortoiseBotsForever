@@ -321,6 +321,7 @@ namespace ai
 
             creators["aoe count"] = [](PlayerbotAI* ai) { return new AoeCountValue(ai); };
             creators["aoe position"] = [](PlayerbotAI* ai) { return new AoePositionValue(ai); };
+            creators["tank area pack"] = [](PlayerbotAI* ai) { return new TankAreaPackValue(ai); };
             creators["outfit list"] = [](PlayerbotAI* ai) { return new OutfitListValue(ai); };
 
             creators["random bot update"] = [](PlayerbotAI* ai) { return new RandomBotUpdateValue(ai); };
