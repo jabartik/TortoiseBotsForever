@@ -917,9 +917,12 @@ It uses the scout's 8 yd height threshold and its fixed 20 yd aggro estimate plu
 In game, the run uses each creature's actual aggro reach.
 The summary says `ready to switch on` when no rest row is `far`, `pack-at-point` or `pack-on-way`.
 Use `--summons-query` to print read-only SQL for shipped maps, then export its results as a TSV with headers and pass it with `--summons FILE`.
-With that file, the report also checks holds immediately before a rest or boss and shows the closest wave within 40 yd flat and 10 yd vertically.
-The wave columns give its distance, creature entry, group, summoner and the planned encounter row if known, with active waves shown first.
+The export tags summoners as `creature:ID` or `map:ID`.
+Enemies placed directly by scripts are absent from the file.
+With that file, the report checks every rest and hold and looks for waves within 40 yd flat and 10 yd vertically.
+The wave columns give its distance, creature entry, group, summoner and the planned encounter row if known, with upcoming waves shown first.
 Before the summoner's encounter, a wave under 25 yd blocks enabling `TortoiseBots.Run.RestWalksToPoint` at a rest or hold. The `wave near` verdict warns at 25 to 40 yd.
+After the summoner's encounter, `wave after` warns until a later pull, hold or boss names the wave's creature entry.
 For each wave warning, the report suggests the closest earlier move, rest or stand that clears the wave by over 40 yd and passes the standing-spawn check, or shows `none`.
 Without `--summons`, the report keeps its usual rest-only output. The planner does all checks offline.
 
