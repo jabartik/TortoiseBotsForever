@@ -4,21 +4,12 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
-- In a dungeon a player leads, a hunter that just stood up from Feign Death no longer runs to the leader when it can already shoot from where it stands.
-- Dungeon policy builds report lock waits immediately and every minute, and fail after 45 minutes by default.
-- Removed the sample settings and two old integration reports from the repository root.
-- Git ignores local bot settings and report files in the repository root.
-- The repository test checks for settings and reports in the root.
-- The dungeon time limit test writes its settings in a temporary directory.
-
-- Bot-led dungeon runs can leave distant fights to the whole party until an enemy reaches the pull stand. Off by default.
-- Trial switch `TortoiseBots.Player.HunterDeadZone` (off by default): hunter bots in a dungeon you lead can get out of Auto Shot's minimum range or use melee.
-
 ## Unreleased (1.0)
 
 - A good server start no longer logs errors that Group Finder, its fill and bot LFG wait for the engine configuration; those lines now come only when it is still not loaded at the end of the start.
 
 - Corrected the server and world guides to match the shipped settings, commands and bot behaviour.
+- `.tb gearup` gives your own bots bags for their empty bag slots and no longer picks retired items; the first hour guide is corrected.
 
 - Arena and spell check distinguish unknown names, offline characters, and players, and show how to start a bot's engine when it is off.
 
@@ -39,6 +30,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Added player-led routes for 17 dungeons, with boss order, doors, events and places to stop for mana.
 - In dungeons you lead, a hunter no longer walks far or past a sleeping group to trap a target you did not mark.
 - Added routes for players leading four bots through fourteen dungeons and wings.
+- Added routes for players leading four bots through 31 dungeons and wings, with boss order, doors, events and places to stop for mana.
 - In five-player dungeons outside bot-led runs, bots protect mind-controlled allies when a player is in the same instance or the player leader is returning after release.
 - Removed the cast-time dodge for the instant Smite Stomp in the Deadmines.
 - Removed the cast-time dodge for the instant Fire Nova in Uldaman.
@@ -484,6 +476,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with your bots
 
+- In a dungeon a player leads, a hunter that just stood up from Feign Death no longer runs to the leader when it can already shoot from where it stands.
+- Bot-led dungeon runs can leave distant fights to the whole party until an enemy reaches the pull stand. Off by default.
+- Trial switch `TortoiseBots.Player.HunterDeadZone` (off by default): hunter bots in a dungeon you lead can get out of Auto Shot's minimum range or use melee.
 - The addon can use chat to retry roster, inventory, item, profession, loot history, boss plan and guild order requests after losing its channel.
 - Without the addon, roster still lists bots in chat, and the other fallback commands explain that they need the addon.
 - In five-player dungeons you lead outside a run, ranged bots and healers can flee clear of sleeping groups with `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default).
@@ -939,6 +934,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
+- Dungeon policy builds report lock waits immediately and every minute, and fail after 45 minutes by default.
+- Removed the sample settings and two old integration reports from the repository root.
+- Git ignores local bot settings and report files in the repository root.
+- The repository test checks for settings and reports in the root.
+- The dungeon time limit test writes its settings in a temporary directory.
 - The decision recorder test uses warmed-up CPU timings and fails when the tick budget is exceeded in strict or relaxed mode.
 - Tagged releases use the written notes when available and link to files at the release tag, followed by merged changes.
 - Releasing a version keeps its written changelog entries and moves the next version's entries under Unreleased.

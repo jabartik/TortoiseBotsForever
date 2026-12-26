@@ -25,6 +25,10 @@ relates_to:
 
 ## Progress
 
+- A pause while gathering before a direct step names up to three members, their distances from the lead bot, and what is holding them up. It counts any other members still holding up the step.
+- If no member can be named, the pause asks the reader to report it and gives the step number.
+- `.bot run status` shows the same reason without spawn IDs or coordinates.
+
 | Kind | What happened | `why` | `step` | `unit` | How to read it |
 | --- | --- | --- | --- | --- | --- |
 | `start` | A run started. | Plan name and, for a player-led run or guide, its mode and commander. | Starting row | Plan entry | Normal |

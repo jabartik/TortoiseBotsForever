@@ -12140,9 +12140,8 @@ inline void GatherCeiling(Run& r, const Facts& f, std::string& order, const std:
     }
     if (!farthest && f.maxMemberYd <= kGatherYd)
     {
-        // Nobody is out of the gather: the party stands with the lead bot, and the gather was entered for another
-        // cause (a lead bot off the way back to its anchor). The party's own spread is no reason to pause; wait for
-        // that cause inside the same budget a straggler that keeps coming gets.
+        // A gather may still wait on the lead bot's way back to its anchor or a direct step's join check.
+        // Give it the same budget as a straggler that keeps coming.
         if (kGatherCapMs + r.gatherComingMs < kGatherComingMaxMs)
         {
             r.gatherComingMs += kGatherCapMs;
@@ -12152,8 +12151,8 @@ inline void GatherCeiling(Run& r, const Facts& f, std::string& order, const std:
                     " " + Num(r.anchorZ) + ")" : std::string()) + ": waiting for the lead bot";
             return;
         }
-        Pause(r, "every bot stands within " + Num(f.maxMemberYd) + " yd of the lead bot, but the lead bot did not "
-            "get back to the way back" +
+        Pause(r, direct ? pauseText : "every bot stands within " + Num(f.maxMemberYd) +
+            " yd of the lead bot, but the lead bot did not get back to the way back" +
             (r.anchorKnown ? " at " + Num(r.anchorX) + " " + Num(r.anchorY) + " " + Num(r.anchorZ) : std::string()) +
             " in " + std::to_string(kGatherComingMaxMs / 1000) +
             " s: bring it back, then .bot run resume");
@@ -21691,11 +21690,30 @@ inline void GatherBeforeDirectStep(Run& r, const Facts& f, const std::string& pr
     if (r.phaseMs >= kGatherCapMs)
     {
         std::string failure;
-        if (f.maxMemberYd > kGatherYd)
-            failure = "distance to the lead bot exceeds " + Num(kGatherYd) + " yd (" + FarBotText(f) + ")";
-        if (blocked)
-            failure += (failure.empty() ? "" : ", ") + blocked->name +
-                " could not join the lead bot for the direct step (" + Num(blocked->yd) + " yd away)";
+        std::size_t count = 0;
+        for (const MemberFact& m : f.members)
+        {
+            bool const needsJoin = f.directJoinRead && !m.withLead;
+            if (m.name.empty() || m.name == f.carrier || (m.yd <= kGatherYd && !m.doorWait && !needsJoin) ||
+                DirectPlainGatherAcross(r, f, m))
+                continue;
+            if (++count > 3)
+                continue;
+            std::string const why = m.doorWait ? "waits at shut door " + std::to_string(m.doorWaitDoor)
+                : m.frozen || m.held ? "is held"
+                : m.inCombat || m.attackers ? "is in a fight"
+                : m.airborne ? "is in the air"
+                : m.offPlanMap ? "is outside the instance"
+                : m.otherCopy ? "is in another copy of the instance"
+                : std::fabs(m.dz) > kStragglerDzYd ? "is on another floor"
+                : m.yd > kGatherYd ? "is too far from the lead bot" : "cannot find a way";
+            std::string const distance = m.offPlanMap || m.otherCopy ? "distance unavailable" : Num(m.yd) + " yd away";
+            failure += (failure.empty() ? "" : ", ") + m.name + " " + why + " (" + distance + ")";
+        }
+        if (count > 3)
+            failure += " and " + std::to_string(count - 3) + " more";
+        if (failure.empty())
+            failure = "nobody was named, please report this (step " + std::to_string(DirectTroublePoint(r) + 1) + ")";
         std::string const pause = prefix + "the party did not gather before a direct step: " + failure;
         if (!f.raid.on && f.maxMemberYd <= kGatherYd && blocked && blocked->yd <= RemoteCommander::kDirectNearLead)
             Pause(r, pause);
@@ -62385,12 +62403,17 @@ inline Run::ShutOutHold& ShutOutHoldOf(Run& r, const MemberFact& m)
     return r.shutOutHolds.back();
 }
 
-// The first member shut out of a gate that a Door row of this leg names (passed or not) whose hold has time left.
+// The first member shut out of a gate that a Door row of this leg names (passed or not) whose hold has time left. Not at a
+// gate the run walked through (doorsWalkedThrough): GateOpenTick never opens it, so he is a straggler like any other. None
+// with the gate wait off (gateWaitOn: also a raid and a player-led run).
 inline const MemberFact* GateShutOutMember(const Run& r, const Facts& f)
 {
+    if (!f.gateWaitOn)
+        return nullptr;
     for (const MemberFact& m : f.members)
     {
-        if (!m.shutOut || std::any_of(r.shutOutHolds.begin(), r.shutOutHolds.end(), [&m](const Run::ShutOutHold& hold)
+        if (!m.shutOut || r.doorsWalkedThrough.count(m.shutOutDoor) ||
+            std::any_of(r.shutOutHolds.begin(), r.shutOutHolds.end(), [&m](const Run::ShutOutHold& hold)
                 { return hold.door == m.shutOutDoor && hold.member == m.name && hold.heldMs >= kGateShutOutMs; }))
             continue;
         std::vector<std::uint32_t> const doors = LegWatchedDoors(r);

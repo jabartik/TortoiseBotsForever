@@ -82,7 +82,7 @@ bool Eligible(Player* bot)
 }
 
 // `bind`: a hire's bag is bound to the bot the moment it exists (the core then refuses trade, mail and auction), and
-// marked changed so the binding is saved (#1314). Pool bots pass false.
+// marked changed so the binding is saved (#1314). The same for the bags `.tb gearup` gives. Pool bots pass false.
 bool EquipBag(Player* bot, std::uint8_t slot, std::uint32_t itemId, bool bind = false)
 {
     std::uint16_t dest = 0;
@@ -873,6 +873,42 @@ std::uint32_t Sync(Player* bot, char const* why)
     return changed;
 }
 
+// An owner's alt is not Eligible for the upkeep, so nobody gives it bags by itself. `.tb gearup` asks here: the pieces it
+// replaces need room, and a dungeon run needs free slots. Only empty slots; bound, so it makes no goods to sell.
+std::uint32_t FillEmptySlots(Player* bot)
+{
+    if (!bot || !bot->IsInWorld())
+        return 0;
+    ObjectGuid const guid = bot->GetGUID();
+    if (!BotMgr::Instance().IsOwnedBot(guid) || HireLifecycle::Instance().IsHired(guid))
+        return 0;
+
+    Catalog& catalog = Store();
+    if (!catalog.built)
+        BuildCatalog();
+    std::uint8_t const level = bot->GetLevel();
+    std::vector<Candidate const*> options;
+    AddBagOptions(options, PickPlainBag(level, catalog.plain), catalog.plain, level, 0);
+
+    std::uint32_t filled = 0;
+    for (std::uint8_t i = 0; i < kBagSlotCount; ++i)
+    {
+        std::uint8_t const slot = std::uint8_t(INVENTORY_SLOT_BAG_START + i);
+        if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            continue;
+        for (Candidate const* option : options)
+        {
+            if (!EquipBag(bot, slot, option->itemId, true))
+                continue;
+            ++filled;
+            break;
+        }
+    }
+    if (filled)
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: gearup bags: {} given={}", bot->GetName(), filled);
+    return filled;
+}
+
 } // namespace poolbags
 } // namespace TortoiseBots
 
@@ -884,6 +920,7 @@ namespace poolbags
 {
 void BuildCatalog() {}
 std::uint32_t Sync(Player* /*bot*/, char const* /*why*/) { return 0; }
+std::uint32_t FillEmptySlots(Player* /*bot*/) { return 0; }
 void BindHireInventory(Player* /*bot*/) {}
 bool HireItemMayLeave(Player* /*bot*/, Item* /*item*/) { return true; }
 void NoteHireReceived(Player* /*bot*/, Item* /*item*/) {}

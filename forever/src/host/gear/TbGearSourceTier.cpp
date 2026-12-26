@@ -565,9 +565,8 @@ void BuildIndex()
         record.reputationGated = proto.GetRequiredReputationFaction() != 0 || proto.GetRequiredReputationRank() != 0 ||
             state.repGatedQuestItems.contains(itemId) || state.repGatedProducts.contains(itemId);
         record.pvp = pvp;
-        char const* const name = proto.GetName(LOCALE_enUS);
         bool const holiday = proto.GetHolidayID() != 0;
-        record.retired = proto.HasFlag(ITEM_FLAG_DEPRECATED) || (name && GearNameLooksRetired(name)) || holiday;
+        record.retired = GearItemIsRetired(itemId) || holiday;
         record.questOnlyLevel = QuestOnlyLevel(state, itemId);
         record.cosmeticSlot = proto.GetInventoryType() == INVTYPE_BODY || proto.GetInventoryType() == INVTYPE_TABARD;
         record.itemLevel = proto.GetBaseItemLevel();
@@ -672,6 +671,16 @@ bool GearItemIsRaid(uint32 itemId)
         BuildIndex();
     auto const found = Index().items.find(itemId);
     return found != Index().items.end() && found->second.tier == GEAR_SOURCE_TIER_RAID;
+}
+
+// Reads the template alone, never the index: BuildIndex asks it too.
+bool GearItemIsRetired(uint32 itemId)
+{
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+    if (!proto)
+        return false;
+    char const* const name = proto->GetName(LOCALE_enUS);
+    return proto->HasFlag(ITEM_FLAG_DEPRECATED) || (name && GearNameLooksRetired(name));
 }
 
 bool SourceGateAllowsAtLevel(uint32 itemId, uint32 botLevel)
