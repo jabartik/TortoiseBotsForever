@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- In bot-led dungeons and raids, bots returning to a saved place walk around shut doors when possible or wait for them to open.
 - Bots avoid shut doors when choosing a way out of a harmful ground effect between fights.
 - If every way out is blocked, a bot inside the effect stays put and waits for it to clear or the run to pause.
 - The plan scout excludes the default pack-clear band from estimated patrol waits.
@@ -73,7 +74,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A bot's pet that is dismissed, mounted away or replaced while the bot holds it passive no longer stays passive: the same pet gets its old stance back when it returns.
 - Dungeon runs, on in bot-led runs (30): with `TortoiseBots.Run.FollowShutDoorWaitSec = N` a five-man run member waits up to N s at a shut door instead of following through it, and the lead bot waits for him; one `gate-wait` event per wait
 - Dungeons: with `TortoiseBots.Run.HoldClearOfIdle` no bot starts a reach or charge up to an enemy on another floor for the first 8 s, and a formation place walk stays put when its place or way wakes a sleeping pack.
-- Dungeon runs, on in bot-led runs: with `TortoiseBots.Run.OwnStepsShutDoors` a bot's own steps (set behind, side steps, flee, blink back, cloud/hazard exits, reaches, charge, formation, loot, buff) cross no shut door; run orders and returns are free
+- With `TortoiseBots.Run.OwnStepsShutDoors` on, bots in dungeon runs check shut doors when stepping behind, dodging, fleeing, blinking, reaching, charging, forming up, looting, or walking to buff.
 - Dungeon runs: a pull row that passes over a living enemy ends `pack skipped, not cleared` with a `pull-skipped` event; the skip counts at the run's end only while that unit reads alive (a replan carries it)
 - Run: a bot stuck on terrain at a gathering point, which the walk and the summon did not move, is teleported to the lead bot once a step before the run pauses (#1265)
 - Bots in a fight: a creature that runs for help at low health is no longer sent home by the stale-combat rule, and no creature the rule sends home stays passive (#1265)

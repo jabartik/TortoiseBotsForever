@@ -2167,17 +2167,17 @@ TortoiseBots.Run.ChaseSlotFloor = 0
 #        Description: In a bot-led dungeon run, a fixed list of a bot's own steps (set behind, side steps, flee, blink back,
 #                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk)
 #                     is refused when its route hits the collision model of a shut DOOR at both heights of door-seen
-#                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch. Every run
-#                     order and every way back to the party is free, but not through a shut door while the
-#                     member waits for it: with FollowShutDoorWaitSec above 0 the run's own walk back (the
+#                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch.
+#                     With FollowShutDoorWaitSec above 0 the run's own walk back (the
 #                     fight tether, the stand-pull leash) is held for as long as that wait runs. A refused destination and
-#                     action is not asked again for 2 s. Runs led by bots only; not on a raid map. 0 keeps the
-#                     base.
+#                     action is checked again after 2 s. These checks apply in bot-led dungeons.
 #                     A refusal ends: after FollowShutDoorWaitSec (30 s when that is 0), counted per member
 #                     and door on the wait's own clock, the lead bot too, the step is allowed until the door
 #                     is seen open. A clock the member has not asked about for 6 s (and is not waiting
 #                     on) starts anew; a door already free for him lapses only when he then asks from more
 #                     than 10 yd away.
+#                     Returns to saved places check their route in bot-led dungeons and raids and wait until the
+#                     door opens when no route around it is available. 0 disables these checks.
 #        Default:     1
 #
 

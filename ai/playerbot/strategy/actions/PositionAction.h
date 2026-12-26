@@ -3,6 +3,7 @@
 #include "MovementActions.h"
 #include "GenericActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "runtime/OwnStepDoorVetoPolicy.h"
 
 namespace ai
 {
@@ -31,8 +32,13 @@ namespace ai
         virtual bool isUseful() override;
 
     protected:
+        bool MoveToAnchor(PositionEntry const& pos, bool& doorHeld);
         std::string qualifier;
         bool idle;
+
+    private:
+        TortoiseBots::DoorVeto::Ask doorRefusal;
+        uint32 doorRefusalInstance = 0;
     };
 
     class GuardAction : public MoveToPositionAction

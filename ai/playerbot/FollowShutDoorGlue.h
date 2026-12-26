@@ -10,12 +10,15 @@
 
 class Player;
 class PlayerbotAI;
+namespace G3D { class Vector3; }
 
 namespace ai
 {
     class WorldPosition;
 
     bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to);
+
+    bool FollowShutDoorHoldsPositionReturn(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& vertices);
 
     // Before a follow or a formation station walk toward this point: true when the caller sends nothing (the member waits
     // at a shut door, or was sent to the point short of it). Key 0 returns false first.

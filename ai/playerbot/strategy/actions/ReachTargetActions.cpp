@@ -2818,6 +2818,17 @@ void FollowDoorUpdateRound(PlayerbotAI* ai, Player* bot, FollowDoorWait::Memory&
             FollowDoorStop(ai, bot);
     }
 }
+
+bool WalkCrossesShutDoor(GameObject* door, PhaseShift const& phase, std::vector<WorldPosition> const& route,
+    WorldPosition const* to = nullptr)
+{
+    if (!FollowDoorShut(door))
+        return false;
+    for (std::size_t i = 1; i < route.size(); ++i)
+        if (OwnStepDoorCrossed(door, phase, route[i - 1], route[i]))
+            return true;
+    return to && OwnStepDoorCrossed(door, phase, route.back(), *to);
+}
 }
 
 bool ai::RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to)
@@ -2829,14 +2840,44 @@ bool ai::RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& rou
     for (DoorWatch::NearDoor const& spot : *gates)
     {
         GameObject* const door = FollowDoorObject(bot, spot);
-        if (!FollowDoorShut(door))
-            continue;
-        for (std::size_t i = 1; i < route.size(); ++i)
-            if (OwnStepDoorCrossed(door, phase, route[i - 1], route[i]))
-                return true;
         // isPathTo accepts a navmesh path that ends a short distance from the requested point.
-        if (OwnStepDoorCrossed(door, phase, route.back(), to))
+        if (WalkCrossesShutDoor(door, phase, route, &to))
             return true;
+    }
+    return false;
+}
+
+bool ai::FollowShutDoorHoldsPositionReturn(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& vertices)
+{
+    auto const* const gates = TortoiseBots::BotCommands::RunNearShutDoors(bot);
+    if (!gates || vertices.size() < 2)
+        return false;
+    // MoveSplineInit replaces the first vertex with the bot's current position.
+    std::vector<WorldPosition> route{WorldPosition(bot)};
+    route.reserve(vertices.size());
+    for (std::size_t i = 1; i < vertices.size(); ++i)
+        route.emplace_back(bot->GetMapId(), vertices[i].x, vertices[i].y, vertices[i].z);
+    PhaseShift const& phase = bot->GetPhaseShift();
+    for (DoorWatch::NearDoor const& spot : *gates)
+    {
+        GameObject* const door = FollowDoorObject(bot, spot);
+        if (!WalkCrossesShutDoor(door, phase, route))
+            continue;
+        FollowDoorWait::Gate const gate = FollowDoorGateOf(bot, TortoiseBots::run::tuning::FollowShutDoorWaitSec());
+        if (FollowDoorWait::Eligible(gate) &&
+            (!FollowDoorInFight(bot) || FollowDoorFightAllowsRound(ai, bot, spot)))
+        {
+            LastMovement& memory = *FollowDoorMemoryOf(ai);
+            FollowDoorWait::Memory& wait = memory.followShutDoor;
+            std::uint32_t const nowMs = WorldTimer::getMSTime();
+            FollowDoorUpdateRound(ai, bot, wait, nowMs, gate.waitMs);
+            FollowDoorWorld world{bot, memory, nullptr, nullptr};
+            std::vector<FollowDoorWait::Ending> ended;
+            if (FollowDoorWait::WalkRoundAt(wait, bot->GetName(), spot, gate.waitMs, nowMs, world, ended))
+                FollowDoorWalkRound(ai, bot, wait, gate.waitMs);
+            FollowDoorNotes(bot, ended);
+        }
+        return true;
     }
     return false;
 }

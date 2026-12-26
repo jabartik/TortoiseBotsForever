@@ -1,7 +1,10 @@
 
 #include "playerbot/playerbot.h"
 #include "host/TbAoeKeepLanding.h"
+#include "host/run/TbRunTuning.h"
+#include "runtime/CommandedGroupQuery.h"
 #include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.HazardWalkOutFirm
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/PositionValue.h"
@@ -13,6 +16,7 @@
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/ServerFacade.h"
 #include "DB2Stores.h"
+#include "Map.h"
 #include "MoveSpline.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
 #include "../../../../runtime/RemoteCommanderPolicy.h"
@@ -115,10 +119,48 @@ bool MoveToPositionAction::Execute(Event& event)
         return false;
     }
 
-    bool const moved = MoveTo(bot->GetMapId(), pos.x, pos.y, pos.z, idle);
+    bool doorHeld = false;
+    bool const moved = MoveToAnchor(pos, doorHeld);
+    if (doorHeld)
+        return false;
     // The run leader reads a lead bot whose anchor walk keeps failing (MoveFailNotePolicy.h PositionMoveFailing);
     // the low bit keeps a failure at ms 0 apart from "none".
     AI_VALUE(LastMovement&, "last movement").positionMoveFailMs = moved ? 0 : (WorldTimer::getMSTime() | 1u);
+    return moved;
+}
+
+bool MoveToPositionAction::MoveToAnchor(PositionEntry const& pos, bool& doorHeld)
+{
+    uint32 const map = bot->GetMapId();
+    if (!TortoiseBots::run::tuning::OwnStepsShutDoorsOn() || !bot->IsAlive() || !bot->GetMap()->IsDungeon() ||
+        bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || bot->IsInWater() || bot->IsUnderWater() ||
+        bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) || sServerFacade.IsUnderwater(bot) ||
+        !TortoiseBots::BotCommands::RunNearShutDoors(bot))
+        return MoveTo(map, pos.x, pos.y, pos.z, idle);
+
+    ai::LastMovement const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    uint32 const round = lastMove.followShutDoor.roundSplineId;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint32 const instance = bot->GetInstanceId();
+    doorHeld = (round && bot->movespline && !bot->movespline->Finalized() && bot->movespline->GetId() == round) ||
+        (doorRefusalInstance == instance &&
+            TortoiseBots::DoorVeto::RefusedBefore(doorRefusal, map, pos.x, pos.y, pos.z, getName(), nowMs));
+    if (doorHeld)
+        return false;
+
+    launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
+    {
+        bool const allowed = !ai::FollowShutDoorHoldsPositionReturn(ai, bot, vertices);
+        doorHeld = !allowed;
+        return allowed;
+    };
+    bool const moved = MoveTo(map, pos.x, pos.y, pos.z, idle);
+    launchGuard = nullptr;
+    if (doorHeld)
+    {
+        doorRefusalInstance = instance;
+        TortoiseBots::DoorVeto::NoteRefused(doorRefusal, map, pos.x, pos.y, pos.z, getName(), nowMs);
+    }
     return moved;
 }
 
@@ -365,7 +407,10 @@ bool ReturnToStayPositionAction::Execute(Event& event)
     // The walk's point is the trigger's (StayWalkDueNow): the stay, or its clamp under a live boss anchor.
     PositionEntry point = stayPosition;
     bool const pointOk = StayWalkPoint(ai, bot, point);
-    bool const moved = pointOk && MoveTo(bot->GetMapId(), point.x, point.y, point.z, idle);
+    bool doorHeld = false;
+    bool const moved = pointOk && MoveToAnchor(point, doorHeld);
+    if (doorHeld)
+        return false;
     AI_VALUE(LastMovement&, "last movement").positionMoveFailMs = moved ? 0 : (WorldTimer::getMSTime() | 1u);
     TortoiseBots::StayWalkBackoff& backoff = AI_VALUE(LastMovement&, "last movement").stayWalk;
     TortoiseBots::StayWalkTrack(backoff, point.x, point.y, point.z, point.mapId);

@@ -30,9 +30,11 @@ class HazardRestDoors(unittest.TestCase):
     def test_walk_uses_the_shared_collision_test_and_current_door_state(self):
         walk = function_body(read(REACH), r"bool ai::RouteCrossesShutDoor\(")
         self.assertIn("RunNearGates(bot)", walk)
-        self.assertIn("FollowDoorShut(door)", walk)
-        self.assertIn("OwnStepDoorCrossed(door, phase, route[i - 1], route[i])", walk)
-        self.assertIn("OwnStepDoorCrossed(door, phase, route.back(), to)", walk)
+        self.assertIn("WalkCrossesShutDoor(door, phase, route, &to)", walk)
+        crossing = function_body(read(REACH), r"bool WalkCrossesShutDoor\(")
+        self.assertIn("FollowDoorShut(door)", crossing)
+        self.assertIn("OwnStepDoorCrossed(door, phase, route[i - 1], route[i])", crossing)
+        self.assertIn("OwnStepDoorCrossed(door, phase, route.back(), *to)", crossing)
         self.assertNotIn("GetPathTo(", walk)
         self.assertNotIn("VetoHolds(", walk)
 
