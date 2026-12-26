@@ -174,6 +174,19 @@ inline int ThinAxis(DoorBox const& box)
     return box.high[0] - box.low[0] <= box.high[1] - box.low[1] ? 0 : 1;
 }
 
+inline float DoorPlane(DoorBox const& box, int thin)
+{
+    return box.low[thin] <= 0.0f && box.high[thin] >= 0.0f ? 0.0f : (box.low[thin] + box.high[thin]) * 0.5f;
+}
+
+inline float DoorPlaneOffset(DoorBox const& box, float x, float y, float z)
+{
+    float local[3];
+    ToDoorLocal(box, x, y, z, local);
+    int const thin = ThinAxis(box);
+    return local[thin] - DoorPlane(box, thin);
+}
+
 // True when the door's plane may be judged; false keeps the two rays, never "no report".
 inline bool PlaneUsable(DoorBox const& box)
 {
@@ -196,7 +209,7 @@ inline bool PlaneCrossed(DoorBox const& box, Spot const& from, Spot const& to, i
     ToDoorLocal(box, from.x, from.y, from.z, a);
     ToDoorLocal(box, to.x, to.y, to.z, b);
     int const thin = ThinAxis(box), wide = 1 - thin;
-    float const plane = box.low[thin] <= 0.0f && box.high[thin] >= 0.0f ? 0.0f : (box.low[thin] + box.high[thin]) * 0.5f;
+    float const plane = DoorPlane(box, thin);
     float const before = a[thin] - plane, after = b[thin] - plane;
     auto const withinLeaf = [&](float side, float height)
     {

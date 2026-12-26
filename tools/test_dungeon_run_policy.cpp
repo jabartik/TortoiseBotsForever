@@ -130224,6 +130224,42 @@ static void TestBossDeathDuringDoorGatherRestoresIdleCeiling()
     CHECK(Has(r.note, "out of combat"));
 }
 
+static void TestBossDoorGatherOnMoveRow()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].x = 38.0f;
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.carrier = "Lead";
+    f.total = f.alive = 2;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Follower", 6.5f, 0.0f, 0.0f, 3.5f)};
+    f.maxMemberYd = 3.5f;
+    f.bossDoorSideKnown = true;
+    f.leadInsideBossDoor = f.members.front().insideBossDoor = true;
+
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0") && r.step == 0 && r.bossDoorGatherMs == kTickMs);
+    Facts inside = f;
+    inside.members.back().x = 13.5f;
+    inside.members.back().insideBossDoor = true;
+    CHECK(Tick(r, inside).empty() && r.step == 1 && !r.bossDoorGatherMs);
+
+    for (bool recorded : {false, true})
+    {
+        Run down = Start(&plan);
+        CHECK(Has(Tick(down, f), "move 10.0") && down.bossDoorGatherMs == kTickMs);
+        Facts defeated = f;
+        defeated.nextBossDoorDone = recorded;
+        defeated.nextBossDoorBody = !recorded;
+        defeated.objectState = 0;
+        Tick(down, defeated);
+        CHECK(down.state == State::Running && down.step == 1 && !down.bossDoorGatherMs);
+    }
+}
+
 struct TestCase
 {
     const char* name;
@@ -130238,6 +130274,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestClosingBossDoorGather)
     RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
     RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)
+    RUN_CASE(TestBossDoorGatherOnMoveRow)
     RUN_CASE(TestNoPathStepBackPlaysOneStepAndReaches)
     RUN_CASE(TestNoPathStepBackPausesAsBefore)
     RUN_CASE(TestNoPathStepBackIsBounded)
