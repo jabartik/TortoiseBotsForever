@@ -4,6 +4,7 @@
 // The directed low-node pruning half also mirrors TravelNodeMap::removeLowNodes/removeNode closely enough that the old
 // duplicate schedule double-frees under _GLIBCXX_DEBUG (and AddressSanitizer).
 #include "../ai/playerbot/policy/travel/TravelGraphGenPolicy.h"
+#include "../ai/playerbot/policy/travel/TravelNodeStorePolicy.h"
 #include "../ai/playerbot/policy/world/PoolCompositionPolicy.h"
 
 #include <algorithm>
@@ -550,6 +551,48 @@ int main()
         CHECK(TortoiseBots::world::CompositionRaceBit(9) == 0);
         CHECK(ai::TravelGenRaceStartName(9) == nullptr);
         CHECK(ai::TravelGenRaceStartName(94) == nullptr);
+    }
+
+    {
+        struct ProgressCase { std::uint32_t now, last; bool due; };
+        ProgressCase const cases[] = {
+            { 100, 100, false }, { 15099, 100, false }, { 15100, 100, true }, { 30000, 100, true },
+            { 30099, 15100, false }, { 30100, 15100, true },
+            { 13998, UINT32_MAX - 1000, false }, { 13999, UINT32_MAX - 1000, true },
+        };
+        for (auto const& row : cases)
+            CHECK(ai::TravelGenPruneProgressDue(row.now, row.last) == row.due);
+    }
+
+    {
+        using Table = ai::TravelStoreRows::Table<ai::TravelStoreRows::Point>;
+        ai::TravelStoreKey const first{4, 9, 0}, second{4, 9, 1};
+        ai::TravelStoreRows::Point const a{0, 10.f, 20.f, 30.f}, b{0, 12.f, 20.f, 30.f};
+        Table const saved{{first, a}, {second, b}};
+        struct SaveCase
+        {
+            Table current;
+            std::vector<ai::TravelStoreKey> erased, written;
+        };
+        SaveCase const cases[] = {
+            { saved, {}, {} },
+            { {{first, a}}, {second}, {} },
+            { {{first, b}, {second, b}}, {}, {first} },
+            { {{first, a}, {second, b}, {{4, 9, 2}, a}}, {}, {{4, 9, 2}} },
+        };
+        for (auto const& row : cases)
+        {
+            Table stored = saved;
+            std::vector<ai::TravelStoreKey> erased, written;
+            auto const changed = ai::VisitChangedTravelRows(saved, row.current,
+                [&](auto const& key) { erased.push_back(key); stored.erase(key); },
+                [&](auto const& key, auto const& point) { written.push_back(key); stored[key] = point; });
+            CHECK(erased == row.erased && written == row.written);
+            CHECK(changed == erased.size() + written.size());
+            CHECK(stored == row.current);
+            CHECK(ai::VisitChangedTravelRows(stored, row.current,
+                [](auto const&) { CHECK(false); }, [](auto const&, auto const&) { CHECK(false); }) == 0);
+        }
     }
 
     // First-boot notice policy: reuse is promised only when an empty-store build persisted >= 1 node.

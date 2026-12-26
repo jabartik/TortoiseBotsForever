@@ -1,11 +1,13 @@
 #pragma once
 
 #include <ctime>
+#include <functional>
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
 #include "WorldPosition.h"
 #include "PathGenerator.h"
+#include "playerbot/policy/travel/TravelNodeStorePolicy.h"
 
 // The Deeprun Tram map: crossed only by riding the train, which bots cannot board.
 static constexpr uint32 MAP_DEEPRUN_TRAM = 369;
@@ -113,6 +115,7 @@ namespace ai
         bool GetComplete() { return getComplete(); }
         std::vector<WorldPosition> getPath() { return path; }
         std::vector<WorldPosition> GetPath() { return getPath(); }
+        std::vector<WorldPosition> const& getPathView() const { return path; }
         TravelGenWalkPathIssue getWalkPathIssue(WorldPosition const& start, WorldPosition const& end) const;
 
         TravelNodePathType getPathType() { return pathType; }
@@ -278,7 +281,7 @@ namespace ai
         //Removes links to other nodes that can also be reached by passing another node.
         bool isUselessLink(TravelNode* farNode);
         bool IsUselessLink(TravelNode* farNode) { return isUselessLink(farNode); }
-        bool cropUselessLinks();
+        bool cropUselessLinks(std::function<void()> const& reportProgress);
 
         //Returns all nodes that can be reached from this node.
         std::vector<TravelNode*> getNodeMap(bool importantOnly = false, std::vector<TravelNode*> ignoreNodes = {}, bool mapOnly = false);
@@ -570,8 +573,8 @@ namespace ai
         void generateHelperNodes();               //Call above method for all maps async.
 
         void removeLowNodes();                    //Remove any overworld node in a cluster below the walk-network bound, except a race start.
-        void removeUselessPathMap(uint32 mapId);  //Remove any path which can be replaced by multiple paths of combined equivalent or shorter length. (Single paths get a 10% length increase to make it prefer multiple paths with a slight detour)
-        void removeUselessPaths();                //Call above method for all maps async.
+        void removeUselessPathMap(uint32 mapId, uint32& lastLogMs);
+        void removeUselessPaths();
         void calculatePathCosts();                //Calculate distance, swim distance and expected max alliance, horde and mob level along the path.
         void generateTaxiPaths(bool countSkipped = true);
         void generatePaths(bool helpers = true);  //Call above methods.
@@ -581,7 +584,7 @@ namespace ai
         void printMap();
 
         void printNodeStore();
-        void saveNodeStore(bool force = false);
+        void saveNodeStore();
         void loadNodeStore();
 
         bool cropUselessNode(TravelNode* startNode);
@@ -624,6 +627,9 @@ namespace ai
         std::vector<std::pair<uint32, WorldPosition>> mapOffsets;
         std::map<uint32, uint32> skippedMaps;
         bool filteredSavedMaps = false;
+        TravelStoreRows storedRows;
+        std::unordered_map<TravelNode*, uint32> storedNodeIds;
+        uint32 nextStoredNodeId = 0;
 
         bool hasToSave = false;
         bool hasToGen = false;

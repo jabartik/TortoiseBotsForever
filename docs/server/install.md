@@ -148,6 +148,9 @@ and the same for the other two. With the core updater, remove the prefix in the 
 
 ## Checking the build
 
+The first start can spend several minutes building the bot travel map. While it removes redundant paths, the log reports how many locations it has checked every 15 seconds.
+Later starts load the saved map and write only changes to its locations or routes.
+
 | Where | What you should see |
 | :--- | :--- |
 | Server startup log | `TortoiseBots (ForeverCore port, spike): enabled` (or `disabled` when `TortoiseBots.Enable = 0`). |

@@ -136,7 +136,7 @@ scenario_a() {
 }
 
 scenario_b() {
-    printf 'scenario b: empty travel tables build the graph, a second boot loads it\n'
+    printf 'scenario b: build a travel map and load it twice\n'
     if ! create_empty; then fail "could not create the empty schema"; return; fi
     # The first boot seeds nodes, links them over every map's navmesh, prunes, costs and saves. Turtle took about four
     # minutes for this on a desktop; allow twenty here.
@@ -145,7 +145,7 @@ scenario_b() {
     has 'travel-node dataset is empty; node seeding starts at startup, walk links follow synchronously' "one line for the empty dataset"
     hasnt 'world table `ai_playerbot_travelnode` is missing' "the tables exist, so the guard does not refuse"
     has '\-Generating nodes' "the node seeding ran"
-    has 'TortoiseBots: travel walk links started for [0-9]+ nodes \([0-9]+ candidate pairs\)\.' "the walk linking started"
+    has 'TortoiseBots: travel walk links started for [0-9]+ nodes\.' "the walk linking started"
     has 'TortoiseBots: travel walk links done:' "the walk linking finished"
     has 'Calculating mapoffset' "the graph's derived data was built"
     local nodes; nodes=$(sql "SELECT COUNT(*) FROM ai_playerbot_travelnode")
@@ -159,6 +159,24 @@ scenario_b() {
     has '>> Loaded [0-9]+ travelNodes\.' "the saved nodes were loaded"
     hasnt 'travel walk links started' "nothing was regenerated"
     hasnt 'travel-node dataset is empty' "the graph is not empty"
+    hasnt '>> Saved changes to .* travel nodes' "the stored graph did not need any writes"
+    local count_sql second_counts third_counts
+    count_sql="SELECT (SELECT COUNT(*) FROM ai_playerbot_travelnode),
+                      (SELECT COUNT(*) FROM ai_playerbot_travelnode_link),
+                      (SELECT COUNT(*) FROM ai_playerbot_travelnode_path)"
+    second_counts=$(sql "$count_sql") || { fail "could not count rows after the second boot"; return; }
+    stop_server
+
+    if ! boot; then fail "the third boot did not come up"; tail -5 "$LOG"; return; fi
+    common_checks
+    hasnt 'travel walk links started' "nothing was regenerated on the third boot"
+    hasnt '>> Saved changes to .* travel nodes' "the third boot did not write the travel map"
+    third_counts=$(sql "$count_sql") || { fail "could not count rows after the third boot"; return; }
+    if [ "$second_counts" = "$third_counts" ]; then
+        pass "node, link and point counts stayed the same"
+    else
+        fail "row counts changed between the second and third boots"
+    fi
     stop_server
 }
 

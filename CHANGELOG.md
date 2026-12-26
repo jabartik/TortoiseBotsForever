@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Bot travel maps keep each saved location and write only database rows that changed.
+- The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
 - Performance: the bots look up their values by name without building a string on every lookup (the same values, the same answers)
 - Performance: the bots' action queue copies fewer arrays and names (the same actions in the same order)
 - Performance: the bots' value triggers copy their qualifier less (the same triggers and the same event names)
