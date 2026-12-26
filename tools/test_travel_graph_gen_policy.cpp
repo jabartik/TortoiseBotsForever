@@ -30,10 +30,20 @@ namespace
     {
         float x;
         std::uint32_t map;
+        float y = 0.0f;
+        float z = 0.0f;
 
         std::uint32_t GetMapId() const { return map; }
-        float distance(WalkPoint const& other) const { return std::fabs(x - other.x); }
-        bool operator==(WalkPoint const& other) const { return x == other.x && map == other.map; }
+        float sqDistance(WalkPoint const& other) const
+        {
+            float const dx = x - other.x, dy = y - other.y, dz = z - other.z;
+            return dx * dx + dy * dy + dz * dz;
+        }
+        float distance(WalkPoint const& other) const { return std::sqrt(sqDistance(other)); }
+        bool operator==(WalkPoint const& other) const
+        {
+            return x == other.x && y == other.y && z == other.z && map == other.map;
+        }
     };
 
     // Minimal faithful mirror of TravelNode + TravelNodeMap::removeLowNodes / removeNode to prove under ASan / _GLIBCXX_DEBUG
@@ -264,6 +274,29 @@ int main()
     };
     for (auto const& row : savedPaths)
         CHECK(ai::TravelGenIsSinglePointPath(row.path) == row.singlePoint);
+
+    using WalkPathIssue = ai::TravelGenWalkPathIssue;
+    WalkPoint const start{ 0.0f, 0 }, end{ 100.0f, 0 };
+    struct WalkPathCase
+    {
+        WalkPath path;
+        WalkPathIssue issue;
+    };
+
+    WalkPathCase const walkPaths[] = {
+        { empty, WalkPathIssue::None },
+        { { start, end }, WalkPathIssue::None },
+        { { { 0.0f, 0, 0.0f, 20.1f }, end }, WalkPathIssue::EndpointGap },
+        { { start, { 100.0f, 0, 12.0f, 16.1f } }, WalkPathIssue::EndpointGap },
+        { { { 19.9f, 0 }, { 80.1f, 0 } }, WalkPathIssue::None },
+        { { start, { 100.0f, 0, 12.0f, 16.0f } }, WalkPathIssue::None },
+        { { { 0.0f, 1 }, end }, WalkPathIssue::EndpointGap },
+        { { start, { 100.0f, 1 } }, WalkPathIssue::EndpointGap },
+        { failed, WalkPathIssue::SinglePoint },
+        { { start, start }, WalkPathIssue::SinglePoint },
+    };
+    for (auto const& row : walkPaths)
+        CHECK(ai::TravelGenCheckWalkPath(row.path, start, end) == row.issue);
 
     // Endpoint cliff step rejection: vertical > 10 yd with v/h > 2 is rejected.
     CHECK(ai::TravelGenEndpointStepTooSteep(12.0f, 4.0f));

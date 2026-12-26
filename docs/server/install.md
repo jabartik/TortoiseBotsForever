@@ -320,6 +320,9 @@ The database commands read the user, password and host from your MySQL option fi
 
     <a id="first-start-after-an-update"></a>
 
+    After updating the extracted client data, empty `ai_playerbot_travelnode_path`, `ai_playerbot_travelnode_link` and
+    `ai_playerbot_travelnode` in the world database before starting so the travel map is built again.
+
     | Log line | Meaning |
     | :--- | :--- |
     | `Updating World database...` (and the other databases) | The updater is at work. |
