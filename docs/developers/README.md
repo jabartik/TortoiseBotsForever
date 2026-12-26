@@ -34,6 +34,31 @@ Technical documentation, architecture invariants, strategy engine details, host 
 - [Gear Enchants Generator](../../tools/hire_gear/enchants/README.md): Tier-scaled enchantment generator tools.
 - [Observability Daemon](../../tools/observability/README.md): Telemetry pipeline, Prometheus metrics, and live monitoring.
 
+## Dungeon policy test
+
+- Step 5 of [verify_all.sh](../../tools/verify_all.sh) generates temporary C++ parts and keeps the original test source intact.
+- Tests that refer to each other share a part. Keep case rows unconditional so each can be checked against the linked case list.
+- Compiler diagnostics and failed assertions use the original source lines. Generated parts suppress unused-function warnings for shared helpers.
+- The parts compile in parallel with one shared GCC precompiled header, using up to eight jobs and budgeting 3 GiB per job.
+- The linked test still accepts --list, --times and --shard i/n. The Python runner checks four shards and prints the total case count.
+- Split errors fail step 5. Set TB_DUNGEON_RUN_ONE_PIECE=1 for the original build, which also runs below 6 GiB available memory.
+
+On the build server, run the focused Python checks (including the small C++ fixture) and build and run the full dungeon test in both modes.
+Use the repository root and a fresh writable build folder for each build.
+
+~~~sh
+python3 -m unittest tools.test_build_dungeon_run_policy tools.test_dungeon_run_policy_shards
+python3 tools/build_dungeon_run_policy.py "$build_dir/test_dungeon_run_policy"
+python3 tools/run_dungeon_run_policy.py "$build_dir/test_dungeon_run_policy" \
+    --expected-cases "$build_dir/test_dungeon_run_policy.cases.json"
+~~~
+
+For the comparison, run only the builder on the same revision in two fresh, otherwise idle cgroup v2 scopes with the same limits.
+Use the normal environment for the split build and set TB_DUNGEON_RUN_ONE_PIECE=1 for the single-file build.
+Check the printed part count to confirm which build ran.
+Prefix each builder command with /usr/bin/time -f '%e seconds' and read memory.peak from its cgroup before the scope exits.
+Record elapsed seconds and peak bytes for each run. The cgroup peak includes all concurrent compiler processes.
+
 ## Offline plan checks
 
 - Run `python3 forever/tools/plan_raid_report.py --out DIR` for one Markdown report per shipped raid.

@@ -103,8 +103,15 @@ if command -v g++ >/dev/null 2>&1; then
     g++ -std=c++17 -O2 -Wall -Wextra tools/replay_decisions.cpp -o "${BUILD_DIR}/replay_decisions"
     "${BUILD_DIR}/replay_decisions" run tools/fixtures/decisions/synthetic-pull.json
 
+    # Give the dungeon test its own compile slots and memory budget.
+    dungeon_policy="${BUILD_DIR}/test_dungeon_run_policy"
+    python3 tools/build_dungeon_run_policy.py "${dungeon_policy}" --jobs "${JOBS}"
+    python3 tools/run_dungeon_run_policy.py "${dungeon_policy}" --expected-cases "${dungeon_policy}.cases.json"
+
     # Every other standalone test: discover the sources, compile and run in parallel.
-    mapfile -t CPP_TESTS < <(printf '%s\n' tools/test_*.cpp | grep -v '^tools/test_log_file_rotation\.cpp$' | grep -v '^tools/test_run_trace_writer\.cpp$' | grep -v '^tools/test_combat_monitor_service_race\.cpp$' | grep -v '^tools/test_combat_monitor_service\.cpp$' | grep -v '^tools/test_decision_capture_codec\.cpp$' | grep -v '^tools/test_decision_capture_files\.cpp$')
+    mapfile -t CPP_TESTS < <(printf '%s\n' tools/test_*.cpp | grep -v '^tools/test_dungeon_run_policy\.cpp$' |
+        grep -vE '^tools/test_(log_file_rotation|run_trace_writer|combat_monitor_service(_race)?)\.cpp$' |
+        grep -vE '^tools/test_decision_capture_(codec|files)\.cpp$')
 
     compile_one() {
         local src="$1" name
@@ -121,11 +128,7 @@ if command -v g++ >/dev/null 2>&1; then
         local src="$1" name
         name="$(basename "${src}" .cpp)"
         [[ -x "${BUILD_DIR}/${name}" ]] || return 0 # compile failure already reported
-        local -a command=("${BUILD_DIR}/${name}")
-        if [[ "${name}" == test_dungeon_run_policy ]]; then
-            command=(python3 tools/run_dungeon_run_policy.py "${BUILD_DIR}/${name}")
-        fi
-        if ! "${command[@]}" > "${BUILD_DIR}/${name}.run.log" 2>&1; then
+        if ! "${BUILD_DIR}/${name}" > "${BUILD_DIR}/${name}.run.log" 2>&1; then
             echo "TEST FAILED: ${name} (output):"
             sed 's/^/    /' "${BUILD_DIR}/${name}.run.log"
             return 1
@@ -142,7 +145,7 @@ if command -v g++ >/dev/null 2>&1; then
         echo "✗ Standalone policy tests FAILED."
         exit 1
     fi
-    echo "✓ $((${#CPP_TESTS[@]} + 6)) standalone policy tests verified (compiled and run in parallel, ${JOBS} jobs)."
+    echo "✓ $((${#CPP_TESTS[@]} + 7)) standalone policy tests verified (compiled and run in parallel, ${JOBS} jobs)."
 else
     echo "ℹ Skipping standalone policy tests (no g++ on PATH)."
 fi
