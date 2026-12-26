@@ -66,8 +66,10 @@ class KeysAndGate(unittest.TestCase):
         self.assertIn("inline bool HunterStepOutRetryWait(", POLICY)
         self.assertIn("inline void NoteHunterStepOutResult(", POLICY)
         self.assertIn("inline bool HunterStepOutPackAllowed(", POLICY)
-        walk = body(REACH_ACTIONS, "bool ai::WalkWakesIdlePack(")
-        self.assertIn("HunterStepOutPackAllowed(", walk)
+        walk = body(REACH_ACTIONS, "bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from,")
+        self.assertIn("return WalkWakesIdlePack(bot, route, allPacks);", walk)
+        judge = body(REACH_ACTIONS, "bool ai::WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,")
+        self.assertIn("HunterStepOutPackAllowed(", judge)
 
 
 class StepOutWiring(unittest.TestCase):
