@@ -11,6 +11,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Mage bots grouped with a player in a dungeon or raid skip Blink when the landing has no readable floor or is more than 5 yards above or below them. Floating, falling and swimming skip the check.
 - With the optional real-range setting, hunters in bot-led dungeons can look for a safe shooting spot around their target when every step back is blocked.
 - With that setting on, hunter movement logs show when a search went around the target and why a hunter could not move.
+- In bot-led dungeon runs using ledge hold, ranged damage dealers and healers try safe firing positions after three seconds, and melee damage dealers can approach enemies on their side.
+- Bots taking a pack-guarded walk out of a ground effect can resume after a root expires, even with ledge hold off.
 - Gnomeregan gives three patrolling enemies two separate pulls after their standing packs.
 - The combat idle report rejects recordings without member samples or a frame count and flags low combat coverage. The runner report keeps pinned places ranked after route rows move and warns when a pin cannot be found.
 - A summon without a bot name lists up to eight of your online bots or hires that are away.

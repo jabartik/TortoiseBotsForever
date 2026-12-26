@@ -377,7 +377,7 @@ namespace ai
         // replay (which both re-path it) are skipped.
         bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false,
             bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
-            std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false);
+            std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false);
         std::vector<AoeHazardCircle> const* CloudsForWalk();
         CloudWalk CloudWalkVerdict(std::vector<AoeHazardCircle> const* clouds, float x, float y, float z,
             Unit* target = nullptr);
@@ -418,9 +418,11 @@ namespace ai
         // exactRoute non-null: dispatch exactly these points, skipping route reuse, the shortcut,
         // the clip and the hazard rewrite (the mine step-out scores the route it will walk).
         // keepWalkStart: a guarded leg the clip shortened to its destination keeps the member's own origin point.
-        bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
+        // fixedSpline: keep the core from replacing the ledge walk with a route that bypasses its guards.
+        bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false,
+            bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
-            bool keepWalkStart = false, Unit* followTarget = nullptr);
+            bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false);
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         // A chase to a unit walks through the same interrupt: the site names the reason there too.
