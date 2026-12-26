@@ -46,7 +46,6 @@ void Update(uint32_t diffMs);
 // not running.
 bool BotInRunningRun(Player* bot);                              // BotCommands::IsInRunningDungeonRun
 bool BotInLiveRun(Player* bot);                                 // a run that has not ended, paused included (the ranged swap judgement)
-bool BossGatherAuraOnly(Player* member, Unit const* target = nullptr);
 // The owner a bot had before a live run bound it to its tank: a run's binding is not a change of owner (the party ammo
 // rule's owner check). Without a live binding it is BotMgr::MasterOf(bot).
 ObjectGuid OwnerBeforeRun(ObjectGuid bot);

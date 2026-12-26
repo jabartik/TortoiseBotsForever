@@ -22,7 +22,6 @@
 #include "host/TbSchool.h"
 #include "strategy/values/LastMovementValue.h"
 #include "host/run/TbRunTuning.h"   // RangedWalkForSightOn
-#include "host/run/TbRunHooks.h"
 #include "strategy/values/LastSpellCastValue.h"
 #include "strategy/values/PositionValue.h"
 #include "LootObjectStack.h"
@@ -48,20 +47,6 @@ using namespace ai;
 
 namespace
 {
-bool BossGatherBlocksSpell(Player* bot, uint32 spellId, Unit* target)
-{
-    SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-    if (!info)
-        return false;
-    bool atTarget = false;
-    float radius = 0.0f, reach = 0.0f;
-    if (GuardedAreaOf(info, atTarget, radius, reach))
-        return TortoiseBots::run::BossGatherAuraOnly(bot);
-    if (!TortoiseBots::spelltarget::TargetsEnemy(spellId, info->IsPositive()))
-        return false;
-    return TortoiseBots::run::BossGatherAuraOnly(bot, target);
-}
-
 // A wand in the ranged slot that is not broken can start Shoot (5019); the
 // core's ClassicAutoShot wind-up gate is bypassed only for this weapon.
 bool HasUsableWand(Player* bot)
@@ -1391,8 +1376,6 @@ bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bo
 
 bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    if (BossGatherBlocksSpell(bot, spellId, target))
-        return false;
     if (ai::ThreatWipeReservesTaunt(bot, target, spellId))
         return false;
 
@@ -1894,8 +1877,6 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
 
 bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    if (BossGatherBlocksSpell(bot, spellId, nullptr))
-        return false;
     if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
         return false;
 
@@ -2076,8 +2057,6 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
 
 bool PlayerbotAI::CastPetSpell(uint32 spellId, Unit* target)
 {
-    if (BossGatherBlocksSpell(bot, spellId, target))
-        return false;
     if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) ||
         TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
         return false;

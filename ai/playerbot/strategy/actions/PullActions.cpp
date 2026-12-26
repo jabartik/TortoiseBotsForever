@@ -567,8 +567,6 @@ bool PullAction::Execute(Event& event)
     if (strategy)
     {
         Unit* target = strategy->GetTarget();
-        if (target && TortoiseBots::run::BossGatherAuraOnly(bot, target))
-            return false;
         // A `stand` pull fires from here or not at all: checked before any movement (the reach below, or the approach
         // retry), so a target that drifted out of range or into the dead zone since the order ends the pull in place.
         if (target && strategy->IsCommandStationary() && strategy->StationaryShotBlocked(target))

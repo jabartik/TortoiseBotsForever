@@ -15,7 +15,6 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
-- Bots keep gathering and healing through an idle boss's aura until the gather ends or the party is attacked.
 - Boss door gathers count nearby members who are already inside and end if the boss is down.
 - With tank fetch enabled, the tank returns if the waiting party is attacked or a member dies.
 - With tank fetch enabled, a fallback pull still checks for another patrol on the way.

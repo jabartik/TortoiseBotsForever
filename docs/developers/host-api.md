@@ -127,7 +127,7 @@ creatures stay in the world when their spawn records are removed.
 | :--- | :--- | :--- |
 | `tortoisebots_world` | `OnConfigLoad`, `OnWorldInitialized`, `OnBeforeMapsUpdate`, `OnAfterReload`, `OnShutdownInitiate`, `OnShutdownCancel`, `OnShutdown` | Run the bot pass and services, manage character creation during shutdown, and save bots. |
 | `tortoisebots_player` | `OnCreatureKill`, `OnPlayerKilledByCreature`, `OnQuestStatusChange`, `OnLootItem`, `OnMoneyChanged`, `OnSpellCast`, `OnChat`, `OnChatSent`, `OnLogin`, `OnLevelChanged`, `OnFreeTalentPointsChanged`, `OnTalentsReset`, `OnLogout` | Dashboard events, bot life counters, commander chat orders, per-login/level syncs, engine teardown, and a count of executed auto-repeat ranged shots (the run leader's participation clock, `runtime/RangedShotLedger.h`). |
-| `tortoisebots_unit` | `OnDamageSpell`, `OnHealOutcome`, `OnUnitDeath`, `ModifyPeriodicDamageAurasTick`, `OnDamage` | Death and fight numbers, boss aura damage reads for gathers, and cancellation of pending pet loads before the core clears the active pet slot. |
+| `tortoisebots_unit` | `OnDamageSpell`, `OnHealOutcome`, `OnUnitDeath` | Death and fight numbers. Cancel a dying TortoiseBots character's pending pet load before the core clears the active pet slot. |
 | `tortoisebots_group` | group hooks | Group bookkeeping used by the host services. |
 | `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Marks bots to wait when their leader releases outside a five-player dungeon. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
 | `tortoisebots_server` | `OnPacketReceive` | Reads the minimap-ping packet for a pending commander placement; a real player's `use` of a summoning object for the ritual fill and the summon routes; the core's handlers still run. |
@@ -230,6 +230,9 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 `TbOnyxiaGround` exposes the held pet's previous stance to the module's pet save and dismissal hooks.
 
 `NoteRunnerGuard` queues casts, holds, and refusals for the active dungeon run's `runner` event, including slow refusals before flight.
+
+For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
+On the approach step it also reads the upcoming boss's encounter record or dead spawn.
 
 `host/TbHostRaidTactics.cpp` is one-shot world-thread code with no engine key and no new registry entry: `raid status` reads each bot's own strategy graph and the boss-tactic map tables, `raid tankface` refuses a tank that is feared, charmed, confused, stunned, possessed or rooted (the step would replace the core's own control movement at equal top priority), then picks a landing point from the live group's centroid, checks the route to it and walks that checked route once (no second pathing at launch or after an interrupt), and `raid douse` casts the table item's on-use spell on the nearest rune the owning instance script does not record as doused, counting only that record's move to done. It reads no database: the douse rows are checked against the object manager's item and game-object stores at startup, and a row the core does not know is logged and dropped; the rune record ids are only read in the instance script that owns them. The pure half (`host/TbRaidTacticsPure.h`) holds the geometry, the path rule, the pick, the rune-record test, the refusal text and the answer caps, and is tested standalone.
 

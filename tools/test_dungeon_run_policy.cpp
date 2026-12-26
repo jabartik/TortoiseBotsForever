@@ -130224,46 +130224,6 @@ static void TestBossDeathDuringDoorGatherRestoresIdleCeiling()
     CHECK(Has(r.note, "out of combat"));
 }
 
-static void TestBossAuraDuringGather()
-{
-    DungeonPlan plan;
-    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
-    plan.steps[1].x = 38.0f;
-    plan.steps[1].door = 300;
-    Facts f = Party(10.0f);
-    f.total = f.alive = 2;
-    f.objectReadable = f.objectIsDoor = true;
-    f.objectState = 1;
-    f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Follower", 4.0f, 0.0f, 0.0f, 6.0f)};
-    f.maxMemberYd = 6.0f;
-    f.anyInCombat = f.leadInCombat = f.members.front().inCombat = true;
-    f.engagedUnits = {Unit(1, 200, 28.0f)};
-    f.bossGatherAuraOnly = true;
-
-    for (std::size_t row : {0u, 1u})
-    {
-        Run r = Start(&plan, row);
-        CHECK(BossGatherRow(r) == &plan.steps[1]);
-        CHECK(Has(Tick(r, f), "move 10.0"));
-        CHECK(r.phase == Phase::Gather && r.bossDoorGatherMs == kTickMs);
-        r.phase = Phase::AwaitPull;
-        CHECK(!BossGatherRow(r));
-    }
-    Run timedOut = Start(&plan);
-    for (std::uint32_t ms = 0; ms < kBossDoorGatherMs; ms += kTickMs)
-        Tick(timedOut, f);
-    CHECK(timedOut.state == State::Paused && !BossGatherRow(timedOut));
-
-    for (std::uint32_t entry : {200u, 201u})
-    {
-        Run attacked = Start(&plan);
-        Facts fight = f;
-        fight.bossGatherAuraOnly = false;
-        fight.engagedUnits = {Unit(2, entry, 5.0f)};
-        CHECK(!Has(Tick(attacked, fight), "move 10.0") && !attacked.bossDoorGatherMs);
-    }
-}
-
 static void TestBossDoorGatherOnMoveRow()
 {
     DungeonPlan plan;
@@ -130271,6 +130231,7 @@ static void TestBossDoorGatherOnMoveRow()
     plan.steps[1].x = 38.0f;
     plan.steps[1].door = 300;
     Facts f = Party(10.0f);
+    f.carrier = "Lead";
     f.total = f.alive = 2;
     f.objectReadable = f.objectIsDoor = true;
     f.objectState = 1;
@@ -130281,11 +130242,11 @@ static void TestBossDoorGatherOnMoveRow()
 
     Run r = Start(&plan);
     CHECK(Has(Tick(r, f), "move 10.0") && r.step == 0 && r.bossDoorGatherMs == kTickMs);
-    f.members.back().insideBossDoor = true;
-    CHECK(Tick(r, f).empty() && r.step == 1 && !r.bossDoorGatherMs);
-    CHECK(!BossGatherRow(r));
+    Facts inside = f;
+    inside.members.back().x = 13.5f;
+    inside.members.back().insideBossDoor = true;
+    CHECK(Tick(r, inside).empty() && r.step == 1 && !r.bossDoorGatherMs);
 
-    f.members.back().insideBossDoor = false;
     for (bool recorded : {false, true})
     {
         Run down = Start(&plan);
@@ -130313,7 +130274,6 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestClosingBossDoorGather)
     RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
     RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)
-    RUN_CASE(TestBossAuraDuringGather)
     RUN_CASE(TestBossDoorGatherOnMoveRow)
     RUN_CASE(TestNoPathStepBackPlaysOneStepAndReaches)
     RUN_CASE(TestNoPathStepBackPausesAsBefore)

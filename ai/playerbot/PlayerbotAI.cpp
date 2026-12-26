@@ -631,19 +631,6 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // Before every engine and before any early return: a pet that reacted to the charmed member on its own, or kept
     // an attack from before the charm, is stood down even while this bot's AI is throttled or yielding.
     SettlePetStance();
-    Pet* const gatherPet = bot->GetPet();
-    bool const gatherHold = gatherPet && !PlayerPetOrdered(gatherPet->GetGUID()) &&
-        TortoiseBots::run::BossGatherAuraOnly(bot);
-    if (gatherHold && (bossGatherPetHeld_ || !IsStandLeashPetParkedByLeash()))
-    {
-        ParkPetForStandLeash();
-        bossGatherPetHeld_ = true;
-    }
-    else if (!gatherHold && bossGatherPetHeld_)
-    {
-        RestoreStandLeashPet();
-        bossGatherPetHeld_ = false;
-    }
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
     ai::UpdateThreatWipeHold(this);
@@ -2723,13 +2710,9 @@ void PlayerbotAI::NoteDamager(Unit* damager)
     // creature from getAttackers() (combat stop) long before it stops hurting the
     // bot, and every "attackers" read then comes back empty while the bot dies.
     RecentDamager& slot = recentDamagers_[recentDamagerNext_];
-    slot = {damager->GetGUID(), lastDamager_.time};
+    slot.guid = damager->GetGUID();
+    slot.ms = lastDamager_.time;
     recentDamagerNext_ = (recentDamagerNext_ + 1) % kRecentDamagerSlots;
-}
-
-void PlayerbotAI::MarkRecentDamagePeriodic()
-{
-    recentDamagers_[(recentDamagerNext_ + kRecentDamagerSlots - 1) % kRecentDamagerSlots].periodic = true;
 }
 
 void PlayerbotAI::ClearRecentDamagers()
@@ -2754,23 +2737,19 @@ bool PlayerbotAI::WalkIgnoresUnattackable(Unit* target)
     return !ai::SelfDefenceTargetAllowed(true, true, bot->IsValidAttackTarget(target));
 }
 
-bool PlayerbotAI::ReadBossGatherDamage(std::uint32_t bossEntry, Unit*& auraBoss)
+static bool IdleRunBoss(Player* bot, Unit* unit)
 {
-    uint32 const now = WorldTimer::getMSTime();
-    for (RecentDamager const& hit : recentDamagers_)
+    // A passive aura can hurt the party before the boss starts fighting.
+    if (!unit->IsCreature() || unit->GetVictim() || unit->IsInCombat() ||
+        !TortoiseBots::BotCommands::IsInRunningDungeonRun(bot))
+        return false;
+    if (unit->ToCreature()->IsDungeonBoss() || unit->ToCreature()->isWorldBoss())
+        return true;
+    ai::DungeonPlan const* const plan = TortoiseBots::run::PlanOfMember(bot);
+    return plan && std::any_of(plan->steps.begin(), plan->steps.end(), [entry = unit->GetEntry()](const ai::PlanStep& s)
     {
-        if (hit.guid.IsEmpty() || !ai::AttackedBotRecently(WorldTimer::getMSTimeDiff(hit.ms, now)))
-            continue;
-        Unit* const source = GetUnit(hit.guid);
-        if (!source || !source->IsInWorld() || source->FindMap() != bot->FindMap() ||
-            !source->IsAlive() || sServerFacade.IsFriendlyTo(bot, source))
-            continue;
-        if (!hit.periodic || !source->IsCreature() || source->GetEntry() != bossEntry || source->GetVictim() ||
-            (auraBoss && source != auraBoss))
-            return false;
-        auraBoss = source;
-    }
-    return true;
+        return s.kind == ai::PlanStepKind::Boss && s.entry == entry;
+    });
 }
 
 bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)
@@ -2782,7 +2761,7 @@ bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)
     {
         if (!damager.guid.IsEmpty() && damager.guid == unit->GetGUID() &&
             ai::AttackedBotRecently(WorldTimer::getMSTimeDiff(damager.ms, now)))
-            return !TortoiseBots::run::BossGatherAuraOnly(bot, unit);
+            return !IdleRunBoss(bot, unit);
     }
     return false;
 }
@@ -2804,7 +2783,7 @@ Unit* PlayerbotAI::RecentHostileDamager()
         if (!unit || unit == bot || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() ||
             !unit->IsAlive() || sServerFacade.IsFriendlyTo(bot, unit))
             continue;
-        if (WalkIgnoresUnattackable(unit) || TortoiseBots::run::BossGatherAuraOnly(bot, unit))
+        if (WalkIgnoresUnattackable(unit) || IdleRunBoss(bot, unit))
             continue;
         return unit;
     }
@@ -2814,8 +2793,6 @@ Unit* PlayerbotAI::RecentHostileDamager()
 Unit* PlayerbotAI::SelfDefenceTarget()
 {
     if (!bot || !bot->IsInWorld())
-        return nullptr;
-    if (TortoiseBots::run::BossGatherAuraOnly(bot))
         return nullptr;
 
     // A unit that holds the bot as its victim is attacking it right now; prefer

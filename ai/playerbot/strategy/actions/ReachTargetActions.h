@@ -253,8 +253,6 @@ namespace ai
         bool Execute(Event& event) final
         {
             Unit* const target = GetTarget();
-            if (target && TortoiseBots::run::BossGatherAuraOnly(bot, target))
-                return false;
             if (!InWaterForApproach(bot) && !InWaterForApproach(target))
                 return ExecuteReach(event);
             if (SurfacingForBreath(ai))

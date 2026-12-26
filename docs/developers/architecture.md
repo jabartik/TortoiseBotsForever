@@ -243,8 +243,7 @@ The patrol wait can end a pull as uncleared while a patrol is alive. Later patro
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.
 
 Before pulling a boss with a marked door, a bot-led run checks the door state and which side each member is on.
-It reads the boss's defeat on the approach and boss steps.
-During a boss gather, the damage hook marks periodic hits in the recent damage record. The run checks the whole party
-for an active fight before treating those hits as aura damage from the idle boss.
+It reads the boss's defeat on the approach and boss steps. Damage memory excludes idle bosses from self-defense
+during a running dungeon plan.
 
 Run combat orders release movement in the host order layer, before native attack dispatch. An event policy emitting an attack is not evidence that stay was released: host dispatch and the subsequent out-of-combat leader hook are both covered by `forever/tools/test_run_attack_release.py`. Only registered run leaders suppress restored follow; other members keep it after attack/assist orders. This does not change core movement or navigation.

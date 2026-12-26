@@ -49,9 +49,6 @@ std::list<ObjectGuid> AttackersValue::Calculate()
     if (bot->IsBeingTeleported())
         return result;
 
-    if (TortoiseBots::run::BossGatherAuraOnly(bot))
-        return result;
-
     if (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f)
         return result;
 
@@ -988,8 +985,6 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
     bool ignoreFriendlyQuestGiver)
 {
     Player* playerToCheckAgainst = owner != nullptr ? owner : player;
-    if (target && TortoiseBots::run::BossGatherAuraOnly(playerToCheckAgainst, target))
-        return false;
 
     // A friendly or neutral quest giver is no bot's own pick while the one rule blocks him (no group victim or
     // pet, no player/tank fighting him, no order naming him).

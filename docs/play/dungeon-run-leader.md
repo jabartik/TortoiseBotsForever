@@ -784,9 +784,13 @@ It finishes by flag `8` when the instance data reads `param` (with flag `32` rea
 
 ### Keys and doors
 
-Inside a marked boss door, the party has up to 90 seconds to gather. A member confirmed inside counts within 20 yd of the point on the same floor. The status names missing members and shows the time left.
-If the boss is down, the door gather ends on either the approach step or the boss step and the normal step idle limit applies again.
-While gathering for a boss or walking the step immediately before it, bots keep walking and healing through that idle boss's aura damage. They respond when the boss engages the party or another enemy attacks.
+Inside a marked boss door, the party has up to 90 seconds to gather.
+A member confirmed inside counts within 20 yd of the point on the same floor.
+If the door's sides cannot be read, the arrival distance is 1.5 yd.
+The status names the missing members and shows how many seconds are left.
+If time runs out, the pause lists each missing member's state, distance and height difference when known.
+If the boss is down, the door gather ends on the approach step or the boss step.
+The normal step idle limit then applies again.
 
 The plan's locked-door and item rows (`ai_dungeon_leg_need`) are read. Before a start the party's bags are checked against every need from the start step, including an item an `open`, `use_on` or `use_item` step needs that no earlier step makes. A bot-only party with `AiPlayerbot.DungeonRunGiveItems = 0` and a blocking item nobody carries is refused with the item named; a door key never refuses the start (a rogue bot may pick it and the locked door is reported at the door later). A party with a real player is never refused, and the start line carries a warning naming the key or item the run will stop for (the player's own key or Lockpicking opens the door). With `AiPlayerbot.DungeonRunGiveItems = 1` (the default) the run hands every needed item to the bots that lack it; a real player's party only gets that with `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (rule 5: the bots carry the keys). A given item is a new soulbound instance in its own slot, held in memory only (never saved); the run takes it back when it ends, when the bot leaves the party, and when a real player joins (the run pauses for the player). With bots alone or `AiPlayerbot.DungeonRunBotKeysForPlayers = 1`, a rogue bot whose Lockpicking reaches the lock picks it itself when no bot has the key: at a leg's locked door (unless a player can open it himself) and at an `open` row; with a real player and the switch 0 no bot picks a lock either (the player's own key or Lockpicking, else the door hold asks him). A full bag is noted and the leg gate or step pause covers it. Every tick the current leg's optional and door items are read once from the party's bags for the door hold.
 

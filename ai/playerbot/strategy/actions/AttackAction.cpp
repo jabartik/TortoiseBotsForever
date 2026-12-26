@@ -3,7 +3,6 @@
 #include "host/TbGuidKey.h"
 #include "host/TbPetHelpers.h"
 #include "host/run/TbRunTuning.h"
-#include "host/run/TbRunHooks.h"
 #include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "TbBotMgr.h"
 #include "AttackAction.h"
@@ -913,8 +912,6 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
 
 bool AttackAction::IsTargetValid(Player* requester, Unit* target, float maxDistance)
 {
-    if (target && TortoiseBots::run::BossGatherAuraOnly(bot, target))
-        return false;
     if (!target)
     {
         if (verbose)

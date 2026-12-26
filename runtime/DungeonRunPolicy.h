@@ -2900,7 +2900,6 @@ struct Facts
     // earlier row). A stand-pull row with kPlanFlagStandPullNoWalk then ends as not cleared when its wait ends (StandPullWaitPause).
     bool stepSharedPack = false;
     bool leadInCombat = false;          // the lead bot itself is in a fight
-    bool bossGatherAuraOnly = false;
     bool bossDoorSideKnown = false;
     bool leadInsideBossDoor = false;
     bool nextBossDoorDone = false;
@@ -4060,7 +4059,6 @@ struct Run
     bool summonRefusedOffFloor = false;
     std::uint32_t stepIdleMs = 0;
     std::uint32_t bossDoorGatherMs = 0;
-    bool bossDoorGatherReady = false;
     std::uint32_t playerGatherMs = 0; // a regroup's wait for a living player (RegroupPlayerWait)
     std::uint32_t playerRaiseMs = 0;      // a dead player's wait for a raise (PlayerRaiseTick), and the next walk to him
     std::uint32_t playerRaiseWalkMs = 0;
@@ -7528,7 +7526,7 @@ TB_RUN_FN const PlanStep* Current(const Run& r)
     return r.plan && r.step < r.plan->steps.size() ? &r.plan->steps[r.step] : nullptr;
 }
 
-inline const PlanStep* BossOrApproachRow(const Run& r)
+TB_RUN_FN const PlanStep* BossDoorRow(const Run& r)
 {
     const PlanStep* row = Current(r);
     if (!row || r.playerLed)
@@ -7539,26 +7537,7 @@ inline const PlanStep* BossOrApproachRow(const Run& r)
         if (next.leg == row->leg)
             row = &next;
     }
-    return row->kind == PlanStepKind::Boss ? row : nullptr;
-}
-
-TB_RUN_FN const PlanStep* BossDoorRow(const Run& r)
-{
-    const PlanStep* const boss = BossOrApproachRow(r);
-    return boss && boss->door ? boss : nullptr;
-}
-
-TB_RUN_FN const PlanStep* BossGatherRow(const Run& r)
-{
-    if (r.state != State::Running || r.fighting)
-        return nullptr;
-    const PlanStep* const boss = BossOrApproachRow(r);
-    if (!boss)
-        return nullptr;
-    if (r.phase == Phase::Gather || (boss != Current(r) && r.phase == Phase::Walk) ||
-        (r.phase == Phase::Begin && (boss != Current(r) || (boss->door && !r.bossDoorGatherReady))))
-        return boss;
-    return nullptr;
+    return row->kind == PlanStepKind::Boss && row->door ? row : nullptr;
 }
 
 // The run stands on an escort event's own rows (Wailing Caverns' Disciple of Naralex): a gossip row before the current
@@ -8843,7 +8822,6 @@ TB_RUN_FN void ResetStep(Run& r)
     EnterPhase(r, Phase::Begin);
     r.stepIdleMs = 0;
     r.bossDoorGatherMs = 0;
-    r.bossDoorGatherReady = false;
     r.routeCapDueMs = 0;
     r.restDue = true;
     r.eatWaitMs = 0;
@@ -44743,7 +44721,6 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     std::string const door = "boss door " + std::to_string(boss->door);
     if (!botsReady || !playersReady)
     {
-        r.bossDoorGatherReady = false;
         std::string missing;
         auto const add = [&](const std::string& name, const std::string& why, const std::string& where)
         {
@@ -44839,13 +44816,11 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     r.anchorX = point->x;
     r.anchorY = point->y;
     r.anchorZ = point->z;
-    if (staging)
-    {
-        NoteReached(r, f, r.step);
-        NextStep(r, "the party is inside the boss door");
-    }
-    r.bossDoorGatherReady = true;
-    return staging;
+    if (!staging)
+        return false;
+    NoteReached(r, f, r.step);
+    NextStep(r, "the party is inside the boss door");
+    return true;
 }
 
 inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vector<std::uint32_t>& killOrder,
@@ -62247,23 +62222,6 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     }
     else
         ClearLootAheadRespawnedGuids(r, raw);
-    if (raw.bossGatherAuraOnly && BossGatherRow(r))
-    {
-        if (!retiredView)
-            retiredView.emplace(raw);
-        retiredView->anyInCombat = false;
-        retiredView->leadInCombat = false;
-        retiredView->staleCombat = false;
-        retiredView->engagedUnits.clear();
-        for (auto& member : retiredView->members)
-        {
-            member.inCombat = false;
-            member.attackers = 0;
-        }
-        for (auto& player : retiredView->players)
-            player.inCombat = false;
-        facts = &*retiredView;
-    }
     const Facts& base = *facts;
     BossFallTick(r, base, dt);
     PlanStep const* pointUse = Current(r);
@@ -62271,7 +62229,6 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         r.bossDoorGatherMs && boss && BossDoorBossDown(r, base, *boss))
     {
         r.bossDoorGatherMs = 0;
-        r.bossDoorGatherReady = true;
         if (r.phase == Phase::Gather)
             EnterPhase(r, Phase::Begin);
     }

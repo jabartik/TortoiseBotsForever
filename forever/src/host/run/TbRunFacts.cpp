@@ -20,7 +20,6 @@
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunFactsPure.h"
-#include "host/run/TbRunHooks.h"
 #include "host/run/TbRunGuideUnitPure.h"
 #include "host/run/TbRunMidBindPure.h"
 #include "host/run/TbRunOrdersPure.h"
@@ -5275,7 +5274,7 @@ void ReadStep(Ctx& c, Facts& f)
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
     auto const* bossRow = DungeonRun::FactStep(run);
     if (auto const* bossDoor = DungeonRun::BossDoorRow(run);
-        bossDoor && bossRow == DungeonRun::Current(run) && lead.alive && c.map == c.lead->FindMap() &&
+        bossDoor && bossRow == DungeonRun::Current(run) && lead.alive && c.map && c.map == c.lead->FindMap() &&
         run.plan->map == lead.mapId)
     {
         if (bossDoor != bossRow)
@@ -5290,7 +5289,7 @@ void ReadStep(Ctx& c, Facts& f)
             }
         }
         auto const* point = bossDoor != bossRow ? bossRow : (run.step ? &run.plan->steps[run.step - 1] : nullptr);
-        if (point && (!f.anyInCombat || f.bossGatherAuraOnly))
+        if (point && !f.anyInCombat)
             world.ReadBossDoor(f, *bossDoor, *point);
     }
     // What the instance holds of this boss row's encounter (the rule of 'down': runtime/DungeonRunPolicy.h BossDownEvidence).
@@ -6131,7 +6130,6 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     run::hurtlog::Watch(c.lead->GetInstanceId(), nowMs);
     bool playerInGroup = false;
     ReadParty(c, f, playerInGroup, cfg);
-    f.bossGatherAuraOnly = BossGatherAuraOnly(c.lead);
     if (f.dead > 0)
         ReadRezRoster(c, f);
     ReadLead(c, f);
