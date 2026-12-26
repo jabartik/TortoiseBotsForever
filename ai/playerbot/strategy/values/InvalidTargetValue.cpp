@@ -111,6 +111,11 @@ bool InvalidTargetValue::Calculate()
         if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
             return true;
     }
+    // A ranged bot can select the totem before its first hit gives it a combat target.
+    if (qualifier == "current target" && PassiveKillFirstTotemTarget(ai, bot, target) &&
+        PossibleAttackTargetsValue::IsPossibleTarget(target, bot, sPlayerbotAIConfig.sightDistance, false))
+        return false;
+
     // An explicit order carries the walk to the target: keep the same wider ceiling
     // here or the order is accepted and then discarded as invalid on the next tick.
     const bool validTarget = PossibleAttackTargetsValue::IsValid(target, bot,

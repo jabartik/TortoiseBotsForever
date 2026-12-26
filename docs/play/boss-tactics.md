@@ -27,6 +27,7 @@ fire no rule until their rows land.
   [Dungeon run leader](dungeon-run-leader.md#interrupt-order)).
 - **Kill first**: damage dealers switch to the listed add while it is engaged; explicit orders still win. An add more
   than 40 yards away is not worth the run, and of two adds at the same priority the one chewing on a healer comes first.
+  In Zul'Farrak, damage dealers outside a dungeon run prioritize nearby Greater Healing Wards from the party's fight.
 - **Stay behind**: a non-tank outside melee leaves the boss's front cone/marked radius.
 - **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs. A tank the caster is on
   holds position unless `AiPlayerbot.DungeonRunAvoidCastAll` is on, which sends every role out.
@@ -72,7 +73,7 @@ fire no rule until their rows land.
 | Uldaman | 70 | 19 | 22 |
 | Gnomeregan | 90 | 2 | — |
 | Sunken Temple | 109 | 1 | — |
-| Zul'Farrak | 209 | 8 | 9 |
+| Zul'Farrak | 209 | 9 | 9 |
 | Blackrock Depths | 230 | 17 | — |
 | Scholomance | 289 | 11 | 30 |
 | Stratholme | 329 | 9 | 19 |

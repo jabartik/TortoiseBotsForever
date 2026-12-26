@@ -72,6 +72,40 @@ int main()
     assert(!IsInterruptListed(rows,11518,18267));
     assert(!IsInterruptListed(rows,11518,0));
 
+    {
+        PassiveKillFirstTotemFacts ward;
+        ward.listed = true;
+        ward.botInCombat = true;
+        ward.attackable = true;
+        ward.distanceYd = 40.0f;
+        ward.ownerAlive = true;
+        ward.ownerEngaged = true;
+        assert(PassiveKillFirstTotem(ward));
+
+        ward.ownerEngaged = false;
+        ward.partyInCombat = true;
+        assert(!PassiveKillFirstTotem(ward)); // The living owner is in a sleeping pack.
+        ward.ownerAlive = false;
+        assert(PassiveKillFirstTotem(ward));
+        ward.partyInCombat = false;
+        assert(!PassiveKillFirstTotem(ward));
+        ward.partyInCombat = true;
+        ward.botInCombat = false;
+        assert(!PassiveKillFirstTotem(ward));
+        ward.botInCombat = true;
+        ward.listed = false;
+        assert(!PassiveKillFirstTotem(ward));
+        ward.listed = true;
+        ward.attackable = false;
+        assert(!PassiveKillFirstTotem(ward));
+        ward.attackable = true;
+        ward.distanceYd = 41.0f;
+        assert(!PassiveKillFirstTotem(ward));
+        ward.distanceYd = 40.0f;
+        ward.liveRun = true;
+        assert(!PassiveKillFirstTotem(ward));
+    }
+
     // Kill-first selection: nobody beyond 40 yd, then the lowest priority, then a healer victim, then the nearer add.
     {
         FiveManKillFirstPick pick;

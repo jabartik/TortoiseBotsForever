@@ -63,6 +63,24 @@ inline bool FiveManSafetyAction(std::string const& name)
 // Nobody is sent after a kill-first add further away than this.
 constexpr float kFiveManKillFirstRangeYd = 40.0f;
 
+struct PassiveKillFirstTotemFacts
+{
+    bool listed = false;
+    bool botInCombat = false;
+    bool attackable = false;
+    float distanceYd = 0.0f;
+    bool liveRun = false;
+    bool ownerAlive = false;
+    bool ownerEngaged = false;
+    bool partyInCombat = false;
+};
+
+inline bool PassiveKillFirstTotem(PassiveKillFirstTotemFacts const& facts)
+{
+    return facts.listed && facts.botInCombat && facts.attackable && facts.distanceYd <= kFiveManKillFirstRangeYd &&
+        !facts.liveRun && (facts.ownerAlive ? facts.ownerEngaged : facts.partyInCombat);
+}
+
 // One live unit the kill-first pick may consider.
 struct FiveManKillFirstCandidate
 {
