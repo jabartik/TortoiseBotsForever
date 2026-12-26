@@ -52,13 +52,13 @@ SpellListSkillFilter ParseSpellListSkill(std::string const& filter, std::vector<
 
 struct SpellListLevelFilter
 {
-    long min = 0;
+    long lowest = 0;
     long highest = 0;
     bool hasMax = false;
 
     bool Allows(uint32_t level) const
     {
-        return (!min && !highest) || (level && int64_t(level) >= min && (!hasMax || int64_t(level) <= highest));
+        return (!lowest && !highest) || (level && int64_t(level) >= lowest && (!hasMax || int64_t(level) <= highest));
     }
 };
 
