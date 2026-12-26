@@ -20,12 +20,14 @@ SPELL_H = read("ai/playerbot/strategy/actions/GenericSpellActions.h")
 
 
 class OwnSideReviewRegressions(unittest.TestCase):
-    def test_01_dead_zone_defers_to_the_dead_zone_actions(self):
+    def test_01_dead_zone_only_holds_in_sight(self):
         self.assertIn("*belowMinRange = distance < minRange;", SPELL_H)
         self.assertIn("SpellInCastReach(ai, bot, target, spellName, range, info, belowMinRange)", REACH_H)
         self.assertIn("ownSide ? IsWithinReach(target, &belowMinRange)", REACH_H)
-        self.assertIn("if (belowMinRange)\n                        return false;", REACH_H)
-        self.assertIn("walks = !belowMinRange && (!inLos || !inRange);", REACH_H)
+        self.assertIn("OwnSideReachStepFor(ownSide, inLos, inRange, belowMinRange)", REACH_H)
+        self.assertIn("if (ownSideStep == OwnSideReachStep::Hold)", REACH_H)
+        self.assertIn("walks = step == OwnSideReachStep::Walk || step == OwnSideReachStep::NormalChase;", REACH_H)
+        self.assertIn("ownSideStep != OwnSideReachStep::NormalChase", REACH_H)
 
     def test_02_walk_stops_inside_the_casting_range(self):
         own_watch = REACH_CPP.split("if (lm.reachWalkOwnSide)", 1)[1].split("\n    else", 1)[0]
@@ -37,10 +39,19 @@ class OwnSideReviewRegressions(unittest.TestCase):
         fixed_walk = CHASE.index('false, false, false, false, "move_reach");')
         self.assertLess(dodge, fixed_walk)
         block = CHASE[dodge:fixed_walk]
-        self.assertIn("endPoint.x == hazardPoint.x && endPoint.y == hazardPoint.y ? botPoint : endPoint", block)
+        self.assertIn("OwnSideDodgeFromBot(endPoint.x, endPoint.y, hazardPoint.x, hazardPoint.y)", block)
         self.assertLess(block.index("hazardRangeOffset, true"), block.index("hazardRangeOffset, false"))
-        self.assertIn("if (rightOnFloor && (!ownSide || IsValidPosition(", block)
+        self.assertIn("bool const rightClear = !leftClear && readDodge(false, right);", block)
+        self.assertIn("OwnSideDodgeFor(left, leftClear, right, rightClear)", block)
+        self.assertIn("IsValidPosition(WorldPosition(bot->GetMapId(), point.x, point.y, point.z), botPosition)", block)
         self.assertIn("if (!endValid || !endPosition.isValid())\n            return false;", block)
+
+    def test_dodge_validation_checks_all_known_hazards(self):
+        valid = MOVES.split("bool MovementAction::IsValidPosition(", 1)[1].split("\n}", 1)[0]
+        hazard = MOVES.split("bool MovementAction::IsHazardNearPosition(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("!IsHazardNearPosition(position)", valid)
+        self.assertIn("for (const HazardPosition& hazard : hazards)", hazard)
+        self.assertIn("if (distance <= hazardRange)", hazard)
 
     def test_04_floor_rule_reads_the_fixed_slot_before_walking(self):
         start = CHASE.index("ai::MagmaPoint const radial")
@@ -78,7 +89,8 @@ class RangedChaseWiring(unittest.TestCase):
     def test_castable_reach_does_not_walk_to_the_inner_stop_band(self):
         self.assertIn("if (rangedReach && UsesOwnSideReach(range))", REACH_H)
         self.assertIn("bool const inRange = IsWithinReach(target, &belowMinRange);", REACH_H)
-        self.assertIn("walks = !belowMinRange && (!inLos || !inRange);", REACH_H)
+        self.assertIn("OwnSideReachStepFor(true, inLos, inRange, belowMinRange)", REACH_H)
+        self.assertIn("ownSideStep == OwnSideReachStep::Stop", REACH_H)
 
     def test_key_off_by_default(self):
         self.assertIn('rangedChaseOwnSide = config.GetBoolDefault("AiPlayerbot.RangedChaseOwnSide", false);',
@@ -88,9 +100,12 @@ class RangedChaseWiring(unittest.TestCase):
 
     def test_scope(self):
         scope = MOVES[MOVES.index("bool MovementAction::UsesOwnSideReach("):MOVES.index("bool MovementAction::ChaseTo(")]
-        self.assertIn("sPlayerbotAIConfig.rangedChaseOwnSide && distance > 0.0f", scope)
-        self.assertIn("(ai->IsRanged(bot) || ai->IsHeal(bot)) && !ai->IsTank(bot)", scope)
-        self.assertIn('!ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT)', scope)
+        guard = scope.index("if (!sPlayerbotAIConfig.rangedChaseOwnSide || !(distance > 0.0f))\n        return false;")
+        roles = scope.index("rangedOrHealer = ai->IsRanged(bot) || ai->IsHeal(bot)")
+        tank = scope.index("tank = rangedOrHealer && ai->IsTank(bot)")
+        behind = scope.index('behind = rangedOrHealer && !tank && ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT)')
+        self.assertTrue(guard < roles < tank < behind)
+        self.assertIn("OwnSideReachEligible(rangedOrHealer, tank, behind)", scope)
         self.assertLess(CHASE.index("HoldChaseOutsideKeepout(obj, distance)"), CHASE.index("if (ownSide)"))
 
     def test_core_walks_to_the_slot_the_guards_judged(self):
@@ -114,7 +129,8 @@ class RangedChaseWiring(unittest.TestCase):
         self.assertLess(watch.index("bot->movespline->GetId() != lm.reachWalkSplineId"), own)
         self.assertIn("ReachTargetInRange(ai, bot, target, lm.reachWalkSpell, lm.reachWalkRange)", watch[own:])
         self.assertIn("dist < shotMin", watch[own:])
-        self.assertIn("!bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)", watch[own:])
+        self.assertIn("inSight = inRange && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)", watch[own:])
+        self.assertIn("OwnSideReachStepFor(true, inSight, inRange, belowMinRange) != OwnSideReachStep::Stop", watch[own:])
         self.assertIn("ai->StopMoving();", watch[own:])
         self.assertNotIn("MoveChase", watch)
 

@@ -35,6 +35,7 @@ class OnlyOneWayIntoTheBags(unittest.TestCase):
         self.assertEqual(found, {
             ("TbRunGiveItems.cpp", "CreateItem"): 1,    # GiveRunItem
             ("TbRunGiveItems.cpp", "StoreItem"): 1,     # GiveRunItem
+            ("TbRunGiveItems.cpp", "EquipItem"): 1,     # GiveRunItem, to an empty ranged slot
             ("TbRunAmmo.cpp", "EquipNewItem"): 1,       # supplies: the quiver or pouch
             ("TbRunAmmo.cpp", "StoreItem"): 1,          # a move of the bot's own stack
         })

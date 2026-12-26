@@ -46,4 +46,14 @@ namespace ai
     {
         return lesserHealSuppressed ? "heal" : "lesser heal";
     }
+
+    // Holy puts Prayer of Mending (210 / 305 / 390 mana for rank 1 / 2 / 3 in the client's SpellPower data) before the direct
+    // heals only while no copy of it is seen on a party member or a member's pet - a recast would delete its jumps -, nobody
+    // is under 45 % health and the priest has 40 % mana or more. Otherwise it keeps its place behind the direct heals.
+    constexpr float kPrayerFirstFloorPct = 45.0f;
+    constexpr unsigned kPrayerFirstManaPct = 40;
+    inline bool PriestPrayerFirst(bool prayerOut, float lowestHealthPct, unsigned manaPct)
+    {
+        return !prayerOut && lowestHealthPct >= kPrayerFirstFloorPct && manaPct >= kPrayerFirstManaPct;
+    }
 }

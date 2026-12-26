@@ -60,7 +60,7 @@ class IdleClearWiring(unittest.TestCase):
         self.assertLess(actions.index("IdleClearReachHeld(ai, bot, target,"),
                         actions.index("MoveIntoRange(target, chaseDist)"))
         # A cast already in range and sight returns before the rule: no walk, no hold.
-        self.assertLess(actions.index("if (inLos && inRange &&"),
+        self.assertLess(actions.index("ownSideStep == OwnSideReachStep::Stop : inLos && inRange"),
                         actions.index("IdleClearReachHeld(ai, bot, target,"))
         rule = body(REACH, "bool ai::IdleClearReachHeld(")
         for needle in ("IdleClearRoleHeld(", "ai::IdleClearWalkEnd(", "ai::IdleClearEndHeld(end, packs",

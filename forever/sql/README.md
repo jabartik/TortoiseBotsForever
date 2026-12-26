@@ -17,7 +17,8 @@ Every file here is idempotent (`CREATE TABLE IF NOT EXISTS`, `INSERT IGNORE`, or
 Every file here lives in the same folder, so with the `updates_include` row it is applied by the updater too; the hand command further down still works on a server that has no such row.
 The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was removed at integration batch 3: it taught Defensive Stance, Taunt and Sunder Armor as trainer rows, which is wrong in Classic (they come from the level-10 warrior quest chain, Path of Defense 8121), and the module teaches them with `.tb learn` / the class skill-line pass of `.tb train` instead (forever/docs/SLICE4-M-NOTES.md section 2, forever/docs/SLICE9-K9-NOTES.md).
 
-**A file that replaces dungeon plan rows** guards on what is IN the rows, never only on how many there are: a server owner who edited a row and kept the count would lose the edit. The pattern is [`forever/tools/route_guard.py`](../tools/route_guard.py):
+**A file that replaces dungeon plan rows** checks the contents of the committed rows before applying the new route.
+The checksum pattern is in [`forever/tools/route_guard.py`](../tools/route_guard.py).
 
 1. One transaction: `START TRANSACTION;` first, `COMMIT;` last. The updater runs a stopped file again, and a half-applied one would then fail its own guard for good. What commits by itself cannot be rolled back (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, `PREPARE`), and neither can a change to a MyISAM table: a route file holds none of these.
 2. `guard_sql` writes one guard variable, with one scope for every table the file deletes from, and the line that records a skip in `ai_route_skip` with the file's own name and map. The file's name sorts after `world/2026_12_25_14_tortoisebots_route_skips.sql`, which creates that table: the updater applies files in name order, so an earlier name stops a new server's start.
@@ -26,8 +27,11 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 
 When the guard does not hold the file changes nothing, and later guarded files for that dungeon skip too. A file for one step may instead compare every column of the rows it changes (same rules: one transaction, one guard, guarded inserts and the `record_sql` line), and an `UPDATE` that compares the old value of every column it sets needs no guard. `forever/tools/test_route_guard.py` fails a new file that breaks the pattern or expects other rows than the earlier files leave; with `TB_SCRATCH_MYSQL` set it also runs the guard on a real MySQL 8 or MariaDB. The files merged before the rule are listed in `forever/tools/route_guard_exceptions.txt` and are never edited.
 
+The four route files numbered 10 to 13 on 25 December run before the skip table exists, so they skip without logging.
+
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_25_18_tortoisebots_boss_tactics_zulfarrak_ward.sql` | Prioritize Greater Healing Wards | 1 tactic row |
 | `world/2026_12_25_17_tortoisebots_plan_dire_maul_north_route_1225.sql` | Dire Maul North (TBF #1319), after the 25 December full run on core 0.1.44. Leg 2 seq 17 waits for the Eyes to clear, adds a 95% health and mana rest and keeps only the two Warlocks. Leg 4 gives three wanderers a separate pull and shifts the later steps and their units. One guarded transaction, idempotent. | 195 to 196 step rows, 74 to 75 pull rows, 236 to 235 unit rows |
 | `world/2026_12_25_16_tortoisebots_plan_stratholme_live_route_1225.sql` | Stratholme living side, full run of 25 December 2026 on core 0.1.44. Reorders street pulls, opens door 176194 before the pair behind it, splits the middle hall pulls and clears Willey's remaining riflemen. | 254 to 260 steps, 59 pulls, 212 unit rows |
 | `world/2026_12_25_14_tortoisebots_route_skips.sql` | the table `ai_route_skip`: a route file that guards its plan rows on their content writes there whether it skipped them; the server logs one line per skipped file when it loads the plans | 0 (table only) |

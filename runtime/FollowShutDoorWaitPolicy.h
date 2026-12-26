@@ -1232,6 +1232,7 @@ inline void EndAll(Memory& memory, std::string const& member, Why why, std::uint
 // follow wait's, or started here by the first refusal (the lead bot and a fight have no wait). With the wait's key 0 the
 // refusal ends too, after kVetoWaitMs.
 inline constexpr std::uint32_t kVetoWaitMs = 30000;
+inline constexpr std::size_t kMaxVetoClocks = 64;
 
 inline std::uint32_t VetoWaitMs(int sec)
 {
@@ -1246,6 +1247,17 @@ inline bool VetoHolds(Memory& memory, std::string const& member, DoorWatch::Near
     auto it = memory.state.entries.find(key);
     if (it == memory.state.entries.end())
     {
+        if (memory.state.entries.size() >= kMaxVetoClocks)
+        {
+            auto oldest = memory.state.entries.end();
+            for (auto entry = memory.state.entries.begin(); entry != memory.state.entries.end(); ++entry)
+                if (!entry->second.waiting && !entry->second.round && (oldest == memory.state.entries.end() ||
+                    ElapsedMs(entry->second.askMs, nowMs) > ElapsedMs(oldest->second.askMs, nowMs)))
+                    oldest = entry;
+            if (oldest == memory.state.entries.end())
+                return false;
+            memory.state.entries.erase(oldest);
+        }
         Entry e;
         e.startMs = nowMs;
         e.askMs = nowMs;
@@ -1268,7 +1280,8 @@ inline bool VetoHolds(Memory& memory, std::string const& member, DoorWatch::Near
 }
 
 // The net for a member no follow wait can hold (dead, no bot-led run, the lead bot): every wait ends and the memory goes.
-// `keepClocks`: a living bot keeps its veto clocks. Open doors are forgotten.
+// `keepClocks`: a living bot in a run with the own-step veto keeps its clocks, including the lead bot.
+// A door seen open is forgotten.
 template <class World>
 void StandDown(Memory& memory, std::string const& member, bool alive, bool keepClocks, std::uint32_t nowMs,
     World& world, std::vector<Ending>& out)
@@ -1284,6 +1297,13 @@ void StandDown(Memory& memory, std::string const& member, bool alive, bool keepC
         if (it->first.member != member)
         {
             ++it;
+            continue;
+        }
+        Entry const& entry = it->second;
+        if (!entry.free && !entry.waiting && !entry.pausedMs && !entry.fightPauseSinceMs &&
+            ElapsedMs(entry.askMs, nowMs) > kAskLapseMs)
+        {
+            it = memory.state.entries.erase(it);
             continue;
         }
         bool const open = !world.Shut(it->second.spot);

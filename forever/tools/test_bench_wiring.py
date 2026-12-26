@@ -24,6 +24,64 @@ def read(rel):
 
 
 class BenchWiringTest(unittest.TestCase):
+    def test_group_cancellation_leaves_bots_moved_away_from_the_slot(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        cancel = engine.split("void ReturnCancelledMembers(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("AtSlot(bot, fight, kDummyLeashYd)", cancel)
+        self.assertIn("bot->GetMapId() == fight.home.mapId", cancel)
+        self.assertIn("fight.movedAway = !bench::CanReturnCancelledMember(", cancel)
+
+    def test_group_cancellation_uses_the_return_that_revives_dead_bots(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        cancel = engine.split("void ReturnCancelledMembers(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("ReturnBot(bot, fight)", cancel)
+        self.assertNotIn("SendHome(", cancel)
+
+    def test_group_bench_refuses_mixed_factions_before_moving_bots(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        check = engine[engine.index("char const* CheckGroupMember("):engine.index("Player* OpenBenchParty(")]
+        launch = engine[engine.index("bool HandleGroupBench("):engine.index("void StartNextAll(")]
+        self.assertIn("GroupFactionRefusal(!first || first->GetTeam() == bot->GetTeam())", check)
+        preflight = launch[:launch.index("MoveToSlot(")]
+        self.assertIn("CheckGroupMember(bot, bots.empty() ? nullptr : bots.front())", preflight)
+        self.assertIn("return Refuse(handler, name, reason)", preflight)
+        self.assertIn("reason=mixed-faction", read("forever/docs/TB-COMMANDS.md"))
+
+    def test_group_bench_records_kit_at_fight_start_after_forming_party(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        begin = engine[engine.index("void BeginBench("):engine.index("bool SpawnAndEngage(")]
+        move = engine[engine.index("bool MoveToSlot("):engine.index("bool LaunchFight(")]
+        tick = engine[engine.index("void TickGroupBench("):engine.index("bool HandleGroupBench(")]
+        self.assertIn("if (fight.groupBench)\n        fight.kit = CombatStrategies(bot);", begin)
+        self.assertIn("if (!fight.groupBench)\n        fight.kit = CombatStrategies(bot);", move)
+        self.assertLess(tick.index("OpenBenchParty("), tick.index("BeginBench("))
+
+    def test_group_bench_checks_where_the_player_is_before_returning_a_taken_bot(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        finish = engine[engine.index("void FinishGroupBench("):engine.index("void TickGroupBench(")]
+        tick = engine[engine.index("void TickGroupBench("):engine.index("bool HandleGroupBench(")]
+        self.assertIn("fight.movedAway = bench::GroupMemberMovedAway(", finish)
+        player = engine[engine.index("bool PlayerAtBench("):engine.index("void FinishGroupBench(")]
+        self.assertIn("playerNear(mgr.MasterOf(fight.botGuid))", player)
+        self.assertIn("AtBench(ObjectAccessor::FindPlayer(guid), fight, dummy)", player)
+        self.assertLess(finish.index("PlayerAtBench("), finish.index("CloseBenchParty(group)"))
+        self.assertIn("TakenByOtherPlayer(bot, ObjectGuid::Empty)", tick[:tick.index("bool allReady")])
+        self.assertNotIn("fight.movedAway =", tick)
+
+    def test_group_bench_leaves_distant_bots_and_clears_only_their_dummy_order(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        finish = engine[engine.index("void FinishGroupBench("):engine.index("void TickGroupBench(")]
+        distant = finish[finish.index("fight.movedAway ="):finish.index("CloseBenchParty(group)")]
+        self.assertIn("if (bot && !nearArena && !group.dummy.IsEmpty())", distant)
+        self.assertIn('"[BENCH] group bot={} was left where it is", fight.botName', distant)
+        self.assertRegex(distant, r"if \(!TakenByOtherPlayer\(bot, ObjectGuid::Empty\).*\)\s+"
+                                  r"ClearDummyOrder\(bot, group.dummy\)")
+        clear = engine[engine.index("void ClearDummyOrder("):engine.index("std::vector<Slot>& Slots(")]
+        self.assertIn('ctx->GetValue<ObjectGuid>("explicit attack target")->Get() != target', clear)
+        self.assertLess(clear.index("!= target"), clear.index("CombatStopWithPets("))
+        return_bot = engine[engine.index("void ReturnBot("):engine.index("bool TakenByOtherPlayer(")]
+        self.assertLess(return_bot.index("if (!bot || fight.movedAway)"), return_bot.index("SendHome(bot, fight)"))
+
     def test_group_bench_preflights_the_whole_roster(self):
         engine = read("forever/src/host/cmd/TbArena.cpp")
         self.assertIn("bool HandleGroupBench(", engine)

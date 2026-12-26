@@ -22,6 +22,7 @@ SQL_DIR = ROOT / "forever/sql/world"
 NEW_SQL = SQL_DIR / "2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql"
 EVENT_STANDS = SQL_DIR / "2026_12_05_91_tortoisebots_stratholme_event_stands.sql"
 GANDLING_SQL = SQL_DIR / "2026_12_25_00_tortoisebots_boss_tactics_gandling.sql"
+ZF_WARD_SQL = SQL_DIR / "2026_12_25_18_tortoisebots_boss_tactics_zulfarrak_ward.sql"
 ARCHAEDAS_SQL = SQL_DIR / "2026_12_10_00_tortoisebots_uldaman_archaedas.sql"
 SPELLS = ROOT / "forever/data/waterys/tactic-spells.csv"
 
@@ -423,6 +424,52 @@ class FiveManRows(unittest.TestCase):
         five_man = [(name, int(row["map"]), int(row["boss_entry"]), int(row["target_entry"]))
                     for name, row in rows if int(row["map"]) in five_man_maps]
         self.assertEqual(five_man, [(GANDLING_SQL.name, 289, 1853, 11598)])
+
+    def test_zulfarrak_ward_row_is_additive_and_idempotent(self):
+        sql = ZF_WARD_SQL.read_text()
+        rows = named_rows(sql, "ai_boss_tactic")
+        columns = ("map", "boss_entry", "kind", "target_entry", "spell_id", "priority")
+        self.assertEqual([tuple(row[column] for column in columns) for row in rows],
+                         [("209", "8179", "kill_first", "0", "0", "0")])
+        existing = [(int(m), int(b), k, int(t), int(s), int(p)) for m, b, k, t, s, p, *_ in self.tactics]
+        expected = sorted(existing + [(209, 8179, "kill_first", 0, 0, 0)])
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("""CREATE TABLE ai_boss_tactic (
+            map INTEGER, boss_entry INTEGER, kind TEXT, target_entry INTEGER, spell_id INTEGER, priority INTEGER,
+            hp_min INTEGER DEFAULT 0, hp_max INTEGER DEFAULT 100, comment TEXT,
+            PRIMARY KEY (map, boss_entry, kind, target_entry, spell_id, hp_min, hp_max))""")
+        db.executemany("INSERT INTO ai_boss_tactic (%s) VALUES (?, ?, ?, ?, ?, ?)" % ", ".join(columns), existing)
+        for _ in range(2):
+            db.executescript(sql.replace("INSERT IGNORE", "INSERT OR IGNORE"))
+            self.assertEqual(sorted(db.execute("SELECT %s FROM ai_boss_tactic" % ", ".join(columns))), expected)
+
+    def test_zulfarrak_ward_can_be_scanned_attacked_and_kept_as_target(self):
+        tactics = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
+        scan = tactics[tactics.index("BossTacticsFight ScanBossTactics("):]
+        scan = scan[:scan.index("BossInterruptScan FindBossInterrupt(")]
+        attack = tactics[tactics.index("bool BossTacticsKillFirstAction::Execute("):]
+        attack = attack[:attack.index("\n}\n")]
+        eligibility = tactics[tactics.index("\nbool PassiveKillFirstTarget("):tactics.index(scan)]
+        self.assertIn('for (char const* key:{"attackers","possible targets no los"})', scan)
+        self.assertIn("bot->IsWithinLOSInMap(unit)", eligibility)
+        self.assertIn("FindBossKillFirst(ai,bot,ScanBossTactics(ai,bot))", attack)
+        self.assertIn("KillFirstSummonTarget(ai,bot,pick)", attack)
+        self.assertIn("TortoiseBots::run::BotInLiveRun(bot)", eligibility)
+        self.assertIn("return KillFirstSummon(facts);", eligibility)
+        invalid = (ROOT / "ai/playerbot/strategy/values/InvalidTargetValue.cpp").read_text()
+        self.assertIn('qualifier == "current target" && KillFirstSummonTarget(ai, bot, target)', invalid)
+
+    def test_ward_first_hit_does_not_change_eligibility(self):
+        tactics = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
+        eligibility = tactics.split("BossTacticsFight ScanBossTactics(", 1)[0]
+        eligibility = eligibility[eligibility.rindex("\nbool PassiveKillFirstTarget("):]
+        self.assertFalse("unit->IsInCombat()" in eligibility, "A hit must not end the ward exemption")
+        self.assertFalse("unit->IsTotem()" in eligibility, "The row must also work for an NPC guardian summon")
+        self.assertIn("FiveManMap(bot->GetMapId())", eligibility)
+        self.assertIn("unit->ToTempSummon()", eligibility)
+        scan = tactics.split("BossTacticsFight ScanBossTactics(", 1)[1].split("// Viscidus' globs", 1)[0]
+        self.assertIn("IsListedKillFirstSummon(bot,unit) ? !KillFirstSummonTarget(ai,bot,unit) : !Engaged(bot,unit)", scan)
 
     def test_row_spells_are_forever_casts(self):
         for row in self.tactics:

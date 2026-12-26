@@ -143,12 +143,19 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 The full row-by-row list, with every argument and refusal, is `forever/docs/TB-COMMANDS.md`. `.tb plan` and `.tb run` are documented on the [Dungeon Run Leader](../dungeon-run-leader.md) page; `.tb los` (the server line-of-sight query) is on the [Line of Sight Query](los-query.md) page; `.tb snapshot` (talents, worn items, enchants and item source as data) is on the [Bot Snapshot](bot-snapshot.md) page.
 
 In bot-led dungeons, followers can retry an interrupted route round a shut door. During combat they go round for a
-target behind the door and give enemies on their side priority. See
+target behind the door and give enemies on their side priority. Hunters check up to three routes to shooting range and
+prefer a different direction after a shut door blocks a route. For Freezing Trap, they stop after three blocked routes
+and can try every spot if no shut door blocks a route. The door check also covers rogue walks to Sap. Bots also check
+for shut doors before taking a straight rescue step, walking to the edge of their stand area, escaping after revival, or
+walking to raise a party member. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 
-In bot-led dungeons and raids, bots check for shut doors on their own walk back to a stay place they have reached.
-A member can use the lead bot's route around the door when available, or wait until it opens or the wait time runs out.
-Run orders can send bots to a new point right away, including when a bot was waiting to start a detour.
+With shut-door checks on, bots returning to a stay place they have reached can wait until a shut door opens or
+the wait time runs out. In a five-man run, a member can also use the lead bot's route around the door. Raid
+returns require the raid setting too. Fresh run orders can send bots to a new point and cancel a pending detour.
+
+Healers in bot-led dungeon and raid runs attack from their current position.
+See [healer combat behavior](../../classes/overview.md#healer-off-dps-offdps).
 
 Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`) and `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.
 

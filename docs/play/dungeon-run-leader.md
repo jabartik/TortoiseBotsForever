@@ -190,11 +190,15 @@ not a `pull` with 8192, and flag 268435456 on a row that is not a `pull` with 81
 | `33554432` | `hold` | Crew guard (needs `item`, the key NPC's creature entry, the data done condition `8` and unit `entries`): the event has friendly NPCs the party defends (Zul'Farrak's pyramid: Sergeant Bly's freed crew). A hostile unit on a friendly NPC of the event, within 10 yd of it, while that NPC stands within the radius + 4 yd of the spot, is fought at once even outside the radius (not left for the 120 s sweep); the tank's fight leash lets it stand within 15 yd of such a fight (never more than the radius + 10 yd from the spot, and for 6 s after the last unit on the crew, when the tank took its aggro). A unit attacking the key NPC counts whatever its entry. The row's unit read and its sweep tiers (120 s / 240 s) stay within radius + 10 yd of the spot (the other data holds read out to 50 yd), and its sweep fights keep the fight leash on. The key NPC (`item`, Weegli Blastfuse 7607 on the pyramid) is read from this hold to the plan's gossip row for the same entry, and only while the lead bot is alive on the plan's map within 300 yd of the spot (a wiped party's ghost or a lead revived at the entrance reads nobody and counts nothing): once he was seen alive, the corpse of that creature pauses the run at once with "Weegli Blastfuse is dead: the End Door cannot be opened (respawn in about 5 h)", and 30 s of reads that find nobody pause it with a "gone from the world" note (each once; `resume` goes on). A unit on the key NPC is the tank's first pick, in a fight too. |
 | `262144` | `boss` | Never waive this boss: he pauses the run when still alive or not found, as before (his death gates a door or an event). The loader sets it by itself on a boss whose own leg reaches an `open`, `open_proof`, `wait_object` or `use_on` step before the leg's next `pull` or `boss` (the plan's order says the door opens on his death). A gate in a later leg is kept by the loader's required-boss list, keyed by plan and boss entry so a plan re-export cannot drop it: Molten Core's Baron Geddon (his rune stands after Golemagg) and Wailing Caverns' Mutanus (a summoned final boss). |
 
-With `RestWalksToPoint` enabled or flag `64` on the row, the tank walks to a rest point over 5 yd and at most 45 yd
-away, with the party following. The usual move arrival rule applies (3 yd, or 6 yd if stalled). A missing path,
-a sleeping pack whose waking reach plus 8 yd meets the path, a point over 45 yd away, or a walk that times out
-starts the rest in place and records `rest-walk-skipped`. A missing point, a point within 5 yd, a scripted event,
-a dead member, or a player-led run also starts the rest in place.
+With `RestWalksToPoint` enabled or flag `64` on the row, the tank walks to a rest point over 5 yd and up to 45 yd away.
+For a point over 45 yd and up to 120 yd, the nearest earlier step with a point must be within 45 yd of the rest point.
+The route is checked before the first move and again after every 40 yd the tank gets closer on a longer walk.
+The tank waits for each check before getting another move order. A fight takes priority.
+A longer walk needs a complete path. If the walk is abandoned, the party waits for the tank to stop before resting.
+The party follows the tank, and the usual move arrival rule applies (3 yd, or 6 yd if stalled).
+The party rests in place and records `rest-walk-skipped` if the point fails the distance rules, the path is missing,
+the scan cannot clear the path, a sleeping pack's waking reach plus 8 yd meets the path, or the walk times out.
+The party also rests in place for a missing point, a point within 5 yd, a scripted event, a dead member, or a player-led run.
 
 ### Step kinds
 
@@ -306,7 +310,7 @@ The run leads the bound party and nobody else's.
 - `prekill <leader> <plan> before <N>` (test setup, administrator only: below the console and the administrator level it answers `prekill: admin only`) kills the packs and bosses of the plan's pull (a stand pull included) and boss rows before the step the start resolves to (a start inside a scripted event resolves to the step that starts it, and that step's own units are never killed) in the leader's own instance — a 5-man dungeon or a raid — so a later `.tb run start <leader> <plan> from step <N>` does not walk into them; before it decides, it loads the grids of the rows it reads (the rows before the start and the rows after it that protect them), so a pack the instance has not loaded yet is decided as the run will meet it (the reply counts the grids as `grids loaded G`). A row bound to a pool alternate kills the pool member standing at its spot, else counts it `pooled out`. It also opens the doors and objects the rows before `N` open — a `gossip` row's `door`, a `quest` row's `door` (to the state its own `object_state` names), an `open` or `use_on` row's object — to the state the plan's own `wait_object` row expects (`1` active, `2` the alternative open) at the point that row names through the core's GM state, on the leader's own instance (a gossip or quest row's point is the NPC, which can stand far from the door it opens); an object a row at or after `N` still uses is never touched, and a door whose lock row asks for a key item or a lock skill is left to the run and named. It kills only the units those rows list (a pack member without a row of its own stays alive), never a unit a row at or after `N` lists, except one a pull row before `N` lists too (a real run has killed it by then; a unit back within a minute of its death stays), leaves a creature in combat alone, and kills a boss encounter whole or not at all: the plan boss step's own creature and its entries are one encounter (the Twin Emperors), an encounter a row at or after `N` lists is skipped with every creature of it (`encounter later`), and a killed one dies whole through the normal death path, linked deaths included, so the instance's boss state and its doors follow as in a real kill. In a raid the creature decides instead: no boss is killed before `N` (a plan boss row, a rank boss or the dungeon-boss flag, counted as `raid boss`), because a raid's linked bosses sit in different rows, so in raids earlier bosses are left alive; kill them by hand if a check needs it, and only the trash before `N` is killed. It kills as `.die` (no loot, XP, reputation or honor), answers `prekill: plan <plan> before step <N>: killed K of M (skipped: in combat A, encounter later B, raid boss C, not loaded L, grids loaded G, pool stand-ins P, pooled out O, already dead D, kept for the run R, killed though listed again T), doors opened Q, door rows skipped S` (a skipped door row is named after it: its label, object and step, and why) and refuses while a run owns the instance it would kill (a paused run keeps the instance it started in, and a run whose leader left the world blocks): the leader's own live run answers `prekill: refused, <leader> has an active run`, another leader's run in that instance `prekill: refused, <leader> is running in this instance`; other groups' runs in other instance copies do not block it (a shared test server runs several groups at once), since each run reads and kills only its own instance.
 - `AiPlayerbot.DungeonRunMaxMinutes` (default 720, `0` for none) ends a run that has lasted that long with a note; paused time counts.
 - `.tb run stop <leader> [reason]` keeps the reason in the end note. The run is stopped at once, also in a fight; only the party's release (the bots' `follow` to a commander within 30 yd on their floor, else a `stay` that is never saved, the lead's hold, the commanders given back) waits for the fight to end, at most 90 s, and a fight is never interrupted (a hand order to a bot, a new start over the party or a second stop releases it at once). The stop also takes the run's own marks with it at once: the skull its focus put on a target, the attack targets its orders committed, and its pull where no enemy is fighting the bot (a pull a fight is being had over goes on). A bot no enemy is attacking drops that fight (one pass at the stop, one re-check 5 s later), so a stopped party is out of combat within seconds and a test teleport of it is not refused `in-combat` for minutes; a bot an enemy is attacking keeps fighting it. The run's own end (its time limit, a dead lead, the plan done, a skip past the last step) does the same.
-- `.tb run events <leader> [since=<seq>]` prints the run's event ring. With `TortoiseBots.Run.TargetEvents = 1` (default 0, for finding faults) a `target-change` event names a bot's own target change (`bot= old= new= rule= skull= tank= explicit=`, at most one per second for each bot and kind of pick) and an `order` event names an order the run queued (`verb= bot= target=`); with many bots they push older events out of the ring. Every time the run teleports a bot it writes an event with who was moved, from where to where, how far, how much higher or lower and why: `move-skip` for a walk it could not make, and `wipe-return`, `rescue-teleport`, `portal-bring`, `place-unstick`, `ride-place`, `catch-up`, `bring`, `member-floor-rescue`, `revive-teleport` or `revive` for the others. A pull row that passes a unit over after its tries and ends with that unit still read alive ends as `pack skipped, not cleared: <entry> left alive` and writes a `pull-skipped` event (`entry= step= distance=`); the row is not recorded as uncleared and no rule reads it. The glue reads each such unit back every tick: the run counts one skip at its end for each unit read alive then (or last read alive within 60 s), a dead, despawned or unread one is taken off with no skip, and one a later row names or lists is not named, not an event and not counted. `.bot run status`, `.tb run status` and the end line (`plan done (..., 2 skips)`) count the skipped walks and those units while at least one stands. A `fight-end` line carries the fight's shape (up to four engaged enemies with their health and whether one had a party member or pet as its victim, the party's lowest health and the kills). An enemy the game confirms dead reads `0%`, whatever its last living read was, and a low-health enemy still alive when the fight ended reads `fled` (it ran rather than died); the kills count every enemy the fight engaged that the game confirms dead, and every unit of the step's fight record it finds dead while the fight is open, whatever killed it, each once (a corpse; an enemy that only disappeared from the map, such as an add despawned alive when its encounter resets, is not a kill). A record unit counts only if it was alive when that fight opened or was engaged in it: one already dead in the record before the fight, or one that died between two fights of the step, is no kill of the next fight, and a death read after the fight-end line was written is no kill of that fight. The line is written when the fight's short kill grace ends, so an enemy that dies a second after the party leaves combat is in its kills. A `wipe-return-refused` line with "no point before the wipe's step is clear of every live pack" names the last six points it tried, newest first, with each point's step and position, the nearest live enemy's entry, guid, health and distance and the clear radius that held it (and, when the plan's own pack radius was what held it, that pack's step and radius, and for a live enemy the pack it stands in by its own position). A unit or a pack on another floor than the point never holds it: a floor between them is no aggro, however close it stands in 2D.
+- `.tb run events <leader> [since=<seq>]` prints the run's event ring. See [Dungeon run events](../server/run-events.md) for the fields and the meaning of each kind. With `TortoiseBots.Run.TargetEvents = 1` (default 0, for finding faults) a `target-change` event names a bot's own target change (`bot= old= new= rule= skull= tank= explicit=`, at most one per second for each bot and kind of pick) and an `order` event names an order the run queued (`verb= bot= target=`); with many bots they push older events out of the ring. Every time the run teleports a bot it writes an event with who was moved, from where to where, how far, how much higher or lower and why: `move-skip` for a walk it could not make, and `wipe-return`, `rescue-teleport`, `portal-bring`, `place-unstick`, `ride-place`, `catch-up`, `bring`, `member-floor-rescue`, `revive-teleport` or `revive` for the others. A pull row that passes a unit over after its tries and ends with that unit still read alive ends as `pack skipped, not cleared: <entry> left alive` and writes a `pull-skipped` event (`entry= step= distance=`); the row is not recorded as uncleared and no rule reads it. The glue reads each such unit back every tick: the run counts one skip at its end for each unit read alive then (or last read alive within 60 s), a dead, despawned or unread one is taken off with no skip, and one a later row names or lists is not named, not an event and not counted. `.bot run status`, `.tb run status` and the end line (`plan done (..., 2 skips)`) count the skipped walks and those units while at least one stands. A `fight-end` line carries the fight's shape (up to four engaged enemies with their health and whether one had a party member or pet as its victim, the party's lowest health and the kills). An enemy the game confirms dead reads `0%`, whatever its last living read was, and a low-health enemy still alive when the fight ended reads `fled` (it ran rather than died); the kills count every enemy the fight engaged that the game confirms dead, and every unit of the step's fight record it finds dead while the fight is open, whatever killed it, each once (a corpse; an enemy that only disappeared from the map, such as an add despawned alive when its encounter resets, is not a kill). A record unit counts only if it was alive when that fight opened or was engaged in it: one already dead in the record before the fight, or one that died between two fights of the step, is no kill of the next fight, and a death read after the fight-end line was written is no kill of that fight. The line is written when the fight's short kill grace ends, so an enemy that dies a second after the party leaves combat is in its kills. A `wipe-return-refused` line with "no point before the wipe's step is clear of every live pack" names the last six points it tried, newest first, with each point's step and position, the nearest live enemy's entry, guid, health and distance and the clear radius that held it (and, when the plan's own pack radius was what held it, that pack's step and radius, and for a live enemy the pack it stands in by its own position). A unit or a pack on another floor than the point never holds it: a floor between them is no aggro, however close it stands in 2D.
 - `.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` prints the run's decision rows from the decision capture (below).
 - `.tb run skip <leader>` leaves the current step out (see Controls while the run goes on).
 - `.tb run list [<leader>]`, `.tb run mode <leader>` and `.tb run here [<leader>]` list the plans and the run's legs, print the run's mode and the plan nearest a character.
@@ -790,6 +794,12 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   the guide, except after a guide run: then a plain `.bot run start` is the guide again,
   also with a bot that could tank. Your class must be a warrior,
   paladin or druid. No `from`, no `until`.
+- **Other players can come along:** they may be anywhere at the start, including offline. You get one line naming them.
+- **Their roles and movement stay theirs:** the guide never gives them orders, moves them or counts them as bots of the run.
+- **Their bots:** if another player commands a bot in the party at the start, the guide refuses and names its commander.
+- **Party changes:** when another player joins, leaves or logs out, the guide continues and sends you at most one line per change.
+- **Guide chat and controls:** the player tank gets the guide's messages and can skip, pause, resume or stop it.
+  Other players have no guide controls. The server console and scripts keep their usual controls.
 - **What changes:** for the run you count as the party's tank and bot tanks as damage dealers, and every end puts both back.
   The bots follow, assist and heal you as they do without a run, and your `.bot` orders reach them. The run never pulls,
   never moves you and never targets for you.
@@ -797,6 +807,7 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   once when it turns to you and you have more threat on it. Area spells go out only when every enemy in their area is yours in
   that way. An enemy that stays on the healer or on a member under half health for more than 3 s may be taken by single targets
   (in melee by the nearest bot). Your own `.bot` attack and crowd-control orders always go through. Healing is never held.
+  Another player's hit does not release the bots. The same healer and low-health rules apply when an enemy attacks them.
   With you dead or more than 40 yd away they fight as usual. A wipe, or 5 s out of combat, starts your hits over.
 - **While you are away:** when you are dead or outside the dungeon, a bot that comes back in waits where it came in and follows
   you again when you are in.
@@ -804,11 +815,14 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   and which way (`.bot run status` reads from where you stand). A step is done when its units are dead, whoever pulled them.
   An unspawned pack closes by itself. Kill a later pack and the steps you walked past (within 30 yd, same floor)
   count as passed. Doors and keys are required steps. The guide names passed bosses and objects in chat.
-  A pack you never came near stays the next one. `.bot run skip` goes on by hand. The guide pauses while anyone in the
-  party is dead. Once everyone is alive again, chat can show each instruction for the current step once more.
+  A pack you never came near stays the next one. `.bot run skip` goes on by hand. The guide waits while you or a bot in the
+  party is dead. Once everyone in that wait is alive again, chat can show
+  each instruction for the current step once more.
   Only steps that ask something of you are named; a room that must be
   clear is named by the nearest enemy left in it and closes by itself. You walk the route at your own pace.
-- **Doors, levers and chests:** a nearby free bot can open ordinary ones while the party is out of combat and the spot
+- **Fallen players:** the guide names fallen companions in your instance once and carries on with the living party.
+  Bot healers can heal and raise them as usual.
+- **Doors, levers and chests:** a nearby free bot can open ordinary ones while nobody in your instance is fighting and the spot
   is safe. The guide gives directions to an object farther than 60 yards away. Within reach it tells you if the object
   still has to appear. You can open it yourself, and the bot turns back when the guide sees it open.
   With `AiPlayerbot.DungeonRunBotKeysForPlayers = 0` (the default), you open locks yourself.
@@ -852,9 +866,35 @@ The `comment` column of a plan's `ai_dungeon_plan` row is a short note written w
 A plan whose map, creature, object or item this world's database does not have, or whose unit row stands away from its creature's spawn, is refused at load with one line per plan (`ai_dungeon_plan: plan '<name>' refused: <why>`), and the plan is not loaded; `.tb plan reload` refuses the whole reload while an old set is live, so a good plan set is never replaced by a partial one.
 
 To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> --out <directory>`.
+
+- Run `python3 forever/tools/plan_scout_all.py --out <directory>` to check all shipped plans using committed data.
+- Repeat `--plan NAME` to select plans, or use `--raids` or `--dungeons` to select a group.
+- Each plan shows its step count and hits and warnings per check, or says `not checked: no spawn list`.
+- The sorted `scout-all.tsv` contains every finding. Use `--times` to print the time per plan to standard error.
+- The tool compares hits with `forever/data/plans/scout-known.tsv` and counts warnings in the table.
+- After exact matches, hits with the same check and spawn or entry in a leg pair in sequence order as `MOVED`.
+- `value_yd` stores the worst distance for each finding key to two decimals and is blank when no distance is available.
+- `WORSE` means the distance worsened by at least 2 yd, including moves. Older files without distances skip this check.
+- Shorter distances are worse for proximity checks. Longer distances are worse for C1, C8 and C10.
+- `NEW` and `WORSE` are listed first and give exit code 1. Moves and gone hits alone give exit code 0.
+- Hits from a check the file does not know are listed as `new check, not compared`.
+- `--write-known` refreshes moves, removals and distances. Add `--accept-new` to also record new or worse hits.
+- Run `--write-known` without filters to include new checks. Their hits require `--accept-new` too.
+
 C10 checks patrols from spawn and movement data. Its wait estimate excludes time in the default pack-clear band.
 The run can try a pull or mop up a lone survivor before it pauses. Scripted movement, including escorts, is outside
 the scout's movement data.
+
+C12 FIGHT PLACE checks boss stands or row points on dungeon and raid plans.
+It also checks configured tank, melee, ranged and healer seats.
+It checks the same storey and uses straight-line distance, so a wall may be between a hostile and the fight place.
+Hits are below 20 yd from the tank point or 15 yd from a seat, with warnings up to 8 yd farther.
+Use `--fight-tank-yd`, `--fight-seat-yd` and `--fight-warn-yd` to set those distances.
+Spawn findings give the place, distance, spawn ID, creature entry and later kill row or “never”.
+Hostiles estimated to join the current fight appear as info when no later row owns them.
+Only listed scripted groups are checked, using approximate positions and showing their planned pull when one is found.
+Pooled spawns are marked when the input identifies them. Use `--ignore-entries 4075` to skip rats.
+
 C11 reports pull unit rows with no fixed spawn as hints. It also lists targets with neither a fixed spawn nor a
 unit row, including on pulls with other targets that have fixed spawns. Loot immediately before the pull can
 trigger the spawn. A units hold immediately after the pull can wait and fight if it covers those targets. The scout
@@ -862,6 +902,31 @@ looks back past movement and rest for a hold on the targets. A nearby door or ev
 different encounter, so the hint stays unless the plan identifies the targets. Spawn rows count even when their
 creatures appear only in a random group or during an event. Repeated hints list all affected sequences on one line
 and rank below other checks.
+
+Review rest points with `python3 forever/tools/plan_rest_points.py > rest-points.tsv 2> rest-points-summary.txt`.
+Add `--plan NAME` for one shipped plan or `--faction alliance` to use Alliance route rows. The default uses Horde rows.
+The report skips known neutral creatures from the clearance check. Add more with `--ignore-entries ID,ID`.
+The TSV gives distances from the party's last estimated position and to the next row's point, in yards.
+It marks rest rows with flag 64 and lists the nearest surviving spawn at the point and along the way, with its later kill row if known.
+The report uses straight lines, spawn locations and the scout's simulated kills, with no line of sight checks.
+It uses the scout's 8 yd height threshold and its fixed 20 yd aggro estimate plus the run's 8 yd margin.
+In game, the run uses each creature's actual aggro reach.
+The summary says `ready to switch on` when no rest row is `far`, `pack-at-point` or `pack-on-way`.
+
+Run `python3 forever/tools/plan_pull_reach.py` for every shipped pull, or pass `--plan NAME` for one plan. The TSV
+goes to standard output. The summary and one suggested change per `far` row go to standard error. Step numbers start
+at zero. The report uses the previous move for a stand pull and the row's point otherwise. It matches unit rows to
+spawns, or checks named entries inside the row's radius when there are no unit rows. It marks bait, configured waits,
+unmatched units and entries with no fixed spawn, which may be summoned.
+
+`ok` means an enemy is always within 28.5 yd. `walks` allows up to 8 yd of step-off at a stand or up to 60 yd from
+the point for a plain pull, using the run's `kSeeYd` read limit. `sometimes` means only a moving enemy comes within
+reach. Each recorded path shows its closest point and the intervals in reach. The wait is the shortest of the
+available worst waits for individual rounds. `far` means every found enemy stays beyond the limit in the recorded
+data. `check` means the pull appears too far and a wandering enemy's travel distance is missing. The summary counts
+those pulls separately. `nobody` means no named spawn matched. These are straight-line estimates. Walls, scripted
+movement, and earlier fights can change what the party can pull. Pass the scout's `--movement FILE` to include its
+speeds, path types and delays. Random movement has no fixed round to time.
 
 Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
 or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd
@@ -943,3 +1008,4 @@ The run's own numbers are `TortoiseBots.Run.*` keys in `tortoisebots.conf`, read
 | `StandPullLeaveLaterRow` | `1` | 0/1 | When a stand-pull row's own formations have every own spawn of the row read dead and a living member belongs to a unit row of a later step (exact-matched there), out of combat and not evading, the away wait and the away-formation check skip that formation and the row's ordinary clear rules decide. A member not loaded or not read keeps the wait. A run event `leave-later` names the spawn and the later row once per row. Runs led by bots only; not on a raid map. `0` keeps the wait. |
 | `StandPullAwayLocate` | `0` | 0/1 | A stand-pull row whose own formation is alive out of sight at the end of its wait locates a living body or eligible escort (72-120 yd from the row's point) and pulls it where it stands when the actual route from the lead bot is complete and no other live pack's reach plus 8 yd lies along it; the route is re-read while the pull is in flight. Otherwise the row is passed with `formation X away N yd: passed`, never paused. `0` keeps the pause. |
 | `FollowShutDoorWaitSec` | `30` | 0-600 | [Shut-door waits](../server/configuration.md#shut-door-waits) and a 60 yd route. |
+| `OwnStepsShutDoorsRaid` | `0` | 0/1 | Requires `OwnStepsShutDoors` and checks the same steps in bot-led raids. Refusals expire after `FollowShutDoorWaitSec` seconds (30 if `0`). Returning to a reached stay place also needs a positive wait time. Raid follow waits stay off. Not tried live yet. |

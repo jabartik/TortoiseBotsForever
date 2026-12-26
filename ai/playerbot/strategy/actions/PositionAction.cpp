@@ -130,9 +130,11 @@ bool ReturnToStayPositionAction::MoveBackToStay(PositionEntry const& pos, bool& 
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     uint32 const map = bot->GetMapId();
+    Map const* const instanceMap = bot->GetMap();
     int32 const waitSec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
     if (!lastMove.stayWalk.reached || waitSec <= 0 || !TortoiseBots::run::tuning::OwnStepsShutDoorsOn() ||
-        !bot->IsAlive() || !bot->GetMap()->IsDungeon() || bot->IsBeingTeleported() ||
+        !bot->IsAlive() || !instanceMap || bot->IsBeingTeleported() ||
+        (instanceMap->IsRaid() ? !TortoiseBots::run::tuning::OwnStepsShutDoorsRaidOn() : !instanceMap->IsDungeon()) ||
         bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || bot->IsInWater() || bot->IsUnderWater() ||
         bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) || sServerFacade.IsUnderwater(bot) ||
         !TortoiseBots::BotCommands::RunNearShutDoors(bot))

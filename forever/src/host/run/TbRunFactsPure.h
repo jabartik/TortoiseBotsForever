@@ -1400,14 +1400,6 @@ inline void NoteRaisedWalk(DungeonRun::Facts& f, std::size_t idx, bool read, Res
     }
 }
 
-// A navmesh route reaches the rest point by the move rows' own reach rule (NavPathReaches: no fallback and not ending
-// short), with at least one leg to walk.
-inline bool RestWalkPathOk(PathObs const& p, float x, float y, float z)
-{
-    return p.valid && p.calculated && p.points.size() >= 2 &&
-        DungeonRun::NavPathReaches(p.noPath, p.incomplete, p.shortcut, p.notUsingPath, p.endX, p.endY, p.endZ, x, y, z);
-}
-
 // The off-lap body's way from the lead bot is a complete navmesh path. NavPathReaches accepts an incomplete path ending
 // within 10 yd of the point; the locate pull walks the whole way, so an incomplete path is refused.
 inline bool AwayRoutePathOk(PathObs const& p, float x, float y, float z)
@@ -1420,6 +1412,14 @@ inline bool AwayRoutePathOk(PathObs const& p, float x, float y, float z)
     auto const& end = p.points.back();
     float const dx = end.x - x, dy = end.y - y, dz = end.z - z;
     return dx * dx + dy * dy + dz * dz <= DungeonRun::kArriveYd * DungeonRun::kArriveYd;
+}
+
+inline bool RestWalkPathOk(PathObs const& p, float x, float y, float z, bool requireComplete = false)
+{
+    if (requireComplete)
+        return AwayRoutePathOk(p, x, y, z);
+    return p.valid && p.calculated && p.points.size() >= 2 &&
+        DungeonRun::NavPathReaches(p.noPath, p.incomplete, p.shortcut, p.notUsingPath, p.endX, p.endY, p.endZ, x, y, z);
 }
 
 // The island reading and the good-path reading of a path toward (x,y,z) (Commander.cpp NoteLeadWay). No path read: both false (P then hops or pauses,
@@ -3756,7 +3756,8 @@ public:
         AwayRouteObs& /*out*/) { return false; }
     // TortoiseBots.Run.RestWalksToPoint: the way from the lead bot to a rest row's point (Run::restWalkWanted): a navmesh
     // path reaches it (RestWalkPathOk), and no live hostile's waking reach plus kLiveHostileMarginYd meets the way.
-    virtual bool RestWalkRoute(float /*x*/, float /*y*/, float /*z*/, RestWalkRouteObs& /*out*/) { return false; }
+    virtual bool RestWalkRoute(float /*x*/, float /*y*/, float /*z*/, RestWalkRouteObs& /*out*/,
+        bool /*requireComplete*/ = false) { return false; }
     // Hostile creatures within `range` of the lead that may be hop-pulled around (cx,cy,cz): the world applies the budget (line of sight, at most
     // kMaxHopPaths path queries) and leaves `pathRead` false on the rest.
     virtual void HopCandidates(float range, float cx, float cy, float cz, std::vector<HopObs>& out) = 0;
@@ -4588,7 +4589,7 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
         f.restWalkRead = true;
         f.restWalkFor = run.restWalkWanted;
         RestWalkRouteObs route;
-        if (w.RestWalkRoute(rest.x, rest.y, rest.z, route))
+        if (w.RestWalkRoute(rest.x, rest.y, rest.z, route, run.restWalkLastReadYd > 0.0f))
         {
             f.restWalkPathOk = route.pathOk;
             f.restWalkBlocked = route.blocked;

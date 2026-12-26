@@ -20,6 +20,7 @@
 #include "playerbot/policy/pull/PullFiringPolicy.h"
 #include "playerbot/policy/pull/PullReachPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
+#include "playerbot/policy/combat/OwnSideReachPolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "playerbot/policy/combat/TrainingDummyPolicy.h"   // ExemptOrderedTrainingDummyFromGiveUp (#18 bench)
 #include "playerbot/HunterSwitchPolicy.h"
@@ -47,6 +48,7 @@ namespace ai
     bool RunnerGuardStopsWalk(PlayerbotAI* ai, Player* bot, Unit* target);
 
     bool PatchwerkDpsOpeningHold(PlayerbotAI* ai);
+    bool RunHealerReachHeld(PlayerbotAI* ai, Player* bot, Unit* target);
     // #945: the stand-pull leash (StandPullLeashPolicy.h) on this member's reach toward a hostile, in the fight a
     // stand-pull row's pullback from the stand opened (the tank is never leashed). 0: the reach moves as before; 1: it
     // issues no walk this tick (only its own chase of this target is ended); 2: a point move to (wx, wy, wz) on the
@@ -240,16 +242,18 @@ namespace ai
                 const bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
                 bool const rangedReach = range > ATTACK_DISTANCE && !RequiresAttackableTarget();
                 bool const ownSide = rangedReach && UsesOwnSideReach(range);
+                OwnSideReachStep ownSideStep = OwnSideReachStep::NormalChase;
 
                 if (rangedReach)
                 {
                     bool belowMinRange = false;
                     bool const inRange = ownSide ? IsWithinReach(target, &belowMinRange) :
                         RangedApproachInPosition(distanceToTarget, range, true);
-                    // A reach closes a gap. The hunter's dead-zone actions decide whether to back out or switch weapons.
-                    if (belowMinRange)
+                    if (ownSide)
+                        ownSideStep = OwnSideReachStepFor(ownSide, inLos, inRange, belowMinRange);
+                    if (ownSideStep == OwnSideReachStep::Hold)
                         return false;
-                    if (inLos && inRange &&
+                    if ((ownSide ? ownSideStep == OwnSideReachStep::Stop : inLos && inRange) &&
                         !TortoiseBots::bg::BgObjectiveWalkHolds(bot))
                     {
                         if (!ownSide && !bot->IsStopped())
@@ -634,7 +638,8 @@ namespace ai
                     if (bot->movespline->GetId() != splineBefore &&
                         (bot->GetClass() != CLASS_HUNTER || ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT)))
                     {
-                        bool const ownSideWalk = ownSide && moved && UsesOwnSideReach(range);
+                        bool const ownSideWalk = ownSide && ownSideStep != OwnSideReachStep::NormalChase &&
+                            moved && UsesOwnSideReach(range);
                         if (ownSideWalk || (watch && ai->IsRanged(bot)))
                         {
                             LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
@@ -1585,7 +1590,8 @@ namespace ai
                         {
                             bool belowMinRange = false;
                             bool const inRange = IsWithinReach(target, &belowMinRange);
-                            walks = !belowMinRange && (!inLos || !inRange);
+                            OwnSideReachStep const step = OwnSideReachStepFor(true, inLos, inRange, belowMinRange);
+                            walks = step == OwnSideReachStep::Walk || step == OwnSideReachStep::NormalChase;
                         }
                         else if (inLos)
                             walks = rangedReach ? !RangedApproachInPosition(bot->GetDistance(target), range, true)
@@ -1705,6 +1711,9 @@ namespace ai
         bool Execute(Event& event) override
         {
             arrivalTarget.Clear();   // the leash's own edge walk below is no walk-up
+            Unit* const target = GetTarget();
+            if (RunHealerReachHeld(ai, bot, target))
+                return false;
             LeashReachScope const leashReachScope(*this, sPlayerbotAIConfig.meleeDistance);
             if (BossOwnerHoldsMeleeReach(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_BOSS_OWNER);
@@ -1748,6 +1757,8 @@ namespace ai
         bool isUseful() override
         {
             Unit* target = GetTarget();
+            if (RunHealerReachHeld(ai, bot, target))
+                return false;
             if (BossOwnerHoldsMeleeReach(ai, bot, target))
                 return false;
             if (LedgeHoldReachBlocked(ai, bot, target))
@@ -1768,15 +1779,21 @@ namespace ai
         // base Execute can stop the current spline, step off a ledge or walk to a friend before MoveIntoRange.
         bool isUseful() override
         {
-            if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
+            Unit* const target = GetTarget();
+            if (RunHealerReachHeld(ai, bot, target))
                 return false;
-            if (LedgeHoldReachBlocked(ai, bot, GetTarget()))
+            if (BossOwnerHoldsCasterReach(ai, bot, target))
+                return false;
+            if (LedgeHoldReachBlocked(ai, bot, target))
                 return false;
             return ReachTargetAction::isUseful();
         }
 
         bool Execute(Event& event) override
         {
+            Unit* const target = GetTarget();
+            if (RunHealerReachHeld(ai, bot, target))
+                return false;
             LeashReachScope const leashReachScope(*this, range);
             if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_BOSS_OWNER);
@@ -2170,6 +2187,16 @@ namespace ai
         ReachPartyMemberToResurrectAction(PlayerbotAI* ai)
             : ReachTargetAction(ai, "reach party member to resurrect", ai->GetRange("spell")) {}
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
+
+        bool Execute(Event& event) override
+        {
+            Unit* const target = GetTarget();
+            if (target && !target->IsAlive() && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
+                ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
+                    target->GetPositionZ(), "raise walk"))
+                return false;
+            return ReachTargetAction::Execute(event);
+        }
 
         // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
         // never steps into an idle pack; a blocked way, or none at all, keeps her beside the player until the body, the player

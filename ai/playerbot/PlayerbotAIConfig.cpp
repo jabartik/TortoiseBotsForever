@@ -1455,7 +1455,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     logRetentionDays = uint32(std::max(0, config.GetIntDefault("AiPlayerbot.LogRetentionDays", 3)));
     updateCheck = config.GetBoolDefault("AiPlayerbot.UpdateCheck", true);
     LoadListString<std::list<std::string>>(config.GetStringDefault("AiPlayerbot.DebugFilter", "add gathering loot,check values,emote,check mount state,jump"), debugFilter);
-
+    turnCostLog = uint32(std::max(0, config.GetIntDefault("AiPlayerbot.TurnCostLog", 0)));
     worldBuffs.clear();
 
     // The key family is read by name (its suffix carries the gates), so its
@@ -1736,6 +1736,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     poolStartingPurseCurve = config.GetStringDefault("AiPlayerbot.PoolStartingPurseCurve", "1:0,10:2,20:8,30:25,40:60,50:120,60:220");
     poolStartingPurseSpreadPercent = uint32(std::clamp(config.GetIntDefault("AiPlayerbot.PoolStartingPurseSpreadPercent", 50), 0, 100));
     aoeIgnoresLooseTrash = config.GetBoolDefault("AiPlayerbot.AoeIgnoresLooseTrash", false);
+    threatWipeHold = config.GetBoolDefault("AiPlayerbot.ThreatWipeHold", false);
 
     sLog.outString("---------------------------------------");
     sLog.outString("        AI Playerbot initialized       ");

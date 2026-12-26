@@ -2,13 +2,61 @@
 -- Scholomance route in the geographic order (proven in a full run on 25 December 2026: 542 of 542 steps,
 -- 0 deaths, 0 wipes, 0 pauses, 0 helps, 11 of 11 bosses; every listed gate open at each crossing).
 -- One clean replacement of the plan rows, legs, bosses, boss stands and tactics of this plan only.
--- Guard: committed plan state (451 steps, 338 unit rows). A second apply changes nothing; only this plan and map 289 are touched.
+-- The guard matches the committed plan rows before applying the route. A second apply changes nothing.
 START TRANSACTION;
-SET @g_scholoroute := (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan`='scholomance');
-SET @g_scholoroute := @g_scholoroute = 451
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan`='scholomance') = 338
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan`='scholomance' AND `leg`=0 AND `seq`=0 AND `kind`='move' AND ABS(`x`-190.819)<0.05 AND ABS(`y`-126.329)<0.05 AND ABS(`z`-137.227)<0.05)=1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan`='scholomance' AND `leg`=10 AND `seq`=0 AND `kind`='boss' AND `entry`=1853)=1;
+SET @g_scholoroute := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, `seq`, QUOTE(`kind`), `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`radius` * 1000 + 0.5) AS SIGNED), `item`, `param`, `door`, `vendor`, `vendor_item`, `vendor_count`,
+  `object_state`, QUOTE(`ledge`), IFNULL(CAST(FLOOR(`stand_leash_yd` * 1000 + 0.5) AS SIGNED), 'N'),
+  IFNULL(CAST(FLOOR(`step_off_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`patrol_wait_s`, 'N'),
+  IFNULL(CAST(FLOOR(`patrol_clear_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`pull_no_healer`, 'N'),
+  IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`), `flags`, `timeout_s`, QUOTE(`entries`),
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_step`
+  WHERE `plan` = 'scholomance') = '451:958046193404';
+SET @g_scholoroute := @g_scholoroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, `seq`, `idx`, `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`),
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_step_unit`
+  WHERE `plan` = 'scholomance') = '338:754848908316';
+SET @g_scholoroute := @g_scholoroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `map`, QUOTE(`cc_priority`), QUOTE(`cc_always`), QUOTE(`kill_first`), QUOTE(`cc_never`),
+  QUOTE(`interrupt_spells`), QUOTE(`source`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_plan`
+  WHERE `plan` = 'scholomance') = '1:3880071150';
+SET @g_scholoroute := @g_scholoroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, QUOTE(`name`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_leg`
+  WHERE `plan` = 'scholomance') = '11:19155269323';
+SET @g_scholoroute := @g_scholoroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, `item`, `mode`, `pick`, `object`, QUOTE(`name`), QUOTE(`how`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_leg_need`
+  WHERE `plan` = 'scholomance') = '0:0';
+SET @g_scholoroute := @g_scholoroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  `map`, `entry`, QUOTE(`name`)), 256))), 0))
+  FROM `ai_dungeon_boss`
+  WHERE `map` = 289 AND `entry` IN (1853,10432,10502,10503,10504,10505,10507,10508,10901,11261,11622)) = '11:26292132373';
+SET @g_scholoroute := @g_scholoroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  `map`, `boss_entry`, `anchor`, CAST(FLOOR(`anchor_x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`anchor_y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`anchor_r` * 1000 + 0.5) AS SIGNED), QUOTE(`role`),
+  `window_spell`, `aura`, `side`, `seq`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`dx` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`dy` * 1000 + 0.5) AS SIGNED), `slots`, `hold_ms`, `release_anchor`, QUOTE(`window_signal`),
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_boss_stand`
+  WHERE `map` = 289 AND `boss_entry` IN (1853,10432,10502,10503,10504,10505,10507,10508,10901,11261,11622))
+  = '37:73922748000';
+SET @g_scholoroute := @g_scholoroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  `map`, `boss_entry`, QUOTE(`kind`), `target_entry`, `spell_id`, `priority`, CAST(FLOOR(`param` * 1000 + 0.5) AS SIGNED),
+  QUOTE(`burn_order`), `hp_min`, `hp_max`, `bot_aura`, QUOTE(`tactic_mode`), CAST(FLOOR(`window_s` * 1000 + 0.5) AS SIGNED),
+  `cycle_spell`, CAST(FLOOR(`cycle_s` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`spot_x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`spot_y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`spot_z` * 1000 + 0.5) AS SIGNED), `healers`,
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_boss_tactic`
+  WHERE `map` = 289 AND `boss_entry` IN (1853,10432,10502,10503,10504,10505,10507,10508,10901,11261,11622))
+  = '11:14656623871';
 SELECT @g_scholoroute AS guard_expect_1;
 DELETE FROM `ai_dungeon_step_unit` WHERE @g_scholoroute=1 AND `plan`='scholomance';
 DELETE FROM `ai_dungeon_step` WHERE @g_scholoroute=1 AND `plan`='scholomance';
@@ -17,7 +65,12 @@ DELETE FROM `ai_dungeon_leg` WHERE @g_scholoroute=1 AND `plan`='scholomance';
 DELETE FROM `ai_dungeon_boss` WHERE @g_scholoroute=1 AND `map`=289 AND `entry` IN (1853,10432,10502,10503,10504,10505,10507,10508,10901,11261,11622);
 DELETE FROM `ai_boss_stand` WHERE @g_scholoroute=1 AND `map`=289 AND `boss_entry` IN (1853,10432,10502,10503,10504,10505,10507,10508,10901,11261,11622);
 DELETE FROM `ai_boss_tactic` WHERE @g_scholoroute=1 AND `map`=289 AND `boss_entry` IN (1853,10432,10502,10503,10504,10505,10507,10508,10901,11261,11622);
-UPDATE `ai_dungeon_plan` SET `comment`='Scholomance route in geographic order', `source`='forever-agent dc169d89 scholomance.json, TDB 2026-10-14 spawns', `cc_priority`='10470,10472,10476,11257,10469,10475', `cc_always`='', `kill_first`='10471,10499,11582,10477,10469', `cc_never`='', `interrupt_spells`='' WHERE `plan`='scholomance' AND `comment`='plan v1, draft (not mapped, not live-checked); high events v1; navigation and live proof pending';
+UPDATE `ai_dungeon_plan` SET `comment`='Scholomance route in geographic order',
+  `source`='forever-agent dc169d89 scholomance.json, TDB 2026-10-14 spawns',
+  `cc_priority`='10470,10472,10476,11257,10469,10475', `cc_always`='',
+  `kill_first`='10471,10499,11582,10477,10469', `cc_never`='', `interrupt_spells`=''
+WHERE @g_scholoroute=1 AND `plan`='scholomance'
+  AND `comment`='plan v1, draft (not mapped, not live-checked); high events v1; navigation and live proof pending';
 INSERT INTO `ai_dungeon_leg` (`plan`, `leg`, `name`, `comment`) SELECT 'scholomance', 0, 'jandice_barov', '' FROM DUAL WHERE @g_scholoroute=1;
 INSERT INTO `ai_dungeon_leg` (`plan`, `leg`, `name`, `comment`) SELECT 'scholomance', 1, 'rattlegore', '' FROM DUAL WHERE @g_scholoroute=1;
 INSERT INTO `ai_dungeon_leg` (`plan`, `leg`, `name`, `comment`) SELECT 'scholomance', 2, 'vectus', '' FROM DUAL WHERE @g_scholoroute=1;

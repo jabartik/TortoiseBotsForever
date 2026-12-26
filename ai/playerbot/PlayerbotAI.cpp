@@ -80,6 +80,7 @@
 #include "strategy/values/TargetValue.h"
 #include "LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "strategy/generic/ThreatStrategy.h"
 #include "PlayerbotAI.h"
 #include "BotAreaTriggers.h"
 #include "playerbot/InterruptCastingPolicy.h"
@@ -629,6 +630,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     SettlePetStance();
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
+    ai::UpdateThreatWipeHold(this);
     ai::GuideStopHeld(this);
 
     // One line when a creature takes this bot (Possess 17244, any creature charm) and one when it lets it go. Logging only.
@@ -4523,7 +4525,13 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
 
     SC_PHASE("DoNextAction.engineDoNextAction", bot ? bot->GetName().c_str() : "(null)");
-    currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
+    if (sPlayerbotAIConfig.turnCostLog)
+    {
+        ai::turncost::TurnScope turnCost(aiObjectContext->TurnCostSlot());
+        currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
+    }
+    else
+        currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
     SC_PHASE("DoNextAction.afterEngine", bot ? bot->GetName().c_str() : "(null)");
 
     if (!bot->IsInWorld()) //Teleport out of bg

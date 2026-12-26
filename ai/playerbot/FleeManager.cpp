@@ -209,12 +209,14 @@ bool FleeManager::isBetterThan(FleePoint* point, FleePoint* other)
 }
 
 FleePoint* FleeManager::selectOptimalDestination(std::list<FleePoint*> &points,
-    FleeFailureMemory const* failures, uint32 nowMs)
+    FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& veto)
 {
     FleePoint* best = nullptr;
     FleePoint* fallback = nullptr;
     for (FleePoint* point : points)
     {
+        if (veto && veto(point->x, point->y, point->z))
+            continue;
         if (!fallback || isBetterThan(point, fallback))
             fallback = point;
         float const heading = startPosition.GetAngleTo(
@@ -229,12 +231,18 @@ FleePoint* FleeManager::selectOptimalDestination(std::list<FleePoint*> &points,
 }
 
 bool FleeManager::CalculateDestination(float* rx, float* ry, float* rz,
-    FleeFailureMemory const* failures, uint32 nowMs)
+    FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& veto)
 {
     std::list<FleePoint*> points;
     calculatePossibleDestinations(points);
 
     FleePoint* point = selectOptimalDestination(points, failures, nowMs);
+    if (point && veto && veto(point->x, point->y, point->z))
+    {
+        points.remove(point);
+        delete point;
+        point = selectOptimalDestination(points, failures, nowMs, veto);
+    }
     if (!point)
     {
         cleanup(points);

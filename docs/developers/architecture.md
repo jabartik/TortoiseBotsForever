@@ -83,12 +83,20 @@ The engine checks for a deferred walk round a shut door after the bot's ordinary
 The shut-door check samples the remainder of a running round before those actions. A stopped round can retry once the
 bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
+Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
 The one exception is the travel path workers (`host/travel/TbAsyncTravelPath.h`, `runtime/PathJobGate.h`, `AiPlayerbot.TravelPathWorkers`). A free bot's long travel route (`TravelNodeMap::getFullPath`, asked by `MovementAction::ResolveMovePath`) is queued instead of built in its turn. `BotMgr::Update` opens a slice before the pool turns, while the map threads are idle and the world thread waits, and only inside it do the workers read the bot, its map, the terrain and the travel graph. Nothing is unloaded or freed during a slice. A route longer than a slice parks its thread between two navmesh searches (`WorldPosition::getPathStepFrom` is the checkpoint) and resumes in a later slice; before each slice the world thread checks every parked search's bot (still in the world, same map and instance, not teleporting, not grouped) and ends the ones that fail. The navmesh searches of several workers run at once, each with its own Detour query and the core's read lock; the code between searches (the graph walk, the bot's values, the shared leg cache) runs under one token, one worker at a time. The route is handed back on a later turn on the world thread. Grouped bots and bots on transports build their route inline, as before.
 
 The dashboard run feed takes step coordinates from the run’s in-memory dungeon plan. The 3D viewer uses the reported world height to choose a floor, so the sender needs no terrain query.
+
+When turn cost logging is enabled, engine turns write to per-thread counters. The host tick switches those counters to a new
+interval and collects the previous interval once its last turn has finished.
+
+A hire's starter thrown weapon uses the shared temporary-item guard even when equipped directly into an empty ranged slot.
+
+Long rest walks request route reads on the world thread before moving and after each 40 yd gained toward the point.
 
 Player-facing entry points:
 
@@ -113,6 +121,9 @@ The dungeon teleport order stores the resolved landing, the portal when known on
 uses the same arrival area for the caller's position and pending teleport destination. The area extends around each point
 by their 3D separation plus 40 yards, or 40 yards around the landing alone when the portal is unknown. Inside the requested
 instance, normal portal follow gets the rest of the wait.
+
+The bot manager records the source instance when a catch-up teleport takes a bot outside. It clears the record on instance
+arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
@@ -140,10 +151,12 @@ A run's `ritual` step (summoning-ritual altars such as Uldaman's, #872) is a mod
 The player-tank guide gives the player the ritual and other event starters. It follows the plan's object and encounter
 reads and can send a bot to open an ordinary object. Its list of scripted opens keeps those interactions with the player
 and gives each a warning. The guide records which states of each step it has announced so crossing the search boundary
-does not repeat chat. While a party member is dead, it clears those records for the current step so the instructions
-can repeat when everyone is alive again.
+does not repeat chat. While the tank or a party bot is dead, it clears those records for the current step so the instructions
+can repeat after recovery. A fallen companion gets one notice per death and the steps continue.
 
 ## Related boundaries
+
+The runner guard shares targeting, movement and pet rules across active dungeon runs and eligible player-led dungeon parties. Each scope has its own setting, and both use the same cached pack read.
 
 Player-facing boundaries, gameplay quirks and project non-goals are catalogued in [Known Limitations & Quirks](../play/known-limitations.md).
 

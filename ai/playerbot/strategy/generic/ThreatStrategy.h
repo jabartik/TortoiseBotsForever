@@ -8,6 +8,11 @@ namespace ai
     // row carries a reset window, the window is open and the bot's threat is at its stop line (advances the bot's
     // ThreatResetLatch). Read by ThreatMultiplier and the `threat reset white stop` trigger.
     bool ThreatResetHolds(PlayerbotAI* ai, Player* bot, Unit* target);
+    void UpdateThreatWipeHold(PlayerbotAI* ai);
+    bool ThreatWipeHolds(Player* bot, Unit* target);
+    bool ThreatWipeReservesTaunt(Player* bot, Unit* target, uint32 spellId);
+    void FilterThreatWipeDamage(Unit* attacker, Unit* victim, uint32& damage);
+    void ClearThreatWipeFight(Unit* target);
 
     class ThreatMultiplier : public Multiplier
     {

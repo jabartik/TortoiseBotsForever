@@ -1,0 +1,36 @@
+[
+  {
+    "name": "dummy group",
+    "kind": "dummy",
+    "bots": ["Testguard", "Testbolt", "Testmend"],
+    "setup": [
+      ".tb gearup Testguard 16 tank",
+      ".tb gearup Testbolt 16 caster",
+      ".tb gearup Testmend 16 healer"
+    ],
+    "seconds": 60,
+    "max_seconds": 100,
+    "checks": {
+      "roles": {"Testguard": "tank", "Testbolt": "dps", "Testmend": "healer"},
+      "min_damage": {"tank": 100, "dps": 200, "healer": 0}
+    }
+  },
+  {
+    "name": "Ragefire Chasm first leg",
+    "kind": "run",
+    "bots": ["Testshield", "Testward", "Testember", "Testblade", "Testarrow"],
+    "setup": [
+      ".tb gearup Testshield 16 tank",
+      ".tb gearup Testward 16 healer",
+      ".tb gearup Testember 16 caster",
+      ".tb gearup Testblade 16 melee",
+      ".tb gearup Testarrow 16 ranged"
+    ],
+    "leader": "Testshield",
+    "plan": "ragefire_chasm",
+    "from": "leg tunnel",
+    "until": "leg tunnel_end",
+    "max_seconds": 300,
+    "checks": {"wipes": 0, "pauses": 0, "deaths": 0}
+  }
+]

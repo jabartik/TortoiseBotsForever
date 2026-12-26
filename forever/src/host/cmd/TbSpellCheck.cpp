@@ -57,6 +57,10 @@ bool IsTickEffect(SpellEffectInfo const& effect)
 
 bool IsDirectHealEffect(uint32 effect) { return effect == SPELL_EFFECT_HEAL; }
 bool IsHotEffect(SpellEffectInfo const& effect) { return effect.ApplyAuraName == SPELL_AURA_PERIODIC_HEAL; }
+bool TriggersSpell(SpellEffectInfo const& effect)
+{
+    return effect.Effect == SPELL_EFFECT_TRIGGER_SPELL || effect.ApplyAuraName == SPELL_AURA_PERIODIC_TRIGGER_SPELL;
+}
 
 Facts FactsOf(SpellInfo const* info)
 {
@@ -67,7 +71,7 @@ Facts FactsOf(SpellInfo const* info)
         f.periodic |= IsTickEffect(effect);
         f.healDirect |= IsDirectHealEffect(effect.Effect);
         f.healPeriodic |= IsHotEffect(effect);
-        f.triggered |= effect.Effect == SPELL_EFFECT_TRIGGER_SPELL || effect.ApplyAuraName == SPELL_AURA_PERIODIC_TRIGGER_SPELL;
+        f.triggered |= TriggersSpell(effect);
         f.groundArea |= effect.Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA;
         f.pet |= effect.Effect && (effect.TargetA.GetTarget() == TARGET_UNIT_PET || effect.TargetB.GetTarget() == TARGET_UNIT_PET);
     }
@@ -373,6 +377,7 @@ struct Session
     SpellInfo const* info = nullptr;        // the spell being measured
     SpellResult result;
     std::vector<DataRow> data;              // the core's numbers of it
+    std::vector<uint32> tickSpells;
     uint32 wanted = 0, attempts = 0, landed = 0, castLimit = 0;
     bool retried = false;                   // every cast missed once and the doubled casts are running
     bool waiting = false;
@@ -381,6 +386,7 @@ struct Session
     bool hitRolled = false;                 // the next damage is the direct hit, not a tick
     bool crit = false;                      // and it was a crit
     Attempt attempt;
+    ChannelAttempt channel;
 };
 
 namespace
@@ -416,12 +422,29 @@ void Skip(Session& s, SpellInfo const* info, std::string const& reason)
 
 bool Held(Creature* dummy) { return dummy->IsInCombat() && !dummy->IsInEvadeMode(); }
 
+Spell* ChannelInProgress(Player* bot)
+{
+    Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (spell && spell->getState() != SPELL_STATE_FINISHED)
+        return spell;
+    spell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    return spell && SpellIsChannelingCompat(spell) ? spell : nullptr;
+}
+
+bool WatchChannel(Session& s, Player* bot)
+{
+    Spell* const channel = ChannelInProgress(bot);
+    if (channel && SpellIsChannelingCompat(channel) && channel->GetSpellInfo()->Id == s.info->Id)
+        s.channel.Observe(s.waitMs, channel->GetTimer());
+    return channel != nullptr;
+}
+
 // The arena's own way to make a self-heal land: half the bot's health (the same SetHealth the arena fills it with).
 void SetHealHealth(Player* bot)
 {
     uint64 const fullHealth = bot->GetMaxHealth();
     if (fullHealth > 1)
-        bot->SetHealth(std::max<uint64>(1, fullHealth / 2));
+        bot->SetHealth(CastHealth(fullHealth, true));
 }
 
 // Cooldowns, resources, a clean dummy, and the spot the spell is cast from: behind the dummy in melee, or the arrival spot.
@@ -457,6 +480,7 @@ void Prepare(Session& s, Player* bot, Creature* dummy)
     }
     else
     {
+        bot->SetHealth(CastHealth(bot->GetMaxHealth(), false));
         bot->SetSelection(dummy->GetGUID());
         bot->Attack(dummy, !ranged);        // on-next-swing spells land with the swing
     }
@@ -482,6 +506,11 @@ void Next(Session& s, Player* bot, Creature* dummy)
     s.result.heal = heals;
     s.result.direct = facts.direct || facts.healDirect;
     s.result.dot = facts.periodic || facts.healPeriodic;
+    s.tickSpells.clear();
+    if (s.result.dot && info->IsChanneled())
+        for (SpellEffectInfo const& effect : info->GetEffects())
+            if (effect.TriggerSpell && TriggersSpell(effect))
+                s.tickSpells.push_back(effect.TriggerSpell);
     Prepare(s, bot, dummy);
     if (s.result.heal)
         SetHealHealth(bot);
@@ -502,6 +531,7 @@ void Cast(Session& s, Player* bot, Creature* dummy)
     if (s.result.heal)
         SetHealHealth(bot);
     s.attempt = Attempt{};
+    s.channel = ChannelAttempt{ s.info->IsChanneled() ? uint32(std::max(s.info->CalcDuration(bot), 0)) : 0u };
     s.hitRolled = s.crit = false;
     s.held = Held(dummy);
     s.waitMs = 0;
@@ -510,6 +540,7 @@ void Cast(Session& s, Player* bot, Creature* dummy)
         s.info->Id);
     if (res == SPELL_CAST_OK)
     {
+        WatchChannel(s, bot);
         ++s.result.casts;
         ++s.attempts;
         return;
@@ -525,13 +556,27 @@ void Cast(Session& s, Player* bot, Creature* dummy)
 // The cast is over: the hit or the miss is in, and damage over time has run out.
 void Collect(Session& s, Player* bot, Creature* dummy)
 {
+    if (WatchChannel(s, bot))
+        return;
     Attempt const& a = s.attempt;
     bool const over = s.waitMs >= kWaitMs + uint32(std::max(s.info->GetMaxDuration(), 0));
     bool const missedOnly = a.missed && !a.hit && !a.crit;
+    if (!over && bot->IsNonMeleeSpellCast(false))
+        return;
+    if (s.info->IsChanneled() && (!missedOnly || s.channel.started))
+    {
+        std::string const reason = s.channel.CutReason(s.waitMs);
+        if (!reason.empty())
+        {
+            s.waiting = false;
+            return Skip(s, s.info, reason);
+        }
+    }
     bool const hitIn = !s.result.direct || a.hit || a.crit;
     Unit* const auraTarget = s.result.heal ? static_cast<Unit*>(bot) : static_cast<Unit*>(dummy);
-    bool const dotOut = !s.result.dot || (!auraTarget->HasAura(s.info->Id, bot->GetGUID()) && (a.application > 0.0 || s.waitMs >= 3000));
-    if (!over && (bot->IsNonMeleeSpellCast(false) || !(missedOnly || (hitIn && dotOut))))
+    bool const dotOut = !s.result.dot || (!auraTarget->HasAura(s.info->Id, bot->GetGUID()) &&
+        (a.application > 0.0 || s.waitMs >= 3000));
+    if (!over && !(missedOnly || (hitIn && dotOut)))
         return;
     s.waiting = false;
     s.waitMs = 0;
@@ -590,6 +635,8 @@ bool Step(Session& s, Player* bot, Creature* dummy, uint32 diff)
     if (s.waiting && (dummy->IsInEvadeMode() || (s.held && !held)))
         s.attempt.reset = true;             // a reset takes the debuffs off the dummy
     s.held = held;
+    if (!s.waiting && ChannelInProgress(bot))
+        return false;
     if (s.info)
     {
         if (s.waiting)
@@ -619,9 +666,12 @@ void OnHit(Session& s, uint32 spellId, uint8 outcome)
 
 void OnDamage(Session& s, uint32 spellId, uint32 damage)
 {
-    if (!s.info || !s.waiting || s.info->Id != spellId || !damage || s.result.heal)
+    if (!s.info || !s.waiting || !damage || s.result.heal)
         return;
-    if (s.result.direct && (s.hitRolled || !s.result.dot))
+    bool const fromCast = s.info->Id == spellId;
+    if (!fromCast && !IsTriggeredTick(s.tickSpells, spellId))
+        return;
+    if (fromCast && s.result.direct && (s.hitRolled || !s.result.dot))
     {
         if (s.hitRolled && s.crit)
             s.attempt.crit = true;          // the average is judged on the other hits
@@ -639,9 +689,12 @@ void OnDamage(Session& s, uint32 spellId, uint32 damage)
 // A heal that landed: `raw` is its worth before the target's missing health capped it, so overheal still measures it.
 void OnHeal(Session& s, uint32 spellId, uint32 raw)
 {
-    if (!s.info || !s.waiting || s.info->Id != spellId || !raw || !s.result.heal)
+    if (!s.info || !s.waiting || !raw || !s.result.heal)
         return;
-    if (s.result.direct && !s.attempt.hit && !s.attempt.crit)
+    bool const fromCast = s.info->Id == spellId;
+    if (!fromCast && !IsTriggeredTick(s.tickSpells, spellId))
+        return;
+    if (fromCast && s.result.direct && !s.attempt.hit && !s.attempt.crit)
     {
         double const critFloor = s.result.hit.lo * s.result.critMult;
         if (double(raw) > std::max(s.result.hit.hi, critFloor))

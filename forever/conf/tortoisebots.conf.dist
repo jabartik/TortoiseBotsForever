@@ -1779,14 +1779,17 @@ TortoiseBots.Run.ReplanWalkToStand = 0
 
 #
 #    TortoiseBots.Run.RestWalksToPoint
-#        Description: A dungeon run's `rest` row whose point is more than 5 yd and at most 45 yd from the tank walks the
-#                     tank there first with the ordinary move walk and arrival rule (3 yd, or the stalled arrival inside
-#                     6 yd), the members following, before the rest begins. No path, a sleeping pack whose waking reach
-#                     plus 8 yd meets the walk's line, or the walk not arriving within a move row's own limit: the party
-#                     rests where it stands and one run event names why, never a pause. A point more than 45 yd away is
-#                     a stale plan point (Stratholme living 0/69 lies 152 yd off) and is not walked to: the party rests
-#                     where it stands with the same event. A row without a point, a point within 5 yd, a scripted
-#                     event, a dead member and a player-led party do not take the walk.
+#        Description: The tank walks to a rest point over 5 yd and up to 45 yd away, with the party following.
+#                     Over 45 yd and up to 120 yd, the nearest earlier step with a point must be within 45 yd of it.
+#                     The route is checked before the first move and again after every 40 yd closer on a longer walk.
+#                     The tank waits for each check before getting another move order. A fight takes priority.
+#                     A longer walk needs a complete path. If the walk is abandoned, the tank stops before the party rests.
+#                     The usual arrival rule applies (3 yd, or 6 yd if stalled).
+#                     The party rests in place and logs an event if the point fails these distance rules, the path is
+#                     missing, the scan cannot clear the path, a sleeping pack's waking reach plus 8 yd meets the path,
+#                     or the walk times out.
+#                     The party also rests in place for a missing point, a point within 5 yd, a scripted event,
+#                     a dead member or a player-led run.
 #                     At 0, only rest rows with flag 64 can walk to their point.
 #                     Re-read on .reload config; a running run uses the new value on its next tick.
 #        Default:     0
@@ -2165,24 +2168,37 @@ TortoiseBots.Run.ChaseSlotFloor = 0
 #
 #    TortoiseBots.Run.OwnStepsShutDoors
 #        Description: In a bot-led dungeon run, a fixed list of a bot's own steps (set behind, side steps, flee, blink back,
-#                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk)
+#                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk,
+#                     hunter step out, freezing trap step, Sap approach, straight follow rescue, walk to the
+#                     stand edge, escape after revival, and walk to raise a party member)
 #                     is refused when its route hits the collision model of a shut DOOR at both heights of door-seen
 #                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch.
-#                     With FollowShutDoorWaitSec above 0 the run's own walk back (the
-#                     fight tether, the stand-pull leash) is held for as long as that wait runs. A refused destination and
-#                     action is checked again after 2 s. These checks apply in bot-led dungeons.
+#                     In five-man runs with FollowShutDoorWaitSec above 0, the fight tether and stand-pull walk back
+#                     are held until the door opens or the wait runs out. A refused destination and
+#                     action is not asked again for 2 s. Runs led by bots only. Raid maps also require
+#                     OwnStepsShutDoorsRaid.
 #                     A refusal ends: after FollowShutDoorWaitSec (30 s when that is 0), counted per member
 #                     and door on the wait's own clock, the lead bot too, the step is allowed until the door
 #                     is seen open. A clock the member has not asked about for 6 s (and is not waiting
 #                     on) starts anew; a door already free for him lapses only when he then asks from more
 #                     than 10 yd away.
 #                     With a positive FollowShutDoorWaitSec, bots check their own return to a reached stay place in
-#                     bot-led dungeons and raids. They can go around a shut door or wait until it opens or the timer
-#                     runs out. Run orders can move right away. 0 disables the OwnStepsShutDoors checks.
+#                     bot-led dungeons and opted-in raids. They can wait until a door opens or the timer runs out.
+#                     Five-man members can also take the lead bot's route around the door. Run orders can move right
+#                     away and cancel a pending detour. 0 disables the OwnStepsShutDoors checks.
 #        Default:     1
 #
 
 TortoiseBots.Run.OwnStepsShutDoors = 1
+
+#
+#    TortoiseBots.Run.OwnStepsShutDoorsRaid
+#        Description: Applies OwnStepsShutDoors to bot-led raids when both settings are on. Follow waits stay off
+#                     in raids. An own step can pass after FollowShutDoorWaitSec seconds (30 when that is 0).
+#        Default:     0
+#
+
+TortoiseBots.Run.OwnStepsShutDoorsRaid = 0
 
 #
 #    TortoiseBots.Run.ReturnMindsGates
@@ -2403,6 +2419,16 @@ TortoiseBots.Run.HoldUnreachableLead = 0
 #
 
 TortoiseBots.Run.RunnerGuard = 0
+
+#
+#    TortoiseBots.Player.RunnerGuard
+#        Description: Applies the same runner guard in five-player dungeons when a bot's master is a real player
+#                     in its group and the bot is outside an active dungeon run. The run setting controls runs.
+#        Default:     0
+#        Re-read on .reload config. Restart after enabling if both runner guard settings were off at startup.
+#
+
+TortoiseBots.Player.RunnerGuard = 0
 
 #
 #    TortoiseBots.Run.IgnoreUnattackable
@@ -2899,6 +2925,15 @@ TortoiseBots.Player.ReviveTestMode = 0
 #
 
 TortoiseBots.Player.ReturnBotsMinutes = 10
+
+#
+#    TortoiseBots.Player.ReturnThroughPortal
+#        Description: Let a party bot that caught up with its player outside return to the same five-player dungeon
+#                     copy from beyond 40 yards. The bot waits for combat to end and still needs permission to enter.
+#        Default:     0
+#
+
+TortoiseBots.Player.ReturnThroughPortal = 0
 
 #
 #    TortoiseBots.Player.DungeonTeleport

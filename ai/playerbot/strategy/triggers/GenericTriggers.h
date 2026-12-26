@@ -410,6 +410,8 @@ namespace ai
         AoeTrigger(PlayerbotAI* ai, int amount = 3, float range = 40.0f) : AttackerCountTrigger(ai, amount), range(range) {}
         std::string getName() override { return "aoe"; }
         bool IsActive() override;
+        // A check that falls into an own cast, channel or global cooldown waits for the first tick the bot can cast.
+        bool HoldCheck() override;
 
     private:
         float range;

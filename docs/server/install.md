@@ -8,6 +8,7 @@ relates_to:
   - server-configuration
   - server-bot-pool
   - server-dashboard
+  - server-log-messages
 ---
 
 # Building, Installing & Updating TortoiseBots
@@ -159,6 +160,8 @@ and the same for the other two. With the core updater, remove the prefix in the 
 | `.tb version` | The same first line, also from the server console. |
 | `.tb unported` | The closed list of unported features with the number of times the engine reached each. |
 
+For other messages from the module, see [Server log messages](log-messages.md).
+
 The version is baked in when the server is built, from `VERSION.txt` (the last release) and, in a git checkout, the commit:
 
 - only a build of a release tag from a git checkout says the release alone, for example `0.4.1`;
@@ -285,27 +288,47 @@ The database commands read the user, password and host from your MySQL option fi
    If you apply SQL by hand instead, do not run this block: run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
 
    If you changed dungeon plan rows yourself, read [Dungeon routes you changed](#dungeon-routes-you-changed).
-8. **Add new settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`. Compare them with the new `.dist` templates and copy the keys you want. A key you do not have uses its built-in default, which can switch on a new behaviour; a line you have keeps its value. See [How configuration works](configuration.md#install-and-update).
+8. **Review your settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`.
+   Run `conf_compare.py` to compare your two config files with the new templates.
+   ```bash
+   module="${CORE:?}/src/modules/TortoiseBots"
+   python3 "$module/tools/conf_compare.py" --mine "${CONF:?}/aiplayerbot.conf" \
+     --new "$module/forever/conf/aiplayerbot.conf.dist"
+   python3 "$module/tools/conf_compare.py" --mine "${CONF:?}/worldserver.conf.d/tortoisebots.conf" \
+     --new "$module/forever/conf/tortoisebots.conf.dist"
+   ```
+   Add `--old` with the matching template from your previous release to see which settings missing from your file have
+   new defaults and which of your lines still match the old defaults. The report also shows removed and repeated keys.
+   The report shows `changed` in place of account, login, password, database, host and token values.
+   Without `--old`, the missing settings list includes only active defaults in the new template.
+   The tool prints a warning with the file name if it finds no active settings in that file.
+   The report is read-only. A setting without a line uses its built-in default.
+   See [How configuration works](configuration.md#install-and-update).
 
    At start the module logs one line naming every dungeon setting your files set to a value other than the tested default: `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`. It never changes your files.
 
    ### Defaults that changed since the last release
 
-   These dungeon settings had another default in 0.4.1. A line in your old file keeps the old value; delete it (or copy the new value) to get the tested default:
+   The table shows changes to dungeon settings listed in the 0.4.1 templates and three run settings added in 1.0.
+   For a current setting, remove your old line to use the built-in default or set it to the new value.
 
-   | Setting | 0.4.1 | 1.0 | What the new default does |
+   | Setting | 0.4.1 | 1.0 | What changed |
    | :--- | :---: | :---: | :--- |
-   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | Off in a five-man dungeon run, on in a raid; the old `0` line keeps it off everywhere. |
+   | `AiPlayerbot.DungeonRunAggroRingYd` | `20.0` | no line | Removed the unused setting for how far enemies call for help. |
    | `AiPlayerbot.DungeonRunAuraTactics` | `0` | `1` | Bots act on a boss's aura rules (five-man dungeons). |
+   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | Off in five-man runs and on in raids. An old `0` line keeps it off. |
+   | `AiPlayerbot.DungeonRunGuardLeavesAssignedTank` | `0` | no line | Removed the unused raid tank assignment setting. |
    | `AiPlayerbot.DungeonRunInterruptOrder` | `0` | `1` | Bots share out interrupts. |
    | `AiPlayerbot.DungeonRunLosPull` | `0` | `1` | The tank pulls casters around a corner when it can. |
    | `AiPlayerbot.DungeonRunMaxMinutes` | `180` | `720` | Long runs are no longer stopped after three hours. |
+   | `AiPlayerbot.DungeonRunPackFocusSparesTacticUnits` | `0` | no line | Removed the unused boss-tactic kill mark rule. |
    | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | A walk that cannot go on is named instead of hanging. |
-   | `TortoiseBots.Run.RestCapSec` | `60` | `120` | A rest may last 120 seconds. |
-   | `TortoiseBots.Run.RecallWalkFirst` | `0` | `1` | A member recalled to the fight point walks there before its next cast. |
-   | `TortoiseBots.Run.RogueShank` | `0` | `1` | Rogue bots use Shank. |
+   | `TortoiseBots.Run.RecallWalkFirst` | no line | `1` | A recalled member walks to the fight point before its next cast. |
+   | `TortoiseBots.Run.RestCapSec` | no line | `120` | A rest may last 120 seconds. |
+   | `TortoiseBots.Run.RogueShank` | no line | `1` | Rogue bots use Shank. |
 
-   Dungeon settings added in 1.0 are new keys: a file without them gets the tested default automatically.
+   Other dungeon settings added in 1.0 use their built-in defaults when your file has no line for them.
+   For the full table for either file, run `conf_compare.py --old OLD.dist --new NEW.dist --markdown`.
 9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. Without them it says `NOT CHECKED`.
    ```bash
    python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \
@@ -314,6 +337,11 @@ The database commands read the user, password and host from your MySQL option fi
    ```
    It must say `CHECKED` and list the new files. `NOT CHECKED` names what it could not read. If you apply SQL by hand you have no include rows: it then always says `NOT CHECKED`, here and in step 11, and you can skip it.
 10. **Start worldserver, then bnetserver.** Before the world opens, the core applies its own new database files and the module's, one by one. This first start can take several minutes. Do not interrupt it.
+
+    <a id="first-start-after-an-update"></a>
+
+    After updating the extracted client data, empty `ai_playerbot_travelnode_path`, `ai_playerbot_travelnode_link` and
+    `ai_playerbot_travelnode` in the world database before starting so the travel map is built again.
 
     | Log line | Meaning |
     | :--- | :--- |
@@ -333,7 +361,7 @@ The database commands read the user, password and host from your MySQL option fi
 This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `ai_boss_tactic`).
 
 - **Newer route files keep your edit, and you get no more route fixes for that dungeon.** Such a file compares what is in the rows. When they differ from what it expects it changes nothing, and the later files for that dungeon skip too. The server says so at every start, one line per file: `dungeon <map>: rows differ from the shipped ones (your edit, or another core than the pinned one), so the update <file> was not applied`. The same list: `SELECT * FROM ai_route_skip WHERE skipped = 1;` in the world database.
-- **Older route files do not all look.** They can replace your rows, also when your edit left the number of rows the same (the Lower Blackrock Spire, Scholomance and Shadowfang Keep route files of 25 December 2026 can). No later update brings the edit back: take it from the backup of step 2 and enter it again.
+- **Older route files do not all look.** They can replace your rows, also when your edit left the number of rows the same. The route files of 25 December 2026 for Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps do look: they keep your edit, but they run before the list of skipped files exists, so the server does not name them there. When an older file replaced your rows, no later update brings the edit back: take it from the backup of step 2 and enter it again.
 
 **Going back to the shipped rows.** This removes your edits in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of [Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
 

@@ -1,17 +1,20 @@
 #pragma once
 // runtime/OwnStepDoorVetoPolicy.h
 //
-// The rules of TortoiseBots.Run.OwnStepsShutDoors (default 1): in a bot-led dungeon run (never a raid) a fixed list of a bot's own
+// The rules of TortoiseBots.Run.OwnStepsShutDoors (default 1): in a bot-led run a fixed list of a bot's own
 // steps (set behind, side steps, flee, blink back, cloud and hazard exits, reach melee, reach spell, charge, formation
-// station, loot walk, buff walk) does not cross a shut DOOR whose collision model the walked segment hits at both
-// heights of door-seen. The host asks each near shut door's own model (GameObjectModel::IntersectRay) and keeps the
-// pure decision here:
+// station, loot walk, buff walk, hunter step out, freezing trap step, Sap approach) does not cross a shut DOOR whose
+// collision model the walked segment hits at both heights of door-seen. The host asks each near shut door's own model
+// (GameObjectModel::IntersectRay) and keeps the pure decision here:
 //   - key 0: exactly the base (no veto)
-//   - the steps listed above are checked in bot-led dungeons; a bot's own return to a reached stay point also uses
-//     this refusal timing and logging in bot-led dungeons and raids. Run orders skip these checks.
+//   - a raid map also requires OwnStepsShutDoorsRaid (default 0)
+//   - an autonomous return to a reached stay point also uses the veto timing and logging when FollowShutDoorWaitSec
+//     is positive. Fresh run orders skip these checks.
 //   - a vetoed step is not asked again for 2 s for the same destination (within 2 yd) and the same action; another
 //     destination or another action is asked anew; one log line per member and door in 10 s; one `door-veto` run
 //     event per member, door and step
+//   - own steps also include the straight follow rescue, the walk to the stand edge, the escape after revival,
+//     and the healer's walk to raise a party member
 // Plain data and arithmetic only (no core types); tools/test_own_step_door_veto_policy.cpp runs the table test.
 #include "RunDoorWatchPolicy.h"
 
@@ -37,12 +40,13 @@ struct Gate
 {
     bool keyOn = false;
     bool botLedRun = false;
-    bool raid = false; // the ordinary own-step list applies in dungeons
+    bool raid = false;
+    bool raidKeyOn = false;
 };
 
 inline bool GateOpen(Gate const& gate)
 {
-    return gate.keyOn && gate.botLedRun && !gate.raid;
+    return gate.keyOn && gate.botLedRun && (!gate.raid || gate.raidKeyOn);
 }
 
 // One candidate door against one route: shut now, and both heights hit its own collision model.
@@ -127,11 +131,13 @@ struct VetoEventKey
     }
 };
 
+inline constexpr std::size_t kMaxVetoEvents = 4096;
+
 // True once for each member, door and step.
 inline bool VetoEventDue(std::set<VetoEventKey>& seen, DoorWatch::MemberId member, std::uint32_t door,
     std::size_t step)
 {
-    return seen.insert(VetoEventKey{member, door, step}).second;
+    return seen.size() < kMaxVetoEvents && seen.insert(VetoEventKey{member, door, step}).second;
 }
 
 inline std::string VetoEventText(std::uint32_t door, std::string const& member, std::size_t step,

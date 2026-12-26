@@ -388,6 +388,7 @@ void BotMgr::LoadConfig()
     _followDistance = sConfigMgr->GetFloatDefault("TortoiseBots.Spike.FollowDistance", 3.0f);
     _engineByDefault = sConfigMgr->GetBoolDefault("TortoiseBots.Slice.EngineByDefault", false);
     _raidsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.Raid.Enable", false);
+    _returnThroughPortal = sConfigMgr->GetBoolDefault("TortoiseBots.Player.ReturnThroughPortal", false);
     _capitalErrandsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.CapitalErrands", true);
     _duelPercent = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.DuelPercent", 25), 0, 100));
     _guildMailEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildMail", true);
@@ -644,6 +645,7 @@ bool BotMgr::Logout(ObjectGuid characterGuid, char const* reason)
     auto itr = _bots.find(characterGuid);
     if (itr == _bots.end())
         return false;
+    itr->second.returnInstance = 0;
     itr->second.session->RequestLogout(reason);
     return true;
 }
@@ -787,7 +789,10 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
         TC_LOG_INFO("tortoisebots", "BotMgr: {} is no longer a free bot (a master is bound)", me ? me->GetName() : bot.session->GetCharacterGuid().ToString());
     }
     if (bot.master != master)
+    {
         bot.move = MovementOrder();     // the old master's word
+        bot.returnInstance = 0;
+    }
     bot.master = master;
     bot.masterAway = false;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -834,6 +839,7 @@ std::string BotMgr::Ungroup(ObjectGuid botGuid)
 #endif
     bot->RemoveFromGroup();
     itr->second.master = ObjectGuid::Empty;
+    itr->second.returnInstance = 0;
     itr->second.wantParty = false;
     itr->second.masterAway = false;
     return {};
@@ -1541,6 +1547,7 @@ void BotMgr::ReturnToFreeKit(ObjectGuid botGuid)
     if (bot.brain)
         engine::BindMaster(bot.brain.get(), nullptr);
     bot.master = ObjectGuid::Empty;
+    bot.returnInstance = 0;
     bot.masterAway = false;
     bot.masterSeenGone = false;
     bot.graceLeftMs = 0;
@@ -1814,8 +1821,14 @@ struct DoorPick
     float nearestYd = 1.0e9f; // the bot to the nearest door into that map
 };
 
+bool PortalReturnFor(Player* player, bool returnEnabled, uint32 returnInstance)
+{
+    return player &&
+        PortalReturnAllowed(returnEnabled, InFivePlayerInstance(player), returnInstance, player->GetInstanceId());
+}
+
 // The door on the bot's map into the player's that lands nearest him (PickPortalDoor). Read from where he stands now.
-DoorPick PortalDoorFor(Player* me, Player* master)
+DoorPick PortalDoorFor(Player* me, Player* master, bool returning)
 {
     std::vector<PortalDoor> doors;
     std::vector<std::pair<uint32, uint32>> ids;
@@ -1833,7 +1846,7 @@ DoorPick PortalDoorFor(Player* me, Player* master)
         ids.emplace_back(at->ID, target->ID);
         pick.nearestYd = std::min(pick.nearestYd, botYd);
     }
-    int const best = PickPortalDoor(doors);
+    int const best = PickPortalDoor(doors, returning);
     if (best < 0)
         return pick;
     pick.triggerId = ids[std::size_t(best)].first;
@@ -1949,6 +1962,13 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     }
     if (me->IsInCombat())
     {
+        if (e.portal && e.leader == bot.master && bot.portalTriedInstance == bot.returnInstance &&
+            PortalReturnFor(ObjectAccessor::FindPlayer(e.leader), _returnThroughPortal, bot.returnInstance))
+        {
+            bot.portalTriedInstance = 0;
+            bot.entry = Entry();
+            return;
+        }
         FailEntry(bot, "in-combat", "the bot is in combat: no entry (it walks again after the fight when it is ordered again)");
         return;
     }
@@ -2127,13 +2147,24 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 
     // A walk after a player through a portal: the door is picked again from where he stands now, as the bot is placed.
     if (e.portal && leaderIn)
-        if (Player* const player = ObjectAccessor::FindPlayer(e.leader); player && player->IsInWorld() && player->GetMapId() == e.targetMap)
-            if (DoorPick const door = PortalDoorFor(me, player); door.triggerId)
+        if (Player* const player = ObjectAccessor::FindPlayer(e.leader);
+            player && player->IsInWorld() && player->GetMapId() == e.targetMap)
+        {
+            bool const returning = e.leader == bot.master &&
+                PortalReturnFor(player, _returnThroughPortal, bot.returnInstance);
+            if (DoorPick const door = PortalDoorFor(me, player, returning); door.triggerId)
             {
                 e.triggerId = door.triggerId;
                 e.safeLocId = door.safeLocId;
                 e.direct = door.pickedYd > kPortalFollowYd;
+                e.portalRangeBypassed = door.nearestYd > kPortalFollowYd;
             }
+            else if (e.portalRangeBypassed)
+            {
+                FailEntry(bot, "no-trigger", "no dungeon portal is available for the return");
+                return;
+            }
+        }
 
     AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);
     if (!at)
@@ -2788,6 +2819,9 @@ BotMgr::FleetCounts BotMgr::GetFleetCounts() const
 
 void BotMgr::Update(uint32 diff)
 {
+    for (std::string const& line : engine::TakeTurnCostLines())
+        TC_LOG_INFO("tortoisebots", "{}", line);
+
     // #1208: at most this many loaded characters enter the world per pass (BotSession::BeginLoginPass).
     BotSession::BeginLoginPass(_loginsPerPass);
     // S1-R2: the chat lines the hook queued since the last update, resolved and judged here, on the world thread, before any bot's
@@ -2854,7 +2888,11 @@ void BotMgr::Update(uint32 diff)
         if (me)
             perfStep.NoteBot(me->GetName().c_str(), me->GetMapId());
         if (me && me->IsInWorld() && !me->IsBeingTeleported())
+        {
+            if (bot.returnInstance && me->GetMap()->Instanceable())
+                bot.returnInstance = 0;
             kb::Update(me, bot.brain.get());
+        }
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // The ride errand is host state, not the engine's: it must end at the dock even in a visit where Think drops the
@@ -3366,6 +3404,7 @@ void BotMgr::TickQuestGroups(uint32 diff)
                     if (bIt->second.brain)
                         engine::BindMaster(bIt->second.brain.get(), nullptr);
                     bIt->second.master = ObjectGuid::Empty;
+                    bIt->second.returnInstance = 0;
                     bIt->second.free = true;
                     bIt->second.freeBeforeMaster = false;
                     bIt->second.useEngine = true;
@@ -3494,18 +3533,18 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
         tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
     bool const tried = bot.portalTriedInstance == master->GetInstanceId();
     bool const inHisParty = me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID());
+    bool const returning = PortalReturnFor(master, _returnThroughPortal, bot.returnInstance);
     auto const follows = [&](float portalYd)
     {
-        return FollowsThroughPortal(!IsBot(master->GetGUID()), inHisParty, master->GetMap()->Instanceable(), me->GetMap()->Instanceable(),
-            me->IsAlive(), me->IsInCombat(), stays, tried, portalYd);
+        return FollowsThroughPortal(!IsBot(master->GetGUID()), inHisParty, master->GetMap()->Instanceable(),
+            me->GetMap()->Instanceable(), me->IsAlive(), me->IsInCombat(), stays, tried, portalYd, returning);
     };
     if (!follows(0.0f))
         return false;
     // A fight in the player's party: the wing transfer waits for quiet, and is asked again (not once per copy).
     if (!PortalTransferQuiet(PartyInFight(master)))
         return false;
-    // The door into the player's wing, once the bot stands at one of the dungeon's doors.
-    DoorPick const door = PortalDoorFor(me, master);
+    DoorPick const door = PortalDoorFor(me, master, returning);
     if (!door.triggerId || !follows(door.nearestYd))
     {
         bot.portalTriedInstance = master->GetInstanceId();   // no door in reach, and a bot without its engine gets no nearer: not searched again
@@ -3518,6 +3557,7 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
     {
         bot.entry.portal = true;
         bot.entry.direct = door.pickedYd > kPortalFollowYd;
+        bot.entry.portalRangeBypassed = door.nearestYd > kPortalFollowYd;
         return true;
     }
     TC_LOG_INFO("tortoisebots", "BotMgr: {} does not follow {} through area trigger {}: {}", me->GetName(), master->GetName(), triggerId, started.text);
@@ -3689,8 +3729,7 @@ void BotMgr::Think(Bot& bot, Player* me)
             reason = "commander in another instance";
         else if (masterInInstance)
         {
-            // Through the dungeon's portal with the player: an entry, never a teleport. The engine that could have walked in is
-            // dropped below for a bot on another map, so the bot that was a step behind would stay outside.
+            // Use the portal's checked entry. The engine that could have walked in is dropped below on another map.
             if (!inInstance && FollowThroughPortal(bot, me, master))
                 return;
             reason = "commander in an instance (a bot enters one by its own entry or a console command)";
@@ -3775,8 +3814,16 @@ void BotMgr::Think(Bot& bot, Player* me)
                     bot.catchUpCooldownMs = CatchUpCooldownMs;
                     me->AttackStop();
                     me->GetMotionMaster()->Clear();
+                    uint32 const returnInstance = instanceExitHere ? me->GetInstanceId() : 0;
+                    // A bot can leave before Think ever sees it close enough inside to reset the old attempt.
+                    bool const retryPortal = _returnThroughPortal && returnInstance && InFivePlayerInstance(me) &&
+                        returnInstance == bot.portalTriedInstance;
                     if (me->TeleportTo(landing))
                     {
+                        if (returnInstance)
+                            bot.returnInstance = returnInstance;
+                        if (retryPortal)
+                            bot.portalTriedInstance = 0;
                         bot.followBlocked = false;
                         bot.instanceExit = false;
                         bot.instanceExitMaster.Clear();

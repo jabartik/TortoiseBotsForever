@@ -156,8 +156,10 @@ struct RunTuning
     bool rescueArrivalCancel = false;                    // TortoiseBots.Run.RescueArrivalCancel (off: a pending rescue still teleports when the lead bot reached its point)
     bool replanWalkToStand = false;                      // TortoiseBots.Run.ReplanWalkToStand (off: a placed pull row pulls from where the party stands)
     bool runnerGuard = false;                            // TortoiseBots.Run.RunnerGuard (off: a runner is finished and chased as before)
+    bool playerRunnerGuard = false;
     bool holdClearOfIdle = true;                         // TortoiseBots.Run.HoldClearOfIdle (off: after a stand hold's release the fight walks into idle packs)
     bool sideRoomGates = true;                           // TortoiseBots.Run.SideRoomGates (off: no side-room gate rule)
+    bool ownStepsShutDoorsRaid = false;
     bool fightBackPassIdle = false;                      // TortoiseBots.Run.FightBackPassIdle (off: an idle enemy by the firing stand holds the fight-back return)
 };
 
@@ -198,8 +200,10 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.holdUnreachableLead == b.holdUnreachableLead &&
         a.fleeFinishJoinerPct == b.fleeFinishJoinerPct &&
         a.rescueArrivalCancel == b.rescueArrivalCancel &&
-        a.replanWalkToStand == b.replanWalkToStand && a.runnerGuard == b.runnerGuard && a.holdClearOfIdle == b.holdClearOfIdle &&
-        a.sideRoomGates == b.sideRoomGates && a.fightBackPassIdle == b.fightBackPassIdle;
+        a.replanWalkToStand == b.replanWalkToStand && a.runnerGuard == b.runnerGuard &&
+        a.playerRunnerGuard == b.playerRunnerGuard && a.holdClearOfIdle == b.holdClearOfIdle &&
+        a.sideRoomGates == b.sideRoomGates && a.ownStepsShutDoorsRaid == b.ownStepsShutDoorsRaid &&
+        a.fightBackPassIdle == b.fightBackPassIdle;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

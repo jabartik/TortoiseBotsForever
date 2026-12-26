@@ -57,6 +57,29 @@ static void PicksWrapInsideTheRow()
     CHECK(std::string_view(pure::PickLine(*pure::FindKind("no ammo"), 0)) == "tb_say_no_ammo_1");
 }
 
+static void AmmoWordsMatchTheWeapon()
+{
+    struct Row { std::uint32_t weapon; char const* word; };
+    Row const rows[] = {
+        {ai::kRangedSubGun, "bullets"},
+        {ai::kRangedSubBow, "arrows"},
+        {ai::kRangedSubCrossbow, "arrows"},
+        {ai::kRangedSubThrown, nullptr},
+        {ai::kRangedSubNone, nullptr},
+    };
+    for (Row const& row : rows)
+    {
+        char const* word = pure::AmmoWord(row.weapon);
+        if (row.word)
+            CHECK(word && std::string_view(word) == row.word);
+        else
+            CHECK(!word);
+    }
+    CHECK(pure::IsAmmoCall(pure::SayKind::LowAmmo));
+    CHECK(pure::IsAmmoCall(pure::SayKind::NoAmmo));
+    CHECK(!pure::IsAmmoCall(pure::SayKind::LowMana));
+}
+
 // The value stores when the bot last said any line; a bot says another line (for the same or a different condition)
 // only after the repeat window. The default "never said" stamp is old enough to pass at once.
 static void RepeatWindowIsThirtySeconds()
@@ -115,6 +138,7 @@ int main()
     SayItIsNotASayRow();
     QualifiersMapToRows();
     PicksWrapInsideTheRow();
+    AmmoWordsMatchTheWeapon();
     RepeatWindowIsThirtySeconds();
     TableCoversEveryRow();
 
