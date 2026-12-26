@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
+- The patrol trial check reports which row met each patrol, catches live patrols left at clear, and checks changed walk points against recorded floor points.
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
 - The test selector reports every skipped file after the test list or results and shows how to run the full check.
