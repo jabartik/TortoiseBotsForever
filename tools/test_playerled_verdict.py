@@ -169,13 +169,22 @@ class PlayerLedVerdict(unittest.TestCase):
                 self.assertEqual(report['rules'][3]['idle'], 1 if walks else 2)
                 self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
 
-    def test_bots_follow_three_seconds_after_a_sixty_second_break(self):
-        def sample(t, row):
-            row['me']['x'] = 7 * (min(t, 2) + max(0, min(t, 67) - 62))
-            for bot in row['bots'].values():
-                bot['x'] = 7 * max(0, min(t, 70) - 64)
+    def test_bots_follow_after_a_sixty_second_break(self):
+        departure = 62
+        for delay in (3, 10, 20, 21):
+            with self.subTest(delay=delay):
+                def sample(t, row):
+                    row['me']['x'] = 7 * (min(t, 2) + max(0, min(t - departure, 5)))
+                    for bot in row['bots'].values():
+                        bot['x'] = 7 * max(0, min(t - (departure + delay), 7))
 
-        self.check(self.recording(sample=sample), 0, 4, 'PASS')
+                late = delay > 20
+                report = self.check(self.recording(sample=sample), int(late), 4, 'FAIL' if late else 'PASS')
+                self.assertEqual(report['rules'][3]['left'], 0)
+                if late:
+                    self.assertGreater(report['rules'][3]['idle'], 0)
+                    self.assertEqual(report['rules'][3]['places'][0]['time'],
+                                     (START + timedelta(seconds=departure + 21)).isoformat(timespec='milliseconds'))
 
     def test_successful_item_use_keeps_stationary_bot_active(self):
         def sample(t, row):
@@ -192,9 +201,9 @@ class PlayerLedVerdict(unittest.TestCase):
         for bar, sitting in (('mp', True), ('hp', True), (None, True), ('mp', None)):
             with self.subTest(bar=bar, sitting=sitting):
                 def sample(t, row):
-                    row['me']['x'] = 7 * max(0, min(t, 30) - 25)
+                    row['me']['x'] = 1.5 * max(0, min(t, 50) - 25)
                     healer = row['bots'][HEAL]
-                    healer.update(x=7 * max(0, min(t, 35) - 30), mp=100, hp=100)
+                    healer.update(x=7 * max(0, min(t, 53) - 48), mp=100, hp=100)
                     if sitting is not None:
                         healer['sit'] = sitting and t <= 30
                     if bar:

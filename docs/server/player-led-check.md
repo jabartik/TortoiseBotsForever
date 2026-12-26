@@ -32,8 +32,8 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 2. **All bosses.** The trace records a kill for every boss in the shipped plan. An unrecorded kill is `NOT SEEN` if there is a trace gap.
 3. **Tank.** The tool matches the trace's tank by name. A player hit starts a measurement after four seconds with no party damage to that enemy. Passing requires at least ten measured openers, a median of at most four seconds, and a tank hit on every measured enemy. Enemies that die within five seconds are counted separately.
 4. **Nobody left.** A living bot more than 40 yards from the living player and moving less than one yard per second fails after more than 20 seconds, including in combat.
-   A living bot at any distance also fails if it neither moves nor acts for over 20 seconds while the living player
-   walks more than 15 yards in the last 20 seconds or fights for over 20 seconds. The report counts these cases as `idle`.
+   A living bot at any distance is counted as `idle` after more than 20 seconds without moving or acting.
+   The timer starts when the player walks off or starts fighting. Walking must cover over 15 yards in the last 20 seconds.
 5. **Raise.** A player who stays unreleased must receive a raise offer from a bot and return to life within six minutes
    of dying. A recorded release followed by a return to life is counted separately as a `runback` when no bot raise
    followed the release. With no death that needs a raise, the rule is `NOT NEEDED`.
