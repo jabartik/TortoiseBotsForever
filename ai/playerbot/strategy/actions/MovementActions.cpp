@@ -3091,7 +3091,7 @@ static bool SwimHandoffSupportWalkVetoed(PlayerbotAI* ai, Player* bot, bool supp
 // cheap gates come first: a route that walks never costs a path query.
 MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPosition& startPos, const WorldPosition& endPos,
     TravelPath& movePath, LastMovement& lastMove, PackHoldResult* packHold, bool ignoreEnemyTargets,
-    bool supportWalkRouteGuard)
+    bool supportWalkRouteGuard, bool playerDungeonDoor)
 {
     auto const launchFailed = [&]()
     {
@@ -3260,6 +3260,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
                             return SwimHandoffResult::Refused;
                         }
                         std::vector<G3D::Vector3> const pointPath = WorldPosition().toPointsArray(leadLine);
+                        if (playerDungeonDoor && ai::PlayerDungeonFollowRouteBlocked(ai, bot, pointPath, leadPos))
+                            return SwimHandoffResult::Refused;
                         if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str()))
                             return SwimHandoffResult::Refused;
                         bot->GetMotionMaster()->Clear();
@@ -3400,9 +3402,14 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
     // TortoiseBots.Run.ChasePathCache: the fallback landing is judged on the point the swim hand-off launches, and a
     // launched line's mines are judged on the points it swims, not only on a fresh path to its endpoint.
-    bool const lineLaunched = kind == ai::SwimHandoff::SwimOut ||
-        (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal);
+    // A core re-path could take a different line after the door check.
+    bool const splineCoreLine = kind == ai::SwimHandoff::CoreLine &&
+        (f.coreType == ai::kPathTypeNormal || playerDungeonDoor);
+    bool const lineLaunched = kind == ai::SwimHandoff::SwimOut || splineCoreLine;
     WorldPosition const fallbackEnd = lineLaunched ? linePoints.back() : endPos;
+    if (playerDungeonDoor &&
+        ai::PlayerDungeonFollowRouteBlocked(ai, bot, WorldPosition().toPointsArray(linePoints), fallbackEnd))
+        return SwimHandoffResult::Refused;
     if (leashFallbackLandingTarget &&
         ((lineLaunched && ai::StandPullWalkRouteEntersMineRing(bot, linePoints)) ||
          !ai::StandLeashFallbackLandingAllowed(ai, bot, leashFallbackLandingTarget,
@@ -3418,10 +3425,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.Clear();
     float length = 0.0f;
-    if (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal)
+    if (splineCoreLine)
     {
-        // Launch exactly the validated (and clipped) path: the module's own spline over those
-        // points, as DispatchMovement walks an ordinary route (no fresh core recompute).
         std::vector<G3D::Vector3> pointPath = WorldPosition().toPointsArray(linePoints);
         length = WorldPosition().GetPathLength(linePoints);
         if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str()))
@@ -3564,6 +3569,33 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     bool fixedSpline, bool swimLeg)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    bool const followWalk = getName() == "follow" || getName() == "formation station" ||
+        (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0);
+    auto const noteFollowSpline = [&] {
+        if (followWalk && bot->movespline)
+            lastMove.playerDungeonDoors.splineId = bot->movespline->GetId();
+    };
+    bool const playerDungeonDoor = followWalk && endPosRequested.GetMapId() == bot->GetMapId() &&
+        ai::PlayerDungeonHasShutDoor(ai, bot);
+    bool playerDoorBlocked = false;
+    struct RestoreGuard
+    {
+        LaunchGuard& active;
+        bool restore;
+        LaunchGuard previous;
+        ~RestoreGuard()
+        {
+            if (restore)
+                active = std::move(previous);
+        }
+    } guard{launchGuard, playerDungeonDoor, playerDungeonDoor ? std::move(launchGuard) : LaunchGuard{}};
+    if (playerDungeonDoor)
+    {
+        launchGuard = [&](std::vector<G3D::Vector3> const& points) {
+            playerDoorBlocked = ai::PlayerDungeonFollowRouteBlocked(ai, bot, points, endPosRequested);
+            return !playerDoorBlocked && (!guard.previous || guard.previous(points));
+        };
+    }
     // TortoiseBots.Run.FollowShutDoorWaitSec: only a "move_follow" point walk is a follow walk for the periodic check.
     lastMove.followShutDoor.pointSplineId = 0;
     lastMove.plannedRouteEndSet = false;
@@ -3792,7 +3824,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     }
 
     WorldPosition flyMovePosition;
-    if (!fixedSpline && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
+    if (!fixedSpline && !playerDungeonDoor && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
         return true;
 
 
@@ -3886,9 +3918,11 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     // hand-off would replace the scored path.
     if (!exactPath)
     {
-        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))
+        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets,
+            supportWalkRouteGuard, playerDungeonDoor))
         {
             case SwimHandoffResult::Moving:
+                noteFollowSpline();
                 if (playerOrdered)
                     ai::StandLeashRouteForget(bot);
                 LogMovementReason(ai, bot, getName().c_str(), "MoveTo", endPos.GetMapId(),
@@ -3917,9 +3951,11 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     {
         lastMove.setPath(movePath);
         // The collapsed route goes nowhere: in water the core's swim may (SwimHandoff).
-        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))
+        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets,
+            supportWalkRouteGuard, playerDungeonDoor))
         {
             case SwimHandoffResult::Moving:
+                noteFollowSpline();
                 if (playerOrdered)
                     ai::StandLeashRouteForget(bot);
                 LogMovementReason(ai, bot, getName().c_str(), "MoveTo", endPos.GetMapId(),
@@ -4217,8 +4253,10 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     uint32 const prevShaftSinceMs = lastMove.shaftRefusal.sinceMs;
     bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;
     if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,
-            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline, swimLeg))
+            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg))
     {
+        if (playerDoorBlocked)
+            lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
         // DispatchMovement stamps its own site (dispatch-short / hazard-short).
         // If it refused at a shaft, index the refusal by the requested endPos
         // so MoveTo2 backs off even when ClipPath shortened movePath.
@@ -4266,6 +4304,8 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         endPos.getX(), endPos.getY(), endPos.getZ());
     if (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0 && bot == mover && bot->movespline)
         lastMove.followShutDoor.pointSplineId = bot->movespline->GetId();
+    if (dispatchLaunched && bot == mover)
+        noteFollowSpline();
     return true;
 }
 
@@ -4895,6 +4935,33 @@ static void StandLeashFollowDestination(WorldObject* target, Player* bot, float 
 
 bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 {
+    if (target && target->GetMap() == bot->GetMap() && ai::PlayerDungeonHasShutDoor(ai, bot))
+    {
+        WorldPosition spot(target);
+        if (distance > 0.0f)
+            StandLeashFollowDestination(target, bot, distance, angle, spot.x, spot.y, spot.z);
+        auto const read = ai::PlayerDungeonFollowSpot(ai, bot, spot, false);
+        if (read == ai::FormationSlotRead::NoSpot || read == ai::FormationSlotRead::Waiting)
+        {
+            AI_VALUE(LastMovement&, "last movement").moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
+            return false;
+        }
+        auto& doors = AI_VALUE(LastMovement&, "last movement").playerDungeonDoors;
+        if (!bot->movespline->Finalized() && doors.splineId == bot->movespline->GetId())
+        {
+            G3D::Vector3 const& end = bot->movespline->FinalDestination();
+            if (WorldPosition(bot->GetMapId(), end.x, end.y, end.z).distance(spot) <= 1.0f)
+                return true;
+        }
+        uint32 const nowMs = WorldTimer::getMSTime();
+        if (doors.walkMs && nowMs - *doors.walkMs < ai::kFormationStationReaimMs)
+            return false;
+        doors.walkMs = nowMs;
+        bool const moved = MoveTo2(spot, false, false, false, false, nullptr, "move_follow",
+            nullptr, false, false, target);
+        SetDuration(sPlayerbotAIConfig.reactDelay);
+        return moved;
+    }
     if (target && target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot))
     {
         float x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
@@ -5050,7 +5117,11 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
         }
         if (!target->IsInFlight()/* || bot->GetTransport()*/)
-           return MoveTo(target, ai->GetRange("follow"), "follow");
+        {
+            if (ai::PlayerDungeonHasShutDoor(ai, bot))
+                return GuardedFollow(target, 0.0f, angle);
+            return MoveTo(target, ai->GetRange("follow"), "follow");
+        }
     }
 
     // Handle water transition
@@ -5181,7 +5252,11 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         // to let the native generator continue; repeatedly replacing it while
         // following causes jitter and defeats the follow dead-zone.
         if (currentTarget && currentTarget->GetGUID() == target->GetGUID())
+        {
+            if (ai::PlayerDungeonHasShutDoor(ai, bot))
+                return GuardedFollow(target, distance, angle);
             return InWaterForApproach(bot) && WaterMovementLive(target, true);
+        }
     }
 
     // A follower stranded on a dungeon navmesh island (a dais the core follow
@@ -8097,6 +8172,9 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
     legs.push_back(G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z));
     legs.push_back(G3D::Vector3(choice.point.x, choice.point.y, choice.point.z));
 
+    if (getName() == "follow" && ai::PlayerDungeonFollowRouteBlocked(ai, bot, legs,
+            WorldPosition(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z)))
+        return false;
     if (ai::RunWalkDoorVetoed(ai, bot, legs, getName().c_str()))
         return false;
     MotionMaster& mm = *bot->GetMotionMaster();

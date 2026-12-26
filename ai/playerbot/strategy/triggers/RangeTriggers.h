@@ -12,6 +12,7 @@
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/FollowDeadZonePolicy.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/WorldPosition.h"
 #include "host/ModuleLog.h"
@@ -595,6 +596,14 @@ namespace ai
             float const leaderY = followTarget->GetPositionY();
             float const leaderZ = followTarget->GetPositionZ();
             bool const checkedStation = RunFormationStationApplies(bot, followTarget);
+            std::uint32_t doorRevision = 0;
+            bool const doorNearby = PlayerDungeonHasShutDoor(ai, bot, &doorRevision);
+            if (memory.doorRevision != doorRevision)
+            {
+                memory.doorRevision = doorRevision;
+                memory.settled = false;
+                memory.gaveUp = false;
+            }
             if (!checkedStation)
             {
                 memory.checkedSlot.reset();
@@ -632,6 +641,9 @@ namespace ai
             if (leaderStillSinceSettle && FormationStationWalksToLeader(memory, formation->GetSerial(), apartYd,
                     sServerFacade.isMoving(bot), WorldTimer::getMSTime()))
             {
+                WorldPosition spot(followTarget);
+                if (doorNearby && PlayerDungeonFollowSpot(ai, bot, spot, false) != FormationSlotRead::Clear)
+                    return false;
                 memory.slotX = leaderX;
                 memory.slotY = leaderY;
                 memory.slotZ = followTarget->GetPositionZ();
@@ -691,55 +703,70 @@ namespace ai
             if (!checkCurrent && (!idle.empty() || checkedStation))
                 FormationTakenSpotsRead(bot, taken);
             bool const playerLed = !idle.empty() && ai::FormationPlayerLedApplies(ai, bot);
+            auto const readSlot = [&](float& x, float& y, float& z, bool leaderStands) {
+                auto const sees = [&](StandPullIdlePack const& pack, float px, float py, float pz) {
+                    return FormationPackSeen(bot, px, py, pz, pack); // sight from the point judged
+                };
+                if (checkedStation)
+                {
+                    auto const read = FormationStationCheckedSlot(memory, leader, shutDoors, nowMs, x, y, z,
+                        [&](auto const& walkClear) {
+                            return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
+                                taken.data(), taken.size(), memory.sight, nowMs, sees, walkClear);
+                        },
+                        [&](float px, float py, float pz, unsigned int& searchesLeft) {
+                            return RunFormationStationRouteClear(bot, lastMove, leaderZ, px, py, pz, searchesLeft);
+                        });
+                    if (!checkCurrent && !memory.gaveUp &&
+                        (before == FormationSlotRead::Replaced || read == FormationSlotRead::Replaced) &&
+                        FormationStationDistance(x, y, memory.slotX, memory.slotY) > kFormationStationExitYd)
+                        memory.settled = false;
+                    return read;
+                }
+                if (ai::FormationWalkGuardOn(ai, bot))
+                    return FormationSlotRead::Clear;
+                if (!leaderStands)
+                    return FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees);
+                FormationSlotRead const read = FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ,
+                    idle.data(), idle.size(), taken.data(), taken.size(), memory.sight, WorldTimer::getMSTime(), sees);
+                if (read != FormationSlotRead::NoSpot || !playerLed)
+                    return read;
+                auto const pathClear = [&](float& px, float& py, float& pz) {
+                    float fx = px, fy = py, fz = pz;
+                    if (!FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz))
+                        return false;
+                    if (ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz))
+                        return false;
+                    if (HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr))
+                        return false;
+                    px = fx;
+                    py = fy;
+                    pz = fz;
+                    return true;
+                };
+                if (FormationStationBackSpot(leaderX, leaderY, leaderZ, memory.stableLeaderFacing, idle.data(),
+                        idle.size(), taken.data(), taken.size(), sees, pathClear, x, y, z))
+                    return FormationSlotRead::Replaced;
+                return read;
+            };
             FormationStationTick(memory, formation->GetSerial(), botX, botY, leaderX, leaderY,
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
                 sServerFacade.isMoving(bot), nowMs, sServerFacade.isMoving(followTarget),
                 [&](float& x, float& y, float& z, bool leaderStands) {
-                    auto const sees = [&](StandPullIdlePack const& pack, float px, float py, float pz) {
-                        return FormationPackSeen(bot, px, py, pz, pack); // sight from the point judged
-                    };
-                    if (checkedStation)
+                    auto const read = readSlot(x, y, z, leaderStands);
+                    if (!doorNearby || read == FormationSlotRead::NoSpot || read == FormationSlotRead::Waiting)
+                        return read;
+                    WorldPosition spot(bot->GetMapId(), x, y, z);
+                    auto const doorRead = PlayerDungeonFollowSpot(ai, bot, spot, true);
+                    if (doorRead == FormationSlotRead::Replaced)
                     {
-                        auto const read = FormationStationCheckedSlot(memory, leader, shutDoors, nowMs, x, y, z,
-                            [&](auto const& walkClear) {
-                                return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
-                                    taken.data(), taken.size(), memory.sight, nowMs, sees, walkClear);
-                            },
-                            [&](float px, float py, float pz, unsigned int& searchesLeft) {
-                                return RunFormationStationRouteClear(bot, lastMove, leaderZ, px, py, pz, searchesLeft);
-                            });
-                        if (!checkCurrent && !memory.gaveUp &&
-                            (before == FormationSlotRead::Replaced || read == FormationSlotRead::Replaced) &&
-                            FormationStationDistance(x, y, memory.slotX, memory.slotY) > kFormationStationExitYd)
-                            memory.settled = false;
-                        return read;
+                        x = spot.x;
+                        y = spot.y;
+                        z = spot.z;
                     }
-                    if (ai::FormationWalkGuardOn(ai, bot))
-                        return FormationSlotRead::Clear;
-                    if (!leaderStands)
-                        return FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees);
-                    FormationSlotRead const read = FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
-                        taken.data(), taken.size(), memory.sight, WorldTimer::getMSTime(), sees);
-                    if (read != FormationSlotRead::NoSpot || !playerLed)
-                        return read;
-                    auto const pathClear = [&](float& px, float& py, float& pz) {
-                        float fx = px, fy = py, fz = pz;
-                        if (!FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz))
-                            return false;
-                        if (ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz))
-                            return false;
-                        if (HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr))
-                            return false;
-                        px = fx;
-                        py = fy;
-                        pz = fz;
-                        return true;
-                    };
-                    if (FormationStationBackSpot(leaderX, leaderY, leaderZ, memory.stableLeaderFacing, idle.data(),
-                            idle.size(), taken.data(), taken.size(), sees, pathClear, x, y, z))
-                        return FormationSlotRead::Replaced;
-                    return read;
+                    return doorRead == FormationSlotRead::Clear ? read : doorRead;
                 }, apartYd);
+            memory.doorRevision = doorRevision;
             ai::NoteFollowPlace(bot, followTarget, memory.slotX, memory.slotY, memory.slotZ,
                 ai::FormationStationPlaceWhy(memory));
             bool const exitSlot = FormationStationDropExitSlot(memory, [&](float x, float y, float z) {

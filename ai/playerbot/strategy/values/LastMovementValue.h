@@ -203,6 +203,7 @@ namespace ai
             idleClear = other.idleClear;
             sideRoom = other.sideRoom;
             followShutDoor = other.followShutDoor;
+            playerDungeonDoors = other.playerDungeonDoors;
             runDoorAction = other.runDoorAction;
             ownStepDoorAsk = other.ownStepDoorAsk;
             ownStepDoorLog = other.ownStepDoorLog;
@@ -486,6 +487,23 @@ namespace ai
         // TortoiseBots.Run.FollowShutDoorWaitSec: this bot's follow wait clocks per door and its check memos
         // (FollowDoorWait::Memory). clear() leaves it alone (a move's clear must not stop a wait).
         TortoiseBots::FollowDoorWait::Memory followShutDoor;
+        struct PlayerDungeonDoors
+        {
+            struct SpotRead
+            {
+                uint32 ms = 0;
+                WorldPosition asked, player, result;
+                FormationSlotRead read = FormationSlotRead::Clear;
+            };
+            uint32 map = 0, instance = 0, scannedMs = 0;
+            uint32 splineId = 0, revision = 0;
+            uint64 transition = 0;
+            ObjectGuid leader, announced;
+            std::vector<TortoiseBots::DoorWatch::NearDoor> nearby;
+            std::vector<ObjectGuid> shut;
+            std::optional<SpotRead> station, follow;
+            std::optional<uint32> walkMs;
+        } playerDungeonDoors;
         std::string runDoorAction = "move";
         TortoiseBots::DoorVeto::Ask ownStepDoorAsk;
         std::map<std::uint64_t, std::uint32_t> ownStepDoorLog;

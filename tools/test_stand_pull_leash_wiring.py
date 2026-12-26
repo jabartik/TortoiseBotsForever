@@ -632,7 +632,7 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertIn('"move_reach");', path)
         self.assertIn("return MoveNear(target, chaseDist);", REACH_H)
         # The ledge step-down launches a raw two-leg spline ahead of any reach route: both legs are checked before the launch.
-        ledge = body(move, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)")
+        ledge = body(move, "bool MovementAction::StepDownOffLedge(")
         veto = ledge.index("ai::StandLeashRouteVetoed(ai, bot, leashSource, route, leashOrderedTarget)")
         self.assertLess(veto, ledge.index("init.Launch()"))
         legs = ledge[ledge.index("std::vector<WorldPosition> route;"):veto]
@@ -656,10 +656,11 @@ class PullWindowWiringTest(unittest.TestCase):
         # the core re-path) without ever asking the idle-pack guard. Every hand-off route now passes the same guard, and a hand-off
         # the core would re-path after the check is refused.
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
-        call = "SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard)"
+        call = ("SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets,\n"
+                "            supportWalkRouteGuard, playerDungeonDoor)")
         self.assertEqual(move.count(call), 2)  # both MoveTo2 hand-off points (the kept route and the collapsed one)
         swim = body(move, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(")
-        self.assertIn("bool supportWalkRouteGuard)", swim)
+        self.assertIn("bool supportWalkRouteGuard, bool playerDungeonDoor)", swim)
         helper = body(move, "static bool SwimHandoffSupportWalkVetoed(")
         self.assertIn("ai::StandLeashRouteVetoed(ai, bot, source, walkedRoute)", helper)
         self.assertIn("walkedRoute.size() < 2 ||", helper)  # no route, no walk (the dispatch's own rule)
@@ -1095,7 +1096,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
 
     def test_ledge_step_spline_is_recorded_for_the_patrol_recheck(self):
         # Codex r14 medium
-        fn = body(self.MOVE, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)", "\n}\n")
+        fn = body(self.MOVE, "bool MovementAction::StepDownOffLedge(", "\n}\n")
         launch = fn.index("init.Launch();")
         self.assertIn("if (ai::StandLeashRouteGuardOn(ai, bot, leashSource))\n"
                       "        ai::StandLeashRouteRemember(bot, leashSource);", fn[launch:fn.index("WaitForReach(")])
@@ -1679,7 +1680,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("bool const walkStartRestored = keepWalkStart && supportWalkRouteGuard && pathSizeBeforeClip == 2 && movePath.getPath().size() == 1;", mto2)
         self.assertIn("if (walkStartRestored)\n        movePath.getPath().insert(movePath.getPath().begin(), PathNodePoint{startPos, PathNodeType::NODE_PATH, 0});", mto2)
         self.assertIn('bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;', mto2)
-        self.assertIn('travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline, swimLeg)', mto2)
+        self.assertIn('clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg)', mto2)
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         check = dispatch.index("if (walkStartRestored &&")
         block = dispatch[check:dispatch.index("int32 const launchMs = init.Launch();")]

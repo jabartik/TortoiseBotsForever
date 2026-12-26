@@ -80,6 +80,17 @@ namespace ai
     // and the next tick goes on. NoSpot: refused and no spot takes its place, the follow action keeps him by the leader.
     enum class FormationSlotRead : std::uint8_t { Clear, Replaced, Waiting, NoSpot };
 
+    template<class CrossesShutDoor>
+    inline std::optional<FormationSlotRead> PlayerDungeonCachedDoorRead(std::uint32_t ageMs, std::uint32_t retryMs,
+        FormationSlotRead cached, bool moved, CrossesShutDoor crosses)
+    {
+        if (ageMs >= retryMs)
+            return std::nullopt;
+        if (crosses())
+            return FormationSlotRead::Waiting;
+        return moved ? FormationSlotRead::Clear : cached;
+    }
+
     using FormationStationShutDoors = std::vector<std::pair<std::uint64_t, std::uint64_t>>;
 
     struct FormationStationLeader
@@ -159,6 +170,7 @@ namespace ai
         bool slotFresh = false;
         bool wantWalk = false;      // issue a walk to the slot this tick
         bool leaderStands = false;  // the trigger's read: the leader stands for this tick
+        std::uint32_t doorRevision = 0;
         FormationSlotRead slotRead = FormationSlotRead::Clear; // Replaced: slotX/Y/Z is the spot that took the slot's place
         FormationSightMemory sight; // the rays already read for this slot
         std::optional<FormationStationCheck> checkedSlot;

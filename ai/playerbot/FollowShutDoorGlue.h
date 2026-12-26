@@ -16,6 +16,7 @@ namespace G3D { class Vector3; }
 namespace ai
 {
     class WorldPosition;
+    enum class FormationSlotRead : std::uint8_t;
 
     bool RunWalkDoorGate(PlayerbotAI* ai, Player* bot);
     bool RunWalkDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
@@ -29,6 +30,10 @@ namespace ai
         std::vector<WorldPosition> path, char const* action, std::vector<WorldPosition>& track);
 
     bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to);
+    bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr);
+    FormationSlotRead PlayerDungeonFollowSpot(PlayerbotAI* ai, Player* bot, WorldPosition& goal, bool station);
+    bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
+        WorldPosition const& goal);
 
     bool FollowShutDoorHoldsPositionReturn(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& vertices,
         std::string const& action, std::int32_t waitSec);
