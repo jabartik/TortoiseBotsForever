@@ -203,12 +203,14 @@ namespace
         return RunSwimWaterOfData(data);
     }
 
-    bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float bodyHeight)
+    bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float bodyHeight,
+        bool allowAboveSurface = true)
     {
         LiquidData liquid{};
         ZLiquidStatus const status = const_cast<TerrainInfo*>(terrain)->GetLiquidStatus(
             PhasingHandler::GetEmptyPhaseShift(), terrain->GetId(), x, y, z, {}, &liquid, bodyHeight);
-        return status != LIQUID_MAP_NO_WATER && ai::SwimApproachSample(status, ClassicLiquidFlags(liquid.type_flags),
+        return status != LIQUID_MAP_NO_WATER && (allowAboveSurface || (z <= liquid.level && RunSwimWaterOfData(liquid))) &&
+            ai::SwimApproachSample(status, ClassicLiquidFlags(liquid.type_flags),
             z, liquid.level, liquid.depth_level, bodyHeight);
     }
 
@@ -4837,13 +4839,31 @@ std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, 
         (!sServerFacade.IsFriendlyTo(bot, target) && !FightTetherAllowsPoint(ai, bot, end.getX(), end.getY(), end.getZ())))
         return false;
 
+    return TrySwimLeg(end, site, true);
+}
+
+std::optional<bool> MovementAction::TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface)
+{
+    Map const* const map = bot->FindMap();
+    TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
+    if (!terrain || end.GetMapId() != bot->GetMapId() || !end.isValid() || !InWaterForApproach(bot))
+        return std::nullopt;
+    if (SurfacingForBreath(ai) || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot))
+        return false;
+
+    WorldPosition const start(bot);
+    float const bodyHeight = bot->GetCollisionHeight();
+    if (start.distance(end) < sPlayerbotAIConfig.targetPosRecalcDistance)
+        return false;
     auto const liquidAt = [&](float x, float y, float z, uint32, uint32& flags)
     {
         flags = kLiquidTypeWater;
-        return waterAt(x, y, z) ? kLiquidInWater : kLiquidNoWater;
+        return SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface) ? kLiquidInWater : kLiquidNoWater;
     };
     if (!SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt) ||
         !MapLineOfSight(map, start.getX(), start.getY(), start.getZ() + 0.5f, end.getX(), end.getY(), end.getZ() + 0.5f) ||
+        (!allowAboveSurface && !map->isInLineOfSight(bot->GetPhaseShift(), start.x, start.y, start.z, end.x, end.y,
+            end.z, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing)) ||
         RunLeadLineBlocked(ai, bot, false, start, end))
         return std::nullopt;
 

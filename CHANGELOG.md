@@ -132,6 +132,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - A reach or follow in water leaves other actions a turn when it cannot start or continue moving.
 - Swimmers can take checked straight legs toward allies in deep water when there is no ground route.
 - Swimmers try ordinary routes when a straight swim is blocked.
+- Stalled swimmers can swim to a checked follow point and try a different point if the first move fails.
+- When you float at the surface, bots take formation spots just under the water and keep spots on shore or land.
 - Healers can cast as soon as their patient is in spell range and in sight under water.
 - Bots finish coming up for air before they resume swimming to a party member.
 - Dungeon runs can use free-for-all loot and return to a postponed door while someone is offline or loading. Pack notes clarify counts, pause chat omits internal IDs and coordinates, and the event log records when the tank may still be moving at rest.

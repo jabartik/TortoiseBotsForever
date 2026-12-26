@@ -27,6 +27,8 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - When a reach or follow in water cannot move, the bot can try other actions.
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
 - If the straight swim is blocked, bots try their usual follow or reach route.
+- A stalled swimmer checks the whole way to its follow spot and tries a different point if the move fails.
+- When you float at the surface, formation spots over deep water move just below it. Shore and land spots keep their height.
 - Followers on land keep their usual waits when the party leader is in water.
 - Healers cast from the water as soon as the patient is in spell range and in sight.
 - A bot coming up for air finishes that move before it resumes the approach.

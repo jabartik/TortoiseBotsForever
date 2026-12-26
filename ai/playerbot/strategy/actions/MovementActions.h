@@ -409,6 +409,7 @@ namespace ai
         // No result when ordinary movement owns the approach.
         std::optional<bool> TrySwimApproach(Unit* target, float stopYd, char const* site, bool following = false,
             std::function<bool(WorldPosition const&)> const& clear = {});
+        std::optional<bool> TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface = false);
         // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
         // under way and breaks a cast only once launched.
         LaunchGuard launchGuard;
