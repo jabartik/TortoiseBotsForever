@@ -95,9 +95,28 @@ public:
             return;
         }
         std::ifstream input(file, std::ios::binary);
+        std::uint32_t magic{};
+        if (!input.read(reinterpret_cast<char*>(&magic), sizeof(magic)))
+            BadFile(file);
+        bool const hasHeader = magic == MMAP_MAGIC;
+        if (hasHeader)
+        {
+            std::uint32_t version{};
+            if (!input.read(reinterpret_cast<char*>(&version), sizeof(version)))
+                BadFile(file);
+            if (version != MMAP_VERSION)
+                throw std::runtime_error("walking map file " + file.string() + " has version " +
+                    std::to_string(version) + ", expected " + std::to_string(MMAP_VERSION));
+        }
+        else
+            input.seekg(0);
+
         dtNavMeshParams params{};
+        std::uint32_t extraConnections{};
         if (!input.read(reinterpret_cast<char*>(&params), sizeof(params)) || params.maxTiles <= 0 ||
-            params.maxPolys <= 0 || !std::isfinite(params.tileWidth) || !std::isfinite(params.tileHeight) ||
+            (hasHeader && !input.read(reinterpret_cast<char*>(&extraConnections), sizeof(extraConnections))) ||
+            (params.maxPolys <= 0 && (!hasHeader || sizeof(dtPolyRef) != 8)) ||
+            !std::isfinite(params.tileWidth) || !std::isfinite(params.tileHeight) ||
             params.tileWidth <= 0 || params.tileHeight <= 0 ||
             !std::all_of(params.orig, params.orig + 3, [](float value) { return std::isfinite(value); }))
             BadFile(file);

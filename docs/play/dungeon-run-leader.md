@@ -958,14 +958,21 @@ findings as `known` when the rows and coordinates match a passed run. Use `--kno
 Build the optional checker with Detour from the pinned core checkout. Use the same command with `test_plan_mesh_holes`
 in place of `plan_mesh_holes` to build the synthetic map test, then run `./test_plan_mesh_holes`. The usual test run
 needs no Detour build.
+The checker accepts both bare walking map files and files with the pinned core's versioned header.
 
 Check pull and boss approaches with `python3 forever/tools/plan_pull_way.py --plan blackrock_depths --mmaps /path/to/mmaps`.
 Use `--all` for every shipped plan, `--faction` for the route's faction (Horde by default), `--checker` for a different checker
 location, and `--tsv-out` to save the report. The checker uses `--ways` to return the walking corners from the previous
 row to the pull point or stand. The report lists living foreign groups within 22 yd of the way and within 6 yd of its
-height, with their closest point on the way and the row that later kills them in the scout's simulation. A finding is
-`hit` when the way is over 1.5 times the direct distance or passes two or more groups, and `warn` otherwise. Partial
-and missing ways are also reported as `no-way`. Findings exit zero. Missing inputs such as the checker exit two.
+height, with their closest point on the way. A finding is `hit` when the way is over 1.5 times the direct distance
+or passes two or more groups, and `warn` otherwise. Partial and missing ways are also reported as `no-way`.
+Findings exit zero. Missing inputs such as the checker exit two.
+
+- `later_row` shows the later rows that kill members of the group in the simulation, `this row` when only the current
+  row kills them, or `none` when no row kills them.
+- `near` shows `close` below 12 yd, `middle` from 12 to under 15 yd, and `far` from 15 yd. Each plan lists close
+  findings first and keeps the original order for the other findings. Use `--max-yd N` to hide groups farther than
+  N yards while keeping severity and `no-way` entries.
 
 ```sh
 CORE=/path/to/ForeverCore
