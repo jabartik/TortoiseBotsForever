@@ -27,6 +27,7 @@ struct TriggerTime
 struct Counts
 {
     std::uint64_t turns = 0;
+    std::uint64_t nested = 0;
     std::uint64_t lookups = 0;
     std::uint64_t lookupNew = 0;
     std::uint64_t pushes = 0;
@@ -49,6 +50,7 @@ struct Counts
     void Add(Counts const& other)
     {
         turns += other.turns;
+        nested += other.nested;
         lookups += other.lookups;
         lookupNew += other.lookupNew;
         pushes += other.pushes;
@@ -76,7 +78,8 @@ struct Counts
             << " push_merged=" << pushMerged << " triggers=" << triggers << " trigger_hits=" << triggerHits
             << " actions_tried=" << actionsTried << " actions_run=" << actionsRun
             << " turn_us_mean=" << std::chrono::duration_cast<Microseconds>(mean).count()
-            << " turn_us_max=" << std::chrono::duration_cast<Microseconds>(turnMax).count();
+            << " turn_us_max=" << std::chrono::duration_cast<Microseconds>(turnMax).count()
+            << " nested=" << nested;
 
         std::vector<decltype(triggerTimes)::const_iterator> ranked;
         for (auto it = triggerTimes.begin(); it != triggerTimes.end(); ++it)
@@ -108,10 +111,16 @@ struct Turn
 
 class Recorder
 {
+    struct Window
+    {
+        std::atomic<std::uint64_t> epoch{0};
+        Counts counts;
+    };
+
 public:
     struct Thread
     {
-        Counts windows[2];
+        Window windows[2];
         std::atomic<std::uint64_t> activeEpoch{0};
         std::uint64_t turnNumber = 0;
         unsigned depth = 0;
@@ -147,29 +156,49 @@ public:
                 current = epoch.load();
                 thread.activeEpoch.store(current);
             } while (current != epoch.load());
+
+            auto& window = thread.windows[current % 2];
+            if (window.epoch.load(std::memory_order_relaxed) != current)
+            {
+                window.counts = {};
+                window.epoch.store(current, std::memory_order_relaxed);
+            }
         }
         else
             current = thread.activeEpoch.load(std::memory_order_relaxed);
-        return {thread.windows[current % 2], ++thread.turnNumber % 16 == 0};
+        return {thread.windows[current % 2].counts, ++thread.turnNumber % 16 == 0};
     }
 
     void End(Thread& thread, Turn turn, Duration elapsed)
     {
-        ++turn.counts.turns;
-        turn.counts.turnTotal += elapsed;
-        turn.counts.turnMax = std::max(turn.counts.turnMax, elapsed);
         if (--thread.depth == 0)
+        {
+            ++turn.counts.turns;
+            turn.counts.turnTotal += elapsed;
+            turn.counts.turnMax = std::max(turn.counts.turnMax, elapsed);
             thread.activeEpoch.store(0);
+        }
+        else
+            ++turn.counts.nested;
     }
 
-    // The host tick is the only reader. Once it flips banks, it can wait for old turns by polling on
-    // later ticks. It never waits on a turn or reads counters that the turns can still change.
+    // The host tick is the only reader. After flipping banks it retries on later ticks while turns
+    // are still writing to the reporting interval.
     std::vector<std::string> TakeLines(Clock::time_point now, std::uint32_t seconds)
     {
         if (!seconds)
+        {
+            windowStart.reset();
+            pendingEpoch = 0;
+            restartWindow = true;
             return {};
+        }
         if (!windowStart)
+        {
+            if (std::exchange(restartWindow, false))
+                epoch.fetch_add(1);
             windowStart = now;
+        }
         if (!pendingEpoch)
         {
             windowSeconds = std::chrono::duration_cast<std::chrono::seconds>(now - *windowStart);
@@ -188,8 +217,11 @@ public:
         for (Thread* thread = first; thread; thread = thread->next)
         {
             auto& window = thread->windows[pendingEpoch % 2];
-            total.Add(window);
-            window = {};
+            // A turn from a discarded interval can still be using this bank on its thread.
+            if (window.epoch.load(std::memory_order_relaxed) != pendingEpoch)
+                continue;
+            total.Add(window.counts);
+            window.counts = {};
         }
         pendingEpoch = 0;
         return total.Lines(windowSeconds);
@@ -199,6 +231,7 @@ private:
     std::atomic<Thread*> threads{nullptr};
     std::atomic<std::uint64_t> epoch{1};
     std::uint64_t pendingEpoch = 0;
+    bool restartWindow = false;
     std::optional<Clock::time_point> windowStart;
     std::chrono::seconds windowSeconds{};
 };
