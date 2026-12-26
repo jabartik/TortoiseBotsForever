@@ -1049,8 +1049,8 @@ bool WalkRoundAt(Memory& memory, std::string const& member, DoorWatch::NearDoor 
         return false;
     if (way.size() >= 2 && route->viaPath && !world.Walkable(self, way[1]))
         return false;
-    bool const progress = !e.round || (Yd(e.markSelf, self) >= kRoundProgressYd &&
-        (arrived || length - Yd(e.mark, lead) <= e.best - kRoundProgressYd));
+    bool const progress = arrived || !e.round || (Yd(e.markSelf, self) >= kRoundProgressYd &&
+        length - Yd(e.mark, lead) <= e.best - kRoundProgressYd);
     if (lastTry && !progress)
         return false;
     if (progress)

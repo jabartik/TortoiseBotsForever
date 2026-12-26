@@ -9,7 +9,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A bot opening a door for the player-tank guide waits if a party member starts fighting.
 - After a boss resets threat, bots leave it with a tank who already holds it.
 - The install guide explains which dungeon route skips the server reports.
-- A follower's shut-door detour can time out while the leader moves and the follower stands still.
+- A follower beside the leader keeps waiting if its formation spot is across a shut door. A stalled detour can still time out.
 - Bots with older saved settings keep using mana potions and runes when potions are enabled.
 - A closed door no longer completes the conversation that opens it, even if a later step waits for it to close.
 - Raid bots check for shut doors when choosing where to escape a hazard.

@@ -306,8 +306,9 @@ class Glue(unittest.TestCase):
         self.assertRegex(fight, r"for \(Unit\* attacker : bot->getAttackers\(\)\)\s+"
                                 r"if \(present\(attacker\) && !behindDoor\(attacker\)\)\s+return false;")
 
-    def test_a_round_clock_only_restarts_after_the_follower_moves(self):
+    def test_a_round_clock_restarts_on_arrival_or_follower_progress(self):
         walk = function_body(read(PURE), r"bool WalkRoundAt\([^;{]+\)\s*\{")
+        self.assertIn("bool const progress = arrived ||", walk)
         self.assertIn("Yd(e.markSelf, self) >= kRoundProgressYd", walk)
         self.assertRegex(walk, r"if \(way.size\(\) < 2 && !arrived\)\s+return false;")
         self.assertLess(walk.index("if (progress)"), walk.index("e.startMs = e.pausedMs.value_or(nowMs);"))
