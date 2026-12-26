@@ -2901,6 +2901,15 @@ TortoiseBots.Player.ReviveTestMode = 0
 TortoiseBots.Player.ReturnBotsMinutes = 10
 
 #
+#    TortoiseBots.Player.ReturnThroughPortal
+#        Description: Let a party bot that caught up with its player outside return to the same five-player dungeon
+#                     copy from beyond 40 yards. The bot waits for combat to end and still needs permission to enter.
+#        Default:     0
+#
+
+TortoiseBots.Player.ReturnThroughPortal = 0
+
+#
 #    TortoiseBots.Player.DungeonTeleport
 #        Description: The player `.bot dungeon list|<dungeon>` verb: teleport the caller to a dungeon's meeting stone (or
 #                     outside its entrance when it has none), then summon the party bots that `.bot summon` would bring once

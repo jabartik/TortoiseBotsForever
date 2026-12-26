@@ -805,3 +805,11 @@ The other 78 keys are omitted.
 A wired key is read and consumed by the build. These notes cover the separate case where the game data gives the key nothing to act on, so it can stay idle in normal play.
 
 - `AiPlayerbot.HunterViperOnLowMana` — the switch needs the hunter to know Aspect of the Viper (415423); no trainer row, preset or class-line pass grants it on ForeverCore, so a pooled bot stays on Hawk until a GameMaster runs `.tb learn <bot> 415423`
+
+## Module settings
+
+This setting ships in `forever/conf/tortoisebots.conf.dist`.
+
+| Key | Default | Type | Wired | Consumed by |
+| :--- | :--- | :--- | :--- | :--- |
+| `TortoiseBots.Player.ReturnThroughPortal` | `0` | bool | yes | `forever/src/TbBotMgr.cpp` |

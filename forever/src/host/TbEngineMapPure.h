@@ -32,25 +32,29 @@ inline bool PartyMemberOnMap(bool isTheBot, bool inWorld, bool teleporting, bool
 
 // A bot's player went from the open world through a dungeon portal the bot stands by: the bot walks in after him (the host's own entry
 // job, so the core's entry rules apply, with the player as its leader: only into his copy). Only a bot of his party: a commander outside
-// it walking into a dungeon takes nobody along. Not one told to stay, not from farther off (`.bot summon` brings that one), and tried
-// once per copy of the dungeon, so a refusal is not asked again every pass.
+// it walking into a dungeon takes nobody along. Tried once per copy so a refusal is not asked again every pass.
 constexpr float kPortalFollowYd = 40.0f;
-inline bool FollowsThroughPortal(bool masterIsPlayer, bool inHisParty, bool masterInInstance, bool botInInstance, bool alive, bool inCombat,
-    bool stays, bool tried, float portalYd)
+inline bool PortalReturnAllowed(bool returnEnabled, bool fivePlayerInstance, std::uint32_t returnInstance,
+    std::uint32_t playerInstance)
+{
+    return returnEnabled && fivePlayerInstance && returnInstance != 0 && returnInstance == playerInstance;
+}
+
+inline bool FollowsThroughPortal(bool masterIsPlayer, bool inHisParty, bool masterInInstance, bool botInInstance, bool alive,
+    bool inCombat, bool stays, bool tried, float portalYd, bool returning = false)
 {
     return masterIsPlayer && inHisParty && masterInInstance && !botInInstance && alive && !inCombat && !stays && !tried &&
-        portalYd <= kPortalFollowYd;
+        (returning || portalYd <= kPortalFollowYd);
 }
 
 // Which door a bot takes to its player inside: of all the doors from the bot's map into his, the one whose far side is nearest
-// him, once the bot stands at any of them (a dungeon with several wings has its doors in one place outside). A door past the
-// bot's reach is not walked to: the entry takes it straight there. -1: the bot stands at no door.
+// him, once the bot stands at any of them or is returning. The entry takes the bot straight through a door past its reach.
 struct PortalDoor
 {
     float botYd = 0.0f;                 // the bot to the door outside
     float playerFromFarSideYd = 0.0f;   // the player to where the door lands
 };
-inline int PickPortalDoor(std::vector<PortalDoor> const& doors)
+inline int PickPortalDoor(std::vector<PortalDoor> const& doors, bool returning = false)
 {
     int best = -1;
     bool atADoor = false;
@@ -60,7 +64,7 @@ inline int PickPortalDoor(std::vector<PortalDoor> const& doors)
         if (best < 0 || doors[i].playerFromFarSideYd < doors[static_cast<std::size_t>(best)].playerFromFarSideYd)
             best = static_cast<int>(i);
     }
-    return atADoor ? best : -1;
+    return (returning || atADoor) ? best : -1;
 }
 
 // A joining bot's wing transfer waits while the player's party is in a fight and is tried again when it is quiet: never
