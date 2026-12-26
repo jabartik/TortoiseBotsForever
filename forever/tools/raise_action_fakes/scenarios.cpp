@@ -61,7 +61,8 @@ struct World
 
     bool DoorCuts(float ax, float ay, float bx, float by) const
     {
-        if (!door || !doorShut || (ax - doorX) * (bx - doorX) >= 0.0f)
+        // A way's point may lie exactly on the door's line: it counts with the far side, so the door is not slipped through.
+        if (!door || !doorShut || (ax < doorX) == (bx < doorX))
             return false;
         return std::fabs(ay + (by - ay) * (doorX - ax) / (bx - ax)) <= doorHalf;
     }
