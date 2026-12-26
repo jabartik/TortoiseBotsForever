@@ -1312,6 +1312,74 @@ void TestARefusedCompositionIsSkippedNotFatal()
     CHECK(CharacterDatabase.accounts.size() == 1);            // the one account is reused, never multiplied
 }
 
+void TestShutdownRefusesStartAndAllowsANewJob()
+{
+    Reset();
+    Name("Testpending");
+    fakeBotMgrState.creationPaused = true;
+    std::size_t const events = fakePoolEvents.size();
+
+    pool::CreateStart const start = pool::StartCreate(1);
+    CHECK(!start.started);
+    CHECK(start.message == TortoiseBots::creation::kStopping);
+    CHECK(!pool::Creating());
+    pool::CreateUpdate(1000000);
+    CHECK(fakePoolEvents.size() == events);
+    CHECK(fakeAccounts.empty());
+    CHECK(CharacterDatabase.accounts.empty());
+    CHECK(CharacterDatabase.characters.empty());
+    CHECK(CharacterDatabase.coreCharacters.empty());
+
+    fakeBotMgrState.creationPaused = false;
+    CHECK(pool::StartCreate(1).started);
+    RunJob();
+    CHECK(!pool::Creating());
+    CHECK(pool::StopReason() == "the request is complete");
+    CHECK(fakeBotMgrState.createCalls == 1);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+}
+
+void TestShutdownBeforeTheCoreCall(bool nameClaimed)
+{
+    Reset();
+    TortoiseBots::fakeBotNames = { "Testfirst", "Testpending" };
+    CHECK(pool::StartCreate(2).started);
+    for (int i = 0; i < 40 && pool::Creating() && pool::Characters().empty(); ++i)
+        pool::CreateUpdate(1000000);
+    uint64 const readyGuid = At(pool::Characters(), 0).guid;
+    CHECK(readyGuid != 0);
+
+    if (nameClaimed)
+    {
+        for (int i = 0; i < 40 && pool::Creating() && CharacterDatabase.characters.size() == 1; ++i)
+            pool::CreateUpdate(1000000);
+        auto const& claim = At(CharacterDatabase.characters, 1);
+        CHECK(claim.name == "Testpending" && claim.state == "creating");
+    }
+    CHECK(fakeBotMgrState.createCalls == 1);
+    std::size_t const namesUsed = TortoiseBots::fakeBotNameIndex;
+    fakeBotMgrState.creationPaused = true;
+
+    for (int i = 0; i < 25; ++i)
+        pool::CreateUpdate(1000000);
+    CHECK(fakeBotMgrState.createCalls == 1);
+    CHECK(TortoiseBots::fakeBotNameIndex == namesUsed);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    auto const& ready = At(CharacterDatabase.characters, 0);
+    CHECK(ready.state == "ready" && ready.hasGuid && ready.guid == readyGuid);
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);
+    CHECK(At(CharacterDatabase.coreCharacters, 0).guid == readyGuid);
+    CHECK(pool::Characters().size() == 1);
+
+    fakeBotMgrState.creationPaused = false;
+    Name("Testpending");
+    RunJob();
+    CHECK(pool::StopReason() == "the request is complete");
+    CHECK(fakeBotMgrState.createCalls == 2);
+    CHECK(pool::Characters().size() == 2);
+}
+
 void TestShutdownRefusal(int beforeStop, int stopCount)
 {
     Reset();
@@ -1909,6 +1977,9 @@ int main()
     TestAFailedAuthLookupMarksNothingStale();
     TestTheNameIsCheckedBeforeAnAccountIsMade();
     TestARefusedCompositionIsSkippedNotFatal();
+    TestShutdownRefusesStartAndAllowsANewJob();
+    TestShutdownBeforeTheCoreCall(false);
+    TestShutdownBeforeTheCoreCall(true);
     TestShutdownRefusal(0, 21);
     TestShutdownRefusal(1, 1);
     TestThePoolAccountsFollowTheCharacters();
