@@ -270,8 +270,8 @@ def main(argv=None):
     except SystemExit as error:
         parser.error(str(error))
     rows = plan_rows(steps, units)
-    report = dict(plan=name, runs=[], excluded=[], rows=[])
-    runs, paths, bad_file = [], set(), False
+    report = dict(plan=name, runs=[], excluded=[], warnings=[], rows=[])
+    runs, paths, recordings, bad_file = [], set(), {}, False
     for path in args.events:
         try:
             resolved = path.resolve()
@@ -279,14 +279,21 @@ def main(argv=None):
                 raise ValueError("event file was supplied twice")
             paths.add(resolved)
             run = read_run(path.read_text(encoding="utf-8").splitlines())
+            reason = plan_difference(rows, name, *run)
+            recording = tuple(run[0])
+            if not reason and recording in recordings:
+                raise ValueError(f"same recording as {recordings[recording]}")
         except (ValueError, OSError) as error:
             bad_file = True
             reason = str(error)
         else:
-            reason = plan_difference(rows, name, *run)
             if not reason:
-                runs.append(run_fights(run[0], len(rows)))
+                recordings[recording] = path
+                fights, skipped = run_fights(run[0], len(rows))
+                runs.append((fights, skipped))
                 report["runs"].append(str(path))
+                if not fights and any(event.kind in PULLS for event in recording):
+                    report["warnings"].append(dict(file=str(path), reason="pull events but no fight-end"))
         if reason:
             report["excluded"].append(dict(file=str(path), reason=reason))
     if runs:
@@ -295,6 +302,7 @@ def main(argv=None):
         print(json.dumps(report))
     else:
         lines = [f'Excluded {item["file"]} ({item["reason"]})' for item in report["excluded"]]
+        lines.extend(f'Warning for {item["file"]} ({item["reason"]})' for item in report["warnings"])
         lines.extend(map(row_text, report["rows"]))
         if not args.all and len(lines) > TEXT_LIMIT:
             lines = lines[:TEXT_LIMIT - 1] + [f"{len(lines) - TEXT_LIMIT + 1} more lines. Use --all to see them."]

@@ -159,6 +159,23 @@ class HardFights(unittest.TestCase):
         self.assertEqual(report["rows"][0]["seq"], 20)
         self.assertEqual(report["rows"][0]["skipped_runs"], [1])
 
+    def test_same_recording_under_two_names_counts_once(self):
+        run = events(START, (1, "pull", 0, ""), fight(3, 0, 40, 1), WAVE, *FINISH)
+        code, report = self.run_case([run, run])
+        self.assertEqual(code, 2)
+        self.assertEqual(len(report["runs"]), 1)
+        self.assertEqual(report["excluded"][0]["reason"], f'same recording as {report["runs"][0]}')
+        self.assertFalse(report["rows"][0]["again"])
+
+    def test_pull_without_fight_end_warns(self):
+        run = events(START, (1, "pull", 0, ""), WAVE, *FINISH)
+        code, report = self.run_case([run])
+        self.assertEqual(code, 0)
+        self.assertEqual(report["warnings"], [{"file": report["runs"][0], "reason": "pull events but no fight-end"}])
+        code, output = self.run_case([run], as_json=False)
+        self.assertEqual(code, 0)
+        self.assertIn("pull events but no fight-end", output)
+
     def test_final_pull_skip_uses_the_row_in_the_note(self):
         run = events(START, WAVE, *FINISH[:-1], (35, "pull-skipped", None, "entry=300 step=3 distance=12 yd"),
                      FINISH[-1])

@@ -71,6 +71,8 @@ relates_to:
 - Rows below the health limit follow, in order of mean run minimum. `again` marks two or more runs below the limit.
 - The report checks row counts, legs, and recorded plan entries. Include run status for an explicit row count.
   Event files only show part of each row's content. Empty, incomplete, or repeated event files give a reason and exit 2.
+- The same recording under different names counts once. The report names the first file and exits 2.
+- A complete run with pull events and no fight-end events gives a warning and stays in the report.
 - Text shows at most 40 lines. Use `--all` for the rest or `--json` for every row in JSON.
 
 ## Stand pulls
