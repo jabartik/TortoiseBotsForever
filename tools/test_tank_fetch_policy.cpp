@@ -144,6 +144,64 @@ static void FightPointCases()
     SetTuning(RunTuning{});
 }
 
+static void FailedReturnCases()
+{
+    RunTuning const saved = Tuning();
+    RunTuning tuning = saved;
+    tuning.tankFetchPath = true;
+    SetTuning(tuning);
+    Run run;
+    run.state = State::Running;
+    run.tankFetch.route = {1, {stand, corner, upper}, {stand}, 32.0f, stand};
+    Facts f;
+    f.leadAlive = f.anyInCombat = f.leadHasAttacker = true;
+    f.leadX = corner.x;
+    f.leadY = corner.y;
+    f.leadZ = corner.z;
+    auto const checkReleased = [](const Run& failed, const char* why)
+    {
+        CHECK(failed.state == State::Paused && failed.note.find(why) != std::string::npos);
+        CHECK(!TankFetchActive(failed) && !failed.tankFetch.route.target);
+    };
+    std::string order;
+
+    Run rooted = run;
+    CHECK(TankFetchTick(rooted, f, 1000, order) && order == "tank-fetch-walk" && rooted.tankFetch.returning);
+    OrderRefused(rooted, order, "The bot cannot walk the checked path.", &f);
+    checkReleased(rooted, "return walk was refused");
+
+    Run knockedOff = run;
+    Facts displaced = f;
+    displaced.leadZ += 6.0f;
+    order.clear();
+    CHECK(TankFetchTick(knockedOff, displaced, 1000, order) && order.empty());
+    checkReleased(knockedOff, "off its return path");
+
+    Run ranged = run;
+    CHECK(TankFetchTick(ranged, f, 1000, order) && order == "tank-fetch-walk");
+    f.leadX = stand.x;
+    f.leadY = stand.y;
+    f.leadZ = stand.z;
+    auto& enemy = f.engagedUnits.emplace_back();
+    enemy.guid = 1;
+    enemy.hostile = enemy.attackable = enemy.victimLead = true;
+    enemy.x = stand.x + 13.0f;
+    enemy.y = stand.y;
+    enemy.z = stand.z;
+    order.clear();
+    CHECK(TankFetchTick(ranged, f, kBodyPullWalkMs - 1, order) && order.empty() && TankFetchActive(ranged));
+    CHECK(TankFetchTick(ranged, f, 1, order) && order.empty());
+    checkReleased(ranged, "enemy did not reach the fight point");
+
+    Run paused = run;
+    PausePlayer(paused, "paused by player");
+    checkReleased(paused, "paused by player");
+
+    EndRunEarly(run, "stopped");
+    CHECK(run.state == State::Done && !TankFetchActive(run) && !run.tankFetch.route.target);
+    SetTuning(saved);
+}
+
 static std::string Decision(Run& run, const Facts& facts)
 {
     std::ostringstream bytes;
@@ -231,6 +289,7 @@ int main()
     SetTuning(RunTuning{});
     RampCases();
     FightPointCases();
+    FailedReturnCases();
     ShippedDecisions();
     SetTuning(saved);
     std::cout << "Tank fetch route and disabled decisions passed\n";

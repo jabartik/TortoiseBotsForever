@@ -2543,7 +2543,8 @@ TortoiseBots.Run.StandPullBodyAfterLap = 1
 #
 #    TortoiseBots.Run.TankFetchPath
 #        Description: If a body pull cannot find a step-off point, look for a shot along up to 45 yd of clear
-#                     walking path. The tank comes back along that path. Re-read by .reload config.
+#                     walking path. The tank comes back along that path. A pause or stop lets the party
+#                     fight as usual. Re-read by .reload config.
 #                     A running run uses the new setting on its next tick.
 #        Default:     0
 #

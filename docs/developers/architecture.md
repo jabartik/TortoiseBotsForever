@@ -179,7 +179,8 @@ Placement order lifetime: a successful `guard` cancels queued automatic walk-bac
 Run glue holds no reference into a host table across an engine action or an order: the lifted lead's engagement copies what it needs, and writes its result through a fresh find that accepts only the same lift (`NoteLeadEngageResult`, `forever/src/host/run/TbRunHoldPure.h`); the order drain finds its record again before every order; `run::Update` uses a record pointer only while the run table still holds it. A bounded check of the run record's death containers (`forever/src/host/run/TbRunSanity.h`, `TortoiseBots.Run.CorruptAbort`) runs at fixed host sites and names the first site that sees a corrupt record. Covered by `forever/tools/test_run_heap_1215.cpp`.
 
 An opted-in body pull stores its outbound path so the tank can retrace it. The combat engines hold automatic
-attacks until an enemy arrives at the fight point. The healer can cast support during the hold.
+attacks until the tank returns and an enemy reaches the fight point, or until the run pauses or stops.
+The healer can cast support during the hold.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 

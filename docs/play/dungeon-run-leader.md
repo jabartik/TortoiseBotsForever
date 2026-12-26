@@ -722,7 +722,9 @@ The run records the chosen point and walking distance.
 
 The party waits at the fight point. The healer can move to reach the tank if the whole walk stays within 10 yd of that
 point. The tank retraces the path after firing a shot or when an enemy notices him. The party starts attacking
-when the tank is back and the first enemy comes within 12 yd of the fight point. If there is no sight point, the row
+when the tank is back and the first enemy comes within 12 yd of the fight point. The run pauses if the tank
+cannot walk back, is off the path when starting back, or the fight has not reached the fight point 20 s after
+the return began. Any pause or stop releases the party to fight as usual. If there is no sight point, the row
 uses a plain pull without a pause, including on a no-walk row.
 
 A stand-pull row's body pull arms after one lap of the no-sight wait has passed, with the step-off point cached from the last out-of-sight read, when `TortoiseBots.Run.StandPullBodyAfterLap` is on (default `1`); with `TortoiseBots.Run.StandPullShotLosAhead` also on, a walking unit the stand sees now but not at its stand-side ahead sample (the step-off point must see both the unit now and the blocked sample) caches the same way and starts the same lap; `0` keeps today's rule that it arms only while the unit is in the no-LOS band and outside the row radius.

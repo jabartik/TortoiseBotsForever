@@ -45,6 +45,21 @@ class TankFetchWiring(unittest.TestCase):
         policy = body(read("runtime/DungeonRunPolicy.h"), "inline bool TankFetchTick(")
         self.assertIn("kRunBackArriveYd", policy)
 
+    def test_pausing_clears_fetch_before_releasing_the_party(self):
+        policy = read("runtime/DungeonRunPolicy.h")
+        pause = body(policy, "TB_RUN_FN void Pause(")
+        self.assertIn("r.tankFetch = {};", pause)
+        self.assertLess(pause.index("r.tankFetch = {};"), pause.index("r.state = State::Paused;"))
+
+    def test_stopping_discards_the_fetch_and_only_running_can_hold(self):
+        policy = read("runtime/DungeonRunPolicy.h")
+        end = body(policy, "TB_RUN_FN void EndRunEarly(")
+        self.assertIn("r.tankFetch = {};", end)
+        self.assertLess(end.index("r.tankFetch = {};"), end.index("r.state = State::Done;"))
+        active = body(policy, "TB_RUN_FN bool TankFetchActive(")
+        self.assertIn("State::Running", active)
+        self.assertNotIn("State::Paused", active)
+
     def test_return_waits_for_the_shot_or_an_enemy_on_the_tank(self):
         policy = body(read("runtime/DungeonRunPolicy.h"), "inline bool TankFetchTick(")
         self.assertIn("u.victimLead", policy)

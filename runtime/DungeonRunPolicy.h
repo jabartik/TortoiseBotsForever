@@ -8493,6 +8493,7 @@ TB_RUN_FN void Pause(Run& r, const std::string& why)
     if (!r.wipeReturnOwed)
         r.wipeReturnStandRow = false;
     r.exactProved = static_cast<std::size_t>(-1); // ... so an exact point is proved again after a resume
+    r.tankFetch = {};
     r.state = State::Paused;
     r.standFightBackFollowOn = false;
     r.standReturnActive = false;
@@ -12761,6 +12762,7 @@ inline void ClearStandTankHold(Run& r);
 // deferred, and a retry under way, is listed as left alive in the note.
 TB_RUN_FN void EndRunEarly(Run& r, const std::string& note)
 {
+    r.tankFetch = {};
     if (Tuning().standHoldRecallMs > 0)
         ClearStandTankHold(r);
     ClearPostClearTether(r);
@@ -13788,7 +13790,7 @@ TB_RUN_FN bool StandReturnBodyRow(const Run& r)
 }
 TB_RUN_FN bool TankFetchActive(const Run& r)
 {
-    return r.tankFetch.route.target && (r.state == State::Running || r.state == State::Paused);
+    return r.state == State::Running && r.tankFetch.route.target;
 }
 
 // A body pull's sight walk is under way (the tank walks alone to the step-off point).
@@ -18566,16 +18568,8 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         return;
     if (order == "tank-fetch-walk")
     {
-        if (r.tankFetch.returning)
-        {
-            r.tankFetch.returning = false;
-            Pause(r, "body pull: the tank's return walk was refused");
-        }
-        else
-        {
-            r.tankFetch = {};
-            Pause(r, "body pull: the tank's outbound walk was refused");
-        }
+        Pause(r, r.tankFetch.returning ? "body pull: the tank's return walk was refused" :
+            "body pull: the tank's outbound walk was refused");
         return;
     }
     // A raise's walk back refused, never a passed point: no path there means its teleport on the next tick
@@ -44295,10 +44289,7 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
             fetch.ms += dt;
             r.note = "body pull: waiting for the tank's path to clear";
             if (fetch.ms >= kBodyPullWalkMs)
-            {
-                fetch.ms = 0;
                 Pause(r, "body pull: the tank's path is blocked");
-            }
             return true;
         }
         fetch.ms = 0;
@@ -44371,7 +44362,6 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
     }
     if (fetch.returning && fetch.ms >= kBodyPullWalkMs)
     {
-        fetch.ms = 0;
         Pause(r, "body pull: the enemy did not reach the fight point");
         return true;
     }

@@ -275,7 +275,8 @@ The run uses the lead bot's movement and stay position to confirm a stop before 
 ### Body-pull routes
 
 The host reads the navmesh, enemy waking ranges and sight lines. The run policy owns the choice and return.
-The host launches the checked points through the core's movement spline API.
+The host launches the checked points through the core's movement spline API. A refused return pauses the run
+and releases the party's attack hold.
 
 ### Instance-data holds and combat
 
