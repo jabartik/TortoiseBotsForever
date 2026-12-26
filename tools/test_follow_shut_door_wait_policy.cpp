@@ -3,7 +3,7 @@
 // - only a bot-led five-man run member (never the lead) waits; a raid is off
 // - first met shut starts the clock; the same member and door keep that clock
 // - the door opening ends the wait (open) and a later shut meeting starts a new wait (second visit)
-// - time is up ends the wait and makes that door free for that member until it is seen open again
+// - time is up clears the way until the door opens or the member asks after a minute, or after 6 s from beyond 10 yd
 // - two members and two doors have separate entries; a wait ends (dead / run ended) with one event each
 // - the status phrase is "N waits at the shut gate <entry>"
 // - five-member and 40-member group shapes: the policy loops every member and hard-codes no roles; the host's
@@ -117,8 +117,9 @@ void TestFirstMetOpenAgainAndSecondVisit()
     CHECK(d.wait && !d.ended);
     d = Expire(s, g, "Heal", 7, 32000);
     CHECK(d.ended && d.why == Why::TimeUp && d.waitedMs == 20000 && d.free);
+    CHECK(EventText("member", 7, d.waitedMs, d.why) == "gate 7 member: waited 20 s (time is up)");
     CHECK(Free(s, "Heal", 7) && !Waiting(s, "Heal"));
-    // Free for this member and door: walking through the shut door asks nothing more.
+    // A recent ask keeps the door free for this member.
     d = MeetShut(s, g, "Heal", Door(7), 33000);
     CHECK(!d.wait && d.free && !d.ended);
     // Another door is not free; a new shut door waits separately.
@@ -314,7 +315,7 @@ void TestTheWalkBackWaitsAtAShutGate()
             gate.keyOn = false;
         CHECK(TetherSends(memory, gate, world, 20000, 30000) == 1000);
     }
-    // A door that never opens: the wait has its own end, the walk goes then and the door stays free for him.
+    // A door still shut when the wait ends: the member can pass on this visit.
     {
         ++cases;
         Memory memory;
@@ -381,8 +382,10 @@ void TestTheVetoHasTheWaitsEnd()
         std::uint32_t const at = StepAllowed(memory, lead ? Gate{} : On(30000), world, 1000000, 120000, out);
         CHECK(at >= 31000 && at <= 33000);
         CHECK(Free(memory.state, "Member", 175351));
-        CHECK(out.size() == 1 && out[0].why == Why::TimeUp && out[0].door == 175351);
-        // Free until the door is seen open, then a new full wait.
+        CHECK(out.size() == 1 && EventText("member", out[0].door, out[0].waitedMs, out[0].why) ==
+            "gate 175351 member: waited 30 s (time is up, walk was refused)");
+        CHECK(out.size() == 1 && out[0].why == Why::RefusedTimeUp && out[0].door == 175351);
+        // A recent ask keeps the door free. Seeing it open clears the mark.
         CHECK(!VetoHolds(memory, "Member", ::Door(175351), 30000, at + 5000, out));
         world.shut = false;
         if (lead)
@@ -426,7 +429,7 @@ void TestTheVetoHasTheWaitsEnd()
         std::vector<Ending> out;
         bool const keepClocks = TortoiseBots::DoorVeto::GateOpen({true, true, true, true});
         CHECK(StepAllowed(memory, Gate{}, world, 1000000, 35000, out, sec, keepClocks) == 1000 + VetoWaitMs(sec));
-        CHECK(out.size() == 1 && out[0].why == Why::TimeUp && !Waiting(memory.state, "Member"));
+        CHECK(out.size() == 1 && out[0].why == Why::RefusedTimeUp && !Waiting(memory.state, "Member"));
         EndAll(memory, "Member", Why::RunEnded, 35000, out);
         CHECK(memory.state.entries.empty());
     }
@@ -550,6 +553,43 @@ void TestAClockNobodyAsksAboutStartsAnew()
     }
 }
 
+void TestFreeMarkLapseAcrossClockWrap()
+{
+    std::uint32_t const lastAsk = 0xfffffff0u;
+    for (std::uint32_t const quietMs : {59000u, 60000u, 61000u})
+    {
+        ++cases;
+        Entry e;
+        e.startMs = lastAsk - 30000u;
+        e.askMs = lastAsk;
+        e.free = true;
+        std::uint32_t const now = lastAsk + quietMs;
+        Asked(e, now, 5.0f);
+        CHECK(e.free == (quietMs < 60000u));
+        CHECK(e.startMs == (e.free ? lastAsk - 30000u : now) && e.askMs == now);
+    }
+}
+
+void TestAnActiveClockDoesNotLapse()
+{
+    for (int mode : {0, 1, 2})
+    {
+        ++cases;
+        Entry e;
+        e.startMs = e.askMs = 1000;
+        e.waiting = mode == 0;
+        e.round = mode != 0;
+        if (mode == 1)
+            e.pausedMs = 2000;
+        if (mode == 2)
+            e.fightPauseSinceMs = 2000;
+        Asked(e, 62000, 11.0f);
+        CHECK(e.startMs == 1000 && e.askMs == 62000);
+        CHECK(e.waiting == (mode == 0) && e.round == (mode != 0));
+        CHECK(e.pausedMs.has_value() == (mode == 1) && e.fightPauseSinceMs.has_value() == (mode == 2));
+    }
+}
+
 // The lead's own track (Blackrock Depths object 161462: a closed box in a passage, its origin beside it, not in it).
 struct BoxWorld
 {
@@ -618,21 +658,23 @@ void TestFreeZoneFollowsTheBox()
     world.boxYd = std::hypot(door.box.high[0], door.box.high[1]);
 
     Gate const gate = On();
-    std::uint32_t const start = 1000, freeAt = start + gate.waitMs, ask = freeAt + kAskLapseMs + 1;
-    for (float gap : {kFreeKeptYd - 1.0f, kFreeKeptYd + 1.0f})
+    std::uint32_t const start = 1000, freeAt = start + gate.waitMs;
+    struct Case { float gap; std::uint32_t quietMs; bool staysFree; };
+    Case const rows[] = {{9.0f, 7000, true}, {11.0f, 7000, false}, {5.0f, 59000, true}, {5.0f, 61000, false}};
+    for (Case const& row : rows)
     {
         ++cases;
-        world.self = {door.x - kFreeKeptYd, door.y + door.box.high[0] + gap};
-        bool const nearBox = gap < kFreeKeptYd;
+        world.self = {door.x - kFreeKeptYd, door.y + door.box.high[0] + row.gap};
+        std::uint32_t const ask = freeAt + row.quietMs;
         CHECK(Yd(world.self, {door.x, door.y, door.z}) > kFreeKeptYd);
         Memory memory;
         CHECK(MeetShut(memory.state, gate, "member", door, start).wait);
         CHECK(Expire(memory.state, gate, "member", door.entry, freeAt).free);
         Memory veto = memory;
-        CHECK(DoorsWithin(memory, "member", world, kReachYd, ask, true).empty() == nearBox);
-        CHECK(Free(memory.state, "member", door.entry) == nearBox);
+        CHECK(DoorsWithin(memory, "member", world, kReachYd, ask, true).empty() == row.staysFree);
+        CHECK(Free(memory.state, "member", door.entry) == row.staysFree);
         std::vector<Ending> out;
-        CHECK(VetoHolds(veto, "member", door, gate.waitMs, ask, out, DistanceToDoor(world.self, door)) != nearBox);
+        CHECK(VetoHolds(veto, "member", door, gate.waitMs, ask, out, DistanceToDoor(world.self, door)) != row.staysFree);
     }
 }
 
@@ -923,7 +965,7 @@ void TestAFightingMeleeIsSentRound()
             CHECK(VetoSendsRound(memory, "Rogue", box, 30000, now, true, w, out));
         CHECK(!VetoSendsRound(memory, "Rogue", box, 30000, 31000, true, w, out));
         CHECK(!VetoHolds(memory, "Rogue", box, 30000, 31000, out));
-        CHECK(Free(memory.state, "Rogue", 161462) && Count(out, Why::TimeUp) == 1);
+        CHECK(Free(memory.state, "Rogue", 161462) && Count(out, Why::RefusedTimeUp) == 1);
         CHECK(!VetoSendsRound(memory, "Rogue", box, 30000, 33000, true, w, out));
         CHECK(Free(memory.state, "Rogue", 161462));
     }
@@ -1289,6 +1331,7 @@ void TestTheLastSearchForOtherWalks()
         CHECK(hold(31000));
         CHECK(memory.roundSend && !memory.round.empty() && !Free(memory.state, "member", door.entry));
         CHECK(Count(out, Why::Round) == 1 && Count(out, Why::TimeUp) == 0);
+        CHECK(Count(out, Why::RefusedTimeUp) == 0);
     }
 }
 
@@ -1515,6 +1558,8 @@ int main()
     TestTheVetoHasTheWaitsEnd();
     TestTheClockWraps();
     TestAClockNobodyAsksAboutStartsAnew();
+    TestFreeMarkLapseAcrossClockWrap();
+    TestAnActiveClockDoesNotLapse();
     TestTheTrackGoesRound();
     TestTheDoorOpensOnTheWayRound();
     TestARescueRefusalLetsTheNextFollowWait();

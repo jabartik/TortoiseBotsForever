@@ -345,7 +345,7 @@ void TestTheWaitRunsOut()
         log.push_back(Tick(r, f));
     }
     CHECK(mage.ended.size() == 1 && mage.ended[0].why == Door::Why::TimeUp);
-    CHECK(mage.world.self.y < 0.0f); // free: nobody is cut off for good
+    CHECK(mage.world.self.y < 0.0f); // The member can pass now that the wait has ended.
     CHECK(Pulls(log) > 0);
 }
 
@@ -618,7 +618,7 @@ void TestTheLeadComesBack()
     CHECK(mage.ended.size() == 1 && mage.ended[0].why == Door::Why::Through);
     CHECK(!Door::Waiting(mage.memory.state, "Mage"));
     CHECK(!FactsFor(north, party, 25).members.back().doorWait);
-    // Met shut again: the first clock goes on, so one gate never costs more than one wait.
+    // The member returns within two seconds, so the first clock continues.
     mage.world.self = Door::Point{0.0f, 7.0f, 0.0f};
     now += 2000;
     CHECK(Follow(mage, 25, false, now, kLead) == Door::Action::Wait);

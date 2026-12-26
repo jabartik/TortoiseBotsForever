@@ -211,7 +211,7 @@ class Glue(unittest.TestCase):
     def test_the_follow_scan_uses_the_door_box_for_the_free_zone(self):
         policy = read(PURE)
         doors = function_body(policy, r"std::vector<DoorWatch::NearDoor> DoorsWithin\(")
-        self.assertIn("DistanceToDoor(self, door) <= kFreeKeptYd", doors)
+        self.assertIn("Asked(it->second, nowMs, DistanceToDoor(self, door))", doors)
 
     def test_the_station_walk_asks_the_wait_before_the_veto(self):
         """A vetoed station walk must not skip the wait: the member would stand at the shut gate with no clock and no event."""
