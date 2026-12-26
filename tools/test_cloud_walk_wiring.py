@@ -50,12 +50,17 @@ class CloudWalkWiringTest(unittest.TestCase):
         route = body("MovementAction::FindCloudFollowRoute(")
         self.assertIn('ai->GetRange("heal")', route)
         self.assertIn("target->IsWithinLOS(", route)
-        self.assertIn("FirstCloudFollowSpot(", route)
         self.assertLess(route.index("usable(from)"), route.index("getPathStepFrom("))
         follow_actions = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
         for action in ("RescueStalledDungeonFollow", "FollowHoldingBeforePacks"):
             self.assertIn("nullptr, false, false, followTarget", body(f"FollowAction::{action}(", follow_actions))
         self.assertIn("nullptr, false, false, anchor", body("ReachLeaderFightAction::Execute(", follow_actions))
+
+    def test_cloud_blocked_follow_uses_the_clear_prefix_without_reach_or_sight(self):
+        route = body("MovementAction::FindCloudFollowRoute(")
+        self.assertIn("CloudFollowStopOnSegment(clouds,", route)
+        self.assertIn("route.resize(i)", route)
+        self.assertIn("route.size() < 2", route)
 
     def test_follow_can_see_a_cloud_by_a_leader_40_yards_away(self):
         near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()

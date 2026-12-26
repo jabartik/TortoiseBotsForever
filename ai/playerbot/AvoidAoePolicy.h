@@ -396,25 +396,30 @@ namespace ai
     }
 
     template <class InSight>
-    inline bool CloudFollowSpotUsable(const std::vector<AoeHazardCircle>& clouds, AoePoint spot, AoePoint leader,
-        float reach, InSight inSight)
+    inline bool CloudFollowInReachAndSight(AoePoint spot, AoePoint leader, float reach, InSight inSight)
     {
-        return std::hypot(spot.x - leader.x, spot.y - leader.y, spot.z - leader.z) <= reach &&
-            !LandingInsideHazard(clouds, spot.x, spot.y, spot.z, true) && inSight(spot);
+        return std::hypot(spot.x - leader.x, spot.y - leader.y, spot.z - leader.z) <= reach && inSight(spot);
     }
 
     template <class Usable>
-    inline std::optional<AoePoint> FirstCloudFollowSpot(AoePoint from, AoePoint to, Usable usable)
+    inline std::optional<AoePoint> CloudFollowStopOnSegment(const std::vector<AoeHazardCircle>& clouds,
+        AoePoint from, AoePoint to, Usable usable)
     {
         constexpr float sampleSpacing = 0.5f;
         float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
-        int const steps = static_cast<int>(std::ceil(std::hypot(dx, dy, dz) / sampleSpacing));
+        float const length = std::hypot(dx, dy, dz);
+        int const steps = static_cast<int>(std::ceil(length / sampleSpacing));
+        AoePoint lastClear = from;
         for (int step = 1; step <= steps; ++step)
         {
-            float const fraction = float(step) / float(steps);
-            AoePoint const point{from.x + dx * fraction, from.y + dy * fraction, from.z + dz * fraction};
+            float const fraction = float(step) * sampleSpacing / length;
+            AoePoint const point = step == steps ? to :
+                AoePoint{from.x + dx * fraction, from.y + dy * fraction, from.z + dz * fraction};
+            if (LandingInsideHazard(clouds, point.x, point.y, point.z, true))
+                return lastClear;
             if (usable(point))
                 return point;
+            lastClear = point;
         }
         return std::nullopt;
     }

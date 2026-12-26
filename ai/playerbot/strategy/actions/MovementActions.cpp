@@ -3542,13 +3542,13 @@ std::vector<WorldPosition> MovementAction::FindCloudFollowRoute(std::vector<AoeH
         (ai->IsRanged(bot) ? ai->GetRange("spell") : bot->GetMeleeRange(target));
     auto const usable = [&](AoePoint const& spot)
     {
-        return CloudFollowSpotUsable(clouds, spot, leader, reach, [&](AoePoint const& point)
+        return CloudFollowInReachAndSight(spot, leader, reach, [&](AoePoint const& point)
         {
             return target->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
         });
     };
     AoePoint const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    if (usable(from))
+    if (!LandingInsideHazard(clouds, from.x, from.y, from.z, true) && usable(from))
         return {};
 
     auto route = destination.getPathStepFrom(WorldPosition(bot), bot);
@@ -3556,15 +3556,20 @@ std::vector<WorldPosition> MovementAction::FindCloudFollowRoute(std::vector<AoeH
     {
         WorldPosition const& a = route[i - 1];
         WorldPosition const& b = route[i];
-        auto spot = FirstCloudFollowSpot({a.getX(), a.getY(), a.getZ()}, {b.getX(), b.getY(), b.getZ()}, usable);
+        auto spot = CloudFollowStopOnSegment(clouds, {a.getX(), a.getY(), a.getZ()},
+            {b.getX(), b.getY(), b.getZ()}, usable);
         if (spot)
         {
+            WorldPosition const stop(bot->GetMapId(), spot->x, spot->y, spot->z);
             route.resize(i);
-            route.emplace_back(bot->GetMapId(), spot->x, spot->y, spot->z);
-            return route;
+            if (route.back().distance(stop) > 0.0f)
+                route.push_back(stop);
+            break;
         }
     }
-    return {};
+    if (route.size() < 2)
+        route.clear();
+    return route;
 }
 
 bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath,

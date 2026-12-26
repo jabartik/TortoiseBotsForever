@@ -114,27 +114,37 @@ static void TestCloudFollow()
     AoePoint const tank{}, far{40, 0, 0}, slot{4, 0, 0}, edge{10, 0, 0};
     auto canHealFrom = [&](AoePoint point)
     {
-        return ai::CloudFollowSpotUsable(clouds, point, tank, 30.0f, [](AoePoint) { return true; });
+        return ai::CloudFollowInReachAndSight(point, tank, 30.0f, [](AoePoint) { return true; });
     };
     CHECK(ai::CloudWalkEnters(true, clouds, far, slot));
     CHECK(!canHealFrom(far));
-    auto spot = ai::FirstCloudFollowSpot(far, slot, canHealFrom);
+    auto spot = ai::CloudFollowStopOnSegment(clouds, far, slot, canHealFrom);
     CHECK(spot && spot->x <= 30.0f && spot->x >= 29.5f);
     CHECK(canHealFrom(edge));
-    CHECK(!canHealFrom({9, 0, 0}));
 
     auto canHealAroundCorner = [&](AoePoint point)
     {
-        return ai::CloudFollowSpotUsable(clouds, point, tank, 30.0f,
+        return ai::CloudFollowInReachAndSight(point, tank, 30.0f,
             [](AoePoint inSight) { return inSight.x <= 12.0f; });
     };
     CHECK(!canHealAroundCorner({25, 0, 0}));
-    spot = ai::FirstCloudFollowSpot({25, 0, 0}, slot, canHealAroundCorner);
+    spot = ai::CloudFollowStopOnSegment(clouds, {25, 0, 0}, slot, canHealAroundCorner);
     CHECK(spot && spot->x <= 12.0f && spot->x >= 11.5f);
-    CHECK(!ai::FirstCloudFollowSpot(far, slot, [&](AoePoint point)
+
+    AoePoint const deepTank{2, 0, 0}, rogue{42, 0, 0};
+    auto canMeleeFrom = [&](AoePoint point)
     {
-        return ai::CloudFollowSpotUsable(clouds, point, tank, 5.0f, [](AoePoint) { return true; });
-    }));
+        return ai::CloudFollowInReachAndSight(point, deepTank, 5.0f, [](AoePoint) { return true; });
+    };
+    spot = ai::CloudFollowStopOnSegment(clouds, rogue, slot, canMeleeFrom);
+    CHECK(spot && spot->x >= 9.5f && spot->x <= 10.01f && !canMeleeFrom(*spot));
+    CHECK(!ai::CloudFollowStopOnSegment(clouds, rogue, {20, 0, 0}, canMeleeFrom));
+    spot = ai::CloudFollowStopOnSegment(clouds, {20, 0, 0}, slot, canMeleeFrom);
+    CHECK(spot && spot->x == 9.5f);
+    spot = ai::CloudFollowStopOnSegment(clouds, {9.5f, 0, 0}, slot, canMeleeFrom);
+    CHECK(spot && spot->x == 9.5f);
+    spot = ai::CloudFollowStopOnSegment(clouds, far, slot, [](AoePoint) { return false; });
+    CHECK(spot && spot->x >= 9.5f && spot->x <= 10.01f);
 }
 
 // #1265: the ledge hold over the step out of a ground effect or a mine. The line runs along y = 115, the near side is north of it.
