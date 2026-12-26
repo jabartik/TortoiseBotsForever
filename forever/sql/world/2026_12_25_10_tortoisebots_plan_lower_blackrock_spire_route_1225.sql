@@ -57,6 +57,7 @@ SET @lbrs_route := @lbrs_route = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SU
   QUOTE(`comment`)), 256))), 0))
   FROM `ai_boss_tactic`
   WHERE `map` = 229 AND `boss_entry` IN (9196,9236,9237,9568,9736,10220,10268,10596)) = '0:0';
+INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT '2026_12_25_10_tortoisebots_plan_lower_blackrock_spire_route_1225.sql', 229, @lbrs_route = 0 FROM DUAL ON DUPLICATE KEY UPDATE `skipped` = LEAST(`skipped`, @lbrs_route = 0);
 SELECT @lbrs_route AS guard_expect_1;
 DELETE FROM `ai_dungeon_step_unit` WHERE @lbrs_route = 1 AND `plan` = 'lower_blackrock_spire';
 DELETE FROM `ai_dungeon_step` WHERE @lbrs_route = 1 AND `plan` = 'lower_blackrock_spire';

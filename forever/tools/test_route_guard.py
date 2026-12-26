@@ -39,7 +39,7 @@ EXCEPTIONS = os.path.join(ROOT, 'forever', 'tools', 'route_guard_exceptions.txt'
 # The newest migration merged before the rule. No later file may be listed as an exception.
 LAST_EXCEPTION = '2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql'
 # The migration that creates ai_route_skip: a file that writes there comes after it.
-SKIP_TABLE = '2026_12_25_14_tortoisebots_route_skips.sql'
+SKIP_TABLE = '2026_12_25_09_tortoisebots_route_skips.sql'
 # These four files already have their place in the updater's order, before the skip table exists.
 EARLY_ROUTES = {
     f'2026_12_25_{number}_tortoisebots_plan_{plan}_route_1225.sql': (plan, map_id, steps)

@@ -57,6 +57,7 @@ SET @g_bfdroute := @g_bfdroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SU
   QUOTE(`comment`)), 256))), 0))
   FROM `ai_boss_tactic`
   WHERE `map` = 48 AND `boss_entry` IN (4829,4830,4831,4832,4887,6243)) = '2:5495798255';
+INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT '2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql', 48, @g_bfdroute = 0 FROM DUAL ON DUPLICATE KEY UPDATE `skipped` = LEAST(`skipped`, @g_bfdroute = 0);
 SELECT @g_bfdroute AS guard_expect_1;
 -- the later rows of leg 2 move down by 10, in two passes so no key is taken twice
 UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` + 1000 WHERE @g_bfdroute = 1 AND `plan` = 'blackfathom_deeps' AND `leg` = 2 AND `seq` BETWEEN 83 AND 999;

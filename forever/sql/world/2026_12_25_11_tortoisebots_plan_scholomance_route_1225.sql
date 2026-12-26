@@ -57,6 +57,7 @@ SET @g_scholoroute := @g_scholoroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALE
   FROM `ai_boss_tactic`
   WHERE `map` = 289 AND `boss_entry` IN (1853,10432,10502,10503,10504,10505,10507,10508,10901,11261,11622))
   = '11:14656623871';
+INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT '2026_12_25_11_tortoisebots_plan_scholomance_route_1225.sql', 289, @g_scholoroute = 0 FROM DUAL ON DUPLICATE KEY UPDATE `skipped` = LEAST(`skipped`, @g_scholoroute = 0);
 SELECT @g_scholoroute AS guard_expect_1;
 DELETE FROM `ai_dungeon_step_unit` WHERE @g_scholoroute=1 AND `plan`='scholomance';
 DELETE FROM `ai_dungeon_step` WHERE @g_scholoroute=1 AND `plan`='scholomance';

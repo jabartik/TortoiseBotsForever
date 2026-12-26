@@ -56,6 +56,7 @@ SET @g_sfkroute := @g_sfkroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SU
   QUOTE(`comment`)), 256))), 0))
   FROM `ai_boss_tactic`
   WHERE `map` = 33 AND `boss_entry` IN (3886,3887,3914,3927,4274,4275,4278,4279)) = '1:3217343736';
+INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT '2026_12_25_12_tortoisebots_plan_shadowfang_keep_route_1225.sql', 33, @g_sfkroute = 0 FROM DUAL ON DUPLICATE KEY UPDATE `skipped` = LEAST(`skipped`, @g_sfkroute = 0);
 SELECT @g_sfkroute AS guard_expect_1;
 DELETE FROM `ai_dungeon_step_unit` WHERE @g_sfkroute=1 AND `plan`='shadowfang_keep';
 DELETE FROM `ai_dungeon_step` WHERE @g_sfkroute=1 AND `plan`='shadowfang_keep';
