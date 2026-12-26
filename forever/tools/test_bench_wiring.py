@@ -24,6 +24,20 @@ def read(rel):
 
 
 class BenchWiringTest(unittest.TestCase):
+    def test_named_targets_report_the_lookup_refusal(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        resolve = engine.split("Player* ResolveBot(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("GetCharacterGuidByName(", resolve)
+        self.assertIn("BotRefusal(", resolve)
+        for command, name in (("HandleGroupBench", "name"), ("HandleArena", "parsed.bot"),
+                              ("HandleSpellCheck", "args.bot")):
+            with self.subTest(command=command):
+                body = engine.split(f"bool {command}(", 1)[1].split("\n}", 1)[0]
+                self.assertIn(f"ResolveBot({name}, refusal)", body)
+                self.assertIn(f"Refuse(handler, {name}, refusal)", body)
+        check = engine.split("char const* CheckFight(", 1)[1].split("\n}", 1)[0]
+        self.assertIn('return "not-in-world";', check)
+
     def test_group_bench_keeps_bots_that_were_claimed_during_the_test(self):
         engine = read("forever/src/host/cmd/TbArena.cpp")
         for name, end in (("ReturnCancelledMembers", "bool AtBench"), ("FinishGroupBench", "void TickGroupBench")):

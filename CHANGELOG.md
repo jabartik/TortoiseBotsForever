@@ -13,6 +13,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Arena and spell check distinguish unknown names, offline characters, and players, and show how to start a bot's engine when it is off.
+
 ### Raid hiring
 
 - The addon shows Raid Hire when hiring, hiring away from a recruiter, and raid groups are enabled.

@@ -27,6 +27,7 @@
 #include "runtime/HireLifecycle.h"
 
 #include "AccountMgr.h"
+#include "CharacterCache.h"
 #include "Creature.h"
 #include "Group.h"
 #include "GroupMgr.h"
@@ -301,9 +302,9 @@ bool Say(ChatHandler* handler, std::string const& line)
     return true;
 }
 
-bool Refuse(ChatHandler* handler, std::string const& bot, char const* reason)
+bool Refuse(ChatHandler* handler, std::string const& bot, std::string_view reason)
 {
-    return Say(handler, "refused bot=" + bot + " reason=" + reason);
+    return Say(handler, "refused bot=" + bot + " reason=" + std::string(reason));
 }
 
 void ReportArena(ObjectGuid requester, std::string const& line)
@@ -315,12 +316,17 @@ void ReportArena(ObjectGuid requester, std::string const& line)
 }
 
 // A bot named on the command: in the world, a host bot, with an AI controller.
-Player* ResolveBot(std::string const& name)
+Player* ResolveBot(std::string const& name, std::string& refusal)
 {
-    Player* bot = FindOnline(name);
-    if (!bot || !IsHostBot(bot) || !PlayerbotAIStorage::Instance().GetAI(bot))
-        return nullptr;
-    return bot;
+    std::string normalized = name;
+    ObjectGuid const guid = normalizePlayerName(normalized) ?
+        sCharacterCache->GetCharacterGuidByName(normalized) : ObjectGuid::Empty;
+    Player* bot = guid.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(guid);
+    bool const inWorld = bot && bot->IsInWorld();
+    bool const hostBot = inWorld && IsHostBot(bot);
+    bool const hasEngine = hostBot && PlayerbotAIStorage::Instance().GetAI(bot);
+    refusal = BotRefusal(!guid.IsEmpty(), inWorld, hostBot, hasEngine, normalized);
+    return refusal.empty() ? bot : nullptr;
 }
 
 bool HasLivingPet(Player* bot)
@@ -886,7 +892,7 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
 char const* CheckFight(Player* bot)
 {
     if (!bot || !bot->IsInWorld())
-        return "unknown-bot";
+        return "not-in-world";
     if (!bot->IsAlive())
         return "dead";
     if (bot->IsInCombat())
@@ -1246,7 +1252,10 @@ bool HandleGroupBench(ChatHandler* handler, Args const& parsed)
     std::vector<Player*> bots;
     for (std::string const& name : parsed.groupBots)
     {
-        Player* bot = ResolveBot(name);
+        std::string refusal;
+        Player* bot = ResolveBot(name, refusal);
+        if (!bot)
+            return Refuse(handler, name, refusal);
         if (char const* reason = CheckGroupMember(bot, bots.empty() ? nullptr : bots.front()))
             return Refuse(handler, name, reason);
         if (std::find(bots.begin(), bots.end(), bot) != bots.end())
@@ -1366,9 +1375,10 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!parsed.groupBots.empty())
         return HandleGroupBench(handler, parsed);
 
-    Player* bot = ResolveBot(parsed.bot);
+    std::string refusal;
+    Player* bot = ResolveBot(parsed.bot, refusal);
     if (!bot)
-        return Refuse(handler, parsed.bot, "unknown-bot");
+        return Refuse(handler, parsed.bot, refusal);
 
     uint32 entry = parsed.entry;
     CreatureTemplate const* tmpl = nullptr;
@@ -1456,9 +1466,10 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return true;
     }
 
-    Player* bot = ResolveBot(args.bot);
+    std::string refusal;
+    Player* bot = ResolveBot(args.bot, refusal);
     if (!bot)
-        return Refuse(handler, args.bot, "unknown-bot");
+        return Refuse(handler, args.bot, refusal);
     if (args.exportData)
         return Say(handler, spellcheck::Export(bot, args));         // reads spell data only: the bot stays where it is
     if (run::BotInLiveRun(bot))

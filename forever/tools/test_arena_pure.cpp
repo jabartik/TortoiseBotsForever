@@ -15,6 +15,13 @@ static int g_checks = 0, g_fail = 0;
 
 int main()
 {
+    CHECK(ar::BotRefusal(false, false, false, false, "bot-name") == "unknown-bot");
+    CHECK(ar::BotRefusal(true, false, false, false, "bot-name") == "not-in-world");
+    CHECK(ar::BotRefusal(true, true, false, false, "bot-name") == "not-a-bot");
+    CHECK(ar::BotRefusal(true, true, true, false, "bot-name") ==
+        "no-engine the bot has no running engine (`.tb engine bot-name on`)");
+    CHECK(ar::BotRefusal(true, true, true, true, "bot-name").empty());
+
     // A fight in progress stays running.
     CHECK(ar::Judge(false, 1, 5000, 0) == ar::Outcome::Running);
     // The bot's death ends it, even with every spawn dead in the same update.

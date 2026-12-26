@@ -157,6 +157,8 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 
 ## Diagnostics
 
+Arena and spell check report `unknown-bot` for an unknown name, `not-in-world` for a character outside the world, `not-a-bot` for a player, and `no-engine` with the bot's `.tb engine <bot> on` command when its engine is off.
+
 Administrators and the server console can run `.tb arena group <bot>[,<bot>...] dummy [seconds]` with 2 to 10 distinct,
 online, ungrouped free bots from pool or configured test accounts. Only one group bench can run at a time. The bots
 form a temporary party or raid at one passive boss dummy. They use their current roles and return to where they stood.
