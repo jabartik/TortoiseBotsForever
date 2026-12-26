@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Scout the shipped plans offline and compare hits with the known findings."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict, deque
 import csv
+from decimal import Decimal
 import json
 from pathlib import Path
 import re
@@ -13,8 +14,16 @@ import time
 import plan_scout as S
 import test_plan_rows_forever as T
 
-KNOWN_HEADER = ('plan', 'leg', 'seq', 'check', 'spawn_or_entry', 'count')
+OLD_KNOWN_HEADER = ('plan', 'leg', 'seq', 'check', 'spawn_or_entry', 'count')
+KNOWN_HEADER = (*OLD_KNOWN_HEADER, 'value_yd')
 CHECKS_PREFIX = '# checks\t'
+WORSE_YD = Decimal('2.0')
+# Unlisted offline checks treat a shorter distance to danger as worse.
+DISTANCE_DIRECTION = {
+    'C1': 1,  # Missing unit to its nearest spawn, if one exists.
+    'C8': 1,  # Stand to unit home.
+    'C10': 1,  # Pull point to the farthest reach of a walker.
+}
 
 
 def raid_maps(data):
@@ -40,40 +49,73 @@ def finding_key(finding):
     return finding.plan, finding.leg, finding.seq, finding.check, identity
 
 
+def record_distance(distances, key, value):
+    worst = max if DISTANCE_DIRECTION.get(key[3], -1) > 0 else min
+    distances[key] = worst(value, distances.get(key, value))
+
+
 def read_known(path):
     with path.open(encoding='utf-8', newline='') as file:
         first = file.readline().rstrip('\r\n')
         rows = csv.reader(file, delimiter='\t')
-        if not first.startswith(CHECKS_PREFIX) or tuple(next(rows, ())) != KNOWN_HEADER:
+        header = tuple(next(rows, ()))
+        if not first.startswith(CHECKS_PREFIX) or header not in (OLD_KNOWN_HEADER, KNOWN_HEADER):
             raise ValueError(f'{path.name} has an invalid header')
         checks = set(first[len(CHECKS_PREFIX):].split('\t'))
         hits = Counter()
-        for plan, leg, seq, check, identity, count in rows:
-            hits[plan, int(leg), int(seq), check, identity] += int(count)
-    return checks, hits
+        has_distances = header == KNOWN_HEADER
+        distances = {}
+        for row in rows:
+            plan, leg, seq, check, identity, count, value = row if has_distances else [*row, '']
+            key = (plan, int(leg), int(seq), check, identity)
+            hits[key] += int(count)
+            if value:
+                record_distance(distances, key, Decimal(value))
+    return checks, hits, distances if has_distances else None
 
 
-def write_known(path, checks, hits):
+def write_known(path, checks, hits, distances):
     with tempfile.TemporaryDirectory(dir=path.parent) as directory:
         draft = Path(directory) / path.name
         with draft.open('w', encoding='utf-8', newline='') as file:
             file.write(CHECKS_PREFIX + '\t'.join(sorted(checks)) + '\n')
             rows = csv.writer(file, delimiter='\t', lineterminator='\n')
             rows.writerow(KNOWN_HEADER)
-            rows.writerows((*key, count) for key, count in sorted(hits.items()))
+            for key, count in sorted(hits.items()):
+                value = f'{distances[key]:.2f}' if key in distances else ''
+                rows.writerow((*key, count, value))
         draft.replace(path)
 
 
-def compare_hits(hits, known_hits, known_checks):
-    comparable = Counter({key: count for key, count in hits.items() if key[3] in known_checks})
-    new = comparable - known_hits
-    gone = known_hits - comparable
-    for label, counts in (('NEW', new), ('GONE', gone), ('new check, not compared', hits - comparable)):
-        for key, count in sorted(counts.items()):
-            print(label, *key, count, sep='\t')
-    if gone:
-        print('Use --write-known to refresh scout-known.tsv.')
-    return int(bool(new))
+def compare_hits(hits, known_hits, distances, known_distances):
+    new = hits - known_hits
+    gone = known_hits - hits
+    by_identity = defaultdict(deque)
+    for key in sorted(gone):
+        if key[4] != '-':
+            by_identity[key[:2] + key[3:]].append(key)
+
+    moved = {}
+    for key in sorted(new):
+        candidates = by_identity[key[:2] + key[3:]]
+        while new[key] and candidates:
+            old = candidates[0]
+            count = min(new[key], gone[old])
+            moved[old, key] = count
+            new[key] -= count
+            gone[old] -= count
+            if not gone[old]:
+                candidates.popleft()
+
+    matched = {(key, key): count for key, count in (hits & known_hits).items()}
+    matched.update(moved)
+    worse = {}
+    for (old, key), count in sorted(matched.items()):
+        if old in known_distances and key in distances:
+            direction = DISTANCE_DIRECTION.get(key[3], -1)
+            if direction * (distances[key] - known_distances[old]) >= WORSE_YD:
+                worse[old, key] = count
+    return +new, +gone, moved, worse
 
 
 def main(argv=None):
@@ -84,14 +126,18 @@ def main(argv=None):
     group.add_argument('--dungeons', action='store_true', help='check only dungeon plans')
     parser.add_argument('--out', type=Path, default=Path('.'), metavar='DIR', help='directory for scout-all.tsv (default .)')
     parser.add_argument('--write-known', action='store_true', help='refresh the known hits for the checked plans')
+    parser.add_argument('--accept-new', action='store_true', help='include new and worse hits when refreshing known hits')
     parser.add_argument('--times', action='store_true', help='print the elapsed time for each plan to stderr')
     args = parser.parse_args(argv)
 
     data = Path(S.DATA)
     known_path = data / 'scout-known.tsv'
-    known_checks, known_hits = set(), Counter()
+    known_checks, known_hits, known_distances = set(), Counter(), {}
     if known_path.is_file():
-        known_checks, known_hits = read_known(known_path)
+        known_checks, known_hits, known_distances = read_known(known_path)
+        if known_distances is None:
+            print('scout-known.tsv has no value_yd column. Distance changes are skipped.')
+            known_distances = {}
     elif not args.write_known:
         parser.error('scout-known.tsv is missing. Use --write-known to create it.')
 
@@ -134,20 +180,51 @@ def main(argv=None):
         rows.writerow(S.Finding._fields)
         rows.writerows(findings)
 
-    hits = Counter(finding_key(f) for f in findings if f.severity == 'hit')
+    hits = Counter()
+    distances = {}
+    for finding in findings:
+        if finding.severity == 'hit':
+            key = finding_key(finding)
+            hits[key] += 1
+            if finding.value_yd != '':
+                record_distance(distances, key, Decimal(f'{finding.value_yd:.2f}'))
     checks = S.CHECK_RANK.keys() | {f.check for f in findings}
     # A full scan can also account for plans that were removed from the migrations.
     in_scope = checked | ({key[0] for key in known_hits} - shipped.keys() if full else set())
     previous = Counter({key: count for key, count in known_hits.items() if key[0] in in_scope})
+    # Adopt new checks for all plans together so a filtered refresh cannot hide their older hits.
+    adopt_checks = args.write_known and (full or not known_checks)
+    saved_checks = checks if adopt_checks else known_checks
+    comparable = Counter({key: count for key, count in hits.items() if key[3] in saved_checks})
+    new, gone, moved, worse = compare_hits(comparable, previous, distances, known_distances)
+
+    for key, count in sorted(new.items()):
+        print('NEW', *key, count, sep='\t')
+    for (old, key), count in worse.items():
+        print('WORSE', *key, count, f'{known_distances[old]:.2f} -> {distances[key]:.2f}', sep='\t')
+    for (old, key), count in moved.items():
+        print('MOVED', *key[:2], f'{old[2]} -> {key[2]}', *key[3:], count, sep='\t')
+    for label, counts in (('GONE', gone), ('new check, not compared', hits - comparable)):
+        for key, count in sorted(counts.items()):
+            print(label, *key, count, sep='\t')
+
+    result = int(bool(new or worse))
     if args.write_known:
         kept = known_hits - previous
-        # Adopt new checks for all plans together so a filtered refresh cannot hide their older hits.
-        saved_checks = checks if full or not known_checks else known_checks
-        saved_hits = Counter({key: count for key, count in hits.items() if key[3] in saved_checks})
-        write_known(known_path, saved_checks, kept + saved_hits)
-        result = 0
-    else:
-        result = compare_hits(hits, previous, known_checks)
+        saved_distances = {**known_distances, **distances}
+        if args.accept_new:
+            result = 0
+        else:
+            comparable -= new
+            for old, key in worse:
+                best = min if DISTANCE_DIRECTION.get(key[3], -1) > 0 else max
+                saved_distances[key] = best(saved_distances[key], known_distances[old])
+            if result:
+                refused = sum(new.values()) + sum(worse.values())
+                print(f'Did not accept {refused} new or worse hits. Use --accept-new to record them.')
+        write_known(known_path, saved_checks, kept + comparable, saved_distances)
+    elif moved or gone:
+        print('Use --write-known to refresh scout-known.tsv.')
 
     checks = sorted(checks, key=lambda check: (S.CHECK_RANK.get(check, len(S.CHECK_RANK)), check))
     print('plan', 'steps', *(f'{check} hit/warn' for check in checks), 'status', sep='\t')
