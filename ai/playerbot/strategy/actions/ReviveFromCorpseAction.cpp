@@ -20,6 +20,7 @@
 #include "DB2Stores.h"
 #include "Globals/ObjectMgr.h"
 #include "Corpse.h"
+#include "CreatureGroups.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
@@ -36,6 +37,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -156,6 +158,7 @@ namespace
             return Spot{ at.GetPositionX(), at.GetPositionY(), at.GetPositionZ() };
         };
         std::vector<EnemyMovement> foes;
+        std::unordered_map<Creature*, EnemyMovement> paths;
         // A patrol can reach the reclaim area from beyond the range of a stationary enemy.
         float const scanYd = radius + bot->GetMap()->GetVisibilityRange();
         for (ObjectGuid const& guid : PartyFoesAround(bot, centre, scanYd))
@@ -163,32 +166,48 @@ namespace
             Unit* const unit = ObjectAccessor::GetUnit(*bot, guid);
             if (!unit)
                 continue;
-            EnemyMovement& enemy = foes.emplace_back();
-            enemy.now = spotOf(unit->GetPosition());
-            enemy.wakeYd = WorldPosition::ReviveAggroRange(unit, bot);
+            Spot const now = spotOf(unit->GetPosition());
+            float const wakeYd = WorldPosition::ReviveAggroRange(unit, bot);
             Creature* const creature = unit->ToCreature();
             if (!creature)
-                continue;
-            if (creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE)
             {
-                creature->GetRespawnPosition(&enemy.wanderYd);
-                enemy.home = spotOf(creature->GetHomePosition());
-            }
-            bool const waypointActive =
-                creature->GetMotionMaster()->GetCurrentMovementGeneratorType() == WAYPOINT_MOTION_TYPE;
-            if (!waypointActive && creature->GetDefaultMovementType() != WAYPOINT_MOTION_TYPE)
+                foes.push_back(EnemyOnPath({}, now, wakeYd, 0.0f));
                 continue;
-            uint32 pathId = waypointActive ? creature->GetCurrentWaypointInfo().second : 0;
-            if (!pathId)
-                pathId = creature->GetWaypointPathId();
-            if (WaypointPath const* path = pathId ? sWaypointMgr->GetPath(pathId) : nullptr)
-            {
-                enemy.waypoints.reserve(path->Nodes.size() + 1);
-                for (WaypointNode const& node : path->Nodes)
-                    enemy.waypoints.push_back({ node.X, node.Y, node.Z });
-                if (enemy.waypoints.size() > 1 && !path->Flags.HasFlag(WaypointPathFlags::FollowPathBackwardsFromEndToStart))
-                    enemy.waypoints.push_back(enemy.waypoints.front());
             }
+
+            CreatureGroup* const group = creature->GetFormation();
+            Creature* const leader = group ? group->GetLeader() : nullptr;
+            bool const followsLeader = leader && leader != creature && leader->IsAlive();
+            Creature* const source = followsLeader ? leader : creature;
+            auto const [it, inserted] = paths.try_emplace(source);
+            EnemyMovement& movement = it->second;
+            if (inserted)
+            {
+                if (source->GetDefaultMovementType() == RANDOM_MOTION_TYPE)
+                {
+                    source->GetRespawnPosition(&movement.wanderYd);
+                    movement.home = spotOf(source->GetHomePosition());
+                }
+                bool const waypointActive =
+                    source->GetMotionMaster()->GetCurrentMovementGeneratorType() == WAYPOINT_MOTION_TYPE;
+                if (waypointActive || source->GetDefaultMovementType() == WAYPOINT_MOTION_TYPE)
+                {
+                    uint32 pathId = waypointActive ? source->GetCurrentWaypointInfo().second : 0;
+                    if (!pathId)
+                        pathId = source->GetWaypointPathId();
+                    if (WaypointPath const* path = pathId ? sWaypointMgr->GetPath(pathId) : nullptr)
+                    {
+                        movement.waypoints.reserve(path->Nodes.size() + 1);
+                        for (WaypointNode const& node : path->Nodes)
+                            movement.waypoints.push_back({ node.X, node.Y, node.Z });
+                        if (movement.waypoints.size() > 1 &&
+                            !path->Flags.HasFlag(WaypointPathFlags::FollowPathBackwardsFromEndToStart))
+                            movement.waypoints.push_back(movement.waypoints.front());
+                    }
+                }
+            }
+            float const offsetYd = followsLeader ? creature->GetExactDist(leader) : 0.0f;
+            foes.push_back(EnemyOnPath(movement, now, wakeYd, offsetYd));
         }
         return foes;
     }
@@ -1278,16 +1297,21 @@ bool FindCorpseAction::Execute(Event& event)
         }
     }
 
+    AreaTriggerEntry const* entranceTrigger = nullptr;
+    AreaTriggerTeleport const* entranceTeleport = nullptr;
+    bool const returnDoor = returnCopy && botPos.GetMapId() != corpsePos.GetMapId() &&
+        FindInstanceEntranceTrigger(corpsePos.GetMapId(), botPos.GetMapId(), botPos, corpsePos, false,
+            entranceTrigger, entranceTeleport);
+
     // Five minutes dead inside an instance without reaching the body: give up the
     // corpse run, revive at the entrance nearest the body, and teleport the living
     // bot there. The walk takes the doors on the ghost's own map; this timeout
     // teleports, so it may also take a door on the map the instance is entered
     // from (CorpseEntrancePolicy.h), with the core's own trigger as the fallback.
-    if (corpseInDungeon && !returnCopy && deadTime >= 5 * MINUTE)
+    if (corpseInDungeon && !returnDoor && deadTime >= 5 * MINUTE)
     {
-        AreaTriggerEntry const* entranceTrigger = nullptr;
-        AreaTriggerTeleport const* entranceTeleport = nullptr;
-        if (!FindInstanceEntranceTrigger(dungeonMapId, botPos.GetMapId(), botPos, corpsePos, true, entranceTrigger, entranceTeleport))
+        if (!FindInstanceEntranceTrigger(dungeonMapId, botPos.GetMapId(), botPos, corpsePos, true,
+            entranceTrigger, entranceTeleport))
             entranceTeleport = sObjectMgr->GetMapEntranceTrigger(dungeonMapId);
         if (entranceTeleport)
         {
@@ -1313,13 +1337,13 @@ bool FindCorpseAction::Execute(Event& event)
 
     if (botPos.GetMapId() != corpsePos.GetMapId())
     {
-        AreaTriggerEntry const* entranceTrigger = nullptr;
-        AreaTriggerTeleport const* entranceTeleport = nullptr;
-        if (FindInstanceEntranceTrigger(corpsePos.GetMapId(), botPos.GetMapId(), botPos, corpsePos, false, entranceTrigger, entranceTeleport))
+        if (returnCopy ? returnDoor : FindInstanceEntranceTrigger(corpsePos.GetMapId(), botPos.GetMapId(), botPos,
+            corpsePos, false, entranceTrigger, entranceTeleport))
         {
             // A stalled return uses the same door so the bot still revives inside the dungeon.
             float const triggerRadius = std::max(5.0f, entranceTrigger->Radius);
-            WorldPosition const portalPos(entranceTrigger->ContinentID, entranceTrigger->Pos.X, entranceTrigger->Pos.Y, entranceTrigger->Pos.Z);
+            WorldPosition const portalPos(entranceTrigger->ContinentID, entranceTrigger->Pos.X,
+                entranceTrigger->Pos.Y, entranceTrigger->Pos.Z);
             float const distToPortal = botPos.fDist(portalPos);
             if (distToPortal <= triggerRadius + 2.0f || (returnCopy && deadTime >= 5 * MINUTE))
             {

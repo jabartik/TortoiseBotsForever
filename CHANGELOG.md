@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Outdoor ghosts account for the route and reach of an entire enemy patrol when choosing where to revive.
+- Dungeon ghosts with no entrance from their current map can use the usual five-minute entrance revive.
+- A summon without a bot name shows how many more bots are away when there are more than eight.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - A player order given before a guide's door-opening walk takes priority over the walk.
 - A bot opening a door for the player-tank guide waits if a party member starts fighting in the same instance.
