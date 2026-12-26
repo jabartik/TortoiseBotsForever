@@ -41,6 +41,7 @@ Technical documentation, architecture invariants, strategy engine details, host 
 - Compiler diagnostics and failed assertions use the original source lines. Generated parts suppress unused-function warnings for shared helpers.
 - The parts compile with one shared GCC precompiled header and one job per 3 GiB available, up to two jobs and 6 GiB by default.
 - Set `TB_DUNGEON_RUN_MAX_COMPILE_JOBS` from 1 to 8 to adjust the budget. Available memory, cores and `--jobs` still limit the count.
+- Set `TB_DUNGEON_RUN_LOCK_WAIT_SECONDS` to a positive integer to override the 45-minute build lock wait limit.
 - Dungeon policy builds under the same user wait for each other before checking available memory.
 - The linked test still accepts --list, --times and --shard i/n. The Python runner checks four shards and prints the total case count.
 - Split errors and compiler failures, including exit 137, fail step 5. Set `TB_DUNGEON_RUN_ONE_PIECE=1` for the original build, which also runs below 6 GiB available memory.

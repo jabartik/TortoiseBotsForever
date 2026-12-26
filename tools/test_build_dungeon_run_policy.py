@@ -1,5 +1,6 @@
 """Check the dungeon policy splitter on small sources."""
 
+import fcntl
 import io
 import json
 import re
@@ -231,6 +232,75 @@ class DungeonRunPolicyBuildTest(unittest.TestCase):
         self.assertEqual(choose.call_args.args[1:], (12 * builder.GIB, 4))
         self.assertLessEqual(choose.call_args.args[0], 3)
         splitter.return_value.build.assert_called_once_with(Path("output"), 3)
+
+    def test_rejects_invalid_lock_wait_override(self):
+        for value in ("", "0", "-1", "1.5", "many"):
+            with self.subTest(value=value), patch.dict("os.environ", {"TB_DUNGEON_RUN_LOCK_WAIT_SECONDS": value}):
+                with patch.object(sys, "argv", ["build", "output"]), patch.object(builder, "open", create=True) as lock:
+                    with patch("sys.stderr", new_callable=io.StringIO) as err, self.assertRaises(SystemExit) as error:
+                        builder.main()
+                lock.assert_not_called()
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn("TB_DUNGEON_RUN_LOCK_WAIT_SECONDS", err.getvalue())
+
+    def test_build_lock_wait(self):
+        flock = fcntl.flock
+
+        def try_flock(handle, flags):
+            self.assertEqual(flags, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            flock(handle, flags)
+
+        for taken, release_at, limit in ((False, None, 2), (True, 61, 62), (True, None, 2)):
+            with self.subTest(taken=taken, release_at=release_at), tempfile.TemporaryDirectory(dir=".") as scratch:
+                lock_path = Path(scratch) / "build.lock"
+                with lock_path.open("a") as holder:
+                    if taken:
+                        flock(holder, fcntl.LOCK_EX)
+                    elapsed = 0
+
+                    def sleep(seconds):
+                        nonlocal elapsed
+                        elapsed += seconds
+                        if release_at is not None and elapsed >= release_at:
+                            flock(holder, fcntl.LOCK_UN)
+
+                    def available_memory():
+                        with self.assertRaises(BlockingIOError):
+                            flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        return 0
+
+                    with patch.object(sys, "argv", ["build", "output"]), patch.dict("os.environ", {
+                        "TB_DUNGEON_RUN_ONE_PIECE": "0", "TB_DUNGEON_RUN_LOCK_WAIT_SECONDS": str(limit),
+                    }), patch.object(builder, "open", lambda _, *args, **kwargs: open(lock_path, *args, **kwargs),
+                                     create=True), patch("fcntl.flock", side_effect=try_flock), \
+                         patch.object(builder, "time", create=True) as clock, \
+                         patch.object(builder, "available_memory", side_effect=available_memory) as memory, \
+                         patch.object(builder, "compile_cpp") as compile_test, patch.object(builder, "write_manifest"), \
+                         patch("sys.stderr", new_callable=io.StringIO) as err, patch("sys.stdout", new=io.StringIO()):
+                        clock.monotonic.side_effect = lambda: elapsed
+                        clock.sleep.side_effect = sleep
+                        if taken and release_at is None:
+                            with self.assertRaises(SystemExit) as error:
+                                builder.main()
+                            self.assertEqual(error.exception.code, 1)
+                            self.assertEqual(elapsed, limit)
+                            self.assertIn("Timed out after 2 seconds", err.getvalue())
+                            memory.assert_not_called()
+                            compile_test.assert_not_called()
+                        else:
+                            builder.main()
+                            memory.assert_called_once()
+                            compile_test.assert_called_once()
+                            flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        lines = err.getvalue().splitlines()
+                        if taken:
+                            self.assertIn("Another build", lines[0])
+                            self.assertEqual(len(lines), 2)
+                            if release_at is not None:
+                                self.assertIn("60 seconds", lines[1])
+                        else:
+                            self.assertEqual(lines, [])
+                            clock.sleep.assert_not_called()
 
     def test_killed_compiler_is_a_build_error(self):
         for returncode in (137, -9):
