@@ -8150,16 +8150,25 @@ bool PlayerbotAI::InPlayerLedDungeon() const
 
 bool PlayerbotAI::PlayerLedCharmProtection() const
 {
-    if (!bot || bot->duel || !bot->IsInWorld() || bot->InBattleground() || !bot->GetGroup() ||
-        bot->GetCharmerGUID().IsPlayer())
+    Group* const group = bot ? bot->GetGroup() : nullptr;
+    if (!group || bot->duel || !bot->IsInWorld() || bot->InBattleground() || bot->GetCharmerGUID().IsPlayer())
         return false;
     Map* const map = bot->FindMap();
     if (!map || !map->IsNonRaidDungeon())
         return false;
-    Player* const leader = ObjectAccessor::FindPlayer(bot->GetGroup()->GetLeaderGUID());
-    return leader && leader->IsInWorld() && leader->FindMap() == map && leader->GetSession() &&
+    Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    bool const playerLed = leader && leader->IsInWorld() && leader->FindMap() == map &&
         HasNetworkTransportCompat(leader->GetSession()) &&
         TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
+    if (!playerLed)
+        return false;
+    // Keep the existing damage-break rules for casts in flight and pet holds as well as direct attacks.
+    for (Player* member : LiveGroupMembers(group))
+        if (member->IsInWorld() && member->IsAlive() && member->FindMap() == map &&
+            member->GetCharmerGUID().IsCreatureOrVehicle() &&
+            ai::HeldCharmBreakBelowPct([member](std::uint32_t spellId) { return member->HasAura(spellId); }) != 0)
+            return false;
+    return true;
 }
 
 bool PlayerbotAI::InPlayerLedOutdoors() const

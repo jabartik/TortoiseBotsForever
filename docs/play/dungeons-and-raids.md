@@ -83,6 +83,7 @@ Your orders and a healer's walk to a party member take priority.
 - Bots may use ready crowd control that deals no damage, such as Polymorph, Fear or Sap.
 - A controlled bot lets the creature drive it, and it still counts as alive for wipes while it is alive.
 - Normal targeting and pet stances resume when the charm ends.
+- While a party member has a possession that ends when their health drops, bots use the usual rules for breaking it.
 
 - Bots use their own class control: Polymorph, Sap, Shackle Undead, Banish, Hibernate, Freezing Trap and fear effects. A bot keeps damage off a unit it is holding.
 - `cc <mark> [bot]` puts a crowd-control mark on your target and `cc clear` removes it (see [Party Actions](commands/party-actions.md)).
