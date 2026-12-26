@@ -50,7 +50,8 @@ class HazardWalkFirmWiring(unittest.TestCase):
         """The mage of 2026-12-24: "flee from area" ran him back through the cloud his step-out had left."""
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         self.assertIn("return AoeWalkCrosses(clouds, bot->GetPositionX()", moves)
-        flee = moves[moves.index("bool MovementAction::Flee(Unit *target)"):moves.index("void MovementAction::ClearIdleState()")]
+        start = moves.index("bool MovementAction::Flee(Unit *target,")
+        flee = moves[start:moves.index("void MovementAction::ClearIdleState()")]
         # the member it runs to, the manager's spot, the lead's trail and the step away
         for spot in ("fleeTarget->GetPositionX(), fleeTarget->GetPositionY()))", "FleeCrossesCloud(ai, bot, rx, ry))",
                      "FleeCrossesCloud(ai, bot, point.x, point.y))", "FleeCrossesCloud(ai, bot, cand.getX(), cand.getY()))"):

@@ -842,6 +842,8 @@ namespace ai
                 if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
                     sServerFacade.GetChaseTarget(bot) == target)
                     ai->StopMoving();
+                if (PlayerLeashPositioningApplies(ai, bot, target))
+                    TellPlayerLeashHeld(ai, bot);
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
             }
             return false;

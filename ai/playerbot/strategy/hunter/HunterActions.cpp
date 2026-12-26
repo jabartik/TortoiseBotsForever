@@ -407,7 +407,6 @@ bool HunterStepOutAction::isPossible()
 
 bool HunterStepOutAction::Execute(Event& event)
 {
-    (void)event;
     Unit* target = AI_VALUE(Unit*, targetName);
     HunterKitState* state = GetHunterKitState(ai);
     if (!target || !state)
@@ -416,6 +415,8 @@ bool HunterStepOutAction::Execute(Event& event)
     uint64 const targetRaw = GuidKeyCompat(target->GetGUID());
     uint32 const nowMs = WorldTimer::getMSTime();
     bool const realRange = ai::HunterStepOutRealRangeEnabled(bot);
+    bool const playerLeash = !event.IsPlayerOrder() && ai::PlayerLeashPositioningApplies(ai, bot, target);
+    bool const checkIdleRoute = realRange || playerLeash;
 
     // A step is already under way for this mob: let it finish. A finished
     // step that left the hunter inside is retried farther, up to
@@ -452,19 +453,33 @@ bool HunterStepOutAction::Execute(Event& event)
     HunterKitePoint const hunterPos{botPos.getX(), botPos.getY(), botPos.getZ()};
     bool const playerLedDungeon = ai->InPlayerLedDungeon();
     std::optional<HunterKitePoint> tankPos;
+    Player* healer = nullptr;
     if (playerLedDungeon)
     {
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
         {
-            if (member == bot || !member->IsInWorld() || !member->IsAlive() ||
-                member->GetMap() != bot->GetMap() || !PlayerbotAI::IsTank(member))
+            if (member == bot || !member->IsInWorld() || !member->IsAlive() || member->GetMap() != bot->GetMap())
                 continue;
-            tankPos = HunterKitePoint{member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()};
-            break;
+            if (!tankPos && PlayerbotAI::IsTank(member))
+            {
+                tankPos = HunterKitePoint{member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()};
+                if (!playerLeash)
+                    break;
+            }
+            if (playerLeash && PlayerbotAI::IsHeal(member, true) &&
+                (!healer || botPos.sqDistance(WorldPosition(member)) < botPos.sqDistance(WorldPosition(healer))))
+                healer = member;
         }
     }
+    auto const closerTo = [&](WorldPosition const& spot, Player* member)
+    {
+        if (!member || !member->IsInWorld() || member->GetMap() != bot->GetMap())
+            return false;
+        WorldPosition const anchor(member);
+        return spot.sqDistance(anchor) < botPos.sqDistance(anchor);
+    };
     std::vector<ai::StandPullIdlePack> idlePacks;
-    if (realRange)
+    if (checkIdleRoute)
         ai::CollisionIdlePacksRead(ai, bot, idlePacks);
     ai::HunterStepOutRefusals refused;
 
@@ -492,7 +507,7 @@ bool HunterStepOutAction::Execute(Event& event)
         if (currentDist > sPlayerbotAIConfig.sightDistance)
             continue;
 
-        bool const isUnpulled = !unit->GetVictim() && unit != target && (!realRange || !unit->IsInCombat());
+        bool const isUnpulled = !unit->GetVictim() && unit != target && (!checkIdleRoute || !unit->IsInCombat());
         bool const victimOnBot = unit->GetVictim() == bot;
         nearbyEnemies.push_back({ unit, currentDist, isUnpulled, victimOnBot });
     }
@@ -541,7 +556,7 @@ bool HunterStepOutAction::Execute(Event& event)
             float const d = sServerFacade.GetDistance2d(enemy.unit, cand.getX(), cand.getY());
             if (enemy.isUnpulled)
             {
-                if (!realRange)
+                if (!checkIdleRoute)
                 {
                     if (!IsShootingSpotSafeFromUnpulled(d, sPlayerbotAIConfig.aggroDistance))
                     {
@@ -586,14 +601,15 @@ bool HunterStepOutAction::Execute(Event& event)
         }
 
         // Real waking range, 3D with the pack's floor, on the whole route from the hunter to the point.
-        if (realRange && ai::WalkWakesIdlePack(bot, botPos, cand, idlePacks))
+        if (checkIdleRoute && ai::WalkWakesIdlePack(bot, botPos, cand, idlePacks))
         {
             ++refused.idlePack;
             continue;
         }
 
         positions[candidates.size()] = cand;
-        candidates.push_back({heading, seesTargetFrom(cand), ScoreShootingSpot(minEnemyDist, offset)});
+        bool const partySide = playerLeash && (closerTo(cand, ai->GetMaster()) || closerTo(cand, healer));
+        candidates.push_back({heading, seesTargetFrom(cand), ScoreShootingSpot(minEnemyDist, offset), false, partySide});
     }
 
     bool moved = false;
@@ -758,6 +774,8 @@ bool HunterStepOutAction::Execute(Event& event)
     }
 
     NoteHunterStepOutResult(*state, moved, WorldTimer::getMSTime());
+    if (playerLeash && !moved && refused.idlePack)
+        ai::TellPlayerLeashHeld(ai, bot);
     std::string details = std::string("moved=") + (moved ? "1" : "0") +
         " attempt=" + std::to_string(state->stepOutAttempt) +
         " idlePack=" + std::to_string(refused.idlePack) +

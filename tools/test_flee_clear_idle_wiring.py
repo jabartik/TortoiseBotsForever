@@ -34,7 +34,7 @@ def function_body(source, signature):
 class FleeWiringTest(unittest.TestCase):
     def setUp(self):
         self.move = text("ai/playerbot/strategy/actions/MovementActions.cpp")
-        self.flee = function_body(self.move, "bool MovementAction::Flee(Unit *target)")
+        self.flee = function_body(self.move, "bool MovementAction::Flee(Unit *target,")
         self.step = function_body(self.move, "bool MovementAction::FleeStepAway(Unit* target, float distance)")
         self.trail = function_body(self.move, "bool MovementAction::FleeAlongLeadTrail(Unit* target, float distance, IdleMobVeto const& idleMobs, uint32 nowMs)")
         self.reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
@@ -44,7 +44,7 @@ class FleeWiringTest(unittest.TestCase):
         clear = function_body(self.reach, "bool ai::ClearOfIdleStepsOn(Player* bot)")
         self.assertLess(clear.index("HoldClearOfIdleOn()"), clear.index("RunRoleOf(bot)"))
         self.assertIn("bool ClearOfIdleStepsOn(Player* bot);", self.header)
-        self.assertIn("fleeIdleSteps = ai::ClearOfIdleStepsOn(bot);", self.flee)
+        self.assertIn("fleeIdleSteps = ai::ClearOfIdleStepsOn(bot) || playerLeash;", self.flee)
         self.assertIn("if (fleeIdleSteps && ai::FleeClearBackedOff(fleeIdleRefusedMs, nowMs))", self.flee)
         # The key-off path still does the old member/trail work unchanged.
         self.assertIn("ai::PoolFleePathWakes(", self.flee)

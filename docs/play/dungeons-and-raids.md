@@ -55,6 +55,15 @@ In a five-player dungeon you lead outside a dungeon run, ranged bots and healers
 
 In a five-player dungeon you lead, hunter bots step out to spots within 27 yards of the living tank, counting height, or move closer if already farther away. This limit applies while a living tank is in the same dungeon instance.
 
+With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), in a five-player dungeon you lead outside a dungeon run:
+
+- Ranged bots and healers look for a way to flee without waking a sleeping group.
+- Mage bots skip a Blink whose path or landing would wake a sleeping group.
+- Hunters check the whole step out of their dead zone and prefer clear spots closer to you or the healer.
+- When a sleeping group blocks every walk, the bot stays and tells you once at that spot.
+
+Your orders and a healer's walk to a party member take priority.
+
 ## Fleeing enemies
 
 - `TortoiseBots.Player.RunnerGuard` is off by default. With it on, bots use the runner guard in five-player dungeons when their master is a player in the group and they are outside an active dungeon run.

@@ -363,6 +363,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with your bots
 
+- In five-player dungeons you lead outside a run, ranged bots and healers can flee clear of sleeping groups with `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default).
+- With the same setting, a mage skips a Blink that would wake a sleeping group on its path or at its landing.
+- With the same setting, a hunter steps clear of sleeping groups and prefers a spot closer to you or the healer.
+- With the same setting, a bot held by sleeping groups tells you once at that spot and stays there.
 - The addon shows the current free bag slot count when it refreshes a bot's status.
 - Use `.bot uninvite <bot>` or **Kick from group** to remove a bot you control from your party and keep it online.
 - Followers on land keep their usual waits when the party leader is in water.

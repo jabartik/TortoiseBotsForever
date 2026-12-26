@@ -102,6 +102,8 @@ namespace ai
     // TortoiseBots.Run.HoldClearOfIdle: whether a bot-led dungeon run (never a raid) holds its side steps, pet orders and
     // stand-leash facts clear of sleeping packs (the key first).
     bool ClearOfIdleStepsOn(Player* bot);
+    bool PlayerLeashPositioningApplies(PlayerbotAI* ai, Player* bot, Unit* target);
+    void TellPlayerLeashHeld(PlayerbotAI* ai, Player* bot);
     // Whether the walk from `from` to `to` (the navmesh route, straight where none) enters an idle pack's waking range plus 2 yd.
     bool WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,
         std::vector<StandPullIdlePack> const& packs);
@@ -445,7 +447,8 @@ namespace ai
         bool MoveTo(Unit* target, float distance = 0.0f, const char* castCancelSite = nullptr);
         // supportWalkRouteGuard rides each candidate walk's own dispatch (the near point is the core's, not a checked line).
         bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance,
-            IdleMobVeto const* veto = nullptr, bool supportWalkRouteGuard = false, char const* ownStep = nullptr);
+            IdleMobVeto const* veto = nullptr, bool supportWalkRouteGuard = false, char const* ownStep = nullptr,
+            std::function<bool(float, float, float)> const& routeVeto = {});
         // One checked step on land (LandWalkPolicy.h): asks the core for a real
         // navmesh path with steep slopes excluded and walks it only when the
         // answer is NORMAL (or an INCOMPLETE that closes the gap); NOPATH, a
@@ -526,7 +529,7 @@ namespace ai
         // tank in combat is exempt, the player's attack target is skipped.
         // `z` is the end point's height (the snapshot counts one floor only).
         bool EndPointInCreatureAuraKeepout(float x, float y, float z);
-        bool Flee(Unit *target);
+        bool Flee(Unit *target, bool ordered);
         // Pool-bot flee: one checked point step of `distance` away from
         // target (fanned to the sides), false when no spot is usable.
         bool FleeStepAway(Unit* target, float distance);

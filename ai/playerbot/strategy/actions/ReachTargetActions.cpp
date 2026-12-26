@@ -148,8 +148,9 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
         return 0.0f;
     // dmn-r11 (Opus F1): idle is no victim, not in combat, not crowd-controlled by us (the pull's sheep / sap beside the stand), not
     // evading. The cheap reads come first; the aura lookups of the crowd-control read only for a unit that passed them.
-    if (!ai::StandLeashUnitIsIdle(!knownBlocker && unit->GetVictim() != nullptr, !knownBlocker && unit->IsInCombat(),
-            false, creature->IsInEvadeMode()) ||
+    bool const idle = knownBlocker ? !creature->IsInEvadeMode() :
+        ai::StandLeashUnitIsIdle(unit->GetVictim() != nullptr, unit->IsInCombat(), false, creature->IsInEvadeMode());
+    if (!idle ||
         !ai::StandLeashUnitIsIdle(false, false, ai::FindNonCcTargetStrategy::IsCrowdControlled(ai, unit), false))
         return 0.0f;
     // What a fighting enemy summoned is part of this fight, not a pack that a walk would wake.
@@ -1440,6 +1441,20 @@ bool ai::ClearOfIdleStepsOn(Player* bot)
         return false;
     Map* const map = bot->GetMap();
     return map->IsDungeon() && !map->IsRaid() && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+}
+
+bool ai::PlayerLeashPositioningApplies(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    return tbhost::livekeys::Get().playerKeepClearOfIdle && ai->InPlayerLedDungeon() &&
+        (ai->IsRanged(bot) || ai->IsHeal(bot)) && !StandPullPlayerOrdered(ai, target);
+}
+
+void ai::TellPlayerLeashHeld(PlayerbotAI* ai, Player* bot)
+{
+    auto& notice = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().playerLeashHoldNotice;
+    if (notice.ShouldTell(bot->GetInstanceId(), {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}))
+        ai->TellPlayerNoFacing(ai->GetMaster(), "I cannot find a clear way. I will stay here.",
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
 }
 
 // Whether the walk from `from` to `to` (the navmesh route, straight where none is found) enters an idle pack's waking range

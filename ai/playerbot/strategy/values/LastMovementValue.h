@@ -15,6 +15,7 @@
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
+#include "playerbot/policy/combat/PlayerLeashPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/SoloPackPolicy.h"
@@ -208,6 +209,7 @@ namespace ai
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
             spellReachRetry = other.spellReachRetry;
+            playerLeashHoldNotice = other.playerLeashHoldNotice;
             reachWalkSplineId = other.reachWalkSplineId;
             reachWalkRange = other.reachWalkRange;
             reachWalkTarget = other.reachWalkTarget;
@@ -494,6 +496,7 @@ namespace ai
         // clear() leaves it alone so MoveTo2 arrival clears do not wipe the retry count.
         RangedLosSearchState rangedLosSearch;
         SpellReachRetry spellReachRetry;
+        PlayerLeashHoldNotice playerLeashHoldNotice;
         Event moveEvent;
     };
 
