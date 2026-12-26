@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/ThreatValues.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/InstanceBoss.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
@@ -13,7 +14,6 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/BotActionLog.h"
 #include "PlayerbotAIStorage.h"
-#include "host/TbCreatureRank.h"
 #include "host/TbGuidKey.h"
 #include "Group.h"
 #include "Map.h"
@@ -21,6 +21,7 @@
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
+#include "WorldSession.h"
 #include "host/TbValueHelpers.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../../../runtime/RemoteCommanderPolicy.h"
@@ -78,9 +79,10 @@ WipeRole WipeRoleOf(ThreatWipeFight& fight, Player* player)
     if (it != fight.roles.end())
         return it->second;
     WipeRole role = WipeRole::Other;
+    WorldSession const* const session = player->GetSession();
     if (PlayerbotAI::IsTank(player))
         role = WipeRole::Tank;
-    else if (PlayerbotAIStorage::Instance().GetAI(player) && !PlayerbotAI::IsHeal(player))
+    else if (session && session->IsBot() && PlayerbotAIStorage::Instance().GetAI(player) && !PlayerbotAI::IsHeal(player))
         role = WipeRole::DamageBot;
     fight.roles.emplace(player->GetGUID(), role);
     return role;
@@ -93,7 +95,7 @@ bool WipeFightActive(Creature* boss)
 
 bool WipeBoss(Creature* boss)
 {
-    return boss && TortoiseBots::creature::RankOf(boss) == TortoiseBots::creature::RankWorldBoss;
+    return ai::IsInstanceBoss(boss);
 }
 
 bool OtherTankTaunted(Creature* boss, Group const* group, Player* previous)
@@ -107,7 +109,7 @@ bool OtherTankTaunted(Creature* boss, Group const* group, Player* previous)
 ThreatWipeState ObserveThreatWipe(Player* bot, Unit* target)
 {
     Creature* boss = target ? target->ToCreature() : nullptr;
-    if (!WipeBoss(boss) || !boss->IsInWorld() || boss->GetMap() != bot->GetMap())
+    if (!boss || !boss->IsInWorld() || boss->GetMap() != bot->GetMap() || !WipeBoss(boss))
         return {};
 
     auto const key = std::make_pair(boss->GetInstanceId(), boss->GetGUID());
@@ -376,8 +378,11 @@ bool ai::ThreatWipeHolds(Player* bot, Unit* target)
 {
     if (!sPlayerbotAIConfig.threatWipeHold)
         return false;
+    WorldSession const* const session = bot ? bot->GetSession() : nullptr;
+    if (!session || !session->IsBot() || !WipeInstance(bot))
+        return false;
     Creature* const boss = target ? target->ToCreature() : nullptr;
-    if (!WipeBoss(boss) || !WipeFightActive(boss) || !WipeInstance(bot) || boss->GetMap() != bot->GetMap())
+    if (!WipeFightActive(boss) || boss->GetMap() != bot->GetMap() || !WipeBoss(boss))
         return false;
     // The damage hook can run on a map thread, where looking up roles can walk players on other maps.
     std::lock_guard<std::mutex> lock(g_threatWipeMutex);
