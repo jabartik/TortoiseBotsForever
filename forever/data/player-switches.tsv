@@ -20,10 +20,11 @@ AiPlayerbot.AutoLearnDroppedSpells	world	0.4.1	0	Pool bots relearn lost class bo
 AiPlayerbot.AvoidAoePackGuard	group	1.0	0	Bots avoid waking packs when stepping out of hazards.	Opt-in.
 AiPlayerbot.BossStandWholeRaid	group	0.4.1	0	Boss position rules cover both sides of the raid.	Opt-in.
 AiPlayerbot.BotLfgGroups	world	0.4.1	0	Bot crews post open roles in Group Finder.	Opt-in.
+AiPlayerbot.CampGreetChancePct	world	1.0	15	Resting bots sometimes greet players.	approved: Players passing a camp hear occasional greetings without every resting bot speaking.
 AiPlayerbot.CampRoadsideEnabled	world	1.0	0	Bots can light campfires away from camp spots.	Opt-in.
 AiPlayerbot.CatchUpToOwner	group	0.4.1	0	Stuck followers teleport to you after 15 seconds.	Opt-in.
 AiPlayerbot.DungeonFollowHoldBeforePacks	group	0.4.1	0	Followers stop short of unpulled packs.	Opt-in.
-AiPlayerbot.DungeonRunAmmoRefill	group	1.0	1	Hired and pool bots in your party get ammo.	approved: open question
+AiPlayerbot.DungeonRunAmmoRefill	group	1.0	1	Hired and pool bots in your party get ammo.	approved: Bots can keep shooting when they would otherwise run out of ammo.
 AiPlayerbot.DungeonRunAuraGatedTargets	group	0.4.1	0	Bots attack some boss targets only with the required aura.	Opt-in.
 AiPlayerbot.DungeonRunAvoidCastAll	group	0.4.1	0	Bots can stop all casts for selected boss spells.	Opt-in.
 AiPlayerbot.DungeonRunBossProtectionPotion	group	0.4.1	0	Bots use matching protection potions before boss damage.	Opt-in.
@@ -65,10 +66,10 @@ AiPlayerbot.GearProgressionSystem.Enable	group	0.4.1	0	Level 60 pool bots can ma
 AiPlayerbot.GearScoreCheck	world	0.4.1	0	Free bots can refuse orders based on your gear score.	Opt-in.
 AiPlayerbot.GlobalSoundEffects	world	0.4.1	0	Bot sound effects can be heard in the world.	Keeps the world quieter.
 AiPlayerbot.GuildOrderPlayerBuy	world	0.4.1	0	You can ask guild bots to buy items for the bank.	Spends guild gold.
-AiPlayerbot.HealerSightWalk	group	1.0	1	Healers in a run walk into sight of hurt party members.	approved: open question
+AiPlayerbot.HealerSightWalk	group	1.0	1	Healers in a run walk into sight of hurt party members.	approved: Healers move around obstacles so they can heal party members they cannot see.
 AiPlayerbot.HireAllowPvP	group	0.4.1	0	Hired bots can take part in PvP.	Opt-in.
 AiPlayerbot.HireAnywhere	group	0.4.1	0	You can hire a bot away from a recruiter.	Hiring normally needs a recruiter.
-AiPlayerbot.HireBagsByLevel	group	1.0	1	New hires get bags sized for their starting level.	approved: open question
+AiPlayerbot.HireBagsByLevel	group	1.0	1	New hires get bags sized for their starting level.	approved: New hires have enough bag space for supplies and loot at their level.
 AiPlayerbot.HireCrossFactionNeutralInns	group	0.4.1	0	You can hire across factions at neutral inns.	Opt-in.
 AiPlayerbot.HireGearAllQuestsAvailable	group	0.4.1	0	All gear-tier contracts are offered.	Tiers unlock in order.
 AiPlayerbot.HireGearUnlockAccountWide	group	0.4.1	0	Gear tiers unlock account-wide.	Normally per character.
@@ -90,7 +91,7 @@ AiPlayerbot.OwnedBotSummonAllowMasterDead	group	0.4.1	0	An invite can summon a b
 AiPlayerbot.OwnedBotSummonRepair	group	0.4.1	0	A bot repairs when summoned after an invite.	Opt-in.
 AiPlayerbot.OwnedBotSummonRevive	group	0.4.1	0	A dead bot revives when summoned after an invite.	Opt-in.
 AiPlayerbot.OwnedBotSummonWhenGroup	group	0.4.1	0	A bot teleports to you when it accepts an invite.	Opt-in.
-AiPlayerbot.PartyHealthstones	group	1.0	1	Warlock bots hand Healthstones to other bots.	approved: open question
+AiPlayerbot.PartyHealthstones	group	1.0	1	Warlock bots hand Healthstones to other bots.	approved: New since 0.4.1. The default for 1.0 is still being decided.
 AiPlayerbot.PlayerAutogearForAll	group	0.4.1	0	Players can use autogear on themselves.	Normally reserved for admins.
 AiPlayerbot.PlayerGotoOwnBot	group	0.4.1	0	You can teleport to one of your own bots.	Teleporting is opt-in.
 AiPlayerbot.PlayerGraveyardRevive	group	1.0	0	Stranded party bots can revive at a spirit healer.	Opt-in.
@@ -121,7 +122,7 @@ AiPlayerbot.SpellFacingPrecheck	group	0.4.1	0	Bots check their facing before cas
 AiPlayerbot.SyncAltLevelToMaster	group	0.4.1	0	Your grouped bots gain levels to match yours.	Opt-in.
 AiPlayerbot.SyncQuestForPlayer	group	0.4.1	0	You get quest credit when your bot turns it in.	Opt-in.
 AiPlayerbot.SyncQuestWithPlayer	group	0.4.1	0	Your bot gets quest credit when you turn it in.	Opt-in.
-AiPlayerbot.TankTakesRaidElitesFromPet	group	1.0	1	Tanks pull raid elites off friendly pets.	approved: open question
+AiPlayerbot.TankTakesRaidElitesFromPet	group	1.0	1	Tanks pull raid elites off friendly pets.	approved: Tanks take over when raid elites attack a friendly pet.
 AiPlayerbot.TeleportLandingFall	group	0.4.1	0	A bot teleported into midair falls to the floor.	Opt-in.
 AiPlayerbot.ThreatWipeHold	group	1.0	0	Damage bots ease off after a boss wipes tank threat.	Opt-in.
 AiPlayerbot.TurnInRpg	world	0.4.1	0	Free bots hand in quests during role-play activities.	Opt-in.
@@ -132,7 +133,7 @@ AiPlayerbot.WarriorTankKeptRage	group	1.0	0	Warrior tanks use talents to judge r
 AiPlayerbot.WorldBuffsKeepInRaids	group	0.4.1	0	Bots can keep configured world buffs in raids.	Opt-in.
 AiPlayerbot.WorldDayRhythm	world	0.4.1	0	Free bots change their routines by time of day.	Opt-in.
 TortoiseBots.Bg.Autonomous	world	0.4.1	0	Bots can start battlegrounds without players waiting.	Opt-in.
-TortoiseBots.Bg.MakeRoomForPlayers	world	1.0	1	Free bots make room for players in full matches.	approved: open question
+TortoiseBots.Bg.MakeRoomForPlayers	world	1.0	1	Free bots make room for players in full matches.	approved: New since 0.4.1. The default for 1.0 is still being decided.
 TortoiseBots.BotTexts.Enable	world	0.4.1	0	Bots use the optional reply text for orders and actions.	Opt-in.
 TortoiseBots.Chat.Rpg	world	0.4.1	0	Bots say role-play lines near players.	Keeps chat quiet.
 TortoiseBots.Chat.Say	world	0.4.1	0	Bots call out danger or low supplies in say chat.	Keeps chat quiet.
@@ -142,10 +143,10 @@ TortoiseBots.ObjectUse.Commands	group	0.4.1	0	You can order object use, ritual s
 TortoiseBots.PartyChat.Enable	group	1.0	0	Bots report drinks, readiness, deaths and items in party chat.	Keeps chat quiet.
 TortoiseBots.PartyChat.LeaveQuestItems	group	1.0	0	Bots leave quest items and keys for players.	Bots normally loot at once.
 TortoiseBots.Player.AddonHint	world	0.4.1	0	Players without the addon get a one-time hint about it.	Opt-in.
-TortoiseBots.Player.BossPlans	group	1.0	1	You can set how your bots fight a boss.	approved: open question
-TortoiseBots.Player.DungeonTeleport	group	1.0	1	You can take your bots to a dungeon entrance.	approved: open question
-TortoiseBots.Player.DungeonTeleportRequireRoles	group	1.0	1	Dungeon teleport checks your party roles.	approved: open question
-TortoiseBots.Player.ReturnBotsMinutes	group	1.0	10	Bots rejoin if you return after a disconnect.	approved: open question
+TortoiseBots.Player.BossPlans	group	1.0	1	You can set how your bots fight a boss.	approved: New since 0.4.1. The default for 1.0 is still being decided.
+TortoiseBots.Player.DungeonTeleport	group	1.0	1	You can take your bots to a dungeon entrance.	approved: New since 0.4.1. The default for 1.0 is still being decided.
+TortoiseBots.Player.DungeonTeleportRequireRoles	group	1.0	1	Dungeon teleport checks your party roles.	approved: New since 0.4.1. The default for 1.0 is still being decided.
+TortoiseBots.Player.ReturnBotsMinutes	group	1.0	10	Bots rejoin if you return after a disconnect.	approved: New since 0.4.1. The default for 1.0 is still being decided.
 TortoiseBots.Player.ReturnThroughPortal	group	1.0	0	Bots follow you through portals from farther away.	Opt-in.
 TortoiseBots.Player.RunnerGuard	group	1.0	0	Bots hold back when chasing could pull another pack.	Keeps the usual chase rules.
 TortoiseBots.Raid.Enable	group	0.4.1	0	You can add bots to a raid.	Opt-in.
@@ -159,20 +160,22 @@ TortoiseBots.Run.AmmoForeverCrafted	group	1.0	0	Bots can refill with stronger cr
 TortoiseBots.Run.BlinkIdleGuard	group	1.0	0	Mages in runs avoid Blinking into unpulled packs.	Opt-in.
 TortoiseBots.Run.CastPushbackBound	group	1.0	0	Bots can cancel casts delayed by repeated hits.	Opt-in.
 TortoiseBots.Run.ChaseSlotFloor	group	1.0	0	Ranged bots in runs avoid chase positions below their targets.	Opt-in.
-TortoiseBots.Run.HazardWalkOutFirm	group	1.0	1	Bots move promptly out of ground hazards.	approved: open question
+TortoiseBots.Run.HazardWalkOutFirm	group	1.0	1	Bots move promptly out of ground hazards.	approved: Bots leave dangerous ground even when casting or resting would delay them.
 TortoiseBots.Run.HunterLoneWolf	group	1.0	0	Hunters with Lone Wolf keep their pets away.	Hunters normally keep pets.
 TortoiseBots.Run.LedgeLetGo	group	1.0	0	Bots in runs stop chasing enemies over ledges.	Opt-in.
-TortoiseBots.Run.MidBindResume	group	1.0	1	A dungeon run can start at the first uncleared step.	approved: open question
+TortoiseBots.Run.MidBindResume	group	1.0	1	A dungeon run can start at the first uncleared step.	approved: The tested runs used this setting to resume without repeating cleared fights.
 TortoiseBots.Run.PlayerTankGuide	group	1.0	0	A bot guides a dungeon while you tank.	Players lead without a guide by default.
-TortoiseBots.Run.RogueShank	group	1.0	1	Rogues add Shank to their attacks.	approved: open question
+TortoiseBots.Run.RogueShank	group	1.0	1	Rogues add Shank to their attacks.	approved: Rogues use their off-hand strike to recover energy in combat.
 TortoiseBots.Run.RunnerGuard	group	1.0	0	Bots in runs avoid chasing runners into other packs.	Opt-in.
-TortoiseBots.Run.ThrownFloorNet	group	1.0	1	Party bots recover if knocked through a dungeon floor.	approved: open question
+TortoiseBots.Run.ThrownFloorNet	group	1.0	1	Party bots recover if knocked through a dungeon floor.	approved: Bots land back on the floor if an enemy knocks or pulls them under it.
 TortoiseBots.Slice.EngineByDefault	group	0.4.1	0	Logged-in bots use the full bot engine.	Opt-in.
 TortoiseBots.SpellSchool.Enable	group	0.4.1	0	Caster bots switch spell schools against resistant enemies.	Opt-in.
 TortoiseBots.Texts.Localize	world	0.4.1	0	Bots send their replies in your client's language.	Opt-in.
 TortoiseBots.World.AltGuildAccept	world	0.4.1	0	Your alt bots accept guild invites and sign charters.	Opt-in.
 TortoiseBots.World.BotResurrectionSickness	world	0.4.1	0	Bots keep spirit healer sickness.	Keeps their stats after revival.
 TortoiseBots.World.Downtime	group	0.4.1	0	You can send an alt to train, sell junk and repair.	Opt-in.
+TortoiseBots.World.DuelPercent	world	1.0	25	Some free bots duel one another.	approved: Free bots can duel outside the capital cities wherever duels are allowed.
+TortoiseBots.World.GatherTrips	world	0.4.1	1	Free bots travel to gather herbs and ore.	approved: Bots can gather materials even when they do not pass a herb or ore node on another trip.
 TortoiseBots.World.GuildAcceptPlayers	world	0.4.1	0	You can ask a bot guild for an invite by whisper.	Opt-in.
 TortoiseBots.World.GuildForming	world	0.4.1	0	Free bots can start new guilds.	Opt-in.
 TortoiseBots.World.GuildMail.AllowMixedGuild	world	0.4.1	0	Bots in mixed guilds can mail supplies to other bots.	Opt-in.

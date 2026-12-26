@@ -50,7 +50,7 @@ class SwitchesPageTest(unittest.TestCase):
         )
         (root / "forever/data/player-switches.tsv").write_text(
             "key\tgroup\tsince\tshipped\tnotice\twhy\n"
-            "TortoiseBots.Party.Chat\tgroup\t1.0\t0\tBots talk in party chat.\tPlayers can opt in.\n",
+            "TortoiseBots.Party.Chat\tgroup\t1.0\t0\tBots talk in party chat.\tapproved: Players can opt in.\n",
             encoding="utf-8",
         )
         return root
@@ -110,6 +110,14 @@ class SwitchesPageTest(unittest.TestCase):
         self.assertNotIn("### On", group)
         self.assertNotIn("## Combat", page)
         self.assertNotIn("## World", page)
+
+    def test_page_uses_public_reasons(self):
+        root = self.make_fixture()
+        result = run_tool(root)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        page = (root / "docs/server/switches.md").read_text(encoding="utf-8")
+        self.assertIn("| Players can opt in. |", page)
+        self.assertNotIn("approved:", page)
 
     def test_missing_reason_is_refused(self):
         root = self.make_fixture()

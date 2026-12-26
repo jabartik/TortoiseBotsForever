@@ -19,7 +19,7 @@ def run_tool(root):
 
 
 class PlayerDefaultsTest(unittest.TestCase):
-    def make_fixture(self, value="0", shipped="0", why="Players can opt in.", extra=""):
+    def make_fixture(self, value="0", shipped="0", why="Players can opt in.", extra="", since="1.0"):
         scratch = tempfile.TemporaryDirectory(prefix="player-defaults-", dir=REPO)
         self.addCleanup(scratch.cleanup)
         root = Path(scratch.name)
@@ -35,7 +35,7 @@ class PlayerDefaultsTest(unittest.TestCase):
         )
         (data / "player-switches.tsv").write_text(
             "key\tgroup\tsince\tshipped\tnotice\twhy\n"
-            f"TortoiseBots.Party.Chat\tgroup\t1.0\t{shipped}\tBots talk in party chat.\t{why}\n",
+            f"TortoiseBots.Party.Chat\tgroup\t{since}\t{shipped}\tBots talk in party chat.\t{why}\n",
             encoding="utf-8",
         )
         (data / "switch-reasons.tsv").write_text(
@@ -43,6 +43,7 @@ class PlayerDefaultsTest(unittest.TestCase):
             encoding="utf-8",
         )
         (data / "run-only-switches.txt").write_text("AiPlayerbot.RunOnly\n", encoding="utf-8")
+        (data / "numeric-settings.txt").write_text("AiPlayerbot.Limit\n", encoding="utf-8")
         (data / "switch-keys-0.4.1.txt").write_text("AiPlayerbot.Old\n", encoding="utf-8")
         return root
 
@@ -52,11 +53,40 @@ class PlayerDefaultsTest(unittest.TestCase):
         self.assertIn("TortoiseBots.Party.Chat: new player switch ships on", result.stdout)
 
     def test_approved_player_switch_can_ship_on(self):
+        result = run_tool(self.make_fixture(value="1", shipped="1", why="approved: Bots can answer party requests."))
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_placeholder_approval_is_refused(self):
         result = run_tool(self.make_fixture(value="1", shipped="1", why="approved: open question"))
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("TortoiseBots.Party.Chat: replace the placeholder approval", result.stdout)
+
+    def test_old_player_switch_needs_approval_to_ship_on(self):
+        root = self.make_fixture(value="1", shipped="1", since="0.4.1")
+        with (root / "forever/data/switch-keys-0.4.1.txt").open("a", encoding="utf-8") as baseline:
+            baseline.write("TortoiseBots.Party.Chat\t0\n")
+        result = run_tool(root)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("TortoiseBots.Party.Chat: was off in 0.4.1 and ships on without an approved reason", result.stdout)
+
+    def test_unlisted_old_switch_turned_on_needs_classification(self):
+        root = self.make_fixture()
+        (root / "forever/data/switch-keys-0.4.1.txt").write_text("AiPlayerbot.Old\t0\n", encoding="utf-8")
+        result = run_tool(root)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(result.stdout.strip(), "AiPlayerbot.Old: say who notices this switch")
+
+    def test_old_dungeon_switch_can_turn_on(self):
+        root = self.make_fixture()
+        conf = root / "forever/conf/aiplayerbot.conf.dist"
+        conf.write_text(conf.read_text(encoding="utf-8").replace("Documented = 0", "Documented = 1"), encoding="utf-8")
+        with (root / "forever/data/switch-keys-0.4.1.txt").open("a", encoding="utf-8") as baseline:
+            baseline.write("AiPlayerbot.Documented\t0\n")
+        result = run_tool(root)
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_shipped_value_matches_the_template(self):
-        result = run_tool(self.make_fixture(value="0", shipped="1", why="approved: open question"))
+        result = run_tool(self.make_fixture(value="0", shipped="1"))
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("TortoiseBots.Party.Chat: shipped value 1 differs from the template value 0", result.stdout)
 
@@ -64,6 +94,19 @@ class PlayerDefaultsTest(unittest.TestCase):
         result = run_tool(self.make_fixture(extra="TortoiseBots.Unlisted = 0\n"))
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertEqual(result.stdout.strip(), "TortoiseBots.Unlisted: say who notices this switch")
+
+    def test_new_nonzero_numeric_keys_need_classification(self):
+        result = run_tool(self.make_fixture(extra="TortoiseBots.Unlisted = 10\n"))
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(result.stdout.strip(), "TortoiseBots.Unlisted: say who notices this switch")
+
+    def test_new_documented_switches_that_ship_on_are_reported(self):
+        root = self.make_fixture()
+        conf = root / "forever/conf/aiplayerbot.conf.dist"
+        conf.write_text(conf.read_text(encoding="utf-8").replace("Documented = 0", "Documented = 1"), encoding="utf-8")
+        result = run_tool(root)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("AiPlayerbot.Documented: new switch ships on in switch-reasons.tsv", result.stdout)
 
     def test_shipped_files(self):
         result = run_tool(REPO)

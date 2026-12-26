@@ -34,7 +34,6 @@ relates_to:
 These tables cover a selection of behaviour switches for the upcoming 1.0 release.
 They show the shipped values, with nonzero limits under On. The Off tables describe
 what enabling each switch would do.
-An open question marks a new player switch whose shipped value is still under review.
 
 Edit `TortoiseBots.*` keys in `worldserver.conf.d/tortoisebots.conf` and
 `AiPlayerbot.*` keys in `aiplayerbot.conf` beside `worldserver.conf`.
@@ -128,7 +127,7 @@ def render(reasons, values):
             change = "Set a positive count and number of seconds, separated by a comma."
         elif key == "AiPlayerbot.PoolBotTradeMode":
             change = "Set `2` to let strangers give, `3` to let them take, or `4` for both."
-        cells = (f"`{key}`", f"`{value}`", notice, why, change)
+        cells = (f"`{key}`", f"`{value}`", notice, why.removeprefix("approved:").strip(), change)
         row = " | ".join(cell.replace("|", r"\|") for cell in cells)
         tables[group, enabled].append(f"| {row} |")
 

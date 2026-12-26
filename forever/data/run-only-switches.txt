@@ -5,7 +5,6 @@ AiPlayerbot.DungeonRunStandPullPetStay
 TortoiseBots.Run.BlinkMindsLanding
 TortoiseBots.Run.BossDeadNeedsRecord
 TortoiseBots.Run.CorpseLootPathCache
-TortoiseBots.Run.CorruptAbort
 TortoiseBots.Run.CrewSweepInsideRadius
 TortoiseBots.Run.FightBackPassIdle
 TortoiseBots.Run.FleeFinishJoinerPct
@@ -25,13 +24,11 @@ TortoiseBots.Run.MoveHealerGather
 TortoiseBots.Run.NoPathStepBack
 TortoiseBots.Run.OwnStepsShutDoors
 TortoiseBots.Run.OwnStepsShutDoorsRaid
-TortoiseBots.Run.PackMopUp
 TortoiseBots.Run.PatrolGateEndPull
 TortoiseBots.Run.PullStepCapSec
 TortoiseBots.Run.QuestLootTooFarNext
 TortoiseBots.Run.QuestSteps
 TortoiseBots.Run.RangedWalkForSight
-TortoiseBots.Run.RecallWalkFirst
 TortoiseBots.Run.RefusedTeleportRetry
 TortoiseBots.Run.ReplanWalkToStand
 TortoiseBots.Run.RescueArrivalCancel

@@ -37,3 +37,6 @@ TortoiseBots.LoginsPerPass	world	At most one bot enters the world per tick.	Spre
 TortoiseBots.Pool.ClientPairs	world	The pool always uses race and class pairs the client allows.	Kept for compatibility.
 TortoiseBots.Pool.RecoverMissingRegistry	world	The pool can recover its bots if both registry tables are empty.	This avoids creating replacements.
 TortoiseBots.Run.AmmoFreeSlotReserve	dungeon	Refills can leave space for loot in ordinary bags.	Zero reserves no slots.
+TortoiseBots.Run.CorruptAbort	dungeon	The server stops if it detects a damaged run record.	Stopping the server preserves information needed to diagnose the fault.
+TortoiseBots.Run.PackMopUp	dungeon	The tank tries to pull the last enemy of a pack before the run pauses.	A distant enemy can still belong to the pack the party is fighting.
+TortoiseBots.Run.RecallWalkFirst	dungeon	A bot called back to its fighting spot finishes its current cast and then moves.	Starting more casts can leave the bot out of position.
