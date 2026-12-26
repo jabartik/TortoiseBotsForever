@@ -90,6 +90,7 @@ struct PullStrategy
     bool IsCommandStationary() const { return stationary; }
     bool StationaryShotBlocked(Unit*) const { return false; }
     void CancelStationaryPull() {}
+    void OnPullEnded() {}
     bool IsPullPlayerOrdered() const { return playerOrdered; }
     bool HasPullActionCast() const { return cast; }
     void NotePullActionCast() { cast = true; }
@@ -137,6 +138,7 @@ namespace TortoiseBots
 {
 namespace run
 {
+inline bool AvoidHeldTarget(Player*, Unit*) { return false; }
 inline bool BotRunPullShotStop(Player*) { return g_rowFlag; }
 inline bool WaitWalkerStillVetted(Player*, Unit*) { return true; }
 }
