@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Changing a bot's formation is safe also when the new one looks at the present place.
+
 - The startup check now accepts a smaller saved ship link total after an update when the ship upgrade only removed old links, with no new links and no "Nothing to change." line, while the saved full rides are kept.
 
 - In a five-player dungeon you lead, after a wipe the healer also finds the way back to you when you lie more than 300 yards from the entrance.

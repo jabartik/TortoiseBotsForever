@@ -32,7 +32,7 @@ def body(text, signature):
 class CustomFormationWithoutMasterWiring(unittest.TestCase):
     def test_custom_formation_checks_the_master_before_reading_its_facing(self):
         text = FORMATIONS.read_text(encoding="utf-8")
-        ctor = body(text, "CustomFormation(PlayerbotAI* ai)")
+        ctor = body(text, "void RecordSpot()")
         orientation = ctor.index("GetOrientation()")
         before = ctor[:orientation]
         self.assertTrue("!master" in before or "!ai->GetMaster()" in before,
