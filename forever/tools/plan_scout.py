@@ -163,7 +163,11 @@ def read_spawns_tsv(directory, mp):
     if not os.path.exists(path):
         raise SystemExit(f'missing spawn list: {os.path.basename(path)}')
     with open(path, encoding='utf-8') as f:
+        metadata = {}
         for line in f:
+            if 'Columns:' in line and line.startswith('#'):
+                names = line.split('Columns:', 1)[1].split()
+                metadata = {name: names.index(name) for name in ('rank', 'caster') if name in names}
             if line.startswith('#') or not line.strip():
                 continue
             cols = line.rstrip('\n').split('\t')
@@ -172,11 +176,12 @@ def read_spawns_tsv(directory, mp):
             guid, entry, x, y, z, mt, kind, pid = cols[:8]
             if kind != 'creature':
                 continue
-            wander = parse_float(cols[8], None) if len(cols) > 8 else None
+            wander = parse_float(cols[8], None) if len(cols) > 8 and 8 not in metadata.values() else None
             spawns.append(dict(guid=parse_int(guid), entry=parse_int(entry), x=parse_float(x),
                                y=parse_float(y), z=parse_float(z), move=parse_int(mt),
                                kind=kind, path=parse_int(pid), wander=wander or 0.0, wander_recorded=wander is not None,
-                               npcflag=0, unit_flags=0, pooled=False))
+                               npcflag=0, unit_flags=0, pooled=False,
+                               **{name: cols[i] for name, i in metadata.items() if i < len(cols)}))
     return spawns
 
 

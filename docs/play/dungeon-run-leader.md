@@ -984,13 +984,16 @@ c++ -std=c++17 -O2 -I"$DETOUR" -I"$MAP_HEADERS" -I"$CORE/src/common" \
 ```
 
 - Export flee scripts and spawn overrides with `python3 forever/tools/plan_runners.py --export-from "mysql world"`. The read-only export writes `runners.tsv` and `runner-spawn-overrides.tsv` in `forever/data/plans`. Both files are required. Spawn scripts replace entry scripts, and health percent is recorded when the flee action uses a health event.
-- Check one route with `python3 forever/tools/plan_runners.py --plan blackrock_depths` or every route with `--all`. Use `--faction` to select the route's faction, which defaults to Horde, and `--tsv-out` to save the findings.
+- Check one route with `python3 forever/tools/plan_runners.py --plan blackrock_depths` or every route with `--all`. Use `--faction` to select the route's faction, which defaults to Horde.
 - The check uses the fight-back point, firing stand, or nearest home of a living enemy in the pulled pack, in that order.
   It looks for groups still alive in the scout's simulation at the start of the pull.
-- The report gives the fleeing entries, fight point, nearby group entries, distance and planned pull step.
-  A group less than 30 yd from the fight is a `hit`. Other groups up to 35 yd from the fight or a fleeing enemy's
-  home are `info`. Both checks allow a height difference of up to 6 yd. Hit totals by dungeon follow the report
-  and go to standard error when findings go to standard output.
+- A group less than 30 yd from the fight is a `hit`. Other groups up to 35 yd from the fight or a fleeing enemy's home are `info`.
+- Each pull and fetched group pair has one line with the nearest distance and enemy, elite and caster counts for both groups. Use `rank` (1–3 for elites) and `caster` (0 or 1) in the spawn column list or in an optional `creature-templates.tsv` with headers `entry`, `rank` and `caster` in the plans directory. Incomplete counts appear as `?`.
+- A chain counts the starting pack and each distinct group along the longest path from the reported pair. It continues from a fetched group's own same-floor hits to groups still alive at the original pull.
+- The report puts the same-floor pairs from Blackrock Depths steps 586–588 to their next groups first because a runner caused a wipe in that area. It orders findings within each priority by chain length, total enemies, then distance. `--top N` shows 15 per plan by default and counts the remaining findings. `--tsv-out` saves every finding.
+- A height difference greater than 8 yd at the nearest points marks the pair `other floor` and places it after pairs on the same floor.
+- The report compares every finding with `runners-known.tsv` and matches moved rows by fetched spawn within each plan and leg. `NEW` or `WORSE` by 2 yd or more returns exit code 1. `GONE` is informational. Use `--write-known` to refresh the checked plans and add `--accept-new` to record new findings and scanned distances.
+- The shipped baseline records the initial scan of all shipped Horde routes.
 - The check judges a fleeing enemy from its estimated starting position only.
 
 ### Cost

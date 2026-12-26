@@ -9,6 +9,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.
 - Slow travel searches reduce the time available for searches in later server passes.
 - The offline raid report compares boss attempts and shows deaths, mana, boss targets, and ground effects.
+- The dungeon runner check puts the same-floor pairs near the Blackrock Depths runner wipe first, ranks other pairs by chain length and enemy count, marks other floors, and reports changes against saved findings.
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
 - The Stratholme living-side trial sets 95% health and mana recovery targets before three courtyard pulls.
