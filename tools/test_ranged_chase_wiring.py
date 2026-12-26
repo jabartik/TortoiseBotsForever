@@ -76,7 +76,7 @@ class RangedChaseWiring(unittest.TestCase):
         self.assertNotIn("GetOrientation()", bearing)
         walk = CHASE[CHASE.rindex("if (ownSide)"):CHASE.index("MotionMaster& mm")]
         self.assertIn('return MoveTo(obj->GetMapId(), x, y, z, false, false, false, false, "move_reach");', walk)
-        point = MOVES[MOVES.index(" bool MovementAction::MoveTo2("):MOVES.index("bool MovementAction::MoveTo(uint32")]
+        point = MOVES[MOVES.index("bool MovementAction::MoveTo2("):MOVES.index("bool MovementAction::MoveTo(uint32")]
         checked = point[point.index("RouteEntersMagma(bot, startPos, movePath, magmaAt)"):
                         point.index("if (!DispatchMovement(")]
         self.assertIn('RefuseMagmaMove(bot, lastMove, endPos, magmaAt, &startPos, "route");\n        return false;', checked)

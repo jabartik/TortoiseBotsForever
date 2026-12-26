@@ -75,7 +75,8 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
 
     def test_a_guarded_walk_breaks_a_cast_only_once_it_launched(self):
         move = body(MOVE, "bool MovementAction::MoveTo2(")
-        self.assertIn("bool const castCutWaits = supportWalkRouteGuard || ledgeStep || static_cast<bool>(launchGuard);", move)
+        self.assertIn("bool const castCutWaits = supportWalkRouteGuard || ledgeStep || "
+                      "static_cast<bool>(launchGuard) || clouds;", move)
         self.assertIn("if ((ledgeStep || launchGuard) && !dispatchLaunched)", move)
 
     def test_the_trail_is_tried_before_it_stays_and_every_branch_is_named(self):

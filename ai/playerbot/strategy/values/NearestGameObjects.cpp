@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "NearestGameObjects.h"
+#include "LastMovementValue.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -438,7 +439,7 @@ void ai::CollectDamagingTrapHazardsAt(PlayerbotAI* ai, Player* bot, float x, flo
     }
 }
 
-void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
+static void ReadDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
     bool creatureCastersOnly)
 {
     out.clear();
@@ -459,6 +460,30 @@ void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
         if (TortoiseBots::hazards::AreaTriggerInfo(bot, guid, info))
             PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
     }
+}
+
+std::vector<AoeHazardCircle> const& ai::CreatureGroundCloudsThisTurn(PlayerbotAI* ai, Player* bot)
+{
+    AiObjectContext* context = ai->GetAiObjectContext();
+    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    uint32 const tick = ai->UpdateTick();
+    if (lastMove.walkCloudMap != bot->GetMap() || lastMove.walkCloudTick != tick)
+    {
+        ReadDamagingDynObjHazards(ai, bot, lastMove.walkClouds, true);
+        lastMove.walkCloudTick = tick;
+        lastMove.walkCloudMap = bot->GetMap();
+    }
+    return lastMove.walkClouds;
+}
+
+void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
+    bool creatureCastersOnly)
+{
+    if (creatureCastersOnly && ai && bot && TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
+        TortoiseBots::aoe::KeepLandingOn(bot))
+        out = CreatureGroundCloudsThisTurn(ai, bot);
+    else
+        ReadDamagingDynObjHazards(ai, bot, out, creatureCastersOnly);
 }
 
 void PlayerbotAI::NoteReactionHazardOrder()

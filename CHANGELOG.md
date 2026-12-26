@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- With firm hazard avoidance active, bots stay out of hostile ground clouds when following, looting, or moving into range, and melee bots look for a clear spot within reach.
 - Threat wipe hold checks for an active hold on the target before checking whether the target is a boss.
 - With `AiPlayerbot.DungeonRunLooseTrash = 1`, damage dealers in bot-only dungeon runs can attack loose normal enemies without the usual threat limit. A hurt caster still holds back area spells if a loose enemy is attacking them. The setting defaults to off and changes apply on `.reload config`.
 - Hires with an empty ranged slot use the first thrown weapon they can equip from their bags, or try a starter weapon.

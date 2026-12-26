@@ -62,6 +62,51 @@ using ai::TankDragFitsCap;
 using ai::TankDragStep;
 using ai::TankLandingDragsTargetOut;
 
+static void TestCloudWalk()
+{
+    std::vector<AoeHazardCircle> const clouds{{0, 0, 0, 8}};
+    using Walk = ai::CloudWalk;
+    AoePoint const outside{10, 0, 0}, inside{6, 0, 0};
+    auto const walk = [&](bool rule, AoePoint from, AoePoint to, bool tank = false, float health = 100.0f,
+                          AoePoint target = {}, float reach = 0.0f)
+    {
+        return ai::CloudWalkFor(ai::CloudWalkEnters(rule, clouds, from, to), tank, health, clouds, target, reach);
+    };
+    CHECK(walk(true, outside, inside) == Walk::Refuse);
+    CHECK(walk(true, outside, outside) == Walk::Allow);
+    CHECK(walk(true, inside, {0, 0, 0}) == Walk::Allow);
+    CHECK(walk(true, outside, inside, true) == Walk::Allow);
+    CHECK(walk(true, outside, inside, false, 100, {0, 0, 0}, 5) == Walk::Allow);
+    CHECK(walk(true, outside, inside, false, 100, inside, 5) == Walk::FindMeleePoint);
+    CHECK(walk(true, outside, inside, false, 34) == Walk::Allow);
+    CHECK(walk(true, outside, inside, false, 35) == Walk::Refuse);
+    CHECK(walk(false, outside, inside) == Walk::Allow);
+
+    auto friendly = clouds;
+    friendly.front().friendlyCaster = true;
+    CHECK(!ai::CloudWalkEnters(true, friendly, outside, inside));
+    auto padded = clouds;
+    padded.front().landOutYd = 1.5f;
+    CHECK(ai::CloudWalkEnters(true, padded, {8.5f, 0, 0}, inside));
+    ai::AoeAuraClock clock;
+    ai::AoeFloorCircle(padded.front(), clock, true, 8.5f, 0.0f, 1000);
+    CHECK(ai::CloudWalkEnters(true, padded, {8.5f, 0, 0}, inside));
+
+    int reads = 0;
+    AoePoint landing;
+    CHECK(ai::FindCloudMeleePoint(clouds, inside, inside, 5, [&](AoePoint const& point)
+    {
+        ++reads;
+        landing = point;
+        return true;
+    }));
+    CHECK(reads == 1 && !LandingInsideHazard(clouds, landing.x, landing.y, landing.z));
+    CHECK(std::hypot(landing.x - inside.x, landing.y - inside.y) < 5.0f);
+    reads = 0;
+    CHECK(!ai::FindCloudMeleePoint(clouds, {15, 0, 0}, inside, 5, [&](AoePoint const&) { ++reads; return false; }));
+    CHECK(reads == 4);
+}
+
 // #1265: the ledge hold over the step out of a ground effect or a mine. The line runs along y = 115, the near side is north of it.
 static ai::LedgeHold LedgeLine()
 {
@@ -1506,6 +1551,7 @@ int main()
     TestBodyReach();
     TestPackLaunch();
     TestPackLastResort();
+    TestCloudWalk();
 
     std::cout << "All avoid-aoe policy tests passed.\n";
     // #1265 the way the bot came: a 5 yd cloud at 0 0, bot in its middle.

@@ -10,6 +10,7 @@
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
+#include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
@@ -57,6 +58,7 @@ namespace ai
         MOVE_FAIL_HELD_CLEAR_IDLE = 24, // ReachTargetAction: a chase held clear of an idle pack
         MOVE_FAIL_HELD_BOSS_OWNER = 25, // ReachMelee/ReachSpell: a reach held by the boss movement owner
         MOVE_FAIL_HELD_SHUT_DOOR = 26,
+        MOVE_FAIL_GROUND_CLOUD = 27,
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -89,6 +91,7 @@ namespace ai
             case MOVE_FAIL_HELD_CLEAR_IDLE: return "held-clear-idle";
             case MOVE_FAIL_HELD_BOSS_OWNER: return "held-boss-owner";
             case MOVE_FAIL_HELD_SHUT_DOOR: return "held-shut-door";
+            case MOVE_FAIL_GROUND_CLOUD: return "ground-cloud";
             default: return "none";
         }
     }
@@ -113,6 +116,10 @@ namespace ai
     class LastMovement
     {
     public:
+        std::vector<AoeHazardCircle> walkClouds;
+        Map const* walkCloudMap = nullptr;
+        uint32 walkCloudTick = 0;
+
         LastMovement()
         {
             clear();
