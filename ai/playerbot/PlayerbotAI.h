@@ -1755,11 +1755,7 @@ public:
     void ClearIdlePetHold(bool restore);
     bool IsIdlePetHoldParked() const { return idlePetHold_.held; }
     bool IsStandLeashPetParkedByLeash() const { return standLeashPetStance_ != kNoSavedStance; }
-    bool CanDirectHeldGuardPet(ObjectGuid const& pet) const
-    {
-        return heldBystanderPetGuard_ && charmHoldPetGuid_ == pet && charmHoldPetStance_ != kNoSavedStance &&
-            pullHoldPetStance_ == kNoSavedStance && !IsStandLeashPetParked();
-    }
+    bool CanDirectHeldGuardPet(ObjectGuid const& pet) const;
     ai::PetIdleHoldState& IdlePetHold() { return idlePetHold_; }
     ai::PetIdleHoldState const& IdlePetHold() const { return idlePetHold_; }
     ObjectGuid const& IdlePetHoldTarget() const { return idlePetHoldTarget_; }

@@ -34,6 +34,14 @@ inline bool PullHoldOwnsPet(bool hasSavedStance, std::uint32_t heldPet, std::uin
     return hasSavedStance && heldPet == currentPet;
 }
 
+// Whether the owner may order the pet that the guard of a unit that cannot die parked: only a hold that owns this pet stops it.
+// guardSavedStance is false for a saved passive stance too, so a pet its owner keeps passive on purpose gets no order.
+inline bool HeldGuardPetTakesOrder(bool guardOn, bool samePet, bool guardSavedStance, bool pullHoldOwns,
+    bool leashOwns, bool idleHoldOwns)
+{
+    return guardOn && samePet && guardSavedStance && !pullHoldOwns && !leashOwns && !idleHoldOwns;
+}
+
 class PetStanceOrders
 {
 public:
