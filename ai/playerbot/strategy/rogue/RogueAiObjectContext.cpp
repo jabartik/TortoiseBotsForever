@@ -195,6 +195,8 @@ namespace ai
                 creators["kick"] = [](PlayerbotAI* ai) { return new KickInterruptSpellTrigger(ai); };
                 creators["rupture"] = [](PlayerbotAI* ai) { return new RuptureTrigger(ai); };
                 creators["slice and dice"] = [](PlayerbotAI* ai) { return new SliceAndDiceTrigger(ai); };
+                creators["subtlety rupture"] = [](PlayerbotAI* ai) { return new SubtletyRuptureTrigger(ai); };
+                creators["subtlety slice and dice"] = [](PlayerbotAI* ai) { return new SubtletySliceAndDiceTrigger(ai); };
                 creators["expose armor"] = [](PlayerbotAI* ai) { return new ExposeArmorTrigger(ai); };
                 creators["kick on enemy healer"] = [](PlayerbotAI* ai) { return new KickInterruptEnemyHealerSpellTrigger(ai); };
                 creators["adrenaline rush"] = [](PlayerbotAI* ai) { return new RogueBoostBuffTrigger(ai, "adrenaline rush"); };
@@ -215,15 +217,21 @@ namespace ai
                 creators["4 combo"] = [](PlayerbotAI* ai) { return new ComboPointsAvailableTrigger(ai, 4); };
                 creators["sinister strike"] = [](PlayerbotAI* ai) { return new SpellCanBeCastedTrigger(ai, "sinister strike"); };
                 creators["hemorrhage"] = [](PlayerbotAI* ai) { return new SpellCanBeCastedTrigger(ai, "hemorrhage"); };
+                creators["ghostly strike"] = [](PlayerbotAI* ai)
+                {
+                    return new SpellCanBeCastedTrigger(ai, "ghostly strike");
+                };
                 creators["mutilate"] = [](PlayerbotAI* ai) { return new MutilateTrigger(ai); };
                 creators["death mark"] = [](PlayerbotAI* ai) { return new DeathMarkTrigger(ai); };
                 creators["shank"] = [](PlayerbotAI* ai) { return new RogueShankTrigger(ai); };
                 creators["backstab"] = [](PlayerbotAI* ai) { return new BackstabTrigger(ai); };
+                creators["subtlety backstab"] = [](PlayerbotAI* ai) { return new SubtletyBackstabTrigger(ai); };
                 creators["no dagger in main hand"] = [](PlayerbotAI* ai) { return new NoDaggerMainHandTrigger(ai); };
                 creators["envenom"] = [](PlayerbotAI* ai) { return new EnvenomTrigger(ai); };
                 creators["shadow of death"] = [](PlayerbotAI* ai) { return new ShadowOfDeathTrigger(ai); };
                 creators["mark for death"] = [](PlayerbotAI* ai) { return new MarkForDeathTrigger(ai); };
                 creators["eviscerate"] = [](PlayerbotAI* ai) { return new EviscerateTrigger(ai); };
+                creators["subtlety eviscerate"] = [](PlayerbotAI* ai) { return new SubtletyEviscerateTrigger(ai); };
                 creators["target with combo points almost dead"] = [](PlayerbotAI* ai) { return new AlmostDeadFinisherTrigger(ai); };
                 creators["blade flurry"] = [](PlayerbotAI* ai) { return new RogueBoostBuffTrigger(ai, "blade flurry"); };
                 creators["riposte"] = [](PlayerbotAI* ai) { return new RiposteCastTrigger(ai); };

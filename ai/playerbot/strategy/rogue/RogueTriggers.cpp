@@ -62,6 +62,29 @@ bool DeathMarkTrigger::IsActive()
 	return AI_VALUE2(uint8, "health", "current target") > 30;
 }
 
+bool SubtletySliceAndDiceTrigger::IsActive()
+{
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return target && target->IsAlive() && target->GetHealthPct() > 40.0f &&
+        AI_VALUE2(uint8, "combo", "current target") <= 3 && SliceAndDiceTrigger::IsActive() &&
+        ai->CanCastSpell("slice and dice", target, true, nullptr, true);
+}
+
+bool SubtletyRuptureTrigger::IsActive()
+{
+    return RuptureTrigger::IsActive() && AI_VALUE2(float, "estimated lifetime", "current target") >= 8.0f;
+}
+
+bool SubtletyEviscerateTrigger::IsActive()
+{
+    return AI_VALUE2(uint8, "combo", "current target") >= 5 && SpellCanBeCastedTrigger::IsActive();
+}
+
+bool SubtletyBackstabTrigger::IsActive()
+{
+    return !ai->HasSpell("hemorrhage") && BackstabTrigger::IsActive();
+}
+
 bool RogueShankTrigger::IsActive()
 {
     // On by default; refreshed on `.reload config` through TbLiveKeys.

@@ -42,22 +42,24 @@ combat	spell	sprint	yes	trainer level 10	ai/playerbot/strategy/rogue/RogueStrate
 combat	spell	stealth	yes	trainer level 1	ai/playerbot/strategy/rogue/RogueStrategy.cpp:155
 combat	spell	vanish	yes	trainer level 22	ai/playerbot/strategy/rogue/RogueStrategy.cpp:97
 subtlety	spell	ambush	yes	trainer level 18	ai/playerbot/strategy/rogue/RogueStrategy.cpp:679
+subtlety	spell	backstab	yes	trainer level 4	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:62
 subtlety	spell	blind	yes	trainer level 34	ai/playerbot/strategy/rogue/RogueStrategy.cpp:96
 subtlety	spell	cheap shot	yes	trainer level 26	ai/playerbot/strategy/rogue/RogueStrategy.cpp:683
-subtlety	spell	death mark	no-talent	talent node the build does not take	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:53
+subtlety	spell	death mark	no-talent	talent node the build does not take	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:38
 subtlety	spell	evasion	yes	trainer level 8	ai/playerbot/strategy/rogue/RogueStrategy.cpp:110
-subtlety	spell	eviscerate	yes	trainer level 8	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:47
+subtlety	spell	eviscerate	yes	trainer level 8	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:42
 subtlety	spell	feint	yes	trainer level 16	ai/playerbot/strategy/rogue/RogueStrategy.cpp:112
-subtlety	spell	ghostly strike	yes-talent	talent node is in the build	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:77
+subtlety	spell	ghostly strike	yes-talent	talent node is in the build	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:54
 subtlety	spell	gouge	yes	trainer level 6	ai/playerbot/strategy/rogue/RogueStrategy.cpp:407
+subtlety	spell	hemorrhage	yes-talent	talent node is in the build	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:58
 subtlety	spell	kick	yes	trainer level 12	ai/playerbot/strategy/rogue/RogueStrategy.cpp:395
-subtlety	spell	premeditation	yes-talent	talent node is in the build	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:374
-subtlety	spell	preparation	yes-talent	talent node is in the build	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:278
-subtlety	spell	rupture	yes	trainer level 20	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:71
+subtlety	spell	premeditation	yes-talent	talent node is in the build	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:351
+subtlety	spell	preparation	yes-talent	talent node is in the build	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:255
+subtlety	spell	rupture	yes	trainer level 20	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:46
 subtlety	spell	sap	yes	trainer level 10	ai/playerbot/strategy/rogue/RogueStrategy.cpp:156
-subtlety	spell	shank	yes	trainer level 24	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:43
-subtlety	spell	sinister strike	yes	trainer level 6	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:90
-subtlety	spell	slice and dice	yes	trainer level 10	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:63
+subtlety	spell	shank	yes	trainer level 24	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:30
+subtlety	spell	sinister strike	yes	trainer level 6	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:67
+subtlety	spell	slice and dice	yes	trainer level 10	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:34
 subtlety	spell	sprint	yes	trainer level 10	ai/playerbot/strategy/rogue/RogueStrategy.cpp:116
 subtlety	spell	stealth	yes	trainer level 1	ai/playerbot/strategy/rogue/RogueStrategy.cpp:155
 subtlety	spell	vanish	yes	trainer level 22	ai/playerbot/strategy/rogue/RogueStrategy.cpp:97
@@ -155,18 +157,19 @@ assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbo
 assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:123
 assassination	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:200
 assassination	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:200
-assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.cpp:83
-assassination	condition	HasSpell(1329284)	dead-all	spell id 1329284 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueTriggers.cpp:87
-assassination	condition	HasAura(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/rogue/RogueTriggers.cpp:127
-assassination	condition	HasAura("blade flurry", bot)	dead	talent node the build does not take	ai/playerbot/strategy/rogue/RogueTriggers.cpp:220
-assassination	condition	HasSpell("feint")	live	trainer level 16	ai/playerbot/strategy/rogue/RogueTriggers.cpp:259
-assassination	condition	HasSpell("vanish")	live	trainer level 22	ai/playerbot/strategy/rogue/RogueTriggers.cpp:272
-assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:126
-assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:191
-assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:221
-assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:253
-assassination	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:302
-assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:336
+assassination	condition	HasSpell("hemorrhage")	dead	talent node the build does not take	ai/playerbot/strategy/rogue/RogueTriggers.cpp:85
+assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.cpp:106
+assassination	condition	HasSpell(1329284)	dead-all	spell id 1329284 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueTriggers.cpp:110
+assassination	condition	HasAura(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/rogue/RogueTriggers.cpp:150
+assassination	condition	HasAura("blade flurry", bot)	dead	talent node the build does not take	ai/playerbot/strategy/rogue/RogueTriggers.cpp:243
+assassination	condition	HasSpell("feint")	live	trainer level 16	ai/playerbot/strategy/rogue/RogueTriggers.cpp:282
+assassination	condition	HasSpell("vanish")	live	trainer level 22	ai/playerbot/strategy/rogue/RogueTriggers.cpp:295
+assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:131
+assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:217
+assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:247
+assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:279
+assassination	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:328
+assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:362
 combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:43
 combat	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/rogue/RogueActions.h:51
 combat	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:57
@@ -176,18 +179,19 @@ combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strat
 combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:123
 combat	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:200
 combat	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:200
-combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.cpp:83
-combat	condition	HasSpell(1329284)	dead-all	spell id 1329284 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueTriggers.cpp:87
-combat	condition	HasAura(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/rogue/RogueTriggers.cpp:127
-combat	condition	HasAura("blade flurry", bot)	live	talent node is in the build	ai/playerbot/strategy/rogue/RogueTriggers.cpp:220
-combat	condition	HasSpell("feint")	live	trainer level 16	ai/playerbot/strategy/rogue/RogueTriggers.cpp:259
-combat	condition	HasSpell("vanish")	live	trainer level 22	ai/playerbot/strategy/rogue/RogueTriggers.cpp:272
-combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:126
-combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:191
-combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:221
-combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:253
-combat	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:302
-combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:336
+combat	condition	HasSpell("hemorrhage")	dead	talent node the build does not take	ai/playerbot/strategy/rogue/RogueTriggers.cpp:85
+combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.cpp:106
+combat	condition	HasSpell(1329284)	dead-all	spell id 1329284 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueTriggers.cpp:110
+combat	condition	HasAura(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/rogue/RogueTriggers.cpp:150
+combat	condition	HasAura("blade flurry", bot)	live	talent node is in the build	ai/playerbot/strategy/rogue/RogueTriggers.cpp:243
+combat	condition	HasSpell("feint")	live	trainer level 16	ai/playerbot/strategy/rogue/RogueTriggers.cpp:282
+combat	condition	HasSpell("vanish")	live	trainer level 22	ai/playerbot/strategy/rogue/RogueTriggers.cpp:295
+combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:131
+combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:217
+combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:247
+combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:279
+combat	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:328
+combat	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:362
 subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:43
 subtlety	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/rogue/RogueActions.h:51
 subtlety	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:57
@@ -197,18 +201,19 @@ subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/str
 subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:123
 subtlety	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:200
 subtlety	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:200
-subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.cpp:83
-subtlety	condition	HasSpell(1329284)	dead-all	spell id 1329284 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueTriggers.cpp:87
-subtlety	condition	HasAura(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/rogue/RogueTriggers.cpp:127
-subtlety	condition	HasAura("blade flurry", bot)	dead	talent node the build does not take	ai/playerbot/strategy/rogue/RogueTriggers.cpp:220
-subtlety	condition	HasSpell("feint")	live	trainer level 16	ai/playerbot/strategy/rogue/RogueTriggers.cpp:259
-subtlety	condition	HasSpell("vanish")	live	trainer level 22	ai/playerbot/strategy/rogue/RogueTriggers.cpp:272
-subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:126
-subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:191
-subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:221
-subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:253
-subtlety	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:302
-subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:336
+subtlety	condition	HasSpell("hemorrhage")	live	talent node is in the build	ai/playerbot/strategy/rogue/RogueTriggers.cpp:85
+subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.cpp:106
+subtlety	condition	HasSpell(1329284)	dead-all	spell id 1329284 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueTriggers.cpp:110
+subtlety	condition	HasAura(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/rogue/RogueTriggers.cpp:150
+subtlety	condition	HasAura("blade flurry", bot)	dead	talent node the build does not take	ai/playerbot/strategy/rogue/RogueTriggers.cpp:243
+subtlety	condition	HasSpell("feint")	live	trainer level 16	ai/playerbot/strategy/rogue/RogueTriggers.cpp:282
+subtlety	condition	HasSpell("vanish")	live	trainer level 22	ai/playerbot/strategy/rogue/RogueTriggers.cpp:295
+subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:131
+subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:217
+subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:247
+subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:279
+subtlety	condition	HasSpell(6770)	live	spell id 6770 is in a known row	ai/playerbot/strategy/rogue/RogueTriggers.h:328
+subtlety	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueTriggers.h:362
 -	forever-only	aggression	not-cast	sources line,talent; ids 18427;18428;18429	forever/data/spell-audit/class-spells.csv:838
 -	forever-only	atrophic poison	not-cast	sources line; ids 439503	forever/data/spell-audit/class-spells.csv:840
 -	forever-only	between the eyes	not-cast	sources line; ids 400009	forever/data/spell-audit/class-spells.csv:842
