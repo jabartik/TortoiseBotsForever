@@ -30,6 +30,7 @@ Raid routes remain experimental and are off by default.
   boat and zeppelin links at startup. If the refresh fails, the server keeps the old links. [A travel map rebuild can take
   longer](install.md#first-start-after-an-update).
 - Without the updater, [apply the new SQL by hand](install.md#applying-a-file-by-hand) in file-name order before starting the server.
+- All three databases get updates: world, characters and hotfixes.
 - Your configuration files keep their values. Missing settings use built-in defaults. See [Defaults that changed since the last release](install.md#defaults-that-changed-since-the-last-release) for the template comparison.
 - Remove an old `AiPlayerbot.AvoidAoeKeepLanding = 0` line to let bots finish a selected escape move in five-man dungeon runs.
 - If you use the offline auction buyer, set `CharacterDatabase.WorkerThreads = 1` in `worldserver.conf`. If the old buyer table exists and the archive name is free, the migration renames it to `tortoise_bots_ahbot_buyout_old`. Review any archived purchases marked `tb_settled = 3`.
@@ -84,15 +85,25 @@ Raid routes remain experimental and are off by default.
   finds another torch, and they skip a finished boss step after a wipe.
 - Dungeon enemies, bosses and spells use the updated core's damage values. Some boss targets and saved tactics
   are updated for the new game data.
+- In bot-led runs, a gate that shuts a follower off can be opened again once its door wait has ended.
+- In bot-led runs the party gathers inside a marked boss door before the pull. A follower that stands too far off gets its
+  own walk order.
 
 ### Dungeons with your own party
 
 - When you stop, bots pick places near you that keep clear of packs you have yet to pull. They stay inside when you stand near the exit.
 - Bots waiting at an entrance can follow you inside, even if you formed the party in the dungeon. Lost companions get a clearer summon report.
 - Your tank reacts when an enemy attacks you, and melee bots can attack as soon as they reach their target.
+- In a dungeon you lead, a bot tank turns to the enemy you open on and swings as soon as it is in reach. It can still
+  save a healer or player and stop a cast during that opening.
+- A hunter that stands up from Feign Death no longer runs to you when it can already shoot from where it stands.
 - In a dungeon you lead, ranged bots and healers avoid walks that would draw in another pack.
 - A low-mana healer can finish drinking while you stay nearby. An order to follow, attack or summon gets the healer moving again.
 - Healers can walk to raise fallen party members when the path is clear and explain when they cannot reach a body.
+- After a wipe in a dungeon you lead, a healer can walk part of a long way to a dead player and check again from there.
+  She says once that she is still looking if the search takes long, and tells you when she cannot get there.
+- In five-player dungeons with you, outside bot-led runs, bots do not hurt a group member that an enemy has mind-controlled.
+  A mind control that damage is meant to break is the exception.
 - Bots that release in a dungeon with several entrances return to their own wing and tell you if enemies block the way back.
 - If return after disconnect is enabled, your own alts that were in your party can rejoin when you log back in on the same character within the configured time.
 - When a run waits for you or your healer, it says who or what is holding it up. A pause for your absence ends when you return.
@@ -101,11 +112,16 @@ Raid routes remain experimental and are off by default.
 - A bot that releases outside can return to the dungeon entrance and revive inside. Outdoors, bots look for a safe spot
   to revive and can wait there while you are dead.
 - Use `.bot uninvite <bot>` or **Kick from group** to remove a bot you control from your party and keep it online.
+  Your own character that you added as a bot still leaves the world when you log out, unless another player has taken it
+  into their party.
 - `.bot summon` without a name lists up to eight of your online alts or hires that are away. A named summon works under
   low ceilings and can bring a bot stuck fighting alone on a retry after one minute, subject to combat rules.
 - Use `.bot dungeon <dungeon>` to bring an eligible party to the entrance. It uses your talents if you have no role set
   and reports who could not come.
 - Use `.bot tactics` or the addon to set your party's boss tactics, including kill order and tank positions.
+- If the game addon loses its message channel, it can ask for your roster, bags, items, professions, loot history, boss
+  plans and guild orders over chat.
+- Most dungeon guides now tell you how to lead the four bots yourself, with boss order, doors and places to stop for mana.
 - The addon refreshes free bag slots, keeps roster details and behaviour settings, lists crafting spells, and reports
   the result of mailing from a bot's bag.
 - Bots that refuse an equipment swap during combat now say “I can't do that in combat”.
@@ -168,6 +184,10 @@ Raid routes remain experimental and are off by default.
 - Player-ordered area channels have time to start hitting before bots cancel them for low target counts. Frost Trap,
   Magma Totem and Fire Nova respect nearby crowd control.
 - Enhancement shamans can use Rage of the Farseer in hard fights. You get the reason when a totem order fails.
+- Mage, hunter and warlock bots use area spells once the tank holds three enemies in the blast and they can afford them.
+- Melee bots spread out behind the enemy instead of crowding one spot.
+- Subtlety rogues refresh Slice and Dice with few combo points and use Ghostly Strike and Hemorrhage. They save Rupture
+  for enemies that will live a while, and Eviscerate for five combo points or a nearly dead enemy.
 - Bots restore a pet's earlier stance after holding it back, including after the pet is dismissed and brought back.
 
 ### The world and economy
@@ -188,6 +208,9 @@ Raid routes remain experimental and are off by default.
   missing.
 - Without a travel link, bots refuse long walks. Saved travel maps drop unusable walk links and write changed points and
   flight costs.
+- Boats and zeppelins on older saved travel maps now let bots off at the right stop.
+- New travel maps try to join separate outdoor areas by walking, such as the orc and troll start area. A saved map gets
+  these links if you switch on `AiPlayerbot.UpgradeStoredShipRoutes`.
 - Hired rogues and warriors can fill an empty ranged slot from their bags or a starter thrown weapon. Bots avoid
   swapping to a bow or gun without matching ammunition.
 - Group Finder can release a bot above the dungeon's experience cap once it is safe, even after earlier runs end.
@@ -220,6 +243,7 @@ Raid routes remain experimental and are off by default.
   marked fights and discard unmarked small fights first.
 - If you use a Lua hook on a route, the run pauses or skips that step according to the plan when the hook is
   unavailable.
+- The startup log shows the module's version and build and says whether bots are enabled.
 
 ### Speed
 
@@ -251,6 +275,14 @@ These settings have a value of `0` in the 1.0 templates. See the [switches guide
 - In bot-led five-player runs, keep the tank on the boss marked to die first
   (`TortoiseBots.Run.TankHoldsKillFirstBoss`, off by default). The tank can still pick up an enemy within melee reach
   of the party member it is attacking, or an enemy the plan assigns to the tank.
+- Leave distant fights in bot-led runs to the whole party until an enemy reaches the pull stand: set a distance in yards
+  in `TortoiseBots.Run.StandPullAdoptMaxYd`.
+- In five-player dungeons you lead, give hunter bots that are too close to shoot more ways out, or let them use melee
+  (`TortoiseBots.Player.HunterDeadZone`, a trial).
+- Call only the tank back when a fight takes it too far during a dungeon hold, while the others keep fighting
+  (`TortoiseBots.Run.HoldLeashTankOnly`).
+- Hire a whole raid with a price quote first, progress and a stop, also from the addon's Raid Hire page
+  (`AiPlayerbot.HireAnywhere` and `TortoiseBots.Raid.Enable`).
 - Optional dungeon settings cover extra hunter positions, walking into sight at range, deep-water routes and recovery
   from blocked paths. See the [switches guide](switches.md) and [run leader settings](../play/dungeon-run-leader.md).
 - Optional reaction metrics record interrupt delay and time in hazards. Enemy scan sharing and background travel
