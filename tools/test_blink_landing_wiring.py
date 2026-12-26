@@ -50,7 +50,7 @@ class Glue(unittest.TestCase):
 
     def test_asks_what_walks_are_refused_for(self):
         for needle in ("ai::CollisionIdlePacksRead(ai, bot, packs);", "TortoiseBots::run::LedgeHoldRowOfMember(bot, ledge)",
-                       "ai::LedgeHoldBeyond(ledge, x, y)", "ai::OwnStepShutDoorVetoed(ai, bot, way, action)",
+                       "ai::LedgeHoldBeyond(ledge, x, y)", "ai::OwnStepShutDoorVetoed(ai, bot, way, action, false)",
                        "ai::SideRoomRouteRefused(ai, bot,", "StandLeashBlinkHeld(ai, bot, candidate, radius)",
                        "GetHeightCompat(bot->GetMap(), x, y, z)", "ai::BlinkLandingAllowed(facts, desperate)"):
             self.assertIn(needle, self.pick)

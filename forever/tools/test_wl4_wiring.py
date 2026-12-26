@@ -214,7 +214,10 @@ class NodeStore(unittest.TestCase):
         body = func(TRAVEL, "void TravelNodeMap::loadNodeStore()")
         for table in ("ai_playerbot_travelnode`", "ai_playerbot_travelnode_link`", "ai_playerbot_travelnode_path`"):
             self.assertIn("FROM `" + table, body)
-        self.assertEqual(body.count("tbhost::travel::NodeQuery("), 3)
+        # The fourth read is the count that confirms an empty table; it goes through the guard too.
+        self.assertEqual(body.count("tbhost::travel::NodeQuery("), 4)
+        self.assertEqual(body.count("tbhost::travel::NodeQuery(query.c_str(), &missing)"), 3)
+        self.assertEqual(body.count("tbhost::travel::NodeQuery(sql)"), 1)
         self.assertNotIn("WorldDatabase", body)
         self.assertNotIn("CharacterDatabase", body)
         self.assertNotIn("LoginDatabase", TRAVEL)

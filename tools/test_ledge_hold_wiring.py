@@ -32,6 +32,14 @@ def body(src, pat):
     raise AssertionError(f"unbalanced braces: {pat}")
 
 
+def case_table(tests):
+    """The rows of kCases, which main() walks and runs."""
+    main = tests[tests.index("int main("):]
+    assert "for (auto const& test : kCases)" in main and "test.run();" in main, "main does not run kCases"
+    start = tests.index("static constexpr TestCase kCases[] =\n{")
+    return tests[start:tests.index("\n};", start)] + "\n"
+
+
 class KeyAndConf(unittest.TestCase):
     def test_key_read_only_at_load_default_true(self):
         tuning = text("forever/src/host/run/TbRunTuning.cpp")
@@ -259,7 +267,7 @@ class ChaseOnlyWiring(unittest.TestCase):
         for name in ("TestLedgeHoldBeyondFarSide", "TestLedgeHoldOffWithoutLine", "TestLedgeHoldArmedRules",
                      "TestParsePlanLedgeCommaAndSpace", "TestLedgeHoldChaseBlockedByLiquidEscape"):
             self.assertIn(f"static void {name}()", tests)
-            self.assertIn(f"{name}();", tests)
+            self.assertIn(f"\n    RUN_CASE({name})\n", case_table(tests), f"{name} is not run by main")
         reload_tests = text("tools/test_dungeon_plan_reload_policy.cpp")
         self.assertIn("static void TestReloadSeesLedge()", reload_tests)
         self.assertIn("TestReloadSeesLedge();", reload_tests)
