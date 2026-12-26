@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/ChatLinkScan.h"
 #include "SetValueAction.h"
 
 using namespace ai;
@@ -17,13 +18,14 @@ bool SetValueAction::Execute(Event& event)
     {
         value = param.substr(std::string("group size ").size());
 
-        if (!Qualified::isValidNumberString(value))
+        int32 parsed = 0;
+        if (!Qualified::isValidNumberString(value) || !ai::chatlink::ParseSigned(value, parsed))
         {
             ai->TellPlayer(requester, "Incorrect value " + value + " allowed values: -1,0,1,2,3,4,5,20,40", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             return false;
         }
 
-        int8 type = stoi(value);
+        int8 type = static_cast<int8>(parsed);
 
         switch (type)
         {
@@ -62,7 +64,8 @@ bool SetValueAction::Execute(Event& event)
     {
         value = param.substr(std::string("guild size ").size());
 
-        if (!Qualified::isValidNumberString(value))
+        int32 parsed = 0;
+        if (!Qualified::isValidNumberString(value) || !ai::chatlink::ParseSigned(value, parsed))
         {
             ai->TellPlayer(requester, "Incorrect value " + value + " needs to be a number.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             return false;
@@ -70,7 +73,7 @@ bool SetValueAction::Execute(Event& event)
 
         std::vector<int32> ranges = { 0,30,50,70,120,250 };
 
-        uint8 type = stoi(value);
+        uint8 type = static_cast<uint8>(parsed);
 
         if (type < -1)
             type = -1;
@@ -100,7 +103,8 @@ bool SetValueAction::Execute(Event& event)
     {
         value = param.substr(std::string("rpg style ").size());
 
-        if (!Qualified::isValidNumberString(value))
+        int32 parsed = 0;
+        if (!Qualified::isValidNumberString(value) || !ai::chatlink::ParseSigned(value, parsed))
         {
             ai->TellPlayer(requester, "Incorrect value " + value + " needs to be a number.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             return false;
@@ -108,7 +112,7 @@ bool SetValueAction::Execute(Event& event)
 
         std::vector<int32> ranges = { 0,30,50,70,120,250 };
 
-        uint8 style = stoi(value);
+        uint8 style = static_cast<uint8>(parsed);
 
         if (style < -1)
             style = -1;
