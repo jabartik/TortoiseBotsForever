@@ -29,7 +29,7 @@ class TravelPathLimitTest(unittest.TestCase):
         self.assert_before(route, "GetRoute(startPos, endPos", "route.buildPath(beginPath, endPath)")
         self.assertIn("LastRouteFail() = ai::kTravelTooFarWithoutLink", route)
         links = between("ai/playerbot/TravelNode.cpp", "TravelNodeRoute::buildPath(", "TravelNodeRoute::print(")
-        self.assertIn("for (auto& node : nodes)", links)
+        self.assertIn("for (std::size_t index = 0; index < nodes.size(); ++index)", links)
         self.assertIn("travelPath.addPath(path, PathNodeType::NODE_PATH);", links)
 
     def test_destination_picker_refuses_a_long_trip_without_links(self):
