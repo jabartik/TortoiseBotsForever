@@ -25,6 +25,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Added an evening check for spell damage, hunter traps, combat reaction times and scenario results.
 
 - Added a Scholomance trial that asks for full mana before the West B pull.
+- Dungeon live checks for patrols, doors, rest walks, Stratholme and player tanks require complete, matching recordings from separate tries and proof of each test setting.
+
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - Config comparisons hide private values and show the last line number for repeated settings.
 - Config comparisons show short whole numbers for hiring security and login limits when both values qualify.

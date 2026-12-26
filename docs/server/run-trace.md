@@ -119,6 +119,22 @@ The server also writes the fields the Dungeon runs tab reads. They come from eve
 
 A boss counts as killed when a unit the bots saw alive is found dead. A boss killed before the trace started cannot be counted, so start the trace before the first pull.
 
+## Dungeon live checks
+
+The offline judges in `tools/live-checks/` need complete party traces and matching event transcripts. Give each try a fresh
+trace ID. If the event transcript has no matching ID, start its batch with `capture run=TRACE_ID map=MAP_ID plan=PLAN`.
+Keep each event through the final run event, and keep the trace recording until then. Stockade entrance observations use map
+34 and plan `stormwind_stockade` and end with a recorded `done` observation.
+
+If a shared ID is unavailable, use `capture map=MAP_ID plan=PLAN instance=INSTANCE start_unix=SECONDS party=GUID1,GUID2`.
+The instance, trace start time and full bot roster must match the trace. For a trace without a run ID, its note uses
+`INSTANCE:SECONDS:GUID1,GUID2` with the GUIDs sorted.
+
+For Cathedral key and rest walk trials, put a note named `TRACE_STEM.arm.json` beside `TRACE_STEM.jsonl` when the header
+does not carry the proof. Write `run`, `arm`, and `conf` in the note. Cathedral uses `key-yes` or `key-no` and the
+observed `item 7146 count = N`. Rest walks use `off` or `on` and the readback of `TortoiseBots.Run.RestWalksToPoint`.
+Patrol setup must leave the tested patrols alive through setup.
+
 ## Scoring
 
 ```bash
