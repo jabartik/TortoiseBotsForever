@@ -17,6 +17,7 @@ relates_to:
 These tables cover a selection of behaviour switches for the upcoming 1.0 release.
 They show the shipped values, with nonzero limits under On. The Off tables describe
 what enabling each switch would do.
+An open question marks a new player switch whose shipped value is still under review.
 
 Edit `TortoiseBots.*` keys in `worldserver.conf.d/tortoisebots.conf` and
 `AiPlayerbot.*` keys in `aiplayerbot.conf` beside `worldserver.conf`.
@@ -61,6 +62,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
+| `TortoiseBots.Run.AmmoFreeSlotReserve` | `0` | Refills can leave space for loot in ordinary bags. | Zero reserves no slots. | Set `1`. |
 | `TortoiseBots.Run.PatrollerShotGate` | `0` | The tank can wait for a patrol to enter the planned pull area before shooting at it. | The tests behind these defaults ran without the extra wait. | Set `1`. |
 | `TortoiseBots.Run.PullShotStop` | `0` | A bot can stop moving to fire a weapon shot when it starts a pull on its own. | Dungeon plans can already ask the bot to stop for specific pulls. | Set `1`. |
 | `TortoiseBots.Run.StandHoldRangedHitKeep` | `0` | The tank can hold its position when an enemy shoots or casts at another party member from beyond the fighting spot. | The tests behind these defaults ran without this extra hold. | Set `1`. |
@@ -72,12 +74,17 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
+| `TortoiseBots.Dashboard.LiveHits` | `1` | The dashboard shows live damage and healing. | Shows recent hits in the fight view. | Set `0`. |
 
 ### Off
 
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
-| `AiPlayerbot.HunterSummonHawk` | `0` | Hunter bots can summon a hawk to help in combat. | A fault in the server core can stop the server. | Leave at `0` until the fix is tested. |
+| `AiPlayerbot.MovementReasonLog` | `0` | The log shows why grouped bots move out of combat. | For diagnosing movement. | Set `1`. |
+| `AiPlayerbot.ReactionMetrics` | `0` | The log records bot reaction times. | For measuring combat responses. | Set `1`. |
+| `AiPlayerbot.SharedEnemyScan` | `0` | Bots can reuse a nearby enemy search. | Performance option. | Set `1`. |
+| `AiPlayerbot.TurnCostLog` | `0` | The log shows how long bot turns take. | For diagnosing slow updates. | Set `1`. |
+| `TortoiseBots.Dashboard.PathCapture` | `0` | The dashboard shows where bots are trying to move. | For diagnosing movement. | Set `1`. |
 
 ## Group
 
@@ -85,11 +92,143 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
+| `AiPlayerbot.DungeonRunAmmoRefill` | `1` | Hired and pool bots in your party get ammo. | approved: open question | Set `0`. |
+| `AiPlayerbot.HealerSightWalk` | `1` | Healers in a run walk into sight of hurt party members. | approved: open question | Set `0`. |
+| `AiPlayerbot.HireBagsByLevel` | `1` | New hires get bags sized for their starting level. | approved: open question | Set `0`. |
+| `AiPlayerbot.PartyHealthstones` | `1` | Warlock bots hand Healthstones to other bots. | approved: open question | Set `0`. |
+| `AiPlayerbot.TankTakesRaidElitesFromPet` | `1` | Tanks pull raid elites off friendly pets. | approved: open question | Set `0`. |
+| `TortoiseBots.Player.BossPlans` | `1` | You can set how your bots fight a boss. | approved: open question | Set `0`. |
+| `TortoiseBots.Player.DungeonTeleport` | `1` | You can take your bots to a dungeon entrance. | approved: open question | Set `0`. |
+| `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | approved: open question | Set `0`. |
+| `TortoiseBots.Player.ReturnBotsMinutes` | `10` | Bots rejoin if you return after a disconnect. | approved: open question | Set `0`. |
+| `TortoiseBots.Run.HazardWalkOutFirm` | `1` | Bots move promptly out of ground hazards. | approved: open question | Set `0`. |
+| `TortoiseBots.Run.MidBindResume` | `1` | A dungeon run can start at the first uncleared step. | approved: open question | Set `0`. |
+| `TortoiseBots.Run.RogueShank` | `1` | Rogues add Shank to their attacks. | approved: open question | Set `0`. |
+| `TortoiseBots.Run.ThrownFloorNet` | `1` | Party bots recover if knocked through a dungeon floor. | approved: open question | Set `0`. |
 
 ### Off
 
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
+| `AiPlayerbot.AirborneWandYieldsToNukes` | `0` | Bots use spells before wands on airborne targets. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AltBots` | `0` | Your alt can play alone after leaving your party. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AltBotsLogoutWithOwner` | `0` | Your alts stop playing when you log out. | They can keep playing by default. | Set `1`. |
+| `AiPlayerbot.AnnounceSunderStacks` | `0` | Warriors call out Sunder Armor stacks in chat. | Keeps chat quiet. | Set `1`. |
+| `AiPlayerbot.AoeIgnoresLooseTrash` | `0` | Loose non-elites need not hold back area spells. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AvoidAoePackGuard` | `0` | Bots avoid waking packs when stepping out of hazards. | Opt-in. | Set `1`. |
+| `AiPlayerbot.BossStandWholeRaid` | `0` | Boss position rules cover both sides of the raid. | Opt-in. | Set `1`. |
+| `AiPlayerbot.CatchUpToOwner` | `0` | Stuck followers teleport to you after 15 seconds. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonFollowHoldBeforePacks` | `0` | Followers stop short of unpulled packs. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunAuraGatedTargets` | `0` | Bots attack some boss targets only with the required aura. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunAvoidCastAll` | `0` | Bots can stop all casts for selected boss spells. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunBossProtectionPotion` | `0` | Bots use matching protection potions before boss damage. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunBossSpread` | `0` | Bots spread for selected boss mechanics. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunBotKeysForPlayers` | `0` | Run bots can open locks for players. | Players bring their own keys. | Set `1`. |
+| `AiPlayerbot.DungeonRunBurnMana` | `0` | Bots can burn mana on selected boss enemies. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunCarrierHold` | `0` | A cursed bot stays on its assigned Shade. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunCarrierStrike` | `0` | Bots attack selected targets while carrying a required aura. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunCharmYield` | `0` | Bots stop attacking allies charmed by enemies. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunCureIgnoresThreat` | `0` | Bots dispel even at high threat. | Keeps threat checks for cures. | Set `1`. |
+| `AiPlayerbot.DungeonRunHealReserve` | `0` | Healers save mana for selected parts of boss fights. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunImmuneBossVictimEscape` | `0` | Bots help party members escape bosses that resist taunt. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunLinkedDeath` | `0` | Bots bring linked boss enemies down together. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunPlaceUnstick` | `0` | Stuck dungeon bots can teleport to their leader. | Bots normally walk back. | Set `1`. |
+| `AiPlayerbot.DungeonRunRaidAuraTactics` | `0` | Bots react to boss auras in raids. | Raid rules need testing. | Set `1`. |
+| `AiPlayerbot.DungeonRunRangedOnly` | `0` | Only ranged bots damage selected boss targets. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunSeekAura` | `0` | Bots move to seek or avoid selected boss auras. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunSeekMeetNoHeal` | `0` | Healers delay healing the bot bringing an enemy. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunSeekWalkoutFaceCast` | `0` | Bots turn to cast while handling a planned aura exit. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunSeekWalkoutFocus` | `0` | The bot focuses on pulling its assigned enemy. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunSeekWalkoutHoldCombat` | `0` | The assigned puller stays in combat during an aura exit. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunSwim` | `0` | Bots can swim routes over deep water. | Some plans already allow it. | Set `1`. |
+| `AiPlayerbot.DungeonRunTankPost` | `0` | Tanks move to assigned positions in selected fights. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunTankPostHealers` | `0` | Healers follow assigned tank positions during boss fights. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunTankPostHoldSpot` | `0` | Tanks hold the spot named by a boss rule. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunTankPostKeepsUnit` | `0` | A tank can keep the enemy assigned to its position. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunTankPostOwnsSubject` | `0` | Tanks leave targets assigned to other tank positions alone. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunTankPostTaunts` | `0` | Tanks can taunt enemies assigned to their positions. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunTankSwap` | `0` | Tanks trade bosses when a fight calls for it. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunTauntGate` | `0` | Tanks skip taunts that require an aura they lack. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunThreatResetWindow` | `0` | Damage bots hold back around planned threat resets. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunThreatSuccessorKeepsAway` | `0` | A tank on its Shade can still count for threat. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunThreatSuccessorNotHolder` | `0` | Damage bots hold threat below the next tank. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunThreatSuccessorStrict` | `0` | Damage bots follow a stricter threat limit. | Opt-in. | Set `1`. |
+| `AiPlayerbot.DungeonRunUseObject` | `0` | Bots use objects called for by boss rules. | Opt-in. | Set `1`. |
+| `AiPlayerbot.FollowOwnerSteps` | `0` | Followers retrace your jumps when they cannot walk to you. | Opt-in. | Set `1`. |
+| `AiPlayerbot.ForceRebuffOnReadyCheck` | `0` | Bots refresh buffs at a ready check. | Opt-in. | Set `1`. |
+| `AiPlayerbot.GearProgressionSystem.Enable` | `0` | Level 60 pool bots can match your gear tier. | Opt-in. | Set `1`. |
+| `AiPlayerbot.HireAllowPvP` | `0` | Hired bots can take part in PvP. | Opt-in. | Set `1`. |
+| `AiPlayerbot.HireAnywhere` | `0` | You can hire a bot away from a recruiter. | Hiring normally needs a recruiter. | Set `1`. |
+| `AiPlayerbot.HireCrossFactionNeutralInns` | `0` | You can hire across factions at neutral inns. | Opt-in. | Set `1`. |
+| `AiPlayerbot.HireGearAllQuestsAvailable` | `0` | All gear-tier contracts are offered. | Tiers unlock in order. | Set `1`. |
+| `AiPlayerbot.HireGearUnlockAccountWide` | `0` | Gear tiers unlock account-wide. | Normally per character. | Set `1`. |
+| `AiPlayerbot.HireLoot` | `0` | Hired bots can roll on group loot. | Leaves loot for players. | Set `1`. |
+| `AiPlayerbot.HunterCarveInReachOnly` | `0` | Hunters use Carve only once in melee range. | Opt-in. | Set `1`. |
+| `AiPlayerbot.HunterSummonHawk` | `0` | Hunter bots can summon a hawk to help in combat. | A core fault can stop the server. | Leave at `0` until the fix is tested. |
+| `AiPlayerbot.InterruptAllowStun` | `0` | Bots can use stuns as interrupts. | Opt-in. | Set `1`. |
+| `AiPlayerbot.InterruptIgnoresThreat` | `0` | Bots interrupt even at high threat. | Keeps threat checks for interrupts. | Set `1`. |
+| `AiPlayerbot.InterruptKeepForListed` | `0` | Bots save interrupts for listed enemy spells. | Opt-in. | Set `1`. |
+| `AiPlayerbot.JumpWithPlayer` | `0` | Bots can jump while following a player. | Opt-in. | Set `1`. |
+| `AiPlayerbot.MagmaChaseRouteGuard` | `0` | Melee bots avoid chasing through magma in instances. | Opt-in. | Set `1`. |
+| `AiPlayerbot.NonGmFreeSummon` | `0` | Players can use instant summons at supported objects. | Opt-in. | Set `1`. |
+| `AiPlayerbot.OwnedBotAutogearEnabled` | `0` | You can dress your own bots with the autogear command. | Opt-in. | Set `1`. |
+| `AiPlayerbot.OwnedBotMaintenanceEnabled` | `0` | You can refill and repair your own bots with a command. | Opt-in. | Set `1`. |
+| `AiPlayerbot.OwnedBotSummonAllowBotDead` | `0` | A dead bot can be summoned to your group. | Opt-in. | Set `1`. |
+| `AiPlayerbot.OwnedBotSummonAllowInCombat` | `0` | A bot can be summoned to your group during a fight. | Opt-in. | Set `1`. |
+| `AiPlayerbot.OwnedBotSummonAllowMasterDead` | `0` | An invite can summon a bot to a dead owner. | Opt-in. | Set `1`. |
+| `AiPlayerbot.OwnedBotSummonRepair` | `0` | A bot repairs when summoned after an invite. | Opt-in. | Set `1`. |
+| `AiPlayerbot.OwnedBotSummonRevive` | `0` | A dead bot revives when summoned after an invite. | Opt-in. | Set `1`. |
+| `AiPlayerbot.OwnedBotSummonWhenGroup` | `0` | A bot teleports to you when it accepts an invite. | Opt-in. | Set `1`. |
+| `AiPlayerbot.PlayerAutogearForAll` | `0` | Players can use autogear on themselves. | Normally reserved for admins. | Set `1`. |
+| `AiPlayerbot.PlayerGotoOwnBot` | `0` | You can teleport to one of your own bots. | Teleporting is opt-in. | Set `1`. |
+| `AiPlayerbot.PlayerGraveyardRevive` | `0` | Stranded party bots can revive at a spirit healer. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RaidFollowWedge` | `0` | Followers spread out behind the leader in instances. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RaidHealerSeatsByClass` | `0` | Raid layout assigns some healing duties by class. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RaidReactions` | `0` | Bots use raid reaction rules for boss mechanics. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RaidTankHealerAssist` | `0` | An extra tank healer can help the raid. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RandomGearAllowPvP` | `0` | Hires can equip PvP rewards on their own. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RandomGearAllowReputation` | `0` | Hires can equip reputation rewards on their own. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RangedChaseOwnSide` | `0` | Ranged bots stay on their side when an enemy turns. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RangedReachHoverTarget` | `0` | Ranged bots can move into range of airborne targets. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RemoteCommander` | `0` | You can command your bots from outside their party. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RollBadItemsWithPlayer` | `0` | Bots may roll need on filler gear. | They normally roll greed. | Set `1`. |
+| `AiPlayerbot.SapApproachAvoidPack` | `0` | Rogues approach Sap targets away from unpulled packs. | Opt-in. | Set `1`. |
+| `AiPlayerbot.ShamanTankEnabled` | `0` | Shaman bots can be assigned to tank. | Forever has no shaman tank spec. | Set `1`. |
+| `AiPlayerbot.SpellFacingPrecheck` | `0` | Bots check their facing before casting. | Opt-in. | Set `1`. |
+| `AiPlayerbot.SyncAltLevelToMaster` | `0` | Your grouped bots gain levels to match yours. | Opt-in. | Set `1`. |
+| `AiPlayerbot.SyncQuestForPlayer` | `0` | You get quest credit when your bot turns it in. | Opt-in. | Set `1`. |
+| `AiPlayerbot.SyncQuestWithPlayer` | `0` | Your bot gets quest credit when you turn it in. | Opt-in. | Set `1`. |
+| `AiPlayerbot.TeleportLandingFall` | `0` | A bot teleported into midair falls to the floor. | Opt-in. | Set `1`. |
+| `AiPlayerbot.ThreatWipeHold` | `0` | Damage bots ease off after a boss wipes tank threat. | Opt-in. | Set `1`. |
+| `AiPlayerbot.VariedCompanionGear` | `0` | Similar companions can get varied gear. | Keeps a preset for each class and spec. | Set `1`. |
+| `AiPlayerbot.WarlockRaidRotation` | `0` | Warlocks use their raid damage rotation. | Opt-in. | Set `1`. |
+| `AiPlayerbot.WarriorGapCloser` | `0` | Warriors swap stances to close gaps in combat. | Opt-in. | Set `1`. |
+| `AiPlayerbot.WarriorTankKeptRage` | `0` | Warrior tanks use talents to judge rage after a stance change. | Opt-in. | Set `1`. |
+| `AiPlayerbot.WorldBuffsKeepInRaids` | `0` | Bots can keep configured world buffs in raids. | Opt-in. | Set `1`. |
+| `TortoiseBots.ClassQuestSpells` | `0` | Bots learn spells awarded by class quests. | Opt-in. | Set `1`. |
+| `TortoiseBots.ObjectUse.Commands` | `0` | You can order object use, ritual summons and Soulstones. | Opt-in. | Set `1`. |
+| `TortoiseBots.PartyChat.Enable` | `0` | Bots report drinks, readiness, deaths and items in party chat. | Keeps chat quiet. | Set `1`. |
+| `TortoiseBots.PartyChat.LeaveQuestItems` | `0` | Bots leave quest items and keys for players. | Bots normally loot at once. | Set `1`. |
+| `TortoiseBots.Player.ReturnThroughPortal` | `0` | Bots follow you through portals from farther away. | Opt-in. | Set `1`. |
+| `TortoiseBots.Player.RunnerGuard` | `0` | Bots hold back when chasing could pull another pack. | Keeps the usual chase rules. | Set `1`. |
+| `TortoiseBots.Raid.Enable` | `0` | You can add bots to a raid. | Opt-in. | Set `1`. |
+| `TortoiseBots.RaidChat.Enable` | `0` | Bots call out raid mechanics in chat. | Keeps chat quiet. | Set `1`. |
+| `TortoiseBots.RaidConsumables` | `0` | Bots use raid food, flasks and weapon buffs. | Opt-in. | Set `1`. |
+| `TortoiseBots.RaidConsumables.Dungeons` | `0` | Bots use raid consumables in five-player dungeons too. | Opt-in. | Set `1`. |
+| `TortoiseBots.RaidConsumables.FreeForOwned` | `0` | Owned bots can get free raid consumable buffs. | Opt-in. | Set `1`. |
+| `TortoiseBots.RaidResistGear.Enable` | `0` | Bots swap to gear that resists a nearby raid boss. | Opt-in. | Set `1`. |
+| `TortoiseBots.RitualFill.Enable` | `0` | Bots click multi-user objects you use. | Opt-in. | Set `1`. |
+| `TortoiseBots.Run.AmmoForeverCrafted` | `0` | Bots can refill with stronger crafted ammo. | Opt-in. | Set `1`. |
+| `TortoiseBots.Run.BlinkIdleGuard` | `0` | Mages in runs avoid Blinking into unpulled packs. | Opt-in. | Set `1`. |
+| `TortoiseBots.Run.CastPushbackBound` | `0` | Bots can cancel casts delayed by repeated hits. | Opt-in. | Set a positive count and number of seconds, separated by a comma. |
+| `TortoiseBots.Run.ChaseSlotFloor` | `0` | Ranged bots in runs avoid chase positions below their targets. | Opt-in. | Set `1`. |
+| `TortoiseBots.Run.HunterLoneWolf` | `0` | Hunters with Lone Wolf keep their pets away. | Hunters normally keep pets. | Set `1`. |
+| `TortoiseBots.Run.LedgeLetGo` | `0` | Bots in runs stop chasing enemies over ledges. | Opt-in. | Set `1`. |
+| `TortoiseBots.Run.PlayerTankGuide` | `0` | A bot guides a dungeon while you tank. | Players lead without a guide by default. | Set `1`. |
+| `TortoiseBots.Run.RunnerGuard` | `0` | Bots in runs avoid chasing runners into other packs. | Opt-in. | Set `1`. |
+| `TortoiseBots.Slice.EngineByDefault` | `0` | Logged-in bots use the full bot engine. | Opt-in. | Set `1`. |
+| `TortoiseBots.SpellSchool.Enable` | `0` | Caster bots switch spell schools against resistant enemies. | Opt-in. | Set `1`. |
+| `TortoiseBots.World.Downtime` | `0` | You can send an alt to train, sell junk and repair. | Opt-in. | Set `1`. |
 
 ## World
 
@@ -97,8 +236,58 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
+| `TortoiseBots.Bg.MakeRoomForPlayers` | `1` | Free bots make room for players in full matches. | approved: open question | Set `0`. |
+| `TortoiseBots.LoginsPerPass` | `1` | At most one bot enters the world per tick. | Spreads out login work. | Set `0`. |
+| `TortoiseBots.Pool.RecoverMissingRegistry` | `1` | The pool can recover its bots if both registry tables are empty. | This avoids creating replacements. | Set `0`. |
 
 ### Off
 
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
+| `AiPlayerbot.AhBot.Buyer.AlwaysBidMaxCalculatedPrice` | `0` | Auction bots bid their full estimated value. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AhBot.Buyer.BidAgainstPlayers` | `0` | The auction buyer can outbid players. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AhBot.Buyer.Enabled` | `0` | The auction buyer can purchase player listings. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AhBot.Buyer.IncludeBotListings` | `0` | Auction bots can bid on bot listings. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AhBot.CompleteItemValueOverride.DoApplyBidVariations` | `0` | Auction bots vary the set bid prices. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AhBot.CompleteItemValueOverride.DoApplyBuyoutVariations` | `0` | Varies fixed buyout prices. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AhBot.CompleteItemValueOverride.Enabled` | `0` | Auction bots use fixed prices for selected items. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AhBot.DisabledRecipeProducedItemFilterEnabled` | `0` | Skips listings made from disabled recipes. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AhBot.ListedItemIDRestrict.Enabled` | `0` | The auction seller can limit which items appear. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AhBot.ListedItemLevelRestrict.Enabled` | `0` | The auction seller can limit listings by item level. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AllowIsolatedCustomStartingZones` | `0` | Pool bots use configured isolated areas. | Opt-in. | Set `1`. |
+| `AiPlayerbot.AllowRepairedTaxiPaths` | `0` | Bots can take taxi routes that need repair. | Requires repaired routes. | Set `1`. |
+| `AiPlayerbot.AutoLearnDroppedSpells` | `0` | Pool bots relearn lost class book spells at login. | Opt-in. | Set `1`. |
+| `AiPlayerbot.BotLfgGroups` | `0` | Bot crews post open roles in Group Finder. | Opt-in. | Set `1`. |
+| `AiPlayerbot.CampRoadsideEnabled` | `0` | Bots can light campfires away from camp spots. | Opt-in. | Set `1`. |
+| `AiPlayerbot.GearScoreCheck` | `0` | Free bots can refuse orders based on your gear score. | Opt-in. | Set `1`. |
+| `AiPlayerbot.GlobalSoundEffects` | `0` | Bot sound effects can be heard in the world. | Keeps the world quieter. | Set `1`. |
+| `AiPlayerbot.GuildOrderPlayerBuy` | `0` | You can ask guild bots to buy items for the bank. | Spends guild gold. | Set `1`. |
+| `AiPlayerbot.JumpInBg` | `0` | Bots can jump in battlegrounds. | Opt-in. | Set `1`. |
+| `AiPlayerbot.PoolBotTradeMode` | `0` | Free bots can accept trade from strangers. | Opt-in. | Set `2` to let strangers give, `3` to let them take, or `4` for both. |
+| `AiPlayerbot.PoolGearTopUpOnLevel` | `0` | Pool bots replace empty or outdated gear when they level. | Opt-in. | Set `1`. |
+| `AiPlayerbot.PoolMeleeHoldGround` | `0` | Free melee bots stay in losing fights. | They normally back away. | Set `1`. |
+| `AiPlayerbot.PoolMoneyTopUp` | `0` | Free bots low on money get a refill at level-up. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RandomBotGreet` | `0` | Free bots greet nearby players. | Keeps chat quiet. | Set `1`. |
+| `AiPlayerbot.RandomBotGroupNearby` | `0` | Free bots stay in nearby bot-led groups. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RandomBotInvitePlayer` | `0` | Free bots can invite nearby players. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RandomBotLftAllowRoleBorrow` | `0` | Dungeon fill can use bots outside their usual roles. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RandomBotLoginWithPlayer` | `0` | The bot pool comes online only while players are online. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RandomBotShopMounts` | `0` | Free bots can buy shop or other-race mounts. | Opt-in. | Set `1`. |
+| `AiPlayerbot.RandombotsWalkingRPG` | `0` | Free bots walk during role-play activities. | Bots keep their usual pace. | Set `1`. |
+| `AiPlayerbot.TurnInRpg` | `0` | Free bots hand in quests during role-play activities. | Opt-in. | Set `1`. |
+| `AiPlayerbot.WorldDayRhythm` | `0` | Free bots change their routines by time of day. | Opt-in. | Set `1`. |
+| `TortoiseBots.Bg.Autonomous` | `0` | Bots can start battlegrounds without players waiting. | Opt-in. | Set `1`. |
+| `TortoiseBots.BotTexts.Enable` | `0` | Bots use the optional reply text for orders and actions. | Opt-in. | Set `1`. |
+| `TortoiseBots.Chat.Rpg` | `0` | Bots say role-play lines near players. | Keeps chat quiet. | Set `1`. |
+| `TortoiseBots.Chat.Say` | `0` | Bots call out danger or low supplies in say chat. | Keeps chat quiet. | Set `1`. |
+| `TortoiseBots.Chat.Suggest` | `0` | Free bots suggest things to do in say chat. | Keeps chat quiet. | Set `1`. |
+| `TortoiseBots.Player.AddonHint` | `0` | Players without the addon get a one-time hint about it. | Opt-in. | Set `1`. |
+| `TortoiseBots.Pool.ClientPairs` | `0` | The pool always uses race and class pairs the client allows. | Kept for compatibility. | Set `1`. |
+| `TortoiseBots.Texts.Localize` | `0` | Bots send their replies in your client's language. | Opt-in. | Set `1`. |
+| `TortoiseBots.World.AltGuildAccept` | `0` | Your alt bots accept guild invites and sign charters. | Opt-in. | Set `1`. |
+| `TortoiseBots.World.BotResurrectionSickness` | `0` | Bots keep spirit healer sickness. | Keeps their stats after revival. | Set `1`. |
+| `TortoiseBots.World.GuildAcceptPlayers` | `0` | You can ask a bot guild for an invite by whisper. | Opt-in. | Set `1`. |
+| `TortoiseBots.World.GuildForming` | `0` | Free bots can start new guilds. | Opt-in. | Set `1`. |
+| `TortoiseBots.World.GuildMail.AllowMixedGuild` | `0` | Bots in mixed guilds can mail supplies to other bots. | Opt-in. | Set `1`. |
+| `TortoiseBots.World.PoolShareMobs` | `0` | Pool bots leave quest mobs and camps to nearby players. | Opt-in. | Set `1`. |
+| `TortoiseBots.World.QuestGroupOffer` | `0` | Free bots invite you to group for a shared quest. | Opt-in. | Set `1`. |

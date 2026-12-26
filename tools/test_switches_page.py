@@ -29,7 +29,8 @@ class SwitchesPageTest(unittest.TestCase):
         (root / "forever/conf/tortoisebots.conf.dist").write_text(
             "TortoiseBots.Run.Zebra = 1\n"
             "TortoiseBots.Run.Yards = 12.50\n"
-            "TortoiseBots.Run.Zero = 0.0\n",
+            "TortoiseBots.Run.Zero = 0.0\n"
+            "TortoiseBots.Party.Chat = 0\n",
             encoding="utf-8",
         )
         (root / "forever/conf/aiplayerbot.conf.dist").write_text(
@@ -45,6 +46,11 @@ class SwitchesPageTest(unittest.TestCase):
             "TortoiseBots.Run.Yards\tdungeon\tBots follow.\tThey stay close.\n"
             "AiPlayerbot.Alpha\tdungeon\tBots stop.\tThey can rest.\n"
             "AiPlayerbot.Beta\tdungeon\tBots run.\tThey stay close.\n",
+            encoding="utf-8",
+        )
+        (root / "forever/data/player-switches.tsv").write_text(
+            "key\tgroup\tsince\tshipped\tnotice\twhy\n"
+            "TortoiseBots.Party.Chat\tgroup\t1.0\t0\tBots talk in party chat.\tPlayers can opt in.\n",
             encoding="utf-8",
         )
         return root
@@ -85,13 +91,25 @@ class SwitchesPageTest(unittest.TestCase):
         result = run_tool(root)
         self.assertEqual(result.returncode, 0, result.stdout)
         page = (root / "docs/server/switches.md").read_text(encoding="utf-8")
-        dungeon = page.split("## Dungeon\n", 1)[1].split("\n## Combat\n", 1)[0]
+        dungeon = page.split("## Dungeon\n", 1)[1].split("\n## ", 1)[0]
         on, off = dungeon.split("\n### Off\n")
         self.assertIn("### On\n", on)
         self.assertEqual(self.keys_in(on), ["AiPlayerbot.Beta", "TortoiseBots.Run.Yards", "TortoiseBots.Run.Zebra"])
         self.assertEqual(self.keys_in(off), ["AiPlayerbot.Alpha", "TortoiseBots.Run.Zero"])
         self.assertIn("| `TortoiseBots.Run.Yards` | `12.50` |", on)
         self.assertIn("| `TortoiseBots.Run.Zero` | `0.0` |", off)
+
+    def test_group_row_renders_without_empty_tables(self):
+        root = self.make_fixture()
+        result = run_tool(root)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        page = (root / "docs/server/switches.md").read_text(encoding="utf-8")
+        self.assertIn("## Group\n\n### Off\n", page)
+        group = page.split("## Group\n", 1)[1]
+        self.assertEqual(self.keys_in(group), ["TortoiseBots.Party.Chat"])
+        self.assertNotIn("### On", group)
+        self.assertNotIn("## Combat", page)
+        self.assertNotIn("## World", page)
 
     def test_missing_reason_is_refused(self):
         root = self.make_fixture()
