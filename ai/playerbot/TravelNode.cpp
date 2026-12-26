@@ -3200,7 +3200,7 @@ void TravelNodeMap::reportShipRoutes() const
     sLog.outString("TortoiseBots: ship routes: " SIZEFMTD " links, " SIZEFMTD " of " SIZEFMTD " docks",
         links, shipRouteDocks->found, shipRouteDocks->possible);
     if (!links && shipRouteDocks->hasPaths)
-        TC_LOG_WARN("server.loading", "TortoiseBots: bots will not use boats in their travel routes. "
+        sLog.outError("TortoiseBots: bots will not use boats in their travel routes. "
             "Check the extracted navigation data (mmaps), then restart with AiPlayerbot.UpgradeStoredShipRoutes = 1.");
 }
 
