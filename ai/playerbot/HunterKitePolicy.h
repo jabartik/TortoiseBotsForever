@@ -1,10 +1,8 @@
 #pragma once
 
-// Pure decision rules for the hunter's answer to mobs on the hunter itself,
-// no core includes: the triggers in strategy/hunter/HunterTriggers.h translate
-// game state into these plain inputs, so the rules stay testable in
-// tools/test_hunter_kite_policy.cpp without the server.
+// Pure rules for hunter triggers and step-out movement, with no core includes.
 #include <cstdint>
+#include <optional>
 
 namespace ai
 {
@@ -24,6 +22,31 @@ namespace ai
     {
         return hasRangedKit && attackerCount >= kHunterKiteMinAttackers &&
             nearestAttackerYd < kHunterKiteEngageYd;
+    }
+
+    struct HunterKitePoint
+    {
+        float x;
+        float y;
+        float z;
+    };
+
+    inline bool HunterKiteLandingAllowed(bool playerLedDungeon, std::optional<HunterKitePoint> const& tank,
+        HunterKitePoint const& hunter, HunterKitePoint const& landing)
+    {
+        if (!playerLedDungeon || !tank)
+            return true;
+
+        auto const distanceSq = [&tank](HunterKitePoint const& point)
+        {
+            float const dx = point.x - tank->x;
+            float const dy = point.y - tank->y;
+            float const dz = point.z - tank->z;
+            return dx * dx + dy * dy + dz * dz;
+        };
+        constexpr float limitYd = 27.0f;
+        float const landingSq = distanceSq(landing);
+        return landingSq <= limitYd * limitYd || landingSq < distanceSq(hunter);
     }
 
     // Hunter's Mark goes on the party's kill. Without a living tank in the
