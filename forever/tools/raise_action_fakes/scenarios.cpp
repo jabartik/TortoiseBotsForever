@@ -456,7 +456,12 @@ namespace ai
         virtual bool Execute(Event&) { return false; }
         virtual bool ExecuteReach(Event&) { return MoveIntoRange(target, range); }
         virtual bool isUseful() { return true; }
-        virtual bool StepDownOffLedge(Unit*, bool = false) { return false; }
+        virtual bool StepDownOffLedge(Unit*, bool clearOfSleepers = false, bool clearSpellReach = false)
+        {
+            ledgeAsks.push_back({ clearOfSleepers, clearSpellReach });
+            return true;
+        }
+        std::vector<std::pair<bool, bool>> ledgeAsks;
         virtual bool MoveIntoRange(Unit*, float) { g_walk.unchecked = true; return true; }
         template <class... Rest> bool MoveTo(uint32, float x, float y, float, Rest...)
         {
@@ -1351,8 +1356,22 @@ static void TwoHealersBothReachOneBody()
     CHECK(two.a.worstTick <= 3 && two.b.worstTick <= 3);
 }
 
+// The raise walk's own answer to the ledge step: none toward a body it walks to itself, else the reach's step with both asks.
+static void TheLedgeStepKeepsBothAsks()
+{
+    Stage s(100.0f);
+    s.ai.inPlayerLedDungeon = false;
+    CHECK(s.action->StepDownOffLedge(&s.body, true, false));
+    CHECK(s.action->StepDownOffLedge(&s.body, false, true));
+    CHECK((s.action->ledgeAsks == std::vector<std::pair<bool, bool>>{ { true, false }, { false, true } }));
+    s.ai.inPlayerLedDungeon = true;
+    CHECK(!s.action->StepDownOffLedge(&s.body, true, true));
+    CHECK(s.action->ledgeAsks.size() == 2);
+}
+
 int main()
 {
+    TheLedgeStepKeepsBothAsks();
     TwoHealersBothReachOneBody();
     AHealerNearRaisesWithoutAWalk();
     TheReasonIsSaidInWords();
