@@ -54,13 +54,15 @@ Use `.reload config` to refresh the module's live settings. The rest take effect
 
 ## First start
 
+Follow [Your first hour with TortoiseBots](first-hour.md) to check the files, start the server and try the bots.
+
 A fresh install of the engine build (`TORTOISEBOTS_SLICE1=ON`) is populated: the module, the pool and the battleground fill ship on, so pool bots are created and logged in on the first start and the dungeon finder can fill. The three population services stay behind their switches, so an admin can turn any of them off; the engine's `aiplayerbot.conf` keys need a restart.
 
 | Switch | File | Default | What it turns on |
 | :--- | :--- | :---: | :--- |
 | `TortoiseBots.Enable` | `tortoisebots.conf` | `1` | Master switch for bot services. At `0` the module loads and its services stay idle and new bot logins are refused. GameMasters can still use `.tb status` and `.tb version`. |
 | `TortoiseBots.Pool.Enable` | `tortoisebots.conf` | `1` | The bot pool: it creates its own characters and logs them in and out. |
-| `TortoiseBots.Pool.TargetOnline` | `tortoisebots.conf` | `20` | How many pool bots stay online; `0` keeps the schedule idle even with the pool on. |
+| `TortoiseBots.Pool.TargetOnline` | `tortoisebots.conf` | `20` | How many pool bots stay online. At `0`, startup skips the automatic refill and leaves the schedule stopped. |
 | `TortoiseBots.Bg.Enable` | `tortoisebots.conf` | `1` | Battleground fill for player queues. Bot-only matches need `TortoiseBots.Bg.Autonomous = 1`. |
 | `AiPlayerbot.RandomBotLftEnabled` | `aiplayerbot.conf` | `1` | Dungeon-finder fill. It fills with free bots, so it needs the pool. |
 
