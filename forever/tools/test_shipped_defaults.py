@@ -23,6 +23,12 @@ def read(path):
 
 
 class TemplateComments(unittest.TestCase):
+    def test_templates_hold_plain_ascii_only(self):
+        for path in (TORTOISEBOTS_CONF, AIPLAYERBOT_CONF):
+            for number, line in enumerate(read(path).splitlines(), 1):
+                with self.subTest(file=path.name, line=number):
+                    self.assertTrue(line.isascii(), f"Not plain ASCII: {line!r}")
+
     def test_module_template_comments_are_readable(self):
         lines = read(TORTOISEBOTS_CONF).splitlines()
         continuation = "#                     "

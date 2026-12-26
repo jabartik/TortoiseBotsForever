@@ -50,7 +50,7 @@ TortoiseBots.SpellSchool.Enable = 0
 #
 #    TortoiseBots.SpellSchool.VulnerableMinPct
 #        Description: Raising this value makes casters less likely to change schools for extra damage. The gain is
-#                     measured in percentage points above the main school’s damage taken. The range is 0 to 1000. At 10,
+#                     measured in percentage points above the main school's damage taken. The range is 0 to 1000. At 10,
 #                     a target that takes 100% damage from the main school must take at least 110% from the alternative.
 #                     Immunity to the main school bypasses the threshold. Apply with .reload config.
 #        Default:     10
@@ -115,6 +115,7 @@ Logger.tortoisebots = 3,Console Server
 #    --- Slow update logs ---
 #
 #    Use these settings to identify slow bot updates and stalls. Apply both with .reload config.
+#    Their names start with AiPlayerbot, but they belong in this file.
 #
 
 #
@@ -161,7 +162,8 @@ TortoiseBots.Slice.RestManaPct = 80
 #    TortoiseBots.Commander.KeepBindings
 #        Description: Commander parties can reconnect to their commander after a restart. 1 saves the binding to the
 #                     character database and reforms the party when the commander and lead bot return. 0 keeps bindings
-#                     in memory only. Apply with .reload config.
+#                     in memory only. Apply with .reload config. Table file:
+#                     forever/sql/characters/2026_11_20_00_tb_commander_binding.sql.
 #        Default:     0
 #
 
@@ -313,8 +315,8 @@ TortoiseBots.Dashboard.IntervalMs = 2000
 #    TortoiseBots.Dashboard.NamesFile
 #        Description: The dashboard uses these files to show item, map, spell, talent and name information. Empty paths
 #                     use the server log folder, or the working folder if the log folder is empty. Restart to export the
-#                     files to new locations and pass those locations to the dashboard started by the server. Apply with
-#                     .reload config.
+#                     files to new locations and pass those locations to the dashboard started by the server. Restart to
+#                     apply.
 #        Default:     ""
 #
 
@@ -477,8 +479,8 @@ TortoiseBots.World.EnchantGear = 1
 
 #
 #    TortoiseBots.World.Auction
-#        Description: Allow bots to use the faction auction house: `.tb order ... ah`, and — while
-#                     AiPlayerbot.AhMarketEnabled is on — free bots posting their own loot at a nearby auctioneer (or
+#        Description: Allow bots to use the faction auction house: `.tb order ... ah`, and, while
+#                     AiPlayerbot.AhMarketEnabled is on, free bots posting their own loot at a nearby auctioneer (or
 #                     lifted onto one they are already heading for or near) and buying upgrades there. Apply with
 #                     .reload config.
 #        Default:     1
@@ -826,7 +828,7 @@ TortoiseBots.World.LockboxMail = 1
 #                     wipes, deaths, party, outcome) for the dashboard's Dungeon runs tab. Empty = <LogsDir>/runs, and
 #                     an empty LogsDir (the core's shipped default) means the server's working folder. Point the
 #                     dashboard's -trace-dir (TBDASH_TRACE_DIR) at it. Apply with .reload config for future summaries.
-#                     Restart to change the auto-started dashboard’s read folder.
+#                     Restart to change the auto-started dashboard's read folder.
 #        Default:     ""
 #
 
@@ -839,7 +841,7 @@ TortoiseBots.Dashboard.TraceDir = ""
 #        Description: The server can populate the world with free bots from the pool. 1 enables the pool and it starts
 #                     automatically at startup with a positive online target and working pool tables. 0 stops new logins
 #                     and logs pool bots out. Apply with .reload config. Use .tb pool start to start the schedule again
-#                     during play.
+#                     during play. Pool table file: forever/sql/characters/2026_11_20_01_tb_pool.sql.
 #        Default:     1
 #
 
@@ -908,7 +910,7 @@ TortoiseBots.Pool.CensusComposition = 1
 #
 #    TortoiseBots.Pool.ClientPairs
 #        Description: Changing this switch can change which races are chosen for new pool bots and their alts. 1 uses
-#                     the client’s race choices when rerolling a race for a class. 0 uses the normal pool selection. All
+#                     the client's race choices when rerolling a race for a class. 0 uses the normal pool selection. All
 #                     new bots must still use a supported race and class pair. Apply with .reload config.
 #        Default:     0
 #
@@ -1039,6 +1041,7 @@ TortoiseBots.Pool.PopulationHigh = 50
 #    --- Pool: day rhythm ---
 #
 #    Pool population can follow the server clock, and departing bots can walk away before logging out.
+#    The setting names start with AiPlayerbot, but they belong in this file.
 #
 
 #
@@ -1130,7 +1133,7 @@ AiPlayerbot.WorldDayRhythm.InnYards = 200
 #    TortoiseBots.Free.MaxPerMap.Dungeon / .Raid10 / .Raid20 / .Raid40
 #        Description: Lower caps allow fewer free bots into each dungeon or raid map. Set each cap to 0 to 1000 bots
 #                     across all copies of a map. 0 removes that cap. Raids use their listed group size, or the
-#                     40-player cap if none is known. Commanded groups use the game’s normal group rules. Apply with
+#                     40-player cap if none is known. Commanded groups use the game's normal group rules. Apply with
 #                     .reload config.
 #        Default:     Dungeon 5, Raid10 10, Raid20 20, Raid40 40
 #
@@ -1341,7 +1344,7 @@ TortoiseBots.Run.IdlePackFloor = 1
 
 #
 #    TortoiseBots.Run.SideRoomGates
-#        Description: Bots can respect the closed side-room gates in Scholomance’s final encounter. 1 makes a cut-off
+#        Description: Bots can respect the closed side-room gates in Scholomance's final encounter. 1 makes a cut-off
 #                     bot fight only what it can see, or an enemy attacking it or its pet, and return when the gate
 #                     opens. The tank also ignores the summoned guardians. 0 disables these gate rules. Apply with
 #                     .reload config.
@@ -1516,7 +1519,7 @@ TortoiseBots.Run.WadeDepthYd = 2.03128
 #    TortoiseBots.Run.StandHoldRecallSec
 #        Description: Bots attacked away from the group can be called back before the tank leaves the fighting spot.
 #                     This starts after 3 seconds under attack, lasts 0 to 20 seconds after the first recall, and ends
-#                     at most 12 seconds into the group’s continuous trouble away from the fighting spot. Low health or
+#                     at most 12 seconds into the group's continuous trouble away from the fighting spot. Low health or
 #                     an unreachable healer under attack can release the tank sooner. At 0 the tank is released without
 #                     the recall. Apply with .reload config. A run uses the new value on its next tick.
 #        Default:     6
@@ -1826,7 +1829,7 @@ TortoiseBots.Run.PatrollerShotGate = 0
 #                     spline on an ExactSpline path; from the arrived node when no spline runs), from the stand's point
 #                     and from the lead bot's own position while it stands within 8 yd of the stand, using the spell's
 #                     own sight query (the creature's hit-sphere point at its collision height moved toward the source
-#                     by min(distance, combat reach), the lead bot’s visibility rules, ignoring small scenery models): a
+#                     by min(distance, combat reach), the lead bot's visibility rules, ignoring small scenery models): a
 #                     walker the stand sees now but will lose sight of within the cast is not in shot yet (the gate
 #                     keeps waiting instead of shooting, and it is not taken as a no-sight step-off). A blocked sample
 #                     logs `stand-pull-ahead-blocked` at most once per 5 s per unit (step, unit, walker position, first
@@ -2253,7 +2256,7 @@ TortoiseBots.Run.DeferredOpenAnyStep = 1
 #
 #    TortoiseBots.Run.TorchBodyMarginYd
 #        Description: A smaller safety margin lets a bot loot a torch closer to nearby enemies. Set 0 to 8 yards to add
-#                     to the enemies’ detection range when a later step needs the torch. Other loot keeps the 8-yard
+#                     to the enemies' detection range when a later step needs the torch. Other loot keeps the 8-yard
 #                     margin. Apply with .reload config. A run uses the new value on its next tick.
 #        Default:     8
 #
@@ -2703,7 +2706,7 @@ TortoiseBots.Bg.AutonomousMaxInstances = 1
 #
 #    TortoiseBots.Bg.MinPlayersPerTeam
 #        Description: A higher minimum makes Warsong Gulch and Arathi Basin wait for larger teams. Set it to 0 to 40.
-#                     The fill aims for the effective minimum plus one when the minimum is above one, within the map’s
+#                     The fill aims for the effective minimum plus one when the minimum is above one, within the map's
 #                     team size and at least its own minimum. At 0 the map supplies the minimum. Apply with
 #                     .reload config.
 #        Default:     5
@@ -2714,8 +2717,8 @@ TortoiseBots.Bg.MinPlayersPerTeam = 5
 #
 #    TortoiseBots.Bg.Av.MinPlayersPerTeam
 #        Description: A higher minimum makes Alterac Valley wait for larger teams. Set it to 0 to 40. The fill aims for
-#                     the effective minimum plus one when the minimum is above one, up to the map’s team size and at
-#                     least the map’s minimum of 10. Applies when av is in Bg.Maps. Apply with .reload config.
+#                     the effective minimum plus one when the minimum is above one, up to the map's team size and at
+#                     least the map's minimum of 10. Applies when av is in Bg.Maps. Apply with .reload config.
 #        Default:     10
 #
 
@@ -2832,10 +2835,11 @@ TortoiseBots.Player.Revive = 1
 
 #
 #    TortoiseBots.Player.ReviveTestMode
-#        Description: On test servers, players can revive their bots during a fight. 1 lifts, for a non-GameMaster
-#                     caller, the rules "the caller is alive" and "out of combat on both sides" and the per-bot wait, so
-#                     a raid test can raise bots at once from inside a fight. Ownership, the running-dungeon-run
-#                     refusal, a hardcore realm and a battleground still apply. Apply with .reload config.
+#        Description: Players can revive their bots during a fight. Test servers only. Do not enable on a live server.
+#                     1 lifts, for a non-GameMaster caller, the rules "the caller is alive" and "out of combat on both
+#                     sides" and the per-bot wait, so a raid test can raise bots at once from inside a fight. Ownership,
+#                     the running-dungeon-run refusal, a hardcore realm and a battleground still apply. Apply with
+#                     .reload config.
 #        Default:     0
 #
 
@@ -3080,7 +3084,7 @@ TortoiseBots.AutoFood = 1
 #
 #    TortoiseBots.RaidConsumables.LevellingFood
 #        Description: Levelling bots can eat food that grants the Well Fed experience bonus in the open world. 1 allows
-#                     this while RaidConsumables is in item or free mode and the server’s experience bonus conditions
+#                     this while RaidConsumables is in item or free mode and the server's experience bonus conditions
 #                     are met. The available foods start at levels 35 and 45. No player group is required. 0 disables
 #                     open-world food from this feature. Apply with .reload config.
 #        Default:     1
@@ -3113,7 +3117,8 @@ TortoiseBots.Texts.Localize = 0
 #    TortoiseBots.BotTexts.Enable
 #        Description: Bots can send English replies when a player asks them to quest, loot, equip items, use objects or
 #                     move. 1 loads the replies from the world database. 0 silences those replies while keeping built-in
-#                     messages. Restart to apply.
+#                     messages. Restart to apply. Reply rows:
+#                     forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql.
 #        Default:     0
 #
 
@@ -3126,7 +3131,8 @@ TortoiseBots.BotTexts.Enable = 0
 #                     take an item for later .bot use. At 1, parties need a player in the world and groups larger than
 #                     five hear only the healer updates. A bot that can raise a party member may say "<name> is down." 0
 #                     disables these chat lines. Apply with .reload config. Restart to enable the lines if both this and
-#                     BotTexts.Enable were off at startup.
+#                     BotTexts.Enable were off at startup. Chat text rows:
+#                     forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql.
 #        Default:     0
 #
 
@@ -3183,7 +3189,7 @@ TortoiseBots.RaidChat.Boss = 1
 #    TortoiseBots.RaidChat.GroupGapSeconds
 #    TortoiseBots.RaidChat.GroupPerMinute
 #        Description: Higher cooldowns or a lower group limit make bot announcements less frequent. Set the pause
-#                     between one bot’s messages to 2 to 120 seconds, the group gap to 1 to 30 seconds and the group
+#                     between one bot's messages to 2 to 120 seconds, the group gap to 1 to 30 seconds and the group
 #                     limit to 1 to 30 messages per minute. Bomb and charm calls skip the group gap. Apply with
 #                     .reload config.
 #        Default:     8 / 3 / 6

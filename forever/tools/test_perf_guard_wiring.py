@@ -212,6 +212,7 @@ int main()
         self.assertIn("\nAiPlayerbot.PerfSlowStepMs = 250\n", conf)
         self.assertIn("\nAiPlayerbot.PerfWatchdogMs = 5000\n", conf)
         self.assertIn("Use these settings to identify slow bot updates and stalls. Apply both with .reload config.", conf)
+        self.assertIn("Their names start with AiPlayerbot, but they belong in this file.", conf)
         # The code fallback and the shipped template must not drift apart.
         self.assertIn('"AiPlayerbot.PerfSlowStepMs", 250', cpp)
         self.assertIn('"AiPlayerbot.PerfWatchdogMs", 5000', cpp)

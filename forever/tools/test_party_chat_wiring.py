@@ -1129,6 +1129,7 @@ int main()
         party_chat = read(CONF).split("#    TortoiseBots.PartyChat.Enable", 1)[1].split("\n\n", 1)[0]
         description = " ".join(line.lstrip("# ") for line in party_chat.splitlines())
         self.assertIn("Restart to enable the lines if both this and BotTexts.Enable were off at startup.", description)
+        self.assertIn("2026_12_24_18_tortoisebots_party_chat_texts.sql", description)
         self.assertIn("TortoiseBots.PartyChat.Enable", read(DOC_SETTINGS))
         self.assertIn("TortoiseBots.PartyChat.Enable", read(DOC_FEATURES))
         self.assertIn("TortoiseBots.PartyChat.Enable", read(DOC_CONFIG))
