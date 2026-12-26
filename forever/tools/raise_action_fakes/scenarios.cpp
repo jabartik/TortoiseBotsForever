@@ -366,7 +366,6 @@ namespace ai
         ReachTargetAction(PlayerbotAI* ai, std::string const&, float range) : ai(ai), bot(ai->bot), range(range) {}
         virtual ~ReachTargetAction() = default;
         virtual std::string GetTargetName() { return ""; }
-        virtual bool Execute(Event&) { return false; }
         virtual bool isUseful() { return true; }
         virtual bool StepDownOffLedge(Unit*, bool = false) { return false; }
         virtual bool MoveIntoRange(Unit*, float) { g_walk.unchecked = true; return true; }
@@ -380,6 +379,7 @@ namespace ai
         Unit* target = nullptr;
         Unit* GetTarget() { return target; }
     protected:
+        virtual bool ExecuteReach(Event&) { return false; }
         PlayerbotAI* ai;
         Player* bot;
         float range;

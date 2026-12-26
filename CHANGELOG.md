@@ -4,6 +4,13 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The log guide quotes the current travel map startup message.
+- The resurrection test supplies the base action's current reach method.
+- The surfacing test records movement through the current point movement helper.
+- The boss door report test loads when run by file path.
+- The Blackrock Depths group 11 trial test loads when run by file path.
+- The combined Blackrock Depths trials test loads when run by file path.
+- The Blackrock Depths throne trial test loads when run by file path.
 - The hazard chase test supplies the cloud and door checks needed to reach the movement update.
 - The delayed chat test supplies the player and raid warning checks used when a queued command runs.
 - The hazard scan test checks the object type masks with the current search radius.

@@ -3,8 +3,10 @@
 
 from math import dist
 from pathlib import Path
+import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plan_pull_reach as reach
 import plan_scout as scout
 from test_plan_rows_forever import apply_migration
