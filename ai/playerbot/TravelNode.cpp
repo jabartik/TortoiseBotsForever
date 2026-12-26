@@ -3191,17 +3191,27 @@ void TravelNodeMap::reportShipRoutes() const
         return;
 
     std::size_t links = 0;
+    std::size_t legacyLinks = 0;
     for (TravelNode* node : m_nodes)
         for (auto const& link : *node->GetLinks())
-            if (auto* path = link.second;
-                path && path->getPathType() == TravelNodePathType::transport && !path->isLegacyTransport())
+            if (auto* path = link.second; path && path->getPathType() == TravelNodePathType::transport)
+            {
                 ++links;
+                legacyLinks += path->isLegacyTransport();
+            }
 
-    sLog.outString("TortoiseBots: ship routes: " SIZEFMTD " links, " SIZEFMTD " of " SIZEFMTD " docks",
-        links, shipRouteDocks->found, shipRouteDocks->possible);
+    if (legacyLinks)
+        sLog.outString("TortoiseBots: ship routes: " SIZEFMTD " links, " SIZEFMTD " of " SIZEFMTD " docks ("
+            SIZEFMTD " old links kept)", links, shipRouteDocks->found, shipRouteDocks->possible, legacyLinks);
+    else
+        sLog.outString("TortoiseBots: ship routes: " SIZEFMTD " links, " SIZEFMTD " of " SIZEFMTD " docks",
+            links, shipRouteDocks->found, shipRouteDocks->possible);
+
     if (!links && shipRouteDocks->hasPaths)
         sLog.outError("TortoiseBots: bots will not use boats in their travel routes. "
-            "Check the extracted navigation data (mmaps), then restart with AiPlayerbot.UpgradeStoredShipRoutes = 1.");
+            "Check the extracted navigation data (mmaps). %s",
+            transportUpgradeFailed ? "Check the upgrade error above before restarting to retry." :
+            "Restart with AiPlayerbot.UpgradeStoredShipRoutes = 1 to retry.");
 }
 
 void TravelNodeMap::generateZoneMeanNodes()
@@ -4674,7 +4684,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
     auto const fail = [](char const* reason)
     {
         sLog.outError("TortoiseBots: could not upgrade the stored ship routes: %s. "
-            "The travel map will keep the old ship links.", reason);
+            "The travel map will keep any existing ship links.", reason);
         return false;
     };
     if (filteredSavedMaps)

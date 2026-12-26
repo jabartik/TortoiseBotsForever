@@ -71,12 +71,25 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertIn("if (!allowedCustomOnly)\n        shipRouteDocks = dockStats;", generation)
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
         self.assertIn("shipRouteDocks = staged.shipRouteDocks;", upgrade)
-        report = body(NODES, "void TravelNodeMap::reportShipRoutes(")
-        self.assertIn("!path->isLegacyTransport()", report)
-        self.assertIn('" links, " SIZEFMTD " of " SIZEFMTD " docks"', report)
-        self.assertIn("if (!links && shipRouteDocks->hasPaths)", report)
         generate = body(NODES, "void TravelNodeMap::generateAll(")
         self.assertLess(generate.rindex("generateTaxiPaths();"), generate.index("reportShipRoutes();"))
+
+    def test_failed_upgrade_counts_kept_ship_links_and_warns_only_if_there_are_none(self):
+        load = body(NODES, "void TravelNodeMap::loadNodeStore(")
+        self.assertIn("path.setLegacyTransport(legacyRide);", load)
+        report = body(NODES, "void TravelNodeMap::reportShipRoutes(")
+        self.assertRegex(
+            report,
+            r"path && path->getPathType\(\) == TravelNodePathType::transport\)\s*\{\s*"
+            r"\+\+links;\s*legacyLinks \+= path->isLegacyTransport\(\);",
+        )
+        self.assertIn('SIZEFMTD " old links kept)"', report)
+        self.assertIn('" links, " SIZEFMTD " of " SIZEFMTD " docks"', report)
+        self.assertRegex(
+            report,
+            r'if \(!links && shipRouteDocks->hasPaths\)\s+sLog.outError\("TortoiseBots: bots will not use boats',
+        )
+        self.assertIn("transportUpgradeFailed ?", report)
 
     def test_custom_refresh_keeps_a_ride_at_the_same_stored_cost(self):
         generation = body(NODES, "void TravelNodeMap::generateTransportNodes(")
@@ -134,7 +147,7 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertIn("staged.generateTransportNodes();", upgrade)
         self.assertLess(upgrade.index("if (rides.empty())"), upgrade.index("tbhost::travel::DbBegin();"))
         self.assertLess(upgrade.index("tbhost::travel::DbCommit();"), upgrade.index("removeLinkTo("))
-        self.assertIn("keep the old ship links", NODES)
+        self.assertIn("The travel map will keep any existing ship links.", upgrade)
 
     def test_the_upgrade_updates_the_incremental_save_baseline(self):
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")

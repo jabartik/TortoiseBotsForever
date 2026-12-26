@@ -636,6 +636,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
 - The first travel map build checks newly loaded navigation tiles for docks and keeps ship links during cleanup.
 - Travel map builds and stored ship route updates log how many ship links and walkable docks they found.
+- A failed ship route update counts any old links it kept and warns that boats are unavailable only if no links remain.
 - The first build saves the map even when no ship routes are found, and the log explains how to retry.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
 - Hires with an empty ranged slot use the first thrown weapon they can equip from their bags, or try a starter weapon.
