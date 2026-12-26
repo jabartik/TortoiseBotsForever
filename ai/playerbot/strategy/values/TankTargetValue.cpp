@@ -714,19 +714,13 @@ Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)
             ::ai::RunnerNotPicked(ai, bot, unit) || !HeldBossLetsTankTake(ai, bot, heldBoss, unit))
             continue;
         if (!TankPlayerRescueInRange(distance) || !bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
-        {
-            refusedRescues.push_back(guid);
             continue;
-        }
         if (!bot->IsWithinMeleeRange(unit))
         {
             WorldPosition const to(unit);
             auto const route = to.getPathStepFrom(WorldPosition(bot), bot);
             if (ReachWalkRefused(unit) || !to.isPathTo(route, bot->GetMeleeRange(unit)))
-            {
-                refusedRescues.push_back(guid);
                 continue;
-            }
             std::vector<G3D::Vector3> points;
             points.reserve(route.size());
             for (WorldPosition const& step : route)

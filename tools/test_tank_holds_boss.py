@@ -58,6 +58,7 @@ struct Unit
     ObjectGuid guid;
     uint32 map = 329, entry = 0;
     bool alive = true, player = false, immune = false, melee = false, walking = false;
+    bool visible = true, pathReaches = true, walkRefused = false, wakesPack = false;
     float healthPct = 100.0f, x = 0;
     Unit* victim = nullptr;
     Spline spline;
@@ -70,11 +71,14 @@ struct Unit
     uint32 GetEntry() const { return entry; }
     bool IsAlive() const { return alive; }
     bool IsPlayer() const { return player; }
+    bool IsCreature() const { return !player; }
     bool isMoving() const { return walking; }
     bool IsImmunedToDamage(int) const { return immune; }
     float GetHealthPct() const { return healthPct; }
     Unit* GetVictim() const { return victim; }
     bool IsWithinMeleeRange(Unit const*) const { return melee; }
+    bool IsWithinLOSInMap(Unit const* target, int) const { return target->visible; }
+    float GetMeleeRange(Unit const*) const { return 5.0f; }
     std::vector<Unit*> const& getAttackers() const { return attackers; }
     ThreatManagerStub const& GetThreatManager() const { return threat; }
     Player* ToPlayer();
@@ -93,6 +97,17 @@ struct Player : Unit
     float GetDistance(Unit const* u) const { return std::fabs(u->x - x); }
 };
 Player* Unit::ToPlayer() { return player ? static_cast<Player*>(this) : nullptr; }
+
+enum { LINEOFSIGHT_ALL_CHECKS = 0 };
+namespace G3D { struct Vector3 {}; }
+struct WorldPosition
+{
+    Unit const* unit;
+    explicit WorldPosition(Unit const* unit) : unit(unit) {}
+    std::vector<WorldPosition> getPathStepFrom(WorldPosition const&, Player*) const { return { *this }; }
+    bool isPathTo(std::vector<WorldPosition> const&, float) const { return unit->pathReaches; }
+    G3D::Vector3 GetVector3() const { return {}; }
+};
 
 static std::map<std::pair<uint32, uint32>, std::vector<ai::BossTacticRow>> gRows;
 static int gRowReads = 0;
@@ -194,6 +209,22 @@ static int LooseAddVictimRank(PlayerbotAI*, Player*, Unit* u) { return u->victim
 static bool IsExplicitMainTank(Player*) { return false; }
 static unsigned GroupTankCount(PlayerbotAI*, Player*) { return 1; }
 static bool MainTankSticksToCurrent(bool, unsigned) { return false; }
+static bool HealSightWalkWakes(PlayerbotAI*, Player*, WorldPosition const& to, std::vector<G3D::Vector3> const*)
+{
+    return to.unit->wakesPack;
+}
+struct TankTargetValue
+{
+    PlayerbotAI* ai;
+    Player* bot;
+    bool rescueActive = false;
+    bool rescueKeepsBoss = false;
+    std::vector<ObjectGuid> refusedRescues;
+    Unit* PickPlayerRescue(Player* leader, Unit* heldBoss);
+    bool PlayerRescueRefuses(Unit* unit);
+    bool ReachWalkRefused(Unit* unit) { return unit->walkRefused; }
+};
+static TankTargetValue* gRescue = nullptr;
 namespace ai
 {
 static bool RunnerNotPicked(PlayerbotAI*, Player*, Unit*) { return false; }
@@ -206,7 +237,7 @@ bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 static bool PlayerOpeningYieldsToHealer(PlayerbotAI*, Unit*, Unit*) { return false; }
 static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
-static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit*) { return false; }
+static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit* unit) { return gRescue && gRescue->PlayerRescueRefuses(unit); }
 }
 using namespace ai;
 @FUNCTIONS@
@@ -262,7 +293,7 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
     gAi.bot = &gTank;
     gKey = true;
 }
-static Unit* TankPicks()
+static Unit* TankPicks(std::vector<ObjectGuid> const* refused = nullptr)
 {
     FindTankTargetSmartStrategy strategy(&gAi@HELD@);
     for (Unit* unit : { &gBoss, &gAdd })
@@ -331,6 +362,32 @@ int main()
     gRowReads = 0;
     CHECK(ai::HeldKillFirstBoss(&gAi, &gTank) == nullptr);
     CHECK(gRowReads == 0);
+
+    struct RescueCase { float distance; bool visible; bool pathReaches; bool walkRefused; bool wakesPack; bool rescue; };
+    for (auto const& test : { RescueCase{20, false, true, false, false, false},
+             RescueCase{45, true, true, false, false, false}, RescueCase{20, true, false, false, false, false},
+             RescueCase{20, true, true, true, false, false}, RescueCase{20, true, true, false, true, false},
+             RescueCase{31, true, true, false, false, true} })
+    {
+        Scene(43, 3840, 3636, gMage);
+        gMage.healthPct = 50.0f;
+        gAdd.x = test.distance;
+        gAdd.visible = test.visible;
+        gAdd.pathReaches = test.pathReaches;
+        gAdd.walkRefused = test.walkRefused;
+        gAdd.wakesPack = test.wakesPack;
+        Unit* const normalPick = TankPicks();
+        Unit* const normalTaunt = Taunts();
+        TankTargetValue value{ &gAi, &gTank };
+        value.rescueActive = TankPlayerRescueWanted(true, true, false, false, gMage.healthPct, 1);
+        CHECK(value.rescueActive && normalPick == &gAdd);
+        gRescue = &value;
+        CHECK(value.PickPlayerRescue(&gMage, nullptr) == (test.rescue ? &gAdd : nullptr));
+        CHECK(value.PlayerRescueRefuses(&gAdd) == test.wakesPack);
+        CHECK(TankPicks(&value.refusedRescues) == (test.wakesPack ? &gBoss : normalPick));
+        CHECK(Taunts() == (test.wakesPack ? nullptr : normalTaunt));
+        gRescue = nullptr;
+    }
     std::printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }
@@ -345,10 +402,12 @@ class TankHoldsBossTest(unittest.TestCase):
             block(TANK, "Unit* ai::HeldKillFirstBoss(PlayerbotAI* ai, Player* bot)"),
             block(TANK, "bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe)"),
             block(TANK, "class FindTankTargetSmartStrategy"),
+            block(TANK, "bool TankTargetValue::PlayerRescueRefuses(Unit* unit)"),
+            block(TANK, "Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)"),
         ])
         source = (STUBS.replace("@FUNCTIONS@", functions)
                   .replace("@TAUNT@", block(TAUNT, "Unit* AttackerOfNonTankTargetValue::Calculate()"))
-                  .replace("@HELD@", ", ai::HeldKillFirstBoss(&gAi, &gTank)"))
+                  .replace("@HELD@", ", ai::HeldKillFirstBoss(&gAi, &gTank), nullptr, refused"))
         with tempfile.TemporaryDirectory(prefix="tank-holds-boss-") as folder:
             cpp = pathlib.Path(folder) / "test.cpp"
             exe = pathlib.Path(folder) / "test"

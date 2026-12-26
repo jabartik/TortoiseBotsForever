@@ -8,6 +8,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - In player-led five-player dungeons, the bot tank helps a non-tank leader below 60% health or under attack by at least three enemies, with first priority for a healer below 40% health.
 - The tank can leave its current enemies to help up to 40 yards away on a clear route, while keeping any boss it already holds and avoiding idle packs.
+- When distance, sight or pathfinding rules out emergency help, the tank can still pick that enemy normally.
 - Warriors try Intervene and Charge as they come into range and walk on in the same turn if neither spell can be used.
 - Emergency protection takes priority over the player's opening hit when the leader meets the health or attacker-count condition.
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.

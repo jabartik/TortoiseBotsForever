@@ -17,6 +17,12 @@ class TankPlayerRescueWiringTest(unittest.TestCase):
         self.assertLess(pick.index("PickPlayerRescue("), pick.index("ai->PlayerPullTarget()"))
         self.assertIn("FindTankTargetSmartStrategy healerTargets", pick)
 
+    def test_only_sleeping_packs_refuse_the_normal_pick(self):
+        source = (STRATEGY / "values/TankTargetValue.cpp").read_text()
+        pick = source.split("Unit* TankTargetValue::PickPlayerRescue(", 1)[1].split("\nUnit* ", 1)[0]
+        self.assertEqual(pick.count("refusedRescues.push_back(guid)"), 1)
+        self.assertRegex(pick, r"HealSightWalkWakes\(ai, bot, to, &points\)\)\s*\{\s*refusedRescues.push_back\(guid\)")
+
     def test_assist_checks_rescue_before_the_held_enemy_rule(self):
         source = (STRATEGY / "triggers/GenericTriggers.cpp").read_text()
         trigger = source.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\nbool ", 1)[0]
