@@ -38,14 +38,15 @@ def group_sizes():
 
 
 def look_first(findings, boss_steps, names):
+    boss_steps = set(boss_steps)
+
     def rank(finding):
-        before_boss = finding.severity == 'hit' and finding.step < last_boss
+        before_boss = finding.severity == 'hit' and finding.step + 1 in boss_steps
         priority = {'C6': 0, 'C1': 1}.get(finding.check, 2)
         distance = finding.value_yd if finding.value_yd != '' else float('inf')
         return (not before_boss, priority, distance, finding.step, finding.check, finding.severity,
                 finding.spawns, finding.units, finding.detail)
 
-    last_boss = max(boss_steps, default=-1)
     places = []
     by_spawn = defaultdict(list)
     for finding in sorted(findings, key=lambda f: f.step):
@@ -133,7 +134,8 @@ def check_summaries(plan, map_id, steps, units, inputs, findings, movement):
     boss_result = 'not checked (no boss steps)'
     if any(row['kind'] == 'boss' and S.row_allowed(row, S.DEFAULTS['faction']) for row in steps.values()):
         boss = Counter(f.severity for f in findings if f.check == 'C12')
-        boss_result = f"{boss['hit']} hits, {boss['warn']} {'warning' if boss['warn'] == 1 else 'warnings'}"
+        boss_result = (f"{boss['hit']} {'hit' if boss['hit'] == 1 else 'hits'}, "
+                       f"{boss['warn']} {'warning' if boss['warn'] == 1 else 'warnings'}")
     return [f'- Rest points — {rest_result}', f'- Pull reach — {pull_result}', f'- Boss proximity — {boss_result}']
 
 
@@ -169,17 +171,23 @@ def make_report(plan, map_id, steps, units, data, size, names, known):
     lines += places or ['No hits or warnings from the checks that ran.' if inputs else 'not checked (no spawn list).']
 
     known_by_leg, new = compare_known(plan, findings, known) if inputs and known else (Counter(), None)
-    hits = Counter((f.leg, f.check) for f in findings if f.severity == 'hit')
+    counts = Counter((f.leg, f.check, f.severity) for f in findings)
     for leg, count in sorted(legs.items()):
-        lines.extend(['', f'## Leg {leg}', '', '| Check or total | Count |', '| --- | ---: |', f'| Steps | {count} |'])
+        lines.extend(['', f'## Leg {leg}', '', f'Steps in this leg — {count}', '',
+                      '| Check | Hits | Infos |', '| --- | ---: | ---: |'])
         if inputs:
             for check, label in CHECK_LABELS.items():
-                count_text = 'not checked (no boss steps)' if check == 'C12' and leg not in boss_legs else hits[leg, check]
-                lines.append(f'| {label} | {count_text} |')
+                hits, infos = counts[leg, check, 'hit'], counts[leg, check, 'info']
+                if check == 'C12' and leg not in boss_legs:
+                    hits = infos = 'not checked (no boss steps)'
+                elif infos and not hits:
+                    hits = '—'
+                lines.append(f'| {label} | {hits} | {infos} |')
         else:
-            lines.append('| Hits per check | not checked (no spawn list) |')
+            missing = 'not checked (no spawn list)'
+            lines.append(f'| All checks | {missing} | {missing} |')
         known_count = known_by_leg[leg] if new is not None else 'not checked'
-        lines.append(f'| Known hits | {known_count} |')
+        lines.append(f'| Known hits | {known_count} | — |')
 
     lines.extend(['', '## Other offline checks', ''])
     lines.extend(check_summaries(plan, map_id, steps, units, inputs, findings, movement))
