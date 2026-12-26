@@ -77,14 +77,14 @@ If the settings did not take effect, check the live file.
 ## 5. Play with one bot
 
 Use the worldserver console to create a Battle.net account with the core's account creation command.
-Use the syntax shown by the console help. Sign in with that account and make two characters.
+Use the syntax shown by the console help. For Ragefire Chasm, make five Undead characters on that account.
+Make a warrior, a warlock, a priest, a mage and a rogue. Log into the warrior first.
 If sign-in fails, check the login server and the account creation reply.
 
-Normal players can log in, summon and order their own bots with `TortoiseBots.Player.Commands = 1`,
-the shipped setting. Log into one character and use these commands in chat, replacing `<alt>` with
-the name of your offline character.
+With the shipped `TortoiseBots.Player.Commands = 1`, anyone can use these chat commands on their
+own bots. Replace `<alt>` with one of your offline characters' names.
 
-1. `.bot add <alt>` queues the login. Wait for the bot to join your party.
+1. Use `.bot add <alt>` with your warlock. Expect `ok queued for login; it joins your party` and wait for it to join.
 2. `.bot summon <alt>` brings it to you. Try this while both of you are out of combat.
 3. `.bot follow <alt>` tells it to follow. Take a few steps to see it move with you.
 
@@ -93,12 +93,18 @@ See [Your first party](../play/getting-started.md#your-first-party) for summon l
 
 ## 6. Try Ragefire Chasm
 
-Use a Horde party around level 16 with you as a damage dealer and four bots.
-Bring one tank, one healer and two damage bots. Keep 12 ordinary bag slots free on each bot.
-See the [dungeon reference](../play/dungeon-reference.md) and the [Ragefire Chasm guide](../play/dungeons/ragefire-chasm.md).
+While the warlock is still your bot, enter `tb level <warlock> 16` in the worldserver console. Expect `is level 16`.
+Log out of the warrior. Wait for the warlock bot to log out, then sign in as the warlock.
+Use `.bot add <alt>` once each for the warrior, priest, mage and rogue. The shipped `TortoiseBots.Player.MaxBots = 4` lets all four join.
+For each online bot, enter `tb level <alt> 16` in the console and check the same level reply.
+In chat, use `.bot role <warrior> protection` and `.bot role <priest> holy`. Check for `ok` with the tank and healer roles.
+The mage and rogue deal damage alongside you. In the console, use `tb gearup <alt>` for each bot.
+Check the `gearup-end` equipped count and keep 12 ordinary bag slots free on each bot.
+If a command fails, check that all four alts are online in your party and out of combat, then read the reply.
+See the [Ragefire Chasm guide](../play/dungeons/ragefire-chasm.md) for the route.
 
-1. Out of combat, type `.bot dungeon rfc`. Expect to arrive at the meeting stone or entrance.
-   Wait for the bots, then walk through the portal together. If the trip is refused, check the
+1. Out of combat, type `.bot dungeon rfc`. Expect `ok started` with four bots following to the meeting stone or entrance.
+   Wait for all four, then walk through the portal together. If the trip is refused, check the
    [group and travel rules](../play/commands/roster-and-hiring.md#dungeon).
 2. Near the entrance inside, type `.bot run start ragefire_chasm`. The bots lead the run.
    The reply shows the plan, state and step. If refused, check that everyone is in the same instance
