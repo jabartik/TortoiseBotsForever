@@ -46,6 +46,7 @@ void Update(uint32_t diffMs);
 // `bot` is any member of a run's party; the answers are those of the run of the party's leader, and "no run" (false / 0 / null) when there is none or it is
 // not running.
 bool BotInRunningRun(Player* bot);                              // BotCommands::IsInRunningDungeonRun
+float BotRunDoorOpeningYd(Player* lead, uint32_t door);          // how near the run opens this door
 bool BotRunDoorApproachClear(Player* lead, GameObject* door, std::vector<ai::ApproachPoint> const& path);
 bool BotInLiveRun(Player* bot);                                 // a run that has not ended, paused included (the ranged swap judgement)
 // The owner a bot had before a live run bound it to its tank: a run's binding is not a change of owner (the party ammo

@@ -2458,7 +2458,7 @@ DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player* bot, std::vector<WorldPo
 bool LeadDoorWalkPrefix(Player* bot, DoorWatch::NearDoor const& door, std::vector<WorldPosition> const& route,
     std::vector<G3D::Vector3>& approach)
 {
-    float const range = TortoiseBots::DungeonRun::kDoorNearYd;
+    float const range = TortoiseBots::run::BotRunDoorOpeningYd(bot, door.entry);
     if (bot->GetExactDist(door.x, door.y, door.z) <= range ||
         bot->GetGUID() != TortoiseBots::run::BotLedRunLeadOfParty(bot))
         return false;

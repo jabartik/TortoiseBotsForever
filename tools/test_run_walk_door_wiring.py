@@ -33,6 +33,13 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertIn("LeadDoorApproachPoint(", approach)
         self.assertIn("FirstShutDoorOnRoute(", approach)
         self.assertIn("BotRunDoorApproachClear(", approach)
+        self.assertIn("BotRunDoorOpeningYd(bot, door.entry)", approach)
+
+    def test_open_walk_stands_before_the_leaf(self):
+        stand = function_body(read("forever/src/host/run/TbRunTasks.cpp"), r"bool StandPoint\(")
+        self.assertIn("GAMEOBJECT_TYPE_DOOR", stand)
+        self.assertIn("DoorWatch::DoorOpenStand(ReadBossDoorBox(*door)", stand)
+        self.assertLess(stand.index("DoorOpenStand("), stand.index("GetHeightCompat("))
 
     def test_closing_boss_door_waits_for_the_whole_party(self):
         policy = read("runtime/DungeonRunPolicy.h")

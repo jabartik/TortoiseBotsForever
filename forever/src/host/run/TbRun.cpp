@@ -6502,6 +6502,12 @@ bool BotInRunningRun(Player* bot)
     return rec && rec->run.state == State::Running;
 }
 
+float BotRunDoorOpeningYd(Player* lead, uint32 door)
+{
+    RunRec const* const rec = RunOfBot(lead);
+    return rec ? DungeonRun::LeadDoorOpeningYd(rec->run, door) : DungeonRun::kDoorNearYd;
+}
+
 bool BotRunDoorApproachClear(Player* lead, GameObject* door, std::vector<ai::ApproachPoint> const& path)
 {
     RunRec const* const rec = RunOfBot(lead);

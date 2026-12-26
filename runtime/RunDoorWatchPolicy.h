@@ -15,6 +15,7 @@
 //   - for the two rays a kept last spot is used only when it was taken after the door shut; else nothing is reported
 //   - every near shut DOOR with a collision model within 60 yd of a member is cached once a second for the own-step veto
 // Plain data and arithmetic only (no core types); tools/test_run_door_watch_policy.cpp runs the table test.
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -200,33 +201,78 @@ inline bool PlaneUsable(DoorBox const& box)
         box.toLocal[8] >= kPlaneMinUpright;
 }
 
+// Where a bot stands to open a door: before the middle of the leaf, on the side it is on, this far off the leaf's face
+// and never nearer the door's position than `minYd`. False: the box does not tell the face or the side.
+constexpr float kDoorOpenGapYd = 0.5f;
+
+inline bool DoorOpenStand(DoorBox const& box, Spot const& bot, float minYd, Spot& stand)
+{
+    if (!PlaneUsable(box))
+        return false;
+    int const thin = ThinAxis(box);
+    float const side = DoorPlaneOffset(box, bot.x, bot.y, bot.z);
+    if (side == 0.0f)
+        return false;
+    float const along = side < 0.0f ? std::min(box.low[thin] - kDoorOpenGapYd, -minYd)
+                                    : std::max(box.high[thin] + kDoorOpenGapYd, minYd);
+    stand = bot;
+    stand.x = box.x + box.toLocal[thin * 3] * along;
+    stand.y = box.y + box.toLocal[thin * 3 + 1] * along;
+    stand.z = box.z + box.toLocal[thin * 3 + 2] * along;
+    return true;
+}
+
+// Where the leader's refused walk may end, on its own piece `from`-`to`, at least 5 yd from the leaf. A range over 10 yd
+// is measured to the door's position. A shorter one (a door that shut again) is counted along the walk (DoorAheadYd),
+// so the point is the one 5.5 yd off the leaf, anywhere across the door's width.
 inline bool LeadDoorApproachPoint(DoorBox const& box, Spot const& start, Spot const& from, Spot const& to,
     float openingYd, Spot& point)
 {
     if (!PlaneUsable(box) || openingYd <= 7.0f)
         return false;
-    // Leave room for the run tick to see the lead in range before the shortened walk ends.
-    float const range = openingYd - 7.0f;
+    bool const alongWalk = openingYd <= 10.0f;
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    bool const below = DoorPlaneOffset(box, start.x, start.y, start.z) < 0.0f;
     float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
-    float const x = from.x - box.x, y = from.y - box.y, z = from.z - box.z;
-    float const a = dx * dx + dy * dy + dz * dz;
-    float const b = x * dx + y * dy + z * dz;
-    float const c = x * x + y * y + z * z - range * range;
-    float const disc = b * b - a * c;
-    if (a <= 0.0f || disc < 0.0f)
-        return false;
-    float const t = c <= 0.0f ? 0.0f : (-b - std::sqrt(disc)) / a;
+    float local[3];
+    float t = -1.0f;
+    if (alongWalk)
+    {
+        float end[3];
+        ToDoorLocal(box, from.x, from.y, from.z, local);
+        ToDoorLocal(box, to.x, to.y, to.z, end);
+        float const goal = below ? box.low[thin] - 5.5f : box.high[thin] + 5.5f;
+        if (end[thin] != local[thin])
+            t = (goal - local[thin]) / (end[thin] - local[thin]);
+    }
+    else
+    {
+        // Leave room for the run tick to see the lead in range before the shortened walk ends.
+        float const range = openingYd - 7.0f;
+        float const x = from.x - box.x, y = from.y - box.y, z = from.z - box.z;
+        float const a = dx * dx + dy * dy + dz * dz;
+        float const b = x * dx + y * dy + z * dz;
+        float const c = x * x + y * y + z * z - range * range;
+        float const disc = b * b - a * c;
+        if (a <= 0.0f || disc < 0.0f)
+            return false;
+        t = c <= 0.0f ? 0.0f : (-b - std::sqrt(disc)) / a;
+    }
     if (t < 0.0f || t > 1.0f)
         return false;
     point = from;
     point.x += t * dx;
     point.y += t * dy;
     point.z += t * dz;
-    float local[3];
     ToDoorLocal(box, point.x, point.y, point.z, local);
-    int const thin = ThinAxis(box);
-    return DoorPlaneOffset(box, start.x, start.y, start.z) < 0.0f
-        ? local[thin] <= box.low[thin] - 5.0f : local[thin] >= box.high[thin] + 5.0f;
+    if (alongWalk)
+    {
+        float const flat = std::hypot(dx, dy);
+        if (local[wide] < box.low[wide] || local[wide] > box.high[wide] || flat < 0.1f ||
+            ((box.x - point.x) * dx + (box.y - point.y) * dy) / flat > openingYd - 1.0f)
+            return false;
+    }
+    return below ? local[thin] <= box.low[thin] - 5.0f : local[thin] >= box.high[thin] + 5.0f;
 }
 
 // True when the step changes the side of the door's plane and meets it inside the door's width and height. The plane

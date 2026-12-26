@@ -15268,15 +15268,23 @@ inline std::string DoorBot(const Facts& f, const ai::PlanLegNeed& door)
     return f.doorNeedPicker;
 }
 
+// How near the lead must be for DoorKeyOpen to order this door open: for a door that read open before, kDoorReopenYd
+// ahead of him along the walk.
+TB_RUN_FN float LeadDoorOpeningYd(const Run& r, std::uint32_t object)
+{
+    return r.doorsReadOpen.count(object) ? kDoorReopenYd : kDoorNearYd;
+}
+
 TB_RUN_FN bool LeadDoorCanApproach(const Run& r, const Facts& f, std::uint32_t object)
 {
     const PlanStep* const step = Current(r);
+    float const openingYd = LeadDoorOpeningYd(r, object);
     const ai::PlanLegNeed* const door = LegDoorNeed(r, object);
     return step && door && r.state == State::Running && r.phase == Phase::Walk &&
         !f.dead && !r.regroup && !WipeReturnInFlight(r) && !r.legNeedDecided.count(step->leg) &&
         r.doorLetGo.object != object &&
-        f.doorNeedRead && f.doorNeedState == 0 && !DoorNear(r, f) && DoorDueWalkCrosses(r, f, *step) &&
-        !DoorBot(f, *door).empty();
+        f.doorNeedRead && f.doorNeedState == 0 && DoorDueWalkCrosses(r, f, *step) && !DoorBot(f, *door).empty() &&
+        (!DoorNear(r, f) || (openingYd < kDoorNearYd && DoorAheadYd(r, f, *step) > openingYd));
 }
 
 // The hold's pause: only the door read open ends it (DoorOpenWhilePaused).

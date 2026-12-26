@@ -17,6 +17,7 @@
 #include "host/TbOrdersApi.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunOrdersPure.h"
 #include "host/TbRunLent.h"
@@ -924,7 +925,23 @@ constexpr uint32 kCarrierBrazierEntry = 174744u;
 // ---- the stand: kApproachBackoff short of the object on the bot's side, on the floor ----
 bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 {
-    RC::Point3 const stand = RC::StandingPoint(bot->GetPositionX(), bot->GetPositionY(), object->GetPositionX(), object->GetPositionY(), object->GetPositionZ());
+    RC::Point3 stand = RC::StandingPoint(bot->GetPositionX(), bot->GetPositionY(), object->GetPositionX(),
+        object->GetPositionY(), object->GetPositionZ());
+    // A door's leaf can be thicker than the backoff: from a slanted side that point lies inside it, and the shut-door
+    // rule refuses the walk. Stand before the leaf, on the bot's side.
+    GameObject* const door = object->ToGameObject();
+    if (door && door->GetGoType() == GAMEOBJECT_TYPE_DOOR)
+    {
+        DoorWatch::Spot at, clear;
+        at.x = bot->GetPositionX();
+        at.y = bot->GetPositionY();
+        at.z = bot->GetPositionZ();
+        if (DoorWatch::DoorOpenStand(ReadBossDoorBox(*door), at, RC::kApproachBackoff, clear))
+        {
+            stand.x = clear.x;
+            stand.y = clear.y;
+        }
+    }
     x = stand.x;
     y = stand.y;
     z = stand.z;
