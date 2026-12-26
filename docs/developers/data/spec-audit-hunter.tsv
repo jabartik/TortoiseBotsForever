@@ -201,7 +201,7 @@ beastmastery	condition	HasSpell(want)	unread	the regex cannot read want	ai/playe
 beastmastery	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:917
 beastmastery	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:925
 beastmastery	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterActions.h:118
-beastmastery	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:408
+beastmastery	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:413
 beastmastery	condition	HasSpell(TortoiseBots::kHunterLoneWolfSpellId)	unread	the regex cannot read TortoiseBots::kHunterLoneWolfSpellId	ai/playerbot/strategy/hunter/HunterTriggers.cpp:47
 beastmastery	condition	HasAura("aspect of the viper", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterTriggers.cpp:72
 beastmastery	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:81
@@ -221,7 +221,7 @@ marksmanship	condition	HasSpell(want)	unread	the regex cannot read want	ai/playe
 marksmanship	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:917
 marksmanship	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:925
 marksmanship	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterActions.h:118
-marksmanship	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:408
+marksmanship	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:413
 marksmanship	condition	HasSpell(TortoiseBots::kHunterLoneWolfSpellId)	unread	the regex cannot read TortoiseBots::kHunterLoneWolfSpellId	ai/playerbot/strategy/hunter/HunterTriggers.cpp:47
 marksmanship	condition	HasAura("aspect of the viper", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterTriggers.cpp:72
 marksmanship	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:81
@@ -241,7 +241,7 @@ survival	condition	HasSpell(want)	unread	the regex cannot read want	ai/playerbot
 survival	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:917
 survival	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:925
 survival	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterActions.h:118
-survival	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:408
+survival	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:413
 survival	condition	HasSpell(TortoiseBots::kHunterLoneWolfSpellId)	unread	the regex cannot read TortoiseBots::kHunterLoneWolfSpellId	ai/playerbot/strategy/hunter/HunterTriggers.cpp:47
 survival	condition	HasAura("aspect of the viper", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/hunter/HunterTriggers.cpp:72
 survival	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterTriggers.cpp:81
