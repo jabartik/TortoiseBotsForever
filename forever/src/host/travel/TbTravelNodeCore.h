@@ -110,6 +110,12 @@ inline void DbCommit()
     transaction.reset();
 }
 
+inline std::string EscapeNodeName(std::string name)
+{
+    WorldDatabase.EscapeString(name);
+    return name;
+}
+
 // One write of the saver (after NodeStoreWritable): printf formats sent as text, because ForeverCore's PExecute takes `{}`
 // formats and would silently drop the arguments. Inside the saver's transaction it is appended to it; outside one it is a
 // DirectExecute on the calling thread.
@@ -182,10 +188,7 @@ inline bool TaxiFly(PlayerbotAI* ai, uint32 pathId, bool* handled)
     return tbhost::taxi::Fly(bot, npc, taxiPath->ToTaxiNode, &fail);
 }
 
-// Arms a graph transport leg through the W5 host seam: the engine tick boards the stopped transport where it stands, rides it
-// and leaves at the destination dock. Always returns false: the bot waits at the dock while TickRide works, so no call site
-// may read this as boarded. A refused StartRide is the host's own [W5] ride-refused line; the bot keeps waiting.
-inline bool RideBoard(PlayerbotAI* ai, uint32 entry, bool* handled)
+inline bool RideBoard(PlayerbotAI* ai, uint32 entry, bool* handled, WorldLocation const* destinationDock = nullptr)
 {
     if (handled)
         *handled = true;
@@ -193,8 +196,8 @@ inline bool RideBoard(PlayerbotAI* ai, uint32 entry, bool* handled)
     if (!bot || !entry || tbhost::ride::IsOnBoard(bot))
         return false;
     std::string fail;
-    tbhost::ride::StartRide(bot, entry, &fail);
-    return false;
+    bool const started = tbhost::ride::StartRide(bot, entry, &fail, 0, destinationDock);
+    return destinationDock && started;
 }
 
 // One map's navmesh for a caller's own Detour queries (the travel generator's link probes, the movement layer's navmesh-island

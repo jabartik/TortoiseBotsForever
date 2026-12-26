@@ -79,6 +79,10 @@ Rules the manager enforces:
 
 The module registers no core patch. `AddSC_tortoisebots` creates the scripts below.
 
+Both config hooks load `host/TbLiveKeys.cpp` before the module's other settings. The run tuning loader uses the shared
+cache for the shut-door, idle-pack floor and Blink gates. It copies the raid shut-door setting into run tuning for
+decision capture and replay. `OnConfigLoad` reports a single count of missing settings.
+
 At world start the engine reads its settings. If hiring is enabled, the world script removes overlapping core hire brokers.
 The script removes their spawn records before quest travel indexes them and queues their deletion from the world database.
 If a config reload first enables hiring while overlapping brokers are present, the log calls for a restart because loaded
@@ -144,13 +148,17 @@ Mail, trade, bank and auction paths use the hire kit guard for items registered 
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
 Hire restock uses the guarded equip path for bagged thrown weapons. It logs each lasting equip refusal once per hire and result code until the log cache clears above 4096 pairs.
 A failed swap after a successful equip check logs once per hire in the same cache.
+The offline seller uses the core's cancellation mail in the same transaction as listing removal.
+
+Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
+Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
 | Pool | `pool/TbPoolCreate`, `TbPoolRegistry`, `TbPoolReset`, `TbPoolScheduler`, `TbPoolDayRhythm` | Pool accounts/characters, the registry, reset, the login/logout scheduler, and the day rhythm: the world clock, the real-player snapshot, the busy fact, the walking departures and the stored logout points. |
 | Commander/orders | `cmd/TbCmdBinding`, `TbCmdOrders`, `TbCmdFeeds`, `TbPlace`, `TbOrders` | Commander bindings, party orders, position feeds, placement, stored orders. |
 | Guild | `TbHostGuild`, `TbHostGuildJoin`, `TbHostAltGuild`, `TbHostCharterSign`, `TbHostGuildMail`, `TbHostGuildOrders*`, `TbHostGuildOrder*` | Guild participation, the player-asked invite into a bot-run guild, the owner's invite and charter for an owned alt, the security-checked charter answer of every other bot (pool/free and hired), mail, order board, farm/craft/enchant/disenchant/fish services. |
-| Auction house | `TbHostAuction`, `TbHostAhMarket*` | Market reading/supply and the seller/buyer service the engine consumes. |
+| Auction house | `TbHostAuction`, `TbHostAhMarket*`, `TbHostAhBot` | Market reads and supply, with a shared tick budget for the offline seller and buyer. |
 | Errands/professions | `TbHostCapitalErrands`, `TbHostDowntime`, `TbHostProfession`, `TbHostFishing`, `TbHostThievery` | Capital errands, the player-ordered downtime town errand (walk to a class trainer, vendor, repair NPC and back; the engine and Think stand down while the window walks the bot), profession travel/craft, fishing, pickpocketing. |
 | Mail and trade gold | `TbHostMail`, `TbHostMailPure` | The `sendmail` and `trade <money>` whispers: a mailbox send through the core's mail handler, the item/money refusal rules (soulbound, conjured, guild-order stock, more than the purse), cash-on-delivery for an unclaimed pool bot's item, and the coins placed through the core's trade-gold handler. |
 | Group Finder fill and bot crews | `TbHostLfgFill`, `TbHostGroupFinder`, `TbHostBotLfg`, `TbHostLfgRoles` | The Classic Group Finder listing board and the dungeon fill: a listing starts a fill timer, a search posts bot-led listings through `GroupFinderListings`, and an Apply or invite joins the player to one. `TbHostLfgRoles` remembers the role a player picked in the Group Finder window or with `CMSG_SET_ROLE` (the core drops a solo player's role) so the fill counts it, and answers a party role poll for bots through the core's set-role handler. `TbHostBotLfg` also forms server-owned crews of four free bots from `ai_bot_lfg_plan`, advertises them in LookingForGroup and takes a whisperer into the open role. Nothing writes `sLFGMgr`. |

@@ -58643,12 +58643,74 @@ static void TestZeroPullClearNamesNearestLeft()
         CHECK(r.note == "pack cleared; nearest of its units left: 14750 0x000000000000c025 64.0 yd from the centre, "
                         "64.0 yd in 3D, 0.4 yd below (outside the 30.5 yd band)");
     }
-    // A step that pulled something is no diagnostic: no suffix.
+    // A step that pulled something omits the nearest-unit note.
     {
         Run r = Start(&plan);
         r.pulls = 1;
         CHECK(Tick(r, f).empty());
         CHECK(r.step == 1 && r.note == "pack cleared");
+    }
+
+    DungeonPlan listed;
+    PlanStep later = PullStep(150.0f, {9259});
+    later.radius = 1.0f;
+    listed.steps = {PullStep(10.0f, {9259}), later};
+    PackSpawnFact const dead = Spawn(1, 9259, false);
+    PackSpawnFact far = Spawn(2, 9259);
+    far.spawnId = 20043762;
+    far.posRead = true;
+    far.x = 122.0f;
+    far.z = 90.0f;
+    PackSpawnFact unread = Spawn(3, 9259, false);
+    unread.unread = true;
+    PackSpawnFact pooled = Spawn(4, 9259, false);
+    pooled.poolInactive = true;
+    PackSpawnFact unknown = Spawn(5, 9259);
+    PackSpawnFact laterSpawn = Spawn(6, 9259);
+    laterSpawn.homeRead = true;
+    laterSpawn.homeX = 150.0f;
+    auto at = [](std::uint32_t id, float x)
+    {
+        PackSpawnFact p = Spawn(id, 9259);
+        p.posRead = true;
+        p.x = x;
+        return p;
+    };
+    struct Case
+    {
+        std::vector<PackSpawnFact> spawns;
+        const char* note;
+    };
+    for (const Case& c : {
+             Case{{dead, Spawn(7, 9259, true, "patrol")}, "pack cleared"},
+             Case{{dead, far}, "pack cleared; of its 2 listed: 1 dead, 1 alive (9259 spawn 20043762 112.0 yd from the row), "
+                 "0 not read, 0 not in the pool"},
+             Case{{unread}, "pack cleared; of its 1 listed: 0 dead, 0 alive, 1 not read, 0 not in the pool"},
+             Case{{pooled}, "pack cleared; of its 1 listed: 0 dead, 0 alive, 0 not read, 1 not in the pool"},
+             Case{{unknown}, "pack cleared; of its 1 listed: 0 dead, 1 alive (9259 spawn 5 place unknown), "
+                 "0 not read, 0 not in the pool"},
+             Case{{far, at(14, 50), unknown, at(13, 40), at(12, 30)},
+                 "pack cleared; of its 5 listed: 0 dead, 5 alive (9259 spawn 12 20.0 yd from the row, "
+                 "9259 spawn 13 30.0 yd from the row, 9259 spawn 14 40.0 yd from the row, +2), "
+                 "0 not read, 0 not in the pool"},
+             Case{{dead, laterSpawn}, "pack cleared"},
+         })
+    {
+        Run r = Start(&listed);
+        r.pulls = 1;
+        Facts read = Party(10);
+        read.stepPackSpawns = c.spawns;
+        CompletePullRowClear(r, read, listed.steps.front());
+        CHECK(r.step == 1 && r.note == c.note);
+    }
+    {
+        Run r = Start(&listed);
+        r.pulls = 1;
+        r.passed.insert(far.guid);
+        Facts read = Party(10);
+        read.stepPackSpawns = {far};
+        CompletePullRowClear(r, read, listed.steps.front());
+        CHECK(r.step == 1 && r.note == "pack skipped, not cleared: 9259 left alive");
     }
 }
 
@@ -67544,6 +67606,10 @@ static void TestNoWalkRowPausesWhereAPlainRowSkips()
         Run r = Start(&plan, 1);
         Facts f = PatrolPullFacts(22.0f);
         f.standPatrols.clear();
+        UnitFact& target = f.units.front();
+        target.x = -12259.0f;
+        target.y = -1487.0f;
+        target.homeYd = 5.0f;
         int pulls = 0;
         for (int i = 0; i < 3000 && r.state == State::Running && r.step == 1; ++i)
         {
@@ -67557,13 +67623,16 @@ static void TestNoWalkRowPausesWhereAPlainRowSkips()
             }
         }
         CHECK(pulls >= 1);
+        CHECK(Has(r.note, "after 3 pulls that killed nothing"));
+        CHECK(Has(r.note, "14750 0x0000000000000009 at -12259.0 -1487.0 130.9, "
+            "22.0 yd from the lead bot, 5.0 yd from its spawn point"));
         if (k)
         {
             CHECK(r.state == State::Paused && r.step == 1 && r.notCleared.count(1) == 0);
             CHECK(r.note.find("stand pull: ") == 0 && r.note.find(".bot run resume, or .bot run skip") != std::string::npos);
         }
         else
-            CHECK(r.step == 2 && r.notCleared.count(1) == 1 && r.note.find("skipped, not cleared") != std::string::npos);
+            CHECK(r.step == 2 && r.notCleared.count(1) == 1 && r.note.find("pack skipped, not cleared:") == 0);
     }
     // 3. Never deferred as unreachable from this floor: the old pause.
     {
@@ -103213,19 +103282,25 @@ static void TestBossStepDoesNotSkipOnFruitlessPullsOrOutOfReach()
         plan.steps = {boss, Step(PlanStepKind::Move, 30)};
         Run r = Start(&plan);
         Facts f = Party(0);
-        f.units = {Unit(1, 63131, 10), Unit(2, 63138, 12)};
-        for (int i = 0; i < 3000 && r.state == State::Running && r.step == 0; ++i)
-        {
-            f.anyInCombat = false;
-            if (Tick(r, f).compare(0, 9, "pullback ") == 0)
-            {
-                f.anyInCombat = true;
-                for (int k = 0; k < 5; ++k)
-                    Tick(r, f);
-            }
-        }
+        f.units = {Unit(1, 63131, 10), Unit(2, 63138, 12), Unit(3, 63138, 13), Unit(4, 63138, 14), Unit(5, 63138, 15)};
+        f.units.front().x = 10.0f;
+        f.units.front().y = 4.0f;
+        f.units.front().z = 2.0f;
+        f.units.front().hasSpawn = true;
+        f.units.front().spawnX = 14.0f;
+        f.units.front().spawnY = 4.0f;
+        f.units.front().spawnZ = 2.0f;
+        r.passed.insert(2);
+        r.pulls = kFruitlessPulls;
+        r.fruitlessPulls = kFruitlessPulls - 1;
+        r.openAtLastPull = 4;
+        Tick(r, f);
         CHECK(r.state == State::Paused && r.step == 0);
-        CHECK(r.note.find("out of reach") != std::string::npos);
+        CHECK(Has(r.note, "boss 63131 out of reach after 3 pulls that killed nothing"));
+        CHECK(Has(r.note, "63131 0x0000000000000001 at 10.0 4.0 2.0, "
+            "10.0 yd from the lead bot, 4.0 yd from its spawn point"));
+        CHECK(!Has(r.note, "63138 0x0000000000000002") && Has(r.note, "63138 0x0000000000000003") &&
+            Has(r.note, "63138 0x0000000000000004") && !Has(r.note, "63138 0x0000000000000005"));
     }
 
     // A boss step without kPlanFlagSkipUnreachable pauses on OutOfReach (e.g. invalid-target).

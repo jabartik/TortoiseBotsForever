@@ -2,7 +2,7 @@
 """Wiring pins for TortoiseBots.Run.OwnStepsShutDoors (default on): only a fixed list of own steps asks.
 
 Pure rules: tools/test_own_step_door_veto_policy.cpp; the door watch rules: tools/test_run_door_watch_policy.cpp.
-These pins prove the key is read on use in bot-led runs only, the question asks each near shut DOOR's own collision
+These pins prove the cached key is used in bot-led runs only, the question asks each near shut DOOR's own collision
 model (never a whole-tree line of sight and never a BUTTON), the destination memory is read before any path query, only
 the named own-step places ask, every common walk (DispatchMovement, MoveTo, chase/follow, follow, come, heal, run rows)
 is not asked, a refusal returns false, and a cloud/hazard exit tries its next candidate point.
@@ -50,15 +50,17 @@ def function_body(source, signature_regex):
 
 
 class KeyAndTable(unittest.TestCase):
-    def test_key_on_use_botled_only_and_docs(self):
+    def test_key_from_the_live_keys_botled_only_and_docs(self):
         reach = read(REACH)
         # Read once at config load: never by name per step, and the role is asked before the key.
         self.assertNotIn(f'"{KEY}"', reach)
-        self.assertIn(f'ownStepsShutDoors = sConfigMgr->GetBoolDefault("{KEY}", true);',
-                      read("forever/src/host/run/TbRunTuning.cpp"))
+        tuning = read("forever/src/host/run/TbRunTuning.cpp")
+        self.assertIn("return tbhost::livekeys::Get().ownStepsShutDoors;",
+                      function_body(tuning, r"bool OwnStepsShutDoorsOn\(\)"))
+        self.assertIn(f'k.ownStepsShutDoors = flag("{KEY}", true);', read("forever/src/host/TbLiveKeys.cpp"))
         role = "TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed"
         for asker in ("bool ai::OwnStepShutDoorVetoed(", "bool ai::OwnStepShutDoorPathVetoed("):
-            body = reach[reach.index(asker):]
+            body = function_body(reach, re.escape(asker))
             self.assertLess(body.index("!bot->IsAlive()"), body.index(role))
             self.assertLess(body.index(role), body.index("tuning::OwnStepsShutDoorsOn()"))
         self.assertNotIn("runOwnOrder", reach)
@@ -83,7 +85,12 @@ class KeyAndTable(unittest.TestCase):
 
     def test_raid_key_is_opt_in_and_used_by_both_askers(self):
         tuning = read("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn(f'sConfigMgr->GetBoolDefault("{RAID_KEY}", false)', tuning)
+        self.assertIn(f'k.ownStepsShutDoorsRaid = flag("{RAID_KEY}", false);',
+                      read("forever/src/host/TbLiveKeys.cpp"))
+        self.assertIn("tuning.ownStepsShutDoorsRaid = tbhost::livekeys::Get().ownStepsShutDoorsRaid;",
+                      function_body(tuning, r"void LoadConfig\(\)"))
+        self.assertIn("return DungeonRun::Tuning().ownStepsShutDoorsRaid;",
+                      function_body(tuning, r"bool OwnStepsShutDoorsRaidOn\(\)"))
         self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(RAID_KEY)} = 0$")
         self.assertIn(f"| `{RAID_KEY}` | `0` |", read("docs/server/configuration.md"))
         self.assertIn("| `OwnStepsShutDoorsRaid` | `0` |", read("docs/play/dungeon-run-leader.md"))

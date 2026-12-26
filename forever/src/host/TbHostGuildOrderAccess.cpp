@@ -1,3 +1,4 @@
+#include "host/TbLiveKeys.h"
 #include "host/TbHostGuildOrderAccess.h"
 
 #include "TbBotMgr.h"
@@ -41,7 +42,6 @@ namespace
 {
 
 char const* const kRankTable = "tortoise_bots_guild_bot_rank";
-char const* const kConfigKey = "TortoiseBots.World.GuildOrderBotRank";
 
 // Same DDL as forever/sql/characters/2026_11_23_01_tb_guild_bot_rank.sql, run
 // once so a server without the migration still works when its database user may
@@ -444,9 +444,7 @@ bool RankMayWithdrawItems(uint32_t guildId, uint32_t rankId)
 
 bool BotRankEnabled()
 {
-    // Quiet: an older tortoisebots.conf lacks the key, and the bank flush reads
-    // it every tick, so the core's default-on value must not spam the log.
-    return sConfigMgr->GetBoolDefault(kConfigKey, true, true);
+    return tbhost::livekeys::Get().guildOrderBotRank;
 }
 
 bool IsOrderBot(uint32_t guidLow)

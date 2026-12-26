@@ -216,10 +216,10 @@ void LoadConfig()
     State& s = Get();
     bool const reload = s.configured;
     s.configured = true;
-    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Commander.KeepBindings", false);
-    int32 const commanderGrace = sConfigMgr->GetIntDefault("TortoiseBots.Slice.MasterGraceSeconds", 300);
+    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Commander.KeepBindings", false, true);
+    int32 const commanderGrace = sConfigMgr->GetIntDefault("TortoiseBots.Slice.MasterGraceSeconds", 300, true);
     s.commanderGraceMs = int64_t(std::clamp<int32>(commanderGrace, 0, 3600)) * 1000;
-    int32 const deadGrace = sConfigMgr->GetIntDefault("TortoiseBots.Slice.DeadBackstopSeconds", 180);
+    int32 const deadGrace = sConfigMgr->GetIntDefault("TortoiseBots.Slice.DeadBackstopSeconds", 180, true);
     s.leadDeadGraceMs = int64_t(std::clamp<int32>(deadGrace, 10, 3600)) * 1000;
     if (!reload)
         return;

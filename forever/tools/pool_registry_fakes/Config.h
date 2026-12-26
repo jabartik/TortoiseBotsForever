@@ -10,19 +10,19 @@
 class FakeConfigMgr
 {
 public:
-    bool GetBoolDefault(char const* key, bool fallback) const
+    bool GetBoolDefault(char const* key, bool fallback, bool /*quiet*/ = false) const
     {
         auto const found = bools.find(key);
         return found == bools.end() ? fallback : found->second;
     }
 
-    int32 GetIntDefault(char const* key, int32 fallback) const
+    int32 GetIntDefault(char const* key, int32 fallback, bool /*quiet*/ = false) const
     {
         auto const found = ints.find(key);
         return found == ints.end() ? fallback : found->second;
     }
 
-    std::string GetStringDefault(char const* key, char const* fallback) const
+    std::string GetStringDefault(char const* key, char const* fallback, bool /*quiet*/ = false) const
     {
         auto const found = strings.find(key);
         return found == strings.end() ? std::string(fallback ? fallback : "") : found->second;

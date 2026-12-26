@@ -303,6 +303,19 @@ The buyer below (`AiPlayerbot.AhBot.Buyer.Enabled`) is part of the same service 
 
 </details>
 
+### `AiPlayerbot.AhBot.TickBudgetUs`
+
+**Default:** `2000` (2 ms) · **Values:** 100 to 20000 microseconds · **Restart:** no (`.tb ahbot reload`)
+
+The seller and buyer share this budget for scanning listings and acting on them across world ticks.
+When another round is due, the running round continues with its original listing limit.
+The seller builds its item pool at startup and sends routine database reads and listing writes to database workers.
+Each batch saves the remaining listing count with its auction changes, so a restart resumes the unfinished sell round.
+After an unconfirmed write, the seller waits 60 seconds and reads the affected listings and saved round before resuming.
+Missing sell round migrations and database read failures are reported in `seller-stopped=` in `.tb ahbot status`.
+Seller cancellations with bids include a refund in the same transaction.
+If the seller cannot refund safely, the listing is left to expire.
+
 ### `AiPlayerbot.AhBot.Buyer.Enabled`
 The seller's characters buy players' auction listings out at TB's fair price, or bid on them when bidding is on.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** no (`.tb ahbot reload`)
@@ -310,9 +323,9 @@ The seller's characters buy players' auction listings out at TB's fair price, or
 <details>
 <summary>How it works in detail</summary>
 
-Every [`AiPlayerbot.AhBot.MinutesBetweenBuyCycle`](#aiplayerbotahbotminutesbetweenbuycycle) each house is scanned for listings it may take, and up to [`Buyer.BuyCandidatesPerBuyCycle`](#aiplayerbotahbotbuyerbuycandidatesperbuycycle) of them are looked at under the same per-tick op cap and time budget as the seller (`.tb ahbot status` shows `Bought=`, `Bids=`, `SkippedBid=`, `SkippedPrice=` and `Spent=`). The scan is a step of that budget, not a pass over the house: it checks the tick budget before every unit of work and resumes where it stopped on the next tick, so a large house cannot hold the world thread. A house's id index is rebuilt the same way, a chunk of ids per tick, and resumes from the last id it copied instead of copying the whole house at once. It stops on the first listing it did not examine, so a listing after an overpriced one is reached by the next cycle, and each sweep starts at a different position, so the listings after the start are reached first.
+Every [`AiPlayerbot.AhBot.MinutesBetweenBuyCycle`](#aiplayerbotahbotminutesbetweenbuycycle) each house is scanned for listings it may take, and up to [`Buyer.BuyCandidatesPerBuyCycle`](#aiplayerbotahbotbuyerbuycandidatesperbuycycle) of them are looked at under the same per-tick op cap and time budget as the seller (`.tb ahbot status` shows `Bought=`, `Bids=`, `SkippedBid=`, `SkippedPrice=` and `Spent=`). The scan and its listing ID list use the same budget and resume where they stopped on the next tick. It stops on the first listing it did not examine, so a listing after an overpriced one is reached by the next cycle, and each sweep starts at a different position, so the listings after the start are reached first.
 
-A listing qualifies when a player owns it, it is older than [`Buyer.MinListingAgeSeconds`](#aiplayerbotahbotbuyerminlistingageseconds), it has a buyout (or, with [`Buyer.BidAgainstPlayers`](#aiplayerbotahbotbuyerbidagainstplayers) on, a minimum bid alone is enough), it is still running, and no seller character owns or bid on it. The owner's account has to be verified as a player (or as a pool account when [`Buyer.IncludeBotListings`](#aiplayerbotahbotbuyerincludebotlistings) is on); an owner whose account cannot be looked up is skipped, so extra gold cannot circulate back into the pool. The current bidder must be offline: the refund of an outbid bid is handed to an online player's mailbox the moment it is written, before the database has the sale, so his listing waits until he logs off. A buyout also waits for the poster, whose sold mail is written the same way; a bid writes the poster nothing, so a poster who is still online may be bid on and is notified at once (the core's own owner-bid message). One owner classification is made per account per scan, a few a tick at most, and an account whose lookup failed is not asked again for a minute.
+A listing qualifies when a player owns it, it is older than [`Buyer.MinListingAgeSeconds`](#aiplayerbotahbotbuyerminlistingageseconds), it has a buyout (or, with [`Buyer.BidAgainstPlayers`](#aiplayerbotahbotbuyerbidagainstplayers) on, a minimum bid alone is enough), it is still running, and no seller character owns or bid on it. The owner's account has to be verified as a player (or as a pool account when [`Buyer.IncludeBotListings`](#aiplayerbotahbotbuyerincludebotlistings) is on); an owner whose account cannot be looked up is skipped, so extra gold cannot circulate back into the pool. The current bidder must be offline: the refund of an outbid bid is handed to an online player's mailbox the moment it is written, before the database has the sale, so his listing waits until he logs off. A buyout also waits for the poster, whose sold mail is written the same way; a bid writes the poster nothing, so a poster who is still online may be bid on and is notified at once (the core's own owner-bid message). The buyer asks the login database for one owner at a time in the background and reuses the answer during the scan. It retries failed lookups after a minute.
 
 The price is TB's fair value for the item, [`Buyer.AcceptablePriceModifier`](#aiplayerbotahbotbuyeracceptablepricemodifier) applied; a posting whose whole price is above it is left alone. A commodity's whole price is its unit price times every item in the posting. With [`Buyer.PreventOverpayingForVendorItems`](#aiplayerbotahbotbuyerpreventoverpayingforvendoritems) on (the default), an item any vendor stocks is never bought above what a vendor pays for the whole posting (the item's sell price times every item in it); trade goods are exempt because their vendor price is meaningless as a market value.
 

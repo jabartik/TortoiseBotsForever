@@ -1,3 +1,4 @@
+#include "host/TbLiveKeys.h"
 #include "host/ModuleLog.h"
 #include "host/TbHostPortalLandings.h"
 #include "host/TbHostTravelPurposes.h"
@@ -19,8 +20,8 @@
 #include "playerbot/policy/rpg/LocalPickPolicy.h"
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/policy/rpg/ZoneMigratePolicy.h"
-#include "playerbot/policy/travel/TravelInstancePolicy.h"
-#include "playerbot/policy/travel/IsolatedMapPortalPolicy.h"
+ #include "playerbot/policy/travel/TravelInstancePolicy.h"
+ #include "playerbot/policy/travel/IsolatedMapPortalPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/policy/travel/TravelRouteDangerPolicy.h"
@@ -497,6 +498,7 @@ namespace
         PartitionedTravelList list;
         ChooseTravelTargetAction::TravelPickScan scan;
         uint32_t botMap = 0;
+        uint32_t deathSerial = 0;
         int32_t cellX = 0;
         int32_t cellY = 0;
         std::string purpose;
@@ -547,6 +549,8 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     WorldPosition const botPos(bot);
     int32_t const botCellX = ai::TravelPickCellCoord(botPos.getX());
     int32_t const botCellY = ai::TravelPickCellCoord(botPos.getY());
+    auto const generation = TravelDestinationGeneration();
+    bool const hasResumable = futureDestinations->hasResumable();
     bool resuming = false;
     {
         std::lock_guard<std::mutex> lock(sTravelPickMutex);
@@ -555,9 +559,11 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         if (resumeIt != sTravelPickScans.end() && resumeIt->second.purpose == futureTravelPurpose)
         {
             TravelPickResume& resume = resumeIt->second;
-            if (!TravelPickGenerationCurrent(resume.destinationGeneration, TravelDestinationGeneration()))
+            if (!TravelPickGenerationCurrent(resume.destinationGeneration, generation) ||
+                resume.botMap != botPos.GetMapId() || resume.deathSerial != ai->DeathSerial() ||
+                !bot->IsAlive() || hasResumable || futureDestinations->valid())
                 sTravelPickScans.erase(resumeIt);
-            else if (resume.botMap == botPos.GetMapId() && resume.cellX == botCellX && resume.cellY == botCellY)
+            else if (resume.cellX == botCellX && resume.cellY == botCellY)
                 resuming = true;
             else
             {
@@ -574,8 +580,15 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         }
     }
 
-    if (!resuming && !futureDestinations->valid())
+    // A spread search is dropped when the bot died or left the map it asked from. The search centre is no measure: it is the
+    // master's place, so an alt outside keeps its search while its player is in a dungeon.
+    bool const resumableFresh = hasResumable &&
+        futureDestinations->generation() == TravelDestinationGeneration() &&
+        bot->IsAlive() && futureDestinations->resumable()->RequestMapId() == bot->GetMapId();
+    if (!resuming && !futureDestinations->valid() && !resumableFresh)
     {
+        if (hasResumable)
+            futureDestinations->ClearResumable();
         // The async search produced no usable result, so there is nothing to
         // choose from. Park this purpose the way the empty-search path
         // below does (same keys the request gate reads), so the bot does
@@ -618,10 +631,28 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     }
     else
     {
-        if (futureDestinations->wait_for(std::chrono::seconds(0)) == std::future_status::timeout)
-            return false;
+        if (resumableFresh)
+        {
+            std::shared_ptr<TravelPartitionTask> const task = futureDestinations->resumable();
+            auto const searchStart = std::chrono::steady_clock::now();
+            TravelPartitionTask::Status const status = task->Step(searchStart, sPlayerbotAIConfig.travelPickBudgetUs);
+            if (status == TravelPartitionTask::Status::Pending)
+                return true;
+            if (status == TravelPartitionTask::Status::Stale)
+            {
+                futureDestinations->InvalidateForReload();
+                return false;
+            }
+            scanList = task->TakeResult();
+            futureDestinations->ClearResumable();
+        }
+        else
+        {
+            if (futureDestinations->wait_for(std::chrono::seconds(0)) == std::future_status::timeout)
+                return false;
 
-        scanList = futureDestinations->get();
+            scanList = futureDestinations->get();
+        }
 
         // A fresh request replaces any yielded pick: the search rebuilt the list.
         {
@@ -691,11 +722,12 @@ bool ChooseTravelTargetAction::Execute(Event& event)
             resume.list = scanList;
             resume.scan = scan;
             resume.botMap = botPos.GetMapId();
+            resume.deathSerial = ai->DeathSerial();
             resume.cellX = botCellX;
             resume.cellY = botCellY;
             resume.purpose = futureTravelPurpose;
             resume.storedAt = time(nullptr);
-            resume.destinationGeneration = TravelDestinationGeneration();
+            resume.destinationGeneration = generation;
         }
         return true;
     }
@@ -765,8 +797,9 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         else
         {
             SET_AI_VALUE2(bool, "no active travel destinations", purposeKey, true);
+            // "moved": the centre walked on while the search ran over several turns, so ask again soon.
             SET_AI_VALUE2(time_t, "manual time", "no travel purpose until::" + purposeKey,
-                time(0) + ((questErrand && !beginnerRepark) ? 10 * MINUTE : MINUTE));
+                time(0) + ai::TravelEmptyPickParkSeconds(questErrand && !beginnerRepark, lastRejectReasons == "moved"));
         }
         ai->TellDebug(ai->GetMaster(), "No target set", "debug travel");
         // A workshop with no reachable destination fails the order; an
@@ -1376,7 +1409,7 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
         endPath = std::move(searched->endPath);
     }
     else
-        route = sTravelNodeMap.getRoute(start, *position, beginPath, endPath, bot);
+         route = sTravelNodeMap.getRoute(start, *position, beginPath, endPath, bot);
     if (route.isEmpty() && start.getMapId() != position->getMapId())
     {
         blocker = "no route to that continent";
@@ -1847,6 +1880,9 @@ ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(Player* requ
                 break;
             }
 
+            if (!destination || !position || !position->GetMapEntry())
+                continue;
+
             // Fast-forward: already rejected on an earlier visit. The reject
             // was counted then, so replay it silently to keep the tallies and
             // the order identical to an uninterrupted scan.
@@ -1859,7 +1895,8 @@ ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(Player* requ
             if (!scan.cursor.distanceChecked) //Check if we have moved significantly after getting the destinations.
             {
                 WorldPosition center(requester ? requester : bot);
-                if (position->distance(center) > distance * 2 && position->distance(center) > 100)
+                float const currentDistance = position->distance(center);
+                if (currentDistance > distance * 2 && currentDistance > 100)
                 {
                     ai->TellDebug(requester, "We had some destinations but we moved too far since. Trying to get a new list.", "debug travel");
                     lastRejectReasons = "moved";
@@ -2591,7 +2628,7 @@ namespace
     // TortoiseBots.World.IsolatedMapPortalExit, read every pass so `.reload config` reaches logged-in bots.
     bool ExitPortalEnabled()
     {
-        return sConfigMgr->GetBoolDefault("TortoiseBots.World.IsolatedMapPortalExit", true);
+        return tbhost::livekeys::Get().isolatedMapPortalExit;
     }
 
     // The teleport portals standing on the bot's map, with what the ranker needs. The destination is the portal
@@ -2781,7 +2818,16 @@ bool RequestTravelTargetAction::Execute(Event& event)
         static_assert(ai::kQuestTravelPurposes == (uint32(TravelDestinationPurpose::QuestGiver) |
             uint32(TravelDestinationPurpose::QuestAllObjective) | uint32(TravelDestinationPurpose::QuestTaker)));
         bool const onWorker = ai::TravelSearchMayUseWorker(sPlayerbotAIConfig.asyncTravelPartitions, (uint32)actionPurpose);
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((onWorker ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose, outgrownFloor, outgrownExcludeZone, onlyPossible, requestMaxDistance]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone); });
+        FutureDestinations* futureDestinations = AI_VALUE(FutureDestinations*, "future travel destinations");
+        if (onWorker)
+            *futureDestinations = std::async(std::launch::async, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose, outgrownFloor, outgrownExcludeZone, onlyPossible, requestMaxDistance]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone); });
+        else
+        {
+            TravelSearchJob job{ (uint32)actionPurpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone };
+            auto task = std::make_shared<TravelPartitionTask>(PlayerTravelInfo(bot), center, travelPartitions,
+                std::vector<TravelSearchJob>{ job }, TravelDestinationGeneration());
+            futureDestinations->SetResumable(std::move(task), TravelDestinationGeneration());
+        }
     }
 
     AI_VALUE(TravelTarget*, "travel target")->SetStatus(TravelStatus::TRAVEL_STATUS_PREPARE);
@@ -3023,6 +3069,28 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
 
     WorldPosition center = event.GetOwner() ? event.GetOwner() : (GetMaster() ? GetMaster() : bot);
 
+    auto enqueueSearch = [&](PlayerTravelInfo const& info, TravelSearchJob job)
+    {
+        auto task = std::make_shared<TravelPartitionTask>(info, center, travelPartitions,
+            std::vector<TravelSearchJob>{ std::move(job) }, TravelDestinationGeneration());
+        AI_VALUE(FutureDestinations*, "future travel destinations")->SetResumable(std::move(task), TravelDestinationGeneration());
+    };
+    auto enqueueMailboxSearch = [&]()
+    {
+        PlayerTravelInfo travelInfo(bot);
+        // The search runs on its own snapshot: flag the order
+        // mailbox so the outgrown veto keeps the destination.
+        travelInfo.SetOrderMailbox();
+        TravelSearchJob job;
+        job.purposeFlag = (uint32)TravelDestinationPurpose::Mail;
+        job.maxDistance = 0.0f;
+        job.filter = [team = travelInfo.GetTeam()](PartitionedTravelList& list)
+        {
+            PreferCapitalMailboxes(list, team);
+        };
+        enqueueSearch(travelInfo, std::move(job));
+    };
+
     ai->TellDebug(ai->GetMaster(), "Getting new destination ranges for travel " + getQualifier(), "debug travel");
 
     if (travelName == "pvp")
@@ -3043,23 +3111,13 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         else                                                        //Last 200 minutes
             WorldPvpLocation = "Strangletorn Vale";
 
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [travelInfo = PlayerTravelInfo(bot), center, WorldPvpLocation]()
-            {
-                PartitionedTravelList list;
-                for (auto& destination : ChooseTravelTargetAction::FindDestination(travelInfo, WorldPvpLocation, true, false, false, false, false, false))
-                {
-                    std::list<uint8> chancesToGoFar = { 10,50,90 }; //Closest map, grid, cell.
-                    WorldPosition* point = destination->GetNextPoint(center, chancesToGoFar);
-
-                    if (!point)
-                        continue;
-
-                    list[0].push_back(TravelPoint(destination, point, point->distance(center)));
-                }
-
-                return list;
-            }
-        );
+        TravelSearchJob job;
+        job.purposeFlag = (uint32)TravelDestinationPurpose::Explore;
+        job.onlyPossible = false;
+        job.maxDistance = 1000000.0f;
+        job.kind = TravelSearchJob::Kind::NamedZone;
+        job.name = WorldPvpLocation;
+        enqueueSearch(PlayerTravelInfo(bot), std::move(job));
     }
     else if (travelName == "guild meeting")
     {
@@ -3097,23 +3155,13 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             return false;
         }
 
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [travelInfo = PlayerTravelInfo(bot), center, meetingLocation]()
-            {
-                PartitionedTravelList list;
-                for (auto& destination : ChooseTravelTargetAction::FindDestination(travelInfo, meetingLocation, true, false, false, false, false, false))
-                {
-                    std::list<uint8> chancesToGoFar = { 10,50,90 };
-                    WorldPosition* point = destination->GetNextPoint(center, chancesToGoFar);
-
-                    if (!point)
-                        continue;
-
-                    list[0].push_back(TravelPoint(destination, point, point->distance(center)));
-                }
-
-                return list;
-            }
-        );
+        TravelSearchJob job;
+        job.purposeFlag = (uint32)TravelDestinationPurpose::Explore;
+        job.onlyPossible = false;
+        job.maxDistance = 1000000.0f;
+        job.kind = TravelSearchJob::Kind::NamedZone;
+        job.name = meetingLocation;
+        enqueueSearch(PlayerTravelInfo(bot), std::move(job));
     }
     // Delivering outranks working: a bot carrying finished order items walks
     // to a guild banker first, whatever the order type. After repeated
@@ -3133,42 +3181,33 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         SET_AI_VALUE2(bool, "manual bool", "guild order no bank", noBank);
         if (mailLeg)
         {
-            *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]() mutable
-                {
-                    // The search runs on its own snapshot: flag the order
-                    // mailbox so the outgrown veto keeps the destination.
-                    travelInfo.SetOrderMailbox();
-                    PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo,
-                        (uint32)TravelDestinationPurpose::Mail, {}, true, 0.0f);
-                    PreferCapitalMailboxes(list, travelInfo.GetTeam());
-                    return list;
-                });
+            enqueueMailboxSearch();
             SET_AI_VALUE2(std::string, "manual string", "future travel detail", "guild mail");
         }
         else
         {
-            *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, team]()
+            TravelSearchJob job;
+            job.purposeFlag = (uint32)TravelDestinationPurpose::GuildVault;
+            job.maxDistance = 0.0f;
+            job.filter = [team](PartitionedTravelList& list)
+            {
+                // ForeverCore's guild bank is a vault gameobject, not
+                // Turtle's banker NPCs: ask the destination map for that
+                // purpose, then keep the vaults of this team's reach.
+                for (auto& [partition, travelPoints] : list)
                 {
-                    // ForeverCore's guild bank is a vault gameobject, not
-                    // Turtle's banker NPCs: ask the destination map for that
-                    // purpose, then keep the vaults of this team's reach.
-                    PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo,
-                        (uint32)TravelDestinationPurpose::GuildVault, {}, true, 0.0f);
-
-                    for (auto& [partition, travelPoints] : list)
-                    {
-                        travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [team](TravelPoint point)
-                            {
-                                EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
-                                GameObjectTemplate const* go = dest ? dest->GetGoInfo() : nullptr;
-                                if (!go || go->type != GAMEOBJECT_TYPE_GUILD_BANK)
-                                    return true;
-                                WorldPosition* position = std::get<WorldPosition*>(point);
-                                return !position || position->IsEnemyHomeZoneFor(team);
-                            }), travelPoints.end());
-                    }
-                    return list;
-                });
+                    travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [team](TravelPoint point)
+                        {
+                            EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
+                            GameObjectTemplate const* go = dest ? dest->GetGoInfo() : nullptr;
+                            if (!go || go->type != GAMEOBJECT_TYPE_GUILD_BANK)
+                                return true;
+                            WorldPosition* position = std::get<WorldPosition*>(point);
+                            return !position || position->IsEnemyHomeZoneFor(team);
+                        }), travelPoints.end());
+                }
+            };
+            enqueueSearch(PlayerTravelInfo(bot), std::move(job));
             SET_AI_VALUE2(std::string, "manual string", "future travel detail", "guild banker");
         }
     }
@@ -3176,31 +3215,33 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     {
         Team team = bot->GetTeam();
         uint32 botFaction = bot->GetFaction();
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, team, botFaction, entries = GuildBankerEntries()]()
+        TravelSearchJob job;
+        job.purposeFlag = (uint32)TravelDestinationPurpose::GenericRpg;
+        job.entries = GuildBankerEntries();
+        job.maxDistance = 0.0f;
+        job.filter = [team, botFaction](PartitionedTravelList& list)
+        {
+            for (auto& [partition, travelPoints] : list)
             {
-                PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo,
-                    (uint32)TravelDestinationPurpose::GenericRpg, entries, true, 0.0f);
-                for (auto& [partition, travelPoints] : list)
-                {
-                    travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(),
-                        [team, botFaction](TravelPoint point)
-                        {
-                            EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
-                            if (!dest->GetCreatureTemplate() || !IsGuildBankerDestination(dest))
-                                return true;
-                            WorldPosition* position = std::get<WorldPosition*>(point);
-                            if (!position || !position->HasAreaFlag(AreaFlags::LinkedChat) ||
-                                position->IsEnemyHomeZoneFor(team))
-                                return true;
-                            FactionTemplateEntry const* bankerFaction =
-                                sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
-                            FactionTemplateEntry const* botTemplate = sFactionTemplateStore.LookupEntry(botFaction);
-                            return bankerFaction && botTemplate &&
-                                PlayerbotAI::GetFactionReaction(botTemplate, bankerFaction) < REP_NEUTRAL;
-                        }), travelPoints.end());
-                }
-                return list;
-            });
+                travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(),
+                    [team, botFaction](TravelPoint point)
+                    {
+                        EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
+                        if (!dest->GetCreatureTemplate() || !IsGuildBankerDestination(dest))
+                            return true;
+                        WorldPosition* position = std::get<WorldPosition*>(point);
+                        if (!position || !position->HasAreaFlag(AreaFlags::LinkedChat) ||
+                            position->IsEnemyHomeZoneFor(team))
+                            return true;
+                        FactionTemplateEntry const* bankerFaction =
+                            sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
+                        FactionTemplateEntry const* botTemplate = sFactionTemplateStore.LookupEntry(botFaction);
+                        return bankerFaction && botTemplate &&
+                            PlayerbotAI::GetFactionReaction(botTemplate, bankerFaction) < REP_NEUTRAL;
+                    }), travelPoints.end());
+            }
+        };
+        enqueueSearch(PlayerTravelInfo(bot), std::move(job));
         SET_AI_VALUE2(std::string, "manual string", "future travel detail", "guild banker");
     }
     else if (travelName == "guild order")
@@ -3247,16 +3288,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         if (mailRecord->supplyStep == TortoiseBots::GuildOrders::SupplyStep::Bags &&
             OrderMailboxItems(bot, mailItemId) > 0)
         {
-            *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]() mutable
-                {
-                    // The search runs on its own snapshot: flag the order
-                    // mailbox so the outgrown veto keeps the destination.
-                    travelInfo.SetOrderMailbox();
-                    PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo,
-                        (uint32)TravelDestinationPurpose::Mail, {}, true, 0.0f);
-                    PreferCapitalMailboxes(list, travelInfo.GetTeam());
-                    return list;
-                });
+            enqueueMailboxSearch();
             mailboxLeg = true;
         }
         else if ((!mailRecord->supplyItemId || mailRecord->supplyItemId == mailRecord->itemId) &&
@@ -3264,14 +3296,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 ai->GetInventoryItemsCountWithId(order.itemId), mailRecord->delivered,
                 OrderMailboxItems(bot, order.itemId), order.amount, false, false))
         {
-            *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]() mutable
-                {
-                    travelInfo.SetOrderMailbox();
-                    PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo,
-                        (uint32)TravelDestinationPurpose::Mail, {}, true, 0.0f);
-                    PreferCapitalMailboxes(list, travelInfo.GetTeam());
-                    return list;
-                });
+            enqueueMailboxSearch();
             mailboxLeg = true;
         }
         else if (mailRecord->supplyStep == TortoiseBots::GuildOrders::SupplyStep::Farm &&
@@ -3473,60 +3498,63 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 return false;
             }
 
-            *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [travelInfo = PlayerTravelInfo(bot), center, farmZoneId, gatherEntries, mobEntries, fallbackEntries, orderFishes, partitions = travelPartitions]()
+            std::vector<TravelSearchJob> farmJobs;
+            // Zone-scoped search: points are picked among the planned zone's
+            // own spawns across every distance band, not pinned after a
+            // nearest-point pick that may sit in another zone. Order sources
+            // bypass the skill-up filters: the entries above already passed
+            // the planner's skill gate, so onlyPossible=false keeps maxed-skill
+            // and grey nodes.
+            auto addZoneJob = [&farmJobs, farmZoneId](uint32_t purpose, std::vector<int32> const& entries, bool skipIfNotEmpty = false)
+            {
+                TravelSearchJob job;
+                job.purposeFlag = purpose;
+                job.entries = entries;
+                job.onlyPossible = false;
+                job.maxDistance = 0.0f;
+                job.kind = TravelSearchJob::Kind::OrderZone;
+                job.zoneId = farmZoneId;
+                job.skipIfNotEmpty = skipIfNotEmpty;
+                farmJobs.push_back(std::move(job));
+            };
+            if (!gatherEntries.empty())
+            {
+                addZoneJob((uint32_t)TravelDestinationPurpose::GatherHerbalism, gatherEntries);
+                addZoneJob((uint32_t)TravelDestinationPurpose::GatherMining, gatherEntries);
+            }
+            if (!mobEntries.empty())
+                addZoneJob((uint32_t)TravelDestinationPurpose::Grind, mobEntries);
+            // Second tier: mobs one level past the plan still farm the zone
+            // when the planned entries yield no spot in it.
+            if (!fallbackEntries.empty())
+                addZoneJob((uint32_t)TravelDestinationPurpose::Grind, fallbackEntries, true);
+            if (orderFishes)
+            {
+                TravelSearchJob job;
+                job.purposeFlag = (uint32_t)TravelDestinationPurpose::GatherFishing;
+                job.onlyPossible = true;
+                job.maxDistance = 0.0f;
+                job.filter = [farmZoneId](PartitionedTravelList& fishList)
                 {
-                    PartitionedTravelList list;
-
-                    auto append = [&list](PartitionedTravelList&& found)
+                    for (auto& [partition, points] : fishList)
                     {
-                        for (auto& [partition, points] : found)
-                            list[partition].insert(list[partition].end(), points.begin(), points.end());
-                    };
-
-                    // Zone-scoped search: points are picked among the planned
-                    // zone's own spawns across every distance band, not pinned
-                    // after a nearest-point pick that may sit in another zone.
-                    // Order sources bypass the skill-up filters: the entries
-                    // above already passed the planner's skill gate, so
-                    // onlyPossible=false keeps maxed-skill and grey nodes.
-                    if (!gatherEntries.empty())
-                    {
-                        append(sTravelMgr.GetOrderZonePartitions(center, partitions, travelInfo,
-                            (uint32_t)TravelDestinationPurpose::GatherHerbalism, gatherEntries, farmZoneId));
-                        append(sTravelMgr.GetOrderZonePartitions(center, partitions, travelInfo,
-                            (uint32_t)TravelDestinationPurpose::GatherMining, gatherEntries, farmZoneId));
+                        points.erase(std::remove_if(points.begin(), points.end(),
+                            [farmZoneId](TravelPoint point)
+                            {
+                                WorldPosition* pos = std::get<WorldPosition*>(point);
+                                if (!pos)
+                                    return true;
+                                AreaTableEntry const* area = pos->GetArea();
+                                uint32_t zoneId = AreaZoneOrSelf(area);
+                                return zoneId != farmZoneId;
+                            }), points.end());
                     }
-                    if (!mobEntries.empty())
-                        append(sTravelMgr.GetOrderZonePartitions(center, partitions, travelInfo,
-                            (uint32_t)TravelDestinationPurpose::Grind, mobEntries, farmZoneId));
-                    // Second tier: mobs one level past the plan still farm the
-                    // zone when the planned entries yield no spot in it.
-                    if (list.empty() && !fallbackEntries.empty())
-                        append(sTravelMgr.GetOrderZonePartitions(center, partitions, travelInfo,
-                            (uint32_t)TravelDestinationPurpose::Grind, fallbackEntries, farmZoneId));
-                    if (orderFishes)
-                    {
-                        PartitionedTravelList fishList = sTravelMgr.GetPartitions(center, partitions, travelInfo,
-                            (uint32_t)TravelDestinationPurpose::GatherFishing, {}, true, 0.0f);
-                        for (auto& [partition, points] : fishList)
-                        {
-                            points.erase(std::remove_if(points.begin(), points.end(),
-                                [farmZoneId](TravelPoint point)
-                                {
-                                    WorldPosition* pos = std::get<WorldPosition*>(point);
-                                    if (!pos)
-                                        return true;
-                                    AreaTableEntry const* area = pos->GetArea();
-                                    uint32_t zoneId = AreaZoneOrSelf(area);
-                                    return zoneId != farmZoneId;
-                                }), points.end());
-                        }
-                        append(std::move(fishList));
-                    }
-
-                    return list;
-                }
-            );
+                };
+                farmJobs.push_back(std::move(job));
+            }
+            auto task = std::make_shared<TravelPartitionTask>(PlayerTravelInfo(bot), center, travelPartitions,
+                std::move(farmJobs), TravelDestinationGeneration());
+            AI_VALUE(FutureDestinations*, "future travel destinations")->SetResumable(std::move(task), TravelDestinationGeneration());
         }
 
         else if (ahSupply)
@@ -3534,76 +3562,78 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             Team team = bot->GetTeam();
             uint32 botFaction = bot->GetFaction();
             uint32 botGuidLow = bot->GetGUID().GetCounter();
-            *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, team, botFaction, botGuidLow, entries = AuctioneerEntries()]()
+            TravelSearchJob job;
+            job.purposeFlag = (uint32)TravelDestinationPurpose::GenericRpg;
+            job.entries = AuctioneerEntries();
+            job.maxDistance = 0.0f;
+            job.filter = [team, botFaction, botGuidLow](PartitionedTravelList& list)
+            {
+                // The leg commits to one city: the first pick stores its
+                // zone, later picks reuse it, so the bot stops flapping
+                // between capitals while it walks.
+                std::optional<TortoiseBots::GuildOrders::OrderRecord> record =
+                    TortoiseBots::GuildOrders::Find(botGuidLow);
+                uint32_t committed = (record && record->supplyStep ==
+                    TortoiseBots::GuildOrders::SupplyStep::AuctionHouse) ?
+                    record->committedAuctionZoneId : 0;
+                for (auto& [partition, travelPoints] : list)
                 {
-                    PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::GenericRpg, entries, true, 0.0f);
+                    travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(),
+                        [team, botFaction, committed](TravelPoint point)
+                        {
+                            EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
+                            if (!dest->GetCreatureTemplate())
+                                return true;
 
-                    // The leg commits to one city: the first pick stores its
-                    // zone, later picks reuse it, so the bot stops flapping
-                    // between capitals while it walks.
-                    std::optional<TortoiseBots::GuildOrders::OrderRecord> record =
-                        TortoiseBots::GuildOrders::Find(botGuidLow);
-                    uint32_t committed = (record && record->supplyStep ==
-                        TortoiseBots::GuildOrders::SupplyStep::AuctionHouse) ?
-                        record->committedAuctionZoneId : 0;
-                    for (auto& [partition, travelPoints] : list)
-                    {
-                        travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(),
-                            [team, botFaction, committed](TravelPoint point)
+                            if (!(dest->GetCreatureTemplate()->npcflag & UNIT_NPC_FLAG_AUCTIONEER))
+                                return true;
+                            WorldPosition* position = std::get<WorldPosition*>(point);
+                            if (!position)
+                                return true;
+                            if (committed)
                             {
-                                EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
-                                if (!dest->GetCreatureTemplate())
-                                    return true;
-
-                                if (!(dest->GetCreatureTemplate()->npcflag & UNIT_NPC_FLAG_AUCTIONEER))
-                                    return true;
-                                WorldPosition* position = std::get<WorldPosition*>(point);
-                                if (!position)
-                                    return true;
-                                if (committed)
-                                {
-                                    AreaTableEntry const* area = position->GetArea();
-                                    uint32_t zoneId = AreaZoneOrSelf(area);
-                                    if (zoneId != committed)
-                                        return true;
-                                    return false;
-                                }
-                                if (position->IsEnemyHomeZoneFor(team))
-                                    return true;
-                                FactionTemplateEntry const* auctioneerFaction =
-                                    sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
-                                FactionTemplateEntry const* botTemplate =
-                                    sFactionTemplateStore.LookupEntry(botFaction);
-                                if (auctioneerFaction && botTemplate &&
-                                    PlayerbotAI::GetFactionReaction(botTemplate, auctioneerFaction) < REP_NEUTRAL)
+                                AreaTableEntry const* area = position->GetArea();
+                                uint32_t zoneId = AreaZoneOrSelf(area);
+                                if (zoneId != committed)
                                     return true;
                                 return false;
-                            }), travelPoints.end());
-                    }
-                    if (committed)
-                        return list;
-                    // The faction house comes first: a neutral (goblin) house
-                    // is only offered when no friendly one is in the search.
-                    FactionTemplateEntry const* botTemplate = sFactionTemplateStore.LookupEntry(botFaction);
-                    auto neutralHouse = [botTemplate](TravelPoint const& point)
-                    {
-                        EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
-                        FactionTemplateEntry const* auctioneerFaction =
-                            sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
-                        return auctioneerFaction && botTemplate &&
-                            PlayerbotAI::GetFactionReaction(botTemplate, auctioneerFaction) < REP_FRIENDLY;
-                    };
-                    bool friendlyHouse = false;
+                            }
+                            if (position->IsEnemyHomeZoneFor(team))
+                                return true;
+                            FactionTemplateEntry const* auctioneerFaction =
+                                sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
+                            FactionTemplateEntry const* botTemplate =
+                                sFactionTemplateStore.LookupEntry(botFaction);
+                            if (auctioneerFaction && botTemplate &&
+                                PlayerbotAI::GetFactionReaction(botTemplate, auctioneerFaction) < REP_NEUTRAL)
+                                return true;
+                            return false;
+                        }), travelPoints.end());
+                }
+                if (committed)
+                    return;
+                // The faction house comes first: a neutral (goblin) house
+                // is only offered when no friendly one is in the search.
+                FactionTemplateEntry const* botTemplate = sFactionTemplateStore.LookupEntry(botFaction);
+                auto neutralHouse = [botTemplate](TravelPoint const& point)
+                {
+                    EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
+                    FactionTemplateEntry const* auctioneerFaction =
+                        sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
+                    return auctioneerFaction && botTemplate &&
+                        PlayerbotAI::GetFactionReaction(botTemplate, auctioneerFaction) < REP_FRIENDLY;
+                };
+                bool friendlyHouse = false;
+                for (auto& [partition, travelPoints] : list)
+                    for (TravelPoint const& point : travelPoints)
+                        if (!neutralHouse(point))
+                            friendlyHouse = true;
+                if (friendlyHouse)
                     for (auto& [partition, travelPoints] : list)
-                        for (TravelPoint const& point : travelPoints)
-                            if (!neutralHouse(point))
-                                friendlyHouse = true;
-                    if (friendlyHouse)
-                        for (auto& [partition, travelPoints] : list)
-                            travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), neutralHouse),
-                                travelPoints.end());
-                    return list;
-                });
+                        travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), neutralHouse),
+                            travelPoints.end());
+            };
+            enqueueSearch(PlayerTravelInfo(bot), std::move(job));
         }
         else
         {
@@ -3651,14 +3681,12 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             ClassTrainerRequestMaxDistance(masterless, bot->GetLevel(),
                 tbhost::travel::LearnableClassSpells(bot), 10000.0f) :
             CampRequestMaxDistance(masterless, bot->GetLevel(), 10000.0f);
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = trainerEntries, travelInfo = PlayerTravelInfo(bot), center, trainerMaxDistance, type]()
-            {
-                // The same search the trainer need's reach probe runs (#302 review of 52f8f6b34): one area rule for both.
-                if (type == TRAINER_TYPE_CLASS)
-                    return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);
-                return sTravelMgr.GetPartitions(center, travelPartitions, travelInfo,
-                    (uint32)TravelDestinationPurpose::Trainer, entries, false, trainerMaxDistance);
-            });
+        {
+            TravelSearchJob const job{ (uint32)TravelDestinationPurpose::Trainer, trainerEntries, false, trainerMaxDistance, 0, 0 };
+            auto task = std::make_shared<TravelPartitionTask>(PlayerTravelInfo(bot), center, travelPartitions,
+                std::vector<TravelSearchJob>{ job }, TravelDestinationGeneration());
+            AI_VALUE(FutureDestinations*, "future travel destinations")->SetResumable(std::move(task), TravelDestinationGeneration());
+        }
     }
     else if (travelName == "mount")
     {
@@ -3673,10 +3701,12 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             return false;
         }
 
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = mountVendorEntries, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]()
-            {
-                return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Vendor, entries, false);
-            });
+        {
+            TravelSearchJob const job{ (uint32)TravelDestinationPurpose::Vendor, mountVendorEntries, false, 10000.0f, 0, 0 };
+            auto task = std::make_shared<TravelPartitionTask>(PlayerTravelInfo(bot), center, travelPartitions,
+                std::vector<TravelSearchJob>{ job }, TravelDestinationGeneration());
+            AI_VALUE(FutureDestinations*, "future travel destinations")->SetResumable(std::move(task), TravelDestinationGeneration());
+        }
     }
     else if (travelName == "order focus")
     {
@@ -3707,22 +3737,23 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         }
 
         Team team = bot->GetTeam();
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = focusEntries, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, team]()
+        TravelSearchJob job;
+        job.purposeFlag = (uint32)TravelDestinationPurpose::SpellFocus;
+        job.entries = focusEntries;
+        job.maxDistance = 0.0f;
+        job.filter = [team](PartitionedTravelList& list)
+        {
+            for (auto& [partition, travelPoints] : list)
             {
-                PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo,
-                    (uint32)TravelDestinationPurpose::SpellFocus, entries, true, 0.0f);
-
-                for (auto& [partition, travelPoints] : list)
-                {
-                    travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(),
-                        [team](TravelPoint point)
-                        {
-                            WorldPosition* pos = std::get<WorldPosition*>(point);
-                            return !pos || pos->IsEnemyHomeZoneFor(team);
-                        }), travelPoints.end());
-                }
-                return list;
-            });
+                travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(),
+                    [team](TravelPoint point)
+                    {
+                        WorldPosition* pos = std::get<WorldPosition*>(point);
+                        return !pos || pos->IsEnemyHomeZoneFor(team);
+                    }), travelPoints.end());
+            }
+        };
+        enqueueSearch(PlayerTravelInfo(bot), std::move(job));
     }
     else if (travelName == "order vendor")
     {
@@ -3749,21 +3780,23 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             return false;
         }
 
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = orderVendorEntries, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]()
+        TravelSearchJob job;
+        job.purposeFlag = (uint32)TravelDestinationPurpose::Vendor;
+        job.entries = orderVendorEntries;
+        job.onlyPossible = false;
+        job.maxDistance = 0.0f;
+        job.filter = [center](PartitionedTravelList& list)
+        {
+            for (auto& [partition, points] : list)
             {
-                PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo,
-                    (uint32)TravelDestinationPurpose::Vendor, entries, false, 0.0f);
-
-                for (auto& [partition, points] : list)
-                {
-                    points.erase(std::remove_if(points.begin(), points.end(), [&center](TravelPoint point)
-                        {
-                            WorldPosition* pos = std::get<WorldPosition*>(point);
-                            return !pos || pos->distance(center) == FLT_MAX;
-                        }), points.end());
-                }
-                return list;
-            });
+                points.erase(std::remove_if(points.begin(), points.end(), [&center](TravelPoint point)
+                    {
+                        WorldPosition* pos = std::get<WorldPosition*>(point);
+                        return !pos || pos->distance(center) == FLT_MAX;
+                    }), points.end());
+            }
+        };
+        enqueueSearch(PlayerTravelInfo(bot), std::move(job));
     }
     else
     {
@@ -3780,26 +3813,26 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             useFlags = NPCFlags::UNIT_NPC_FLAG_PETITIONER;
 
 
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [cityFlags = useFlags, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]()
+        TravelSearchJob job;
+        job.purposeFlag = (uint32)TravelDestinationPurpose::GenericRpg;
+        job.filter = [cityFlags = useFlags](PartitionedTravelList& list)
+        {
+            for (auto& [partition, travelPoints] : list)
             {
-                PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::GenericRpg);
-
-                for (auto& [partition, travelPoints] : list)
-                {
-                    travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [cityFlags](TravelPoint point)
-                        {
-                            EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
-                            if (!dest->GetCreatureTemplate())
-                                return true;
-
-                            if (dest->GetCreatureTemplate()->npcflag & cityFlags)
-                                return false;
-
+                travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [cityFlags](TravelPoint point)
+                    {
+                        EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
+                        if (!dest->GetCreatureTemplate())
                             return true;
-                        }), travelPoints.end());
-                }
-                return list;
-            });
+
+                        if (dest->GetCreatureTemplate()->npcflag & cityFlags)
+                            return false;
+
+                        return true;
+                    }), travelPoints.end());
+            }
+        };
+        enqueueSearch(PlayerTravelInfo(bot), std::move(job));
     }
 
     AI_VALUE(TravelTarget*, "travel target")->SetStatus(TravelStatus::TRAVEL_STATUS_PREPARE);
@@ -4128,79 +4161,82 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
     }
 
     // Never on a worker, whatever AsyncTravelPartitions says: this search reads Quest templates (QuestTravelReloadPolicy.h).
-    *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::deferred, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches, takerOnly]()
+    // The walk is resumable: each visit spends at most the pick budget and
+    // resumes at the saved destination/point, so a full quest table never
+    // holds the world thread for the whole search.
+    {
+        PlayerTravelInfo const travelInfo(bot);
+        std::vector<TravelSearchJob> jobs;
+        // One destination walk per (purpose, range) group instead of one
+        // per quest-log entry: fetches that share purpose and range walk
+        // disjoint destination keys (quest destinations are keyed by quest
+        // id), so a single walk over the combined entry list
+        // visits each destination exactly once under the same gates, seed
+        // and range. Same surviving set and partition assignment; only the
+        // shuffle tie-break order within a partition can differ, which is
+        // already nondeterministic via the urand skip in SetBestTarget.
+        std::vector<bool> walked(destinationFetches.size(), false);
+        for (size_t i = 0; i < destinationFetches.size(); ++i)
         {
-            PartitionedTravelList list;
-            // One destination walk per (purpose, range) group instead of one
-            // per quest-log entry: fetches that share purpose and range walk
-            // disjoint destination keys (quest destinations are keyed by quest
-            // id), so a single GetPartitions over the combined entry list
-            // visits each destination exactly once under the same gates, seed
-            // and range. Same surviving set and partition assignment; only the
-            // shuffle tie-break order within a partition can differ, which is
-            // already nondeterministic via the urand skip in SetBestTarget.
-            std::vector<bool> walked(destinationFetches.size(), false);
-            for (size_t i = 0; i < destinationFetches.size(); ++i)
+            if (walked[i])
+                continue;
+            walked[i] = true;
+
+            uint32 const purpose = std::get<0>(destinationFetches[i]);
+            float const range = std::get<2>(destinationFetches[i]);
+
+            // Quest destinations are keyed by quest id (TravelMgr::AddDestination:
+            // id = questId ? questId : entry), and the primary quest-giver fetch
+            // carries 0 - so the old `{ questId }` filter asked for a
+            // destination keyed 0 and matched nothing at all. Every giver had to
+            // come from the empty-filter fallback below, which only runs when
+            // nothing else was found. An empty vector is this API's "no entry
+            // filter" (see FindDestination, which searches givers the same way).
+            // A 0-keyed fetch therefore always walks alone: folding quest keys
+            // into its unfiltered walk would visit them twice.
+            std::vector<int32> entryFilter;
+            if (std::get<1>(destinationFetches[i]) != 0)
             {
-                if (walked[i])
-                    continue;
-                walked[i] = true;
-
-                uint32 const purpose = std::get<0>(destinationFetches[i]);
-                float const range = std::get<2>(destinationFetches[i]);
-
-                // Quest destinations are keyed by quest id (TravelMgr::AddDestination:
-                // id = questId ? questId : entry), and the primary quest-giver fetch
-                // carries 0 - so the old `{ questId }` filter asked for a
-                // destination keyed 0 and matched nothing at all. Every giver had to
-                // come from the empty-filter fallback below, which only runs when
-                // nothing else was found. An empty vector is this API's "no entry
-                // filter" (see FindDestination, which searches givers the same way).
-                // A 0-keyed fetch therefore always walks alone: folding quest keys
-                // into its unfiltered walk would visit them twice.
-                std::vector<int32> entryFilter;
-                if (std::get<1>(destinationFetches[i]) != 0)
+                entryFilter.push_back(std::get<1>(destinationFetches[i]));
+                for (size_t j = i + 1; j < destinationFetches.size(); ++j)
                 {
-                    entryFilter.push_back(std::get<1>(destinationFetches[i]));
-                    for (size_t j = i + 1; j < destinationFetches.size(); ++j)
-                    {
-                        if (walked[j] || std::get<0>(destinationFetches[j]) != purpose ||
-                            std::get<2>(destinationFetches[j]) != range || std::get<1>(destinationFetches[j]) == 0)
-                            continue;
-                        walked[j] = true;
-                        entryFilter.push_back(std::get<1>(destinationFetches[j]));
-                    }
+                    if (walked[j] || std::get<0>(destinationFetches[j]) != purpose ||
+                        std::get<2>(destinationFetches[j]) != range || std::get<1>(destinationFetches[j]) == 0)
+                        continue;
+                    walked[j] = true;
+                    entryFilter.push_back(std::get<1>(destinationFetches[j]));
                 }
-
-                PartitionedTravelList subList = sTravelMgr.GetPartitions(center, partitions, travelInfo, purpose, entryFilter, true, range);
-
-                for (auto& [partition, points] : subList)
-                    list[partition].insert(list[partition].end(), points.begin(), points.end());
             }
 
-            // A bot that was narrowed to its takers is not looking for new
-            // quests: the fetch list holds no quest giver, the log is full or
-            // the hand-in latch is engaged, and picking a giver hub would walk
-            // it somewhere it cannot accept anything. Let the pick fail and the
-            // caller park the purpose instead.
-            if (list.empty() && !takerOnly)
-            {
-                float questGiverRange = (travelInfo.GetLevel() <= 5) ? 1500.0f : ((travelInfo.GetLevel() <= 10) ? 3000.0f : 10000.0f);
-                // The primary quest-giver fetch above (always destinationFetches
-                // front: the class-quest reset keeps it, takerOnly is excluded
-                // here) already walked the whole giver table out to its own
-                // range. When that range covers this one its result was empty
-                // too, so this walk is a proven empty subset - skip it. Strictly
-                // identical (an empty walk merges nothing); saves a full-table
-                // walk on every empty low-level search, where the primary range
-                // always covers it.
-                if (questGiverRange > std::get<2>(destinationFetches.front()))
-                    list = sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::QuestGiver, {}, true, questGiverRange);
-            }
-
-            return list;
+            jobs.push_back(TravelSearchJob{ purpose, std::move(entryFilter), true, range, 0, 0 });
         }
-    );
+
+        // A bot that was narrowed to its takers is not looking for new
+        // quests: the fetch list holds no quest giver, the log is full or
+        // the hand-in latch is engaged, and picking a giver hub would walk
+        // it somewhere it cannot accept anything. Let the pick fail and the
+        // caller park the purpose instead.
+        std::optional<TravelSearchJob> fallback;
+        if (!takerOnly)
+        {
+            float questGiverRange = (travelInfo.GetLevel() <= 5) ? 1500.0f : ((travelInfo.GetLevel() <= 10) ? 3000.0f : 10000.0f);
+            // The primary quest-giver fetch above (always destinationFetches
+            // front: the class-quest reset keeps it, takerOnly is excluded
+            // here) already walked the whole giver table out to its own
+            // range. When that range covers this one its result was empty
+            // too, so this walk is a proven empty subset - skip it. Strictly
+            // identical (an empty walk merges nothing); saves a full-table
+            // walk on every empty low-level search, where the primary range
+            // always covers it.
+            if (questGiverRange > std::get<2>(destinationFetches.front()))
+                fallback = TravelSearchJob{ (uint32)TravelDestinationPurpose::QuestGiver, {}, true, questGiverRange, 0, 0 };
+        }
+
+        auto task = std::make_shared<TravelPartitionTask>(travelInfo, center, travelPartitions,
+            std::move(jobs), TravelDestinationGeneration(), std::move(fallback));
+        FutureDestinations* futureDestinations = AI_VALUE(FutureDestinations*, "future travel destinations");
+        futureDestinations->SetResumable(std::move(task), TravelDestinationGeneration());
+    }
 
     AI_VALUE(TravelTarget*, "travel target")->SetStatus(TravelStatus::TRAVEL_STATUS_PREPARE);
     SET_AI_VALUE2(std::string, "manual string", "future travel purpose", "quest");

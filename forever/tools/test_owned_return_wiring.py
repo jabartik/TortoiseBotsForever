@@ -29,7 +29,8 @@ class OwnedReturn(unittest.TestCase):
 
     def test_only_his_own_bots_of_the_party_by_the_add_command_itself(self):
         src = text("forever/src/host/TbOwnedReturn.cpp")
-        self.assertIn('"TortoiseBots.Player.ReturnBotsMinutes", 10)', src)
+        self.assertIn("tbhost::livekeys::Get().returnBotsMinutes", src)
+        self.assertIn('number("TortoiseBots.Player.ReturnBotsMinutes", 10), 0, 1440)', text("forever/src/host/TbLiveKeys.cpp"))
         self.assertIn("if (StillHis(mgr, slot.guid, guid, session->GetBattlenetAccountId()) &&", src)
         self.assertIn("ObjectGuid const master = mgr.MasterOf(bot);", src)
         self.assertIn("mgr.IsOwnedBot(bot) && !mgr.LogoutRequested(bot) && mgr.AddingOwnerBnetOf(bot) == bnet &&", src)

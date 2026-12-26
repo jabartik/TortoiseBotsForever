@@ -155,7 +155,7 @@ class PoolBagWiring(unittest.TestCase):
 
     def test_players_get_one_kit_refusal_for_all_four_transfers(self):
         surfaces = (
-            ("forever/src/host/TbHostMail.cpp", "void HandleSendMailWhisper(", "void HandleTradeGoldWhisper("),
+            ("forever/src/host/TbHostMail.cpp", "SendMailResult HandleSendMailWhisper(", "void HandleTradeGoldWhisper("),
             ("forever/src/host/TbHostBank.cpp", "void DepositItems(", "void WithdrawItems("),
             ("ai/playerbot/strategy/actions/TradeAction.cpp", "bool TradeAction::Execute(", "bool TradeAction::TradeItem("),
             ("ai/playerbot/strategy/actions/AhAction.cpp", "bool AhAction::ExecuteCommand(", "bool AhAction::PostItem("),

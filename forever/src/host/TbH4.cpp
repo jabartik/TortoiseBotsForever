@@ -1,5 +1,6 @@
 // Slice 4, host package H4: see TbH4.h. Core headers only (no legacy header), so this file builds with and without TORTOISEBOTS_SLICE1.
 #include "ai/playerbot/ExitTriggerSpotPolicy.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbH4.h"
 #include "host/TbEnterPure.h"
 #include "host/TbSummonPartyPure.h"
@@ -569,7 +570,7 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         {
             // Ruins of Lordaeron and Hall of Thanes are entered through a server-side trigger spawn, not an
             // areatrigger_teleport row. Off by default; the old answer stands whatever the spawns say.
-            if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.EnterServerAreaTriggers", false))
+            if (!tbhost::livekeys::Get().enterServerAreaTriggers)
                 return Fail(handler, args, "enter", "no-trigger", "no area trigger leads into that map");
             serverAt = FindServerAtEntry(mapId, serverAtSpawn);
             if (!serverAt)

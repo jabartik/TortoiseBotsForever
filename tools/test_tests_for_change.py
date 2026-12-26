@@ -42,7 +42,7 @@ class TestsForChangeTest(unittest.TestCase):
             [sys.executable, str(SELECTOR), *args], cwd=self.root, capture_output=True, text=True, env=env,
         )
         self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
-        self.assertIn("not run", result.stdout.splitlines()[-1])
+        self.assertIn("not run", result.stdout)
         return result.stdout
 
     def test_body_change_includes_removed_lines_and_ranks_above_path(self):
@@ -121,15 +121,20 @@ class TestsForChangeTest(unittest.TestCase):
         self.commit(tests | {
             path: "TortoiseBots.TestSelector.Door = 0\n",
             "runtime/Door.cpp": "int ResolveDoor() { return 1; }\n",
-            "tools/test_key.py": read_config + "assert 'TortoiseBots.TestSelector.Door'\n",
-            "tools/test_other.py": read_config + "assert 'Door.cpp'\n",
+            "tools/test_key.py": read_config + "print('TortoiseBots.TestSelector.Door')\n",
+            "tools/test_other.py": read_config + "print('Door.cpp')\n",
         })
         self.write(path, "TortoiseBots.TestSelector.Door = 1\n")
         self.write("runtime/Door.cpp", "int ResolveDoor() { return 2; }\n")
-        output = self.check()
-        self.assertIn("tools/test_key.py: names TortoiseBots.TestSelector.Door", output)
-        self.assertIn("tools/test_other.py: reads Door.cpp", output)
-        self.assertNotIn("test_0.py", output)
+        for mode, summary in (("--list", "0 passed, 0 failed, 2 not run"), ("--run", "2 passed, 0 failed, 0 not run")):
+            with self.subTest(mode=mode):
+                lines = self.check(mode).splitlines()
+                self.assertIn("tools/test_key.py: names TortoiseBots.TestSelector.Door", lines)
+                self.assertIn("tools/test_other.py: reads Door.cpp", lines)
+                self.assertEqual(lines[-2:], [
+                    summary, f"Skipped file-only matches for {path} (42 tests). Run bash tools/verify_all.sh.",
+                ])
+                self.assertFalse(any("test_0.py" in line for line in lines))
 
     def test_no_matches_for_macros_or_generated_headers(self):
         self.commit({
@@ -142,15 +147,21 @@ class TestsForChangeTest(unittest.TestCase):
         output = self.check()
         self.assertIn("No matching tests", output)
         self.assertNotIn("test_none.py", output)
+        self.assertNotIn("Skipped file-only matches", output)
 
     def test_common_file_only_matches_are_reported(self):
-        path = "forever/conf/tortoisebots.conf.dist"
-        tests = {f"tools/test_{i}.py": "assert 'tortoisebots.conf.dist'\n" for i in range(41)}
-        self.commit(tests | {path: "# old comment\n"})
-        self.write(path, "# new comment\n")
-        output = self.check("--list")
-        self.assertIn(f"Skipped file-only matches for {path} (41 tests)", output)
-        self.assertNotIn("No matching tests", output)
+        engine = "forever/conf/aiplayerbot.conf.dist"
+        module = "forever/conf/tortoisebots.conf.dist"
+        tests = {f"tools/test_{i}.py": "assert 'aiplayerbot.conf.dist' and 'tortoisebots.conf.dist'\n" for i in range(41)}
+        self.commit(tests | {engine: "# old comment\n", module: "# old comment\n"})
+        self.write(engine, "# new comment\n")
+        self.write(module, "# new comment\n")
+        lines = self.check("--list").splitlines()
+        self.assertEqual(lines[1:], [
+            "0 passed, 0 failed, 0 not run",
+            f"Skipped file-only matches for {engine} (41 tests). Run bash tools/verify_all.sh.",
+            f"Skipped file-only matches for {module} (41 tests). Run bash tools/verify_all.sh.",
+        ])
 
     def test_upstream_merge_base_and_explicit_base(self):
         path = "runtime/Door.cpp"

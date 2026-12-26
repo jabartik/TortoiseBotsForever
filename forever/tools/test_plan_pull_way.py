@@ -91,6 +91,25 @@ class PlanPullWay(unittest.TestCase):
         self.assertEqual((row['severity'], row['later_row']), ('warn', '0:2'))
         self.assertEqual(float(row['distance_yd']), 21)
 
+    def test_report_distinguishes_this_row_later_row_and_no_row(self):
+        self.later_group(2, 20, 15)
+        self.spawns.extend([spawn(3, 103, 55, 0, 0), spawn(4, 104, 35, -15, 0)])
+        rows = {row['members']: row['later_row'] for row in self.approach(self.SHORT)}
+        self.assertEqual(rows, {'102:2': '0:2', '103:3': 'this row', '104:4': 'none'})
+
+    def test_near_boundaries_and_close_first_order(self):
+        for guid, distance in enumerate((15, 11.9, 14.9, 12), start=2):
+            self.spawns.append(spawn(guid, 100 + guid, 25, distance, 0))
+        rows = self.approach(self.SHORT)
+        self.assertEqual([(row['distance_yd'], row['near']) for row in rows],
+                         [('11.90', 'close'), ('15.00', 'far'), ('14.90', 'middle'), ('12.00', 'middle')])
+
+    def test_max_yd_keeps_the_limit_and_preserves_severity_and_no_way(self):
+        self.spawns.extend([spawn(2, 102, 20, 12, 0), spawn(3, 103, 40, 14.9, 0)])
+        self.steps[1, 0] = step('boss', 90, 0)
+        rows = self.report(self.SHORT, ['--max-yd', '12'])
+        self.assertEqual([(row['distance_yd'], row['severity']) for row in rows], [('12.00', 'hit'), ('', 'no-way')])
+
     def test_two_groups_are_hits_even_on_a_short_way(self):
         self.later_group(2, 20, 21)
         self.later_group(3, 40, 21)

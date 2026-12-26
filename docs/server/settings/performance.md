@@ -216,7 +216,9 @@ Microseconds one bot may spend picking a travel destination per AI pass.
 <details>
 <summary>How it works in detail</summary>
 
-Long-distance travel is chosen by scoring candidate destinations. When the search has used this much time, it pauses and resumes on the bot's next pass, so one expensive pick cannot stall the world tick. `0` runs the whole search in one go.
+Long-distance travel is chosen in two steps: the bot first searches the destinations, then scores them. When either step has used this much time, it pauses and resumes on the bot's next pass, so a long choice takes several passes. The limit is checked between destinations and points, so one pass can run a little over it. `0` runs each step in one go.
+
+The search is split for the general trips, quests, class trainers and mounts. Twelve rarer requests (pvp, guild meeting, guild orders, city errands) still search in one go. A split search is dropped when the bot dies or changes map, and a new one is asked for later.
 
 </details>
 
@@ -227,12 +229,13 @@ Lets eligible travel searches collect candidates in the background.
 <details>
 <summary>How it works in detail</summary>
 
-With this on, eligible searches can collect candidates on a worker thread, including searches for trainers and vendors.
-With it off, candidate collection runs on the world thread. Searches for quest givers, objectives and takers, and broad
-searches that can include quests, always stay on the world thread so quest data can be reloaded safely.
+With this on, eligible searches can collect candidates on a worker thread, including searches for vendors. With it off,
+candidate collection runs on the world thread. Searches for quest givers, objectives and takers, and broad searches that
+can include quests, always stay on the world thread so quest data can be reloaded safely. Class trainer and mount searches
+always stay on the world thread too.
 
-With either setting, `TravelPickBudgetUs` only limits the scoring pass after candidates have been collected. Scoring can
-pause and resume on the bot's next turn.
+With either setting, `TravelPickBudgetUs` limits the split searches on the world thread and the scoring pass after
+candidates have been collected. Both can pause and resume on the bot's next turn.
 
 </details>
 

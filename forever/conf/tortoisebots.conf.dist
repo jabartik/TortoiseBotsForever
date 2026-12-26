@@ -984,7 +984,7 @@ TortoiseBots.Pool.GearOnCreate = 1
 #                     Lower levels keep their race's start position, custom island starts included. The same floor gates
 #                     the later misplaced-zone repair (a bot standing in a zone ten or more levels below its own), so an
 #                     island start below it is not moved either. Clamped to 1-60.
-#                     AiPlayerbot.EnableRandomTeleports = 0 turns both moves off. Read on use, so `.reload config`
+#                     AiPlayerbot.EnableRandomTeleports = 0 turns both moves off. Read at config load, so `.reload config`
 #                     applies a new value to logins after it.
 #        Default:     10
 #
@@ -1300,7 +1300,7 @@ TortoiseBots.Run.RestCapExtend = 1
 #        Description: A mage resting to full with mana short and a drink in its bags drinks before conjuring food or
 #                     water or handing conjured items to the party: while it is seated on a meal, or resting to full
 #                     with mana short and a drink held, the conjure food, conjure water, give food and give water
-#                     triggers stay off. 0 keeps today's behaviour (conjuring and giving beat drinking). Read on use,
+#                     triggers stay off. 0 keeps today's behaviour (conjuring and giving beat drinking). Read at config load,
 #                     so .reload config applies it on the next check.
 #        Default:     0
 #
@@ -1314,7 +1314,7 @@ TortoiseBots.Run.RestDrinkFirst = 0
 #                     calls it back and something attacks it; a cast under way finishes, and a healer goes on healing
 #                     somebody below the critical health. In Scholomance a mage and a hunter hit away from the group cast
 #                     on instead of walking back, and one died; with 1 they are back in about 2 seconds. 0: the casts go
-#                     first. Read on use, so .reload config applies it on the next check.
+#                     first. Read at config load, so .reload config applies it on the next check.
 #        Default:     1
 #
 
@@ -1326,7 +1326,7 @@ TortoiseBots.Run.RecallWalkFirst = 1
 #                     so with rage he can stay where he is. With 1 the walk goes first, with a mob hitting him too (it
 #                     follows him to the party). A healer of the party who is attacked or below the critical health
 #                     wins: the tank picks up first. A cast under way finishes. Needs TortoiseBots.Run.StandHoldOwnsTank = 1;
-#                     off in raids. 0 keeps today's behaviour. Read on use, so .reload config applies it on the next check.
+#                     off in raids. 0 keeps today's behaviour. Read at config load, so .reload config applies it on the next check.
 #        Default:     0
 #
 
@@ -1341,7 +1341,7 @@ TortoiseBots.Run.StandHoldWalkFirst = 0
 #                     or waiting for a transport or a lift's platform, held bots, bots staying at a point on their own
 #                     floor, and a party with a real player. The 3 s start over while the bot's height changes by more
 #                     than 3 yd a second. The core's falling state alone counts for 5 s (a teleport can
-#                     leave it set). At most twice a bot on one row. 0 keeps today's behaviour. Read on use, so
+#                     leave it set). At most twice a bot on one row. 0 keeps today's behaviour. Read at config load, so
 #                     .reload config applies it on the next check.
 #        Default:     0
 #
@@ -1986,7 +1986,7 @@ TortoiseBots.Run.LootAheadOnDeath = 1
 #                     With 1, it also judges unpulled sleepers by their real waking range in 3D, their floor height
 #                     and line of sight along the whole walk instead of a flat 22 yd, and waits 1 s before the next
 #                     attempt after a step that did not move. Only in a dungeon, never a raid, in a run led by bots;
-#                     solo hunters, parties with a real player and raids stay as they are. Read on use, so
+#                     solo hunters, parties with a real player and raids stay as they are. Read at config load, so
 #                     `.reload config` applies it.
 #        Default:     0
 #
@@ -2001,7 +2001,7 @@ TortoiseBots.Run.HunterStepOutRealRange = 0
 #                     prerequisite and without switching kit, and goes back to shooting as soon as he can. Never
 #                     pulls a mob that is not in the fight, never leaves his stand or tether for it, and never
 #                     touches his pet. Only in a dungeon, never a raid, in a run led by bots; solo hunters, parties
-#                     with a real player and raids stay as they are. Read on use, so `.reload config` applies it.
+#                     with a real player and raids stay as they are. Read at config load, so `.reload config` applies it.
 #        Default:     0
 #
 
@@ -2477,7 +2477,7 @@ TortoiseBots.Run.CastPushbackBound = 0
 #                     that off-mesh goal and walks the route to the target at the ordinary standoff only after the ordinary walk reached
 #                     its own endpoint (a walk stopped short retries the ordinary guard); a guarded follow settles only at its full
 #                     route's end for the same slot (a moved slot or a walk stopped short retries; a chase fallback that cannot move waits before retrying). Bots in a running dungeon run only. Off: every tick reads the route as before.
-#                     Read on use, so `.reload config` applies it and a running run uses it on its next tick.
+#                     Read at config load, so `.reload config` applies it and a running run uses it on its next tick.
 #        Default:     1
 #
 

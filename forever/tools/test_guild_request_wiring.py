@@ -172,7 +172,7 @@ def check(chat_in, botmgr, botmgr_h, join, join_h, host_guild, host_guild_h, req
         raise AssertionError("HandleJoinRequest must be gated by TortoiseBots.World.GuildAcceptPlayers")
     if "GuildsEnabled()" not in hook_body:
         raise AssertionError("HandleJoinRequest must be gated by TortoiseBots.World.Guilds")
-    if 'GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false)' not in code_only(botmgr):
+    if 'GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false, true)' not in code_only(botmgr):
         raise AssertionError("BotMgr::LoadConfig must read TortoiseBots.World.GuildAcceptPlayers, defaulting to off (opt-in)")
     if "bool GuildAcceptPlayersEnabled() const { return _guildAcceptPlayers; }" not in code_only(botmgr_h):
         raise AssertionError("BotMgr must expose GuildAcceptPlayersEnabled()")
@@ -236,10 +236,10 @@ class GuildRequestWiring(unittest.TestCase):
                   .replace("            && tbhost::objuse::HandleChat(receiver, sender, false, line.text))\n            return;\n#endif",
                            "            && tbhost::objuse::HandleChat(receiver, sender, false, line.text))\n            return;")),
             # the config key not read
-            (1, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false)',
+            (1, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false, true)',
                                'GetBoolDefault("TortoiseBots.World.GuildAcceptPlayersX", false)')),
             # the code fallback turned on, so an absent line enables the feature
-            (1, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false)',
+            (1, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false, true)',
                                'GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", true)')),
             # the accessor gone
             (2, BOTMGR_H.replace("bool GuildAcceptPlayersEnabled() const { return _guildAcceptPlayers; }", "")),

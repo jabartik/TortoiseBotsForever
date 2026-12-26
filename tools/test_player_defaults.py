@@ -11,9 +11,9 @@ REPO = Path(__file__).resolve().parent.parent
 TOOL = REPO / "tools/check_player_defaults.py"
 
 
-def run_tool(root):
+def run_tool(root, *options):
     return subprocess.run(
-        [sys.executable, str(TOOL), "--root", str(root)],
+        [sys.executable, str(TOOL), "--root", str(root), *options],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
 
@@ -53,13 +53,26 @@ class PlayerDefaultsTest(unittest.TestCase):
         self.assertIn("TortoiseBots.Party.Chat: new player switch ships on", result.stdout)
 
     def test_approved_player_switch_can_ship_on(self):
-        result = run_tool(self.make_fixture(value="1", shipped="1", why="approved: Bots can answer party requests."))
-        self.assertEqual(result.returncode, 0, result.stdout)
+        root = self.make_fixture(value="1", shipped="1", why="approved: Bots can answer party requests.")
+        for options in ((), ("--release",)):
+            with self.subTest(options=options):
+                result = run_tool(root, *options)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("Undecided:", result.stdout)
 
-    def test_placeholder_approval_is_refused(self):
-        result = run_tool(self.make_fixture(value="1", shipped="1", why="approved: open question"))
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("TortoiseBots.Party.Chat: replace the placeholder approval", result.stdout)
+    def test_undecided_defaults_are_listed(self):
+        for why in ("approved: The default is still being decided.", "approved: This is an Open Question."):
+            with self.subTest(why=why):
+                root = self.make_fixture(value="1", shipped="1", why=why)
+                result = run_tool(root)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertIn("Undecided:\n  TortoiseBots.Party.Chat: 1", result.stdout)
+
+    def test_release_refuses_undecided_defaults(self):
+        root = self.make_fixture(value="1", shipped="1", why="approved: open question")
+        result = run_tool(root, "--release")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Undecided:\n  TortoiseBots.Party.Chat: 1", result.stdout)
 
     def test_old_player_switch_needs_approval_to_ship_on(self):
         root = self.make_fixture(value="1", shipped="1", since="0.4.1")
@@ -99,6 +112,26 @@ class PlayerDefaultsTest(unittest.TestCase):
         result = run_tool(self.make_fixture(extra="TortoiseBots.Unlisted = 10\n"))
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertEqual(result.stdout.strip(), "TortoiseBots.Unlisted: say who notices this switch")
+
+    def test_new_on_or_nonnumeric_values_need_classification(self):
+        for value in ("true", "YeS", "on", '"1"', "'1'", '" true "', "5,10", "text", "NaN", "Infinity"):
+            with self.subTest(value=value):
+                result = run_tool(self.make_fixture(extra=f"TortoiseBots.Unlisted = {value}\n"))
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertEqual(result.stdout.strip(), "TortoiseBots.Unlisted: say who notices this switch")
+
+    def test_new_off_values_pass(self):
+        for value in ("false", "No", "off", '"OFF"', "", '""', "0.0"):
+            with self.subTest(value=value):
+                result = run_tool(self.make_fixture(extra=f"TortoiseBots.Unlisted = {value}\n"))
+                self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_listed_text_value_passes(self):
+        root = self.make_fixture(extra='TortoiseBots.Run.RestLines = "5 10"\n')
+        with (root / "forever/data/numeric-settings.txt").open("a", encoding="utf-8") as settings:
+            settings.write("TortoiseBots.Run.RestLines  # Rest thresholds.\n")
+        result = run_tool(root)
+        self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_new_documented_switches_that_ship_on_are_reported(self):
         root = self.make_fixture()

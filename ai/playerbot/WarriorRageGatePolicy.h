@@ -140,6 +140,14 @@ namespace ai
         return rage >= HeroicStrikeRageFloor(level);
     }
 
+    constexpr uint32_t WARRIOR_FURY_HEROIC_STRIKE_FLOOR_HIGH = 50;
+
+    inline bool ShouldHeroicStrikeForFury(uint8_t level, uint32_t rage)
+    {
+        return level < 20 ? ShouldHeroicStrike(level, rage)
+            : rage > (level < 40 ? WARRIOR_HEROIC_STRIKE_FLOOR_MID : WARRIOR_FURY_HEROIC_STRIKE_FLOOR_HIGH);
+    }
+
     // Rend (10 rage) re-applied on every new target kept the bar below the
     // main strike's 30 for the whole fight (walk 15: Mortal Strike 0-3
     // casts a run while Rend fired 41 times). A dps warrior that knows the

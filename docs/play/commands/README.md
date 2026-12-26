@@ -162,6 +162,8 @@ Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party comman
 
 A bot-only party formed with `.tb party` stays together without `.tb master`: the orphaned-party sweep skips it until the group disbands or a real player joins or leaves, and a free bot leader keeps leading the party on its travels.
 
+When a travel route calls for a boat or zeppelin, bots walk to the boarding point and ride to the dock selected by the route.
+
 Automatic gear upgrades, including `.tb gear <bot> upgrade`, do not replace a worn item with a broken copy. A healthy duplicate in the bags can still replace broken gear. Explicit item equip commands remain available.
 
 Administrators can use `.tb gearup` on player-owned bots they control. The order reads the warrior's spec for its weapon setup.
@@ -181,5 +183,9 @@ The words a bot obeys by whisper or party chat, their tiers and their parameters
 The party action, commander and hiring pages describe the full design. Where a page describes a command you cannot find in this index, this page is the current list for the ForeverCore build.
 
 Servers can let ranged bots and healers hold their casting position when their target turns. See [Ranged chase settings](../../server/settings/combat.md#aiplayerbotrangedchaseownside).
+
+In dungeons, bots step over a checked ledge edge and then down to the checked landing.
+Only a step that starts moving counts toward the limit on ledge steps.
+When chasing around dangerous ground, bots follow the checked detour.
 
 Placement order lifetime: any newer per-bot movement order ends that bot's claim before it runs (`guard`, `stay`, `free`, `follow`; a new `stay` is kept, the row's old one is not). A successful `guard` cancels queued automatic walk-backs and replaces the hold; a failed guard keeps it. A refused slot or a failed order leaves that bot's previous hold exactly as it was: it keeps walking back to the slot it already had. A fall back holds its bots passive until they reach their slots, and that hold never delays the walk itself. `resume` waits for its own follow result; once that follow ran the row is cleared on the next tick even when another order is queued. A failed follow keeps the placement and tells the connected commander. Automatic walk-backs and row-release follows do not supersede a pending minimap ping; explicit commands still do. A slot is 3D: a bot knocked onto a ledge or balcony is walked back even while its X/Y still match. A minimap ping from another map or instance answers `other-map` and moves nothing.

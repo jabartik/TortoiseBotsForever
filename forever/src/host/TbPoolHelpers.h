@@ -17,6 +17,7 @@
 #include "MiscPackets.h"          // WorldPackets::Misc::ReclaimCorpse
 #include "NPCPackets.h"            // WorldPackets::NPC::SpiritHealerActivate
 #include "Config.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreNames.h"
 #include "host/TbHostShareMobs.h"  // #24: the real-player table and the pool-share rule (PoolShareMobsPolicy.h)
 #include "host/TbGraveyardGuard.h" // the closest-graveyard lookup's AreaTable assertion
@@ -258,7 +259,7 @@ inline bool ActivateSpiritHealerCompat(Player* bot, Unit* healer)
     if (!bot->IsAlive())
         return false;
     // Same rule as the engine's spirit healer step: a bot takes no resurrection sickness.
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.World.BotResurrectionSickness", false))
+    if (!tbhost::livekeys::Get().botResurrectionSickness)
         bot->RemoveAurasDueToSpell(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS);
     return true;
 }

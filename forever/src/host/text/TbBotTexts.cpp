@@ -45,8 +45,8 @@ void Load()
 {
     s_table.clear();
     s_tableLoaded = false;
-    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.BotTexts.Enable", false);
-    bool const partyChat = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false);
+    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.BotTexts.Enable", false, true);
+    bool const partyChat = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false, true);
     if (!s_enabled && !partyChat)
         return;
 

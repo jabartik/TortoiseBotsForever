@@ -44,6 +44,7 @@ Technical documentation, architecture invariants, strategy engine details, host 
 
 ## Publishing a release
 
+Run `python3 tools/check_player_defaults.py --release` before publishing to check for undecided player defaults.
 Run the matching manual release job on `main` (`release-patch`, `release-minor`, or `release-major`).
 The shared GitLab workflow handles the tag and release. Use that workflow to publish the downloads for a version
 such as `v1.0.0`. Pushing a tag by itself only marks the source revision.

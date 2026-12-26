@@ -51,7 +51,7 @@ class BotSurnamesWiring(unittest.TestCase):
 
     def test_pool_create_picks_surname_behind_both_switches(self):
         make_one = func(CREATE, "Step MakeOne(")
-        self.assertIn('GetBoolDefault("TortoiseBots.Names.Surnames", true)', make_one)
+        self.assertIn('tbhost::livekeys::Get().surnames', make_one)
         self.assertIn("CharacterCache::AreSurnamesEnabled()", make_one)
         self.assertIn("PickBotCharacterSurname(composition.race)", make_one)
         self.assertIn("CreateCharacter(chosen.id, name, composition.race, composition.klass, gender, surname)", make_one)
@@ -60,7 +60,7 @@ class BotSurnamesWiring(unittest.TestCase):
         self.assertIn("void BackfillSurnames();", CREATE_H)
         backfill = func(CREATE, "void BackfillSurnames()")
         self.assertIn("if (!Enabled())", backfill)
-        self.assertIn('GetBoolDefault("TortoiseBots.Names.Surnames", true)', backfill)
+        self.assertIn('tbhost::livekeys::Get().surnames', backfill)
         self.assertIn("CharacterCache::AreSurnamesEnabled()", backfill)
         self.assertIn("Characters()", backfill)
         self.assertIn("TbPoolDb::CharactersMissingSurname(", backfill)

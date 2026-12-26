@@ -313,7 +313,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (100 of its keys)
+    // the registry of StrategyContext (101 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -341,6 +341,7 @@ namespace slice
             creators["answer quest share"] = [](PlayerbotAI* ai) { return new AnswerQuestShareStrategy(ai); };
             creators["chat"] = [](PlayerbotAI* ai) { return new ChatCommandHandlerStrategy(ai); };
             creators["flee"] = [](PlayerbotAI* ai) { return new FleeStrategy(ai); };
+            creators["solo pack"] = [](PlayerbotAI* ai) { return new SoloPackStrategy(ai); };
             creators["kite"] = [](PlayerbotAI* ai) { return new KiteStrategy(ai); };
             creators["react"] = [](PlayerbotAI* ai) { return new ReactionStrategy(ai); };
             creators["avoid aoe"] = [](PlayerbotAI* ai) { return new AvoidAoeStrategy(ai); };
@@ -824,7 +825,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (237 of its keys)
+    // the registry of TriggerContext (241 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -942,6 +943,7 @@ namespace slice
             creators["dead"] = [](PlayerbotAI* ai) { return new DeadTrigger(ai); };
             creators["corpse near"] = [](PlayerbotAI* ai) { return new CorpseNearTrigger(ai); };
             creators["val"] = [](PlayerbotAI* ai) { return new ValueTrigger(ai); };
+            creators["travel request"] = [](PlayerbotAI* ai) { return new TravelRequestTrigger(ai); };
             creators["equipment audit"] = [](PlayerbotAI* ai) { return new EquipmentAuditTrigger(ai); };
             creators["vendor between runs"] = [](PlayerbotAI* ai) { return new VendorBetweenRunsTrigger(ai); };
             creators["self defence needed"] = [](PlayerbotAI* ai) { return new SelfDefenceNeededTrigger(ai); };
@@ -955,6 +957,9 @@ namespace slice
             creators["panic"] = [](PlayerbotAI* ai) { return new PanicTrigger(ai); };
             creators["outnumbered"] = [](PlayerbotAI* ai) { return new OutNumberedTrigger(ai); };
             creators["critical health no master"] = [](PlayerbotAI* ai) { return new CriticalHealthNoMasterTrigger(ai); };
+            creators["solo pack"] = [](PlayerbotAI* ai) { return new SoloPackTrigger(ai); };
+            creators["solo pack fear"] = [](PlayerbotAI* ai) { return new SoloPackFearTrigger(ai); };
+            creators["solo pack escape"] = [](PlayerbotAI* ai) { return new SoloPackEscapeTrigger(ai); };
             creators["has nearest adds"] = [](PlayerbotAI* ai) { return new HasNearestAddsTrigger(ai); };
             creators["aoe threat nearby"] = [](PlayerbotAI* ai) { return new AoeThreatNearbyTrigger(ai); };
             creators["standing in magma"] = [](PlayerbotAI* ai) { return new StandingInMagmaTrigger(ai); };
@@ -1223,7 +1228,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (298 of its keys)
+    // the registry of ValueContext (299 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1449,6 +1454,7 @@ namespace slice
             creators["manual saved string"] = [](PlayerbotAI* ai) { return new StringManualSetSavedValue(ai); };
             creators["all targets"] = [](PlayerbotAI* ai) { return new AllTargetsValue(ai); };
             creators["keepout set aside"] = [](PlayerbotAI* ai) { return new KeepoutSetAsideValue(ai); };
+            creators["buff walk notes"] = [](PlayerbotAI* ai) { return new BuffWalkNotesValue(ai); };
             creators["runners let go"] = [](PlayerbotAI* ai) { return new RunnersLetGoValue(ai); };
             creators["unreachable entries"] = [](PlayerbotAI* ai) { return new UnreachableEntriesValue(ai); };
             creators["unreachable targets"] = [](PlayerbotAI* ai) { return new UnreachableTargetsValue(ai); };
@@ -1531,7 +1537,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 112, kActions = 336, kTriggers = 372, kValues = 298;
+    constexpr unsigned kStrategies = 113, kActions = 336, kTriggers = 376, kValues = 299;
 }
 }
 

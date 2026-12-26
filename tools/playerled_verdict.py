@@ -611,6 +611,7 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
                 pause_anchor, last_progress, furthest = player_pos, at, 0.0
                 last_player_active = -math.inf
                 walked = 0.0
+                departure = None
             distance = math.dist(player_pos, pause_anchor)
             if furthest is not None:
                 walked += math.dist(player_pos, xyz(before_me))
@@ -625,9 +626,19 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
                 elif at - last_progress >= 3_000:
                     walked = 0.0
                     furthest = None
+                    departure = at, player_pos, 0.0
+            departed_at = None
+            if departure is not None:
+                candidate_at, candidate_pos, candidate_distance = departure
+                if candidate_distance <= 3:
+                    away = math.dist(player_pos, candidate_pos)
+                    departure = (candidate_at, candidate_pos, away) if away > candidate_distance else (at, player_pos, 0.0)
+                if walked > 15 and departure[2] > 3:
+                    departed_at = departure[0]
             player_active = walked > 15 or player_fighting
             if player_active:
                 last_player_active = at
+                departure = (at, player_pos, 0.0) if furthest is None else None
             for bot in inactive.keys() - bots.keys():
                 del inactive[bot]
             for bot, unit in bots.items():
@@ -637,7 +648,7 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
                 times = activity.get(bot, ())
                 acted_in_trace = bisect_right(times, at) > bisect_right(times, before)
                 pos = xyz(unit)
-                start, origin, flagged, last_gain = inactive.get(bot, (at, pos, False, -math.inf))
+                start, origin, flagged, last_gain, last_activity = inactive.get(bot, (at, pos, False, -math.inf, at))
                 prior = before_bots.get(bot, {})
                 if not prior.get('dead') and any(
                     prior.get(bar) is not None and unit.get(bar) is not None and unit[bar] > prior[bar]
@@ -646,16 +657,18 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
                     last_gain = at
                 recovering = unit.get('sit') and at - last_gain <= 5_000
                 if bot not in before_bots or bot in acted or acted_in_trace or recovering or math.dist(pos, origin) > 3:
-                    start, origin, flagged = at, pos, False
+                    start, origin, flagged, last_activity = at, pos, False, at
+                if departed_at is not None and start > departed_at:
+                    start = max(departed_at, last_activity)
                 distance_to_player = math.dist(pos, player_pos)
                 if not player_active and distance_to_player <= 15:
                     start = at
                 if not flagged and at - start > IDLE_WINDOW:
                     reason = ('idle for over 20 s while the player walked or fought' if last_player_active > start
-                              else f'idle for over 20 s, {distance_to_player:g} yd away from the player')
+                              else f'idle for over 20 s, {distance_to_player:.1f} yd away from the player')
                     stalled.add(at, combat.party.get(bot, 'bot'), reason)
                     flagged = True
-                inactive[bot] = start, origin, flagged, last_gain
+                inactive[bot] = start, origin, flagged, last_gain, last_activity
 
         if previous and not me['dead'] and not before_me['dead'] and before_bots.keys() & bots.keys():
             living_seconds = True

@@ -121,9 +121,11 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("StandPullIdlePackFloorOn(bot)", reader)
         # TortoiseBots.Run.IdlePackFloor acts only for a bot-led run outside raids; a player's group keeps the plain distance.
         gate = body(REACH_CPP, "static bool StandPullIdlePackFloorOn(Player* bot)")
-        self.assertIn("TortoiseBots::run::tuning::IdlePackFloorOn()", gate)  # read at config load, not per scan
-        self.assertIn('GetBoolDefault("TortoiseBots.Run.IdlePackFloor", true)',
-                      (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text())
+        self.assertLess(gate.index("ai::StandPullIdlePackFloorAllowed("), gate.index("tuning::IdlePackFloorOn()"))
+        tuning = (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text()
+        self.assertIn("return tbhost::livekeys::Get().idlePackFloor;", body(tuning, "bool IdlePackFloorOn()"))
+        self.assertIn('k.idlePackFloor = flag("TortoiseBots.Run.IdlePackFloor", true);',
+                      (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text())
         self.assertIn("ai::StandPullIdlePackFloorAllowed(true,", gate)
         self.assertIn("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, bot->GetMap()->IsRaid()", gate)
         walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(")

@@ -1,3 +1,4 @@
+#include "host/TbLiveKeys.h"
 #include "host/TbHostTaxi.h"
 #include "host/TbPoolBags.h"
 
@@ -200,7 +201,7 @@ bool Learn(Player* bot, Creature* npc, uint32_t* outNodeId)
 
 uint32_t LearnAllTeamNodes(Player* bot)
 {
-    if (!bot || !sConfigMgr->GetBoolDefault("TortoiseBots.World.AllFlightPaths", true))
+    if (!bot || !tbhost::livekeys::Get().allFlightPaths)
         return 0;
 
     bool const alliance = bot->GetTeam() == ALLIANCE;

@@ -39,8 +39,8 @@ def fallback_value(path, key):
     """The literal default in the code's own config read for `key`, as a bool or an int."""
     text = read(path)
     patterns = (
-        re.compile(r'GetBoolDefault\(\s*"%s"\s*,\s*(true|false|0|1)\s*\)' % re.escape(key)),
-        re.compile(r'GetIntDefault\(\s*"%s"\s*,\s*(-?[0-9]+)\s*\)' % re.escape(key)),
+        re.compile(r'GetBoolDefault\(\s*"%s"\s*,\s*(true|false|0|1)\s*(?:,\s*true\s*)?\)' % re.escape(key)),
+        re.compile(r'GetIntDefault\(\s*"%s"\s*,\s*(-?[0-9]+)\s*(?:,\s*true\s*)?\)' % re.escape(key)),
     )
     found = []
     for pattern in patterns:
@@ -434,7 +434,7 @@ UNPROVEN = (
     'TortoiseBots.Run.HeldLeadJoinsOwnRow',
     'TortoiseBots.Run.HoldUnreachableLead', 'TortoiseBots.Run.HunterLoneWolf',
     'TortoiseBots.Run.IgnoreUnattackable', 'TortoiseBots.Run.JunkAtRests',
-    'TortoiseBots.Run.LeashLivePath', 'TortoiseBots.Run.LedgeLetGo',
+    'TortoiseBots.Run.LeashLivePath', 'TortoiseBots.Run.LeaveFarPatroller', 'TortoiseBots.Run.LedgeLetGo',
     'TortoiseBots.Run.MemberFloorRescue', 'TortoiseBots.Run.MoveHealerGather',
     'TortoiseBots.Run.OwnStepsShutDoorsRaid',
     'TortoiseBots.Run.PlayerTankGuide', 'TortoiseBots.Run.PullStepCapSec',
@@ -575,10 +575,8 @@ def run_code_defaults():
             list((ROOT / "ai" / "playerbot").rglob("*.cpp")) + list((ROOT / "ai" / "playerbot").rglob("*.h")) + \
             list((ROOT / "runtime").rglob("*.cpp")) + list((ROOT / "runtime").rglob("*.h")):
         text = path.read_text(encoding="utf-8", errors="replace")
-        # The hunter keys go through one reader that names no key at the read: HunterRunKeyOn(bot, "<key>") is off by default.
-        if 'GetBoolDefault(key, false, true)' in text:
-            for match in re.finditer(r'HunterRunKeyOn\(bot, "(TortoiseBots\.Run\.[A-Za-z0-9_]+)"\)', text):
-                found.setdefault(match.group(1), set()).add("0")
+        for match in re.finditer(r'flag\("(TortoiseBots\.Run\.[A-Za-z0-9_]+)", (true|false)\)', text):
+            found.setdefault(match.group(1), set()).add("1" if match.group(2) == "true" else "0")
         for match in re.finditer(r'Get(?:Bool|Int|Float|String)Default\s*\(\s*"(TortoiseBots\.Run\.[A-Za-z0-9_]+)"\s*,\s*([^,)]+)', text):
             literal = match.group(2).strip()
             if re.fullmatch(r'true|false|"[^"]*"|-?\d+(?:\.\d+)?f?', literal):

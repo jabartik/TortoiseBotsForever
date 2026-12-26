@@ -201,7 +201,7 @@ void OnPacket(WorldSession* session, WorldPacket const& packet)
 void LoadConfig()
 {
     bool const wasEnabled = g_enabled;
-    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.AltGuildAccept", false);
+    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.AltGuildAccept", false, true);
     if (!g_enabled && wasEnabled)
     {
         // Going off means nothing pending: an offer copied before the switch went off must not be acted on if it is

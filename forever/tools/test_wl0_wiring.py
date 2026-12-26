@@ -84,10 +84,10 @@ class Creation(unittest.TestCase):
         self.assertIn("world::GenderAt(", body)
         self.assertIn("world::CensusCompositionAt(", body)
         self.assertIn("if (CensusComposition())", body)
-        self.assertIn('GetBoolDefault("TortoiseBots.Pool.CensusComposition", true)', REG)
+        self.assertIn('GetBoolDefault("TortoiseBots.Pool.CensusComposition", true, true)', REG)
         self.assertIn("TortoiseBots.Pool.CensusComposition = 1", CONF)
         # The client pair filter is off unless the owner turns it on, in the code and in the template alike.
-        self.assertIn('GetBoolDefault("TortoiseBots.Pool.ClientPairs", false)', body)
+        self.assertIn('tbhost::livekeys::Get().poolClientPairs', body)
         self.assertIn("TortoiseBots.Pool.ClientPairs = 0", CONF)
         self.assertIn("if (composition.race && clientPairs && !s.lineageJob)", body)
         self.assertIn("PickBotCharacterName(composition.race, composition.klass, gender)", body)
@@ -124,19 +124,21 @@ class Creation(unittest.TestCase):
         self.assertIn("CompositionAt(0, 0, human)", POLICY_TEST)
 
     def test_accounts_come_from_the_core_and_the_password_is_never_logged_or_stored(self):
-        body = func(CREATE, "ChosenAccount AccountFor(")
+        make = func(CREATE, "Step MakeOne(")
         # The stamp is the account's e-mail: the one field AccountMgr reads back, so a row can prove its account is still its own.
-        self.assertIn("sAccountMgr->CreateAccount(username, password, claim.stamp)", body)
-        self.assertIn("AOR_NAME_ALREADY_EXIST", body)
-        self.assertIn("AccountCarriesStamp(accountId, username, claim.stamp)", body)
+        self.assertIn("sAccountMgr->CreateAccount(w.accountClaim.username, password, w.accountClaim.stamp)", make)
+        self.assertIn("AOR_NAME_ALREADY_EXIST", make)
+        self.assertIn("AccountCarriesStamp(accountId, w.accountClaim.username, w.accountClaim.stamp)", make)
+        self.assertLess(make.index("sAccountMgr->CreateAccount(w.accountClaim.username, password, w.accountClaim.stamp)"), make.index("AccountMgr::GetId(w.accountClaim.username)"))
+        self.assertIn("std::fill(password.begin(), password.end(), '\\0')", make)
         # Names that exist already are passed over before any claim; the id of a new account is read after its creation.
+        body = func(CREATE, "ChosenAccount AccountFor(")
         self.assertLess(body.index("AccountMgr::GetId(username)"), body.index("claim.stamp = RandomStamp();"))
-        created = body.index("sAccountMgr->CreateAccount(username, password, claim.stamp)")
-        self.assertIn("std::uint32_t const accountId = AccountMgr::GetId(username);", body[created:])
-        self.assertIn("std::fill(password.begin(), password.end(), '\\0')", body)
+        created = make.index("sAccountMgr->CreateAccount(w.accountClaim.username, password, w.accountClaim.stamp)")
+        self.assertIn("std::uint32_t const accountId = AccountMgr::GetId(w.accountClaim.username);", make[created:])
         # A result other than OK, ALREADY_EXIST or DB_INTERNAL stops the job with the code (the spec's U4).
-        self.assertIn("result == AccountOpResult::AOR_DB_INTERNAL_ERROR || result == AccountOpResult::AOR_NAME_ALREADY_EXIST", body)
-        self.assertIn("std::uint32_t(result)", body)
+        self.assertIn("result == AccountOpResult::AOR_DB_INTERNAL_ERROR || result == AccountOpResult::AOR_NAME_ALREADY_EXIST", make)
+        self.assertIn("std::uint32_t(w.accountResult)", make)
         for text, what in ((CREATE, "host/pool/TbPoolCreate.cpp"), (REG, "host/pool/TbPoolRegistry.cpp")):
             for call in log_calls(text):
                 self.assertNotIn("password", call.lower(), what + ": a log or reply names the password")
@@ -150,8 +152,9 @@ class Creation(unittest.TestCase):
         self.assertIn("kPoolCharactersPerAccount = 1", REGISTRY_POLICY)
         self.assertIn("kCharactersPerAccount = world::kPoolCharactersPerAccount", REG_H)
         room = func(REG, "std::uint32_t AccountWithRoom(")
-        self.assertIn("world::PoolHasRoomForCharacter(std::max(CharactersOnAccount(account.id), present), kCharactersPerAccount)", room)
-        self.assertIn("CharactersOnAccountNow(account.id, present)", room)
+        self.assertIn("world::PoolHasRoomForCharacter(std::max(listed[account.id], present), kCharactersPerAccount)", room)
+        # The database's own count, one set read for all accounts.
+        self.assertIn("TbPoolDb::CharactersByAccount(ids, held)", room)
         self.assertIn("60000 / rate", func(CREATE, "CreateStart StartJob("))
         self.assertIn("s.nextMs = s.intervalMs;", func(CREATE, "void CreateUpdate("))
         # One character per tick at most: MakeOne is called once, from the update, and the job never loops inside it.
@@ -160,9 +163,9 @@ class Creation(unittest.TestCase):
         self.assertEqual(body.count("MakeOne(s)"), 1)
 
     def test_the_rate_and_the_total_cap_reach_the_creation_from_the_config(self):
-        self.assertIn('GetBoolDefault("TortoiseBots.Pool.Enable", true)', REG)
-        self.assertIn('GetIntDefault("TortoiseBots.Pool.CreatePerMinute", 30)', REG)
-        self.assertIn('GetIntDefault("TortoiseBots.Pool.MaxCharacters", int32(world::DefaultMaxPoolCharacters))', REG)
+        self.assertIn('GetBoolDefault("TortoiseBots.Pool.Enable", true, true)', REG)
+        self.assertIn('GetIntDefault("TortoiseBots.Pool.CreatePerMinute", 30, true)', REG)
+        self.assertIn('GetIntDefault("TortoiseBots.Pool.MaxCharacters", int32(world::DefaultMaxPoolCharacters), true)', REG)
         self.assertIn("TortoiseBots.Pool.Enable = 1", CONF)
         self.assertIn("TortoiseBots.Pool.CreatePerMinute = 30", CONF)
         self.assertIn("TortoiseBots.Pool.MaxCharacters = 50", CONF)
@@ -184,25 +187,32 @@ class Creation(unittest.TestCase):
 
     def test_a_creation_writes_its_claim_row_before_each_irreversible_step(self):
         body = func(CREATE, "ChosenAccount AccountFor(")
-        self.assertLess(body.index("if (!StoreAccount(claim))"), body.index("sAccountMgr->CreateAccount(username, password, claim.stamp)"))
+        self.assertIn("if (!StoreAccount(claim))", body)
+        self.assertIn("w.stage = Stage::CreateAccount;", body)
         make = func(CREATE, "Step MakeOne(")
         self.assertLess(make.index("StoreCharacter(pending)"), make.index("BotMgr::Instance().CreateCharacter("))
+        # Each waited write is its own tick: the account claim, the account id, the character claim, then the core's creation.
+        self.assertLess(make.index("sAccountMgr->CreateAccount("), make.index("pool account {} (#{}) created"))
+        self.assertIn("w.stage = Stage::WriteAccountId;".replace("WriteAccountId", "UpdateAccountId"), make)
+        self.assertIn("w.stage = Stage::CharacterClaim;", make)
+        self.assertIn("w.stage = Stage::CreateCharacter;", make)
         # A queued creation is not a creation: MakeOne never marks the row ready, it hands it to the confirmation, which
         # asks the characters database first (never the cache).
         self.assertNotIn("done.state = world::PoolRowState::Ready;", make)
         self.assertIn("s.pending = Pending{", make)
         confirm = func(CREATE, "bool ConfirmPending(")
         self.assertIn("CharacterOwner(p.name", confirm)
-        self.assertLess(confirm.index("CharacterOwner(p.name"), confirm.index("FinishCharacter(claim"))
+        self.assertLess(confirm.index("CharacterOwner(p.name"), confirm.index("work.stage = Stage::FinishAccount;"))
+        self.assertNotIn("UpdateCharacter(", confirm)
         # The cache entry follows the row's `ready` write (PublishCharacter), so a queued creation is never published.
         finish = func(CREATE, "bool FinishCharacter(")
         self.assertLess(finish.index("UpdateCharacter(claim)"), finish.index("PublishCharacter(claim)"))
         self.assertIn("sCharacterCache->AddCharacterCacheEntry", func(CREATE, "void PublishCharacter("))
-        self.assertLess(body.index("sAccountMgr->CreateAccount("), body.index("pool account {} (#{}) created"))
-        # The account row is finished when the character row is.
+        # Both rows are ready before the cache learns of the character.
         finish = func(CREATE, "bool FinishCharacter(")
         self.assertIn("account.state = world::PoolRowState::Ready;", finish)
-        self.assertLess(finish.index("UpdateCharacter(claim)"), finish.index("account.state = world::PoolRowState::Ready;"))
+        self.assertLess(finish.index("account.state = world::PoolRowState::Ready;"), finish.index("UpdateCharacter(claim)"))
+        self.assertLess(finish.index("UpdateCharacter(claim)"), finish.index("PublishCharacter(claim)"))
 
     def test_reconciliation_finishes_or_marks_and_never_deletes(self):
         body = func(CREATE, "void Reconcile(")
@@ -452,7 +462,7 @@ class Wiring(unittest.TestCase):
         table = SCRIPTS[SCRIPTS.index('{ "create", HandleCreate'):][:200]
         self.assertIn("RBAC_PERM_COMMAND_ACCOUNT_CREATE", table)
         body = func(SCRIPTS, "static bool HandleCreate(")
-        self.assertIn('CreateAccountAllowed(account, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts"', body)
+        self.assertIn('CreateAccountAllowed(account, tbhost::livekeys::Get().testAccounts)', body)
         self.assertLess(body.index("CreateAccountAllowed"), body.index("CreateCharacter("))
         self.assertIn("TortoiseBots.Create.TestAccounts", (ROOT / "forever/conf/tortoisebots.conf.dist").read_text())
         self.assertIn("TortoiseBots.Create.TestAccounts", (ROOT / "forever/docs/TB-COMMANDS.md").read_text())
@@ -631,7 +641,7 @@ class Scheduler(unittest.TestCase):
         for key, value in (("TortoiseBots.Pool.TargetOnline", 20), ("TortoiseBots.Pool.LoginsPerMinute", 1800),
                            ("TortoiseBots.Pool.SessionMinutes.Min", 30), ("TortoiseBots.Pool.SessionMinutes.Max", 90),
                            ("TortoiseBots.Pool.OfflineMinutes.Min", 5), ("TortoiseBots.Pool.OfflineMinutes.Max", 20)):
-            self.assertIn(f'GetIntDefault("{key}", {value})', SCHED)
+            self.assertIn(f'GetIntDefault("{key}", {value}, true)', SCHED)
             self.assertIn(f"{key} = {value}", CONF)
         self.assertIn("session per account", CONF)
         self.assertIn("capped by the number of accounts", CONF)
@@ -701,8 +711,8 @@ class Scheduler(unittest.TestCase):
         self.assertIn("the pool adds or logs out bots gradually", population)
         self.assertIn("run `.tb pool start`", population)
         load = func(SCHED, "void LoadConfig()")
-        self.assertIn('GetIntDefault("TortoiseBots.Pool.PopulationLow", 10)', load)
-        self.assertIn('GetIntDefault("TortoiseBots.Pool.PopulationHigh", 50)', load)
+        self.assertIn('GetIntDefault("TortoiseBots.Pool.PopulationLow", 10, true)', load)
+        self.assertIn('GetIntDefault("TortoiseBots.Pool.PopulationHigh", 50, true)', load)
         for key, value in (("TortoiseBots.Pool.PopulationLow", 10), ("TortoiseBots.Pool.PopulationHigh", 50)):
             self.assertIn(f"{key} = {value}", CONF)
         # The runtime word and its presets live in the policy and its test.
@@ -725,7 +735,7 @@ class Scheduler(unittest.TestCase):
         self.assertIn("GetFreeMapCaps()", MGR_H)
         for key, value in (("TortoiseBots.Free.MaxPerMap.Dungeon", 5), ("TortoiseBots.Free.MaxPerMap.Raid10", 10),
                            ("TortoiseBots.Free.MaxPerMap.Raid20", 20), ("TortoiseBots.Free.MaxPerMap.Raid40", 40)):
-            self.assertIn(f'GetIntDefault("{key}", {value})', MGR_CPP)
+            self.assertIn(f'GetIntDefault("{key}", {value}, true)', MGR_CPP)
             self.assertIn(f"{key} = {value}", CONF)
 
     def test_a_bot_working_a_guild_order_is_not_logged_out(self):
@@ -849,8 +859,8 @@ MUTATIONS = {
         "        if (false && !StoreAccount(claim))\n",
     ), "create"),
     "character-claim-not-written-first": ((
-        "    if (!StoreCharacter(pending))\n",
-        "    if (false && !StoreCharacter(pending))\n",
+        "                if (!StoreCharacter(pending))\n",
+        "                if (false && !StoreCharacter(pending))\n",
     ), "create"),
     # The reconciliation never runs (a crash leaves the account/character unmanaged).
     "no-reconciliation": ((
@@ -888,11 +898,13 @@ MUTATIONS = {
     ), "create"),
     # (5) the other critical half: a creation is ready as soon as its saves are queued.
     "creation-ready-when-queued": ((
-        "    s.pending = Pending{ true, name, chosen.username, chosen.id, composition.race, composition.klass, gender, pending.created, 0, 0 };\n"
-        "    return Step::Queued;",
-        "    pending.state = world::PoolRowState::Ready;\n"
-        "    UpdateCharacter(pending);\n"
-        "    return Step::Made;",
+        "                s.pending = Pending{ true, name, chosen.username, chosen.id, composition.race, composition.klass, gender, pending.created, 0, 0 };\n"
+        "                w = Work{};\n"
+        "                return Step::Queued;",
+        "                pending.state = world::PoolRowState::Ready;\n"
+        "                UpdateCharacter(pending);\n"
+        "                w = Work{};\n"
+        "                return Step::Made;",
     ), "create"),
     # (6) the reconciliation deletes an account again.
     "reconciliation-deletes-again": ((

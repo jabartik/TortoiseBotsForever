@@ -692,6 +692,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     if (meleeClass && ai::ShouldGrantPoolMeleeFlee(!player->GetGroup(), facade->HasRealPlayerMaster(),
             sPlayerbotAIConfig.poolMeleeHoldGround))
         combatEngine->addStrategy("flee");
+    // #1317: a bot without a real player uses its crowd control and escape tools against a pack; the rows themselves
+    // stand down in a party, an instance or a battleground.
+    if (!facade->HasRealPlayerMaster())
+        combatEngine->addStrategy("solo pack");
     int const tab = KitSpecTab(player, facade);
 
     switch (player->GetClass())

@@ -35,7 +35,7 @@ class TestLivingAuctionHouseWiring(unittest.TestCase):
         self.adr_index = read("docs/adr/README.md")
 
     def test_world_auction_defaults_agree(self):
-        self.assertIn('GetBoolDefault("TortoiseBots.World.Auction", true)', self.auction_cpp)
+        self.assertIn('tbhost::livekeys::Get().worldAuction', self.auction_cpp)
         self.assertIn("TortoiseBots.World.Auction = 1", self.tortoise_conf)
         self.assertNotIn("TortoiseBots.World.Auction = 0", self.tortoise_conf)
         self.assertIn('{ "world-auction", "TortoiseBots.World.Auction", true, 1,', self.addon_info)

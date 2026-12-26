@@ -258,10 +258,7 @@ def main():
             print("Tests not run")
             return 2
         tests, skipped_files = select_tests(paths, names, keys)
-        if not tests and skipped_files:
-            for path, count in sorted(skipped_files.items()):
-                print(f"Skipped file-only matches for {path} ({count} tests)")
-        elif not tests:
+        if not tests and not skipped_files:
             print("No matching tests")
         if args.run and tests:
             run_tools_tests.ROOT = root
@@ -276,6 +273,8 @@ def main():
         print("Tests not run")
         return 2
     print(f"{passed} passed, {failed} failed, {skipped} not run")
+    for path, count in sorted(skipped_files.items()):
+        print(f"Skipped file-only matches for {path} ({count} tests). Run bash tools/verify_all.sh.")
     return int(bool(failed))
 
 

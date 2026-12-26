@@ -9,6 +9,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "Player.h"
+#include "Position.h"
 #include "Timer.h"
 #include "Transport.h"
 #include "TransportMgr.h"
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -63,6 +65,7 @@ struct RideState
     uint32_t orderSeq = 0;
     ObjectGuid transportGuid;
     uint32_t startMap = 0;
+    std::optional<WorldLocation> destinationDock;
     float startX = 0.0f;
     float startY = 0.0f;
     float startZ = 0.0f;
@@ -546,7 +549,8 @@ bool AttachPassengerOnDeck(Player* bot, WorldObject const* platform)
     return true;
 }
 
-bool StartRide(Player* bot, uint32_t transportEntry, std::string* stateOut, uint32_t orderSeq)
+bool StartRide(Player* bot, uint32_t transportEntry, std::string* stateOut, uint32_t orderSeq,
+    WorldLocation const* destinationDock)
 {
     if (stateOut)
         stateOut->clear();
@@ -580,6 +584,8 @@ bool StartRide(Player* bot, uint32_t transportEntry, std::string* stateOut, uint
     rs.entry = transportEntry;
     rs.orderSeq = orderSeq;
     rs.startMap = map->GetId();
+    if (destinationDock)
+        rs.destinationDock = *destinationDock;
     rs.startX = bot->GetPositionX();
     rs.startY = bot->GetPositionY();
     rs.startZ = bot->GetPositionZ();
@@ -693,8 +699,21 @@ void TickRide(Player* bot, uint32_t diffMs)
             rs.leftStartDock = true;
     }
 
-    bool const atDestinationDock = rs.boarded && rs.leftStartDock && found.obj && found.stopped &&
-        (map->GetId() != rs.startMap || Dist2D(found.obj->GetPositionX(), found.obj->GetPositionY(), rs.startX, rs.startY) > kLeaveDockMinDistYd);
+    bool atDestinationDock = false;
+    if (rs.boarded && found.obj && found.stopped)
+    {
+        if (rs.destinationDock)
+        {
+            WorldLocation const& dock = *rs.destinationDock;
+            atDestinationDock = found.obj->GetMapId() == dock.GetMapId() &&
+                dock.GetExactDist(found.obj->GetPositionX(), found.obj->GetPositionY(), found.obj->GetPositionZ()) < 5.0f;
+        }
+        else
+        {
+            atDestinationDock = rs.leftStartDock && (map->GetId() != rs.startMap ||
+                Dist2D(found.obj->GetPositionX(), found.obj->GetPositionY(), rs.startX, rs.startY) > kLeaveDockMinDistYd);
+        }
+    }
 
     float const distToDeck = found.obj ? Dist2D(bot->GetPositionX(), bot->GetPositionY(), found.obj->GetPositionX(), found.obj->GetPositionY()) : 9999.0f;
 

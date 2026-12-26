@@ -48,7 +48,7 @@ def function_body(source, signature_regex):
 class KeyAndDocs(unittest.TestCase):
     def test_key_default_thirty_and_docs(self):
         tuning = read(TUNING)
-        self.assertIn('sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 30), 0, 600', tuning)
+        self.assertIn('sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 30, true), 0, 600', tuning)
         self.assertIn("int FollowShutDoorWaitSec()", read(TUNING_H))
         conf = read("forever/conf/tortoisebots.conf.dist")
         self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 30$")
@@ -164,7 +164,10 @@ class Glue(unittest.TestCase):
 
     def test_the_runs_own_walks_back_ask_before_they_move(self):
         """TortoiseBots.Run.OwnStepsShutDoors: the fight tether and the stand-pull leash, not through a shut door."""
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true)', read(TUNING))
+        self.assertIn("return tbhost::livekeys::Get().ownStepsShutDoors;",
+                      function_body(read(TUNING), r"bool OwnStepsShutDoorsOn\(\)"))
+        self.assertIn('k.ownStepsShutDoors = flag("TortoiseBots.Run.OwnStepsShutDoors", true);',
+                      read("forever/src/host/TbLiveKeys.cpp"))
         orders = read(ORDERS)
         ask = "ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz)"
         for signature in (r"bool SuperviseStandLeash\(Player\* bot, PlayerbotAI\* ai\)\s*\{",
@@ -208,7 +211,7 @@ class Glue(unittest.TestCase):
     def test_the_follow_scan_uses_the_door_box_for_the_free_zone(self):
         policy = read(PURE)
         doors = function_body(policy, r"std::vector<DoorWatch::NearDoor> DoorsWithin\(")
-        self.assertIn("DistanceToDoor(self, door) <= kFreeKeptYd", doors)
+        self.assertIn("Asked(it->second, nowMs, DistanceToDoor(self, door))", doors)
 
     def test_the_station_walk_asks_the_wait_before_the_veto(self):
         """A vetoed station walk must not skip the wait: the member would stand at the shut gate with no clock and no event."""

@@ -1,5 +1,6 @@
 // Slice 3, host package H3: helpers shared by the order, state and test-kit commands (see TbH3.h). Core headers only: this file is
 // built with and without TORTOISEBOTS_SLICE1.
+#include "host/TbLiveKeys.h"
 #include "host/TbH3.h"
 #include "host/TbGuardPure.h"
 #include "TbBotMgr.h"
@@ -582,7 +583,7 @@ bool CheckRunObserverAccess(ChatHandler* handler, ObjectGuid botGuid, std::strin
     bool const chainEndsAtPlayer = CommanderChainEndsAtPlayer(botGuid);
     WorldSession* session = handler ? handler->GetSession() : nullptr;
     bool const senderIsGm = session && session->GetSecurity() >= SEC_GAMEMASTER;
-    bool const optionOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.GmObserver", true);
+    bool const optionOn = tbhost::livekeys::Get().gmObserver;
     if (!guard::ObserverMayControlRun(optionOn, senderIsGm, chainEndsAtPlayer))
         return false;
 
@@ -633,7 +634,7 @@ bool CheckFinishedRunAccess(ChatHandler* handler, DecisionCapture::AccessScope c
 
     WorldSession* session = handler ? handler->GetSession() : nullptr;
     bool const senderIsGm = session && session->GetSecurity() >= SEC_GAMEMASTER;
-    bool const optionOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.GmObserver", true);
+    bool const optionOn = tbhost::livekeys::Get().gmObserver;
     guard::Verdict const verdict = guard::CheckFrozenAccess(scope, Identity(sender->GetGUID()), senderIsGm, optionOn);
     if (verdict == guard::Verdict::Allowed)
     {

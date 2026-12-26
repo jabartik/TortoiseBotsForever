@@ -7,12 +7,30 @@
 #include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/strategy/values/LastMovementValue.h"   // #1317: the run's clock
 
 using namespace ai;
 
 bool CastCasterFormAction::Execute(Event& event)
 {
     ai->RemoveShapeshift();
+    return true;
+}
+
+bool CastSoloPackTravelFormAction::isUseful()
+{
+    LastMovement& lastMovement = AI_VALUE(LastMovement&, "last movement");
+    return SoloPackTravelFormAllowed(ai->HasSpell("travel form"), bot->IsOutdoors(), ai->HasAura("travel form", bot),
+               lastMovement.soloFlee.travelFormMs, WorldTimer::getMSTime()) &&
+           CastTravelFormAction::isUseful();
+}
+
+bool CastSoloPackTravelFormAction::Execute(Event& event)
+{
+    if (!CastTravelFormAction::Execute(event))
+        return false;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    AI_VALUE(LastMovement&, "last movement").soloFlee.travelFormMs = nowMs ? nowMs : 1;
     return true;
 }
 

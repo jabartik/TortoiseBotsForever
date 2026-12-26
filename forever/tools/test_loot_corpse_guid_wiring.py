@@ -255,7 +255,7 @@ class CorpseLootPathCacheWiring(unittest.TestCase):
 
     def test_the_glue_reads_the_key_default_off(self):
         body = function_body(FACTS_GLUE, r"bool LootCorpses\(ai::PlanStep const& step, std::vector<DungeonRun::LootCandFact>& out\) override")
-        self.assertIn(f'bool const pathCache = sConfigMgr->GetBoolDefault("{self.KEY}", false);', body)
+        self.assertIn('bool const pathCache = tbhost::livekeys::Get().corpseLootPathCache;', body)
 
     def test_key_off_queries_every_path_and_clears_the_cache(self):
         body = function_body(FACTS_GLUE, r"bool LootCorpses\(ai::PlanStep const& step, std::vector<DungeonRun::LootCandFact>& out\) override")

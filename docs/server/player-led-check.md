@@ -36,8 +36,10 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
    The timer resets for bots within 15 yards when the player is out of combat and has walked at most 15 yards since
    their last break. Small steps within three yards of where the player stopped count as a break after three seconds
    without moving farther from that spot. Once the player leaves that area, walking distance counts from that spot.
+   When walking resumes, timers held by the break start at the last sample before the player moved steadily beyond three yards.
+   Strolling in a circle counts as walking once the player has walked more than 15 yards without a break.
    The idle reason says whether the player had walked more than 15 yards or fought during the idle period, or gives
-   the bot's distance from the player if neither happened.
+   the bot's distance from the player to one decimal place if neither happened.
 5. **Raise.** A player who stays unreleased must receive a raise offer from a bot and return to life within six minutes
    of dying. A recorded release followed by a return to life is counted separately as a `runback` when no bot raise
    followed the release. With no death that needs a raise, the rule is `NOT NEEDED`.

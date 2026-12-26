@@ -38,7 +38,7 @@ class KeyWiring(unittest.TestCase):
         self.assertIn("a.repullSharedSpawns == b.repullSharedSpawns", tuning)
         loader = text("forever/src/host/run/TbRunTuning.cpp")
         self.assertIn(
-            'tuning.repullSharedSpawns = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RepullSharedSpawns", defaults.repullSharedSpawns);',
+            'tuning.repullSharedSpawns = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RepullSharedSpawns", defaults.repullSharedSpawns, true);',
             loader)
         policy = text("runtime/DungeonRunPolicy.h")
         self.assertIn(

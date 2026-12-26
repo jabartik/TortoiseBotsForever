@@ -42,7 +42,7 @@ class Wiring(unittest.TestCase):
         self.info = read(HOST / "TbAddonInfo.cpp")
 
     def test_switch_default_and_flip(self):
-        self.assertIn(f'GetBoolDefault("{KEY}", true)', self.store)
+        self.assertIn(f'GetBoolDefault("{KEY}", true, true)', self.store)
         self.assertRegex(self.store, r"Bump\(\)")
         self.assertIn("bossplan::LoadConfig();", self.player)
         self.assertIn("bossplan::LoadPlans();", self.scripts)

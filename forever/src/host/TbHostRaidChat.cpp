@@ -628,13 +628,13 @@ void AppendIds(std::string& out, std::vector<std::uint32_t> const& ids)
 
 void LoadConfig()
 {
-    s_bombs = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Bombs", true);
-    s_charm = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Charm", true);
-    s_cc = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.CrowdControl", true);
-    s_boss = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Boss", true);
-    s_limits.botGapMs = std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RaidChat.BotCooldownSeconds", 8), 2, 120) * 1000;
-    s_limits.groupGapMs = std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RaidChat.GroupGapSeconds", 3), 1, 30) * 1000;
-    s_limits.groupPerMinute = static_cast<std::uint32_t>(std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RaidChat.GroupPerMinute", 6), 1, 30));
+    s_bombs = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Bombs", true, true);
+    s_charm = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Charm", true, true);
+    s_cc = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.CrowdControl", true, true);
+    s_boss = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Boss", true, true);
+    s_limits.botGapMs = std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RaidChat.BotCooldownSeconds", 8, true), 2, 120) * 1000;
+    s_limits.groupGapMs = std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RaidChat.GroupGapSeconds", 3, true), 1, 30) * 1000;
+    s_limits.groupPerMinute = static_cast<std::uint32_t>(std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RaidChat.GroupPerMinute", 6, true), 1, 30));
 
     // The list carries a Turtle id; on a core without it the id is simply not watched.
     s_bombIds.clear();
@@ -647,7 +647,7 @@ void LoadConfig()
             missing.push_back(spellId);
     }
 
-    bool const enabled = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Enable", false);
+    bool const enabled = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Enable", false, true);
     s_enabled = enabled;
     if (!enabled)
         ClearState();

@@ -421,8 +421,8 @@ uint32_t LearnSpecializationRecipes(Player* bot)
 
 void LoadConfig()
 {
-    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.AutoProfessions", true);
-    g_specializationMode = std::clamp(sConfigMgr->GetIntDefault("AiPlayerbot.BotProfessionSpecializations", 2),
+    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.AutoProfessions", true, true);
+    g_specializationMode = std::clamp(sConfigMgr->GetIntDefault("AiPlayerbot.BotProfessionSpecializations", 2, true),
         int(SpecializationMode::Off), int(SpecializationMode::All));
 }
 

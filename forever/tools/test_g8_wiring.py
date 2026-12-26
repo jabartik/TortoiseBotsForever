@@ -104,6 +104,7 @@ class G8Wiring(unittest.TestCase):
 
     def test_gather_extension(self):
         run = text("forever/src/host/run/TbRun.cpp")
+        run = run[run.index("void TickRun(RunRec& rec, uint32 nowMs)"):]
         self.assertIn("gather::Decide(rec.gatherExt", run)
         self.assertIn("DungeonRun::Resume(run, DungeonRun::ResumeKind::Automatic)", run)
         # the order of the calls: the extension sits right after the policy's tick, before the executor and before Observe sees the pause

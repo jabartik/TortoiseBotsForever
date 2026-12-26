@@ -14,6 +14,7 @@
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
+#include "playerbot/policy/combat/SoloPackPolicy.h"
 #include "playerbot/policy/combat/SpellReachIdlePolicy.h"
 #include "playerbot/policy/travel/TravelRefusedGoalPolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
@@ -125,7 +126,6 @@ namespace ai
             taxiMaster = other.taxiMaster;
             lastFollow = other.lastFollow;
             lastAreaTrigger = other.lastAreaTrigger;
-            lastTransportEntry = other.lastTransportEntry;
             lastPath = other.lastPath;
             plannedRouteEnd = other.plannedRouteEnd;
             plannedRouteEndSet = other.plannedRouteEndSet;
@@ -144,6 +144,7 @@ namespace ai
             spreadFailures = other.spreadFailures;
             lastSpreadStepMs = other.lastSpreadStepMs;
             fleeNoSpotMs = other.fleeNoSpotMs;
+            soloFlee = other.soloFlee;
             memberFleeRefusedMs = other.memberFleeRefusedMs;
             memberFleeRefusedKey = other.memberFleeRefusedKey;
             moveFailReason = other.moveFailReason;
@@ -226,7 +227,6 @@ namespace ai
             routeCache = TravelRouteCacheEntry();
             lastFollow = NULL;
             lastAreaTrigger = 0;
-            lastTransportEntry = 0;
             lastFlee = 0;
             fleeCount = 0;
             lastFleeAttempt = 0;
@@ -234,6 +234,7 @@ namespace ai
             spreadFailures.Clear();
             lastSpreadStepMs = 0;
             fleeNoSpotMs = 0;
+            soloFlee = SoloFleeClock();
             memberFleeRefusedMs = 0;
             memberFleeRefusedKey = 0;
             lastMoveShort = WorldPosition();
@@ -287,7 +288,6 @@ namespace ai
         ObjectGuid taxiMaster;
         Unit* lastFollow;
         uint32 lastAreaTrigger;
-        uint32 lastTransportEntry;
         time_t lastFlee;
         // Number of flee actions dispatched in quick succession (within returnDelay of each
         // other). Used to detect a "subsequent" flee loop so spellcasting can take priority.
@@ -306,6 +306,8 @@ namespace ai
         // WorldTimer ms of the last pool-bot flee search that found no spot
         // (PoolFleePolicy.h backoff). 0 = none.
         uint32 fleeNoSpotMs = 0;
+        // #1317: the running flee of a solo bot from a pack (its time limit).
+        SoloFleeClock soloFlee;
         // WorldTimer ms of the last flee to a group member the pack veto refused (#947, PoolFleePolicy.h PoolFleeMemberBackedOff): the path
         // check is not repeated every tick while the bot is hit. 0 = none.
         uint32 memberFleeRefusedMs = 0;
