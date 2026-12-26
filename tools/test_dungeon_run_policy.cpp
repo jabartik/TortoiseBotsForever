@@ -9994,10 +9994,11 @@ static void TestLootStepIsDoneWhenAnyPartyBotHasTheItem()
     Run r = Start(&plan);
     Facts f = Party(0);
     f.members = {Mem("Tanky", 0), Mem("Healy", 5)};
+    f.members.back().healer = true;
     f.partyHasItem = true;
     f.itemHolder = "Healy";
     CHECK(Tick(r, f).empty());
-    CHECK(r.step == 1 && r.note.find("Healy already carries item 7741") != std::string::npos);
+    CHECK(r.step == 1 && r.note.find("the healer already carries item 7741") != std::string::npos);
     // After a refusal (Healy took the item while the order was out).
     Run q = Start(&plan);
     Facts g = Party(0);
@@ -15800,7 +15801,7 @@ static void TestTorchChainRecheckOnFailure()
         CHECK(r.note.find("retrying once") != std::string::npos);
         CHECK(Tick(r, rogueHolds(base())).empty());
         CHECK(r.state == State::Running && r.step == 1);
-        CHECK(r.note.find("Rogue") != std::string::npos);
+        CHECK(r.note.find("a damage dealer already carries item 11885") != std::string::npos);
     }
     // Dispatch: the clean empty read after the retry sends the order as before; a persistently incomplete read pauses unreadable.
     {
@@ -107692,10 +107693,168 @@ static void TestLootRowDecisionThroughTheRun()
     }
 }
 
-// Loot-ahead: a unit that dies in a fight and whose entry is the entry of a later loot row of the same leg (with
-// an item no party bag holds) is remembered at the fight's end and looted before the rest and the next row's
-// pull. One try per fight end, within 40 yd of the lead, out of combat; a refusal or a gone body forgets the mark
-// and the run goes on.
+static void TestCreatureLootRefusedWithPartyKey()
+{
+    PlanStep loot = Step(PlanStepKind::Loot, 100);
+    loot.entry = 11622;
+    loot.item = 13873;
+    PlanStep door = Step(PlanStepKind::Open, 100);
+    door.entry = 175167;
+    door.item = loot.item;
+    DungeonPlan plan;
+    plan.steps = {loot, door};
+    struct Case
+    {
+        bool remembered;
+        bool heldBeforeOrder;
+        bool heldAfterRefusal;
+        bool dead;
+        bool countOnly;
+    };
+    Case const cases[] = {
+        {true, true, false, false, false},
+        {true, false, true, false, false},
+        {true, false, false, false, false},
+        {false, false, false, false, false},
+        {false, true, false, false, true},
+        {true, false, true, true, false},
+    };
+    for (Case const& c : cases)
+    {
+        Run r = Start(&plan);
+        if (c.remembered)
+            r.corpses[loot.entry] = {116, 100, 0, 0};
+        Facts f = Party(100);
+        f.members = {Mem(f.carrier, 0)};
+        if (c.dead)
+        {
+            TortoiseBots::RezHold::Member healer;
+            healer.name = "healer";
+            healer.healer = true;
+            healer.dead = true;
+            f.rezMembers = {healer};
+        }
+        else
+        {
+            f.members.push_back(Mem("healer", 4));
+            f.members.back().healer = true;
+        }
+        auto held = [&]
+        {
+            ItemHolderFact h;
+            h.name = "healer";
+            h.itemGuid = c.countOnly ? 0 : 138;
+            h.eligible = !c.dead;
+            h.holdsAll = true;
+            if (c.dead)
+                h.away = "dead";
+            f.taskItemHolders = {h};
+            f.partyHasItem = true;
+            f.itemHolder = h.name;
+        };
+        int pauses = 0;
+        auto tick = [&]
+        {
+            std::string order;
+            TaskStep(r, f, plan.steps[r.step], order);
+            pauses += r.state == State::Paused;
+            return order;
+        };
+        if (c.heldBeforeOrder)
+        {
+            held();
+            CHECK(tick().empty());
+        }
+        else
+        {
+            CHECK(tick().find("loot ") == 0 && r.lootOrderCorpseGuid == 0);
+            f.taskReply = 2;
+            f.taskText = kLootItemAbsentText;
+            f.taskLootCorpse = true;
+            if (c.heldAfterRefusal)
+                held();
+            CHECK(tick().empty() && pauses == 0);
+        }
+        if (c.heldBeforeOrder || c.heldAfterRefusal)
+        {
+            CHECK(r.step == 1 && pauses == 0 && r.note.find("the healer") != std::string::npos);
+            if (!c.dead)
+            {
+                f.taskReply = 0;
+                CHECK(tick() == "open " + EntryArg(door.entry, door.x, door.y, door.z) + " healer");
+            }
+        }
+        else
+        {
+            f.taskReply = 0;
+            f.corpseChecked = c.remembered;
+            CHECK(tick().find(" healer 13873") != std::string::npos && pauses == 0);
+            f.taskReply = 2;
+            f.carrier = "healer";
+            CHECK(tick().empty() && pauses == 0);
+            f.taskReply = 0;
+            CHECK(tick().empty() && pauses == 1 && r.step == 0);
+            CHECK(Resume(r));
+            held();
+            CHECK(tick().empty() && r.step == 1 && pauses == 1);
+        }
+    }
+}
+
+static void TestLootAheadRetriesOnceAfterCombat()
+{
+    PlanStep loot = Step(PlanStepKind::Loot, 100);
+    loot.entry = 11622;
+    loot.item = 13873;
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 100), loot};
+    for (bool immediate : {false, true})
+    {
+        Run r = Start(&plan);
+        Facts f = Party(100);
+        f.members = {Mem(f.carrier, 0)};
+        f.lootAheadCarrier = f.carrier;
+        f.lootAheadRead = true;
+        f.lootAheadBodyState = LootAheadBodyState::Present;
+        f.lootAheadBodyRemainSec = 30;
+        f.rescueRead = true;
+        f.rescueReadX = 100;
+        OwnUnitFact body;
+        body.guid = 116;
+        body.entry = loot.entry;
+        body.state = OwnUnitState::Dead;
+        body.x = 100;
+        body.corpseRemainSec = 30;
+        CHECK(NoteLootAheadDeath(r, f, body));
+        std::string order;
+        CHECK(LootAheadTick(r, f, order) && !order.empty());
+        std::string const first = order;
+        std::string const refusal = "in-combat: The bot is in combat and stopped.";
+        auto refuse = [&]
+        {
+            if (immediate)
+                OrderRefused(r, first, refusal, &f);
+            else
+            {
+                f.lootAheadReply = 2;
+                f.lootAheadText = refusal;
+                LootAheadTick(r, f, order);
+                f.lootAheadReply = 0;
+            }
+        };
+        order.clear();
+        refuse();
+        f.anyInCombat = true;
+        CHECK(!LootAheadTick(r, f, order) && order.empty() && r.step == 0);
+        f.anyInCombat = false;
+        CHECK(LootAheadTick(r, f, order) && order == first && r.step == 0);
+        order.clear();
+        refuse();
+        CHECK(!LootAheadTick(r, f, order) && order.empty() && !r.lootAhead.active);
+    }
+}
+
+// Loot-ahead remembers a later loot row's corpse and tries it before the next pull.
 static void TestLootAheadAndDecayedPause()
 {
     PlanStep pull = PullStep(100.0f, {9956});
@@ -131630,6 +131789,8 @@ int main()
     TestLootTargetDecisionNamedRows();
     TestLootCandidatesOfTheFacts();
     TestLootRowDecisionThroughTheRun();
+    TestCreatureLootRefusedWithPartyKey();
+    TestLootAheadRetriesOnceAfterCombat();
     TestLootAheadAndDecayedPause();
     TestLootAheadOnDeath();
     TestLootAheadOnDeathReviewRound1();

@@ -2566,6 +2566,8 @@ bool BagsFullForStep(RunRec const& rec, DungeonRun::Facts const& f, std::string&
     ai::PlanStep const& step = plan->steps[rec.run.step];
     if (step.kind != ai::PlanStepKind::Loot || !step.item || f.carrierHasItem || f.partyHasItem || f.carrier.empty())
         return false;
+    if (!f.taskBagsComplete || f.taskBagsRow != rec.run.step || !rec.run.lootRefusal.empty())
+        return false;
     // #1265: a row the policy passes with no order leaves nothing on a corpse.
     if (DungeonRun::TorchRowNotNeeded(rec.run, step))
         return false;

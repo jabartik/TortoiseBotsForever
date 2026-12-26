@@ -143,14 +143,36 @@ class LootCorpseGuidWiring(unittest.TestCase):
         self.assertLess(task.index("LootCandidateSpent(f, r.lootOrderCorpseGuid)"), task.index("next = NextLootBot(r, f, s);"),
             "the corpse's own state is read before the next bot is asked")
 
-    def test_the_item_absent_answer_is_a_rights_refusal_for_a_listed_corpse(self):
+    def test_the_item_absent_answer_is_a_rights_refusal_for_a_creature(self):
         self.assertIn('kLootItemAbsentText = "That item was not in the loot for this bot"', POLICY)
         self.assertIn("That item was not in the loot for this bot", (ROOT / "forever" / "src" / "host" / "run" / "TbRunTasksPure.h").read_text(),
             "the policy's text must be the host's")
-        refused = function_body(POLICY, r"inline void LootRefused\(Run& r, const PlanStep& s, const std::string& text\)")
-        self.assertIn("r.lootOrderCorpseGuid && text.find(kLootItemAbsentText)", refused)
+        refused = function_body(POLICY, r"inline void LootRefused\(Run& r, const PlanStep& s, const std::string& text")
+        self.assertIn("itemAbsent", refused)
         task = function_body(POLICY, r"inline void TaskStep\(Run& r, const Facts& f, const PlanStep& s, std::string& order\)")
-        self.assertIn("r.lootOrderCorpseGuid && f.taskText.find(kLootItemAbsentText)", task)
+        self.assertIn("f.taskLootCorpse", task)
+        self.assertIn("rt.state.lootCorpse = task.rec.corpse;", TASKS)
+        self.assertIn("out.lootCorpse = state.lootCorpse;", FACTS_GLUE)
+        self.assertIn("f.taskLootCorpse = v.lootCorpse;", FACTS_PURE)
+
+    def test_partyHasItem_is_checked_before_dispatch_and_every_failure(self):
+        task = function_body(POLICY, r"inline void TaskStep\(Run& r, const Facts& f, const PlanStep& s,")
+        self.assertIn("CreditLootHolder(", task)
+        self.assertLess(task.index("CreditLootHolder("), task.index("order = LootOrderText("))
+        failure = task[task.index("bool const consequence ="):]
+        self.assertIn("CreditLootHolder(", failure)
+        self.assertLess(failure.index("CreditLootHolder("), failure.index("LootCorpseRejected("))
+
+    def test_key_inventory_count_also_checks_dead_holders(self):
+        bags = function_body(FACTS_GLUE, r"bool TaskBags\(ai::PlanStep const& step, fx::TaskView& out\) override")
+        self.assertIn("b.hasStepItem = found || bot->HasItemCount(step.item, 1, false);", bags)
+        self.assertRegex(bags, r'if \(!bot->IsAlive\(\)\)\s+b.fact.away = "dead";')
+
+    def test_loot_ahead_in_combat_refusal_keeps_the_mark_for_one_retry(self):
+        ahead = function_body(POLICY, r"TB_RUN_FN bool LootAheadTick\(Run& r, const Facts& f, std::string& order")
+        self.assertIn("RetryLootAheadAfterCombat(r, text)", ahead)
+        reply = ahead[ahead.index("if (f.lootAheadReply != 0)"):]
+        self.assertLess(reply.index("RetryLootAheadAfterCombat(r, text)"), reply.index("the run goes on"))
 
     def test_gone_and_bot_only_answers_are_told_apart(self):
         gone = function_body(POLICY, r"inline bool LootCorpseGoneText\(const std::string& text\)")
