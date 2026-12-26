@@ -21,6 +21,8 @@ FACTS_CPP_PATH = ROOT / "forever/src/host/run/TbRunFacts.cpp"
 HEADER_PATH = ROOT / "forever/src/host/run/TbRunRaidPure.h"
 FACTS_PURE_PATH = ROOT / "forever/src/host/run/TbRunFactsPure.h"
 CHECK_CPP = ROOT / "forever/tools/test_run_raid_check.cpp"
+sys.path.insert(0, str(ROOT))
+from tools.cxx_test_build import build_cpp  # noqa: E402
 
 REFUSALS = ["group-bg", "group-raid", "group-too-large", "raid-map", "mixed-faction"]
 
@@ -239,17 +241,19 @@ def check_pure(header_text=None):
     if not gxx:
         return "no C++ compiler"
     with tempfile.TemporaryDirectory() as tmp:
-        args = [gxx, "-std=c++17", "-O1", "-Wall", "-Wextra"]
+        flags = ["-std=c++17", "-O0", "-Wall", "-Wextra"]
         if header_text is not None:
             shadow = pathlib.Path(tmp) / "forever/src/host/run"
             shadow.mkdir(parents=True)
             (shadow / "TbRunRaidPure.h").write_text(header_text)
-            args += ["-I", tmp]
-        args += ["-I", str(ROOT), str(CHECK_CPP), "-o", str(pathlib.Path(tmp) / "test_run_raid_check")]
-        build = subprocess.run(args, capture_output=True, text=True)
+            flags += ["-I", tmp]
+        flags.append(f"-I{ROOT}")
+        binary = pathlib.Path(tmp) / "test_run_raid_check"
+        build = build_cpp(gxx, flags, CHECK_CPP, binary, cwd=ROOT, header="runtime/DungeonRunPolicy.h",
+                          capture_output=True, text=True)
         if build.returncode != 0:
             raise AssertionError("test_run_raid_check.cpp does not compile:\n" + build.stderr[-3000:])
-        run = subprocess.run([str(pathlib.Path(tmp) / "test_run_raid_check")], capture_output=True, text=True)
+        run = subprocess.run([binary], capture_output=True, text=True)
         if run.returncode != 0 or "RESULT: PASS" not in run.stdout:
             raise AssertionError("the raid run check failed:\n" + run.stdout + run.stderr)
     return None
@@ -260,17 +264,19 @@ def check_pure_facts(header_text=None):
     if not gxx:
         return "no C++ compiler"
     with tempfile.TemporaryDirectory() as tmp:
-        args = [gxx, "-std=c++17", "-O1", "-Wall", "-Wextra"]
+        flags = ["-std=c++17", "-O0", "-Wall", "-Wextra"]
         if header_text is not None:
             shadow = pathlib.Path(tmp) / "forever/src/host/run"
             shadow.mkdir(parents=True)
             (shadow / "TbRunFactsPure.h").write_text(header_text)
-            args += ["-I", tmp]
-        args += ["-I", str(ROOT), str(CHECK_CPP), "-o", str(pathlib.Path(tmp) / "test_run_raid_check_facts")]
-        build = subprocess.run(args, capture_output=True, text=True)
+            flags += ["-I", tmp]
+        flags.append(f"-I{ROOT}")
+        binary = pathlib.Path(tmp) / "test_run_raid_check_facts"
+        build = build_cpp(gxx, flags, CHECK_CPP, binary, cwd=ROOT, header="runtime/DungeonRunPolicy.h",
+                          capture_output=True, text=True)
         if build.returncode != 0:
             raise AssertionError("test_run_raid_check.cpp does not compile against the facts header:\n" + build.stderr[-3000:])
-        run = subprocess.run([str(pathlib.Path(tmp) / "test_run_raid_check_facts")], capture_output=True, text=True)
+        run = subprocess.run([binary], capture_output=True, text=True)
         if run.returncode != 0 or "RESULT: PASS" not in run.stdout:
             raise AssertionError("the fight read check failed:\n" + run.stdout + run.stderr)
     return None
