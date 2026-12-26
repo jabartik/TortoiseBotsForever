@@ -3309,6 +3309,8 @@ namespace
 {
 constexpr uint32 kPlayerDungeonDoorRetryMs = 1000;
 
+// The one owner rule of every door check for a group a real player leads: the bot's real master, alive or dead, also
+// when a bot holds the crown (the raise walk asks for the same player, PlayerPartyRaiseScope).
 Player* PlayerDungeonFollowLeader(PlayerbotAI* ai, Player* bot)
 {
     if (!bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || bot->GetTransport() ||
@@ -3317,9 +3319,10 @@ Player* PlayerDungeonFollowLeader(PlayerbotAI* ai, Player* bot)
     Group* const group = bot->GetGroup();
     if (!group || group->isRaidGroup())
         return nullptr;
-    Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    Player* const leader = ai->GetLiveMaster();
     if (!leader || leader == bot || !leader->IsInWorld() || leader->GetMap() != bot->GetMap() ||
-        !ai->IsRealPlayer(leader) || TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
+        leader->GetGroup() != group || !ai->IsRealPlayer(leader) ||
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
         return nullptr;
     return leader;
 }
@@ -3564,6 +3567,12 @@ bool ai::PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<Wo
 {
     return PlayerDungeonHasShutDoor(ai, bot) &&
         FirstShutDoorOnRoute(bot, &FollowDoorMemoryOf(ai)->playerDungeonDoors.nearby, route) != nullptr;
+}
+
+bool ai::PlayerDungeonLeapShut(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    return ai && bot && target && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
+        PlayerDungeonShutDoorOnWay(ai, bot, {WorldPosition(bot), WorldPosition(target)});
 }
 
 bool ai::PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy, bool notedOnly, float reach)

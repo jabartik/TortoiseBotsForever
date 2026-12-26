@@ -10,6 +10,7 @@
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/BossTacticsStand.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "SpellAuraEffects.h"
 
 #include <algorithm>
@@ -60,7 +61,7 @@ bool ai::TryWarriorRescueGapCloser(PlayerbotAI* ai, Unit* target, Event& event)
     {
         std::vector<G3D::Vector3> const line = {{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
             {landing->GetPositionX(), landing->GetPositionY(), landing->GetPositionZ()}};
-        return bot->IsWithinLOSInMap(landing, LINEOFSIGHT_ALL_CHECKS) &&
+        return bot->IsWithinLOSInMap(landing, LINEOFSIGHT_ALL_CHECKS) && !PlayerDungeonLeapShut(ai, bot, landing) &&
             !HealSightWalkWakes(ai, bot, WorldPosition(landing), &line);
     };
     Unit* const victim = target->GetVictim();
@@ -136,6 +137,8 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
         if (SeekMeetPrePlaceHoldsChase(ai, bot, unit, "gapclose"))
             continue;
         if (LedgeHoldBeyondFor(ai, bot, unit, "gapclose"))
+            continue;
+        if (PlayerDungeonLeapShut(ai, bot, unit))
             continue;
 
         WarriorGapCloserFacts f;

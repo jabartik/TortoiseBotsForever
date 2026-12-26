@@ -413,7 +413,7 @@ namespace ai
         CastInterceptOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "intercept") {}
         bool isUseful() override
         {
-            if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept"))
+            if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept") || PlayerDungeonLeapShut(ai, bot, GetTarget()))
                 return false;
             if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
                 return false;
@@ -517,7 +517,7 @@ namespace ai
         CastInterceptOnSnareTargetAction(PlayerbotAI* ai) : CastSnareSpellAction(ai, "intercept") {}
         bool isUseful() override
         {
-            if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept"))
+            if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept") || PlayerDungeonLeapShut(ai, bot, GetTarget()))
                 return false;
             if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
                 return false;
@@ -777,7 +777,16 @@ namespace ai
         CastEarlyShieldWallAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "shield wall", "last stand", true) {}
     };
     // protection utility
-    PROTECT_ACTION(CastInterveneAction, "intervene");
+    class CastInterveneAction : public CastProtectSpellAction
+    {
+    public:
+        CastInterveneAction(PlayerbotAI* ai) : CastProtectSpellAction(ai, "intervene") {}
+        // A leap to a party member: in a group a real player leads, not across a shut door.
+        bool isUseful() override
+        {
+            return CastProtectSpellAction::isUseful() && !PlayerDungeonLeapShut(ai, bot, GetTarget());
+        }
+    };
 
     // protection talents
     class CastLastStandAction : public CastTankDefensiveAction

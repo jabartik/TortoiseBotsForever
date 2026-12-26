@@ -345,6 +345,7 @@ public:
     TortoiseBots::partyraise::Ways partyWays_;
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{};
+    bool raiseCompanyRefused_ = false;
     TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
@@ -404,9 +405,9 @@ public:
     bool InPlayerLedDungeon() const { return inPlayerLedDungeon; }
     bool HasStrategy(char const*, BotState) const { return false; }
     Player* PartyRaiseCompanyPlayer();
-    Player* PartyRaiseCompanyHealer();
+    Player* PartyRaiseCompanyHealer(bool claimOnly = false);
     bool UsesPartyRaiseRoute(Unit* target);
-    bool StartPartyRaiseCompany(Unit* target);
+    bool StartPartyRaiseCompany(Unit* target, bool claim = true);
     bool PartyRaiseCompanyWait(Unit* target);
     void NotePartyRaiseCompanyOrder();
     void StopPartyRaiseMove() { StopMoving(); }
@@ -1440,6 +1441,45 @@ static void TwoHealersBothReachOneBody()
     CHECK(two.a.worstTick <= 3 && two.b.worstTick <= 3);
 }
 
+// A refused way releases her claim at once: the second healer, whose way is free, goes. Never both.
+static void ARefusedHealerLetsTheSecondOneRaiseThePlayer()
+{
+    Stage a(100.0f), b(100.0f);
+    b.bot.guid.id = 4;
+    b.bot.y = 25.0f; // her way passes beside the door
+    a.RaisePlayer();
+    a.group.members = { &a.bot, &b.bot, &a.player };
+    b.bot.group = &a.group;
+    b.ai.master = &a.player;
+    b.selectTarget = true;
+    g_world.door = true;
+    g_world.doorX = 50.0f;
+    g_world.doorHalf = 5.0f;
+    g_world.sight = false;
+    bool bWalked = false;
+    for (int round = 0; round < 8 && !bWalked; ++round)
+    {
+        g_now += 500;
+        a.Act();
+        CHECK(!g_walk.checked && !g_walk.unchecked);
+        b.Act();
+        bWalked = g_walk.checked;
+    }
+    CHECK(bWalked);
+    CHECK(a.ai.saidShutDoor == 1);
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
+    CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+    g_world.doorShut = false; // her own way is free now: the claim stays with the second one
+    for (int round = 0; round < 50; ++round)
+    {
+        g_now += 500;
+        a.Act();
+        CHECK(!g_walk.checked && !g_walk.unchecked);
+        b.Act();
+    }
+    CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+}
+
 // A player's dungeon group: a body behind a shut door. No walk, the line once a death; the door opens and she goes.
 static void ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(bool player)
 {
@@ -1532,6 +1572,7 @@ int main()
     WaitingDoesNotCostAPart(false);
     APauseDoesNotCostAPart(true);
     APauseDoesNotCostAPart(false);
+    ARefusedHealerLetsTheSecondOneRaiseThePlayer();
     ABlockedPlayerDoesNotStopRaisesOnClearWays();
     AnOrderEndsCompanyButTheHealerResumesAfterFollowPause();
     BuffWalkCannotPullTheHealerBack();

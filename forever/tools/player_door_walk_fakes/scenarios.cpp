@@ -186,6 +186,8 @@ struct PlayerbotAI
 {
     LastMovement movement;
     bool ranged = false;
+    Player* master = nullptr;
+    Player* GetLiveMaster() { return master; }
     bool IsRealPlayer() const { return false; }
     bool IsRealPlayer(Player* player) const { return player->realPlayer; }
     uint64 GetTransitionGeneration() const { return 1; }
@@ -235,6 +237,7 @@ namespace ai
         WorldPosition const& goal);
     bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr);
     bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
+    bool PlayerDungeonLeapShut(PlayerbotAI* ai, Player* bot, Unit* target);
     bool PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy, bool notedOnly = false,
         float reach = 0.0f);
 }
@@ -259,7 +262,8 @@ struct Stage
         leader.guid.id = 2;
         leader.realPlayer = true;
         group.leader = leader.guid;
-        bot.group = &group;
+        bot.group = leader.group = &group;
+        ai.master = &leader;
         ObjectAccessor::g_leader = &leader;
         behind.guid.id = 3;
         behind.x = 50.0f;
@@ -324,6 +328,21 @@ static void ABotLedRunARaidAndABotsGroupAreUnchanged()
         CHECK(!ai::PlayerDungeonShutDoorOnWay(&s.ai, &s.bot, { WorldPosition(&s.bot), WorldPosition(&s.behind) }));
         CHECK(g_world.searches == 0);
         CHECK(g_world.scans == 0);
+    }
+}
+
+// A bot holds the crown: the doors are asked for the real master still, alive or dead.
+static void ABotWithTheCrownDoesNotOpenTheDoors()
+{
+    for (int round = 0; round < 2; ++round)
+    {
+        Stage s;
+        s.group.leader = s.bot.guid;
+        s.leader.alive = round == 0;
+        CHECK(s.Refused(s.behind));
+        CHECK(!s.Refused(s.beside));
+        CHECK(!s.Walk(50.0f));
+        CHECK(s.Walk(15.0f));
     }
 }
 
@@ -504,6 +523,26 @@ static void AnOpenDoorChangesNothing()
     CHECK(g_world.stops == 0);
 }
 
+// The tank's rescue walk is checked like a reach (at its start and while it runs), and no leap crosses a shut door.
+static void TheRescueWalkAndTheLeapStopAtAShutDoor()
+{
+    auto const source = ai::StandLeashSource::PointMove;
+    {
+        Stage s;
+        CHECK(!s.Walk(50.0f, "tank assist", source, "tank assist"));
+        CHECK(s.Walk(15.0f, "tank assist", source, "tank assist"));
+        CHECK(ai::PlayerDungeonLeapShut(&s.ai, &s.bot, &s.behind));
+        CHECK(!ai::PlayerDungeonLeapShut(&s.ai, &s.bot, &s.beside));
+    }
+    Stage s;
+    g_world.shut = false;
+    CHECK(!ai::PlayerDungeonLeapShut(&s.ai, &s.bot, &s.behind));
+    CHECK(s.Walk(50.0f, "tank assist", source, "tank assist"));
+    g_world.shut = true;
+    s.Tick();
+    CHECK(g_world.stops == 1);
+}
+
 static void AHealWalkAndABotLedRunAreNotChecked()
 {
     Stage s;
@@ -521,6 +560,8 @@ int main()
 {
     NoDoorNearMeansNoSearch();
     ABotLedRunARaidAndABotsGroupAreUnchanged();
+    ABotWithTheCrownDoesNotOpenTheDoors();
+    TheRescueWalkAndTheLeapStopAtAShutDoor();
     AnotherTargetIsTaken();
     WithoutAnotherTargetTheBotDoesNotRunAtTheDoor();
     AnEnemyThatComesThroughIsFought();

@@ -935,10 +935,11 @@ public:
     bool PartyReturnMarkActive();
     bool PartyReturnHoldsMovement(bool withRaiser = false);
     Player* PartyRaiseCompanyPlayer();
-    Player* PartyRaiseCompanyHealer();
+    Player* PartyRaiseCompanyHealer(bool claimOnly = false);
     bool PartyRaiseCompanyFollowNeeded(Player const* healer) const;
     bool UsesPartyRaiseRoute(Unit* target);
-    bool StartPartyRaiseCompany(Unit* target);
+    // claim false only asks: the claim is made once a usable part of the way is found.
+    bool StartPartyRaiseCompany(Unit* target, bool claim = true);
     bool PartyRaiseCompanyWait(Unit* target);
     void NotePartyRaiseMove(uint32 splineId) { partyRaiseSpline_ = splineId; }
     void StopPartyRaiseMove();
@@ -1336,6 +1337,8 @@ public:
     std::map<uint64, uint32> partyMemberDeadSinceMs_;
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{}, raiseEnemyLineDeath_{};
+    // Her way to the player was refused: no claim. The others follow her only while nobody holds one.
+    bool raiseCompanyRefused_ = false;
     std::vector<TortoiseBots::partyraise::RaiseSpot> raiseEnemyLinePlaces_;
     TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
     MovePurpose CurrentReclaimWalkPurpose();
