@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <list>
 #include <map>
 #include <optional>
@@ -35,6 +36,8 @@ struct ObjectGuid
 };
 
 enum { LINEOFSIGHT_ALL_CHECKS = 1, GAMEOBJECT_TYPE_DOOR = 0 };
+enum { POINT_MOTION_TYPE = 1, CHASE_MOTION_TYPE = 2, FOLLOW_MOTION_TYPE = 3 };
+namespace G3D { struct Vector3 { float x = 0.0f, y = 0.0f, z = 0.0f; }; }
 
 #define ATTACK_DISTANCE 5.0f
 struct { float contactDistance = 0.5f; } sPlayerbotAIConfig;
@@ -50,6 +53,8 @@ struct World
     int searches = 0;
     int scans = 0;
     int sights = 0;
+    int stops = 0;
+    std::vector<G3D::Vector3> running; // what is left of the walk under way
 } g_world;
 
 struct GameObject
@@ -95,6 +100,20 @@ struct Group
     ObjectGuid GetLeaderGUID() const { return leader; }
 };
 
+struct Spline
+{
+    uint32 id = 0;
+    bool done = true;
+    uint32 GetId() const { return id; }
+    bool Finalized() const { return done; }
+};
+
+struct MotionMaster
+{
+    int type = 0;
+    int GetCurrentMovementGeneratorType() const { return type; }
+};
+
 struct FindGameObjectOptions { int GameObjectType = 0; bool IsSpawned = false; };
 
 struct Player : Unit
@@ -102,6 +121,10 @@ struct Player : Unit
     Group* group = nullptr;
     bool realPlayer = false;
     bool alive = true;
+    Spline spline;
+    Spline* movespline = &spline;
+    MotionMaster motion;
+    MotionMaster* GetMotionMaster() { return &motion; }
     Group* GetGroup() const { return group; }
     Map* GetMap() const { return &g_map; }
     bool IsAlive() const { return alive; }
@@ -144,7 +167,11 @@ struct WorldPosition
 
 enum class FormationSlotRead : std::uint8_t { Clear };
 
-namespace ai { enum class OwnerRunRole : std::uint8_t { None, BotLed }; }
+namespace ai
+{
+    enum class OwnerRunRole : std::uint8_t { None, BotLed };
+    enum class StandLeashSource : std::uint8_t { SupportWalk, HostileReach, PointMove };
+}
 namespace TortoiseBots { namespace run
 {
     static ai::OwnerRunRole RunRoleOf(Player*) { return g_world.botLed ? ai::OwnerRunRole::BotLed : ai::OwnerRunRole::None; }
@@ -181,8 +208,31 @@ static DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player*, std::vector<Door
     return nullptr;
 }
 
+struct FollowDoorWorld
+{
+    Player* bot;
+    LastMovement& movement;
+    void* target;
+    void* dest;
+    std::vector<G3D::Vector3> Running(bool) const { return g_world.running; }
+};
+
+static struct
+{
+    Unit* GetChaseTarget(Player*) const { return nullptr; }
+    bool IsFriendlyTo(Player*, Unit*) const { return false; }
+} sServerFacade;
+
+static void FollowDoorStop(PlayerbotAI*, Player* bot)
+{
+    ++g_world.stops;
+    bot->spline.done = true;
+}
+
 namespace ai
 {
+    bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
+        WorldPosition const& goal);
     bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr);
     bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
     bool PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy, bool notedOnly = false,
@@ -190,6 +240,7 @@ namespace ai
 }
 
 #include "code.inc"
+#include "walk.inc" // CheckedWalk: which walks MoveTo2 checks
 
 static int g_fail = 0;
 #define CHECK(cond) do { if (!(cond)) { ++g_fail; std::printf("FAIL line %d: %s\n", __LINE__, #cond); } } while (0)
@@ -221,6 +272,28 @@ struct Stage
     }
     // What the target list asks (PossibleAttackTargetsValue::IsValid).
     bool SetAside(Unit& enemy) { return ai::PlayerDungeonEnemyBehindDoor(&ai, &bot, &enemy, true); }
+    // A walk along the x axis to `endX`, launched as MoveTo2 does: a checked walk is refused at a shut door and its spline
+    // is kept for the door net.
+    bool Walk(float endX, char const* site = "move_reach",
+        ai::StandLeashSource source = ai::StandLeashSource::HostileReach, std::string const& action = "reach pull")
+    {
+        std::vector<G3D::Vector3> const points{ { bot.x, 0.0f, 0.0f }, { endX, 0.0f, 0.0f } };
+        bool const checked = CheckedWalk(action, site, source);
+        if (checked && ai::PlayerDungeonFollowRouteBlocked(&ai, &bot, points, WorldPosition(1, endX, 0.0f, 0.0f)))
+            return false;
+        ++bot.spline.id;
+        bot.spline.done = false;
+        bot.motion.type = POINT_MOTION_TYPE;
+        g_world.running = points;
+        if (checked)
+            ai.movement.playerDungeonDoors.splineId = bot.spline.id;
+        return true;
+    }
+    void Tick()
+    {
+        g_now += 1500;
+        PlayerDungeonFollowDoorNet(&ai, &bot, ai.movement);
+    }
 };
 
 static void NoDoorNearMeansNoSearch()
@@ -396,6 +469,54 @@ static void OneSearchAndFewSightTests()
     CHECK(g_world.sights == 0);
 }
 
+// The door can be seen through, so the question finds a free firing point; the walk to the enemy's own place goes on
+// through it: out of sight on a pull, or past a corner without sight.
+static void AWalkToTheEnemyStopsAtItsStart()
+{
+    Stage s;
+    Unit& enemy = FarEnemy(s, 14.0f, true);
+    CHECK(!s.Refused(enemy, 28.0f));
+    CHECK(!s.Walk(enemy.x));
+    CHECK(!s.Walk(enemy.x, "move_reach", ai::StandLeashSource::PointMove, "ranged sight walk"));
+    CHECK(s.Walk(10.0f)); // on its own side of the door
+}
+
+static void ADoorThatShutsStopsTheWalkToTheEnemy()
+{
+    Stage s;
+    g_world.shut = false;
+    CHECK(s.Walk(50.0f));
+    s.Tick();
+    CHECK(g_world.stops == 0);
+    g_world.shut = true;
+    s.Tick();
+    CHECK(g_world.stops == 1);
+    CHECK(!s.Walk(50.0f));
+}
+
+static void AnOpenDoorChangesNothing()
+{
+    Stage s;
+    g_world.shut = false;
+    CHECK(s.Walk(50.0f));
+    s.Tick();
+    s.Tick();
+    CHECK(g_world.stops == 0);
+}
+
+static void AHealWalkAndABotLedRunAreNotChecked()
+{
+    Stage s;
+    CHECK(s.Walk(50.0f, "move_reach", ai::StandLeashSource::SupportWalk, "reach party member to heal"));
+    s.Tick();
+    CHECK(g_world.stops == 0);
+    Stage t;
+    g_world.botLed = true;
+    CHECK(t.Walk(50.0f));
+    t.Tick();
+    CHECK(g_world.stops == 0);
+}
+
 int main()
 {
     NoDoorNearMeansNoSearch();
@@ -411,6 +532,10 @@ int main()
     AFighterAndAMeleeReachTakeTheWholeWay();
     AMeleeAndARangedAskGetTheirOwnAnswers();
     OneSearchAndFewSightTests();
+    AWalkToTheEnemyStopsAtItsStart();
+    ADoorThatShutsStopsTheWalkToTheEnemy();
+    AnOpenDoorChangesNothing();
+    AHealWalkAndABotLedRunAreNotChecked();
     if (g_fail)
     {
         std::printf("player door walk play: %d checks failed\n", g_fail);

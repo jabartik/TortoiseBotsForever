@@ -72,6 +72,13 @@ class PlayerDoorWalkWiringTest(unittest.TestCase):
         action = body(ACTIONS, "class ReachPartyMemberToResurrectAction", "class ReachPartyMemberForTotemAction")
         self.assertIn("ai->PartyRaiseSayNoWayOnce(target, false, true)", action)
 
+    def test_a_walk_up_to_an_enemy_is_checked_at_its_start_and_while_it_runs(self):
+        walk = body(MOVEMENT, "bool MovementAction::MoveTo2(")
+        self.assertRegex(walk, re.compile(r'enemyWalk = [^;]*?"move_reach"[^;]*?StandLeashSource::SupportWalk;', re.S))
+        self.assertIn("checkedWalk = followWalk || enemyWalk;", walk)
+        self.assertIn("if (checkedWalk && bot->movespline)", walk)
+        self.assertRegex(walk, r"playerDungeonDoor = checkedWalk && ")
+
     def test_the_company_walk_is_a_follow_walk(self):
         """The others who go with the healer are checked at launch by the follow rule."""
         walk = body(MOVEMENT, "bool MovementAction::MoveTo2(")

@@ -19,13 +19,15 @@ from test_raise_action_play import definition, text  # noqa: E402
 SCENARIOS = ROOT / "forever/tools/player_door_walk_fakes/scenarios.cpp"
 REACH = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
 MEMORY = "ai/playerbot/strategy/values/LastMovementValue.h"
+MOVEMENT = "ai/playerbot/strategy/actions/MovementActions.cpp"
 
 
 class PlayerDoorWalkPlay(unittest.TestCase):
     def test_the_real_door_rules(self):
         cpp = text(REACH)
         names = ("PlayerDungeonFollowLeader", "PlayerDungeonGates", "HasNearbyShutDoor", "PlayerDungeonHasShutDoor",
-                 "PlayerDungeonShutDoorOnWay", "WayToFiringPoint", "PlayerDungeonEnemyBehindDoor")
+                 "PlayerDungeonShutDoorOnWay", "WayToFiringPoint", "PlayerDungeonEnemyBehindDoor",
+                 "PlayerDungeonFollowRouteBlocked", "PlayerDungeonFollowDoorNet")
         code = [definition(cpp, name) for name in names]
         for name, found in zip(names, code):
             self.assertTrue(found, f"function {name} not found")
@@ -33,10 +35,16 @@ class PlayerDoorWalkPlay(unittest.TestCase):
         self.assertIsNotNone(doors, "struct PlayerDungeonDoors not found")
         retry = re.search(r"^constexpr uint32 kPlayerDungeonDoorRetryMs = \d+;", cpp, re.M)
         self.assertIsNotNone(retry, "kPlayerDungeonDoorRetryMs not found")
+        checked = re.search(r"bool const followWalk = .*?bool const checkedWalk =[^;]*;", text(MOVEMENT), re.S)
+        self.assertIsNotNone(checked, "the checked walks of MoveTo2 not found")
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)
             (folder / "memory.inc").write_text(doors.group(0) + "\n")
             (folder / "code.inc").write_text(retry.group(0) + "\n" + "\n".join(code))
+            (folder / "walk.inc").write_text(
+                "static bool CheckedWalk(std::string const& name, char const* castCancelSite, "
+                "ai::StandLeashSource leashSource)\n{\n    auto const getName = [&] { return name; };\n    "
+                + checked.group(0) + "\n    return checkedWalk;\n}\n")
             exe = folder / "play"
             built = subprocess.run(["g++", "-std=c++17", "-O0", "-I", tmp, "-I", str(ROOT), "-I", str(ROOT / "ai"),
                                     str(SCENARIOS), "-o", str(exe)], capture_output=True, text=True, timeout=140)

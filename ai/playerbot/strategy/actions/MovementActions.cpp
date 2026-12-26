@@ -3618,11 +3618,15 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     bool const followWalk = getName() == "follow" || getName() == "formation station" ||
         (castCancelSite && (std::strcmp(castCancelSite, "move_follow") == 0 ||
             std::strcmp(castCancelSite, "move_raise") == 0));
+    // A walk up to an enemy (a reach, a pull, a walk into sight) is checked the same way; a heal walk is a support walk.
+    bool const enemyWalk = castCancelSite && std::strcmp(castCancelSite, "move_reach") == 0 &&
+        leashSource != ai::StandLeashSource::SupportWalk;
+    bool const checkedWalk = followWalk || enemyWalk;
     auto const noteFollowSpline = [&] {
-        if (followWalk && bot->movespline)
+        if (checkedWalk && bot->movespline)
             lastMove.playerDungeonDoors.splineId = bot->movespline->GetId();
     };
-    bool const playerDungeonDoor = followWalk && endPosRequested.GetMapId() == bot->GetMapId() &&
+    bool const playerDungeonDoor = checkedWalk && endPosRequested.GetMapId() == bot->GetMapId() &&
         ai::PlayerDungeonHasShutDoor(ai, bot);
     bool playerDoorBlocked = false;
     struct RestoreGuard

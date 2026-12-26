@@ -3601,7 +3601,7 @@ bool ai::PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy,
         std::vector<WorldPosition> route = from.GetPathTo(to, bot);
         if (route.size() < 2)
             route = {from, to};
-        // The walk goes on to its stop distance, not only into range, and nothing checks a point walk while it runs.
+        // The walk goes on to its stop distance, not only into range: a door before that would refuse it at launch.
         std::vector<WorldPosition> part;
         float const stop = RangedApproachStopDistance(reach) - sPlayerbotAIConfig.contactDistance;
         if (reach > 0.0f && WayToFiringPoint(bot, enemy, route, stop, part))
