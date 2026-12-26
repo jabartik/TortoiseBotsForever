@@ -1,4 +1,4 @@
-# checks	C1	C10	C11	C2	C3	C4	C5	C6	C7	C8	C9
+# checks	C1	C10	C11	C12	C2	C3	C4	C5	C6	C7	C8	C9
 plan	leg	seq	check	spawn_or_entry	count
 alcaz_prison	0	2	C2	spawn:48150061	1
 alcaz_prison	0	2	C2	spawn:48150062	1
@@ -51,6 +51,7 @@ alcaz_prison	1	3	C6	spawn:48150093	1
 alcaz_prison	1	3	C6	spawn:48150094	1
 alcaz_prison	1	7	C6	spawn:48150084	1
 alcaz_prison	1	7	C6	spawn:48150085	1
+alcaz_prison	1	12	C12	spawn:48150082	1
 alcaz_prison	1	12	C6	spawn:48150083	1
 alcaz_prison	2	9	C6	spawn:48150110	1
 alcaz_prison	2	9	C6	spawn:48150111	1
@@ -85,6 +86,7 @@ blackfathom_deeps	2	54	C8	entry:4807	2
 blackfathom_deeps	2	59	C2	spawn:20026303	1
 blackfathom_deeps	2	65	C6	spawn:20026291	1
 blackfathom_deeps	2	148	C6	spawn:20026307	1
+blackfathom_deeps	2	162	C12	spawn:20018745	1
 blackfathom_deeps	2	162	C6	spawn:20018740	1
 blackfathom_deeps	3	7	C2	spawn:20026293	1
 blackfathom_deeps	4	4	C10	spawn:20026319	1
@@ -134,6 +136,7 @@ blackfathom_deeps	5	25	C10	spawn:20027428	1
 blackfathom_deeps	6	5	C2	spawn:20027434	1
 blackfathom_deeps	6	6	C2	spawn:20027434	1
 blackmaw_hold	2	6	C2	spawn:48142296	1
+blackmaw_hold	2	7	C12	spawn:48142296	1
 blackmaw_hold	2	7	C6	spawn:48142294	1
 blackmaw_hold	2	7	C6	spawn:48142295	1
 blackmaw_hold	2	7	C6	spawn:48142297	1
@@ -281,6 +284,7 @@ blackrock_depths	1	375	C10	spawn:20045917	1
 blackrock_depths	1	377	C10	spawn:20047832	1
 blackrock_depths	1	392	C2	spawn:20046272	1
 blackrock_depths	1	393	C2	spawn:20046272	1
+blackrock_depths	1	394	C12	spawn:20046272	1
 blackrock_depths	1	394	C6	spawn:20046270	1
 blackrock_depths	1	394	C6	spawn:20046271	1
 blackrock_depths	1	394	C6	spawn:20046273	1
@@ -472,6 +476,7 @@ blackrock_depths	9	12	C8	entry:8904	3
 blackrock_depths	9	12	C8	entry:8915	1
 blackrock_depths	9	14	C8	entry:8904	1
 blackrock_depths	9	14	C8	entry:8915	2
+blackrock_depths	9	16	C12	spawn:20047217	1
 blackrock_depths	9	16	C6	spawn:20047217	1
 blackwing_lair	0	1	C6	spawn:1444900	1
 blackwing_lair	0	5	C6	spawn:1660402	1
@@ -610,6 +615,9 @@ city_of_dalaran	0	14	C2	spawn:27190403	1
 city_of_dalaran	0	14	C2	spawn:27190405	1
 city_of_dalaran	0	14	C2	spawn:27190407	1
 city_of_dalaran	0	14	C2	spawn:27190408	1
+city_of_dalaran	0	15	C12	spawn:26913405	1
+city_of_dalaran	0	15	C12	spawn:26928102	1
+city_of_dalaran	0	15	C12	spawn:27190404	1
 city_of_dalaran	0	15	C3	spawn:24712600	1
 city_of_dalaran	0	15	C3	spawn:25506601	1
 city_of_dalaran	0	15	C3	spawn:26913403	1
@@ -715,6 +723,9 @@ deadmines	1	2	C10	spawn:20079152	1
 deadmines	1	2	C6	spawn:20079153	1
 deadmines	1	6	C6	spawn:20079157	1
 deadmines	1	9	C10	spawn:20079374	1
+deadmines	1	11	C12	spawn:20079170	2
+deadmines	1	11	C12	spawn:20079177	2
+deadmines	1	11	C12	spawn:20079186	2
 deadmines	1	11	C6	spawn:20079166	1
 deadmines	2	1	C10	spawn:20079170	1
 deadmines	2	1	C6	spawn:20079186	1
@@ -757,6 +768,9 @@ deadmines	11	1	C6	spawn:20079315	1
 deadmines	11	2	C6	spawn:20079317	1
 deadmines	12	1	C6	spawn:20079331	1
 deadmines	13	0	C2	spawn:20079319	1
+deadmines	13	7	C12	spawn:20079336	2
+deadmines	13	7	C12	spawn:20079368	3
+deadmines	13	7	C12	spawn:20079383	3
 deadmines	13	7	C6	spawn:20079335	1
 deadmines	14	0	C2	spawn:20079336	1
 deadmines	14	0	C2	spawn:20079368	1
@@ -988,6 +1002,7 @@ dire_maul_west	0	172	C1	spawn:20084241	1
 dire_maul_west	0	174	C6	spawn:20300109	1
 dire_maul_west	0	174	C6	spawn:20300110	1
 dire_maul_west	0	190	C2	spawn:20300867	1
+dire_maul_west	0	199	C12	spawn:20300863	1
 dire_maul_west	2	2	C3	spawn:20300864	1
 dire_maul_west	2	2	C9	spawn:20300864	1
 dire_maul_west	2	3	C3	spawn:20300864	1
@@ -1701,6 +1716,8 @@ maraudon_purple	0	352	C3	spawn:20054575	1
 maraudon_purple	0	385	C6	spawn:20054683	1
 maraudon_purple	0	385	C6	spawn:20054699	1
 maraudon_purple	0	523	C6	spawn:20054346	1
+maraudon_purple	0	571	C12	spawn:20054675	1
+maraudon_purple	0	571	C12	spawn:20054676	1
 maraudon_purple	1	14	C2	spawn:20054649	1
 maraudon_purple	1	14	C2	spawn:20054650	1
 maraudon_purple	1	46	C6	spawn:20055110	1
@@ -1803,6 +1820,7 @@ molten_core	0	34	C2	spawn:20056640	1
 molten_core	0	37	C6	spawn:20056606	1
 molten_core	2	71	C2	spawn:20091256	1
 molten_core	2	96	C6	spawn:20056739	1
+molten_core	3	24	C12	spawn:20056620	1
 molten_core	3	24	C6	spawn:20056610	1
 molten_core	3	24	C6	spawn:20056616	1
 molten_core	3	24	C6	spawn:20056622	1
@@ -1814,6 +1832,7 @@ molten_core	5	10	C2	spawn:20091271	1
 molten_core	6	1	C2	spawn:20056787	1
 molten_core	6	3	C6	spawn:20056794	1
 molten_core	6	11	C2	spawn:20056862	1
+molten_core	6	37	C12	spawn:20056682	1
 molten_core	6	37	C6	spawn:20056679	1
 molten_core	6	37	C6	spawn:20056681	1
 molten_core	7	21	C2	spawn:20056784	1
@@ -1994,8 +2013,12 @@ naxxramas	7	78	C6	spawn:20128357	1
 naxxramas	7	78	C6	spawn:20128391	1
 naxxramas	7	78	C6	spawn:20128443	1
 naxxramas	7	79	C2	spawn:20128410	1
+naxxramas	7	84	C12	spawn:20300364	2
+naxxramas	7	84	C12	spawn:20300366	1
+naxxramas	7	84	C12	spawn:20300370	4
 naxxramas	8	4	C2	spawn:20128392	1
 naxxramas	8	4	C2	spawn:20128447	1
+naxxramas	8	7	C12	spawn:20127627	1
 naxxramas	9	4	C10	spawn:20088880	1
 naxxramas	9	6	C10	spawn:20088885	1
 naxxramas	9	7	C10	spawn:20088795	1
@@ -2022,6 +2045,7 @@ naxxramas	10	49	C6	spawn:20128436	1
 naxxramas	10	50	C6	spawn:20128362	1
 naxxramas	10	52	C6	spawn:20128164	1
 naxxramas	10	65	C6	spawn:20128146	1
+naxxramas	10	84	C12	spawn:20128168	1
 naxxramas	11	1	C2	spawn:20088300	1
 naxxramas	11	2	C6	spawn:20128155	1
 naxxramas	11	3	C6	spawn:20128377	1
@@ -2111,16 +2135,22 @@ naxxramas	12	73	C2	spawn:20088774	1
 naxxramas	12	78	C6	spawn:20088951	1
 naxxramas	12	80	C6	spawn:20088946	1
 naxxramas	15	7	C2	spawn:20088813	1
+naxxramas	15	8	C12	spawn:20139980	1
 onyxias_lair	0	30	C8	entry:12129	1
 ragefire_chasm	2	7	C6	spawn:20048652	1
+ragefire_chasm	3	3	C12	spawn:20048641	1
+ragefire_chasm	3	3	C12	spawn:20048643	2
+ragefire_chasm	3	3	C12	spawn:20048645	2
 ragefire_chasm	4	7	C6	spawn:20048673	1
 ragefire_chasm	5	2	C6	spawn:20038048	1
 ragefire_chasm	6	1	C10	spawn:20048690	1
 ragefire_chasm	6	1	C10	spawn:20048696	1
 ragefire_chasm	6	1	C6	spawn:20048695	1
+ragefire_chasm	6	6	C12	spawn:20048707	1
 ragefire_chasm	7	0	C2	spawn:20048707	1
 ragefire_chasm	7	9	C6	spawn:20048737	1
 ragefire_chasm	7	9	C6	spawn:20048741	1
+ragefire_chasm	8	10	C12	spawn:20048749	1
 razorfen_downs	0	0	C2	spawn:20028780	1
 razorfen_downs	0	0	C2	spawn:25115120	1
 razorfen_downs	0	1	C2	spawn:20028776	1
@@ -2531,6 +2561,7 @@ ruins_of_ahnqiraj	5	69	C2	spawn:20085898	1
 ruins_of_ahnqiraj	5	70	C2	spawn:20085898	1
 ruins_of_ahnqiraj	5	89	C2	spawn:1551401	1
 ruins_of_ahnqiraj	5	110	C2	spawn:1551400	1
+ruins_of_ahnqiraj	5	111	C12	spawn:1551405	1
 ruins_of_ahnqiraj	6	6	C2	spawn:20086077	1
 ruins_of_ahnqiraj	6	6	C2	spawn:20301115	1
 ruins_of_ahnqiraj	6	25	C6	spawn:20301128	1
@@ -2540,6 +2571,7 @@ ruins_of_ahnqiraj	6	30	C6	spawn:20301147	1
 ruins_of_ahnqiraj	6	32	C10	spawn:20301149	1
 ruins_of_ahnqiraj	6	44	C2	spawn:20301135	1
 ruins_of_ahnqiraj	6	51	C10	spawn:20301151	1
+ruins_of_ahnqiraj	6	53	C12	spawn:20301321	1
 ruins_of_ahnqiraj	7	8	C2	spawn:20301166	1
 ruins_of_lordaeron	0	1	C6	spawn:21300089	1
 ruins_of_lordaeron	0	5	C6	spawn:21300000	1
@@ -3370,6 +3402,11 @@ scholomance	0	157	C3	spawn:20048997	1
 scholomance	0	159	C3	spawn:20048808	1
 scholomance	0	159	C9	spawn:20048997	1
 scholomance	0	160	C1	spawn:20048807	1
+scholomance	0	160	C12	spawn:20048808	1
+scholomance	0	160	C12	spawn:20048809	1
+scholomance	0	160	C12	spawn:20048915	2
+scholomance	0	160	C12	spawn:20048983	1
+scholomance	0	160	C12	spawn:20048984	1
 scholomance	1	10	C3	spawn:20048783	1
 scholomance	1	10	C3	spawn:20048964	1
 scholomance	1	10	C3	spawn:20091426	1
@@ -4161,6 +4198,9 @@ scholomance	8	38	C3	spawn:20048918	1
 scholomance	8	38	C3	spawn:20091391	1
 scholomance	9	0	C2	spawn:20048866	1
 scholomance	9	3	C6	spawn:20048864	1
+scholomance	10	1	C12	spawn:20048916	1
+scholomance	10	1	C12	spawn:20091388	1
+scholomance	10	1	C12	spawn:20091391	1
 shadowfang_keep	0	0	C2	spawn:20016234	1
 shadowfang_keep	0	5	C6	spawn:20003480	1
 shadowfang_keep	0	5	C6	spawn:20016261	1
@@ -4432,6 +4472,7 @@ stratholme_live	0	210	C6	spawn:20052146	1
 stratholme_live	0	210	C6	spawn:20054204	1
 stratholme_live	0	210	C6	spawn:20054230	1
 stratholme_live	1	0	C2	spawn:20053937	1
+stratholme_live	1	1	C12	spawn:20053937	1
 stratholme_live	2	24	C2	spawn:20054166	1
 stratholme_live	2	24	C2	spawn:20054167	1
 stratholme_live	2	24	C2	spawn:20054179	1
@@ -4605,6 +4646,7 @@ stratholme_undead	2	31	C2	spawn:20053284	1
 stratholme_undead	2	31	C2	spawn:20054240	1
 stratholme_undead	3	22	C2	spawn:20054238	1
 stratholme_undead	4	15	C2	spawn:20054002	1
+stratholme_undead	4	30	C12	-	3
 stratholme_undead	5	6	C2	spawn:20054241	1
 stratholme_undead	5	6	C2	spawn:20054416	1
 stratholme_undead	5	7	C6	spawn:20054416	1
@@ -5415,6 +5457,7 @@ sunken_temple	4	515	C2	spawn:1090339	1
 sunken_temple	4	522	C2	spawn:1090336	1
 sunken_temple	4	554	C2	spawn:1090363	1
 sunken_temple	4	555	C2	spawn:1090363	1
+sunken_temple	4	569	C12	spawn:1090351	1
 sunken_temple	5	3	C2	spawn:1090363	1
 sunken_temple	5	35	C2	spawn:1090335	1
 sunken_temple	5	36	C2	spawn:1090336	1
@@ -5434,6 +5477,7 @@ sunken_temple	5	415	C2	spawn:1090342	1
 sunken_temple	5	442	C2	spawn:1090125	1
 sunken_temple	5	443	C2	spawn:1090124	1
 sunken_temple	5	444	C2	spawn:1090124	1
+sunken_temple	5	494	C12	spawn:1090354	1
 sunken_temple	6	62	C2	spawn:1090345	1
 sunken_temple	6	74	C2	spawn:1090342	1
 sunken_temple	6	74	C2	spawn:20038084	1
@@ -5617,8 +5661,11 @@ the_shapers_terrace	0	40	C6	spawn:48141007	1
 the_shapers_terrace	0	46	C6	spawn:48141011	1
 the_shapers_terrace	0	51	C6	spawn:48141044	1
 the_shapers_terrace	0	76	C6	spawn:48141032	1
+the_shapers_terrace	0	77	C12	spawn:48141027	1
 the_shapers_terrace	1	23	C3	spawn:48141326	1
 the_shapers_terrace	1	23	C8	entry:262684	2
+the_shapers_terrace	1	31	C12	spawn:48141133	1
+the_shapers_terrace	1	31	C12	spawn:48141300	1
 the_shapers_terrace	2	17	C6	spawn:48141038	1
 the_shapers_terrace	2	23	C6	spawn:48141012	1
 the_shapers_terrace	2	25	C6	spawn:48141003	1
@@ -5626,8 +5673,18 @@ the_shapers_terrace	3	7	C6	spawn:48141000	1
 the_shapers_terrace	3	15	C6	spawn:48141001	1
 the_shapers_terrace	5	2	C6	spawn:48141013	1
 the_shapers_terrace	5	11	C6	spawn:48141028	1
+the_shapers_terrace	5	22	C12	spawn:48141395	1
+the_shapers_terrace	5	22	C12	spawn:48141429	1
+the_shapers_terrace	5	22	C12	spawn:48141430	1
+the_shapers_terrace	5	22	C12	spawn:48141431	1
+the_shapers_terrace	5	22	C12	spawn:48141432	1
+uldaman	0	12	C12	spawn:20027449	3
+uldaman	0	12	C12	spawn:20027450	3
 uldaman	0	12	C6	spawn:20027449	1
+uldaman	0	13	C12	spawn:20027450	1
+uldaman	0	14	C12	spawn:20030078	2
 uldaman	1	3	C6	spawn:20027532	1
+uldaman	1	4	C12	spawn:20027533	3
 uldaman	3	0	C2	spawn:20030030	1
 uldaman	5	10	C6	spawn:20029591	1
 uldaman	5	11	C6	spawn:20029651	1
@@ -5820,6 +5877,7 @@ zul_gurub	1	85	C9	spawn:20091433	1
 zul_gurub	1	87	C10	spawn:20049763	1
 zul_gurub	1	110	C2	spawn:20091468	1
 zul_gurub	1	118	C6	spawn:20091531	1
+zul_gurub	1	123	C12	spawn:20049197	1
 zul_gurub	1	123	C6	spawn:20049196	1
 zul_gurub	1	123	C6	spawn:20049198	1
 zul_gurub	2	3	C2	spawn:20091539	1
@@ -6158,6 +6216,13 @@ zulfarrak	6	6	C2	spawn:20081471	1
 zulfarrak	6	7	C2	spawn:20081471	1
 zulfarrak	6	8	C6	spawn:20081453	1
 zulfarrak	6	8	C6	spawn:20081454	1
+zulfarrak	6	9	C12	spawn:20081455	4
+zulfarrak	6	9	C12	spawn:20081469	1
+zulfarrak	6	9	C12	spawn:20081470	1
+zulfarrak	6	9	C12	spawn:20081473	3
+zulfarrak	6	9	C12	spawn:20081475	2
+zulfarrak	6	9	C12	spawn:20081476	5
+zulfarrak	6	9	C12	spawn:20081487	1
 zulfarrak	6	9	C6	spawn:20081464	1
 zulfarrak	6	9	C6	spawn:20081465	1
 zulfarrak	6	9	C6	spawn:20081474	1
@@ -6179,6 +6244,8 @@ zulfarrak	7	24	C8	entry:5650	2
 zulfarrak	7	24	C8	entry:7246	1
 zulfarrak	8	11	C10	spawn:20081598	1
 zulfarrak	8	14	C6	spawn:20081567	1
+zulfarrak	8	16	C12	spawn:20081568	1
+zulfarrak	8	16	C12	spawn:20081579	1
 zulfarrak	9	4	C10	spawn:20081581	1
 zulfarrak	9	4	C3	spawn:20081583	1
 zulfarrak	9	4	C6	spawn:20081578	1
@@ -6190,6 +6257,7 @@ zulfarrak	9	8	C9	spawn:20081589	1
 zulfarrak	9	12	C6	spawn:20081591	1
 zulfarrak	9	14	C2	spawn:20081570	1
 zulfarrak	9	15	C2	spawn:20081570	1
+zulfarrak	9	16	C12	spawn:20081570	1
 zulfarrak	10	15	C2	spawn:20081541	1
 zulfarrak	10	16	C10	spawn:20081541	1
 zulfarrak	10	16	C6	spawn:20081540	1
