@@ -76,13 +76,13 @@ class StepOutWiring(unittest.TestCase):
 
     def test_a_unit_in_combat_counts_as_unpulled_with_the_key_off(self):
         # With RealRange off the flat 22 yd rule stays as it was, for a unit in combat without a victim too.
-        self.assertIn("unit != target && (!realRange || !unit->IsInCombat());", self.step)
+        self.assertIn("unit != target && (!checkIdleRoute || !unit->IsInCombat());", self.step)
 
     def test_packs_are_read_once_and_the_route_rule_replaces_the_flat_rule_only_with_the_key(self):
         self.assertEqual(self.step.count("CollisionIdlePacksRead("), 1)
         self.assertIn("WalkWakesIdlePack(bot, botPos, cand, idlePacks)", self.step)
-        self.assertIn("if (!realRange)", self.step)
-        self.assertLess(self.step.index("if (!realRange)"), self.step.index("IsShootingSpotSafeFromUnpulled(d, sPlayerbotAIConfig.aggroDistance)"))
+        self.assertIn("if (!checkIdleRoute)", self.step)
+        self.assertLess(self.step.index("if (!checkIdleRoute)"), self.step.index("IsShootingSpotSafeFromUnpulled("))
         self.assertLess(self.step.index("CollisionIdlePacksRead("), self.step.index("WalkWakesIdlePack("))
         # An enemy in combat without a victim (feared, running in) is not an idle pack: it keeps the 9 yd check.
         self.assertIn("!unit->IsInCombat()", self.step)

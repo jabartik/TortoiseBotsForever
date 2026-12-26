@@ -508,13 +508,14 @@ namespace ai
         bool seesTarget;
         float score;
         bool refused = false;
+        bool partySide = false;
     };
 
     inline std::size_t ChooseShootingSpot(std::vector<ShootingSpotCandidate> const& candidates)
     {
         constexpr float pi = 3.14159265358979323846f;
         std::size_t best = candidates.size();
-        std::tuple<bool, bool, float> bestRank{};
+        std::tuple<bool, bool, bool, float> bestRank{};
         for (std::size_t i = 0; i < candidates.size(); ++i)
         {
             ShootingSpotCandidate const& candidate = candidates[i];
@@ -525,7 +526,7 @@ namespace ai
             {
                 return other.refused && std::abs(std::remainder(candidate.heading - other.heading, 2 * pi)) < pi / 3;
             });
-            auto const rank = std::make_tuple(separated, candidate.seesTarget, candidate.score);
+            auto const rank = std::make_tuple(separated, candidate.partySide, candidate.seesTarget, candidate.score);
             if (best == candidates.size() || rank > bestRank)
             {
                 best = i;

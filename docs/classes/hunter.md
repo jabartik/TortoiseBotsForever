@@ -58,6 +58,8 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, a shut door can block a route. When trying another
   step back, the hunter prefers the best spot at least 60 degrees from each blocked direction. The limit is three spots
   with the real-range setting off.
+- With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), hunters in a five-player dungeon you lead check the
+  whole step out of their dead zone for sleeping groups and prefer clear spots closer to you or the healer.
 - With `TortoiseBots.Run.HunterStuckMelee` on (off by default, bot-led dungeons only), a hunter still inside Auto Shot's minimum range after three attempts to step out can melee an enemy already held by another party member. In melee reach, the hunter faces and swings at the enemy and can use Raptor Strike and Mongoose Bite with the ranged kit.
 - Outside melee reach, the hunter tries a direct walk of at most 8 yd into reach. The hunter refuses a path that crosses a shut door or ledge line, wakes idle enemies, leaves the stand or fight tether, or ends in a harmful ground effect. A refused walk is checked again after 3 s.
 - The hunter stops closing in when the enemy moves into shooting range or starts attacking the hunter. After 10 s from the first attempt to step out, another attempt to move out to shooting range takes priority.

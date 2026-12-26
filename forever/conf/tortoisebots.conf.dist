@@ -2442,6 +2442,17 @@ TortoiseBots.Run.RunnerGuard = 0
 TortoiseBots.Player.RunnerGuard = 0
 
 #
+#    TortoiseBots.Player.KeepClearOfIdle
+#        Description: In five-player dungeons led by a player outside an active run, ranged bots and healers
+#                     avoid sleeping groups when fleeing, blinking or stepping out to shoot. A bot that has
+#                     to hold its place after a refused walk tells its player once at that spot.
+#        Default:     0
+#        Re-read on .reload config.
+#
+
+TortoiseBots.Player.KeepClearOfIdle = 0
+
+#
 #    TortoiseBots.Run.IgnoreUnattackable
 #        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
 #                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once

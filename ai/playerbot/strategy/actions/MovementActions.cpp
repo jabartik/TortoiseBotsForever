@@ -1552,7 +1552,7 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool ch
 
 
 bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto const* veto, bool supportWalkRouteGuard,
-    char const* ownStep)
+    char const* ownStep, std::function<bool(float, float, float)> const& routeVeto)
 {
     if (!target)
         return false;
@@ -1592,6 +1592,8 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto c
             continue;
         // #947: the flee to a member lands only on a point that wakes no unpulled pack.
         if (veto && veto->Wakes(x, y))
+            continue;
+        if (routeVeto && routeVeto(x, y, z))
             continue;
         if (ownStep && ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, ownStep))
         {
@@ -7167,7 +7169,7 @@ static bool HealsOtherInNeed(PlayerbotAI* botAi, Player* bot)
     return false;
 }
 
-bool MovementAction::Flee(Unit *target)
+bool MovementAction::Flee(Unit *target, bool ordered)
 {
     // dmn-r10: every flee walk (the lead trail, the step away, the manager's spot, the walk to a member) is the Flee source.
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Flee);
@@ -7183,8 +7185,9 @@ bool MovementAction::Flee(Unit *target)
 
     LastMovement& fleeMovement = AI_VALUE(LastMovement&, "last movement");
     uint32 const nowMs = WorldTimer::getMSTime();
-    // TortoiseBots.Run.HoldClearOfIdle: every way this flee can end asks the sleeping packs read once here (key off: base).
-    fleeIdleSteps = ai::ClearOfIdleStepsOn(bot);
+    // Every flee candidate shares the same sleeping-pack read.
+    bool const playerLeash = !ordered && ai::PlayerLeashPositioningApplies(ai, bot, target);
+    fleeIdleSteps = ai::ClearOfIdleStepsOn(bot) || playerLeash;
     if (fleeIdleSteps && ai::FleeClearBackedOff(fleeIdleRefusedMs, nowMs))
         return false;
     auto const fleeStop = [&]() -> bool
@@ -7193,6 +7196,8 @@ bool MovementAction::Flee(Unit *target)
         {
             fleeIdleRefusedMs = nowMs ? nowMs : 1;
             ai::IdleStepRefusedLog(bot, "flee");
+            if (playerLeash)
+                ai::TellPlayerLeashHeld(ai, bot);
         }
         return false;
     };
@@ -7237,6 +7242,15 @@ bool MovementAction::Flee(Unit *target)
     fleeIdlePacks.clear();
     if (fleeIdleSteps)
         ai::CollisionIdlePacksRead(ai, bot, fleeIdlePacks);
+    FleeManager::DestinationVeto playerRouteVeto;
+    if (playerLeash && !fleeIdlePacks.empty())
+        playerRouteVeto = [&](float x, float y, float z)
+        {
+            if (!ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z), fleeIdlePacks))
+                return false;
+            fleeIdleRefused = true;
+            return true;
+        };
 
     const bool isHealer = ai->IsHeal(bot);
     const bool isTank = ai->IsTank(bot);
@@ -7428,7 +7442,7 @@ bool MovementAction::Flee(Unit *target)
     bool succeeded = false;
     if (fleeTarget)
     {
-        succeeded = MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto);
+        succeeded = MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto, false, nullptr, playerRouteVeto);
         if (succeeded)
             fleeIdleRefusedMs = 0;
     }
@@ -7495,7 +7509,8 @@ bool MovementAction::Flee(Unit *target)
         IdleMobVeto const idleMobs(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), target, fleeDistance);
         if (FleeAlongLeadTrail(target, fleeDistance, idleMobs, nowMs))
             return true;
-        manager.SetIdleMobVeto(&idleMobs);
+        if (!playerLeash)
+            manager.SetIdleMobVeto(&idleMobs);
 
         if (!urand(0, 50) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT))
         {
@@ -7506,13 +7521,13 @@ bool MovementAction::Flee(Unit *target)
         }
 
         float rx, ry, rz;
-        if (!manager.CalculateDestination(&rx, &ry, &rz, &fleeMovement.fleeFailures, nowMs))
+        if (!manager.CalculateDestination(&rx, &ry, &rz, &fleeMovement.fleeFailures, nowMs, playerRouteVeto))
         {
             ai->TellDebug(GetMaster(), "Nowhere to flee", "debug move");
             return fleeStop();
         }
 
-        if (fleeIdleSteps && !fleeIdlePacks.empty() &&
+        if (!playerLeash && fleeIdleSteps && !fleeIdlePacks.empty() &&
             ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(target->GetMapId(), rx, ry, rz), fleeIdlePacks))
         {
             fleeIdleRefused = true;
@@ -8146,7 +8161,7 @@ bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& mov
 
 bool FleeAction::Execute(Event& event)
 {
-    return Flee(AI_VALUE(Unit*, "current target"));
+    return Flee(AI_VALUE(Unit*, "current target"), event.IsPlayerOrder());
 }
 
 bool FleeAction::isUseful()
@@ -9557,12 +9572,12 @@ bool FleeWithPetAction::Execute(Event& event)
         }
     }
 
-    return Flee(AI_VALUE(Unit*, "current target"));
+    return Flee(AI_VALUE(Unit*, "current target"), event.IsPlayerOrder());
 }
 
 bool RunAwayAction::Execute(Event& event)
 {
-    return Flee(AI_VALUE(Unit*, "master target"));
+    return Flee(AI_VALUE(Unit*, "master target"), event.IsPlayerOrder());
 }
 
 bool RunAwayAction::isUseful()
