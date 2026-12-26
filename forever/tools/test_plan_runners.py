@@ -3,7 +3,6 @@
 import contextlib
 import csv
 import io
-import math
 from pathlib import Path
 import sys
 import tempfile
@@ -39,12 +38,14 @@ class PlanRunners(unittest.TestCase):
         return list(R.runner_findings('fixture', self.steps, self.units, self.spawns, (),
                                       faction, self.runners, self.overrides))
 
-    def test_entry_and_thirty_yard_limit(self):
+    def test_entry_and_distance_limits(self):
         self.pull(3, -30.1, 0)
-        row, = self.findings()
+        self.pull(4, 0, 35.1)
+        row, info = self.findings()
         self.assertEqual((row['plan'], row['leg'], row['seq'], row['step']), ('fixture', 0, 1, 0))
         self.assertEqual((row['severity'], row['fleeing_entries'], row['group_entries']), ('hit', '101', '102'))
         self.assertEqual((row['distance_yd'], row['group_step']), (29.9, 1))
+        self.assertEqual((info['severity'], info['distance_yd'], info['group_step']), ('info', 30.1, 2))
 
     def test_spawn_override_without_flee_replaces_entry(self):
         self.overrides.add(1)
@@ -85,17 +86,20 @@ class PlanRunners(unittest.TestCase):
         self.assertEqual(self.findings(), [])
         self.assertEqual(self.findings('alliance'), [row])
 
-    def test_blackrock_depths_steps_586_to_588_shape(self):
-        self.steps = {(0, i): step('move', 0, 0) for i in range(586)}
-        self.units, self.spawns = [], []
-        self.runners = {('entry', 8896)}
-        x = (15.2**2 + 24.7**2 - 12.3**2) / (2 * 24.7)
-        self.pull(586, 0, 0, entry=8896)
-        self.pull(587, 24.7, 0, entry=8896)
-        self.pull(588, x, math.sqrt(15.2**2 - x**2), entry=8896)
-        self.assertEqual([(r['step'], r['group_step'], round(r['distance_yd'], 1), r['severity'])
-                          for r in self.findings()],
-                         [(586, 587, 24.7, 'hit'), (586, 588, 15.2, 'hit'), (587, 588, 12.3, 'hit')])
+    def test_shipped_blackrock_depths_steps_586_to_588(self):
+        plan, map_id, steps, units = S.load_plan_migrations('blackrock_depths')
+        spawns = S.read_spawns_tsv(S.DATA, map_id)
+        formations = S.read_formations_tsv(S.DATA, map_id)
+        runners = {('entry', entry) for entry in (8896, 8914, 8913, 8894, 8897)}
+        rows = {(r['step'], r['group_step']): r for r in
+                R.runner_findings(plan, steps, units, spawns, formations, 'horde', runners, set())}
+        hit = rows[586, 587]
+        self.assertEqual(hit['severity'], 'hit')
+        self.assertEqual(round(hit['distance_yd'], 1), 24.7)
+        info = rows[587, 588]
+        self.assertEqual(info['severity'], 'info')
+        self.assertEqual(round(info['distance_yd'], 1), 32.0)
+        self.assertEqual(rows[588, 589]['severity'], 'hit')
 
     def test_missing_file_explains_export(self):
         stderr = io.StringIO()

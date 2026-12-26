@@ -11,6 +11,7 @@ import plan_scout as S
 from test_plan_rows_forever import shipped
 
 FLEE_YD = 30.0
+NEAR_FLEE_YD = 35.0
 FLOOR_YD = 6.0
 FLAG_FIGHT_BACK = 67108864
 RUNNERS = 'runners.tsv'
@@ -77,7 +78,7 @@ def fight_place(steps, order, index):
                 if back_key[0] == key[0] and back['kind'] in ('move', 'rest') and any(back_point):
                     return back_point
             return S._spawn_xyz(stand)
-    return S._spawn_xyz(row)
+    return None
 
 
 def living_groups(hostiles, formations, pulls, matched_by_step, kill_step):
@@ -99,9 +100,9 @@ def living_groups(hostiles, formations, pulls, matched_by_step, kill_step):
     return groups
 
 
-def nearby_distance(points, members, positions):
-    return min((S._dist(point, positions[guid]) for point in points for guid in members
-                if S._same_storey(point, positions[guid], FLOOR_YD)), default=float('inf'))
+def nearest_point(points, members, positions):
+    return min(((S._dist(point, positions[guid]), point) for point in points for guid in members
+                if S._same_storey(point, positions[guid], FLOOR_YD)), default=(float('inf'), None))
 
 
 def runner_findings(plan, steps, units, spawns, formations, faction, runners, overrides):
@@ -127,7 +128,8 @@ def runner_findings(plan, steps, units, spawns, formations, faction, runners, ov
         active = fleeing.intersection(own) - dead
         if not active:
             continue
-        point = fight_place(steps, order, step_index[key])
+        stand = fight_place(steps, order, step_index[key])
+        fight_points = [stand] if stand is not None else [positions[g] for g in (own & positions.keys()) - dead]
         homes = [positions[g] for g in active]
         excluded = own | dead
         for group, members in groups.items():
@@ -136,15 +138,16 @@ def runner_findings(plan, steps, units, spawns, formations, faction, runners, ov
             living = members - excluded
             if not living:
                 continue
-            distance = nearby_distance((point,), living, positions)
+            distance, point = nearest_point(fight_points, living, positions)
             severity = 'hit'
             if distance >= FLEE_YD:
-                distance = nearby_distance(homes, living, positions)
+                home_distance, _ = nearest_point(homes, living, positions)
+                distance = min(distance, home_distance)
                 severity = 'info'
-            if distance < FLEE_YD:
+            if distance <= NEAR_FLEE_YD:
                 yield dict(plan=plan, leg=key[0], seq=key[1], step=step_index[key], severity=severity,
                            fleeing_entries=','.join(map(str, sorted({entries[g] for g in active}))),
-                           fight_place=','.join(f'{v:.2f}' for v in point),
+                           fight_place=','.join(f'{v:.2f}' for v in (stand or point)),
                            group_entries=','.join(map(str, sorted({entries[g] for g in living}))),
                            distance_yd=distance, group_step=step_index.get(group, 'none'))
 
