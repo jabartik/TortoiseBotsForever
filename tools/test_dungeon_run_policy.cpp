@@ -9,6 +9,7 @@
 #include "../ai/playerbot/policy/combat/FightTetherPolicy.h"
 #include "../ai/playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h"   // #1088 r3: the ring the leash gives way to
+#include "../forever/src/host/player/TbPlayerCommanderPure.h"
 #include "../forever/src/host/run/TbRunFactsPure.h"
 #include "../forever/src/host/run/TbRunTasksPure.h"
 #include "../forever/src/host/run/TbRunHoldPure.h"
@@ -1412,12 +1413,75 @@ static void TestDirectGatherWalksMemberUpTheStairs()
         CHECK(order.empty() || order == "walk Healer 0.0 0.0 110.8 range 1.00");
     }
     CHECK(blocked.state == State::Paused);
-    CHECK(blocked.note.find("Healer could not join the lead bot for the direct step") != std::string::npos);
+    CHECK(Has(blocked.note, "Healer cannot find a way (2.9 yd away)"));
 
     f.members[0] = Mem("Healer", 0.5f);
     f.members[0].z = f.leadZ;
     f.maxMemberYd = 0.5f;
     CHECK(Tick(r, f) == "move 5.0 0.0 110.8 direct");
+}
+
+static void TestDirectGatherPauseNamesWaitingMembers()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::MoveDirect, 5)};
+    const auto checkPause = [&](const Facts& facts, const std::string& reason)
+    {
+        Run r = Start(&plan);
+        EnterPhase(r, Phase::Gather);
+        r.phaseMs = kGatherCapMs;
+        r.gatherComingMs = kGatherComingMaxMs - kGatherCapMs;
+        NoteDirectTrouble(r);
+        r.runMs += 2 * kDirectPauseMs;
+        for (const MemberFact& member : facts.members)
+        {
+            r.summoned.insert(member.name);
+            r.stepSummons[member.name].count = kDirectSummonCap;
+        }
+        std::string order;
+        GatherBeforeDirectStep(r, facts, "", order);
+        CHECK(r.state == State::Paused && order.empty());
+        CHECK(r.note == "the party did not gather before a direct step: " + reason);
+        CHECK(TortoiseBots::player::cmdr::PlayerRunReason(PlayerPackPauseNote(r.note)) == r.note);
+    };
+
+    Facts f = Party();
+    f.directJoinRead = true;
+    MemberFact door = Mem("Follower1", 3.0f);
+    door.doorWait = true;
+    door.doorWaitDoor = 300;
+    MemberFact far = Mem("Follower2", 25.0f);
+    MemberFact frozen = Mem("Follower3", 4.0f);
+    frozen.frozen = true;
+    frozen.withLead = false;
+    MemberFact airborne = Mem("Follower4", 5.0f);
+    airborne.airborne = true;
+    airborne.withLead = false;
+
+    f.members = {door};
+    f.maxMemberYd = door.yd;
+    checkPause(f, "Follower1 waits at shut door 300 (3.0 yd away)");
+    f.members = {door, far};
+    f.maxMemberYd = far.yd;
+    checkPause(f, "Follower1 waits at shut door 300 (3.0 yd away), Follower2 is too far from the lead bot (25.0 yd away)");
+    f.members = {frozen};
+    f.maxMemberYd = frozen.yd;
+    checkPause(f, "Follower3 is held (4.0 yd away)");
+    f.members = {door, frozen, airborne, far};
+    f.maxMemberYd = far.yd;
+    checkPause(f, "Follower1 waits at shut door 300 (3.0 yd away), Follower3 is held (4.0 yd away), "
+        "Follower4 is in the air (5.0 yd away) and 1 more");
+
+    f.raid.on = true;
+    MemberFact below = Mem("Follower5", 10.0f, -10.0f);
+    below.withLead = false;
+    f.members = {airborne, below};
+    f.maxMemberYd = below.yd;
+    checkPause(f, "Follower4 is in the air (5.0 yd away), Follower5 is on another floor (10.0 yd away)");
+
+    f.members.clear();
+    f.maxMemberYd = 25.0f;
+    checkPause(f, "nobody was named, please report this (step 1)");
 }
 
 // r12-19z29 Uldaman leg 5 step 41 (2026-10-22): the re-gather before the direct step passed on the ground distance
@@ -1607,7 +1671,7 @@ static void TestCombatLockedDirectStragglerPausesOnTime()
     CHECK(r.state == State::Paused && r.stepSummons["Jinkla"].count == 1);
     CHECK(r.directRefusedOn && pausedAt - r.directRefusedMs >= 2ull * kDirectPauseMs);
     CHECK(pausedAt - r.directRefusedMs < 2ull * kDirectPauseMs + kGatherCapMs + kTickMs);
-    CHECK(r.note.find("could not join the lead bot for the direct step") != std::string::npos);
+    CHECK(Has(r.note, "is in a fight (19.5 yd away)"));
 }
 
 // The module's glue as the policy sees it: the test is read on the ticks DirectJoinWanted asked for (with the run
@@ -131115,6 +131179,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestFarMoveWalksBackInHops)
     RUN_CASE(TestDirectStepGathersFirst)
     RUN_CASE(TestDirectGatherWalksMemberUpTheStairs)
+    RUN_CASE(TestDirectGatherPauseNamesWaitingMembers)
     RUN_CASE(TestDirectPlainAcrossGathersRealFault)
     RUN_CASE(TestDirectPlainMemberBelowTheLandingIsNotAcross)
     RUN_CASE(TestDirectPlainAcrossCountsWhileTheLeadIsFarOff)
