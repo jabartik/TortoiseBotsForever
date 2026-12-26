@@ -105,6 +105,36 @@ class DocKeysTest(unittest.TestCase):
         self.check(1, 'docs/play/guide.md:3: unknown setting Typo in a grouped row',
                    'docs/play/guide.md:3: unknown setting wrong.Option in a grouped row')
 
+    def test_standalone_unknown_keys_in_a_table(self):
+        self.write('forever/conf/aiplayerbot.conf.dist', 'Logger.bots = 3\n')
+        self.write('docs/play/guide.md', TABLE + '| `AiPlayerbot.Typo` | 1 | Test. |\n'
+                   '| `TortoiseBots.Typo` | 1 | Test. |\n| [`Logger.typo`](#logs) | 3 | Test. |\n')
+        self.check(1, 'docs/play/guide.md:3: AiPlayerbot.Typo is missing from the shipped templates.',
+                   'docs/play/guide.md:4: TortoiseBots.Typo is missing from the shipped templates.',
+                   'docs/play/guide.md:5: Logger.typo is missing from the shipped templates.')
+
+    def test_grouped_row_reports_unknown_key_with_a_shipped_prefix(self):
+        self.write('forever/conf/aiplayerbot.conf.dist', 'Logger.bots = 3\n')
+        self.write('docs/play/guide.md', TABLE + '| `Logger.bots` / `Logger.typo` | 3 | Test. |\n')
+        self.check(1, 'docs/play/guide.md:3: Logger.typo is missing from the shipped templates.')
+
+    def test_command_and_filename_rows_are_ignored(self):
+        self.write('forever/conf/aiplayerbot.conf.dist', 'Logger.bots = 3\n')
+        self.write('docs/play/guide.md', TABLE.replace('Key', 'Command')
+                   + '| `.bot follow` | | Test. |\n| `Logger status` | | Test. |\n\n'
+                   + TABLE.replace('Key', 'File') + '| `aiplayerbot.conf.dist` | | Test. |\n')
+        self.check(0)
+
+    def test_additional_namespace_can_have_an_exception(self):
+        self.write('forever/conf/aiplayerbot.conf.dist', 'Logger.bots = 3\n')
+        self.write('forever/data/doc-keys-without-effect.tsv', 'Logger.old\tThe option was removed.\n')
+        self.write('docs/play/guide.md', TABLE + '| `Logger.old` | 3 | Test. |\n')
+        self.check(0)
+
+    def test_unknown_key_in_a_developer_page(self):
+        self.write('docs/developers/guide.md', TABLE + '| `AiPlayerbot.Typo` | 1 | Test. |\n')
+        self.check(1, 'docs/developers/guide.md:3: AiPlayerbot.Typo is missing from the shipped templates.')
+
     def test_each_key_in_a_group_needs_a_matching_default(self):
         self.write('forever/conf/aiplayerbot.conf.dist', 'AiPlayerbot.A = 0\nAiPlayerbot.B = 1\nAiPlayerbot.C = 2\n')
         self.write('docs/server/guide.md', TABLE + '| `AiPlayerbot.A` / `B` / `C` | 0 / 1 | Changes ranges. |\n')

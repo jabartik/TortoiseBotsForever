@@ -98,7 +98,11 @@ A craft order's reagent leg records the first reagent it found no source for (`H
 
 ## Enchant orders
 
-One enchant order is one row of type `Enchant` whose `itemId` is the enchant spell. `HandleEnchantCreate` (GM and addon share it) stores the spell, the optional hours, `gold=` cap and `bring=` list, and the giver; `AiPlayerbot.GuildOrderEnchants` supplies the permanent-enchant catalogue and each spell's reagents. `TickEnchantOrder` (`host/TbHostGuildOrderEnchant.cpp`, called from the bot manager's pass) owns the lifecycle after that:
+One enchant order is one row of type `Enchant` whose `itemId` is the enchant spell.
+`HandleEnchantCreate` (GM and addon share it) stores the spell, the optional hours, `gold=` cap and `bring=` list, and
+the giver. `GuildOrderEnchants()` supplies the permanent-enchant catalogue and `GuildOrderEnchantReagents()` supplies
+each spell's reagents. `TickEnchantOrder` (`host/TbHostGuildOrderEnchant.cpp`, called from the bot manager's pass) owns
+the lifecycle after that:
 
 1. Materials are counted from the bot's bags only. With one cast together the row is `Ready` and the giver is whispered; otherwise it waits `Waiting`/`needitems` with the missing reagents and stops here. There is no bank or auction leg for enchant reagents.
 2. `HandleEnchantMeet` checks the giver's capital, the failed-meeting cooldown, the bot's tie-up state and the missing materials, then records the Meet request in memory.

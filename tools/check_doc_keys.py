@@ -52,13 +52,18 @@ def read_settings(root):
     return settings, module_keys
 
 
-def read_exceptions(root, settings, faults):
+def has_shipped_prefix(key, prefixes):
+    namespace, dot, _ = key.partition('.')
+    return bool(dot and namespace in prefixes and re.fullmatch(NAME, key))
+
+
+def read_exceptions(root, settings, prefixes, faults):
     exceptions = set()
     for number, line in enumerate((root / EXCEPTIONS).read_text(encoding='utf-8').splitlines(), 1):
         if not line.strip() or line.startswith('#'):
             continue
         key, _, reason = line.partition('\t')
-        if not KEY.fullmatch(key) or not reason.strip():
+        if not (KEY.fullmatch(key) or has_shipped_prefix(key, prefixes)) or not reason.strip():
             faults.append((EXCEPTIONS, number, 'Each entry needs a full key and a reason.'))
         elif key in settings:
             faults.append((EXCEPTIONS, number, f'{key} ships again.'))
@@ -71,12 +76,14 @@ def cells(line):
     return [cell.replace(r'\|', '|').strip() for cell in re.split(r'(?<!\\)\|', line.strip().strip('|'))]
 
 
-def row_keys(label, prefix, settings, exceptions):
+def row_keys(label, prefix, settings, prefixes, exceptions):
     keys = []
     unknown = []
-    parts = re.split(r'\s*/\s*', LINK.sub(r'\1', label).replace('`', ''))
-    for part in parts:
-        if part in settings or KEY.fullmatch(part):
+    parts = re.split(r'\s*/\s*', LINK.sub(r'\1', label))
+    for raw_part in parts:
+        part = raw_part.replace('`', '')
+        if (part in settings or KEY.fullmatch(part)
+                or (raw_part == f'`{part}`' and has_shipped_prefix(part, prefixes))):
             keys.append(part)
         elif re.fullmatch(r'\.?[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*', part):
             if keys and part.isdecimal():
@@ -183,8 +190,8 @@ def check_page(path, lines, settings, prefixes, exceptions, described, faults, s
         if declaration:
             declared_prefix = declaration[1]
         prefix = re.search(rf'`({NAMESPACE}(?:{SUFFIX})?\.)`', headers[0]) if headers else None
-        keys, unknown = row_keys(content[0], prefix[1] if prefix else declared_prefix, settings, exceptions) \
-            if headers and content else ([], [])
+        keys, unknown = (row_keys(content[0], prefix[1] if prefix else declared_prefix, settings, prefixes, exceptions)
+                         if headers and content else ([], []))
         for part in unknown:
             faults.append((path, number, f'unknown setting {part} in a grouped row'))
         history = path == INSTALL and len(headers) > 2 and headers[0] == 'Setting' and all(
@@ -223,15 +230,14 @@ def main(root=ROOT, *, list_rows=False):
     settings, module_keys = read_settings(root)
     faults = []
     skipped = []
-    exceptions = read_exceptions(root, settings, faults)
     prefixes = {key[:dot.start()] for key in settings for dot in re.finditer(r'\.', key)}
+    exceptions = read_exceptions(root, settings, prefixes, faults)
     described = set()
-    for scope in ('play', 'server'):
-        for page in (root / 'docs' / scope).rglob('*.md'):
-            path = page.relative_to(root)
-            if path != GENERATED:
-                check_page(path, page.read_text(encoding='utf-8').splitlines(), settings, prefixes,
-                           exceptions, described, faults, skipped)
+    for page in (root / 'docs').rglob('*.md'):
+        path = page.relative_to(root)
+        if path != GENERATED:
+            check_page(path, page.read_text(encoding='utf-8').splitlines(), settings, prefixes,
+                       exceptions, described, faults, skipped)
     for key in module_keys - described:
         setting = settings[key]
         faults.append((setting.path, setting.line, f'{key} needs a description in docs/server.'))

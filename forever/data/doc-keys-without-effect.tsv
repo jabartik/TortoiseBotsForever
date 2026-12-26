@@ -1,6 +1,7 @@
 # Key	Reason
 AiPlayerbot.AhMarketSyntheticSupply	The synthetic supply system is unused.
 AiPlayerbot.AutoPickTalents	The module uses TortoiseBots.AutoTalentsOnLevel.
+AiPlayerbot.ConfigFile	The module reads this path from worldserver.conf before loading the engine config.
 AiPlayerbot.DungeonRunFactJudgeCharmedLead	An uncharmed bot supplies the facts whenever the lead is charmed.
 AiPlayerbot.DungeonRunRaidHealerGuard	Raid runs do not use the healer guard.
 AiPlayerbot.DungeonRunRezHold	A run always holds for a safe resurrection when a living bot can raise a party member.
