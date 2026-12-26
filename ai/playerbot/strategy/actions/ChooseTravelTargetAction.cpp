@@ -39,6 +39,7 @@
 #include "host/travel/TbAsyncTravelPathRequest.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 #include "playerbot/TravelNode.h"
+#include "playerbot/ChatLinkScan.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
 #include "playerbot/strategy/values/GuildValues.h"
 #include "playerbot/GuildOrderSources.h"
@@ -1167,7 +1168,7 @@ void ChooseTravelTargetAction::ReportTravelTarget(Player* bot, Player* requester
 
     TravelDestination* destination = newTarget->GetDestination();
 
-    TravelDestination* oldDestination;
+    TravelDestination* oldDestination = nullptr;
 
     if (oldTarget)
         oldDestination = oldTarget->GetDestination();
@@ -4290,14 +4291,21 @@ bool FocusTravelTargetAction::Execute(Event& event)
     if (questIds.empty() && !text.empty())
     {
         if (Qualified::isValidNumberString(text))
-            questIds.insert(stoi(text));
+        {
+            int32 questId = 0;
+            if (ai::chatlink::ParseSigned(text, questId))
+                questIds.insert(uint32(questId));
+        }
         else
         {
             std::vector<std::string> qualifiers = Qualified::getMultiQualifiers(text, ",");
 
             for (auto& qualifier : qualifiers)
-                if (Qualified::isValidNumberString(qualifier))
-                    questIds.insert(stoi(text));
+            {
+                int32 questId = 0;
+                if (Qualified::isValidNumberString(qualifier) && ai::chatlink::ParseSigned(qualifier, questId))
+                    questIds.insert(uint32(questId));
+            }
         }
     }
 

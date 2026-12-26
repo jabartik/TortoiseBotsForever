@@ -61,6 +61,8 @@ bool DebugAction::HandleArea(Event& event, Player* requester, const std::string&
 {
     WorldPosition point(requester);
     AreaTableEntry const* area = point.GetArea();
+    if (!area)
+        return false;
     std::ostringstream out;
     out << point.GetAreaName(true, false);
     uint32 const team = area->FactionGroupMask;
@@ -230,15 +232,19 @@ bool DebugAction::HandleNPC(Event& event, Player* requester, const std::string& 
 
     guidP.printWKT(out);
 
-    out << "[a:" << guidP.GetArea()->AreaName[LOCALE_enUS];
+    AreaTableEntry const* area = guidP.GetArea();
+    if (!area)
+        return false;
 
-    if (guidP.GetArea() && guidP.GetAreaLevel())
+    out << "[a:" << area->AreaName[LOCALE_enUS];
+
+    if (guidP.GetAreaLevel())
         out << " level: " << guidP.GetAreaLevel();
-    if (guidP.GetArea()->ParentAreaID && sAreaTableStore.LookupEntry(guidP.GetArea()->ParentAreaID))
+    if (area->ParentAreaID && sAreaTableStore.LookupEntry(area->ParentAreaID))
     {
-        out << " z:" << sAreaTableStore.LookupEntry(guidP.GetArea()->ParentAreaID)->AreaName[LOCALE_enUS];
-        if (sTravelMgr.GetAreaLevel(guidP.GetArea()->ParentAreaID))
-            out << " level: " << sTravelMgr.GetAreaLevel(guidP.GetArea()->ParentAreaID);
+        out << " z:" << sAreaTableStore.LookupEntry(area->ParentAreaID)->AreaName[LOCALE_enUS];
+        if (sTravelMgr.GetAreaLevel(area->ParentAreaID))
+            out << " level: " << sTravelMgr.GetAreaLevel(area->ParentAreaID);
     }
 
     out << "] ";
@@ -348,6 +354,10 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
     if (!guidP.IsGameObject())
         return false;
 
+    GameObjectTemplate const* goTemplate = guidP.GetGameObjectTemplate();
+    if (!goTemplate)
+        return false;
+
     if (guidP.GetWorldObject(bot->GetInstanceId()))
         out << chat->formatWorldobject(guidP.GetWorldObject(bot->GetInstanceId()));
 
@@ -368,7 +378,7 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
     FactionTemplateEntry const* requestFaction = sFactionTemplateStore.LookupEntry(requester->GetFaction());
     uint32 const goFaction = ([&]() -> uint32
     {
-        GameObjectTemplateAddon const* addon = sObjectMgr->GetGameObjectTemplateAddon(guidP.GetGameObjectTemplate()->entry);
+        GameObjectTemplateAddon const* addon = sObjectMgr->GetGameObjectTemplateAddon(goTemplate->entry);
         return addon ? addon->Faction : 0;
     })();
     FactionTemplateEntry const* objectFaction = sFactionTemplateStore.LookupEntry(goFaction);
@@ -430,7 +440,7 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
     types[GAMEOBJECT_TYPE_CAPTURE_POINT] = "GAMEOBJECT_TYPE_CAPTURE_POINT";
     types[GAMEOBJECT_TYPE_AURA_GENERATOR] = "GAMEOBJECT_TYPE_AURA_GENERATOR";
 
-    ai->TellPlayerNoFacing(requester, types[guidP.GetGameObjectTemplate()->type]);
+    ai->TellPlayerNoFacing(requester, types[goTemplate->type]);
 
     if (guidP.GetGameObject(bot->GetInstanceId()))
     {
