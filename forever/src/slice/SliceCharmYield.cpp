@@ -9,6 +9,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/combat/AoeOffPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 #include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "playerbot/strategy/actions/AttackAction.h"
@@ -25,6 +26,7 @@
 #include "host/TbSpellHelpers.h"
 #include "host/TbSpellTargetingPure.h"
 #include "host/run/TbRunGuidePure.h"
+#include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"
 #include "Pet.h"
 #include "SpellMgr.h"
@@ -586,6 +588,46 @@ bool GuideHoldsSpell(PlayerbotAI* ai, uint32 spellId, Unit* target, float const*
     return GuideHoldsArea(ai, bot, player, x, y, z, reach);
 }
 
+bool HeldBystanderBlocksSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, float const* dest)
+{
+    if (TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
+        return false;
+    if (TortoiseBots::spelltarget::TargetsEnemy(info->Id, info->IsPositive()) &&
+        TortoiseBots::run::AvoidHeldTarget(bot, target))
+        return true;
+    bool atTarget = false;
+    float radius = 0.0f, reach = 0.0f;
+    if (SpellIsCleaveToggle(info->Id, TbSpellHelpers::SpellName(info)))
+        reach = 10.0f;
+    else if (!GuardedAreaOf(info, atTarget, radius, reach))
+        return false;
+
+    WorldObject const* center = bot;
+    if (Pet* pet = bot->GetPet(); pet && pet->HasSpell(info->Id))
+        center = pet;
+    if (FiresFromFireTotem(info->Id))
+        if (Creature const* totem = ObjectAccessor::GetCreature(*bot, bot->m_SummonSlot[SUMMON_SLOT_TOTEM]))
+            center = totem;
+    reach = std::max(reach, UninvolvedReach(info->Id, radius, reach));
+    if (IsChainSpell(info))
+    {
+        float const firstJumpReach = reach;
+        for (auto const& effect : info->GetEffects())
+            if (effect.ChainTargets > 2)
+                reach = std::max(reach, firstJumpReach + radius * static_cast<float>(effect.ChainTargets - 2));
+    }
+    if (atTarget && dest)
+        return ai->HeldRunTargetNear(dest[0], dest[1], dest[2], reach);
+    if (atTarget && target)
+    {
+        float x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
+        if (info->Targets & TARGET_FLAG_DEST_LOCATION)
+            ai::AreaSpellGroundPoint(ai, info, target, x, y, z);
+        return ai->HeldRunTargetNear(x, y, z, reach);
+    }
+    return ai->HeldRunTargetNear(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ(), reach);
+}
+
 bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, bool explicitDst,
     float dstX, float dstY, float dstZ)
 {
@@ -739,6 +781,8 @@ bool CharmedAllyBlocksSpell(PlayerbotAI* ai, uint32 spellId, Unit* target)
     SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!info)
         return false;
+    if (HeldBystanderBlocksSpell(ai, bot, info, target, nullptr))
+        return true;
     if (GuideHoldsSpell(ai, spellId, target, nullptr))
         return true;
     if (AttackersValue::PlayerLedCharmedAlly(target, bot) && PlayerLedCharmBlocksTargetSpell(info))
@@ -796,7 +840,8 @@ bool CharmedAllyBlocksAreaSpell(PlayerbotAI* ai, uint32 spellId, float x, float 
     if (!info)
         return false;
     float const dst[3] = { x, y, z };
-    return GuideHoldsSpell(ai, spellId, nullptr, dst) || BlocksAreaSpell(ai, bot, info, nullptr, true, x, y, z);
+    return HeldBystanderBlocksSpell(ai, bot, info, nullptr, dst) ||
+        GuideHoldsSpell(ai, spellId, nullptr, dst) || BlocksAreaSpell(ai, bot, info, nullptr, true, x, y, z);
 }
 
 bool PlayerLedCharmBlocksRunningSpell(PlayerbotAI* ai, Spell* spell, bool weaponAttack)

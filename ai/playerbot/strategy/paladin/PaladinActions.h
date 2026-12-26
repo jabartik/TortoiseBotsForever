@@ -278,7 +278,7 @@ namespace ai
 		bool Execute(Event&) override
 		{
 			Unit* target = AI_VALUE(Unit*, "current target");
-			if (!target || !sServerFacade.IsAlive(target))
+			if (!target || !sServerFacade.IsAlive(target) || ai->AvoidsHeldTarget(target))
 				return false;
 			return bot->Attack(target, true);
 		}

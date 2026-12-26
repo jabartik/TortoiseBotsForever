@@ -44,6 +44,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - The walk made to open a door stops in front of it from either side, so a slanted approach is no longer refused.
 - The offline door check lists walks that start outside a shut door's opening range.
 - Lua steps report lost hooks, tolerate a slow world update, and shorten errors without splitting UTF-8 characters.
+- Bot-led parties avoid attacking or pulling enemies that are kept alive from the start, including with pets and area spells.
+- When only those enemies remain, the party follows the route on foot and drops combat only if it still holds after 60 seconds.
+- With a real player in such a fight, the step goes on after 10 seconds instead.
+- While such an enemy is in sight in a bot-led dungeon run, bot pets are kept passive and attack on their owner's order.
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 
 - Boss door gathers count nearby members who are already inside and end if the boss is down.

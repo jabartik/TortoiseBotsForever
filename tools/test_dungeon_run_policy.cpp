@@ -84990,6 +84990,152 @@ static void TestHeldCombatDropWaitsTheRearmAfterAReAggro()
     CHECK(r.heldCombatDue);
 }
 
+static void TestShadowfangBystanderWalksBeforeAnyCombatDrop()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 500)};
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = ScriptHoldsBystander(plan.map, bystander.entry);
+    bystander.health = 500;
+    bystander.maxHealth = 500;
+    UnitFact idleCaster = Engaged(Unit(2, 10000, 20));
+    idleCaster.attackable = false;
+    UnitFact add = Engaged(Unit(3, 3853, 5));
+    add.health = 1;
+    add.maxHealth = 500;
+    add.partyHits = true;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {bystander, idleCaster, add};
+    MemberFact tank = Mem("tank", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+    f.carrier = "tank";
+    Run r = Start(&plan);
+
+    CHECK(bystander.heldFromStart && !Pullable(r, f, bystander));
+    CHECK(Pullable(r, f, add));
+    Tick(r, f);
+    CHECK(!r.walkPastHeld && !r.heldCombatDue && r.combatDrops.empty());
+    CHECK(Pullable(r, f, add));
+
+    f.engagedUnits.pop_back();
+    f.members[0].engaged.pop_back();
+    Tick(r, f);
+    CHECK(r.walkPastHeld && CombatLetGo(r) && r.heldCombatMs == 0);
+    // The party walks on: a lead bot that stands still pauses a move step before the 60 s are over.
+    auto const walkOn = [&f]() { f.members[0].x = f.leadX += 1.0f; };
+    for (std::uint32_t elapsed = kTickMs; elapsed < kHeldWalkDropMs; elapsed += kTickMs)
+    {
+        walkOn();
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.walkPastHeld && r.combatDrops.empty() && !r.heldCombatDue);
+    }
+    Run escaped = r;
+    Tick(escaped, Party(f.leadX));
+    CHECK(!escaped.walkPastHeld && !escaped.heldCombatDue);
+    walkOn();
+    Tick(r, f);
+    CHECK(r.heldCombatDue);
+    CHECK(HeldCombatSweepNames(r, f) == std::vector<std::string>{"tank"});
+}
+
+static void TestHeldBystanderWithAPlayerInCombatIsLetGo()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 9)};
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    bystander.health = 500;
+    bystander.maxHealth = 500;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {bystander};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+    PlayerFact ann = HoldPlayer("Ann", true, true, 0);
+    ann.inCombat = true;
+    f.players = {ann};
+    // The run does not walk out on a player in a fight: the fight is let go after the grace, and the step goes on.
+    Run r = Start(&plan);
+    for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs; ms += kTickMs)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && !r.walkPastHeld && !CombatLetGo(r) && r.step == 0);
+    }
+    Tick(r, f);
+    CHECK(!r.walkPastHeld && CombatLetGo(r));
+    for (int i = 0; i < 20 && r.step == 0 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1 && r.combatDrops.empty() && !r.heldCombatDue);
+    // The last way out still runs, after 60 s.
+    Run d = Start(&plan);
+    for (std::uint32_t ms = kTickMs; ms < kHeldWalkDropMs; ms += kTickMs)
+        CHECK(!HeldCombatDropTick(d, f, kTickMs));
+    CHECK(HeldCombatDropTick(d, f, kTickMs));
+    CHECK(HeldCombatSweepNames(d, f) == std::vector<std::string>{"Tanky"});
+}
+
+static void TestUnattackablePlanPackUnitIsLeft()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 9), PullStep(50, {6207}), BossStep(0, 3977)};
+    UnitFact pack = Engaged(Unit(2, 6207, 4)); // a later row's pack unit
+    pack.attackable = false;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {pack};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+    // Alone: no fight after the grace, and the step goes on.
+    Run r = Start(&plan);
+    for (std::uint32_t ms = 0; ms < kUnattackableGraceMs; ms += kTickMs)
+        Tick(r, f);
+    CHECK(r.state == State::Running && CombatLetGo(r));
+    for (int i = 0; i < 20 && r.step == 0 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1);
+    // Beside a held bystander: the party walks on at once.
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    Facts both = f;
+    both.engagedUnits = {bystander, pack};
+    both.members[0].engaged = both.engagedUnits;
+    Run w = Start(&plan);
+    Tick(w, both);
+    CHECK(w.walkPastHeld && CombatLetGo(w));
+    // A plan boss that cannot be attacked for a phase keeps the fight, with or without the bystander.
+    UnitFact boss = Engaged(Unit(3, 3977, 4));
+    boss.attackable = false;
+    both.engagedUnits = {bystander, boss};
+    both.members[0].engaged = both.engagedUnits;
+    Run k = Start(&plan);
+    for (std::uint32_t ms = 0; ms <= kUnattackableGraceMs; ms += kTickMs)
+    {
+        Tick(k, both);
+        CHECK(!k.walkPastHeld && !CombatLetGo(k));
+    }
+    // Without a bystander the base's rule holds: a core boss with no Boss or Hold row is let go after the grace.
+    UnitFact stray = Engaged(Unit(4, 14323, 4));
+    stray.attackable = false;
+    stray.coreBoss = stray.engagedCoreBoss = true;
+    Facts alone = f;
+    alone.engagedUnits = {stray};
+    alone.members[0].engaged = alone.engagedUnits;
+    Run a = Start(&plan);
+    for (std::uint32_t ms = 0; ms < kUnattackableGraceMs; ms += kTickMs)
+        Tick(a, alone);
+    CHECK(a.state == State::Running && CombatLetGo(a));
+}
+
 // A due drop the glue could carry out on no bot is no drop: while every in-combat member's list was cut by the read
 // budget the sweep names nobody, so the policy stays due-less and the rest keeps waiting for the flags. The list read
 // whole on a later tick makes it due at once.
@@ -132820,6 +132966,9 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHeldCombatDropIsSpacedAndTakesOnlyBotsInCombat)
     RUN_CASE(TestHeldCombatDropRefusesAMemberFightingAnAttackableUnit)
     RUN_CASE(TestHeldCombatDropWaitsTheRearmAfterAReAggro)
+    RUN_CASE(TestShadowfangBystanderWalksBeforeAnyCombatDrop)
+    RUN_CASE(TestHeldBystanderWithAPlayerInCombatIsLetGo)
+    RUN_CASE(TestUnattackablePlanPackUnitIsLeft)
     RUN_CASE(TestHeldCombatDropWaitsForAReadableParty)
     RUN_CASE(TestCombatDropNamesKeepTheUnfoughtPhantom)
     RUN_CASE(TestCombatDropNamesKeepTheHeldUnit)

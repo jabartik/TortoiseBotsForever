@@ -354,6 +354,9 @@ The host returns the path type for an accepted member walk so the run can detect
 
 ### Instance-data holds and combat
 
+The run uses permanent creature flags and one listed script to avoid targeting bystanders.
+Dungeon combat references can survive a walk away, so the host leaves them to creature evade until the 60-second fallback.
+
 The unit damage hook forwards the party leader's opening hit.
 The spell damage hook ends priority when the tank damages that enemy with an ability.
 It passes over damage from a spell with a damage shield or proc damage aura.

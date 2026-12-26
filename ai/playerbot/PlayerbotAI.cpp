@@ -535,7 +535,7 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         return;
     }
     staleCombatCheckMs = ai::kStaleCombatCheckMs;
-    if (!bot->IsInWorld() || !bot->IsAlive() || !bot->IsInCombat())
+    if (!bot->IsInWorld() || !bot->IsAlive() || !bot->IsInCombat() || TortoiseBots::run::WalkingPastHeldFight(bot))
     {
         staleCombatNoVictimSince.clear();
         return;
@@ -2276,6 +2276,8 @@ void PlayerbotAI::StartPlayerPullSwing()
 
 void PlayerbotAI::OnCombatStarted()
 {
+    if (TortoiseBots::run::WalkingPastHeldFight(bot) && !SelfDefenceTarget())
+        return;
     AbandonCamp("combat");
     if(!IsStateActive(BotState::BOT_STATE_COMBAT))
     {
@@ -2772,11 +2774,30 @@ bool PlayerbotAI::WalkIgnoresUnattackable(Unit* target)
 {
     if (!bot || !target)
         return false;
+    if (TortoiseBots::run::AvoidHeldTarget(bot, target))
+        return true;
     if (!TortoiseBots::DungeonRun::Tuning().ignoreUnattackable)
         return false;
     if (!TortoiseBots::BotCommands::IsInRunWalk(bot))
         return false;
     return !ai::SelfDefenceTargetAllowed(true, true, bot->IsValidAttackTarget(target));
+}
+
+bool PlayerbotAI::AvoidsHeldTarget(Unit const* target)
+{
+    return TortoiseBots::run::AvoidHeldTarget(bot, target);
+}
+
+bool PlayerbotAI::HeldRunTargetNear(float x, float y, float z, float radius)
+{
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
+        return false;
+    auto const& possible = aiObjectContext->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
+    for (ObjectGuid const& guid : possible)
+        if (Unit* unit = GetUnit(guid); unit && unit->IsAlive() && unit->GetDistance(x, y, z) <= radius &&
+            TortoiseBots::run::AvoidHeldTarget(bot, unit))
+            return true;
+    return false;
 }
 
 static bool IdleRunBoss(Player* bot, Unit* unit)
@@ -4595,7 +4616,8 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
 
     // if in combat but stuck with old data - clear targets
     SC_PHASE("DoNextAction.staleTargetCheck", bot ? bot->GetName().c_str() : "(null)");
-    if (currentEngine == engines[(uint8)BotState::BOT_STATE_NON_COMBAT] && sServerFacade.IsInCombat(bot))
+    if (currentEngine == engines[(uint8)BotState::BOT_STATE_NON_COMBAT] && sServerFacade.IsInCombat(bot) &&
+        !TortoiseBots::run::WalkingPastHeldFight(bot))
     {
         if (aiObjectContext->GetValue<Unit*>("current target")->Get() != NULL ||
             aiObjectContext->GetValue<ObjectGuid>("attack target")->Get() != ObjectGuid() ||
@@ -7249,7 +7271,12 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
                 charmedAllyUp = true;
         }
 
-    if (!CharmedAllyParksPet(sPlayerbotAIConfig.dungeonRunCharmYield || playerLed, charmedAllyUp, damageBreakAllyUp))
+    bool const charmParksPet = CharmedAllyParksPet(
+        sPlayerbotAIConfig.dungeonRunCharmYield || playerLed, charmedAllyUp, damageBreakAllyUp);
+    // Defensive core pets retaliate without asking the bot's target selector.
+    heldBystanderPetGuard_ = !charmParksPet && bot->GetPet() && HeldRunTargetNear(
+        bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), sPlayerbotAIConfig.sightDistance);
+    if (!charmParksPet && !heldBystanderPetGuard_)
     {
         if (!charmHoldActive_)
             return;
@@ -7324,8 +7351,9 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
         pet->SetReactState(REACT_PASSIVE);
         // The stance keeps the core's PetAI from re-acquiring the member after this update; the stop takes the
         // attack already under way now. Both are needed: AttackStop does not reset the strike timer.
-        pet->AttackStop();
-        if (playerLed)
+        if (charmParksPet || TortoiseBots::run::AvoidHeldTarget(bot, pet->GetVictim()))
+            pet->AttackStop();
+        if (playerLed && charmParksPet)
         {
             if (CharmInfo* const charm = pet->GetCharmInfo())
                 charm->SetIsCommandAttack(false);
@@ -7351,11 +7379,20 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
             creature->AttackStop();
         }
     };
+    if (charmParksPet)
     {
         std::vector<Unit*> const snapshot(bot->m_Controlled.begin(), bot->m_Controlled.end());
         for (Unit* unit : snapshot)
             if (unit && unit->HasUnitTypeMask(UNIT_MASK_GUARDIAN) && !unit->IsPet() && !unit->IsTotem())
                 ParkGuardian{charmHoldGuardianStances_}(unit);
+    }
+    else if (!charmHoldGuardianStances_.empty())
+    {
+        for (Unit* unit : bot->m_Controlled)
+            if (Creature* creature = unit->ToCreature(); creature && creature->GetReactState() == REACT_PASSIVE)
+                if (auto saved = charmHoldGuardianStances_.find(unit->GetGUID()); saved != charmHoldGuardianStances_.end())
+                    creature->SetReactState(static_cast<ReactStates>(saved->second));
+        charmHoldGuardianStances_.clear();
     }
 }
 
@@ -7396,6 +7433,13 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
     bool const hasBladeFlurry = bot->HasAura(13877u) || HasAura("blade flurry", bot);
     if (hasSweeping || hasBladeFlurry)
     {
+        if (HeldRunTargetNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), 10.0f))
+        {
+            if (hasSweeping)
+                RemoveAura("sweeping strikes");
+            if (hasBladeFlurry)
+                RemoveAura("blade flurry");
+        }
         bool const keyOn = sPlayerbotAIConfig.dungeonRunCharmYield || playerLed;
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
         {
