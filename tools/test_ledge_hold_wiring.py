@@ -113,7 +113,8 @@ class ChaseOnlyWiring(unittest.TestCase):
         melee = body(header, r"class ReachMeleeAction : public ReachTargetAction[\s\S]*?bool isUseful\(\) override")
         self.assertIn("LedgeHoldReachBlocked(ai, bot, target)", melee)
         spell = body(header, r"class ReachSpellAction : public ReachTargetAction[\s\S]*?bool isUseful\(\) override")
-        self.assertIn("LedgeHoldReachBlocked(ai, bot, GetTarget())", spell)
+        self.assertIn("LedgeHoldReachBlocked(ai, bot, target)", spell)
+        self.assertIn("Unit* const target = GetTarget();", spell)
         cast = body(header, r"class CastReachTargetSpellAction[\s\S]*?virtual bool isUseful\(\) override")
         self.assertLess(cast.index('LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell")'), cast.index('HasStrategy("stay"'))
         for sig in ("bool ai::LedgeHoldBeyondFor(", "bool ai::LedgeHoldReachBlocked(", "bool ai::LedgeHoldReachHeld(",
@@ -359,7 +360,9 @@ class HazardRestKeepsTheLine(unittest.TestCase):
         self.assertLess(near, tick.index("recheck(at);"))              # the near-edge pick takes the same last check
         # A last check without a read never orders, with a line or without: the unread pick is owed a read instead.
         self.assertLess(tick.index("if (!read(at))"), tick.index("checkOwed = true;"))
-        self.assertNotIn("kHazardRestFallbackWaitMs", tick)
+        # The wait limit is used once, for the edge beside a shut door, never for a pick that is not read again.
+        self.assertEqual(tick.count("kHazardRestFallbackWaitMs"), 1)
+        self.assertIn("addDoorEdge && (allRead || insideMs < kHazardRestFallbackWaitMs)", tick)
         walk = body(text("forever/src/host/run/TbRunFacts.cpp"), r"void ReadHazardWalk\(")
         self.assertIn("ai::LedgeHoldExitAllowed(line, {from.getX(), from.getY()}, way)", walk)
 
