@@ -77,9 +77,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots taking a pack-guarded walk out of a ground effect can resume after a root expires, even with ledge hold off.
 - The Razorfen Downs, Zul'Farrak and Blackfathom Deeps guides explain how to lead four bots through the fights and events.
 - Gnomeregan gives three patrolling enemies two separate pulls after their standing packs.
-- With the optional stuck melee setting, hunters in bot-led dungeons can walk up to 8 yd into melee reach after three failed attempts to reach shooting range.
-- Hunters wait 3 s before retrying a walk blocked by a shut door, an idle pack, a ledge line, the fight boundary, or a harmful ground effect.
-- Hunters stop closing in when their target moves into shooting range or turns on them, and try stepping out again 10 s after the first attempt.
+- With `TortoiseBots.Run.HunterStuckMelee` enabled (off by default), hunters in bot-led dungeons can walk up to 8 yd
+  into melee reach after three failed attempts to reach shooting range. They wait 3 s before retrying a blocked walk.
+  They stop closing in when their target moves into shooting range or turns on them, and try stepping out again
+  10 s after the first attempt. Shut doors, idle packs, ledge lines, fight boundaries and harmful ground effects block the walk.
 - In Lower Blackrock Spire, the party can approach the lone pit Grunt during the pull.
 - In Scholomance, the party rests for full mana before the West B pull.
 - Dungeon run notes show the state of listed pack spawns on clear and locate open units when three pulls kill nothing.
@@ -195,11 +196,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: a member standing in, or within 3 yd of, a hostile damaging ground effect (a dead ghoul's poison cloud) is walked 4 yd clear of it while the run waits or rests, and no rest starts or runs meanwhile, behind `TortoiseBots.Run.HazardRest` (on by default since 1.0; events `hazard-rest`, `hazard-rest-end`)
 - Run leader: after a full wipe the return no longer refuses with `a direct step has not been crossed` for a direct step the lead bot had already crossed before it died; the party is teleported to the last reached point beyond it. A direct step never crossed still refuses (#1265)
 - Bots: replacing an equipped bag, quiver or pouch that still holds items is refused when its contents have no room in the new one or elsewhere; nothing is destroyed any more and the bot says it once (#1314)
-- With `TortoiseBots.Run.TankFetchPath` enabled, the tank can walk up to 45 yd for a clear shot without waking another group.
-- The party waits at the fight point, and the healer can move within 10 yd of it to reach the tank.
-- The tank retraces the path after the pull, and the party waits for an enemy within 12 yd of the fight point.
-- A refused return, knock-off or 20-second return timeout pauses the run. Any pause or stop lets the party fight as usual.
-- If the tank finds no point in sight, the run tries a plain pull without pausing. The run records a chosen point and walking distance.
+- With `TortoiseBots.Run.TankFetchPath` enabled (off by default), the tank can walk up to 45 yd for a clear shot
+  without waking another group. The party waits at the fight point, and the healer can move within 10 yd of it to reach the tank.
+  The tank retraces the path after the pull, and the party waits for an enemy within 12 yd of the fight point.
+  A refused return, knock-off or 20-second return timeout pauses the run. Any pause or stop lets the party fight as usual.
+  If the tank finds no point in sight, the run tries a plain pull without pausing. The run records the point and walking distance.
 - In bot-led dungeons, followers keep moving around a shut door and still stop if a door closes ahead.
   Ordinary follow, formation and stay returns wait while the detour is underway or ready to retry.
 - Followers check once more for a clear route before a shut-door wait expires.
@@ -279,7 +280,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - In bot-led five-player runs, `TortoiseBots.Run.StandPullLeaveLaterRow` lets the run leave an enemy assigned to a later
   pull, even when it is in reach of the current step. If it fights a party member, it still counts in the current fight.
 - A ledge row holds its pause back at most 180 s while a living member is over 100 yd from the stand. `TortoiseBots.Run.ReturnDropsFarCombat` (off) lets a wipe return end a far fight that holds it.
-- After a wipe, bot-led parties no longer walk through a gate a script keeps shut: they return past it, or the run pauses naming the gate (`TortoiseBots.Run.ReturnMindsGates`, off by default).
+- With `TortoiseBots.Run.ReturnMindsGates` enabled (off by default), bot-led dungeon parties return past a gate
+  that stays shut after a wipe if there is a clear spot. Otherwise, the run pauses and names the gate.
 - `TortoiseBots.Run.BlinkMindsLanding` (now on, bot-led runs only): a run's mage does not Blink over a ledge line, into a sleeping pack, past a shut door or off a drop; it turns or stays.
 - Dungeon plans: Dire Maul West now has the two rows of its full run of 25 December: the patrolling Eldreth Spectre is pulled with the west hall pack, and two standing packs no longer wait for the loop Spectres. Its guide says proven again: 467 of 467 steps on core 0.1.44 with 0 deaths, 0 wipes, 0 pauses, 0 helps.
 - Dungeon plans: Lower Blackrock Spire now walks the proven 535-step route on foot to Overlord Wyrmthalak, with the pit camp and three drops; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses).
@@ -317,8 +319,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Additional optional run switches (default off): `TortoiseBots.Run.CrewSweepInsideRadius`, `GossipWaitCountsFight`, `QuestLootTooFarNext`, `TetherHoldAfterChecks`, `LeashLivePath`, `RestFightIdleMates`, `ReviveStandRead`, `HeldLeadJoinsOwnRow`.
 - Plan authors can now mark priority kill-first targets with step flag `32768`.
 - With `TortoiseBots.Run.TankHoldsKillFirstBoss` on (off by default), a tank holding the first boss on the kill list
-  stays with that boss in a bot-led five-player run. The tank can still pick up adds already fighting at melee
-  range or assigned by the plan.
+  stays with that boss in a bot-led five-player run. The tank can still pick up an enemy within melee reach of
+  the party member it is attacking, or an enemy the plan assigns to the tank.
 - On ForeverCore 0.1.44, elite trash in dungeons hits much less hard than before, some bosses hit harder, and many caster spells deal less damage.
 - Bots alone open locked doors: with the key, or with a rogue who can pick the lock. With enemies near the door the party waits up to 60 seconds first (#1265)
 - A party with a real player is held at locked doors in five more dungeons (Dire Maul North and West, Scarlet Armory and Cathedral, Stratholme living) and told what opens them (#1265)
@@ -364,7 +366,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - If the bot cannot reach a known door within five minutes, it uses that door to revive inside.
 - A summon without a bot name lists up to eight of your online bots or hires that are away.
 - Hunters with callouts enabled only warn that they are out of ammo when in a group.
-- Switching between weapons that use the same ammo no longer repeats a warning while ammo is low.
+- With battle calls enabled, switching between weapons that use the same ammo no longer repeats a low-ammo warning.
 - Hunters with callouts enabled warn once below 100 rounds, again below 30, and once when out of ammo.
 - Party bots reclaiming outdoors choose spots clear of enemy patrol routes and wandering areas.
 - After reclaiming outdoors, a party bot more than 100 yards from you waits in place and skips the usual 10-second catch-up wait.
@@ -396,7 +398,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - A bot that stands by the dungeon portal you go through now walks in after you instead of being left outside (it entered only when it was already on its way); one told to stay or guard stays outside, and still does when you come back out
 - `.bot stay` / `follow` / `attack` / `flee` refused because of a dungeon run now say why and what works (`.bot run pause` or `stop`)
 - Dungeon bots: in an instance with several doors (Dire Maul, Scarlet Monastery, Stratholme, Maraudon, Blackrock Spire) that nobody recorded walking into, a dead bot now comes back at the door of its own wing, not at the map's first one (#1265)
-- Dungeon bosses count as bosses again on the dashboard, and with a real player in the group a bot calls out their death (before, only world bosses did).
+- Dungeon bosses count as bosses again on the dashboard. With `TortoiseBots.RaidChat.Enable` on (off by default),
+  bots also announce dungeon boss deaths in groups with players.
 - Bots no longer swap to a bow or gun they have no ammunition for. Your own equip orders work as before.
 - Follow: a bot's follow, formation and step-aside spot no longer lies in an exit of the instance that takes whoever stands in it, so bots do not walk out while you stand at the entrance (City of Dalaran)
 - Hired companions get the raid attunements and key items you have yourself (Onyxia's Lair, Blackwing Lair, Naxxramas, new on this core). A raid you cannot enter yet is refused before any gold is taken.
@@ -408,13 +411,14 @@ All notable changes to TortoiseBotsForever are documented here.
 - A refused `.bot follow` now says `the way would wake enemies` when the sleeping-pack guard blocks it, including in combat.
 - A dead bot in a dungeon you lead now waits only for the `stay` or `wait` of somebody who may order it, not of any party member.
 - Ghosts that offer `.bot revive all here` now say how many seconds remain on an active summon cooldown.
-- A player's own character that runs low says `I am low on arrows` (bow or crossbow) or `I am low on bullets` (gun), in a dungeon run too; with a thrown weapon it says nothing.
+- A player's own character that runs low says `I am low on arrows` (bow or crossbow) or `I am low on bullets` (gun),
+  in a dungeon run too; with a thrown weapon it says nothing.
 - Raising with you: a bot with no way to the body says so instead of naming enemies, and one stopped after leaving the entrance no longer says it is at the entrance.
-- Party chat: healers in a party or raid now share the 60 s limit for drink, near-empty and ready lines. In a raid,
-  the healer with the least mana speaks if several would say the same line at once.
+- With party chat enabled (`TortoiseBots.PartyChat.Enable`, off by default), healers share the 60 s limit on drink,
+  low-mana and readiness messages. In a raid, the healer with the least mana speaks if several would say the same line at once.
 - Hire: sending a hire away with `.bot logout` or `.bot remove`, or kicking it, no longer deletes the other hire of the party; a friend in the group stays too (the deleted character was taken out of its party twice); a hire row left over from a crash can no longer end a new hire that got the same character number (#1314)
 - An off-by-default setting lets a bot start a ranged chase toward its current side of the target.
-- Ammo battle calls name bullets for guns and arrows for bows and crossbows. Thrown weapons get no ammo call.
+- With battle calls enabled, ammo warnings name bullets for guns and arrows for bows and crossbows.
 - Refused party invites from the game client now show a player who leads the party a reason.
 - A melee bot walking up to an enemy on its own melee step now acts when it gets there, instead of waiting out the walk it first expected. This holds in every dungeon run, runs led by bots too. A walk ordered by another step (grinding, self-defence) is still waited out.
 - When an enemy goes for you, the tank in your party notices at once, in a dungeon run you lead too. Its `stay` and `passive` orders and how far it goes are unchanged. Runs led by bots notice as before.
@@ -439,7 +443,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hired companions now receive bags once on hire (`AiPlayerbot.HireBagsByLevel = 1`), get your raid attunements and
   keys before raid invites, and keep their own gold on multi-leg flights and quest hand-ins.
 - Replacing a bag, quiver, or pouch with items inside is refused if the contents do not fit elsewhere; `.bot logout` on a hire reports queue status and handles missing ledger records cleanly.
-- Hire recruiters and contract quests preserve your name's capitalization, and bots announce dungeon boss deaths in player groups.
+- Hire recruiters and contract quests preserve your name's capitalization.
 - Bots' free food and water can no longer be sold or traded, and bots will not equip a ranged weapon when they carry no matching ammo.
 - Bots will not accept or turn in quests that use dungeon-run lent items, and explain why if a quest cannot be dropped.
 - `.bot stay`, `follow`, `attack`, and `flee` refused during a dungeon run now explain why and tell you to pause or stop the run (`.bot run pause` or `.bot run stop`).

@@ -108,6 +108,7 @@ Raid routes remain experimental and are off by default.
 - Use `.bot tactics` or the addon to set your party's boss tactics, including kill order and tank positions.
 - The addon refreshes free bag slots, keeps roster details and behaviour settings, lists crafting spells, and reports
   the result of mailing from a bot's bag.
+- Bots that refuse an equipment swap during combat now say “I can't do that in combat”.
 - Your alts, hires and claimed bots refuse duels from strangers. Client party invitations explain refusals, and invites
   leave hires in their existing party.
 - A new order or combat cancels a saved jump order. Bots left outdoors while you enter an instance defend themselves.
@@ -122,8 +123,8 @@ Raid routes remain experimental and are off by default.
   formation place while you lead.
 - `.bot summon` can raise a distant ghost outdoors when revive rules allow it. A dungeon summon stops if you leave
   before it finishes. A delayed command from someone who logged out is dropped.
-- Bots announce dungeon boss deaths in player groups. With party chat enabled, healers share a limit on drink and
-  readiness messages.
+- With raid chat enabled (`TortoiseBots.RaidChat.Enable`, off by default), bots announce dungeon boss deaths in player
+  groups. With party chat enabled, healers share a limit on drink and readiness messages.
 
 ### Classes in a fight
 
@@ -198,7 +199,8 @@ Raid routes remain experimental and are off by default.
 - Pool resets and purges stop if the database does not answer. A reset protects bots in a player's party, even while the player is offline.
 - You can run a group training-dummy test or check bot spell damage against reference data. Dummy reports count misses and critical hits.
 - The 3D fight view shows which enemies a pull expects and why a bot is holding back. Bot paths are off by default. Set `TortoiseBots.Dashboard.PathCapture = 1` to show them.
-- Saved fight replays keep bot decisions across dashboard restarts, and `.tb trace` can record several runs at once.
+- Saved fight replays keep bot decisions on disk across dashboard restarts. The dashboard can keep, open and delete
+  replays. The default limits are 50 files, 200 MiB and 14 days. `.tb trace` can record several runs at once.
 - The live list keeps up to 20 older boss fights in addition to the latest 50 fights. If the watcher list fills up,
   reporting gaps are dropped before death markers.
 - The route checker points out pulls with enemies that may never come into reach and distinguishes patrols that may or may not spawn.
@@ -246,9 +248,11 @@ These settings have a value of `0` in the 1.0 templates. See the [switches guide
 - Keep bots from stepping into an unpulled pack while they move out of a ground hazard (`AiPlayerbot.AvoidAoePackGuard`).
 - Let the party walk to a nearby, reachable rest point in the dungeon plan before it stops to rest (`TortoiseBots.Run.RestWalksToPoint`).
 - Bring a bot back to the lead bot when it is stuck on another floor with no way back (`TortoiseBots.Run.MemberFloorRescue`).
+- In bot-led five-player runs, keep the tank on the boss marked to die first
+  (`TortoiseBots.Run.TankHoldsKillFirstBoss`, off by default). The tank can still pick up an enemy within melee reach
+  of the party member it is attacking, or an enemy the plan assigns to the tank.
 - Optional dungeon settings cover extra hunter positions, walking into sight at range, deep-water routes and recovery
-  from blocked paths. Another setting keeps the tank on the boss the plan marks to kill first. See the
-  [switches guide](switches.md) and [run leader settings](../play/dungeon-run-leader.md).
+  from blocked paths. See the [switches guide](switches.md) and [run leader settings](../play/dungeon-run-leader.md).
 - Optional reaction metrics record interrupt delay and time in hazards. Enemy scan sharing and background travel
   searches are also off by default.
 
