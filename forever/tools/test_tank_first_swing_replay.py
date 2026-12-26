@@ -1,4 +1,4 @@
-"""Replay three Razorfen Downs openings against the tank's arrival and action checks."""
+"""Replay three Razorfen Downs openings, and what is let through, against the tank's arrival and action checks."""
 import pathlib
 import subprocess
 import tempfile
@@ -7,6 +7,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
+SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 ENGINE = (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text()
 
 
@@ -22,7 +23,7 @@ STUBS = r"""
 #include "ai/playerbot/policy/combat/TankPlayerPullPolicy.h"
 
 enum { LINEOFSIGHT_ALL_CHECKS, UNIT_STATE_MELEE_ATTACKING, CAST_ANGLE_IN_FRONT, DIFFICULTY_NONE,
-    SPELL_AURA_MOD_TAUNT, SPELL_EFFECT_ATTACK_ME };
+    SPELL_AURA_MOD_TAUNT, SPELL_EFFECT_ATTACK_ME, SPELL_AURA_DAMAGE_SHIELD, SPELL_AURA_PROC_TRIGGER_DAMAGE };
 
 struct Guid
 {
@@ -31,26 +32,39 @@ struct Guid
     void Clear() { value = 0; }
 };
 
+struct Player;
 struct Unit
 {
     int id = 0;
     Unit* victim = nullptr;
+    bool isPlayer = false;
+    bool casting = false;
     Guid GetGUID() const { return {id}; }
     Unit* GetVictim() const { return victim; }
+    Player* ToPlayer();
 };
 
 struct Player : Unit
 {
     bool inReach = false, armed = false, facing = false;
+    bool tank = false, healer = false, real = false;
+    int group = 1;
+    Player() { isPlayer = true; }
+    int GetGroup() const { return group; }
     bool IsWithinMeleeRange(Unit*) const { return inReach; }
     bool IsWithinLOSInMap(Unit*, int) const { return true; }
     bool HasUnitState(int) const { return armed; }
 };
+Player* Unit::ToPlayer() { return isPlayer ? static_cast<Player*>(this) : nullptr; }
 
 struct SpellInfo
 {
-    bool taunt = false;
-    bool HasAura(int) const { return taunt; }
+    bool taunt = false, shield = false, block = false;
+    bool HasAura(int aura) const
+    {
+        return (aura == SPELL_AURA_MOD_TAUNT && taunt) || (aura == SPELL_AURA_DAMAGE_SHIELD && shield) ||
+            (aura == SPELL_AURA_PROC_TRIGGER_DAMAGE && block);
+    }
     bool HasEffect(int) const { return false; }
 };
 
@@ -86,6 +100,21 @@ namespace ai
         CastSpellAction(Unit* target, int spell) : Action(target), spell(spell) {}
         int spell;
         int GetSpellID() const { return spell; }
+        virtual bool IsTaunt() const { return false; }
+        virtual bool StopsCastOf(Unit*) const { return false; }
+    };
+
+    // As the interrupt rows and the paladin's taunt answer (test_tank_fast_wiring.py holds the real ones).
+    struct CastInterruptAction : CastSpellAction
+    {
+        using CastSpellAction::CastSpellAction;
+        bool StopsCastOf(Unit* unit) const override { return unit->casting; }
+    };
+
+    struct CastFuryTauntAction : CastSpellAction
+    {
+        using CastSpellAction::CastSpellAction;
+        bool IsTaunt() const override { return true; }
     };
 }
 using ai::Event;
@@ -128,6 +157,10 @@ struct PlayerbotAI
     unsigned now = 0;
 
     PlayerbotAI() { values.pick.value = &opener; }
+    Player* GetBot() { return bot; }
+    bool IsTank(Player* member) const { return member->tank; }
+    bool IsRealPlayer(Unit* member) const { return static_cast<Player*>(member)->real; }
+    static bool IsHeal(Player* member) { return member->healer; }
     Unit* PlayerPullTarget()
     {
         return playerPullTarget_.value && ai::PlayerOpeningPriorityActive(0, now) ? &opener : nullptr;
@@ -165,7 +198,7 @@ int main(int argc, char** argv)
     Event automatic("rotation");
     ai::CastSpellAction taunt(&ai.opener, 1), stun(&ai.opener, 2), strike(&ai.opener, 3), offTarget(&ai.add, 3);
     auto allows = [&](ai::Action& action) {
-        return PlayerOpeningAllowsAction(ai.bot, ai.PlayerPullPriorityTarget(), &action, automatic);
+        return PlayerOpeningAllowsAction(&ai, ai.PlayerPullPriorityTarget(), &action, automatic);
     };
     auto arrive = [&](unsigned ms) {
         ai.now = ms - 1;
@@ -199,6 +232,61 @@ int main(int argc, char** argv)
         assert(!allows(offTarget));
         assert(allows(strike));
         ai.NotePlayerPullHit(&ai.opener);
+        assert(allows(offTarget));
+    }
+    else if (pull == "rescue") // A boss held during the opening, an add on the healer or the player.
+    {
+        arrive(2000);
+        Player healer, leader, damage;
+        healer.healer = true;
+        leader.real = true;
+        ai::CastSpellAction rescue(&ai.add, 1), challenge(&ai.opener, 1);
+        ai::CastFuryTauntAction fury(&ai.add, 2);
+        assert(!allows(rescue)); // It hits nobody.
+        ai.add.victim = &ai.tank;
+        assert(!allows(rescue));
+        ai.add.victim = &damage; // Nobody needs rescue: a damage dealer bot is neither healer nor player.
+        assert(!allows(rescue) && !allows(fury) && !allows(challenge));
+        ai.add.victim = &healer;
+        assert(allows(rescue) && allows(fury));
+        assert(!allows(offTarget)); // Plain damage still waits.
+        healer.group = 2;
+        assert(!allows(rescue));
+        ai.add.victim = &leader;
+        assert(allows(rescue) && allows(fury));
+        leader.tank = true;
+        assert(!allows(rescue));
+        // He goes on with the player's target.
+        ai.values.current.value = &ai.add;
+        ai.StartPlayerPullSwing();
+        assert(ai.values.current.value == &ai.opener && ai.tank.victim == &ai.opener);
+    }
+    else if (pull == "interrupt") // Another caster starts a cast during the opening.
+    {
+        arrive(2000);
+        ai::CastInterruptAction kick(&ai.add, 3);
+        assert(!allows(kick)); // No cast the interrupt rules want stopped.
+        ai.add.casting = true;
+        assert(allows(kick));
+        assert(!allows(offTarget)); // Only the interrupt goes through.
+        ai.values.current.value = &ai.add;
+        ai.StartPlayerPullSwing();
+        assert(ai.values.current.value == &ai.opener && ai.tank.victim == &ai.opener);
+    }
+    else if (pull == "shield") // Thorns or a block hurts the opener before the tank's own ability does.
+    {
+        arrive(2000);
+        SpellInfo thorns, holyShield, ability;
+        thorns.shield = true;
+        holyShield.block = true;
+        auto hit = [&](SpellInfo const& spell) {
+            if (!IsAnswerDamage(&spell))
+                ai.NotePlayerPullHit(&ai.opener);
+        };
+        hit(thorns);
+        hit(holyShield);
+        assert(!allows(offTarget));
+        hit(ability);
         assert(allows(offTarget));
     }
     else // At +1.4 s, changes at +3.4 s and +5.4 s, first damage at +14.8 s.
@@ -235,7 +323,9 @@ class TankFirstSwingReplay(unittest.TestCase):
             function(AI, "void PlayerbotAI::StartPlayerPullSwing()"),
             function(AI, "Unit* PlayerbotAI::PlayerPullPriorityTarget()"),
             function(AI, "void PlayerbotAI::NotePlayerPullHit("),
+            function(ENGINE, "bool PlayerOpeningTauntRescues(", "    "),
             function(ENGINE, "bool PlayerOpeningAllowsAction(", "    "),
+            function(SCRIPTS, "static bool IsAnswerDamage("),
             REPLAY,
         )))
         subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), str(cpp), "-o", str(cls.replay)], check=True)
@@ -248,6 +338,15 @@ class TankFirstSwingReplay(unittest.TestCase):
 
     def test_switch_pull(self):
         subprocess.run([self.replay, "switch"], check=True)
+
+    def test_taunt_off_a_healer_or_a_player(self):
+        subprocess.run([self.replay, "rescue"], check=True)
+
+    def test_interrupt_of_another_caster(self):
+        subprocess.run([self.replay, "interrupt"], check=True)
+
+    def test_damage_shield_is_not_the_first_ability(self):
+        subprocess.run([self.replay, "shield"], check=True)
 
 
 if __name__ == "__main__":

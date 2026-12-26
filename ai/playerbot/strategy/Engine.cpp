@@ -74,18 +74,31 @@ namespace
         return info && bot->GetSpellHistory()->GetRemainingCooldown(info).count() > 0;
     }
 
-    bool PlayerOpeningAllowsAction(Player* bot, Unit* opening, ai::Action* action, ai::Event const& event)
+    // The player's opening does not hold back a taunt off a healer or a real player of the group (a tank is neither).
+    bool PlayerOpeningTauntRescues(PlayerbotAI* ai, Unit* enemy)
+    {
+        Unit* const hit = enemy->GetVictim();
+        Player* const victim = hit ? hit->ToPlayer() : nullptr;
+        Player* const bot = ai->GetBot();
+        return victim && victim != bot && victim->GetGroup() == bot->GetGroup() && !ai->IsTank(victim) &&
+            (ai->IsRealPlayer(victim) || PlayerbotAI::IsHeal(victim));
+    }
+
+    bool PlayerOpeningAllowsAction(PlayerbotAI* ai, Unit* opening, ai::Action* action, ai::Event const& event)
     {
         if (!opening || event.IsPlayerOrder())
             return true;
 
+        Player* const bot = ai->GetBot();
         Unit* const target = action->GetTarget();
-        if (target && target != opening && target != bot && !sServerFacade.IsFriendlyTo(bot, target))
-            return false;
-
         auto const* cast = dynamic_cast<ai::CastSpellAction const*>(action);
         SpellInfo const* const spell = cast ? sSpellMgr->GetSpellInfo(cast->GetSpellID(), DIFFICULTY_NONE) : nullptr;
-        if (!spell || !(spell->HasAura(SPELL_AURA_MOD_TAUNT) || spell->HasEffect(SPELL_EFFECT_ATTACK_ME)))
+        bool const taunt = spell && (cast->IsTaunt() || spell->HasAura(SPELL_AURA_MOD_TAUNT) ||
+            spell->HasEffect(SPELL_EFFECT_ATTACK_ME));
+        if (target && target != opening && target != bot && !sServerFacade.IsFriendlyTo(bot, target))
+            return cast && (taunt ? PlayerOpeningTauntRescues(ai, target) : cast->StopsCastOf(target));
+
+        if (!taunt)
             return true;
 
         Unit* const victim = opening->GetVictim();
@@ -563,7 +576,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                 if ((!isStunned || action->isUsefulWhenStunned()) && TankFetchAllowsAction(ai->GetBot(), action, event))
                 {
                     // E2E green: PerformanceMonitor stub
-                    isUseful = action->isUseful() && PlayerOpeningAllowsAction(tickBot, opening, action, event);
+                    isUseful = action->isUseful() && PlayerOpeningAllowsAction(ai, opening, action, event);
 // E2E green: pmo stub
                 }
                 else

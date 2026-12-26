@@ -243,6 +243,7 @@ The healer can cast support during the hold.
 The tank remembers the enemy the player opened on and arms its melee swing in reach before the combat engine runs.
 The opening priority lasts until a damaging ability lands or eight seconds pass.
 Healer protection and player rescue take precedence.
+A taunt off a healer or real player and an interrupt of a running cast pass the priority; walking into reach does not.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.
