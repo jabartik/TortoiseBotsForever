@@ -2896,6 +2896,23 @@ bool ai::FollowShutDoorHoldsPositionReturn(PlayerbotAI* ai, Player* bot, std::ve
     return true;
 }
 
+bool ai::FollowShutDoorRoundHasPriority(PlayerbotAI* ai, Player* bot)
+{
+    LastMovement const* const memory = FollowDoorMemoryOf(ai);
+    if (!memory || !bot || !bot->IsAlive())
+        return false;
+    FollowDoorWait::Memory const& door = memory->followShutDoor;
+    if (!door.roundOn || (!FollowDoorWait::RoundPending(door) && !door.roundSplineId) ||
+        door.roundTeleportGeneration != ai->GetTransitionGeneration() ||
+        (door.roundStayReturn && (!memory->stayWalk.doorRound || !TortoiseBots::run::tuning::OwnStepsShutDoorsOn())))
+        return false;
+    int const sec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
+    return FollowDoorWait::Eligible(FollowDoorGateOf(bot, sec)) && TortoiseBots::run::BotInRunningRun(bot) &&
+        FollowDoorShut(FollowDoorObject(bot, door.roundSpot)) &&
+        !FollowDoorWait::Free(door.state, bot->GetName(), door.roundSpot.entry) &&
+        (!FollowDoorInFight(bot) || FollowDoorFightAllowsRound(ai, bot, door.roundSpot));
+}
+
 bool ai::FollowShutDoorKeepsFacing(Player* bot)
 {
     if (!bot || FollowDoorInFight(bot) || !bot->movespline || bot->movespline->Finalized())

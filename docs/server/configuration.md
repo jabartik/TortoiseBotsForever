@@ -416,7 +416,8 @@ The walk stops before waking a sleeping pack (`HoldClearOfIdle`) or entering a s
 remaining route becomes unsafe, the member stops and checks for a safe route from where it stands. The round ends
 after the wait time without 5 yd of progress. A member who reaches the lead within 5 yd with a clear way stays there.
 
-The member can retry an interrupted walk once it is idle and able to move. In combat it goes round when its current
+Ordinary follow, reach-leader, formation and stay returns yield to a running or pending detour. The member can retry
+an interrupted walk once it is idle and able to move. In combat it goes round when its current
 target or the ally it needs to heal is behind the door. It fights first if its enemy is within melee reach on its
 side of the door or if an enemy on its side is attacking it. The door must still be shut and in the way, and the
 route must pass the same safety checks. Combat can pause the clock for up to one configured wait in total per door
