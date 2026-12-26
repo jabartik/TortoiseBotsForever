@@ -26,6 +26,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The switches page again matches the shipped settings.
 - The outdoor walk repair now gives a race start a walk back to a capital of its side when its walks only lead into it, and names a start that still has none.
 - Updating a saved travel map now handles each boat and zeppelin link on its own: a stop without a walkable dock no longer blocks the new routes of every ship, and old links that have no new ride are kept.
+- The ship route update keeps the old links when a saved dock ride has no route points or its dock has no walk.
+- With `AiPlayerbot.UpgradeStoredShipRoutes = 1` each start now checks every ship ride, so a dock that gets its walk later gets its routes then.
 - Corrected the server and world guides to match the shipped settings, commands and bot behaviour.
 - `.tb gearup` gives your own bots bags for their empty bag slots and no longer picks retired items; the first hour guide is corrected.
 
@@ -957,7 +959,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
-- The Python test runner no longer counts skipped tests as checks, fails a script that reports failed checks, and shows why a file passed only on the retry.
+- The Python test runner no longer counts skipped tests as checks, fails a script that reports failed checks, and shows why a file passed only on the retry. A passed subtest beside a skipped one counts as a pass.
 - Dungeon policy builds report lock waits immediately and every minute, and fail after 45 minutes by default.
 - Removed the sample settings and two old integration reports from the repository root.
 - Git ignores local bot settings and report files in the repository root.
@@ -984,7 +986,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - An offline startup check reports readiness, crashes, SQL failures, travel map results, and saved boat and zeppelin links.
 - The startup check uses the server's final ready message and reads travel map results logged after core initialization.
-- The startup check lists skipped travel points by map and checks for a drop in saved ship links after an update.
+- The startup check lists skipped travel points by map and checks for a drop in saved ship links after an update; a drop passes only when the log says that the upgrade replaced old links. Saved full ship rides may never get fewer.
 - The startup check can list separate outdoor walking groups and verify that all six original start areas can walk to a friendly capital.
 
 - Pool checks share a simulated shutdown refusal for character creation.

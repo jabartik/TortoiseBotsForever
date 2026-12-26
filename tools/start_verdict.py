@@ -19,6 +19,7 @@ BUILD = re.compile(r"TortoiseBots: building the bot travel map; it can take seve
 SAVE = re.compile(r"TortoiseBots: travel map saved \(([0-9]+) nodes\)\. Later starts reuse the saved map\.")
 SAVED_CHANGES = re.compile(r">> Saved changes to ([0-9]+) travel nodes, [0-9]+ links and [0-9]+ points\.")
 LOAD = re.compile(r">> Loaded ([0-9]+) travelNodes\.")
+SHIP_UPGRADE = re.compile(r"TortoiseBots: stored ship routes: ([0-9]+) new links, ([0-9]+) old links kept\.")
 SKIP = re.compile(r"TortoiseBots: skipped ([0-9]+) travel points\. Maps missing from loaded client data: "
                   r"([0-9]+ \([0-9]+\)(?:, [0-9]+ \([0-9]+\))*)\.")
 STABILITY_ERRORS = re.compile(
@@ -101,23 +102,38 @@ def ship_count(path, label):
     ship_rows = [row for link_type, row in counts.items() if link_type in SHIP_TYPES]
     if not ship_rows:
         first, last = rows[0][0], rows[-1][0]
-        return 0, f"{label}:{first}-{last} has no type 3 or 7 rows"
-    return sum(count for _, count in ship_rows), ", ".join(f"{label}:{number}" for number, _ in ship_rows)
+        return 0, f"{label}:{first}-{last} has no type 3 or 7 rows", 0
+    total = sum(count for _, count in ship_rows)
+    return total, ", ".join(f"{label}:{number}" for number, _ in ship_rows), counts.get(7, (0, 0))[1]
 
 
-def check_ships(args):
+def check_ships(args, upgrades):
     try:
-        count, locations = ship_count(args.links, "links")
+        count, locations, dock_rides = ship_count(args.links, "links")
         evidence = f"{count} ship links at {locations}"
         if not count:
             return "FAIL", evidence
         if args.mode == "update":
             if args.before is None:
                 raise MissingEvidence(f"{evidence}. Update mode needs --before for comparison")
-            before, location = ship_count(args.before, "before")
+            before, location, before_rides = ship_count(args.before, "before")
             evidence += f", {before} before at {location}"
+            new, kept = map(int, upgrades[-1][1].groups()) if upgrades else (0, 0)
+            # Saved full rides stay. When old links were upgraded, the new rides come on top of them.
+            upgraded = new if count - dock_rides < before - before_rides else 0
+            rides_kept = dock_rides >= before_rides + upgraded
             if count < before:
-                return "FAIL", evidence
+                # The ship upgrade replaces old rows, so a complete one can end with fewer.
+                if not upgrades:
+                    return "FAIL", evidence
+                line_location, upgrade = upgrades[-1]
+                if new and rides_kept and count >= new + kept:
+                    return "PASS", f"{evidence}, the ship upgrade replaced old links ({new} new, {kept} kept)"
+                return "FAIL", (f"{evidence}, the ship upgrade does not explain the drop at {line_location} {upgrade[0]} "
+                                f"({dock_rides} rows of type 7, {before_rides} before)")
+            if not rides_kept:
+                rows = f"{dock_rides} rows of type 7, {before_rides} before"
+                return "FAIL", f"{evidence}, saved full rides are missing ({rows})"
     except MissingEvidence as error:
         return "NOT SEEN", str(error)
     return "PASS", evidence
@@ -274,7 +290,7 @@ def check_start(args):
     else:
         result["Travel map"] = ("NOT SEEN", "no mode-matching travel map with a positive node count")
 
-    result["Ship links"] = check_ships(args) if complete else ("NOT SEEN", clean)
+    result["Ship links"] = check_ships(args, matches(SHIP_UPGRADE, lines)) if complete else ("NOT SEEN", clean)
     skipped = safe_errors(SKIP, lines, lambda match: match[0])
     result["Skipped points"] = (("PASS" if complete else "NOT SEEN", ", ".join(skipped)) if skipped
                                 else ("NOT SEEN", "no skipped travel points reported"))

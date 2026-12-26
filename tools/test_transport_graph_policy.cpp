@@ -182,8 +182,55 @@ static void TestAnOldEndFarFromEveryStopIsKept()
     assert(!plan.replace[0] && plan.kept == 1 && Count(plan.write) == 2);
 }
 
+// A saved dock ride without its route points must not take the place of the links that still work.
+static void TestASavedRideWithoutItsRouteIsWrittenAgain()
+{
+    auto saved = OldShip(41, 0, 2);
+    std::size_t const broken = saved.size();
+    saved.push_back({20, 21, 41, 0, 1, true, false});
+    auto const rides = NewShip(41, 0, {0, 1});
+    auto const plan = ai::PlanShipUpgrade(saved, rides);
+    assert(Count(plan.write) == 2 && plan.replace[broken]);
+    TestASecondRunChangesNothing(saved, rides);
+}
+
+static void TestASavedRideThatCannotBeUsedDeletesNothing()
+{
+    for (bool hasRoute : {false, true})
+    {
+        auto saved = OldShip(41, 0, 2);
+        saved.push_back({20, 21, 41, 0, 1, true, hasRoute});
+        saved.push_back({21, 20, 41, 1, 0, true, hasRoute});
+        auto rides = NewShip(41, 0, {0, 1});
+        for (ai::NewShipRide& ride : rides)
+            ride.usable = false;    // a dock without a walk
+        auto const plan = ai::PlanShipUpgrade(saved, rides);
+        assert(!Count(plan.replace) && !Count(plan.write) && !plan.rideSaved);
+        assert(plan.kept == saved.size());
+    }
+}
+
+static void TestADockThatGetsItsWalkLaterIsUpgradedThen()
+{
+    auto const saved = OldShip(41, 0, 3);
+    auto rides = NewShip(41, 0, {0, 1, 2});
+    for (ai::NewShipRide& ride : rides)
+        ride.usable = ride.fromStop != 2 && ride.toStop != 2;
+    auto const first = ai::PlanShipUpgrade(saved, rides);
+    assert(Count(first.write) == 2);
+    auto const later = Applied(saved, rides, first);
+    for (ai::NewShipRide& ride : rides)
+        ride.usable = true;
+    auto const second = ai::PlanShipUpgrade(later, rides);
+    assert(Count(second.write) == 4);
+    TestASecondRunChangesNothing(later, rides);
+}
+
 int main()
 {
+    TestASavedRideWithoutItsRouteIsWrittenAgain();
+    TestASavedRideThatCannotBeUsedDeletesNothing();
+    TestADockThatGetsItsWalkLaterIsUpgradedThen();
     TestDevShipRowsEndAtTheFarStop();
     TestAStopWithoutADockKeepsItsOldLinks();
     TestAShipWithoutADockDoesNotHoldBackTheOthers();

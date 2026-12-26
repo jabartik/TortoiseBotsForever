@@ -149,11 +149,11 @@ class TransportGraphWiring(unittest.TestCase):
 
     def test_a_stored_graph_upgrades_only_when_enabled_and_after_loading_all_path_points(self):
         load = body(NODES, "void TravelNodeMap::loadNodeStore(")
+        # Changed rule: one saved dock ride used to end the upgrade for good. The plan now decides each ride.
         self.assertRegex(
             load,
-            r"if \(sPlayerbotAIConfig\.upgradeStoredShipRoutes && sPlayerbotAIConfig\.generateTravelNodes &&\s+"
-            r"!saveNodes\.empty\(\) && \(hasLegacyRides \|\| !hasDockRides\)\)\s+"
-            r"transportUpgradeFailed = !upgradeStoredTransportLinks\(\);",
+            r"if \(sPlayerbotAIConfig\.upgradeStoredShipRoutes && sPlayerbotAIConfig\.generateTravelNodes && "
+            r"!saveNodes\.empty\(\)\)\s+transportUpgradeFailed = !upgradeStoredTransportLinks\(\);",
         )
         self.assertLess(load.index("path->appendPathPoint("), load.index("upgradeStoredTransportLinks("))
         self.assertIn('GetBoolDefault("AiPlayerbot.UpgradeStoredShipRoutes", false)', CONFIG)
@@ -210,6 +210,15 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertLess(unchanged, upgrade.index("tbhost::travel::DbBegin();"))
         self.assertLess(upgrade.index("carriesDockRide(node, entry)"), upgrade.index("hasWalkLink(node)"))
         self.assertNotIn("DELETE FROM ai_playerbot_travelnode_link WHERE type", upgrade)
+
+    def test_a_saved_ride_counts_only_with_its_route_and_a_walk_at_both_docks(self):
+        upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        route = upgrade.split("auto const hasRoute = ", 1)[1].split("};", 1)[0]
+        self.assertIn("points.size() > 1", route)
+        self.assertIn("points.front().distance(*from->getPosition()) <= kSavedDockReach", route)
+        self.assertIn("points.back().distance(*to->getPosition()) <= ai::kShipStopReach", route)
+        self.assertIn("!path->isLegacyTransport(), hasRoute(node, to, *path)});", upgrade)
+        self.assertRegex(upgrade, r"if \(!hasWalkLink\(dockNodes\.at\(dock\)\)\)\s+unjoined\.insert\(dock\);")
 
     def test_a_new_dock_walk_never_ends_at_another_dock(self):
         # Both ends of every ride are dock nodes, so no anchor can share a node pair with a ship link.

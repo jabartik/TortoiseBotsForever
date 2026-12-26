@@ -60,7 +60,8 @@ DELETE = re.compile(
     r"(?:\s+AND `hp_min` = (\d+)\s+AND `hp_max` = (\d+))?"
     # A value guard that keeps a row the owner changed. The replay holds shipped rows only, so it matches them.
     r"(?:\s+AND (?:ABS\(`\w+`(?: - [\d.]+)?\) < [\d.]+"
-    r"|`(?:priority|burn_order|bot_aura|tactic_mode|cycle_spell|healers|comment)` = (?:\d+|'(?:[^']|'')*')))*"
+    r"|`(?:priority|param|burn_order|bot_aura|tactic_mode|window_s|cycle_spell|cycle_s|spot_x|spot_y|spot_z|healers"
+    r"|comment)` = (?:\d+|'(?:[^']|'')*')))*"
     r"|`map` IN \(([\d, ]+)\));?$"
 )
 DELETE_LINE = re.compile(r"DELETE\s+FROM\s+`?ai_boss_tactic`?(?=\s|;|$)", re.IGNORECASE)
@@ -2413,6 +2414,28 @@ class ForeverBossTacticsData(unittest.TestCase):
                 database.execute(delete)
             left = database.execute("SELECT COUNT(*) FROM ai_boss_tactic WHERE spell_id IN (6432, 11969)").fetchone()
             self.assertEqual(2 if column else 0, left[0], column)
+
+    def test_five_man_instant_delete_keeps_a_value_close_to_the_shipped_one(self):
+        def statements(pattern):
+            path, = glob.glob(os.path.join(ROOT, "forever/sql/world", pattern))
+            with open(path, encoding="utf-8") as handle:
+                return [statement.strip() for statement in _sql_statements(handle.read())]
+
+        insert, = [s for s in statements("2026_11_29_00_*five_mans.sql") if INSERT.match(s)]
+        deletes = [s for s in statements("*five_mans_instant.sql") if DELETE_LINE.match(s)]
+        columns = ", ".join("`%s` DEFAULT %r" % item for item in dict(INSERT_COLUMNS, burn_order="").items())
+        for column, value in (("param", 12.004), ("window_s", 7.004), ("cycle_s", 0.004), ("spot_x", 0.004),
+                              ("spot_y", -0.004), ("spot_z", 0.004)):
+            database = sqlite3.connect(":memory:")
+            self.addCleanup(database.close)
+            database.execute("CREATE TABLE ai_boss_tactic (%s)" % columns)
+            database.execute(insert)
+            database.execute("UPDATE ai_boss_tactic SET `%s` = ? WHERE spell_id IN (6432, 11969)" % column, (value,))
+            for delete in deletes:
+                self.assertIsNotNone(DELETE.match(" ".join(delete.split())), delete)
+                database.execute(delete)
+            left = database.execute("SELECT COUNT(*) FROM ai_boss_tactic WHERE spell_id IN (6432, 11969)").fetchone()
+            self.assertEqual(2, left[0], column)
 
     def test_five_man_avoid_spells_have_a_cast_time(self):
         path = gen_boss_cast_facts.OUTPUT

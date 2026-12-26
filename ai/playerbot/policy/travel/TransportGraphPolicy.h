@@ -142,6 +142,7 @@ namespace ai
         std::optional<std::size_t> fromStop = std::nullopt;
         std::optional<std::size_t> toStop = std::nullopt;
         bool dockRide = false;      // a ride from dock to dock; false for a link of an older map
+        bool whole = true;          // a dock ride: its route points are saved and lead from the one dock to the other
     };
 
     struct NewShipRide
@@ -173,8 +174,9 @@ namespace ai
         {
             for (std::size_t k = 0; k < saved.size(); ++k)
             {
-                if (saved[k].dockRide && saved[k].ship == rides[r].ship && saved[k].from == rides[r].from &&
-                    saved[k].to == rides[r].to)
+                // A saved ride that bots cannot take is no ride: it must not take the old links away.
+                if (saved[k].dockRide && saved[k].whole && rides[r].usable && saved[k].ship == rides[r].ship &&
+                    saved[k].from == rides[r].from && saved[k].to == rides[r].to)
                     isRide[k] = present[r] = plan.rideSaved = true;
             }
             plan.write[r] = rides[r].usable && !present[r];

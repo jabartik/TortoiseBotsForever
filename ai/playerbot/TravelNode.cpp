@@ -5042,7 +5042,12 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
     for (TravelNode* dock : staged.m_nodes)
     {
         if (dockNodes.at(dock) != dock)
+        {
+            // A dock saved earlier can have lost its walk. Its rides wait for a later start that finds one.
+            if (!hasWalkLink(dockNodes.at(dock)))
+                unjoined.insert(dock);
             continue;
+        }
         bool joined = false;
         uint32 attempts = 0;
         for (TravelNode* candidate : getNodes(*dock->getPosition(), 4000.0f))
@@ -5109,6 +5114,15 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
             return stopOfDock(ship->second, ship->second.docks[*stop]);
         return stop;
     };
+    // A saved ride has its route: it starts at its own dock and ends by the other one.
+    auto const hasRoute = [](TravelNode* from, TravelNode* to, TravelNodePath const& path)
+    {
+        auto const& points = path.getPathView();
+        return points.size() > 1 && points.front().GetMapId() == from->GetMapId() &&
+            points.front().distance(*from->getPosition()) <= kSavedDockReach &&
+            points.back().GetMapId() == to->GetMapId() &&
+            points.back().distance(*to->getPosition()) <= ai::kShipStopReach;
+    };
     std::vector<std::pair<TravelNode*, TravelNode*>> oldLinks;
     std::vector<ai::SavedShipLink> saved;
     for (TravelNode* node : m_nodes)
@@ -5119,7 +5133,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
                 continue;
             uint64 const entry = path->getPathObject();
             saved.push_back({ids.at(node), ids.at(to), entry, savedStop(entry, node), savedStop(entry, to),
-                !path->isLegacyTransport()});
+                !path->isLegacyTransport(), hasRoute(node, to, *path)});
             oldLinks.emplace_back(node, to);
         }
     }
@@ -5447,8 +5461,6 @@ void TravelNodeMap::loadNodeStore()
         "FROM `ai_playerbot_travelnode` ORDER BY `id`";
 
     std::unordered_map<uint32, TravelNode*> saveNodes;
-    bool hasLegacyRides = false;
-    bool hasDockRides = false;
 
     {
         auto result = tbhost::travel::NodeQuery(query.c_str(), &missing);
@@ -5548,8 +5560,6 @@ void TravelNodeMap::loadNodeStore()
                 TravelNode* endNode = endIt->second;
 
                 bool const legacyRide = storedType == uint8(TravelNodePathType::transport);
-                hasLegacyRides |= legacyRide;
-                hasDockRides |= storedType == kStoredDockRide;
                 uint8 const type = storedType == kStoredDockRide ? uint8(TravelNodePathType::transport) : storedType;
                 if (!ai::travel_graph::LinkTypeKnown(type) || (type == uint8(TravelNodePathType::transport) && !object))
                 {
@@ -5713,8 +5723,9 @@ void TravelNodeMap::loadNodeStore()
             }
         }
     }
-    if (sPlayerbotAIConfig.upgradeStoredShipRoutes && sPlayerbotAIConfig.generateTravelNodes &&
-        !saveNodes.empty() && (hasLegacyRides || !hasDockRides))
+    // Runs at every start with the setting on: a saved ride says nothing about the others. With nothing left to do it
+    // builds the ship docks in memory, finds the saved ones again and returns before any database write.
+    if (sPlayerbotAIConfig.upgradeStoredShipRoutes && sPlayerbotAIConfig.generateTravelNodes && !saveNodes.empty())
         transportUpgradeFailed = !upgradeStoredTransportLinks();
 }
 
