@@ -128,11 +128,14 @@ class PetHoldWiring(unittest.TestCase):
                       (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text())
         self.assertIn("ai::StandPullIdlePackFloorAllowed(true,", gate)
         self.assertIn("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, bot->GetMap()->IsRaid()", gate)
-        walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from,")
-        self.assertIn("return WalkWakesIdlePack(bot, route, allPacks);", walk)
-        route_walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,")
-        self.assertIn("return ai::FormationPackSeen(bot, point.x, point.y, point.z, pack);", route_walk)
-        self.assertIn("if (seen && !ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack))", route_walk)
+        walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,")
+        # The walk builds its whole route, to the end point, and the route helper answers for it.
+        self.assertLess(walk.index("route.push_back(StandPullWalkPoint{to.getX(), to.getY(), to.getZ()});"),
+                        walk.index("return WalkWakesIdlePack(bot, route, allPacks);"))
+        judge = body(REACH_CPP, "bool ai::WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,")
+        self.assertIn("for (StandPullIdlePack const& pack : packs)", judge)
+        self.assertLess(judge.index("return ai::FormationPackSeen(bot, point.x, point.y, point.z, pack);"),
+                        judge.index("if (seen && !ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack))"))
         # The crowd sidestep uses the one walk helper too, not a second route copy.
         execute = body(MOVEMENT_CPP, "bool MoveOutOfCollisionAction::Execute(Event& event)")
         self.assertIn("WalkWakesIdlePack(", execute)
@@ -183,6 +186,26 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("else if (pullHeld)\n        stance = pullHoldPetStance_;", save)
         owns = body(PLAYERBOT_CPP, "bool PlayerbotAI::PullHoldOwnsPet(Pet* pet) const")
         self.assertIn("pullHoldPetNumber_, PetNumberOf(pet)", owns)
+
+    def test_a_pet_swap_inside_a_pull_hold_leaves_the_new_pet_alone(self):
+        charm = body(PLAYERBOT_CPP, "void PlayerbotAI::UpdateCharmedAllyPetHold()")
+        self.assertIn("!ai::PetHoldKeepsOtherPark(PullHoldOwnsPet(pet),", charm)
+        self.assertNotIn("pullHoldPetStance_", charm)
+        interrupted = body(PLAYERBOT_CPP, "void PlayerbotAI::SpellInterrupted(uint32 spellid)")
+        self.assertIn("PullHoldOwnsPet(pet) ||", interrupted)
+        self.assertNotIn("pullHoldPetStance_", interrupted)
+
+    def test_an_order_keeps_what_another_pet_is_owed(self):
+        yield_holds = body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()")
+        for hold, clear in (("pullHold", "pullHoldPetStance_ = kNoSavedStance;"),
+                            ("standLeash", "standLeashPetStance_ = kNoSavedStance;"),
+                            ("charmHold", "charmHoldPetStance_ = kNoSavedStance;"),
+                            ("idlePetHold", "ClearIdlePetHold(false);")):
+            stance = "idlePetHoldStance_" if hold == "idlePetHold" else hold + "PetStance_"
+            number = "idlePetHoldNumber_" if hold == "idlePetHold" else hold + "PetNumber_"
+            owe = f"ai::YieldPetHoldStance(owedPetStance_, {number}, petNumber, {stance});"
+            self.assertIn(owe, yield_holds)
+            self.assertLess(yield_holds.index(owe), yield_holds.index(clear), hold)
 
     def test_a_held_pet_that_goes_away_is_owed_its_own_stance(self):
         self.assertIn("ai::PetOwedStance owedPetStance_;", PLAYERBOT_H)

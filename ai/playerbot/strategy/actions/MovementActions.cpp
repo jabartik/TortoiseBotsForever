@@ -673,7 +673,15 @@ bool LeaveMagmaAction::StepTowardsParty()
     if (ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
             "leave magma"))
         return false;
-    return MoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), false, IsReaction(), false, true);
+    if (ai->PartyReclaimHeld() && LeaveExitWayYd(bot, target->GetPositionX(), target->GetPositionY(),
+            target->GetPositionZ()) < 0.0f)
+        return false;
+    uint32 const splineBefore = bot->movespline->GetId();
+    bool const moved = MoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(),
+        target->GetPositionZ(), false, IsReaction(), false, true);
+    if (moved)
+        ai->NoteReclaimMagmaMove(splineBefore);
+    return moved;
 }
 
 // The reaction lasts the rest of a walk that is already under way (RunnerLiquidPolicy.h ExitBookMs), as for a fresh one.
@@ -801,10 +809,12 @@ bool LeaveMagmaAction::Execute(Event& event)
     bool const turnedBack = !latch.started;                 // a new exit, not the one under way asked again
     latch.Start(nowMs);
     latch.own = true;
+    uint32 const splineBefore = bot->movespline->GetId();
     bool const moved = MoveTo(bot->GetMapId(), exitX, exitY, exitZ, false, IsReaction(), false, true);
     latch.own = false;
     if (moved)
     {
+        ai->NoteReclaimMagmaMove(splineBefore);
         // A turn-back: three at one place within a minute and no walk into that magma is started for 30 s.
         if (turnedBack && AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Note(nowMs, bot->GetMapId(), bot->GetPositionX(),
                 bot->GetPositionY()))
@@ -2929,17 +2939,19 @@ bool ai::SurfacingForBreath(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetAiObjectContext())
         return false;
+    ReclaimBreathWatch* const reclaim = ai->ReclaimBreathForWait();
     LastMovement& lastMove = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    if (!lastMove.breathSurfaceSinceMs)
+    uint32& surfaceSinceMs = reclaim ? reclaim->surfaceSinceMs : lastMove.breathSurfaceSinceMs;
+    if (!surfaceSinceMs)
         return false;
     Player* const bot = ai->GetBot();
     // The action that owns the flag does not run while the bot is dead or its move is refused, so a surfacing can outlive the bot
     // or the water. Dropping it here lets the queued orders flow and the run's pending orders fail instead of waiting forever.
     bool const alive = bot && bot->IsAlive();
     bool const inWater = bot && bot->GetLiquidStatus() != LIQUID_MAP_NO_WATER;
-    if (BotSwimPolicy::BreathSurfaceStale(alive, inWater, WorldTimer::getMSTime(), lastMove.breathSurfaceSinceMs))
+    if (BotSwimPolicy::BreathSurfaceStale(alive, inWater, WorldTimer::getMSTime(), surfaceSinceMs))
     {
-        lastMove.breathSurfaceSinceMs = 0;
+        surfaceSinceMs = 0;
         return false;
     }
     return true;
@@ -2949,20 +2961,23 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !ai->GetAiObjectContext())
         return false;
+    ReclaimBreathWatch* const reclaim = ai->ReclaimBreathForWait();
     LastMovement& lastMove = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    if (!bot || !ai::DungeonRunSwimOn(bot->GetMapId()) || !bot->IsAlive() || bot->GetTransport() || bot->IsInFlight() ||
-        bot->IsFlying())
+    uint32& underwaterSinceMs = reclaim ? reclaim->underwaterSinceMs : lastMove.breathUnderwaterSinceMs;
+    uint32& surfaceSinceMs = reclaim ? reclaim->surfaceSinceMs : lastMove.breathSurfaceSinceMs;
+    uint32& retrySinceMs = reclaim ? reclaim->retrySinceMs : lastMove.breathRetrySinceMs;
+    if (!bot || (!reclaim && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive() || bot->GetTransport() ||
+        bot->IsInFlight() || bot->IsFlying())
     {
-        lastMove.breathSurfaceSinceMs = 0;
+        surfaceSinceMs = 0;
         return false;
     }
+    if (reclaim && !ai->CanSurfaceForBreath())
+        return false;
     float level = 0.0f, groundZ = 0.0f;
-    bool const deep = DeepWaterUnder(bot, level, groundZ);
-    // The core's own word on drowning is its under-water state, not the deep-water probe: a bot whose head is under any liquid
-    // runs the breath timer, so the rule needs no depth, no liquid type and no ground read to start (live: the probe said "not
-    // deep" for bots at 0 ms of breath). The probe only gives the surface level to swim to.
+    bool haveLevel = !reclaim && DeepWaterUnder(bot, level, groundZ);
     bool const submerged = bot->IsUnderWater();
-    if (!deep && !submerged && !lastMove.breathSurfaceSinceMs)
+    if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs)
         return false;
     uint32 const nowMs = WorldTimer::getMSTime();
     int32 const breathLeft = bot->GetMirrorTimerLeft(BREATH_TIMER);
@@ -2970,8 +2985,10 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     // refused above). Only a disabled timer with no breathing aura is the unknown case the rule waits out.
     if (breathLeft < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING))
     {
-        lastMove.breathSurfaceSinceMs = 0;
-        lastMove.breathRetrySinceMs = 0;
+        surfaceSinceMs = 0;
+        retrySinceMs = 0;
+        if (reclaim)
+            underwaterSinceMs = 0;
         return false;
     }
     if (!submerged)
@@ -2980,16 +2997,18 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
         // breath is full or the minute is spent; over dry land the surfacing ends.
         if (bot->GetLiquidStatus() == LIQUID_MAP_NO_WATER)
         {
-            lastMove.breathSurfaceSinceMs = 0;
-            lastMove.breathRetrySinceMs = 0;
+            surfaceSinceMs = 0;
+            retrySinceMs = 0;
+            if (reclaim)
+                underwaterSinceMs = 0;
             return false;
         }
         BotSwimPolicy::BreathWatch const held = BotSwimPolicy::BreathWatchStep(false, breathLeft, nowMs,
-            lastMove.breathUnderwaterSinceMs, lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs);
+            underwaterSinceMs, surfaceSinceMs, retrySinceMs);
         return held == BotSwimPolicy::BreathWatch::Hold;
     }
     BotSwimPolicy::BreathWatch const step = BotSwimPolicy::BreathWatchStep(true, breathLeft, nowMs,
-        lastMove.breathUnderwaterSinceMs, lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs);
+        underwaterSinceMs, surfaceSinceMs, retrySinceMs);
     if (step == BotSwimPolicy::BreathWatch::None || step == BotSwimPolicy::BreathWatch::End)
         return false;
     if (step == BotSwimPolicy::BreathWatch::Surface)
@@ -3000,9 +3019,18 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
         sPlayerbotAIConfig.logEvent(ai, "BreathWatchSurface", "surface",
             "breath=" + std::to_string(breathLeft) + "ms");
     }
+    if (reclaim && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        if (reclaim->OwnsSwim(end.x, end.y, end.z))
+            return true;
+    }
+    if (reclaim && ai::ExitLatchBlocks(ai, bot))
+        return false;
     // The surface to swim to: the deep-water read when it holds, else the bot's own liquid read (a lava or slime pool, or a pool
     // the deep rule refuses), else a point well above the bot (the move ends at the surface).
-    bool haveLevel = deep;
+    if (reclaim)
+        haveLevel = DeepWaterUnder(bot, level, groundZ);
     if (!haveLevel)
     {
         float lvl = 0.0f, floorZ = 0.0f;
@@ -3016,6 +3044,8 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ());
     if (!ai::RunDoorPoint(ai, bot, 0, bot->GetPositionX(), bot->GetPositionY(), surfaceZ, false, "surface for breath"))
         return false;
+    if (reclaim)
+        reclaim->OrderSwim(bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     LogMovementReason(ai, bot, "surface for breath", "MovePoint", bot->GetMapId(),
         bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     return true;

@@ -92,7 +92,8 @@ class PartyGhostWiring(unittest.TestCase):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         movement = between(ai, "bool PlayerbotAI::CanMove(", "\n}\n")
         self.assertIn("purpose != MovePurpose::Hazard", movement)
-        self.assertIn("purpose == MovePurpose::PartyRaise && PartyRaiseOwnsWalk()", movement)
+        self.assertIn("purpose == MovePurpose::PartyRaise && !reclaimBreath_.surfaceSinceMs && PartyRaiseOwnsWalk()",
+                      movement)
         self.assertIn("if (!ignoreReturnHold && sPlayerbotAIConfig.dungeonReviveHoldYd", movement)
         self.assertIn("IsInRoots(bot)", movement)
 

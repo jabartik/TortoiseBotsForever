@@ -67,7 +67,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot tactics [boss] [setting]` / `.bot tactics reset all` | Shows or sets your plan for a boss: `.bot tactics` lists the bosses you changed in your instance, `.bot tactics <boss>` shows one (the boss is part of its name, its entry or `target`), and a setting word changes it: `adds-first`, `boss-first`, `default-order`, `no-aoe`, `default-aoe`, `no-fear`, `default-fear`, `no-cc`, `default-cc`, `tank-here`, `default-spot`, `reset`. The own kill order is set in the addon only. Off with `TortoiseBots.Player.BossPlans = 0`. | [Boss Tactics](../boss-tactics.md#boss-plans) |
 | `.bot follow <bot> [member]` | The bot follows you, the named member or your target. | [Party Actions](party-actions.md) |
 | `.bot stay <bot>` | The bot stands where it is. | [Party Actions](party-actions.md) |
-| `.bot attack <bot>` | The bot attacks your selected target. In a dungeon you lead, [charm protection](../dungeons-and-raids.md#crowd-control) can block the order. | [Party Actions](party-actions.md) |
+| `.bot attack <bot>` | The bot attacks your selected target. Dungeon [charm protection](../dungeons-and-raids.md#crowd-control) can block the order. | [Party Actions](party-actions.md) |
 | `.bot flee <bot>` | The bot runs from the fight. | [Party Actions](party-actions.md) |
 | `.bot action <intent>` | TB's party orders in chat: `attack`, `pull [seconds] [ranged\|body]`, `pullback`, `stance`, `engage`, `repair`, `sell`, `rest`, `use [bot]`, `trade`, `raid [status\|tankface\|douse]`, and the rest of the intent list above. Answers in the `TBM:ACTION_ACK`/`ACTION_ERR` line. | [Party Actions](party-actions.md) |
 | `.bot raid status\|tankface\|douse` | The raid tactics: what raid work each scoped bot runs, one step that turns a held boss's front away from the raid, or one rune doused with the quintessence in the bot's bags. | [Party Actions](party-actions.md) |
@@ -128,6 +128,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   dungeons led by a player.
 - In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.
 - An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots), so the bot can move as ordered.
+- While waiting after reclaiming outdoors, bots can surface for air or finish escaping magma, then keep waiting.
 - The switch `TortoiseBots.Player.Commands` (default `1`) turns most player `.bot` verbs off. Players can still use `version` (and its aliases), `features`, `offers`, `language` and `raidchat`. `TortoiseBots.Player.MaxBots` (default `4`, `0` to `39`, a higher value clamped to `39`) caps how many owned bots one account logs in.
 - `.bot revive` is on (`TortoiseBots.Player.Revive = 1`) and the per-bot wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s). Test mode is off by default and for test servers only. `TortoiseBots.Player.ReviveTestMode = 1` lifts the alive, combat and revive wait rules for a non-GameMaster caller. `here` still checks that you are alive and that the summon wait has ended.
 - By default, `.bot summon` requires you to be alive. In a dungeon, you can wait for a raise or release and come back in.

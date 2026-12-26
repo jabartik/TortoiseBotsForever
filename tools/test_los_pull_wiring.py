@@ -77,8 +77,14 @@ class LosPullWiringTest(unittest.TestCase):
 
     def test_the_move_is_checked_again_as_it_goes_out(self):
         i = RUN.index("!LosPointStillClear(rec, run, facts.team)")
-        self.assertIn("if (!order.empty() && !losVetoed)", RUN[i:i + 700])
-        self.assertLess(i, RUN.index("OrderAnswer const answer = Issue(rec, order, nowMs, DungeonRun::IsGatherOrder(run, order),"))
+        issue = RUN.index("OrderAnswer const answer = Issue(rec, order, nowMs, DungeonRun::IsGatherOrder(run, order),")
+        self.assertLess(i, issue)
+        between = RUN[i:issue]
+        self.assertIn("losVetoed = true;", between[:700])
+        # the veto's guard is what opens the dispatch, and nothing before it sends the order or forgets the veto
+        self.assertTrue(between.rstrip().endswith("if (!order.empty() && !losVetoed)\n    {"), between[-200:])
+        self.assertNotIn("Issue(", between)
+        self.assertNotIn("losVetoed = false", between)
         self.assertIn("order == run.losOrder", RUN[i - 200:i])
         fn = body(STANDS, "bool LosPointStillClear(")
         # the search's own rules: the point read again, judged by the policy's reject kinds (path length, beside the way, uncleared pack, idle pack)

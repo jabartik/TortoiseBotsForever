@@ -30,6 +30,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 - Added player-led routes for 17 dungeons, with boss order, doors, events and places to stop for mana.
 - Added routes for players leading four bots through fourteen dungeons and wings.
+- In five-player dungeons outside bot-led runs, bots protect mind-controlled allies when a player is in the same instance or the player leader is returning after release.
 - Removed the cast-time dodge for the instant Smite Stomp in the Deadmines.
 - Removed the cast-time dodge for the instant Fire Nova in Uldaman.
 - A dungeon run leader can walk into opening range on the near side of a shut key door when the way is clear.
@@ -111,6 +112,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The dashboard avoids repeat fights, finds older fight results, clears disabled paths, and shows deaths between reports.
 - The dashboard keeps up to 20 older boss fights beyond the latest 50 and drops gap marks before deaths.
 - Outdoor ghosts check the leader's route for enemies that follow it and each independent enemy's own route.
+- Bots that reclaim underwater can swim up for air and wait for the party at the surface.
+- Bots waiting after reclaiming can finish their escape from magma.
 - Dungeon ghosts with no entrance from their current map can use the usual five-minute entrance revive.
 - A summon without a bot name shows how many more bots are away when there are more than eight.
 - Followers keep their remaining route when a door shuts behind them.
@@ -693,6 +696,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - The pet a bot holds back on Onyxia's ground phase gets its old stance back also after it was gone (dead, dismissed, stabled, unsummoned); your own passive order is kept.
 - Pets held back in the raid's ground phase keep their chosen stance when saved, dismissed or called back.
 - When a bot changes pets, each pet keeps its own stance through holds, saves and orders for another pet.
+- A bot's new pet no longer stays passive when a charm on a group member ends while a pull still holds the old pet.
+- A cancelled Dismiss Pet no longer leaves a bot's new pet passive because a pull still holds the old pet.
+- A stance order to a bot's new pet no longer drops the stance still owed to the old pet.
 - Hunters put free starter arrows, bullets and refills in their quiver or ammo pouch first when there is room.
 - Damage-dealing warriors count the rage Tactical Mastery really keeps: Arms now swaps stance to Pummel. Tanks only with `AiPlayerbot.WarriorTankKeptRage` (off) (#210).
 - In a party an Arms warrior in Battle Stance now takes a listed cast and swaps to Pummel it when nobody can kick without a stance swap (#210).

@@ -83,6 +83,40 @@ void PullHoldPetSwap(bool idleHold, bool pullEndsFirst)
     CHECK(owed.Take(petA, true) == aggressive); // A was dismissed and returns with the same pet number.
 }
 
+// A pet swap inside a pull hold: the charm hold that ends on the new pet, and a cancelled Dismiss Pet of the new pet.
+void PullHoldPetSwapInOtherPaths()
+{
+    constexpr std::uint32_t petA = 11, petB = 12;
+    // Charm hold ends: only the pet the pull hold parked keeps its passive stance.
+    CHECK(PetHoldKeepsOtherPark(PullHoldOwnsPet(true, petA, petA), false, false));
+    CHECK(!PetHoldKeepsOtherPark(PullHoldOwnsPet(true, petA, petB), false, false));
+    // Cancelled dismissal: the pull hold of the old pet is no reason to park the new one again.
+    CHECK(PullHoldOwnsPet(true, petA, petA));
+    CHECK(!PullHoldOwnsPet(true, petA, petB));
+    CHECK(!PullHoldOwnsPet(false, petA, petA));
+}
+
+// The old pet was unsummoned with nothing written back, then the player orders a stance for the new pet.
+void OrderKeepsTheDebtOfAnotherPet()
+{
+    constexpr int none = -1, passive = 0, defensive = 1, aggressive = 2;
+    constexpr std::uint32_t petA = 11, petB = 12;
+
+    PetOwedStance owed;
+    YieldPetHoldStance(owed, petA, petB, aggressive);
+    YieldPetHoldStance(owed, petA, petB, none);    // a hold that saved nothing adds and takes nothing
+    YieldPetHoldStance(owed, petA, petB, passive);
+    YieldPetHoldStance(owed, petB, petB, defensive); // the ordered pet: the order is its stance now
+    owed.Forget(petB);
+    CHECK(owed.Take(petB, true) == none);
+    CHECK(owed.Take(petA, true) == aggressive);
+
+    PetOwedStance written; // death or dismissal already wrote the stance back
+    written.Wrote(petA);
+    YieldPetHoldStance(written, petA, petB, aggressive);
+    CHECK(written.Take(petA, true) == none);
+}
+
 void GroundHoldPetOrders()
 {
     constexpr std::uint32_t petA = 11, petB = 12;
@@ -113,6 +147,8 @@ int main()
         for (bool pullEndsFirst : {false, true})
             PullHoldPetSwap(idleHold, pullEndsFirst);
     GroundHoldPetOrders();
+    PullHoldPetSwapInOtherPaths();
+    OrderKeepsTheDebtOfAnotherPet();
 
     // Refused: an order whose walk wakes a pack starts the hold.
     {
