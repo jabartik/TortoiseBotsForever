@@ -21,6 +21,14 @@ def body(text, start, end):
 
 
 class FormationStationWiringTest(unittest.TestCase):
+    def test_a_sight_wait_does_not_become_a_checked_place(self):
+        current = body(POLICY, "inline bool FormationStationCheckCurrent(", "\n    }\n")
+        self.assertNotIn("check->read == FormationSlotRead::Waiting", current)
+        checked = body(POLICY, "inline FormationSlotRead FormationStationCheckedSlot(", "\n    }\n")
+        waiting = checked.index("return FormationSlotRead::Waiting;")
+        self.assertLess(waiting, checked.index("check = FormationStationCheck{"))
+        self.assertIn("kFormationStationSightWaitMs = 1000", POLICY)
+
     def test_station_checks_the_walk_before_taking_a_spot(self):
         route = body(REACH, "bool ai::RunFormationStationRouteClear(", "\n}\n")
         self.assertLess(route.index("FormationStationSameFloor("), route.index("RoundPathTo("))

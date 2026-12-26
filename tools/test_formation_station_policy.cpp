@@ -1233,7 +1233,7 @@ static void TestStationPathSearchCount()
     auto const tick = [&](std::uint32_t now, bool moving, float expectedX, FormationSlotRead expectedRead) {
         FormationStationTick(memory, 1, 20.0f, 0.0f, leader.x, leader.y, 0.0f, leader.x + 8.0f,
             leader.y, leader.z, leader.map, false, now, moving, [&](float& x, float& y, float& z, bool) {
-                return FormationStationCheckedSlot(memory.checkedSlot, leader, doors, now, x, y, z,
+                return FormationStationCheckedSlot(memory, leader, doors, now, x, y, z,
                     [&](auto const& walkClear) {
                         return FormationStationSafeSlot(x, y, z, leader.x, leader.y, leader.z, nullptr, 0, nullptr, 0,
                             memory.sight, now, sees, walkClear);
@@ -1272,8 +1272,68 @@ static void TestStationPathSearchCount()
     CHECK(searches == 10);
 }
 
+static void TestStationSightWait()
+{
+    FormationStationLeader const leader{0.0f, 0.0f, 80.0f, 33, 1, 1};
+    StandPullIdlePack const pack{10.0f, 0.0f, 20.0f, leader.z, 1};
+    FormationStationMemory memory;
+    int rays = 0, searches = 0;
+    bool refusePaths = false;
+    auto const sees = [&](auto const&, float x, float, float) {
+        ++rays;
+        return x > 2.0f && !(refusePaths && x >= 7.0f);
+    };
+    auto const find = [&](float& x, float& y, float& z, std::uint32_t now, auto const& walkClear) {
+        return FormationStationSafeSlot(x, y, z, leader.x, leader.y, leader.z, &pack, 1, nullptr, 0,
+            memory.sight, now, sees, walkClear);
+    };
+    auto const tick = [&](std::uint32_t now, float slotX) {
+        FormationStationTick(memory, 1, 8.0f, 0.0f, leader.x, leader.y, 0.0f, slotX, leader.y, leader.z,
+            leader.map, false, now, false, [&](float& x, float& y, float& z, bool) {
+                return FormationStationCheckedSlot(memory, leader, {}, now, x, y, z,
+                    [&](auto const& walkClear) { return find(x, y, z, now, walkClear); },
+                    [&](float, float, float, unsigned int& searchesLeft) {
+                        --searchesLeft;
+                        ++searches;
+                        return !refusePaths;
+                    });
+            });
+    };
+
+    tick(1000, 8.0f);
+    CHECK(memory.slotRead == FormationSlotRead::Waiting && !memory.checkedSlot && !memory.wantWalk);
+    CHECK(rays == 6 && searches == 0);
+    tick(1100, 8.0f);
+    CHECK(memory.slotRead == FormationSlotRead::Replaced && memory.checkedSlot && memory.wantWalk);
+    CHECK(Near(memory.slotX, 2.0f) && rays == 7 && searches == 1);
+
+    memory = FormationStationMemory{};
+    memory.formation = 1;
+    float x = 16.0f, y = leader.y, z = leader.z;
+    CHECK(find(x, y, z, 1000, [](float, float, float) { return true; }) == FormationSlotRead::Waiting);
+    tick(2900, x);
+    CHECK(memory.slotRead == FormationSlotRead::Waiting && !memory.checkedSlot);
+    int const raysBeforeExpiry = rays;
+    tick(3001, x);
+    CHECK(memory.slotRead == FormationSlotRead::Waiting && !memory.checkedSlot);
+    CHECK(rays == raysBeforeExpiry + 6 && memory.sight.rays.front().readMs == 2900);
+    tick(3901, x);
+    CHECK(memory.slotRead == FormationSlotRead::Replaced && memory.checkedSlot && memory.wantWalk);
+    CHECK(Near(memory.slotX, leader.x) && Near(memory.slotZ, leader.z) && searches == 1);
+
+    memory = FormationStationMemory{};
+    refusePaths = true;
+    searches = 0;
+    tick(1000, 8.0f);
+    CHECK(memory.slotRead == FormationSlotRead::Waiting && !memory.checkedSlot && searches == 2);
+    tick(1100, 8.0f);
+    CHECK(memory.slotRead == FormationSlotRead::Replaced && memory.checkedSlot && memory.wantWalk);
+    CHECK(Near(memory.slotX, leader.x) && searches == 3);
+}
+
 int main()
 {
+    TestStationSightWait();
     TestStationPathSearchCount();
     TestStationBelowTheLeader();
     TestPlayerLedScope();

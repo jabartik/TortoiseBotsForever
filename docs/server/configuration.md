@@ -399,6 +399,8 @@ if available, or end the wait and resume ordinary follow.
 Formation stations use short walks on the leader's floor that avoid shut doors. Each follower remembers its checked
 place until the leader moves more than 3 yd, the leader changes floors, a door changes state, or 2 seconds pass.
 Each check searches at most three paths before falling back to the leader's spot.
+An unfinished sight check continues with the same path budget. After more than one second of waiting, the follower
+tries the leader's spot.
 
 While a member waits out of combat, the run holds new pulls, walks and gathers. A fight already under way continues.
 The lead bot can come back only if its recent trail crossed that door. It returns to a point on its side within 15 yd

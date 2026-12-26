@@ -98,6 +98,12 @@ namespace ai
         FormationSlotRead read;
     };
 
+    struct FormationStationSightWait
+    {
+        std::uint32_t sinceMs;
+        unsigned int searchesLeft;
+    };
+
     // What the sight rays said, kept over ticks. One answer is one enemy (its guid) seen or not from one spot: it is reused
     // only for that enemy with both ends where they were, and read again once it is old (FormationStationSafeSlot).
     struct FormationSightMemory
@@ -156,6 +162,7 @@ namespace ai
         FormationSlotRead slotRead = FormationSlotRead::Clear; // Replaced: slotX/Y/Z is the spot that took the slot's place
         FormationSightMemory sight; // the rays already read for this slot
         std::optional<FormationStationCheck> checkedSlot;
+        std::optional<FormationStationSightWait> sightWait;
         bool wakeRetrySet = false;  // a formation-place walk woke an idle pack: ask again once per 2 s
         std::uint32_t wakeRetryMs = 0;
         float apartYd = 0.0f;       // #1319: the walk to the leader when the bot is on another floor, else 0
@@ -411,6 +418,7 @@ namespace ai
     constexpr int kFormationStationMaxRays = 6;
     constexpr float kFormationStationSightSameYd = 0.5f;
     constexpr std::uint32_t kFormationStationSightKeptMs = 2000;
+    constexpr std::uint32_t kFormationStationSightWaitMs = 1000;
 
     // The kept answer for this enemy from this spot, both ends where they were; null: ask anew.
     inline FormationSightMemory::Ray const* FormationSightKept(FormationSightMemory const& sight, StandPullIdlePack const& pack,
@@ -457,25 +465,38 @@ namespace ai
             FormationStationSameFloor(leader.z, check->leader.z) &&
             std::hypot(FormationStationDistance(leader.x, leader.y, check->leader.x, check->leader.y),
                 leader.z - check->leader.z) <= 3.0f &&
-            (check->read == FormationSlotRead::NoSpot || check->read == FormationSlotRead::Waiting ||
-                FormationStationSameFloor(leader.z, check->z)) &&
+            (check->read == FormationSlotRead::NoSpot || FormationStationSameFloor(leader.z, check->z)) &&
             check->doors == doors;
     }
 
     template <class Find, class WalkClear>
-    inline FormationSlotRead FormationStationCheckedSlot(std::optional<FormationStationCheck>& check,
+    inline FormationSlotRead FormationStationCheckedSlot(FormationStationMemory& memory,
         FormationStationLeader const& leader, FormationStationShutDoors const& doors, std::uint32_t nowMs,
         float& x, float& y, float& z, Find const& find, WalkClear const& walkClear)
     {
+        auto& check = memory.checkedSlot;
         if (!FormationStationCheckCurrent(check, leader, doors, nowMs))
         {
-            unsigned int searchesLeft = 3;
-            auto const boundedWalk = [&](float px, float py, float pz) {
-                return searchesLeft && walkClear(px, py, pz, searchesLeft);
-            };
-            auto read = find(boundedWalk);
-            if (!searchesLeft && read == FormationSlotRead::Waiting)
-                read = FormationSlotRead::NoSpot;
+            auto wait = memory.sightWait.value_or(FormationStationSightWait{nowMs, 3});
+            auto read = FormationSlotRead::NoSpot;
+            if (nowMs - wait.sinceMs <= kFormationStationSightWaitMs)
+            {
+                auto const boundedWalk = [&](float px, float py, float pz) {
+                    return wait.searchesLeft && walkClear(px, py, pz, wait.searchesLeft);
+                };
+                read = find(boundedWalk);
+                if (read == FormationSlotRead::Waiting)
+                {
+                    if (wait.searchesLeft)
+                    {
+                        check.reset();
+                        memory.sightWait = wait;
+                        return FormationSlotRead::Waiting;
+                    }
+                    read = FormationSlotRead::NoSpot;
+                }
+            }
+            memory.sightWait.reset();
             check = FormationStationCheck{leader, doors, nowMs, x, y, z, read};
         }
         if (check->read == FormationSlotRead::NoSpot)

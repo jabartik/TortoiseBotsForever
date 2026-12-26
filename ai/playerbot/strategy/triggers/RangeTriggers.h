@@ -596,7 +596,10 @@ namespace ai
             float const leaderZ = followTarget->GetPositionZ();
             bool const checkedStation = RunFormationStationApplies(bot, followTarget);
             if (!checkedStation)
+            {
                 memory.checkedSlot.reset();
+                memory.sightWait.reset();
+            }
             std::uint32_t const nowMs = WorldTimer::getMSTime();
             FormationStationLeader const leader{leaderX, leaderY, leaderZ, bot->GetMapId(), bot->GetInstanceId(),
                 followTarget->GetGUID().GetCounter()};
@@ -658,6 +661,7 @@ namespace ai
                     FormationStationDistance(loc.x, loc.y, leaderX, leaderY)))
             {
                 memory.walking = false;
+                memory.sightWait.reset();
                 // #1265: a far follower walks its ordinary way; no spot is looked for, and a slot an enemy wakes at is not
                 // followed.
                 if (memory.formation != formation->GetSerial())
@@ -696,7 +700,7 @@ namespace ai
                     };
                     if (checkedStation)
                     {
-                        auto const read = FormationStationCheckedSlot(memory.checkedSlot, leader, shutDoors, nowMs, x, y, z,
+                        auto const read = FormationStationCheckedSlot(memory, leader, shutDoors, nowMs, x, y, z,
                             [&](auto const& walkClear) {
                                 return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
                                     taken.data(), taken.size(), memory.sight, nowMs, sees, walkClear);

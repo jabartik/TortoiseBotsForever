@@ -157,6 +157,7 @@ In bot-led dungeons, followers can search for a route round a shut door, includi
 Ordinary follow, formation and stay returns wait while that walk is active or ready to retry.
 A door opening ends a blocked return wait. The follower takes a safe trail or resumes ordinary follow.
 Followers remember their checked formation place and search up to three paths when choosing a new one.
+If a sight check takes more than one second, the follower tries to walk to the leader's spot.
 A door that shuts behind a follower leaves its remaining route in use.
 They check again before the wait expires. During combat they go round for a target behind the door and give enemies on
 their side priority. Hunters check up to three routes to shooting range and prefer a different direction after a shut
