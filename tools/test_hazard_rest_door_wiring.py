@@ -10,7 +10,9 @@ class HazardRestDoors(unittest.TestCase):
         facts = read("forever/src/host/run/TbRunFacts.cpp")
         walk = function_body(facts, r"void ReadHazardWalk\(")
         self.assertEqual(walk.count("getPathTo("), 1)
-        self.assertIn("c.pathOk = to.isPathTo(route) && !ai::RouteCrossesShutDoor(bot, route, to);", walk)
+        self.assertIn("c.pathOk = to.isPathTo(route);", walk)
+        self.assertIn("c.doorBlocked = c.pathOk && ai::RouteCrossesShutDoor(bot, route, to);", walk)
+        self.assertIn("c.pathOk = c.pathOk && !c.doorBlocked;", walk)
         member = function_body(facts, r"void ReadMemberHazard\(")
         self.assertEqual(member.count("ReadHazardWalk("), 1)
         self.assertLess(member.index("sHazardReads.Take("), member.index("ReadHazardWalk("))
@@ -26,6 +28,23 @@ class HazardRestDoors(unittest.TestCase):
         self.assertIn("if (!read(at))", scan)
         edge = function_body(policy, r"int HazardRestNearEdge\(")
         self.assertIn("if (!read(static_cast<std::size_t>(next)))", edge)
+
+    def test_door_ring_extends_the_budgeted_scan(self):
+        facts = read("forever/src/host/run/TbRunFacts.cpp")
+        member = function_body(facts, r"void ReadMemberHazard\(")
+        append = function_body(member, r"auto const addDoorEdge = \[&\]")
+        self.assertIn("if (scan.doorEdgeAdded)", append)
+        self.assertIn("addRing(closest->radius + 1.0f, true);", append)
+        self.assertNotIn("scan =", append)
+        self.assertNotIn("scan.builtMs", append)
+        self.assertRegex(member, r"HazardRestScanTick\([^;]+readWalk, recheck,[^;]+addDoorEdge\);")
+        self.assertIn("now - scan.builtMs > 8000", member)
+
+        scan = function_body(read("runtime/DungeonRunPolicy.h"), r"int HazardRestScanTick\(")
+        self.assertLess(scan.index("if (!allRead)"), scan.index("addDoorEdge();"))
+        self.assertIn("return c.doorBlocked;", scan)
+        self.assertIn("readMs.resize(points.size());", scan)
+        self.assertNotIn("readMs.assign(", scan)
 
     def test_walk_uses_the_shared_collision_test_and_current_door_state(self):
         walk = function_body(read(REACH), r"bool ai::RouteCrossesShutDoor\(")

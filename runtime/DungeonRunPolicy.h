@@ -62574,8 +62574,8 @@ TB_RUN_FN float HazardRestHostileSlack(float reachYd, float dist2dYd, float dzYd
 // the choice: a longer walk is not clean, the scan goes on.
 TB_RUN_FN bool HazardRestIsClean(const HazardRestCandidate& c)
 {
-    return c.floorOk && c.pathOk && c.pathLenYd <= kHazardRestMaxWalkYd && c.cloudClearYd >= kHazardRestLandYd &&
-        std::min(c.hostileSlackYd, c.routeSlackYd) >= kHazardRestAggroMarginYd;
+    return !c.doorEdge && c.floorOk && c.pathOk && c.pathLenYd <= kHazardRestMaxWalkYd &&
+        c.cloudClearYd >= kHazardRestLandYd && std::min(c.hostileSlackYd, c.routeSlackYd) >= kHazardRestAggroMarginYd;
 }
 
 // The order the glue reads the exits' walks in: those whose end is clear of the effects and outside every idle reach first, then by
@@ -62615,7 +62615,7 @@ TB_RUN_FN int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points
     for (std::size_t i = 0; i < points.size(); ++i)
     {
         const HazardRestCandidate& c = points[i];
-        if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd)
+        if (c.doorEdge || !c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd)
             continue;
         std::size_t const over = c.crossesCloud ? 1u : 0u;
         float const slack = std::min(c.hostileSlackYd, c.routeSlackYd);
@@ -62645,7 +62645,8 @@ TB_RUN_FN int HazardRestShortestOut(const std::vector<HazardRestCandidate>& poin
     for (std::size_t i = 0; i < points.size(); ++i)
     {
         const HazardRestCandidate& c = points[i];
-        if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd || c.cloudClearYd <= kHazardRestEdgeYd)
+        if (c.doorEdge || !c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd ||
+            c.cloudClearYd <= kHazardRestEdgeYd)
             continue;
         HazardRestCandidate const* const held = best < 0 ? nullptr : &points[static_cast<std::size_t>(best)];
         if (!held || (held->crossesCloud && !c.crossesCloud) ||
@@ -62701,7 +62702,8 @@ TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& poin
 // TortoiseBots.Run.LedgeHold: the scan's points keep to the row's line (ai::LedgeHoldExitAllowed). With none of the picks above, a member
 // standing IN the effect takes the walkable point farthest out of it, if that is farther out than where he stands (`hereClearYd`,
 // his distance past the edge, negative inside) by a yard or more; else -1 and the hold ends by its cap.
-TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& points, float hereClearYd)
+TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& points, float hereClearYd,
+    bool keepClearOfHostiles = false)
 {
     int best = -1;
     float farthest = hereClearYd + 1.0f;
@@ -62710,6 +62712,7 @@ TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& po
         const HazardRestCandidate& c = points[i];
         // Equal clearances: the first in the glue's order, the nearest.
         if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd || c.cloudClearYd < farthest ||
+            (keepClearOfHostiles && std::min(c.hostileSlackYd, c.routeSlackYd) < kHazardRestAggroMarginYd) ||
             (best >= 0 && c.cloudClearYd == farthest))
             continue;
         farthest = c.cloudClearYd;
@@ -62722,16 +62725,17 @@ TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& po
 // effect, which HazardRestScanTick never reads for their own sake, are read now, farthest out first and within the tick's reads, until
 // none unread lies farther out than the best walkable one (HazardRestFarthestPoint). -1 with `pending`: no read left this tick.
 TB_RUN_FN int HazardRestNearEdge(std::vector<HazardRestCandidate>& points, std::vector<std::uint32_t>& readMs, std::uint32_t nowMs,
-    float hereClearYd, const std::function<bool(std::size_t)>& read, bool& pending)
+    float hereClearYd, const std::function<bool(std::size_t)>& read, bool& pending, bool keepClearOfHostiles = false)
 {
     for (;;)
     {
-        int const best = HazardRestFarthestPoint(points, hereClearYd);
+        int const best = HazardRestFarthestPoint(points, hereClearYd, keepClearOfHostiles);
         int next = -1;
         for (std::size_t i = 0; i < points.size(); ++i)
         {
             const HazardRestCandidate& c = points[i];
-            if (!readMs[i] && c.floorOk && c.cloudClearYd <= kHazardRestEdgeYd && c.cloudClearYd >= hereClearYd + 1.0f &&
+            if (!readMs[i] && c.floorOk && (c.doorEdge || c.cloudClearYd <= kHazardRestEdgeYd) &&
+                c.cloudClearYd >= hereClearYd + 1.0f &&
                 (next < 0 || c.cloudClearYd > points[static_cast<std::size_t>(next)].cloudClearYd))
                 next = static_cast<int>(i);
         }
@@ -62757,11 +62761,12 @@ TB_RUN_FN int HazardRestNearEdge(std::vector<HazardRestCandidate>& points, std::
 // `allRead` is always "no point left unread", never "a clean one is known". -1: no point; `pending`: points or a check are still to be read.
 // `lineHereClearYd`: null without a ledge line; with one, the member's distance past the effect's edge, and once every point is read
 // with none to take, the near-edge points are read too (HazardRestNearEdge).
-// A scan is kept while the member moves, so with a line no pick goes out without its walk read this tick from where he stands now,
-// however long he has been inside.
+// A shut door can extend an exhausted scan with a ring near the edge. This fallback requires aggro clearance.
+// A scan is kept while the member moves, so every pick needs a walk read this tick from where he stands now.
 TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
     std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
-    const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed, const float* lineHereClearYd)
+    const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed, const float* lineHereClearYd,
+    float hereClearYd = 0.0f, const std::function<void()>& addDoorEdge = nullptr)
 {
     checkOwed = false;
     std::uint32_t reads = 0;
@@ -62784,6 +62789,27 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
         if (pick < 0 && allRead && inside && lineHereClearYd)
         {
             pick = HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);
+            if (pick < 0)
+                return -1;
+        }
+        else if (inside && !lineHereClearYd && addDoorEdge &&
+            (pick < 0 || !HazardRestIsClean(points[static_cast<std::size_t>(pick)])) &&
+            std::any_of(points.begin(), points.end(), [](const HazardRestCandidate& c) { return c.doorBlocked; }))
+        {
+            if (!allRead)
+            {
+                pending = true;
+                return -1;
+            }
+            addDoorEdge();
+            readMs.resize(points.size());
+            next = points.size();
+            auto const readEdge = [&](std::size_t at)
+            {
+                recheck(at);
+                return read(at);
+            };
+            pick = HazardRestNearEdge(points, readMs, nowMs, hereClearYd, readEdge, pending, true);
             if (pick < 0)
                 return -1;
         }

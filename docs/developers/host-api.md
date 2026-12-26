@@ -111,6 +111,7 @@ as wait endings. Each round ending includes the spline ID, start time and positi
 another movement took over.
 
 The hazard rest reads current door states from the run's cached list of nearby doors, including when the follow wait is off.
+It records door refusals per candidate walk so the scan can check nearer exits when the normal search finds no clean one.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 
