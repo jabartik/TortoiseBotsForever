@@ -50,11 +50,13 @@ class FormationStationWiringTest(unittest.TestCase):
 
     def test_no_nearby_door_means_no_route_search_or_spline_check(self):
         scope = body(REACH, "Player* PlayerDungeonFollowLeader(", "\n}\n")
-        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "IsRealPlayer(leader)", "OwnerRunRole::BotLed"):
+        for check in ("IsNonRaidDungeon()", "ai::PlayerDungeonRealPlayer(ai, bot)", "OwnerRunRole::BotLed"):
             self.assertIn(check, scope)
-        # The real master, not the group's leader: a bot with the crown does not switch the door rules off.
-        self.assertIn("ai->GetLiveMaster()", scope)
-        self.assertNotIn("GetLeaderGUID()", scope)
+        # The master here first (a bot with the crown does not switch the door rules off), else a real leader here.
+        player = body(REACH, "Player* ai::PlayerDungeonRealPlayer(", "\n}\n")
+        for check in ("isRaidGroup()", "IsRealPlayer(player)", "player->GetMap() == bot->GetMap()"):
+            self.assertIn(check, player)
+        self.assertLess(player.index("GetLiveMaster()"), player.index("GetLeaderGUID()"))
         net = body(REACH, "void PlayerDungeonFollowDoorNet(", "\n}\n")
         self.assertLess(net.index("HasNearbyShutDoor("), net.index("world.Running("))
         spots = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFollowSpot(", "\n}\n")

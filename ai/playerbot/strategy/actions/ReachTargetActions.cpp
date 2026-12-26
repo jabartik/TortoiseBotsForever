@@ -3305,26 +3305,34 @@ bool ai::RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& rou
     return FirstShutDoorOnRoute(bot, gates, route, &to) != nullptr;
 }
 
+Player* ai::PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot)
+{
+    Group* const group = bot->GetGroup();
+    if (!group || group->isRaidGroup())
+        return nullptr;
+    auto const here = [&](Player* player) {
+        return player && player != bot && player->IsInWorld() && player->GetMap() == bot->GetMap() &&
+            player->GetGroup() == group && ai->IsRealPlayer(player);
+    };
+    Player* const master = ai->GetLiveMaster();
+    if (here(master))
+        return master;
+    Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    return here(leader) ? leader : nullptr;
+}
+
 namespace
 {
 constexpr uint32 kPlayerDungeonDoorRetryMs = 1000;
 
-// The one owner rule of every door check for a group a real player leads: the bot's real master, alive or dead, also
-// when a bot holds the crown (the raise walk asks for the same player, PlayerPartyRaiseScope).
+// The player every door check of a five-man group keeps the side of (ai::PlayerDungeonRealPlayer).
 Player* PlayerDungeonFollowLeader(PlayerbotAI* ai, Player* bot)
 {
     if (!bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || bot->GetTransport() ||
         !bot->GetMap()->IsNonRaidDungeon() || bot->InBattleground() || ai->IsRealPlayer())
         return nullptr;
-    Group* const group = bot->GetGroup();
-    if (!group || group->isRaidGroup())
-        return nullptr;
-    Player* const leader = ai->GetLiveMaster();
-    if (!leader || leader == bot || !leader->IsInWorld() || leader->GetMap() != bot->GetMap() ||
-        leader->GetGroup() != group || !ai->IsRealPlayer(leader) ||
-        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
-        return nullptr;
-    return leader;
+    Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot);
+    return leader && TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed ? leader : nullptr;
 }
 
 std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Player* bot, Player* leader,
@@ -3411,13 +3419,17 @@ void PlayerDungeonFollowDoorNet(PlayerbotAI* ai, Player* bot, LastMovement& move
 }
 
 // The part of a way from the bot to the first point within `within` yards of the enemy with sight to it: the path's
-// points, and steps of 3 yd between two far ones. False without such a point, or after 12 sight tests.
+// points, steps of 3 yd between two far ones, and the exact point where the way comes into range (the walk ends there, a
+// step goes past it). False without such a point, or after 12 sight tests.
 bool WayToFiringPoint(Player* bot, Unit* enemy, std::vector<WorldPosition> const& way, float within,
     std::vector<WorldPosition>& part)
 {
     WorldPosition const spot(enemy);
     int sights = 0;
     part.clear();
+    auto const sees = [&](WorldPosition const& point) {
+        return enemy->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
+    };
     for (WorldPosition const& end : way)
     {
         WorldPosition const start = part.empty() ? end : part.back();
@@ -3427,12 +3439,28 @@ bool WayToFiringPoint(Player* bot, Unit* enemy, std::vector<WorldPosition> const
             float const t = static_cast<float>(step) / steps;
             WorldPosition const point(bot->GetMapId(), start.x + t * (end.x - start.x),
                 start.y + t * (end.y - start.y), start.z + t * (end.z - start.z));
+            if (point.distance(spot) <= within && !part.empty() && part.back().distance(spot) > within)
+            {
+                // Halve the step until the point where the way comes into range.
+                WorldPosition out = part.back(), in = point;
+                for (int half = 0; half < 8; ++half)
+                {
+                    WorldPosition const mid(bot->GetMapId(), (out.x + in.x) / 2.0f, (out.y + in.y) / 2.0f,
+                        (out.z + in.z) / 2.0f);
+                    (mid.distance(spot) > within ? out : in) = mid;
+                }
+                part.push_back(in);
+                if (++sights > 12)
+                    return false;
+                if (sees(in))
+                    return true;
+            }
             part.push_back(point);
             if (point.distance(spot) > within)
                 continue;
             if (++sights > 12)
                 return false;
-            if (enemy->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
+            if (sees(point))
                 return true;
         }
     }

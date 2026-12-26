@@ -72,7 +72,7 @@ struct Map
 {
     bool IsNonRaidDungeon() const { return !g_world.raid; }
     GameObject* GetGameObject(ObjectGuid guid) const { return g_world.door && guid == g_door.guid ? &g_door : nullptr; }
-} g_map;
+} g_map, g_otherMap;
 
 struct Unit
 {
@@ -126,7 +126,8 @@ struct Player : Unit
     MotionMaster motion;
     MotionMaster* GetMotionMaster() { return &motion; }
     Group* GetGroup() const { return group; }
-    Map* GetMap() const { return &g_map; }
+    Map* map = &g_map;
+    Map* GetMap() const { return map; }
     bool IsAlive() const { return alive; }
     bool IsBeingTeleported() const { return false; }
     bool InBattleground() const { return false; }
@@ -235,6 +236,7 @@ namespace ai
 {
     bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
         WorldPosition const& goal);
+    Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot);
     bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr);
     bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
     bool PlayerDungeonLeapShut(PlayerbotAI* ai, Player* bot, Unit* target);
@@ -344,6 +346,35 @@ static void ABotWithTheCrownDoesNotOpenTheDoors()
         CHECK(!s.Walk(50.0f));
         CHECK(s.Walk(15.0f));
     }
+}
+
+// Two real players: the master left this copy and the other one leads here, the doors are still asked. A master here
+// comes before the leader; with neither here nothing is asked.
+static void TheLeaderHereCountsWhenTheMasterIsAway()
+{
+    {
+        Stage s;
+        Player other;
+        other.guid.id = 9;
+        other.realPlayer = true;
+        other.group = &s.group;
+        other.map = &g_otherMap;
+        s.ai.master = &other;
+        CHECK(ai::PlayerDungeonRealPlayer(&s.ai, &s.bot) == &s.leader);
+        CHECK(s.Refused(s.behind));
+        other.map = &g_map;
+        CHECK(ai::PlayerDungeonRealPlayer(&s.ai, &s.bot) == &other);
+    }
+    Stage s;
+    Player away;
+    away.guid.id = 9;
+    away.realPlayer = true;
+    away.group = &s.group;
+    away.map = &g_otherMap;
+    s.ai.master = &away;
+    s.leader.realPlayer = false;
+    CHECK(!ai::PlayerDungeonRealPlayer(&s.ai, &s.bot));
+    CHECK(!s.Refused(s.behind));
 }
 
 static void AnotherTargetIsTaken()
@@ -463,6 +494,19 @@ static void AMeleeAndARangedAskGetTheirOwnAnswers()
     CHECK(g_world.searches == 3);
 }
 
+// The walk ends at its exact stop: a door just past it does not cut it, though a step of 3 yd goes beyond.
+static void TheExactStopBeforeTheDoorIsTested()
+{
+    {
+        Stage s;
+        Unit& enemy = FarEnemy(s, 10.0f, true); // the walk ends at x = 9.5, before the door
+        CHECK(!s.Refused(enemy, 28.0f));
+    }
+    Stage s;
+    Unit& enemy = FarEnemy(s, 9.0f, true); // the door is before the stop
+    CHECK(s.Refused(enemy, 28.0f));
+}
+
 static void OneSearchAndFewSightTests()
 {
     Stage s;
@@ -562,6 +606,7 @@ int main()
     ABotLedRunARaidAndABotsGroupAreUnchanged();
     ABotWithTheCrownDoesNotOpenTheDoors();
     TheRescueWalkAndTheLeapStopAtAShutDoor();
+    TheLeaderHereCountsWhenTheMasterIsAway();
     AnotherTargetIsTaken();
     WithoutAnotherTargetTheBotDoesNotRunAtTheDoor();
     AnEnemyThatComesThroughIsFought();
@@ -573,6 +618,7 @@ int main()
     AFighterAndAMeleeReachTakeTheWholeWay();
     AMeleeAndARangedAskGetTheirOwnAnswers();
     OneSearchAndFewSightTests();
+    TheExactStopBeforeTheDoorIsTested();
     AWalkToTheEnemyStopsAtItsStart();
     ADoorThatShutsStopsTheWalkToTheEnemy();
     AnOpenDoorChangesNothing();

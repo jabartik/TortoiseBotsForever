@@ -198,6 +198,7 @@ public:
 #include "doors.inc"
 };
 
+Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot);
 bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, uint32* revision = nullptr);
 FormationSlotRead PlayerDungeonFollowSpot(PlayerbotAI* ai, Player* bot, WorldPosition& goal, bool station);
 bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,

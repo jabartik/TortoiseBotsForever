@@ -207,6 +207,42 @@ namespace partyraise
         void Reset() { *this = {}; }
     };
 
+    // A claimed walk that gets no step closer for this long gives the body to another healer, and she does not take it
+    // again for a while.
+    inline constexpr std::uint32_t kClaimStallMs = 8000;
+    inline constexpr std::uint32_t kClaimYieldMs = 15000;
+
+    struct RaiseClaimStall
+    {
+        RaiseTargetKey key{};
+        float bestYd = 0.0f;
+        float bestWayYd = 0.0f;
+        std::uint32_t sinceMs = 0;
+        std::uint32_t lastMs = 0;
+
+        // yd: the straight distance to the body; wayYd: the way left as last read (a way may lead away from the body
+        // first), 0 when not read. A yard off either is a step closer. A long gap between checks starts anew.
+        bool Stalled(RaiseTargetKey const& body, float yd, float wayYd, bool stands, std::uint32_t nowMs)
+        {
+            if (bestWayYd <= 0.0f)
+                bestWayYd = wayYd;
+            if (key != body || stands || yd <= bestYd - 1.0f || wayYd <= bestWayYd - 1.0f ||
+                nowMs - lastMs > RaiseStallWatch::kMaxCheckGapMs)
+            {
+                key = body;
+                bestYd = yd;
+                bestWayYd = wayYd;
+                sinceMs = nowMs;
+            }
+            lastMs = nowMs;
+            return nowMs - sinceMs >= kClaimStallMs;
+        }
+
+        // A wait on purpose: no stall.
+        void Stand(std::uint32_t nowMs) { sinceMs = nowMs; }
+        void Reset() { *this = {}; }
+    };
+
     // Whether a way that ends near a body lets her raise it. A path that stops short of it (the far side of a thin wall)
     // counts only when the body is in sight from there or from where she stands; a close body out of sight counts only
     // with a path that arrives on it and is short.
@@ -282,6 +318,13 @@ namespace partyraise
             if (blocks_.size() > 64)
                 blocks_.clear();
             blocks_[key.first] = Block{ key.second, nowMs, rangeYd, std::move(packs), std::move(scene), stoppedWalk, nowMs, nowMs };
+        }
+
+        // A refusal of this death is held: no read has found the way free since.
+        bool Has(RaiseTargetKey const& key) const
+        {
+            auto const itr = blocks_.find(key.first);
+            return itr != blocks_.end() && itr->second.death == key.second;
         }
 
         // inReach(rangeYd): she sees the body from within reach. sceneNow(packs): what the refusal is judged on, now.

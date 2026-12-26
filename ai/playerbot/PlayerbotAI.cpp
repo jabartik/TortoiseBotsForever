@@ -3634,6 +3634,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
             raiseCompanyBody_ = raiseCompanyOrder_ = {};
             raiseCompanyWait_.Reset();
         }
+        PartyRaiseStallCheck();
         if (partyRaiseSpline_)
         {
             Player* const player = PartyRaiseCompanyPlayer();
@@ -8760,6 +8761,9 @@ bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
         return true;
     if (Player* const healer = PartyRaiseCompanyHealer(true); healer && healer != bot)
         return false;
+    // A body she gave back after a stall is not taken again for a while, unless nobody else can go.
+    if (PartyRaiseYields(death) && PartyRaiseOtherCanGo(player))
+        return false;
     if (!claim)
         return true;
     bool const fresh = raiseCompanyBody_ != death || raiseCompanyRefused_;
@@ -8767,6 +8771,7 @@ bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
     if (fresh)
     {
         raiseCompanyBody_ = death;
+        raiseClaimStall_.Reset();
         uint32 const now = WorldTimer::getMSTime();
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
             if (member && member->IsInWorld() && member->FindMap() == bot->FindMap())
@@ -8774,6 +8779,51 @@ bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
                     other->raiseCompanyWait_.Start(other->PartyRaiseDeathKey(target), now);
     }
     return true;
+}
+
+bool PlayerbotAI::PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const
+{
+    return raiseYieldBody_ == death &&
+        static_cast<uint32>(WorldTimer::getMSTime() - raiseYieldMs_) < TortoiseBots::partyraise::kClaimYieldMs;
+}
+
+bool PlayerbotAI::PartyRaiseOtherCanGo(Player* player)
+{
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() || member->IsBeingTeleported() ||
+            member->IsInCombat() || member->FindMap() != bot->FindMap())
+            continue;
+        PlayerbotAI* const other = PlayerbotAIStorage::Instance().GetAI(member);
+        if (!other || other->GetLiveMaster() != player || !other->PartyRaiseCanRaise() ||
+            other->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || other->PartyRaiseManaShort(player))
+            continue;
+        auto const death = other->PartyRaiseDeathKey(player);
+        if (!other->raiseBlocks_.Has(death) && !other->PartyRaiseYields(death))
+            return true;
+    }
+    return false;
+}
+
+void PlayerbotAI::PartyRaiseStallCheck()
+{
+    Player* const player = PartyRaiseCompanyPlayer();
+    if (!player)
+        return;
+    auto const death = PartyRaiseDeathKey(player);
+    if (raiseCompanyBody_ != death || raiseCompanyRefused_ || raiseCompanyOrder_ == death)
+        return;
+    // Fighting, casting and an offered raise are no stall.
+    bool const stands = bot->IsInCombat() || bot->IsNonMeleeSpellCast(false) || player->IsResurrectRequested();
+    uint32 const now = WorldTimer::getMSTime();
+    if (!raiseClaimStall_.Stalled(death, bot->GetDistance(player), raiseClaimWayYd_, stands, now) ||
+        !PartyRaiseOtherCanGo(player))
+        return;
+    // No claim, as after a refused way: the others follow her until somebody claims.
+    raiseCompanyRefused_ = true;
+    raiseYieldBody_ = death;
+    raiseYieldMs_ = now;
+    StopPartyRaiseMove();
 }
 
 bool PlayerbotAI::PartyRaiseCompanyWait(Unit* target)
@@ -8790,7 +8840,10 @@ bool PlayerbotAI::PartyRaiseCompanyWait(Unit* target)
             farthestYd = std::max(farthestYd, bot->GetExactDist(member));
     bool const waiting = raiseCompanyWait_.Waiting(death, WorldTimer::getMSTime(), farthestYd);
     if (waiting)
+    {
+        raiseClaimStall_.Stand(WorldTimer::getMSTime());
         StopPartyRaiseMove();
+    }
     return waiting;
 }
 

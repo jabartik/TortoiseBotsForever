@@ -941,6 +941,11 @@ public:
     // claim false only asks: the claim is made once a usable part of the way is found.
     bool StartPartyRaiseCompany(Unit* target, bool claim = true);
     bool PartyRaiseCompanyWait(Unit* target);
+    // The claim of a walk that gets no step closer is given back to a healer who can go.
+    void PartyRaiseStallCheck();
+    void NotePartyRaiseWay(float wayYd) { raiseClaimWayYd_ = wayYd; }
+    bool PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const;
+    bool PartyRaiseOtherCanGo(Player* player);
     void NotePartyRaiseMove(uint32 splineId) { partyRaiseSpline_ = splineId; }
     void StopPartyRaiseMove();
     void NotePartyRaiseCompanyOrder();
@@ -1339,6 +1344,10 @@ public:
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{}, raiseEnemyLineDeath_{};
     // Her way to the player was refused: no claim. The others follow her only while nobody holds one.
     bool raiseCompanyRefused_ = false;
+    TortoiseBots::partyraise::RaiseClaimStall raiseClaimStall_;
+    float raiseClaimWayYd_ = 0.0f;
+    TortoiseBots::partyraise::RaiseTargetKey raiseYieldBody_{};
+    uint32 raiseYieldMs_ = 0;
     std::vector<TortoiseBots::partyraise::RaiseSpot> raiseEnemyLinePlaces_;
     TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
     MovePurpose CurrentReclaimWalkPurpose();

@@ -81,6 +81,12 @@ class PlayerDoorWalkWiringTest(unittest.TestCase):
         self.assertLess(ask, assist.index("TryWarriorRescueGapCloser("))
         self.assertLess(ask, assist.index('"tank assist");'))
 
+    def test_the_tank_rescue_asks_the_same_player_as_the_doors(self):
+        tank = read("ai/playerbot/strategy/values/TankTargetValue.cpp")
+        pick = body(tank, "Unit* TankTargetValue::Calculate()")
+        self.assertIn("Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot);", pick)
+        self.assertNotIn("GetLeaderGUID()", pick[:pick.index("PickPlayerRescue(")])
+
     def test_no_leap_crosses_a_shut_door(self):
         leap = body(REACH, "bool ai::PlayerDungeonLeapShut(")
         self.assertIn("PlayerDungeonShutDoorOnWay(ai, bot, {WorldPosition(bot), WorldPosition(target)})", leap)

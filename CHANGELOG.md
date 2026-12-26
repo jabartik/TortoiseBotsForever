@@ -36,6 +36,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - In such a group, casters and hunters no longer drop an enemy in sight when the shut door is past the spot they cast from.
 - In such a group, a pull or a walk up to an enemy is refused at a shut door, and stops when a door shuts on its way.
 - In such a group, when one healer's way to raise you is refused, a second healer with a free way goes instead.
+- In such a group, a healer on the way to raise you who gets no closer for 8 seconds lets another healer go.
+- The door rules also hold when the player your bots belong to is in another instance and another player here leads.
+- In such a group, casters no longer refuse an enemy when the spot they would cast from is just short of a shut door.
 - The door rules of your group also hold when a bot is its leader.
 - In such a group, the tank's walk to help a party member stops at a shut door, and bots do not charge across one.
 - Bot-led dungeon runs open a gate the route needs when it shuts a bot out after its door wait has ended, holding for up to 60 seconds.

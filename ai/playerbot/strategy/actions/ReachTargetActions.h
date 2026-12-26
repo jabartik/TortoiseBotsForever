@@ -2567,6 +2567,7 @@ namespace ai
                 ai->PartyRaiseManaHoldReset();
                 if (leg.hasLeg)
                 {
+                    ai->NotePartyRaiseWay(leg.wayYd);
                     if (ai->PartyRaiseCompanyWait(target))
                     {
                         if (leg.partial)
