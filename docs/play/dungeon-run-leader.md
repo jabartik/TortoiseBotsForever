@@ -266,6 +266,10 @@ The lever is not a door, so its `open` row always sends the use (`open` ends ear
 
 Rows 148831, 148832, 148833, 148834 and 148835 follow, in that order (the plan's leg 0). The step is done when the light stands within 10 yd of the statue's point after the use; ordering the rows is what orders the uses.
 
+**Doors that shut on a pull.** Set `door` on the `boss` row and put a `move` just before it in the same leg. Choose a
+point inside the room, with clearance from the door and outside the boss's aggro range. A bot-led run checks that the
+door is open and every party member is inside at that point before it pulls. It waits while the door is shut.
+
 **Kill-to-open.** A door that a death opens needs no special kind: kill its opener with a `boss` or `pull` row (or fight it in a `hold`), then read the door with `wait_object`. Deadmines' Factory Door 13965 opens when Rhahk'Zor (644) dies:
 
 | kind | entry | x, y, z | param | timeout_s |

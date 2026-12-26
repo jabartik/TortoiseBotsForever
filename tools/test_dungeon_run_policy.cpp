@@ -129741,9 +129741,65 @@ static void RetryRefusedMoveCases()
     TestRetryRefusedMoveFightAndPlayerPauseDuringTheWait();
 }
 
+static void TestClosingBossDoorGather()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    CHECK(ai::NormalizePlanStep(plan.steps[1]) == ai::PlanStepRefusal::None);
+    Facts f;
+    f.total = f.alive = 2;
+    f.leadX = 10.0f;
+    MemberFact lead;
+    lead.x = 10.0f;
+    MemberFact follower;
+    follower.x = 4.0f;
+    f.members = {lead, follower};
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+
+    Run r = Start(&plan);
+    std::string order;
+    CHECK(BossDoorGatherTick(r, f, *Current(r), order));
+    CHECK(r.step == 0 && Has(order, "move 10.0") && Has(order, "range 1.00"));
+
+    f.objectState = 0;
+    CHECK(Tick(r, f) == "stay");
+    CHECK(r.step == 0 && Tick(r, f).empty());
+
+    f.objectState = 1;
+    f.members.back().x = 10.0f;
+    order.clear();
+    CHECK(BossDoorGatherTick(r, f, *Current(r), order));
+    CHECK(r.step == 1 && order.empty());
+
+    Run direct = Start(&plan, 1);
+    f.members.pop_back();
+    CHECK(BossDoorGatherTick(direct, f, *Current(direct), order));
+    f.members.push_back(lead);
+    f.unreadMemberSlots = 1;
+    CHECK(BossDoorGatherTick(direct, f, *Current(direct), order));
+    f.unreadMemberSlots = 0;
+    order.clear();
+    f.objectReadable = false;
+    CHECK(BossDoorGatherTick(direct, f, *Current(direct), order) && order.empty());
+    f.objectReadable = true;
+    CHECK(!BossDoorGatherTick(direct, f, *Current(direct), order));
+    CHECK(order.empty());
+
+    Run unsafe = Start(&plan);
+    f.members.back().x = 4.0f;
+    f.bossWakeRead = true;
+    f.bossWakeX = 20.0f;
+    f.bossWakeYd = 10.0f;
+    CHECK(BossDoorGatherTick(unsafe, f, *Current(unsafe), order));
+    CHECK(unsafe.state == State::Paused && order.empty());
+}
+
 int main()
 {
     SetTuning(BeforeOnePointOh());
+    TestClosingBossDoorGather();
     TestNoPathStepBackPlaysOneStepAndReaches();
     TestNoPathStepBackPausesAsBefore();
     TestNoPathStepBackIsBounded();

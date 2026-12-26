@@ -7519,6 +7519,20 @@ TB_RUN_FN const PlanStep* Current(const Run& r)
     return r.plan && r.step < r.plan->steps.size() ? &r.plan->steps[r.step] : nullptr;
 }
 
+TB_RUN_FN const PlanStep* BossDoorRow(const Run& r)
+{
+    const PlanStep* row = Current(r);
+    if (!row || r.playerLed)
+        return nullptr;
+    if (row->kind == PlanStepKind::Move && r.step + 1 < r.plan->steps.size())
+    {
+        const PlanStep& next = r.plan->steps[r.step + 1];
+        if (next.leg == row->leg)
+            row = &next;
+    }
+    return row->kind == PlanStepKind::Boss && row->door ? row : nullptr;
+}
+
 // The run stands on an escort event's own rows (Wailing Caverns' Disciple of Naralex): a gossip row before the current
 // step started it and one of its escort holds (kPlanFlagEscortNpc) still lies at or after it. The event's walk legs are
 // the escort's too: the NPC is followed there, and his death is seen there, not only at a hold.
@@ -44486,6 +44500,90 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
     return true;
 }
 
+inline bool BossDoorOpen(const Facts& f)
+{
+    return f.objectReadable && f.objectIsDoor && f.objectState == 1;
+}
+
+inline bool BossDoorClosedHold(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    const PlanStep* const boss = BossDoorRow(r);
+    if (!boss || r.state != State::Running || FactStep(r) != Current(r) || !f.leadAlive ||
+        f.anyInCombat || f.leadInCombat ||
+        !f.objectIsDoor || f.objectState != 0 || (boss == Current(r) && BossDownEvidence(r, f)))
+        return false;
+    if (r.phase == Phase::Gather)
+    {
+        order = "stay";
+        EnterPhase(r, Phase::Begin);
+    }
+    r.note = "waiting for boss door " + std::to_string(boss->door) + " to open";
+    r.stepIdleMs += dt;
+    if (r.stepIdleMs >= kGatherCapMs)
+        Pause(r, r.note);
+    return true;
+}
+
+inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::string& order)
+{
+    const PlanStep* const boss = BossDoorRow(r);
+    if (!boss || f.anyInCombat || f.leadInCombat || (boss == &s && BossDownEvidence(r, f)))
+        return false;
+    bool const staging = s.kind == PlanStepKind::Move;
+    const PlanStep* const point = staging ? &s : (r.step ? &r.plan->steps[r.step - 1] : nullptr);
+    if (!point || point->kind != PlanStepKind::Move || point->leg != boss->leg)
+    {
+        Pause(r, "boss door " + std::to_string(boss->door) + " has no gathering point inside");
+        return true;
+    }
+    if (FactStep(r) != Current(r) || !BossDoorOpen(f))
+    {
+        r.note = "waiting for an open read of boss door " + std::to_string(boss->door);
+        return true;
+    }
+    auto const atPoint = [point](float x, float y, float z)
+    {
+        return ai::PlanDistance(x, y, z, point->x, point->y, point->z) <= kExactArriveYd;
+    };
+    bool const botsReady = f.leadAlive && !f.leadFalling && !f.dead && !f.unreadMemberSlots &&
+        f.members.size() == f.alive && atPoint(f.leadX, f.leadY, f.leadZ) &&
+        std::all_of(f.members.begin(), f.members.end(), [&](const MemberFact& m)
+        {
+            return !m.offPlanMap && !m.otherCopy && !m.spirit && !m.airborne && !m.doorWait && atPoint(m.x, m.y, m.z);
+        });
+    bool const playersReady = std::all_of(f.players.begin(), f.players.end(), [&](const PlayerFact& p)
+    {
+        return p.online && p.alive && p.onMap && !p.otherCopy && !p.transferring && atPoint(p.x, p.y, p.z);
+    });
+    if (!botsReady || !playersReady)
+    {
+        r.note = "gathering the party inside boss door " + std::to_string(boss->door);
+        if (!botsReady && (r.phase != Phase::Gather || r.phaseMs >= kWalkRetryMs))
+        {
+            float const bossYd = ai::PlanDistance(point->x, point->y, point->z, f.bossWakeX, f.bossWakeY, f.bossWakeZ);
+            if (f.bossWakeRead && bossYd <= f.bossWakeYd + kExactArriveYd)
+            {
+                Pause(r, "the gathering point inside boss door " + std::to_string(boss->door) + " is in aggro range");
+                return true;
+            }
+            EnterPhase(r, Phase::Gather);
+            order = WithStayRange(MoveOrder(point->x, point->y, point->z, false), kExactStayRangeYd);
+        }
+        return true;
+    }
+    if (r.phase == Phase::Gather)
+        EnterPhase(r, Phase::Begin);
+    r.anchorKnown = true;
+    r.anchorX = point->x;
+    r.anchorY = point->y;
+    r.anchorZ = point->z;
+    if (!staging)
+        return false;
+    NoteReached(r, f, r.step);
+    NextStep(r, "the party is inside the boss door");
+    return true;
+}
+
 inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vector<std::uint32_t>& killOrder,
     std::uint32_t dt, std::string& order)
 {
@@ -44560,6 +44658,8 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     }
     // TortoiseBots.Run.BossDeadNeedsRecord: his body is there but not yet proof.
     if (BossFallHold(r, f, s, dt))
+        return;
+    if (s.kind == PlanStepKind::Boss && BossDoorGatherTick(r, f, s, order))
         return;
     // The last fight ended with its outcome still pending (the grace watches a low-health enemy or a runner): no new
     // pull goes out, the count's own re-pull included, until the grace settles it (a kill, or the round it holds).
@@ -62075,9 +62175,9 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     r.standHoldWalkWhy.clear();
     r.standHoldRecallOrder.clear();
     r.standHoldRecallWhy.clear();
-    if (GateHoldTick(r, f, order, dt))
+    if (BossDoorClosedHold(r, f, dt, order) || GateHoldTick(r, f, order, dt))
     {
-        r.runMs += dt; // the run's clock goes on; the step's own clocks do not
+        r.runMs += dt;
         r.noPathBack.phase = NoPathBack::StepPhase::Idle;
         held = true;
     }
@@ -67188,7 +67288,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     {
         case PlanStepKind::Move:
         case PlanStepKind::MoveDirect:
-            MoveStep(r, f, *s, dt, order);
+            if (s->kind != PlanStepKind::Move || !BossDoorGatherTick(r, f, *s, order))
+                MoveStep(r, f, *s, dt, order);
             break;
         case PlanStepKind::Pull:
             FightStep(r, f, *s, {}, dt, order);

@@ -20,6 +20,22 @@ MOTION = re.compile(
 
 
 class RunWalkDoorWiring(unittest.TestCase):
+    def test_closing_boss_door_waits_for_the_whole_party(self):
+        policy = read("runtime/DungeonRunPolicy.h")
+        gather = function_body(policy, r"inline bool BossDoorGatherTick\(")
+        self.assertIn("f.unreadMemberSlots", gather)
+        self.assertIn("f.members", gather)
+        self.assertIn("f.players", gather)
+        self.assertLess(gather.index("BossDoorOpen(f)"), gather.index("MoveOrder("))
+        fight = function_body(policy, r"inline void FightStep\(")
+        self.assertLess(fight.index("BossDoorGatherTick("), fight.index("PullUnit("))
+        tick = function_body(policy, r"TB_RUN_FN std::string Tick\(")
+        self.assertLess(tick.index("BossDoorClosedHold("), tick.index("SummonHeldToLead("))
+        body = function_body(policy, r"inline std::string TickBody\([^;]+\)\s*\{")
+        self.assertLess(body.index("BossDoorGatherTick("), body.index("MoveStep("))
+        facts = read("forever/src/host/run/TbRunFacts.cpp")
+        self.assertIn("world.ObjectNear(bossDoor->door", facts)
+
     def test_only_a_shut_door_crossing_replaces_native_target_motion(self):
         for name, point_walk, native in (("Follow", "MoveTo2", "->MoveFollow("),
                                          ("Chase", "MoveTo", "MoveChaseCompat(")):

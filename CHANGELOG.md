@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Bot-led dungeon parties gather inside the marked boss door before pulling and wait while the door is shut.
+- During dungeon runs, damage from an idle boss's aura no longer starts a self-defense attack.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - A player order given before a guide's door-opening walk takes priority over the walk.
 - A bot opening a door for the player-tank guide waits if a party member starts fighting in the same instance.

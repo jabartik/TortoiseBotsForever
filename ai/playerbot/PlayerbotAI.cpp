@@ -2663,6 +2663,21 @@ bool PlayerbotAI::WalkIgnoresUnattackable(Unit* target)
     return !ai::SelfDefenceTargetAllowed(true, true, bot->IsValidAttackTarget(target));
 }
 
+static bool IdleRunBoss(Player* bot, Unit* unit)
+{
+    // A passive aura can hurt the party before the boss starts fighting.
+    if (!unit->IsCreature() || unit->GetVictim() || unit->IsInCombat() ||
+        !TortoiseBots::BotCommands::IsInRunningDungeonRun(bot))
+        return false;
+    if (unit->ToCreature()->IsDungeonBoss() || unit->ToCreature()->isWorldBoss())
+        return true;
+    ai::DungeonPlan const* const plan = TortoiseBots::run::PlanOfMember(bot);
+    return plan && std::any_of(plan->steps.begin(), plan->steps.end(), [entry = unit->GetEntry()](const ai::PlanStep& s)
+    {
+        return s.kind == ai::PlanStepKind::Boss && s.entry == entry;
+    });
+}
+
 bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)
 {
     if (!unit || !unit->IsInWorld() || !unit->IsAlive())
@@ -2672,7 +2687,7 @@ bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)
     {
         if (!damager.guid.IsEmpty() && damager.guid == unit->GetGUID() &&
             ai::AttackedBotRecently(WorldTimer::getMSTimeDiff(damager.ms, now)))
-            return true;
+            return !IdleRunBoss(bot, unit);
     }
     return false;
 }
@@ -2694,7 +2709,7 @@ Unit* PlayerbotAI::RecentHostileDamager()
         if (!unit || unit == bot || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() ||
             !unit->IsAlive() || sServerFacade.IsFriendlyTo(bot, unit))
             continue;
-        if (WalkIgnoresUnattackable(unit))
+        if (WalkIgnoresUnattackable(unit) || IdleRunBoss(bot, unit))
             continue;
         return unit;
     }
