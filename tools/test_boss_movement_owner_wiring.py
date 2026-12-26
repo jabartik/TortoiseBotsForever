@@ -199,7 +199,10 @@ class BossMovementOwnerWiring(unittest.TestCase):
         spell = spell[:spell.index("\n    };\n")]
         useful = spell[spell.index("bool isUseful() override"):spell.index("bool Execute(Event& event) override")]
         execute = spell[spell.index("bool Execute(Event& event) override"):spell.index("bool MoveIntoRange(")]
-        self.assertLess(useful.index("BossOwnerHoldsCasterReach(ai, bot, GetTarget())"), useful.index("ReachTargetAction::isUseful()"))
+        target_read = useful.index("Unit* const target = GetTarget();")
+        owner_check = useful.index("BossOwnerHoldsCasterReach(ai, bot, target)")
+        self.assertLess(target_read, owner_check)
+        self.assertLess(owner_check, useful.index("ReachTargetAction::isUseful()"))
         self.assertLess(execute.index("BossOwnerHoldsCasterReach(ai, bot, GetTarget())"), execute.index("ReachTargetAction::Execute(event)"))
         hold = body(SLICE, "bool BossOwnerHoldsCasterReach(")
         self.assertIn("if (!ai || !bot || !OwnershipOn(bot)) return false;", hold)  # keys off: the reach as before

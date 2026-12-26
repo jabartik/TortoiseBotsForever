@@ -15,6 +15,7 @@
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/SoloPackPolicy.h"
+#include "playerbot/policy/combat/SpellReachIdlePolicy.h"
 #include "playerbot/policy/travel/TravelRefusedGoalPolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
 #include "../../../../runtime/StayArrivalPolicy.h"
@@ -195,6 +196,7 @@ namespace ai
             ownStepDoorLog = other.ownStepDoorLog;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
+            spellReachRetry = other.spellReachRetry;
             reachWalkSplineId = other.reachWalkSplineId;
             reachWalkRange = other.reachWalkRange;
             reachWalkTarget = other.reachWalkTarget;
@@ -472,6 +474,7 @@ namespace ai
         // Out-of-LOS spot search rate limit and retry counter (RangedApproachPolicy.h);
         // clear() leaves it alone so MoveTo2 arrival clears do not wipe the retry count.
         RangedLosSearchState rangedLosSearch;
+        SpellReachRetry spellReachRetry;
         Event moveEvent;
     };
 
