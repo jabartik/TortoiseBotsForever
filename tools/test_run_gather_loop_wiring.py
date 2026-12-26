@@ -18,7 +18,8 @@ class RunGatherLoopWiringTest(unittest.TestCase):
         self.assert_contains(POLICY, 'GatherBeforeDirectStep(r, f, "walk back: ", order);')
         self.assert_contains(POLICY, 'GatherBeforeDirectStep(r, f, "", order);')
         self.assert_contains(POLICY, "WithStayRange(WalkOrder(close->name, f.leadX, f.leadY, f.leadZ), kHopGatherRangeYd)")
-        self.assert_contains(POLICY, "could not join the lead bot for the direct step")
+        self.assert_contains(POLICY, "the party did not gather before a direct step: ")
+        self.assert_contains(POLICY, "nobody was named, please report this (step ")
 
     def test_return_uses_the_path_result_and_pauses_before_bringing(self):
         walk = ORDERS.split("OrderAnswer DoWalk(", 1)[1].split("OrderAnswer DoSneak(", 1)[0]

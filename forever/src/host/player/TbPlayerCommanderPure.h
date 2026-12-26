@@ -6,7 +6,7 @@
 // beats a switch, the switch beats the world, and the caller's own binding beats the party it points at.
 #pragma once
 
-#include "host/player/TbPlayerAuthPure.h"
+#include "TbPlayerAuthPure.h"
 #include "runtime/RemoteCommanderPolicy.h"
 
 #include <cctype>
