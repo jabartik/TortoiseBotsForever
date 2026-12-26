@@ -12,6 +12,7 @@
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/travel/TownGuardNamePolicy.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
+#include "playerbot/policy/travel/TravelRoutePolicy.h"
 
 #include "Map.h"
 
@@ -1747,8 +1748,19 @@ void WorldPosition::ExcludeSteepSlopes(PathGenerator&) { }
      return ai::PermissivePathWalkable(line);
  }
 
+bool WorldPosition::CanSearchPathTo(const WorldPosition& end) const
+{
+    return CanSearchTravelPath(GetMapId() == end.GetMapId(), sqDistance(end));
+}
+
 std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
+    if (!startPos.CanSearchPathTo(*this))
+    {
+        LastPathStepType() = 0;
+        return {};
+    }
+
     // On a travel path worker each search is a checkpoint: it may wait for the next slice before and after it, and only the
     // search itself runs next to other workers' searches (host/travel/TbAsyncTravelPath.h).
     tbhost::travel::asyncpath::StepBegin();

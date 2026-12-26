@@ -2265,6 +2265,11 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
     for (auto& endNode : endNodes)
     {
         endPath.clear();
+        if (!transportEntry && !endNode->getPosition()->CanSearchPathTo(endPos))
+        {
+            badEndNodes.push_back(endNode);
+            continue;
+        }
         for (auto& startNode : startNodes)
         {
             // Each combination walks the node graph: on a travel path worker the slice may close between two.
@@ -2274,6 +2279,12 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
             WorldPosition startNodePosition = *startNode->getPosition();
             WorldPosition endNodePosition = *endNode->getPosition();
+
+            if (!transportEntry && !startPos.CanSearchPathTo(startNodePosition))
+            {
+                badStartNodes.push_back(startNode);
+                continue;
+            }
 
             float const maxStartDistance = TRAVEL_WALK_LEG_REACH_YD;
 
@@ -2456,6 +2467,9 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
             for (auto& endNode : endNodes)
             {
+                if (!endNode->getPosition()->CanSearchPathTo(endPos))
+                    continue;
+
                 TravelNodeRoute route = getRoute(botNode, endNode, bot);
 
                 if (route.isEmpty())
@@ -2495,7 +2509,9 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
     std::vector<WorldPosition> beginPath, endPath;
     LastRouteFail().clear();
 
-    beginPath = endPos.GetPathFromPath({ startPos }, unit, 40);
+    bool const canSearchDirect = startPos.CanSearchPathTo(endPos);
+    if (canSearchDirect)
+        beginPath = endPos.GetPathFromPath({ startPos }, unit, 40);
 
     if (endPos.isPathTo(beginPath,sPlayerbotAIConfig.spellDistance)) //If we can get within spell distance a longer route won't help.
         return TravelPath(beginPath);
@@ -2516,6 +2532,13 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
     if (route.isEmpty())
     {
         route.cleanTempNodes();
+        if (!canSearchDirect && startPos.GetMapId() == endPos.GetMapId())
+        {
+            std::string const reason = LastRouteFail();
+            LastRouteFail() = ai::kTravelTooFarWithoutLink;
+            if (!reason.empty())
+                LastRouteFail() += " (" + reason + ')';
+        }
         return TravelPath(directPath);
     }
 
@@ -5376,6 +5399,9 @@ TravelNodeMap::PathFindResult TravelNodeMap::testPathToLoop(const WorldPosition&
         return result;
     }
 
+    if (!startPos.CanSearchPathTo(endPos))
+        return result;
+
     std::vector<WorldPosition> fullPath = startPos.GetPathTo(endPos, bot);
 
     if (endPos.isPathTo(fullPath, 1.0f))
@@ -5393,13 +5419,29 @@ TravelNodeMap::PathFindResult TravelNodeMap::testPathToLoop(const WorldPosition&
     WorldPosition::ExcludeSteepSlopes(*strictFinder);
     std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
     Movement::PointsArray points;
-    PathType pathType;
+    PathType pathType = PATHFIND_BLANK;
     WorldPosition currentPos = startPos;
     fullPath = {currentPos};
 
+    auto const search = [&currentPos, &endPos](PathGenerator& finder)
+    {
+        tbhost::travel::asyncpath::StepBegin();
+        {
+            std::optional<MMAP::NavMeshReadLock> navLock;
+            if (tbhost::travel::asyncpath::OnWorkerThread())
+                navLock.emplace();
+            finder.CalculatePath(currentPos.getX(), currentPos.getY(), currentPos.getZ(),
+                endPos.getX(), endPos.getY(), endPos.getZ(), false);
+        }
+        tbhost::travel::asyncpath::StepEnd();
+    };
+
     for (uint8 i = 0; i < 40; i++)
     {
-        strictFinder->CalculatePath(currentPos.getX(), currentPos.getY(), currentPos.getZ(), endPos.getX(), endPos.getY(), endPos.getZ(), false);
+        if (!currentPos.CanSearchPathTo(endPos))
+            break;
+
+        search(*strictFinder);
         pathType = PathType(static_cast<uint32>(strictFinder->GetPathType()));
         points = strictFinder->GetPath();
         // The flag over-marks stairs a player walks: when strict does not
@@ -5407,7 +5449,7 @@ TravelNodeMap::PathFindResult TravelNodeMap::testPathToLoop(const WorldPosition&
         // take replaces the strict leg.
         if (WorldPosition::FellBackToPermissive(pathType))
         {
-            pathfinder->CalculatePath(currentPos.getX(), currentPos.getY(), currentPos.getZ(), endPos.getX(), endPos.getY(), endPos.getZ(), false);
+            search(*pathfinder);
             if (WorldPosition::PermissivePathWalkable(pathfinder->GetPath()))
             {
                 pathType = PathType(static_cast<uint32>(pathfinder->GetPathType()));

@@ -38,7 +38,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.TravelPickBudgetUs`](#aiplayerbottravelpickbudgetus) | `4000` | Microseconds one bot may spend picking a travel destination per pass. |
 | [`AiPlayerbot.AsyncTravelPartitions`](#aiplayerbotasynctravelpartitions) | `0` | Background candidate collection. |
 | [`AiPlayerbot.TravelPathWorkers`](#aiplayerbottravelpathworkers) | `-1` | Threads that search long travel routes while the world is still (`-1` = from the CPU count, `0` = in the bot's own turn). |
-| [`AiPlayerbot.TravelPathSliceUs`](#aiplayerbottravelpathsliceus) | `8000` | Longest time per bot pass for those searches, in microseconds. |
+| [`AiPlayerbot.TravelPathSliceUs`](#aiplayerbottravelpathsliceus) | `8000` | Time budget per pool pass for those searches, in microseconds. |
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
 | [`AiPlayerbot.TravelGraphBuildPause`](#aiplayerbottravelgraphbuildpause) | `5` | Milliseconds slept every 50 nodes of that one-time build. |
 | [`AiPlayerbot.IterationsPerTick`](#aiplayerbotiterationspertick) | `100` | Action evaluations a bot may do per tick, per queued action. |
@@ -257,13 +257,15 @@ A route is thrown away and asked again when the bot logged out, changed map, was
 </details>
 
 ### `AiPlayerbot.TravelPathSliceUs`
-The longest time one bot pass gives the travel route threads, in microseconds.
+The time budget one pool pass gives the travel route threads, in microseconds.
 **Default:** `8000` · **Values:** `1000`-`50000` · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-The slice ends as soon as no route is waiting, so an idle server spends nothing here. Its time counts against the pool budget of that pass (`PoolTickBudgetUs`), so it never makes the world tick longer than the budget allows; a longer slice hands routes out sooner, a shorter one leaves more of the pass for bot turns. A search in progress when the slice ends finishes its current navigation-mesh step first, which can add a few milliseconds.
+The workers check the deadline before starting each navigation-mesh search, and the slice ends early when every route is ready.
+Time spent in the slice counts against the current pool budget (`PoolTickBudgetUs`).
+The server waits for searches already running at the deadline and deducts the extra time from later travel slices.
 
 </details>
 

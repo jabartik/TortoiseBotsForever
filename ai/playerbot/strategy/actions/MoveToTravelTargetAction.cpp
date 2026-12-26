@@ -229,7 +229,7 @@ bool MoveToTravelTargetAction::TrySettleUnreachableHandIn(TravelTarget* target, 
     bool const probeDue = !context->HasValue("manual time", probeKey) ||
         context->GetValue<time_t>("manual time", probeKey)->Get() <= now - AUTO_HAND_IN_PATH_CHECK;
 
-    if (probeDue)
+    if (probeDue && WorldPosition(bot).CanSearchPathTo(WorldPosition(taker)))
     {
         context->GetValue<time_t>("manual time", probeKey)->Set(now);
 
@@ -2096,6 +2096,8 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             std::string pathTag;
             if (location.GetMapId() != bot->GetMapId())
                 pathTag = "crossmap";
+            else if (!botLocation.CanSearchPathTo(location))
+                pathTag = "too-far";
             else
             {
                 PathGenerator probe(bot);
@@ -2158,7 +2160,8 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             // off-island target as "not-using-path" + startwalk at the shore and
             // never counted toward the trap streak.
             std::string const& routeFail = TravelNodeMap::LastRouteFail();
-            bool const offGraph = routeFail == "startwalk" || routeFail == "nostartnode";
+            bool const offGraph = routeFail.find("startwalk") != std::string::npos ||
+                routeFail.find("nostartnode") != std::string::npos;
             if (TryRescueNoPathTrap(noPath || offGraph, offGraph, purpose))
                 return false;
         }
