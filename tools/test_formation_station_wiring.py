@@ -13,6 +13,7 @@ POLICY = (ROOT / "ai/playerbot/FormationStationPolicy.h").read_text()
 REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 TRIGGERS = (ROOT / "ai/playerbot/strategy/triggers/RangeTriggers.h").read_text()
 FOLLOW = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
+MOVEMENT = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
 
 
 def body(text, start, end):
@@ -21,6 +22,41 @@ def body(text, start, end):
 
 
 class FormationStationWiringTest(unittest.TestCase):
+    def test_player_dungeon_formation_looks_from_the_slot_toward_the_player(self):
+        station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
+        self.assertIn("PlayerDungeonFollowSpot(ai, bot, spot, true)", station)
+        spots = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFollowSpot(", "\n}\n")
+        self.assertLess(spots.index("clear(goal)"), spots.index("interpolate"))
+        self.assertLess(spots.index("interpolate"), spots.index("clear(playerSpot)"))
+        self.assertIn("{playerSpot}, &point", spots)
+
+    def test_player_across_a_shut_door_waits_once_and_can_take_a_route_around(self):
+        spots = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFollowSpot(", "\n}\n")
+        self.assertLess(spots.index("RoundPathTo("), spots.index("FirstShutDoorOnRoute(bot, gates, route"))
+        self.assertIn("if (doors.announced != guid)", spots)
+        self.assertIn("I am waiting for the door to open.", spots)
+        follow = body(MOVEMENT, "bool MovementAction::GuardedFollow(", "\n}\n")
+        self.assertLess(follow.index("PlayerDungeonFollowSpot("), follow.index("->MoveFollow("))
+        walk = body(MOVEMENT, "bool MovementAction::MoveTo2(", "\n}\n")
+        self.assertLess(walk.index("PlayerDungeonFollowRouteBlocked("), walk.index("DispatchMovement("))
+
+    def test_open_door_restores_ordinary_formation_and_follow(self):
+        station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
+        self.assertIn("memory.doorRevision != doorRevision", station)
+        spots = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFollowSpot(", "\n}\n")
+        self.assertIn("if (!HasNearbyShutDoor(bot, gates))", spots)
+        self.assertLess(spots.index("return FormationSlotRead::Clear;"), spots.index("RoundPathTo("))
+        self.assertIn("kPlayerDungeonDoorRetryMs = 1000", REACH)
+
+    def test_no_nearby_door_means_no_route_search_or_spline_check(self):
+        scope = body(REACH, "Player* PlayerDungeonFollowLeader(", "\n}\n")
+        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "IsRealPlayer(leader)", "OwnerRunRole::BotLed"):
+            self.assertIn(check, scope)
+        net = body(REACH, "void PlayerDungeonFollowDoorNet(", "\n}\n")
+        self.assertLess(net.index("HasNearbyShutDoor("), net.index("world.Running("))
+        spots = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFollowSpot(", "\n}\n")
+        self.assertLess(spots.index("kPlayerDungeonDoorRetryMs"), spots.index("RoundPathTo("))
+
     def test_a_sight_wait_does_not_become_a_checked_place(self):
         current = body(POLICY, "inline bool FormationStationCheckCurrent(", "\n    }\n")
         self.assertNotIn("check->read == FormationSlotRead::Waiting", current)

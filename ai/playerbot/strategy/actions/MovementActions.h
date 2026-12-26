@@ -429,7 +429,7 @@ namespace ai
         enum class SwimHandoffResult { NotTaken, Moving, Refused };
         SwimHandoffResult SwimHandoff(const WorldPosition& startPos, const WorldPosition& endPos,
             TravelPath& movePath, LastMovement& lastMove, PackHoldResult* packHold, bool ignoreEnemyTargets,
-            bool supportWalkRouteGuard);
+            bool supportWalkRouteGuard, bool playerDungeonDoor);
 
         Unit* GetMover(Player* bot);
 

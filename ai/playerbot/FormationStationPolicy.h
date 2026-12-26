@@ -159,6 +159,7 @@ namespace ai
         bool slotFresh = false;
         bool wantWalk = false;      // issue a walk to the slot this tick
         bool leaderStands = false;  // the trigger's read: the leader stands for this tick
+        std::uint32_t doorRevision = 0;
         FormationSlotRead slotRead = FormationSlotRead::Clear; // Replaced: slotX/Y/Z is the spot that took the slot's place
         FormationSightMemory sight; // the rays already read for this slot
         std::optional<FormationStationCheck> checkedSlot;

@@ -110,6 +110,11 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
   follow you back into the same five-player dungeon copy from beyond 40 yd. They wait for combat to end and use the portal
   that lands closest to you. Stay orders, other trips, guild orders and dungeon entry rules still apply.
 - Standing beside an instance exit that takes whoever stands in it, you do not lose your bots: they keep their follow and formation spots outside it, and follow you out when you leave.
+<span id="closed-doors"></span>
+
+- In a five-player dungeon you lead, bots move a blocked formation or follow spot toward you, using your spot if needed.
+- If separated by a shut door, bots take a clear route around it or wait and tell you once. You can use `.bot summon`.
+- Bots resume following when the door opens.
 - <span id="places-beside-a-sleeping-pack"></span>In a dungeon, raid or the open world you lead, once you stand still (about a second), a bot does not take a formation place within a sleeping pack's aggro range plus 2 yd that the pack can see: it takes a clear place behind you (2 yd back, up to 10 yd, spread from the others, off walls and ledges, on its own ground, with a route that wakes no sleeper), else the side of you away from the pack, else stays where it is beside you while you stand and can keep drinking, eating or buffing; a walking player or a follower out of station reach keeps following. Bot-led runs, battlegrounds, stealthed bots and fights are unchanged; in the open world only packs at most 5 levels below the bot count, and not one whose range you are standing in yourself.
 - A follower that is far behind does **not** stop before a skipped pack: `AiPlayerbot.DungeonFollowHoldBeforePacks = 0`. Clear the pack or walk back for the stragglers.
 - In a narrow corridor, let the party bunch up before the next pull; the engine has no special anti-aggro hold.

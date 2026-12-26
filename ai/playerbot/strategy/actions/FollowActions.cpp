@@ -339,6 +339,9 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
         return false;
     }
     moved = true;
+    LastMovement const& movement = AI_VALUE(LastMovement&, "last movement");
+    bool const checkedWalk = !bot->movespline->Finalized() &&
+        movement.playerDungeonDoors.splineId == bot->movespline->GetId();
     if (action == ai::TrailAction::Wait)
     {
         // Still in the air from the last jump.
@@ -351,6 +354,11 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
         float const dy = target.y - bot->GetPositionY();
         float const speed = std::max(4.0f, std::min(30.0f, std::sqrt(dx * dx + dy * dy) / (float(airMs) / 1000.0f)));
         WorldPosition const landing(bot->GetMapId(), target.x, target.y, target.z);
+        if (ai::PlayerDungeonFollowRouteBlocked(ai, bot, {}, landing))
+        {
+            st.ResetWalk();
+            return false;
+        }
         if (ai::OwnStepShutDoorVetoed(ai, bot, {WorldPosition(bot), landing}, getName().c_str()))
             return true;
         ai->InterruptSpell(false, "jump");
@@ -362,11 +370,23 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
             bot->GetName().c_str(), followTarget->GetName().c_str(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
             target.x, target.y, target.z, airMs);
     }
-    else if (st.issuedStepMs != target.ms || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+    else if (st.issuedStepMs != target.ms ||
+        (!checkedWalk && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE))
     {
         // The first step is where the navmesh route the probe checked ends, so it is walked on that route. The steps after it are where he
         // ran, with no link on the mesh: straight moves.
-        if (!ai::RunDoorPoint(ai, bot, 0, target.x, target.y, target.z, target.ms == st.joinStepMs, getName().c_str()))
+        if (ai::PlayerDungeonHasShutDoor(ai, bot))
+        {
+            WorldPosition const end(bot->GetMapId(), target.x, target.y, target.z);
+            std::vector<WorldPosition> const straight{WorldPosition(bot), end};
+            auto const* route = target.ms == st.joinStepMs ? nullptr : &straight;
+            if (!MoveTo2(end, false, false, false, false, nullptr, "move_follow", route))
+            {
+                st.ResetWalk();
+                return false;
+            }
+        }
+        else if (!ai::RunDoorPoint(ai, bot, 0, target.x, target.y, target.z, target.ms == st.joinStepMs, getName().c_str()))
             return true;
         LogMovementReason(ai, bot, getName().c_str(), "MovePoint", bot->GetMapId(), target.x, target.y, target.z);
         st.issuedStepMs = target.ms;
@@ -675,6 +695,9 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
             return true;
         }
     }
+    auto const doorRead = ai::PlayerDungeonFollowSpot(ai, bot, destination, false);
+    if (doorRead == FormationSlotRead::Waiting || doorRead == FormationSlotRead::NoSpot)
+        return false;
     if (refused(destination))
         return true;
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
@@ -940,6 +963,9 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
+    auto const doorRead = ai::PlayerDungeonFollowSpot(ai, bot, destination, false);
+    if (doorRead == FormationSlotRead::Waiting || doorRead == FormationSlotRead::NoSpot)
+        return true;
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");
     moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow",
         nullptr, false, false, followTarget);
