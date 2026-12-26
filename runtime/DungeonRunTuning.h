@@ -164,6 +164,7 @@ struct RunTuning
     bool sideRoomGates = true;                           // TortoiseBots.Run.SideRoomGates (off: no side-room gate rule)
     bool ownStepsShutDoorsRaid = false;
     bool fightBackPassIdle = false;                      // TortoiseBots.Run.FightBackPassIdle (off: an idle enemy by the firing stand holds the fight-back return)
+    bool holdLeashTankOnly = false;                      // TortoiseBots.Run.HoldLeashTankOnly (off: a hold calls all back)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -209,7 +210,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.replanWalkToStand == b.replanWalkToStand && a.runnerGuard == b.runnerGuard &&
         a.playerRunnerGuard == b.playerRunnerGuard && a.holdClearOfIdle == b.holdClearOfIdle &&
         a.sideRoomGates == b.sideRoomGates && a.ownStepsShutDoorsRaid == b.ownStepsShutDoorsRaid &&
-        a.fightBackPassIdle == b.fightBackPassIdle;
+        a.fightBackPassIdle == b.fightBackPassIdle &&
+        a.holdLeashTankOnly == b.holdLeashTankOnly;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

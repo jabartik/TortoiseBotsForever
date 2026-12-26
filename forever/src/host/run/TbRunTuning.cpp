@@ -266,6 +266,8 @@ void LoadConfig()
         sConfigMgr->GetIntDefault("TortoiseBots.Run.RestSettleMs", std::int32_t(defaults.restSettleMs), true), 0, 30000, clamped));
     tuning.moveHealerGather = sConfigMgr->GetBoolDefault("TortoiseBots.Run.MoveHealerGather", defaults.moveHealerGather, true);
     tuning.holdUnreachableLead = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldUnreachableLead", defaults.holdUnreachableLead, true);
+    tuning.holdLeashTankOnly =
+        sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldLeashTankOnly", defaults.holdLeashTankOnly, true);
     tuning.runnerGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RunnerGuard", defaults.runnerGuard, true);
     tuning.playerRunnerGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Player.RunnerGuard", defaults.playerRunnerGuard, true);
     tuning.fightBackPassIdle = sConfigMgr->GetBoolDefault("TortoiseBots.Run.FightBackPassIdle", defaults.fightBackPassIdle, true);

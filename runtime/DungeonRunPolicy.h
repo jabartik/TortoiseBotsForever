@@ -1290,8 +1290,9 @@ constexpr float kHoldSweepReachYd = 8.0f;
 // kHoldLeashOverYd of the spot (the guard's own bound is the same, HoldGuardTarget). A tank taken beyond it in a fight is ordered back
 // to the spot, again every kHoldLeashRepeatMs; the sweep's own pull and the fight it starts (kHoldSweepFightMs) are exempt. Before
 // this the wave's stream never let a fight end, HoldStep's walk back never ran, and the tank chased the wave down to the ramp head
-// with the party behind it. The order is the tank's own walk (TankWalkOrder): a party move in the fight cleared every
-// member's target and started a new wait for the damage dealers every few seconds.
+// with the party behind it. By default the order is a party move. With TortoiseBots.Run.HoldLeashTankOnly it is the
+// tank's own walk (TankWalkOrder): a party move in the fight clears every member's target and starts a new wait for the
+// damage dealers.
 constexpr float kHoldLeashOverYd = 6.0f;
 constexpr float kHoldGuardInsideYd = 2.0f; // the guard's bound is this much inside the leash's edge, so a pick-up never sits on it
 constexpr float kHoldLeashMaxYd = 60.0f;   // no leash past this: a lead bot this far off is not in the event's fight
@@ -53683,8 +53684,8 @@ inline const UnitFact* HoldGuardTarget(const Run& r, const Facts& f)
     return GuardPick(f, npcAnchor ? 0.0f : (HoldSweeps(*s) ? s->radius + kHoldLeashOverYd - kHoldGuardInsideYd : s->radius), nullptr, &r);
 }
 
-// The fight leash of a sweeping hold: false for nothing to do, true with `order` set (the tank alone back to the spot;
-// the others go on fighting). See kHoldLeashOverYd.
+// The fight leash of a sweeping hold: false for nothing to do, true with `order` set (back to the spot; with
+// TortoiseBots.Run.HoldLeashTankOnly the tank alone, and the others go on fighting). See kHoldLeashOverYd.
 inline bool HoldLeashTick(Run& r, const Facts& f, const ai::PlanStep& s, std::uint32_t dt, std::string& order)
 {
     // Only in the event's own fight: the hold reached (a trash fight on the walk to the spot, or after a wipe, is never pulled
@@ -53728,14 +53729,14 @@ inline bool HoldLeashTick(Run& r, const Facts& f, const ai::PlanStep& s, std::ui
         return false;
     }
     r.holdLeashMs = 0;
-    r.holdUnstayed = false; // the walk puts the tank on stay on the spot again
-    order = TankWalkOrder(f, s.x, s.y, s.z);
+    r.holdUnstayed = false; // the order puts the tank on stay on the spot again
+    order = Tuning().holdLeashTankOnly ? TankWalkOrder(f, s.x, s.y, s.z) : MoveOrder(s.x, s.y, s.z, false);
     r.note = "event: the tank back to the hold spot (" + Num(away) + " yd off in the fight)";
     return true;
 }
 
 // The same sweeping hold's fight leash, read by the tank's own reach (ai::HoldTankLeash, HoldTankReach): the spot, the fight edge
-// (radius + kHoldLeashOverYd) and the crew bound (radius + kCrewSweepOverYd). HoldLeashTick only sends its walk order every
+// (radius + kHoldLeashOverYd) and the crew bound (radius + kCrewSweepOverYd). HoldLeashTick only sends its order every
 // kHoldLeashRepeatMs; in between, the tank's chase followed a unit down the ramp in zf-stairs-2010 (50 yd off the spot) and
 // zf-full2-1733 (29.7 yd on wave 2), so the reach holds a chase of a unit past the edge and ends it.
 TB_RUN_FN ai::HoldTankLeash HoldTankLeashFor(const Run& r)

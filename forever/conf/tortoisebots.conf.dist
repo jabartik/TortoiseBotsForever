@@ -1320,6 +1320,18 @@ TortoiseBots.Run.MemberFloorRescue = 0
 TortoiseBots.Run.HoldClearOfIdle = 1
 
 #
+#    TortoiseBots.Run.HoldLeashTankOnly
+#        Description: In a dungeon run, a plan hold that clears the units of an event orders the tank back when a fight
+#                     takes it more than the hold's radius plus 6 yd from the spot. With 1 that order goes to the tank
+#                     alone: the others keep their targets and go on fighting, and get no new order until the next
+#                     move of the party. 0 orders the whole party back to the spot. Read at load and on
+#                     .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.HoldLeashTankOnly = 0
+
+#
 #    TortoiseBots.Run.RestChaseClear
 #        Description: Bots can avoid drawing new enemies into the group while it rests or gathers. With 1, all roles in
 #                     bot-led dungeon and raid runs avoid chasing into range of enemies the group has yet to pull. A

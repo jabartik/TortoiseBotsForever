@@ -2081,15 +2081,13 @@ static void TestHoldWalksBackBeforeRestingFromOutOfSight()
 
 // zf-9: the wave's stream kept the party in a fight, HoldStep's walk back never ran, and the tank (sent by pick-ups out to 30 yd, then
 // chasing) ended at the ramp head with the party behind it: five deaths. A sweeping hold now sends the tank back to the spot when
-// a fight has it more than radius + 6 yd off (every 4 s), except for the 60 s after the sweep's own pull. The order is
-// the tank's own walk: a party move cleared every member's target in the middle of the fight.
-// The first movement order within `ticks` (the tank's own walk or a party move), or "".
+// a fight has it more than radius + 6 yd off (every 4 s), except for the 60 s after the sweep's own pull.
 static std::string LeashOrder(Run& r, Facts& f, int ticks)
 {
     for (int i = 0; i < ticks; ++i)
     {
         std::string const o = Tick(r, f);
-        if (o.compare(0, 5, "move ") == 0 || o.compare(0, 11, "walk Trian ") == 0)
+        if (o.compare(0, 5, "move ") == 0)
             return o;
     }
     return "";
@@ -2110,11 +2108,11 @@ static void TestHoldLeashSendsTheTankBackInAFight()
     f.leadX = 19.0f; // radius 14 + 6: inside the leash
     CHECK(LeashOrder(r, f, 12).empty());
     f.leadX = 25.0f;
-    CHECK(LeashOrder(r, f, 6) == "walk Trian 0.0 0.0 0.0");
+    CHECK(LeashOrder(r, f, 6) == "move 0.0 0.0 0.0");
     CHECK(Has(r.note, "back to the hold spot"));
     // Not again within 4 s, again after.
     CHECK(LeashOrder(r, f, 3).empty());
-    CHECK(LeashOrder(r, f, 3) == "walk Trian 0.0 0.0 0.0");
+    CHECK(LeashOrder(r, f, 3) == "move 0.0 0.0 0.0");
     // The guard's pick-ups stop at the same bound: a mob on a bot 25 yd off is not the tank's.
     UnitFact hitter = Unit(7787, 25.0f, 0, true);
     hitter.engaged = true;
@@ -2128,8 +2126,27 @@ static void TestHoldLeashSendsTheTankBackInAFight()
     CHECK(HoldGuardTarget(r, f) == &f.partyAttackers[0]);
     f.partyAttackers[0].distSpot = 19.0f; // inside the leash's edge (20) but past the guard's bound: no ping-pong
     CHECK(HoldGuardTarget(r, f) == nullptr);
-    // No party-wide order in the fight, however long the tank stays out: the others go on fighting.
-    f.partyAttackers.clear();
+}
+
+// TortoiseBots.Run.HoldLeashTankOnly: the call-back is the tank's own walk, so no party move clears the others' targets in
+// the fight. With the key off (the default) TestHoldLeashSendsTheTankBackInAFight and its neighbours expect the party move.
+static void TestHoldLeashCallsTheTankAloneWithTheKey()
+{
+    RunTuning const saved = Tuning();
+    CHECK(!saved.holdLeashTankOnly);
+    RunTuning tuned = saved;
+    tuned.holdLeashTankOnly = true;
+    SetTuning(tuned);
+    DungeonPlan plan;
+    plan.steps = {Move(-30), ZfDaisHold(), DoorWait()};
+    Run r = Start(&plan, 1);
+    Facts f = Party();
+    f.leadIsTank = true;
+    f.leadStaying = true;
+    f.eventData = 5;
+    for (int i = 0; i < 3; ++i)
+        Tick(r, f);
+    f.anyInCombat = true;
     f.leadX = 25.0f;
     int walks = 0;
     for (int i = 0; i < 40; ++i)
@@ -2142,6 +2159,7 @@ static void TestHoldLeashSendsTheTankBackInAFight()
     // The walk back after the fight still takes the party.
     f.anyInCombat = false;
     CHECK(LeashOrder(r, f, 12) == "move 0.0 0.0 0.0");
+    SetTuning(saved);
 }
 
 static void TestHoldLeashWaitsAfterTheSweepsOwnPull()
@@ -2165,7 +2183,7 @@ static void TestHoldLeashWaitsAfterTheSweepsOwnPull()
     f.leadX = 25.0f;
     f.units.clear();
     CHECK(LeashOrder(r, f, 58).empty());
-    CHECK(LeashOrder(r, f, 12) == "walk Trian 0.0 0.0 0.0");
+    CHECK(LeashOrder(r, f, 12) == "move 0.0 0.0 0.0");
 }
 
 // The sweep's exemption ends with its fight: a short sweep fight, calm, then a new fight 25 yd off: the leash applies at once.
@@ -2197,7 +2215,7 @@ static void TestHoldLeashExemptionEndsWithTheSweepsFight()
     CHECK(r.holdSweepFightMs == 0);
     f.anyInCombat = true; // a new fight, the tank 25 yd off
     f.leadX = 25.0f;
-    CHECK(LeashOrder(r, f, 6) == "walk Trian 0.0 0.0 0.0");
+    CHECK(LeashOrder(r, f, 6) == "move 0.0 0.0 0.0");
 }
 
 // The leash is for the event's own fight: not before the hold was reached (a trash fight on the walk to the spot), not with the
@@ -2235,7 +2253,7 @@ static void TestHoldLeashIsOnlyForTheEventsFight()
     a.holdArrived = false;
     CHECK(LeashOrder(a, g, 12).empty());
     a.holdArrived = true;
-    CHECK(LeashOrder(a, g, 6) == "walk Trian 0.0 0.0 0.0");
+    CHECK(LeashOrder(a, g, 6) == "move 0.0 0.0 0.0");
 }
 
 // fu-holdleash (zf-stairs-2010, zf-full2-1733): the tank's own chase walked it back down the ramp after a fleeing/retreating unit while
@@ -2401,7 +2419,7 @@ static void TestHoldLeashLetsTheTankStandByTheCrew()
     CHECK(LeashOrder(r, f, 14).empty());
     // Nobody on the crew any more: the leash is what it was.
     f.units = {Unit(7787, 30.0f, 0, true)};
-    CHECK(LeashOrder(r, f, 14) == "walk Trian 0.0 0.0 0.0");
+    CHECK(LeashOrder(r, f, 14) == "move 0.0 0.0 0.0");
     // The tank 20 yd from the crew (15 is the reach) in a fight at the crew: leashed.
     Run a = Start(&plan, 1);
     Facts g = Party();
@@ -2413,7 +2431,7 @@ static void TestHoldLeashLetsTheTankStandByTheCrew()
     g.anyInCombat = true;
     g.leadX = 32.0f;
     g.units = {OnTheCrew(20.0f, 12.0f, 8.0f)};
-    CHECK(LeashOrder(a, g, 6) == "walk Trian 0.0 0.0 0.0");
+    CHECK(LeashOrder(a, g, 6) == "move 0.0 0.0 0.0");
     // A hold without the flag keeps #977's leash whoever the unit is on.
     DungeonPlan plain;
     plain.steps = {Move(-30), CrewHold(false), DoorWait()};
@@ -2427,7 +2445,7 @@ static void TestHoldLeashLetsTheTankStandByTheCrew()
     h.anyInCombat = true;
     h.leadX = 25.0f;
     h.units = {OnTheCrew(20.0f, 12.0f, 8.0f)};
-    CHECK(LeashOrder(b, h, 6) == "walk Trian 0.0 0.0 0.0");
+    CHECK(LeashOrder(b, h, 6) == "move 0.0 0.0 0.0");
 }
 
 static PlanStep WeegliGossip()
@@ -2628,7 +2646,7 @@ static void TestCrewLeashExemptionHasAHardBound()
     f.anyInCombat = true;
     f.units = {OnTheCrew(24.0f, 14.0f, 10.0f)};
     f.leadX = 26.0f; // past the bound (24) with a fight at the crew: leashed
-    CHECK(LeashOrder(r, f, 14) == "walk Trian 0.0 0.0 0.0");
+    CHECK(LeashOrder(r, f, 14) == "move 0.0 0.0 0.0");
     f.leadX = 22.0f; // inside the bound: stands
     f.units = {OnTheCrew(20.0f, 12.0f, 8.0f)};
     CHECK(LeashOrder(r, f, 14).empty());
@@ -2690,7 +2708,7 @@ static void TestCrewFightGraceCoversTheAggroHandoff()
     f.units = {onTank};
     CHECK(LeashOrder(r, f, 5).empty()); // 5 s of the 6 s grace
     std::string const order = LeashOrder(r, f, 8);
-    CHECK(order == "walk Trian 0.0 0.0 0.0");
+    CHECK(order == "move 0.0 0.0 0.0");
 }
 
 static void TestCrewGuardNeedsEntriesAndTheDataDone()
@@ -2730,7 +2748,7 @@ static void TestCrewFightGraceStartsInsideTheLeashEdge()
     CHECK(LeashOrder(r, f, 2).empty());
     f.leadX = 23.0f; // crossed the edge
     CHECK(LeashOrder(r, f, 4).empty());
-    CHECK(LeashOrder(r, f, 8) == "walk Trian 0.0 0.0 0.0");
+    CHECK(LeashOrder(r, f, 8) == "move 0.0 0.0 0.0");
 }
 
 static void TestCrewTankBeyondTheRadiusStillEngagesTheCrewsAttacker()
@@ -3211,6 +3229,7 @@ int main()
     TestHoldWalksBackBeforeRestingAfterAFight();
     TestHoldWalksBackBeforeRestingFromOutOfSight();
     TestHoldLeashSendsTheTankBackInAFight();
+    TestHoldLeashCallsTheTankAloneWithTheKey();
     TestHoldLeashWaitsAfterTheSweepsOwnPull();
     TestHoldLeashExemptionEndsWithTheSweepsFight();
     TestHoldLeashIsOnlyForTheEventsFight();
