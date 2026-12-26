@@ -45,12 +45,16 @@ class PlayerRunSteps(unittest.TestCase):
         console = text("forever/src/host/run/TbRunCommands.cpp") + text("forever/src/host/TbLuaBots.cpp")
         self.assertNotIn("playerSteps", console)
         self.assertNotIn("PlayerStepNumbers", console)
+        self.assertNotIn("PlayerRunReason", console)
+        self.assertNotIn("PlayerPackPauseNote", console)
 
     def test_the_player_reads_notes_and_events_from_one(self):
-        self.assertIn("PlayerStepNumbers(why)", func(CMD, "std::string RunText(", "std::string EventText("))
+        status = func(CMD, "std::string RunText(", "std::string EventText(")
+        self.assertIn("PlayerRunReason(DungeonRun::PlayerPackPauseNote(why))", status)
         event = func(CMD, "std::string EventText(", "run::RunRec* FindRun(")
         self.assertIn('" step=" + std::to_string(event.step + 1)', event)
-        self.assertIn("PlayerStepNumbers(event.why)", event)
+        self.assertIn("PlayerRunReason(DungeonRun::PlayerPackPauseNote(event.why),", event)
+        self.assertIn('event.kind != "leave-later"', event)
 
     def test_the_rewritten_texts_still_read_so_at_their_source(self):
         # A source text that changes its words (or starts counting from 1) must change the player's rewrite with it.

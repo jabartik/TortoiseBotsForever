@@ -3,6 +3,7 @@
 
 #include "playerbot/CastRequestPolicy.h"
 #include "playerbot/HunterHawkPolicy.h"
+#include "playerbot/HunterTrapPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/item/MissingReagentPolicy.h"
 #include "playerbot/strategy/ItemVisitors.h"
@@ -122,6 +123,14 @@ bool CastCustomSpellAction::Execute(Event& event)
     {
         if (Player* requester = event.GetOwner() ? event.GetOwner() : ai->GetMaster())
             ai->TellPlayerNoFacing(requester, kHunterHawkHeldText, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, true);
+        return false;
+    }
+
+    if (ExplosiveTrapHeld(bot, spellId))
+    {
+        if (Player* requester = event.GetOwner() ? event.GetOwner() : ai->GetMaster())
+            ai->TellPlayerNoFacing(requester, kExplosiveTrapHeldText,
+                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, true);
         return false;
     }
 
