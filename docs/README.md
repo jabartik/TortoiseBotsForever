@@ -100,7 +100,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Guild orders](play/guild-orders.md) | Sending a bot in your guild to farm, buy or craft; order states and delivery. |
 | [Dungeons and raids](play/dungeons-and-raids.md) | Pulling, CC, interrupts, hazards, wipes, loot and the GameMaster run leader. |
 | [Dungeon reference](play/dungeon-reference.md) | Creature IDs and events of Turtle WoW 5-mans; layouts only for Forever. |
-| [Gnomeregan guide](play/dungeons/gnomeregan.md) | The proven route, 79 pulls, four bosses and the level-34 proof's limits. |
+| [Gnomeregan guide](play/dungeons/gnomeregan.md) | The route, 81 pulls, four bosses and the level-34 proof's limits. |
 | [Uldaman guide](play/dungeons/uldaman.md) | The proven route, its fourteen legs, the bosses' rows and the level-47 proof's limits. |
 | [Sunken Temple guide](play/dungeons/sunken-temple.md) | The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits. |
 | [Razorfen Downs guide](play/dungeons/razorfen-downs.md) | The proven route, the three bosses and the level-40 proof's limits. |

@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Gnomeregan gives three patrolling enemies two separate pulls after their standing packs.
 - An offline combat report lists idle stretches by role and class, with separate results for healthy parties and recorded reasons a member could not act.
 - The Blackrock Depths throne approach trial pulls group 60 back from the next group.
 - The player-led check accepts an optional client gap limit.

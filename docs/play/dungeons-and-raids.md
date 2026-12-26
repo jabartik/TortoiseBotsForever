@@ -147,7 +147,7 @@ Administrators can use the [raid checklist](../server/before-a-raid.md) to prepa
 The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has had a full run to its end also has a guide, which says whether that run counts as a proof:
 
 <!-- BEGIN generated: dungeon-guides -->
-- [Gnomeregan](dungeons/gnomeregan.md): the five legs, 79 pulls and four bosses, proven at level 34.
+- [Gnomeregan](dungeons/gnomeregan.md): five legs, 81 pulls and four bosses, with proof from an earlier route.
 - [Uldaman](dungeons/uldaman.md): the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 47.
 - [Sunken Temple](dungeons/sunken-temple.md): the eight legs, 101 pull groups and six bosses, run to the end at level 54.
 - [Razorfen Downs](dungeons/razorfen-downs.md): the three legs, the 59 pulls and the three bosses, proven at level 40.

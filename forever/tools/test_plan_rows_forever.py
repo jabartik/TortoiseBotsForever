@@ -39958,6 +39958,7 @@ def main():
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
+                      ('gnomeregan patrol splits', test_gnomeregan_patrol_splits),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
                       ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
@@ -42934,6 +42935,65 @@ def test_dire_maul_north_route_1225():
     if (sorted(stored('ai_dungeon_step_unit', u) for u in units)
             != sorted(stored('ai_dungeon_step_unit', u) for u in expected_units)):
         problems.append('the split pull or later steps have the wrong unit rows')
+    return problems
+
+
+def test_gnomeregan_patrol_splits():
+    """Both patrol pulls follow their packs, with every other step and unit carried forward."""
+    plan = 'gnomeregan'
+    name = '2026_12_26_02_tortoisebots_plan_gnomeregan_patrol_splits.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    problems = []
+
+    def shifted(leg, seq):
+        return seq + (int(seq > 7) + int(seq > 11) if leg == 1 else 0)
+
+    expected = {(leg, shifted(leg, seq)): dict(row, seq=shifted(leg, seq)) for (leg, seq), row in before.items()}
+    expected[(1, 7)]['entries'] = '6223'
+    for seq, x, y, z, radius, wait, group in (
+            (8, -428.941, 240.286, -211.544, 12, 192, 5),
+            (13, -446.458, 229.621, -207.906, 8, 148, 7)):
+        row = dict(plan=plan, leg=1, seq=seq, kind='pull', x=x, y=y, z=z, radius=radius, entries='6233',
+                   patrol_wait_s=wait, comment=f'patrol after group {group}')
+        _fill_schema_defaults(row, STEP_COLUMNS, name, '')
+        expected[(1, seq)] = row
+    changed = sorted(key for key in expected.keys() | rows.keys() if expected.get(key) != rows.get(key))
+    if changed:
+        problems.append(f'steps differ from the split route at {changed}')
+
+    split_units = {
+        (1, 7): [(8, 0, 'patrol'), (7, 0, 'pack'), (8, 1, 'patrol')],
+        (1, 11): [(13, 0, 'patrol'), (12, 0, 'pack'), (12, 1, 'pack')],
+    }
+    expected_units = []
+    for unit in before_units:
+        leg, seq, idx = (unit[c] for c in ('leg', 'seq', 'idx'))
+        if (leg, seq) in split_units:
+            seq, idx, role = split_units[(leg, seq)][idx]
+        else:
+            seq, role = shifted(leg, seq), unit['role']
+        expected_units.append(dict(unit, seq=seq, idx=idx, role=role))
+    if sorted(units, key=_unit_key) != sorted(expected_units, key=_unit_key):
+        problems.append('the split pulls or shifted steps have the wrong unit rows')
+
+    if not os.path.exists(path):
+        return problems + [f'{name} is missing']
+    if header_counts(path, plan) != (5, 184, 81, 168):
+        problems.append('the route header has the wrong counts')
+    text = open(path, encoding='utf-8').read()
+    again, again_units = apply_migration(rows, units, text, plan, source=name)
+    if again != rows or sorted(again_units, key=_unit_key) != sorted(units, key=_unit_key):
+        problems.append('a second apply changes the route')
+
+    edited = {key: dict(row) for key, row in before.items()}
+    edited[(3, 36)]['x'] += 1
+    edited_units = [dict(unit, comment='owner edit') if i == 0 else unit for i, unit in enumerate(before_units)]
+    for owner_rows, owner_units in ((edited, before_units), (before, edited_units)):
+        kept, kept_units = apply_migration(owner_rows, owner_units, text, plan, source=name)
+        if kept != owner_rows or sorted(kept_units, key=_unit_key) != sorted(owner_units, key=_unit_key):
+            problems.append("the migration changes an owner's edited route")
     return problems
 
 
