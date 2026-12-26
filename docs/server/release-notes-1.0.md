@@ -62,8 +62,6 @@ Raid routes remain experimental and are off by default.
 - The party waits for stragglers before sneaking or crossing drops, and healers have more time to drink and renew buffs at rests.
 - Bots take safer steps on ramps and out of fire or poison, and healers can step around corners to reach injured companions.
 - Bots take turns interrupting dangerous casts and respond to some boss effects. Your own skull mark stays in place.
-- In bot-led five-player runs, the tank stays on a boss marked to die first, such as the cannon boss in living Stratholme,
-  and only taunts another enemy within reach if it is attacking a healer below half health.
 - Run reports count wipes, skipped walks, enemies left alive and crossings through shut doors so you can see where the run fell short.
 - A run continues after you open a locked door it was waiting at. It can open several locked doors in one part and
   return to postponed steps or loot when the party is ready.
@@ -125,8 +123,8 @@ Raid routes remain experimental and are off by default.
   formation place while you lead.
 - `.bot summon` can raise a distant ghost outdoors when revive rules allow it. A dungeon summon stops if you leave
   before it finishes. A delayed command from someone who logged out is dropped.
-- Bots announce dungeon boss deaths in player groups. With party chat enabled, healers share a limit on drink and
-  readiness messages.
+- With raid chat enabled (`TortoiseBots.RaidChat.Enable`, off by default), bots announce dungeon boss deaths in player
+  groups. With party chat enabled, healers share a limit on drink and readiness messages.
 
 ### Classes in a fight
 
@@ -250,9 +248,11 @@ These settings have a value of `0` in the 1.0 templates. See the [switches guide
 - Keep bots from stepping into an unpulled pack while they move out of a ground hazard (`AiPlayerbot.AvoidAoePackGuard`).
 - Let the party walk to a nearby, reachable rest point in the dungeon plan before it stops to rest (`TortoiseBots.Run.RestWalksToPoint`).
 - Bring a bot back to the lead bot when it is stuck on another floor with no way back (`TortoiseBots.Run.MemberFloorRescue`).
+- In bot-led five-player runs, keep the tank on the boss marked to die first
+  (`TortoiseBots.Run.TankHoldsKillFirstBoss`, off by default). The tank can still pick up an enemy within melee reach
+  of the party member it is attacking, or an enemy the plan assigns to the tank.
 - Optional dungeon settings cover extra hunter positions, walking into sight at range, deep-water routes and recovery
-  from blocked paths. Another setting keeps the tank on the boss the plan marks to kill first. See the
-  [switches guide](switches.md) and [run leader settings](../play/dungeon-run-leader.md).
+  from blocked paths. See the [switches guide](switches.md) and [run leader settings](../play/dungeon-run-leader.md).
 - Optional reaction metrics record interrupt delay and time in hazards. Enemy scan sharing and background travel
   searches are also off by default.
 
