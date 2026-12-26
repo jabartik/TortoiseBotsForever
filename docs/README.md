@@ -164,6 +164,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Dungeon run events](server/run-events.md) | Event kinds, fields, and special help in `.tb run events`. |
 | [Run trace](server/run-trace.md) | The `.tb trace` recorder, the `bt-trace` schema and the offline scorer. |
 | [Server test scenarios](server/test-scenarios.md) | Run and check a bot squad's dummy bench or dungeon leg from the console. |
+| [Player-led dungeon check](server/player-led-check.md) | Judge a player-led run from a party trace and client recordings. |
 | [Decision capture](server/decision-capture.md) | The run-leader decision recorder and the replay fixture workflow. |
 | [Party settings](server/settings/party.md) | Follow distances, summoning, formations and loot. |
 | [Class behavior settings](server/settings/class-behaviour.md) | AI flags for Aspect of the Viper, Judgements, threat drops and demons. |
