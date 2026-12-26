@@ -43288,6 +43288,7 @@ def test_blackrock_depths_route_1226():
 
 
 UD_ROUTE_1226 = '2026_12_26_11_tortoisebots_plan_stratholme_undead_route_1226.sql'
+UD_ROUTE_1226_KILL_FIRST = '10393,10411,10400,10398,10416'
 # The rows as the server of the run gave them, one row per line, before the rest rows got flag 64. To exchange a row,
 # change its line here and its values line in the migration.
 UD_ROUTE_1226_DATA = os.path.join(HERE, 'testdata', 'stratholme_undead-1226-')
@@ -43360,6 +43361,10 @@ def test_stratholme_undead_route_1226():
             return problems + [f'after the file: {len(steps)} steps, {len(units)} units, {len(needs)} door rows, '
                                f'skip record {_ud_route_1226_skipped(replay)}']
 
+        order = replay.db.execute("SELECT `kill_first` FROM `ai_dungeon_plan` WHERE `plan` = 'stratholme_undead'")
+        if (order := order.fetchone()['kill_first']) != UD_ROUTE_1226_KILL_FIRST:
+            problems.append(f'kill_first is {order}, played was {UD_ROUTE_1226_KILL_FIRST}')
+
         doors = [tuple(n[c] for c in ('leg', 'item', 'mode', 'pick', 'object', 'name'))
                  + (n['how'].partition(' | doors: ')[2],) for n in needs]
         if doors != [(0, 12382, 2, 300, 175368, 'Key to the City', '175352, 175353'),
@@ -43392,6 +43397,14 @@ def test_stratholme_undead_route_1226():
         replay.apply_path(path)
         if _ud_route_1226_tables(replay) != after or _ud_route_1226_skipped(replay) != [0]:
             problems.append('a second run changes rows or records a skip')
+
+    replay = _ud_route_1226_copy()
+    with closing(replay.db):
+        replay.db.execute("UPDATE `ai_dungeon_plan` SET `kill_first` = '10411' WHERE `plan` = 'stratholme_undead'")
+        replay.apply_path(path)
+        order = replay.db.execute("SELECT `kill_first` FROM `ai_dungeon_plan` WHERE `plan` = 'stratholme_undead'")
+        if order.fetchone()['kill_first'] != '10411':
+            problems.append('a kill order that the owner changed must stay')
 
     for table, column, value in (('ai_dungeon_step', 'comment', 'Local edit'), ('ai_dungeon_step_unit', 'x', 1.0)):
         replay = _ud_route_1226_copy()

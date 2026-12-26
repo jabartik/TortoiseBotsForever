@@ -10,6 +10,10 @@ SET @g_stratholme_undead := @g_stratholme_undead = 1 AND (SELECT CONCAT(COUNT(*)
 INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT '2026_12_26_11_tortoisebots_plan_stratholme_undead_route_1226.sql', 329, @g_stratholme_undead = 0 FROM DUAL ON DUPLICATE KEY UPDATE `skipped` = LEAST(`skipped`, @g_stratholme_undead = 0);
 SELECT @g_stratholme_undead AS guard_expect_1;
 
+-- Kill order: the Bile Spewer (10416) as fifth, after the four that were there.
+UPDATE `ai_dungeon_plan` SET `kill_first` = '10393,10411,10400,10398,10416'
+WHERE @g_stratholme_undead = 1 AND `plan` = 'stratholme_undead' AND `kill_first` = '10393,10411,10400,10398';
+
 -- Leg 0
 DELETE FROM `ai_dungeon_step_unit` WHERE @g_stratholme_undead = 1 AND `plan` = 'stratholme_undead' AND `leg` = 0;
 DELETE FROM `ai_dungeon_step` WHERE @g_stratholme_undead = 1 AND `plan` = 'stratholme_undead' AND `leg` = 0;
