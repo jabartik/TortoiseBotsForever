@@ -228,6 +228,10 @@ def run_tests(tests, scratch):
                 ok = result.ok
                 if result.output:
                     print(result.output)
+                if result.skip:
+                    print(f"{path}: not run here ({reason}; {result.skip})")
+                    skipped += 1
+                    continue
             else:
                 ok = run_cpp(path, compiler, scratch)
         except OSError as error:
