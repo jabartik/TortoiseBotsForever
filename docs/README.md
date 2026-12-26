@@ -161,6 +161,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Bot pool](server/bot-pool.md) | Registry, scheduler, pruning and the startup reset. |
 | [Observability dashboard](server/dashboard.md) | UDP telemetry, the web dashboard, metrics and APIs. |
 | [Run trace](server/run-trace.md) | The `.tb trace` recorder, the `bt-trace` schema and the offline scorer. |
+| [Server test scenarios](server/test-scenarios.md) | Run and check a bot squad's dummy bench or dungeon leg from the console. |
 | [Decision capture](server/decision-capture.md) | The run-leader decision recorder and the replay fixture workflow. |
 | [Party settings](server/settings/party.md) | Follow distances, summoning, formations and loot. |
 | [Class behavior settings](server/settings/class-behaviour.md) | AI flags for Aspect of the Viper, Judgements, threat drops and demons. |

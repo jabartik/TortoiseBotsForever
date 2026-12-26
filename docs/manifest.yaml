@@ -390,6 +390,10 @@ nodes:
     path: server/run-trace.md
     category: server
     summary: The .tb trace recorder for a party's run as a bt-trace v1 JSONL file plus a summary, scored offline.
+  - id: server-test-scenarios
+    path: server/test-scenarios.md
+    category: server
+    summary: Run a shared dummy bench or a dungeon leg without a game client and check the results.
   - id: server-decision-capture
     path: server/decision-capture.md
     category: server
