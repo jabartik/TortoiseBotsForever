@@ -26,14 +26,14 @@ python3 tools/gen_run_policy_api.py --check
 echo "✓ Slice registry and context verified."
 
 echo ""
-echo "=== 3. Running Engine Unit Tests (discovered: tools/test_*.py) ==="
-python3 -m unittest discover -s tools -p 'test_*.py'
+echo "=== 3. Running Python engine tests ==="
+python3 forever/tools/run_tools_tests.py --dir tools
 echo "✓ Engine unit tests passed."
 
 echo ""
 echo "=== 3b. Running the whole forever/tools suite ==="
 python3 forever/tools/run_tools_tests.py
-echo "✓ Every forever/tools test ran checks and passed."
+echo "✓ Forever tools tests verified."
 
 echo ""
 echo "=== 4b. Running the ForeverLua test toolkit checks ==="
