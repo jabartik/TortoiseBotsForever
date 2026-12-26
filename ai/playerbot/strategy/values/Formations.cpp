@@ -630,7 +630,15 @@ namespace ai
     class CustomFormation : public MoveAheadFormation
     {
     public:
-        CustomFormation(PlayerbotAI* ai) : MoveAheadFormation(ai, "custom")
+        CustomFormation(PlayerbotAI* ai, bool recordNow = true) : MoveAheadFormation(ai, "custom")
+        {
+            if (recordNow)
+                RecordSpot();
+            else
+                recordLater = true;
+        }
+
+        void RecordSpot()
         {
             PositionMap& posMap = AI_VALUE(PositionMap&, "position");
             PositionEntry followPosition = posMap["follow"];
@@ -661,6 +669,12 @@ namespace ai
 
         virtual WorldPosition GetLocationInternal() override
         {
+            if (recordLater)
+            {
+                recordLater = false;
+                RecordSpot();
+            }
+
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
             if (!ai->IsSafe(followTarget))
@@ -687,6 +701,9 @@ namespace ai
 
             return WorldPosition(spot.GetMapId(), x2, y2, z);
         }
+
+    private:
+        bool recordLater = false;
     };
 };
 
@@ -763,10 +780,10 @@ float Formation::GetFollowAngle()
 
 FormationValue::FormationValue(PlayerbotAI* ai) : ManualSetValue<Formation*>(ai, nullptr, "formation")
 {
-    if (!Load(sPlayerbotAIConfig.defaultFormation))
-    {
+    if (sPlayerbotAIConfig.defaultFormation == "custom")
+        value = new CustomFormation(ai, false);
+    else if (!Load(sPlayerbotAIConfig.defaultFormation))
         Load("near");
-    }
 }
 
 // In a dungeon or raid group with the wedge on, the configured formation gives
@@ -811,58 +828,32 @@ std::string FormationValue::Save()
 
 bool FormationValue::Load(std::string formation)
 {
+    Formation* made = nullptr;
     if (formation == "melee")
-    {
-        if (value) delete value;
-        value = new MeleeFormation(ai);
-    }
+        made = new MeleeFormation(ai);
     else if (formation == "queue")
-    {
-        if (value) delete value;
-        value = new QueueFormation(ai);
-    }
+        made = new QueueFormation(ai);
     else if (formation == "chaos")
-    {
-        if (value) delete value;
-        value = new ChaosFormation(ai);
-    }
+        made = new ChaosFormation(ai);
     else if (formation == "circle")
-    {
-        if (value) delete value;
-        value = new CircleFormation(ai);
-    }
+        made = new CircleFormation(ai);
     else if (formation == "line")
-    {
-        if (value) delete value;
-        value = new LineFormation(ai);
-    }
+        made = new LineFormation(ai);
     else if (formation == "shield")
-    {
-        if (value) delete value;
-        value = new ShieldFormation(ai);
-    }
+        made = new ShieldFormation(ai);
     else if (formation == "arrow")
-    {
-        if (value) delete value;
-        value = new ArrowFormation(ai);
-    }
+        made = new ArrowFormation(ai);
     else if (formation == "near" || formation == "default")
-    {
-        if (value) delete value;
-        value = new NearFormation(ai);
-    }
+        made = new NearFormation(ai);
     else if (formation == "far")
-    {
-        if (value) delete value;
-        value = new FarFormation(ai);
-    }
+        made = new FarFormation(ai);
     else if (formation == "custom")
-    {
-        if (value) delete value;
-        value = new CustomFormation(ai);
-    }
+        made = new CustomFormation(ai);
     else return false;
 
+    Formation* old = value;
+    value = made;
+    delete old;
     return true;
 }
 

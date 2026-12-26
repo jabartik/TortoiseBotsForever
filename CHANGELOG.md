@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Changing a bot's formation is safe also when the new one looks at the present place.
+
 - The startup check now accepts a smaller saved ship link total after an update when the ship upgrade only removed old links, with no new links and no "Nothing to change." line, while the saved full rides are kept.
 
 - After a fight a bot no longer stands still in the combat state because a healer of its own party had walked to it; it follows you again at once.
