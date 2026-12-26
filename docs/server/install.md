@@ -432,8 +432,10 @@ The database commands read the user, password and host from your MySQL option fi
     The ship upgrade decides each link on its own. An old link of a ship is replaced only when the new map has a ride of
     the same ship between the same two stops in the same direction. A boarding link between a stop and its dock goes when
     no kept link uses it any more. All other old links are kept. A stop without a walkable dock, or a new dock that no
-    walking route reaches, gets no new ride, and the other stops and ships are still upgraded. A later start with the
-    setting still at `1` finds the rides already saved and changes nothing.
+    walking route reaches, gets no new ride, and the other stops and ships are still upgraded. A saved ride counts only with
+    its route points and a walk at both docks; otherwise the old links stay. A later start with the setting still at `1`
+    checks each ride again. It adds the rides of a dock that has got its walk since, and changes nothing when all are saved.
+    This check builds the ship docks in memory, so switch the setting off when you are done.
 
     The ship route count includes any old links kept. The dock count shows how many of the stops checked had walkable
     docks. When checking a new build, look for an incoming and an outgoing walk link at each dock.

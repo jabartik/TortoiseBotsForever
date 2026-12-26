@@ -18,7 +18,8 @@ runs it from the repo root, and counts what the file actually ran:
     "PASS" or "OK: ..." accepted from scripts that do not print counts.
 
 Skipped tests (skipped=N on unittest's last line) are no checks: the PASS line shows them, and a file whose tests
-are all skipped is SKIPPED. A script that passes and also prints a SKIP line shows "part skipped". A script that
+are all skipped is SKIPPED. A test with a passed subtest is a check also when another of its subtests skipped.
+A script that passes and also prints a SKIP line shows "part skipped". A script that
 ends with code 0 and reports failed checks (a line that begins with FAIL, "2 failed", "3 checks, 2 failed") is FAILED.
 
 A successful file that ran no checks and prints SKIP with a reason, or skipped all its tests, is listed at the end.
@@ -70,6 +71,37 @@ KNOWN_FAILING = {
     # file:line in the issue; never put a file here to get green.
 }
 
+# `python -m unittest`, plus one line: the tests that passed or had a subtest that passed. unittest counts a skipped
+# subtest in skipped=N, so "Ran N" less the skipped ones can be zero for a file that did check something.
+UNITTEST_MAIN = r"""
+import os
+import sys
+import unittest
+
+
+class Result(unittest.TextTestResult):
+    passed = frozenset()
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.passed |= {test.id()}
+
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err is None:
+            self.passed |= {test.id()}
+
+    def stopTestRun(self):
+        super().stopTestRun()
+        self.stream.writeln("\nTests passed: %d" % len(self.passed))  # after the line of dots
+
+
+sys.path[0] = os.getcwd()
+unittest.TextTestRunner.resultclass = Result
+unittest.main(module=None, argv=["python -m unittest"] + sys.argv[1:])
+"""
+
+PASSED_RE = re.compile(r"^Tests passed: (\d+)\r?$", re.MULTILINE)
 TESTCASE_RE = re.compile(r"^\s*class\s+\w+\s*\(\s*unittest\.TestCase\s*\)\s*:", re.MULTILINE)
 RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 CHECKS_RE = re.compile(r"\b(\d+) checks?\b")
@@ -180,7 +212,10 @@ def count_checks(kind, stdout_lines, output):
     """How many checks the file ran, as the file reports it."""
     ran = RAN_RE.findall(output)
     if kind == "unittest" or ran:
-        return max(0, int(ran[-1]) - count_skipped(output)) if ran else 0
+        if not ran:
+            return 0
+        passed = PASSED_RE.findall(output)
+        return max(0, int(ran[-1]) - count_skipped(output), int(passed[-1]) if passed else 0)
     if kind == "script":
         counts = CHECKS_RE.findall("\n".join(line for line in output.splitlines()
                                              if not SKIP_RE.fullmatch(line.strip())))
@@ -263,9 +298,9 @@ def run_one(test_file, timeout=600):
     directory, name = os.path.split(test_file.path)
     argv = [sys.executable, test_file.path]
     if test_file.kind == "unittest":
-        argv = [sys.executable, "-m", "unittest", test_file.path]
+        argv = [sys.executable, "-c", UNITTEST_MAIN, test_file.path]
         if directory != TESTS_GLOB_DIR:
-            argv = [sys.executable, "-m", "unittest", "discover", "-s", directory, "-p", name]
+            argv = [sys.executable, "-c", UNITTEST_MAIN, "discover", "-s", directory, "-p", name]
     timeout = max(timeout, SLOW_FILES.get(os.path.basename(test_file.path), 0))
     start = time.monotonic()
     test_file.code, stdout, stderr = run_child(argv, timeout)

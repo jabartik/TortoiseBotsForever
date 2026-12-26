@@ -158,6 +158,11 @@ class StartVerdictTest(unittest.TestCase):
                            "does not explain the drop at log 1:4 TortoiseBots: stored ship routes: ",
                            "rows of type 7")
 
+    def test_six_old_links_that_became_two_full_rides_pass(self):
+        log = AGAIN.removesuffix(READY) + "TortoiseBots: stored ship routes: 2 new links, 0 old links kept.\n" + READY
+        self.check(self.run_case(log, links="3\t0\n7\t2\n", mode="update", before="3\t6\n"), "PASS",
+                   "PASS Ship links", "2 ship links", "6 before", "(2 new, 0 kept)")
+
     def test_last_ship_upgrade_line_of_the_start_counts(self):
         self.check(self.update_case(UNCHANGED, UPGRADE), "PASS", "PASS Ship links", "(30 new, 4 kept)")
         self.check(self.update_case(UPGRADE, UNCHANGED), "FAIL", "FAIL Ship links", "at log 1:5")

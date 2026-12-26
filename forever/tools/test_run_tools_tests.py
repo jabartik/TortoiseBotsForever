@@ -291,6 +291,21 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("issue #1", out)
         self.assertIn("1 known-failing (issue listed)", out)
 
+    def test_a_passed_subtest_beside_a_skipped_one_is_a_pass(self):
+        head = "import unittest\n\nclass T(unittest.TestCase):\n"
+        skip = '        with self.subTest(i=%d):\n            self.skipTest("no g++")\n'
+        ok = "        with self.subTest(i=9):\n            pass\n"
+        write_file(self.root, "test_one_of_two.py", head + "    def test_a(self):\n" + skip % 1 + ok)
+        write_file(self.root, "test_more_skips.py", head + "    def test_a(self):\n" + skip % 1 + skip % 2 + skip % 3 +
+                   "    def test_b(self):\n        pass\n")
+        write_file(self.root, "test_only_skips.py", head + "    def test_a(self):\n" + skip % 1 + skip % 2)
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^PASS +unittest +1 .*test_one_of_two\.py  \(1 skipped\)$")
+        self.assertRegex(out, r"(?m)^PASS +unittest +1 .*test_more_skips\.py  \(3 skipped\)$")
+        self.assertIn("3 files: 2 passed, 1 skipped, 0 known-failing (issue listed), 0 failed", out)
+        self.assertIn("SKIPPED  forever/tools/test_only_skips.py  |  2 tests skipped  (not run)", out)
+
     def test_a_file_whose_tests_are_all_skipped_is_not_a_pass(self):
         write_file(self.root, "test_no_core.py",
                    "import unittest\n@unittest.skip('no core checkout')\nclass T(unittest.TestCase):\n"
