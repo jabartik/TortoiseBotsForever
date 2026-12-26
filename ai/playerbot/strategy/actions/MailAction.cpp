@@ -361,9 +361,9 @@ uint32_t ai::TakeOrderMail(PlayerbotAI* ai, uint32_t itemId)
         return 0;
     uint32_t taken = 0;
     time_t curTime = time(nullptr);
-    for (auto itr = owner->GetMails().begin(); itr != owner->GetMails().end(); ++itr)
+    std::vector<Mail*> const mails(owner->GetMails().begin(), owner->GetMails().end());
+    for (Mail* mail : mails)
     {
-        Mail* mail = *itr;
         if (!mail || mail->state == MAIL_STATE_DELETED || curTime < mail->deliver_time)
             continue;
         if (!mail || mail->items.empty())
@@ -521,9 +521,9 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         DeleteEmptyRelistMail(ai, owner, mailbox, mail->messageID);
     }
 
-    for (auto itr = owner->GetMails().begin(); itr != owner->GetMails().end(); ++itr)
+    std::vector<Mail*> const mails(owner->GetMails().begin(), owner->GetMails().end());
+    for (Mail* mail : mails)
     {
-        Mail* mail = *itr;
         if (!mail || mail->state == MAIL_STATE_DELETED || curTime < mail->deliver_time)
             continue;
         if (!mail->money && (!mail || mail->items.empty()))
