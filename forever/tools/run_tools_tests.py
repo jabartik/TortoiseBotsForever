@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every forever/tools/test_*.py the way that file is meant to run, and fail on a file that ran nothing.
+"""Run every forever/tools/test_*.py the way that file is meant to run.
 
 The files under forever/tools come in two shapes:
 
@@ -17,6 +17,9 @@ runs it from the repo root, and counts what the file actually ran:
   * script mode: the reported check count or unittest summary, with success lines such as
     "PASS" or "OK: ..." accepted from scripts that do not print counts.
 
+A successful file that ran no checks and prints SKIP with a reason is listed at the end.
+Zero checks without a reason fail the run.
+
 A file that fails once is run once more (the fake-ssh census tests use flock and are timing
 sensitive on a loaded box), and only the second result counts.
 
@@ -30,7 +33,7 @@ Usage (from anywhere; the repo root is found from this file):
     python3 forever/tools/run_tools_tests.py test_w1 test_wl0   # only files whose name contains one of the words
     python3 forever/tools/run_tools_tests.py --no-rerun   # a failure counts on the first run
 
-Exit codes: 0 all passed (known-failing skipped), 1 a file failed or ran zero checks,
+Exit codes: 0 all passed, skipped or known-failing, 1 a file failed or ran zero checks without a reason,
 2 no file matched the name filter.
 """
 import argparse
@@ -56,6 +59,7 @@ TESTCASE_RE = re.compile(r"^\s*class\s+\w+\s*\(\s*unittest\.TestCase\s*\)\s*:", 
 RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 CHECKS_RE = re.compile(r"\b(\d+) checks?\b")
 SCRIPT_RESULT_RE = re.compile(r"^(?:RESULT:\s*)?(?:PASS|OK)\b|:\s*(?:PASS|OK|pins hold|all checks passed)\b", re.I)
+SKIP_RE = re.compile(r"(?:[\w.-]+:\s*)?SKIP\s*(?:\(\s*\S.*\)|:\s*\S.*)")
 
 
 class TestFile:
@@ -67,6 +71,7 @@ class TestFile:
         self.kind = classify(self.text)
         self.checked = 0                                  # tests run (unittest) or result lines printed (script)
         self.ok = False
+        self.skip = ""
         self.retried = False
         self.output = ""
         self.seconds = 0.0
@@ -96,10 +101,12 @@ def count_checks(kind, stdout_lines, output):
     if kind == "unittest" or ran:
         return int(ran[-1]) if ran else 0
     if kind == "script":
-        counts = CHECKS_RE.findall(output)
+        counts = CHECKS_RE.findall("\n".join(line for line in output.splitlines()
+                                             if not SKIP_RE.fullmatch(line.strip())))
         if counts:
             return int(counts[-1])
-        return sum(1 for line in stdout_lines if SCRIPT_RESULT_RE.search(line.strip()))
+        return sum(1 for line in map(str.strip, stdout_lines)
+                   if not SKIP_RE.fullmatch(line) and SCRIPT_RESULT_RE.search(line))
     return 0
 
 
@@ -126,7 +133,11 @@ def run_one(test_file, rerun=True, timeout=600):
         test_file.output = (stdout + "\n" + stderr).strip()
         test_file.checked = count_checks(test_file.kind, stdout.splitlines(), test_file.output)
         test_file.ok = code == 0 and test_file.checked > 0
-        if test_file.ok or not rerun or attempt == 2:
+        test_file.skip = ""
+        if code == 0 and test_file.checked == 0:
+            test_file.skip = next((line for line in map(str.strip, test_file.output.splitlines())
+                                   if SKIP_RE.fullmatch(line)), "")
+        if test_file.ok or test_file.skip or not rerun or attempt == 2:
             return test_file
         test_file.retried = True
     return test_file
@@ -164,7 +175,7 @@ def main(argv=None):
             print("%-8s %s" % (test_file.kind, test_file.path))
         return 0
 
-    failed, known, passed = [], [], []
+    failed, known, passed, skipped = [], [], [], []
     print("run_tools_tests: %d files under %s/" % (len(tests), TESTS_GLOB_DIR))
     for test_file in tests:
         run_one(test_file, rerun=not args.no_rerun, timeout=args.timeout)
@@ -172,6 +183,8 @@ def main(argv=None):
             passed.append(test_file)
             print("PASS     %-8s %-4d %6.1fs  %s%s" % (test_file.kind, test_file.checked, test_file.seconds,
                                                         test_file.path, "  (passed on the retry)" if test_file.retried else ""))
+        elif test_file.skip:
+            skipped.append(test_file)
         elif test_file.checked > 0 and test_file.path in KNOWN_FAILING:
             known.append(test_file)
             print("KNOWN    %-8s %-4d %6.1fs  %s  (%s)" % (test_file.kind, test_file.checked, test_file.seconds,
@@ -184,8 +197,10 @@ def main(argv=None):
             for line in test_file.output.splitlines()[-40:]:
                 print("         | " + line)
 
-    print("%d files: %d passed, %d known-failing (issue listed), %d failed"
-          % (len(tests), len(passed), len(known), len(failed)))
+    print("%d files: %d passed, %d skipped, %d known-failing (issue listed), %d failed"
+          % (len(tests), len(passed), len(skipped), len(known), len(failed)))
+    for test_file in skipped:
+        print("SKIPPED  %s  |  %s" % (test_file.path, test_file.skip))
     return 1 if failed else 0
 
 

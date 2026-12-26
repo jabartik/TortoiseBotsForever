@@ -3,7 +3,7 @@
 
 Each test builds a throwaway repo root (forever/tools/ with fake test files), points the runner at
 it, and checks what the runner decides: the mode it picks per file, the zero-check rule, the one
-retry, the known-failing list and the exit code. No real test file is run.
+retry, the skip and known-failing lists and the exit code. No real test file is run.
 """
 import contextlib
 import io
@@ -68,19 +68,38 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("PASS     unittest", out)
         self.assertIn("PASS     script   ", out)
-        self.assertIn("3 files: 3 passed, 0 known-failing (issue listed), 0 failed", out)
+        self.assertIn("3 files: 3 passed, 0 skipped, 0 known-failing (issue listed), 0 failed", out)
 
     def test_a_script_file_that_prints_nothing_runs_zero_checks_and_fails(self):
         write_file(self.root, "test_silent.py", "checks = []\n")
         code, out = self.run_main()
         self.assertEqual(code, 1, out)
         self.assertIn("ran zero checks", out)
-        self.assertIn("0 passed, 0 known-failing (issue listed), 1 failed", out)
+        self.assertIn("0 passed, 0 skipped, 0 known-failing (issue listed), 1 failed", out)
+
+    def test_explicit_skips_are_listed_at_the_end_without_a_retry(self):
+        marker = os.path.join(self.root, "first-run-done")
+        write_file(self.root, "test_missing_node.py",
+                   "with open(%r, 'x'):\n    pass\n"
+                   "print('test_missing_node: SKIP (node is not installed)')\n" % marker)
+        write_file(self.root, "test_missing_compiler.py", "print('SKIP: compiler is missing (2 checks need it)')\n")
+        write_file(self.root, "test_pass.py", "print('PASS: one check')\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertIn("3 files: 1 passed, 2 skipped, 0 known-failing (issue listed), 0 failed", out)
+        tail = out.split("3 files:", 1)[1]
+        self.assertIn("forever/tools/test_missing_node.py", tail)
+        self.assertIn("node is not installed", tail)
+        self.assertIn("forever/tools/test_missing_compiler.py", tail)
+        self.assertIn("compiler is missing (2 checks need it)", tail)
 
     def test_zero_checks_fail_in_either_mode_even_for_known_failures(self):
         cases = (
             ("script", "print('starting checks')\n"),
             ("script", "print('PASS: 0 checks, 0 failed')\n"),
+            ("script", "print('test_empty: SKIP')\n"),
+            ("script", "print('SKIP ()')\n"),
+            ("script", "print('SKIP: missing dependency')\nraise SystemExit(1)\n"),
             ("script", "from unittest import main\nprint('starting checks')\nmain(exit=False)\n"),
             ("unittest", "import unittest\nclass T(unittest.TestCase):\n    pass\n"),
         )
