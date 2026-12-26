@@ -139,6 +139,7 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 The `.bot dungeon` order takes its landing and same-map outside portal from the meeting stone, safe location and exit data.
 It reads the caller's destination during a teleport and rechecks party membership while late bots are pending.
 With portal return enabled, both door picks use the copy the bot manager recorded on exit.
+The bot manager sends grouped notices for followers outside portal reach in player-led dungeons through the existing system chat.
 
 ## 7. Host services
 

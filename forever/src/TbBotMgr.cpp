@@ -1068,6 +1068,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     ObjectGuid const leaving = player->GetGUID();
     kb::Forget(leaving);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    _portalOutside.erase(leaving);
     // The owning player is leaving: no window it opened outlives it.
     if (WorldSession* session = player->GetSession())
         tbhost::downtime::OnOwnerLogout(session->GetBattlenetAccountId());
@@ -3289,6 +3290,7 @@ void BotMgr::Update(uint32 diff)
 
     TickQuestGroups(diff);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    TellPortalOutside();
     // #24: the real-player table the pool-share rule reads, rebuilt once a second on this thread (the engine's own pick runs in the
     // same world-thread pass, so no lock is taken). One branch a tick while the switch is off.
     tbhost::sharemobs::Tick(diff);
@@ -3523,14 +3525,58 @@ void BotMgr::NoteBehind(Bot& bot, Player* me, Player* master)
 #endif
 }
 
-bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
-{
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+bool BotMgr::PortalStaysOutside(Bot const& bot, Player* me) const
+{
     // Told to stay or guard, or walking somewhere of its own: it stays outside. After the first pass the engine is gone (Think drops it).
     h3::OrderStatus const order = h3::LastOrder(me->GetGUID());
     bool const onTrip = bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip;
-    bool const stays = StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId())) || onTrip || me->IsInFlight() ||
-        tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+    return StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId()))
+        || onTrip || me->IsInFlight() || tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+}
+
+void BotMgr::TellPortalOutside()
+{
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (auto& [playerGuid, batch] : _portalOutside)
+    {
+        if (batch.bots.empty())
+            continue;
+        Player* const master = ObjectAccessor::FindPlayer(playerGuid);
+        bool const inDungeon = InFivePlayerInstance(master) && !master->IsBeingTeleported()
+            && TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty();
+        if (!batch.Due(inDungeon ? master->GetInstanceId() : 0, nowMs))
+            continue;
+
+        std::vector<std::string> names;
+        std::erase_if(batch.bots, [&](ObjectGuid guid)
+        {
+            auto const it = _bots.find(guid);
+            if (it == _bots.end() || it->second.master != playerGuid || it->second.session->LogoutRequested())
+                return true;
+            Bot const& bot = it->second;
+            Player* const me = bot.session->GetPlayer();
+            if (!me || !me->IsInWorld() || me->IsBeingTeleported() || me->GetMap()->Instanceable() || !me->IsAlive()
+                || bot.entry.active || !me->GetGroup() || !me->GetGroup()->IsMember(playerGuid)
+                || PortalStaysOutside(bot, me))
+                return true;
+            if (me->IsInCombat())
+                return false;
+            names.push_back(me->GetName());
+            return true;
+        });
+        std::string const line = PortalOutsideLine(names);
+        if (!line.empty())
+            ChatHandler(master->GetSession()).SendSysMessage(("TortoiseBots: " + line).c_str());
+        batch.Finish(!line.empty(), nowMs);
+    }
+}
+#endif
+
+bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    bool const stays = PortalStaysOutside(bot, me);
     bool const tried = bot.portalTriedInstance == master->GetInstanceId();
     bool const inHisParty = me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID());
     bool const returning = PortalReturnFor(master, _returnThroughPortal, bot.returnInstance);
@@ -3547,7 +3593,10 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
     DoorPick const door = PortalDoorFor(me, master, returning);
     if (!door.triggerId || !follows(door.nearestYd))
     {
-        bot.portalTriedInstance = master->GetInstanceId();   // no door in reach, and a bot without its engine gets no nearer: not searched again
+        // A bot without its engine gets no nearer, so do not look for the door again.
+        bot.portalTriedInstance = master->GetInstanceId();
+        if (InFivePlayerInstance(master) && TortoiseBots::run::BotLedRunLeadOfParty(master).IsEmpty())
+            _portalOutside[master->GetGUID()].Add(master->GetInstanceId(), GameTime::GetGameTimeMS(), me->GetGUID());
         return false;
     }
     uint32 const triggerId = door.triggerId;

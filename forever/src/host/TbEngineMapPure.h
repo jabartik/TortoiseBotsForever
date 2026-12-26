@@ -2,8 +2,10 @@
 // TbBotMgr::Think asks it before it drops the brain of an alive bot.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -126,6 +128,59 @@ inline std::string BehindLine(std::vector<std::string> const& names, float yd, b
     for (std::string const& name : names)
         list += (list.empty() ? "" : ", ") + name;
     return list + (names.size() == 1 ? " is " : " are ") + yards + " yd behind (.bot summon brings them)";
+}
+
+constexpr std::uint32_t kPortalOutsideCollectMs = 2000;
+
+template <class Guid>
+struct PortalOutsideBatch
+{
+    std::vector<Guid> bots;
+
+    void Add(std::uint32_t copy, std::uint32_t nowMs, Guid bot)
+    {
+        if (copy != _copy)
+            bots.clear();
+        if (_sent[copy] >= MaxLines)
+            return;
+        _copy = copy;
+        if (bots.empty())
+            _sinceMs = nowMs;
+        if (std::find(bots.begin(), bots.end(), bot) == bots.end())
+            bots.push_back(bot);
+    }
+
+    bool Due(std::uint32_t currentCopy, std::uint32_t nowMs)
+    {
+        if (currentCopy != _copy)
+            bots.clear();
+        return !bots.empty() && nowMs - _sinceMs >= kPortalOutsideCollectMs;
+    }
+
+    void Finish(bool sent, std::uint32_t nowMs)
+    {
+        if (sent && ++_sent[_copy] >= MaxLines)
+            bots.clear();
+        _sinceMs = nowMs;
+    }
+
+private:
+    static constexpr unsigned MaxLines = 2;
+    std::uint32_t _copy = 0;
+    std::uint32_t _sinceMs = 0;
+    std::map<std::uint32_t, unsigned> _sent;
+};
+
+inline std::string PortalOutsideLine(std::vector<std::string> const& names)
+{
+    if (names.empty())
+        return {};
+    std::string list = names.front();
+    for (std::size_t i = 1; i < names.size(); ++i)
+        list += (i + 1 == names.size() ? " and " : ", ") + names[i];
+    if (names.size() == 1)
+        return list + " is still outside. Bring it with .bot summon " + names.front() + ".";
+    return list + " are still outside. Bring them with .bot summon " + names.front() + " (one name at a time).";
 }
 
 // Whether a party's record of a dungeon copy is written (TbPartyCopy.h): only for a party with a real player, only the copy the
