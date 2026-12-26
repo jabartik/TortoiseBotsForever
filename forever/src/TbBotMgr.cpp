@@ -500,6 +500,17 @@ bool InFivePlayerInstance(Player* who)
     return who && who->GetMap() && who->GetMap()->IsDungeon() && !who->GetMap()->IsRaid();
 }
 
+bool PlayerLeadsDungeonParty(Player* bot, Player const* master)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (!run::BotLedRunLead(bot).IsEmpty())
+        return false;
+#endif
+    Group const* const group = bot->GetGroup();
+    return master && master->GetSession() && !master->GetSession()->IsBot() && group && group == master->GetGroup() &&
+        !group->isRaidGroup() && !group->isBGGroup() && !group->isBFGroup() && group->IsLeader(master->GetGUID());
+}
+
 // A join that would turn the party into a raid must not while one of its members is inside a five-player instance: the core
 // credits a raid group with no non-raid quest, so converting would silently stop the dungeon's quests for the party.
 bool PartyInFivePlayerInstance(Group* group)
@@ -792,6 +803,7 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
     {
         bot.move = MovementOrder();     // the old master's word
         bot.returnInstance = 0;
+        bot.EndDungeonReleaseWait();
     }
     bot.master = master;
     bot.masterAway = false;
@@ -937,6 +949,9 @@ void BotMgr::DropBrain(Bot& bot)
 
 void BotMgr::NotePlayerOrder(Player* bot, std::string const& verb)
 {
+    if (verb == "summon" && bot)
+        if (auto itr = _bots.find(bot->GetGUID()); itr != _bots.end())
+            itr->second.dungeonWait.Override();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
         ai->NotePlayerOrder(verb);
@@ -949,7 +964,11 @@ void BotMgr::NotePlayerOrder(Player* bot, std::string const& verb)
 void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
 {
     if (auto itr = bot ? _bots.find(bot->GetGUID()) : _bots.end(); itr != _bots.end())
+    {
         itr->second.move.Given(verb, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        if (verb == "follow" || verb == "summon")
+            itr->second.dungeonWait.Override();
+    }
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
     {
@@ -1083,6 +1102,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     {
         if (guid == leaving || bot.master != leaving)
             continue;
+        bot.EndDungeonReleaseWait();
         // #42: a quest buddy exists only while its player is there. The offer tick leaves the party and hands the bot back
         // to the pool; no grace and no logout, whatever MasterGraceSeconds is.
         if (bot.questBuddy)
@@ -1521,6 +1541,61 @@ void BotMgr::AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master)
     itr->second.instanceExitMaster = master;
 }
 
+void BotMgr::WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy)
+{
+    if (auto itr = _bots.find(characterGuid); itr != _bots.end())
+    {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (!run::BotLedRunLead(itr->second.session->GetPlayer()).IsEmpty())
+            return;
+#endif
+        itr->second.dungeonWait.Start(copy);
+        itr->second.instanceExit = true;
+        itr->second.instanceExitMaster = itr->second.master;
+    }
+}
+
+void BotMgr::EndDungeonReleaseWaits(Player* master)
+{
+    Group* const group = master->GetGroup();
+    if (!group)
+        return;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        auto const itr = _bots.find(slot.guid);
+        if (itr != _bots.end() && itr->second.master == master->GetGUID())
+            itr->second.EndDungeonReleaseWait();
+    }
+}
+
+bool BotMgr::HoldsDungeonExit(Player const* me) const
+{
+    auto const itr = _bots.find(me->GetGUID());
+    return itr != _bots.end() && itr->second.dungeonWait.Holding() &&
+        itr->second.dungeonWait.copy.Matches(me->GetMapId(), me->GetInstanceId());
+}
+
+Corpse* BotMgr::DungeonCorpseForReturn(Player* me, Player* master) const
+{
+    if (!me->HasPlayerFlag(PLAYER_FLAGS_GHOST) || me->GetMap()->Instanceable() || !me->HasCorpse() ||
+        !PlayerLeadsDungeonParty(me, master) || !master->IsInWorld() || master->IsBeingTeleported())
+        return nullptr;
+    uint32 const corpseMap = me->GetCorpseLocation().GetMapId();
+    uint32 const partyCopy = me->GetGroup()->GetRecentInstanceId(corpseMap);
+    if (InFivePlayerInstance(master) && master->GetMapId() == corpseMap &&
+        master->GetInstanceId() == partyCopy &&
+        (master->IsAlive() || master->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
+        return master->GetMap()->GetCorpseByPlayer(me->GetGUID());
+    if (!master->HasPlayerFlag(PLAYER_FLAGS_GHOST) || master->GetMap()->Instanceable())
+        return nullptr;
+    auto const itr = _bots.find(me->GetGUID());
+    if (itr == _bots.end() || !itr->second.dungeonWait.Holding())
+        return nullptr;
+    auto const copy = itr->second.dungeonWait.copy;
+    Map* const source = copy.Matches(corpseMap, partyCopy) ? sMapMgr->FindMap(copy.map, copy.instance) : nullptr;
+    return source ? source->GetCorpseByPlayer(me->GetGUID()) : nullptr;
+}
+
 // #42: the player accepted the offer. The host has already made him the leader of the two-member group; the bot takes him
 // as its master (the engine's own follow and assist then play it for him) and remembers why.
 bool BotMgr::BindQuestBuddy(ObjectGuid botGuid, ObjectGuid playerGuid)
@@ -1549,6 +1624,7 @@ void BotMgr::ReturnToFreeKit(ObjectGuid botGuid)
         engine::BindMaster(bot.brain.get(), nullptr);
     bot.master = ObjectGuid::Empty;
     bot.returnInstance = 0;
+    bot.EndDungeonReleaseWait();
     bot.masterAway = false;
     bot.masterSeenGone = false;
     bot.graceLeftMs = 0;
@@ -3692,6 +3768,12 @@ void BotMgr::Think(Bot& bot, Player* me)
     bool const sameMap = me->GetMap() == master->GetMap();
     bool const sameMapId = me->GetMapId() == master->GetMapId();
     bool const far = sameMap && !me->IsWithinDist(master, 100.0f);
+    if (bot.dungeonWait.copy && (master->GetMap()->Instanceable() || !PlayerLeadsDungeonParty(me, master)))
+        bot.EndDungeonReleaseWait();
+    if (bot.dungeonWait.Holding())
+        bot.dungeonWait.Update(master->IsAlive(), master->HasPlayerFlag(PLAYER_FLAGS_GHOST), GameTime::GetGameTimeMS());
+    bool const dungeonExitHeld = bot.dungeonWait.Holding() &&
+        bot.dungeonWait.copy.Matches(me->GetMapId(), me->GetInstanceId());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     PlayerbotAI* const catchUpAI = PlayerbotAIStorage::Instance().GetAI(me);
     bool const reclaimHeld = catchUpAI && catchUpAI->PartyReclaimHeld();
@@ -3723,7 +3805,7 @@ void BotMgr::Think(Bot& bot, Player* me)
         bool const masterInInstance = master->GetMap()->Instanceable();
         // The master's map change out of an instance lifts the instance brake for this bot only, until it lands.
         bool const instanceExitHere = bot.instanceExit && bot.instanceExitMaster == master->GetGUID() && inInstance && !masterInInstance;
-        if (bot.instanceExit && !instanceExitHere)
+        if (bot.instanceExit && !instanceExitHere && !bot.dungeonWait.Holding())
         {
             bot.instanceExit = false;
             bot.instanceExitMaster.Clear();
@@ -3780,6 +3862,8 @@ void BotMgr::Think(Bot& bot, Player* me)
             wanted = false;
             bot.followBlocked = false;
         }
+        else if (dungeonExitHeld)
+            reason = "waiting for dungeon return";
         else if (sameMapId && (inInstance || masterInInstance))
             reason = "commander in another instance";
         else if (masterInInstance)
@@ -3912,6 +3996,7 @@ void BotMgr::Think(Bot& bot, Player* me)
             // A bot aboard a transport keeps it as well: the ride's dock end is host state, and dropping the brain mid-crossing was how a ship ride
             // never saw its destination. A bot holding at its reclaimed body also keeps its engine so it can defend itself.
             bool kept = reclaimHeld;
+            kept = kept || dungeonExitHeld;
             if (!sameMap)
             {
                 if (me->IsAlive() && !kept)
@@ -3936,7 +4021,7 @@ void BotMgr::Think(Bot& bot, Player* me)
 #endif
                     kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove, me->IsInCombat());
                 }
-                if (!me->IsAlive() && IsCommandedHere(bot, me))
+                if (!me->IsAlive() && (IsCommandedHere(bot, me) || DungeonCorpseForReturn(me, master)))
                 {
                     if (bot.useEngine && !bot.engineFailed && !bot.brain && !bot.deadEngineFailed)
                     {

@@ -145,6 +145,10 @@ The bot manager records the source instance when a catch-up teleport takes a bot
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
 
+A ghost departure from a player-led five-player dungeon records the corpse's map and party instance. The bot manager
+holds automatic exit and keeps the engine running until the player enters an instance, gives a follow or summon order,
+leaves the party, logs out, or spends 60 seconds alive outside. The corpse walk uses the stored copy to find a bot's body from outside.
+
 An outdoor corpse reclaim or automatic self-resurrection in a player's party starts a movement hold of up to 60 seconds.
 The bot manager keeps the engine running for defense and skips the sight wait for catch-up. A successful catch-up, an
 order or a living player within 100 yards clears the hold. Raise walks and checked portal entry can proceed during the hold.

@@ -114,8 +114,8 @@ class CorpseEntranceWiringTest(unittest.TestCase):
 
     def test_the_five_minute_timeout_revives_before_the_teleport(self):
         find = func(ACTION, "bool FindCorpseAction::Execute(")
-        self.assertIn("if (corpseInDungeon && deadTime >= 5 * MINUTE)", find)
-        timeout = body(find, "if (corpseInDungeon && deadTime >= 5 * MINUTE)", "if (botPos.GetMapId() != corpsePos.GetMapId())")
+        gate = "if (corpseInDungeon && !returnCopy && deadTime >= 5 * MINUTE)"
+        timeout = body(find, gate, "if (botPos.GetMapId() != corpsePos.GetMapId())")
         pick = timeout.index("FindInstanceEntranceTrigger(dungeonMapId, botPos.GetMapId(), botPos, corpsePos, true,")
         fallback = timeout.index("entranceTeleport = sObjectMgr->GetMapEntranceTrigger(dungeonMapId);")
         self.assertLess(pick, fallback)

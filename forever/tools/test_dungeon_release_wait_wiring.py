@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def read(path):
+    return (ROOT / path).read_text()
+
+
+def body(source, name, end):
+    return source[source.index(name):source.index(end, source.index(name) + len(name))]
+
+
+MGR = read("forever/src/TbBotMgr.cpp")
+MAP_CHANGE = body(read("forever/src/host/TbHostAbandoned.cpp"), "void OnPlayerMapChanged(", "void NoteExplicitParty(")
+THINK = body(MGR, "void BotMgr::Think(", "void BotMgr::FreeThink(")
+AI = read("ai/playerbot/PlayerbotAI.cpp")
+
+
+class DungeonReleaseWait(unittest.TestCase):
+    def test_host_teleport_already_refuses_a_dead_player(self):
+        self.assertLess(THINK.index("!master->IsAlive()"), THINK.index('reason = "dead"'))
+        self.assertLess(THINK.index('reason = "dead"'), THINK.index("if (wanted && reason.empty())"))
+        self.assertLess(THINK.index("if (wanted && reason.empty())"), THINK.index("me->TeleportTo(landing)"))
+
+    def test_ghost_exit_and_return_to_the_same_copy(self):
+        self.assertIn("PLAYER_FLAGS_GHOST", MAP_CHANGE)
+        self.assertIn("GetRecentInstanceId", MAP_CHANGE)
+        self.assertIn("dungeonwait::Copy", MAP_CHANGE)
+        hold = body(AI, "bool PlayerbotAI::PartyHoldFollow(", "bool PlayerbotAI::PartyReturnMarkActive(")
+        self.assertIn("HoldsDungeonExit(bot)", hold)
+
+    def test_alive_exit_uses_normal_catch_up(self):
+        self.assertIn("ShouldFollowOutOfInstance(facts)", MAP_CHANGE)
+        self.assertIn("AllowInstanceExit(bot->GetGUID(), player->GetGUID())", MAP_CHANGE)
+        self.assertIn("if (releaseCopy)", MAP_CHANGE)
+
+    def test_resurrection_starts_the_sixty_second_wait(self):
+        self.assertIn("dungeonWait.Update(", THINK)
+        self.assertIn("master->HasPlayerFlag(PLAYER_FLAGS_GHOST)", THINK)
+        self.assertIn('reason = "waiting for dungeon return"', THINK)
+
+    def test_entering_an_instance_ends_the_previous_wait(self):
+        self.assertIn("EndDungeonReleaseWaits(player)", MAP_CHANGE)
+        self.assertLess(MAP_CHANGE.index("EndDungeonReleaseWaits"), MAP_CHANGE.index("AllowInstanceExit"))
+
+    def test_follow_and_summon_override_the_wait(self):
+        order = body(MGR, "void BotMgr::NoteMovementOrder(", "void BotMgr::GiveMovementBack(")
+        self.assertIn('if (verb == "follow" || verb == "summon")', order)
+        self.assertIn("dungeonWait.Override()", order)
+        summon = read("forever/src/host/TbHostSummon.cpp")
+        self.assertLess(summon.index("if (!tele)"), summon.index('NoteMovementOrder(bot, "summon")'))
+
+    def test_logout_ends_the_wait(self):
+        logout = body(MGR, "void BotMgr::OnPlayerLogout(", "auto itr = _bots.find(leaving)")
+        self.assertLess(logout.index("bot.EndDungeonReleaseWait()"), logout.index("DetachFromMaster(bot)"))
+
+    def test_a_released_bot_walks_to_the_door_and_waits_inside(self):
+        self.assertIn("DungeonCorpseForReturn(me, master)", THINK)
+        outside = body(MGR, "Corpse* BotMgr::DungeonCorpseForReturn(", "bool BotMgr::BindQuestBuddy(")
+        self.assertIn("copy.Matches(corpseMap, partyCopy)", outside)
+        self.assertIn("source->GetCorpseByPlayer(me->GetGUID())", outside)
+        source = read("ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp")
+        corpse = body(source, "bool FindCorpseAction::Execute(", "bool FindCorpseAction::isUseful(")
+        self.assertIn("DungeonCorpseForReturn(bot, master)", corpse)
+        self.assertLess(corpse.index("distToPortal <= triggerRadius"), corpse.index("TELE_REVIVE_AT_TELEPORT"))
+        self.assertIn("SetPartyReturnWaitFor(", corpse)
+        useful = body(source, "bool FindCorpseAction::isUseful(", "bool SpiritHealerAction::")
+        self.assertIn("DungeonCorpseForReturn(bot, ai->GetGroupMaster())", useful)
+
+    def test_a_bot_still_fighting_keeps_its_engine_during_release(self):
+        self.assertIn("kept = kept || dungeonExitHeld", THINK)
+        self.assertLess(THINK.index('reason = "in combat"'), THINK.index('reason = "waiting for dungeon return"'))
+
+
+if __name__ == "__main__":
+    unittest.main()

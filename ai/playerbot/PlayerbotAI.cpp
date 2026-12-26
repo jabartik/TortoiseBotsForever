@@ -25,6 +25,7 @@
 #include "host/TbPerfGuard.h"
 #include "host/TbSpellHelpers.h"
 #include "host/run/TbRunHooks.h"
+#include "TbBotMgr.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/strategy/actions/ReachTargetActions.h"
@@ -4805,7 +4806,8 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
                     bot->GetName().c_str(), master->GetName().c_str());
         }
 
-        if (!runLeadHeld)
+        if (!runLeadHeld && !(bot->GetMap()->IsDungeon() && bot->GetMap() != master->GetMap() &&
+            TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot)))
         {
             UpdatePortalFollow(master, group);
             UpdatePartyFlight(master, group);
@@ -8352,7 +8354,8 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
         partyReturnY_ = bot->GetPositionY();
         partyReturnZ_ = bot->GetPositionZ();
     }
-    bool hold = PartyRaiseShouldSuppressFollow() || PartyReturnHoldsMovement();
+    bool hold = PartyRaiseShouldSuppressFollow() || PartyReturnHoldsMovement() ||
+        (bot && bot->FindMap() && bot->GetMap()->IsDungeon() && TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot));
     if (!hold && bot && bot->IsAlive() && InPlayerLedDungeon() && followTarget && followTarget->IsPlayer() &&
         !followTarget->IsAlive())
     {
@@ -8377,7 +8380,8 @@ bool PlayerbotAI::PartyReturnMarkActive()
     if (!dead)
     {
         if (Player* const master = GetLiveMaster())
-            within = master->IsInWorld() && master->GetMapId() == bot->GetMapId() &&
+            within = master->IsInWorld() && !master->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
+                master->GetMapId() == bot->GetMapId() &&
                 master->GetInstanceId() == bot->GetInstanceId() &&
                 bot->GetDistance(master) <= TortoiseBots::partyreturn::kClearYd;
     }
@@ -8401,7 +8405,7 @@ bool PlayerbotAI::PartyReturnHoldsMovement()
     if (!PartyReturnMarkActive())
         return false;
     Player* const master = GetLiveMaster();
-    if (!master || !master->IsAlive())
+    if (!master || !master->IsAlive() || master->HasPlayerFlag(PLAYER_FLAGS_GHOST))
         return true;
     bool const wayFree = !PartyReturnWayWakes(master);
     if (!TortoiseBots::partyreturn::Hold(true, true, wayFree))
@@ -8420,12 +8424,16 @@ bool PlayerbotAI::PartyReturnHoldsMovement()
 
 void PlayerbotAI::SetPartyReturnWait()
 {
-    if (!bot)
-        return;
+    if (bot)
+        SetPartyReturnWaitFor(bot->GetMapId(), bot->GetInstanceId());
+}
+
+void PlayerbotAI::SetPartyReturnWaitFor(uint32 mapId, uint32 instanceId)
+{
     partyReturnWait_ = true;
     partyReturnOrdered_ = false;
-    partyReturnMapId_ = bot->GetMapId();
-    partyReturnInstanceId_ = bot->GetInstanceId();
+    partyReturnMapId_ = mapId;
+    partyReturnInstanceId_ = instanceId;
     partyReturnToldMs_ = 0;
     partyReturnSpotSet_ = false;
 }

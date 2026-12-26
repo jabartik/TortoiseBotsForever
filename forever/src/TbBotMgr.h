@@ -5,6 +5,7 @@
 #pragma once
 
 #include "host/TbEngineMapPure.h"
+#include "host/TbDungeonReleaseWaitPolicy.h"
 
 #include "ObjectGuid.h"
 #include "ai/playerbot/FollowTrailPolicy.h"   // shared with the Turtle build, no core includes
@@ -27,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+class Corpse;
 class Map;
 class Player;
 
@@ -298,6 +300,10 @@ public:
     void MarkPractice(ObjectGuid botGuid);
     // The bot's master left the instance it is still in: the next catch-up may cross from the instance to the open world.
     void AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master);
+    void WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy);
+    void EndDungeonReleaseWaits(Player* master);
+    bool HoldsDungeonExit(Player const* bot) const;
+    Corpse* DungeonCorpseForReturn(Player* bot, Player* master) const;
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)
     // `.tb order <bot> release` and the release rule read this: false while the instance the bot is in has NO entrance (no script or no trigger target),
@@ -403,6 +409,15 @@ private:
         // master is in an instance again, or when the master binding changes.
         bool instanceExit = false;
         ObjectGuid instanceExitMaster;
+        tbhost::dungeonwait::Wait dungeonWait;
+        void EndDungeonReleaseWait()
+        {
+            if (!dungeonWait.copy)
+                return;
+            dungeonWait = {};
+            instanceExit = false;
+            instanceExitMaster.Clear();
+        }
         uint32 returnInstance = 0;
         // Slice 4 (H4)
         Entry entry;

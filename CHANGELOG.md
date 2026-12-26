@@ -4,6 +4,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- In five-player dungeons you lead, bots stay in your copy while you are a ghost and for 60 seconds after you revive outside.
+- When you return to the same copy, your bots follow you again without a command.
+- Entering another instance, logging out, or ordering `.bot summon` or `.bot follow` ends the wait early.
+- If you walk out alive, your bots can follow you out as usual.
+- A bot that releases outside walks back to the dungeon door and revives inside while you are a ghost or in the same copy.
 - Gnomeregan gives three patrolling enemies two separate pulls after their standing packs.
 - The combat idle report rejects recordings without member samples or a frame count and flags low combat coverage. The runner report keeps pinned places ranked after route rows move and warns when a pin cannot be found.
 - A summon without a bot name lists up to eight of your online bots or hires that are away.

@@ -85,6 +85,11 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 
 ## Dead bots
 
+- When you lead a five-player dungeon party and leave as a ghost, your bots stay in your copy and keep fighting if attacked.
+- They follow you again when you return to the same copy.
+- The wait ends after 60 seconds alive outside, when you enter another instance or log out, or for a bot you order with `.bot summon` or `.bot follow`.
+- If you leave alive, your bots can follow you out as usual.
+- If a bot releases outside, it walks to the door and revives inside while you are a ghost or in the same copy. It waits at the entrance until you are alive inside and the way to you is clear.
 - In your outdoor party, bots reclaim their bodies only where enemy patrols and wandering enemies stay out of aggro range.
 - If you are more than 100 yards away when a bot reclaims outdoors, it waits in place and catches up as soon as the usual teleport checks pass, without the 10-second sight wait.
 - If you are dead or a ghost, the bot waits where it revived and defends itself. The wait ends when it catches up, you are alive within 100 yards, you give an order, or 60 seconds pass.
