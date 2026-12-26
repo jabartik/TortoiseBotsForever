@@ -173,7 +173,7 @@ struct RunRec { int run; };
 namespace DungeonRun {
 ai::PlanStep const* OpenPlanStand(int, uint32, uint32, float, float, float, float) { return nullptr; }
 }
-struct WorldObject { GameObject* ToGameObject() { return nullptr; } } object, *portal = &object;
+struct WorldObject { GameObject* go = nullptr; GameObject* ToGameObject() { return go; } } object, *portal = &object;
 WorldObject* Player::GetGameObjectIfCanInteractWith(int) { return id == 3 ? portal : nullptr; }
 int Accepted(const char*, uint32 n) { return n; }
 int Refuse(std::string code, std::string) { return code == "queue-full" ? -1 : -2; }
@@ -212,6 +212,20 @@ int main() {
     ReleasePortalWalks(rec.leader);
     assert(queue(1).size() == 2 && released == std::vector<uint32>{12});
     assert(queue(2).size() == 1 && queue(2).front().seq == 20);
+    // A walk to a point (an item used at a place) passes no object, also the run's own walk on an open task.
+    RunTasks rt;
+    RunRec run{};
+    std::string code, detail;
+    for (Verb verb : {Verb::Come, Verb::Open}) {
+        for (RunRec const* runRec : {static_cast<RunRec const*>(nullptr), static_cast<RunRec const*>(&run)}) {
+            queue(5).clear();
+            Task atPoint{};
+            atPoint.useAtPoint = true;
+            atPoint.verb = verb;
+            assert(OrderWalk(rt, atPoint, &later, nullptr, code, detail, 0, true, runRec));
+            assert(queue(5).size() == 1 && atPoint.walkSeq == 15);
+        }
+    }
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
