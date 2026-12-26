@@ -209,6 +209,14 @@ class GeneratedHeadersAreCurrent(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+def case_table(tests):
+    """The rows of kCases, which main() walks and runs."""
+    main = tests[tests.index("int main("):]
+    assert "for (auto const& test : kCases)" in main and "test.run();" in main, "main does not run kCases"
+    start = tests.index("static constexpr TestCase kCases[] =\n{")
+    return tests[start:tests.index("\n};", start)] + "\n"
+
+
 class PolicyTestsAreRegistered(unittest.TestCase):
     def test_named_cases_exist_and_run(self):
         tests = text("tools/test_dungeon_run_policy.cpp")
@@ -228,7 +236,7 @@ class PolicyTestsAreRegistered(unittest.TestCase):
                      "TestStandPullShotLosFailedLatchEndsPullBeforeFightBackWalk",
                      "TestStandPullShotLosFailedLatchFightWinsAndSurvivesConsumedTick"):
             self.assertIn(f"static void {name}()\n", tests, f"{name} has no definition")
-            self.assertIn(f"    {name}();\n", tests, f"{name} is not called from main")
+            self.assertIn(f"\n    RUN_CASE({name})\n", case_table(tests), f"{name} is not run by main")
 
 
 if __name__ == "__main__":
