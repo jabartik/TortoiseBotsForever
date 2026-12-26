@@ -50,7 +50,8 @@ class MemberFloorRescueWiring(unittest.TestCase):
         self.assertIn("MesaLiftFor(", RUN_CPP)
         self.assertIn("MesaLiftDir::None", RUN_CPP)
         self.assertIn("IsRidingLift() || lift->IsWaitingForLift()", RUN_CPP)
-        self.assertIn("lastTransportEntry != 0", RUN_CPP)
+        wait = body(RUN_CPP, "bool MemberWaitsForTransport(Player* member)")
+        self.assertIn("tbhost::ride::HoldsMovement(member)", wait)
 
     def test_a_member_on_a_lift_deck_is_left_and_its_height_is_watched(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")

@@ -156,6 +156,9 @@ Hire restock uses the guarded equip path for bagged thrown weapons and logs an e
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
 >>>>>>> gitlab/fu/ahbot-slices-1226
 
+Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
+Dungeon runs use the host's ride state to recognise a member waiting at a dock.
+
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
 | Pool | `pool/TbPoolCreate`, `TbPoolRegistry`, `TbPoolReset`, `TbPoolScheduler`, `TbPoolDayRhythm` | Pool accounts/characters, the registry, reset, the login/logout scheduler, and the day rhythm: the world clock, the real-player snapshot, the busy fact, the walking departures and the stored logout points. |

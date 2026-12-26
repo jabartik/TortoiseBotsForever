@@ -33,6 +33,8 @@ Bot settings live in two files:
 
 The `.dist` templates are not your live files. Create `aiplayerbot.conf` next to `worldserver.conf` and `worldserver.conf.d/tortoisebots.conf` from their templates; later updates never overwrite them. When updating, compare your files against the templates to find new keys. A key missing from your file falls back to its built-in default. A line starting with `#` is a comment and sets nothing.
 
+You can remove the obsolete `AiPlayerbot.TransportTeleportType` line from existing configuration files.
+
 See [Server log messages](log-messages.md) for configuration warnings and other messages from the module.
 
 ## Restart versus reload
