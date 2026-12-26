@@ -85324,6 +85324,43 @@ static void TestUnattackableGraceStartsAgainAfterARealFight()
     }
 }
 
+// A walk past skips the grace: it starts at 0 again after it, also for the same units.
+static void TestUnattackableGraceStartsAgainAfterAWalkPast()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 9)};
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    bystander.health = bystander.maxHealth = 500;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {bystander};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+    PlayerFact ann = HoldPlayer("Ann", true, true, 0);
+    ann.inCombat = true; // no walk past while she fights: the grace runs
+    f.players = {ann};
+    Facts walking = f;
+    walking.players[0].inCombat = false;
+
+    Run r = Start(&plan);
+    for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs - 1000; ms += kTickMs)
+        Tick(r, f);
+    CHECK(!r.walkPastHeld && !CombatLetGo(r));
+    Tick(r, walking);
+    CHECK(r.walkPastHeld);
+    for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs; ms += kTickMs)
+    {
+        Tick(r, f);
+        CHECK(!r.walkPastHeld && !CombatLetGo(r));
+    }
+    Tick(r, f);
+    CHECK(CombatLetGo(r));
+}
+
 static void TestUnattackablePlanPackUnitIsLeft()
 {
     DungeonPlan plan;
@@ -133370,6 +133407,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHeldBystanderWithAMembersOwnFightStays)
     RUN_CASE(TestHeldBystanderBesideAUnitThatCannotDieNow)
     RUN_CASE(TestUnattackableGraceStartsAgainAfterARealFight)
+    RUN_CASE(TestUnattackableGraceStartsAgainAfterAWalkPast)
     RUN_CASE(TestHeldBystanderWithAPlayerInCombatIsLetGo)
     RUN_CASE(TestUnattackablePlanPackUnitIsLeft)
     RUN_CASE(TestHeldCombatDropWaitsForAReadableParty)

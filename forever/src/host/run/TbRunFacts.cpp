@@ -2590,11 +2590,16 @@ void ReadEngaged(Ctx& c, Facts& f)
             }
         };
         bool ownEnemy = false;
+        // Every way a partner is read asks this: an attacker, a victim or a threat-list reference.
+        auto noteOwnEnemy = [&](Unit* unit)
+        {
+            ownEnemy = ownEnemy || (unit && !IsAmbientCritter(unit) && bot->IsValidAttackTarget(unit) &&
+                !AvoidHeldTarget(*c.rec, *unit) && !DungeonRun::CannotDieNow(c.rec->run, c.H(unit->GetGUID())));
+        };
         auto visitPartner = [&](Unit* unit, bool petSide) -> bool
         {
             note(unit, petSide);
-            ownEnemy = ownEnemy || (unit && !IsAmbientCritter(unit) && bot->IsValidAttackTarget(unit) &&
-                !AvoidHeldTarget(*c.rec, *unit) && !DungeonRun::CannotDieNow(c.rec->run, c.H(unit->GetGUID())));
+            noteOwnEnemy(unit);
             return visit(unit);
         };
         bool ok = true;
@@ -2623,6 +2628,7 @@ void ReadEngaged(Ctx& c, Facts& f)
                 if (ref.second && ref.second->IsSuppressedFor(bot))
                     continue;
                 AddEngaged(c, other, seen, obs, victims);
+                noteOwnEnemy(other);
             }
         if (ok)
             if (pet && pet->IsAlive() && pet->IsInWorld())
@@ -2648,6 +2654,7 @@ void ReadEngaged(Ctx& c, Facts& f)
                         if (ref.second && ref.second->IsSuppressedFor(pet))
                             continue;
                         AddEngaged(c, other, seen, obs, victims);
+                        noteOwnEnemy(other);
                     }
             }
         // The bot and its pet carry the combat flag separately: each one in combat must have a partner read to explain it, and every

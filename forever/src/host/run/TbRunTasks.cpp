@@ -988,9 +988,9 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
         spec.stayRangeYd = 1.0f;
     // A lever beside a shut door: the stand on the bot's side can lie behind the leaf, and that walk is refused. The plan's
     // own stand before the open row is then the point, only while the walk to it meets no shut door itself.
-    GameObject* const opened = object->ToGameObject();
-    if (runRec && task.verb == Verb::Open && opened && opened->GetGoType() != GAMEOBJECT_TYPE_DOOR &&
-        task.entry != kCarrierBrazierEntry)
+    // A walk to a point (an item used at a place) has no object, so the game object is asked for only here.
+    GameObject* const opened = runRec && task.verb == Verb::Open && object ? object->ToGameObject() : nullptr;
+    if (opened && opened->GetGoType() != GAMEOBJECT_TYPE_DOOR && task.entry != kCarrierBrazierEntry)
     {
         float const reach = INTERACTION_DISTANCE - RC::kInteractMargin;
         ai::PlanStep const* const stand = DungeonRun::OpenPlanStand(runRec->run, opened->GetEntry(), spec.map,
