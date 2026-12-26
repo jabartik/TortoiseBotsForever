@@ -148,6 +148,96 @@ class PlayerLedVerdict(unittest.TestCase):
 
     def test_wipe_fails(self):
         self.check(self.recording(wipe=True), 1, 1)
+        report = self.check(self.recording(wipe=True, client_gap=(83,)), 1, 1)
+        self.assertEqual(report['rules'][0]['wipes'], 1)
+
+    def test_zero_health_bots_count_toward_wipe_even_with_a_gap(self):
+        for gap in ((), (83,)):
+            with self.subTest(gap=gap):
+                def sample(t, row):
+                    if 89 <= t < 95:
+                        row['me'].update(dead=True, ghost=False, hp=0)
+                        for bot in row['bots'].values():
+                            bot.update(hp=0, c=True)
+
+                report = self.check(self.recording(sample=sample, client_gap=gap), 1, 1)
+                self.assertEqual(report['rules'][0]['wipes'], 1)
+                self.assertIn('joined none recorded', report['rules'][0]['places'][0]['reason'])
+
+    def test_wipe_counts_after_early_release_and_once_per_fight(self):
+        def sample(t, row):
+            for start in (80, 95):
+                if not start <= t < start + 10:
+                    continue
+                elapsed = t - start
+                row['me'].update(c=elapsed < 5, dead=elapsed >= 5, ghost=False)
+                row['bots'][TANK]['hp'] = 0 if elapsed in (1, 7) else 100
+                row['bots'][HEAL]['hp'] = 0 if elapsed >= 4 else 100
+
+        for after in (None, '00:01:01'):
+            with self.subTest(after=after):
+                report = self.check(self.recording(end=110, sample=sample, after=after), 1, 1)
+                self.assertEqual(report['rules'][0]['wipes'], 2)
+                self.assertEqual([place['time'] for place in report['rules'][0]['places']],
+                                 [(START + timedelta(seconds=t)).isoformat(timespec='milliseconds') for t in (85, 100)])
+
+    def test_wipe_needs_death_evidence_for_every_member(self):
+        for health in ('alive', 'unknown'):
+            with self.subTest(health=health):
+                def sample(t, row):
+                    if t == 89:
+                        row['me'].update(dead=True, ghost=True)
+                        row['bots'].update({bot: unit(hp=0) for bot in (TANK, HEAL, 'fixture-c')})
+                        survivor = unit(hp=100) if health == 'alive' else {'c': False}
+                        row['bots']['fixture-d'] = survivor
+
+                status = 'PASS' if health == 'alive' else 'NOT SEEN'
+                report = self.check(self.recording(sample=sample), 0 if health == 'alive' else 3, 1, status)
+                self.assertEqual(report['rules'][0]['wipes'], 0)
+
+    def test_missing_survivor_sample_does_not_make_a_wipe(self):
+        def sample(t, row):
+            if 88 <= t <= 90 and t != 89:
+                row['bots']['fixture-c'] = unit(hp=100)
+            if t == 89:
+                row['me'].update(dead=True, ghost=True)
+                for bot in row['bots'].values():
+                    bot['hp'] = 0
+
+        report = self.check(self.recording(sample=sample), 3, 1, 'NOT SEEN')
+        self.assertEqual(report['rules'][0]['wipes'], 0)
+
+    def test_deaths_in_separate_fights_do_not_make_a_wipe(self):
+        def sample(t, row):
+            if t >= 82:
+                row['me'].update(dead=True, ghost=True)
+            row['bots'][TANK]['hp'] = 0 if 81 <= t < 86 else 100
+            row['bots'][HEAL].update(c=80 <= t < 84 or 90 <= t < 92, hp=0 if t >= 92 else 100)
+
+        report = self.check(self.recording(sample=sample), 0, 1, 'PASS')
+        self.assertEqual(report['rules'][0]['wipes'], 0)
+
+    def test_wipe_counts_healer_still_dead_from_previous_fight(self):
+        def sample(t, row):
+            row['bots'].update({bot: unit(hp=0 if 89 <= t < 93 else 100)
+                                for bot in (TANK, 'fixture-c', 'fixture-d')})
+            row['bots'][HEAL]['hp'] = 0 if 81 <= t < 93 else 100
+            row['me']['c'] = t == 80 or 86 <= t < 89
+            if 89 <= t < 93:
+                row['me'].update(dead=True, ghost=True)
+
+        report = self.check(self.recording(sample=sample), 1, 1)
+        self.assertEqual(report['rules'][0]['wipes'], 1)
+
+    def test_wipe_counts_after_bots_drop_combat_while_player_is_dead(self):
+        def sample(t, row):
+            if 85 <= t < 93:
+                row['me'].update(dead=True, ghost=True)
+            for bot in (TANK, HEAL, 'fixture-c', 'fixture-d'):
+                row['bots'][bot] = unit(hp=0 if 89 <= t < 93 else 100, c=84 <= t < 89 and t != 87)
+
+        report = self.check(self.recording(sample=sample), 1, 1)
+        self.assertEqual(report['rules'][0]['wipes'], 1)
 
     def test_wipe_reports_first_attacker_joiners_and_healer_mana(self):
         def sample(t, row):
@@ -431,6 +521,25 @@ class PlayerLedVerdict(unittest.TestCase):
         report = self.check(self.recording(end=380, deaths=range(20, 381), sample=sample), 1, 5)
         self.assertEqual(report['rules'][4]['raises'], 0)
 
+    def test_six_minutes_dead_with_known_release_state(self):
+        for gap in ((), (200,)):
+            with self.subTest(gap=gap):
+                def sample(t, row):
+                    row['me'].update(c=17 <= t < 20, ghost=False)
+
+                def event_rows(events):
+                    for event in events:
+                        if verdict.event_time(event) >= START + timedelta(seconds=20):
+                            event['seq'] += 1
+                    return events
+
+                events = [combat(t, 'spell_aura_removed') for t in (17, 20)]
+                recorded = self.recording(end=380, deaths=range(20, 381), sample=sample, client_gap=gap,
+                                          extra_events=events, event_rows=event_rows)
+                report = self.check(recorded, 3 if gap else 1, 5, 'NOT SEEN' if gap else 'FAIL')
+                if not gap:
+                    self.assertEqual(report['rules'][4]['places'][0]['reason'], 'no bot raise within six minutes')
+
     def test_clean_recording(self):
         report = self.check(self.recording(), 0, 5, 'NOT NEEDED')
         self.assertEqual(report['rules'][2]['count'], 11)
@@ -541,6 +650,16 @@ class PlayerLedVerdict(unittest.TestCase):
         self.assertEqual(report['rules'][3]['idle'], 1)
         self.assertEqual(report['rules'][3]['places'][0]['time'],
                          (START + timedelta(seconds=108)).isoformat(timespec='milliseconds'))
+
+    def test_zero_health_tank_is_neither_idle_nor_left(self):
+        def sample(t, row):
+            row['me']['c'] = t >= 80
+            row['bots'][HEAL]['x'] = (t % 2) * 5
+            if t >= 80:
+                row['bots'][TANK].update(hp=0, x=45)
+
+        report = self.check(self.recording(end=110, sample=sample), 0, 4, 'PASS')
+        self.assertEqual((report['rules'][3]['idle'], report['rules'][3]['left']), (0, 0))
 
     def test_unconfirmed_combat_death_does_not_hide_left_behind_bot(self):
         def sample(t, row):
@@ -823,6 +942,16 @@ class PlayerLedVerdict(unittest.TestCase):
                     del offer['target_guid']
                 report = self.check(self.recording(deaths=range(20, 35), extra_events=[offer]), 0, 5, 'PASS')
                 self.assertEqual(report['rules'][4]['raises'], 1)
+
+    def test_raise_offer_from_zero_health_bot_does_not_confirm_raise(self):
+        def sample(t, row):
+            if 30 <= t < 35:
+                row['bots'][HEAL]['hp'] = 0
+
+        offer = combat(33, 'resurrect_request', HEAL, 'client-player')
+        recorded = self.recording(deaths=range(20, 35), extra_events=[offer], sample=sample)
+        report = self.check(recorded, 3, 5, 'NOT SEEN')
+        self.assertEqual(report['rules'][4]['raises'], 0)
 
     def test_return_to_life_without_bot_raise_or_release_is_not_seen(self):
         for source, target in [('fixture-outsider', 'Player'), (HEAL, TANK)]:
