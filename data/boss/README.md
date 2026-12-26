@@ -178,10 +178,13 @@ Never add `ok` to make the count look better.
 - The offline boss tests use the committed world export for Uldaman and Maraudon entries, the Wailing Caverns cast export for overlapping ability rows, and the classic raid export for two cone radii and their cast times.
 - Summon tests use local fixtures for direct and triggered effects. The former live comparisons depended on legacy effect numbers, AI tables, script citations or spell overrides. The exact phase, aura, summon, targeting and interrupt semantics for the legacy panel rows still need independent evidence for the pinned core.
 - The shipped five-dungeon tactic batch checks boss entries and cast spell IDs against the committed catalog. The legacy tactic migrations and combat aura watch seeds under `data/sql/world/` are outside the Forever installation. Their old spawn, cloud, aura, stack, interrupt and update-table comparisons were specific to the legacy server. The panel CSV and JSON still include legacy rows.
-- The five-dungeon cast-time check reads the dashboard's `tortoisebots-spells.json` from the build at `forever/PINNED_CORE`. Run the following from the module root with `FOREVER_CORE` set if the checkout is outside the usual locations. Review and include the generated `forever/data/boss-cast-facts.json` to enable the check offline.
+- The five-dungeon cast-time check requires a positive cast time for each active `avoid_cast` spell.
+  When adding an avoidance row, export `tortoisebots-spells.json` from the build at `forever/PINNED_CORE`.
+  Run the command below with the active avoidance spell IDs and set `FOREVER_CORE` if the pinned checkout
+  is outside the usual locations. Review and include the generated `forever/data/boss-cast-facts.json`.
 
 ```sh
-python3 tools/gen_boss_cast_facts.py tortoisebots-spells.json 6432 11969
+python3 tools/gen_boss_cast_facts.py tortoisebots-spells.json "$SPELL_ID"
 ```
 
 ## `code_answers.csv`

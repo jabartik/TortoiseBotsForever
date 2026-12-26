@@ -52,11 +52,11 @@ INSERT_COLUMNS = {
     "window_s": 7.0, "cycle_spell": 0, "cycle_s": 0.0, "spot_x": 0.0, "spot_y": 0.0, "spot_z": 0.0, "healers": 0,
 }
 DELETE = re.compile(
-    r"^DELETE FROM `ai_boss_tactic` WHERE `map` = (\d+)"
-    r"(?: AND `boss_entry` IN \(([\d, ]+)\)| AND `boss_entry` = (\d+))?"
-    r"(?: AND `kind` IN \('([\w', ]+)'\)| AND `kind` = '(\w+)')?"
-    r"(?: AND `target_entry` = (\d+)(?: AND `spell_id` = (\d+))?)?"
-    r"(?: AND `hp_min` = (\d+) AND `hp_max` = (\d+))?;?$"
+    r"^DELETE FROM `ai_boss_tactic` WHERE (?:`map` = (\d+)"
+    r"(?:\s+AND `boss_entry`(?: IN \(([\d, ]+)\)| = (\d+)))?"
+    r"(?:\s+AND `kind`(?: IN \('([\w', ]+)'\)| = '(\w+)'))?"
+    r"(?:\s+AND `target_entry` = (\d+)(?:\s+AND `spell_id` = (\d+))?)?"
+    r"(?:\s+AND `hp_min` = (\d+)\s+AND `hp_max` = (\d+))?|`map` IN \(([\d, ]+)\));?$"
 )
 DELETE_LINE = re.compile(r"DELETE\s+FROM\s+`?ai_boss_tactic`?(?=\s|;|$)", re.IGNORECASE)
 INSERT = re.compile(
@@ -232,12 +232,12 @@ def _matches(row, wanted):
 
 
 def delete_scope(match):
-    """(map, bosses, single entry, kinds, kind, target, spell, hp_min, hp_max) of a parsed DELETE, None when absent."""
+    """(maps, bosses, single entry, kinds, kind, target, spell, hp_min, hp_max) of a parsed DELETE, None when absent."""
     kinds = None
     if match.group(4):
         kinds = {word.strip().strip("'") for word in match.group(4).split(",")}
     return (
-        int(match.group(1)),
+        {int(map_id) for map_id in (match.group(1) or match.group(10)).split(",")},
         {int(entry) for entry in match.group(2).split(",")} if match.group(2) else None,
         int(match.group(3)) if match.group(3) else None,
         kinds,
@@ -251,8 +251,8 @@ def delete_scope(match):
 
 def delete_covers(scope, key):
     """Whether the parsed DELETE removes one (map, boss_entry, kind, target_entry, spell_id[, hp_min, hp_max]) key."""
-    map_id, bosses, entry, kinds, kind, target, spell, hp_min, hp_max = scope
-    if key[0] != map_id:
+    maps, bosses, entry, kinds, kind, target, spell, hp_min, hp_max = scope
+    if key[0] not in maps:
         return False
     if entry is not None and key[1] != entry:
         return False
@@ -2371,23 +2371,17 @@ def _value(text):
             return text
 
 
-FOREVER_FIVE_MANS = os.path.join(ROOT, "forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql")
-
-
-def tactic_values(text):
-    for statement in _sql_statements(text):
-        match = INSERT.match(statement)
-        if match:
-            columns = [column.strip().strip("`") for column in match.group(1).split(",")]
-            for values in _tuples(match.group(2)):
-                yield _row_dict(os.path.basename(FOREVER_FIVE_MANS), columns, values)
+FOREVER_FIVE_MANS = os.path.join(ROOT, "forever/sql/world/*_tortoisebots_boss_tactics_five_mans*.sql")
 
 
 class ForeverBossTacticsData(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        with open(FOREVER_FIVE_MANS, encoding="utf-8") as handle:
-            cls.rows = list(tactic_values(handle.read()))
+        cls.rows = [_payload_dict(row) for row in effective_rows(sorted(glob.glob(FOREVER_FIVE_MANS)))]
+
+    def test_five_man_instant_spell_rows_are_gone(self):
+        avoid_spells = {row["spell_id"] for row in self.rows if row["kind"] == "avoid_cast"}
+        self.assertEqual(set(), avoid_spells & {6432, 11969})
 
     def test_five_man_avoid_spells_have_a_cast_time(self):
         path = gen_boss_cast_facts.OUTPUT
@@ -2397,7 +2391,6 @@ class ForeverBossTacticsData(unittest.TestCase):
         facts = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(gen_boss_cast_facts.PIN_FILE.read_text(encoding="utf-8").strip(), facts["core"])
         spells = {str(row["spell_id"]) for row in self.rows if row["kind"] == "avoid_cast"}
-        self.assertTrue(spells)
         for spell in sorted(spells):
             self.assertIn(spell, facts["cast_ms"])
             self.assertGreater(facts["cast_ms"][spell], 0, spell)
