@@ -60,6 +60,19 @@ class HuntActionsAWiring(unittest.TestCase):
         self.assertIn("ParseSigned(qualifier, questId)", body)
         self.assertIn('#include "playerbot/ChatLinkScan.h"', source)
 
+    def test_focus_travel_target_keeps_choice_for_an_unusable_number(self):
+        source = (ACTIONS / "ChooseTravelTargetAction.cpp").read_text()
+        body = function(source, "bool FocusTravelTargetAction::Execute")
+        self.assertIn("ParseSigned(text, questId) && questId > 0", body)
+        self.assertIn("ParseSigned(qualifier, questId) && questId > 0", body)
+        guard = body.index("if (questIds.empty() && unusable)")
+        stored = body.index('SET_AI_VALUE(focusQuestTravelList, "focus travel target", questIds)')
+        self.assertLess(guard, stored)
+        blocked = body[guard:stored]
+        self.assertIn("I cannot read that quest number; my choice stays as it is.", blocked)
+        self.assertIn("return false;", blocked)
+        self.assertIn('out << "I will now do all quests.";', body[stored:])
+
 
 if __name__ == "__main__":
     unittest.main()
