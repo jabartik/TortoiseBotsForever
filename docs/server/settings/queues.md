@@ -31,10 +31,10 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`AiPlayerbot.BotLfgMaxGroups`](#aiplayerbotbotlfgmaxgroups) | `aiplayerbot.conf` | `5` | The most crews at once. |
 | [`AiPlayerbot.BotLfgOnlyWithPlayersOnline`](#aiplayerbotbotlfgonlywithplayersonline) | `aiplayerbot.conf` | `1` | Only form crews while a real player is online. |
 | [`AiPlayerbot.BotLfgChat`](#aiplayerbotbotlfgchat) | `aiplayerbot.conf` | `1` | Post a waiting crew in LookingForGroup and answer whispers. |
-| [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `1` | Turns the battleground round on. |
+| [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `1` | Lets pool bots participate in supported battleground queues. |
 | [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) | `tortoisebots.conf` | `"wsg,ab"` | Which maps and queues the round plays (`wsg`, `ab`, `av`, `random`). |
-| [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots into a real player's WSG/AB queue. |
-| [`TortoiseBots.Bg.MinPlayersPerTeam`](#tortoisebotsbgminplayersperteam) | `tortoisebots.conf` | `5` | The fill's target per side for WSG and AB (it queues one more). |
+| [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots when a player waits for a supported battleground. |
+| [`TortoiseBots.Bg.MinPlayersPerTeam`](#tortoisebotsbgminplayersperteam) | `tortoisebots.conf` | `5` | The fill minimum per side for Warsong Gulch and Arathi Basin. |
 | [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) | `tortoisebots.conf` | `10` | The same for Alterac Valley. |
 | [`TortoiseBots.Bg.Av.Tactics`](#tortoisebotsbgavtactics) | `tortoisebots.conf` | `1` | Alterac Valley battle tactics (towers, graveyards, the general). |
 | [`TortoiseBots.Bg.MaxInstancesWithBots`](#tortoisebotsbgmaxinstanceswithbots) | `tortoisebots.conf` | `2` | Instances that may hold bots at once. |
@@ -128,7 +128,7 @@ can still be filled by a bot; it just has no chat entry point. Only read while
 ## Battlegrounds
 
 ### `TortoiseBots.Bg.Enable`
-Turns the battleground round on.
+Lets pool bots participate in supported battleground queues.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
 
 With it off no bot queues for a battleground, no invitation is answered, nothing is cleaned out of a queue and no bot inside plays an objective. Your own party bots still queue and enter with you through the battlemaster's Join as Group, because the core queues them for you.
@@ -153,7 +153,7 @@ While a player waits in a queue of one of the maps the round plays, both sides a
 The fill's own minimum per side for Warsong Gulch and Arathi Basin.
 **Default:** `5` · **Values:** 0 to 40 · **Restart:** not needed (`.reload config` re-reads it)
 
-The fill aims for this number plus one bot per side, and never more than the map's team size. The extra bot covers one that drops out between checks. At `0` the target is the core's own minimum for the map, which is 1 per side on the shipped data. Alterac Valley uses [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) instead.
+The fill uses the greater of the configured and map minimums, within the map’s team size. It aims for one extra bot per side if that minimum is above one and the team has room. At `0`, the map supplies the minimum. Alterac Valley uses [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) instead.
 
 ### `TortoiseBots.Bg.Av.MinPlayersPerTeam`
 The fill's own minimum per side for Alterac Valley.
@@ -191,7 +191,7 @@ At the limit the bot leaves without the Deserter debuff. A bot that entered with
 Whether the module seeds bot-only matches when nobody is waiting.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
 
-At `1`, once no real player waits in a battleground queue, the module seeds bot-only matches on its own. For each battleground map in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) (Warsong Gulch, Arathi Basin, and Alterac Valley when `av` is added; the random queue is not seeded) it picks one level bracket (the one already holding the module's bots, otherwise the most populated one that can field the map's per-side minimum on **both** teams) and queues free, ungrouped pool bots on both teams up to the same per-side target the human fill uses (the module minimum plus one; five a side per five-second check).
+At `1`, once no real player waits in a battleground queue, the module seeds bot-only matches on its own. For each battleground map in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) (Warsong Gulch, Arathi Basin, and Alterac Valley when `av` is added; the random queue is not seeded) it picks one level bracket (the one already holding the module's bots, otherwise the most populated one that can field the map's per-side minimum on **both** teams) and queues free, ungrouped pool bots on both teams up to the same per-side target the human fill uses (up to one above the effective minimum; five per side per five-second check).
 
 A match that is running is topped up when a bot leaves, but only into the seats that match physically has on the affected faction: everyone inside it and every outstanding invitation counts, a real player included, so a full side never gets a bot queued behind it. A new bot-only match is seeded only when both teams' share of the minimum fits what [`TortoiseBots.Bg.MaxBots`](#tortoisebotsbgmaxbots) still allows, and each side's minimum is paid before the one-bot margin; waiting bots that can no longer reach the minimum are returned to the pool instead of holding the cap. The seeder runs at most [`TortoiseBots.Bg.AutonomousMaxInstances`](#tortoisebotsbgautonomousmaxinstances) bot-only matches at once, always one below [`TortoiseBots.Bg.MaxInstancesWithBots`](#tortoisebotsbgmaxinstanceswithbots). A bot this seeder queued accepts its invitation without a human in the instance; it is not dropped as an orphan. The moment a real player waits in any battleground queue, seeded entries that have no invitation yet leave the queue and return to the pool, so the seeder cannot hold an instance slot a human's fill needs; a seeded bot already invited or inside keeps its place.
 

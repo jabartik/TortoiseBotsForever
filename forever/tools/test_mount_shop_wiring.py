@@ -80,7 +80,7 @@ class TestMountShopWiring(unittest.TestCase):
         block = conf[conf.rindex("#", 0, start):conf.index("TortoiseBots.World.CapitalErrands = 1")]
         self.assertIn("riding trainer", block)
         self.assertIn("mount vendor", block)
-        self.assertIn("nothing is granted", block)
+        self.assertIn("Bots pay for these purchases", block)
 
         commands = read("forever/docs/TB-COMMANDS.md")
         self.assertIn(".tb mount <bot> [status\\|train\\|buy]", commands)
