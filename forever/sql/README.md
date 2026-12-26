@@ -43,6 +43,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_26_07_tortoisebots_plan_stratholme_undead_pet_approach.sql` | Stratholme undead side: changes the destination of the move on leg 5, step 5. Reapplying sets the same values. | 1 step row updated, none added or removed |
 | `world/2026_12_26_06_tortoisebots_plan_ruins_of_lordaeron_route_1226.sql` | Ruins of Lordaeron: narrows the first pull's radius on leg 1 to 6 yards and widens the next to 39 yards. Guarded and safe to rerun. | 183 steps, 141 pull groups, 259 unit rows, unchanged |
 | `world/2026_12_26_05_tortoisebots_plan_dire_maul_east_route_1226.sql` | Dire Maul East: pulls the phase lasher alone, then waits for the tangler patrol and its two treants in a separate pull. Guarded and safe to rerun. | 380 to 381 steps, 94 to 95 pull groups, 304 unit rows unchanged |
 | `world/2026_12_26_04_tortoisebots_plan_stratholme_undead_boss_door.sql` | Stratholme undead side: moves the approach to the final boss and sets door 175796 on the boss step. Reapplying sets the same values. | 2 step rows updated, none added or removed |

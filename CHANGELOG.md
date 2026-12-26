@@ -77,6 +77,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dire Maul East pulls a Phase Lasher and a nearby three-enemy patrol separately.
 - Ruins of Lordaeron adjusts two pulls so the party can fight a wandering enemy without a second wait.
 - Added a draft guide for the undead side of Stratholme, including its gates and courtyard waves.
+- Documented the migration that moves the final boss approach on the undead side of Stratholme.
 - An optional Blackrock Depths trial adds a full rest before the hardest hub pull.
 - The optional Blackrock Depths trial for the descent and two pull stands can be applied and undone on the shipped route.
 - Blackrock Depths uses the route that finished all 965 steps and defeated all 11 bosses without a death.
