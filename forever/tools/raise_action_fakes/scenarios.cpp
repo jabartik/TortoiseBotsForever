@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <list>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,6 +44,7 @@ struct World
     std::vector<Pack> packs;
     int searches = 0;
     int farSearches = 0; // of them, the raise walk's searches past the travel limit
+    bool noFarWay = false; // those searches find nothing
     float shortOfBodyYd = 0.0f; // a path to the body itself stops this far short
     int standsFromSeenSpot = 0; // the n-th stand asked (and every later ask of it) is the first that arrives; 0: none
     float bodyX = 0.0f, bodyY = 0.0f;
@@ -79,6 +81,8 @@ struct Unit;
 struct Player;
 class PlayerbotAI;
 
+struct PathGenerator { explicit PathGenerator(Unit const*) {} };
+
 struct WorldPosition
 {
     uint32 map = 0;
@@ -96,7 +100,15 @@ struct WorldPosition
         return std::sqrt((x - o.x) * (x - o.x) + (y - o.y) * (y - o.y) + (z - o.z) * (z - o.z));
     }
     std::vector<WorldPosition> GetPathTo(WorldPosition end, Unit const*) const;
-    std::vector<WorldPosition> GetRaisePathTo(WorldPosition const& end, Unit const* bot) const;
+    std::vector<WorldPosition> GetRaisePathTo(WorldPosition const& end, Unit const* bot) const; // the real one
+    float sqDistance(WorldPosition const& o) const { return distance(o) * distance(o); }
+    bool CanSearchPathTo(WorldPosition const& end) const
+    {
+        return ai::CanSearchTravelPath(map == end.map, sqDistance(end));
+    }
+    // The one mesh query of GetRaisePathTo: from `start` to this point.
+    std::vector<WorldPosition> PathStepFrom(WorldPosition const& start, std::unique_ptr<PathGenerator>&, Unit const*,
+        bool) const;
     std::vector<WorldPosition> Search(WorldPosition end, bool refused) const; // one counted search of the fake world
     bool isPathTo(std::vector<WorldPosition> const& path, float within) const { return !path.empty() && distance(path.back()) <= within; }
     float getPathLength(std::vector<WorldPosition> const& path) const
@@ -190,19 +202,18 @@ std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit cons
     return Search(end, !ai::CanSearchTravelPath(map == end.map, length * length));
 }
 
-std::vector<WorldPosition> WorldPosition::GetRaisePathTo(WorldPosition const& end, Unit const* bot) const
+std::vector<WorldPosition> WorldPosition::PathStepFrom(WorldPosition const& start, std::unique_ptr<PathGenerator>&,
+    Unit const*, bool) const
 {
-    float const length = distance(end);
-    if (ai::CanSearchTravelPath(map == end.map, length * length))
-        return GetPathTo(end, bot);
-    if (!ai::CanSearchRaisePath(map == end.map, length * length))
-    {
-        LastPathStepType() = 0;
-        return { *this };
-    }
     ++g_world.farSearches;
-    return Search(end, false);
+    std::vector<WorldPosition> path = start.Search(*this, g_world.noFarWay);
+    if (g_world.noFarWay)
+        path.clear();
+    return path;
 }
+
+using ai::CanSearchRaisePath;
+#include "raise_search.inc"
 
 std::vector<WorldPosition> WorldPosition::Search(WorldPosition end, bool refused) const
 {
@@ -1804,8 +1815,41 @@ static void AnIdlePackOnTheFarWayStopsHer()
     CHECK(g_world.farSearches > 0);
 }
 
+// The long search finds nothing: the empty answer is kept like a way, so it is made once a second, not at each ask.
+static void AFarSearchThatFindsNothingIsMadeOnceASecond()
+{
+    {
+        Stage s(0.0f);
+        s.RaisePlayer();
+        LieFarFromTheEntrance(s);
+        g_world.noFarWay = true;
+        uint32 const start = g_now;
+        for (int i = 0; i < 40; ++i)
+        {
+            s.StandsStill(1);
+            CHECK(g_world.farSearches <= int((g_now - start) / 1000) + 1);
+        }
+        CHECK(g_world.farSearches > 0);
+        CHECK(s.ai.saidNoWay == 1);
+        CHECK(g_world.noWayLogs == 1);
+    }
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    g_world.noFarWay = true;
+    g_world.packs.push_back(Pack{ 1400.0f, 700.0f, 5.0f, 9 });
+    for (int i = 0; i < 30; ++i) // three seconds, ten asks a second
+    {
+        g_now += 100;
+        NewTick(s.ai.partyWays_, 0);
+        CHECK(!ai::PartyWayWakes(&s.ai, &s.bot, &s.player));
+    }
+    CHECK(g_world.farSearches == 3);
+}
+
 int main()
 {
+    AFarSearchThatFindsNothingIsMadeOnceASecond();
     AFarDeadPlayerIsWalkedTo();
     AFarShortWayContinuesFromItsEnd();
     TheEntranceWaitsReadKeepsTheFarWay();
