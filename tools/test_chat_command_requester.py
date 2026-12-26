@@ -27,6 +27,7 @@ STUBS = r'''
 #include <queue>
 #include <string>
 #include <vector>
+#include "runtime/policy/OrderGuardPolicy.h"
 using uint32 = std::uint32_t;
 static const uint32 CHAT_MSG_WHISPER = 7;
 static const uint32 CHAT_MSG_RAID_WARNING = 0x29;
@@ -66,6 +67,7 @@ struct PlayerbotAI
     int aiObjectContext = 0;
     Player* bot = nullptr;
     std::queue<ChatCommandHolder> chatCommands;
+    std::string lastOrderWord;
     bool IsRealPlayer(Player* player) { return !player->GetSession()->IsBot(); }
     void ClearPartyReclaimHold() {}
     void TellPlayer(Player*, char const*) {}
@@ -108,7 +110,7 @@ class ChatCommandRequester(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src, exe = Path(tmp) / "h.cpp", Path(tmp) / "h"
             src.write_text(program)
-            build = subprocess.run(["g++", "-std=c++17", str(src), "-o", str(exe)], capture_output=True, text=True)
+            build = subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), str(src), "-o", str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([str(exe)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

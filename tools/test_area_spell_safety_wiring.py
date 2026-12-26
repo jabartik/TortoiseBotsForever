@@ -167,8 +167,9 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         run = body(ENGINE, "ActionResult Engine::ExecuteAction(")
         self.assertIn("bool const ordered = PlayerOrderedEvent(ai, event);", run)
         self.assertIn("ai::IsPlayerOrder(", ENGINE)
-        self.assertLess(run.index("action->SetPlayerOrder(ordered)"), run.index("action->isUseful()"))
-        self.assertIn("action->SetPlayerOrder(false);", run)
+        self.assertLess(run.index("check.Mark(action, ordered);"), run.index("action->isUseful()"))
+        self.assertIn("check.Unmark();", run)
+        self.assertIn("marked->SetPlayerOrder(false);", ENGINE)
         useful = body(GENERIC, "bool CastSpellAction::isUseful()")
         self.assertIn("!playerOrder && ai::AreaSafetyVetoes(playerOrder,", useful)
         for path in ("rogue/RogueActions.h", "warrior/WarriorActions.h"):

@@ -14,6 +14,14 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Bots: an order with an unusable number is ignored and logged (#1319).
 
+- A bot whose saved settings cannot be read keeps working with the default settings (#1319).
+
+- An order is no longer lost when something else the bot looks at in the same moment fails (#1319).
+
+- After an order fails, the bot no longer keeps treating that spell or action as ordered by you (#1319).
+
+- `set value guild size -1` and `set value rpg style -1` mean random again; numbers out of range are refused (#1319).
+
 - In a five-player dungeon you lead, after a wipe the healer also finds the way back to you when you lie more than 300 yards from the entrance.
 
 - A bot doing the roleplay enchant action for a player without a bot AI no longer stops the server; it does nothing instead.
