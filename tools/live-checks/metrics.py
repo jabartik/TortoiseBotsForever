@@ -293,7 +293,7 @@ def scenarios(data, prefix):
     if (not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows)
             or [row.get("name") for row in rows] != list(SCENARIOS)):
         raise Unseen("wrong group or incomplete scenario list")
-    invalid = 0
+    invalid = failed = 0
     bench = {"bench completed", "time limit", "deaths"}
     bench.update(f"{prefix}{i} {check}" for i in range(1, 10) for check in ("result", "damage"))
     run = {"state", "wipes", "pauses", "deaths", "why"}
@@ -310,7 +310,8 @@ def scenarios(data, prefix):
         if expected != "INVALID" and not required <= names:
             raise Unseen("wrong scenario group or missing scenario checks")
         invalid += expected == "INVALID"
-    return ("FAIL" if invalid else "PASS", f"scenarios=2 invalid={invalid}", [])
+        failed += expected == "FAIL"
+    return ("FAIL" if invalid else "PASS", f"scenarios=2 invalid={invalid} failed={failed} (this box asks for valid scenarios only)", [])
 
 
 def load_inputs(paths):
