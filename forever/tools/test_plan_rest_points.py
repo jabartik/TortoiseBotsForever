@@ -161,6 +161,13 @@ class RestPointTests(unittest.TestCase):
         self.assertEqual([(r['seq'], r['verdict']) for r in rows],
                          [('0', 'wave near'), ('2', 'wave'), ('3', 'wave'), ('4', 'wave'), ('6', 'wave')])
 
+    def test_map_wave_warns_without_blocking_after_a_row_kills_its_entry(self):
+        steps = {(0, 0): step('move', 0, 0), (0, 1): step('rest', 40, 0),
+                 (0, 2): step('pull', 5, 0, entry=102), (0, 3): step('rest', 40, 0)}
+        rows, err = self.wave_report(steps, (329, 'map:329', 2, 102, 50, 0, 0))
+        self.assertEqual([(r['verdict'], r['wave_summoner_row']) for r in rows], [('wave', ''), ('wave after', '')])
+        self.assertNotIn('0/3 wave', err)
+
     def test_summoner_tag_distinguishes_creature_entry_from_map_id(self):
         steps = {(0, 0): step('move', 0, 0), (0, 1): step('boss', 5, 0, entry=329),
                  (0, 2): step('rest', 40, 0)}

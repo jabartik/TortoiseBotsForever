@@ -66,6 +66,9 @@ For general pulling, crowd control, and wipe recovery tactics, see the [Dungeon 
 
 A plan also carries its own walk points, pull groups, doors, loot, object use and waits. The [dungeon run leader](dungeon-run-leader.md) explains which steps the run can perform.
 
+- In Lower Blackrock Spire, the party can approach the lone pit Grunt during the pull.
+- In Scholomance, the party rests for full mana before the West B pull.
+
 ## Raid plans
 
 The same tables carry raid routes; a raid group runs one only with `AiPlayerbot.DungeonRunRaid = 1` (see the [run leader](dungeon-run-leader.md#raids)). Every raid plan is a draft and none is live-checked: the route loads and its steps are stored, while the boss fights are the bots' own combat AI.

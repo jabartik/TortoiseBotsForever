@@ -13,7 +13,11 @@ RUN_ONLY = "forever/data/run-only-switches.txt"
 NUMERIC_SETTINGS = "forever/data/numeric-settings.txt"
 
 
-def nonzero_number(value):
+def switch_state(value):
+    if value in ("true", "yes", "on"):
+        return True
+    if value in ("false", "no", "off"):
+        return False
     try:
         number = Decimal(value)
     except InvalidOperation:
@@ -21,12 +25,19 @@ def nonzero_number(value):
     return number != 0 if number.is_finite() else None
 
 
-def needs_classification(value):
+def normalized_value(value):
     if len(value) >= 2 and value[0] in "\"'" and value[0] == value[-1]:
         value = value[1:-1].strip()
-    if value.lower() in ("", "false", "no", "off"):
-        return False
-    return value.lower() in ("true", "yes", "on") or value == "0" or nonzero_number(value) is not False
+    return value.lower()
+
+
+def needs_classification(value):
+    value = normalized_value(value)
+    return value == "0" or (bool(value) and switch_state(value) is not False)
+
+
+def decided_or_open(why):
+    return why.startswith(("approved:", "open:"))
 
 
 def check(root):
@@ -42,9 +53,9 @@ def check(root):
         line.partition("#")[0].strip()
         for line in (root / NUMERIC_SETTINGS).read_text(encoding="utf-8").splitlines()
     }
-    enabled = {key for key, value in values.items() if nonzero_number(value)}
+    enabled = {key for key, value in values.items() if switch_state(normalized_value(value))}
     new = values.keys() - baseline.keys()
-    newly_on = {key for key in enabled & baseline.keys() if nonzero_number(baseline[key]) is False}
+    newly_on = {key for key in enabled & baseline.keys() if switch_state(normalized_value(baseline[key])) is False}
     changed = new | newly_on
     classified = players.keys() | reasons.keys() | run_only
     errors = []
@@ -58,17 +69,18 @@ def check(root):
         expected_since = "0.4.1" if key in baseline else "1.0"
         if since != expected_since:
             errors.append(f"{key}: expected since {expected_since}, found {since}")
-        if key in changed and is_enabled(key, value) and not why.startswith("approved:"):
+        state = switch_state(normalized_value(value))
+        if key in changed and (is_enabled(key, value) if state is None else state) and not decided_or_open(why):
             change = "new player switch" if key in new else "was off in 0.4.1 and"
             errors.append(f"{key}: {change} ships on without an approved reason")
 
     for key, (group, _, why) in reasons.items():
-        if key in newly_on and key not in run_only and group != "dungeon" and not why.startswith("approved:"):
+        if key in newly_on and key not in run_only and group != "dungeon" and not decided_or_open(why):
             errors.append(f"{key}: was off in 0.4.1 and ships on without an approved reason")
     undecided = []
     for key, row in sorted((reasons | players).items()):
         why = row[-1].lower()
-        if "still being decided" in why or "open question" in why:
+        if why.startswith("open:") or "still being decided" in why or "open question" in why:
             shipped = players[key][2] if key in players else values.get(key, "missing shipped value")
             undecided.append(f"{key}: {shipped}")
 

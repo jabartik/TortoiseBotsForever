@@ -196,7 +196,7 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertNotIn("holdUntilMs", REACH_CPP)
 
     def test_reach_firing_point_is_asked_and_refused_outside_the_bound(self):
-        fn = body(REACH_H, "bool MoveIntoRangeAlongPath(Unit* target, float distance)", "\n        }\n")
+        fn = body(REACH_H, "bool MoveIntoRangeAlongPath(", "\n        }\n")
         ask = fn.index("FightTetherAllowsPoint(ai, bot, destination.getX()")
         self.assertIn("!sServerFacade.IsFriendlyTo(bot, target)", fn[ask - 120:ask])   # heal movement is left alone
         self.assertLess(ask, fn.index('"move_reach"'))
@@ -261,7 +261,7 @@ class FightTetherWiringTest(unittest.TestCase):
     def test_a_firing_point_outside_the_bound_steps_back_inside_it(self):
         # #1088 r3: a winding path can hold an in-range, in-sight stretch inside the bound before the corner that the chosen
         # firing point lies beyond. The walk steps back to the nearest accepted point inside the bound before the target is held.
-        fn = body(REACH_H, "bool MoveIntoRangeAlongPath(Unit* target, float distance)", "\n        }\n")
+        fn = body(REACH_H, "bool MoveIntoRangeAlongPath(", "\n        }\n")
         step = fn.index("StepBackToAcceptedPoint(points, choice.point, goal, stop, seesTarget")
         veto = fn.index("FightTetherNoteRefusedReach(ai, bot, target);")
         self.assertLess(step, veto)

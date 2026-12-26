@@ -106,6 +106,7 @@ struct TaskState
     int reply = 0;              // 0 none yet, 1 ACK, 2 ERR (the policy's Facts::taskReply)
     std::string text;           // the payload of an ACK ("opened", "5397:1,copper:30") or "<code>: <message>" of an ERR
     std::string order;          // the raw order the newest task belongs to (the policy tells a loot-ahead answer from its step's)
+    bool lootCorpse = false;
 };
 TaskState StateOf(ObjectGuid leader);
 

@@ -4,10 +4,13 @@
 // The directed low-node pruning half also mirrors TravelNodeMap::removeLowNodes/removeNode closely enough that the old
 // duplicate schedule double-frees under _GLIBCXX_DEBUG (and AddressSanitizer).
 #include "../ai/playerbot/policy/travel/TravelGraphGenPolicy.h"
+#include "../ai/playerbot/policy/travel/TravelNodeStorePolicy.h"
+#include "../ai/playerbot/policy/travel/TravelRoutePolicy.h"
 #include "../ai/playerbot/policy/world/PoolCompositionPolicy.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -550,6 +553,131 @@ int main()
         CHECK(TortoiseBots::world::CompositionRaceBit(9) == 0);
         CHECK(ai::TravelGenRaceStartName(9) == nullptr);
         CHECK(ai::TravelGenRaceStartName(94) == nullptr);
+    }
+
+    {
+        struct ProgressCase { std::uint32_t now, last; bool due; };
+        ProgressCase const cases[] = {
+            { 100, 100, false }, { 15099, 100, false }, { 15100, 100, true }, { 30000, 100, true },
+            { 30099, 15100, false }, { 30100, 15100, true },
+            { 13998, UINT32_MAX - 1000, false }, { 13999, UINT32_MAX - 1000, true },
+        };
+        for (auto const& row : cases)
+            CHECK(ai::TravelGenPruneProgressDue(row.now, row.last) == row.due);
+    }
+
+    {
+        using Table = ai::TravelStoreRows::Table<ai::TravelStoreRows::Point>;
+        ai::TravelStoreKey const first{4, 9, 0}, second{4, 9, 1};
+        ai::TravelStoreRows::Point const a{0, 10.f, 20.f, 30.f}, b{0, 12.f, 20.f, 30.f};
+        Table const saved{{first, a}, {second, b}};
+        struct SaveCase
+        {
+            Table current;
+            std::vector<ai::TravelStoreKey> erased, written;
+        };
+        SaveCase const cases[] = {
+            { saved, {}, {} },
+            { {{first, a}}, {second}, {} },
+            { {{first, b}, {second, b}}, {}, {first} },
+            { {{first, a}, {second, b}, {{4, 9, 2}, a}}, {}, {{4, 9, 2}} },
+        };
+        for (auto const& row : cases)
+        {
+            Table stored = saved;
+            Table current = row.current;
+            std::vector<ai::TravelStoreKey> erased, written;
+            auto const changed = ai::VisitChangedTravelRows(saved, current,
+                [&](auto const& key) { erased.push_back(key); stored.erase(key); },
+                [&](auto const& key, auto const& point) { written.push_back(key); stored[key] = point; });
+            CHECK(erased == row.erased && written == row.written);
+            CHECK(changed == erased.size() + written.size());
+            CHECK(stored == row.current);
+            CHECK(ai::VisitChangedTravelRows(stored, current,
+                [](auto const&) { CHECK(false); }, [](auto const&, auto const&) { CHECK(false); }) == 0);
+        }
+    }
+
+    {
+        using Point = ai::TravelStoreRows::Point;
+        struct PointCase { Point saved; Point current; bool same; };
+        PointCase const cases[] = {
+            { {0, -8835.76f, 0.f, 0.f}, {0, -8835.7607f, 0.f, 0.f}, true },
+            { {0, -10628.3f, 0.f, 0.f}, {0, -10628.27f, 0.f, 0.f}, true },
+            { {0, -10628.29f, 0.f, 0.f}, {0, -10628.27f, 0.f, 0.f}, true },
+            { {0, 0.f, -14448.6f, 0.f}, {0, 0.f, -14448.6143f, 0.f}, true },
+            { {0, 0.f, 0.f, 1234.57f}, {0, 0.f, 0.f, 1234.5678f}, true },
+            { {0, -8835.76f, 0.f, 0.f}, {0, -8835.766f, 0.f, 0.f}, false },
+            { {0, 0.f, 0.f, 0.f}, {0, 0.f, 0.01f, 0.f}, false },
+            { {0, 0.f, 0.f, 0.f}, {0, 0.f, 0.f, -0.01f}, false },
+            { {0, 0.f, 0.f, 0.f}, {1, 0.f, 0.f, 0.f}, false },
+        };
+        for (auto const& row : cases)
+            CHECK(ai::TravelStoreRowsMatch(row.saved, row.current) == row.same);
+    }
+
+    {
+        auto const roundTrip = [](float value)
+        {
+            char text[32];
+            std::snprintf(text, sizeof(text), "%.9g", value);
+            std::snprintf(text, sizeof(text), "%.6g", std::strtof(text, nullptr));
+            return std::strtof(text, nullptr);
+        };
+        using Link = ai::TravelStoreRows::Link;
+        ai::TravelStoreKey const edge{4, 9, 0}, last{4, 9, 1};
+        float const waypoint = -7382.1234f;
+        auto const buildFlight = [&](float start)
+        {
+            start = ai::TravelStoreFloat(start);
+            ai::TravelStoreRows rows;
+            rows.links.emplace(edge, Link{ai::travel_graph::kFlightPath, 42, 0.1f, 0.f,
+                ai::GetTaxiRouteCost(std::abs(waypoint - start)), true, 0, 0, 0});
+            rows.points.emplace(edge, ai::TravelStoreRows::Point{0, start, 20.f, 30.f});
+            rows.points.emplace(last, ai::TravelStoreRows::Point{0, waypoint, 20.f, 30.f});
+            return rows;
+        };
+        auto const unexpected = [](auto const&...) { CHECK(false); };
+        for (float endpoint : {1234.5678f, -10234.567f, 14321.98f})
+        {
+            using Point = ai::TravelStoreRows::Point;
+            Point const loadedPoint{0, roundTrip(endpoint), 20.f, 30.f};
+            CHECK(ai::TravelStoreRowsMatch(loadedPoint, Point(0, endpoint, 20.f, 30.f)));
+            CHECK(!ai::TravelStoreRowsMatch(loadedPoint, Point(0, endpoint + 1.f, 20.f, 30.f)));
+
+            auto const first = buildFlight(endpoint);
+            auto stored = first;
+            for (auto& entry : stored.points)
+                std::get<1>(entry.second) = roundTrip(std::get<1>(entry.second));
+            std::get<4>(stored.links.at(edge)) = roundTrip(std::get<4>(stored.links.at(edge)));
+            CHECK(stored.points != first.points);
+
+            auto rebuilt = buildFlight(roundTrip(endpoint));
+            CHECK(ai::VisitChangedTravelRows(stored.points, rebuilt.points, unexpected, unexpected) == 0);
+            CHECK(ai::VisitChangedTravelRows(stored.links, rebuilt.links, unexpected, unexpected) == 0);
+            CHECK(rebuilt.points == stored.points && rebuilt.links == stored.links);
+
+            auto moved = buildFlight(endpoint + 1.f);
+            CHECK(ai::VisitChangedTravelRows(stored.points, moved.points, unexpected,
+                [&](auto const& key, auto const&) { CHECK(key == edge); }) == 1);
+            CHECK(ai::VisitChangedTravelRows(stored.links, moved.links, unexpected,
+                [&](auto const& key, auto const&) { CHECK(key == edge); }) == 1);
+        }
+
+        Link const flight{ai::travel_graph::kFlightPath, 42, 0.1f, 0.f, 1.2345678f, true, 0, 0, 0};
+        Link changed = flight;
+        std::get<4>(changed) = roundTrip(std::get<4>(flight));
+        CHECK(ai::TravelStoreRowsMatch(flight, changed));
+        std::get<1>(changed) = 43;
+        CHECK(!ai::TravelStoreRowsMatch(flight, changed));
+        changed = flight;
+        std::get<4>(changed) += 0.00002f;
+        CHECK(!ai::TravelStoreRowsMatch(flight, changed));
+        Link walk = flight;
+        std::get<0>(walk) = ai::travel_graph::kWalk;
+        changed = walk;
+        std::get<4>(changed) = roundTrip(std::get<4>(walk));
+        CHECK(!ai::TravelStoreRowsMatch(walk, changed));
     }
 
     // First-boot notice policy: reuse is promised only when an empty-store build persisted >= 1 node.

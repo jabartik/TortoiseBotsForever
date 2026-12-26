@@ -35,6 +35,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Maximum range in yards for starting a ranged spell attack. |
 | [`AiPlayerbot.HealerSightWalk`](#aiplayerbothealersightwalk) | `1` | On a dungeon run, a healer out of sight of a hurt friend walks until he sees him. |
 | [`AiPlayerbot.RangedChaseOwnSide`](#aiplayerbotrangedchaseownside) | `0` | A ranged bot or healer in range and sight stays put when its target turns. |
+| [`AiPlayerbot.ChaseKeepsSide`](#aiplayerbotchasekeepsside) | `0` | A ranged chase starts toward the bot's current side. |
 | [`AiPlayerbot.ReactDistance`](#aiplayerbotreactdistance) | `150.0` | Distance in yards within which a bot answers the leader and combat calls. |
 | [`AiPlayerbot.LootDistance`](#aiplayerbotlootdistance) | `25.0` | How far from the master a corpse may be before bots skip it. |
 | [`AiPlayerbot.AoeRadius`](#aiplayerbotaoeradius) | `5.0` | Default yard radius for area damage and cluster checks. |
@@ -235,6 +236,13 @@ A ranged bot or healer stays put when the target turns, as long as it has castin
 - Melee movement, the `behind` strategy, follow orders and dungeon positioning rules still apply.
 
 </details>
+
+### `AiPlayerbot.ChaseKeepsSide`
+
+At `1`, a ranged chase starts toward a point on the line from the target to the bot, regardless of the target's facing.
+At `0` (default), the chase uses its previous angle. Melee chases and the `behind` strategy keep their usual movement.
+[`RangedChaseOwnSide`](#aiplayerbotrangedchaseownside) lets a ranged bot or healer already in range and sight
+stay put when its target turns. Apply changes with `.reload config`.
 
 ### `AiPlayerbot.ReactDistance`
 How far in yards a bot stays responsive to its leader and to combat calls.

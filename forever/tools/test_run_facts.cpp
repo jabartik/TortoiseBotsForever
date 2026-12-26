@@ -3944,6 +3944,15 @@ int main(int argc, char** argv)
             fail("the loot-ahead answer was read as the current step's answer");
         else
             std::printf("loot-ahead answer is kept out of the current step's taskReply: ok\n");
+        v.complete = false;
+        v.loading = true;
+        v.row = 0;
+        v.unresolvedGuids = {2};
+        Facts partial;
+        fx::ReadTaskFacts(partial, current, lootStep, "Tanky", v);
+        if (partial.taskBagsComplete || !partial.taskBagsLoading || partial.taskBagsRow != 0 ||
+            !partial.partyHasItem || partial.itemHolder != "Tanky" || partial.taskItemHolders.size() != 1)
+            fail("a loading member hid a holder from the current loot row's bag read");
         // Cancelled host task (taskCarrierKey 0) or departed carrier sets lootAheadLost.
         Facts cancelled;
         fx::TaskView tvCancel = v;

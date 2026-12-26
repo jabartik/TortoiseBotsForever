@@ -84,6 +84,7 @@ The shared shut-door check reads the final launch vertices and the remaining ver
 A stopped round can retry once the bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
+Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 
 Sliced destination searches hold the destination read lock for each visit. They check the destination generation before
 reusing saved positions. A reload retires earlier searches and picks, and the picker skips missing points and unknown maps.
@@ -95,10 +96,14 @@ The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` an
 
 The one exception is the travel path workers (`host/travel/TbAsyncTravelPath.h`, `runtime/PathJobGate.h`, `AiPlayerbot.TravelPathWorkers`). A free bot's long travel route (`TravelNodeMap::getFullPath`, asked by `MovementAction::ResolveMovePath`) is queued instead of built in its turn. `BotMgr::Update` opens a slice before the pool turns, while the map threads are idle and the world thread waits, and only inside it do the workers read the bot, its map, the terrain and the travel graph. Nothing is unloaded or freed during a slice. A route longer than a slice parks its thread between two navmesh searches (`WorldPosition::getPathStepFrom` is the checkpoint) and resumes in a later slice; before each slice the world thread checks every parked search's bot (still in the world, same map and instance, not teleporting, not grouped) and ends the ones that fail. The navmesh searches of several workers run at once, each with its own Detour query and the core's read lock; the code between searches (the graph walk, the bot's values, the shared leg cache) runs under one token, one worker at a time. The route is handed back on a later turn on the world thread. Grouped bots and bots on transports build their route inline, as before.
 
+Travel searches use the saved graph beyond 300 yards and limit each navigation-mesh query to that distance.
+Workers check the slice deadline before starting a search, and overruns reduce the budgets of later travel slices.
+
 The offline auction-house service scans and changes listings under its own world-tick budget.
 Scans retain house and auction IDs and resolve the live listings on each step.
 The character database commits a sell batch and its remaining round count together.
 The seller holds affected listings out of trade until confirmation or a database read of the affected IDs and saved round.
+A resumed sell round starts its listing scan after all held listings have been settled.
 
 The dashboard run feed takes step coordinates from the run’s in-memory dungeon plan. The 3D viewer uses the reported world height to choose a floor, so the sender needs no terrain query.
 
@@ -138,6 +143,11 @@ instance, normal portal follow gets the rest of the wait.
 
 The bot manager records the source instance when a catch-up teleport takes a bot outside. It clears the record on instance
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
+The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
+
+An outdoor corpse reclaim or automatic self-resurrection in a player's party starts a movement hold of up to 60 seconds.
+The bot manager keeps the engine running for defense and skips the sight wait for catch-up. A successful catch-up, an
+order or a living player within 100 yards clears the hold. Raise walks and checked portal entry can proceed during the hold.
 
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
@@ -162,6 +172,9 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 A run's `ritual` step (summoning-ritual altars such as Uldaman's, #872) is a module host task in the slice build (`forever/src/host/run/TbRunTasks.cpp`, rules in `TbRunRitualPure.h`, covered by `forever/tools/test_run_tasks.cpp`). Between world ticks it keeps only GUIDs, run/step identity and plain observations. Participant reservations exclude player autofill while allowing approach movement; the AI hold starts only at the altar. A token identifies the reservation, so cancellation cannot release a newer owner's hold. Every tick rechecks roster ownership, instance and explicit-order sequence. Pause, stop or step change releases the task's reservations and its own movement/casts, and a newer explicit order wins. The task starts only from an encounter at rest (NOT_STARTED, or a FAIL the script keeps), and only the instance event starting counts as success. No core changes or background world access are involved.
 
+Loot bag snapshots identify their plan row. The run credits any holder it reads and can wait up to 10 seconds per row
+for a connected member to enter the world.
+
 The player-tank guide gives the player the ritual and other event starters. It follows the plan's object and encounter
 reads and can send a bot to open an ordinary object. Its list of scripted opens keeps those interactions with the player
 and gives each a warning. The guide records which states of each step it has announced so crossing the search boundary
@@ -171,6 +184,7 @@ can repeat after recovery. A fallen companion gets one notice per death and the 
 ## Related boundaries
 
 The runner guard shares targeting, movement and pet rules across active dungeon runs and eligible player-led dungeon parties. Each scope has its own setting, and both use the same cached pack read.
+The run tick matches early casts to the runner's active effects at first sight of flight and carries early slow refusals into the event.
 
 Player-facing boundaries, gameplay quirks and project non-goals are catalogued in [Known Limitations & Quirks](../play/known-limitations.md).
 

@@ -6,6 +6,32 @@
 #include "Item.h"
 
 using namespace ai;
+namespace pure = TortoiseBots::botsay::pure;
+
+namespace
+{
+uint32 RangedSubclass(Item const* ranged)
+{
+    ItemTemplate const* weapon = ranged ? ranged->GetTemplate() : nullptr;
+    return weapon && weapon->GetClass() == ITEM_CLASS_WEAPON ? weapon->GetSubClass() : kRangedSubNone;
+}
+
+pure::AmmoWarning ReadAmmoWarning(AiObjectContext* context, Item const* ranged, pure::SayKind kind)
+{
+    auto* value = context->GetValue<pure::AmmoWarningState>("ammo warning");
+    if (!pure::AmmoWord(RangedSubclass(ranged)))
+    {
+        value->Reset();
+        return pure::AmmoWarning::None;
+    }
+
+    uint32 const rounds = AI_VALUE2(uint32, "item count", "ammo");
+    auto state = value->Get();
+    pure::ObserveAmmo(state, ranged->GetGUID().GetCounter(), rounds);
+    value->Set(state);
+    return pure::PendingAmmoWarning(state, kind, rounds);
+}
+}
 
 bool SayAction::Execute(Event& /*event*/)
 {
@@ -13,13 +39,30 @@ bool SayAction::Execute(Event& /*event*/)
         return false;
 
     Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-    ItemTemplate const* weapon = ranged ? ranged->GetTemplate() : nullptr;
-    uint32 const subclass = weapon && weapon->GetClass() == ITEM_CLASS_WEAPON ? weapon->GetSubClass() : kRangedSubNone;
+    auto const* row = pure::FindKind(qualifier);
+    auto step = pure::AmmoWarning::None;
+    if (row && pure::IsAmmoCall(row->kind))
+    {
+        if (!bot->IsAlive() || !CanSpeak())
+            return false;
+        step = ReadAmmoWarning(context, ranged, row->kind);
+        if (step == pure::AmmoWarning::None)
+            return false;
+    }
+
+    uint32 const subclass = RangedSubclass(ranged);
     std::string text = tbhost::botsay::Line(qualifier, urand(0, 15), subclass);
     if (text.empty() || !ai->Say(text))
         return false;
 
     SET_AI_VALUE(time_t, "last said", time(nullptr));
+    if (step != pure::AmmoWarning::None)
+    {
+        auto* value = context->GetValue<pure::AmmoWarningState>("ammo warning");
+        auto state = value->Get();
+        pure::MarkAmmoWarningSaid(state, step);
+        value->Set(state);
+    }
     return true;
 }
 
@@ -27,11 +70,34 @@ bool SayAction::isUseful()
 {
     if (qualifier.empty() || !tbhost::botsay::Enabled())
         return false;
+    if (!CanSpeak())
+        return false;
+    auto const* row = pure::FindKind(qualifier);
+    if (row && pure::IsAmmoCall(row->kind))
+    {
+        if (!bot->IsAlive())
+            return false;
+        Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+        return ReadAmmoWarning(context, ranged, row->kind) != pure::AmmoWarning::None;
+    }
+    return true;
+}
+
+bool SayAction::CanSpeak()
+{
     if (!ai->AllowActivity())
         return false;
     if (ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
         return false;
     return TortoiseBots::botsay::pure::MaySay(AI_VALUE(time_t, "last said"), time(nullptr));
+}
+
+bool AmmoWarningEmptyTrigger::IsActive()
+{
+    if (!tbhost::botsay::Enabled() || !bot->IsAlive())
+        return false;
+    Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    return ReadAmmoWarning(context, ranged, pure::SayKind::NoAmmo) == pure::AmmoWarning::Empty;
 }
 
 namespace

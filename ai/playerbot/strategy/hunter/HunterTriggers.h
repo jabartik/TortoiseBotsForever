@@ -11,6 +11,7 @@
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
 #include "playerbot/strategy/hunter/HunterValues.h"
+#include "HunterCloseIn.h"
 
 namespace ai
 {
@@ -289,9 +290,13 @@ private:
             return HunterDeadZoneStep::None;
         Player* bot = ai->GetBot();
         uint32 const now = WorldTimer::getMSTime();
+        uint64 const targetRaw = GuidKeyCompat(target->GetGUID());
+        if (state->closeInTarget == targetRaw && HunterCloseInWalking(bot, *state) &&
+            HunterStepOutEpisodeOpen(*state, targetRaw, now))
+            return HunterDeadZoneStep::Stuck;
         bool const moving = !bot->IsStopped() || sServerFacade.isMoving(bot);
         bool const retryBlocked = ai::HunterStepOutRealRangeEnabled(bot) && HunterStepOutRetryWait(*state, now);
-        return DecideHunterDeadZoneStep(*state, GuidKeyCompat(target->GetGUID()),
+        return DecideHunterDeadZoneStep(*state, targetRaw,
             now, HunterTargetInDeadZone(ai, target), target->GetVictim() == bot, moving, retryBlocked);
     }
 

@@ -31,6 +31,10 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertIn("ride.seconds", generation)
         self.assertIn("travelPath.setComplete(true);", generation)
 
+    def test_custom_refresh_keeps_a_ride_at_the_same_stored_cost(self):
+        generation = body(NODES, "void TravelNodeMap::generateTransportNodes(")
+        self.assertIn("savedCost <= cost || ai::TravelStoreFloatsMatch(savedCost, cost)", generation)
+
     def test_graph_walk_ends_at_the_boarding_point(self):
         route = body(NODES, "TravelPath TravelNodeRoute::buildPath(")
         self.assertIn("travelPath.addPoint(*prevNode->getPosition(), PathNodeType::NODE_NODE);", route)
@@ -57,6 +61,17 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertLess(upgrade.index("tbhost::travel::DbCommit();"), upgrade.index("removeLinkTo("))
         self.assertIn("keep the old ship links", NODES)
 
+    def test_the_upgrade_updates_the_incremental_save_baseline(self):
+        upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        save = body(NODES, "void TravelNodeMap::saveNodeStore(")
+        checked = upgrade.index("stored->Fetch()[0].GetUInt8() != kStoredDockRide")
+        for table in ("nodes", "links", "points"):
+            self.assertLess(checked, upgrade.index(f"storedRows.{table}.merge(upgradedRows.{table})"))
+        self.assertLess(checked, upgrade.index("storedNodeIds = std::move(ids)"))
+        self.assertIn("filteredSavedMaps || transportWriteUnconfirmed", save)
+        self.assertIn("TravelNodeLinkRow(*path)", save)
+        self.assertIn("TravelNodeLinkRow(path)", body(NODES, "void SaveTravelNodeLink("))
+
     def test_graph_rides_have_no_unused_movement_state(self):
         self.assertNotIn("WaitForTransport", MOVE)
         self.assertNotIn("lastTransportEntry", MOVE)
@@ -68,14 +83,14 @@ class TransportStoreSql(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.db.executescript(re.sub(r" ENGINE=InnoDB DEFAULT CHARSET=utf8mb3", "", SCHEMA.replace("`world`.", "")))
         self.upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
-        self.save_link = body(NODES, "uint32 SaveTravelNodeLink(")
+        self.save_link = body(NODES, "void SaveTravelNodeLink(")
         self.insert_node = self.statement(self.upgrade, "INSERT INTO ai_playerbot_travelnode ")
         self.insert_link = self.statement(self.save_link, "INSERT INTO ai_playerbot_travelnode_link ")
         self.insert_point = self.statement(self.save_link, "INSERT INTO ai_playerbot_travelnode_path ")
 
         with self.db:
             for node_id in (10, 20, 30, 40, 50):
-                self.db.execute(self.insert_node % (node_id, "stored node", 0, node_id, 0, 0))
+                self.db.execute(self.insert_node % (node_id, "stored node", 0, node_id, 0, 0, 1))
             self.store_link(10, 20, 1)
             self.store_link(30, 40, 1)
             self.store_link(10, 40, 4)

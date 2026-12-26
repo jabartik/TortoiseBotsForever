@@ -6,6 +6,7 @@
 #include "playerbot/strategy/actions/FankrissFocusActions.h"
 #include "playerbot/strategy/actions/VictimEscapeActions.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
+#include "playerbot/strategy/actions/SayAction.h"
 #include "GenericTriggers.h"
 #include "LootTriggers.h"
 #include "GenericTriggers.h"
@@ -78,6 +79,7 @@ namespace ai
             creators["critical health"] = [](PlayerbotAI* ai) { return new CriticalHealthTrigger(ai); };
             creators["run tank potion"] = [](PlayerbotAI* ai) { return new RunTankPotionTrigger(ai); };
             creators["low health"] = [](PlayerbotAI* ai) { return new LowHealthTrigger(ai); };
+            creators["ammo warning empty"] = [](PlayerbotAI* ai) { return new AmmoWarningEmptyTrigger(ai); };
             creators["medium health"] = [](PlayerbotAI* ai) { return new MediumHealthTrigger(ai); };
             creators["almost full health"] = [](PlayerbotAI* ai) { return new AlmostFullHealthTrigger(ai); };
 

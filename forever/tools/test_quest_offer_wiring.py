@@ -482,12 +482,10 @@ class QuestOfferMutations(unittest.TestCase):
         self.assertFails(check_pure_is_core_free, sources({PURE: pure}))
 
     def test_buddy_teleports(self):
-        import re
         text = (ROOT / MGR).read_text()
-        mgr, count = re.subn(
-            r"(bool wanted = true;\n)        if \(bot\.questBuddy\)\n        \{.*?\n        \}\n        else if \(me->IsInCombat\(\)",
-            r"\1        if (me->IsInCombat()", text, count=1, flags=re.S)
-        assert count == 1, "the buddy branch was found"
+        think = func(text, "void BotMgr::Think(")
+        buddy = func(think, "if (bot.questBuddy)")
+        mgr = text.replace(think, think.replace(buddy, "if (false) {}", 1), 1)
         self.assertFails(check_buddy_never_teleports, sources({MGR: mgr}))
 
     def test_loading_screen_forgets_the_player(self):

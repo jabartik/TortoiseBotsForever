@@ -1174,6 +1174,7 @@ public:
     // A ranged bot or healer walks into range on its own side, to a point that stays put when the target turns.
     // The bot stops where it can cast (default off).
     bool rangedChaseOwnSide = false;
+    bool chaseKeepsSide = false;
     // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him
     // (HealSightWalkPolicy.h). Outside a run nothing changes.
     bool healerSightWalk = true;

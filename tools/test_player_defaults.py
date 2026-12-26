@@ -74,6 +74,23 @@ class PlayerDefaultsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("Undecided:\n  TortoiseBots.Party.Chat: 1", result.stdout)
 
+    def test_open_default_is_listed_on_the_page_and_fails_only_in_release_mode(self):
+        root = self.make_fixture(value="1", shipped="1", why="open: The release value is under review.")
+        result = run_tool(root)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Undecided:\n  TortoiseBots.Party.Chat: 1", result.stdout)
+        result = run_tool(root, "--release")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Undecided:\n  TortoiseBots.Party.Chat: 1", result.stdout)
+        (root / "docs/server").mkdir(parents=True)
+        result = subprocess.run(
+            [sys.executable, str(TOOL.with_name("gen_switches_page.py")), "--root", str(root)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        page = (root / "docs/server/switches.md").read_text(encoding="utf-8")
+        self.assertIn("| Undecided. The release value is under review. |", page)
+
     def test_old_player_switch_needs_approval_to_ship_on(self):
         root = self.make_fixture(value="1", shipped="1", since="0.4.1")
         with (root / "forever/data/switch-keys-0.4.1.txt").open("a", encoding="utf-8") as baseline:
@@ -88,6 +105,19 @@ class PlayerDefaultsTest(unittest.TestCase):
         result = run_tool(root)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertEqual(result.stdout.strip(), "AiPlayerbot.Old: say who notices this switch")
+
+    def test_old_switches_turned_on_with_boolean_text(self):
+        for value in ("true", '" YeS "', "on", "0", "off"):
+            with self.subTest(value=value):
+                root = self.make_fixture(extra=f"TortoiseBots.Unlisted = {value}\n")
+                with (root / "forever/data/switch-keys-0.4.1.txt").open("a", encoding="utf-8") as baseline:
+                    baseline.write("TortoiseBots.Unlisted\t0\n")
+                result = run_tool(root)
+                if value in ("0", "off"):
+                    self.assertEqual(result.returncode, 0, result.stdout)
+                else:
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertEqual(result.stdout.strip(), "TortoiseBots.Unlisted: say who notices this switch")
 
     def test_old_dungeon_switch_can_turn_on(self):
         root = self.make_fixture()

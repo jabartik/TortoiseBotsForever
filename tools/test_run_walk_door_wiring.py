@@ -21,12 +21,14 @@ MOTION = re.compile(
 
 class RunWalkDoorWiring(unittest.TestCase):
     def test_only_a_shut_door_crossing_replaces_native_target_motion(self):
-        for name, native in (("Follow", "->MoveFollow("), ("Chase", "MoveChaseCompat(")):
+        for name, point_walk, native in (("Follow", "MoveTo2", "->MoveFollow("),
+                                         ("Chase", "MoveTo", "MoveChaseCompat(")):
             with self.subTest(name=name):
                 body = function_body(read(MOVES), rf"MovementAction::Guarded{name}\(")
-                self.assertRegex(body, r"if \(ai::RunTargetWalkCrossesShutDoor\([^;]+\)\)\s*return MoveTo\(")
-                self.assertLess(body.index("return MoveTo("), body.index(native))
+                self.assertRegex(body, rf"if \(ai::RunTargetWalkCrossesShutDoor\([^;]+\)\)\s*return {point_walk}\(")
+                self.assertLess(body.index(f"return {point_walk}("), body.index(native))
         follow = function_body(read(MOVES), r"MovementAction::GuardedFollow\(")
+        self.assertIn('"move_follow", nullptr, false, false, target)', follow)
         self.assertLess(follow.index("Clear()"), follow.index("->MoveFollow("))
         reach = read(REACH)
         probe = function_body(reach, r"bool ai::RunTargetWalkCrossesShutDoor\(")

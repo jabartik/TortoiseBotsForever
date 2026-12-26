@@ -2223,8 +2223,11 @@ bool HandleAhBot(Player* player, Caller const& caller, std::string_view tail)
     }
     if (action == "empty")
     {
-        std::uint32_t const removed = tbhost::ahbot::Empty();
-        Say(player, "TortoiseBots: ah: removed " + std::to_string(removed) + " seller listing(s)");
+        auto const result = tbhost::ahbot::Empty();
+        if (!result.refusal.empty())
+            Say(player, "TortoiseBots: " + result.refusal);
+        else
+            Say(player, "TortoiseBots: ah: removed " + std::to_string(result.removed) + " seller listing(s)");
         return true;
     }
     if (action == "update")

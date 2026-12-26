@@ -27,4 +27,5 @@ AiPlayerbot.RandomGearTabardsChance	The spawn kit does not include tabards.
 AiPlayerbot.RandomGearTabardsReplaceGuild	The spawn kit does not include tabards.
 AiPlayerbot.RandomGearUpgradeEnabled	The module has separate settings for spawn gear and level-up gear.
 AiPlayerbot.TradeActionExcludedPrefixes	Only the owner can open a trade through a bot command.
+AiPlayerbot.TransportTeleportType	Bots ride to their route's destination dock using the server's transport paths.
 AiPlayerbot.WsgFlagRoles	Bots do not use battleground objective roles.

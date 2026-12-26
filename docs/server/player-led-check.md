@@ -23,6 +23,8 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 - Use `--from HH:MM:SS --to HH:MM:SS` to select a time range using the first combat timestamp's UTC offset. An end time earlier than the start is on the next day.
 - Pass `--openers openers.jsonl` to use the driver's enemy positions. A server sighting must be within 10 yards and 2 seconds of the recorded position to link a server boss kill to a client enemy.
 - Use `--json` for a JSON report with the same verdict line in its `summary` field.
+- Use `--max-gap SECONDS` to set the client gap limit from 1.5 to 10 seconds. The default is 1.5 seconds.
+  The report and summary show a custom limit, and JSON records the limit in `max_gap`. The server trace uses its own gap limit.
 
 ## Rules
 
@@ -31,8 +33,19 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
    lists who joined and the healer's mana at the wipe when recorded. The report uses party roles and enemy numbers.
 2. **All bosses.** The trace records a kill for every boss in the shipped plan. An unrecorded kill is `NOT SEEN` if there is a trace gap.
 3. **Tank.** The tool matches the trace's tank by name. A player hit starts a measurement after four seconds with no party damage to that enemy. Passing requires at least ten measured openers, a median of at most four seconds, and a tank hit on every measured enemy. Enemies that die within five seconds are counted separately.
+   If combat coverage ends less than five seconds after an opener and no quick death is recorded, the check for
+   that opener is `NOT SEEN`. With five seconds of coverage, an opener with no tank hit, no enemy death, and no
+   later enemy event after those five seconds is counted separately as `unresolved`, outside the median and `never`.
+   An unresolved opener makes the rule `NOT SEEN`. The report calls out when more than 10% are unresolved.
+   The rule also returns `NOT SEEN` when the last combat record comes before the end of the selected time range.
 4. **Nobody left.** A living bot more than 40 yards from the living player and moving less than one yard per second fails after more than 20 seconds, including in combat.
    A living bot is counted as `idle` after more than 20 seconds without activity or a reset.
+   A client gap within the configured limit counts toward either timer when the samples at both ends support it.
+   The healer's idle timer is held when two consecutive samples show the healer within 40 yards of the player and
+   the whole party alive with each member at 90% health or higher. A dead party member, a health percentage below 90%,
+   or a missing health value leaves the usual idle rules in place. Samples can label health percentages with
+   `hp_pct` from 0 to 100. If a possible healer idle failure depends on `hp` values with an unknown unit,
+   the rule is `NOT SEEN`.
    The timer resets for bots within 15 yards when the player is out of combat and has walked at most 15 yards since
    their last break. Small steps within three yards of where the player stopped count as a break after three seconds
    without moving farther from that spot. Once the player leaves that area, walking distance counts from that spot.

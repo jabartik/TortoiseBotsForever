@@ -33,7 +33,7 @@ class HealSightWalkWiringTest(unittest.TestCase):
         self.assertIn("lm.healSightRefused = target->GetGUID();", move)
         self.assertIn("candidate.walkRefused = HealSightStillRefused(", VALUE_CPP)
         self.assertIn("if (sight != HealSightStep::Other)\n                return sight == HealSightStep::Walk;", move)
-        self.assertLess(move.index("WalkIntoSight(target, false)"), move.index("MoveIntoRangeAlongPath(target, distance)"))
+        self.assertLess(move.index("WalkIntoSight(target, false)"), move.index("MoveIntoRangeAlongPath("))
 
     def test_the_walk_follows_the_path_and_keeps_its_limits(self):
         fn = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile)", "\n        }\n")

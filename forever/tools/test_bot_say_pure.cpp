@@ -101,6 +101,64 @@ static void RepeatWindowIsThirtySeconds()
     CHECK(pure::MaySay(botLastSaid, 130));
 }
 
+static void AmmoWarningsFollowTheRemainingRounds()
+{
+    using Kind = pure::SayKind;
+    using Step = pure::AmmoWarning;
+    pure::AmmoWarningState state;
+    struct Row { std::uint32_t rounds; Kind kind; Step expected; };
+    Row const rows[] = {
+        {120, Kind::LowAmmo, Step::None},
+        {99, Kind::LowAmmo, Step::Low},
+        {80, Kind::LowAmmo, Step::None},
+        {31, Kind::LowAmmo, Step::None},
+        {30, Kind::LowAmmo, Step::None},
+        {29, Kind::LowAmmo, Step::VeryLow},
+        {10, Kind::LowAmmo, Step::None},
+        {0, Kind::LowAmmo, Step::None},
+        {0, Kind::NoAmmo, Step::Empty},
+        {0, Kind::NoAmmo, Step::None},
+        {100, Kind::LowAmmo, Step::None},
+        {99, Kind::LowAmmo, Step::Low},
+        {0, Kind::NoAmmo, Step::Empty},
+    };
+    for (Row const& row : rows)
+    {
+        pure::ObserveAmmo(state, 1, row.rounds);
+        Step const step = pure::PendingAmmoWarning(state, row.kind, row.rounds);
+        CHECK(step == row.expected);
+        pure::MarkAmmoWarningSaid(state, step);
+    }
+}
+
+static void AmmoWarningsSurviveBlockedSpeechAndResetForNewWeapons()
+{
+    using Kind = pure::SayKind;
+    using Step = pure::AmmoWarning;
+    pure::AmmoWarningState state;
+    pure::ObserveAmmo(state, 1, 120);
+    pure::ObserveAmmo(state, 1, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20) == Step::VeryLow);
+    for (std::int64_t now = 128; now <= 130; ++now)
+    {
+        Step const step = pure::PendingAmmoWarning(state, Kind::LowAmmo, 20);
+        CHECK(step == Step::VeryLow);
+        if (pure::MaySay(100, now))
+            pure::MarkAmmoWarningSaid(state, step);
+    }
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 50) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::NoAmmo, 20) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowHealth, 20) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowMana, 20) == Step::None);
+    pure::ObserveAmmo(state, 2, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20) == Step::VeryLow);
+    pure::MarkAmmoWarningSaid(state, Step::VeryLow);
+    state = {};
+    pure::ObserveAmmo(state, 2, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20) == Step::VeryLow);
+}
+
 // The four rows the strategy creates are exactly the four the pure table knows: no row can name a line the host cannot
 // find, and no catalog row is left unreachable.
 static void TableCoversEveryRow()
@@ -140,6 +198,8 @@ int main()
     PicksWrapInsideTheRow();
     AmmoWordsMatchTheWeapon();
     RepeatWindowIsThirtySeconds();
+    AmmoWarningsFollowTheRemainingRounds();
+    AmmoWarningsSurviveBlockedSpeechAndResetForNewWeapons();
     TableCoversEveryRow();
 
     if (g_fail == 0)

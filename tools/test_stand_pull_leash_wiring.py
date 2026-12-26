@@ -496,7 +496,7 @@ class ProximityMineWiringTest(unittest.TestCase):
         self.assertLess(exact, mto2.index("ResolveMovePath(startPos, endPos, mover, lastMove, routePending)"))
         self.assertIn("movePath.addPath(*exactRoute);", mto2)
         # no shortcut, no clip, no swim hand-off over it
-        self.assertIn("if (!exactPath && !leadTrackPath && !bot->GetTransport())", mto2)
+        self.assertIn("if (!exactPath && !leadTrackPath && cloudRoute.empty() && !bot->GetTransport())", mto2)
         self.assertIn("if (!exactPath)\n        movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold);", mto2)
         dispatch = body(move, "bool MovementAction::DispatchMovement(", "\n}\n")
         # no hazard rewrite and no stored-leg replay over it either
@@ -625,7 +625,7 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertIn("ai::StandLeashRouteUnstated(", single)                        # ... which is no walk only with an idle unit in the read
         self.assertIn("!detailedMove && !supportWalkRouteGuard", move)               # no hop around the checked route
         # The reach hands nothing to the guard: the move funnel asks the policy for every source.
-        path = REACH_H[REACH_H.index("bool MoveIntoRangeAlongPath(Unit* target, float distance)"):
+        path = REACH_H[REACH_H.index("bool MoveIntoRangeAlongPath("):
                        REACH_H.index("bool MoveIntoRangeUnderHover(")]
         self.assertNotIn("StandLeashRouteVetoed", path)
         self.assertNotIn("StandPullHealerPassesWaitFor", path)
@@ -641,11 +641,11 @@ class PullWindowWiringTest(unittest.TestCase):
 
     def test_route_flags_keep_their_positions(self):
         # exactRoute is the old fourth argument: a caller that still passes it positionally must bind it there, never to
-        # supportWalkRouteGuard, so the support-walk flag stays last and defaults off.
+        # supportWalkRouteGuard. Both flags default off.
         header = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
         self.assertIn("bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, "
-                      "bool exactRoute = false,", header)
-        self.assertIn("bool leadTrackPath = false);", header)
+                      "bool exactRoute = false,\n            bool supportWalkRouteGuard = false,", header)
+        self.assertIn("std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false);", header)
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         self.assertEqual(move.count("DispatchMovement("), 2)  # the definition and MoveTo2's one call
         self.assertIn("DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,", move)
@@ -1665,7 +1665,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("bool const walkStartRestored = keepWalkStart && supportWalkRouteGuard && pathSizeBeforeClip == 2 && movePath.getPath().size() == 1;", mto2)
         self.assertIn("if (walkStartRestored)\n        movePath.getPath().insert(movePath.getPath().begin(), PathNodePoint{startPos, PathNodeType::NODE_PATH, 0});", mto2)
         self.assertIn('castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0, '
-                      'walkStartRestored, leadTrackPath)', mto2)
+                      'walkStartRestored, clouds, leadTrackPath)', mto2)
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         check = dispatch.index("if (walkStartRestored &&")
         block = dispatch[check:dispatch.index("int32 const launchMs = init.Launch();")]

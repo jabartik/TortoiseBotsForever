@@ -324,6 +324,7 @@ ai/playerbot/strategy/actions/TravelAction.cpp
 ai/playerbot/strategy/values/MaintenanceValues.cpp
 runtime/BotNameService.cpp
 ai/playerbot/strategy/actions/ResetAiAction.cpp
+ai/playerbot/strategy/hunter/HunterCloseIn.cpp
 
 # Guard and collision files the W1 list no longer carries (the slice still builds them).
 ai/playerbot/strategy/generic/GuardStrategy.cpp

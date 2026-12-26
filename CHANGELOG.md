@@ -4,17 +4,80 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The combat idle report rejects recordings without member samples or a frame count and flags low combat coverage. The runner report keeps pinned places ranked after route rows move and warns when a pin cannot be found.
+- An offline combat report lists idle stretches by role and class, with separate results for healthy parties and recorded reasons a member could not act.
+- The Blackrock Depths throne approach trial pulls group 60 back from the next group.
+- The player-led check accepts an optional client gap limit.
+- The tank check needs a complete combat recording and counts unresolved openers separately.
+- A nearby healer gets an idle break when everyone is alive and at least 90% healthy. An unknown health unit can leave the idle check incomplete.
+- Hunters with callouts enabled warn once below 100 rounds, again below 30, and once when out of ammo.
+- Updated the first player guides with current bot commands, dungeon run limits, and party chat replies.
+
+- Corrected the README feature and build notes, documentation links, and database setup steps.
+- The economy guide explains who trades by default, how offline sales resume, and when bidders get refunds.
+- The offline hard-fight report shows skipped packs, counts copies once, and warns when pulls have no recorded fights.
+- With the optional stuck melee setting, hunters in bot-led dungeons can walk up to 8 yd into melee reach after three failed attempts to reach shooting range.
+- Hunters wait 3 s before retrying a walk blocked by a shut door, an idle pack, a ledge line, the fight boundary, or a harmful ground effect.
+- Hunters stop closing in when their target moves into shooting range or turns on them, and try stepping out again 10 s after the first attempt.
+- An offline route check flags unsafe gathering points at doors that close during boss fights and suggests recorded points farther inside. It covers holds that list the boss and reports missing boss steps.
+- Party bots reclaiming outdoors choose spots clear of enemy patrol routes and wandering areas.
+- After reclaiming outdoors, a party bot more than 100 yards from you waits in place and skips the usual 10-second catch-up wait.
+- A party bot that reclaims while you are dead or a ghost stays where it revived and defends itself for up to 60 seconds.
+- A healer waiting after reviving outdoors can still take a checked route to raise a party member and only reports a stall
+  when it can move.
+- Party bots that use a soulstone or ankh on their own outdoors wait under the same rules as bots that reclaim their bodies.
+- Waiting party bots can still follow you through a nearby dungeon portal when the entry checks pass.
+- A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
+- An offline trace report counts steep climbs and drops by place, shows recording gaps, and lists steps excluded by run events.
+- Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.
+- Slow travel searches reduce the time available for searches in later server passes.
+- Slow travel searches can delay new searches by at most 10 passes at the current time limit. Runner events count enemies that arrive in stages, even if the runner dies during those arrivals.
+- The offline raid report compares boss attempts and shows deaths, mana, boss targets, and ground effects.
+- The dungeon runner check puts the same-floor pairs near the Blackrock Depths runner wipe first, ranks other pairs by chain length and enemy count, marks other floors, and reports changes against saved findings.
+- Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
+- The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
+- The Stratholme living-side trial sets 95% health and mana recovery targets before three courtyard pulls.
+- The Stratholme undead route trial fights the trap-side pack farther back with full mana, caps the bait wait at two minutes, and assigns the crossing patrols once.
+- In Lower Blackrock Spire, the party can approach the lone pit Grunt during the pull.
+- The Blackrock Depths route trial adds a rest before the descent and pulls two groups from farther away.
+- The Scholomance live check covers tank targets, loose adds, gates, clouds and healer mana in three matched tries per group.
+- A dungeon trace check compares ranged movement and positioning, reactions to enemy turns, and area spell channels.
+- The ranged check verifies that every trace comes from Blackrock Depths.
+- The ranged check rejects repeated trace files and copies.
+- The ranged check reports gaps in the samples.
+- The ranged check verifies each recorded switch setting and prints the try count per setting.
+- The ranged check requires a run ID and an end record for that run.
+- The ranged check reports missing samples at the start or end of a trace.
+- The ranged check requires at least three tries per switch setting.
+
+- Added a dummy and arena check for nine level 60 measurements with distinct finished fights, build revisions for damage comparisons, and minimum windows for observations marked by hand.
+- Added an evening check for spell damage, hunter traps, combat reaction times and scenario results.
+
+- In Scholomance, the party rests for full mana before the West B pull.
+- Dungeon live checks for patrols, doors, rest walks, Stratholme and player tanks require complete, matching recordings from separate tries and proof of each test setting.
+
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
+- Config comparisons hide private values and show the last line number for repeated settings.
+- Config comparisons show short whole numbers for hiring security and login limits when both values qualify.
+- The player defaults check catches older switches that turn on with values such as `true` or `yes`.
+- The player defaults check flags new unlisted settings and reports undecided defaults, which cause failure in `--release` mode.
+- The rest point report marks a map wave as `wave after` once a route row kills its entry.
+- The long raid replay guide explains how to run the test and set a wait limit.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
 - The test selector reports every skipped file after the test list or results and shows how to run the full check.
 - The settings documentation check catches unknown settings in single-key rows and checks developer guides too.
 - The guild supply guide names the functions that provide the enchant catalogue and reagent lists.
 - Dungeon run notes show the state of listed pack spawns on clear and locate open units when three pulls kill nothing.
+- Dungeon runs credit a party member who holds a wanted item, wait up to 10 seconds for a member who is loading, skip offline bag checks, and retry early loot once after combat.
+- Runner events include early refusals, report spell failure details, and avoid duplicate fetch reports. With the run guard enabled, bots can slow runners while waiting for the tank, and mages skip Frost Nova beyond 10 yards.
 - The settings documentation check counts table rows with no default to compare and lists their locations on request.
 - The settings documentation check reports unknown keys in grouped rows, and the population guide identifies legacy settings that have no effect.
 - The test selector reports files skipped because too many tests read them and says when the comparison starts at the branch's pushed tip.
 - The 1.0 update notes name the previous release, link to backup restoration, and explain the offline auction buyer's settings and pending purchases.
 - Six dungeon guides clarify that the stand-before-pull search setting has no effect.
+- Healing priests cast Holy Nova in place when it can hit three or more engaged enemies and leave crowd control intact.
+- In combat, priests buff party members with Fortitude and Divine Spirit only at 80% mana or more, with everyone at 90% health or higher, and with no elite fighting the group in a dungeon or raid.
+- With firm hazard avoidance active, bots other than healers avoid ending ordinary walks in hostile ground clouds. Followers covered by the rule stop within reach and sight of the leader if they can, or just outside the cloud. Melee bots look for a clear spot within reach of their target.
 - Threat wipe hold checks for an active hold on the target before checking whether the target is a boss.
 - With `AiPlayerbot.DungeonRunLooseTrash = 1`, damage dealers in bot-only dungeon runs can attack loose normal enemies without the usual threat limit. A hurt caster still holds back area spells if a loose enemy is attacking them. The setting defaults to off and changes apply on `.reload config`.
 - Hires with an empty ranged slot use the first thrown weapon they can equip from their bags, or try a starter weapon.
@@ -25,6 +88,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Auction house: seller cancellations refund the bidder with the cancellation or leave the listing to expire.
 - Auction house: seller status shows why selling is paused, including when a database migration is missing.
 - Auction house: the seller checks the database after 60 seconds when a write is unconfirmed and resumes from saved progress.
+- Auction house status shows when the seller is off, stopped, or busy. If empty cannot remove listings, it gives the reason and asks you to retry only when busy.
+- Auction house: resumed sell rounds count restored listings toward each item's limit.
+- Auction house: tests cover when seller listings are restored or removed, when bids are refunded and when totals change.
 - Bots walk to the boarding point and can stay aboard boats and zeppelins until the dock their route calls for.
 - Saved boat and zeppelin routes update at startup and keep their old links if the update fails.
 - Removed the unused boat and zeppelin teleport setting.
@@ -288,6 +354,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- Blackfathom Deeps trial clears the nearer murlocs first and fights the next two groups farther from the boss.
 - In bot-led dungeons, followers keep moving around a shut door and still stop if a door closes ahead.
 - Followers check once more for a clear route before a shut-door wait expires.
 - In bot-led dungeons and raids with shut-door checks enabled, bots returning to a stay place they reached can wait at a shut door. Five-man members can also go around it. Fresh orders can move right away.
@@ -354,7 +421,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `TortoiseBots.Run.ChaseSlotFloor` (off): in a run, a chase whose spot beside the target lies on a floor far below is not started; the bot walks at the target's height and no longer sinks through a street
 - Dungeon runs: what a fighting enemy summons is no longer taken for a sleeping pack, so bots do not stand back from it (the Illusionary Tutor's projections in Scholomance held a rogue behind a doorway)
 - A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
-- Dungeon runs: a shut door beside the lead's way no longer holds a bot: he walks round it on the lead's own track, in a fight too, clear of sleeping groups; only without progress on the way for the wait's seconds is the door free for him
+- Dungeon runs: a bot can walk around a shut door on the leader's track, even in a fight, if the route stays clear of sleeping groups. The wait ends if the bot makes no progress before the timer expires. With `OwnStepsShutDoors` on, the bot still refuses to walk through the shut door.
 - Dungeon runs: the wait at a shut gate stays on when a player in the party of a bot-led run is its group leader
 - Dungeon runs: a bot walking to its formation station now waits at a shut gate like a follower, and is counted as waiting
 - Dungeon bots check every walk for shut doors, also while moving. Bots following or trying to reach the leader try the leader's recent route if a shut door blocks their path. They still refuse a shut door after the wait. Refusal events name the order, door and distance.
@@ -473,6 +540,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- An off-by-default setting lets a bot start a ranged chase toward its current side of the target.
 - Ammo battle calls name bullets for guns and arrows for bows and crossbows. Thrown weapons get no ammo call.
 - Refused party invites from the game client now show a player who leads the party a reason.
 - A melee bot walking up to an enemy on its own melee step now acts when it gets there, instead of waiting out the walk it first expected. This holds in every dungeon run, runs led by bots too. A walk ordered by another step (grinding, self-defence) is still waited out.
@@ -633,6 +701,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- In player-led dungeons, ranged bots and healers avoid walks that would wake idle groups. If no clear walk follows a refusal, they keep their target and wait two seconds. Hunters out of sight can still switch to melee if no walk was refused.
 - `.tb spellcheck` restores full bot health before each damage cast.
 - `.tb spellcheck` waits for channels, counts their triggered ticks, and reports channels cut before half their duration.
 - `.bot summon` checks all nine nearby spots before using your position, which needs no line of sight.

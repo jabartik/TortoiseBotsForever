@@ -1732,7 +1732,7 @@ TortoiseBots.Run.FleeFinishJoinerPct = 0
 #
 #    TortoiseBots.Run.FollowShutDoorWaitSec
 #        Description: In bot-led five-man dungeon runs, each follower can wait this long at a shut door.
-#                     The member first tries to join the lead's recent track for a walk of at most 60 yd.
+#                     When a shut door blocks the route, the member tries the lead's recent track for up to 60 yd.
 #                     Combat can pause the clock for up to one wait per door and member. When the wait is over,
 #                     OwnStepsShutDoors still refuses routes through the shut door. With that key off, only
 #                     the legacy follow and formation wait applies, and expiry lets those walks proceed.
@@ -1985,13 +1985,13 @@ TortoiseBots.Run.HunterStepOutRealRange = 0
 
 #
 #    TortoiseBots.Run.HunterStuckMelee
-#        Description: With 1, a hunter stuck in Auto Shot's minimum range with no dead-zone step left swings at a mob
-#                     in melee reach already held by the tank or another party member: he faces it and auto-attacks,
-#                     casts Raptor Strike and Mongoose Bite (and Wing Clip on a mob that hits him) without the reach
-#                     prerequisite and without switching kit, and goes back to shooting as soon as he can. Never
-#                     pulls a mob that is not in the fight, never leaves his stand or tether for it, and never
-#                     touches his pet. Only in a dungeon, never a raid, in a run led by bots; solo hunters, parties
-#                     with a real player and raids stay as they are. Read at config load, so `.reload config` applies it.
+#        Description: With 1, after three attempts to step out of Auto Shot's minimum range, the hunter can melee
+#                     an enemy held by another party member while keeping the ranged kit. If needed, the hunter
+#                     walks directly into melee reach along a path of at most 8 yd. A shut door, idle pack, ledge
+#                     line, stand or fight tether boundary, or harmful ground effect at the landing blocks the
+#                     walk for 3 s before another check. The walk ends when the enemy moves into shooting range
+#                     or turns on the hunter. Another attempt out takes priority 10 s after the first.
+#                     Applies to bot-led dungeon runs only. Read at config load, so `.reload config` applies it.
 #        Default:     0
 #
 
@@ -2159,8 +2159,8 @@ TortoiseBots.Run.ChaseSlotFloor = 0
 #    TortoiseBots.Run.OwnStepsShutDoors
 #        Description: In bot-led runs, checks each bot's route before launch and while it is moving.
 #                     A walk is refused if it crosses a shut door's collision model at 0.5 and 1.5 yd.
-#                     The bot tries the lead's recent track when available. A wait expiring does not open
-#                     the door. The refusal event names the order, door and distance, at most once per
+#                     A bot following or reaching the lead can try the lead's recent track when blocked.
+#                     The check still applies after a wait expires. A refusal names the order, door and distance at most once per
 #                     bot every 5 s. Raid maps also require OwnStepsShutDoorsRaid. 0 disables the check.
 #        Default:     1
 #

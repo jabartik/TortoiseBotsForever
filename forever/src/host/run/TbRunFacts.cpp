@@ -4978,9 +4978,10 @@ public:
             b.fact.guid = GuidKeyCompat(guid);
             if (!bot)
             {
-                // A member not in the world carries nothing the run can use; it is not listed, and the read is incomplete.
                 out.complete = false;
                 out.unresolvedGuids.push_back(GuidKeyCompat(guid));
+                if (step.kind == ai::PlanStepKind::Loot && ObjectAccessor::FindConnectedPlayer(guid))
+                    out.loading = true;
                 continue;
             }
             if (!bot->IsAlive())
@@ -5010,7 +5011,7 @@ public:
                         }
                         return ItemSearchCallbackResult::Continue;
                     });
-                b.hasStepItem = found;
+                b.hasStepItem = found || bot->HasItemCount(step.item, 1, false);
                 if (found)
                 {
                     b.stepItemGuid = itemGuid;
@@ -5034,6 +5035,7 @@ public:
         out.reply = state.reply;
         out.replyText = state.text;
         out.taskOrder = state.order;
+        out.lootCorpse = state.lootCorpse;
         // The remembered corpse of a loot step, read only after a refusal (Commander.cpp:12815-12834): whose round-robin turn it is, and whether the item
         // is still on it. For the loot-ahead corpse each party bot is also asked whether the wanted item is its to loot.
         DungeonRun::Run const& run = _c.rec->run;
@@ -5805,6 +5807,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     perfguard::ScopedWork perfFacts("pass", "run", "facts");
     auto const started = std::chrono::steady_clock::now();
     f = Facts();
+    f.taskBagsComplete = false;
     Ctx c;
     c.rec = &rec;
     c.nowMs = nowMs;

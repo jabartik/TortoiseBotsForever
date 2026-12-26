@@ -187,6 +187,7 @@ namespace ai
                 creators["power infusion"] = [](PlayerbotAI* ai) { return new PowerInfusionTrigger(ai); };
                 creators["inner focus"] = [](PlayerbotAI* ai) { return new InnerFocusTrigger(ai); };
                 creators["inner focus for heal"] = [](PlayerbotAI* ai) { return new InnerFocusForHealTrigger(ai); };
+                creators["healer holy nova"] = [](PlayerbotAI* ai) { return new PriestHolyNovaTrigger(ai); };
                 creators["party member low health loose pack"] = [](PlayerbotAI* ai) { return new PartyMemberLowHealthLoosePackTrigger(ai); };
                 creators["party member medium health loose pack"] = [](PlayerbotAI* ai) { return new PartyMemberMediumHealthLoosePackTrigger(ai); };
                 creators["party member fast damage"] = [](PlayerbotAI* ai) { return new PartyMemberFastDamageTrigger(ai); };
@@ -311,7 +312,7 @@ namespace ai
                 creators["chastise"] = [](PlayerbotAI* ai) { return new CastChastiseAction(ai); };
                 creators["shadow word: death"] = [](PlayerbotAI* ai) { return new CastShadowWordDeathAction(ai); };
                 creators["holy fire"] = [](PlayerbotAI* ai) { return new CastHolyFireAction(ai); };
-                creators["holy nova"] = [](PlayerbotAI* ai) { return new CastHolyNovaAction(ai); };
+                creators["holy nova"] = [](PlayerbotAI* ai) { return new CastHolyNovaAction(ai, true); };
                 creators["update pve strats"] = [](PlayerbotAI* ai) { return new UpdatePriestPveStrategiesAction(ai); };
                 creators["update pvp strats"] = [](PlayerbotAI* ai) { return new UpdatePriestPvpStrategiesAction(ai); };
                 creators["update raid strats"] = [](PlayerbotAI* ai) { return new UpdatePriestRaidStrategiesAction(ai); };

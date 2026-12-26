@@ -72,8 +72,6 @@ int main()
         CHECK(!HunterStepOutKeyAllowed(true, false, false, true)); // open world / solo
         CHECK(!HunterStepOutKeyAllowed(true, true, true, true));   // raid
         CHECK(!HunterStepOutKeyAllowed(true, true, false, false)); // player-led
-        // Key off, key on but gated out: the old flat step-out is unchanged.
-        CHECK(!HunterStepOutKeyAllowed(false, true, false, true));
         std::cout << "  [PASS] run gate: dungeon, no raid, bot-led, key on\n";
     }
 
@@ -97,8 +95,7 @@ int main()
     }
 
     // Dead-zone decision table: out of zone / mob on hunter -> shoot (today's rows); tank-held mob with no
-    // episode -> step out; a step under way -> wait; stuck with the mob in melee reach on the tank -> melee when
-    // key C and its gate are on; 7 yd off, an unengaged mob, or C off -> wait (no walk, no pull).
+    // episode -> step out; a step under way -> wait; stuck on a tank-held mob -> melee or close in.
     {
         HunterStepOutChoiceFacts f;
         f.inDeadZone = false;
@@ -111,24 +108,68 @@ int main()
         tank.episodeOpen = false;
         tank.attempts = 0;
         CHECK(DecideHunterStepOut(tank) == HunterStepOutChoice::StepOut);
+        tank.stuckMeleeAllowed = false;
+        CHECK(DecideHunterStepOut(tank) == HunterStepOutChoice::StepOut);
 
         HunterStepOutChoiceFacts moving = TankHeldStuck();
         moving.attempts = 1;
         moving.moving = true;
         moving.attemptAgeMs = 500;
         CHECK(DecideHunterStepOut(moving) == HunterStepOutChoice::Wait);
+        moving.stuckMeleeAllowed = false;
+        CHECK(DecideHunterStepOut(moving) == HunterStepOutChoice::Wait);
 
-        // Mob in melee on the tank, three attempts gone: C swings, no walk.
-        CHECK(DecideHunterStepOut(TankHeldStuck()) == HunterStepOutChoice::Melee);
-        // Same, mob 7 yd off (outside melee reach): nothing.
-        CHECK(DecideHunterStepOut(TankHeldStuck(false)) == HunterStepOutChoice::Wait);
-        // Mob not in the fight (no tank/party holder): never pulled.
+        struct Row
+        {
+            float distance;
+            HunterStepOutChoice enabled;
+            HunterStepOutChoice disabled;
+        };
+        for (Row const& row : {Row{3.0f, HunterStepOutChoice::Melee, HunterStepOutChoice::Wait},
+                 Row{3.5f, HunterStepOutChoice::Melee, HunterStepOutChoice::Wait},
+                 Row{5.7f, HunterStepOutChoice::CloseIn, HunterStepOutChoice::Wait},
+                 Row{6.4f, HunterStepOutChoice::CloseIn, HunterStepOutChoice::Wait},
+                 Row{8.1f, HunterStepOutChoice::Shoot, HunterStepOutChoice::Shoot}})
+        {
+            auto facts = TankHeldStuck(row.distance <= 5.0f);
+            facts.inDeadZone = row.distance < 8.0f;
+            CHECK(DecideHunterStepOut(facts) == row.enabled);
+            for (bool const allowed : {HunterStepOutKeyAllowed(false, true, false, true),
+                     HunterStepOutKeyAllowed(true, true, false, false), HunterStepOutKeyAllowed(true, true, true, true)})
+            {
+                facts.stuckMeleeAllowed = allowed;
+                CHECK(DecideHunterStepOut(facts) == row.disabled);
+            }
+        }
+
+        auto close = TankHeldStuck(false);
+        close.victimOnBot = true;
+        CHECK(DecideHunterStepOut(close) == HunterStepOutChoice::Shoot);
         CHECK(DecideHunterStepOut(TankHeldStuck(true, false)) == HunterStepOutChoice::Wait);
-        // C key off or gated out (solo/player-led/raid): no melee.
-        HunterStepOutChoiceFacts off = TankHeldStuck();
-        off.stuckMeleeAllowed = false;
-        CHECK(DecideHunterStepOut(off) == HunterStepOutChoice::Wait);
-        std::cout << "  [PASS] decision table: step out / shoot / melee / wait\n";
+        CHECK(DecideHunterStepOut(TankHeldStuck(false, false)) == HunterStepOutChoice::Wait);
+        close = TankHeldStuck(false);
+        close.targetControlled = true;
+        CHECK(DecideHunterStepOut(close) == HunterStepOutChoice::Wait);
+        std::cout << "  [PASS] decision table: step out / shoot / melee / close in / wait\n";
+    }
+
+    {
+        uint64_t const mob = 42;
+        uint32_t const start = 200000;
+        HunterKitState state;
+        for (uint32_t const elapsed : {0u, 1000u, 2000u})
+            BeginHunterStepOut(state, mob, start + elapsed);
+        state.closeInRefusedMs = start + 8000u;
+        CHECK(ai::HunterCloseInRetryWait(state, start + 9999u));
+        auto facts = TankHeldStuck(false);
+        facts.episodeOpen = ai::HunterStepOutEpisodeOpen(state, mob, start + 10000u);
+        CHECK(DecideHunterStepOut(facts) == HunterStepOutChoice::StepOut);
+        BeginHunterStepOut(state, mob, start + 10000u);
+        CHECK(state.stepOutAttempt == 1);
+        CHECK(!ai::HunterCloseInRetryWait(state, start + 10000u));
+        state.closeInRefusedMs = start + 15000u;
+        CHECK(ai::HunterCloseInRetryWait(state, start + 17999u));
+        CHECK(!ai::HunterCloseInRetryWait(state, start + 18000u));
     }
 
     // D: an attempt that did not move waits 1 s before the next; a moved step or the gap elapsed retries.

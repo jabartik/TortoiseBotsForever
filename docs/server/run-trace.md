@@ -119,6 +119,22 @@ The server also writes the fields the Dungeon runs tab reads. They come from eve
 
 A boss counts as killed when a unit the bots saw alive is found dead. A boss killed before the trace started cannot be counted, so start the trace before the first pull.
 
+## Dungeon live checks
+
+The offline judges in `tools/live-checks/` need complete party traces and matching event transcripts. Give each try a fresh
+trace ID. If the event transcript has no matching ID, start its batch with `capture run=TRACE_ID map=MAP_ID plan=PLAN`.
+Keep each event through the final run event, and keep the trace recording until then. Stockade entrance observations use map
+34 and plan `stormwind_stockade` and end with a recorded `done` observation.
+
+If a shared ID is unavailable, use `capture map=MAP_ID plan=PLAN instance=INSTANCE start_unix=SECONDS party=GUID1,GUID2`.
+The instance, trace start time and full bot roster must match the trace. For a trace without a run ID, its note uses
+`INSTANCE:SECONDS:GUID1,GUID2` with the GUIDs sorted.
+
+For Cathedral key and rest walk trials, put a note named `TRACE_STEM.arm.json` beside `TRACE_STEM.jsonl` when the header
+does not carry the proof. Write `run`, `arm`, and `conf` in the note. Cathedral uses `key-yes` or `key-no` and the
+observed `item 7146 count = N`. Rest walks use `off` or `on` and the readback of `TortoiseBots.Run.RestWalksToPoint`.
+Patrol setup must leave the tested patrols alive through setup.
+
 ## Scoring
 
 ```bash
@@ -196,6 +212,33 @@ The last line is `RUN-VERDICT PASS|FAIL|INCOMPLETE plan= steps= deaths= secs=` w
 The exits are 0 for six passing rules, 1 for a failure and 3 for incomplete evidence.
 Use `--json` for the same result as a JSON object, with `LOOK` in the reason for each advisory place.
 The tool reads files and writes its report to standard output.
+
+Run `python3 tools/trace_climbs.py TRACE... [--events FILE] [--json]` on saved JSONL traces to list steep climbs and drops.
+It joins consecutive steep rises or falls by living bots, including level travel between them if the stretch stays steep.
+It marks gaps longer than 1.5 seconds as `not judged` and gives their times. It skips released ghosts and moves faster
+than 14 yards per second horizontally. A climb rises at least 2.5 yards and a drop falls at least 4 yards, with a
+height-to-horizontal-distance ratio over 1.5 in either case. Supply saved run events aligned to trace time zero
+to label known steps and skip rides, lifts, portals and move skips. The report lists excluded steps or warns when events
+are omitted. Each line for a place shows the start, end, height and slope of the first hit in the group, plus the count,
+roles and known steps for the place.
+Groups are kept separate by map and direction. A hit joins a group when both endpoints are within 5 yards of the
+corresponding endpoints of its first hit. `--json` gives the same fields and uses `null` for a vertical slope.
+Exit 0 means the traces were read, even if there are no hits. Exit 2 identifies an empty, cut, frameless or duplicate trace.
+
+## Combat idle report
+
+```bash
+python3 tools/fight_idle.py TRACE [TRACE ...] [--min-seconds 15] [--top 20] [--json]
+```
+
+- Read plain or gzip traces and number them in command-line order. Each stretch covers consecutive samples of a living member in combat. A cast, landed hit, successful non-movement action, or displacement of more than 3 yd from the start ends it. Movement orders marked `OK` count only through recorded displacement. Death, a missing member, leaving combat, changing maps, or a frame gap longer than twice the interval also ends it.
+- Each line shows the step when known, role and class, start time and length, map and coordinates, target distance and entry at the start, and lowest observed party health during the stretch. It lists up to three failed actions with their result and count. Counts for merged action records use evenly spaced times between the first and last attempt.
+- A healer goes under `nothing to heal` when every traced party member stays at or above 90% throughout. A member goes under `cannot act` when recorded stun, fear, sleep, or absence of an enemy within 60 yd on the same map covers the whole stretch. This takes priority over `nothing to heal`. Missing evidence is marked `not recorded`.
+- The current recorder samples casts in progress and a limited set of hostiles. It does not record landed hits, control effects on bots, or step changes in the trace. The report uses explicit evidence when present. It reads `hit` events with the attacker in `a`, bot fields `stunned`, `feared`, `asleep`, and `enemy_within_60`, and `step` on a header, frame, or step event. The `hits` and `crowd_control` capabilities indicate coverage even when there are no hits or control effects to record. The `nearby_enemies` capability indicates complete enemy coverage for the 60 yd check. The ordinary hostile samples can show an enemy nearby but cannot prove there is none.
+- The report selects the longest `--top` stretches across the input and lists them longest first within each text section. Role totals count all qualifying stretches and seconds by category. JSON gives the selected stretches in length order and the same totals.
+- Exit 2 identifies the input number and reason for an empty, cut, doubled, duplicate, or foreign file, including a trace with no member samples.
+- A complete trace needs an integer `counters.frames` in its end record that matches the number of frames read.
+- The final line and JSON show total combat time, time judged overall and by role, and the count and total length of combat gaps. Time between frames counts as combat when a living member is fighting in the first frame. It is judged when at least one of those members is sampled again within twice the recording interval. Seconds are counted once overall and once per sampled role. Below 50% judged, the line starts with `NOT JUDGED ENOUGH` and the tool exits 3. Otherwise it exits 0, including when there is no recorded combat or the stretch list is empty.
 
 ## Cost and limits
 

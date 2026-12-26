@@ -225,9 +225,11 @@ class NodeStore(unittest.TestCase):
         self.assertIn("emptyGraph(", body)
         empty = func(body, "auto const emptyGraph")
         self.assertEqual(empty.count("sLog.out"), 1)
-        self.assertIn("m_nodes.clear()", empty)
-        self.assertIn("m_map_nodes.clear()", empty)
-        self.assertIn("hasToGen = false;", empty)
+        self.assertIn("clearGraph();", empty)
+        reset = func(body, "auto const clearGraph")
+        self.assertIn("m_nodes.clear()", reset)
+        self.assertIn("m_map_nodes.clear()", reset)
+        self.assertIn("hasToGen = false;", reset)
 
     def test_the_shipped_schema_has_the_columns_the_queries_name(self):
         for table in ("ai_playerbot_travelnode", "ai_playerbot_travelnode_link", "ai_playerbot_travelnode_path"):
@@ -302,7 +304,7 @@ class Generator(unittest.TestCase):
         helper = func(TRAVEL, "void TravelNodeMap::generateHelperNodes()")
         self.assertIn("generateHelperNodes(map.first, &bar);", helper)
         useless = func(TRAVEL, "void TravelNodeMap::removeUselessPaths()")
-        self.assertIn("removeUselessPathMap(map.first);", useless)
+        self.assertIn("removeUselessPathMap(map.first, lastLogMs);", useless)
 
     def test_forevercore_is_serial_and_turtle_keeps_its_threads(self):
         self.assertIn("return false;", func(COMPAT_FN, "inline bool TravelGenParallelCompat()"))
@@ -376,7 +378,7 @@ class Generator(unittest.TestCase):
         save = func(TRAVEL, "void TravelNodeMap::saveNodeStore(")
         self.assertIn("ai::DecideTravelGenPersistNotice(", save)
         self.assertLess(save.index("tbhost::travel::DbCommit();"), save.rindex("ai::DecideTravelGenPersistNotice("))
-        self.assertIn("later starts just load it.", save)
+        self.assertIn("Later starts reuse the saved map.", save)
         self.assertIn("next start will build again.", save)
         sync = func(TRAVEL, "void TravelNodeMap::generateWalkPathMapSync(")
         self.assertIn("uint32& doneNodes, uint32 totalNodes, uint32& donePairs", sync)

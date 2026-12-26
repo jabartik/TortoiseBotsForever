@@ -32,8 +32,8 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
-| `AiPlayerbot.DungeonRunAuraTactics` | `1` | Bots respond to certain boss effects by moving, dispelling or changing tanks. | These responses help the party handle dangerous effects. | Set `0`. |
-| `AiPlayerbot.DungeonRunGiveItems` | `1` | Bots running without players get the keys and items the run requires. | Lending required items lets the bots start without collecting everything in advance. | Set `0`. |
+| `AiPlayerbot.DungeonRunAuraTactics` | `1` | In five-man dungeons, bots respond to certain boss effects by moving, dispelling or changing tanks. | These responses help the party handle listed effects. | Set `0`. |
+| `AiPlayerbot.DungeonRunGiveItems` | `1` | At the start of a bot-only run, bots can borrow listed keys and other route items. | Lending route items lets the bots start without collecting them in advance. | Set `0`. |
 | `AiPlayerbot.DungeonRunInterruptOrder` | `1` | Bots take turns interrupting dangerous casts. | Sharing interrupts helps keep more enemy spells from going off. | Set `0`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | During a fight, the tank can lead the party behind a corner to draw enemies that attack from a distance. | This can bring distant enemies into melee range, though the attempt takes extra time. | Set `0`. |
 | `AiPlayerbot.DungeonRunLowKillFirstPct` | `35` | Bots can finish a nearly dead enemy the plan already marks as a priority. | Finishing priority enemies sooner gives those that can flee less time to bring help. | Set `0`. |
@@ -41,12 +41,12 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | A run can pause and say where it got stuck after repeated failed attempts to move. | This limits wasted retries and shows players where to look. | Set `0`. |
 | `TortoiseBots.Run.BodyPullFloorFilter` | `1` | The tank can walk past unreachable enemies on another floor when pulling. | Enemies that cannot reach the tank along that route should not stop the pull. | Set `0`. |
 | `TortoiseBots.Run.ChasePathCache` | `1` | Players will usually see the same behaviour while bots chase enemies. | Reusing a recent route for a short time saves repeated path searches. | Set `0`. |
-| `TortoiseBots.Run.CorruptAbort` | `1` | The server stops if it detects a damaged run record. | Stopping the server preserves information needed to diagnose the fault. | Set `0`. |
+| `TortoiseBots.Run.CorruptAbort` | `1` | The server stops if a check finds damaged records of deaths in a run. At zero, the affected run can stop while the server stays up. | Stopping the server preserves information needed to diagnose the fault. | Set `0`. |
 | `TortoiseBots.Run.DeferredOpenAnyStep` | `1` | Bots can return to a skipped object once they have the item they need to use it. | The group can finish the skipped step even if it finds the item later in the run. | Set `0`. |
 | `TortoiseBots.Run.FightBackRangedFollow` | `1` | Ranged bots and healers can still move to the party's fighting spot after the tank is free to move. | This brings ranged support closer while the tank is still fighting nearby. | Set `0`. |
 | `TortoiseBots.Run.HazardRest` | `1` | Bots move away from ground hazards while resting or waiting. | Getting clear of hazards helps bots survive between fights. | Set `0`. |
 | `TortoiseBots.Run.LedgeHold` | `1` | Bots stay on their side of marked ledges when stepping out of danger. | This keeps the party together, though a bot may stay in danger if it cannot find a safe spot on its side. | Set `0`. |
-| `TortoiseBots.Run.LootAheadInCombat` | `1` | One damage dealer can collect a needed item during a fight if the corpse is about to disappear. | No effect seen in our test runs, no harm either. | Set `0`. |
+| `TortoiseBots.Run.LootAheadInCombat` | `1` | With early looting enabled, one damage dealer who is free to move can collect a needed item from a nearby corpse just before it disappears. | This can save the item while the party is still fighting. | Set `0`. |
 | `TortoiseBots.Run.LootAheadOnDeath` | `1` | Bots can pick up items needed later as soon as the fight ends. | Collecting the item early helps keep it from disappearing with the corpse. | Set `0`. |
 | `TortoiseBots.Run.PackMopUp` | `1` | The tank tries to pull the last enemy of a pack before the run pauses. | A distant enemy can still belong to the pack the party is fighting. | Set `0`. |
 | `TortoiseBots.Run.PatrolGateDirection` | `1` | The tank can wait for a patrol that is outside the usual clearance but could be heading toward the party. | Waiting can keep an approaching patrol from joining the fight. | Set `0`. |
@@ -55,9 +55,9 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `TortoiseBots.Run.RepullSharedSpawns` | `1` | The party can pull enemies that have respawned where the route calls for another fight. | The party can clear enemies that would otherwise be left alive on the route. | Set `0`. |
 | `TortoiseBots.Run.StandHoldRecallSec` | `6` | In a bot-only fight, a bot under attack away from the planned fighting spot can be called back for up to this many seconds. | This gives the bot time to return before the tank leaves the spot to help. | Set `0`. |
 | `TortoiseBots.Run.StandPullAdoptArrival` | `1` | The party can start fighting at its waiting spot if enemies reach it before the tank pulls. | The party has a place to fight if a patrol arrives early, though that spot can be risky. | Set `0`. |
-| `TortoiseBots.Run.StandPullBodyAfterLap` | `1` | The tank can approach an enemy that stays out of sight after a full patrol lap. | No effect seen in our test runs, no harm either. | Set `0`. |
-| `TortoiseBots.Run.StandPullWanderWaitSec` | `20` | The tank waits a short time for a wandering enemy to come into range. | Waiting gives the enemy a chance to return before the run pauses. | Set `0`. |
-| `TortoiseBots.Run.StockPotions` | `1` | The run lends potions to free server bots in parties without real players, excludes hired companions and player-owned bots, and takes back unused potions. | Bots used the supplied potions in every test run. | Set `0`. |
+| `TortoiseBots.Run.StandPullBodyAfterLap` | `1` | On an approach pull, the tank can wait one patrol lap and then walk to a known point to look for an enemy it cannot see. | The tank can try the approach even if the enemy stays out of sight from the firing spot. | Set `0`. |
+| `TortoiseBots.Run.StandPullWanderWaitSec` | `20` | The tank can wait at a required firing spot when all remaining targets are wandering at random and their spawn points are in shot range. | Waiting gives enemies a chance to come back into range and sight before the run pauses. | Set `0`. |
+| `TortoiseBots.Run.StockPotions` | `1` | The run lends potions to free bots in bot-only parties and takes back unused potions. | The party can use healing and mana potions during the run. | Set `0`. |
 | `TortoiseBots.Run.TetherIdleGuard` | `1` | During a fight, a bot called back to the party can be sent to a safer spot or held back if its route would draw in another group. | This keeps a bot from starting another fight on its way back. | Set `0`. |
 
 ### Off
@@ -82,6 +82,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
+| `AiPlayerbot.ChaseKeepsSide` | `0` | Bots starting a ranged chase aim for their current side. | Not compared live yet. | Set `1`. |
 | `AiPlayerbot.MovementReasonLog` | `0` | The log shows why grouped bots move out of combat. | For diagnosing movement. | Set `1`. |
 | `AiPlayerbot.ReactionMetrics` | `0` | The log records bot reaction times. | For measuring combat responses. | Set `1`. |
 | `AiPlayerbot.SharedEnemyScan` | `0` | Bots can reuse a nearby enemy search. | Performance option. | Set `1`. |
@@ -97,12 +98,12 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.DungeonRunAmmoRefill` | `1` | Hired and pool bots in your party get ammo. | Bots can keep shooting when they would otherwise run out of ammo. | Set `0`. |
 | `AiPlayerbot.HealerSightWalk` | `1` | Healers in a run walk into sight of hurt party members. | Healers move around obstacles so they can heal party members they cannot see. | Set `0`. |
 | `AiPlayerbot.HireBagsByLevel` | `1` | New hires get bags sized for their starting level. | New hires have enough bag space for supplies and loot at their level. | Set `0`. |
-| `AiPlayerbot.PartyHealthstones` | `1` | Warlock bots hand Healthstones to other bots. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
+| `AiPlayerbot.PartyHealthstones` | `1` | Warlock bots hand Healthstones to other bots. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `AiPlayerbot.TankTakesRaidElitesFromPet` | `1` | Tanks pull raid elites off friendly pets. | Tanks take over when raid elites attack a friendly pet. | Set `0`. |
-| `TortoiseBots.Player.BossPlans` | `1` | You can set how your bots fight a boss. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
-| `TortoiseBots.Player.DungeonTeleport` | `1` | You can take your bots to a dungeon entrance. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
-| `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
-| `TortoiseBots.Player.ReturnBotsMinutes` | `10` | Bots rejoin if you return after a disconnect. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
+| `TortoiseBots.Player.BossPlans` | `1` | You can set how your bots fight a boss. | Undecided. The default for 1.0 is under review. | Set `0`. |
+| `TortoiseBots.Player.DungeonTeleport` | `1` | You can take your bots to a dungeon entrance. | Undecided. The default for 1.0 is under review. | Set `0`. |
+| `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | Undecided. The default for 1.0 is under review. | Set `0`. |
+| `TortoiseBots.Player.ReturnBotsMinutes` | `10` | Bots rejoin if you return after a disconnect. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.Run.HazardWalkOutFirm` | `1` | Bots move promptly out of ground hazards. | Bots leave dangerous ground even when casting or resting would delay them. | Set `0`. |
 | `TortoiseBots.Run.MidBindResume` | `1` | A dungeon run can start at the first uncleared step. | The tested runs used this setting to resume without repeating cleared fights. | Set `0`. |
 | `TortoiseBots.Run.RogueShank` | `1` | Rogues add Shank to their attacks. | Rogues use their off-hand strike to recover energy in combat. | Set `0`. |
@@ -239,8 +240,8 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
 | `AiPlayerbot.CampGreetChancePct` | `15` | Resting bots sometimes greet players. | Players passing a camp hear occasional greetings without every resting bot speaking. | Set `0`. |
-| `TortoiseBots.Bg.MakeRoomForPlayers` | `1` | Free bots make room for players in full matches. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
-| `TortoiseBots.LoginsPerPass` | `1` | At most one bot enters the world per tick. | Spreads out login work. | Set `0`. |
+| `TortoiseBots.Bg.MakeRoomForPlayers` | `1` | Free bots make room for players in full matches. | Undecided. The default for 1.0 is under review. | Set `0`. |
+| `TortoiseBots.LoginsPerPass` | `1` | Limits how many loaded bots can enter the world per tick, including hires and alts. | Spreads out login work. | Set `0`. |
 | `TortoiseBots.Pool.RecoverMissingRegistry` | `1` | The pool can recover its bots if both registry tables are empty. | This avoids creating replacements. | Set `0`. |
 | `TortoiseBots.World.DuelPercent` | `25` | Some free bots duel one another. | Free bots can duel outside the capital cities wherever duels are allowed. | Set `0`. |
 | `TortoiseBots.World.GatherTrips` | `1` | Free bots travel to gather herbs and ore. | Bots can gather materials even when they do not pass a herb or ore node on another trip. | Set `0`. |
@@ -287,7 +288,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `TortoiseBots.Chat.Say` | `0` | Bots call out danger or low supplies in say chat. | Keeps chat quiet. | Set `1`. |
 | `TortoiseBots.Chat.Suggest` | `0` | Free bots suggest things to do in say chat. | Keeps chat quiet. | Set `1`. |
 | `TortoiseBots.Player.AddonHint` | `0` | Players without the addon get a one-time hint about it. | Opt-in. | Set `1`. |
-| `TortoiseBots.Pool.ClientPairs` | `0` | The pool always uses race and class pairs the client allows. | Kept for compatibility. | Set `1`. |
+| `TortoiseBots.Pool.ClientPairs` | `0` | Changing this compatibility setting has no effect on the race and class pairs the pool creates. | The pool always uses the pairs offered by the client. | Set `1`. |
 | `TortoiseBots.Texts.Localize` | `0` | Bots send their replies in your client's language. | Opt-in. | Set `1`. |
 | `TortoiseBots.World.AltGuildAccept` | `0` | Your alt bots accept guild invites and sign charters. | Opt-in. | Set `1`. |
 | `TortoiseBots.World.BotResurrectionSickness` | `0` | Bots keep spirit healer sickness. | Keeps their stats after revival. | Set `1`. |
