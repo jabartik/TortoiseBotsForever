@@ -4443,7 +4443,7 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
         {
             ObjectGuid const guid = pet->GetGUID();
             if ((standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid) ||
-                pullHoldPetStance_ != kNoSavedStance ||
+                PullHoldOwnsPet(pet) ||
                 (charmHoldActive_ && charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid) ||
                 TortoiseBots::onyxia::GroundPetStance(bot, pet, this) != kNoSavedStance)
             {
@@ -7167,6 +7167,11 @@ void PlayerbotAI::YieldPetStanceHolds()
 {
     std::uint32_t const petNumber = PetNumberOf(bot ? bot->GetPet() : nullptr);
     petStanceOrders_.Record(petNumber);
+    // A hold that saved the stance of another pet than the ordered one still owes it to that pet.
+    ai::YieldPetHoldStance(owedPetStance_, pullHoldPetNumber_, petNumber, pullHoldPetStance_);
+    ai::YieldPetHoldStance(owedPetStance_, standLeashPetNumber_, petNumber, standLeashPetStance_);
+    ai::YieldPetHoldStance(owedPetStance_, charmHoldPetNumber_, petNumber, charmHoldPetStance_);
+    ai::YieldPetHoldStance(owedPetStance_, idlePetHoldNumber_, petNumber, idlePetHoldStance_);
     standLeashPetStance_ = kNoSavedStance;
     standLeashPetGuid_.Clear();
     pullHoldPetStance_ = kNoSavedStance;
@@ -7250,7 +7255,7 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
         {
             Pet* pet = bot->GetPet();
             if (pet && pet->GetGUID() == charmHoldPetGuid_ && pet->GetReactState() == REACT_PASSIVE &&
-                !ai::PetHoldKeepsOtherPark(pullHoldPetStance_ != kNoSavedStance,
+                !ai::PetHoldKeepsOtherPark(PullHoldOwnsPet(pet),
                     standLeashPetStance_ != kNoSavedStance,
                     idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()))
                 pet->SetReactState(static_cast<ReactStates>(charmHoldPetStance_));

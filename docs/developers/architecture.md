@@ -214,7 +214,9 @@ A refused leader stay walk can use a checked prefix inside its current key door'
 The run checks for pets to hold before sending the boss-door gather walk, since a bot can still be between AI turns.
 The stand leash and idle-pack hold use the pull hold's saved stance only when they park the same pet number.
 A pet save considers the pull hold only when it belongs to the pet being saved.
-When the stand leash or idle-pack hold ends, a pull hold for another pet lets the current pet regain its stance.
+When the stand leash, idle-pack hold or charm hold ends, a pull hold for another pet lets the current pet regain its stance.
+A cancelled Dismiss Pet parks a pet again only for a hold of that pet.
+A stance order ends the holds, and a stance saved for another pet stays owed to that pet.
 
 ## Run rituals
 

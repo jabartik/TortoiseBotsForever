@@ -187,6 +187,26 @@ class PetHoldWiring(unittest.TestCase):
         owns = body(PLAYERBOT_CPP, "bool PlayerbotAI::PullHoldOwnsPet(Pet* pet) const")
         self.assertIn("pullHoldPetNumber_, PetNumberOf(pet)", owns)
 
+    def test_a_pet_swap_inside_a_pull_hold_leaves_the_new_pet_alone(self):
+        charm = body(PLAYERBOT_CPP, "void PlayerbotAI::UpdateCharmedAllyPetHold()")
+        self.assertIn("!ai::PetHoldKeepsOtherPark(PullHoldOwnsPet(pet),", charm)
+        self.assertNotIn("pullHoldPetStance_", charm)
+        interrupted = body(PLAYERBOT_CPP, "void PlayerbotAI::SpellInterrupted(uint32 spellid)")
+        self.assertIn("PullHoldOwnsPet(pet) ||", interrupted)
+        self.assertNotIn("pullHoldPetStance_", interrupted)
+
+    def test_an_order_keeps_what_another_pet_is_owed(self):
+        yield_holds = body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()")
+        for hold, clear in (("pullHold", "pullHoldPetStance_ = kNoSavedStance;"),
+                            ("standLeash", "standLeashPetStance_ = kNoSavedStance;"),
+                            ("charmHold", "charmHoldPetStance_ = kNoSavedStance;"),
+                            ("idlePetHold", "ClearIdlePetHold(false);")):
+            stance = "idlePetHoldStance_" if hold == "idlePetHold" else hold + "PetStance_"
+            number = "idlePetHoldNumber_" if hold == "idlePetHold" else hold + "PetNumber_"
+            owe = f"ai::YieldPetHoldStance(owedPetStance_, {number}, petNumber, {stance});"
+            self.assertIn(owe, yield_holds)
+            self.assertLess(yield_holds.index(owe), yield_holds.index(clear), hold)
+
     def test_a_held_pet_that_goes_away_is_owed_its_own_stance(self):
         self.assertIn("ai::PetOwedStance owedPetStance_;", PLAYERBOT_H)
         for sig in ("void PlayerbotAI::ReleaseIdlePetHoldStance()", "void PlayerbotAI::RestoreStandLeashPet()",
