@@ -479,6 +479,7 @@ class Fight:
     enemies: dict = field(default_factory=dict)
     deaths: set = field(default_factory=set)
     roster: set = field(default_factory=set)
+    dead_at_start: set | None = None
 
     def label(self, unit):
         if isinstance(unit, str):
@@ -713,7 +714,8 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
     for row in rows(path):
         if row is None:
             if not past_window and previous is not None:
-                gaps.add(previous[0], 'client log', 'unreadable player sample')
+                if previous[0] >= low:
+                    gaps.add(previous[0], 'client log', 'unreadable player sample')
                 raises.interrupt()
                 previous = None
                 still.clear()
@@ -735,7 +737,8 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         if in_window and previous is None and at - low > max_gap and not gaps.count:
             gaps.add(low, 'client log', 'missing initial player samples')
         if previous is not None and not 0 < at - previous[0] <= max_gap:
-            gaps.add(previous[0], 'client log', 'gap in player samples')
+            if previous[0] >= low or at - low > max_gap:
+                gaps.add(max(low, previous[0]), 'client log', 'gap in player samples')
             raises.interrupt()
             previous = None
             still.clear()
@@ -754,21 +757,27 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         if wiping and (fighters or (known_party and all(dead is False for dead in states.values()))):
             wiping = False
             combat.fight = Fight(combat.party)
+        fight = combat.fight
         if previous is None:
-            combat.fight.deaths.clear()
+            fight.deaths.clear()
+            fight.dead_at_start = None
         acted, recovery, attacked, life_changes = combat.through(at, before if previous else None, bots, before_bots)
         for member in ('player', *bots):
             if member in fighters:
-                combat.fight.join(member)
+                fight.join(member)
         before_units = {**before_bots, 'player': before_me} if previous else {}
-        combat.fight.roster.update(before_units, units)
-        combat.fight.deaths.update(member for member, dead in states.items()
-                                   if dead and bot_dead(before_units.get(member, {})) is not True)
+        fight.roster.update(before_units, units)
+        if fight.dead_at_start is None and known_party:
+            fight.dead_at_start = {member for member, dead in states.items() if dead}
+        if fight.dead_at_start:
+            fight.dead_at_start.difference_update(member for member, dead in states.items() if dead is False)
+        fight.deaths.update(member for member, dead in states.items()
+                            if dead and bot_dead(before_units.get(member, {})) is False)
         has_death = True in states.values()
-        missing_member = has_death and not combat.fight.roster <= units.keys()
+        missing_member = has_death and not fight.roster <= units.keys()
         if (at >= wipe_from and known_party and has_death and not missing_member and not fighters and not wiping
-                and (all(states.values()) or combat.fight.roster <= combat.fight.deaths)):
-            wipes.add(at, 'party', combat.fight.describe(bots, members))
+                and fight.deaths and fight.roster <= fight.deaths | fight.dead_at_start):
+            wipes.add(at, 'party', fight.describe(bots, members))
             wiping = True
         was_fighting = any(unit.get('c') and bot_dead(unit) is False for unit in before_units.values())
         if not fighters and not attacked and not wiping and (player_alive or was_fighting):
