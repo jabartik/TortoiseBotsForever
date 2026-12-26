@@ -48,8 +48,11 @@ class ScoutAllTests(unittest.TestCase):
         with self.report.open(encoding='utf-8', newline='') as file:
             return list(csv.DictReader(file, delimiter='\t'))
 
+    def seed_known(self):
+        self.assertEqual(self.run_all('--write-known', '--accept-new')[0], 0)
+
     def test_new_before_gone(self):
-        self.run_all('--write-known')
+        self.seed_known()
         steps, _ = self.rows['dungeon']
         del steps[(0, 1)]
         steps[(0, 2)] = dict(kind='rest', x=11, y=0, z=0)
@@ -60,22 +63,145 @@ class ScoutAllTests(unittest.TestCase):
         self.assertLess(output.index('NEW'), output.index('GONE'))
 
     def test_gone_only_succeeds_and_suggests_refresh(self):
-        self.run_all('--write-known')
+        self.seed_known()
         self.rows['dungeon'][0][(0, 1)]['x'] = 100
         code, output, _ = self.run_all()
         self.assertEqual(code, 0)
         self.assertIn('GONE\tdungeon\t0\t1\tC2\tspawn:42\t1', output)
         self.assertIn('--write-known', output)
 
+    def test_inserted_row_moves_known_hit(self):
+        self.seed_known()
+        steps, _ = self.rows['dungeon']
+        steps[0, 2] = steps[0, 1]
+        steps[0, 1] = dict(kind='move', x=100, y=0, z=0)
+        code, output, _ = self.run_all()
+        self.assertEqual(code, 0)
+        self.assertIn('MOVED\tdungeon\t0\t1 -> 2\tC2\tspawn:42\t1', output)
+        self.assertNotIn('NEW\t', output)
+        self.assertNotIn('GONE\t', output)
+
+    def test_inserted_row_with_new_fault(self):
+        self.seed_known()
+        steps, _ = self.rows['dungeon']
+        steps[0, 2] = steps[0, 1]
+        steps[0, 1] = dict(kind='rest', x=11, y=0, z=0)
+        code, output, _ = self.run_all()
+        self.assertEqual(code, 1)
+        self.assertIn('NEW\tdungeon\t0\t1\tC3\tspawn:42\t1', output)
+        self.assertIn('MOVED\tdungeon\t0\t1 -> 2\tC2\tspawn:42\t1', output)
+        self.assertEqual(output.count('NEW\t'), 1)
+        self.assertNotIn('GONE\t', output)
+
+    def test_two_hits_of_same_spawn_move_in_sequence_order(self):
+        steps, _ = self.rows['dungeon']
+        steps[0, 10] = dict(kind='move', x=2, y=0, z=0)
+        steps[0, 1]['x'] = 5
+        self.seed_known()
+        steps[0, 11] = steps.pop((0, 10))
+        steps[0, 2] = steps.pop((0, 1))
+        code, output, _ = self.run_all()
+        self.assertEqual(code, 0)
+        self.assertIn('MOVED\tdungeon\t0\t1 -> 2\tC2\tspawn:42\t1', output)
+        self.assertIn('MOVED\tdungeon\t0\t10 -> 11\tC2\tspawn:42\t1', output)
+        self.assertNotIn('WORSE\t', output)
+
+    def test_smaller_distance_is_worse_at_two_yards_for_exact_and_moved_hits(self):
+        steps, _ = self.rows['dungeon']
+        steps[0, 1]['x'] = 5.01
+        self.seed_known()
+        for distance in (7.01, 3.02):
+            with self.subTest(distance=distance):
+                steps[0, 1]['x'] = distance
+                code, output, _ = self.run_all()
+                self.assertEqual(code, 0)
+                self.assertNotIn('WORSE\t', output)
+        steps[0, 1]['x'] = 3.01
+        code, output, _ = self.run_all()
+        self.assertEqual(code, 1)
+        self.assertIn('WORSE\tdungeon\t0\t1\tC2\tspawn:42\t1\t5.01 -> 3.01', output)
+        steps[0, 2] = steps.pop((0, 1))
+        code, output, _ = self.run_all()
+        self.assertEqual(code, 1)
+        self.assertIn('WORSE\tdungeon\t0\t2\tC2\tspawn:42\t1\t5.01 -> 3.01', output)
+        self.assertIn('MOVED\tdungeon\t0\t1 -> 2\tC2\tspawn:42\t1', output)
+
+    def test_larger_distance_is_worse_for_missing_spawn_range_and_wander(self):
+        scout = A.S.scout
+        distance = 32.02
+
+        def scout_with_growing_distances(*args):
+            findings, meta = scout(*args)
+            first = findings[0]
+            hits = [first._replace(check=check, value_yd=distance) for check in ('C1', 'C8', 'C10')]
+            hits.append(first._replace(seq=2, check='C1', value_yd='', spawns='', detail='entry 15 missing'))
+            return hits, meta
+
+        with patch.object(A.S, 'scout', side_effect=scout_with_growing_distances):
+            self.seed_known()
+            self.assertIn('dungeon\t0\t2\tC1\tentry:15\t1\t\n', self.known.read_text(encoding='utf-8'))
+            for distance in (30.02, 34.01):
+                with self.subTest(distance=distance):
+                    code, output, _ = self.run_all('--plan', 'dungeon')
+                    self.assertEqual(code, 0)
+                    self.assertNotIn('WORSE\t', output)
+            distance = 34.02
+            code, output, _ = self.run_all('--plan', 'dungeon')
+        self.assertEqual(code, 1)
+        for check in ('C1', 'C8', 'C10'):
+            self.assertIn(f'WORSE\tdungeon\t0\t1\t{check}\tspawn:42\t1\t32.02 -> 34.02', output)
+
+    def test_old_known_file_explains_missing_distances(self):
+        self.known.write_text('# checks\tC2\nplan\tleg\tseq\tcheck\tspawn_or_entry\tcount\n'
+                              'dungeon\t0\t1\tC2\tspawn:42\t1\n', encoding='utf-8')
+        code, output, _ = self.run_all('--plan', 'dungeon')
+        self.assertEqual(code, 0)
+        self.assertNotIn('WORSE\t', output)
+        self.assertEqual(output.count('no value_yd column'), 1)
+        self.run_all('--plan', 'dungeon', '--write-known')
+        self.assertIn('dungeon\t0\t1\tC2\tspawn:42\t1\t0.00\n', self.known.read_text(encoding='utf-8'))
+
+    def test_write_refuses_new_and_worse_until_accepted(self):
+        steps, _ = self.rows['dungeon']
+        for seq, distance in ((1, 5), (2, 4), (3, 6)):
+            steps[0, seq] = dict(kind='move', x=distance, y=0, z=0)
+        self.seed_known()
+        steps[0, 1] = dict(kind='rest', x=11, y=0, z=0)
+        del steps[0, 2]
+        steps[0, 3]['x'] = 7
+        steps[0, 4] = dict(kind='move', x=3, y=0, z=0)
+        code, output, _ = self.run_all('--write-known')
+        self.assertEqual(code, 1)
+        new = 'NEW\tdungeon\t0\t1\tC3\tspawn:42\t1'
+        worse = 'WORSE\tdungeon\t0\t4\tC2\tspawn:42\t1\t5.00 -> 3.00'
+        self.assertIn(new, output)
+        self.assertIn(worse, output)
+        self.assertIn('Did not accept 2', output)
+        baseline = self.known.read_text(encoding='utf-8')
+        self.assertNotIn('dungeon\t0\t1\t', baseline)
+        self.assertNotIn('dungeon\t0\t2\t', baseline)
+        self.assertIn('dungeon\t0\t3\tC2\tspawn:42\t1\t7.00\n', baseline)
+        self.assertIn('dungeon\t0\t4\tC2\tspawn:42\t1\t5.00\n', baseline)
+        code, output, _ = self.run_all('--write-known', '--accept-new')
+        self.assertEqual(code, 0)
+        self.assertIn(new, output)
+        self.assertIn(worse, output)
+        self.assertNotIn('MOVED\t', output)
+        baseline = self.known.read_text(encoding='utf-8')
+        self.assertIn('dungeon\t0\t1\tC3\tspawn:42\t1\t11.00\n', baseline)
+        self.assertIn('dungeon\t0\t4\tC2\tspawn:42\t1\t3.00\n', baseline)
+        self.assertEqual(self.run_all()[0], 0)
+
     def test_equal_findings_keep_counts_and_use_the_missing_entry(self):
         steps, units = self.rows['dungeon']
         steps[(0, 2)] = dict(kind='pull', x=100, y=0, z=0, entry=15, flags=A.S.FLAG_STAND_PULL)
         for index, entry in enumerate((15, 15, 16)):
             units.append(dict(leg=0, seq=2, idx=index, entry=entry, x=100, y=0, z=0, role='pack'))
-        self.run_all('--write-known')
+        units[1]['x'] = 102
+        self.seed_known()
         baseline = self.known.read_text(encoding='utf-8')
-        self.assertIn('dungeon\t0\t2\tC8\tentry:15\t2\n', baseline)
-        self.assertIn('dungeon\t0\t2\tC8\tentry:16\t1\n', baseline)
+        self.assertIn('dungeon\t0\t2\tC8\tentry:15\t2\t102.00\n', baseline)
+        self.assertIn('dungeon\t0\t2\tC8\tentry:16\t1\t100.00\n', baseline)
         code, output, _ = self.run_all()
         self.assertEqual(code, 0)
         self.assertNotIn('NEW\t', output)
@@ -86,7 +212,7 @@ class ScoutAllTests(unittest.TestCase):
         self.assertIn('GONE\tdungeon\t0\t2\tC8\tentry:15\t1', output)
 
     def test_missing_spawn_list_keeps_the_plan_visible_and_preserves_known_hits(self):
-        self.run_all('--write-known')
+        self.seed_known()
         (self.data / 'spawns-map1.tsv').unlink()
         code, output, times = self.run_all('--times')
         self.assertEqual(code, 0)
@@ -98,7 +224,7 @@ class ScoutAllTests(unittest.TestCase):
         self.assertIn('dungeon\t0\t1\tC2\tspawn:42\t1', self.known.read_text(encoding='utf-8'))
 
     def test_raid_dungeon_and_repeated_plan_filters(self):
-        self.run_all('--write-known')
+        self.seed_known()
         code, output, _ = self.run_all('--raids')
         self.assertEqual(code, 0)
         self.assertNotIn('GONE\t', output)
@@ -112,7 +238,7 @@ class ScoutAllTests(unittest.TestCase):
         self.assertIn('dungeon\t0\t1\tC2\tspawn:42\t1', self.known.read_text(encoding='utf-8'))
 
     def test_new_check_is_listed_and_warn_is_counted_only(self):
-        self.run_all('--write-known')
+        self.seed_known()
         known = self.known.read_bytes()
         scout = A.S.scout
 
@@ -132,14 +258,20 @@ class ScoutAllTests(unittest.TestCase):
         with patch.object(A.S, 'scout', side_effect=scout_with_new_check):
             self.run_all('--plan', 'dungeon', '--write-known')
             code, output, _ = self.run_all('--plan', 'dungeon')
-        self.assertEqual(code, 0)
-        self.assertIn('new check, not compared\t', output)
-        self.assertNotIn('GONE\t', output)
+            self.assertEqual(code, 0)
+            self.assertIn('new check, not compared\t', output)
+            self.assertNotIn('GONE\t', output)
+            code, output, _ = self.run_all('--write-known')
+            self.assertEqual(code, 1)
+            self.assertIn('Did not accept 2', output)
+            self.assertNotIn('\tC-test\tspawn:', self.known.read_text(encoding='utf-8'))
+            self.seed_known()
+            self.assertEqual(self.run_all()[0], 0)
 
     def test_output_and_baseline_are_stable(self):
         self.rows['raid'][0][(0, 2)] = dict(kind='pull', x=100, y=0, z=0, entry=10)
         self.rows['raid'][0][(0, 3)] = self.rows['raid'][0][(0, 2)]
-        self.run_all('--write-known')
+        self.seed_known()
         baseline = self.known.read_bytes()
         self.run_all('--write-known')
         self.assertEqual(self.known.read_bytes(), baseline)
