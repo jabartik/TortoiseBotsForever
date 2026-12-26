@@ -11,6 +11,7 @@
 #include "playerbot/policy/travel/TravelZonePolicy.h"
 #include "playerbot/policy/travel/TravelWalkLegCachePolicy.h"
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
+#include "playerbot/policy/world/CapitalErrandPolicy.h"
 #include "playerbot/policy/world/PoolCompositionPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
 
@@ -3324,7 +3325,8 @@ struct TravelDetourPath
     std::vector<WorldPosition> points;
 };
 
-TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, WorldPosition const& end)
+TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, WorldPosition const& end,
+    bool groundOnly = false)
 {
     TravelDetourPath out;
 
@@ -3340,8 +3342,8 @@ TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, Wo
     dtNavMeshQuery const* query = navMeshHolder.Query();
 
     dtQueryFilter filter;
-    filter.setIncludeFlags(NAV_GROUND | NAV_WATER);
-    filter.setExcludeFlags(0);
+    filter.setIncludeFlags(groundOnly ? NAV_GROUND | NAV_ROAD : NAV_GROUND | NAV_WATER);
+    filter.setExcludeFlags(groundOnly ? NAV_WATER | NAV_MAGMA_SLIME : 0);
 
     float startPt[VERTEX_SIZE] = { start.getY(), start.getZ(), start.getX() };
     float endPt[VERTEX_SIZE] = { end.getY(), end.getZ(), end.getX() };
@@ -3370,8 +3372,9 @@ TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, Wo
         return out;
 
     dtPolyRef polyPath[MAX_PATH_LENGTH];
-    uint32 polyCount = 0;
-    dtStatus pathStatus = query->findPath(startPoly, endPoly, closestStart, closestEnd, &filter, polyPath, (int*)&polyCount, MAX_PATH_LENGTH);
+    int polyCount = 0;
+    dtStatus const pathStatus = query->findPath(startPoly, endPoly, closestStart, closestEnd, &filter,
+        polyPath, &polyCount, MAX_PATH_LENGTH);
     if (dtStatusFailed(pathStatus) || !polyCount)
         return out;
 
@@ -3381,8 +3384,26 @@ TravelDetourPath FindTravelWalkPath(uint32 mapId, WorldPosition const& start, Wo
     uint8 flags[MAX_POINT_PATH_LENGTH];
     dtPolyRef straightPolys[MAX_POINT_PATH_LENGTH];
     int straightCount = 0;
-    if (dtStatusFailed(query->findStraightPath(closestStart, closestEnd, polyPath, polyCount, straight, flags, straightPolys, &straightCount, MAX_POINT_PATH_LENGTH)) || straightCount < 2)
+    // Heights at polygon crossings let the grade check see steep ground between corners of the route.
+    int const straightOptions = groundOnly ? DT_STRAIGHTPATH_ALL_CROSSINGS : 0;
+    dtStatus const straightStatus = query->findStraightPath(closestStart, closestEnd, polyPath, polyCount, straight,
+        flags, straightPolys, &straightCount, MAX_POINT_PATH_LENGTH, straightOptions);
+    if (dtStatusFailed(straightStatus) || straightCount < 2)
         return out;
+
+    if (groundOnly)
+    {
+        if (std::any_of(flags, flags + straightCount,
+            [](uint8 flag) { return flag & DT_STRAIGHTPATH_OFFMESH_CONNECTION; }))
+            return {};
+
+        bool const atEnd = out.type == PATHFIND_NORMAL && (flags[straightCount - 1] & DT_STRAIGHTPATH_END);
+        bool const hitLimit = dtStatusDetail(pathStatus, DT_OUT_OF_NODES) ||
+            dtStatusDetail(pathStatus, DT_BUFFER_TOO_SMALL) || dtStatusDetail(straightStatus, DT_BUFFER_TOO_SMALL);
+        if (!atEnd && !hitLimit)
+            return {};
+        out.type = atEnd ? PATHFIND_NORMAL : PATHFIND_INCOMPLETE;
+    }
 
     out.points.reserve(straightCount);
     for (int i = 0; i < straightCount; ++i)
@@ -3505,6 +3526,46 @@ bool LinkTravelNodesDetour(TravelNode* startNode, TravelNode* endNode)
         forward->calculateCost(true);
 
     return canPath;
+}
+
+bool LinkOutdoorWalkBridge(TravelNode* from, TravelNode* to, std::chrono::steady_clock::time_point deadline)
+{
+    WorldPosition const& start = *from->getPosition();
+    WorldPosition const& end = *to->getPosition();
+    WorldPosition current = start;
+    std::vector<WorldPosition> path;
+    constexpr uint8 maxSteps = 8;
+    for (uint8 step = 0; step < maxSteps && std::chrono::steady_clock::now() < deadline; ++step)
+    {
+        TravelDetourPath leg = FindTravelWalkPath(start.GetMapId(), current, end, true);
+        if (leg.points.size() < 2 || leg.points.front().sqDistance(current) > (path.empty() ? 4.0f : 0.25f) ||
+            leg.points.back().sqDistance(current) <= 0.01f)
+            return false;
+
+        path.insert(path.end(), path.empty() ? leg.points.begin() : std::next(leg.points.begin()), leg.points.end());
+        current = path.back();
+        if (leg.type != PATHFIND_NORMAL)
+            continue;
+        if (!end.isPathTo(path, 2.0f) ||
+            ai::TravelGenCheckWalkPath(path, start, end) != ai::TravelGenWalkPathIssue::None ||
+            !WorldPosition::PermissivePathWalkable(path))
+            return false;
+
+        std::vector<WorldPosition> const reversed(path.rbegin(), path.rend());
+        if (!WorldPosition::PermissivePathWalkable(reversed) || std::chrono::steady_clock::now() >= deadline)
+            return false;
+
+        TravelNodePath forward;
+        forward.setPath(path);
+        forward.setComplete(true);
+        forward.calculateCost();
+        TravelNodePath back = forward;
+        back.setPath(reversed);
+        from->setPathTo(to, forward);
+        to->setPathTo(from, back);
+        return true;
+    }
+    return false;
 }
 } // namespace
 
@@ -4395,6 +4456,116 @@ void TravelNodeMap::calculatePathCosts()
         sLog.outString(">> Calculated cost for %u paths.", calculated);
 }
 
+void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
+{
+    if (filteredSavedMaps || transportWriteUnconfirmed)
+        return;
+
+    auto const start = std::chrono::steady_clock::now();
+    auto const deadline = start + std::chrono::milliseconds(budgetMs);
+    std::vector<uint32> continents, exclusionMaps;
+    for (auto const& entry : m_map_nodes)
+    {
+        MapEntry const* map = sMapStore.LookupEntry(entry.first);
+        if (map && map->IsContinent() && !map->Instanceable())
+            continents.push_back(entry.first);
+    }
+    for (uint32 areaId : sPlayerbotAIConfig.excludedZoneIds)
+        if (AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId))
+            exclusionMaps.push_back(area->ContinentID);
+    std::sort(continents.begin(), continents.end());
+
+    uint32 joined = 0, tried = 0, isolated = 0;
+    for (std::size_t continent = 0; continent < continents.size(); ++continent)
+    {
+        uint32 const mapId = continents[continent];
+        // An equal share of the time left, so hopeless groups on one continent cannot use up the time of the next.
+        auto const mapStart = std::chrono::steady_clock::now();
+        auto const mapDeadline = mapStart + (deadline - mapStart) / std::ptrdiff_t(continents.size() - continent);
+        auto const overBudget = [mapDeadline] { return std::chrono::steady_clock::now() >= mapDeadline; };
+
+        std::vector<TravelNode*> nodes;
+        std::vector<bool> capitals;
+        std::unordered_map<TravelNode*, std::size_t> index;
+        bool const checkExclusion = std::find(exclusionMaps.begin(), exclusionMaps.end(), mapId) != exclusionMaps.end();
+        {
+            tbhost::travel::TerrainHoldScope terrains(std::vector<uint32>{mapId});
+            for (TravelNode* node : m_map_nodes.at(mapId))
+            {
+                if (node->isTransport() || (checkExclusion && isExcludedZoneNode(node)))
+                    continue;
+                AreaTableEntry const* area = node->getPosition()->GetArea();
+                index.emplace(node, nodes.size());
+                nodes.push_back(node);
+                capitals.push_back(area && TortoiseBots::world::IsCapitalZoneId(
+                    area->ParentAreaID ? area->ParentAreaID : area->ID));
+            }
+        }
+
+        std::vector<std::pair<std::size_t, std::size_t>> walks;
+        for (std::size_t from = 0; from < nodes.size(); ++from)
+        {
+            for (auto const& [target, path] : *nodes[from]->GetLinks())
+            {
+                if (!path || path->getPathType() != TravelNodePathType::walk || !path->getComplete() ||
+                    path->getPathView().size() < 2)
+                    continue;
+                auto const to = index.find(target);
+                if (to != index.end())
+                    walks.emplace_back(from, to->second);
+            }
+        }
+
+        auto const hasOtherLink = [](TravelNode* from, TravelNode* to)
+        {
+            return from->hasLinkTo(to) && from->getPathTo(to)->getPathType() != TravelNodePathType::walk;
+        };
+        ai::TravelGenRepairWalkGroups(nodes.size(), walks,
+            [&](std::size_t from, std::size_t to)
+            {
+                return nodes[from]->getPosition()->sqDistance(*nodes[to]->getPosition());
+            },
+            [&](std::size_t node) { return bool(capitals[node]); },
+            [&](std::size_t from, std::size_t to)
+            {
+                return !hasOtherLink(nodes[from], nodes[to]) && !hasOtherLink(nodes[to], nodes[from]);
+            },
+            [&](std::size_t from, std::size_t to)
+            {
+                ++tried;
+                if (!LinkOutdoorWalkBridge(nodes[from], nodes[to], mapDeadline))
+                    return false;
+                ++joined;
+                hasToSave = true;
+                return true;
+            }, overBudget,
+            [&](std::vector<std::size_t> const& group, float nearestSq)
+            {
+                // A smaller group without a start node is left to removeLowNodes and is not logged.
+                if (group.size() < ai::kTravelGenPruneComponentSize &&
+                    std::none_of(group.begin(), group.end(), [&](std::size_t node) { return isStartNode(nodes[node]); }))
+                    return;
+                ++isolated;
+                std::string names;
+                for (std::size_t node : group)
+                    names += (names.empty() ? "" : ", ") + nodes[node]->getName();
+                sLog.outString("TortoiseBots: separate outdoor walk group on map %u, nearest other group %.1f yd: %s",
+                    mapId, std::sqrt(nearestSq), names.c_str());
+            });
+        WorldPosition::unloadMapAndVMaps(mapId);
+        tbhost::travel::GenCollectTerrain();
+    }
+
+    if (joined)
+        for (TravelNode* node : m_nodes)
+            node->clearRoutes();
+
+    auto const elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    sLog.outString("TortoiseBots: outdoor walk repair added %u bridges from %u pairs, %u groups remain "
+        "(%lld ms, budget %u ms).",
+        joined, tried, isolated, static_cast<long long>(elapsed.count()), budgetMs);
+}
+
 void TravelNodeMap::generatePaths(bool helpers)
 {
     (void)helpers;
@@ -4428,17 +4599,22 @@ void TravelNodeMap::generatePaths(bool helpers)
         tbhost::travel::GenCollectTerrain();
     }
 
+    uint32 const walkMs = WorldTimer::getMSTime() - startMs;
     sLog.outString("TortoiseBots: travel walk links done: %u of %u nodes, %u pairs tried, %u linked (%us).",
-        doneNodes, totalNodes, donePairs, linkedPairs, (WorldTimer::getMSTime() - startMs) / 1000);
+        doneNodes, totalNodes, donePairs, linkedPairs, walkMs / 1000);
 
     // Taxi links run before removeLowNodes so flight-master nodes stay linked when components are counted.
     sLog.outString("-Generating taxi paths");
     generateTaxiPaths(false);
 
-    sLog.outString("-Removing useless nodes");
-    removeLowNodes();
     sLog.outString("-Removing useless paths");
     removeUselessPaths();
+
+    // Path pruning can substitute a ride for a walk. Repair after it, while all the small groups still have nodes.
+    repairOutdoorWalkGroups(walkMs / 10);
+
+    sLog.outString("-Removing useless nodes");
+    removeLowNodes();
 
     printMap();
 
@@ -4485,6 +4661,7 @@ void TravelNodeMap::generateAll()
         hasToFullGen = false;
     }
 
+    bool const generateWalkGraph = sPlayerbotAIConfig.generateTravelNodes && (hasToGen || hasToFullGen);
     if (hasToGen || hasToFullGen)
     {
         if (!sPlayerbotAIConfig.generateTravelNodes)
@@ -4505,6 +4682,8 @@ void TravelNodeMap::generateAll()
         classifyTravelZoneNodes();
         bridgeWalkZoneNodes();
         ensureStartNodes();
+        if (!generateWalkGraph && sPlayerbotAIConfig.upgradeStoredShipRoutes)
+            repairOutdoorWalkGroups(30000);
         calculatePathCosts();
     }
     else

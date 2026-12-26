@@ -422,10 +422,9 @@ The database commands read the user, password and host from your MySQL option fi
     After updating the extracted client data, empty `ai_playerbot_travelnode_path`, `ai_playerbot_travelnode_link` and
     `ai_playerbot_travelnode` in the world database before starting so the travel map is built again.
 
-    Set `AiPlayerbot.UpgradeStoredShipRoutes = 1` in `aiplayerbot.conf` to try updating a saved map with old boat or zeppelin
-    routes or without current ship routes. The setting defaults to `0` and requires `AiPlayerbot.GenerateTravelNodes = 1`.
-    The update uses the server's paths and keeps the walking map intact. If it fails, startup logs why and keeps any
-    existing ship routes.
+    To add missing outdoor walking routes to a saved map, set `AiPlayerbot.UpgradeStoredShipRoutes = 1` in `aiplayerbot.conf`
+    with `AiPlayerbot.GenerateTravelNodes = 1` and restart. The same setting updates old or missing boat and zeppelin routes.
+    The server saves the new links in the existing tables. After checking the startup log, set the upgrade option back to `0`.
 
     The ship route count includes any old links kept. The dock count shows how many of the stops checked had walkable
     docks. When checking a new build, look for an incoming and an outgoing walk link at each dock.
@@ -444,6 +443,7 @@ The database commands read the user, password and host from your MySQL option fi
     | `World initialized in ...` | Core initialization finished. The bot travel map loads or builds next. |
     | `TortoiseBots: building the bot travel map; it can take several minutes.` | The server is building a travel map from scratch. |
     | `TortoiseBots: removing useless travel paths on map <map>, pass <pass>: <done>/<total> nodes done.` | The bot travel map is still building. |
+    | `TortoiseBots: outdoor walk repair added ...` | The server reports bridges added, separate groups and time spent. Each of those groups (five or more nodes, or a start node) has a log line with its nodes and nearest distance. |
     | `TortoiseBots: ship routes: N links, D of P docks` | A build or update report. Shows any old links kept. |
     | `TortoiseBots: bots will not use boats in their travel routes.` | Paths exist and there are zero ship links. |
     | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |
@@ -475,6 +475,21 @@ python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first
   and use the link counts from that start.
 - The tool reads only the supplied files. It reports readiness, crashes, SQL failures, travel map evidence, and ship counts.
   It lists skipped travel points by map as information. The exit codes are 0 for PASS, 1 for FAIL, and 2 for NOT SEEN.
+
+To check outdoor walking routes, save these two queries as `nodes.tsv` and `edges.tsv` from the same start.
+
+```sql
+SELECT id, map_id, name FROM ai_playerbot_travelnode ORDER BY id;
+SELECT node_id, to_node_id, type FROM ai_playerbot_travelnode_link ORDER BY node_id, to_node_id;
+```
+
+```bash
+python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first --nodes nodes.tsv --edges edges.tsv
+```
+
+The tool lists walking groups outside the largest group on each of the two continents. Separate groups can include islands
+served by ships. It fails the startup verdict if any of the six original start areas lacks an outbound walking route to
+a capital of its faction. It identifies starts and capitals by their saved node names.
 
 ### Dungeon routes you changed
 

@@ -113,7 +113,7 @@ Set [`AiPlayerbot.TurnCostLog`](settings/logging.md#aiplayerbotturncostlog) to a
 `TortoiseBots.LogLevel` defaults to `2` and applies at startup and on `.reload config` in builds with the bot engine.
 
 `AiPlayerbot.UpgradeStoredShipRoutes` defaults to `0`. Set it to `1` in `aiplayerbot.conf` and restart to try updating saved
-boat and zeppelin routes. This requires `AiPlayerbot.GenerateTravelNodes = 1`.
+boat and zeppelin routes and adding missing outdoor walking routes. This requires `AiPlayerbot.GenerateTravelNodes = 1`.
 
 ## World buffs for bots
 
