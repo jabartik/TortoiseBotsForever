@@ -144,7 +144,9 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - Both the healer and the bots following her check whether their route would wake a sleeping enemy, including around corners. An enemy out of waking range, on another floor outside that range, or with a wall blocking sight along the route does not stop the walk.
 - If a safe path ends at least 30 yd closer to your body, the party walks it and the healer checks again from its end.
   A part that makes no headway for 30 seconds is read again. After three attempts without getting closer, the healer
-  says she cannot reach you.
+  says she cannot reach you. Waiting for mana or for companions to catch up does not count against those attempts.
+- The healer keeps using a place she found to cast from while the fallen party member's body stays within 1 yd of where
+  she found it.
 - If the healer has been searching for more than 20 seconds, she tells you once that she is still looking.
 - If no way is found, the server logs the start, body and best path endpoint, the distance left, the path type, and why
   the places around the body were refused.

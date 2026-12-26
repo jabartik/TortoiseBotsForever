@@ -53,6 +53,7 @@ struct World
     std::vector<uint32> bodyReads;
     std::vector<float> bodyReadStarts;
     int standReads = 0;
+    int floorReads = 0;
     int noWayLogs = 0;
 } g_world;
 
@@ -90,7 +91,12 @@ struct WorldPosition
             length += path[i - 1].distance(path[i]);
         return length;
     }
-    static bool ResolveSameLevelFloorHeight(void*, float, float, float z, float& out, float) { out = z; return true; }
+    static bool ResolveSameLevelFloorHeight(void*, float, float, float z, float& out, float)
+    {
+        ++g_world.floorReads;
+        out = z;
+        return true;
+    }
 };
 
 struct Map
@@ -604,9 +610,11 @@ static void APackOnTheWayStopsItAtOnce()
     CHECK(g_walk.checked);
 }
 
-static void AStandBehindAWallIsFoundAFewSearchesACall()
+static void AStandBehindAWallIsFoundAFewSearchesACall(bool player)
 {
     Stage s(100.0f);
+    if (player)
+        s.RaisePlayer();
     g_world.sight = false;
     g_world.shortOfBodyYd = 15.0f;
     g_world.standsFromSeenSpot = 10;
@@ -627,7 +635,17 @@ static void AStandBehindAWallIsFoundAFewSearchesACall()
     for (int i = 0; i < 6; ++i)
         s.Tick();
     CHECK(s.worstTick <= 2);
-    CHECK(s.bot.x > 3.0f);
+    CHECK(s.bot.x > 20.0f);
+    CHECK(g_world.floorReads == 16);
+    if (player)
+    {
+        s.player.y = g_world.bodyY = 0.75f;
+        s.Tick();
+        CHECK(g_world.floorReads == 16);
+        s.player.y = g_world.bodyY = 1.25f;
+        s.Tick();
+        CHECK(g_world.floorReads == 32);
+    }
 }
 
 static void NoStandAtAllIsSaidAfterAllAreTried()
@@ -1057,6 +1075,36 @@ static void ThreePartsCanStallWithoutProgress()
     CHECK(g_world.noWayLogs == 1);
 }
 
+static void WaitingDoesNotCostAPart(bool mana)
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    Player companion;
+    PlayerbotAI companionAI;
+    if (mana)
+        s.ai.manaShort = true;
+    else
+    {
+        companion.x = -40.0f;
+        companion.ai = &companionAI;
+        companion.group = &s.group;
+        companionAI.bot = &companion;
+        companionAI.master = &s.player;
+        s.group.members.push_back(&companion);
+    }
+    s.StandsStill(20);
+    g_now += 31000;
+    s.StandsStill(mana ? 130 : 28);
+    CHECK(g_world.bodyReads.size() == 1);
+    CHECK(s.ai.saidNoWay == 0);
+    s.ai.manaShort = false;
+    companion.x = 0.0f;
+    s.Tick();
+    CHECK(g_walk.checked);
+}
+
 static void ABlockedPlayerDoesNotStopRaisesOnClearWays()
 {
     Stage s(100.0f);
@@ -1315,6 +1363,8 @@ int main()
     ALongSearchIsAnnouncedOnce();
     AMovedBodyDropsTheShortWay();
     ThreePartsCanStallWithoutProgress();
+    WaitingDoesNotCostAPart(true);
+    WaitingDoesNotCostAPart(false);
     ABlockedPlayerDoesNotStopRaisesOnClearWays();
     AnOrderEndsCompanyButTheHealerResumesAfterFollowPause();
     BuffWalkCannotPullTheHealerBack();
@@ -1331,7 +1381,8 @@ int main()
     ABodyRaisedByAnotherIsJudgedAfreshWhenHeDiesAgain();
     WalksInLegsOneSearchASecond();
     APackOnTheWayStopsItAtOnce();
-    AStandBehindAWallIsFoundAFewSearchesACall();
+    AStandBehindAWallIsFoundAFewSearchesACall(false);
+    AStandBehindAWallIsFoundAFewSearchesACall(true);
     NoStandAtAllIsSaidAfterAllAreTried();
     TheEntranceWaitSharesOneSearch();
     TheKeptPathFollowsTheBot();

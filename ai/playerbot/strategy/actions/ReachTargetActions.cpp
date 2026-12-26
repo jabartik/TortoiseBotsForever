@@ -2068,7 +2068,9 @@ std::pair<TortoiseBots::partyraise::StandAnswer, TortoiseBots::partyraise::Stand
     WorldPosition const from(bot), to(body);
     bool const playerWay = body == ai->PartyRaiseCompanyPlayer();
     std::optional<WayPoint> const origin = playerWay ? std::optional<WayPoint>(RaiseWayPoint(from)) : std::nullopt;
-    StandSearch& search = ai->PartyWays().Stands(goal, bot->GetMapId(), RaiseWayPoint(to), origin, [&](StandSearch& read)
+    float const foundBodyMovedYd = ai->InPlayerLedDungeon() ? kRaiseStandBodyMovedYd : kWayGoalMovedYd;
+    StandSearch& search = ai->PartyWays().Stands(goal, bot->GetMapId(), RaiseWayPoint(to), origin, foundBodyMovedYd,
+        [&](StandSearch& read)
         {
             std::vector<WorldPosition> spots;
             for (float const radius : { 4.0f, 9.0f })
@@ -2239,12 +2241,12 @@ static std::vector<WorldPosition> ContinueRaisePart(TortoiseBots::partyraise::Ra
     if (from.distance(route.back()) <= 1.5f)
         return {};
     float const left = from.getPathLength(route);
-    if (left <= read.partLeft - 1.0f)
+    if (!read.partProgressMs || left <= read.partLeft - 1.0f)
     {
         read.partLeft = left;
         read.partProgressMs = now;
     }
-    if (now - read.partProgressMs >= kRaisePartStallMs)
+    if (now - *read.partProgressMs >= kRaisePartStallMs)
         return {};
     return route;
 }

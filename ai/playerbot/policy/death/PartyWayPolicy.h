@@ -27,6 +27,7 @@ namespace partyraise
 {
     inline constexpr std::uint32_t kWayKeptMs = 1000;
     inline constexpr float kWayGoalMovedYd = 3.0f;
+    inline constexpr float kRaiseStandBodyMovedYd = 1.0f;
     inline constexpr float kWayOffPathYd = 3.0f;
     inline constexpr std::size_t kStandSearchesPerCall = 3;
     inline constexpr std::size_t kSearchesPerTick = 3;
@@ -165,7 +166,7 @@ namespace partyraise
         RaisePartialProgress progress;
         std::vector<WayPoint> part;
         float partLeft = 0.0f;
-        std::uint32_t partProgressMs = 0;
+        std::optional<std::uint32_t> partProgressMs;
         std::optional<std::uint32_t> searchStartedMs;
         bool searchingSaid = false;
         bool noWayLogged = false;
@@ -181,6 +182,7 @@ namespace partyraise
         std::size_t refused = 0; // in a row: at spots.size() every stand has been read
         std::size_t tried = 0;   // in this call, which may run over more than one tick
         std::optional<WayPoint> from;
+        bool found = false;
         std::size_t noFloor = 0, noSight = 0, noPath = 0, shortPath = 0;
         WayRoute best;
     };
@@ -198,6 +200,7 @@ namespace partyraise
             {
                 search.refused = 0;
                 search.tried = 0;
+                search.found = true;
                 return StandAnswer::Found;
             }
             if (dry && *dry)
@@ -210,6 +213,7 @@ namespace partyraise
             return StandAnswer::Pending;
         search.next = 0;
         search.refused = 0;
+        search.found = false;
         return StandAnswer::None;
     }
 
@@ -263,6 +267,8 @@ namespace partyraise
 
         void ForgetPath(std::uint64_t goal) { paths_.erase(goal); }
 
+        void HoldRaisePart() { raiseRead_.partProgressMs.reset(); }
+
         RaiseWayRead& RaiseRead(RaiseTargetKey const& death, std::uint32_t mapId, WayPoint const& body)
         {
             if (raiseRead_.death != death || raiseRead_.mapId != mapId ||
@@ -283,14 +289,14 @@ namespace partyraise
 
         template <class Spots>
         StandSearch& Stands(std::uint64_t goal, std::uint32_t mapId, WayPoint const& body,
-            std::optional<WayPoint> from, Spots spots)
+            std::optional<WayPoint> from, float foundBodyMovedYd, Spots spots)
         {
             if (stands_.size() > 64)
                 stands_.clear();
             auto const itr = stands_.find(goal);
             if (itr != stands_.end() && itr->second.mapId == mapId &&
-                WayDistance(itr->second.body, body) <= kWayGoalMovedYd &&
-                (!from || (itr->second.from && WayDistance(*itr->second.from, *from) <= kWayOffPathYd)))
+                WayDistance(itr->second.body, body) <= (itr->second.found ? foundBodyMovedYd : kWayGoalMovedYd) &&
+                (itr->second.found || !from || (itr->second.from && WayDistance(*itr->second.from, *from) <= kWayOffPathYd)))
                 return itr->second;
             StandSearch& search = stands_[goal];
             search = {};

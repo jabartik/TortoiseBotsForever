@@ -2545,6 +2545,8 @@ namespace ai
                 ai->PartyRaiseClearUnreachable(target);
                 if (ai->PartyRaiseManaShort(target))
                 {
+                    if (leg.partial)
+                        ai->PartyWays().HoldRaisePart();
                     raiseStall_.Reset();
                     ai->PartyRaiseSayManaOnce(target);
                     return false;
@@ -2554,6 +2556,8 @@ namespace ai
                 {
                     if (ai->PartyRaiseCompanyWait(target))
                     {
+                        if (leg.partial)
+                            ai->PartyWays().HoldRaisePart();
                         raiseStall_.Reset();
                         return false;
                     }
