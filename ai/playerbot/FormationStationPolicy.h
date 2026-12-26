@@ -80,14 +80,27 @@ namespace ai
     // and the next tick goes on. NoSpot: refused and no spot takes its place, the follow action keeps him by the leader.
     enum class FormationSlotRead : std::uint8_t { Clear, Replaced, Waiting, NoSpot };
 
-    template<class CrossesShutDoor>
+    // A hit on the bot's own straight line is no proof: he walks the route, which can bend past a shut side door. The full
+    // read judges the route, and this hit asks for it early at most once in this long.
+    constexpr std::uint32_t kPlayerDungeonDoorEarlyReadMs = 500;
+
+    // What the kept read of a follow spot in a player-led dungeon still says; std::nullopt: make a full read. The player's
+    // line is asked first, the bot's own line only when the player or the place moved.
+    template<class PlayerLineCrosses, class OwnLineCrosses>
     inline std::optional<FormationSlotRead> PlayerDungeonCachedDoorRead(std::uint32_t ageMs, std::uint32_t retryMs,
-        FormationSlotRead cached, bool moved, CrossesShutDoor crosses)
+        FormationSlotRead cached, bool moved, PlayerLineCrosses playerLineCrosses, OwnLineCrosses ownLineCrosses)
     {
         if (ageMs >= retryMs)
             return std::nullopt;
-        if (crosses())
-            return FormationSlotRead::Waiting;
+        if (playerLineCrosses())
+            return FormationSlotRead::Waiting; // the place is behind the door from where the player stands
+        if (moved && ownLineCrosses())
+        {
+            if (cached != FormationSlotRead::Clear && cached != FormationSlotRead::Replaced)
+                return FormationSlotRead::Waiting;
+            if (ageMs >= kPlayerDungeonDoorEarlyReadMs)
+                return std::nullopt;
+        }
         return moved ? FormationSlotRead::Clear : cached;
     }
 

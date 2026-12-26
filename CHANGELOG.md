@@ -31,6 +31,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 - Bot-led dungeon runs open a gate the route needs when it shuts a bot out after its door wait has ended, holding for up to 60 seconds.
+- In five-player dungeons you lead, bots no longer stop and start where a corridor bends past a shut side door.
 - Added player-led routes for 17 dungeons, with boss order, doors, events and places to stop for mana.
 - Added routes for players leading four bots through fourteen dungeons and wings.
 - In five-player dungeons outside bot-led runs, bots protect mind-controlled allies when a player is in the same instance or the player leader is returning after release.

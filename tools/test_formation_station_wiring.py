@@ -62,7 +62,15 @@ class FormationStationWiringTest(unittest.TestCase):
         cache = spots[spots.index("bool const moved"):spots.index("WorldPosition const asked")]
         self.assertIn("PlayerDungeonCachedDoorRead(", cache)
         self.assertIn("FirstShutDoorOnRoute(bot, gates, {playerSpot}, &point)", cache)
-        self.assertIn("moved && FirstShutDoorOnRoute(bot, gates, {self}, &point)", cache)
+        # The player's line and the bot's own line are two questions, in that order.
+        self.assertIn("}, [&] { return FirstShutDoorOnRoute(bot, gates, {self}, &goal) != nullptr; });", cache)
+        self.assertEqual(cache.count("{self}"), 1)
+        self.assertLess(cache.index("{playerSpot}"), cache.index("{self}"))
+        kept = body(POLICY, "PlayerDungeonCachedDoorRead(std::uint32_t ageMs", "\n    }\n")
+        self.assertIn("if (moved && ownLineCrosses())", kept)
+        self.assertLess(kept.index("ageMs >= retryMs"), kept.index("playerLineCrosses())"))
+        self.assertLess(kept.index("playerLineCrosses())"), kept.index("ownLineCrosses())"))
+        self.assertIn("kPlayerDungeonDoorEarlyReadMs = 500", POLICY)
 
     def test_other_floor_checks_the_players_spot_without_using_the_formation_read(self):
         station = body(TRIGGERS, "if (leaderStillSinceSettle && FormationStationWalksToLeader(", "memory.slotX")
