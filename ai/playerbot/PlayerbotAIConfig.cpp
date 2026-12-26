@@ -1455,7 +1455,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     logRetentionDays = uint32(std::max(0, config.GetIntDefault("AiPlayerbot.LogRetentionDays", 3)));
     updateCheck = config.GetBoolDefault("AiPlayerbot.UpdateCheck", true);
     LoadListString<std::list<std::string>>(config.GetStringDefault("AiPlayerbot.DebugFilter", "add gathering loot,check values,emote,check mount state,jump"), debugFilter);
-
+    turnCostLog = uint32(std::max(0, config.GetIntDefault("AiPlayerbot.TurnCostLog", 0)));
     worldBuffs.clear();
 
     // The key family is read by name (its suffix carries the gates), so its

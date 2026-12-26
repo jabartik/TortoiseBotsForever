@@ -297,6 +297,7 @@ void DumpActionCounts();
 // Per-role GCD gap, interrupt latency and hazard exit lines (AiPlayerbot.ReactionMetrics) once a minute. Empty without the engine or
 // with the key off.
 std::vector<std::string> TakeReactionMetricLines();
+std::vector<std::string> TakeTurnCostLines();
 
 // Hazard exit (the same key, #1281): the damage a bot took, the stay and fight lines waiting to be written, and a run's one line for
 // its bots since it was last asked (`runEnds`: their stays still under way are closed and counted first; else a run starts

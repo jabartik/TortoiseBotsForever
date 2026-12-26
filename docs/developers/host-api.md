@@ -105,6 +105,8 @@ creatures stay in the world when their spawn records are removed.
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
+The host tick publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) when an interval ends.
+
 The shut-door check runs before the bot's actions. A walk round deferred by that check can retry after ordinary actions
 have run, so an order they send takes priority. The run drains round endings through the same `gate-wait` event queue
 as wait endings. Each round ending includes the spline ID, start time and position, and the replacement spline ID if
