@@ -8,6 +8,14 @@ int main()
 {
     using namespace TortoiseBots::fieldkit;
     using Action = HireThrownAction;
+    enum class Result { Ok, ClientLockedOut, GenericStunned, WrongSlot };
+    assert(!IsLastingThrownRefusal(Result::Ok, Result::Ok, Result::ClientLockedOut, Result::GenericStunned));
+    assert(!IsLastingThrownRefusal(Result::ClientLockedOut, Result::Ok, Result::ClientLockedOut, Result::GenericStunned));
+    assert(!IsLastingThrownRefusal(Result::GenericStunned, Result::Ok, Result::ClientLockedOut, Result::GenericStunned));
+    assert(IsLastingThrownRefusal(Result::WrongSlot, Result::Ok, Result::ClientLockedOut, Result::GenericStunned));
+    assert(!ThrownRefusalLimitExceeded(4096));
+    assert(ThrownRefusalLimitExceeded(4097));
+
     ThrownEquipFacts const refusal{10, 25};
 
     struct Case

@@ -321,7 +321,7 @@ Cost: when off (`0`), adds a single boolean check on accepted casts, interrupt p
 
 ### `AiPlayerbot.TurnCostLog`
 
-Set a positive interval in seconds to write two lines to the `tortoisebots` log. The default is `0` (off). Restart to apply a change.
+Set a positive interval in seconds to write two lines to the `tortoisebots` log. The default is `0` (off). The bot engine reads this setting at initialization. Restart to apply changes to a running server.
 
 - The first line counts outermost turns across threads and reports their mean and maximum time in microseconds. `nested` counts turns inside them, and their work still contributes to the other counters.
 - Value lookups count each request by name. New lookups count values created to answer those requests.
@@ -331,7 +331,7 @@ Set a positive interval in seconds to write two lines to the `tortoisebots` log.
 - The second line lists up to ten triggers by total sampled time, with each trigger's name, sampled calls and total microseconds.
 - Trigger timing samples every 16th engine turn on each thread. The totals in the first line cover all turns in the interval.
 - A report appears after the last turn in its interval finishes. The next report counts work from the new interval.
-- When logging is turned back on, a new interval starts and any earlier counts are discarded.
+- A disabled interval clears the reporting window and returns no lines.
 
 ```text
 [TURNCOST] secs= turns= lookups= lookup_new= pushes= push_merged= triggers= trigger_hits= actions_tried= actions_run= turn_us_mean= turn_us_max= nested=

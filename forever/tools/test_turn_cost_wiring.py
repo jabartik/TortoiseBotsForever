@@ -21,8 +21,15 @@ class TurnCostWiring(unittest.TestCase):
             r"if \(sPlayerbotAIConfig\.turnCostLog\)\s*{\s*ai::turncost::TurnScope .*?;\s*"
             r"currentEngine->DoNextAction\([^;]+;\s*}\s*else\s*currentEngine->DoNextAction\(",
         )
+
+    def test_zero_setting_reaches_the_recorder(self):
         host = read("forever/src/host/TbEngineBrain.cpp")
-        self.assertIn("if (!g_configReady || !sPlayerbotAIConfig.turnCostLog)", host)
+        take = host.split("std::vector<std::string> TakeTurnCostLines()\n{", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(
+            take, r"^\s*if \(!g_configReady\)\s*return \{\};\s*"
+            r"return ai::turncost::globalRecorder\.TakeLines\(ai::turncost::Clock::now\(\), "
+            r"sPlayerbotAIConfig\.turnCostLog\);\s*$",
+        )
         self.assertIn("engine::TakeTurnCostLines()", read("forever/src/TbBotMgr.cpp"))
 
     def test_only_value_lookups_pass_the_turn_flag(self):

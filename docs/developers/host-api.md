@@ -105,7 +105,7 @@ creatures stay in the world when their spawn records are removed.
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
-The host tick publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) when an interval ends.
+The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
 
 The shut-door check runs before the bot's actions. A walk round deferred by that check can retry after ordinary actions
 have run, so an order they send takes priority. The run drains round endings through the same `gate-wait` event queue
@@ -142,7 +142,7 @@ With portal return enabled, both door picks use the copy the bot manager recorde
 
 Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
-Hire restock uses the guarded equip path for bagged thrown weapons and logs each inventory result code once per hire.
+Hire restock uses the guarded equip path for bagged thrown weapons. It logs each lasting equip refusal once per hire and result code until the log cache clears above 4096 pairs.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
