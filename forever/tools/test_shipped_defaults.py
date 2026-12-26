@@ -110,6 +110,15 @@ class ShippedDefaults(unittest.TestCase):
         self.assertTrue(as_bool(tortoisebots["TortoiseBots.Bg.Enable"]))
         self.assertTrue(as_bool(aiplayerbot["AiPlayerbot.RandomBotLftEnabled"]))
 
+    def test_the_player_hunter_dead_zone_switch_ships_off(self):
+        key = "TortoiseBots.Player.HunterDeadZone"
+        self.assertEqual(template_values(TORTOISEBOTS_CONF)[key], "0")
+        keys = read(ROOT / "forever" / "src" / "host" / "TbLiveKeys.cpp")
+        self.assertIn('flag("%s", false)' % key, keys)
+        # A player switch, listed with the players' switches and not with the keys that only work in a run.
+        self.assertNotIn(key, read(ROOT / "forever" / "data" / "run-only-switches.txt").split())
+        self.assertIn(key + "\tgroup\t1.0\t0\t", read(ROOT / "forever" / "data" / "player-switches.tsv"))
+
     def test_each_code_fallback_equals_its_shipped_template(self):
         for key, template, source in SWITCHES:
             with self.subTest(key=key):

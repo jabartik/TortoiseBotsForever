@@ -632,7 +632,7 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertIn('"move_reach");', path)
         self.assertIn("return MoveNear(target, chaseDist);", REACH_H)
         # The ledge step-down launches a raw two-leg spline ahead of any reach route: both legs are checked before the launch.
-        ledge = body(move, "bool MovementAction::StepDownOffLedge(")
+        ledge = body(move, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool clearSpellReach)")
         veto = ledge.index("ai::StandLeashRouteVetoed(ai, bot, leashSource, route, leashOrderedTarget)")
         self.assertLess(veto, ledge.index("init.Launch()"))
         legs = ledge[ledge.index("std::vector<WorldPosition> route;"):veto]
@@ -1096,7 +1096,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
 
     def test_ledge_step_spline_is_recorded_for_the_patrol_recheck(self):
         # Codex r14 medium
-        fn = body(self.MOVE, "bool MovementAction::StepDownOffLedge(", "\n}\n")
+        fn = body(self.MOVE, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool clearSpellReach)", "\n}\n")
         launch = fn.index("init.Launch();")
         self.assertIn("if (ai::StandLeashRouteGuardOn(ai, bot, leashSource))\n"
                       "        ai::StandLeashRouteRemember(bot, leashSource);", fn[launch:fn.index("WaitForReach(")])
@@ -1776,8 +1776,16 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("dispatchMove.plannedRouteSplineId = bot->movespline->GetId();", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEndSet = true;", dispatch)
-        self.assertIn("dispatchMove.plannedRouteEndFull = routeEndFull;", dispatch)
-        self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index("dispatchMove.plannedRouteEndFull = routeEndFull;"))
+        full = "dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor;"
+        self.assertIn(full, dispatch)
+        self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index(full))
+        # a walk that stops in front of a shut door never counts as a full route end: the dispatch only clears the mark or
+        # sets it with the door walk left out, and a swim hand-off (recorded elsewhere) is never a door walk
+        self.assertEqual(re.findall(r"dispatchMove\.plannedRouteEndFull = ([^;]+);", dispatch),
+                         ["false", "routeEndFull && !approachingDoor"])
+        self.assertIn("auto* const approach = !swimLeg && ", dispatch)
+        self.assertIn("bool const approachingDoor = !doorPrefix.empty();", dispatch)
+        self.assertLess(dispatch.index("pointPath.swap(doorPrefix);"), dispatch.index("int32 const launchMs = init.Launch();"))
         helper = body(self.MOVE, "static bool StandLeashLaunchedWalkEnd(Player* bot, LastMovement const& lastMove,", "\n}\n")
         self.assertIn("ai::StandLeashLaunchedWalkMatches(current, lastMove.plannedRouteSplineId, lastMove.plannedRouteSplineEndSet)", helper)
         self.assertIn("lastMove.plannedRouteSplineEnd.getX()", helper)

@@ -168,9 +168,14 @@ class QuestionAndHost(unittest.TestCase):
         body = function_body(reach, r"static bool RunRouteDoorVetoed\(")
         path = function_body(reach, r"bool ai::OwnStepShutDoorPathVetoed\(")
         self.assertIn("FirstShutDoorOnRoute(bot, route)", body)
-        collision = function_body(reach, r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(")
-        self.assertIn("RunNearGates(bot)", collision)
-        self.assertIn("WalkCrossesShutDoor(FollowDoorObject(bot, spot), bot->GetPhaseShift(), route)", collision)
+        collision = function_body(reach, r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, "
+                                         r"std::vector<DoorWatch::NearDoor> const\* gates,")
+        self.assertIn("for (DoorWatch::NearDoor const& spot : *gates)", collision)
+        self.assertIn("WalkCrossesShutDoor(FollowDoorObject(bot, spot), bot->GetPhaseShift(), route, to)", collision)
+        # A run's walk asks the run's own list of doors.
+        run_gates = function_body(reach, r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, "
+                                         r"std::vector<WorldPosition> const& route\)")
+        self.assertIn("return FirstShutDoorOnRoute(bot, TortoiseBots::BotCommands::RunNearGates(bot), route);", run_gates)
         self.assertIn("SightCrossesShutDoor", reach[reach.index("bool OwnStepDoorHitAt"):])
         self.assertIn("IntersectRay(ray, dist, true, phaseShift, VMAP::ModelIgnoreFlags::Nothing)", reach)
         self.assertIn("DoorWatch::kLowHeightYd", reach)

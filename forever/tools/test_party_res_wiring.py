@@ -62,7 +62,7 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("if (leg.unreachable)", act)
         self.assertIn("PartyRaiseNoteUnreachable(target)", act)
         self.assertIn("PartyRaiseClearUnreachable(target)", act)
-        self.assertIn("virtual bool StepDownOffLedge(Unit* target", act)
+        self.assertIn("bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false, bool clearSpellReach = false) override", act)
         self.assertIn("virtual bool StepDownOffLedge(Unit* target", text("ai/playerbot/strategy/actions/MovementActions.h"))
         cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         leg = body(cpp, "ai::RaiseWalkLeg ai::RaiseWalkLegFor", "bool ai::StandLeashRouteVetoed")

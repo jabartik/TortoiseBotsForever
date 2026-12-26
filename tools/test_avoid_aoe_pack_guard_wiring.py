@@ -86,7 +86,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn("if (path.size() < 2 && (!singlePointMove || fixedSpline))", dispatch)
         exit_check = dispatch.index("if (ai::PathCrossesExit(bot, pointPath)")
         branch = dispatch[exit_check:dispatch.index("init.MovebyPath(pointPath);", exit_check)]
-        self.assertRegex(branch, r"if \(fixedSpline\)[\s\S]+?mm\.MoveIdle\(\);[\s\S]+?else\s+\{[^}]+"
+        self.assertRegex(branch, r"if \(fixedSpline \|\| approachingDoor\)\s*\{[\s\S]+?mm\.MoveIdle\(\);[\s\S]+?else\s+\{[^}]+"
                                  r"mm\.Add\(new DispatchedPathPointGenerator\(")
 
     def test_a_guarded_walk_breaks_a_cast_only_once_it_launched(self):

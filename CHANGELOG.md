@@ -11,6 +11,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The dungeon time limit test writes its settings in a temporary directory.
 
 - Bot-led dungeon runs can leave distant fights to the whole party until an enemy reaches the pull stand. Off by default.
+- Trial switch `TortoiseBots.Player.HunterDeadZone` (off by default): hunter bots in a dungeon you lead can get out of Auto Shot's minimum range or use melee.
 
 ## Unreleased (1.0)
 
@@ -30,8 +31,10 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 - In a five-player dungeon you lead, a healer no longer walks through a shut door to raise somebody, and says so once.
 - In a five-player dungeon you lead, bots no longer walk or chase through a shut door to reach an enemy.
+- Bot-led dungeon runs open a gate the route needs when it shuts a bot out after its door wait has ended, holding for up to 60 seconds.
 - Added player-led routes for 17 dungeons, with boss order, doors, events and places to stop for mana.
 - Added routes for players leading four bots through fourteen dungeons and wings.
+- In five-player dungeons outside bot-led runs, bots protect mind-controlled allies when a player is in the same instance or the player leader is returning after release.
 - Removed the cast-time dodge for the instant Smite Stomp in the Deadmines.
 - Removed the cast-time dodge for the instant Fire Nova in Uldaman.
 - A dungeon run leader can walk into opening range on the near side of a shut key door when the way is clear.
@@ -114,6 +117,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The dashboard avoids repeat fights, finds older fight results, clears disabled paths, and shows deaths between reports.
 - The dashboard keeps up to 20 older boss fights beyond the latest 50 and drops gap marks before deaths.
 - Outdoor ghosts check the leader's route for enemies that follow it and each independent enemy's own route.
+- Bots that reclaim underwater can swim up for air and wait for the party at the surface.
+- Bots waiting after reclaiming can finish their escape from magma.
 - Dungeon ghosts with no entrance from their current map can use the usual five-minute entrance revive.
 - A summon without a bot name shows how many more bots are away when there are more than eight.
 - Followers keep their remaining route when a door shuts behind them.
@@ -123,6 +128,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - In dungeons you lead, the tank faces your opening enemy and starts swinging as soon as it reaches melee range.
 - The tank aims its first damaging ability at that enemy before taking on loose enemies, for up to eight seconds.
 - The tank uses an opening taunt only if the enemy is attacking someone else.
+- During that opening the tank can still taunt an enemy off a healer or player and interrupt a cast from where it stands.
+- Damage from a damage shield or a block no longer ends the tank's opening priority.
 - The tank gives an enemy attacking a healer priority over a different opening target that threatens no healer.
 - Bot-led dungeon parties gather inside the marked boss door before pulling and wait while the door is shut.
 - At marked boss doors, the lead bot gathers within 1.5 yards of the point and the other bots within 3.5 yards.
@@ -145,6 +152,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - The shared creator test can find the bot turn timing header.
 - Boats and zeppelins on older saved travel maps drop bots off at the intended stop with the startup upgrade off.
 - A bot removed with `.bot uninvite` stays online and stops following its former master.
+- Your own character logs out with you after you add it as a companion, even if you remove it from the party.
+- If another player takes the bot into their party, it stays online when you log out.
+- Inviting your own alt back makes it leave with you again after a later uninvite.
+- Alts that play on their own follow the server's logout setting.
 - A bot sent by the player-tank guide waits to open a door if the tank or a party bot dies.
 - When a patrol wait ends, the run still tries to pull a living enemy whose loot the route needs.
 - The shut-door test checks that a blocked detour waits without sending a walk.
@@ -157,6 +168,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A follower beside the leader keeps waiting if its formation spot is across a shut door. A stalled detour can still time out.
 - A closed door no longer completes the conversation that opens it, even if a later step waits for it to close.
 - Raid bots check for shut doors when choosing where to escape a hazard.
+- Bots keep walking out of hazards while waiting for a raise and check swim routes half a yard above their feet.
 - The dungeon teleport service clears completed orders when pending trips no longer need them.
 - The addon shows the current free bag slot count when it refreshes a bot's status.
 
@@ -696,6 +708,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - The pet a bot holds back on Onyxia's ground phase gets its old stance back also after it was gone (dead, dismissed, stabled, unsummoned); your own passive order is kept.
 - Pets held back in the raid's ground phase keep their chosen stance when saved, dismissed or called back.
 - When a bot changes pets, each pet keeps its own stance through holds, saves and orders for another pet.
+- A bot's new pet no longer stays passive when a charm on a group member ends while a pull still holds the old pet.
+- A cancelled Dismiss Pet no longer leaves a bot's new pet passive because a pull still holds the old pet.
+- A stance order to a bot's new pet no longer drops the stance still owed to the old pet.
 - Hunters put free starter arrows, bullets and refills in their quiver or ammo pouch first when there is room.
 - Damage-dealing warriors count the rage Tactical Mastery really keeps: Arms now swaps stance to Pummel. Tanks only with `AiPlayerbot.WarriorTankKeptRage` (off) (#210).
 - In a party an Arms warrior in Battle Stance now takes a listed cast and swaps to Pummel it when nobody can kick without a stance swap (#210).

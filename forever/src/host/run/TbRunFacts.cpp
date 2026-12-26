@@ -1987,6 +1987,17 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
                 m.doorWaitBack = ai::FollowShutDoorLeadBack(bot, spot, DungeonRun::kGateWaitBackYd, m.doorWaitBackX,
                     m.doorWaitBackY, m.doorWaitBackZ);
             }
+            else if (ai::FollowShutDoorShutOutOf(bot, &spot) && spot.entry)
+            {
+                // His wait is over and the gate still shuts him out (OwnStepsShutDoors): the run may open it for him.
+                m.shutOut = true;
+                m.shutOutDoor = spot.entry;
+                m.shutOutX = spot.x;
+                m.shutOutY = spot.y;
+                m.shutOutZ = spot.z;
+                m.doorWaitBack = ai::FollowShutDoorLeadBack(bot, spot, DungeonRun::kGateWaitBackYd, m.doorWaitBackX,
+                    m.doorWaitBackY, m.doorWaitBackZ);
+            }
         }
         m.yd = bot == lead ? 0.0f : sameMap ? bot->GetDistance(lead) : 1000.0f;
         m.dz = sameMap ? bot->GetPositionZ() - lead->GetPositionZ() : 0.0f;
@@ -5551,17 +5562,23 @@ bool DoorApproachPacksClear(Player* lead, std::vector<ai::ApproachPoint> const& 
     return !NoPathBack::WayEntersPack(way, packs, margin, visible);
 }
 
-// TortoiseBots.Run.FollowShutDoorWaitSec: the gate hold's facts. The key on for a bot-led run outside a raid, and, only
-// while a member waits, the live packs around the lead bot (its walk back to the gate). Unread: the lead bot stands.
+// TortoiseBots.Run.FollowShutDoorWaitSec: the gate hold's facts. The key on for a bot-led run outside a raid, the gates of
+// its shut-out holds that read open, and, only while a member waits or is shut out, the live packs around the lead bot (its
+// walk back to the gate). Unread: the lead bot stands.
 void ReadGateWaitFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
 {
     f.gateWaitOn = false;
     f.gateReach.clear();
     f.gateReachRead = false;
+    f.gatesSeenOpen.clear();
     if (tuning::FollowShutDoorWaitSec() <= 0 || rec.run.playerLed || !lead || !lead->GetMap() || lead->GetMap()->IsRaid())
         return;
     f.gateWaitOn = true;
-    if (std::none_of(f.members.begin(), f.members.end(), [](DungeonRun::MemberFact const& m) { return m.doorWait; }))
+    for (DungeonRun::Run::ShutOutHold const& hold : rec.run.shutOutHolds)
+        if (ai::FollowShutDoorReadsOpen(lead, hold.door, hold.x, hold.y, hold.z))
+            f.gatesSeenOpen.push_back(hold.door);
+    if (std::none_of(f.members.begin(), f.members.end(),
+            [](DungeonRun::MemberFact const& m) { return m.doorWait || m.shutOut; }))
         return;
     std::vector<RunnerPackObs> packs;
     if (!ReadRunnerPacksImpl(lead, ObjectGuid(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(),

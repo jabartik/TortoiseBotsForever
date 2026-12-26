@@ -411,6 +411,30 @@ inline bool Waiting(State const& state, std::string const& member, std::uint32_t
     return false;
 }
 
+// The member was let through a door (entry free=true: his wait or an own step's refusal ran out) and asked for that door
+// within kAskLapseMs. `accept(spot)`: what the caller sees of that door. Of several, the one asked for last.
+template <class Accept>
+bool ShutOut(State const& state, std::string const& member, std::uint32_t nowMs, DoorWatch::NearDoor* spot, Accept accept)
+{
+    Entry const* found = nullptr;
+    for (auto const& entry : state.entries)
+    {
+        Entry const& e = entry.second;
+        if (entry.first.member != member || !e.free || ElapsedMs(e.askMs, nowMs) > kAskLapseMs ||
+            (found && ElapsedMs(e.askMs, nowMs) >= ElapsedMs(found->askMs, nowMs)) || !accept(e.spot))
+            continue;
+        found = &e;
+    }
+    if (found && spot)
+        *spot = found->spot;
+    return found != nullptr;
+}
+
+inline bool ShutOut(State const& state, std::string const& member, std::uint32_t nowMs, DoorWatch::NearDoor* spot = nullptr)
+{
+    return ShutOut(state, member, nowMs, spot, [](DoorWatch::NearDoor const&) { return true; });
+}
+
 inline bool Free(State const& state, std::string const& member, std::uint32_t door)
 {
     auto const it = state.entries.find(Key{member, door});
@@ -1009,6 +1033,20 @@ bool RoundStillNeeded(DoorWatch::NearDoor const& door, World& world)
         return true;
     std::vector<Point> const way = world.WayToLead();
     return way.size() < 2 || FirstCrossing(world, way, {door}, kRoundMaxYd, nullptr) >= 0.0f;
+}
+
+// The host's question for the run's gate hold (GateHoldTick): is this member left behind a shut gate? ownStepsOn:
+// TortoiseBots.Run.OwnStepsShutDoors (off: a free member walks through). No walk round is pending, ShutOut, and the door
+// reads shut now and stands between him and the lead bot (no lead track: not known, so no).
+template <class World>
+bool ShutOutOfGate(Memory const& memory, Gate const& gate, std::string const& member, bool ownStepsOn, std::uint32_t nowMs,
+    World& world, DoorWatch::NearDoor* spot = nullptr)
+{
+    if (!Eligible(gate) || !ownStepsOn || RoundPending(memory))
+        return false;
+    return ShutOut(memory.state, member, nowMs, spot, [&world](DoorWatch::NearDoor const& door) {
+        return world.Shut(door) && !world.LeadTrack().empty() && RoundStillNeeded(door, world);
+    });
 }
 
 template <class World>

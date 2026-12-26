@@ -84,6 +84,10 @@ namespace ai
         // A spell aimed at an enemy that only sheds threat: it cuts an own channel like any escape. Self-cast escapes
         // (Feign Death, Fade, Ice Block) are no harmful spells and pass without it.
         virtual bool DropsThreat() const { return false; }
+        // Read while a player's opening holds the tank (Engine.cpp): a taunt that the spell's own effects do not show,
+        // and whether this action is an interrupt that stops the cast `target` has under way now.
+        virtual bool IsTaunt() const { return false; }
+        virtual bool StopsCastOf(Unit* /*target*/) const { return false; }
 
         // Used when this action is executed as a reaction
         bool ShouldReactionInterruptCast() const override { return true; }
@@ -217,6 +221,10 @@ namespace ai
         // Silence) adds little threat and stopping the cast is the point. A row that is also a real nuke (Earth Shock,
         // Death Coil) overrides this to false and keeps the gate.
         virtual bool IgnoresThreatCap() const { return true; }
+        bool StopsCastOf(Unit* target) const override
+        {
+            return ai->IsInterruptableSpellCasting(target, GetSpellName(), true);
+        }
 
     protected:
         virtual std::string GetTargetName() override { return "interrupt target"; }
@@ -710,6 +718,10 @@ namespace ai
     {
     public:
         CastSpellOnEnemyHealerAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
+        bool StopsCastOf(Unit* target) const override
+        {
+            return ai->IsInterruptableSpellCasting(target, GetSpellName(), true);
+        }
 
     protected:
         virtual std::string GetReachActionName() override { return "reach spell"; }

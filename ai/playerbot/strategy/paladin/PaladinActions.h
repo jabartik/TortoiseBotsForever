@@ -85,6 +85,7 @@ namespace ai
 	public:
 		CastFuryJudgementAction(PlayerbotAI* ai) : CastSpellAction(ai, "judgement") { range = 10.0f; }
 		virtual std::string getName() override { return "fury judgement"; }
+		bool IsTaunt() const override { return true; }
 		virtual bool isUseful() override
 		{
 			Unit* const target = GetTarget();
@@ -111,6 +112,7 @@ namespace ai
 	public:
 		CastFurySwiftJudgementAction(PlayerbotAI* ai) : CastSpellAction(ai, "swift judgement") { range = 10.0f; }
 		virtual std::string getName() override { return "fury swift judgement"; }
+		bool IsTaunt() const override { return true; }
 		virtual bool isUseful() override;
 	};
 
@@ -919,6 +921,10 @@ namespace ai
     public:
         CastHammerOfJusticeOnCastingEnemyAction(PlayerbotAI* ai) : CastSpellAction(ai, "hammer of justice") {}
         bool Execute(Event& event) override;
+        bool StopsCastOf(Unit* target) const override
+        {
+            return ai->IsInterruptableSpellCasting(target, GetSpellName(), true, true);
+        }
 
     protected:
         std::string GetTargetName() override { return "paladin stun target"; }

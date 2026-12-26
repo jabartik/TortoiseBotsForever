@@ -2380,6 +2380,19 @@ TortoiseBots.Player.RunnerGuard = 0
 TortoiseBots.Player.KeepClearOfIdle = 0
 
 #
+#    TortoiseBots.Player.HunterDeadZone
+#        Description: Trial switch. In five-player dungeons led by a player outside an active run, hunter bots too
+#                     close to shoot an enemy that another member holds get two cures: a 1 s wait after a step that
+#                     did not move and points around the enemy, and after three attempts melee, or a walk of at
+#                     most 8 yd into melee. Sleeping groups and shut doors are checked. With stay, hold position or
+#                     your attack order the hunter moves as with 0. It does nothing in a dungeon run or a raid.
+#        Default:     0
+#        Re-read on .reload config.
+#
+
+TortoiseBots.Player.HunterDeadZone = 0
+
+#
 #    TortoiseBots.Run.IgnoreUnattackable
 #        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not
 #                     selectable, not attackable or immune by flag, as the core's attack target check reads them) drops

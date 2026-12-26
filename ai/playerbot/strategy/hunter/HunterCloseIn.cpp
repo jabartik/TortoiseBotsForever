@@ -35,7 +35,8 @@ bool CloseInWanted(PlayerbotAI* ai, Player* bot, Unit* target, HunterKitState co
     facts.targetInFight = true;
     facts.targetControlled = FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target);
     return DecideHunterStepOut(facts) == HunterStepOutChoice::CloseIn &&
-        !ai->HasStrategy("stay", ai->GetState()) && !ai->HasStrategy("hold position", ai->GetState());
+        !ai->HasStrategy("stay", ai->GetState()) && !ai->HasStrategy("hold position", ai->GetState()) &&
+        !ai::HunterPlayerStepStandsBack(ai, target);
 }
 }
 
@@ -133,7 +134,9 @@ bool HunterCloseInAction::Walk(Unit* target)
         }
 
         WorldPosition const& landing = route.back();
-        if (RouteCrossesShutDoor(bot, route, landing) || LedgeHoldStepOutRefused(ai, bot, points) ||
+        // RouteCrossesShutDoor reads the doors of a run; a group a player leads has its own check.
+        if (RouteCrossesShutDoor(bot, route, landing) || PlayerDungeonFollowRouteBlocked(ai, bot, points, landing) ||
+            LedgeHoldStepOutRefused(ai, bot, points) ||
             HealSightWalkWakes(ai, bot, landing, &points) || IsHazardNearPosition(landing) ||
             StandLeashJudgeDestination(ai, bot, StandLeashSource::PointMove, end.x, end.y, end.z).move !=
                 StandLeashMove::Allow)

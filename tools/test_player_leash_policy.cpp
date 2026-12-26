@@ -28,9 +28,14 @@ int main()
     CHECK(ChooseShootingSpot(choices) == 0);
     choices[1].partySide = true;
     CHECK(ChooseShootingSpot(choices) == 1);
-    choices[1].refused = true;
+    choices[1].seesTarget = false;
     CHECK(ChooseShootingSpot(choices) == 0);
+    choices[0].seesTarget = false;
+    CHECK(ChooseShootingSpot(choices) == 1);
+    choices[0].seesTarget = true;
     choices[0].refused = true;
+    CHECK(ChooseShootingSpot(choices) == 1);
+    choices[1].refused = true;
     CHECK(ChooseShootingSpot(choices) == choices.size());
 
     PlayerLeashHoldNotice notice;

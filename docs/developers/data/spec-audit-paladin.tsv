@@ -185,7 +185,7 @@ holy	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/pla
 holy	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinActions.cpp:174
 holy	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:258
 holy	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:303
-holy	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:91
+holy	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:92
 holy	condition	HasSpell("seal of fury")	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:19
 holy	condition	HasAura("seal of fury", botAI->GetBot())	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:20
 holy	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:53
@@ -220,7 +220,7 @@ protection	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	
 protection	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinActions.cpp:174
 protection	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:258
 protection	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:303
-protection	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:91
+protection	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:92
 protection	condition	HasSpell("seal of fury")	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:19
 protection	condition	HasAura("seal of fury", botAI->GetBot())	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:20
 protection	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:53
@@ -255,7 +255,7 @@ retribution	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered
 retribution	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinActions.cpp:174
 retribution	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:258
 retribution	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:303
-retribution	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:91
+retribution	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:92
 retribution	condition	HasSpell("seal of fury")	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:19
 retribution	condition	HasAura("seal of fury", botAI->GetBot())	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:20
 retribution	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:53

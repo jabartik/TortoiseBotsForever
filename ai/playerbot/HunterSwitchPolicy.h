@@ -418,11 +418,13 @@ namespace ai
         return distToCreature >= aggroDistance;
     }
 
-    // The run gate for the two hunter keys: on only in a dungeon, never a raid, and in a run led by
-    // bots (RunRoleOf == BotLed). Solo hunters, player-led parties and raids stay as they are.
-    inline bool HunterStepOutKeyAllowed(bool keyOn, bool dungeon, bool raid, bool botLed)
+    // The gate for the two hunter cures: only in a dungeon, never a raid. In a run led by bots (RunRoleOf == BotLed)
+    // the run's own key decides; in a group a real player leads outside a run (InPlayerLedDungeon) the key
+    // TortoiseBots.Player.HunterDeadZone does. Solo hunters, the open world and raids stay as they are.
+    inline bool HunterStepOutKeyAllowed(bool keyOn, bool dungeon, bool raid, bool botLed,
+        bool playerKeyOn = false, bool playerLed = false)
     {
-        return keyOn && dungeon && !raid && botLed;
+        return dungeon && !raid && ((keyOn && botLed) || (playerKeyOn && playerLed));
     }
 
     // A candidate point against a sleeping pack: key off keeps the flat 2D aggro-distance rule; key on
@@ -526,7 +528,7 @@ namespace ai
             {
                 return other.refused && std::abs(std::remainder(candidate.heading - other.heading, 2 * pi)) < pi / 3;
             });
-            auto const rank = std::make_tuple(separated, candidate.partySide, candidate.seesTarget, candidate.score);
+            auto const rank = std::make_tuple(separated, candidate.seesTarget, candidate.partySide, candidate.score);
             if (best == candidates.size() || rank > bestRank)
             {
                 best = i;

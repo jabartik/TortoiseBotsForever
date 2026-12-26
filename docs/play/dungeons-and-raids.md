@@ -41,6 +41,8 @@ When you open a dungeon fight while your tank is out of combat, it gives the ene
 The tank faces that enemy and starts swinging as soon as it reaches melee range and can see it.
 It uses an opening taunt only if the enemy is attacking someone else.
 The tank stays on that enemy until it lands a damaging ability or the priority expires, then takes on loose enemies.
+Until then it still taunts an enemy off a healer or a player and interrupts a cast, when it can do so from where it stands.
+Damage from a damage shield or a block does not count as its first ability.
 An enemy attacking a healer goes first if your opening target threatens no healer.
 Attack orders and marks take precedence.
 In a player-led five-player dungeon, the bot tank can leave enemies it already holds to help the non-tank leader below 60% health or under attack by at least three enemies, giving a healer below 40% health first priority and taking a clear route of up to 40 yards while staying with any boss it already holds.
@@ -74,6 +76,12 @@ With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), in a five-playe
 
 Your orders and a healer's walk to a party member take priority.
 
+With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), in a five-player dungeon you lead outside a dungeon run:
+
+- A hunter bot too close to shoot, while another member holds the enemy, looks for points around the enemy when it cannot step back.
+- After three attempts it fights in melee, or walks at most 8 yards into melee reach.
+- With stay, hold position or your attack order it does not move in any new way.
+
 ## Fleeing enemies
 
 - `TortoiseBots.Player.RunnerGuard` is off by default. With it on, bots use the runner guard in five-player dungeons when their master is a player in the group and they are outside an active dungeon run.
@@ -84,7 +92,9 @@ Your orders and a healer's walk to a party member take priority.
 
 ## Crowd control
 
-- In a five-player dungeon you lead, bots avoid harming a party member under creature control, that member's pet, or a pet under creature control itself.
+- In a five-player dungeon without a bot-led run, bots avoid harming a party member under creature control, that member's
+  pet, or a pet under creature control itself when a player in the party is in the same instance or the player leader is
+  returning after dying inside.
 - Bots stop swings, Auto Shot, wand shots and queued strikes aimed at the controlled member, and skip area or multi-target attacks that would hit them.
 - Bot pets stand down during the charm, and other bots keep fighting hostile creatures, preferring the charmer when they can attack it safely.
 - Bots may use ready crowd control that deals no damage, such as Polymorph, Fear or Sap.
@@ -154,6 +164,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - A healer can still walk to a dead party member along a route it has checked for enemies. It only reports a stall when it
   can move.
 - During that wait, bots can also step out of harmful ground effects. Automatic walks to loot wait until the hold ends.
+- Bots that reclaim underwater can refill their breath at the surface and keep waiting there. They can also escape magma.
 - A bot that uses its soulstone or ankh on its own outdoors waits under the same rules.
 - A waiting bot near the dungeon portal you used can still follow you through it when the entry checks pass.
 - A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` on a dead bot says what helps; a released ghost farther than 60 yd (or a map) from you, with no enemy within 60 yd of you and not in a dungeon or raid, is brought to you and raised there by the same rules and wait as `.bot revive`.

@@ -112,6 +112,34 @@ void TestTheLeadVetoExpiresQuietly()
     CHECK(!Waiting(memory.state, "lead") && Free(memory.state, "lead", door.entry) && out.empty());
 }
 
+// ShutOut: the door is free for him and he asked within kAskLapseMs. The caller's view of the door decides, the door asked
+// for last wins, and seeing it open ends it.
+void TestShutOutIsAFreeDoorLatelyAsked()
+{
+    State s;
+    Gate const g = On(20000);
+    ++cases;
+    CHECK(MeetShut(s, g, "Mage", Door(7), 1000).wait);
+    CHECK(!ShutOut(s, "Mage", 1000)); // waiting, not shut out
+    CHECK(Expire(s, g, "Mage", 7, 21000).free);
+    NearDoor spot;
+    CHECK(ShutOut(s, "Mage", 21000, &spot) && spot.entry == 7);
+    CHECK(ShutOut(s, "Mage", 21000 + kAskLapseMs));
+    CHECK(!ShutOut(s, "Mage", 21000 + kAskLapseMs + 1));
+    CHECK(!ShutOut(s, "Healer", 21000));
+    CHECK(!ShutOut(s, "Mage", 21000, nullptr, [](NearDoor const&) { return false; }));
+
+    CHECK(MeetShut(s, g, "Mage", Door(8), 2000).wait);
+    CHECK(Expire(s, g, "Mage", 8, 22000).free);
+    CHECK(ShutOut(s, "Mage", 22000, &spot) && spot.entry == 8);
+    CHECK(ShutOut(s, "Mage", 22000, &spot, [](NearDoor const& d) { return d.entry == 7; }) && spot.entry == 7);
+
+    SeenOpen(s, g, "Mage", 7, 23000);
+    SeenOpen(s, g, "Mage", 8, 23000);
+    CHECK(!ShutOut(s, "Mage", 23000) && !Free(s, "Mage", 7));
+    CHECK(MeetShut(s, g, "Mage", Door(7), 24000).wait); // the old entry is gone: a new wait
+}
+
 void TestFirstMetOpenAgainAndSecondVisit()
 {
     State s;
@@ -1657,6 +1685,7 @@ int main()
     TestARetryStillSeesTheLeafEdge();
     TestTheLeadComesBackOnlyThroughHisOwnDoor();
     TestKeyZeroAndGates();
+    TestShutOutIsAFreeDoorLatelyAsked();
     TestFirstMetOpenAgainAndSecondVisit();
     TestEndingTimeWithAnEarlierSample();
     TestTheLeadVetoExpiresQuietly();

@@ -829,6 +829,14 @@ public:
     }
 };
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+// A damage shield or a block's damage answers an enemy's hit: it is no ability that the tank landed.
+static bool IsAnswerDamage(SpellInfo const* spellInfo)
+{
+    return spellInfo->HasAura(SPELL_AURA_DAMAGE_SHIELD) || spellInfo->HasAura(SPELL_AURA_PROC_TRIGGER_DAMAGE);
+}
+#endif
+
 // The dashboard's fight numbers: damage dealt and taken, healing and overhealing.
 class tortoisebots_unit : public UnitScript
 {
@@ -839,7 +847,7 @@ public:
         TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo);
         TortoiseBots::arena::OnDamageSpell(attacker, victim, damage, spellInfo);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        if (damage && spellInfo)
+        if (damage && spellInfo && !IsAnswerDamage(spellInfo))
             tbhost::botai::NoteDungeonPullHit(attacker, victim, true);
 #endif
         if (spellInfo && victim)

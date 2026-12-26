@@ -12,6 +12,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/HunterKitePolicy.h"
 #include "playerbot/LedgeHoldGlue.h"
@@ -19,6 +20,7 @@
 #include "HunterValues.h"
 #include "../generic/ClassChoicePolicy.h"
 #include "../../../../runtime/PetRevivePolicy.h"
+#include "../../../../runtime/PlayerbotAIStorage.h"
 #include "host/TbFeignDeath.h"
 #include "host/TbLiveKeys.h"
 
@@ -33,20 +35,24 @@ using namespace ai;
 
 namespace
 {
-// TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: the key is asked first; off, no map or run is read.
+// TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee, and TortoiseBots.Player.HunterDeadZone for a group a
+// player leads: the keys are asked first; all off, no map, run or group is read.
 static bool HunterRunKeyOn(Player* bot, char const* key)
 {
     // Read at config load with the other live keys.
     bool const keyOn = std::string(key) == "TortoiseBots.Run.HunterStuckMelee"
         ? tbhost::livekeys::Get().hunterStuckMelee
         : tbhost::livekeys::Get().hunterStepOutRealRange;
-    if (!keyOn)
+    bool const playerKeyOn = tbhost::livekeys::Get().playerHunterDeadZone;
+    if (!keyOn && !playerKeyOn)
         return false;
     if (!bot || !bot->IsInWorld() || !bot->GetMap())
         return false;
     Map* const map = bot->GetMap();
-    return HunterStepOutKeyAllowed(keyOn, map->IsDungeon(), map->IsRaid(),
-        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed);
+    bool const botLed = keyOn && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+    PlayerbotAI* const botAi = playerKeyOn ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    return HunterStepOutKeyAllowed(keyOn, map->IsDungeon(), map->IsRaid(), botLed,
+        playerKeyOn, botAi && botAi->InPlayerLedDungeon());
 }
 
 // Mirror the order in CanMove so overlapping states name the same blocker.
@@ -98,6 +104,15 @@ bool ai::HunterStepOutRealRangeEnabled(Player* bot)
 bool ai::HunterStuckMeleeEnabled(Player* bot)
 {
     return HunterRunKeyOn(bot, "TortoiseBots.Run.HunterStuckMelee");
+}
+
+// In a group a player leads, his orders come first, and a mob on the hunter stays with the kite rows: in both cases
+// the two cures move nothing. Always false in a bot-led run.
+bool ai::HunterPlayerStepStandsBack(PlayerbotAI* ai, Unit* target)
+{
+    return ai->InPlayerLedDungeon() &&
+        (target->GetVictim() == ai->GetBot() || ai->HasStrategy("stay", ai->GetState()) ||
+         ai->HasStrategy("hold position", ai->GetState()) || StandPullPlayerOrdered(ai, target));
 }
 
 bool ai::HunterStuckMeleeActive(PlayerbotAI* ai, Unit* target)
@@ -414,7 +429,7 @@ bool HunterStepOutAction::Execute(Event& event)
 
     uint64 const targetRaw = GuidKeyCompat(target->GetGUID());
     uint32 const nowMs = WorldTimer::getMSTime();
-    bool const realRange = ai::HunterStepOutRealRangeEnabled(bot);
+    bool const realRange = ai::HunterStepOutRealRangeEnabled(bot) && !ai::HunterPlayerStepStandsBack(ai, target);
     bool const playerLeash = !event.IsPlayerOrder() && ai::PlayerLeashPositioningApplies(ai, bot, target);
     bool const checkIdleRoute = realRange || playerLeash;
 
@@ -705,7 +720,9 @@ bool HunterStepOutAction::Execute(Event& event)
                 ++refused.sight;
                 return false;
             }
-            if (ai::OwnStepShutDoorVetoed(ai, bot, walked, "step out"))
+            // The first check answers only in a bot-led run, the second only in a group a player leads.
+            if (ai::OwnStepShutDoorVetoed(ai, bot, walked, "step out") ||
+                ai::PlayerDungeonFollowRouteBlocked(ai, bot, vertices, landing))
             {
                 ++refused.door;
                 return false;

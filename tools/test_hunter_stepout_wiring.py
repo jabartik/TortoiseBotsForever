@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Wiring checks for TortoiseBots.Run.HunterStepOutRealRange and TortoiseBots.Run.HunterStuckMelee.
+"""Wiring checks for TortoiseBots.Run.HunterStepOutRealRange and TortoiseBots.Run.HunterStuckMelee, and for
+TortoiseBots.Player.HunterDeadZone, which gives a group a player leads the same two cures.
 
 Pure rules live in ai/playerbot/HunterSwitchPolicy.h (tools/test_hunter_stepout_policy.cpp). This file pins what the
 policy cannot see: the two keys ask the dungeon/no-raid/bot-led gate first, the step-out reads the idle packs once and
@@ -16,6 +17,10 @@ ROOT = Path(__file__).resolve().parent.parent
 H_ACT_CPP = (ROOT / "ai/playerbot/strategy/hunter/HunterActions.cpp").read_text()
 H_ACT_H = (ROOT / "ai/playerbot/strategy/hunter/HunterActions.h").read_text()
 H_TRIG_H = (ROOT / "ai/playerbot/strategy/hunter/HunterTriggers.h").read_text()
+H_CLOSE_CPP = (ROOT / "ai/playerbot/strategy/hunter/HunterCloseIn.cpp").read_text()
+LIVE_H = (ROOT / "forever/src/host/TbLiveKeys.h").read_text()
+LIVE_CPP = (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text()
+PLAY_DOC = (ROOT / "docs/play/dungeons-and-raids.md").read_text()
 REACH_ACTIONS = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 H_STRAT = (ROOT / "ai/playerbot/strategy/hunter/HunterStrategy.cpp").read_text()
 H_CTX = (ROOT / "ai/playerbot/strategy/hunter/HunterAiObjectContext.cpp").read_text()
@@ -30,6 +35,7 @@ CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 
 KEY_RANGE = "TortoiseBots.Run.HunterStepOutRealRange"
 KEY_MELEE = "TortoiseBots.Run.HunterStuckMelee"
+KEY_PLAYER = "TortoiseBots.Player.HunterDeadZone"
 
 
 def body(text, sig, end="\n}\n"):
@@ -59,15 +65,62 @@ class KeysAndGate(unittest.TestCase):
         self.assertIn('"TortoiseBots.Run.HunterStuckMelee"', H_ACT_CPP)
 
     def test_policy_has_the_gate_and_decisions(self):
-        self.assertIn("inline bool HunterStepOutKeyAllowed(bool keyOn, bool dungeon, bool raid, bool botLed)", POLICY)
+        self.assertIn("inline bool HunterStepOutKeyAllowed(bool keyOn, bool dungeon, bool raid, bool botLed,\n"
+                      "        bool playerKeyOn = false, bool playerLed = false)", POLICY)
+        self.assertIn("return dungeon && !raid && ((keyOn && botLed) || (playerKeyOn && playerLed));", POLICY)
         self.assertIn("enum class HunterStepOutChoice", POLICY)
         self.assertIn("inline HunterStepOutChoice DecideHunterStepOut(", POLICY)
         self.assertIn("kHunterStepOutRetryGapMs = 1000", POLICY)
         self.assertIn("inline bool HunterStepOutRetryWait(", POLICY)
         self.assertIn("inline void NoteHunterStepOutResult(", POLICY)
         self.assertIn("inline bool HunterStepOutPackAllowed(", POLICY)
-        walk = body(REACH_ACTIONS, "bool ai::WalkWakesIdlePack(")
-        self.assertIn("HunterStepOutPackAllowed(", walk)
+        walk = body(REACH_ACTIONS, "bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from,")
+        self.assertIn("return WalkWakesIdlePack(bot, route, allPacks);", walk)
+        judge = body(REACH_ACTIONS, "bool ai::WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,")
+        self.assertIn("HunterStepOutPackAllowed(", judge)
+
+
+class PlayerDeadZoneKey(unittest.TestCase):
+    def test_the_key_is_a_live_key_that_ships_off(self):
+        self.assertIn(f"bool playerHunterDeadZone = false;", LIVE_H)
+        self.assertIn(f'k.playerHunterDeadZone = flag("{KEY_PLAYER}", false);', LIVE_CPP)
+        self.assertRegex(CONF, rf"(?m)^{re.escape(KEY_PLAYER)} = 0$")
+        self.assertLess(CONF.index("\nTortoiseBots.Player.KeepClearOfIdle = 0"), CONF.index(f"\n{KEY_PLAYER} = 0"))
+        self.assertIn(f"| `{KEY_PLAYER}` | `0` |", CONFIG_DOC)
+        for doc in (CLASS_DOC, PLAY_DOC, CHANGELOG):
+            self.assertIn(KEY_PLAYER, doc)
+
+    def test_both_questions_ask_the_keys_before_the_map_and_the_player_scope(self):
+        gate = body(H_ACT_CPP, "static bool HunterRunKeyOn(Player* bot, char const* key)")
+        self.assertIn("tbhost::livekeys::Get().playerHunterDeadZone", gate)
+        self.assertIn("if (!keyOn && !playerKeyOn)\n        return false;", gate)
+        self.assertIn("botAi && botAi->InPlayerLedDungeon()", gate)
+        self.assertLess(gate.index("if (!keyOn && !playerKeyOn)"), gate.index("GetMap()"))
+        self.assertLess(gate.index("if (!keyOn && !playerKeyOn)"), gate.index("InPlayerLedDungeon()"))
+        # The two questions the other code asks stay as they are.
+        self.assertEqual(H_ACT_CPP.count("return HunterRunKeyOn(bot, "), 2)
+
+    def test_a_players_order_and_a_mob_on_the_hunter_keep_the_old_movement(self):
+        holds = body(H_ACT_CPP, "bool ai::HunterPlayerStepStandsBack(PlayerbotAI* ai, Unit* target)")
+        # Only in a group a player leads: a bot-led run answers no whatever its orders are.
+        self.assertIn("return ai->InPlayerLedDungeon() &&", holds)
+        for check in ("target->GetVictim() == ai->GetBot()", 'HasStrategy("stay", ai->GetState())',
+                      'HasStrategy("hold position", ai->GetState())', "StandPullPlayerOrdered(ai, target)"):
+            with self.subTest(check=check):
+                self.assertIn(check, holds)
+        step = body(H_ACT_CPP, "bool HunterStepOutAction::Execute(Event& event)")
+        # One switch for the extra candidates, the retry gap and the ring.
+        self.assertRegex(step, r"bool const realRange =\s*ai::HunterStepOutRealRangeEnabled\(bot\) && "
+                               r"!ai::HunterPlayerStepStandsBack\(ai, target\);")
+        choice = body(H_CLOSE_CPP, "bool CloseInWanted(")
+        self.assertIn("!ai::HunterPlayerStepStandsBack(ai, target)", choice)
+
+    def test_ring_and_close_in_walk_ask_the_players_shut_door_check(self):
+        step = body(H_ACT_CPP, "bool HunterStepOutAction::Execute(Event& event)")
+        self.assertIn("ai::PlayerDungeonFollowRouteBlocked(ai, bot, vertices, landing)", step)
+        walk = body(H_CLOSE_CPP, "bool HunterCloseInAction::Walk(")
+        self.assertIn("PlayerDungeonFollowRouteBlocked(ai, bot, points, landing)", walk)
+        self.assertLess(walk.index("PlayerDungeonFollowRouteBlocked("), walk.index("LaunchLandWalk("))
 
 
 class StepOutWiring(unittest.TestCase):
@@ -239,7 +292,8 @@ class CloseInWiring(unittest.TestCase):
         self.assertIn("HunterStepOutEpisodeOpen(*state, targetRaw, now)", outward)
 
         walk = body(source, "bool HunterCloseInAction::Walk(")
-        for guard in ("RouteCrossesShutDoor(", "LINEOFSIGHT_CHECK_GOBJECT", "HealSightWalkWakes(",
+        for guard in ("RouteCrossesShutDoor(", "PlayerDungeonFollowRouteBlocked(", "LINEOFSIGHT_CHECK_GOBJECT",
+                      "HealSightWalkWakes(",
                       "LedgeHoldStepOutRefused(", "FightTetherAllowsPoint(", "LandingInsideHazard(",
                       "kHunterCloseInMaxYd"):
             with self.subTest(guard=guard):
