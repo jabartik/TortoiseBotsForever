@@ -155,6 +155,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Page | What you find there |
 | :--- | :--- |
 | [Installation](server/install.md) | CMake build for ForeverCore, config and SQL delivery, version checks. |
+| [1.0 release notes (draft)](server/release-notes-1.0.md) | Update steps, player changes and known limits. |
 | [Configuration](server/configuration.md) | Config files, templates, restart and reload rules, presets. |
 | [1.0 behaviour switches](server/switches.md) | Which switches ship on or off, why, and how to change them. |
 | [Server log messages](server/log-messages.md) | Common module messages, what they mean, and what to do. |
