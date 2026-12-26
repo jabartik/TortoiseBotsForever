@@ -33,6 +33,9 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 
 ## Pulling
 
+When you open a dungeon fight while your tank is out of combat, it gives the enemy you hit priority until it lands a hit.
+Attack orders and marks take precedence.
+
 | You want | Order | What happens |
 | :--- | :--- | :--- |
 | Open a pull | `pull` (or `.bot attack <Name>` on your target) | The tank attacks. With `AiPlayerbot.RangedPull = 1` it opens with a ranged weapon before closing in. |

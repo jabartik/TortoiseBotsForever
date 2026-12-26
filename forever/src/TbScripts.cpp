@@ -849,6 +849,8 @@ public:
         TortoiseBots::arena::OnDamage(attacker, victim, damage);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::botai::NoteDamager(victim, attacker);
+        if (damage)
+            tbhost::botai::NoteDungeonPullHit(attacker, victim);
 #endif
     }
     void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome, uint32 /*damage*/) override

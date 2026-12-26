@@ -22,6 +22,9 @@ bool CombatStartTrigger::IsActive()
             if (attacker && attacker->IsAlive() && attacker->IsHostileTo(bot) && !ai->WalkIgnoresUnattackable(attacker))
                 return true;
         NoticePlayerPull();
+        if (Unit* const opened = ai->PlayerPullTarget())
+            if (AI_VALUE(Unit*, "tank target") == opened)
+                return true;
         // Check if any member of the group (near this bot) is getting attacked
         return AI_VALUE(bool, "has attackers");
     }
@@ -161,6 +164,10 @@ bool CombatEndTrigger::IsActive()
     // Check if the bot is currently in combat
     if (ai->IsStateActive(BotState::BOT_STATE_COMBAT))
     {
+        if (Unit* const opened = ai->PlayerPullTarget())
+            if (AI_VALUE(Unit*, "tank target") == opened)
+                return false;
+
         // Don't end combat if pull is in progress
         PullStrategy* strategy = PullStrategy::Get(ai);
         if (strategy && strategy->HasTarget())

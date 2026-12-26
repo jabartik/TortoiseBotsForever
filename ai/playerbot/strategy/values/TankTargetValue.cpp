@@ -758,6 +758,16 @@ Unit* TankTargetValue::Calculate()
     }
 
     FindTankTargetSmartStrategy strategy(ai, heldBoss);
+    if (Unit* opened = ai->PlayerPullTarget())
+    {
+        if (!opened->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) && !AttackersValue::IsKeepoutSetAside(opened, bot) &&
+            (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened)))
+        {
+            strategy.CheckAttacker(opened, &sServerFacade.GetThreatManager(opened));
+            if (strategy.GetResult())
+                return pick(opened, targetchange::TargetPick::TankPick);
+        }
+    }
     if (Unit* target = FindTarget(&strategy))
         return pick(target, targetchange::TargetPick::TankPick);
     // Only CC-marked mobs left: pick the last one up instead of idling.

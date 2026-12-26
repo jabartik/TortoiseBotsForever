@@ -16,6 +16,10 @@ BASE = (ROOT / "ai/playerbot/PlayerbotAIBase.cpp").read_text()
 ACTION = (ROOT / "ai/playerbot/strategy/Action.h").read_text()
 REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
 TRIGGER = (ROOT / "ai/playerbot/strategy/triggers/BotStateTriggers.cpp").read_text()
+TANK_TARGET = (ROOT / "ai/playerbot/strategy/values/TankTargetValue.cpp").read_text()
+ASSIST = (ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.cpp").read_text()
+HIT = (ROOT / "forever/src/host/TbHostBehaviourFeed.cpp").read_text()
+SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 
 ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
 DECIDE = (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text()
@@ -73,6 +77,47 @@ class TankPlayerPullWiring(unittest.TestCase):
         self.assertLess(NOTICE.index("NewPlayerAttacker(onPlayers, noticedPlayerAttacker)"), NOTICE.index("->Reset()"))
         for forbidden in ("Cell::", "possible targets", "Attack(", "Move"):
             self.assertNotIn(forbidden, NOTICE)
+
+
+class PlayerOpenedTargetWiring(unittest.TestCase):
+    def test_the_leaders_damage_names_the_enemy_until_the_tank_hits_it(self):
+        damage = SCRIPTS.split("void OnDamage(Unit* attacker, Unit* victim, uint32& damage)", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("if (damage)\n            tbhost::botai::NoteDungeonPullHit(attacker, victim);", damage)
+        feed = HIT.split("void NoteDungeonPullHit(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("!map->IsNonRaidDungeon()", feed)
+        self.assertIn("group->IsLeader(player->GetGUID())", feed)
+        self.assertIn("member->FindMap() == map", feed)
+        self.assertIn("!member->IsInCombat()", feed)
+        self.assertIn("tankAI->NotePlayerPull(player, victim);", feed)
+        self.assertIn("botAI->NotePlayerPullHit(victim);", feed)
+        record = ENGINE.split("void PlayerbotAI::NotePlayerPull(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("PlayerPullTarget()", record)
+        self.assertIn("BotLedRunLeadOfParty(bot).IsEmpty()", record)
+        self.assertIn("playerPullTarget_ = target->GetGUID();", record)
+        finish = ENGINE.split("void PlayerbotAI::NotePlayerPullHit(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("playerPullTarget_ == target->GetGUID()", finish)
+
+    def test_the_opening_wakes_the_tank_before_the_action_delay_gate(self):
+        update = ENGINE.split("void PlayerbotAI::UpdateAI(", 1)[1].split("bool PlayerbotAI::UpdateAIReaction(", 1)[0]
+        self.assertLess(update.index("UpdatePlayerPull();"), update.index("&& CanUpdateAIInternal()"))
+        wake = ENGINE.split("void PlayerbotAI::UpdatePlayerPull()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("!isWaiting && !bot->IsNonMeleeSpellCast(true)", wake)
+        self.assertIn("ResetAIInternalUpdateDelay();", wake)
+        start = TRIGGER.split("bool CombatStartTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
+        self.assertIn('AI_VALUE(Unit*, "tank target") == opened', start)
+        self.assertLess(start.index("ai->PlayerPullTarget()"), start.index('return AI_VALUE(bool, "has attackers");'))
+        end = TRIGGER.split("bool CombatEndTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
+        self.assertLess(end.index("ai->PlayerPullTarget()"), end.index("CombatEndDue("))
+
+    def test_opened_enemy_beats_the_loose_add_pick_and_the_assist_stickiness(self):
+        calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
+        self.assertLess(calc.index("GetExplicitAttackTarget()"), calc.index("ai->PlayerPullTarget()"))
+        self.assertLess(calc.index("pickMark(rti)"), calc.index("ai->PlayerPullTarget()"))
+        self.assertLess(calc.index("strategy.CheckAttacker(opened,"), calc.index("FindTarget(&strategy)"))
+        assist = ASSIST.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
+        self.assertIn('AI_VALUE(Unit*, "tank target") == opened', assist)
+        self.assertIn('AI_VALUE(Unit*, "current target") != opened', assist)
+        self.assertLess(assist.index("ai->PlayerPullTarget()"), assist.index('if (!AI_VALUE(bool, "has attackers"))'))
 
 
 class HeldTankStays(unittest.TestCase):

@@ -222,6 +222,8 @@ An opted-in body pull stores its outbound path so the tank can retrace it. The c
 attacks until the tank returns and an enemy reaches the fight point, or until the run pauses or stops.
 The healer can cast support during the hold.
 
+The tank remembers the enemy the player opened on and wakes before its action delay expires.
+
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 
 Run combat orders release movement in the host order layer, before native attack dispatch. An event policy emitting an attack is not evidence that stay was released: host dispatch and the subsequent out-of-combat leader hook are both covered by `forever/tools/test_run_attack_release.py`. Only registered run leaders suppress restored follow; other members keep it after attack/assist orders. This does not change core movement or navigation.
