@@ -130430,6 +130430,69 @@ static void TestBossDoorGatherOnMoveRow()
     }
 }
 
+static void TestBossDoorGatherArrivalDistances()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.total = f.alive = 2;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.leadInsideBossDoor = true;
+    f.members = {MemberAt(f.carrier, 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Follower", 13.4f, 0.0f, 0.0f, 3.4f)};
+    for (auto& member : f.members)
+        member.insideBossDoor = true;
+
+    const auto gathered = [&](const Facts& facts)
+    {
+        Run r = Start(&plan);
+        std::string order;
+        BossDoorGatherTick(r, facts, *Current(r), order);
+        return r.step == 1;
+    };
+    for (bool sideKnown : {false, true})
+    {
+        Facts boundary = f;
+        boundary.bossDoorSideKnown = sideKnown;
+        CHECK(gathered(boundary));
+        boundary.members.back().x = 13.6f;
+        CHECK(!gathered(boundary));
+        boundary.members.back().x = 13.4f;
+        boundary.leadX = boundary.members.front().x = 11.6f;
+        CHECK(!gathered(boundary));
+    }
+    f.bossDoorSideKnown = true;
+    f.members.back().insideBossDoor = false;
+    CHECK(!gathered(f));
+    f.members.back().insideBossDoor = true;
+    f.members.back().doorWait = true;
+    CHECK(!gathered(f));
+}
+
+static void TestBossDoorGatherWalksOneStillFollowerPerTick()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt(f.carrier, 10.0f, 0.0f, 0.0f, 0.0f),
+        MemberAt("First", 14.0f, 0.0f, 0.0f, 4.0f), MemberAt("Second", 15.0f, 0.0f, 0.0f, 5.0f),
+        MemberAt("Third", 16.0f, 0.0f, 0.0f, 6.0f), MemberAt("Fourth", 17.0f, 0.0f, 0.0f, 7.0f)};
+
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0"));
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f) == "walk First 10.0 0.0 0.0 range 2.00");
+    CHECK(Tick(r, f) == "walk Second 10.0 0.0 0.0 range 2.00");
+    CHECK(Tick(r, f) == "walk Third 10.0 0.0 0.0 range 2.00");
+    CHECK(Tick(r, f) == "walk Fourth 10.0 0.0 0.0 range 2.00");
+    CHECK(r.step == 0 && r.state == State::Running);
+}
+
 struct TestCase
 {
     const char* name;
@@ -130445,6 +130508,8 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
     RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)
     RUN_CASE(TestBossDoorGatherOnMoveRow)
+    RUN_CASE(TestBossDoorGatherArrivalDistances)
+    RUN_CASE(TestBossDoorGatherWalksOneStillFollowerPerTick)
     RUN_CASE(TestNoPathStepBackPlaysOneStepAndReaches)
     RUN_CASE(TestNoPathStepBackPausesAsBefore)
     RUN_CASE(TestNoPathStepBackIsBounded)

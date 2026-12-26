@@ -44694,6 +44694,8 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
 }
 
 constexpr std::uint32_t kBossDoorGatherMs = 90000;
+constexpr float kBossDoorFollowerYd = 3.5f;
+constexpr std::uint32_t kBossDoorWalkStillMs = 3000;
 
 inline bool BossDoorOpen(const Facts& f)
 {
@@ -44758,24 +44760,32 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
             r.note = "waiting for an open read of boss door " + std::to_string(boss->door);
         return !held;
     }
-    auto const atPoint = [&](float x, float y, float z, bool inside)
+    auto const distanceToPoint = [&](float x, float y, float z)
     {
-        float const distance = ai::PlanDistance(x, y, z, point->x, point->y, point->z);
-        if (!f.bossDoorSideKnown)
-            return distance <= kExactArriveYd;
-        return inside && distance <= kGatherYd && std::fabs(z - point->z) <= kStragglerDzYd;
+        return ai::PlanDistance(x, y, z, point->x, point->y, point->z);
+    };
+    auto const atPoint = [&](float x, float y, float z, bool inside, float range)
+    {
+        return distanceToPoint(x, y, z) <= range &&
+            (!f.bossDoorSideKnown || (inside && std::fabs(z - point->z) <= kStragglerDzYd));
+    };
+    auto const botPositionUsable = [](const MemberFact& m)
+    {
+        return !m.offPlanMap && !m.otherCopy && !m.spirit && !m.airborne && !m.doorWait;
     };
     auto const botAtPoint = [&](const MemberFact& m)
     {
-        return !m.offPlanMap && !m.otherCopy && !m.spirit && !m.airborne && !m.doorWait &&
-            atPoint(m.x, m.y, m.z, m.insideBossDoor);
+        bool const lead = !m.name.empty() && m.name == f.carrier;
+        return botPositionUsable(m) &&
+            atPoint(m.x, m.y, m.z, m.insideBossDoor, lead ? kExactArriveYd : kBossDoorFollowerYd);
     };
     auto const playerAtPoint = [&](const PlayerFact& p)
     {
         return p.online && p.alive && p.onMap && !p.otherCopy && !p.transferring &&
-            atPoint(p.x, p.y, p.z, p.insideBossDoor);
+            atPoint(p.x, p.y, p.z, p.insideBossDoor, f.bossDoorSideKnown ? kGatherYd : kExactArriveYd);
     };
-    bool const leadReady = f.leadAlive && !f.leadFalling && atPoint(f.leadX, f.leadY, f.leadZ, f.leadInsideBossDoor);
+    bool const leadReady = f.leadAlive && !f.leadFalling &&
+        atPoint(f.leadX, f.leadY, f.leadZ, f.leadInsideBossDoor, kExactArriveYd);
     bool const botsReady = leadReady && !f.dead && !f.unreadMemberSlots && f.members.size() == f.alive &&
         std::all_of(f.members.begin(), f.members.end(), botAtPoint);
     bool const playersReady = std::all_of(f.players.begin(), f.players.end(), playerAtPoint);
@@ -44791,7 +44801,7 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
         auto const place = [&](float x, float y, float z)
         {
             float const dz = z - point->z;
-            return Num(ai::PlanDistance(x, y, z, point->x, point->y, point->z)) + " yd from the gathering point, " +
+            return Num(distanceToPoint(x, y, z)) + " yd from the gathering point, " +
                 Num(std::fabs(dz)) + (dz < 0.0f ? " yd below" : " yd above");
         };
         bool leadListed = false;
@@ -44848,9 +44858,24 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
             std::to_string((leftMs + 999) / 1000) + " s left)";
         if (!open)
             r.note += f.objectIsDoor && f.objectState == 0 ? ", boss door shut" : ", waiting for an open door read";
-        if (held || !open)
+        if (held || !open || botsReady)
             return true;
-        if (!botsReady && (r.phase != Phase::Gather || r.phaseMs >= kWalkRetryMs))
+
+        auto walker = r.still.end();
+        if (leadReady && r.phase == Phase::Gather)
+        {
+            for (const MemberFact& m : f.members)
+            {
+                if (m.name.empty() || m.name == f.carrier || m.held || m.frozen || !botPositionUsable(m) ||
+                    distanceToPoint(m.x, m.y, m.z) <= kBossDoorFollowerYd)
+                    continue;
+                auto const still = r.still.find(m.name);
+                if (still != r.still.end() && still->second.ms >= kBossDoorWalkStillMs &&
+                    (walker == r.still.end() || still->second.ms > walker->second.ms))
+                    walker = still;
+            }
+        }
+        if (walker != r.still.end() || r.phase != Phase::Gather || r.phaseMs >= kWalkRetryMs)
         {
             float const bossYd = ai::PlanDistance(point->x, point->y, point->z, f.bossWakeX, f.bossWakeY, f.bossWakeZ);
             if (f.bossWakeRead && bossYd <= f.bossWakeYd + kExactArriveYd)
@@ -44859,7 +44884,13 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
                 return true;
             }
             EnterPhase(r, Phase::Gather);
-            order = WithStayRange(MoveOrder(point->x, point->y, point->z, false), kExactStayRangeYd);
+            if (walker != r.still.end())
+            {
+                walker->second.ms = 0;
+                order = WithStayRange(WalkOrder(walker->first, point->x, point->y, point->z), 2.0f);
+            }
+            else
+                order = WithStayRange(MoveOrder(point->x, point->y, point->z, false), kExactStayRangeYd);
         }
         return true;
     }

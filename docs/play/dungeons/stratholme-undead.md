@@ -94,8 +94,8 @@ The interrupt spells below are the ones named in the shipped tactics rows.
 
 - Some street and hall pulls wait for a patrol to come into range. Leave those pulls to the run leader.
 - A party member still outside the final gate when combat starts can be shut out until the boss dies or the fight resets.
-- A member confirmed inside the gate counts within the usual gathering distance. If the boss is already down,
-  the run ends the door gather even on the approach step.
+- The lead bot gathers within 1.5 yd of the point inside the gate and the other bots within 3.5 yd.
+  If the boss is already down, the run ends the door gather even on the approach step.
 - The full route still needs a completed run with all six boss kills and the party together through the last gate.
 
 If the run pauses, use `.tb run status <LeadBot>` to see why. `.tb run resume <LeadBot>` retries the step, and
