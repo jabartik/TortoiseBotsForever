@@ -42975,6 +42975,10 @@ inline bool WaitForAbsentPatroller(Run& r, const Facts& f, const PlanStep& s, st
     std::uint32_t const capMs = PatrolWaitCapMs(s);
     if (r.patrolWaitMs >= capMs)
     {
+        for (PackSpawnFact const& spawn : f.stepPackSpawns)
+            if (!spawn.poolInactive && (spawn.unread || StepPackSpawnHolds(r, spawn)) &&
+                StepSpawnRequiredLootSource(r, f, &s, spawn))
+                return false;
         r.notCleared.insert(r.step);
         NextStep(r, "patrol skipped: still out of reach after " + std::to_string(capMs / 1000) + " s");
         return true;

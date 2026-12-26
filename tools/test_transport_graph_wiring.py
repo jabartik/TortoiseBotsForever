@@ -54,6 +54,18 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertIn("StartGraphRide(ai, *nextStep, *exitStep, lastMove)", minimal)
         self.assertIn("it->type == PathNodeType::NODE_TRANSPORT && nextStep != walkStart", minimal)
 
+    def test_dev_ship_hops_become_one_ride_to_the_far_stop(self):
+        route = body(NODES, "TravelPath TravelNodeRoute::buildPath(")
+        legacy = route.split("if (nodePath->isLegacyTransport())", 1)[1]
+        self.assertIn("ai::FindLegacyRideEnd(", legacy)
+        self.assertIn("nodes[ride.stop - 1]->GetPathTo(nodes[ride.stop])", legacy)
+        self.assertIn("points.empty() ? *nodes[ride.stop]->getPosition() : points.back()", legacy)
+        self.assertIn("travelPath.addPoint(stop, PathNodeType::NODE_TRANSPORT, entry);", legacy)
+        self.assertIn("index = ride.last;", legacy)
+        self.assertNotIn("upgradeStoredShipRoutes", route)
+        load = body(NODES, "void TravelNodeMap::loadNodeStore(")
+        self.assertIn("path.setLegacyTransport(legacyRide);", load)
+
     def test_a_stored_graph_upgrades_only_when_enabled_and_after_loading_all_path_points(self):
         load = body(NODES, "void TravelNodeMap::loadNodeStore(")
         self.assertRegex(

@@ -54,9 +54,21 @@ class TaskModule(unittest.TestCase):
     def test_guide_open_checks_party_combat_before_using_the_object(self):
         look = func(TASKS, 'bool Look(')
         act = look[look.index('case Do::BeginAct:'):]
-        self.assertIn('guideOpen && (GuideFightInInstance(guidePlayer)', act)
-        self.assertLess(act.index('GuideFightInInstance('), act.index('BeginObjectAct('))
+        self.assertIn('guideOpen && (!guidePlayer || !guidePlayer->IsInMap(bot) || GuideOpenBlocked(guidePlayer))', act)
+        self.assertLess(act.index('GuideOpenBlocked('), act.index('BeginObjectAct('))
+        self.assertIn('GuideFightInInstance(player, group)', func(RUNCPP, 'bool GuideOpenBlocked('))
         self.assertIn('GuideFightInInstance(player, group)', func(RUNCPP, 'void GuideStepAct('))
+
+    def test_guide_open_rechecks_party_deaths_before_using_the_object(self):
+        look = func(TASKS, 'bool Look(')
+        act = look[look.index('case Do::BeginAct:'):]
+        self.assertIn('GuideOpenBlocked(guidePlayer)', act)
+        self.assertLess(act.index('GuideOpenBlocked(guidePlayer)'), act.index('BeginObjectAct('))
+        blocked = func(RUNCPP, 'bool GuideOpenBlocked(')
+        self.assertIn('GuideMemberHoldsOnDeath(player, member)', blocked)
+        holds = func(RUNCPP, 'bool GuideMemberHoldsOnDeath(')
+        self.assertIn('guide::HoldsOnDeath(!member->IsAlive()', holds)
+        self.assertIn('!BotMgr::Instance().IsBot(member->GetGUID())', holds)
 
     def test_item_point_rechecks_the_live_proof_on_each_act(self):
         act = TASKS[TASKS.index("case Do::BeginAct:"):TASKS.index("if (result.how == ActStart::Done)")]

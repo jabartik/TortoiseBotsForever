@@ -3609,6 +3609,12 @@ bool GuideFightInInstance(Player* player, Group* group)
     return false;
 }
 
+bool GuideMemberHoldsOnDeath(Player* player, Player* member)
+{
+    return guide::HoldsOnDeath(!member->IsAlive(),
+        member != player && !BotMgr::Instance().IsBot(member->GetGUID()));
+}
+
 void GuideStepAct(RunRec& rec, Player* player, Group* group, ai::PlanStepKind next, uint32 nowMs)
 {
     guide::State& g = rec.tankGuide;
@@ -3754,8 +3760,7 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     auto const say = [player](std::string const& line) { ChatHandler(player->GetSession()).SendSysMessage(line.c_str()); };
     std::vector<std::string> fallen;
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        if (Player* const member = InWorld(slot.guid); member && guide::HoldsOnDeath(!member->IsAlive(),
-            slot.guid != rec.commander && !BotMgr::Instance().IsBot(slot.guid)))
+        if (Player* const member = InWorld(slot.guid); member && GuideMemberHoldsOnDeath(player, member))
             fallen.push_back(member->GetName());
     std::vector<midbind::StepObs> const obs = ReadMidBindSteps(player->GetMap(), *run.plan, player, group);
     using K = ai::PlanStepKind;
@@ -4590,10 +4595,15 @@ void TickRun(RunRec& rec, uint32 nowMs)
 }
 }
 
-bool GuideFightInInstance(Player* player)
+bool GuideOpenBlocked(Player* player)
 {
-    Group* const group = player ? player->GetGroup() : nullptr;
-    return group && GuideFightInInstance(player, group);
+    Group* const group = player->GetGroup();
+    if (!group || GuideFightInInstance(player, group))
+        return true;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (Player* const member = InWorld(slot.guid); member && GuideMemberHoldsOnDeath(player, member))
+            return true;
+    return false;
 }
 
 // A run member whose run let its whole fight go (DungeonRun::CombatLetGo): a setup teleport reads its combat flag as

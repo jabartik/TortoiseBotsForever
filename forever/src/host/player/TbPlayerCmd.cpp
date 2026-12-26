@@ -80,6 +80,7 @@
 #include "host/player/TbPlayerChatVerbsPure.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/BotActivityLease.h"
+#include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
 
 #include <map>
@@ -1103,6 +1104,7 @@ bool HandleUninvite(Player* player, Caller const& caller, OwnerScope const& scop
         Refuse(player, "uninvite", "refused", error);
         return true;
     }
+    BotManager::Instance().ClearBotMaster(guid);
     std::string reply = "TortoiseBots: uninvite " + bot->GetName() + ": ok left your party";
     // Group removal marks the instance invalid when the core needs to start the homebind timer.
     if (bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->IsGameMaster() && !bot->m_InstanceValid)

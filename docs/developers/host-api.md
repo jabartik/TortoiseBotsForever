@@ -97,6 +97,7 @@ Rules the manager enforces:
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
   out. An owned (`.bot add`) bot leaves with its owner. A quest buddy returns to the pool without using master grace.
+- **Party removal.** A successful `.bot uninvite` clears the master in the bot manager and the AI.
 - **Creation during shutdown.** A shutdown countdown pauses new bot characters, including hires. Cancelling it allows them again.
 - **Seller during shutdown.** The seller's character update is paused during the stop.
 - **Shutdown saves.** The world script gives pending character saves five seconds total before it saves and logs out bots.
@@ -284,7 +285,7 @@ The player-tank guide reads encounter and object progress from the player's inst
 the plan step's point to distinguish an object beyond the 60-yard search range from one the player needs to wait for.
 Its bot task is an ordinary open, and the task releases its own walk back to the player.
 The task records the opener's order sequence when issued.
-The guide checks its party for combat in the same instance, and the task checks the current party again before use.
+Before use, the task checks the current party for combat in the same instance and for a dead tank or party bot.
 Run control accepts the player tank and retains the usual access for the server console and scripts.
 
 | Responsibility | Owner |

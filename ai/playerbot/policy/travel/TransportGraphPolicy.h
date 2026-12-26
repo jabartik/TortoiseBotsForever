@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace ai
@@ -33,6 +34,34 @@ namespace ai
         float distance;
         float seconds;
     };
+
+    struct LegacyTransportHop
+    {
+        std::uint64_t entry = 0;
+        std::string from;
+        std::string to;
+    };
+
+    struct LegacyRideEnd
+    {
+        std::size_t stop;
+        std::size_t last;
+    };
+
+    template <class ReadHop>
+    LegacyRideEnd FindLegacyRideEnd(std::size_t first, std::size_t count, std::uint64_t entry, ReadHop readHop)
+    {
+        for (std::size_t to = first + 1; to < count; ++to)
+        {
+            LegacyTransportHop const hop = readHop(to);
+            if (hop.entry != entry)
+                return {to - 1, to - 1};
+            // Old graphs named the shore node after the stop. Only the stop matches the ship's position.
+            if (hop.to == hop.from + "dock")
+                return {to - 1, to};
+        }
+        return {count - 1, count - 1};
+    }
 
     template <class AddRide>
     void ForEachTransportRide(std::vector<TransportPathPoint> const& path, float speed, std::uint32_t lapMs,

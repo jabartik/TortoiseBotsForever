@@ -137,6 +137,7 @@ Player-facing entry points:
 The `.bot dungeon` trip checks pending summons on the world thread. Automatic portal following runs independently.
 
 `.bot uninvite` uses the core's group hooks for commander bindings and leaves instance eviction to the core.
+It clears the removed bot's master in both the host record and the AI.
 
 ## Lifecycle and shutdown
 
@@ -204,7 +205,8 @@ reads and can send a bot to open an ordinary object. Its list of scripted opens 
 and gives each a warning. The guide records which states of each step it has announced so crossing the search boundary
 does not repeat chat. While the tank or a party bot is dead, it clears those records for the current step so the instructions
 can repeat after recovery. A fallen companion gets one notice per death and the steps continue.
-The guide's combat check covers party members in the same instance.
+The guide's combat check covers party members in the same instance. A bot checks for combat and deaths again before using
+the object.
 The guide and the mid-dungeon start use an open door as proof that a conversation which opens it is complete.
 
 ## Related boundaries
@@ -223,5 +225,6 @@ attacks until the tank returns and an enemy reaches the fight point, or until th
 The healer can cast support during the hold.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
+If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.
 
 Run combat orders release movement in the host order layer, before native attack dispatch. An event policy emitting an attack is not evidence that stay was released: host dispatch and the subsequent out-of-combat leader hook are both covered by `forever/tools/test_run_attack_release.py`. Only registered run leaders suppress restored follow; other members keep it after attack/assist orders. This does not change core movement or navigation.

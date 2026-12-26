@@ -4,6 +4,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Boats and zeppelins on older saved travel maps drop bots off at the intended stop with the startup upgrade off.
+- A bot removed with `.bot uninvite` stays online and stops following its former master.
+- A bot sent by the player-tank guide waits to open a door if the tank or a party bot dies.
+- When a patrol wait ends, the run still tries to pull a living enemy whose loot the route needs.
+- The shut-door test checks that a blocked detour waits without sending a walk.
 - The hazard, position return, and run movement door tests load when selected by file path.
 - The pool reset and registry checks support the character creation shutdown check.
 - The run facts coverage table includes the tank's route to pull enemies and the healer's approach.

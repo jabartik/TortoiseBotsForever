@@ -78,6 +78,14 @@ class BotLedOnly(unittest.TestCase):
 
 
 class PureAndTests(unittest.TestCase):
+    def test_a_walk_round_with_no_safe_step_waits_without_sending(self):
+        policy = read(PURE)
+        self.assertIn("if (way.size() < 2 && !arrived)\n        return false;", policy)
+        table = read("tools/test_follow_shut_door_wait_policy.cpp")
+        test = function_body(table, r"void TestTheWalkRoundStopsBeforeAPack\(")
+        self.assertIn("CHECK(!other.roundSend && other.round.empty());", test)
+        self.assertIn("CHECK(!HoldsWalkBack(other,", test)
+
     def test_header_and_tests(self):
         policy = read(PURE)
         for needle in ("kSampleMs = 250", "kReachYd = 12.0f", "kAheadYd = 8.0f", "kStopShortYd = 3.0f",

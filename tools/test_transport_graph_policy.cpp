@@ -3,8 +3,54 @@
 #include <cassert>
 #include <vector>
 
+static void TestDevShipRowsEndAtTheFarStop()
+{
+    for (float const dockOffset : {6.0f, -17.0f})
+    {
+        struct NodeRow
+        {
+            const char* name;
+            unsigned map;
+            float z;
+        };
+        NodeRow const nodes[] = {{"routedock", 0, dockOffset}, {"route", 0, 0.0f}, {"route", 0, 10.0f},
+            {"route", 1, 21.0f}, {"routedock", 1, 20.0f + dockOffset}, {"other dock", 1, 24.0f}};
+        struct LinkRow
+        {
+            unsigned from;
+            unsigned to;
+            unsigned type;
+            unsigned object;
+        };
+        LinkRow const links[] = {{0, 1, 3, 41}, {1, 2, 3, 41}, {2, 3, 3, 41}, {3, 4, 3, 41}, {4, 5, 7, 41}};
+        float const lastPathZ[] = {0.0f, 10.0f, 20.0f, 20.0f + dockOffset, 24.0f};
+        auto const readHop = [&](std::size_t to) -> ai::LegacyTransportHop
+        {
+            LinkRow const& link = links[to - 1];
+            return {link.type == 3 ? link.object : 0u, nodes[link.from].name, nodes[link.to].name};
+        };
+        auto const ride = ai::FindLegacyRideEnd(1, 6, links[0].object, readHop);
+        assert(ride.last == 4);
+        assert(ride.stop == 3 && nodes[ride.stop].map == 1);
+        assert(lastPathZ[ride.stop - 1] == 20.0f && lastPathZ[ride.stop - 1] != nodes[ride.last].z);
+
+        auto const noShoreHop = ai::FindLegacyRideEnd(1, 4, links[0].object, readHop);
+        assert(noShoreHop.last == 3 && noShoreHop.stop == 3);
+        auto const otherShip = ai::FindLegacyRideEnd(1, 6, links[0].object, [&](std::size_t to)
+        {
+            auto hop = readHop(to);
+            if (to == 3)
+                hop.entry = 42;
+            return hop;
+        });
+        assert(otherShip.last == 2 && otherShip.stop == 2);
+    }
+}
+
 int main()
 {
+    TestDevShipRowsEndAtTheFarStop();
+
     struct StopCase
     {
         std::uint32_t flags;

@@ -303,6 +303,7 @@ The map builder checks the same limits before adding walk links in either direct
 
 Set to `1` to try updating saved boat and zeppelin routes at startup. This requires `AiPlayerbot.GenerateTravelNodes = 1`.
 The default is `0`. If the update fails, the startup log gives the reason and the bots use the old links.
+Bots using old links stay aboard until the route's destination stop.
 
 ### `AiPlayerbot.TravelGraphBuildPause`
 Milliseconds slept every 50 finished nodes of the one-time travel-graph build.

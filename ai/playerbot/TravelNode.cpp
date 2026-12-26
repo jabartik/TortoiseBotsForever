@@ -1448,8 +1448,9 @@ TravelPath TravelNodeRoute::buildPath(std::vector<WorldPosition> pathToStart, st
     }
 
     TravelNode* prevNode = nullptr;
-    for (auto& node : nodes)
+    for (std::size_t index = 0; index < nodes.size(); ++index)
     {
+        TravelNode* node = nodes[index];
         if (prevNode)
         {
             TravelNodePath* nodePath = nullptr;
@@ -1497,10 +1498,25 @@ TravelPath TravelNodeRoute::buildPath(std::vector<WorldPosition> pathToStart, st
                 travelPath.addPoint(*prevNode->getPosition(), PathNodeType::NODE_NODE);
                 if (nodePath->isLegacyTransport())
                 {
-                    auto const points = nodePath->GetPath();
-                    travelPath.addPoint(*prevNode->getPosition(), PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
-                    travelPath.addPoint(points.empty() ? *node->getPosition() : points.back(),
-                        PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
+                    uint64 const entry = nodePath->getPathObject();
+                    auto const ride = ai::FindLegacyRideEnd(index, nodes.size(), entry,
+                        [&](std::size_t to) -> ai::LegacyTransportHop
+                        {
+                            TravelNode* from = nodes[to - 1];
+                            TravelNode* next = nodes[to];
+                            TravelNodePath* hop = from->hasPathTo(next) ? from->GetPathTo(next) : nullptr;
+                            if (hop && hop->isLegacyTransport())
+                                return {hop->getPathObject(), from->GetName(), next->GetName()};
+                            return {};
+                        });
+                    TravelNodePath const* arrivalHop = ride.stop == index ? nodePath :
+                        nodes[ride.stop - 1]->GetPathTo(nodes[ride.stop]);
+                    auto const& points = arrivalHop->getPathView();
+                    WorldPosition const& stop = points.empty() ? *nodes[ride.stop]->getPosition() : points.back();
+                    travelPath.addPoint(*prevNode->getPosition(), PathNodeType::NODE_TRANSPORT, entry);
+                    travelPath.addPoint(stop, PathNodeType::NODE_TRANSPORT, entry);
+                    index = ride.last;
+                    node = nodes[index];
                 }
                 else
                     travelPath.addPath(nodePath->GetPath(), PathNodeType::NODE_TRANSPORT, nodePath->getPathObject());
