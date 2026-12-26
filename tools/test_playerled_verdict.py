@@ -153,6 +153,21 @@ class PlayerLedVerdict(unittest.TestCase):
         report = self.check(self.recording(wipe=True, client_gap=(83,)), 1, 1)
         self.assertEqual(report['rules'][0]['wipes'], 1)
 
+    def test_all_dead_after_client_gap_counts_as_wipe(self):
+        for options in (dict(client_gap=(88,)), dict(client_unreadable=(88,))):
+            with self.subTest(options=options):
+                report = self.check(self.recording(wipe=True, **options), 1, 1)
+                self.assertEqual(report['rules'][0]['wipes'], 1)
+
+    def test_all_dead_after_unknown_life_state_counts_as_wipe(self):
+        def sample(t, row):
+            row['me']['c'] = 86 <= t < 89
+            if t == 88:
+                del row['bots'][HEAL]['dead']
+
+        report = self.check(self.recording(wipe=True, sample=sample), 1, 1)
+        self.assertEqual(report['rules'][0]['wipes'], 1)
+
     def test_zero_health_bots_count_toward_wipe_even_with_a_gap(self):
         for gap in ((), (83,)):
             with self.subTest(gap=gap):

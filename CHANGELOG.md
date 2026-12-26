@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- The player-led check counts a wipe when a complete sample shows everyone dead after missing or unknown life data.
 - The player-led check counts a wipe when someone begins the fight dead and another member returns before the last death.
 - Missing or unreadable client samples before the selected start no longer make the player-led result inconclusive.
 - The player-led check counts a fully dead party even if a member died in an earlier fight, and fails after six sampled minutes dead without release.
