@@ -142,7 +142,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 
 The full row-by-row list, with every argument and refusal, is `forever/docs/TB-COMMANDS.md`. `.tb plan` and `.tb run` are documented on the [Dungeon Run Leader](../dungeon-run-leader.md) page; `.tb los` (the server line-of-sight query) is on the [Line of Sight Query](los-query.md) page; `.tb snapshot` (talents, worn items, enchants and item source as data) is on the [Bot Snapshot](bot-snapshot.md) page.
 
-In bot-led dungeons, followers can retry an interrupted route round a shut door. During combat they go round for a
+In bot-led dungeons, followers can search for a route round a shut door, including via stairs, and retry it if interrupted.
+They check again before the wait expires. During combat they go round for a
 target behind the door and give enemies on their side priority. The door check also covers hunter steps to shooting
 range or Freezing Trap range and rogue walks to Sap. Bots also check for shut doors before taking a straight
 rescue step, walking to the edge of their stand area, escaping after revival, or walking to raise a party member. See

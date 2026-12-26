@@ -358,7 +358,8 @@ the setting on the next chase.
 run. It defaults to 30 seconds and accepts 0–600 seconds. `0` disables the wait and `.reload config` applies changes.
 The wait covers follow and formation walks by members other than the lead bot. A walk from farther out stops 3 yd
 short, and the wait begins within 8 yd along the route. It ends if the door opens, the route no longer crosses it, or
-the member is in a fight. When the timer runs out, the member can pass until the door is seen open again.
+the member is in a fight. When the timer runs out, the member checks again for a route around the door.
+If it finds none it can pass until the door is seen open again.
 
 While a member waits out of combat, the run holds new pulls, walks and gathers. A fight already under way continues.
 The lead bot can come back only if its recent trail crossed that door. It returns to a point on its side within 15 yd
@@ -372,8 +373,10 @@ walking to the edge of the stand area, escaping after revival, or walking to rai
 
 The member first checks for a route round the door along the lead bot's trail, which records up to 64 points 3 yd
 apart. The member can join within 25 yd if the straight leg has sight and floor. Gaps over 10 yd in the trail are
-allowed up to 30 yd for a Charge if they have sight and floor. The whole route has a 60 yd limit and ends 2 yd short
-of the lead. A refused reach behind a shut door or a blocked walk back can choose a route round during a fight.
+allowed up to 30 yd for a Charge if they have sight and floor. If a straight join fails, the member searches first
+for a complete path to the lead, then to older trail points at least 6 yd apart. It tries up to four points once a
+second and uses the first path and trail that cross no shut door. The whole route has a 60 yd limit and ends 2 yd
+short of the lead. A refused reach behind a shut door or a blocked walk back can choose a route round during a fight.
 The walk stops before waking a sleeping pack (`HoldClearOfIdle`) or entering a side room during a fight. If the
 remaining route becomes unsafe, the member stops and checks for a safe route from where it stands. The door is free
 after the wait time without 5 yd of progress. A member who reaches the lead within 5 yd with a clear way stays there.

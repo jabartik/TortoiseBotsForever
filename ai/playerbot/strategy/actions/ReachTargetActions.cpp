@@ -2339,7 +2339,8 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
         for (Hit const& hit : hits)
             if ((reach && ai::FollowShutDoorVetoRound(bot, hit.spot, nowMs)) ||
                 TortoiseBots::FollowDoorWait::VetoHolds(waits, bot->GetName(), hit.spot, waitMs, nowMs, ended,
-                    TortoiseBots::FollowDoorWait::DistanceToDoor({bx, by, bz}, hit.spot)))
+                    TortoiseBots::FollowDoorWait::DistanceToDoor({bx, by, bz}, hit.spot),
+                    [&] { return ai::FollowShutDoorVetoRound(bot, hit.spot, nowMs, true); }))
                 held.push_back(hit);
         for (TortoiseBots::FollowDoorWait::Ending const& e : ended)
             TortoiseBots::run::NoteDoorWait(bot, e.door, e.waitedMs, TortoiseBots::FollowDoorWait::WhyText(e.why));
@@ -2543,6 +2544,24 @@ struct FollowDoorWorld
             way.push_back(FollowDoorWait::Point{p.getX(), p.getY(), p.getZ()});
         if (way.size() < 2)
             way = {Self(), end};
+        return way;
+    }
+    std::vector<FollowDoorWait::Point> RoundPathTo(FollowDoorWait::Point const& end) const
+    {
+        PathGenerator path(bot);
+        if (!PathCalculateCompat(path, end.x, end.y, end.z, false))
+            return {};
+        uint32 const type = PathTypeCompat(path);
+        if (!(type & PATHFIND_NORMAL) || (type & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORTCUT |
+                PATHFIND_NOT_USING_PATH | PATHFIND_FARFROMPOLY_END)))
+            return {};
+        G3D::Vector3 const actual = PathActualEndCompat(path);
+        auto const& points = PathPointsCompat(path);
+        if (points.size() < 2 || FollowDoorWait::Yd({actual.x, actual.y, actual.z}, end) > 1.5f)
+            return {};
+        std::vector<FollowDoorWait::Point> way{Self()};
+        for (G3D::Vector3 const& p : points)
+            way.push_back({p.x, p.y, p.z});
         return way;
     }
     // The lead bot's recorded way (the run's gate trail) with his position now; empty: none, or a stand-pull leash holds
@@ -3020,12 +3039,13 @@ void ai::FollowShutDoorRetryRound(PlayerbotAI* ai, Player* bot)
     }
     Player* const lead = ObjectAccessor::FindPlayer(TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot));
     FollowDoorWorld world{bot, *memory, lead, nullptr};
-    if (retry == FollowDoorWait::RoundRetry::Discard || !FollowDoorWait::RoundStillNeeded(door.roundSpot, world))
+    if (retry == FollowDoorWait::RoundRetry::Discard ||
+        (!door.roundViaPath && !FollowDoorWait::RoundStillNeeded(door.roundSpot, world)))
     {
         FollowDoorWait::ForgetRound(door, bot->GetName(), nowMs, gate.waitMs);
         return;
     }
-    if (!FollowDoorWait::RejoinRound(door, bot->GetName(), world))
+    if (!FollowDoorWait::RejoinRound(door, bot->GetName(), world, nowMs, gate.waitMs))
     {
         FollowDoorWait::ForgetRound(door, bot->GetName(), nowMs, gate.waitMs);
         if (!fighting)
@@ -3059,7 +3079,8 @@ bool ai::FollowShutDoorHoldsWalkBack(PlayerbotAI* ai, Player* bot, float x, floa
     return held;
 }
 
-bool ai::FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, std::uint32_t nowMs)
+bool ai::FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, std::uint32_t nowMs,
+    bool lastTry)
 {
     std::int32_t const sec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
     FollowDoorWait::Gate const gate = FollowDoorGateOf(bot, sec);
@@ -3072,13 +3093,18 @@ bool ai::FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor 
     FollowDoorWait::Memory& door = memory->followShutDoor;
     FollowDoorUpdateRound(ai, bot, door, nowMs, gate.waitMs);
     bool const fighting = FollowDoorInFight(bot);
-    if (door.roundSpot.entry == spot.entry && (door.roundLaunch || door.roundSend || (door.roundSplineId && fighting)))
+    if (!lastTry && door.roundSpot.entry == spot.entry &&
+        (door.roundLaunch || door.roundSend || (door.roundSplineId && fighting)))
         return true;
     FollowDoorWorld world{bot, *memory, nullptr, nullptr};
     std::vector<FollowDoorWait::Ending> ended;
-    bool const sent = FollowDoorWait::VetoSendsRound(door, bot->GetName(), spot, gate.waitMs, nowMs, fighting, world, ended);
+    bool const sent = lastTry
+        ? FollowDoorWait::RoundToLead(spot, world) && (!fighting || FollowDoorFightAllowsRound(ai, bot, spot)) &&
+            FollowDoorWait::WalkRoundAt(door, bot->GetName(), spot, gate.waitMs, nowMs, world, ended)
+        : FollowDoorWait::VetoSendsRound(door, bot->GetName(), spot, gate.waitMs, nowMs, fighting, world, ended);
     if (sent)
     {
+        door.roundSend = true;
         door.roundTeleportGeneration = ai->GetTransitionGeneration();
         if (!door.round.empty())
             FollowDoorWait::RoundClock(door, bot->GetName(), nowMs, gate.waitMs, fighting);
