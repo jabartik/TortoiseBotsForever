@@ -90,10 +90,15 @@ def write_known(path, checks, hits, distances):
 def compare_hits(hits, known_hits, distances, known_distances):
     new = hits - known_hits
     gone = known_hits - hits
+    anonymous_balance = Counter()
+    for key in new.keys() | gone.keys():
+        if key[4] == '-':
+            anonymous_balance[key[:2] + key[3:]] += new[key] - gone[key]
     by_identity = defaultdict(deque)
     for key in sorted(gone):
-        if key[4] != '-':
-            by_identity[key[:2] + key[3:]].append(key)
+        identity = key[:2] + key[3:]
+        if not anonymous_balance[identity]:
+            by_identity[identity].append(key)
 
     moved = {}
     for key in sorted(new):
@@ -110,23 +115,35 @@ def compare_hits(hits, known_hits, distances, known_distances):
     matched = {(key, key): count for key, count in (hits & known_hits).items()}
     matched.update(moved)
     worse = {}
+    no_distance = set()
     for (old, key), count in sorted(matched.items()):
-        if old in known_distances and key in distances:
+        if old not in known_distances:
+            continue
+        if key not in distances:
+            no_distance.add(key)
+        else:
             direction = DISTANCE_DIRECTION.get(key[3], -1)
             if direction * (distances[key] - known_distances[old]) >= WORSE_YD:
                 worse[old, key] = count
-    return +new, +gone, moved, worse
+    return +new, +gone, moved, worse, no_distance, matched
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog='NEW, WORSE, NO DISTANCE and NOT CHECKED give exit code 1. '
+               'NO DISTANCE means a matched hit lost its measurement. '
+               'NOT CHECKED counts known hits in a selected plan with no spawn list. '
+               'Hits without a spawn or entry move in row order when counts match within each plan, leg and check.')
     parser.add_argument('--plan', action='append', default=[], metavar='NAME', help='check a named plan, repeatable')
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--raids', action='store_true', help='check only raid plans')
     group.add_argument('--dungeons', action='store_true', help='check only dungeon plans')
     parser.add_argument('--out', type=Path, default=Path('.'), metavar='DIR', help='directory for scout-all.tsv (default .)')
-    parser.add_argument('--write-known', action='store_true', help='refresh the known hits for the checked plans')
-    parser.add_argument('--accept-new', action='store_true', help='include new and worse hits when refreshing known hits')
+    parser.add_argument('--write-known', action='store_true',
+                        help='refresh checked plans, keeping the better of the stored and scanned distances')
+    parser.add_argument('--accept-new', action='store_true',
+                        help='record new hits and scanned distances during refresh, clearing NEW and WORSE failures')
     parser.add_argument('--times', action='store_true', help='print the elapsed time for each plan to stderr')
     args = parser.parse_args(argv)
 
@@ -189,6 +206,11 @@ def main(argv=None):
             if finding.value_yd != '':
                 record_distance(distances, key, Decimal(f'{finding.value_yd:.2f}'))
     checks = S.CHECK_RANK.keys() | {f.check for f in findings}
+    unchecked = set(names) - checked
+    not_checked = Counter()
+    for key, count in known_hits.items():
+        if key[0] in unchecked:
+            not_checked[key[0]] += count
     # A full scan can also account for plans that were removed from the migrations.
     in_scope = checked | ({key[0] for key in known_hits} - shipped.keys() if full else set())
     previous = Counter({key: count for key, count in known_hits.items() if key[0] in in_scope})
@@ -196,12 +218,16 @@ def main(argv=None):
     adopt_checks = args.write_known and (full or not known_checks)
     saved_checks = checks if adopt_checks else known_checks
     comparable = Counter({key: count for key, count in hits.items() if key[3] in saved_checks})
-    new, gone, moved, worse = compare_hits(comparable, previous, distances, known_distances)
+    new, gone, moved, worse, no_distance, matched = compare_hits(comparable, previous, distances, known_distances)
 
     for key, count in sorted(new.items()):
         print('NEW', *key, count, sep='\t')
     for (old, key), count in worse.items():
         print('WORSE', *key, count, f'{known_distances[old]:.2f} -> {distances[key]:.2f}', sep='\t')
+    for key in sorted(no_distance):
+        print('NO DISTANCE', *key, sep='\t')
+    for plan, count in sorted(not_checked.items()):
+        print('NOT CHECKED', plan, count, sep='\t')
     for (old, key), count in moved.items():
         print('MOVED', *key[:2], f'{old[2]} -> {key[2]}', *key[3:], count, sep='\t')
     for label, counts in (('GONE', gone), ('new check, not compared', hits - comparable)):
@@ -212,13 +238,15 @@ def main(argv=None):
     if args.write_known:
         kept = known_hits - previous
         saved_distances = {**known_distances, **distances}
+        for old, key in matched:
+            if old in known_distances and (not args.accept_new or key not in distances):
+                best = min if DISTANCE_DIRECTION.get(key[3], -1) > 0 else max
+                value = known_distances[old]
+                saved_distances[key] = best(saved_distances.get(key, value), value)
         if args.accept_new:
             result = 0
         else:
             comparable -= new
-            for old, key in worse:
-                best = min if DISTANCE_DIRECTION.get(key[3], -1) > 0 else max
-                saved_distances[key] = best(saved_distances[key], known_distances[old])
             if result:
                 refused = sum(new.values()) + sum(worse.values())
                 print(f'Did not accept {refused} new or worse hits. Use --accept-new to record them.')
@@ -231,7 +259,7 @@ def main(argv=None):
     for plan, steps, counts, status in table:
         cells = ['-' if status else f"{counts[check, 'hit']}/{counts[check, 'warn']}" for check in checks]
         print(plan, steps, *cells, status, sep='\t')
-    return result
+    return 1 if no_distance or not_checked else result
 
 
 if __name__ == '__main__':

@@ -259,6 +259,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - The plan scout explains that a run can try a pull before it pauses for a patrol.
 - The plan scout still flags missing pull targets after a door or event that does not name those targets.
 - The plan scout flags targets that may be missed even when other targets in the pull have fixed spawns.
+- The all-plan scout fails when a selected plan with known hits has no spawn list and reports the number of unchecked hits.
+- The all-plan scout reports and fails when a matched hit is missing its stored distance in the new scan.
+- Refreshing known scout hits keeps the better distance unless new results are explicitly accepted.
+- The all-plan scout reports hits without a spawn or entry as moved in row order when their new and gone counts match within a leg and check.
 - `.bot dungeon` reports which bots it could not summon. Bots may still follow you after you use the entrance portal.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
 - Route updates preserve custom plans in Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps.
