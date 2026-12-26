@@ -95,6 +95,8 @@ interval and collects the previous interval once its last turn has finished.
 
 A hire's starter thrown weapon uses the shared temporary-item guard even when equipped directly into an empty ranged slot.
 
+Long rest walks request route reads on the world thread before moving and after each 40 yd gained toward the point.
+
 Player-facing entry points:
 
 | Entry | Thread and handling |

@@ -1779,14 +1779,17 @@ TortoiseBots.Run.ReplanWalkToStand = 0
 
 #
 #    TortoiseBots.Run.RestWalksToPoint
-#        Description: A dungeon run's `rest` row whose point is more than 5 yd and at most 45 yd from the tank walks the
-#                     tank there first with the ordinary move walk and arrival rule (3 yd, or the stalled arrival inside
-#                     6 yd), the members following, before the rest begins. No path, a sleeping pack whose waking reach
-#                     plus 8 yd meets the walk's line, or the walk not arriving within a move row's own limit: the party
-#                     rests where it stands and one run event names why, never a pause. A point more than 45 yd away is
-#                     a stale plan point (Stratholme living 0/69 lies 152 yd off) and is not walked to: the party rests
-#                     where it stands with the same event. A row without a point, a point within 5 yd, a scripted
-#                     event, a dead member and a player-led party do not take the walk.
+#        Description: The tank walks to a rest point over 5 yd and up to 45 yd away, with the party following.
+#                     Over 45 yd and up to 120 yd, the nearest earlier step with a point must be within 45 yd of it.
+#                     The route is checked before the first move and again after every 40 yd closer on a longer walk.
+#                     The tank waits for each check before getting another move order. A fight takes priority.
+#                     A longer walk needs a complete path. If the walk is abandoned, the tank stops before the party rests.
+#                     The usual arrival rule applies (3 yd, or 6 yd if stalled).
+#                     The party rests in place and logs an event if the point fails these distance rules, the path is
+#                     missing, the scan cannot clear the path, a sleeping pack's waking reach plus 8 yd meets the path,
+#                     or the walk times out.
+#                     The party also rests in place for a missing point, a point within 5 yd, a scripted event,
+#                     a dead member or a player-led run.
 #                     At 0, only rest rows with flag 64 can walk to their point.
 #                     Re-read on .reload config; a running run uses the new value on its next tick.
 #        Default:     0
