@@ -5402,7 +5402,7 @@ struct Run
     // no eligible pair is left.
     std::vector<std::pair<std::string, std::uint64_t>> lootAsked;
     bool lootRights = false;            // the refusal was the loot rules (another member's turn ...)
-    bool lootTryParty = false;          // a creature loot reply said the item was absent for its bot
+    bool lootTryParty = false;          // party fallback for a by-entry or candidate order whose item was absent for its bot
     bool lootQuestOnly = false;         // the refusal was a chest of quest items only (#1008): the next bot is asked, done when none is left
     std::vector<std::string> lootQuestRefused; // the bots that answered quest-only (each confirmed, none assumed)
     // #1064: the bots that answered bags-full on a quest-only chest (no item): the bag has no room, so the bot cannot take the
@@ -15748,6 +15748,12 @@ inline std::string LootAlreadyOpenNote(const Run& r, const PlanStep& s)
         : ": the chest is already open: counted as looted");
 }
 
+inline bool LootUsesRememberedCorpse(const Run& r, const PlanStep& s)
+{
+    auto const corpse = r.corpses.find(s.entry);
+    return corpse != r.corpses.end() && corpse->second.guid;
+}
+
 // A loot order was refused or failed: the step does not pause yet. The next
 // tick (TaskStep, with the facts) counts it done if a party bot carries the
 // item, tries the bot whose turn it is or another one for a refusal on the
@@ -15761,7 +15767,7 @@ inline void LootRefused(Run& r, const PlanStep& s, const std::string& text, bool
 {
     r.lootRefusal = text;
     r.lootRights = itemAbsent || text.find(kLootRightsText) != std::string::npos || LootWindowEmptyText(text);
-    if (itemAbsent && !r.lootOrderCorpseGuid)
+    if (itemAbsent && !r.lootOrderCorpseGuid && !LootUsesRememberedCorpse(r, s))
         r.lootTryParty = true;
     bool const bagsFull = LootBagsFullRefusal(s, text);
     bool const unreached = LootUnreachedRefusal(r, s, text) || LootTooFarRefusal(r, s, text); // read before lootQuestOnly is reassigned
@@ -19761,10 +19767,13 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         return;
     if (s && facts && order.compare(0, 5, "loot ") == 0 && CreditLootHolder(r, *facts, *s, "loot credit (refusal)"))
         return;
-    if (s && s->kind == PlanStepKind::Loot && order.compare(0, 5, "loot ") == 0 && r.lootTryParty)
+    bool const lootOrder = s && s->kind == PlanStepKind::Loot && order.compare(0, 5, "loot ") == 0;
+    bool const rememberedItemAbsent = lootOrder && LootUsesRememberedCorpse(r, *s) &&
+        answer.find(kLootItemAbsentText) != std::string::npos;
+    if (lootOrder && (rememberedItemAbsent || r.lootTryParty))
     {
         r.pendingMissing = s->item;
-        LootRefused(r, *s, "cmd " + order + " refused: " + answer);
+        LootRefused(r, *s, "cmd " + order + " refused: " + answer, rememberedItemAbsent);
         return;
     }
     // A loot order that named the row's own unit's corpse and was refused because that body is gone (its guid no longer
@@ -46786,12 +46795,15 @@ inline std::string NextLootCandidateBot(const Run& r, const Facts& f, const Plan
 inline void LootGivenUp(Run& r, const Facts& f, const PlanStep& s)
 {
     std::string text = r.lootRefusal;
+    bool const missingFromCorpse = s.item && f.corpseChecked && !f.corpseHasItem;
+    bool const remembered = LootUsesRememberedCorpse(r, s);
     if (!f.lootTurnPlayer.empty())
         text = "loot: it is " + f.lootTurnPlayer + "'s turn to loot the corpse (round robin): take " +
             (s.item ? "item " + std::to_string(s.item) : std::string("the loot")) + ", then .bot run resume (" + text + ")";
-    else if (s.item && f.corpseChecked && !f.corpseHasItem)
+    else if (missingFromCorpse)
         text = "loot: item " + std::to_string(s.item) + " not on corpse and not in any bag (" + text + ")";
-    else if ((r.lootRights || r.lootQuestOnly) && r.lootTried.size() > 1)
+    if ((r.lootRights || r.lootQuestOnly) && (remembered ? !r.lootTried.empty()
+        : r.lootTried.size() > 1 && f.lootTurnPlayer.empty() && !missingFromCorpse))
     {
         text += " (tried";
         for (const std::string& name : r.lootTried)
@@ -46802,7 +46814,8 @@ inline void LootGivenUp(Run& r, const Facts& f, const PlanStep& s)
         text += "; " + name + "'s bags were full: not looted by it, and its need for them was not read";
     if (!r.lootBagsFull.empty())
         text += " (free bag space, then .bot run resume)";
-    if (r.lootTryParty && (!f.corpseChecked || f.corpseHasItem))
+    bool const itemAbsent = remembered && r.lootRights && r.lootRefusal.find(kLootItemAbsentText) != std::string::npos;
+    if ((r.lootTryParty || itemAbsent) && (!f.corpseChecked || f.corpseHasItem))
         text += "; if a loot roll is still open, finish it and resume";
     // A player took the item a later step needs on a bot: he hands it over.
     if (s.item && !f.itemPlayer.empty())
@@ -48263,16 +48276,19 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
         r.lootAhead.scanCooldownMs = r.lootAhead.scanCooldownMs > dt ? (r.lootAhead.scanCooldownMs - dt) : 0;
     if (!(r.lootAhead.active && r.lootAhead.ordered))
     {
+        constexpr std::int32_t kCombatRetryMinRemainSec = 20;
+        std::int32_t const minRemain = r.lootAhead.retriedAfterCombat ? kCombatRetryMinRemainSec : kLootAheadMinRemainSec;
         bool const gone = f.lootAheadBodyState == LootAheadBodyState::Gone;
-        bool const nearly = f.lootAheadBodyState == LootAheadBodyState::Present &&
-            f.lootAheadBodyRemainSec >= 0 && f.lootAheadBodyRemainSec < kLootAheadMinRemainSec;
-        if (gone || nearly)
+        bool const lifeRead = f.lootAheadBodyState == LootAheadBodyState::Present && f.lootAheadBodyRemainSec >= 0;
+        bool const nearly = lifeRead && f.lootAheadBodyRemainSec < minRemain;
+        if (gone || nearly || (r.lootAhead.retriedAfterCombat && !lifeRead))
         {
             std::string const item = std::to_string(row.item);
             ForgetLootAhead(r);
-            LootAheadNote(r, f.lootAheadOnDeath, gone
-                ? "loot-ahead: item " + item + " dropped (the body is gone)"
-                : "loot-ahead: item " + item + " skipped (body " + std::to_string(f.lootAheadBodyRemainSec) + " s left)");
+            std::string const why = gone ? "the body is gone" : nearly
+                ? "body " + std::to_string(f.lootAheadBodyRemainSec) + " s left" : "body lifetime unread";
+            LootAheadNote(r, f.lootAheadOnDeath,
+                "loot-ahead: item " + item + (gone ? " dropped (" : " skipped (") + why + ")");
             return false;
         }
         if (r.phase == Phase::AwaitPull || f.leadPullActive)
@@ -49425,6 +49441,7 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             // loot gone, the body vanished): that is no answer about the next bot but about the corpse. It is dropped and the row
             // decides again, so another corpse of the entry (the plan's point) that still holds the item is walked to.
             bool const itemAbsent = r.lootRights && r.lootRefusal.find(kLootItemAbsentText) != std::string::npos;
+            bool const rememberedItemAbsent = itemAbsent && LootUsesRememberedCorpse(r, s);
             if (!r.lootTryParty && r.lootOrderCorpseGuid && LootCandidateSpent(f, r.lootOrderCorpseGuid))
             {
                 if (!itemAbsent || !NextLootCandidateBot(r, f, s, 0).empty())
@@ -49435,8 +49452,8 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
                 r.lootTryParty = true;
             }
             std::string next;
-            // The item gone from the corpse (and in no bag): no bot can take it.
-            if (r.lootTryParty)
+            // A remembered body has one target throughout this step, so its tried roster is already per corpse.
+            if (r.lootTryParty || rememberedItemAbsent)
                 next = NextLootBot(r, f, s);
             else if ((r.lootRights || r.lootQuestOnly) && !(s.item && f.corpseChecked && !f.corpseHasItem))
             {
@@ -49462,14 +49479,14 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
                 else
                     next = NextLootBot(r, f, s);
             }
-            if (next.empty() && itemAbsent)
+            if (next.empty() && itemAbsent && !rememberedItemAbsent)
             {
                 r.lootTryParty = true;
                 next = NextLootBot(r, f, s);
             }
             if (next.empty())
             {
-                if (r.lootTryParty && f.corpseHasItem && LootFfaWanted(r, f, s))
+                if ((r.lootTryParty || rememberedItemAbsent) && f.corpseHasItem && LootFfaWanted(r, f, s))
                     return LootFfaStart(r, f, order);
                 if (LootQuestOnlyAllAnswered(r, s))
                 {
@@ -49797,7 +49814,8 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         }
         if (itemLoot && LootBagsWaitForLoading(r, f))
             return;
-        bool const itemAbsent = (f.taskLootCorpse || r.lootOrderCorpseGuid) &&
+        bool const itemAbsent = (f.taskLootCorpse || r.lootOrderCorpseGuid ||
+            (s.kind == PlanStepKind::Loot && LootUsesRememberedCorpse(r, s))) &&
             f.taskText.find(kLootItemAbsentText) != std::string::npos;
         bool const taskCanResend = TaskResendable(f.taskText) && r.taskResends < kTaskResends;
         if (s.kind == PlanStepKind::Loot && (itemAbsent || (r.lootTryParty && !taskCanResend)))
