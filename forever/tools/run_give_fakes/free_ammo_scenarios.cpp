@@ -446,6 +446,103 @@ static void HireRestockKeepsOneGuardedThrown()
     EXPECT(replacement && !gDb.items.count(replacement->GetGUID().GetCounter()), "the restocked weapon was saved");
 }
 
+static void HireRestockEquipsTheSameThrownAfterBowRemoval()
+{
+    Kit hire = Make(false, false, false, true, CLASS_ROGUE, false);
+    fieldkit::StockThrown(hire.bot);
+    Item* thrown = hire.bot->First(kThrown);
+    EXPECT(thrown, "the hire started without a thrown weapon");
+    if (!thrown)
+        return;
+    Item* bow = Put(hire.bot, INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, kBow, 1);
+    uint16 const ranged = At(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    hire.bot->SwapItem(bow->GetPos(), ranged);
+
+    fieldkit::StockThrown(hire.bot);
+    EXPECT(hire.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) == bow, "restock displaced the bow");
+    hire.bot->DestroyItem(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED, true);
+    uint64 const nextGuid = Item::NextGuid();
+    EXPECT(fieldkit::StockThrown(hire.bot) == 0, "restock counted the moved item as a grant");
+    EXPECT(hire.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) == thrown, "the thrown weapon stayed bagged");
+    EXPECT(Guarded(thrown, RunGivenItems::Kind::StarterAmmo), "restock removed the guard");
+    EXPECT(Item::NextGuid() == nextGuid, "restock created a second item");
+}
+
+static void HireWithFullBagsGetsStarterThrown()
+{
+    Kit hire = Make(false, false, false, true, CLASS_ROGUE, false);
+    hire.bot->backpack = 1;
+    Item* junk = Put(hire.bot, INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, kJunk, 1);
+    uint64 const nextGuid = Item::NextGuid();
+
+    EXPECT(fieldkit::StockThrown(hire.bot) == 1, "full bags prevented the starter grant");
+    Item* thrown = hire.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    EXPECT(Guarded(thrown, RunGivenItems::Kind::StarterAmmo), "full bags prevented a guarded ranged weapon");
+    EXPECT(Item::NextGuid() == nextGuid + 1, "the direct grant created the wrong number of items");
+    EXPECT(hire.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START) == junk, "the bag item moved");
+    hire.bot->Save();
+    EXPECT(gDb.items.empty(), "the directly equipped weapon was saved");
+    EXPECT(gLogged.empty(), "the successful grant logged an inventory error");
+}
+
+static void HireRestockEquipsLootedThrownNormally()
+{
+    Kit hire = Make(false, false, false, true, CLASS_ROGUE, false);
+    Item* thrown = hire.bot->Loot(kThrown, 1);
+    EXPECT(thrown, "the hire could not loot the thrown weapon");
+    if (!thrown)
+        return;
+
+    fieldkit::StockThrown(hire.bot);
+    EXPECT(hire.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) == thrown, "the looted weapon stayed bagged");
+    EXPECT(!thrown->m_lootGenerated && RunGivenItems::All().empty(), "the looted weapon acquired a guard");
+    hire.bot->Save();
+    EXPECT(gDb.items.count(thrown->GetGUID().GetCounter()) == 1, "the looted weapon lost its save state");
+}
+
+static void HireRestockWaitsUntilAliveAndOutOfCombat()
+{
+    Kit hire = Make(false, false, false, true, CLASS_ROGUE, false);
+    fieldkit::StockThrown(hire.bot);
+    Item* thrown = hire.bot->First(kThrown);
+    EXPECT(thrown, "the hire started without a thrown weapon");
+    if (!thrown)
+        return;
+    hire.bot->SwapItem(thrown->GetPos(), At(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START));
+
+    hire.bot->alive = false;
+    fieldkit::StockThrown(hire.bot);
+    EXPECT(!thrown->IsEquipped(), "a dead hire equipped the weapon");
+    hire.bot->alive = true;
+    hire.bot->combat = true;
+    fieldkit::StockThrown(hire.bot);
+    EXPECT(!thrown->IsEquipped(), "a hire equipped the weapon in combat");
+    EXPECT(gLogged.empty(), "a deferred equip logged an error");
+    hire.bot->combat = false;
+    fieldkit::StockThrown(hire.bot);
+    EXPECT(thrown->IsEquipped(), "restock did not retry the equip");
+}
+
+static void HireRestockLogsAnEquipRefusalOnce()
+{
+    Kit hire = Make(false, false, false, true, CLASS_ROGUE, false);
+    fieldkit::StockThrown(hire.bot);
+    Item* thrown = hire.bot->First(kThrown);
+    EXPECT(thrown, "the hire started without a thrown weapon");
+    if (!thrown)
+        return;
+    hire.bot->SwapItem(thrown->GetPos(), At(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START));
+
+    hire.bot->equipResult = EQUIP_ERR_NOT_EQUIPPABLE;
+    fieldkit::StockThrown(hire.bot);
+    fieldkit::StockThrown(hire.bot);
+    EXPECT(!thrown->IsEquipped() && Guarded(thrown, RunGivenItems::Kind::StarterAmmo), "the refused weapon lost its guard");
+    EXPECT(gLogged.size() == 1, "the repeated equip refusal did not log exactly once");
+    hire.bot->equipResult = EQUIP_ERR_OK;
+    fieldkit::StockThrown(hire.bot);
+    EXPECT(thrown->IsEquipped(), "restock did not retry the refused equip");
+}
+
 int main()
 {
     OwnSavedStackStaysUnboundThroughCheatAndRelog();
@@ -464,6 +561,11 @@ int main()
     HireFieldKitThrownIsNotSaved();
     FieldKitKeepsOwnedThrownPersistent();
     HireRestockKeepsOneGuardedThrown();
+    HireRestockEquipsTheSameThrownAfterBowRemoval();
+    HireWithFullBagsGetsStarterThrown();
+    HireRestockEquipsLootedThrownNormally();
+    HireRestockWaitsUntilAliveAndOutOfCombat();
+    HireRestockLogsAnEquipRefusalOnce();
     if (gFailed)
     {
         std::printf("%d free ammo scenario(s) failed\n", gFailed);

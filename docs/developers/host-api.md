@@ -140,6 +140,7 @@ It reads the caller's destination during a teleport and rechecks party membershi
 
 Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
+Hire restock uses the guarded equip path for bagged thrown weapons and logs an equip refusal once per hire.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |

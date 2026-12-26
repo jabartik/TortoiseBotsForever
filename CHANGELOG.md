@@ -315,6 +315,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - If you hearth or leave during a dungeon summon, late bots stay where they are and you get one report.
 - Temporary weapons stay out of mail, trades, banks and auctions, even when replaced with full bags.
 - Hire: thrown weapons from the starting kit or hourly restock are temporary and cannot be sold, traded or mailed.
+- Hired rogues and warriors equip a bagged thrown weapon when restocking with an empty ranged slot, and can equip a starter weapon even with full bags.
 - `.bot dungeon` now brings your bots also after a teleport to another continent and a bot that was still loading; one line names any that did not come, and why.
 - A travel search that gives no walk at all is not run again for 60 s while that bot stands where it was (within 2 yd) and has not hopped or teleported; the move fails and the bot recovers as before. Bots following a real player, ordered trips, dungeons and swimming bots always search.
 - A bot path search over 100 ms now writes a `BOTSLOW` line with from, to, straight distance, result and time, at most 10 a minute (off with `AiPlayerbot.PerfSlowStepMs = 0`).

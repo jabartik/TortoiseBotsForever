@@ -55,14 +55,14 @@ bool IsThrown(Item const* item)
 }
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-bool HasBaggedThrown(Player* bot)
+Item* FindBaggedThrown(Player* bot)
 {
-    bool found = false;
+    Item* found = nullptr;
     bot->ForEachItem(ItemSearchLocation::Inventory, [&](Item* item)
     {
         if (!IsThrown(item))
             return ItemSearchCallbackResult::Continue;
-        found = true;
+        found = item;
         return ItemSearchCallbackResult::Stop;
     });
     return found;
@@ -92,20 +92,26 @@ std::uint32_t Grant(Player* bot, KitSlot const& slot)
 {
     if (!slot.itemId || !slot.want || !slot.threshold)
         return 0;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (slot.kind == KitKind::Thrown && HireLifecycle::Instance().IsHired(bot->GetGUID()))
+    {
+        if (!bot->IsAlive() || bot->IsInCombat())
+            return 0;
+        if (Item* thrown = FindBaggedThrown(bot))
+        {
+            if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+                freeammo::EquipHireThrown(bot, thrown->GetGUID().GetCounter());
+            return 0;
+        }
+        return freeammo::GiveStarterThrown(bot, slot.itemId) ? 1 : 0;
+    }
+#endif
     std::uint32_t const have = bot->GetItemCount(slot.itemId, false);
     if (have >= slot.threshold)
         return 0;
     std::uint32_t const want = slot.want > have ? slot.want - have : 0;
     if (!want)
         return 0;
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    if (slot.kind == KitKind::Thrown && HireLifecycle::Instance().IsHired(bot->GetGUID()))
-    {
-        if (HasBaggedThrown(bot))
-            return 0;
-        return freeammo::GiveStarterThrown(bot, slot.itemId, "hire thrown") ? 1 : 0;
-    }
-#endif
     if (!bot->StoreNewItemInBestSlots(slot.itemId, want, ItemContext::NONE))
         return 0;
     return want;
