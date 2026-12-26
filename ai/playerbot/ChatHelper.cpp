@@ -1109,8 +1109,8 @@ std::string ChatHelper::formatWorldPosition(const WorldPosition& pos, const Worl
     {
         out << pos.getX() << "," << pos.getY() << "," << pos.getZ();
 
-        if (pos.GetMap(pos.GetFirstInstanceId()))
-            out << " in " << pos.GetMap(pos.GetFirstInstanceId())->GetMapName();
+        if (Map* map = pos.GetMap(pos.GetFirstInstanceId()))
+            out << " in " << map->GetMapName();
         else
             out << " map:" << pos.GetMapId();
     }

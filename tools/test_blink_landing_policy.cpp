@@ -124,6 +124,38 @@ int main()
     CHECK(!BlinkLandingRuleApplies(true, true, false, false, false));
     CHECK(!BlinkLandingRuleApplies(true, true, false, true, true));
 
+    struct PlayerBlinkCase
+    {
+        bool inInstance;
+        bool withPlayer;
+        bool botLed;
+        bool offGround;
+        bool floorRead;
+        float landingZ;
+        float floorZ;
+        bool refused;
+    };
+    PlayerBlinkCase const playerBlinkCases[] = {
+        { true,  true,  false, false, true,   0.0f,  0.0f, true  },
+        { true,  true,  false, false, true,  45.1f, 45.1f, false },
+        { true,  true,  false, false, true,  44.9f, 44.9f, true  },
+        { true,  true,  false, false, true,  55.0f, 55.0f, false },
+        { true,  true,  false, false, true,  55.1f, 55.1f, true  },
+        { true,  true,  false, false, false, 50.0f, 50.0f, true  },
+        { true,  true,  false, false, true,   0.0f, 50.0f, true  },
+        { true,  true,  false, false, true,  50.0f,  0.0f, true  },
+        { true,  true,  false, true,  false,  0.0f,  0.0f, false },
+        { true,  true,  true,  false, true,   0.0f,  0.0f, false },
+        { true,  false, false, false, true,   0.0f,  0.0f, false },
+        { false, true,  false, false, true,   0.0f,  0.0f, false },
+    };
+    for (PlayerBlinkCase const& test : playerBlinkCases)
+    {
+        bool const refused = PlayerGroupBlinkFloorApplies(test.inInstance, test.withPlayer, test.botLed, test.offGround) &&
+            PlayerGroupBlinkFloorRefused(test.floorRead, 50.0f, test.landingZ, test.floorZ);
+        CHECK(refused == test.refused);
+    }
+
     std::cout << "All Blink landing tests passed.\n";
     return 0;
 }

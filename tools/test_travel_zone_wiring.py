@@ -94,8 +94,6 @@ class TravelZoneWiringTest(unittest.TestCase):
         # A complete flight on the same pair must not count as a walk bridge.
         self.assertIn("forward->getPathType() == TravelNodePathType::walk && startNode->hasLinkTo(endNode)", TRAVEL_NODE)
         self.assertIn("node->getPathTo(candidate)->getPathType() != TravelNodePathType::walk", TRAVEL_NODE)
-        # A link added after load is not covered by calculatePathCosts, so the
-        # reverse direction is priced where it is built.
         self.assertIn("back->calculateCost(true);", TRAVEL_NODE)
 
     def test_astar_never_enters_the_excluded_zone_from_outside(self):

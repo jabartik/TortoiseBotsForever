@@ -27,7 +27,8 @@ guide_blurb: "the nine legs, 50 pulls and 4 boss steps, run to the end at level 
 **PROOF:** passed once, on 23 December 2026, at level 16 on core 0.1.44: all 78 steps, all 50 pulls and all four bosses,
 with no deaths, no wipes, no pauses and no help, in 31 minutes.
 
-Ragefire Chasm is the Orgrimmar starter dungeon on map 389. The `ragefire_chasm` plan has been run end to end at levels 16 and 17.
+Ragefire Chasm is the Orgrimmar starter dungeon on map 389. The bot dungeon finder offers it to Horde players at
+levels 13-18. The `ragefire_chasm` plan has been run end to end at levels 16 and 17.
 
 - **Recommended level:** 16 (the level of the run on ForeverCore 0.1.44; the earlier run was at 17).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
@@ -36,7 +37,9 @@ Ragefire Chasm is the Orgrimmar starter dungeon on map 389. The `ragefire_chasm`
 
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -45,7 +48,7 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 
 The plan's first step stands at 0.800 -8.230 -15.530. It needs no key and no player hand.
 
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
 **Run keys.** The run of 9 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 

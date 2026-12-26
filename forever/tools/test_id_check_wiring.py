@@ -102,11 +102,11 @@ class IdCheckWiring(unittest.TestCase):
         log_boot_end = log_boot.find("\n}\n", log_boot_at)
         self.assertNotIn("LogIsolatedStartZones", log_boot[log_boot_at:log_boot_end])
         engine = ENGINE_CPP.read_text(encoding="utf-8")
-        ensure_at = engine.find("std::string EnsureConfig()\n{")
+        ensure_at = engine.find("std::string EnsureConfig(")
         self.assertNotEqual(ensure_at, -1, "EnsureConfig is gone")
         ensure_end = engine.find("\nbool ConfigReady()", ensure_at)
         body = engine[ensure_at:ensure_end]
-        initialize_at = body.find("sPlayerbotAIConfig.Initialize()")
+        initialize_at = body.find("sPlayerbotAIConfig.Initialize(")
         check_at = body.find("TortoiseBots::idcheck::LogIsolatedStartZones(configured);")
         self.assertNotEqual(initialize_at, -1, "EnsureConfig no longer calls Initialize")
         self.assertNotEqual(check_at, -1, "EnsureConfig does not run the isolated start zone check")

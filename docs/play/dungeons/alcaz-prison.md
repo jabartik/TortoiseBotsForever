@@ -40,7 +40,7 @@ live-checked)`; the plan row's own `comment` changes only when the plan is expor
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+The commands below are for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -121,7 +121,7 @@ harder, and from the old approach point Ca'zass stood 13.5 yards off and joined 
 - **Blazeroar changes form at 30% and heals in full.** The dragon phase starts after Reveal Form; the boss step
   carries a 300 s timeout.
 - **The Questioner patrols.** The boss step carries a 90 s timeout while he walks his two waypoint nodes.
-- **A boss the run cannot reach is waived, not killed.** `.tb run status <leader>` names a waived boss; do not read
+- **A waived boss gives no kill credit.** `.tb run status <leader>` names a waived boss; do not read
   the end note as a kill.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends

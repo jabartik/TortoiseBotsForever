@@ -53,6 +53,7 @@
 #include "playerbot/BotActionLog.h"
 #include "playerbot/BotDiagnostics.h"
 #include "playerbot/CastCancelLog.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
 #include "playerbot/strategy/actions/RpgCampAction.h"
@@ -439,7 +440,7 @@ bool Built()
 void LoadConfig()
 {
     sd::ParsedPushbackBound parsed = sd::ParsePushbackBound(
-        sConfigMgr->GetStringDefault("TortoiseBots.Run.CastPushbackBound", "0"));
+        sConfigMgr->GetStringDefault("TortoiseBots.Run.CastPushbackBound", "0", true));
     if (!parsed.ok)
     {
         sLog.outError("TortoiseBots: TortoiseBots.Run.CastPushbackBound is neither 0 nor \"<count>,<seconds>\"; the pushback bound stays off");
@@ -459,11 +460,9 @@ TickBudgetConfig ReadTickBudgetConfig()
     return config;
 }
 
-std::string EnsureConfig()
+std::string EnsureConfig(void (*beforeWorldData)())
 {
-    // The Turtle host calls sPlayerbotAIConfig.Initialize() once at startup (host/BotHostAdapter.cpp:116). Here it is
-    // done lazily, on the first brain, which is after World::SetInitialWorldSettings (Initialize reads the object
-    // manager and, for the random-bot keys, the databases).
+    // The world-start hook calls this after the object stores and databases are ready. Later callers retry a failed load.
     //
     // Initialize() reads aiplayerbot.conf through the legacy `Config::SetSource` and the host's `sConfig`
     // (ai/playerbot/PlayerbotAIConfig.cpp:650-676), and returns false when there is no such file. ForeverCore's
@@ -483,13 +482,13 @@ std::string EnsureConfig()
     std::string const mainConfig = sConfigMgr->GetFilename();
     size_t const slash = mainConfig.find_last_of("/\\");
     std::string const engineConfig = (slash == std::string::npos ? std::string() : mainConfig.substr(0, slash + 1)) + "aiplayerbot.conf";
-    if (std::string(sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "")).empty() && !std::filesystem::exists(engineConfig))
+    if (std::string(sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "", true)).empty() && !std::filesystem::exists(engineConfig))
     {
         result = "no " + engineConfig + " (copy aiplayerbot.conf.dist from worldserver.conf.d to that path)";
         return result;
     }
 
-    if (!sPlayerbotAIConfig.Initialize())
+    if (!sPlayerbotAIConfig.Initialize(beforeWorldData))
         result = "PlayerbotAIConfig::Initialize failed (no aiplayerbot.conf or AiPlayerbot.Enabled = 0; see the server log)";
     else if (!sPlayerbotAIConfig.enabled)
         result = "AiPlayerbot.Enabled is 0";
@@ -1041,6 +1040,7 @@ void Tick(Brain* brain, uint32 diff)
         // `.tb spellcheck` casts for the bot: the engine would add its own debuffs, moves and spells to the measurement.
         if (!TortoiseBots::arena::HoldsAi(brain->bot) && (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat()))
             brain->ai->UpdateAI(diff, false);
+        ai::FollowShutDoorRetryRound(brain->ai, brain->bot);
         NoteCastStart(brain);
         if (ai::Value<ai::TravelTarget*>* tv = brain->ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))
         {
@@ -1094,7 +1094,8 @@ void RunOnAfterJump(Brain* brain, Player* bot)
     if (!to || to.GetMapId() != bot->GetMapId() || !bot->movespline->Finalized())
         return;
     MotionMaster* mm = bot->GetMotionMaster();
-    mm->MovePoint(0, to.getX(), to.getY(), to.getZ(), true);
+    if (!ai::RunDoorPoint(brain->ai, bot, 0, to.getX(), to.getY(), to.getZ(), true, "run on after jump"))
+        return;
     // The point generator would launch its spline at the next motion update: launch it in this one.
     mm->Update(0);
 }
@@ -1531,6 +1532,13 @@ void DumpActionCounts()
     ai::botdiag::DumpActionCounts();
 }
 
+std::vector<std::string> TakeTurnCostLines()
+{
+    if (!g_configReady)
+        return {};
+    return ai::turncost::globalRecorder.TakeLines(ai::turncost::Clock::now(), sPlayerbotAIConfig.turnCostLog);
+}
+
 std::vector<std::string> TakeReactionMetricLines()
 {
     if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
@@ -1591,7 +1599,7 @@ namespace engine
 bool Built() { return false; }
 void LoadConfig() {}
 TickBudgetConfig ReadTickBudgetConfig() { return TickBudgetConfig(); }
-std::string EnsureConfig() { return "the engine is not built in (TORTOISEBOTS_SLICE1 is off)"; }
+std::string EnsureConfig(void (*)()) { return "the engine is not built in (TORTOISEBOTS_SLICE1 is off)"; }
 Brain* Create(Player*, Player*, std::string& error, bool /*free*/)
 {
     error = "the engine is not built in (TORTOISEBOTS_SLICE1 is off)";
@@ -1657,6 +1665,7 @@ bool IsGuardedHostileTownFor(Player const*, uint32, float, float, float, float) 
 bool RunAction(Player*, char const*, char const*) { return false; }
 bool RaiseTrigger(Player*, char const*, WorldPacket const&) { return false; }
 void DumpActionCounts() {}
+std::vector<std::string> TakeTurnCostLines() { return {}; }
 std::vector<std::string> TakeReactionMetricLines() { return {}; }
 void NoteHazardDamage(Player*, uint32, uint32) {}
 std::vector<std::string> TakeHazardStayLines() { return {}; }

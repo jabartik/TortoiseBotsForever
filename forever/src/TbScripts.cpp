@@ -1,4 +1,5 @@
 #include "AuctionHouseMgr.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbOnyxia.h"
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
 #include "TbBotMgr.h"
@@ -67,6 +68,7 @@
 #include "runtime/DecisionCapture.h"
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
+#include "host/ModuleLog.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunHooks.h"
@@ -79,6 +81,7 @@
 #include "host/hire/TbHireTiers.h"
 #include "host/hire/TbHire.h"
 #include "host/hire/TbHireProvision.h"
+#include "host/TbCoreHireBrokers.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostCosmetic.h"
@@ -103,7 +106,6 @@
 #include "host/TbHostBossPlanFight.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbBossPlanStore.h"
-#include "host/TbCoreHireBrokers.h"
 #include "host/TbSpellChains.h"
 #include "host/TbSpellHelpers.h"
 #include "AccountMgr.h"
@@ -313,16 +315,32 @@ TortoiseBots::perf::Window& BotPerf()
 }
 
 // Loads the engine's config and says how long it took (the whole read happens on the world thread).
-void LoadEngineConfig()
+void LoadEngineConfig(void (*beforeWorldData)() = nullptr)
 {
     auto const started = std::chrono::steady_clock::now();
-    std::string const error = TortoiseBots::engine::EnsureConfig();
+    std::string const error = TortoiseBots::engine::EnsureConfig(beforeWorldData);
     uint32 const ms = uint32(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
     if (error.empty())
         TC_LOG_INFO("server.loading", "TortoiseBots: engine configuration loaded in {} ms", ms);
     else
         TC_LOG_WARN("server.loading", "TortoiseBots: engine configuration not loaded ({}); the next engine start tries again", error);
 }
+
+#ifdef TORTOISEBOTS_SLICE1
+void RemoveOverlappingHireBrokers()
+{
+    if (!TortoiseBots::hire::Enabled())
+        return;
+
+    auto const brokers = TortoiseBots::corecompat::RemoveCoreHireBrokers();
+    if (brokers.stored && brokers.submitted)
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: queued deletion of {} core hire broker spawn(s) "
+            "and dropped {} from memory", brokers.stored, brokers.loaded);
+    else if (brokers.loaded)
+        TC_LOG_WARN("tortoisebots", "TortoiseBots: dropped {} core hire broker spawn(s) from memory "
+            "but could not queue the database delete", brokers.loaded);
+}
+#endif
 
 class tortoisebots_world : public WorldScript
 {
@@ -331,6 +349,10 @@ public:
 
     void OnConfigLoad(bool reload) override
     {
+        tbhost::livekeys::LoadConfig();           // the settings asked for while the server runs, before every other load
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        TortoiseBots::ModuleLog::Instance().ApplyConfig();
+#endif
         BotMgr::Instance().LoadConfig();
         TortoiseBots::perfguard::LoadConfig();   // the slow-step and watchdog thresholds (0 = off)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
@@ -374,8 +396,20 @@ public:
             if (TortoiseBots::engine::ConfigReady())
                 TortoiseBots::engine::ReloadRunKeys();
             else
+            {
                 LoadEngineConfig();
+#ifdef TORTOISEBOTS_SLICE1
+                // Removing spawn records leaves creatures in loaded grids in the world.
+                if (TortoiseBots::engine::ConfigReady() && TortoiseBots::hire::Enabled() &&
+                    TortoiseBots::corecompat::HasCoreHireBrokerSpawns())
+                    TC_LOG_WARN("tortoisebots", "TortoiseBots: restart required to clear overlapping hire brokers");
+#endif
+            }
         }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (reload)
+            tbhost::ahbot::LoadAtStartup();
+#endif
         if (reload)
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
@@ -390,6 +424,7 @@ public:
 #endif
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
         TortoiseBots::resistgear::LoadConfig();    // #20: the resist-gear swap keys (off by default)
+        tbhost::livekeys::LogMissing();            // one line for every setting the conf lacks: the reads themselves are quiet
     }
 
     // `reload all` is the operator's "read the database again". The plan tables are the module's own (ai_dungeon_plan and
@@ -454,6 +489,10 @@ public:
 
     void OnWorldInitialized() override
     {
+        tbhost::livekeys::LoadConfig();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        TortoiseBots::ModuleLog::Instance().ApplyConfig();
+#endif
         BotMgr::Instance().LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         TortoiseBots::luabots::SetEnabled(BotMgr::Instance().Enabled());   // TBF-B1 finding 8 (see OnConfigLoad)
@@ -466,15 +505,6 @@ public:
 #endif
         TortoiseBots::pool::LoadConfig();      // W0
         TortoiseBots::pool::PoolScheduler::LoadConfig();   // W0-B
-        // The core's hire brokers stand on our recruiters' spots (host/TbCoreHireBrokers.h). The database update ran
-        // before this hook, so the spawns go here, before the indexes below read the creature spawn store.
-        TortoiseBots::corecompat::HireBrokerCleanup const brokers = TortoiseBots::corecompat::RemoveCoreHireBrokers();
-        if (brokers.stored && brokers.submitted)
-            TC_LOG_INFO("tortoisebots", "TortoiseBots: removed {} core sellsword broker spawn(s) ({} off the loaded spawns) from the inns",
-                brokers.stored, brokers.loaded);
-        else if (brokers.loaded)
-            TC_LOG_WARN("tortoisebots", "TortoiseBots: {} core sellsword broker spawn(s) are off this run's loaded spawns, but the world table refused the delete; the next start tries again",
-                brokers.loaded);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::poolspawn::LoadConfig(); // the spawn kit key
 #endif
@@ -486,7 +516,7 @@ public:
         }
         TortoiseBots::claim::LoadAtStartup();  // the guild bots: the reset keeps them, the pool logs them in first
         // Startup only (the key is read here, never in OnConfigLoad): `.reload config` cannot start a reset.
-        TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
+        TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off", true));
         // A restart in the middle of a reset's refill lost the creation job: resume it from the pool's size now that the
         // reset has planned. A running or failed reset skips this; its own rebuild fills the pool.
         TortoiseBots::pool::CreateStart const refill =
@@ -555,7 +585,8 @@ public:
             // for 1.09 s at the first engine start (R8). Only when the module is on, as nothing builds an engine otherwise.
             if (BotMgr::Instance().Enabled())
             {
-                LoadEngineConfig();
+                // Read the hire switch before clearing shared spots, so quest travel sees only the remaining spawns.
+                LoadEngineConfig(RemoveOverlappingHireBrokers);
                 TortoiseBots::defaults::LogDungeonSettingsAtStartup();
                 // Old action log files: one bounded pass now, before any bot
                 // logs in, and never again this run (no timer, no thread,
@@ -620,6 +651,7 @@ public:
         // The one release lookup behind TBM:LATEST (AiPlayerbot.UpdateCheck); off means no thread and no curl.
         TortoiseBots::updatecheck::Start();
         tbhost::ahbot::SettleOldPurchases();   // the buyer's journal of an older version, before anyone can log in
+        tbhost::ahbot::LoadAtStartup();
 #endif
     }
 
@@ -745,17 +777,20 @@ public:
 
     void OnShutdownInitiate(ShutdownExitCode /*code*/, ShutdownMask /*mask*/) override
     {
+        BotMgr::Instance().PauseCharacterCreation(true);
         // The countdown is the pool's last chance to log out at the ordinary rate; the teardown below cannot wait.
         TortoiseBots::pool::PoolScheduler::ShutdownInitiated();
     }
 
     void OnShutdownCancel() override
     {
+        BotMgr::Instance().PauseCharacterCreation(false);
         TortoiseBots::pool::PoolScheduler::ShutdownCancelled();
     }
 
     void OnShutdown() override
     {
+        BotMgr::Instance().PauseCharacterCreation(true);
         TortoiseBots::perfguard::Stop();   // the watchdog thread is joined before the world comes down
 #ifdef TORTOISEBOTS_SLICE1
         tbhost::travel::DrainGatherProbes();   // #302: no gather probe search outlives the travel data
@@ -773,6 +808,7 @@ public:
         // or the process exit.
         ai::botdiag::BotActionLog::BeginShutdown();
 #endif
+        BotMgr::Instance().DrainCharacterCreations();
         BotMgr::Instance().LogoutAll("server shutdown");
         BotMgr::Instance().Update(0);
 #ifdef TORTOISEBOTS_SLICE1
@@ -1184,6 +1220,10 @@ public:
             TortoiseBots::questspells::Sync(player, "level");
             if (!TalentsKeptForOwner(player))
                 TortoiseBots::talents::Sync(player, "level");
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // A totem cast needs its item. A hire is leveled after its login, so the login grant alone leaves it without.
+            TortoiseBots::p11::EnsureShamanStarterTotems(player);
+#endif
             TortoiseBots::autoprofs::Sync(player, "level");
             TortoiseBots::autotools::Sync(player, "level");
             TortoiseBots::autohunterpet::Sync(player, "level");
@@ -1494,7 +1534,7 @@ public:
             return Fail(handler, "that name is not allowed.");
         // Only a pool account or a test account the config names (TortoiseBots.Create.TestAccounts) takes a character from here;
         // a real player's account never does.
-        if (!TortoiseBots::world::CreateAccountAllowed(account, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", "")))
+        if (!TortoiseBots::world::CreateAccountAllowed(account, tbhost::livekeys::Get().testAccounts))
             return Fail(handler, account + " is not a pool account (TBPOOL<nnnn>) or a test account named in TortoiseBots.Create.TestAccounts: no character is made on it.");
         std::string const error = BotMgr::Instance().CreateCharacter(AccountMgr::GetId(account), name, race, playerClass, gender.value_or(0));
         if (!error.empty())

@@ -4,7 +4,7 @@ discipline	spell	abolish disease	yes	trainer level 32	ai/playerbot/strategy/prie
 discipline	spell	chastise	yes	trainer level 30	ai/playerbot/strategy/priest/PriestStrategy.cpp:401
 discipline	spell	desperate prayer	yes	trainer level 18	ai/playerbot/strategy/priest/PriestStrategy.cpp:123
 discipline	spell	dispel magic	yes	trainer level 18	ai/playerbot/strategy/priest/PriestStrategy.cpp:319
-discipline	spell	divine spirit	yes	trainer level 30	ai/playerbot/strategy/priest/PriestStrategy.cpp:518
+discipline	spell	divine spirit	yes	trainer level 30	ai/playerbot/strategy/priest/PriestStrategy.cpp:481
 discipline	spell	elune's grace	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/priest/PriestStrategy.cpp:466
 discipline	spell	fade	yes	trainer level 8	ai/playerbot/strategy/priest/PriestStrategy.cpp:150
 discipline	spell	fear ward	yes	trainer level 20	ai/playerbot/strategy/priest/PriestStrategy.cpp:458
@@ -12,7 +12,7 @@ discipline	spell	flash heal	yes	trainer level 20	ai/playerbot/strategy/priest/Pr
 discipline	spell	greater heal	yes	trainer level 40	ai/playerbot/strategy/priest/PriestStrategy.cpp:69
 discipline	spell	heal	yes	trainer level 16	ai/playerbot/strategy/priest/PriestStrategy.cpp:37
 discipline	spell	holy fire	yes	trainer level 20	ai/playerbot/strategy/priest/PriestStrategy.cpp:699
-discipline	spell	holy nova	yes-talent	talent node is in the build	ai/playerbot/strategy/priest/PriestStrategy.cpp:708
+discipline	spell	holy nova	yes-talent	talent node is in the build	ai/playerbot/strategy/priest/PriestStrategy.cpp:706
 discipline	spell	inner fire	yes	trainer level 12	ai/playerbot/strategy/priest/PriestStrategy.cpp:526
 discipline	spell	inner focus	yes-talent	talent node is in the build	ai/playerbot/strategy/priest/DisciplinePriestStrategy.cpp:97
 discipline	spell	lesser heal	yes	trainer level 4	ai/playerbot/strategy/priest/PriestStrategy.cpp:53
@@ -36,7 +36,7 @@ holy	spell	abolish disease	yes	trainer level 32	ai/playerbot/strategy/priest/Pri
 holy	spell	chastise	yes	trainer level 30	ai/playerbot/strategy/priest/PriestStrategy.cpp:401
 holy	spell	desperate prayer	yes	trainer level 18	ai/playerbot/strategy/priest/PriestStrategy.cpp:123
 holy	spell	dispel magic	yes	trainer level 18	ai/playerbot/strategy/priest/PriestStrategy.cpp:319
-holy	spell	divine spirit	yes	trainer level 30	ai/playerbot/strategy/priest/PriestStrategy.cpp:518
+holy	spell	divine spirit	yes	trainer level 30	ai/playerbot/strategy/priest/PriestStrategy.cpp:481
 holy	spell	elune's grace	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/priest/PriestStrategy.cpp:466
 holy	spell	fade	yes	trainer level 8	ai/playerbot/strategy/priest/PriestStrategy.cpp:150
 holy	spell	fear ward	yes	trainer level 20	ai/playerbot/strategy/priest/PriestStrategy.cpp:458
@@ -44,16 +44,16 @@ holy	spell	flash heal	yes	trainer level 20	ai/playerbot/strategy/priest/PriestSt
 holy	spell	greater heal	yes	trainer level 40	ai/playerbot/strategy/priest/PriestStrategy.cpp:69
 holy	spell	heal	yes	trainer level 16	ai/playerbot/strategy/priest/PriestStrategy.cpp:37
 holy	spell	holy fire	yes	trainer level 20	ai/playerbot/strategy/priest/PriestStrategy.cpp:699
-holy	spell	holy nova	yes-talent	talent node is in the build	ai/playerbot/strategy/priest/PriestStrategy.cpp:708
+holy	spell	holy nova	yes-talent	talent node is in the build	ai/playerbot/strategy/priest/PriestStrategy.cpp:706
 holy	spell	inner fire	yes	trainer level 12	ai/playerbot/strategy/priest/PriestStrategy.cpp:526
-holy	spell	inner focus	yes-talent	talent node is in the build	ai/playerbot/strategy/priest/HolyPriestStrategy.cpp:101
+holy	spell	inner focus	yes-talent	talent node is in the build	ai/playerbot/strategy/priest/HolyPriestStrategy.cpp:107
 holy	spell	lesser heal	yes	trainer level 4	ai/playerbot/strategy/priest/PriestStrategy.cpp:53
 holy	spell	levitate	yes	trainer level 34	ai/playerbot/strategy/priest/PriestStrategy.cpp:547
 holy	spell	mind blast	yes	trainer level 10	ai/playerbot/strategy/priest/PriestStrategy.cpp:702
 holy	spell	power infusion	no-talent	talent node the build does not take	ai/playerbot/strategy/priest/PriestStrategy.cpp:587
 holy	spell	power word: fortitude	yes	trainer level 1	ai/playerbot/strategy/priest/PriestStrategy.cpp:514
 holy	spell	power word: shield	yes	trainer level 6	ai/playerbot/strategy/priest/HolyPriestStrategy.cpp:31
-holy	spell	prayer of healing	yes	trainer level 30	ai/playerbot/strategy/priest/HolyPriestStrategy.cpp:246
+holy	spell	prayer of healing	yes	trainer level 30	ai/playerbot/strategy/priest/HolyPriestStrategy.cpp:252
 holy	spell	prayer of mending	yes-talent	talent node is in the build	ai/playerbot/strategy/priest/HolyPriestStrategy.cpp:91
 holy	spell	psychic scream	yes	trainer level 14	ai/playerbot/strategy/priest/PriestStrategy.cpp:420
 holy	spell	resurrection	yes	trainer level 10	ai/playerbot/strategy/priest/PriestStrategy.cpp:188
@@ -69,7 +69,7 @@ shadow	spell	chastise	yes	trainer level 30	ai/playerbot/strategy/priest/PriestSt
 shadow	spell	desperate prayer	yes	trainer level 18	ai/playerbot/strategy/priest/PriestStrategy.cpp:123
 shadow	spell	devouring plague	yes	trainer level 20	ai/playerbot/strategy/priest/ShadowPriestStrategy.cpp:43
 shadow	spell	dispel magic	yes	trainer level 18	ai/playerbot/strategy/priest/PriestStrategy.cpp:319
-shadow	spell	divine spirit	yes	trainer level 30	ai/playerbot/strategy/priest/PriestStrategy.cpp:518
+shadow	spell	divine spirit	yes	trainer level 30	ai/playerbot/strategy/priest/PriestStrategy.cpp:481
 shadow	spell	elune's grace	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/priest/PriestStrategy.cpp:466
 shadow	spell	fade	yes	trainer level 8	ai/playerbot/strategy/priest/PriestStrategy.cpp:150
 shadow	spell	fear ward	yes	trainer level 20	ai/playerbot/strategy/priest/PriestStrategy.cpp:458
@@ -79,7 +79,7 @@ shadow	spell	greater heal	yes	trainer level 40	ai/playerbot/strategy/priest/Prie
 shadow	spell	heal	yes	trainer level 16	ai/playerbot/strategy/priest/PriestStrategy.cpp:37
 shadow	spell	hex of weakness	yes	trainer level 20	ai/playerbot/strategy/priest/ShadowPriestStrategy.cpp:47
 shadow	spell	holy fire	yes	trainer level 20	ai/playerbot/strategy/priest/PriestStrategy.cpp:699
-shadow	spell	holy nova	no-talent	talent node the build does not take	ai/playerbot/strategy/priest/PriestStrategy.cpp:708
+shadow	spell	holy nova	no-talent	talent node the build does not take	ai/playerbot/strategy/priest/PriestStrategy.cpp:706
 shadow	spell	inner fire	yes	trainer level 12	ai/playerbot/strategy/priest/PriestStrategy.cpp:526
 shadow	spell	inner focus	no-talent	talent node the build does not take	ai/playerbot/strategy/priest/ShadowPriestStrategy.cpp:75
 shadow	spell	lesser heal	yes	trainer level 4	ai/playerbot/strategy/priest/PriestStrategy.cpp:53
@@ -185,90 +185,90 @@ shadow	build	105823 Dark Inspiration	forever-only	aotc 60: 74.4%	forever/data/wa
 shadow	build	541 Silence	forever-only	aotc 60: 76.9%	forever/data/waterys/talent-builds.csv:276
 shadow	build	105849 Twin Disciplines	forever-only	aotc 60: 98.6%	forever/data/waterys/talent-builds.csv:277
 shadow	build	1201 Mental Strength	forever-only	aotc 60: 85.9%	forever/data/waterys/talent-builds.csv:278
-discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestActions.cpp:52
-discipline	condition	HasAura("shadowform", ai->GetBot())	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestActions.cpp:81
-discipline	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestActions.h:393
-discipline	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestActions.h:400
+discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestActions.cpp:63
+discipline	condition	HasAura("shadowform", ai->GetBot())	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestActions.cpp:92
+discipline	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestActions.h:420
+discipline	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestActions.h:427
 discipline	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/priest/PriestMultipliers.cpp:35
 discipline	condition	HasSpell(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/priest/PriestMultipliers.cpp:62
 discipline	condition	HasSpell("power word: fortitude")	live	trainer level 1	ai/playerbot/strategy/priest/PriestMultipliers.cpp:96
 discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestMultipliers.cpp:117
 discipline	condition	HasSpell("prayer of fortitude")	live	kBookSpells at level <= 60	ai/playerbot/strategy/priest/PriestMultipliers.cpp:127
-discipline	condition	HasSpell("renew")	live	trainer level 8	ai/playerbot/strategy/priest/PriestTriggers.cpp:15
-discipline	condition	HasAura("drink", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:50
-discipline	condition	HasAura("food", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:50
-discipline	condition	HasSpell("shadow word: death")	live	trainer level 32	ai/playerbot/strategy/priest/PriestTriggers.cpp:118
-discipline	condition	HasSpell("shadowform")	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:128
-discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:128
-discipline	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestTriggers.cpp:138
-discipline	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestTriggers.cpp:143
-discipline	condition	HasSpell("inner focus")	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:175
-discipline	condition	HasAura("inner focus", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:183
-discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:217
-discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:265
-discipline	condition	HasAura(15271, bot)	dead-all	spell id 15271 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:303
-discipline	condition	HasSpell(15257)	dead	spell id 15257 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:335
-discipline	condition	HasSpell(15331)	dead	spell id 15331 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:335
-discipline	condition	HasSpell(15332)	dead	spell id 15332 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:335
-discipline	condition	HasSpell(15333)	dead	spell id 15333 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:336
-discipline	condition	HasSpell(15334)	dead	spell id 15334 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:336
-discipline	condition	HasAura(15258)	dead-all	spell id 15258 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:347
-holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestActions.cpp:52
-holy	condition	HasAura("shadowform", ai->GetBot())	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestActions.cpp:81
-holy	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestActions.h:393
-holy	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestActions.h:400
+discipline	condition	HasSpell("renew")	live	trainer level 8	ai/playerbot/strategy/priest/PriestTriggers.cpp:107
+discipline	condition	HasAura("drink", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
+discipline	condition	HasAura("food", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
+discipline	condition	HasSpell("shadow word: death")	live	trainer level 32	ai/playerbot/strategy/priest/PriestTriggers.cpp:247
+discipline	condition	HasSpell("shadowform")	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:257
+discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:257
+discipline	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestTriggers.cpp:267
+discipline	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestTriggers.cpp:272
+discipline	condition	HasSpell("inner focus")	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:304
+discipline	condition	HasAura("inner focus", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:312
+discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:346
+discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:394
+discipline	condition	HasAura(15271, bot)	dead-all	spell id 15271 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:334
+discipline	condition	HasSpell(15257)	dead	spell id 15257 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:366
+discipline	condition	HasSpell(15331)	dead	spell id 15331 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:366
+discipline	condition	HasSpell(15332)	dead	spell id 15332 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:366
+discipline	condition	HasSpell(15333)	dead	spell id 15333 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:367
+discipline	condition	HasSpell(15334)	dead	spell id 15334 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:367
+discipline	condition	HasAura(15258)	dead-all	spell id 15258 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:378
+holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestActions.cpp:63
+holy	condition	HasAura("shadowform", ai->GetBot())	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestActions.cpp:92
+holy	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestActions.h:420
+holy	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestActions.h:427
 holy	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/priest/PriestMultipliers.cpp:35
 holy	condition	HasSpell(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/priest/PriestMultipliers.cpp:62
 holy	condition	HasSpell("power word: fortitude")	live	trainer level 1	ai/playerbot/strategy/priest/PriestMultipliers.cpp:96
 holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestMultipliers.cpp:117
 holy	condition	HasSpell("prayer of fortitude")	live	kBookSpells at level <= 60	ai/playerbot/strategy/priest/PriestMultipliers.cpp:127
-holy	condition	HasSpell("renew")	live	trainer level 8	ai/playerbot/strategy/priest/PriestTriggers.cpp:15
-holy	condition	HasAura("drink", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:50
-holy	condition	HasAura("food", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:50
-holy	condition	HasSpell("shadow word: death")	live	trainer level 32	ai/playerbot/strategy/priest/PriestTriggers.cpp:118
-holy	condition	HasSpell("shadowform")	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:128
-holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:128
-holy	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestTriggers.cpp:138
-holy	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestTriggers.cpp:143
-holy	condition	HasSpell("inner focus")	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:175
-holy	condition	HasAura("inner focus", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:183
-holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:217
-holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:265
-holy	condition	HasAura(15271, bot)	dead-all	spell id 15271 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:303
-holy	condition	HasSpell(15257)	dead	spell id 15257 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:335
-holy	condition	HasSpell(15331)	dead	spell id 15331 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:335
-holy	condition	HasSpell(15332)	dead	spell id 15332 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:335
-holy	condition	HasSpell(15333)	dead	spell id 15333 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:336
-holy	condition	HasSpell(15334)	dead	spell id 15334 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:336
-holy	condition	HasAura(15258)	dead-all	spell id 15258 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:347
-shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestActions.cpp:52
-shadow	condition	HasAura("shadowform", ai->GetBot())	live	talent node is in the build	ai/playerbot/strategy/priest/PriestActions.cpp:81
-shadow	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestActions.h:393
-shadow	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestActions.h:400
+holy	condition	HasSpell("renew")	live	trainer level 8	ai/playerbot/strategy/priest/PriestTriggers.cpp:107
+holy	condition	HasAura("drink", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
+holy	condition	HasAura("food", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
+holy	condition	HasSpell("shadow word: death")	live	trainer level 32	ai/playerbot/strategy/priest/PriestTriggers.cpp:247
+holy	condition	HasSpell("shadowform")	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:257
+holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:257
+holy	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestTriggers.cpp:267
+holy	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestTriggers.cpp:272
+holy	condition	HasSpell("inner focus")	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:304
+holy	condition	HasAura("inner focus", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:312
+holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:346
+holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:394
+holy	condition	HasAura(15271, bot)	dead-all	spell id 15271 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:334
+holy	condition	HasSpell(15257)	dead	spell id 15257 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:366
+holy	condition	HasSpell(15331)	dead	spell id 15331 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:366
+holy	condition	HasSpell(15332)	dead	spell id 15332 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:366
+holy	condition	HasSpell(15333)	dead	spell id 15333 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:367
+holy	condition	HasSpell(15334)	dead	spell id 15334 is in no row the spec knows	ai/playerbot/strategy/priest/PriestTriggers.h:367
+holy	condition	HasAura(15258)	dead-all	spell id 15258 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:378
+shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestActions.cpp:63
+shadow	condition	HasAura("shadowform", ai->GetBot())	live	talent node is in the build	ai/playerbot/strategy/priest/PriestActions.cpp:92
+shadow	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestActions.h:420
+shadow	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestActions.h:427
 shadow	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/priest/PriestMultipliers.cpp:35
 shadow	condition	HasSpell(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/priest/PriestMultipliers.cpp:62
 shadow	condition	HasSpell("power word: fortitude")	live	trainer level 1	ai/playerbot/strategy/priest/PriestMultipliers.cpp:96
 shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestMultipliers.cpp:117
 shadow	condition	HasSpell("prayer of fortitude")	live	kBookSpells at level <= 60	ai/playerbot/strategy/priest/PriestMultipliers.cpp:127
-shadow	condition	HasSpell("renew")	live	trainer level 8	ai/playerbot/strategy/priest/PriestTriggers.cpp:15
-shadow	condition	HasAura("drink", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:50
-shadow	condition	HasAura("food", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:50
-shadow	condition	HasSpell("shadow word: death")	live	trainer level 32	ai/playerbot/strategy/priest/PriestTriggers.cpp:118
-shadow	condition	HasSpell("shadowform")	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:128
-shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:128
-shadow	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestTriggers.cpp:138
-shadow	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestTriggers.cpp:143
-shadow	condition	HasSpell("inner focus")	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:175
-shadow	condition	HasAura("inner focus", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:183
-shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:217
-shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:265
-shadow	condition	HasAura(15271, bot)	dead-all	spell id 15271 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:303
-shadow	condition	HasSpell(15257)	live	spell id 15257 is in a known row	ai/playerbot/strategy/priest/PriestTriggers.h:335
-shadow	condition	HasSpell(15331)	live	spell id 15331 is in a known row	ai/playerbot/strategy/priest/PriestTriggers.h:335
-shadow	condition	HasSpell(15332)	live	spell id 15332 is in a known row	ai/playerbot/strategy/priest/PriestTriggers.h:335
-shadow	condition	HasSpell(15333)	live	spell id 15333 is in a known row	ai/playerbot/strategy/priest/PriestTriggers.h:336
-shadow	condition	HasSpell(15334)	live	spell id 15334 is in a known row	ai/playerbot/strategy/priest/PriestTriggers.h:336
-shadow	condition	HasAura(15258)	dead-all	spell id 15258 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:347
+shadow	condition	HasSpell("renew")	live	trainer level 8	ai/playerbot/strategy/priest/PriestTriggers.cpp:107
+shadow	condition	HasAura("drink", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
+shadow	condition	HasAura("food", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
+shadow	condition	HasSpell("shadow word: death")	live	trainer level 32	ai/playerbot/strategy/priest/PriestTriggers.cpp:247
+shadow	condition	HasSpell("shadowform")	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:257
+shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:257
+shadow	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestTriggers.cpp:267
+shadow	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestTriggers.cpp:272
+shadow	condition	HasSpell("inner focus")	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:304
+shadow	condition	HasAura("inner focus", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestTriggers.cpp:312
+shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:346
+shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestTriggers.cpp:394
+shadow	condition	HasAura(15271, bot)	dead-all	spell id 15271 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:334
+shadow	condition	HasSpell(15257)	live	spell id 15257 is in a known row	ai/playerbot/strategy/priest/PriestTriggers.h:366
+shadow	condition	HasSpell(15331)	live	spell id 15331 is in a known row	ai/playerbot/strategy/priest/PriestTriggers.h:366
+shadow	condition	HasSpell(15332)	live	spell id 15332 is in a known row	ai/playerbot/strategy/priest/PriestTriggers.h:366
+shadow	condition	HasSpell(15333)	live	spell id 15333 is in a known row	ai/playerbot/strategy/priest/PriestTriggers.h:367
+shadow	condition	HasSpell(15334)	live	spell id 15334 is in a known row	ai/playerbot/strategy/priest/PriestTriggers.h:367
+shadow	condition	HasAura(15258)	dead-all	spell id 15258 is in no row the spec knows (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.h:378
 -	forever-only	binding heal	not-cast	sources trainer; ids 1240770;1240771;1240772;1240773;1240774; level 32	forever/data/spell-audit/class-spells.csv:684
 -	forever-only	blackout	not-cast	sources line,talent; ids 15268;15323;15324;15325;15326	forever/data/spell-audit/class-spells.csv:685
 -	forever-only	blessed recovery	not-cast	sources line,talent; ids 27811;27813;27815;27816	forever/data/spell-audit/class-spells.csv:686

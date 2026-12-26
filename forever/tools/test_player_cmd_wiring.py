@@ -222,8 +222,8 @@ class Wiring(unittest.TestCase):
     def test_config_keys_match_their_fallbacks(self):
         self.assertIn("TortoiseBots.Player.Commands = 1", self.conf)
         self.assertIn("TortoiseBots.Player.MaxBots = 4", self.conf)
-        self.assertIn('GetBoolDefault("TortoiseBots.Player.Commands", true)', self.cpp)
-        self.assertIn('GetIntDefault("TortoiseBots.Player.MaxBots", 4)', self.cpp)
+        self.assertIn('GetBoolDefault("TortoiseBots.Player.Commands", true, true)', self.cpp)
+        self.assertIn('GetIntDefault("TortoiseBots.Player.MaxBots", 4, true)', self.cpp)
 
     def test_the_off_build_still_links(self):
         # TbScripts.cpp calls both in every build; the engine-off half answers without naming the engine.
@@ -364,6 +364,20 @@ class Wiring(unittest.TestCase):
     SUMMON = r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{"
     STATS = r"bool HandleStats\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{"
 
+    def test_missing_summon_name_refuses_with_owned_online_roster(self):
+        cmd = read(PLAYER / "TbPlayerCmd.cpp")
+        summon = function_body(cmd, self.SUMMON)
+        self.assertRegex(summon, r'if \(name.empty\(\)\)\s*\{\s*'
+                                 r'Refuse\(player, "summon", "usage", SummonUsage\(player, caller, scope\)\);\s*'
+                                 r'return true;')
+        hint = function_body(cmd, r"std::string SummonUsage\([^\n]+\)\s*\{")
+        self.assertIn("BotMgr::Instance().BotGuids()", hint)
+        self.assertIn("bot->IsInWorld()", hint)
+        self.assertIn("OwnsBnet(caller.account, facts.account)", hint)
+        self.assertIn("facts.hirer == caller.guid", hint)
+        self.assertIn("bot->GetMap() == player->GetMap()", hint)
+        self.assertIn("SummonUsageText(bots)", hint)
+
     def test_summon_uses_shared_teleport(self):
         # THE R3 failing case: one teleport path. `.bot summon` must not call Player::TeleportTo itself; it goes through
         # h4::TeleportBotNextTo, the function `.tb tele <character> to <character>` already uses (D-8: every map, instance and
@@ -459,7 +473,7 @@ class Wiring(unittest.TestCase):
         # default (300) and cap (3600); the other OwnedBotSummon* keys stay unread.
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         cfg = function_body(cmd, r"void LoadConfig\(\)\s*\{")
-        self.assertIn('GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300)', cfg)
+        self.assertIn('GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300, true)', cfg)
         self.assertIn("3600", cfg)
         self.assertNotIn("OwnedBotSummonCooldown", function_body(cmd, self.SUMMON))   # the handler reads the value, not the key
         for key in ("OwnedBotSummonAllowInCombat", "OwnedBotSummonAllowMasterDead", "OwnedBotSummonAllowBotDead",

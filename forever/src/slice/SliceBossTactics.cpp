@@ -1,3 +1,4 @@
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/TankPostLifetime.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/BossTacticsMgr.h"
@@ -25,6 +26,7 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/values/HealerCoverage.h"
+#include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/ThreatValues.h"
 #include "playerbot/policy/raid/UseObjectPolicy.h"
 #include "playerbot/policy/raid/RangedOnlyPolicy.h"
@@ -32,6 +34,7 @@
 #include "playerbot/policy/raid/TankSwapPolicy.h"
 #include "host/TbGameObjectUse.h"
 #include "host/TbGuidKey.h"
+#include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"   // StandLeashOfMember: a stand pull's leash takes the boss seat (#1265)
 #include "playerbot/GroupMembers.h"
 #include "playerbot/ProtectionPotionPolicy.h"
@@ -55,6 +58,7 @@
 #include "SpellInfo.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
+#include "TemporarySummon.h"
 #include "Timer.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -183,6 +187,8 @@ public:
                     IsHazardNearPosition(WorldPosition(bot->GetMapId(),p.x,p.y,p.z))) return false;
             }
         }
+        if (ai::RunWalkDoorVetoed(ai, bot, points, getName().c_str()))
+            return false;
         Movement::MoveSplineInit move(bot);
         move.MovebyPath(points);move.SetWalk(false);
         if (facing) { bot->SetFacingToObject(facing);move.SetOrientationFixed(true); }
@@ -309,6 +315,64 @@ bool PassiveKillFirstTarget(PlayerbotAI* ai,Player* bot,Unit* unit)
     return false;
 }
 
+namespace
+{
+bool IsListedKillFirstSummon(Player* bot,Unit* unit)
+{
+    TempSummon const* summon=unit->ToTempSummon();
+    if (!summon || !FiveManMap(bot->GetMapId()) ||
+        (!unit->GetOwnerGUID().IsCreature() && !summon->GetSummonerGUID().IsCreature())) return false;
+
+    auto const* rows=GetBossTactics().Rows(bot->GetMapId(),unit->GetEntry());
+    return rows && std::any_of(rows->begin(),rows->end(),[unit](BossTacticRow const& row)
+    {
+        return row.kind==BossTacticKind::KillFirst && TacticSubjectEntry(row)==unit->GetEntry();
+    });
+}
+}
+
+bool KillFirstSummonTarget(PlayerbotAI* ai,Player* bot,Unit* unit)
+{
+    if (!unit->IsInWorld() || !unit->IsAlive() || unit->GetMap()!=bot->GetMap()) return false;
+
+    KillFirstSummonFacts facts;
+    facts.listed=IsListedKillFirstSummon(bot,unit);
+    facts.botInCombat=bot->IsInCombat();
+    if (!facts.listed || !facts.botInCombat || !Ready(ai,bot)) return false;
+    facts.damageDealer=!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot);
+    facts.liveRun=TortoiseBots::run::BotInLiveRun(bot);
+    if (!facts.damageDealer || facts.liveRun) return false;
+    facts.distanceYd=bot->GetDistance(unit);
+    if (facts.distanceYd>kFiveManKillFirstRangeYd) return false;
+    facts.attackable=PossibleAttackTargetsValue::IsPossibleTarget(unit,bot,sPlayerbotAIConfig.sightDistance,false);
+    facts.inSight=facts.attackable && bot->IsWithinLOSInMap(unit);
+    if (!facts.inSight) return false;
+
+    Unit* const owner=unit->GetOwner();
+    TempSummon const* summon=unit->ToTempSummon();
+    Unit* const summoner=summon && (!owner || summon->GetSummonerGUID()!=owner->GetGUID())
+        ? ai->GetUnit(summon->GetSummonerGUID()) : nullptr;
+    for (Unit* source:{owner,summoner})
+        if (source && source->IsInWorld() && source->GetMap()==bot->GetMap() && source->IsAlive())
+        {
+            facts.ownerAlive=true;
+            if (Engaged(bot,source))
+            {
+                facts.ownerEngaged=true;
+                break;
+            }
+        }
+    if (!facts.ownerAlive)
+        for (Player* member:LiveGroupMembers(bot->GetGroup()))
+            if (member!=bot && member->IsInWorld() && member->GetMap()==bot->GetMap() &&
+                member->IsAlive() && member->IsInCombat())
+            {
+                facts.partyInCombat=true;
+                break;
+            }
+    return KillFirstSummon(facts);
+}
+
 BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
 {
     BossTacticsFight fight;
@@ -323,7 +387,9 @@ BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
         for (ObjectGuid guid:ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>(key)->Get())
         {
             Unit* unit=ai->GetUnit(guid);
-            if (!unit || seen.count(guid) || !Engaged(bot,unit)) continue;
+            if (!unit || seen.count(guid)) continue;
+            // A hit can start combat on the summon without giving it a victim or a threat list.
+            if (IsListedKillFirstSummon(bot,unit) ? !KillFirstSummonTarget(ai,bot,unit) : !Engaged(bot,unit)) continue;
             seen.insert(guid);
             fight.units.push_back(unit);
             auto it=std::find(entries.begin(),entries.end(),unit->GetEntry());
@@ -1475,7 +1541,8 @@ bool BossTacticsInterruptAction::Execute(Event&)
 bool BossTacticsKillFirstAction::Execute(Event&)
 {
     Unit* pick=FindBossKillFirst(ai,bot,ScanBossTactics(ai,bot));
-    if (!pick || (!Engaged(bot,pick) && !PassiveKillFirstTarget(ai,bot,pick))) return false;
+    if (!pick || (!Engaged(bot,pick) && !PassiveKillFirstTarget(ai,bot,pick) &&
+        !KillFirstSummonTarget(ai,bot,pick))) return false;
     if (!Attack(ai->GetMaster()?ai->GetMaster():bot,pick,100,true)) return false;
     Note(bot,"kill-first",pick);return true;
 }

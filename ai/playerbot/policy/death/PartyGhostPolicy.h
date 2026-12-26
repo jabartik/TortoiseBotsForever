@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -43,6 +44,78 @@ namespace partyghost
         float x = 0.0f;
         float y = 0.0f;
         float z = 0.0f;
+    };
+
+    struct EnemyMovement
+    {
+        Spot now;
+        float wakeYd = 0.0f;
+        Spot home;
+        float wanderYd = 0.0f;
+        std::vector<Spot> waypoints;
+    };
+
+    inline bool EnemyWakesAt(Spot const& spot, EnemyMovement const& enemy)
+    {
+        auto const square = [](float n) { return n * n; };
+        auto const wakesAt = [&](Spot const& at)
+        {
+            return square(spot.x - at.x) + square(spot.y - at.y) + square(spot.z - at.z) <= square(enemy.wakeYd);
+        };
+        if (wakesAt(enemy.now))
+            return true;
+        if (enemy.wanderYd > 0.0f)
+        {
+            float const edge = std::max(0.0f, std::hypot(spot.x - enemy.home.x, spot.y - enemy.home.y) - enemy.wanderYd);
+            if (square(edge) + square(spot.z - enemy.home.z) <= square(enemy.wakeYd))
+                return true;
+        }
+        if (enemy.waypoints.empty())
+            return false;
+        if (wakesAt(enemy.waypoints.front()))
+            return true;
+        for (std::size_t i = 1; i < enemy.waypoints.size(); ++i)
+        {
+            Spot const& from = enemy.waypoints[i - 1];
+            Spot const& to = enemy.waypoints[i];
+            float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+            float const lengthSq = square(dx) + square(dy) + square(dz);
+            if (lengthSq <= 0.0f)
+                continue;
+            float const projection = (spot.x - from.x) * dx + (spot.y - from.y) * dy + (spot.z - from.z) * dz;
+            float const along = std::clamp(projection / lengthSq, 0.0f, 1.0f);
+            if (wakesAt({ from.x + along * dx, from.y + along * dy, from.z + along * dz }))
+                return true;
+        }
+        return false;
+    }
+
+    inline bool PartySpotClear(Spot const& spot, std::vector<EnemyMovement> const& enemies)
+    {
+        return std::none_of(enemies.begin(), enemies.end(),
+            [&](EnemyMovement const& enemy) { return EnemyWakesAt(spot, enemy); });
+    }
+
+    inline constexpr float kReclaimHoldYd = 100.0f;
+    inline constexpr std::uint32_t kReclaimHoldMs = 60000;
+
+    class ReclaimHold
+    {
+    public:
+        bool Started() const { return active_; }
+        void Start(std::uint32_t nowMs) { startedMs_ = nowMs; active_ = true; }
+        void Clear() { active_ = false; }
+
+        bool Update(std::uint32_t nowMs, partyraise::RaiseScope scope, bool botAlive, bool playerAlive, bool playerNear)
+        {
+            if (!Applies(scope) || !botAlive || (playerAlive && playerNear) || nowMs - startedMs_ >= kReclaimHoldMs)
+                Clear();
+            return active_;
+        }
+
+    private:
+        std::uint32_t startedMs_ = 0;
+        bool active_ = false;
     };
 
     // The body and the ring points around it, nearest to the ghost first: a ghost walking to one keeps it the nearest,
@@ -128,10 +201,16 @@ namespace partyghost
     };
 
     // `.bot revive` is named only where it works for the player.
-    inline std::string WaitLine(bool canRevive)
+    inline std::string WaitLine(bool canRevive, std::uint32_t summonWait = 0)
     {
-        std::string const line = "Enemies stand at my body, so I wait as a ghost. Clear them";
-        return canRevive ? line + ", or type .bot revive all here when you are alive and out of a fight." : line + ".";
+        std::string line = "Enemies stand at my body, so I wait as a ghost. Clear them";
+        if (!canRevive)
+            return line + ".";
+        line += ", or type .bot revive all here when you are alive and out of a fight.";
+        if (summonWait)
+            line += " The summon cooldown has up to " + std::to_string(summonWait) +
+                (summonWait == 1 ? " second left." : " seconds left.");
+        return line;
     }
 
     struct GraveFacts

@@ -30,13 +30,84 @@ class PartyGhostWiring(unittest.TestCase):
         self.assertNotIn("OutdoorReviveWaitExpired", src)
         self.assertNotIn("kOutdoorReviveWaitMs", read("ai/playerbot/policy/death/PartyReturnPolicy.h"))
 
-    def test_enemy_check_is_the_module_aggro_count_with_evading_packs(self):
+    def test_enemy_check_uses_the_same_aggro_range_and_includes_evading_packs(self):
         src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
-        safe = between(src, "bool ai::PartyReviveSafeHere", "bool ReviveFromCorpseAction::Execute")
-        self.assertIn("GetUnitsAggro(PartyFoesAround(", safe)
-        foes = between(src, "std::list<ObjectGuid> PartyFoesAround", "// Static spawn data")
+        world = read("ai/playerbot/WorldPosition.cpp")
+        aggro = between(world, "uint32 WorldPosition::getUnitsAggro(", "bool FindPointCreatureData::")
+        self.assertIn("ReviveAggroRange(unit, bot)", aggro)
+        foes = between(src, "std::list<ObjectGuid> PartyFoesAround", " PartyFoeMovementAround(")
         self.assertIn("UnfriendlyNearPointCheck", foes)
         self.assertNotIn("IsInEvadeMode", foes)
+
+    def test_corpse_checks_share_the_movement_scan_and_aggro_range(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        scan = between(src, "std::vector<TortoiseBots::partyghost::EnemyMovement> PartyFoeMovementAround",
+                       "// One \"I wait as a ghost\"")
+        for needle in ("WorldPosition::ReviveAggroRange(", "GetRespawnPosition(", "GetHomePosition()",
+                       "sWaypointMgr->GetPath("):
+            self.assertIn(needle, scan)
+        policy = read("ai/playerbot/policy/death/PartyGhostPolicy.h")
+        self.assertIn("EnemyWakesAt(spot, enemy)", between(policy, "inline bool PartySpotClear(", "kReclaimHoldYd"))
+        safe = between(src, "bool ai::PartyReviveSafeHere", "bool ReviveFromCorpseAction::Execute")
+        pick = between(src, "bool FindCorpseAction::PartyGhost", "bool FindCorpseAction::Execute")
+        for check in (safe, pick):
+            self.assertIn("PartyFoeMovementAround(", check)
+            self.assertIn("PartySpotClear(", check)
+
+    def test_a_successful_body_reclaim_starts_the_movement_hold(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        reclaim = between(src, "bool ReviveFromCorpseAction::Execute", "bool FindCorpseAction::PartyGhost")
+        self.assertLess(reclaim.index("if (!reclaimed)"), reclaim.index("ai->StartPartyReclaimHold()"))
+        self.assertEqual(src.count("StartPartyReclaimHold()"), 1)
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        start = between(ai, "void PlayerbotAI::StartPartyReclaimHold()", "bool PlayerbotAI::PartyReclaimHeld()")
+        self.assertIn("partyghost::Applies(PlayerPartyRaiseScope())", start)
+        hold = between(ai, "bool PlayerbotAI::PartyReclaimHeld()", "bool PlayerbotAI::PartyHoldFollow(")
+        self.assertIn("PlayerPartyRaiseScope()", hold)
+        self.assertIn("PLAYER_FLAGS_GHOST", hold)
+
+    def test_the_hold_allows_a_raise_walk_and_stops_ordinary_movement(self):
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        movement = between(ai, "bool PlayerbotAI::CanMove(", "bool PlayerbotAI::StopForObjectCast(")
+        self.assertRegex(movement, r"if \(!ignoreReturnHold && PartyReclaimHeld\(\) && !PartyRaiseOwnsWalk\(\)\)"
+                                   r"\s+return false;")
+
+    def test_disallowed_raise_movement_resets_the_stall_watch(self):
+        src = read(ACTIONS + "ReachTargetActions.h")
+        action = between(src, "class ReachPartyMemberToResurrectAction", "class ReachPartyMemberForTotemAction")
+        guard = r"if \(ai->PartyRaiseWalkPaused\(target\) \|\| !ai->CanMove\(\)\)\s*\{\s*raiseStall_\.Reset\(\);"
+        self.assertRegex(action[:action.index("raiseStall_.Watch(")], guard + r"\s*return false;")
+
+    def test_catch_up_bypasses_only_the_sight_wait_and_ends_on_success(self):
+        src = read("forever/src/TbBotMgr.cpp")
+        catch_up = between(src, "// N2 (package N): the catch-up teleport", "// The engine: once the bot")
+        self.assertIn("far && bot.outOfSightMs < 10000 && !reclaimHeld", catch_up)
+        landing = between(catch_up, "if (me->TeleportTo(landing))", 'reason = "Player::TeleportTo refused')
+        self.assertIn("ClearPartyReclaimHold()", landing)
+
+    def test_a_reclaimed_bot_waits_for_a_living_player_and_can_defend_across_maps(self):
+        src = read("forever/src/TbBotMgr.cpp")
+        catch_up = between(src, "// N2 (package N): the catch-up teleport", "// The engine: once the bot")
+        teleport = catch_up.index("if (me->TeleportTo(landing))")
+        self.assertLess(catch_up.index("!master->IsAlive()"), teleport)
+        self.assertLess(catch_up.index("reclaimHeld && master->HasPlayerFlag(PLAYER_FLAGS_GHOST)"), teleport)
+        self.assertIn("bool kept = reclaimHeld;", catch_up)
+        self.assertIn("if (!sameMap && !kept)", catch_up)
+
+    def test_a_player_order_ends_the_hold_before_its_action(self):
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        commands = between(ai, "void PlayerbotAI::HandleCommands()", "void PlayerbotAI::UpdateAIInternal(")
+        self.assertIn("ClearPartyReclaimHold()", commands)
+        immediate = between(ai, 'if ((filtered.size() > 2 && filtered.substr(0, 2) == "d ")',
+                            "else if (type != CHAT_MSG_WHISPER")
+        self.assertEqual(immediate.count("ClearPartyReclaimHold()"), 2)
+        order = between(ai, "void PlayerbotAI::NotePlayerOrder(", "void PlayerbotAI::ClearPartyReturnWait()")
+        self.assertIn("ClearPartyReclaimHold()", order)
+        host = read("forever/src/host/TbOrders.cpp")
+        queue = between(host, "bool Enqueue(Player* bot, Order order", "std::string JoinFrom(")
+        self.assertRegex(queue, r'if \(!order\.fromRun && !order\.placeMaintenance && order\.verb != "rekit"\)'
+                                r"\s+ai->ClearPartyReclaimHold\(\);")
+        self.assertLess(queue.index("if (rec.queue.size() >= OrderQueueMax)"), queue.index("ClearPartyReclaimHold()"))
 
     def test_find_corpse_walks_to_a_free_spot_or_waits(self):
         src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
@@ -66,6 +137,25 @@ class PartyGhostWiring(unittest.TestCase):
         self_res = between(src, "class SelfResurrectAction", "bool isPossible() override")
         self.assertIn("!event.GetOwner() && TortoiseBots::partyghost::Applies", self_res)
         self.assertIn("!PartyReviveSafeHere(bot)", self_res)
+        self.assertRegex(self_res, r"session->HandleSelfResOpcode\(packet\);\s*"
+                                   r"if \(bot->IsAlive\(\) && !event.GetOwner\(\)\)\s*ai->StartPartyReclaimHold\(\);")
+
+    def test_the_line_names_revive_when_it_works_for_any_dead_bot(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        tell = between(src, "void TellPartyGhostWait(", "bool SpawnInEmptyPhase(")
+        self.assertIn("for (Player* member : LiveGroupMembers(group))", tell)
+        self.assertIn("!member->IsAlive() && TortoiseBots::player::MayRevive(master, member)", tell)
+
+    def test_the_offer_uses_the_same_summon_wait_as_revive_here(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        tell = between(src, "void TellPartyGhostWait(", "bool SpawnInEmptyPhase(")
+        self.assertIn("ReviveHereSummonWait(master, member)", tell)
+        self.assertIn("partyghost::WaitLine(canRevive, summonWait)", tell)
+        cmd = read("forever/src/host/player/TbPlayerCmd.cpp")
+        here = between(cmd, "bool HereDestinationRefused(", "char const* ReviveText(")
+        offer = between(cmd, "std::uint32_t ReviveHereSummonWait(", "void LoadConfig(")
+        self.assertIn("SummonWaitLeft(caller, bot, nowMs)", here)
+        self.assertIn("SummonWaitLeft(caller, bot, NowMs())", offer)
 
     def test_key_is_off_by_default(self):
         self.assertIn('GetBoolDefault("AiPlayerbot.PlayerGraveyardRevive", false)', read("ai/playerbot/PlayerbotAIConfig.cpp"))

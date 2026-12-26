@@ -5,6 +5,7 @@
 #pragma once
 
 #include "host/TbEngineMapPure.h"
+#include "host/TbDungeonReleaseWaitPolicy.h"
 
 #include "ObjectGuid.h"
 #include "ai/playerbot/FollowTrailPolicy.h"   // shared with the Turtle build, no core includes
@@ -27,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+class Corpse;
 class Map;
 class Player;
 
@@ -66,6 +68,9 @@ public:
     // character reads the database (the pool's registry does; see host/pool/TbPoolCreate.cpp).
     std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender,
         std::string const& surname = {});
+    void PauseCharacterCreation(bool paused) { _characterCreationPaused = paused; }
+    char const* CharacterCreationRefusal() const;
+    void DrainCharacterCreations();
     // Batch-writes surnames to `characters.surname` via CHAR_UPD_CHAR_SURNAME and updates CharacterCache.
     // No-op when updates is empty or Classic.CharacterSurnames is off.
     void ApplyCharacterSurnames(std::vector<std::pair<uint64, std::string>> const& updates);
@@ -298,6 +303,10 @@ public:
     void MarkPractice(ObjectGuid botGuid);
     // The bot's master left the instance it is still in: the next catch-up may cross from the instance to the open world.
     void AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master);
+    void WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy);
+    void EndDungeonReleaseWaits(Player* master);
+    bool HoldsDungeonExit(Player const* bot) const;
+    Corpse* DungeonCorpseForReturn(Player* bot, Player* master) const;
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)
     // `.tb order <bot> release` and the release rule read this: false while the instance the bot is in has NO entrance (no script or no trigger target),
@@ -349,6 +358,7 @@ private:
         float sourceO = 0.0f;
         bool direct = false;
         bool portal = false;           // the player's walk through a portal took it along (FollowThroughPortal): he reads a failure
+        bool portalRangeBypassed = false;
         uint32 loadingMs = 0;          // a portal walk: time waited for its player to finish loading
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;
@@ -402,6 +412,16 @@ private:
         // master is in an instance again, or when the master binding changes.
         bool instanceExit = false;
         ObjectGuid instanceExitMaster;
+        tbhost::dungeonwait::Wait dungeonWait;
+        void EndDungeonReleaseWait()
+        {
+            if (!dungeonWait.copy)
+                return;
+            dungeonWait = {};
+            instanceExit = false;
+            instanceExitMaster.Clear();
+        }
+        uint32 returnInstance = 0;
         // Slice 4 (H4)
         Entry entry;
         Landing landing;
@@ -450,6 +470,9 @@ private:
     // The player went through a dungeon portal the bot stands by: start its entry job there. True when it started.
     void NoteBehind(Bot& bot, Player* me, Player* master);
     std::map<ObjectGuid, uint32> _behindTold;   // per player: when he was last told his bots are behind
+    std::map<ObjectGuid, PortalOutsideBatch<ObjectGuid>> _portalOutside;
+    bool PortalStaysOutside(Bot const& bot, Player* me) const;
+    void TellPortalOutside();
     bool FollowThroughPortal(Bot& bot, Player* me, Player* master);
     void Think(Bot& bot, Player* me);
 public:
@@ -494,6 +517,7 @@ private:
     struct PendingCreation;
     void ConfirmCreations();
     std::vector<std::shared_ptr<PendingCreation>> _creating;
+    bool _characterCreationPaused = false;
 
     struct QuestGroupEntry
     {
@@ -513,6 +537,7 @@ private:
     float _followDistance = 3.0f;
     bool _engineByDefault = false;
     bool _raidsEnabled = false;
+    bool _returnThroughPortal = false;
     bool _capitalErrandsEnabled = false;
     uint32 _duelPercent = 25;   // TortoiseBots.World.DuelPercent
     bool _guildMailEnabled = false;

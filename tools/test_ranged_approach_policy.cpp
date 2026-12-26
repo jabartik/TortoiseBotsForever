@@ -1,4 +1,5 @@
 #include "../ai/playerbot/policy/combat/RangedApproachPolicy.h"
+#include "../ai/playerbot/policy/combat/SpellReachIdlePolicy.h"
 #include "../ai/playerbot/CombatSpreadPolicy.h"
 
 #include <cmath>
@@ -45,47 +46,144 @@ static bool Near(ApproachPoint const& a, ApproachPoint const& b)
     return Dist(a, b) < 0.01f;
 }
 
-static void TestRangedChaseKeepsOwnSide()
+static void TestSpellReachIdle()
 {
-    float const pi = 3.14159265f;
-    // The bot stands east of the target (bearing 0); the target faces west.
-    float const bearingToBot = 0.0f;
-    float const asked = pi;
-    float const facing = pi;
-    float const ownSide = bearingToBot - facing;
-    ai::ChaseBearing const ranged = ai::ChooseChaseBearing(true, false, false, 27.0f, asked, ownSide);
-    CHECK(!ranged.fixed);
-    CHECK(std::fabs(std::cos(facing + ranged.relative - bearingToBot) - 1.0f) < 0.0001f);
-
-    // Out of range, a lava bend between him and the target: the guard reads the way to the slot on his side, so the core
-    // must be given that angle. Without one it walks toward the target's centre, the way the guard never read.
-    CHECK(ai::ChooseChaseLaunch(true, 35.0f, 27.0f, true) == ai::ChaseLaunch::Angle);
-    // The same for a sleeping pack on the straight way under a stand pull: the leash judged the slot's route.
-    CHECK(ai::ChooseChaseLaunch(true, 40.0f, 27.0f, true) == ai::ChaseLaunch::Angle);
-    // In range and sight nothing starts and a walk under way ends: no chase is left to move him when the target turns.
-    CHECK(ai::ChooseChaseLaunch(true, 27.0f, 27.0f, true) == ai::ChaseLaunch::Stay);
-    CHECK(ai::ChooseChaseLaunch(true, 5.0f, 27.0f, true) == ai::ChaseLaunch::Stay);
-    // Out of sight he still walks.
-    CHECK(ai::ChooseChaseLaunch(true, 20.0f, 27.0f, false) == ai::ChaseLaunch::Angle);
-    // The old chase is as before, in range or not; a melee chase has no angle.
-    CHECK(ai::ChooseChaseLaunch(false, 5.0f, 27.0f, true) == ai::ChaseLaunch::Angle);
-    CHECK(ai::ChooseChaseLaunch(false, 35.0f, 27.0f, true) == ai::ChaseLaunch::Angle);
-    CHECK(ai::ChooseChaseLaunch(false, 35.0f, 0.0f, true) == ai::ChaseLaunch::NoAngle);
-
-    // The stay-behind rule, a tank, a melee bot and a zero distance keep the angle they had.
-    for (ai::ChaseBearing const& kept : { ai::ChooseChaseBearing(true, false, true, 27.0f, asked, ownSide),
-             ai::ChooseChaseBearing(true, true, false, 27.0f, asked, ownSide),
-             ai::ChooseChaseBearing(false, false, false, 27.0f, asked, ownSide),
-             ai::ChooseChaseBearing(true, false, false, 0.0f, asked, ownSide) })
+    struct ScopeCase
     {
-        CHECK(kept.fixed);
-        CHECK(kept.relative == asked);
+        bool playerLedDungeon, ranged, healer, hostile, ordered, attacksBot, expected;
+    };
+    for (ScopeCase const& test : {
+        ScopeCase{true, true, false, true, false, false, true},
+        ScopeCase{true, false, true, true, false, false, true},
+        ScopeCase{false, true, false, true, false, false, false},
+        ScopeCase{true, false, false, true, false, false, false},
+        ScopeCase{true, true, false, false, false, false, false},
+        ScopeCase{true, true, false, true, true, false, false},
+        ScopeCase{true, true, false, true, false, true, false}})
+        CHECK(ai::SpellReachIdleApplies(test.playerLedDungeon, test.ranged, test.healer, test.hostile,
+            test.ordered, test.attacksBot) == test.expected);
+
+    ApproachPoint const target = P(50, 0);
+    std::vector<ApproachPoint> const points{P(0, 0), P(27, 0), P(33, 0), target};
+    RangedApproachChoice const first{true, points[2]};
+    auto const seesTarget = [](ApproachPoint const&) { return true; };
+    struct SpotCase
+    {
+        float packX;
+        bool valid;
+        float chosenX;
+    };
+    for (SpotCase const& test : {SpotCase{50, true, 33}, SpotCase{34, true, 27}, SpotCase{28, false, 0}})
+    {
+        ai::StandPullIdlePack const pack{test.packX, 0, 2, 0};
+        auto const clear = [&pack](ApproachPoint const& spot)
+        {
+            return !ai::MoveOutCollisionRouteRefused({{0, 0, 0}, {spot.x, spot.y, spot.z}}, &pack, 1);
+        };
+        auto const choice = ai::SelectClearSpellReachPoint(points, first, target, 25, seesTarget, clear);
+        CHECK(choice.valid == test.valid);
+        if (choice.valid)
+            CHECK(choice.point.x == test.chosenX);
+        if (test.packX == target.x)
+        {
+            CHECK(!clear(target));
+            auto const stop = ai::SpellReachStopPoint(points.front(), target, 25);
+            CHECK(Near(stop, P(25, 0)));
+            CHECK(clear(stop));
+        }
     }
+
+    ai::SpellReachRetry const refusal{1, target, 1000};
+    CHECK(ai::SpellReachSearchDue({}, 1, target, 1000));
+    struct RetryCase
+    {
+        std::uint64_t targetId;
+        ApproachPoint position;
+        std::uint32_t nowMs;
+        bool due;
+    };
+    for (RetryCase const& test : {RetryCase{1, target, 2999, false}, RetryCase{1, target, 3000, true},
+        RetryCase{2, target, 1001, true}, RetryCase{1, P(50, 0, 3), 1001, false}, RetryCase{1, P(50, 0, 3.1f), 1001, true}})
+        CHECK(ai::SpellReachSearchDue(refusal, test.targetId, test.position, test.nowMs) == test.due);
+}
+
+// TortoiseBots.Run.ChaseSlotFloor: a core chase is not started where the floor the core would read for its slot, or for one of
+// eight bearings round the target, lies more than 4 yd under the target; the bot walks at the target's height instead.
+// The slot and ring heights are what the core's own near point returns: the target's height when it finds no floor.
+static void TestChaseSlotFloor()
+{
+    float const drop = 4.0f;
+    auto const flat = [](float z) { return [z](float) { return z; }; };
+    // One bearing (index 0..7, 45 degrees apart) reads `low`, the others `z`.
+    auto const oneLow = [](float z, int index, float low)
+    {
+        return [z, index, low](float angle) { return int(std::lround(angle / 0.78539816f)) == index ? low : z; };
+    };
+
+    // Flat floor: the chase as before.
+    CHECK(!ai::ChaseSlotSinks(100.0f, 100.0f, drop, flat(100.0f)));
+    // The fall: street 116.1, the slot's floor read at the terrain 45.6.
+    CHECK(ai::ChaseSlotSinks(116.1f, 45.6f, drop, flat(116.1f)));
+    // The slot is good, one bearing lies 21 yd below (the target may turn or step): walk. Every bearing is read.
+    for (int i = 0; i < 8; ++i)
+        CHECK(ai::ChaseSlotSinks(116.0f, 116.0f, drop, oneLow(116.0f, i, 95.0f)));
+    // Stairs and ramps under 4 yd (exactly 4 too), and ground above the target: the chase as before.
+    CHECK(!ai::ChaseSlotSinks(100.0f, 97.0f, drop, flat(97.0f)));
+    CHECK(!ai::ChaseSlotSinks(100.0f, 96.0f, drop, oneLow(100.0f, 3, 96.0f)));
+    CHECK(!ai::ChaseSlotSinks(100.0f, 108.0f, drop, flat(108.0f)));
+    // A bridge: its side bearing reads the bed 20 yd below.
+    CHECK(ai::ChaseSlotSinks(50.0f, 50.0f, drop, oneLow(50.0f, 2, 30.0f)));
+    // No floor found at all: the core leaves the target's height, so there is nothing to sink to.
+    CHECK(!ai::ChaseSlotSinks(100.0f, 100.0f, drop, flat(100.0f)));
+    // The target moves from the slope on to flat ground: the next read is a chase again. A running chase is not read
+    // again (the wiring test), so the answer changes once, not every tick.
+    CHECK(ai::ChaseSlotSinks(116.1f, 45.6f, drop, flat(116.1f)));
+    CHECK(!ai::ChaseSlotSinks(116.3f, 116.3f, drop, flat(116.3f)));
+    std::cout << "  [PASS] chase slot: sinking slot or bearing walks, flat, stairs and no floor chase\n";
+
+    // Where the walk goes: the slot at the floor at the target's height; no such floor (a pier edge): the target's own place.
+    ApproachPoint const slot = P(4035.9f, -3422.4f, 45.6f);
+    ApproachPoint const target = P(4034.1f, -3416.2f, 116.1f);
+    CHECK(Near(ai::ChaseSlotWalkGoal(slot, true, 116.7f, target), P(4035.9f, -3422.4f, 116.7f)));
+    CHECK(Near(ai::ChaseSlotWalkGoal(slot, false, 116.1f, target), target));
+    std::cout << "  [PASS] chase slot: walk goal is the slot at street height, else the target's place\n";
+
+    // Scope: a bot of a live run on a dungeon or raid map at a distance. A swimming or flying bot or target, or one on a
+    // transport, is floor exempt.
+    ai::ChaseSlotFacts facts;
+    facts.keyOn = facts.dungeon = facts.liveRun = true;
+    facts.distance = 5.0f;
+    CHECK(ai::ChaseSlotRuleApplies(facts));
+    ai::ChaseSlotFacts off = facts; off.keyOn = false; CHECK(!ai::ChaseSlotRuleApplies(off));
+    off = facts; off.dungeon = false; CHECK(!ai::ChaseSlotRuleApplies(off));
+    off = facts; off.floorExempt = true; CHECK(!ai::ChaseSlotRuleApplies(off));
+    off = facts; off.liveRun = false; CHECK(!ai::ChaseSlotRuleApplies(off));
+    off = facts; off.playerOrdered = true; CHECK(!ai::ChaseSlotRuleApplies(off));
+    off = facts; off.realPlayer = true; CHECK(!ai::ChaseSlotRuleApplies(off));
+    off = facts; off.distance = 0.0f; CHECK(!ai::ChaseSlotRuleApplies(off));
+    std::cout << "  [PASS] chase slot: scope\n";
+
+    // The walk under way is kept while it still ends at the chase distance on the target's level (the side is not picked
+    // again); a target that walked away, or an end on another floor, asks a new walk.
+    ApproachPoint const at = P(10.0f, 0.0f, 100.0f);
+    CHECK(ai::ChaseSlotKeepWalk(P(16.5f, 0.0f, 100.0f), at, 6.5f, drop));
+    CHECK(ai::ChaseSlotKeepWalk(P(10.0f, -7.0f, 101.0f), at, 6.5f, drop));
+    CHECK(!ai::ChaseSlotKeepWalk(P(25.0f, 0.0f, 100.0f), at, 6.5f, drop));
+    CHECK(!ai::ChaseSlotKeepWalk(P(16.5f, 0.0f, 80.0f), at, 6.5f, drop));
+    std::cout << "  [PASS] chase slot: a walk that still ends in reach is kept\n";
+
+    // The run event: once per bot and target and fight. A rule that keeps firing stays one event; after a minute without
+    // it the next firing is a new fight. The clock may wrap.
+    CHECK(ai::ChaseSlotEventDue(false, 0u, 5000u));
+    CHECK(!ai::ChaseSlotEventDue(true, 5000u, 6000u));
+    CHECK(!ai::ChaseSlotEventDue(true, 5000u, 5000u + ai::kChaseSlotEventQuietMs - 1u));
+    CHECK(ai::ChaseSlotEventDue(true, 5000u, 5000u + ai::kChaseSlotEventQuietMs));
+    CHECK(!ai::ChaseSlotEventDue(true, 0xFFFFFF00u, 100u));
+    std::cout << "  [PASS] chase slot: one event per fight\n";
 }
 
 int main()
 {
-    TestRangedChaseKeepsOwnSide();
     std::cout << "Starting TortoiseBots ranged approach policy tests...\n";
 
     auto const seesAll = [](ApproachPoint const&) { return true; };
@@ -545,6 +643,9 @@ int main()
         std::cout << "  [PASS] out-of-LOS spot search: rate-limited, anti-flip, move vs fail tracking\n";
     }
 
+
+    TestChaseSlotFloor();
+    TestSpellReachIdle();
 
     std::cout << "Ranged approach policy tests: OK\n";
     return 0;

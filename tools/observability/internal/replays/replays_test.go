@@ -2,6 +2,7 @@ package replays
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -185,32 +186,80 @@ func TestSameSecondSavesDropOlderFirst(t *testing.T) {
 		kNew = "same-sec-" + strconv.Itoa(i)
 	}
 	dir, c := t.TempDir(), &clock{time.Unix(5000, 0)}
-	s := open(t, dir, c, Limits{MaxFiles: 1, MaxAge: 100 * time.Hour})
+	s := open(t, dir, c, Limits{MaxFiles: 2})
 	if _, err := s.Save(record(kOld, true)); err != nil {
 		t.Fatalf("first save: %v", err)
 	}
 	if _, err := s.Save(record(kNew, true)); err != nil {
-		t.Fatalf("second unkept save in same second should drop older unkept: %v", err)
+		t.Fatalf("second save: %v", err)
 	}
+	if _, err := s.Save(record(kOld, false)); err != nil {
+		t.Fatalf("save again: %v", err)
+	}
+	s = open(t, dir, c, Limits{MaxFiles: 1})
 	if got := keys(s); got != kNew {
-		t.Fatalf("unkept same-second: got %q, want %q", got, kNew)
+		t.Fatalf("after reopening with room for one: got %q, want %q", got, kNew)
 	}
-
-	// Keeping a fight when the folder is full of kept fights saved in the same second also drops the older kept one.
-	keptOld := record(kOld, true)
-	keptOld.Kept = true
-	if _, err := s.Save(keptOld); err != nil {
-		t.Fatalf("kept save: %v", err)
+	if _, err := s.Save(record(kOld, true)); err != nil {
+		t.Fatalf("new save after reopening: %v", err)
 	}
 	if got := keys(s); got != kOld {
-		t.Fatalf("kept replaced unkept: got %q, want %q", got, kOld)
+		t.Fatalf("after saving a newer fight in the same second: got %q, want %q", got, kOld)
 	}
-	keptNew := record(kNew, true)
-	keptNew.Kept = true
-	if _, err := s.Save(keptNew); err != nil {
-		t.Fatalf("kept save in same second should drop older kept: %v", err)
+}
+
+func TestLimitsKeepMarkedFights(t *testing.T) {
+	dir, c := t.TempDir(), &clock{time.Unix(5000, 0)}
+	s := open(t, dir, c, Limits{MaxFiles: 2})
+	for _, key := range []string{"a", "b"} {
+		r := record(key, true)
+		r.Kept = true
+		if _, err := s.Save(r); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := keys(s); got != kNew {
-		t.Fatalf("kept same-second: got %q, want %q", got, kNew)
+	s = open(t, dir, c, Limits{MaxFiles: 1})
+	for _, keep := range []bool{false, true} {
+		r := record("c", true)
+		r.Kept = keep
+		if _, err := s.Save(r); !errors.Is(err, ErrKeptFull) {
+			t.Fatalf("save with kept=%v: %v", keep, err)
+		}
+	}
+	if got := keys(s); got != "b a" {
+		t.Fatalf("kept fights: %q", got)
+	}
+}
+
+func TestLimitsDropNamedPackFightsBeforeBosses(t *testing.T) {
+	dir, c := t.TempDir(), &clock{time.Unix(5000, 0)}
+	s := open(t, dir, c, Limits{MaxFiles: 2})
+	for _, tc := range []struct {
+		key  string
+		boss uint32
+	}{
+		{"boss-first", 1}, {"pack-first", 0}, {"pack-second", 0}, {"boss-second", 2},
+	} {
+		c.t = c.t.Add(time.Second)
+		r := record(tc.key, true)
+		r.Fight.Boss, r.Fight.BossName = tc.boss, "Fight label"
+		if _, err := s.Save(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := record("pack-third", true)
+	r.Fight.BossName = "Pack label"
+	if _, err := s.Save(r); err == nil || errors.Is(err, ErrKeptFull) {
+		t.Fatalf("a pack cannot replace a boss: %v", err)
+	}
+	if got := keys(s); got != "boss-second boss-first" {
+		t.Fatalf("boss fights: %q", got)
+	}
+	r.Kept = true
+	if _, err := s.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(s); got != "pack-third boss-second" {
+		t.Fatalf("after keeping the pack fight: %q", got)
 	}
 }

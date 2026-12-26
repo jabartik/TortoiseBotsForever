@@ -18,7 +18,9 @@ level: 40
 proof: "full run"
 proof_date: "2026-12-25"
 proof_note: "passed once on core 0.1.44: 99 of 99 steps, 53 of 53 pulls, the Mograine and Whitemane event done, 0 deaths, 0 wipes, 0 pauses, 0 helps, the locked Chapel Door open at each crossing; High Inquisitor Fairbanks waived"
-reference_bosses: "High Inquisitor Fairbanks (4542) cannot be attacked in this world (his spawn flags hold him) and is waived; Mograine and Whitemane are the plan's event hold; the nave's packs that leg 0's route passes are pulled on the way in, one pack at a time"
+reference_bosses: >-
+  High Inquisitor Fairbanks has no boss step. Mograine and Whitemane are the plan's event hold. The nave's packs
+  that leg 0 passes are pulled on the way in, one pack at a time.
 players_blurb: "The route, two legs, 53 pulls, the event hold, the run keys, the weak spots and the level-40 run."
 guide_blurb: "the two legs, 53 pulls and the event hold, run to the end at level 40"
 ---
@@ -29,7 +31,9 @@ guide_blurb: "the two legs, 53 pulls and the event hold, run to the end at level
 Whitemane event, with no deaths, no wipes, no pauses and no help, in 38 minutes. The Chapel Door was open each time a bot
 crossed it. High Inquisitor Fairbanks was waived.
 
-The Cathedral is the last Scarlet Monastery wing, on map 189. The `scarlet_cathedral` plan has no boss step: High Inquisitor Fairbanks cannot be attacked in this world and is waived, and the plan ends with a hold on the Mograine and Whitemane event. It has been run end to end at level 40.
+The Cathedral is the last Scarlet Monastery wing, on map 189. The `scarlet_cathedral` plan has no boss step. It
+walks past High Inquisitor Fairbanks and ends with a hold on the Mograine and Whitemane event. It has been run end
+to end at level 40.
 
 - **Recommended level:** 40 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
@@ -38,16 +42,21 @@ The Cathedral is the last Scarlet Monastery wing, on map 189. The `scarlet_cathe
 
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
 .tb run start <LeadBot> scarlet_cathedral
 ```
 
-The plan's first step stands at 876.701 1322.550 18.089. The Chapel Door (object 104591) is locked and needs The Scarlet Key (item 7146). With the shipped setting `AiPlayerbot.DungeonRunGiveItems = 1` the run hands the key to bots that do not have it; in the proof run the tank carried it. A party with a real player needs the player's own key or Lockpicking at that door. The start needs no other player hand.
+The plan's first step stands at 876.701 1322.550 18.089. The Chapel Door (104591) takes The Scarlet Key
+(7146) or Lockpicking 175. With `AiPlayerbot.DungeonRunGiveItems = 1` (the default), the run lends missing keys to
+a bot-only party. In the proof run the tank carried it. If you join the party, bring the key or use your own
+Lockpicking. The Scarlet Key is in a chest by Arcanist Doan in the Library. The start needs no other player hand.
 
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
 **Run keys.** The run set these in `aiplayerbot.conf` and `tortoisebots.conf`. The other version 1.0 settings stayed at their shipped values.
 
@@ -61,7 +70,7 @@ The plan's first step stands at 876.701 1322.550 18.089. The Chapel Door (object
 | `TortoiseBots.Run.IdlePackFloor` | `1` | `1` | In `tortoisebots.conf`. |
 | `TortoiseBots.Run.StandPullLeaveLaterRow` | `1` | `1` | In `tortoisebots.conf`. |
 | `TortoiseBots.Run.SideRoomGates` | `1` | `1` | In `tortoisebots.conf`. |
-| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | In `tortoisebots.conf`. No bot takes a step of its own through a shut door. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | Holds certain bot moves at shut doors, up to a time limit. |
 
 `AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
 

@@ -33,6 +33,7 @@
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "strategy/actions/BossTacticsActions.h"
+#include "strategy/generic/ThreatStrategy.h"
 #include "playerbot/policy/combat/CcPermissionPolicy.h"
 #include "forever/src/host/TbSpellTargetingPure.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
@@ -652,6 +653,13 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, b
 
 bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
+    if (ai::ThreatWipeReservesTaunt(bot, target, spellid))
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NOT_READY;
+        return false;
+    }
+
     // A dungeon run's lent item is not spent by a bot's own casting.
     if (TortoiseBots::SpendsLentItem(bot, spellid, itemTarget))
     {
@@ -974,10 +982,13 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
                 // tick's cast passes the gate.
                 // A walk into sight of the target is not stopped: standing there, no cast would reach it either.
                 bool sightWalk = false;
-                if (TortoiseBots::run::tuning::RangedWalkForSightOn())
+                bool const rangedSight = TortoiseBots::run::tuning::RangedWalkForSightOn();
+                bool const ledgeSight = TortoiseBots::run::tuning::LedgeHoldOn() && bot->GetMap()->IsDungeon();
+                if (rangedSight || ledgeSight)
                 {
                     LastMovement const& walk = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
-                    sightWalk = walk.reachWalkSight && walk.reachWalkHostile && walk.reachWalkSplineId &&
+                    sightWalk = (walk.reachWalkLedge ? ledgeSight : rangedSight) &&
+                        walk.reachWalkSight && walk.reachWalkHostile && walk.reachWalkSplineId &&
                         bot->movespline->GetId() == walk.reachWalkSplineId;
                 }
                 if (!sightWalk && !HasActivePlayerMaster() && sServerFacade.IsInCombat(bot) && bot->GetVictim())
@@ -1362,6 +1373,9 @@ bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bo
 
 bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
+    if (ai::ThreatWipeReservesTaunt(bot, target, spellId))
+        return false;
+
     if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
         return false;
 
@@ -1658,6 +1672,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     // repeat's shots ignore the GCD anyway.
     if (!wandShootQueued)
         NoteSpellGlobalCooldown(pSpellInfo);
+    if (bot->IsInCombat() && bot->GetMap()->IsDungeon() && TortoiseBots::run::tuning::LedgeHoldOn())
+        aiObjectContext->GetValue<LastMovement&>("last movement")->Get().ledgeSightClock = {};
     if (sPlayerbotAIConfig.castEvents)
         NoteCastEvent(pSpellInfo, target);
     if (sPlayerbotAIConfig.reactionMetrics)

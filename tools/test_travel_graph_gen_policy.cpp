@@ -4,10 +4,13 @@
 // The directed low-node pruning half also mirrors TravelNodeMap::removeLowNodes/removeNode closely enough that the old
 // duplicate schedule double-frees under _GLIBCXX_DEBUG (and AddressSanitizer).
 #include "../ai/playerbot/policy/travel/TravelGraphGenPolicy.h"
+#include "../ai/playerbot/policy/travel/TravelNodeStorePolicy.h"
+#include "../ai/playerbot/policy/travel/TravelRoutePolicy.h"
 #include "../ai/playerbot/policy/world/PoolCompositionPolicy.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -26,6 +29,26 @@
 
 namespace
 {
+    struct WalkPoint
+    {
+        float x;
+        std::uint32_t map;
+        float y = 0.0f;
+        float z = 0.0f;
+
+        std::uint32_t GetMapId() const { return map; }
+        float sqDistance(WalkPoint const& other) const
+        {
+            float const dx = x - other.x, dy = y - other.y, dz = z - other.z;
+            return dx * dx + dy * dy + dz * dz;
+        }
+        float distance(WalkPoint const& other) const { return std::sqrt(sqDistance(other)); }
+        bool operator==(WalkPoint const& other) const
+        {
+            return x == other.x && y == other.y && z == other.z && map == other.map;
+        }
+    };
+
     // Minimal faithful mirror of TravelNode + TravelNodeMap::removeLowNodes / removeNode to prove under ASan / _GLIBCXX_DEBUG
     // that overlapping directed reachability components (< 5 nodes) and link-only / path-only edges are pruned without a
     // use-after-free or double delete.
@@ -162,6 +185,30 @@ namespace
 
 int main()
 {
+    struct MapEntry
+    {
+        bool hasFiles;
+    };
+    MapEntry const withFiles{ true }, withoutFiles{ false };
+    struct MapCase
+    {
+        std::uint32_t id;
+        MapEntry const* entry;
+        bool accepted;
+    };
+    MapCase const maps[] = {
+        { 0, &withFiles, true },
+        { 2981, nullptr, false },
+        { 1, &withoutFiles, true },
+    };
+    ai::TravelGenSkippedMaps skipped;
+    for (MapCase const& map : maps)
+        CHECK(ai::TravelGenAcceptMap(map.id, map.entry, &skipped) == map.accepted);
+    CHECK(skipped.size() == 1);
+    CHECK(skipped.at(2981) == 1);
+    CHECK(!ai::TravelGenAcceptMap(2981, false, &skipped));
+    CHECK(skipped.at(2981) == 2);
+
     std::cout << "Starting TravelGraphGenPolicy tests...\n";
 
     // Constants match the sparse first-boot density rules.
@@ -185,6 +232,74 @@ int main()
     CHECK(ai::TravelGenIsTwoPointJump(2, 12.0f));
     CHECK(!ai::TravelGenIsTwoPointJump(2, 5.0f));
     CHECK(!ai::TravelGenIsTwoPointJump(3, 50.0f));
+
+    using WalkPath = std::vector<WalkPoint>;
+    WalkPath const empty;
+    WalkPath const failed{ { 0.0f, 0 } };
+    WalkPath const forward{ { 0.0f, 0 }, { 10.0f, 0 } };
+
+    struct JoinCase
+    {
+        WalkPath forward;
+        WalkPath back;
+        bool joins;
+    };
+
+    JoinCase const joins[] = {
+        { empty, empty, false },
+        { empty, forward, false },
+        { forward, empty, false },
+        { failed, failed, false },
+        { failed, { { 20.0f, 0 }, { 1.0f, 0 } }, false },
+        { forward, { { 10.0f, 0 } }, false },
+        { forward, { { 20.0f, 0 }, { 10.0f, 0 } }, true },
+        { forward, { { 20.0f, 0 }, { 14.9f, 0 } }, true },
+        { forward, { { 20.0f, 0 }, { 15.0f, 0 } }, false },
+        { forward, { { 20.0f, 0 }, { 16.0f, 0 } }, false },
+        { forward, { { 20.0f, 1 }, { 10.0f, 1 } }, false },
+        { forward, { { 20.0f, 0 }, { std::numeric_limits<float>::quiet_NaN(), 0 } }, false },
+    };
+    for (auto const& row : joins)
+        CHECK(ai::TravelGenCanJoinWalkPaths(row.forward, row.back) == row.joins);
+
+    struct SavedPathCase
+    {
+        WalkPath path;
+        bool singlePoint;
+    };
+
+    SavedPathCase const savedPaths[] = {
+        { empty, false },
+        { failed, true },
+        { { { 0.0f, 0 }, { 0.0f, 0 }, { 0.0f, 0 } }, true },
+        { forward, false },
+        { { { 0.0f, 0 }, { 10.0f, 0 }, { 0.0f, 0 } }, false },
+    };
+    for (auto const& row : savedPaths)
+        CHECK(ai::TravelGenIsSinglePointPath(row.path) == row.singlePoint);
+
+    using WalkPathIssue = ai::TravelGenWalkPathIssue;
+    WalkPoint const start{ 0.0f, 0 }, end{ 100.0f, 0 };
+    struct WalkPathCase
+    {
+        WalkPath path;
+        WalkPathIssue issue;
+    };
+
+    WalkPathCase const walkPaths[] = {
+        { empty, WalkPathIssue::None },
+        { { start, end }, WalkPathIssue::None },
+        { { { 0.0f, 0, 0.0f, 20.1f }, end }, WalkPathIssue::EndpointGap },
+        { { start, { 100.0f, 0, 12.0f, 16.1f } }, WalkPathIssue::EndpointGap },
+        { { { 19.9f, 0 }, { 80.1f, 0 } }, WalkPathIssue::None },
+        { { start, { 100.0f, 0, 12.0f, 16.0f } }, WalkPathIssue::None },
+        { { { 0.0f, 1 }, end }, WalkPathIssue::EndpointGap },
+        { { start, { 100.0f, 1 } }, WalkPathIssue::EndpointGap },
+        { failed, WalkPathIssue::SinglePoint },
+        { { start, start }, WalkPathIssue::SinglePoint },
+    };
+    for (auto const& row : walkPaths)
+        CHECK(ai::TravelGenCheckWalkPath(row.path, start, end) == row.issue);
 
     // Endpoint cliff step rejection: vertical > 10 yd with v/h > 2 is rejected.
     CHECK(ai::TravelGenEndpointStepTooSteep(12.0f, 4.0f));
@@ -438,6 +553,131 @@ int main()
         CHECK(TortoiseBots::world::CompositionRaceBit(9) == 0);
         CHECK(ai::TravelGenRaceStartName(9) == nullptr);
         CHECK(ai::TravelGenRaceStartName(94) == nullptr);
+    }
+
+    {
+        struct ProgressCase { std::uint32_t now, last; bool due; };
+        ProgressCase const cases[] = {
+            { 100, 100, false }, { 15099, 100, false }, { 15100, 100, true }, { 30000, 100, true },
+            { 30099, 15100, false }, { 30100, 15100, true },
+            { 13998, UINT32_MAX - 1000, false }, { 13999, UINT32_MAX - 1000, true },
+        };
+        for (auto const& row : cases)
+            CHECK(ai::TravelGenPruneProgressDue(row.now, row.last) == row.due);
+    }
+
+    {
+        using Table = ai::TravelStoreRows::Table<ai::TravelStoreRows::Point>;
+        ai::TravelStoreKey const first{4, 9, 0}, second{4, 9, 1};
+        ai::TravelStoreRows::Point const a{0, 10.f, 20.f, 30.f}, b{0, 12.f, 20.f, 30.f};
+        Table const saved{{first, a}, {second, b}};
+        struct SaveCase
+        {
+            Table current;
+            std::vector<ai::TravelStoreKey> erased, written;
+        };
+        SaveCase const cases[] = {
+            { saved, {}, {} },
+            { {{first, a}}, {second}, {} },
+            { {{first, b}, {second, b}}, {}, {first} },
+            { {{first, a}, {second, b}, {{4, 9, 2}, a}}, {}, {{4, 9, 2}} },
+        };
+        for (auto const& row : cases)
+        {
+            Table stored = saved;
+            Table current = row.current;
+            std::vector<ai::TravelStoreKey> erased, written;
+            auto const changed = ai::VisitChangedTravelRows(saved, current,
+                [&](auto const& key) { erased.push_back(key); stored.erase(key); },
+                [&](auto const& key, auto const& point) { written.push_back(key); stored[key] = point; });
+            CHECK(erased == row.erased && written == row.written);
+            CHECK(changed == erased.size() + written.size());
+            CHECK(stored == row.current);
+            CHECK(ai::VisitChangedTravelRows(stored, current,
+                [](auto const&) { CHECK(false); }, [](auto const&, auto const&) { CHECK(false); }) == 0);
+        }
+    }
+
+    {
+        using Point = ai::TravelStoreRows::Point;
+        struct PointCase { Point saved; Point current; bool same; };
+        PointCase const cases[] = {
+            { {0, -8835.76f, 0.f, 0.f}, {0, -8835.7607f, 0.f, 0.f}, true },
+            { {0, -10628.3f, 0.f, 0.f}, {0, -10628.27f, 0.f, 0.f}, true },
+            { {0, -10628.29f, 0.f, 0.f}, {0, -10628.27f, 0.f, 0.f}, true },
+            { {0, 0.f, -14448.6f, 0.f}, {0, 0.f, -14448.6143f, 0.f}, true },
+            { {0, 0.f, 0.f, 1234.57f}, {0, 0.f, 0.f, 1234.5678f}, true },
+            { {0, -8835.76f, 0.f, 0.f}, {0, -8835.766f, 0.f, 0.f}, false },
+            { {0, 0.f, 0.f, 0.f}, {0, 0.f, 0.01f, 0.f}, false },
+            { {0, 0.f, 0.f, 0.f}, {0, 0.f, 0.f, -0.01f}, false },
+            { {0, 0.f, 0.f, 0.f}, {1, 0.f, 0.f, 0.f}, false },
+        };
+        for (auto const& row : cases)
+            CHECK(ai::TravelStoreRowsMatch(row.saved, row.current) == row.same);
+    }
+
+    {
+        auto const roundTrip = [](float value)
+        {
+            char text[32];
+            std::snprintf(text, sizeof(text), "%.9g", value);
+            std::snprintf(text, sizeof(text), "%.6g", std::strtof(text, nullptr));
+            return std::strtof(text, nullptr);
+        };
+        using Link = ai::TravelStoreRows::Link;
+        ai::TravelStoreKey const edge{4, 9, 0}, last{4, 9, 1};
+        float const waypoint = -7382.1234f;
+        auto const buildFlight = [&](float start)
+        {
+            start = ai::TravelStoreFloat(start);
+            ai::TravelStoreRows rows;
+            rows.links.emplace(edge, Link{ai::travel_graph::kFlightPath, 42, 0.1f, 0.f,
+                ai::GetTaxiRouteCost(std::abs(waypoint - start)), true, 0, 0, 0});
+            rows.points.emplace(edge, ai::TravelStoreRows::Point{0, start, 20.f, 30.f});
+            rows.points.emplace(last, ai::TravelStoreRows::Point{0, waypoint, 20.f, 30.f});
+            return rows;
+        };
+        auto const unexpected = [](auto const&...) { CHECK(false); };
+        for (float endpoint : {1234.5678f, -10234.567f, 14321.98f})
+        {
+            using Point = ai::TravelStoreRows::Point;
+            Point const loadedPoint{0, roundTrip(endpoint), 20.f, 30.f};
+            CHECK(ai::TravelStoreRowsMatch(loadedPoint, Point(0, endpoint, 20.f, 30.f)));
+            CHECK(!ai::TravelStoreRowsMatch(loadedPoint, Point(0, endpoint + 1.f, 20.f, 30.f)));
+
+            auto const first = buildFlight(endpoint);
+            auto stored = first;
+            for (auto& entry : stored.points)
+                std::get<1>(entry.second) = roundTrip(std::get<1>(entry.second));
+            std::get<4>(stored.links.at(edge)) = roundTrip(std::get<4>(stored.links.at(edge)));
+            CHECK(stored.points != first.points);
+
+            auto rebuilt = buildFlight(roundTrip(endpoint));
+            CHECK(ai::VisitChangedTravelRows(stored.points, rebuilt.points, unexpected, unexpected) == 0);
+            CHECK(ai::VisitChangedTravelRows(stored.links, rebuilt.links, unexpected, unexpected) == 0);
+            CHECK(rebuilt.points == stored.points && rebuilt.links == stored.links);
+
+            auto moved = buildFlight(endpoint + 1.f);
+            CHECK(ai::VisitChangedTravelRows(stored.points, moved.points, unexpected,
+                [&](auto const& key, auto const&) { CHECK(key == edge); }) == 1);
+            CHECK(ai::VisitChangedTravelRows(stored.links, moved.links, unexpected,
+                [&](auto const& key, auto const&) { CHECK(key == edge); }) == 1);
+        }
+
+        Link const flight{ai::travel_graph::kFlightPath, 42, 0.1f, 0.f, 1.2345678f, true, 0, 0, 0};
+        Link changed = flight;
+        std::get<4>(changed) = roundTrip(std::get<4>(flight));
+        CHECK(ai::TravelStoreRowsMatch(flight, changed));
+        std::get<1>(changed) = 43;
+        CHECK(!ai::TravelStoreRowsMatch(flight, changed));
+        changed = flight;
+        std::get<4>(changed) += 0.00002f;
+        CHECK(!ai::TravelStoreRowsMatch(flight, changed));
+        Link walk = flight;
+        std::get<0>(walk) = ai::travel_graph::kWalk;
+        changed = walk;
+        std::get<4>(changed) = roundTrip(std::get<4>(walk));
+        CHECK(!ai::TravelStoreRowsMatch(walk, changed));
     }
 
     // First-boot notice policy: reuse is promised only when an empty-store build persisted >= 1 node.

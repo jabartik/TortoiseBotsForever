@@ -283,6 +283,8 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
         tuning.bossDeadNeedsRecord = found->b;
     if (const MiniJson::Value* found = tune.Find("patrollerShotGate"); found && found->kind == MiniJson::Value::Bool)
         tuning.patrollerShotGate = found->b;
+    if (const MiniJson::Value* found = tune.Find("leaveFarPatroller"); found && found->kind == MiniJson::Value::Bool)
+        tuning.leaveFarPatroller = found->b;
     if (const MiniJson::Value* found = tune.Find("stallShortStepOff"); found && found->kind == MiniJson::Value::Bool)
         tuning.stallShortStepOff = found->b;
     tuning.ignoreUnattackable = TuneBool(tune, "ignoreUnattackable", tuning.ignoreUnattackable);
@@ -302,6 +304,7 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
     tuning.ledgeLetGo = TuneBool(tune, "ledgeLetGo", tuning.ledgeLetGo);
     tuning.moveHealerGather = TuneBool(tune, "moveHealerGather", tuning.moveHealerGather);
     tuning.fightBackPassIdle = TuneBool(tune, "fightBackPassIdle", tuning.fightBackPassIdle);
+    tuning.ownStepsShutDoorsRaid = TuneBool(tune, "ownStepsShutDoorsRaid", tuning.ownStepsShutDoorsRaid);
     tuning.holdUnreachableLead = TuneBool(tune, "holdUnreachableLead", tuning.holdUnreachableLead);
     tuning.runnerGuard = TuneBool(tune, "runnerGuard", tuning.runnerGuard);
     tuning.patrolGateEndPull = TuneBool(tune, "patrolGateEndPull", tuning.patrolGateEndPull);

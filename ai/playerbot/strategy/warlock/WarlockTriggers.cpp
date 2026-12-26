@@ -23,11 +23,19 @@
 #include "playerbot/strategy/values/AttackerWithoutAuraTargetValue.h"
 #include "../../../../runtime/policy/class/WarlockPartyStonesPolicy.h"
 #include "playerbot/ServerFacade.h"
+#include "Map.h"
 
 using namespace ai;
 
 namespace
 {
+bool WarlockPvpCombat(PlayerbotAI* ai, Unit* target)
+{
+    return (target && target->GetCharmerOrOwnerPlayerOrPlayerItself()) || ai->IsInPvp();
+}
+
+constexpr uint8 AGONY_TARGET_HEALTH_FLOOR = 20;
+
 // AiPlayerbot.WarlockRaidRotation (runtime/WarlockRaidRotationPolicy.h).
 // Off: every helper passes, so the rows behave exactly as before the key.
 
@@ -176,7 +184,7 @@ bool CurseOfAgonyTrigger::IsActive()
     if (!ChoiceCurseRowActive(ai, "curse of agony",
             CurseManualRowActive(ai, "curse of agony")))
         return false;
-    if (AI_VALUE2(uint8, "health", "current target") <= 20)
+    if (AI_VALUE2(uint8, "health", "current target") <= AGONY_TARGET_HEALTH_FLOOR)
         return false;
     return DebuffTrigger::IsActive();
 }
@@ -315,6 +323,24 @@ bool LifeTapTrigger::IsActive()
     return TortoiseBots::WarlockCombatTapAllowed(true, bot->GetPower(POWER_MANA), cost);
 }
 
+bool AfflictionMediumHealthTrigger::IsActive()
+{
+    return MediumHealthTrigger::IsActive() && (PlayerbotAI::IsTank(bot) ||
+        WarlockPvpCombat(ai, AI_VALUE(Unit*, "current target")));
+}
+
+bool DrainLifeForTapTrigger::IsActive()
+{
+    if (AI_VALUE2(uint8, "mana", "self target") >= 25 ||
+        AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.lowHealth ||
+        !ai->HasSpell("life tap"))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return target && target->GetHealthPct() > 15 && !WarlockPvpCombat(ai, target) &&
+        ai->CanCastSpell("drain life", target, 0, nullptr, true);
+}
+
 bool LifeTapTopUpTrigger::IsActive()
 {
     TortoiseBots::WarlockTapInputs inputs;
@@ -347,13 +373,17 @@ bool DrainSoulTrigger::IsActive()
 	// Raid rotation: trash only, and only below two shards (the row also
 	// moves below Shadowburn), so a boss execute is left to nukes.
 	bool const raidRotation = sPlayerbotAIConfig.warlockRaidRotation;
+	Group const* group = bot->GetGroup();
+	Map const* map = bot->GetMap();
+	bool const inRaid = (group && group->isRaidGroup()) || (map && map->IsRaid());
+	bool const packOnParty = !inRaid && ai->HasSpell("rain of fire") && AI_VALUE(uint8, "attackers count") >= 3;
 	return TortoiseBots::WarlockDrainSoulAllowed(
 		raidRotation,
 		raidRotation && warlock::WarlockBossTarget(ai, AI_VALUE(Unit*, "current target")),
 		bot->GetItemCount(6265),
 		AI_VALUE2(uint8, "health", "current target"),
 		AI_VALUE(uint8, "bag space") > 0,
-		ShardKeep(bot));
+		ShardKeep(bot), packOnParty);
 }
 
 bool CurseOfDoomTrigger::IsActive()
@@ -416,12 +446,23 @@ bool NoCurseTrigger::IsActive()
 		// target: `no curse` must not claim the slot first.
 		if (!ShouldNoCurseTriggerFire(OrderedCurseFor(ai)))
 			return false;
+		if (target->GetHealthPct() <= AGONY_TARGET_HEALTH_FLOOR &&
+			!bot->InBattleground() && !ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT) &&
+			!CurseManualRowActive(ai, "curse of agony") &&
+			!target->GetCharmerOrOwnerPlayerOrPlayerItself() && !warlock::WarlockBossTarget(ai, target))
+			return false;
 		if (!WarlockDotTargetAllowed(ai, target))
 			return false;
 		// The Bane slot only: a Curse of ours stands beside Agony.
 		return !HasMyCurseInSlot(ai, target, "curse of agony");
 	}
     return false;
+}
+
+bool DestructionAgonyTrigger::IsActive()
+{
+    Unit* target = GetTarget();
+    return target && target->GetHealthPct() > 20 && !WarlockPvpCombat(ai, target) && NoCurseTrigger::IsActive();
 }
 
 bool CurseOfRecklessnessRaidTrigger::IsActive()
@@ -714,6 +755,20 @@ TortoiseBots::WarlockSpec WarlockSpecOf(PlayerbotAI* ai)
     return TortoiseBots::WarlockSpec::Unknown;
 }
 
+bool PreferDemonologyDamagePet(PlayerbotAI* ai, Player* bot)
+{
+    Group* group = bot->GetGroup();
+    if (!group || group->GetMembersCount() <= 1 || PlayerbotAI::IsTank(bot))
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (context->GetValue<bool>("spec pet tank")->Get())
+        return false;
+    Unit* target = context->GetValue<Unit*>("current target")->Get();
+    Unit* pull = context->GetValue<Unit*>("pull target")->Get();
+    return !(pull && pull->GetCharmerOrOwnerPlayerOrPlayerItself()) && !WarlockPvpCombat(ai, target);
+}
+
 // One spec-pet decision for the four SpecPetTrigger rows. Cheap exits first;
 // the group tank read is shared per interval, and the shard read only runs
 // once a summon or swap is actually wanted.
@@ -745,7 +800,7 @@ TortoiseBots::WarlockSpecPetDecision DecideSpecPet(PlayerbotAI* ai, Player* bot)
     // Pool bots only may swap a live pet; a player-owned bot keeps what it has.
     inputs.canSwapLivePet = !ai->HasRealPlayerMaster();
     inputs.inCombat = bot->IsInCombat();
-    if (inputs.hasPet && !inputs.canSwapLivePet)
+    if (inputs.hasPet && (inputs.inCombat || !inputs.canSwapLivePet))
         return WarlockSpecPetDecision::LeaveAlone;
 
     inputs.knowsVoidwalker = bot->HasSpell(TortoiseBots::WARLOCK_VOIDWALKER_SUMMON_SPELL);
@@ -753,6 +808,8 @@ TortoiseBots::WarlockSpecPetDecision DecideSpecPet(PlayerbotAI* ai, Player* bot)
     inputs.knowsFelhunter = bot->HasSpell(TortoiseBots::WARLOCK_FELHUNTER_SUMMON_SPELL);
     // The tank rule needs a group; a solo bot is its own tank and never walks one.
     inputs.petIsGroupTank = bot->GetGroup() && ai->GetAiObjectContext()->GetValue<bool>("spec pet tank")->Get();
+    inputs.preferDamagePet = inputs.spec == TortoiseBots::WarlockSpec::Demonology && !inputs.petIsGroupTank &&
+        PreferDemonologyDamagePet(ai, bot);
     // The live pet already is the choice (or may not be swapped): stop before the bag read.
     if (TortoiseBots::WarlockSpecPetWanted(inputs) == TortoiseBots::WarlockPetKind::None)
         return WarlockSpecPetDecision::LeaveAlone;
@@ -790,6 +847,8 @@ TortoiseBots::WarlockAutoPetDecision DecideAutoPet(PlayerbotAI* ai, Player* bot)
     for (char const* name : situationPets)
         inputs.choiceOwned = inputs.choiceOwned ||
             ai->HasStrategy(name, BotState::BOT_STATE_NON_COMBAT);
+    if (inputs.choiceOwned)
+        return WarlockAutoPetDecision::LeaveAlone;
 
     inputs.hasRealPlayerMaster = ai->HasRealPlayerMaster();
     inputs.knowsImp = bot->HasSpell(TortoiseBots::WARLOCK_IMP_SUMMON_SPELL);
@@ -799,6 +858,11 @@ TortoiseBots::WarlockAutoPetDecision DecideAutoPet(PlayerbotAI* ai, Player* bot)
     Unit* pet = ai->GetAiObjectContext()->GetValue<Unit*>("pet target")->Get();
     inputs.hasPet = pet != nullptr;
     inputs.currentPetEntry = pet ? pet->GetEntry() : 0;
+    if (inputs.hasPet && inputs.hasRealPlayerMaster)
+        return WarlockAutoPetDecision::LeaveAlone;
+    inputs.preferDamagePet = sPlayerbotAIConfig.warlockPetBySpec &&
+        WarlockSpecOf(ai) == TortoiseBots::WarlockSpec::Demonology &&
+        PreferDemonologyDamagePet(ai, bot);
     // The demon already out (or no demon to want): stop before the bag read.
     if (TortoiseBots::WarlockAutoPetWanted(inputs) == TortoiseBots::WarlockPetKind::None)
         return WarlockAutoPetDecision::LeaveAlone;

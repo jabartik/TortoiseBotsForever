@@ -164,16 +164,18 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
     if (result)
     {
         std::vector<std::pair<std::string, std::string>> rows;
+        bool combatPotionsSaved = false;
         do
         {
             Field* fields = result->Fetch();
             std::string key = fields[0].IsNull() ? std::string() : fields[0].GetString();
             std::string val = fields[1].IsNull() ? std::string() : fields[1].GetString();
+            combatPotionsSaved |= key == CombatPotionsKey;
             rows.emplace_back(std::move(key), std::move(val));
         } while (result->NextRow());
 
         // The saved lists replace the kit-built engines: an engine whose own
-        // row was read is cleared and its saved rows are replayed verbatim.
+        // row was read is cleared and its saved rows are replayed.
         // No baseline is added first (unlike TB's years-old snapshots, every
         // row here was written by the current kit), so an explicitly removed
         // kit strategy stays removed and no foreign strategy is invented.
@@ -198,6 +200,10 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
             else if (op.key == "react")
                 ai->ChangeStrategy(op.value, BotState::BOT_STATE_REACTION);
         }
+        // Older combat lists predate the move of mana recovery to the combat engine.
+        if (plan.clearCombat && !combatPotionsSaved &&
+            !ai->HasStrategy("potions", BotState::BOT_STATE_COMBAT))
+            ai->ChangeStrategy("+potions", BotState::BOT_STATE_COMBAT);
 
         std::list<std::string> values;
         for (std::pair<std::string, std::string> const& row : rows)
@@ -277,6 +283,8 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         { "dead", collect(BotState::BOT_STATE_DEAD) },
         { "react", collect(BotState::BOT_STATE_REACTION) },
     };
+    if (!ai->HasStrategy("potions", BotState::BOT_STATE_COMBAT))
+        stratRows.push_back({ CombatPotionsKey, "off" });
 
     SaveStatements statements = BuildSaveAllStatements(guid, preset, valueRows, stratRows, Escape);
     std::vector<std::string> all;

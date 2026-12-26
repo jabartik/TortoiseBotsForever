@@ -90,6 +90,12 @@ rescueReadGate	2413	A	filled	1	the read is the resume gate's own (Run::rescueSca
 rescueReach	2171	A	filled	2	the hostile units the rescue read found, each with its handle, entry, position and aggro reach (ReadRescueFacts)
 fetchReach	1715	no	skipped	2	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 fetchSpots	1716	no	skipped	8	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
+tankFetchRoute	3769	no	skipped	2	live routes to pull and return to the fight point
+tankFetchPlain	3770	no	skipped	2	live target for an ordinary pull when the tank has no fetch route
+tankFetchBlocked	3771	no	skipped	2	live fetch route could not be checked or would bring in another pack
+tankFetchAutoRepeat	3772	no	skipped	1	the tank is still firing an auto-repeat attack during a fetch
+tankFetchHealer	3773	no	skipped	1	the healer chosen to move into range of the tank
+tankFetchHealPath	3774	no	skipped	2	live route for the healer to get into healing range during a fetch
 fightForward	1718	A	config	1	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 lightRest	1721	A	config	2	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read
 restCapExtend	2438	A	config	1	TortoiseBots.Run.RestCapExtend (tortoisebots.conf, default 1), copied once per read (TbRunFacts.cpp ReadConfig); the full rest row's cap extension
@@ -424,9 +430,11 @@ standPullAwayLocateBlockGuid	2706	no	filled	1	the blocking pack unit's guid key
 standPullAwayLocateBlockYd	2707	no	filled	1	the blocking pack unit's distance from the route
 standPullAwayLocateBlockReachYd	2708	no	filled	1	the blocking pack unit's aggro reach
 taskBagsComplete	2971	no	filled	1	set by ReadTaskFacts / ReadStepFacts from the task bag read completeness
+taskBagsLoading	3482	no	filled	1	connected member outside the world during a loot bag read
 taskBagsRow	2972	no	filled	1	set by ReadTaskFacts / ReadStepFacts to the step the bags were read for
 taskBagsUnresolved	2973	no	filled	1	member guid keys the task bag read could not resolve
 taskCarrierPinned	2974	no	filled	1	an outstanding task order pinned the carrier
+taskLootCorpse	3492	no	filled	1	the task reply belongs to a creature corpse
 taskItemHolders	2975	no	filled	1	holders of the task row item with guid, remaining lifetime and eligibility
 standAssistRadiusYd	2825	no	filled	1	the core's active CreatureFamilyAssistanceRadius (sWorld->getFloatConfig, TbRunFacts.cpp ReadFacts; 0 disables): the reach of the foreign-unit release
 deferredOpenReads	3087	no	filled	3	the read of every deferred open entry on any step while TortoiseBots.Run.DeferredOpenAnyStep is on (fx::ReadDeferredOpenFacts, TbRunFactsPure.h): the party bags for the open inputs (StepWorld::TaskBags), the open object state (StepWorld::ObjectAt) and a path from the lead bot to the entry stand (StepWorld::PathFromLead); read by DungeonRun::DeferredOpenReturnTick and DeferredOpenWatchTick

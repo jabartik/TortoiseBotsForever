@@ -152,7 +152,7 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("not-master", here)
         self.assertNotIn("facts.master", here)
         self.assertIn('"in-battleground"', here)
-        self.assertIn("SummonCooldownLeft(", here)
+        self.assertIn("SummonWaitLeft(caller, bot, nowMs)", here)
 
     def test_summon_refusals_are_asked_before_the_ghost_is_raised(self):
         body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
@@ -213,8 +213,8 @@ class Wiring(unittest.TestCase):
 
     def test_config_keys_and_the_shipped_defaults(self):
         cfg = function_body(self.cpp, r"void LoadConfig\(\)\s*\{")
-        self.assertIn('GetBoolDefault("TortoiseBots.Player.Revive", true)', cfg)
-        self.assertIn('GetBoolDefault("TortoiseBots.Player.ReviveTestMode", false)', cfg)
+        self.assertIn('GetBoolDefault("TortoiseBots.Player.Revive", true, true)', cfg)
+        self.assertIn('GetBoolDefault("TortoiseBots.Player.ReviveTestMode", false, true)', cfg)
         self.assertIn("TortoiseBots.Player.Revive = 1", self.conf)
         self.assertIn("TortoiseBots.Player.ReviveTestMode = 0", self.conf)
         # The code fallback equals what the template ships: deleting the line changes nothing.

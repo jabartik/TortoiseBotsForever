@@ -56,7 +56,7 @@ class RevFix1(unittest.TestCase):
 
     def test_4_move_direct_checks_the_map(self):
         orders = text("TbOrders.cpp")
-        start = orders.index('o.verb == "move-direct"')
+        start = orders.index('if (o.verb == "move-direct")')
         end = orders.index('o.verb == "pullback"')
         body = orders[start:end]
         self.assertNotIn("bot->GetMap()", body)
@@ -66,7 +66,7 @@ class RevFix1(unittest.TestCase):
         self.assertIn('"fail:wrong-map"', body)
         # the check comes before the liquid read and before the walk
         self.assertLess(body.index('"fail:wrong-map"'), body.index("SegmentPrefixRefusedOnMap"))
-        self.assertLess(body.index('"fail:wrong-map"'), body.index("MovePoint("))
+        self.assertLess(body.index('"fail:wrong-map"'), body.index("ai::RunDoorPoint("))
 
     def test_5_rez_roster_compares_map_objects(self):
         body = function_body(text("run/TbRunFacts.cpp"), r"void ReadRezRoster\(Ctx& c, Facts& f\)\s*\{")

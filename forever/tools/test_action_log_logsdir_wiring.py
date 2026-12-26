@@ -85,7 +85,7 @@ class StartupRetention(unittest.TestCase):
         self.assertEqual(body.count("RunStartupRetention"), 1,
                          "the startup cleanup is called more than once")
         # The key comes from the engine's own config file, which is read first.
-        self.assertLess(body.index("LoadEngineConfig()"), body.index("RunStartupRetention"),
+        self.assertLess(body.index("LoadEngineConfig("), body.index("RunStartupRetention"),
                         "retention reads its key before the config load")
         self.assertIn("ConfigReady()", body,
                       "retention runs without the config that holds its key")

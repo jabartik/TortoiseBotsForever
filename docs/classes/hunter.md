@@ -26,9 +26,10 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 ### Beast Mastery & Marksmanship (Ranged DPS)
 - Opens with *Hunter's Mark* and *Auto Shot*. With a living tank in the group the mark goes only on the mob the tank is fighting.
-- *Auto Shot* needs a bow, gun or crossbow in the ranged slot and matching arrows or bullets in the bags. Bots keep a level-fitting ammo stack topped up on login, on level-up and while playing, and a hunter below level 5 whose ranged slot is empty gets the starter bow back. A hunter with no ranged weapon logs one line on login and fights in melee until it gets one.
+- *Auto Shot* needs a bow, gun or crossbow in the ranged slot and matching arrows or bullets in the bags. Eligible pool and hired bots can get matching ammunition from the module; the item cheat tops it up while playing. Your own character gets no automatic ammunition. A hunter below level 5 whose ranged slot is empty can get the starter bow back. A hunter with no ranged weapon logs one line on login and fights in melee until it gets one.
+- Free starter ammo and refills use an empty slot in the matching quiver or ammo pouch first, then other bags.
 - A bot takes a weapon of the other ammunition kind by itself only when it can feed it: where the server refills its ammunition (the `item` cheat, outside a dungeon run, with a bag slot free for the new stack) it swaps freely; a hunter without that cheat, or in a run, stays with his kind of ammunition until he has 100 rounds of the other (or his worn weapon cannot shoot).
-- Fires *Aimed Shot* (once trained, within range) and *Arcane Shot* on their own cooldowns. With *Aimed Shot* known, *Arcane Shot* stops below 40% mana, leaving the rest of the pool for *Aimed Shot*.
+- Fires *Aimed Shot* (once trained, within range) and *Arcane Shot* on their own cooldowns. With *Aimed Shot* known, a hunter standing still fires *Arcane Shot* only above 80% mana (it gives the least damage per mana); on the move it fires it down to 40%.
 - On Forever, with `AiPlayerbot.HunterSummonHawk = 1` (off by default, because a fault in the server core can stop the server), a Beast Mastery hunter casts *Summon Hawk* on cooldown: a dive-bomb at range that shares *Arcane Shot*'s cooldown, so it takes that slot and never fires into a mob under the party's crowd control. A Marksmanship hunter adds *Sniper Shot* below *Aimed Shot* and *Arcane Shot*: a 4-second cast on its own 15-second cooldown, so it fires only while both are cooling down (or *Arcane Shot* is held back for mana). Both rows exist only in the Forever build.
 - Uses *Steady Shot* as a filler when it is trained.
 - Uses *Multi-Shot* only when the splash around the target catches a second fighting enemy, and never into a crowd-controlled mob standing beside it.
@@ -37,7 +38,8 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - Keeps *Serpent Sting* ticking on high-health targets (skipping targets near death).
 - Replaces Serpent Sting with *Viper Sting* when the hunter's mana is below 50% and the target has mana (10% or more); a `.bot choice <bot> sting ...` order overrides this gate.
 - [`.bot choice <bot> sting <serpent|scorpid|viper|auto>`](../play/commands/bot-panel.md#choices) orders one sting per hunter: it goes on any target without a sting, and the automatic Serpent and Viper rows stand down while it is set.
-- Beast Mastery activates *Bestial Wrath* on cooldown. *Rapid Fire* fires for all specs on cooldown.
+- Beast Mastery uses *Bestial Wrath* in hard fights or against [healthy bosses](overview.md#shared-bot-behaviors).
+  *Rapid Fire* fires for all specs on cooldown.
 - Switches between *Aspect of the Hawk* for damage and *Aspect of the Viper* when low on mana. On ForeverCore no trainer teaches the Viper (415423), so the switch only fires for a hunter that has been given the spell (see [Custom abilities](#custom-abilities)). [`.bot choice`](../play/commands/bot-panel.md#choices) orders one aspect per hunter instead; the Hawk upkeep and the low-mana Viper switch both stand down.
 - Threat handling (Feign Death, Disengage, multi-mob kiting): see [Threat drops](#threat-drops).
 
@@ -50,7 +52,15 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - If enemies close inside Auto Shot minimum range, ranged hunters trade into melee using *Wing Clip*, *Raptor Strike*, and *Mongoose Bite*, then step back out.
 - In the melee kit the hunter always swings: the kit's own attack row arms the auto-attack, so *Raptor Strike* and *Mongoose Bite* (both on-next-swing) land even while the pet or a tank holds the mob's attention.
 - When stepping out to shooting range, the hunter prefers a spot with line of sight to its target that steers clear of unpulled hostile packs and enemies approaching from the sides or behind, fanning out away from threats. The step always names why each candidate point was refused (`idlePack`, `sight`, `path`, `tether`, `floor`, `tooNear`) in its log line and the run trace. With `TortoiseBots.Run.HunterStepOutRealRange` on (off by default, only in a bot-led dungeon run and never a raid) it also judges sleeping packs by their real 3D waking range, floor height and line of sight along the whole walk and waits 1 s after a failed attempt.
-- With `TortoiseBots.Run.HunterStuckMelee` on (off by default, same bot-led dungeon gate) a hunter stuck in the shot's dead zone with no step left faces the tank-held mob already in melee reach and swings at it with Raptor Strike, Mongoose Bite, Wing Clip on a mob that hits him and his auto-attack, without a reach walk or kit switch, returning to shooting as soon as he can; he never pulls a mob not in the fight, never leaves his stand or tether for it, and never touches his pet.
+- If every step back is refused with that setting on, the hunter checks two rings around the target, 1.5 and 5 yd beyond minimum shot range, measured edge to edge. It tries the shortest safe walk first, up to 25 yd, and stays clear of other enemies' melee reach along the way.
+- The ring search runs at most every 3 s per hunter and counts as part of the same step attempt. Its log records the search and refusal counts. When the hunter cannot move, a separate event names the reason at most every 5 s.
+- In a player-led five-player dungeon, both step-out moves stay within 27 yards of the living tank, counting height, or move closer if the hunter is already farther away.
+- In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, a shut door can block a route. When trying another
+  step back, the hunter prefers the best spot at least 60 degrees from each blocked direction. The limit is three spots
+  with the real-range setting off.
+- With `TortoiseBots.Run.HunterStuckMelee` on (off by default, bot-led dungeons only), a hunter still inside Auto Shot's minimum range after three attempts to step out can melee an enemy already held by another party member. In melee reach, the hunter faces and swings at the enemy and can use Raptor Strike and Mongoose Bite with the ranged kit.
+- Outside melee reach, the hunter tries a direct walk of at most 8 yd into reach. The hunter refuses a path that crosses a shut door or ledge line, wakes idle enemies, leaves the stand or fight tether, or ends in a harmful ground effect. A refused walk is checked again after 3 s.
+- The hunter stops closing in when the enemy moves into shooting range or starts attacking the hunter. After 10 s from the first attempt to step out, another attempt to move out to shooting range takes priority.
 - In a party, an open-world hunter walking in sight holds while its path would pass within aggro distance of an idle hostile pack; in dungeons the approach steps back to a pack-safe spot when one exists and still fights when none does.
 - When a target is out of line of sight, the hunter moves (rate-limited) to the nearest walkable spot with clear line of sight inside shooting range (outside the dead zone); if none is found after a few tries (or on the first try when the target is already inside minimum range), it switches to melee and closes in.
 - The bot switches back to ranged attacks once the mob is pulled off the hunter by the tank or pet, or is rooted (and any active no-LOS melee fallback episode has cleared) — not on distance alone.
@@ -81,7 +91,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 ## Custom abilities
 
-- **Aspect of the Beast:** manual only (`.bot choice aspect beast`); on ForeverCore the class-line autotrain teaches it (13161).
+- **Aspect of the Beast:** manual only (`.bot choice <bot> aspect beast`); on ForeverCore the class-line autotrain teaches it (13161).
 - **Aspect of the Viper:** a hunter aspect that trades damage for mana regeneration; the bot switches to it when mana is low and back to *Aspect of the Hawk* once mana recovers. On ForeverCore no trainer row, preset or class-line pass grants the client's Viper (415423), so a pooled hunter never switches; a GM can teach it with `.tb learn <bot> 415423`, and only a hunter that knows it reaches the low-mana row.
 - **Aspect of the Wolf:** Not on ForeverCore yet.
 - **Lacerate:** the client's Lacerate on ForeverCore is a pet ability (Survival-line ranks); the hunter's own `lacerate` action has no trigger, so the bot never casts it itself.
@@ -93,6 +103,8 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - **Enrage Dispel:** Dispels enrage with *Tranquilizing Shot* via the dispel-enrage trigger.
 - **Crowd Control:**
   - Deploys *Freezing Trap* on assigned crowd control marks; with `auto cc` on (the default for a real player's party) it also traps a loose extra attacker on its own — a non-tank attacker the tank is not on, above 80% health, not dotted and not already held by another crowd control — and walks into reach to lay the trap. The damage dealers leave a frozen mob for the tank's target or the next valid one. The trap freezes only a mob that walks over it.
+  - In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, hunters stop a Freezing Trap step after three routes
+    are blocked by shut doors. If no shut door blocks a route, they can try every spot around the target.
   - Casts *Scare Beast* on assigned CC marks only; it sends the beast running, so the automatic pick does not use it.
 - **Combat Traps:**
   - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* straight in combat, without *Feign Death*, from the level it knows the trap. It lays one only where an enemy sets it off (about 2.5 yards, plus the enemy's size) or walks over it on its way to the hunter; it does not walk up to the tank's mob for it. The traps share one 30 second cooldown: *Freezing* wins, then *Explosive*, *Frost* and *Immolation*.
@@ -106,7 +118,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever hunters on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever hunters on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Beast Mastery / Marksmanship / Survival) | Key Talents |
 | :--- | :--- | :--- | :--- |
@@ -118,5 +130,5 @@ The presets follow the level-60 picks of Forever hunters on aotc.gg (read 2026-1
 
 ## Class settings
 
-- [`AiPlayerbot.HunterCarveInReachOnly`](../server/settings/class-behaviour.md#aiplayerbothuntercarveinreachonly): When the hunter has Carve, only uses it on a target already in melee reach.
-- [`AiPlayerbot.HunterViperOnLowMana`](../server/settings/class-behaviour.md#aiplayerbothunterviperonlowmana): Controls whether hunters swap to Aspect of the Viper when low on mana. On ForeverCore no trainer teaches the spell (415423), so a pooled hunter stays on Hawk until a GameMaster grants it with `.tb learn`.
+- [`AiPlayerbot.HunterCarveInReachOnly`](../server/settings/class-behaviour.md#aiplayerbothuntercarveinreachonly): When the hunter has Carve, only uses it on a target already in melee reach. Off by default.
+- [`AiPlayerbot.HunterViperOnLowMana`](../server/settings/class-behaviour.md#aiplayerbothunterviperonlowmana): Lets hunters swap to Aspect of the Viper when low on mana. On by default. On ForeverCore no trainer teaches the spell (415423), so a pooled hunter stays on Hawk until a GameMaster grants it with `.tb learn`.

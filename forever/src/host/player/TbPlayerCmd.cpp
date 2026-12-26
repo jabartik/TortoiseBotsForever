@@ -30,6 +30,7 @@
 #include "host/TbPerfGuard.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostCamp.h"
+#include "host/TbHostMail.h"
 #include "host/TbBossPlanStore.h"
 #include "host/TbHostBossPlanCmd.h"
 #include "host/TbGridHelpers.h"
@@ -79,6 +80,7 @@
 #include "host/player/TbPlayerChatVerbsPure.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/BotActivityLease.h"
+#include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
 
 #include <map>
@@ -315,6 +317,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot raidchat off|on|status - stop or restore the bots' party/raid mechanic calls for you (until the server restarts)");
     Say(player, "TortoiseBots: help: .bot summon <bot> - bring your own bot or your hire to your side (a short per-bot wait; not in a battleground)");
     Say(player, "TortoiseBots: help: .bot invite <bot> - your own bot or a guild bot you control joins your party");
+    Say(player, "TortoiseBots: help: .bot uninvite <bot> - remove a bot you control from your party and keep it online");
     Say(player, "TortoiseBots: help: .bot revive <bot|all> [here] - raise a dead bot of yours with full health and mana (out of combat; a short per-bot wait)");
     Say(player, "TortoiseBots: help: .bot goto <bot> - travel to one of your own bots (the server's switch, wait and fee apply)");
     Say(player, "TortoiseBots: help: .bot campfire [bot ...] - a bot lights a campfire next to you and your bots add their camp features; bot=Rock Garden; bot2 chooses the feature (bot camps must be on)");
@@ -936,6 +939,13 @@ std::uint64_t SummonStampOf(Caller const& caller, std::uint64_t guid)
     return it == SummonStamps().end() ? 0 : it->second;
 }
 
+std::uint32_t SummonWaitLeft(Caller const& caller, Player const* bot, std::uint64_t nowMs)
+{
+    std::uint32_t left = 0;
+    SummonCooldownLeft(nowMs, SummonStampOf(caller, bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left);
+    return left;
+}
+
 void StampSummon(Caller const& caller, std::uint64_t guid, std::uint64_t nowMs)
 {
     SummonStamps()[{ SummonStampCaller(caller), guid }] = nowMs;
@@ -1062,6 +1072,66 @@ bool HandleInvite(Player* player, Caller const& caller, OwnerScope const& scope,
     return true;
 }
 
+bool HandleUninvite(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    std::string_view const name = FirstWord(tail);
+    if (name.empty())
+    {
+        Refuse(player, "uninvite", "usage", ".bot uninvite <bot>");
+        return true;
+    }
+    Player* bot = nullptr;
+    std::string code;
+    if (!ResolveBot(name, bot, code))
+    {
+        char const* text = code == "not-found" ? "no such online bot" : "that character is not a bot";
+        Refuse(player, "uninvite", code.c_str(), text);
+        return true;
+    }
+    Group const* const group = player->GetGroup();
+    bool const sameParty = group && bot->GetGroup() == group;
+    ObjectGuid const guid = bot->GetGUID();
+    bool const hired = HireLifecycle::Instance().IsHired(guid);
+    UninviteRefusal const refusal = CheckUninvite(caller, FactsOf(player, bot, scope), sameParty, hired);
+    if (*refusal.code)
+    {
+        Refuse(player, "uninvite", refusal.code, refusal.text);
+        return true;
+    }
+    std::string const error = BotMgr::Instance().Ungroup(guid);
+    if (!error.empty())
+    {
+        Refuse(player, "uninvite", "refused", error);
+        return true;
+    }
+    BotManager::Instance().ClearBotMaster(guid);
+    std::string reply = "TortoiseBots: uninvite " + bot->GetName() + ": ok left your party";
+    // Group removal marks the instance invalid when the core needs to start the homebind timer.
+    if (bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->IsGameMaster() && !bot->m_InstanceValid)
+        reply += ". The game will send the bot out in about a minute";
+    Say(player, reply);
+    return true;
+}
+
+std::string SummonUsage(Player* player, Caller const& caller, OwnerScope const& scope)
+{
+    std::vector<SummonRosterBot> bots;
+    for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
+    {
+        Player* bot = ObjectAccessor::FindPlayer(guid);
+        if (!bot || !bot->IsInWorld())
+            continue;
+        BotFacts const facts = FactsOf(player, bot, scope);
+        bool const hired = facts.hirer != 0 && facts.hirer == caller.guid;
+        if (!OwnsBnet(caller.account, facts.account) && !hired)
+            continue;
+        bool const sameMap = bot->GetMap() == player->GetMap();
+        bots.push_back({bot->GetName(), sameMap, sameMap ? bot->GetDistance(player) : 0.0f});
+    }
+    std::sort(bots.begin(), bots.end(), [](auto const& left, auto const& right) { return left.name < right.name; });
+    return SummonUsageText(bots);
+}
+
 // D-8: an owner (or a GM) brings one bot to its own side through the one teleport path `.tb tele` uses; the per-bot cooldown is
 // stamped only when that teleport started. All map, instance, combat and death rules are TeleportBotNextTo's (see TbH4.cpp).
 bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
@@ -1069,7 +1139,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     std::string_view const name = FirstWord(tail);
     if (name.empty())
     {
-        Refuse(player, "summon", "usage", ".bot summon <bot>");
+        Refuse(player, "summon", "usage", SummonUsage(player, caller, scope));
         return true;
     }
     Player* bot = nullptr;
@@ -1093,8 +1163,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", CodeOf(right.verdict), "you may not summon that bot");
         return true;
     }
-    if (player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena()) || bot->InBattleground() ||
-        (bot->GetMap() && bot->GetMap()->IsBattlegroundOrArena()))
+    if (SummonBarredByBattleground(player, bot))
     {
         Refuse(player, "summon", "in-battleground", "a battleground is not a place to summon to or from");
         return true;
@@ -1322,8 +1391,7 @@ bool HereDestinationRefused(Player* player, Player* bot, Caller const& caller, R
         text = "you ride a taxi; bring it over when you land";
         return true;
     }
-    std::uint32_t left = 0;
-    if (SummonCooldownLeft(nowMs, SummonStampOf(caller, bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left))
+    if (std::uint32_t const left = SummonWaitLeft(caller, bot, nowMs))
     {
         code = "on-cooldown";
         text = "you summoned that bot moments ago; try again in " + std::to_string(left) + " s";
@@ -2074,6 +2142,14 @@ bool HandleCommandProxy(Player* player, Caller const& caller, OwnerScope const& 
         Refuse(player, "command", CodeOf(verdict), OrderRefusalText(verdict, bot->GetName()));
         return true;
     }
+    if (auto result = tbhost::mail::TrySendMailWhisper(bot, player, request.words))
+    {
+        if (result->error)
+            Refuse(player, "command", result->error, result->text);
+        else
+            Say(player, "TortoiseBots: command " + bot->GetName() + ": ok " + result->text);
+        return true;
+    }
     chatin::Verdict const delivered = chatin::Hear(bot, player, chatin::KindWhisper, request.words);
     // `claimed` means a host answer took the line before the engine (a guild join request, an object word): it was
     // answered, so the proxy reports it forwarded rather than refused.
@@ -2209,8 +2285,11 @@ bool HandleAhBot(Player* player, Caller const& caller, std::string_view tail)
     }
     if (action == "empty")
     {
-        std::uint32_t const removed = tbhost::ahbot::Empty();
-        Say(player, "TortoiseBots: ah: removed " + std::to_string(removed) + " seller listing(s)");
+        auto const result = tbhost::ahbot::Empty();
+        if (!result.refusal.empty())
+            Say(player, "TortoiseBots: " + result.refusal);
+        else
+            Say(player, "TortoiseBots: ah: removed " + std::to_string(result.removed) + " seller listing(s)");
         return true;
     }
     if (action == "update")
@@ -2303,6 +2382,12 @@ bool MaySummonFromParty(Player* requester, Player* bot)
     return DecideSummon(caller, FactsOf(requester, bot, scope), sameGroup).verdict == Verdict::Allowed;
 }
 
+bool SummonBarredByBattleground(Player* requester, Player* bot)
+{
+    return requester->InBattleground() || (requester->GetMap() && requester->GetMap()->IsBattlegroundOrArena()) || bot->InBattleground() ||
+        (bot->GetMap() && bot->GetMap()->IsBattlegroundOrArena());
+}
+
 bool MayRevive(Player* requester, Player* bot)
 {
     WorldSession* session = requester ? requester->GetSession() : nullptr;
@@ -2317,19 +2402,31 @@ bool MayRevive(Player* requester, Player* bot)
         !sWorld->getBoolConfig(CONFIG_CLASSIC_HARDCORE);
 }
 
+std::uint32_t ReviveHereSummonWait(Player* requester, Player* bot)
+{
+    WorldSession* session = requester ? requester->GetSession() : nullptr;
+    if (!session || !bot)
+        return 0;
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = session->GetBattlenetAccountId();
+    caller.guid = requester->GetGUID().GetCounter();
+    return SummonWaitLeft(caller, bot, NowMs());
+}
+
 void LoadConfig()
 {
     dungeontele::LoadConfig();
     bossplan::LoadConfig();
-    s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true);
-    s_revive = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Revive", true);
-    s_reviveTestMode = sConfigMgr->GetBoolDefault("TortoiseBots.Player.ReviveTestMode", false);
-    std::int32_t const configuredMaxBots = sConfigMgr->GetIntDefault("TortoiseBots.Player.MaxBots", 4);
+    s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true, true);
+    s_revive = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Revive", true, true);
+    s_reviveTestMode = sConfigMgr->GetBoolDefault("TortoiseBots.Player.ReviveTestMode", false, true);
+    std::int32_t const configuredMaxBots = sConfigMgr->GetIntDefault("TortoiseBots.Player.MaxBots", 4, true);
     s_maxBots = MaxBotsCap(configuredMaxBots);
     if (configuredMaxBots > 39)
         TC_LOG_WARN("server.loading", "TortoiseBots: TortoiseBots.Player.MaxBots is {}; clamped to 39 (0..39)", configuredMaxBots);
     // The legacy key, with the legacy read's own default and cap (PlayerbotAIConfig.cpp:1156-1158): one key, one meaning.
-    s_summonCooldown = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300), 0, 3600));
+    s_summonCooldown = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300, true), 0, 3600));
 }
 
 bool VisibleToCaller(Player* requester, Player* bot)
@@ -2394,9 +2491,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return true;
     }
 
-    // Revive and summon judge only logged-in bots, whose Battle.net account their own sessions carry: they take the caller's
-    // session id as is, so no blocking login-DB read runs on the world thread for them (a sweep can meet a crowd of strangers).
-    bool const cachedOwnership = verb == "revive" || verb == "summon" || verb == "invite";
+    // These verbs use cached ownership for logged-in bots to avoid blocking login-DB reads on the world thread.
+    bool const cachedOwnership = verb == "revive" || verb == "summon" || verb == "invite" || verb == "uninvite";
     OwnerScope const scope = ScopeOf(player, !cachedOwnership);
     caller.account = scope.bnet;   // 0 when the caller has no Battle.net account (or, for other verbs, when its link is gone)
 
@@ -2455,6 +2551,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleSummon(player, caller, scope, AfterFirstWord(rest));
     if (verb == "invite")
         return HandleInvite(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "uninvite")
+        return HandleUninvite(player, caller, scope, AfterFirstWord(rest));
     if (verb == "revive")
         return HandleRevive(player, caller, scope, AfterFirstWord(rest));
     if (verb == "goto")
@@ -2666,6 +2764,7 @@ void UpdateSummonAsks() { }
 bool InviteAllowed(Player*, Player*) { return false; }
 bool MasterOwnsBotForChat(Player const&, Player const&) { return false; }
 bool MayRevive(Player*, Player*) { return false; }
+std::uint32_t ReviveHereSummonWait(Player*, Player*) { return 0; }
 void SetReplySink(std::vector<std::string>*) { }
 bool CaptureReply(std::string const&) { return false; }
 }

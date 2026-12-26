@@ -373,7 +373,7 @@ void HandleItemVerb(Player* requester, std::string_view args)
     }
     if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
     {
-        addon::Err(requester, parsed.intent, "kit-item", "That is part of my kit, I can't give it away.");
+        addon::Err(requester, parsed.intent, "kit-item", TortoiseBots::poolbags::kKitItemRefusal);
         return;
     }
     // TB's give rides an open trade window (i-trade answers there, no snapshot:

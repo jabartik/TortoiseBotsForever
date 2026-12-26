@@ -49,6 +49,21 @@ inline Outcome JudgeBench(bool botDead, int mobsAlive, std::uint32_t elapsedMs, 
     return Outcome::Running;
 }
 
+inline bool CanReturnCancelledMember(bool settled, bool nearSlot, bool atHome)
+{
+    return settled && (nearSlot || atHome);
+}
+
+inline char const* GroupFactionRefusal(bool sameFaction)
+{
+    return sameFaction ? nullptr : "mixed-faction";
+}
+
+inline bool GroupMemberMovedAway(bool nearArena, bool inRun, bool playerAtArena)
+{
+    return !nearArena || inRun || playerAtArena;
+}
+
 // Classic raid-boss armour for `level`: 3731 at level 63, scaled proportionally for lower or higher levels.
 inline std::uint32_t BossArmorForLevel(std::uint32_t level)
 {

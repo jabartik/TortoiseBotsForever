@@ -13,7 +13,8 @@ relates_to:
 
 These settings configure health and mana trigger percentages, engagement ranges, casting delays, when a pool melee bot breaks off a fight, tank pull mechanics, and the open-world PvP behaviour of the bot pool. Settings go in `aiplayerbot.conf`; see [How configuration works](../configuration.md).
 
-The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A change to a setting on this page needs a server restart, unless its entry says `.reload config` is enough.
+The bot engine reads `aiplayerbot.conf` at server startup. A change to a setting on this page needs a server restart,
+unless its entry says `.reload config` is enough.
 
 > **Which bots these settings apply to.** They shape the bot engine. Every bot the pool logs in, and every character a player adds with `.bot add`, runs the engine. A bot a GameMaster logs in with `.tb login <character> <master>` runs it only with `TortoiseBots.Slice.EngineByDefault = 1` in `tortoisebots.conf`, or after `.tb engine <character> on`.
 
@@ -32,9 +33,10 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.FollowDistance`](#aiplayerbotfollowdistance) | `1.5` | Following distance in yards, on foot, in the open world. |
 | [`AiPlayerbot.RaidFollowDistance`](#aiplayerbotraidfollowdistance) | `4.0` | Following distance in yards inside dungeons and raids. |
 | [`AiPlayerbot.SightDistance`](#aiplayerbotsightdistance) | `60.0` | How far a bot looks for enemies, and the leash of a `guard` bot. |
-| [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Maximum range in yards for starting a ranged spell attack. |
+| [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Default range in yards for ranged spell attacks. |
 | [`AiPlayerbot.HealerSightWalk`](#aiplayerbothealersightwalk) | `1` | On a dungeon run, a healer out of sight of a hurt friend walks until he sees him. |
 | [`AiPlayerbot.RangedChaseOwnSide`](#aiplayerbotrangedchaseownside) | `0` | A ranged bot or healer in range and sight stays put when its target turns. |
+| [`AiPlayerbot.ChaseKeepsSide`](#aiplayerbotchasekeepsside) | `0` | A ranged chase starts toward the bot's current side. |
 | [`AiPlayerbot.ReactDistance`](#aiplayerbotreactdistance) | `150.0` | Distance in yards within which a bot answers the leader and combat calls. |
 | [`AiPlayerbot.LootDistance`](#aiplayerbotlootdistance) | `25.0` | How far from the master a corpse may be before bots skip it. |
 | [`AiPlayerbot.AoeRadius`](#aiplayerbotaoeradius) | `5.0` | Default yard radius for area damage and cluster checks. |
@@ -42,7 +44,8 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.GlobalCooldown`](#aiplayerbotglobalcooldown) | `1500` | Milliseconds between rapid spell casts. |
 | [`AiPlayerbot.InterruptIgnoresThreat`](#aiplayerbotinterruptignoresthreat) | `0` | Lets pure interrupts ignore the threat back-off. |
 | [`AiPlayerbot.InterruptKeepForListed`](#aiplayerbotinterruptkeepforlisted) | `0` | Keeps one kick back for a dangerous cast that is listed. |
-| [`AiPlayerbot.AoeIgnoresLooseTrash`](#aiplayerbotaoeignoresloosetrash) | `0` | One loose non-elite no longer holds area spells back. |
+| [`AiPlayerbot.AoeIgnoresLooseTrash`](#aiplayerbotaoeignoresloosetrash) | `0` | Lets area spells go ahead despite loose non-elite trash when enabled. |
+| [`AiPlayerbot.DungeonRunLooseTrash`](#aiplayerbotdungeonrunloosetrash) | `0` | Damage dealers in bot-only dungeon runs can attack loose normal enemies without the usual threat limit. |
 | [`AiPlayerbot.InterruptAllowStun`](#aiplayerbotinterruptallowstun) | `0` | Counts a stun as an interrupt. |
 | [`AiPlayerbot.SpellFacingPrecheck`](#aiplayerbotspellfacingprecheck) | `0` | Refuses impossible-facing casts (Gouge, Backstab) before asking the core. |
 | [`AiPlayerbot.TankTakesRaidElitesFromPet`](#aiplayerbottanktakesraidelitesfrompet) | `1` | Tanks take elite enemies off pets in raid instances. |
@@ -137,7 +140,9 @@ Mana percentage where bots start pacing their expensive abilities.
 <details>
 <summary>How it works in detail</summary>
 
-Below this line the "medium mana" trigger fires. A mana potion (or a warlock's *Dark Rune*) may be used here rather than at low mana, and a healer whose own mana is under this line stops using its inefficient heals and saves the mana for the ones that matter. A mana-restore trinket arms below this line too. A trinket's on-use effect must be instant to be used automatically; a use effect with a cast time is never fired, since it would block the global cooldown and the cast bar. The spell the bot casts is that checked effect, never another effect of the same trinket.
+The "medium mana" trigger fires below this line. It enables
+[combat mana recovery](../../classes/overview.md#combat-mana-recovery) and mana-restoring trinkets. A healer below this
+line saves mana by using its more efficient heals. The bot only uses instant trinket effects and casts the one it checked.
 
 </details>
 
@@ -192,13 +197,14 @@ Sets the perception distance for hostile creatures, and the leash of a bot holdi
 </details>
 
 ### `AiPlayerbot.SpellDistance`
-Maximum range in yards at which a ranged bot starts a spell attack.
+Default range in yards at which a ranged bot starts a spell attack.
 **Default:** `26.0` · **Values:** positive float · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-The default engagement range for ranged casters and several reach checks (dispels, totems, snare and healer targets). Bots walk closer until the target is inside this range.
+The default engagement range for ranged casters and several reach checks (dispels, totems, snare and healer targets).
+When an action uses a specific spell's range, the bot walks into that spell's range.
 
 </details>
 
@@ -220,15 +226,25 @@ A tank out of sight below 40% health also goes before party members in view who 
 </details>
 
 ### `AiPlayerbot.RangedChaseOwnSide`
-A ranged bot or healer that already has range and line of sight stays where it is when its target turns or shifts inside that range; when it must walk, it walks in on its own side.
+A ranged bot or healer stays put when the target turns, as long as it has casting range and line of sight.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
 
-At `0` the walk into range asks for a fixed place at an angle to the way the target faces, so the bot walks round its target whenever that turns. At `1` it walks to a place in range on its own side, chosen when the walk starts, and the walk ends where it has range and sight. Melee bots, tanks, pets and a bot with the `behind` strategy move as before. Nothing moves a bot out of the front of an enemy that turns towards it; rules that do so for a boss are separate and unchanged.
+- At `0`, a chase can keep an angle to the target's facing and take the bot around the target when it turns.
+- At `1`, the bot walks to a fixed point on its own side and aims a little inside casting range, usually 3 yards. Inside minimum range, the bot uses its usual close-range tactics if it can see the target. If the target is hidden, the bot uses the normal approach to regain sight.
+- The bot can step around a ground hazard at the chosen spot. The dungeon floor checks and outdoor lava waits also apply. A turn or step by the target cannot redirect the approved walk.
+- Melee movement, the `behind` strategy, follow orders and dungeon positioning rules still apply.
 
 </details>
+
+### `AiPlayerbot.ChaseKeepsSide`
+
+At `1`, a ranged chase starts toward a point on the line from the target to the bot, regardless of the target's facing.
+At `0` (default), the chase uses its previous angle. Melee chases and the `behind` strategy keep their usual movement.
+[`RangedChaseOwnSide`](#aiplayerbotrangedchaseownside) lets a ranged bot or healer already in range and sight
+stay put when its target turns. Apply changes with `.reload config`.
 
 ### `AiPlayerbot.ReactDistance`
 How far in yards a bot stays responsive to its leader and to combat calls.
@@ -310,6 +326,15 @@ Lets area damage go on while a loose non-elite enemy attacks somebody else.
 A bot with the `threat` strategy holds Blizzard, Flamestrike, Volley and other area spells back while its threat on any enemy it could hit is 50 % of the tank's or more. An enemy the tank never touched counts as 100 %, so one loose add stops every area spell. With this on, a non-elite creature that is attacking somebody who is not a tank of the group no longer counts. Elites and bosses, enemies the tank holds, enemies under crowd control, enemies attacking nobody and enemies attacking a bot that is below medium health (`AiPlayerbot.MediumHealth`) count for that bot as before, and the separate checks that keep an area spell away from sleeping enemies and unpulled packs are unchanged. The line for the bot's current target (80 %) also stays.
 
 </details>
+
+### `AiPlayerbot.DungeonRunLooseTrash`
+
+Lets damage dealers attack loose normal enemies in a bot-led dungeon run with no real player in the party.
+**Default** `0` · **Values** `0` off, `1` on · Changes apply with `.reload config`.
+
+- A normal enemy attacking a living party member who is not a tank stops counting toward the single-target threat limit, even if that enemy is attacking the caster below medium health.
+- The same enemy stops counting toward the area threat limit unless it is attacking the caster and the caster is below `AiPlayerbot.MediumHealth`.
+- Elites, bosses, enemies under crowd control, enemies without a victim, and enemies the tank is holding keep their usual threat limits. The setting applies only to damage dealers in five-player dungeons.
 
 ### `AiPlayerbot.InterruptKeepForListed`
 Keeps one kick back for the casts that matter.

@@ -60,7 +60,7 @@ class StandHoldOwnsTankWiringTest(unittest.TestCase):
         self.assertIn("r.standHoldOwnsTank = Tuning().standHoldOwnsTank && f.leadIsTank && !f.raid.on && !InEvent(r);", POLICY)
         self.assertIn("r.standHoldOwnsTank = false; // arrived", POLICY)
         self.assertIn("bool StandHoldOwnsTankNow(const Run& r);", API)
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldOwnsTank", defaults.standHoldOwnsTank)', LOADER)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldOwnsTank", defaults.standHoldOwnsTank, true)', LOADER)
 
 
 if __name__ == "__main__":

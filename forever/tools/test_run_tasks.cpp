@@ -1039,7 +1039,8 @@ static void TestOpenWalkEnds()
     auto const end = [](tk::Verb verb, uint32_t seq, bool runLead, bool stayOurs)
     {
         std::string did;
-        tk::EndOpenWalk(verb, seq, runLead, [&] { did += "cancel "; }, [&] { did += "release "; return stayOurs; }, [&] { did += "follow"; });
+        tk::EndOpenWalk(verb, seq, runLead, [&] { did += "cancel "; },
+            [&] { did += "release "; return stayOurs; }, [&] { did += "follow"; });
         return did;
     };
     CHECK(end(tk::Verb::Open, 7, false, true) == "cancel release follow");

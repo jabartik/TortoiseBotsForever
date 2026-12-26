@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -202,6 +203,32 @@ struct SummonRight
     bool ownRights = false;
 };
 
+struct SummonRosterBot
+{
+    std::string name;
+    bool sameMap;
+    float distance;
+};
+
+inline std::string SummonUsageText(std::vector<SummonRosterBot> const& bots)
+{
+    std::string text = ".bot summon <bot>";
+    if (bots.empty())
+        return text;
+
+    std::size_t listed = 0;
+    for (SummonRosterBot const& bot : bots)
+    {
+        if (bot.sameMap && bot.distance <= 40.0f)
+            continue;
+        text += listed == 0 ? ". Your bots that are not with you: " : ", ";
+        text += bot.name;
+        if (++listed == 8)
+            break;
+    }
+    return text + (listed == 0 ? ". All your bots are with you." : ".");
+}
+
 inline SummonRight DecideSummon(Caller const& caller, BotFacts const& bot, bool inCallersParty)
 {
     SummonRight right;
@@ -243,6 +270,26 @@ inline char const* CodeOf(Verdict verdict)
         case Verdict::InRun:    return "in-run";
     }
     return "";
+}
+
+struct UninviteRefusal
+{
+    char const* code = "";
+    char const* text = "";
+};
+
+inline UninviteRefusal CheckUninvite(Caller const& caller, BotFacts const& bot, bool sameParty, bool hired)
+{
+    if (!sameParty)
+        return {"not-in-your-party", "that bot is not in your party"};
+    Verdict const verdict = DecideOwnerOrHirer(caller, bot);
+    if (verdict == Verdict::InRun)
+        return {CodeOf(verdict), "stop the run first with .bot run stop"};
+    if (verdict != Verdict::Allowed)
+        return {CodeOf(verdict), "you may not remove that bot from your party"};
+    if (hired)
+        return {"would-dismiss-hire", "leaving the party would dismiss this companion. Use .bot logout to dismiss it"};
+    return {};
 }
 
 // What a refused order says. A run's refusal names what works instead: the run walks the bot until it is paused or stopped.

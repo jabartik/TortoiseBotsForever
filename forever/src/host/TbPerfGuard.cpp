@@ -13,6 +13,7 @@
 
 #include "Config.h"
 #include "Log.h"
+#include "PathGenerator.h"
 
 namespace TortoiseBots
 {
@@ -54,17 +55,24 @@ constexpr std::size_t kPassShares = 48;
 PassShare g_passShares[kPassShares];
 std::size_t g_passShareCount = 0;
 
+std::size_t g_lastPassShare = 0; // the entry of the stretch before: a trigger pass marks the same phase and step over and over
+
 void AddPassShare(Mark const& mark, std::uint32_t ms)
 {
-    for (std::size_t i = 0; i < g_passShareCount; ++i)
+    auto const same = [&mark](PassShare const& share)
     {
-        PassShare& share = g_passShares[i];
-        if (std::strncmp(share.phase, mark.phase, kPhaseLen) == 0 && std::strncmp(share.step, mark.step, kStepLen) == 0)
+        return std::strncmp(share.phase, mark.phase, kPhaseLen) == 0 && std::strncmp(share.step, mark.step, kStepLen) == 0;
+    };
+    if (g_lastPassShare >= g_passShareCount || !same(g_passShares[g_lastPassShare]))
+        for (g_lastPassShare = 0; g_lastPassShare < g_passShareCount && !same(g_passShares[g_lastPassShare]); ++g_lastPassShare)
         {
-            share.ms += ms;
-            ++share.count;
-            return;
         }
+    if (g_lastPassShare < g_passShareCount)
+    {
+        PassShare& share = g_passShares[g_lastPassShare];
+        share.ms += ms;
+        ++share.count;
+        return;
     }
     if (g_passShareCount == kPassShares)
         return;
@@ -113,7 +121,7 @@ void ClearMark()
 
 std::uint32_t ConfigMs(char const* key, std::int32_t fallback)
 {
-    return static_cast<std::uint32_t>(std::clamp<std::int32_t>(sConfigMgr->GetIntDefault(key, fallback), 0, 600000));
+    return static_cast<std::uint32_t>(std::clamp<std::int32_t>(sConfigMgr->GetIntDefault(key, fallback, true), 0, 600000));
 }
 
 // The mark is about to be replaced, so the work it names has ended. The line (at most one per bot per
@@ -216,6 +224,36 @@ void WatchdogLoop()
     }
 }
 } // namespace
+
+PathSearchClock::PathSearchClock()
+{
+    if (g_slowStepMs.load(std::memory_order_relaxed))
+        _startMs = NowMs();
+}
+
+void PathSearchClock::Done(PathGenerator const& path, std::uint32_t mapId) const
+{
+    if (!_startMs)
+        return;
+    std::int64_t const now = NowMs();
+    std::uint32_t const ms = static_cast<std::uint32_t>(std::clamp<std::int64_t>(now - _startMs, 0, 600000));
+    if (ms <= kSlowPathMs)
+        return;
+    {
+        // Searches also run off the world thread (travel path workers, map threads).
+        static std::mutex ruleMutex;
+        static SlowPathRule rule;
+        std::lock_guard<std::mutex> lock(ruleMutex);
+        if (!rule.ShouldLog(ms, now))
+            return;
+    }
+    G3D::Vector3 const& start = path.GetStartPosition();
+    G3D::Vector3 const& end = path.GetEndPosition();
+    float const from[3] = { start.x, start.y, start.z };
+    float const to[3] = { end.x, end.y, end.z };
+    TC_LOG_INFO("tortoisebots", "{}", PathLine(t_inPass ? g_mark : Mark(), mapId, from, to,
+        static_cast<std::uint32_t>(path.GetPathType()), ms));
+}
 
 void LoadConfig()
 {

@@ -21,7 +21,9 @@ You do not micromanage abilities: you give an order and the bots carry it out wi
 | `.bot action <intent>` chat and the addon buttons (`action <intent>` over the addon channel) | the same players | TB's party orders: the combat and upkeep buttons of the TortoiseBotsForeverManager party and actions panels, and the same intents typed in chat |
 | `.tb cmd ...`, `.tb cc ...`, `.tb strategy ...` | GameMaster (chat or console) | every party order, crowd control, strategies, object tasks (`.tb order` is also available to players for their own party or bots they master/command) |
 
-A bot inside a running dungeon run refuses every `.bot` order, GameMasters included; use `.bot run pause` first (GameMasters can also use `.tb run pause <leader>`).
+A bot in a running dungeon run normally refuses `.bot` orders. Use `.bot run pause` first (GameMasters can use
+`.tb run pause <leader>`). With `AiPlayerbot.DungeonRunBotKeysForPlayers = 1`, tactical orders can go through
+as described in [Commander Commands](commander.md#player-runs-bot-run).
 
 ## Single-Bot Chat Orders
 
@@ -108,7 +110,7 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `raid tankface` | The tank the boss is attacking steps one pull straight away from the raid's centre, so the boss's front turns off the raid. One ACK with the acting bots. |
 | `raid douse` | A bot standing within 5 yards of a rune uses the Eternal (then Aqual) Quintessence from its bags on it. One ACK with the acting bots. |
 
-`follow`, `come` and the other movement orders act at once, also on a bot that is eating, drinking or waiting out a pause: `follow` and `come` stand a seated bot up (its meal ends), `stay` and `hold` let a meal go on. In a party you lead, a healer below 60% mana who is already drinking (or another mana user below 40%) finishes the drink while you stay within 60 yd on the same map, nobody fights and nobody is below 60% health; walking past 60 yd, a fight or a wounded member ends it at once and the bot runs after the group, while reaching 90% ends the hold without standing the bot up. An explicit follow, come, summon, attack or tank attack order from you breaks the hold at once and holds off every drink and food for 20 seconds unless the bot has arrived within 10 yd, you have stood still for 5 seconds and nobody fights; rest, drink, eat or stay clears that order at once, and so does a rest your dungeon run orders. Bot-led runs and raids keep their rules.
+`follow`, `come` and the other movement orders act at once, also on a bot that is eating, drinking or waiting out a pause: `follow` and `come` stand a seated bot up (its meal ends), `stay` and `hold` let a meal go on. In a party you lead, a healer below 60% mana who is already drinking (or another mana user below 40%) finishes the drink while you stay within 60 yd (including height) in the same map and instance, nobody fights and nobody is below 60% health; walking past 60 yd, a fight or a wounded member ends it at once and the bot runs after the group, while reaching 90% ends the hold without standing the bot up. An explicit follow, come, summon, attack or tank attack order from you breaks the hold at once and holds off every drink and food for 20 seconds unless the bot has arrived within 10 yd, you have stood still for 5 seconds and nobody fights; rest, drink, eat or stay clears that order at once, and so does a rest your dungeon run orders. Bot-led runs and raids keep their rules.
 
 The scope is your selected bot when it is a live bot you may order, otherwise the bots of your party you may order, or, when you are ungrouped, the bots you master. Refusals come back as `TBM:ACTION_ERR|<intent>|<code>|<message>`; success as `TBM:ACTION_ACK|<intent>|<scope>|<count>|<detail>`.
 

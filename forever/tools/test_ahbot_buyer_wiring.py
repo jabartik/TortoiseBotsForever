@@ -65,14 +65,11 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     step = function_body(service, "bool StepBuyOne(")
     finish = function_body(service, "void FinishPurchase(")
     refusal = function_body(service, "char const* BuyerRefusal(")
-    forget = function_body(service, "void ForgetScanPosition(")
     core = function_body(service, "struct CoreBuy").split("\n};\n")[0]
-    facts = function_body(service, "BuyCandidateFacts CandidateFactsFor(")
-    owner = function_body(service, "tbhost::ahbot::OwnerKind OwnerKindFor(")
-    kind = function_body(service, "tbhost::ahbot::OwnerKind CandidateKind(")
-    if not all((enqueue, step, finish, refusal, forget, core, facts, owner, kind)):
-        raise AssertionError("TbHostAhBot.cpp must have EnqueueBuyCycle, StepBuyOne, FinishPurchase, BuyerRefusal, "
-                             "ForgetScanPosition, CoreBuy, CandidateFactsFor, OwnerKindFor and CandidateKind")
+    facts = function_body(service, "std::optional<BuyCandidateFacts> CandidateFactsFor(")
+    owner = function_body(service, "std::optional<OwnerKind> OwnerKindFor(")
+    if not all((enqueue, step, finish, refusal, core, facts, owner)):
+        raise AssertionError("the buyer must have its scan, purchase, and ownership checks")
 
     # One purchase at a time, through the one-transaction code, and none on a server that may not buy.
     require(step, "StepBuyOne", "if (!state.purchase.MayStart() || BuyerRefusal(state))",
@@ -92,10 +89,6 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
         raise AssertionError("a listing that takes no bid is counted in SkippedBid")
     if step.count("ListingTakesBids(") != 1:
         raise AssertionError("a buyout must not depend on whether the listing takes bids")
-    if step.count("ForgetScanPosition(state, auctionId);") != 2:
-        raise AssertionError("a listing taken out must drop the scan's resume point, for a bid and for a buyout")
-    require(forget, "ForgetScanPosition", "scan.indexNextKey == auctionId", "scan.indexResume = false")
-
     # The core's side of it: one transaction, the async commit's answer, the core's own statements.
     require(core, "CoreBuy", "CharacterDatabase.BeginTransaction()", "CharacterDatabase.AsyncCommitTransaction(trans)",
             "commit.m_future", "item->FSetState(ITEM_REMOVED)", "item->SaveToDB(trans)", "UPDATE `auctionhouse` SET `bidder` = ",
@@ -162,7 +155,7 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     require(update_body, "Update", "FinishPurchase(state);", "BuyerRefusal(state);")
     if not (0 <= update_body.find("FinishPurchase(state);") < update_body.find("if (!Enabled())")):
         raise AssertionError("a purchase in flight must be finished whatever the service switch")
-    for name in ("std::string Reload()", "std::uint32_t Empty()"):
+    for name in ("std::string Reload()", "EmptyResult Empty()"):
         if "state.purchase" in function_body(service, name):
             raise AssertionError(f"{name} must not touch the purchase in flight or lift a stop")
 
@@ -201,34 +194,33 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     require(facts, "CandidateFactsFor", "ObjectAccessor::FindConnectedPlayer(", "OwnerKindFor(",
             "bidAgainstPlayers || !facts.ownerConnected")
     scan = function_body(service, "void EnqueueBuyCycle(")
-    lookup_gate = scan.find("if (state.ownerLookups >= kOwnerLookupsPerTick)")
+    lookup_gate = scan.find("if (!candidate)")
     if not (0 <= lookup_gate < scan.find("scan.cursor.Step();")):
-        raise AssertionError("the buy scan must stop for the tick once no owner lookup is left, before it steps past a listing")
-
-    # --- Finding 2b: unknown ownership is not a player. ---
-    require(kind, "CandidateKind", "ClassifyPoolOwnership(", "OwnerKind::Unknown")
-    require(guild, "ClassifyPoolOwnership",
-            "PoolOwnership ClassifyPoolOwnership(ObjectGuid const& guid)",
-            "return PoolOwnership::Unknown;  // a failed lookup is not a verdict")
-    if "Store(accountId, verdict)" in guild.replace("PoolVerdicts().Store(accountId, pool)", ""):
-        raise AssertionError("a failed account lookup must not be cached as a verdict")
+        raise AssertionError("the scan must wait for the owner lookup before stepping past the listing")
+    if not (0 <= step.find("if (!candidate)") < step.find("job.candidateIds.pop_back()")):
+        raise AssertionError("the purchase step must keep a picked candidate while its owner lookup is pending")
+    require(owner, "OwnerKindFor", "OwnerKind::Unknown", "ReadAccountNameAsync(accountId)", "AccountRegistered",
+            "IsPoolAccountName", "state.ownerRetryMs[accountId] = NowMs()")
+    auth_lookup = function_body(read("forever/src/host/TbPoolAuth.h"), "inline QueryCallback ReadAccountNameAsync(")
+    require(auth_lookup, "ReadAccountNameAsync", "LoginDatabase.AsyncQuery", "SELECT `username` FROM `account`")
+    require(facts, "CandidateFactsFor", "if (!owner)", "return std::nullopt")
+    require(guild, "ClassifyPoolOwnership", "IsPoolAccountName", "AccountRegistered")
 
     # --- Finding 3: the scan checks its budget before work and resumes; owner lookups are coalesced. ---
     require(enqueue, "EnqueueBuyCycle", "SliceSpent(started, budgetUs)", "state.buyCycleActive",
             "buyHouseIndex", "cursor.Begin(", "cursor.Step()", "kBuyerScanCap", "urand(", "IsBuyerCandidate(",
             "sPlayerbotAIConfig.ahBotBuyerBidAgainstPlayers", "IsBidOnlyListing(", "GetAuction(")
-    if enqueue.count("GetAuctionsBegin()") != 1:
-        raise AssertionError("EnqueueBuyCycle must walk the house once (the index rebuild), never wrap-scan it")
+    if "GetAuctionsBegin()" in enqueue:
+        raise AssertionError("EnqueueBuyCycle must use the shared index of auction ids")
     budget_at = enqueue.find("SliceSpent(started, budgetUs)")
     house_at = enqueue.find("house->GetAuction(")
     if budget_at < 0 or house_at < 0 or budget_at > house_at:
         raise AssertionError("the budget must be checked before a listing is examined, not after it")
-    require(owner, "OwnerKindFor", "state.scanKind", "state.ownerRetryMs", "kOwnerLookupsPerTick",
-            "kOwnerLookupRetryMs", "CandidateKind(owner)")
+    require(owner, "OwnerKindFor", "state.scanKind", "state.ownerRetryMs", "kOwnerLookupRetryMs", "if (state.ownerRead)")
     if "AccountMgr::GetName(" in enqueue or "ClassifyPoolOwnership(" in enqueue:
         raise AssertionError("the scan must not look an account up per listing: OwnerKindFor coalesces it")
     slice_body = function_body(service, "void RunBudgetedSlice(")
-    require(slice_body, "RunBudgetedSlice", "EnqueueBuyCycle(state, started)", "state.ownerLookups = 0",
+    require(slice_body, "RunBudgetedSlice", "EnqueueBuyCycle(state, started)", "state.ownerRead->InvokeIfReady()",
             "StepBuyOne(state)", "maxOps", "budgetUs")
     loop_at = slice_body.find("while (ops < maxOps)")
     check_at = slice_body.find("SliceSpent(started, budgetUs)", loop_at)
@@ -271,20 +263,11 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     if empty_index_at < 0 or read_at < 0 or empty_index_at > read_at:
         raise AssertionError("the scan must refuse to index an empty ids vector")
 
-    # --- Review 392 finding 2 and round 2 finding 2: the index rebuild is bounded and resumes in place. ---
-    # The house's ids are copied a chunk per tick and resumed at the stored position: the next chunk starts at the
-    # node it stopped on, never at the beginning of the house. A node that was removed invalidates the stored
-    # iterator, so the build starts over (an erased key is found before the iterator is read again).
-    require(enqueue, "EnqueueBuyCycle", "kBuyerIndexChunk", "scan.indexing", "scan.indexResume", "scan.indexIt",
-            "scan.indexNextKey", "house->GetAuction(scan.indexNextKey)", "it = scan.indexIt")
-    if "it->first <= scan.indexAfter" in enqueue:
-        raise AssertionError("a resumed index build must not walk the prefix it already copied")
-    if re.search(r"for \(auto it = house->GetAuctionsBegin\(\); it != house->GetAuctionsEnd\(\); \+\+it\)\s*\n\s*scan\.ids\.push_back", enqueue):
-        raise AssertionError("the index rebuild must not copy every id in one loop")
-    chunk_at = enqueue.find("kBuyerIndexChunk")
-    chunk_loop = enqueue[chunk_at:enqueue.find("std::uint32_t const auctionId = scan.ids[", chunk_at)]
-    if "continue;" not in chunk_loop:
-        raise AssertionError("a partial index build must yield the tick and resume")
+    # A removed auction between ticks cannot invalidate a cursor that stores only an id.
+    require(enqueue, "EnqueueBuyCycle", "kBuyerIndexChunk", "scan.indexing", "upper_bound(scan.indexAfter)",
+            "scan.indexAfter = *it++", "scan.indexLast")
+    require(service, "AuctionHouseScript", "auctionIds[house->GetAuctionHouseId()].insert(auction->Id)",
+            "auctionIds[house->GetAuctionHouseId()].erase(auction->Id)")
     require(pure, "TbHostAhBotBuyerPure.h", "inline constexpr std::uint32_t kBuyerIndexChunk")
 
     # --- Finding 4: a full candidate queue leaves the cursor on the first unexamined listing. ---
@@ -302,7 +285,7 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
 
     # Every candidate rule is checked again on the live posting before money moves, and the TB rule decides. A Bid
     # the configuration refuses is a configuration skip, not a price skip; a Bid it allows starts a settlement.
-    require(step, "StepBuyOne", "GetAuction(", "BuyCandidateFacts const facts = CandidateFactsFor(",
+    require(step, "StepBuyOne", "GetAuction(", "CandidateFactsFor(state, *posting,",
             "IsBuyerCandidate(facts,", "EvaluateAhBotBuyerCandidate(",
             "BuyoutTotal(", "BuyerAmountFits(", "ClampBuyerCopper(", "BuyerActFor(", "BidRefusedByConfig(",
             "++state.skippedBid", "act == tbhost::ahbot::BuyerAct::Buyout && facts.ownerConnected")
@@ -327,7 +310,7 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     # The cycle interval and reload/empty clear the buy queue and the scan; status reports the buyer.
     if "ahBotMinutesBetweenBuyCycle" not in update_body:
         raise AssertionError("Update must roll the buy interval from AiPlayerbot.AhBot.MinutesBetweenBuyCycle")
-    for name in ("std::string Reload()", "std::uint32_t Empty()"):
+    for name in ("std::string Reload()", "EmptyResult Empty()"):
         body = function_body(service, name)
         if "pendingBuy.clear()" not in body:
             raise AssertionError(f"{name} must clear the pending buy queue")

@@ -21,8 +21,8 @@ std::atomic<bool> g_rpgEnabled{false};
 
 void LoadConfig()
 {
-    g_suggestEnabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.Chat.Suggest", false), std::memory_order_relaxed);
-    g_rpgEnabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.Chat.Rpg", false), std::memory_order_relaxed);
+    g_suggestEnabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.Chat.Suggest", false, true), std::memory_order_relaxed);
+    g_rpgEnabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.Chat.Rpg", false, true), std::memory_order_relaxed);
 }
 
 bool SuggestEnabled()

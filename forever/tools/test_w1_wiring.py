@@ -139,7 +139,8 @@ class CorpseRunTeleports(unittest.TestCase):
         self.assertEqual(REVIVE.count("HandleReclaimCorpse("), 1)
         self.assertEqual(REVIVE.count("ResurrectPlayer("), 2)
         ghost = func(REVIVE, "bool FindCorpseAction::PartyGhost(")
-        self.assertLess(ghost.index("if (PartyReviveSafeHere(bot))\n        {"), ghost.index("bot->ResurrectPlayer("))
+        yard_check = "if (here.GetUnitsAggro(PartyFoesAround(bot, here, TortoiseBots::kReviveAggroScanYd), bot) == 0)"
+        self.assertLess(ghost.index(yard_check), ghost.index("bot->ResurrectPlayer("))
         self.assertNotIn("SpiritHealerCoreHandlerCompat", REVIVE)
 
     def test_the_ghost_rescue_covers_an_order_bot(self):

@@ -82,6 +82,14 @@ struct HireBrokerCleanup
     bool submitted = true;
 };
 
+inline bool HasCoreHireBrokerSpawns()
+{
+    for (CoreHireBrokerSpawn const& spawn : kCoreHireBrokerSpawns)
+        if (CreatureData const* data = sObjectMgr->GetCreatureData(spawn.spawnId); data && data->id == spawn.entry)
+            return true;
+    return false;
+}
+
 // Deletes every listed row the world still holds under the same entry, and drops it from the loaded spawn store.
 // A server that never saw the brokers (a 0.1.39.1 install whose modules did not move, or any start after the first
 // pass) gets zeroes and no write.

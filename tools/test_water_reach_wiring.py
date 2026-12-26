@@ -1,0 +1,140 @@
+"""Water reach and follow must report actual movement."""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+ACTIONS = ROOT / "ai/playerbot/strategy/actions"
+REACH = (ACTIONS / "ReachTargetActions.h").read_text()
+MOVE = (ACTIONS / "MovementActions.cpp").read_text()
+FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
+
+
+def body(source, signature):
+    start = source.index("{", source.index(signature))
+    depth = 0
+    for i in range(start, len(source)):
+        depth += (source[i] == "{") - (source[i] == "}")
+        if depth == 0:
+            return source[start:i + 1]
+    raise AssertionError(signature)
+
+
+class WaterReachWiring(unittest.TestCase):
+    def test_stationary_sight_retry_fails_in_water(self):
+        los = body(REACH, "bool MoveIntoRangeToLos(")
+        self.assertRegex(los, r"if \(step == RangedLosStep::HoldCooldown && !check.retrying\)\s+{\s+"
+                              r"if \(InWaterForApproach\(bot\) \|\| InWaterForApproach\(target\)\)\s+return false;")
+
+    def test_handoff_requires_the_launch(self):
+        swim = body(MOVE, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(")
+        launches = swim.split("init.Launch();")[1:]
+        self.assertGreaterEqual(len(launches), 3)
+        for tail in launches:
+            with self.subTest(tail=tail[:140]):
+                self.assertRegex(tail, r"^\s*if \(launchMs <= 0\)\s*return launchFailed\(\);")
+        self.assertIn("return SwimHandoffResult::Refused;", body(swim, "auto const launchFailed"))
+        self.assertIn("bot->movespline->GetId() == splineBefore || bot->movespline->Finalized()", swim)
+
+    def test_water_result_checks_for_a_live_spline_and_its_target(self):
+        result = body(MOVE, "bool MovementAction::WaterMovementResult(")
+        self.assertRegex(result, r"if \(!moved \|\| !bot->movespline->Initialized\(\) \|\| bot->movespline->Finalized\(\)\)"
+                                 r"\s+return false;")
+        self.assertIn("return WaterMovementLive(target, following);", result)
+        live = body(MOVE, "bool MovementAction::WaterMovementLive(")
+        self.assertIn("splineId == waterMovementSplineId && target->GetGUID() == waterMovementTarget", live)
+        self.assertIn("sServerFacade.GetChaseTarget(bot) == target", live)
+
+    def test_all_reach_actions_use_the_water_result(self):
+        base = REACH.split("class ReachMeleeAction", 1)[0]
+        self.assertIn("bool Execute(Event& event) final", base)
+        self.assertIn("WaterMovementResult(", body(base, "bool Execute(Event& event) final"))
+        contexts = (
+            ACTIONS / "ActionContext.h",
+            ROOT / "forever/src/slice/SliceAiObjectContext.cpp",
+            ROOT / "ai/playerbot/strategy/rogue/RogueAiObjectContext.cpp",
+        )
+        registered = set()
+        for context in contexts:
+            registered.update(re.findall(r'creators\["reach [^"]+"\].*?new (\w+)\(ai\)', context.read_text()))
+        self.assertGreaterEqual(len(registered), 8)
+        registered.add("RangedSightWalkAction")
+        rogue = (ROOT / "ai/playerbot/strategy/rogue/RogueActions.h").read_text()
+        for action in sorted(registered - {"ReachLeaderFightAction"}):
+            with self.subTest(action=action):
+                self.assertRegex(REACH + rogue, rf"class {action}\s*:\s*public ReachTargetAction")
+        self.assertIn("WaterMovementResult(", body(FOLLOW, "bool ReachLeaderFightAction::Execute("))
+
+    def test_follow_checks_the_spline_instead_of_the_generator(self):
+        self.assertIn("WaterMovementResult(", body(FOLLOW, "bool FollowAction::Execute("))
+        follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        self.assertIn("TrySwimApproach(", follow)
+
+    def test_dry_follower_keeps_ordinary_follow_even_when_the_target_is_wet(self):
+        execute = body(FOLLOW, "bool FollowAction::Execute(")
+        self.assertRegex(execute, r"if \(!InWaterForApproach\(bot\)\)\s+return ExecuteFollow\(followTarget\);")
+        useful = body(FOLLOW, "bool FollowAction::isUseful(")
+        self.assertIn("InWaterForApproach(bot) && !WaterMovementLive(followTarget, true)", useful)
+        follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        self.assertIn("return InWaterForApproach(bot) && WaterMovementLive(target, true);", follow)
+
+    def test_blocked_swim_leg_leaves_ordinary_follow_and_reach_available(self):
+        swim = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
+        self.assertIn("!InWaterForApproach(bot) || !InWaterForApproach(target)", swim)
+        self.assertRegex(swim, r"if \(!SwimLineInWater\([^;]+!MapLineOfSight\([^;]+"
+                               r"RunLeadLineBlocked\(ai, bot, false, start, end\)\)\s+return std::nullopt;")
+        follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        reach = body(REACH, "bool MoveIntoRange(Unit* target, float distance)")
+        for action, fallback in ((follow, "return GuardedFollow(target, distance, angle);"),
+                                 (reach, "if (MoveIntoRangeAlongPath(target, distance, check))")):
+            with self.subTest(fallback=fallback):
+                dispatch = re.search(r"if \(auto const swim = TrySwimApproach\([^;]+\)\)\s+return \*swim;", action)
+                self.assertIsNotNone(dispatch)
+                self.assertIn(fallback, action[dispatch.end():])
+
+    def test_swim_requires_two_wet_endpoints_and_a_clear_line(self):
+        swim = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
+        self.assertIn("!InWaterForApproach(bot) || !InWaterForApproach(target)", swim)
+        self.assertIn("!waterAt(start.getX(), start.getY(), start.getZ())", swim)
+        self.assertIn("!waterAt(goal.getX(), goal.getY(), goal.getZ())", swim)
+        self.assertLess(swim.index("goal.getPathStepFrom("), swim.index("SwimApproachFraction("))
+        self.assertIn("start.getZ() + (goal.getZ() - start.getZ()) * fraction", swim)
+        self.assertIn("!seesTarget(end)", swim)
+        self.assertLess(swim.index("!SwimLineInWater("), swim.index("MoveTo2(end,"))
+        self.assertLess(swim.index("!MapLineOfSight("), swim.index("MoveTo2(end,"))
+
+    def test_fixed_swim_leg_keeps_height_and_obeys_doors_and_ledge_lines(self):
+        move = body(MOVE, "bool MovementAction::MoveTo2(const WorldPosition&")
+        self.assertIn("if (!swimLeg && movePath.GetFront()", move)
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertIn("if (!swimLeg)\n            bot->UpdateAllowedPositionZ(", dispatch)
+        for gate in ("LedgeHoldRouteRefused(ai, bot, pointPath)", "RunWalkDoorVetoed(ai, bot, pointPath,"):
+            self.assertLess(dispatch.index(gate), dispatch.index("init.Launch()"))
+
+    def test_breath_holds_the_approach_until_the_flag_clears(self):
+        for source, signature in ((REACH, "bool Execute(Event& event) final"),
+                                  (FOLLOW, "bool FollowAction::Execute(")):
+            self.assertRegex(body(source, signature), r"if \(SurfacingForBreath\(ai\)\)\s+return false;")
+        swim = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
+        self.assertLess(swim.index("SurfacingForBreath(ai)"), swim.index("WaterMovementLive("))
+
+    def test_heal_reach_yields_to_a_cast_in_range_and_sight(self):
+        useful = body(REACH, "virtual bool isUseful() override")
+        self.assertIn("waterSupport ? SightCastSees(bot, target)", useful)
+        self.assertIn("walks = !inLos || !IsWithinReach(target);", useful)
+        cast = body((ACTIONS / "GenericSpellActions.cpp").read_text(), "bool CastSpellAction::isPossible()")
+        self.assertIn("canReach = ai::SpellInCastReach(", cast)
+
+    def test_in_range_heal_retries_after_stopping_a_swim(self):
+        cast = body((ACTIONS / "GenericSpellActions.cpp").read_text(), "bool CastSpellAction::isPossible()")
+        stop = body(cast, "if (!castable && result == SPELL_FAILED_MOVING")
+        self.assertIn("ai->StopMoving();", stop)
+        self.assertIn("castable = checkCast();", stop)
+        guard = cast[cast.index("if (!castable && result == SPELL_FAILED_MOVING"):cast.index(stop)]
+        for check in ('GetReachActionName() == "reach party member to heal"', "InWaterForApproach(bot)",
+                      "SightCastSees(bot, spellTarget)", "!SurfacingForBreath(ai)", "!ai::ExitLatchBlocks(ai, bot)"):
+            self.assertIn(check, guard)
+
+
+if __name__ == "__main__":
+    unittest.main()

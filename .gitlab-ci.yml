@@ -19,13 +19,17 @@ variables:
   # The core commit and the observability dashboard program, attached to every release.
   ASSETS_COMMAND: |
     core=$$(sh tools/ci/core_ref.sh) && echo "ForeverCore $$core$${BUILD_CORE_REF:+ (override)}" > "$$ASSETS_DIR/core-commit.txt" || exit 1
-    apk add --no-cache go >/dev/null
-    cd tools/observability
-    go vet ./...
-    go test ./...
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o "$$ASSETS_DIR/tortoise-observability-linux-amd64" ./cmd/server
-    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o "$$ASSETS_DIR/tortoise-observability-windows-amd64.exe" ./cmd/server
-    cd "$$ASSETS_DIR" && sha256sum tortoise-observability-linux-amd64 tortoise-observability-windows-amd64.exe > tortoise-observability-sha256.txt
+    apk add --no-cache go >/dev/null &&
+    cd tools/observability &&
+    go vet ./... &&
+    go test ./... &&
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" \
+      -o "$$ASSETS_DIR/tortoise-observability-linux-amd64" ./cmd/server &&
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" \
+      -o "$$ASSETS_DIR/tortoise-observability-windows-amd64.exe" ./cmd/server &&
+    cd "$$ASSETS_DIR" &&
+    sha256sum tortoise-observability-linux-amd64 tortoise-observability-windows-amd64.exe \
+      > tortoise-observability-sha256.txt || exit 1
 
 # A dev -> main MR builds on Linux and Windows on GitHub (tortoisebots-ci/build-runner), against the ForeverCore commit
 # in forever/PINNED_CORE. The shared trigger sends no core ref and the workflow would then build the head of the core's

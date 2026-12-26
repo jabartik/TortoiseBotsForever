@@ -46,7 +46,7 @@ Player* g_caller = nullptr;
 
 struct BotMgr
 {
-    struct Bot { ObjectGuid master; bool wantParty = true; bool masterAway = true; };
+    struct Bot { ObjectGuid master; bool wantParty = true; bool masterAway = true; std::uint32_t returnInstance = 0; };
     std::map<ObjectGuid, Bot> _bots;
     static BotMgr& Instance() { static BotMgr mgr; return mgr; }
     Player* FindBot(ObjectGuid) const { return g_bot; }

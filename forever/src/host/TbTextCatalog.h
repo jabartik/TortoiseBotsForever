@@ -94,12 +94,12 @@ inline constexpr TextRow kTextRows[] = {
     { "tb_say_aoe_1", { "Oh god!", "", "", "", "", "", "", "", "", "", "", "" } },
     { "tb_say_aoe_2", { "We are history", "", "", "", "", "", "", "", "", "", "", "" } },
     { "tb_say_aoe_3", { "This is over", "", "", "", "", "", "", "", "", "", "", "" } },
-    { "tb_say_low_ammo_1", { "I have few rounds left!", "", "", "", "", "", "", "", "", "", "", "" } },
-    { "tb_say_low_ammo_2", { "I need more ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
-    { "tb_say_low_ammo_3", { "Low on ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
-    { "tb_say_no_ammo_1", { "That's it! No ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
-    { "tb_say_no_ammo_2", { "Need ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
-    { "tb_say_no_ammo_3", { "I am out of ammo!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_ammo_1", { "I have few {1} left!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_ammo_2", { "I need more {1}!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_low_ammo_3", { "I am low on {1}!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_no_ammo_1", { "That's it! No {1}!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_no_ammo_2", { "I need {1}!", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_say_no_ammo_3", { "I am out of {1}!", "", "", "", "", "", "", "", "", "", "", "" } },
     { "tb_say_it", { "wth this is bs", "", "", "", "", "", "", "", "", "", "", "" } },
 
     // TBF #335: host/TbBotChat.cpp, the idle suggestion rows (EmoteStrategy) and the role-play lines (RpgStrategy).

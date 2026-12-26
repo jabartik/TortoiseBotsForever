@@ -108,8 +108,7 @@ int main()
         std::vector<PlanEntry> plans = { { "Uldaman", 70, 41, 2 }, { "ZF", 209, 30, 0 } };
         CHECK(RunListLine(plans) == "Dungeon plans: Uldaman (map 70, 41 steps, 2 not supported yet), ZF (map 209, 30 steps)");
     }
-    // 10. The layout line carries all five fields; TBF fills unknown roles
-    // with "-" (the addon parses "-" tanks as no main tank, not a break).
+    // 10. The released addon needs a non-empty tank field to read the count.
     {
         CHECK(RaidLayoutLine("5", "-", "-", "-", "-") == "TBM:RAID_LAYOUT|5|-|-|-|-");
         CHECK(RaidLayoutWarning("a member is not where planned") ==

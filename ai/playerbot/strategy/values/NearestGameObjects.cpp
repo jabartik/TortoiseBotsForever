@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "NearestGameObjects.h"
+#include "LastMovementValue.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -105,13 +106,23 @@ std::list<ObjectGuid> NearestGameObjects::Calculate()
     return result;
 }
 
+static float GroundEffectScanRange(Player* bot, float range)
+{
+    // A follow slot can be in a cloud while the leader is still 40 yards away.
+    if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot) &&
+        CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)))
+        return std::max(range, 50.0f);
+    return range;
+}
+
 std::list<ObjectGuid> NearestDynamicObjects::Calculate()
 {
     std::list<WorldObject*> targets;
-    DynamicObjectsInRangeCheck u_check(bot, range);
+    float const scanRange = lineOfSight == LOS_IGNORE ? GroundEffectScanRange(bot, range) : range;
+    DynamicObjectsInRangeCheck u_check(bot, scanRange);
     // A dynamic object lives only in the grid container; the world containers
     // (players, creatures, corpses) never hold one, so visit the grid only.
-    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, range);
+    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, scanRange, GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
 
     std::list<ObjectGuid> result;
     for (std::list<WorldObject*>::iterator tIter = targets.begin(); tIter != targets.end(); ++tIter)
@@ -145,7 +156,7 @@ std::list<ObjectGuid> NearestAreaTriggers::Calculate()
     // A live ground ring lives in the grid containers too; this is the
     // dynamic-object scan's twin.
     std::vector<TortoiseBots::hazards::LiveAreaTrigger> infos;
-    TortoiseBots::hazards::CollectAreaTriggers(bot, range, infos);
+    TortoiseBots::hazards::CollectAreaTriggers(bot, GroundEffectScanRange(bot, range), infos);
 
     std::list<ObjectGuid> result;
     for (TortoiseBots::hazards::LiveAreaTrigger const& info : infos)
@@ -438,7 +449,7 @@ void ai::CollectDamagingTrapHazardsAt(PlayerbotAI* ai, Player* bot, float x, flo
     }
 }
 
-void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
+static void ReadDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
     bool creatureCastersOnly)
 {
     out.clear();
@@ -459,6 +470,30 @@ void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
         if (TortoiseBots::hazards::AreaTriggerInfo(bot, guid, info))
             PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
     }
+}
+
+std::vector<AoeHazardCircle> const& ai::CreatureGroundCloudsThisTurn(PlayerbotAI* ai, Player* bot)
+{
+    AiObjectContext* context = ai->GetAiObjectContext();
+    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    uint32 const tick = ai->UpdateTick();
+    if (lastMove.walkCloudMap != bot->GetMap() || lastMove.walkCloudTick != tick)
+    {
+        ReadDamagingDynObjHazards(ai, bot, lastMove.walkClouds, true);
+        lastMove.walkCloudTick = tick;
+        lastMove.walkCloudMap = bot->GetMap();
+    }
+    return lastMove.walkClouds;
+}
+
+void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
+    bool creatureCastersOnly)
+{
+    if (creatureCastersOnly && ai && bot && TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
+        TortoiseBots::aoe::KeepLandingOn(bot) && CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)))
+        out = CreatureGroundCloudsThisTurn(ai, bot);
+    else
+        ReadDamagingDynObjHazards(ai, bot, out, creatureCastersOnly);
 }
 
 void PlayerbotAI::NoteReactionHazardOrder()
@@ -579,9 +614,17 @@ bool ai::StandsInGroundCloud(PlayerbotAI* ai, Player* bot)
 {
     if (!TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm)
         return false;
+    float const x = bot->GetPositionX();
+    float const y = bot->GetPositionY();
+    float const z = bot->GetPositionZ();
+    bool cached = false;
+    if (ai->HazardStandMemoLookup(x, y, z, cached))
+        return cached;
     std::vector<AoeHazardCircle> clouds;
     CollectDamagingDynObjHazards(ai, bot, clouds, true);
-    return LandingInsideHazard(clouds, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    bool const standing = LandingInsideHazard(clouds, x, y, z);
+    ai->HazardStandMemoStore(x, y, z, standing);
+    return standing;
 }
 
 void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, float y, float z,
@@ -606,7 +649,8 @@ void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, f
         return;
     std::list<WorldObject*> targets;
     DynObjsNearPointCheck u_check(bot->GetMapId(), x, y, z, kTrapScanRangeYd);
-    TortoiseBots::units::VisitGridObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd);
+    TortoiseBots::units::VisitGridObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd,
+        GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
     for (WorldObject* wo : targets)
         PushDynObjHazard(ai, bot, static_cast<DynamicObject*>(wo), out, creatureCastersOnly);
     // The same far-point query for live ground rings (see above).

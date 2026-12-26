@@ -95,7 +95,7 @@ decisions/<captureId>/seg-0002.jsonl
 One JSON object per line, version 1. `seq` counts ticks of the capture from 1 and never resets across segments.
 
 ```text
-{"k":"hdr","v":1,"schema":"<16 hex>","capture":"<id>","seg":3,"module":"<version>","commander":"Fionaa",
+{"k":"hdr","v":1,"schema":"<16 hex>","capture":"<id>","seg":3,"module":"<version>","commander":"<leader>",
  "startedUnixMs":...,"settings":{...},"plan":{"name":...,"map":...,"hash":...,"body":{...}},
  "tactics":{"set":true,"rows":[...]}}
 {"k":"tick","seq":1242,"t":<unix ms>,"dt":1000,"key":false,
@@ -120,7 +120,8 @@ One JSON object per line, version 1. `seq` counts ticks of the capture from 1 an
 - `end` closes the capture.
 
 `capUs` is the microseconds the tick spent encoding its two snapshots (budget 2 ms).
-The standalone codec test enforces the 2 ms average recorder tick CPU budget.
+The recorder reuses the encoded text of unchanged member and unit rows. A changed list still writes the whole list.
+The standalone codec test times recorder calls separately from its plan samples and enforces the 2 ms average.
 It also checks that cached plan-pointer encoding is at least twice as fast as hashing the full
 plan, using median batched CPU timings. Snapshot encoding need not be faster
 than plan hashing: those operations process different data. `TB_RELAX_TIMING=1`
@@ -153,7 +154,9 @@ A 20-bot Zul'Gurub tick in a fight is about 20 member facts and up to 30 unit fa
 
 ## Reading the rows in game
 
-`.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` prints the run's decision rows over the command link, for the Forever agent's `decisions pull`: the newest 512 rows of the run's capture (its live window, or the kept window of a run that has just ended), oldest first, one row per line, with a header line carrying `count=`, `next=`, `more=` and, for an ended run, `ended=yes`. A row is the decision of one tick (its `seq`, `t` and `dt`, and the `out` values the record carries: `state`, `phase`, `step`, `order`, `note`, `say`); `since=` is the cursor, `limit=` defaults to 50 and is clamped to 1..200. The reply grammar (percent-encoded values, the 3,000-byte line cap) applies, so a value over 240 bytes is cut and the row says `trunc=yes`; one row is never split over continuation lines. The full text, the facts and the plan are in the capture's files, not in a row.
+`.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` prints the run's decision rows over the command link, for the Forever agent's `decisions pull`: the newest 512 rows of the run's capture (its live window, or the kept window of a run that has just ended), oldest first, one row per line, with a header line carrying `count=`, `next=`, `more=` and, for an ended run, `ended=yes`. A row is the decision of one tick (its `seq`, `t` and `dt`, and the `out` values the record carries: `state`, `phase`, `step`, `order`, `note`, `say`); `since=` is the cursor, `limit=` defaults to 50 and is clamped to 1..200. The reply grammar (percent-encoded values, the 3,000-byte line cap) applies, so a value over 240 bytes ends in `...` within that limit and the row says `trunc=yes`. Each row fits on one line. The full text, the facts and the plan are in the capture's files, not in a row.
+
+Values at exactly 240 bytes stay whole, and longer values are cut between UTF-8 characters.
 
 A row exists for every tick the capture saw, even when the file has no record for it (a header the sink refused, a record the writer dropped, a `stub` over the size cap): the row is the decision, the record is the evidence, and the row's `record=tick|stub|dropped` says which of the three happened, so a reader never mistakes an unwritten decision for a durable one. A repeated `done` tick is not a new decision and has no row.
 

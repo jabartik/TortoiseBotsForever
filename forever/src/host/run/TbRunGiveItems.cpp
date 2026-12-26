@@ -29,32 +29,46 @@ bool InWorldPlayer(Player* player)
 }
 
 // A slot of the backpack or a bag that stands empty and takes the whole stack: StoreItem then neither clones nor merges.
-bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest, uint16 wantedPos = 0)
+bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest, uint16 wantedPos,
+    uint32 ammoBagSubclass, InventoryResult* storeResult)
 {
     auto const fits = [&](uint8 bag, uint8 slot)
     {
         if (bot->GetItemByPos(bag, slot))
             return false;
         dest.clear();
-        return bot->CanStoreNewItem(bag, slot, dest, item, count) == EQUIP_ERR_OK && dest.size() == 1 &&
-            dest.front().pos == uint16((bag << 8) | slot);
+        InventoryResult const result = bot->CanStoreNewItem(bag, slot, dest, item, count);
+        if (storeResult)
+            *storeResult = result;
+        return result == EQUIP_ERR_OK && dest.size() == 1 &&
+            dest.front().pos == uint16((bag << 8) | slot) && dest.front().count == count;
     };
     if (wantedPos)
         return fits(uint8(wantedPos >> 8), uint8(wantedPos & 0xFF));
+    auto const fitsBag = [&](uint8 bagSlot, Bag* bag)
+    {
+        for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+            if (fits(bagSlot, uint8(slot)))
+                return true;
+        return false;
+    };
+    if (ammoBagSubclass)
+        for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+            if (Bag* bag = bot->GetBagByPos(bagSlot); bag && bag->GetTemplate()->GetClass() == ITEM_CLASS_QUIVER &&
+                bag->GetTemplate()->GetSubClass() == ammoBagSubclass && fitsBag(bagSlot, bag))
+                return true;
     for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(bot); ++slot)
         if (fits(INVENTORY_SLOT_BAG_0, slot))
             return true;
     for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
-        if (Bag* bag = bot->GetBagByPos(bagSlot))
-            for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
-                if (fits(bagSlot, uint8(slot)))
-                    return true;
+        if (Bag* bag = bot->GetBagByPos(bagSlot); bag && fitsBag(bagSlot, bag))
+            return true;
     return false;
 }
 }
 
 uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind, uint16 wantedPos,
-    bool withLootMark)
+    bool withLootMark, InventoryResult* storeResult)
 {
     if (!InWorldPlayer(bot) || !count)
         return 0;
@@ -63,12 +77,34 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     if (!proto || proto->GetInventoryType() == INVTYPE_BAG || proto->GetClass() == ITEM_CLASS_CONTAINER ||
         proto->GetClass() == ITEM_CLASS_QUIVER || proto->HasFlag(ITEM_FLAG_HAS_LOOT) || count > proto->GetMaxStackSize())
         return 0;
+    uint32 ammoBagSubclass = 0;
+    if ((kind == RunGivenItems::Kind::StarterAmmo || kind == RunGivenItems::Kind::CheatAmmo) &&
+        bot->GetClass() == CLASS_HUNTER && proto->GetClass() == ITEM_CLASS_PROJECTILE)
+        ammoBagSubclass = proto->GetSubClass() == ITEM_SUBCLASS_BULLET ? ITEM_SUBCLASS_AMMO_POUCH : ITEM_SUBCLASS_QUIVER;
+    bool const equipRanged = wantedPos == uint16((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED);
+    if (equipRanged && (count != 1 || bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED)))
+        return 0;
     ItemPosCountVec dest;
-    if (!EmptySlotFor(bot, item, count, dest, wantedPos))
+    if (!equipRanged && !EmptySlotFor(bot, item, count, dest, wantedPos, ammoBagSubclass, storeResult))
         return 0;
     Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
     if (!given)
         return 0;
+    uint16 equipDest = 0;
+    if (equipRanged)
+    {
+        // CanEquipNewItem creates a separate item for the check.
+        InventoryResult result = bot->CanEquipItem(EQUIPMENT_SLOT_RANGED, equipDest, given, false);
+        if (result == EQUIP_ERR_OK && equipDest != wantedPos)
+            result = EQUIP_ERR_WRONG_SLOT;
+        if (storeResult)
+            *storeResult = result;
+        if (result != EQUIP_ERR_OK)
+        {
+            delete given;
+            return 0;
+        }
+    }
     given->SetBinding(true);
     // The item is never saved: only an ITEM_NEW item inserts its row (Item::SaveToDB; a later ITEM_CHANGED is an UPDATE by
     // guid, which finds none), and after the store it leaves the save queue. The loot mark keeps every stack out of it
@@ -78,11 +114,13 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     // login joins item_instance); the start deletes it when its guid is at or above the next item guid, else it stays,
     // unused.
     given->FSetState(ITEM_UNCHANGED);
-    if (withLootMark)
+    if (withLootMark && !equipRanged)
         given->m_lootGenerated = true;
-    Item* stored = bot->StoreItem(dest, given, true);
+    Item* stored = equipRanged ? bot->EquipItem(equipDest, given, true) : bot->StoreItem(dest, given, true);
     if (!stored)
         return 0;
+    if (withLootMark && equipRanged)
+        stored->m_lootGenerated = true;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     RunGivenItems::LoanLive() = &LoanIsLive;
 #endif

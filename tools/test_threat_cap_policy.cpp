@@ -21,6 +21,65 @@ int main()
 {
     std::cout << "Starting TortoiseBots threat cap policy tests...\n";
 
+    struct WipeCase
+    {
+        std::uint32_t timeMs;
+        float remaining;
+        bool alive;
+        bool otherTankTaunted;
+        bool opens;
+    };
+    for (auto const& test : std::vector<WipeCase>{
+        {1200, 0, true, false, true},
+        {3000, 20, true, false, true},
+        {1200, 21, true, false, false},
+        {3001, 0, true, false, false},
+        {1200, 0, false, false, false},
+        {1200, 0, true, true, false},
+    })
+    {
+        ThreatWipeState state;
+        UpdateThreatWipe(state, {1000, 1, 100}, 0, false, false, true);
+        UpdateThreatWipe(state, {test.timeMs, 0, 0}, test.remaining, test.alive, test.otherTankTaunted, false);
+        CHECK(state.open == test.opens);
+        CHECK(state.lostTank == (test.opens ? 1u : 0u));
+    }
+
+    struct HoldCase
+    {
+        std::uint32_t timeMs;
+        std::uint64_t tank;
+        bool leads;
+        bool open;
+    };
+    for (auto const& test : std::vector<HoldCase>{
+        {7199, 0, false, true},
+        {7200, 0, false, false},
+        {2699, 2, true, true},
+        {2700, 2, false, true},
+        {2700, 2, true, false},
+        {2700, 1, true, true},
+    })
+    {
+        ThreatWipeState state;
+        UpdateThreatWipe(state, {1000, 1, 100}, 0, false, false, true);
+        UpdateThreatWipe(state, {1200, 2, 40}, 0, true, false, false);
+        UpdateThreatWipe(state, {test.timeMs, test.tank, 40}, 40, true, false, test.leads);
+        CHECK(state.open == test.open);
+        CHECK(state.lostTank == 1);
+        CHECK(ThreatWipeDamageHeld(state.open, 71, 100) == test.open);
+        CHECK(!ThreatWipeDamageHeld(state.open, 70, 100));
+        CHECK(!ThreatWipeDamageHeld(state.open, 0, 0));
+    }
+
+    ThreatWipeState slow;
+    for (std::uint32_t seconds = 0; seconds <= 3; ++seconds)
+    {
+        float const threat = 100.0f - 30.0f * seconds;
+        UpdateThreatWipe(slow, {1000 * seconds, 1, threat}, threat, true, false, true);
+        CHECK(!slow.open);
+    }
+
     // ThreatCapIsTheHighestTankByDefault: without a `threat_successor` row the reference is the highest tank, whatever
     // the target's taunt immunity. Tanks {1000, 600}: 1000, not 600.
     CHECK(ThreatCapReference({{1000.0f, false}, {600.0f, true, true}}, false) == 1000.0f);
@@ -761,6 +820,38 @@ int main()
     for (unsigned const hp : {40u, 90u})
         for (int attacker = 0; attacker < 3; ++attacker)
             CHECK(AoeThreatIgnores(true, false, false, true, false, hp < 70) == (hp == 90));
+
+    // A normal slime on a living mage in a bot-led dungeon run leaves both threat checks.
+    DungeonRunLooseTrashFacts slime;
+    slime.keyOn = true;
+    slime.botLedDungeon = true;
+    slime.damageDealer = true;
+    slime.normalRank = true;
+    slime.victimIsLivingGroupMember = true;
+    CHECK(DungeonRunLooseTrashIgnores(slime, false));
+    CHECK(DungeonRunLooseTrashIgnores(slime, true));
+
+    for (auto field : {&DungeonRunLooseTrashFacts::keyOn, &DungeonRunLooseTrashFacts::botLedDungeon,
+             &DungeonRunLooseTrashFacts::damageDealer, &DungeonRunLooseTrashFacts::normalRank,
+             &DungeonRunLooseTrashFacts::victimIsLivingGroupMember})
+    {
+        auto held = slime;
+        held.*field = false;
+        CHECK(!DungeonRunLooseTrashIgnores(held, false));
+        CHECK(!DungeonRunLooseTrashIgnores(held, true));
+    }
+    for (auto field : {&DungeonRunLooseTrashFacts::eliteOrBoss, &DungeonRunLooseTrashFacts::heldDown,
+             &DungeonRunLooseTrashFacts::victimIsGroupTank, &DungeonRunLooseTrashFacts::hasRealPlayer})
+    {
+        auto held = slime;
+        held.*field = true;
+        CHECK(!DungeonRunLooseTrashIgnores(held, false));
+        CHECK(!DungeonRunLooseTrashIgnores(held, true));
+    }
+
+    slime.victimIsHurtBot = true;
+    CHECK(DungeonRunLooseTrashIgnores(slime, false));
+    CHECK(!DungeonRunLooseTrashIgnores(slime, true));
 
     std::cout << "threat cap policy: all tests passed\n";
     return 0;

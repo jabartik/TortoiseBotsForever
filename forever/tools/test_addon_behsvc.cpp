@@ -99,7 +99,6 @@ static void TestParseServiceAndFormat()
     bs::ParsedService const badCity = bs::ParseServiceArgs("Magi portal Atlantis");
     CHECK(!badCity.ok && badCity.errCode == "unknown");
 
-    CHECK(bs::FormatBotStateLine("Alpha", "move=follow,loot=on") == "TBM:BOTSTATE|Alpha|move=follow,loot=on");
     CHECK(bs::FormatServiceLine("Magi", true, true, false, "10059:Stormwind") ==
         "TBM:SERVICE|Magi|1|1|0|10059:Stormwind");
     CHECK(bs::FormatServiceLine("Locky", false, false, true, "") ==
@@ -117,19 +116,6 @@ static void TestParseServiceAndFormat()
     // every kept tail entry is a complete "id:city" pair from the input
     std::string const tail = longService.substr(longService.find_last_of('|') + 1);
     CHECK(tail.find(",,") == std::string::npos);
-    // A pathological tail (more specs than a bot can hold): focus drops
-    // first, then specs; the move and toggle fields always survive, and
-    // the line still fits.
-    std::string const longState = bs::FormatBotStateLine("Flivpaladinname",
-        "move=follow,loot=on,aoe=off,autocc=on,savemana=off,boost=on,threat=on,potions=off,"
-        "mimic=off,spread=on,hold=off,noblink=off,offheal=on,offdps=on,sap=on,"
-        "specs=retribution+offdps+beast mastery+marksmanship+survival+combat+assassination,"
-        "focus=Flivshaman");
-    CHECK(longState.size() <= TortoiseBots::addon::pure::kMaxLineBytes);
-    CHECK(longState.find("move=follow") != std::string::npos);
-    CHECK(longState.find("loot=on") != std::string::npos);
-    CHECK(longState.find("focus=") == std::string::npos);
-    CHECK(longState.find("specs=") == std::string::npos);
 }
 
 int main()

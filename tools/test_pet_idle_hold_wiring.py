@@ -23,6 +23,7 @@ TB_ENGINE_H = (ROOT / "forever/src/host/TbEngineBrain.h").read_text()
 TB_ENGINE_CPP = (ROOT / "forever/src/host/TbEngineBrain.cpp").read_text()
 TB_ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
 TB_BOTMGR = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+ONYXIA_CPP = (ROOT / "forever/src/host/TbOnyxiaGround.cpp").read_text()
 
 
 def body(text, sig):
@@ -120,9 +121,11 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("StandPullIdlePackFloorOn(bot)", reader)
         # TortoiseBots.Run.IdlePackFloor acts only for a bot-led run outside raids; a player's group keeps the plain distance.
         gate = body(REACH_CPP, "static bool StandPullIdlePackFloorOn(Player* bot)")
-        self.assertIn("TortoiseBots::run::tuning::IdlePackFloorOn()", gate)  # read at config load, not per scan
-        self.assertIn('GetBoolDefault("TortoiseBots.Run.IdlePackFloor", true)',
-                      (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text())
+        self.assertLess(gate.index("ai::StandPullIdlePackFloorAllowed("), gate.index("tuning::IdlePackFloorOn()"))
+        tuning = (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text()
+        self.assertIn("return tbhost::livekeys::Get().idlePackFloor;", body(tuning, "bool IdlePackFloorOn()"))
+        self.assertIn('k.idlePackFloor = flag("TortoiseBots.Run.IdlePackFloor", true);',
+                      (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text())
         self.assertIn("ai::StandPullIdlePackFloorAllowed(true,", gate)
         self.assertIn("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, bot->GetMap()->IsRaid()", gate)
         walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(")
@@ -185,6 +188,39 @@ class PetHoldWiring(unittest.TestCase):
             self.assertIn(needle, settle)
         update = body(PLAYERBOT_CPP, "void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)")
         self.assertLess(update.index("SettlePetStance();"), update.index("UpdateCharmedAllyPetHold();"))
+
+    def test_the_onyxia_ground_hold_owes_its_pet_too(self):
+        restore = body(ONYXIA_CPP, "void RestorePet(Player* bot,GroundState& state)")
+        # Matched by the pet number (a new summon has a new guid); a pet that is gone is owed its stance.
+        self.assertIn("PetNumber(pet)==state.petNumber", restore)
+        self.assertIn("OweOutsidePetStance(state.petNumber,state.petReact)", restore)
+        self.assertNotIn("pet->GetGUID()==state.pet", restore)
+        # The player's own pet order since the park wins: nothing is put back or owed.
+        self.assertIn("PetStanceOrderCount()!=state.petOrders) return;", restore)
+        self.assertLess(restore.index("PetStanceOrderCount()"), restore.index("SetReactState"))
+        self.assertIn("++petStanceOrders_;", body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()"))
+        tick = body(ONYXIA_CPP, "void GroundTick(Player* bot,PlayerbotAI* ai)")
+        # The same pet summoned again keeps the saved stance: it is never read again from the passive pet.
+        self.assertIn("state->petNumber!=number) RestorePet(bot,*state);", tick)
+        self.assertNotIn("state->pet!=pet->GetGUID()", tick)
+        self.assertIn("ai->NoteOutsidePetPark(number);", tick)
+
+    def test_ground_hold_saves_its_stance_and_resumes_after_the_save(self):
+        persist = body(PLAYERBOT_CPP, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
+        self.assertIn("GroundPetStance(bot, pet, this)", persist)
+        self.assertIn("groundStance == kNoSavedStance && keepLiveHold", persist)
+        self.assertIn("stance = groundStance", persist)
+        interrupted = body(PLAYERBOT_CPP, "void PlayerbotAI::SpellInterrupted(uint32 spellid)")
+        self.assertIn("GroundPetStance(bot, pet, this)", interrupted)
+        saved = body(ONYXIA_CPP, "int GroundPetStance(")
+        self.assertIn("PetNumber(pet) != state->petNumber", saved)
+        self.assertIn("PetStanceOrderCount() != state->petOrders", saved)
+        tick = body(ONYXIA_CPP, "void GroundTick(Player* bot,PlayerbotAI* ai)")
+        self.assertIn("!ai->WasPetStanceWritten(number)", tick)
+        self.assertLess(tick.index("PetStanceOrderCount()!=state->petOrders"), tick.index("NoteOutsidePetPark"))
+        dead_pet = body(tick, "if (!pet->IsAlive())")
+        self.assertIn("RestorePet(bot, *state);", dead_pet)
+        self.assertIn("return;", dead_pet)
 
 
 if __name__ == "__main__":

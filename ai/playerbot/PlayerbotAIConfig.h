@@ -83,7 +83,7 @@ public:
     }
 
 public:
-    bool Initialize();
+    bool Initialize(void (*beforeWorldData)() = nullptr);
     // The run leader's keys (AiPlayerbot.DungeonSelfClear and AiPlayerbot.DungeonRun*) and the `.reload`-able combat
     // keys (AiPlayerbot.InterruptIgnoresThreat, AiPlayerbot.InterruptAllowStun, AiPlayerbot.SpellFacingPrecheck), read
     // from the loaded aiplayerbot.conf: by Initialize, and again by ReloadDungeonRunKeys after a `.reload config`.
@@ -136,7 +136,6 @@ public:
     std::list<std::string> toggleAlwaysOnlineAccounts;
     std::list<std::string> toggleAlwaysOnlineChars;
     bool enableMinimalMove;
-    uint32 transportTeleportType;
     uint32 randomGearMaxLevel;
     uint32 randomGearMaxDiff;
     // Owner rule (Oct 2026): generated gear is bounded by the bot's own level,
@@ -944,12 +943,6 @@ public:
     // A kill-first focus on a totem is DPS-only and goes out before the guard, and the guard skips totems: off, the
     // focus sends every bot and the guard picks totems, as today (its own key; default off).
     bool dungeonRunTotemFocus = false;
-    // The pack's fallback skull (PickPackFocus) spares every unit the boss tactics own, on every step kind: one whose
-    // entry has its own live rows on the plan's map (a boss engaged before its boss step, an add the rows key on itself),
-    // and one a row of the step or of a unit of the fight names as its target (a seek_aura's Son, a tank_post's unit, a
-    // hold_kill's blocker). Off, the fallback skips the boss and the kill_first/linked_death entries of a boss step only,
-    // as today (its own key; default off).
-    bool dungeonRunPackFocusSparesTacticUnits = false;
     // The use_object boss-tactic kind (one bot clicks the ready game object nearest the boss; mode tank_anchor also
     // walks the boss over): on, the fight scan keeps the rows (its own key on top of the tactics gate). Off, the
     // rows are ignored, so the table behaves exactly as before the kind (default off).
@@ -967,10 +960,6 @@ public:
     // the rows are read (its own key on top of the tactics gate). Off, the rows are ignored, so the table behaves
     // exactly as before the kind (default off).
     bool dungeonRunAddCrew = false;
-    // The raid guard leaves a unit to the tank a boss-tactic row assigns it to (an until_tank row with a tank slot, or
-    // a tank_post row): on, the off-tank pick-ups never send another tank at it; off, the raid's off-tanks take it as
-    // before (its own key on top of the raid and boss rules; default off).
-    bool dungeonRunGuardLeavesAssignedTank = false;
     // The raid guard's assignment clock starts on the first hittable tick (the unit attackable and selectable: a boss
     // still in the air does not spend the grace), and a tank_post unit gets the post's 15 s grace instead of 8 s: on,
     // those rules; off, the clock starts on the first loose tick and every unit gets 8 s, as before (its own key on top
@@ -1125,6 +1114,7 @@ public:
     // a tank. Off by default: the walk shows an uncertain net (DPS cost against fewer non-tank deaths), so it ships as
     // an A/B and turns on only after the siphon clock has a walk.
     bool dungeonRunThreatResetWindow = false;
+    bool threatWipeHold = false;
     // The pull_gate boss-tactic kind (the run leader refuses a boss pull while the boss wears the row's spell above
     // its stack band, then ends the run): off, the rows are ignored (default off).
     bool dungeonRunPullGate = false;
@@ -1181,9 +1171,10 @@ public:
     // walks to the floor under it and stops at the trigger's own combat-reach distance instead of giving up under the
     // body (default off, recommended on).
     bool rangedReachHoverTarget = false;
-    // A ranged bot's or healer's chase has no fixed angle off the target's facing: it does not walk round a target that
-    // turns, and walks into range on its own side (default off).
+    // A ranged bot or healer walks into range on its own side, to a point that stays put when the target turns.
+    // The bot stops where it can cast (default off).
     bool rangedChaseOwnSide = false;
+    bool chaseKeepsSide = false;
     // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him
     // (HealSightWalkPolicy.h). Outside a run nothing changes.
     bool healerSightWalk = true;
@@ -1233,6 +1224,7 @@ public:
     // again under 85 %, Auto Shot under 80 % (its SINGLE veto). A 0 reference (a tank Hex) never stops them
     // (ThreatCapPolicy.h SuccessorWhiteLatch). Off = as before.
     bool dungeonRunThreatSuccessorStrict = false;
+    bool dungeonRunLooseTrash = false;
     // The successor pick keeps a tank wearing Delusions of Jin'do (24306, on its Shade by design) as on the boss, like a
     // Hexed one, while its threat is above 0 and at least half the highest tank's (ThreatCapPolicy.h
     // ThreatCapCursedOnBoss). A charmed tank is still skipped. Off = as before.
@@ -1255,10 +1247,8 @@ public:
     // once before a pull that brings more than the ceiling (opt-in; ceiling default 6 joiners).
     bool dungeonRunAggroEstimate;
     uint32 dungeonRunAggroCeiling;
-    // ... the ring estimate (EstimateAggroRing): the walk to the pull, the stand and the fight point wake a pack, and
-    // every member calls for help within dungeonRunAggroRingYd (only read with dungeonRunAggroEstimate).
+    // The ring estimate includes the walk to the pull, the stand, the fight point and enemies that call for help.
     bool dungeonRunAggroWalkRing;
-    float dungeonRunAggroRingYd;
     // The run leader's pack-cleared gate: a pull step is done only when no unit of its entries is left within its
     // radius + this many yards (2D, 10 yd of height), a unit that spawned inside the radius belongs to the step
     // wherever it walks, and a formation follower of a waypoint leader counts as a patroller. 0 turns it off.
@@ -1633,6 +1623,7 @@ public:
     // First-boot travel graph generation (TravelNode.cpp): when the travel tables are empty, node seeding and walk linking
     // run once, synchronously, during startup, before bots log in; later boots load the saved graph. Opt-out.
     bool generateTravelNodes;
+    bool upgradeStoredShipRoutes;
     // Milliseconds slept every 50 finished walk-link nodes of the first-boot build; 0 runs without a pause. The build
     // already yields CPU and disk through its priority class and keeps a bounded tile working set; this is the manual
     // pace knob for a very small box.
@@ -1642,9 +1633,6 @@ public:
     // the CPU count, 0: on the world thread inside the bot's own turn, as before), and the longest slice in microseconds.
     int32 travelPathWorkers;
     uint32 travelPathSliceUs;
-    // Fish-location generation scans populated grids and writes the resulting
-    // points to WorldDatabase. Keep the expensive persistent rebuild opt-in.
-    bool generateFishLocations;
     bool syncAltLevelToMaster;
 
     bool randomBotLoginWithPlayer;
@@ -1679,8 +1667,6 @@ public:
     float jumpNoCombatChance;
     float jumpMeleeInCombatChance;
     float jumpRandomChance;
-    float jumpInPlaceChance;
-    float jumpBackwardChance;
     float jumpHeightLimit;
     // A near teleport whose destination ends in mid-air (Jin'do's Banish 24466) lands the bot on the floor under
     // it instead of leaving it hovering. Off by default: it changes every near teleport.
@@ -1707,6 +1693,7 @@ public:
     uint32 castEventWindowSeconds = 60;
     // Opt-in per-role GCD gap reaction metrics (ReactionMetricsPolicy.h), logged once per minute.
     bool reactionMetrics = false;
+    uint32 turnCostLog = 0;
     std::list<std::string> allowedLogFiles;
     std::list<std::string> debugFilter;
 

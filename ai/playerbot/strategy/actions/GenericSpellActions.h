@@ -17,8 +17,10 @@ namespace ai
     // tick and the cast behind it never ran (2026-12-03: a priest stood on three attackers for 39 minutes, full mana).
     // range is the spell's max range (PlayerbotAI::GetSpellRange: the caster's combat reach for the combat index).
     inline bool SpellInCastReach(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spellName, float range,
-        SpellInfo const* info)
+        SpellInfo const* info, bool* belowMinRange = nullptr)
     {
+        if (belowMinRange)
+            *belowMinRange = false;
         if (!ai || !bot || !target || target == bot)
             return true;
         if (range == ATTACK_DISTANCE)
@@ -35,7 +37,11 @@ namespace ai
         {
             float maxRange, minRange;
             if (ai->GetSpellRange(spellName, &maxRange, &minRange))
+            {
                 canReach = distance < maxRange && distance >= minRange;
+                if (belowMinRange)
+                    *belowMinRange = distance < minRange;
+            }
         }
         return canReach;
     }
@@ -72,6 +78,11 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isPossible() override;
 		virtual bool isUseful() override;
+        // An own harmful spell waits while the bot's area channel runs over enough enemies (AreaChannelKeepPolicy.h).
+        bool HoldsForOwnAreaChannel(bool ordered) override;
+        // A spell aimed at an enemy that only sheds threat: it cuts an own channel like any escape. Self-cast escapes
+        // (Feign Death, Fade, Ice Block) are no harmful spells and pass without it.
+        virtual bool DropsThreat() const { return false; }
 
         // Used when this action is executed as a reaction
         bool ShouldReactionInterruptCast() const override { return true; }
@@ -145,6 +156,8 @@ namespace ai
         CastPetSpellAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
 
         virtual bool isPossible() override;
+        // The pet casts: the owner's channel runs on.
+        bool HoldsForOwnAreaChannel(bool /*ordered*/) override { return false; }
 
     protected:
         virtual std::string GetTargetName() override { return "current target"; }
@@ -191,6 +204,8 @@ namespace ai
         // A successful cast of a listed cast is the rotation's kick: the run's
         // event is written here, once per cast, not on the value's recalcs.
         bool Execute(Event& event) override;
+        // An assigned kick may cut the bot's own channel.
+        bool HoldsForOwnAreaChannel(bool /*ordered*/) override { return false; }
 
         // Whether this interrupt skips the damage threat back-off with AiPlayerbot.InterruptIgnoresThreat on
         // (ThreatMultiplier, ThreatCapInterruptExempt): a pure interrupt (Kick, Pummel, Shield Bash, Bash, Counterspell,
@@ -494,6 +509,7 @@ namespace ai
         virtual std::string getName() override { return PartyMemberActionNameSupport::getName(); }
         virtual std::string GetTargetName() override { return "party member to dispel"; }
         virtual std::string GetTargetQualifier() override { return std::to_string(dispelType); }
+        NextAction** getPrerequisites() override;
         // #1296: a tank in a fight leaves the others' cleanses to the healer while one lives (Aku'mai: the paladin
         // tank spent 11 turns on Purify Poison and lost the boss to the leader for 4 s). Itself and a healer still get it.
         virtual bool isUseful() override;

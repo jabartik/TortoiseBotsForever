@@ -20,6 +20,7 @@
 #include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
 #include "runtime/DungeonRunTypes.h"
 #include "runtime/RunDoorWatchPolicy.h"
+#include "runtime/RunnerWatchPolicy.h"
 #include "runtime/OwnStepDoorVetoPolicy.h"
 #include "runtime/PlayerLedTypes.h"
 
@@ -109,6 +110,7 @@ struct RunRec
     std::string commanderName;
     PlayerLed::State pl;
     guide::State tankGuide;     // pl.guide: the player-tank guide's steps (TbRunGuidePure.h)
+    guide::Companions guideCompanions;
     std::set<ObjectGuid> guideOut, guideHeld;   // ... its bots out since he went, and those it holds at the door
     std::uint32_t guideCalmMs = 0;              // ... since when he has been out of combat (guide::ForgetHits)
     playerwait::Wait playerWait;   // the chat line of a player-led run that waits on its player
@@ -157,7 +159,8 @@ struct RunRec
     uint32 ticks = 0;
     // The door watch (TbRunDoorWatch): the last watched spot of each member and the shut doors they walked through.
     DoorWatch::State doorWatch;
-    std::set<DoorVeto::VetoEventKey> doorVetoEvents; // `door-veto` events written: once per member, door and step
+    RunnerWatch::Watch runnerWatch;
+    std::map<DoorWatch::MemberId, std::uint32_t> doorVetoEvents;
     bool releasePending = false;                 // #805: the run has ended in a fight, its party release (stay, hold, roles, bindings, cleanup) waits for the fight to end
     bool endFight = false;                        // the run ended while something attacked the party: the pending release is that end's
     uint32 endQuietSinceMs = 0;                  // ... and since when nothing has (stoppolicy::DecideEndRelease)
@@ -288,6 +291,7 @@ bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun = true);
 // A leader or bound member of a run whose live read let its whole fight go (DungeonRun::CombatLetGo): the setup
 // teleport and summon paths read its combat flag as quiet.
 bool CombatLetGoFor(ObjectGuid bot);
+bool GuideOpenBlocked(Player* player);
 RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0,
     bool captureTicks = true);
 bool Remove(ObjectGuid leader);
@@ -374,6 +378,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
 // The player-tank guide (TbRunGuidePure.h): the commander tanks; `keyBot` is the party's bot the run is filed under.
 bool PlayerTankGuideOn();
 StartOutcome StartGuideRun(Player* commander, Player* keyBot, ai::DungeonPlan const* plan, uint32 nowMs);
+std::string GuideCommanderRefusal(Player* commander, bool bindingPending);
 
 struct StopOutcome
 {

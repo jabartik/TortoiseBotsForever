@@ -1,6 +1,7 @@
 // The login scatter of a fresh pool bot and the scheduler's one-time correction of a misplaced pool bot: the
 // level-fitting point pick and the teleport. Rules and marker are in runtime/PoolSpawnPolicy.h and
 // host/pool/TbPoolSpawn.cpp.
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/pool/TbPoolScatter.h"
 
@@ -50,11 +51,10 @@ constexpr float kPointSlackZ = 2.0f;
 // A missed scatter is retried at this rate; the misplaced-zone sweep reads every bot this often.
 constexpr std::int64_t kScatterRetryDelayMs = 60 * 1000;
 constexpr std::int64_t kMisplacedCheckIntervalMs = 60 * 1000;
-char const* const kKeyScatterMinLevel = "TortoiseBots.Pool.ScatterMinLevel";
 
 std::uint32_t ScatterMinLevel()
 {
-    return NormalizeScatterMinLevel(sConfigMgr->GetIntDefault(kKeyScatterMinLevel, static_cast<int>(kScatterMinLevel), true));
+    return tbhost::livekeys::Get().scatterMinLevel;
 }
 
 std::int64_t NowMs()

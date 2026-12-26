@@ -46,7 +46,7 @@ Free pool bots run the bot engine automatically once `TortoiseBots.Enable = 1` a
 | `AiPlayerbot.RelocateHopelessDeaths` | `1` | `aiplayerbot.conf`: a masterless bot that keeps dying where its level cannot survive is moved once to level-fitting ground after a revival, and a sub-10 bot woken outside its band is sent home. `0` turns both off. |
 | `TortoiseBots.Pool.Reset` | `"off"` | Rebuilds the pool on world startup. Read only at startup. |
 
-The scheduler logs in one bot per second at most, alternates factions and takes the bot that has been offline longest first. The level ladder (on by default) puts the band with the largest shortfall first and the highest level inside it, with the level cap's band held to its percent of the target as a reserve of offline max-level characters; `LevelLadder = 0` turns it off. One session per account is the rule, so the online count is capped by the number of accounts the pool sits on. A bot that gets a master leaves the count and is never logged out by the pool. A lowered target logs out the newest sessions first, never a dead or fighting bot. Characters, commands and the reset's safety checks are in [The bot pool](../bot-pool.md). `.reload config` re-reads every pool key except `TortoiseBots.Pool.Reset`, which is read only at world startup.
+The scheduler logs in at most 30 bots per second, subject to the minute limit, and alternates factions. The level ladder (on by default) puts the band with the largest shortfall first and the highest level inside it, with the level cap's band held to its percent of the target as a reserve of offline max-level characters; `LevelLadder = 0` turns it off, so the bot offline longest goes first. One session per account is the rule, so the online count is capped by the number of accounts the pool sits on. A bot that gets a master leaves the count and is never logged out by the pool. A lowered target logs out the newest sessions first, never a dead or fighting bot. Characters, commands and the reset's safety checks are in [The bot pool](../bot-pool.md). `.reload config` re-reads the pool keys in `tortoisebots.conf` except `TortoiseBots.Pool.Reset`, which is read only at world startup. The pool keys in `aiplayerbot.conf` need a restart.
 
 With `AiPlayerbot.RandomBotLoginWithPlayer = 1` the pool is quiet on an empty or test realm: no random pool bot logs in until a real player is online, and when the last real player leaves the bots in the world drain at the ordinary five per second and no new login is planned. A claimed guild bot keeps its own login path. The shipped `0` keeps the pool independent of the player population. The key is read with the rest of `aiplayerbot.conf` when the engine configuration loads, so a change needs a server restart.
 
@@ -72,7 +72,8 @@ The class, spec and role kit is built at login and on every rebuild (`.tb role`,
 
 The rotation runs on the pool scheduler once a second: every `Min..MaxRandomBotChangeStrategyTime` seconds (30 minutes to 2 hours by default) the `RandomBot*` lists are re-applied to a free pool bot that is not held by a dungeon crew, not in a real player's party and carries no forced role. A bot that leaves the world starts a whole new interval when it comes back. Player orders survive: the rotation puts back only a `threat` back-off the bot already holds (so `.bot behavior <bot> threat off` stays off), and a tank's `tank assist` is never swapped for `dps assist`.
 
-TB's pool list also carries `tfish` and `rpg craft`. The slice build compiles neither the fishing rows nor the `craft spells` value, so the engine drops both names; the shipped list leaves them out until that port lands, and a list that names them today gets neither activity.
+TB's pool list also carries `tfish` and `rpg craft`. ForeverCore adds `rpg craft` to a free bot's town activity kit when
+`AiPlayerbot.AutoDoQuests` is on, and uses its own fishing rows. The shipped list leaves both names out.
 
 ## Pool health
 
@@ -81,7 +82,7 @@ Two sweeps keep a large pool useful, and one small store remembers what the bot 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
 | `AiPlayerbot.RandomBotStallRelogMinutes` | `45` | A free pool bot below level 60 that earns no experience for this long is logged out and requeued. Battlegrounds, a bot bound to a master, a player's guild bot and a bot on an unfinished guild order are busy, not stalled. `0` turns it off. |
-| `AiPlayerbot.MinRandomBotRandomizeTime` / `MaxRandomBotRandomizeTime` | `21600` / `86400` | The unseeded-gear backstop's window: each online free pool bot is checked once per rolled interval in this range (seconds), and a level-5+ bot with zero played time and no `seeded` mark gets its one-time kit then. `0` / `0` turns it off. |
+| `AiPlayerbot.MinRandomBotRandomizeTime` / `MaxRandomBotRandomizeTime` | `21600` / unset | The unseeded-gear check runs at a random interval within this range in seconds. An online pool bot at level 5 or higher with zero played time and no `seeded` mark gets its one-time kit then. An unset maximum uses `MaxRandomRandomizeTime` (86400 seconds by default). Set both bounds to `0` to stop the checks. |
 | `AiPlayerbot.PinnedBots` | *(empty)* | Comma-separated character names the quest-travel diagnostics log for. It does not keep a bot online; the pool schedule still owns logins and logouts. |
 | `AiPlayerbot.MaxRandomBotsPriceChangeInterval` | `172800` | How long a bot keeps its rolled buy/sell price multipliers (seconds). |
 
@@ -102,7 +103,7 @@ The per-bot values behind the gear `seeded` mark, the quest-giver stall back-off
 | `AiPlayerbot.WorldDayRhythm.WatchYards` | `100` | A real player inside this distance is watching: the bot walks away, and a returning bot waits while someone is this close to its old spot (30-200). |
 | `AiPlayerbot.WorldDayRhythm.InnYards` | `200` | Farthest straight-line distance to the innkeeper it walks to; with none, it looks for cover instead (50-500). |
 
-The peak is `TortoiseBots.Pool.TargetOnline` or the `.tb pool population` value; the curve is a ceiling under it. `.tb pool rhythm` prints the switch's fragment and `hour=<0-23>` pins the hour for a live check (memory only). In the last seconds of a server shutdown (as many as the bots in the world need at five logouts per second) the pool drains at that rate, so a long restart warning keeps the population playing and the final teardown normally has only the bots a player holds or a match keeps. The behaviour, the busy list and what is not done are in [The scheduler](../bot-pool.md#day-rhythm).
+The peak is `TortoiseBots.Pool.TargetOnline` or the `.tb pool population` value; the curve is a ceiling under it. `.tb pool rhythm` prints the switch's fragment and `.tb pool rhythm hour <0-23>` pins the hour for a live check (memory only). In the last seconds of a server shutdown (as many as the bots in the world need at five logouts per second) the pool drains at that rate, so a long restart warning keeps the population playing and the final teardown normally has only the bots a player holds or a match keeps. The behaviour, the busy list and what is not done are in [The scheduler](../bot-pool.md#day-rhythm).
 
 ## Free-bot behaviour (`aiplayerbot.conf`)
 
@@ -584,7 +585,7 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 
 | Key | Why it does nothing / what to use instead |
 | :--- | :--- |
-| `AiPlayerbot.MinRandomBots` / `MaxRandomBots` | Population is the pool: `TortoiseBots.Pool.TargetOnline` and `TortoiseBots.Pool.MaxCharacters` above. |
+| `AiPlayerbot.MinRandomBots` / `AiPlayerbot.MaxRandomBots` | Population is the pool: `TortoiseBots.Pool.TargetOnline` and `TortoiseBots.Pool.MaxCharacters` above. |
 | `AiPlayerbot.RandomBotAutologin` | The pool scheduler logs bots in; start it with `.tb pool start`. |
 | `AiPlayerbot.RandomBotLoginAtStartup` | The pool schedule owns logins. |
 | `AiPlayerbot.RandomBotAutoCreate` | Pool characters are made by `.tb pool create` and the pool's refill. |
@@ -597,7 +598,7 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotEvenStartZones` | The pool's character composition decides race and start zone. |
 | `AiPlayerbot.RandomBotStartZoneWeights` | See `RandomBotEvenStartZones`. |
 | `AiPlayerbot.RandomBotFactionRatio` | Pool composition balances the factions. |
-| `AiPlayerbot.AmmoStacksNonHunter` | There is no ammo kit on this build. |
+| `AiPlayerbot.AmmoStacksNonHunter` | ForeverCore's run and companion ammo refills use their own stack counts. |
 | `AiPlayerbot.RandomBotFormGuild` | Founding guilds is `TortoiseBots.World.GuildForming`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |
 | `AiPlayerbot.TradeActionExcludedPrefixes` | No chat line opens a trade window on this build: add-on language chat is dropped before it reaches a bot, and the only word-driven trade window stays owner tier. The list has nothing to filter, so `AiPlayerbot.PoolBotTradeMode` above is the switch that matters. |
@@ -608,7 +609,7 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.PetAutoTrainAlts` | See `PetAutoTrain`: pet training covers every bot the module trains. |
 | `AiPlayerbot.RandomGearUpgradeEnabled` | Replaced: the spawn kit is `TortoiseBots.Pool.GearOnCreate`; level-up gear is `PoolGearTopUpOnLevel`. |
 | `AiPlayerbot.RandomGearSeedEpicChance` | Replaced: the spawn kit uses the module's own quality mix and never includes epics. |
-| `AiPlayerbot.RandomGearTabards` / `RandomGearTabardsChance` / `RandomGearTabardsReplaceGuild` | Replaced: the spawn kit never seeds a tabard. |
+| `AiPlayerbot.RandomGearTabards` / `AiPlayerbot.RandomGearTabardsChance` / `AiPlayerbot.RandomGearTabardsReplaceGuild` | Replaced: the spawn kit never seeds a tabard. |
 | `AiPlayerbot.RandomGearLoweringChance` | Replaced: the spawn kit's quality follows the level band and is never lowered by a roll. |
 | `AiPlayerbot.AutoPickTalents` | Talents are `TortoiseBots.AutoTalentsOnLevel`. |
 | `AiPlayerbot.AllowIsolatedCustomStartingZones` | Lets bots use the zones listed in `IsolatedStartZones`. The default list is empty, so it changes nothing here. |

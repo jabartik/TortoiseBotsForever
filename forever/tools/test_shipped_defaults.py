@@ -39,8 +39,8 @@ def fallback_value(path, key):
     """The literal default in the code's own config read for `key`, as a bool or an int."""
     text = read(path)
     patterns = (
-        re.compile(r'GetBoolDefault\(\s*"%s"\s*,\s*(true|false|0|1)\s*\)' % re.escape(key)),
-        re.compile(r'GetIntDefault\(\s*"%s"\s*,\s*(-?[0-9]+)\s*\)' % re.escape(key)),
+        re.compile(r'GetBoolDefault\(\s*"%s"\s*,\s*(true|false|0|1)\s*(?:,\s*true\s*)?\)' % re.escape(key)),
+        re.compile(r'GetIntDefault\(\s*"%s"\s*,\s*(-?[0-9]+)\s*(?:,\s*true\s*)?\)' % re.escape(key)),
     )
     found = []
     for pattern in patterns:
@@ -124,7 +124,6 @@ PROVEN = {
     'AiPlayerbot.DungeonRunAddCrew': '0',
     'AiPlayerbot.DungeonRunAggroCeiling': '6',
     'AiPlayerbot.DungeonRunAggroEstimate': '0',
-    'AiPlayerbot.DungeonRunAggroRingYd': '20.0',
     'AiPlayerbot.DungeonRunAggroWalkRing': '0',
     'AiPlayerbot.DungeonRunAmmoRefill': '1',
     'AiPlayerbot.DungeonRunAuraGatedTargets': '0',
@@ -152,7 +151,6 @@ PROVEN = {
     'AiPlayerbot.DungeonRunGateHold': '0',
     'AiPlayerbot.DungeonRunGiveItems': '1',
     'AiPlayerbot.DungeonRunGuardClockHittable': '0',
-    'AiPlayerbot.DungeonRunGuardLeavesAssignedTank': '0',
     'AiPlayerbot.DungeonRunHealReserve': '0',
     'AiPlayerbot.DungeonRunImmuneBossVictimEscape': '0',
     'AiPlayerbot.DungeonRunInterruptOrder': '1',
@@ -160,6 +158,7 @@ PROVEN = {
     'AiPlayerbot.DungeonRunLightRest': '1',
     'AiPlayerbot.DungeonRunLinkedDeath': '0',
     'AiPlayerbot.DungeonRunLootFfa': '0',
+    'AiPlayerbot.DungeonRunLooseTrash': '0',
     'AiPlayerbot.DungeonRunLosPull': '1',
     'AiPlayerbot.DungeonRunLowKillFirstPct': '35',
     'AiPlayerbot.DungeonRunMaxMinutes': '720',
@@ -168,7 +167,6 @@ PROVEN = {
     'AiPlayerbot.DungeonRunNearWipeStopParty': '0',
     'AiPlayerbot.DungeonRunPackClearMarginYd': '10.0',
     'AiPlayerbot.DungeonRunPackClearRepulls': '3',
-    'AiPlayerbot.DungeonRunPackFocusSparesTacticUnits': '0',
     'AiPlayerbot.DungeonRunPlaceUnstick': '0',
     'AiPlayerbot.DungeonRunPlayerLed': '1',
     'AiPlayerbot.DungeonRunPlayerLedAwayMinutes': '10',
@@ -255,10 +253,11 @@ PROVEN = {
     'TortoiseBots.Run.AmmoForeverCrafted': '0',
     'TortoiseBots.Run.AmmoFreeSlotReserve': '0',
     'TortoiseBots.Run.BlinkIdleGuard': '0',
-    'TortoiseBots.Run.BlinkMindsLanding': '0',
+    'TortoiseBots.Run.BlinkMindsLanding': '1',
     'TortoiseBots.Run.BodyPullFloorFilter': '1',
     'TortoiseBots.Run.CastPushbackBound': '0',
     'TortoiseBots.Run.ChasePathCache': '1',
+    'TortoiseBots.Run.ChaseSlotFloor': '0',
     'TortoiseBots.Run.CorpseLootPathCache': '0',
     'TortoiseBots.Run.CorruptAbort': '1',
     'TortoiseBots.Run.CrewSweepInsideRadius': '0',
@@ -282,6 +281,7 @@ PROVEN = {
     'TortoiseBots.Run.IdleStallSec': '90',
     'TortoiseBots.Run.IgnoreUnattackable': '0',
     'TortoiseBots.Run.JunkAtRests': '0',
+    'TortoiseBots.Run.LeaveFarPatroller': '0',
     'TortoiseBots.Run.LeashLivePath': '0',
     'TortoiseBots.Run.LedgeHold': '1',
     'TortoiseBots.Run.LedgeLetGo': '0',
@@ -403,14 +403,16 @@ RAID_ONLY = (
 )
 
 UNPROVEN = (
+    'TortoiseBots.Run.LeaveFarPatroller',
     'AiPlayerbot.DungeonRunAggroEstimate', 'AiPlayerbot.DungeonRunAggroWalkRing',
     'AiPlayerbot.DungeonRunAuraGatedTargets', 'AiPlayerbot.DungeonRunAvoidCastAll',
     'AiPlayerbot.DungeonRunBossProtectionPotion', 'AiPlayerbot.DungeonRunBossSpread',
     'AiPlayerbot.DungeonRunBurnMana', 'AiPlayerbot.DungeonRunCarrierHold',
     'AiPlayerbot.DungeonRunCarrierStrike', 'AiPlayerbot.DungeonRunCharmYield',
     'AiPlayerbot.DungeonRunCureIgnoresThreat', 'AiPlayerbot.DungeonRunGateHold',
-    'AiPlayerbot.DungeonRunGuardLeavesAssignedTank', 'AiPlayerbot.DungeonRunHealReserve',
-    'AiPlayerbot.DungeonRunImmuneBossVictimEscape', 'AiPlayerbot.DungeonRunPackFocusSparesTacticUnits',
+    'AiPlayerbot.DungeonRunHealReserve',
+    'AiPlayerbot.DungeonRunImmuneBossVictimEscape',
+    'AiPlayerbot.DungeonRunLooseTrash',
     'AiPlayerbot.DungeonRunPullStand', 'AiPlayerbot.DungeonRunRangedOnly',
     'AiPlayerbot.DungeonRunRespawnNest', 'AiPlayerbot.DungeonRunSeekAura',
     'AiPlayerbot.DungeonRunSeekMeetNoHeal', 'AiPlayerbot.DungeonRunSeekWalkoutFaceCast',
@@ -426,19 +428,20 @@ UNPROVEN = (
     'AiPlayerbot.DungeonRunThreatSuccessorNotHolder', 'AiPlayerbot.DungeonRunThreatSuccessorStrict',
     'AiPlayerbot.DungeonRunTotemFocus', 'AiPlayerbot.DungeonRunUseObject',
     'TortoiseBots.Run.AmmoForeverCrafted', 'TortoiseBots.Run.AmmoFreeSlotReserve',
-    'TortoiseBots.Run.BlinkIdleGuard', 'TortoiseBots.Run.BlinkMindsLanding',
-    'TortoiseBots.Run.CastPushbackBound',
+    'TortoiseBots.Run.BlinkIdleGuard',
+    'TortoiseBots.Run.CastPushbackBound', 'TortoiseBots.Run.ChaseSlotFloor',
     'TortoiseBots.Run.CorpseLootPathCache', 'TortoiseBots.Run.CrewSweepInsideRadius',
     'TortoiseBots.Run.FleeFinishJoinerPct',
     'TortoiseBots.Run.GossipWaitCountsFight',
     'TortoiseBots.Run.HeldLeadJoinsOwnRow',
     'TortoiseBots.Run.HoldUnreachableLead', 'TortoiseBots.Run.HunterLoneWolf',
     'TortoiseBots.Run.IgnoreUnattackable', 'TortoiseBots.Run.JunkAtRests',
-    'TortoiseBots.Run.LeashLivePath', 'TortoiseBots.Run.LedgeLetGo',
+    'TortoiseBots.Run.LeaveFarPatroller', 'TortoiseBots.Run.LeashLivePath', 'TortoiseBots.Run.LedgeLetGo',
     'TortoiseBots.Run.MemberFloorRescue', 'TortoiseBots.Run.MoveHealerGather',
+    'TortoiseBots.Run.OwnStepsShutDoorsRaid',
     'TortoiseBots.Run.PlayerTankGuide', 'TortoiseBots.Run.PullStepCapSec',
     'TortoiseBots.Run.QuestLootTooFarNext', 'TortoiseBots.Run.RangedWalkForSight',
-    'TortoiseBots.Run.TankTakesReachEnemy',
+    'TortoiseBots.Run.TankFetchPath', 'TortoiseBots.Run.TankTakesReachEnemy',
     'TortoiseBots.Run.RefusedTeleportRetry', 'TortoiseBots.Run.ReplanWalkToStand',
     'TortoiseBots.Run.RescueArrivalCancel', 'TortoiseBots.Run.RespawnedPackClears',
     'TortoiseBots.Run.RestDrinkFirst', 'TortoiseBots.Run.RestFightIdleMates',
@@ -574,10 +577,8 @@ def run_code_defaults():
             list((ROOT / "ai" / "playerbot").rglob("*.cpp")) + list((ROOT / "ai" / "playerbot").rglob("*.h")) + \
             list((ROOT / "runtime").rglob("*.cpp")) + list((ROOT / "runtime").rglob("*.h")):
         text = path.read_text(encoding="utf-8", errors="replace")
-        # The hunter keys go through one reader that names no key at the read: HunterRunKeyOn(bot, "<key>") is off by default.
-        if 'GetBoolDefault(key, false, true)' in text:
-            for match in re.finditer(r'HunterRunKeyOn\(bot, "(TortoiseBots\.Run\.[A-Za-z0-9_]+)"\)', text):
-                found.setdefault(match.group(1), set()).add("0")
+        for match in re.finditer(r'flag\("(TortoiseBots\.Run\.[A-Za-z0-9_]+)", (true|false)\)', text):
+            found.setdefault(match.group(1), set()).add("1" if match.group(2) == "true" else "0")
         for match in re.finditer(r'Get(?:Bool|Int|Float|String)Default\s*\(\s*"(TortoiseBots\.Run\.[A-Za-z0-9_]+)"\s*,\s*([^,)]+)', text):
             literal = match.group(2).strip()
             if re.fullmatch(r'true|false|"[^"]*"|-?\d+(?:\.\d+)?f?', literal):

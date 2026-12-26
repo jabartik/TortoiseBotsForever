@@ -673,6 +673,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     if (tbhost::botsay::Enabled())
         combatEngine->addStrategy("say");
     combatEngine->addStrategy("dungeon");
+    combatEngine->addStrategy("potions");
     combatEngine->addStrategy("racials");
     // The answer to a text emote aimed at the bot works in combat too (the emote strategy's combat half is only the two
     // receive rows; the ambient emote, talk and suggestion rows stay non-combat).
@@ -691,6 +692,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     if (meleeClass && ai::ShouldGrantPoolMeleeFlee(!player->GetGroup(), facade->HasRealPlayerMaster(),
             sPlayerbotAIConfig.poolMeleeHoldGround))
         combatEngine->addStrategy("flee");
+    // #1317: a bot without a real player uses its crowd control and escape tools against a pack; the rows themselves
+    // stand down in a party, an instance or a battleground.
+    if (!facade->HasRealPlayerMaster())
+        combatEngine->addStrategy("solo pack");
     int const tab = KitSpecTab(player, facade);
 
     switch (player->GetClass())
@@ -892,6 +897,8 @@ void AddClassNonCombatKit(Player* player, PlayerbotAI* const facade, Engine* non
 void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
 {
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundNonCombatKit(player, facade, nonCombatEngine); });
+    if (nonCombatEngine && player->GetClass() == CLASS_HUNTER && tbhost::botsay::Enabled())
+        nonCombatEngine->addStrategy("say");
     // The jump rows sit in the full factory's shared tail; a scope guard gives them the same reach past the free-bot
     // branch's return and every class kit.
     AtScopeExit const jumpKit([&] { ApplyJumpNonCombatKit(player, facade, nonCombatEngine); });

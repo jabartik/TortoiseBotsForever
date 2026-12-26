@@ -23,7 +23,7 @@ def body(text, head, end="\n}\n"):
 class MemberFloorRescueWiring(unittest.TestCase):
     def test_the_key_is_read_first_and_ships_off(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
-        self.assertIn('if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.MemberFloorRescue", false, true))', tick)
+        self.assertIn('if (!tbhost::livekeys::Get().memberFloorRescue)', tick)
         self.assertRegex(CONF, r"(?m)^TortoiseBots\.Run\.MemberFloorRescue\s*=\s*0\s*$")
 
     def test_a_bot_only_party_and_a_lead_on_safe_floor(self):
@@ -50,7 +50,8 @@ class MemberFloorRescueWiring(unittest.TestCase):
         self.assertIn("MesaLiftFor(", RUN_CPP)
         self.assertIn("MesaLiftDir::None", RUN_CPP)
         self.assertIn("IsRidingLift() || lift->IsWaitingForLift()", RUN_CPP)
-        self.assertIn("lastTransportEntry != 0", RUN_CPP)
+        wait = body(RUN_CPP, "bool MemberWaitsForTransport(Player* member)")
+        self.assertIn("tbhost::ride::HoldsMovement(member)", wait)
 
     def test_a_member_on_a_lift_deck_is_left_and_its_height_is_watched(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")

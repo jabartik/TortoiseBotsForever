@@ -10,9 +10,12 @@
 // and new characters are made with BotMgr::CreateCharacter (which queues the saves). Nothing here runs on a map
 // or packet thread.
 
+#include "DatabaseEnv.h"
 #include "ObjectGuid.h"
+#include "QueryCallback.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -30,6 +33,7 @@ public:
     // One world tick: creates the account, then its characters, then checks them about every
     // AiPlayerbot.AhBot.SellerRepairIntervalSeconds. Cheap when healthy.
     void Update(std::uint32_t diff);
+    void Prepare();
 
     // The account exists and both factions have a character that owns a house.
     bool Ready() const;
@@ -41,11 +45,8 @@ public:
     // One of this house's faction (the neutral house takes either); empty when that faction has no character.
     ObjectGuid PickGuid(std::uint32_t houseId) const;
 
-    // Deletes up to `maxMails` of the sellers' mails with their attachments, as TB does: the seller never reads them.
-    std::uint32_t PurgeMail(std::uint32_t maxMails);
-
     // Characters that disappeared since the last call; their listings must go too.
-    std::vector<std::uint32_t> TakeRetired();
+    std::unordered_set<std::uint32_t> TakeRetired();
     bool HasRetired() const { return !m_retired.empty(); }
 
     std::string Status() const;
@@ -63,7 +64,7 @@ private:
     };
 
     void EnsureAccount();
-    bool RefreshCharacters();
+    std::optional<bool> RefreshCharacters();
     bool CreateCharacter(bool alliance, std::string& name);
     void EnsureRegistry();
     void LogOnce(std::string const& key, std::string const& line);
@@ -81,11 +82,13 @@ private:
     std::vector<std::uint32_t> m_alliance;
     std::vector<std::uint32_t> m_horde;
     std::unordered_set<std::uint32_t> m_guids;
-    std::vector<std::uint32_t> m_retired;
+    std::unordered_set<std::uint32_t> m_retired;
 
     std::vector<PendingCreate> m_creatingAlliance;
     std::vector<PendingCreate> m_creatingHorde;
     bool m_forceRefresh = false;
+    std::optional<QueryCallback> m_refreshRead;
+    QueryResult m_characterRows;
 
     std::unordered_set<std::string> m_loggedOnce;
 };

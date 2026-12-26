@@ -2,6 +2,7 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "host/TbAutoSkillSpellsPure.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbPartyAmmo.h"
 #include "host/TbPetFactory.h"
@@ -11,6 +12,7 @@
 #include "runtime/RunAmmoPolicy.h"
 #include "runtime/policy/class/HunterStarterAmmoPolicy.h"
 #include "runtime/policy/fieldkit/FieldKitPolicy.h"
+#include "runtime/policy/fieldkit/HireThrownPolicy.h"
 
 #include "TbBotMgr.h"
 
@@ -26,8 +28,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <map>
+#include <set>
 #include <unordered_map>
+#include <utility>
 
 namespace TortoiseBots
 {
@@ -36,6 +39,7 @@ namespace freeammo
 namespace
 {
 constexpr std::uint64_t kNoRoomLogMs = 60 * 1000;
+constexpr std::uint16_t kRangedPos = (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED;
 
 std::uint64_t NowSteadyMs()
 {
@@ -62,28 +66,17 @@ bool HasAutoShotWeapon(Player* bot)
 
 // Puts a guarded thrown stack on and keeps its guard: the core refuses to equip a loot-marked item, so the mark is
 // cleared for the swap and restored at once. A stack that stays in the bags keeps (or gets back) its mark.
-void EquipGuardedThrown(Player* bot, std::uint64_t itemGuid)
+bool EquipGuardedThrown(Player* bot, std::uint64_t itemGuid)
 {
     if (!bot || !itemGuid)
-        return;
+        return false;
     ObjectGuid const guid = ObjectGuid::Create<HighGuid::Item>(itemGuid);
     Item* item = bot->GetItemByGuid(guid);
     if (!item)
-        return;
-    bool const guarded = RunGivenItems::Has(item->GetGUID().GetCounter());
-    if (!guarded)
-    {
-        if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
-        {
-            std::uint16_t dest = 0;
-            if (bot->CanEquipItem(NULL_SLOT, dest, item, true) == EQUIP_ERR_OK &&
-                (dest & 0xFF) == EQUIPMENT_SLOT_RANGED)
-                bot->SwapItem(item->GetPos(), dest);
-        }
-        return;
-    }
-    bool const targetMark = true;
-    item->m_lootGenerated = false;
+        return false;
+    bool const guarded = RunGivenItems::Has(itemGuid);
+    if (guarded)
+        item->m_lootGenerated = false;
     if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
     {
         std::uint16_t dest = 0;
@@ -91,13 +84,59 @@ void EquipGuardedThrown(Player* bot, std::uint64_t itemGuid)
             (dest & 0xFF) == EQUIPMENT_SLOT_RANGED)
             bot->SwapItem(item->GetPos(), dest);
     }
-    if (Item* after = bot->GetItemByGuid(guid))
+    Item* after = bot->GetItemByGuid(guid);
+    if (guarded && after)
     {
-        if (targetMark)
-            after->m_lootGenerated = true;
-        if (guarded)
-            after->SetState(ITEM_UNCHANGED, bot);
+        after->m_lootGenerated = true;
+        after->SetState(ITEM_UNCHANGED, bot);
     }
+    return after && bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) == after;
+}
+
+bool IsLastingThrownRefusal(InventoryResult result)
+{
+    return fieldkit::IsLastingThrownRefusal(result, EQUIP_ERR_OK, EQUIP_ERR_CLIENT_LOCKED_OUT, EQUIP_ERR_GENERIC_STUNNED,
+        EQUIP_ERR_NOT_IN_COMBAT, EQUIP_ERR_ITEM_COOLDOWN);
+}
+
+void NoteThrownEquipRefused(Player* bot, InventoryResult result)
+{
+    static std::set<std::pair<std::uint64_t, InventoryResult>> logged;
+    std::uint64_t const guid = bot->GetGUID().GetCounter();
+    bool const shouldLog = logged.emplace(guid, result).second;
+    if (fieldkit::ThrownRefusalLimitExceeded(logged.size()))
+        logged.clear();
+    if (!shouldLog)
+        return;
+    if (result == EQUIP_ERR_OK)
+        sLog.outString("[ammo] hire %llu could not equip a thrown weapon although the check allowed it",
+            static_cast<unsigned long long>(guid));
+    else
+        sLog.outString("[ammo] hire %llu could not equip a thrown weapon (inventory result %u)",
+            static_cast<unsigned long long>(guid), static_cast<unsigned>(result));
+}
+
+std::unordered_map<std::uint64_t, fieldkit::ThrownEquipFacts>& StarterThrownRefusals()
+{
+    static std::unordered_map<std::uint64_t, fieldkit::ThrownEquipFacts> refusals;
+    return refusals;
+}
+
+fieldkit::ThrownEquipFacts ThrownEquipFactsOf(Player* bot)
+{
+    return {bot->GetLevel(), bot->GetSkillValue(tbhost::skillspells::kSkillThrown)};
+}
+
+bool GiveBaggedStarterThrown(Player* bot, std::uint32_t itemId, char const* why)
+{
+    std::uint64_t const guid = run::GiveRunItem(bot, itemId, 1, 0, RunGivenItems::Kind::StarterAmmo, 0, false);
+    if (!guid)
+    {
+        NoteNoAmmoRoom(bot, why);
+        return false;
+    }
+    EquipGuardedThrown(bot, guid);
+    return true;
 }
 
 // The starter-rounds rule (login, gearup, hire upkeep, maintenance): a guarded own stack, never an existing stack.
@@ -296,6 +335,60 @@ bool GiveMaintenanceAmmo(Player* bot)
     return EnsureStarterAmmo(bot, true);
 }
 
+bool CanEquipHireThrown(Player* bot, Item* item)
+{
+    bool const guarded = RunGivenItems::Has(item->GetGUID().GetCounter());
+    bool const lootGenerated = item->m_lootGenerated;
+    if (guarded)
+        item->m_lootGenerated = false;
+    std::uint16_t dest = 0;
+    InventoryResult result = bot->CanEquipItem(NULL_SLOT, dest, item, true);
+    if (guarded)
+        item->m_lootGenerated = lootGenerated;
+    if (result == EQUIP_ERR_OK && dest != kRangedPos)
+        result = EQUIP_ERR_WRONG_SLOT;
+    if (IsLastingThrownRefusal(result))
+        NoteThrownEquipRefused(bot, result);
+    return result == EQUIP_ERR_OK;
+}
+
+void EquipHireThrown(Player* bot, std::uint64_t itemGuid)
+{
+    if (!EquipGuardedThrown(bot, itemGuid) && bot)
+        NoteThrownEquipRefused(bot, EQUIP_ERR_OK);
+}
+
+bool HasStarterThrownRefusal(Player* bot)
+{
+    auto& refusals = StarterThrownRefusals();
+    auto const refusal = refusals.find(bot->GetGUID().GetCounter());
+    if (refusal == refusals.end())
+        return false;
+    if (fieldkit::StarterThrownRefused(ThrownEquipFactsOf(bot), &refusal->second))
+        return true;
+    refusals.erase(refusal);
+    return false;
+}
+
+bool GiveStarterThrown(Player* bot, std::uint32_t itemId)
+{
+    if (!bot)
+        return false;
+    if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+        return GiveBaggedStarterThrown(bot, itemId, "hire thrown");
+    InventoryResult result = EQUIP_ERR_OK;
+    bool const given = run::GiveRunItem(bot, itemId, 1, 0, RunGivenItems::Kind::StarterAmmo, kRangedPos, true, &result) != 0;
+    if (!given && IsLastingThrownRefusal(result))
+    {
+        auto& refusals = StarterThrownRefusals();
+        refusals[bot->GetGUID().GetCounter()] = ThrownEquipFactsOf(bot);
+        if (fieldkit::ThrownRefusalLimitExceeded(refusals.size()))
+            refusals.clear();
+        NoteThrownEquipRefused(bot, result);
+    }
+    return given;
+}
+
 bool GiveMaintenanceThrown(Player* bot)
 {
     if (!bot || !bot->IsInWorld() || !fieldkit::WantsThrown(bot->GetClass()))
@@ -310,14 +403,7 @@ bool GiveMaintenanceThrown(Player* bot)
         return false;
     if (bot->GetItemCount(entry) >= 1)
         return false;
-    std::uint64_t const guid = run::GiveRunItem(bot, entry, 1, 0, RunGivenItems::Kind::StarterAmmo, 0, false);
-    if (!guid)
-    {
-        NoteNoAmmoRoom(bot, "maintenance thrown");
-        return false;
-    }
-    EquipGuardedThrown(bot, guid);
-    return true;
+    return GiveBaggedStarterThrown(bot, entry, "maintenance thrown");
 }
 }
 }

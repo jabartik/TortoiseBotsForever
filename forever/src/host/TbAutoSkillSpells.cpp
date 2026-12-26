@@ -1,4 +1,5 @@
 #include "host/TbAutoSkillSpells.h"
+#include "host/TbLiveKeys.h"
 
 #include "host/TbAutoSkillSpellsPure.h"
 #include "TbBotMgr.h"
@@ -132,7 +133,7 @@ bool OnServerAccount(Player* bot)
     hireAccount = TortoiseBots::hire::IsHireAccount(accountId);
 #endif
     return FeralCombatServerBot(TortoiseBots::BotMgr::Instance().IsOwnedBot(bot->GetGUID()), hireAccount,
-        TortoiseBots::world::CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", "")));
+        TortoiseBots::world::CreateAccountAllowed(accountName, tbhost::livekeys::Get().testAccounts));
 }
 
 void EnsureFeralCombatSkill(Player* bot)

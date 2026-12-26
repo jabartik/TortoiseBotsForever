@@ -34,12 +34,12 @@ class RangedLosWiringTest(unittest.TestCase):
 
     def test_move_into_range_runs_los_fallback_after_path_walk(self):
         move = body(REACH_H, "virtual bool MoveIntoRange(Unit* target, float distance)", "\n        }")
-        self.assertIn("if (MoveIntoRangeToLos(target, distance))", move)
+        self.assertIn("if (MoveIntoRangeToLos(target, distance, check))", move)
         self.assertLess(move.index("MoveIntoRangeAlongPath"), move.index("MoveIntoRangeToLos"))
         self.assertLess(move.index("MoveIntoRangeToLos"), move.index("ChaseTo"))
 
     def test_party_hunter_hold_does_not_freeze_dungeon_or_out_of_los(self):
-        path_fn = body(REACH_H, "bool MoveIntoRangeAlongPath(Unit* target, float distance)",
+        path_fn = body(REACH_H, "bool MoveIntoRangeAlongPath(",
                        "bool MoveIntoRangeUnderHover(")
         self.assertIn("if (partyHunter && !inDungeonGroup && startInSight)", path_fn)
         self.assertIn("RangedApproachPointOutsideMinRange(", path_fn)
@@ -48,7 +48,7 @@ class RangedLosWiringTest(unittest.TestCase):
         self.assertIn("NoteRangedPathApproachResult(", path_fn)
 
     def test_los_search_probes_navmesh_and_triggers_hunter_melee_fallback(self):
-        los_fn = body(REACH_H, "bool MoveIntoRangeToLos(Unit* target, float distance)",
+        los_fn = body(REACH_H, "bool MoveIntoRangeToLos(",
                       "\n        // True for reach actions")
         self.assertIn("DecideRangedLosStep(lm.rangedLosSearch", los_fn)
         self.assertIn("BuildRangedLosRingOffsets(", los_fn)

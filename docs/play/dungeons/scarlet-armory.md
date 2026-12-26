@@ -2,7 +2,9 @@
 id: play-dungeons-scarlet-armory
 title: "Scarlet Monastery: Armory Guide"
 category: play
-summary: "The Scarlet Monastery: Armory route for the run leader on map 189, with its level-40 party, two legs, 75 steps, 35 pulls, 1 boss steps, the run keys, the weak spots and the run."
+summary: >-
+  The Scarlet Monastery: Armory route for the run leader on map 189, with its level-40 party, two legs, 75 steps,
+  35 pulls, 1 boss step, the run keys, the weak spots and the run.
 tags: [guide, dungeon, scarlet-armory, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -18,8 +20,8 @@ level: 40
 proof: "full run"
 proof_date: "2026-12-25"
 proof_note: "passed once on core 0.1.44: 75 of 75 steps, 35 of 35 pulls, Herod dead, 0 deaths, 0 wipes, 0 pauses, 0 helps, the locked Herod's Door open at each crossing"
-players_blurb: "The route, two legs, 35 pulls, 1 boss steps, the run keys, the weak spots and the level-40 run."
-guide_blurb: "the two legs, 35 pulls and 1 boss steps, run to the end at level 40"
+players_blurb: "The route, two legs, 35 pulls, 1 boss step, the run keys, the weak spots and the level-40 run."
+guide_blurb: "the two legs, 35 pulls and 1 boss step, run to the end at level 40"
 ---
 
 # Scarlet Monastery: Armory Guide
@@ -31,23 +33,28 @@ The Armory is the Scarlet Monastery wing on map 189 that ends with Herod. The `s
 
 - **Recommended level:** 40 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan:** `scarlet_armory` (2 legs, 75 steps, 35 pulls, 1 boss steps).
+- **Plan:** `scarlet_armory` (2 legs, 75 steps, 35 pulls, 1 boss step).
 - **Time:** about 23 min in the run on ForeverCore 0.1.44.
 
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
 .tb run start <LeadBot> scarlet_armory
 ```
 
-The plan's first step stands at 1630.460 -333.896 18.091. Herod's Door (object 101854) is locked and needs The Scarlet Key (item 7146). With the shipped setting `AiPlayerbot.DungeonRunGiveItems = 1` the run hands the key to bots that do not have it; in the proof run the tank carried it. A party with a real player needs the player's own key or Lockpicking at that door. The start needs no other player hand.
+The plan's first step stands at 1630.460 -333.896 18.091. Herod's Door (101854) takes The Scarlet Key
+(7146) or Lockpicking 175. With `AiPlayerbot.DungeonRunGiveItems = 1` (the default), the run lends missing keys to
+a bot-only party. In the proof run the tank carried it. If you join the party, bring the key or use your own
+Lockpicking. The Scarlet Key is in a chest by Arcanist Doan in the Library. The start needs no other player hand.
 
 
 - **The commander stays outside.** In an earlier run the GameMaster commander could not be teleported into the party's instance ('not in group') and stayed outside; the run does not need it inside.
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
 **Run keys.** The run set these in `aiplayerbot.conf` and `tortoisebots.conf`. The other version 1.0 settings stayed at their shipped values.
 
@@ -61,7 +68,7 @@ The plan's first step stands at 1630.460 -333.896 18.091. Herod's Door (object 1
 | `TortoiseBots.Run.IdlePackFloor` | `1` | `1` | In `tortoisebots.conf`. |
 | `TortoiseBots.Run.StandPullLeaveLaterRow` | `1` | `1` | In `tortoisebots.conf`. |
 | `TortoiseBots.Run.SideRoomGates` | `1` | `1` | In `tortoisebots.conf`. |
-| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | In `tortoisebots.conf`. No bot takes a step of its own through a shut door. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | Holds certain bot moves at shut doors, up to a time limit. |
 
 `AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
 

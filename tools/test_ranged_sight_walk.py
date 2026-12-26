@@ -79,7 +79,9 @@ struct Position
 struct Map
 {
     bool dungeon = true;
+    float floorZ = 0.0f;
     bool IsDungeon() const { return dungeon; }
+    float GetHeight(PhaseShift const&, float, float, float, bool) const { return floorZ; }
     bool isInLineOfSight(PhaseShift const&, float ax, float ay, float, float bx, float by, float, LineOfSightChecks,
         VMAP::ModelIgnoreFlags) const { return Open(ax, ay, bx, by); }
 };
@@ -116,20 +118,35 @@ struct Creature : Unit
     Creature* ToCreature() override { return this; }
 };
 enum { CLASS_HUNTER = 3, CLASS_MAGE = 8 };
+enum class Role { Ranged, Healer, Tank, Melee };
 struct Player : Unit
 {
     Map map;
     Spline spline;
     Spline* movespline = &spline;
     int cls = CLASS_MAGE;
+    Role role = Role::Ranged;
     Map* GetMap() { return &map; }
     uint32 GetMapId() const { return 329; }
     int GetClass() const { return cls; }
     void* GetTransport() const { return nullptr; }
     bool IsStopped() const { return true; }
     float GetDistance(Unit const* o) const { return std::hypot(x - o->x, y - o->y) - 2.0f; }
+    float GetExactDist(Unit const* o) const { return std::hypot(x - o->x, y - o->y, z - o->z); }
+    bool IsValidAttackTarget(Unit const* o) const { return !o->friendly; }
     bool IsNonMeleeSpellCast(bool, bool, bool) const { return false; }
 };
+
+enum class SizeFactor { CombatReach, CombatReachWithMelee };
+namespace tbhost
+{
+static float Distance(Player const* bot, Unit const* target, SizeFactor size)
+{
+    float const minimum = size == SizeFactor::CombatReachWithMelee ? 1.5f : 0.0f;
+    return std::max(0.0f, bot->GetExactDist(target) -
+        std::max(minimum, bot->GetCombatReach()) - std::max(minimum, target->GetCombatReach()));
+}
+}
 
 enum class BotState { BOT_STATE_COMBAT };
 struct LastMovement
@@ -137,9 +154,10 @@ struct LastMovement
     uint32 reachWalkSplineId = 0;
     float reachWalkRange = 0;
     ObjectGuid reachWalkTarget;
-    bool reachWalkSight = false, reachWalkHealPick = false, reachWalkHostile = false;
+    bool reachWalkSight = false, reachWalkHealPick = false, reachWalkHostile = false, reachWalkLedge = false;
     float reachWalkEndX = 0, reachWalkEndY = 0, reachWalkEndZ = 0;
     ai::RangedSightClock sightClock;
+    ai::RangedSightClock ledgeSightClock;
 };
 static LastMovement gMove;
 static Unit* gTarget = nullptr;
@@ -161,6 +179,7 @@ struct Event
     Event(char const* s) : source(s) {}
     Event(std::string s, std::string p) : source(std::move(s)), param(std::move(p)) {}
     std::string getParam() const { return param; }
+    std::string getSource() const { return source; }
 };
 static std::vector<Event> gQueued;
 struct Engine { void QueueAction(char const* name, float, Event const& e) { gQueued.push_back(e); } };
@@ -174,9 +193,9 @@ struct PlayerbotAI
     Engine* GetEngineByState(BotState) { return &engine; }
     BotState GetState() const { return BotState::BOT_STATE_COMBAT; }
     bool HasStrategy(char const* name, BotState) { return std::string(name) == "stay" ? gStay : std::string(name) == "ranged"; }
-    bool IsRanged(Player*) { return true; }
-    static bool IsTank(Player*) { return false; }
-    static bool IsHeal(Player*, bool = false) { return false; }
+    bool IsRanged(Player* member) { return member->role == Role::Ranged; }
+    static bool IsTank(Player* member, bool = false) { return member->role == Role::Tank; }
+    static bool IsHeal(Player* member, bool = false) { return member->role == Role::Healer; }
     float GetRange(char const*) { return 30.0f; }
     bool GetSpellRange(char const*, float* max, float* min) { *max = 35.0f; *min = 8.0f; return true; }
     bool CanMove() { return true; }
@@ -193,16 +212,24 @@ uint32 WorldTimer::now = 100000;
 
 // ---- what the run says
 static bool gKey = true, gBotLed = true, gSightPull = false, gLedge = false, gAnchorOn = false;
+static bool gLedgeKey = true;
 static std::uint32_t gRowFlags = 0;
 static float gAnchorX = 0, gAnchorY = 0;
 namespace TortoiseBots
 {
 namespace run
 {
-namespace tuning { static bool RangedWalkForSightOn() { return gKey; } }
+namespace tuning
+{
+static bool RangedWalkForSightOn() { return gKey; }
+static bool LedgeHoldOn() { return gLedgeKey; }
+}
 static std::uint32_t RowFlagsOfMember(Player*) { return gRowFlags; }
 static bool SightPullOfMember(Player*) { return gSightPull; }
-static bool LedgeHoldRowOfMember(Player*, ai::LedgeHold&) { return gLedge; }
+static bool LedgeHoldRowOfMember(Player*, ai::LedgeHold& line)
+{
+    return gLedge && gBotLed && gLedgeKey && ai::LedgeHoldFromText("190 115 215 115", line);
+}
 static bool TankFightAnchorOfMember(Player*, float& x, float& y, float& z)
 {
     x = gAnchorX;
@@ -228,28 +255,50 @@ struct WorldPosition
     std::vector<WorldPosition> getPathStepFrom(WorldPosition const&, Player*) const;
 };
 static std::vector<WorldPosition> gPath;
-std::vector<WorldPosition> WorldPosition::getPathStepFrom(WorldPosition const&, Player*) const { return gPath; }
+static int gSightSearches = 0;
+static float gSearchGoalY = 0.0f;
+std::vector<WorldPosition> WorldPosition::getPathStepFrom(WorldPosition const&, Player*) const
+{
+    ++gSightSearches;
+    gSearchGoalY = y;
+    return gPath;
+}
 struct AoeHazardCircle {};
 static void CollectDamagingDynObjHazards(PlayerbotAI*, Player*, std::vector<AoeHazardCircle>&, bool) {}
 static bool InsideAoeEffect(AoeHazardCircle const&, float, float, float) { return false; }
 static bool InsideAoeHazard(AoeHazardCircle const&, float, float, float) { return false; }
 static bool IsHazardNearPosition(WorldPosition const&) { return false; }
 static float AggroWakeRangeYd(float a, float, float, float) { return a; }
+static bool StandLeashSummonInFight(Player*, Creature const*) { return false; }
 static bool FightTetherAllowsPoint(PlayerbotAI*, Player*, float, float, float) { return true; }
 static bool MoveBlockedByCast(bool casting, bool) { return casting; }
 static bool BossSeatVetoesReach(PlayerbotAI*, Player*) { return false; }
 static bool BossOwnerHoldsCasterReach(PlayerbotAI*, Player*, Unit*) { return false; }
 static bool LedgeHoldReachHeld(PlayerbotAI*, Player*, Unit*) { return false; }
+static bool LedgeHoldReachBlocked(PlayerbotAI*, Player* bot, Unit* target, char const*, LedgeHold* line)
+{
+    return TortoiseBots::run::LedgeHoldRowOfMember(bot, *line) && LedgeHoldBeyond(*line, target->x, target->y);
+}
 constexpr float ACTION_MOVE = 30.0f;
 }
 namespace G3D { struct Vector3 { float x = 0, y = 0, z = 0; }; }
 namespace ai
 {
-// No sleeping pack in these scenes: the healer walk's sleeper check (HealSightWalkWakes) lets every spot pass.
-static bool HealSightWalkWakes(PlayerbotAI*, Player*, WorldPosition const&, std::vector<G3D::Vector3> const*) { return false; }
+static bool gSleepers = false, gShutDoor = false;
+static bool HealSightWalkWakes(PlayerbotAI*, Player*, WorldPosition const&, std::vector<G3D::Vector3> const* route)
+{
+    return gSleepers && route && route->size() > 1;
+}
+static bool RouteCrossesShutDoor(Player*, std::vector<WorldPosition> const& route, WorldPosition const&)
+{
+    return gShutDoor && route.size() > 1;
+}
 
 static bool gWalked = false;
+static bool gLaunchOverEdge = false;
+static int gDispatchSearches = 0;
 static float gToX = 0, gToY = 0;
+static struct { float targetPosRecalcDistance = 0.1f; } sPlayerbotAIConfig;
 
 class MovementAction
 {
@@ -261,14 +310,49 @@ public:
     StandLeashSource leashSource = StandLeashSource();
     struct LeashSourceScope { LeashSourceScope(MovementAction&, StandLeashSource) {} };
     std::function<bool(std::vector<G3D::Vector3> const&)> launchGuard;
-    bool MoveTo(uint32, float x, float y, float, bool, bool, bool, bool, char const*)
+    bool MoveTo(uint32, float x, float y, float z, bool, bool, bool, bool, char const*)
     {
+        ++gDispatchSearches;
+        std::vector<G3D::Vector3> path{{bot->x, bot->y, bot->z}};
+        path.push_back({x, y, z});
+        return Launch(path);
+    }
+    bool MoveTo2(WorldPosition const&, bool, bool, bool, bool, std::nullptr_t, char const*,
+        std::vector<WorldPosition> const* route, bool, bool, Unit* followTarget, bool fixedSpline)
+    {
+        if (followTarget || !fixedSpline)
+            return false;
+        std::vector<G3D::Vector3> path;
+        for (auto const& p : *route)
+            path.push_back({p.getX(), p.getY(), p.getZ()});
+        return Launch(path);
+    }
+    bool Launch(std::vector<G3D::Vector3> path)
+    {
+        if (gLaunchOverEdge)
+            path.insert(path.begin() + 1, {bot->x, 112.0f, bot->z});
+        if (launchGuard && !launchGuard(path))
+            return false;
         gWalked = true;
-        gToX = x;
-        gToY = y;
+        gToX = path.back().x;
+        gToY = path.back().y;
         return true;
     }
 };
+
+static bool LedgeHoldRouteRefused(Player* bot, LedgeHold const& line, std::vector<G3D::Vector3> const& path)
+{
+    std::vector<LedgeHoldXY> route{{bot->x, bot->y}};
+    for (auto const& p : path)
+        route.push_back({p.x, p.y});
+    return LedgeHoldRouteCrosses(line, route);
+}
+
+static bool LedgeHoldRouteRefused(PlayerbotAI*, Player* bot, std::vector<G3D::Vector3> const& path)
+{
+    LedgeHold line;
+    return TortoiseBots::run::LedgeHoldRowOfMember(bot, line) && LedgeHoldRouteRefused(bot, line, path);
+}
 
 #define AI_VALUE(type, name) AiValue<type>(name)
 static std::list<ObjectGuid> gPossible;
@@ -283,7 +367,8 @@ public:
     ReachTargetAction(PlayerbotAI* ai, char const*, float range) : MovementAction(ai), range(range) {}
     virtual Unit* GetTarget() { return gTarget; }
     virtual bool isUseful() { return true; }
-    virtual bool Execute(Event&) { return false; }
+    bool Execute(Event& event) { return ExecuteReach(event); }
+    virtual bool ExecuteReach(Event&) { return false; }
     uint32 healSightFailMs = 0;
     float range;
     @WALK@
@@ -310,10 +395,14 @@ static void Scene()
     gMove = LastMovement();
     ai::gPath = { WorldPosition(0, 0, 12, 0), WorldPosition(0, 10, 12, 0), WorldPosition(0, 10, 0, 0) };
     gKey = gBotLed = true;
+    gLedgeKey = true;
     gSightPull = gLedge = gAnchorOn = gStay = false;
     gRowFlags = 0;
     gAnchorX = gAnchorY = 0;
     ai::gWalked = false;
+    ai::gLaunchOverEdge = ai::gSleepers = ai::gShutDoor = false;
+    ai::gDispatchSearches = 0;
+    ai::gSightSearches = 0;
     gQueued.clear();
 }
 // The supervise at two times 2.1 s apart, then the queued action: whether the bot walked.
@@ -332,9 +421,111 @@ static bool Walks()
     return ai::gWalked;
 }
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failed; } } while (0)
-int main()
+static int LedgeCases()
 {
     int failed = 0;
+    enum class Route { Clear, NoSight, OverEdge, LaunchOverEdge, WrongFloor, ShutDoor, Sleepers };
+    struct Case
+    {
+        char const* name;
+        Role role;
+        bool hunter, sightBlocked, botLed, key;
+        float enemyY;
+        Route route;
+        bool searches, walks;
+    };
+    Case const cases[] = {
+        {"Auto Shot minimum", Role::Ranged, true, false, true, true, 116.1f, Route::Clear, true, true},
+        {"Auto Shot minimum and no sight", Role::Ranged, true, true, true, true, 116.1f, Route::Clear, true, true},
+        {"no sight in range", Role::Ranged, false, true, true, true, 116.1f, Route::Clear, true, true},
+        {"enemy across the line", Role::Ranged, false, true, true, true, 114.0f, Route::Clear, true, true},
+        {"healer", Role::Healer, false, true, true, true, 116.1f, Route::Clear, true, true},
+        {"no spot", Role::Ranged, false, true, true, true, 116.1f, Route::NoSight, true, false},
+        {"path goes over the edge", Role::Ranged, false, true, true, true, 116.1f, Route::OverEdge, true, false},
+        {"launch goes over the edge", Role::Ranged, false, true, true, true, 116.1f, Route::LaunchOverEdge, true, false},
+        {"different floor", Role::Ranged, false, true, true, true, 116.1f, Route::WrongFloor, true, false},
+        {"shut door", Role::Ranged, false, true, true, true, 116.1f, Route::ShutDoor, true, false},
+        {"sleeping group", Role::Ranged, false, true, true, true, 116.1f, Route::Sleepers, true, false},
+        {"player led", Role::Ranged, false, true, false, true, 116.1f, Route::Clear, false, false},
+        {"disabled", Role::Ranged, false, true, true, false, 116.1f, Route::Clear, false, false},
+        {"cast already possible", Role::Ranged, false, false, true, true, 116.1f, Route::Clear, false, false},
+        {"tank", Role::Tank, false, true, true, true, 116.1f, Route::Clear, false, false},
+        {"melee", Role::Melee, false, true, true, true, 116.1f, Route::Clear, false, false},
+    };
+    for (Case const& c : cases)
+    {
+        int const before = failed;
+        Scene();
+        gKey = false;
+        gLedge = true;
+        gLedgeKey = c.key;
+        gBotLed = c.botLed;
+        gRowFlags = kPlanFlagStandPull;
+        gBot.cls = c.hunter ? CLASS_HUNTER : CLASS_MAGE;
+        gBot.role = c.role;
+        gBot.x = 200.2f; gBot.y = 125.0f; gBot.z = gBot.map.floorZ = 109.8f;
+        gBoss.x = 200.8f; gBoss.y = c.enemyY; gBoss.z = 107.9f;
+        gWalls.clear();
+        if (c.sightBlocked)
+        {
+            float const bottom = c.route == Route::NoSight || c.route == Route::OverEdge ? 112.0f : 118.0f;
+            gWalls.push_back({200.5f, bottom, 200.5f, c.hunter ? 121.0f : 127.0f});
+        }
+        ai::gPath = c.hunter
+            ? std::vector<WorldPosition>{{0, 200.2f, 125, 109.8f}, {0, 200.2f, 137, 109.8f}}
+            : std::vector<WorldPosition>{{0, 198, 121, 109.8f}, {0, 198, 117.5f, 109.8f}};
+        if (c.route == Route::OverEdge)
+            ai::gPath.insert(ai::gPath.begin(), WorldPosition(0, 200.2f, 112.0f, 109.8f));
+        ai::gLaunchOverEdge = c.route == Route::LaunchOverEdge;
+        ai::gShutDoor = c.route == Route::ShutDoor;
+        ai::gSleepers = c.route == Route::Sleepers;
+        if (c.route == Route::WrongFloor)
+            for (WorldPosition& point : ai::gPath)
+                point.z -= 4.0f;
+
+        WorldTimer::now = 100000;
+        RangedSightSupervise(&gAi, &gBot);
+        WorldTimer::now = 102999;
+        RangedSightSupervise(&gAi, &gBot);
+        CHECK(gQueued.empty());
+        WorldTimer::now = 103000;
+        RangedSightSupervise(&gAi, &gBot);
+        CHECK(gQueued.size() == (c.searches ? 1u : 0u));
+        if (!gQueued.empty())
+        {
+            RangedSightWalkAction action(&gAi);
+            Event event = gQueued.back();
+            CHECK(action.isUseful());
+            CHECK(action.Execute(event) == c.walks);
+            gQueued.clear();
+            WorldTimer::now = 105999;
+            RangedSightSupervise(&gAi, &gBot);
+            CHECK(gQueued.empty());
+            WorldTimer::now = 106000;
+            RangedSightSupervise(&gAi, &gBot);
+            CHECK(gQueued.size() == 1);
+        }
+        CHECK(ai::gSightSearches == (c.searches ? 1 : 0));
+        CHECK(ai::gDispatchSearches == 0);
+        CHECK(ai::gWalked == c.walks);
+        if (c.walks)
+        {
+            CHECK(ai::gToY >= 117.0f);
+            if (c.hunter)
+            {
+                CHECK(ai::gSearchGoalY > gBot.y);
+                CHECK(ai::gToY > gBot.y && ai::gToY < gBot.y + 2.0f);
+            }
+        }
+        if (failed != before)
+            std::printf("Case: %s\n", c.name);
+    }
+    return failed;
+}
+
+int main()
+{
+    int failed = LedgeCases();
     Scene();
     CHECK(Walks());                               // no hold: round the corner
     CHECK(ai::gToY > 9.0f);
@@ -428,23 +619,26 @@ int main()
 class RangedSightWalkTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_the_walk_keeps_inside_what_the_run_holds(self):
-        walk = block(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile)")
+        walk = block(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile,")
         functions = "\n".join([
             block(REACH_H, "inline float RangedSightRange(PlayerbotAI* ai, Player* bot)"),
             block(REACH_H, "class RangedSightWalkAction"),
             block(REACH_CPP, "bool ai::SightCastSees(Player* bot, Unit* target)").replace("ai::SightCastSees", "SightCastSees"),
-            block(REACH_CPP, "ai::SightWalkFence ai::SightWalkFenceOf(PlayerbotAI* ai, Player* bot)")
+            block(REACH_CPP, "ai::SightWalkFence ai::SightWalkFenceOf(PlayerbotAI* ai, Player* bot, bool ledgeWalk)")
             .replace("ai::SightWalkFence ai::SightWalkFenceOf", "SightWalkFence SightWalkFenceOf"),
+            block(REACH_CPP, "bool ai::LedgeSightWalkWanted(").replace("ai::LedgeSightWalkWanted", "LedgeSightWalkWanted"),
             block(REACH_CPP, "void ai::RangedSightSupervise(PlayerbotAI* ai, Player* bot)")
             .replace("ai::RangedSightSupervise", "RangedSightSupervise"),
         ])
         # The action and the walk call helpers defined after them in the sources.
         ahead = ("static float RangedSightRange(PlayerbotAI* ai, Player* bot);\n"
                  "static bool SightCastSees(Player* bot, Unit* target);\n"
-                 "static SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot);\n")
+                 "static SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot, bool ledgeWalk = false);\n"
+                 "static bool LedgeSightWalkWanted(PlayerbotAI* ai, Player* bot, Unit* target, LedgeHold& ledge);\n")
         functions = functions.replace("inline float RangedSightRange", "static float RangedSightRange")
         functions = functions.replace("\nbool SightCastSees", "\nstatic bool SightCastSees")
         functions = functions.replace("\nSightWalkFence SightWalkFenceOf", "\nstatic SightWalkFence SightWalkFenceOf")
+        functions = functions.replace("\nbool LedgeSightWalkWanted", "\nstatic bool LedgeSightWalkWanted")
         source = STUBS.replace("class ReachTargetAction : public MovementAction", ahead + "class ReachTargetAction : public MovementAction")
         source = source.replace("@WALK@", walk).replace("@FUNCTIONS@", functions)
         with tempfile.TemporaryDirectory(prefix="ranged-sight-") as folder:

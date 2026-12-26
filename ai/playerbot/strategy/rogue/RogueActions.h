@@ -340,6 +340,8 @@ namespace ai
             if (!stand.ResolveFloorHeight(target->GetPositionZ(), standZ))
                 return false;
             stand.setZ(standZ);
+            if (ai::OwnStepShutDoorPathVetoed(ai, bot, stand.getX(), stand.getY(), stand.getZ(), "sap"))
+                return SkipApproach(target, WorldTimer::getMSTime());
             return MoveTo(stand.GetMapId(), stand.getX(), stand.getY(), stand.getZ());
         }
 
@@ -348,6 +350,7 @@ namespace ai
         // keeps out of their stealth detection (RogueSapApproachPolicy.h); with no
         // such route the Sap is skipped for a while and the tank pulls.
         bool ApproachAroundPack(Unit* target, float standDist);
+        bool SkipApproach(Unit* target, uint32 now);
 
         TortoiseBots::SapPlanCache planCache;
     };

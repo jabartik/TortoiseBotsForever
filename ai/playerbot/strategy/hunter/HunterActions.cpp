@@ -8,14 +8,26 @@
 #include "ThreatManager.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/HunterRangedTelemetry.h"
+#include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/GroupMembers.h"
+#include "playerbot/HunterKitePolicy.h"
+#include "playerbot/LedgeHoldGlue.h"
 #include "HunterActions.h"
 #include "HunterValues.h"
 #include "../generic/ClassChoicePolicy.h"
 #include "../../../../runtime/PetRevivePolicy.h"
 #include "host/TbFeignDeath.h"
+#include "host/TbLiveKeys.h"
+
+#include <string>
+
+#include <algorithm>
+#include <array>
+#include <iterator>
+#include <optional>
 
 using namespace ai;
 
@@ -24,8 +36,10 @@ namespace
 // TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: the key is asked first; off, no map or run is read.
 static bool HunterRunKeyOn(Player* bot, char const* key)
 {
-    // Quiet read: a server with an older config (no new keys) must not warn on every read.
-    bool const keyOn = sConfigMgr->GetBoolDefault(key, false, true);
+    // Read at config load with the other live keys.
+    bool const keyOn = std::string(key) == "TortoiseBots.Run.HunterStuckMelee"
+        ? tbhost::livekeys::Get().hunterStuckMelee
+        : tbhost::livekeys::Get().hunterStepOutRealRange;
     if (!keyOn)
         return false;
     if (!bot || !bot->IsInWorld() || !bot->GetMap())
@@ -33,6 +47,46 @@ static bool HunterRunKeyOn(Player* bot, char const* key)
     Map* const map = bot->GetMap();
     return HunterStepOutKeyAllowed(keyOn, map->IsDungeon(), map->IsRaid(),
         TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed);
+}
+
+// Mirror the order in CanMove so overlapping states name the same blocker.
+char const* HunterStepOutBlockedReason(PlayerbotAI* ai, Player* bot)
+{
+    if (ai->PartyReclaimHeld() && !ai->PartyRaiseOwnsWalk())
+        return "reclaim_hold";
+    if (sPlayerbotAIConfig.dungeonReviveHoldYd > 0.0f && ai->ReturnHeld())
+        return "run_return_hold";
+    if (sServerFacade.IsFrozen(bot))
+        return "frozen";
+    if (sServerFacade.IsInRoots(bot))
+        return "rooted";
+    if (sServerFacade.IsFeared(bot))
+        return "feared";
+    if (sServerFacade.IsCharmed(bot))
+        return "charmed";
+    if (bot->HasUnitState(UNIT_STATE_STUNNED))
+        return "stunned";
+    if (bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
+        return "spirit_of_redemption";
+    if (bot->IsPolymorphed())
+        return "polymorphed";
+    if (bot->IsInFlight())
+        return "in_flight";
+    if (sServerFacade.UnitIsDead(bot) && !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        return "dead";
+    if (bot->IsBeingTeleported())
+        return "teleporting";
+    if (bot->HasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL))
+        return "lost_control";
+    if (ai->IsJumping())
+        return "jumping";
+    if (bot->IsFalling())
+        return "falling";
+#if defined(CMANGOS) || defined(MANGOS)
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE)
+        return "flight_motion";
+#endif
+    return "unknown";
 }
 }
 
@@ -342,6 +396,15 @@ bool CastAutoShotAction::Execute(Event& event)
     return executed;
 }
 
+bool HunterStepOutAction::isPossible()
+{
+    if (MovementAction::isPossible())
+        return true;
+    if (HunterStepOutRealRangeEnabled(bot))
+        LogHunterRangedEvent(ai, "StepOutBlocked", std::string("reason=") + HunterStepOutBlockedReason(ai, bot), 5);
+    return false;
+}
+
 bool HunterStepOutAction::Execute(Event& event)
 {
     (void)event;
@@ -386,6 +449,20 @@ bool HunterStepOutAction::Execute(Event& event)
     float const step = HunterStepOutLength(edge, minRange, state->stepOutAttempt);
     float const away = target->GetAbsoluteAngle(bot);
     WorldPosition const botPos(bot);
+    HunterKitePoint const hunterPos{botPos.getX(), botPos.getY(), botPos.getZ()};
+    bool const playerLedDungeon = ai->InPlayerLedDungeon();
+    std::optional<HunterKitePoint> tankPos;
+    if (playerLedDungeon)
+    {
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        {
+            if (member == bot || !member->IsInWorld() || !member->IsAlive() ||
+                member->GetMap() != bot->GetMap() || !PlayerbotAI::IsTank(member))
+                continue;
+            tankPos = HunterKitePoint{member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()};
+            break;
+        }
+    }
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (realRange)
         ai::CollisionIdlePacksRead(ai, bot, idlePacks);
@@ -420,58 +497,45 @@ bool HunterStepOutAction::Execute(Event& event)
         nearbyEnemies.push_back({ unit, currentDist, isUnpulled, victimOnBot });
     }
 
-    // Straight back first, then fanned out to either side (donor MoveAway).
-    static float const offsets[] = { 0.0f, M_PI_F / 8, -M_PI_F / 8, M_PI_F / 4, -M_PI_F / 4,
-        3 * M_PI_F / 8, -3 * M_PI_F / 8, M_PI_F / 2, -M_PI_F / 2 };
-
-    bool moved = false;
-    bool hasBestLos = false;
-    float bestLosScore = -999999.0f;
-    WorldPosition bestLosCand(botPos);
-    bool hasBestAny = false;
-    float bestAnyScore = -999999.0f;
-    WorldPosition bestAnyCand(botPos);
-
-    for (float const offset : offsets)
+    auto const resolveFloor = [&](WorldPosition& cand)
     {
-        float const heading = away + offset;
-        WorldPosition cand = botPos + WorldPosition(0, step * cos(heading), step * sin(heading), 0.0f);
         float candZ = 0.0f;
         if (!cand.ResolveFloorHeight(botPos.getZ(), candZ))
         {
             ++refused.floor;
-            continue;
+            return false;
         }
         cand.setZ(candZ);
+        return true;
+    };
 
-        // A fanned step must still land outside the dead zone.
-        float const landingCenter = sqrtf((cand.getX() - target->GetPositionX()) * (cand.getX() - target->GetPositionX()) +
-            (cand.getY() - target->GetPositionY()) * (cand.getY() - target->GetPositionY()));
-        if (landingCenter - reach < minRange + 1.0f)
+    auto const seesTargetFrom = [&](WorldPosition const& cand)
+    {
+        return target->IsWithinLOS(cand.getX(), cand.getY(),
+            cand.getZ() + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
+    };
+
+    auto const landingAllowed = [&](WorldPosition const& cand, float reachYd, float& minEnemyDist)
+    {
+        float const landingEdge = target->GetExactDist2d(cand.getX(), cand.getY()) - reachYd;
+        if (landingEdge < minRange + 1.0f)
         {
             ++refused.tooNear;
-            continue;
+            return false;
         }
         if (!bot->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ() + bot->GetCollisionHeight()))
         {
             ++refused.sight;
-            continue;
+            return false;
         }
-        if (!botPos.canPathTo(cand, bot))
-        {
-            ++refused.path;
-            continue;
-        }
-        // #1049: a kite lands inside the fight tether's bound of the tank (30 yd): a hunter kited 70-110 yd off along a patrol lane.
-        if (!ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ()))
+        if (!ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ()) ||
+            !HunterKiteLandingAllowed(playerLedDungeon, tankPos, hunterPos, {cand.getX(), cand.getY(), cand.getZ()}))
         {
             ++refused.tether;
-            continue;
+            return false;
         }
 
-        bool safe = true;
-        float minEnemyDist = landingCenter - reach;
-
+        minEnemyDist = landingEdge;
         for (NearbyEnemy const& enemy : nearbyEnemies)
         {
             float const d = sServerFacade.GetDistance2d(enemy.unit, cand.getX(), cand.getY());
@@ -482,27 +546,44 @@ bool HunterStepOutAction::Execute(Event& event)
                     if (!IsShootingSpotSafeFromUnpulled(d, sPlayerbotAIConfig.aggroDistance))
                     {
                         ++refused.idlePack;
-                        safe = false;
-                        break;
+                        return false;
                     }
                 }
             }
             else
             {
-                if (!IsShootingSpotSafeFromEnemy(d, minRange, enemy.currentDist, enemy.victimOnBot && enemy.unit != target))
+                if (!IsShootingSpotSafeFromEnemy(d, minRange, enemy.currentDist,
+                        enemy.victimOnBot && enemy.unit != target))
                 {
                     ++refused.tooNear;
-                    safe = false;
-                    break;
+                    return false;
                 }
 
                 if (d < minEnemyDist)
                     minEnemyDist = d;
             }
         }
+        return true;
+    };
 
-        if (!safe)
+    static float const offsets[] = { 0.0f, M_PI_F / 8, -M_PI_F / 8, M_PI_F / 4, -M_PI_F / 4,
+        3 * M_PI_F / 8, -3 * M_PI_F / 8, M_PI_F / 2, -M_PI_F / 2 };
+    std::array<WorldPosition, std::size(offsets)> positions;
+    std::vector<ShootingSpotCandidate> candidates;
+    candidates.reserve(std::size(offsets));
+
+    for (float const offset : offsets)
+    {
+        float const heading = away + offset;
+        WorldPosition cand = botPos + WorldPosition(0, step * cos(heading), step * sin(heading), 0.0f);
+        float minEnemyDist = 0.0f;
+        if (!resolveFloor(cand) || !landingAllowed(cand, reach, minEnemyDist))
             continue;
+        if (!botPos.canPathTo(cand, bot))
+        {
+            ++refused.path;
+            continue;
+        }
 
         // Real waking range, 3D with the pack's floor, on the whole route from the hunter to the point.
         if (realRange && ai::WalkWakesIdlePack(bot, botPos, cand, idlePacks))
@@ -511,38 +592,187 @@ bool HunterStepOutAction::Execute(Event& event)
             continue;
         }
 
-        float const score = ScoreShootingSpot(minEnemyDist, offset);
-        bool const seesTarget = target->IsWithinLOS(cand.getX(), cand.getY(),
-            cand.getZ() + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
-        if (seesTarget && (!hasBestLos || score > bestLosScore))
-        {
-            bestLosScore = score;
-            bestLosCand = cand;
-            hasBestLos = true;
-        }
-        if (!hasBestAny || score > bestAnyScore)
-        {
-            bestAnyScore = score;
-            bestAnyCand = cand;
-            hasBestAny = true;
-        }
+        positions[candidates.size()] = cand;
+        candidates.push_back({heading, seesTargetFrom(cand), ScoreShootingSpot(minEnemyDist, offset)});
     }
 
-    if (hasBestLos || hasBestAny)
+    bool moved = false;
+    std::size_t const checks = realRange ? candidates.size() : std::min<std::size_t>(candidates.size(), 3);
+    for (std::size_t i = 0; i < checks; ++i)
     {
-        WorldPosition const& chosen = hasBestLos ? bestLosCand : bestAnyCand;
+        std::size_t const pick = ChooseShootingSpot(candidates);
+        WorldPosition const& chosen = positions[pick];
+        if (ai::OwnStepShutDoorPathVetoed(ai, bot, chosen.getX(), chosen.getY(), chosen.getZ(), "step out"))
+        {
+            ++refused.door;
+            candidates[pick].refused = true;
+            continue;
+        }
         moved = MoveTo(bot->GetMapId(), chosen.getX(), chosen.getY(), chosen.getZ(), false, IsReaction(), false, false);
+        if (!moved)
+            ++refused.move;
+        if (moved || !realRange)
+            break;
+        candidates[pick].refused = true;
+    }
+
+    bool ring = false;
+    if (!moved && TryHunterStepOutRing(*state, realRange, WorldTimer::getMSTime()))
+    {
+        ring = true;
+        float const ringReach = bot->GetCombatReach() + target->GetCombatReach();
+        auto const points = HunterStepOutRingPoints(
+            {target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()}, minRange + ringReach);
+        std::array<std::vector<WorldPosition>, kHunterStepOutRingPointCount> routes;
+        std::array<float, kHunterStepOutRingPointCount> lengths{};
+        for (std::size_t i = 0; i < points.size(); ++i)
+        {
+            WorldPosition cand(bot->GetMapId(), points[i].x, points[i].y, points[i].z);
+            if (botPos.sqDistance2d(cand) > kHunterStepOutRingMaxYd * kHunterStepOutRingMaxYd)
+            {
+                ++refused.tooFar;
+                continue;
+            }
+            float minEnemyDist = 0.0f;
+            if (!resolveFloor(cand) || !landingAllowed(cand, ringReach, minEnemyDist))
+                continue;
+            if (!seesTargetFrom(cand))
+            {
+                ++refused.sight;
+                continue;
+            }
+            auto route = botPos.GetPathTo(cand, bot);
+            if (route.size() < 2 || !cand.isPathTo(route))
+            {
+                ++refused.path;
+                continue;
+            }
+            float const length = botPos.GetPathLength(route);
+            if (!HunterStepOutRingWalkWithinLimit(length))
+            {
+                ++refused.tooFar;
+                continue;
+            }
+            lengths[i] = length;
+            routes[i] = std::move(route);
+        }
+
+        std::list<ObjectGuid> const& ringEnemies = AI_VALUE(std::list<ObjectGuid>, "possible targets no los");
+        auto const* clouds = CloudsForWalk();
+        auto const routeAllowed = [&](std::vector<G3D::Vector3> const& vertices)
+        {
+            if (vertices.size() < 2)
+            {
+                ++refused.path;
+                return false;
+            }
+            std::vector<WorldPosition> walked{botPos};
+            std::vector<StandPullWalkPoint> way{{hunterPos.x, hunterPos.y, hunterPos.z}};
+            for (std::size_t i = 1; i < vertices.size(); ++i)
+            {
+                auto const& point = vertices[i];
+                walked.emplace_back(bot->GetMapId(), point.x, point.y, point.z);
+                way.push_back({point.x, point.y, point.z});
+            }
+            float const length = botPos.GetPathLength(walked);
+            if (!HunterStepOutRingWalkWithinLimit(length))
+            {
+                ++refused.tooFar;
+                return false;
+            }
+            auto const& landing = walked.back();
+            float minEnemyDist = 0.0f;
+            if (!landingAllowed(landing, ringReach, minEnemyDist))
+                return false;
+            if (!seesTargetFrom(landing))
+            {
+                ++refused.sight;
+                return false;
+            }
+            if (ai::OwnStepShutDoorVetoed(ai, bot, walked, "step out"))
+            {
+                ++refused.door;
+                return false;
+            }
+            if (LedgeHoldStepOutRefused(ai, bot, vertices) ||
+                StandLeashJudgeDestination(ai, bot, StandLeashSource::PointMove,
+                    landing.getX(), landing.getY(), landing.getZ()).move != StandLeashMove::Allow)
+            {
+                ++refused.tether;
+                return false;
+            }
+            if (CloudWalkVerdict(clouds, landing.getX(), landing.getY(), landing.getZ()) != CloudWalk::Allow)
+            {
+                ++refused.move;
+                return false;
+            }
+            for (StandPullIdlePack const& pack : idlePacks)
+            {
+                if (!HunterStepOutPackAllowed(true, 0.0f, 0.0f, way, pack) &&
+                    std::any_of(way.begin(), way.end(), [&](StandPullWalkPoint const& p)
+                    {
+                        return FormationPackSeen(bot, p.x, p.y, p.z, pack);
+                    }))
+                {
+                    ++refused.idlePack;
+                    return false;
+                }
+            }
+            for (ObjectGuid const& guid : ringEnemies)
+            {
+                Unit* const enemy = ai->GetUnit(guid);
+                if (enemy && enemy != target && enemy != bot && enemy->IsAlive() && !enemy->IsFriendlyTo(bot) &&
+                    HunterStepOutRingCrossesMelee(way, {enemy->GetPositionX(), enemy->GetPositionY(),
+                        enemy->GetPositionZ()}, bot->GetMeleeRange(enemy)))
+                {
+                    ++refused.melee;
+                    return false;
+                }
+            }
+            return true;
+        };
+        for (std::size_t const pick : HunterStepOutRingOrder(lengths))
+        {
+            auto const& route = routes[pick];
+            WorldPosition const& end = route.back();
+            if (!routeAllowed(botPos.toPointsArray(route)))
+                continue;
+
+            // The dispatch can change heights and smooth turns even on an exact route.
+            bool guardRefused = false;
+            launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
+            {
+                guardRefused = !routeAllowed(vertices);
+                return !guardRefused;
+            };
+            moved = MoveTo2(end, false, IsReaction(), false, false, nullptr, "hunter step out", &route);
+            launchGuard = nullptr;
+            if (moved)
+            {
+                StandLeashRouteExemptEnd(bot);
+                break;
+            }
+            if (!guardRefused)
+                ++refused.move;
+        }
     }
 
     NoteHunterStepOutResult(*state, moved, WorldTimer::getMSTime());
-    LogHunterRangedEvent(ai, "StepOut", std::string("moved=") + (moved ? "1" : "0") +
+    std::string details = std::string("moved=") + (moved ? "1" : "0") +
         " attempt=" + std::to_string(state->stepOutAttempt) +
         " idlePack=" + std::to_string(refused.idlePack) +
         " sight=" + std::to_string(refused.sight) +
         " path=" + std::to_string(refused.path) +
         " tether=" + std::to_string(refused.tether) +
         " floor=" + std::to_string(refused.floor) +
-        " tooNear=" + std::to_string(refused.tooNear), 2);
+        " tooNear=" + std::to_string(refused.tooNear);
+    if (realRange)
+        details += std::string(ring ? " ring=1" : "") +
+            " tooFar=" + std::to_string(refused.tooFar) +
+            " melee=" + std::to_string(refused.melee) +
+            " door=" + std::to_string(refused.door) +
+            " move=" + std::to_string(refused.move);
+    LogHunterRangedEvent(ai, "StepOut", details, ring ? 0 : 2);
     return moved;
 }
 
@@ -633,7 +863,7 @@ bool HunterFreezeTrapStepAction::isUseful()
 bool HunterFreezeTrapStepAction::Execute(Event& event)
 {
     Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");
-    return target && MoveNear(target);
+    return MoveNear(target, sPlayerbotAIConfig.contactDistance, nullptr, false, "trap step");
 }
 
 namespace ai

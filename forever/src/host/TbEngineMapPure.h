@@ -2,8 +2,10 @@
 // TbBotMgr::Think asks it before it drops the brain of an alive bot.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -32,25 +34,29 @@ inline bool PartyMemberOnMap(bool isTheBot, bool inWorld, bool teleporting, bool
 
 // A bot's player went from the open world through a dungeon portal the bot stands by: the bot walks in after him (the host's own entry
 // job, so the core's entry rules apply, with the player as its leader: only into his copy). Only a bot of his party: a commander outside
-// it walking into a dungeon takes nobody along. Not one told to stay, not from farther off (`.bot summon` brings that one), and tried
-// once per copy of the dungeon, so a refusal is not asked again every pass.
+// it walking into a dungeon takes nobody along. Tried once per copy so a refusal is not asked again every pass.
 constexpr float kPortalFollowYd = 40.0f;
-inline bool FollowsThroughPortal(bool masterIsPlayer, bool inHisParty, bool masterInInstance, bool botInInstance, bool alive, bool inCombat,
-    bool stays, bool tried, float portalYd)
+inline bool PortalReturnAllowed(bool returnEnabled, bool fivePlayerInstance, std::uint32_t returnInstance,
+    std::uint32_t playerInstance)
+{
+    return returnEnabled && fivePlayerInstance && returnInstance != 0 && returnInstance == playerInstance;
+}
+
+inline bool FollowsThroughPortal(bool masterIsPlayer, bool inHisParty, bool masterInInstance, bool botInInstance, bool alive,
+    bool inCombat, bool stays, bool tried, float portalYd, bool returning = false)
 {
     return masterIsPlayer && inHisParty && masterInInstance && !botInInstance && alive && !inCombat && !stays && !tried &&
-        portalYd <= kPortalFollowYd;
+        (returning || portalYd <= kPortalFollowYd);
 }
 
 // Which door a bot takes to its player inside: of all the doors from the bot's map into his, the one whose far side is nearest
-// him, once the bot stands at any of them (a dungeon with several wings has its doors in one place outside). A door past the
-// bot's reach is not walked to: the entry takes it straight there. -1: the bot stands at no door.
+// him, once the bot stands at any of them or is returning. The entry takes the bot straight through a door past its reach.
 struct PortalDoor
 {
     float botYd = 0.0f;                 // the bot to the door outside
     float playerFromFarSideYd = 0.0f;   // the player to where the door lands
 };
-inline int PickPortalDoor(std::vector<PortalDoor> const& doors)
+inline int PickPortalDoor(std::vector<PortalDoor> const& doors, bool returning = false)
 {
     int best = -1;
     bool atADoor = false;
@@ -60,7 +66,7 @@ inline int PickPortalDoor(std::vector<PortalDoor> const& doors)
         if (best < 0 || doors[i].playerFromFarSideYd < doors[static_cast<std::size_t>(best)].playerFromFarSideYd)
             best = static_cast<int>(i);
     }
-    return atADoor ? best : -1;
+    return (returning || atADoor) ? best : -1;
 }
 
 // A joining bot's wing transfer waits while the player's party is in a fight and is tried again when it is quiet: never
@@ -113,12 +119,68 @@ inline void WatchBehind(BehindWatch& watch, bool follows, float yd, std::uint32_
         watch.stillMs += stepMs;
 }
 
-inline std::string BehindLine(std::vector<std::string> const& names, float yd)
+inline std::string BehindLine(std::vector<std::string> const& names, float yd, bool playerAlive)
 {
+    std::string const yards = std::to_string(static_cast<int>(yd));
+    if (!playerAlive)
+        return "Your bots are up to " + yards + " yd behind you.";
     std::string list;
     for (std::string const& name : names)
         list += (list.empty() ? "" : ", ") + name;
-    return list + (names.size() == 1 ? " is " : " are ") + std::to_string(static_cast<int>(yd)) + " yd behind (.bot summon brings them)";
+    return list + (names.size() == 1 ? " is " : " are ") + yards + " yd behind (.bot summon brings them)";
+}
+
+constexpr std::uint32_t kPortalOutsideCollectMs = 2000;
+
+template <class Guid>
+struct PortalOutsideBatch
+{
+    std::vector<Guid> bots;
+
+    void Add(std::uint32_t copy, std::uint32_t nowMs, Guid bot)
+    {
+        if (copy != _copy)
+            bots.clear();
+        if (_sent[copy] >= MaxLines)
+            return;
+        _copy = copy;
+        if (bots.empty())
+            _sinceMs = nowMs;
+        if (std::find(bots.begin(), bots.end(), bot) == bots.end())
+            bots.push_back(bot);
+    }
+
+    bool Due(std::uint32_t currentCopy, std::uint32_t nowMs)
+    {
+        if (currentCopy != _copy)
+            bots.clear();
+        return !bots.empty() && nowMs - _sinceMs >= kPortalOutsideCollectMs;
+    }
+
+    void Finish(bool sent, std::uint32_t nowMs)
+    {
+        if (sent && ++_sent[_copy] >= MaxLines)
+            bots.clear();
+        _sinceMs = nowMs;
+    }
+
+private:
+    static constexpr unsigned MaxLines = 2;
+    std::uint32_t _copy = 0;
+    std::uint32_t _sinceMs = 0;
+    std::map<std::uint32_t, unsigned> _sent;
+};
+
+inline std::string PortalOutsideLine(std::vector<std::string> const& names)
+{
+    if (names.empty())
+        return {};
+    std::string list = names.front();
+    for (std::size_t i = 1; i < names.size(); ++i)
+        list += (i + 1 == names.size() ? " and " : ", ") + names[i];
+    if (names.size() == 1)
+        return list + " is still outside. Bring it with .bot summon " + names.front() + ".";
+    return list + " are still outside. Bring them with .bot summon " + names.front() + " (one name at a time).";
 }
 
 // Whether a party's record of a dungeon copy is written (TbPartyCopy.h): only for a party with a real player, only the copy the

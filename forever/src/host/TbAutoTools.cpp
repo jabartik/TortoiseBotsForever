@@ -39,7 +39,7 @@ bool GrantToolIntoBag(Player* bot, uint32_t itemId)
 
 void LoadConfig()
 {
-    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.AutoTools", true), std::memory_order_relaxed);
+    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.AutoTools", true, true), std::memory_order_relaxed);
 }
 
 bool Enabled()

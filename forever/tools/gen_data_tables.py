@@ -38,6 +38,7 @@ documented loadout is not met. The boss table's school is the same client id (1 
 """
 import argparse
 import difflib
+import math
 import pathlib
 import sys
 
@@ -734,20 +735,58 @@ def write_or_check(out, text, check):
 
 
 def build_reference(path):
-    lines = pathlib.Path(path).read_text().splitlines()
+    lines = []
     seen = set()
-    for number, line in enumerate(lines, 1):
+    core = None
+    for number, line in enumerate(pathlib.Path(path).read_text().splitlines(), 1):
+        # Double-hash comments document the source file without changing the compiled header.
+        if line.startswith("##"):
+            continue
+        literal_cell(path, number, "row", line)
+        lines.append(line)
         if line.startswith("#"):
             continue
         cells = line.split("\t")
+        location = f"{path}:line {number}"
         if len(cells) != 11:
-            raise RowError(f"{path}:{number}: {len(cells)} columns, want 11")
-        if (cells[0], cells[1]) in seen:
-            raise RowError(f"{path}:{number}: spell {cells[0]} effect {cells[1]} twice")
-        seen.add((cells[0], cells[1]))
-    if any('"' in line or "\\" in line for line in lines):
-        raise RowError(f"{path}: a quote or backslash cannot go into the header")
-    rows_ = "".join('    "%s",\n' % line.replace("\t", "\\t") for line in lines)
+            raise RowError(f"{location}: {len(cells)} columns, want 11")
+        integers = {}
+        for index, field, minimum in ((0, "spell", 1), (1, "effect", 0), (2, "rank", 0),
+                                       (8, "school", 0), (9, "cast_ms", 0)):
+            value = cells[index]
+            if not value.isascii():
+                raise RowError(f"{location}: {field} '{value}' is not a number")
+            try:
+                integers[field] = number_cell(path, number, field, value, minimum)
+            except ValueError:
+                raise RowError(f"{location}: {field} has too many digits") from None
+        if not cells[3].strip():
+            raise RowError(f"{location}: empty name")
+        doubles = {}
+        for index, field in ((4, "base_low"), (5, "base_high"), (6, "coefficient"), (7, "ap_coefficient")):
+            text = cells[index]
+            try:
+                value = float(text)
+            except ValueError:
+                value = math.nan
+            if not math.isfinite(value) or not text.isascii() or "_" in text:
+                raise RowError(f"{location}: {field} '{text}' is not a finite number")
+            doubles[field] = value
+        if doubles["base_low"] > doubles["base_high"]:
+            raise RowError(f"{location}: base_low is greater than base_high")
+        key = (integers["spell"], integers["effect"])
+        if key in seen:
+            raise RowError(f"{location}: spell {key[0]} effect {key[1]} twice")
+        seen.add(key)
+        version = cells[-1]
+        if not version.strip():
+            raise RowError(f"{location}: empty core version")
+        if core is None:
+            core = version
+        elif version != core:
+            raise RowError(f"{location}: mixed core versions: {core!r} and {version!r}")
+    # A comment keeps the C++ array nonempty when the input file is empty.
+    rows_ = "".join('    "%s",\n' % line.replace("\t", "\\t") for line in lines or ["#"])
     return ("// GENERATED FILE: do not edit. Written by forever/tools/gen_data_tables.py from forever/data/spell-reference.tsv.\n"
             "#pragma once\n\nnamespace TortoiseBots\n{\nnamespace spellcheck\n{\n"
             "// One string a row: a single large literal is too long for MSVC.\n"

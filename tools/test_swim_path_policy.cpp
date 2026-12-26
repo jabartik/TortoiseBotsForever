@@ -635,6 +635,61 @@ static void TestRouteOverDeepWaterIsLowered()
     CHECK(std::fabs(wade[0].z + 1.0f) < 1e-5f);
 }
 
+static void TestSwimApproachUsesTheThirdDimension()
+{
+    float const fromX = -453.5f, fromY = 142.1f, fromZ = -68.7f;
+    struct Point { float x, y, z; };
+    Point const party[]{{-476.0f, 142.0f, -57.0f}, {-481.0f, 147.0f, -50.0f}, {-483.0f, 152.0f, -56.0f}};
+    auto const check = [&](Point to, float stopYd, float maxLeg)
+    {
+        float const dx = to.x - fromX, dy = to.y - fromY, dz = to.z - fromZ;
+        float const distance = std::hypot(dx, dy, dz);
+        float const fraction = SwimApproachFraction(distance, stopYd, maxLeg);
+        CHECK(fraction > 0.0f && fraction < 1.0f);
+        float const endX = fromX + fraction * dx, endY = fromY + fraction * dy, endZ = fromZ + fraction * dz;
+        CHECK(endX != fromX && endZ != fromZ);
+        float const length = std::hypot(endX - fromX, endY - fromY, endZ - fromZ);
+        CHECK(std::fabs(length - std::min(distance - stopYd, maxLeg)) < 0.001f);
+        float const left = std::hypot(to.x - endX, to.y - endY, to.z - endZ);
+        CHECK(std::fabs(left - (distance - length)) < 0.001f);
+    };
+    for (Point const& member : party)
+        check(member, 20.0f, kSwimMaxLineYd);
+    check({party[0].x, party[0].y, fromZ + 11.0f}, 20.0f, kSwimMaxLineYd);
+    check({party[0].x, party[0].y, fromZ + 15.0f}, 20.0f, kSwimMaxLineYd);
+    check({fromX - 100.0f, fromY, fromZ + 15.0f}, 20.0f, kSwimMaxLineYd);
+    CHECK(SwimApproachFraction(15.0f, 20.0f, kSwimMaxLineYd) == 0.0f);
+    CHECK(std::fabs(SwimApproachFraction(15.0f, 5.0f, kSwimMaxLineYd) - 2.0f / 3.0f) < 0.001f);
+}
+
+static void TestSwimApproachAllowsTheSurfaceButRequiresWater()
+{
+    float const level = -56.0f, floor = -70.0f, height = 2.0f;
+    CHECK(SwimApproachSample(kLiquidUnderWater, kLiquidTypeWater, -68.7f, level, floor, height));
+    CHECK(SwimApproachSample(kLiquidAboveWater, kLiquidTypeWater, -55.0f, level, floor, height));
+    CHECK(!SwimApproachSample(kLiquidAboveWater, kLiquidTypeWater, -54.0f, level, floor, height));
+    CHECK(!SwimApproachSample(kLiquidAboveWater, kLiquidTypeWater, -55.0f, level, -55.0f, height));
+    CHECK(!SwimApproachSample(kLiquidUnderWater, kLiquidTypeWater, -71.0f, level, floor, height));
+    CHECK(!SwimApproachSample(kLiquidUnderWater, kLiquidTypeSlime, -68.7f, level, floor, height));
+    for (float const rise : {11.0f, 15.0f})
+    {
+        float const surface = -68.7f + rise;
+        CHECK(SwimApproachSample(kLiquidWaterWalk, kLiquidTypeWater, surface, surface, floor, height));
+    }
+
+    auto const liquid = [&](float x, float, float z, std::uint32_t, std::uint32_t& flags)
+    {
+        flags = kLiquidTypeWater;
+        std::uint32_t const status = x < -478.0f ? kLiquidNoWater :
+            (z > level ? kLiquidAboveWater : kLiquidInWater);
+        return SwimApproachSample(status, flags, z, level, floor, height) ? kLiquidInWater : kLiquidNoWater;
+    };
+    CHECK(SwimLineInWater(-453.5f, 142.1f, -68.7f, -476.0f, 142.0f, -55.0f, liquid));
+    CHECK(SwimLineInWater(-476.0f, 142.0f, -55.0f, -453.5f, 142.1f, -68.7f, liquid));
+    CHECK(!SwimLineInWater(-453.5f, 142.1f, -68.7f, -481.0f, 147.0f, -55.0f, liquid));
+    CHECK(!SwimLineInWater(-481.0f, 147.0f, -55.0f, -453.5f, 142.1f, -68.7f, liquid));
+}
+
 int main()
 {
     TestSwimAnswersInWaterAreKept();
@@ -659,6 +714,8 @@ int main()
     TestSwimOutRises();
     TestLeadRouteHandoffFallback();
     TestRouteOverDeepWaterIsLowered();
+    TestSwimApproachUsesTheThirdDimension();
+    TestSwimApproachAllowsTheSurfaceButRequiresWater();
     std::cout << "swim path policy: all tests passed\n";
     return 0;
 }

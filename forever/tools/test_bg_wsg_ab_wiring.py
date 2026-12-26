@@ -96,7 +96,7 @@ def check_status_roles(src):
 
 
 def check_av_default(src, conf):
-    assert 'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1)' in src[QUEUE], "the code fallback is the template's 1"
+    assert 'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1, true)' in src[QUEUE], "the code fallback is the template's 1"
     assert re.search(r"^TortoiseBots\.Bg\.Av\.Tactics = 1$", conf, re.M), "the template ships Tactics = 1"
 
 
@@ -372,7 +372,7 @@ class BgWsgAbWiringTest(unittest.TestCase):
     def test_av_default_mutation(self):
         mutated = sources()
         mutated[QUEUE] = mutated[QUEUE].replace(
-            'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1)', 'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 0)')
+            'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1, true)', 'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 0)')
         self.assertFails(check_av_default, mutated, CONF.read_text(encoding="utf-8"))
 
     def test_reload_clears_mutation(self):

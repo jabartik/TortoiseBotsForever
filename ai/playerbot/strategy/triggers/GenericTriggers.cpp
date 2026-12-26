@@ -9,6 +9,7 @@
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/BoostReadinessPolicy.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/ThreatCapPolicy.h"
 #include "playerbot/strategy/values/ThreatValues.h"
 #include "playerbot/GroupMembers.h"
@@ -29,14 +30,16 @@
 #include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "GenericTriggers.h"
+#include "playerbot/strategy/generic/FleeStrategy.h"   // #1317: the solo pack reader
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
 #include "playerbot/policy/combat/RunRecallPolicy.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
-#include "Config.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/SellAction.h"
 #include "playerbot/strategy/generic/ThreatStrategy.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
@@ -55,6 +58,7 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 
 #include <regex>
+#include "host/TbLiveKeys.h"
 
 using namespace ai;
 
@@ -530,6 +534,39 @@ bool CriticalHealthNoMasterTrigger::IsActive()
     return !ai->IsInPvp();
 }
 
+bool SoloPackTrigger::IsActive()
+{
+    return SoloPackHoldsAdd(ai);
+}
+
+bool SoloPackFearTrigger::IsActive()
+{
+    SoloPackFight fight;
+    int const health = static_cast<int>(bot->GetHealthPct());
+    if (!ReadSoloPackFight(ai, fight) || !SoloPackFleeDue(fight, health))
+        return false;
+    bool inReach = false;
+    for (Unit* attacker : bot->getAttackers())
+        inReach = inReach || (attacker && attacker->IsAlive() && bot->IsWithinDist(attacker, kSoloPackFearReachYd));
+    if (!inReach)
+        return false;
+    std::vector<StandPullIdlePack> packs;
+    ai::CollisionIdlePacksRead(ai, bot, packs);
+    return SoloPackFearDue(fight, health,
+        SoloPackSleeperNear(bot->GetPositionX(), bot->GetPositionY(), packs.data(), packs.size()), inReach);
+}
+
+bool SoloPackEscapeTrigger::IsActive()
+{
+    SoloPackFight fight;
+    if (!ReadSoloPackFight(ai, fight) || !SoloPackFleeDue(fight, static_cast<int>(bot->GetHealthPct())))
+        return false;
+    if (SoloPackHoldsAsHealer(bot->GetClass(), AI_VALUE2(bool, "has mana", "self target"),
+            AI_VALUE2(uint8, "mana", "self target"), sPlayerbotAIConfig.lowMana))
+        return false;
+    return !SoloFleeTimeSpent(AI_VALUE(LastMovement&, "last movement").soloFlee, WorldTimer::getMSTime());
+}
+
 bool OutNumberedTrigger::IsActive()
 {
     // Below level 10, Hunter has no viable kiting toolkit (ranged abilities have an 8yd
@@ -922,6 +959,9 @@ bool HighThreatTrigger::IsActive()
 
     if (relativeThreat >= kThreatHighLinePct)
     {
+        if (ThreatIgnoresLooseTrash(bot, target, false))
+            return false;
+
         // The back-off protects a tank's hold: an enemy no tank has or could take soon reads 100 % all the same, and
         // holding damage on it only leaves it on whoever it hits.
         if (!ThreatTankHasClaim(ai, target))
@@ -1073,6 +1113,12 @@ bool NoThreatTrigger::IsActive()
         return false;
 
     return true;
+}
+
+bool AoeTrigger::HoldCheck()
+{
+    // Two reads of the bot's own state: nothing is searched for here.
+    return ai::AreaCheckHeld(bot->IsNonMeleeSpellCast(false, false, true), ai->SpellGlobalCooldownRemainingMs());
 }
 
 bool AoeTrigger::IsActive()
@@ -1270,28 +1316,45 @@ std::string TwoTriggers::getName()
     return name;
 }
 
+static bool OffensiveBoostHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    constexpr BotState combat = BotState::BOT_STATE_COMBAT;
+    if (ai->HasStrategy("passive", combat) || WaitForAttackStrategy::ShouldWait(ai) || IsDpsHeld(ai, bot, target))
+        return true;
+
+    // These self-buffs carry no threat type, so the action multiplier cannot hold them for the tank.
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot->GetGroup() || !ai->HasStrategy("threat", combat) || AI_VALUE(bool, "neglect threat"))
+        return false;
+    return AI_VALUE2(bool, "trigger active", "high threat") || ThreatResetHolds(ai, bot, target) ||
+        (sPlayerbotAIConfig.dungeonRunThreatSuccessorStrict &&
+            ai->SuccessorWhiteCap().stopped && StrictThreatSuccessorRow(target));
+}
+
+bool BoostTrigger::IsBonusTarget(Unit* target) const
+{
+    return IsBossUnit(target);
+}
+
 bool BoostTrigger::IsActive()
 {
-    if (ai->IsStateActive(BotState::BOT_STATE_COMBAT) && BuffTrigger::IsActive())
-    {
-        // BuffTrigger proves the spell is trained, not that it is ready:
-        // while the cooldown runs the aura is always missing, so the row
-        // would be armed (and the cast refused) every tick without this.
-        uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
-        if (!ai::BoostReady(spellId != 0, spellId && sServerFacade.IsSpellReady(bot, spellId)))
-            return false;
+    if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) || !BuffTrigger::IsActive())
+        return false;
 
-        if (!ai->HasRealPlayerMaster())
-        {
-            return AI_VALUE(uint8, "balance") <= balance;
-        }
-        else
-        {
-            return true;
-        }
-    }
+    uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
+    if (!ai::BoostReady(spellId != 0, spellId && sServerFacade.IsSpellReady(bot, spellId)))
+        return false;
 
-    return false;
+    if (ai->HasRealPlayerMaster())
+        return true;
+    uint8 const fightBalance = AI_VALUE(uint8, "balance");
+    if (BoostSituationReady(false, fightBalance, balance))
+        return true;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return target && target->IsAlive() && target->IsInCombat() &&
+        BoostSituationReady(false, fightBalance, balance, IsBonusTarget(target), target->GetHealthPct()) &&
+        !OffensiveBoostHeld(ai, bot, target);
 }
 
 bool GenericBoostTrigger::IsActive()
@@ -1311,11 +1374,17 @@ bool GenericBoostTrigger::IsActive()
         return false;
 
     Unit* target = AI_VALUE(Unit*, "current target");
-    return ai::RacialBoostSituationReady(
-        target && target->IsPlayer(),
-        ai->HasRealPlayerMaster(),
-        AI_VALUE(uint8, "balance"),
-        AI_VALUE2(uint8, "health", "self target"));
+    if (ai->HasRealPlayerMaster() || (target && target->IsPlayer()))
+        return true;
+
+    uint8 const fightBalance = AI_VALUE(uint8, "balance");
+    uint8 const selfHealth = AI_VALUE2(uint8, "health", "self target");
+    if (RacialBoostSituationReady(false, false, fightBalance, selfHealth))
+        return true;
+
+    return target && target->IsAlive() && target->IsInCombat() &&
+        RacialBoostSituationReady(false, false, fightBalance, selfHealth, IsBossUnit(target), target->GetHealthPct()) &&
+        !OffensiveBoostHeld(ai, bot, target);
 }
 
 bool ItemCountTrigger::IsActive()
@@ -1816,9 +1885,19 @@ Value<Unit*>* InterruptEnemyHealerTrigger::GetTargetValue()
     return context->GetValue<Unit*>("enemy healer target", spell);
 }
 
+Event RunnerToSlowTrigger::Check()
+{
+    Event event = Trigger::Check();
+    if (!event || slowTarget.IsEmpty() || IsExternalEvent())
+        return event;
+    return Event(getName(), slowTarget);
+}
+
 bool RunnerToSlowTrigger::IsActive()
 {
-    return RunnerGuardSlowTarget(ai, bot) != nullptr;
+    Unit* const target = RunnerGuardSlowTarget(ai, bot);
+    slowTarget = target ? target->GetGUID() : ObjectGuid();
+    return target != nullptr;
 }
 
 Value<Unit*>* SnareTargetTrigger::GetTargetValue()
@@ -1999,7 +2078,7 @@ static bool RecallPartyMemberUnderPct(Player* bot, float pct)
 bool RunRecallTrigger::IsActive()
 {
     // TortoiseBots.Run.StandHoldWalkFirst: the lead tank's walk back to the stand goes before his attacks.
-    if (sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldWalkFirst", false, true) &&
+    if (tbhost::livekeys::Get().standHoldWalkFirst &&
         TortoiseBots::run::StandHoldWalkOfLead(bot))
     {
         std::vector<ai::StandWalkMember> members;
@@ -2017,7 +2096,7 @@ bool RunRecallTrigger::IsActive()
             return true;
     }
     // The key first: with 0 no run table is read and the walk keeps its weight.
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", true, true))
+    if (!tbhost::livekeys::Get().recallWalkFirst)
     {
         recallCastId = ObjectGuid();
         recallCastSpent = false;

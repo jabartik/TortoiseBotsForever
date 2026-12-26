@@ -8,8 +8,7 @@
 
 namespace ai
 {
-    // TortoiseBots.Run.RunnerGuard (RunnerGuardPolicy.h; DpsTargetValue.cpp). Every one is false / null with the key off
-    // or outside a running dungeon run.
+    // Shared runner guard for dungeon runs and player-led dungeon parties with the matching setting enabled.
     // `target` runs beside an idle pack: nobody walks to it, no pet is sent. A player's own attack order is obeyed.
     bool RunnerGuardBeside(PlayerbotAI* ai, Player* bot, Unit* target);
     // The same, and `bot` would have to walk: it does not hit the runner from where it stands.

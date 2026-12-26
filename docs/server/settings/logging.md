@@ -17,9 +17,10 @@ These settings configure the module's own log output, the bot engine's CSV event
 Two configuration files are involved:
 
 - `tortoisebots.conf` holds the server-side switches (the module's log category, the dashboard). A `.reload config` applies changes here.
-- `aiplayerbot.conf` holds the bot engine's settings. The engine reads it once, when it first starts a bot, so a change needs a server restart.
+- `aiplayerbot.conf` holds the bot engine's settings. The engine reads it at server startup, so the settings on this
+  page need a restart unless their entry says otherwise.
 
-The live dashboard in this build uses the Go observability daemon (`tools/observability`; see [Dashboard](../dashboard.md)). The module feeds it with the `TortoiseBots.Dashboard.*` keys in `worldserver.conf.d/tortoisebots.conf`. The legacy `AiPlayerbot.Observability*` keys in `aiplayerbot.conf` change nothing: the engine-side emitter is switched off on this build.
+The live dashboard in this build uses the Go observability daemon (`tools/observability`; see [Dashboard](../dashboard.md)). The module feeds it with the `TortoiseBots.Dashboard.*` keys in `worldserver.conf.d/tortoisebots.conf`. The legacy emitter is off on ForeverCore. `AiPlayerbot.ObservabilityRaids` and `AiPlayerbot.ObservabilityRaidsDetail` still control the module's [raid telemetry](../dashboard.md#dungeons-and-raids).
 
 > **Which bots these settings apply to.** Most of the files below are written by the bot engine. Every bot the pool logs in, and every character a player adds with `.bot add`, runs the engine. A bot a GameMaster logs in with `.tb login <character> <master>` runs it only with `TortoiseBots.Slice.EngineByDefault = 1` in `tortoisebots.conf`, or after `.tb engine <character> on`.
 
@@ -28,6 +29,7 @@ The live dashboard in this build uses the Go observability daemon (`tools/observ
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
 | [`Logger.tortoisebots`](#loggertortoisebots) | `3,Console Server` | The core log category for module lines (login/logout, the engine). |
+| [`TortoiseBots.LogLevel`](#tortoisebotsloglevel) | `2` | Verbosity for run traces and other selected bot messages. |
 | [`AiPlayerbot.BotLogFile`](#aiplayerbotbotlogfile) | empty | Sends the engine's own log lines to a separate file instead of the server log. |
 | [`AiPlayerbot.AllowedLogFiles`](#aiplayerbotallowedlogfiles) | `bot_events.csv,deaths.csv` | Which CSV event logs the engine may write. |
 | [`AiPlayerbot.LogRetentionDays`](#aiplayerbotlogretentiondays) | `3` | Days to keep packed CSV history. |
@@ -42,10 +44,11 @@ The live dashboard in this build uses the Go observability daemon (`tools/observ
 | [`AiPlayerbot.CastEvents`](#aiplayerbotcastevents) | `0` | Writes how often each bot cast each spell, per window, to `bot_events.csv`. |
 | [`AiPlayerbot.CastEventWindowSeconds`](#aiplayerbotcasteventwindowseconds) | `60` | Length of the window one `Cast` row counts. |
 | [`AiPlayerbot.ReactionMetrics`](#aiplayerbotreactionmetrics) | `0` | Logs GCD gap, interrupt latency, time spent in harmful ground effects and time to leave one. |
+| [`AiPlayerbot.TurnCostLog`](#aiplayerbotturncostlog) | `0` | Logs the work and elapsed time of bot engine turns at the interval you set. |
 | [`AiPlayerbot.RunTrace.Enabled`](#aiplayerbotruntraceenabled) | `0` | Allows a GM to record a party's run as a trace file. |
-| [`AiPlayerbot.RunTrace.IntervalMs`](#aiplayerbotruntraceintervalms) | `500` | Milliseconds between two frames of a trace. |
+| [`AiPlayerbot.RunTrace.IntervalMs`](#aiplayerbotruntraceintervalms) | unset | Milliseconds between trace frames. The engine uses 500 when unset. |
 | [`AiPlayerbot.RunTrace.Dir`](#aiplayerbotruntracedir) | `traces` | Folder for trace files, relative to `LogsDir`. |
-| [`AiPlayerbot.RunTrace.MaxFileMb`](#aiplayerbotruntracemaxfilemb) | `64` | Size cap of one trace file. |
+| [`AiPlayerbot.RunTrace.MaxFileMb`](#aiplayerbotruntracemaxfilemb) | unset | Size cap of one trace file in MB. The engine uses 64 when unset. |
 
 ## Log destinations
 
@@ -61,6 +64,13 @@ This setting lives in `tortoisebots.conf` and names the logger for everything th
 At `3` (info) the server log shows module warnings, module information, the periodic `BOTPERF` line, the `BOTSLOW` line of a slow bot step and the watchdog's `BOTHANG` line (see [Performance](performance.md#naming-the-step-behind-a-stall)). Set `4` to keep the watchdog's warnings without the informational `BOTSLOW` lines, or `5` to keep only errors (and hide both). The appenders are the usual ones from `worldserver.conf` (`Console`, `Server`).
 
 </details>
+
+### `TortoiseBots.LogLevel`
+
+In builds with the bot engine, `tortoisebots.conf` sets the verbosity of selected module messages at startup and on
+`.reload config`. Level `0` silences those messages, `1` includes basic messages such as run trace start and end,
+`2` adds details such as why a move was refused, and `3` also allows messages tagged debug. The default is `2`.
+Errors and messages outside this filter keep their usual log settings.
 
 ### `AiPlayerbot.BotLogFile`
 Sends the bot engine's own log lines to a separate file.
@@ -309,6 +319,25 @@ Not measured: ground rings that put no aura on the bot, traps, auras a creature 
 Cost: when off (`0`), adds a single boolean check on accepted casts, interrupt picks, AI turn ends, every bot update, damage a bot takes, teleports and each run's end, with no aggregation or logging. When on, the hazard look reads the bot's own auras four times a second at most and searches nothing.
 
 </details>
+
+### `AiPlayerbot.TurnCostLog`
+
+Set a positive interval in seconds to write two lines to the `tortoisebots` log. The default is `0` (off). The bot engine reads this setting at initialization. Restart to apply changes to a running server.
+
+- The first line counts outermost turns across threads and reports their mean and maximum time in microseconds. `nested` counts turns inside them, and their work still contributes to the other counters.
+- Value lookups count each request by name. New lookups count values created to answer those requests.
+- Queue pushes count each request sent to the queue. Merged pushes count requests folded into an existing entry.
+- Trigger counts cover checks and queue rechecks. Hits count checks that return an event or rechecks that find the trigger active.
+- Actions tried counts candidates examined. Actions run counts calls that reached the action itself, including failed attempts.
+- The second line lists up to ten triggers by total sampled time, with each trigger's name, sampled calls and total microseconds.
+- Trigger timing samples every 16th engine turn on each thread. The totals in the first line cover all turns in the interval.
+- A report appears after the last turn in its interval finishes. The next report counts work from the new interval.
+- A disabled interval clears the reporting window and returns no lines.
+
+```text
+[TURNCOST] secs= turns= lookups= lookup_new= pushes= push_merged= triggers= trigger_hits= actions_tried= actions_run= turn_us_mean= turn_us_max= nested=
+[TURNCOST] top_triggers name="..." calls= total_us= ...
+```
 
 ## Run traces
 

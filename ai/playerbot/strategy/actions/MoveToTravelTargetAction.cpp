@@ -21,6 +21,7 @@
 #include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/TravelLegChainPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
+#include "host/TbPerfGuard.h"
 #include "playerbot/policy/travel/FlightErrandPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
@@ -228,7 +229,7 @@ bool MoveToTravelTargetAction::TrySettleUnreachableHandIn(TravelTarget* target, 
     bool const probeDue = !context->HasValue("manual time", probeKey) ||
         context->GetValue<time_t>("manual time", probeKey)->Get() <= now - AUTO_HAND_IN_PATH_CHECK;
 
-    if (probeDue)
+    if (probeDue && WorldPosition(bot).CanSearchPathTo(WorldPosition(taker)))
     {
         context->GetValue<time_t>("manual time", probeKey)->Set(now);
 
@@ -2002,7 +2003,19 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     bool const wasMoving = bot->isMoving();
     int32 const remainBefore = (bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized())
         ? bot->movespline->timeRemaining() : -1;
+    // #1265: a search that just gave no walk from about here is not run again for a minute; the move is as it was.
+    ai::TravelGoalAsk ask;
+    ask.realPlayer = ai->HasRealPlayerMaster();
+    ask.ordered = target->IsForced() || target->IsTbPinned();
+    ask.instanced = bot->GetMap()->Instanceable();
+    ask.inWater = bot->IsInWater();
+    ask.onTransport = bot->GetTransport() != nullptr;
+    travelMiss = ai::TravelSearchMiss();
+    ai::RefusedTravelGoals& refusedGoals = AI_VALUE(LastMovement&, "last movement").refusedGoals;
+    travelMemory = ai::TravelGoalMemoryApplies(ask) ? &refusedGoals : nullptr;
     bool canMove = MoveTo(mapId, x, y, z, false, false, false, false, "move_travel");
+    travelMemory = nullptr;
+    refusedGoals.Remember(travelMiss, canMove, WorldTimer::getMSTime());
     if (canMove)
     {
         // Record the travel destination itself (not this leg's staging point, e.g. a lift foot on the way): a
@@ -2083,11 +2096,15 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             std::string pathTag;
             if (location.GetMapId() != bot->GetMapId())
                 pathTag = "crossmap";
+            else if (!botLocation.CanSearchPathTo(location))
+                pathTag = "too-far";
             else
             {
                 PathGenerator probe(bot);
                 WorldPosition::ExcludeSteepSlopes(probe);
+                TortoiseBots::perfguard::PathSearchClock const searchClock;
                 probe.CalculatePath(location.getX(), location.getY(), location.getZ(), false);
+                searchClock.Done(probe, bot->GetMapId());
                 pathTag = TravelMoveFailPathTag((uint32_t)static_cast<uint32>(probe.GetPathType()));
             }
             // A guild-order farm trip the mesh cannot reach says so about that
@@ -2143,7 +2160,8 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             // off-island target as "not-using-path" + startwalk at the shore and
             // never counted toward the trap streak.
             std::string const& routeFail = TravelNodeMap::LastRouteFail();
-            bool const offGraph = routeFail == "startwalk" || routeFail == "nostartnode";
+            bool const offGraph = routeFail.find("startwalk") != std::string::npos ||
+                routeFail.find("nostartnode") != std::string::npos;
             if (TryRescueNoPathTrap(noPath || offGraph, offGraph, purpose))
                 return false;
         }
@@ -2152,6 +2170,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
         // drop. The odd count keeps the first-failure row from repeating.
         if (!canMove && TryStepTowardTarget(location))
         {
+            refusedGoals.Clear(); // the hop or step is taken to search again from where it lands
             target->SetRetry(true, 1);
             return true;
         }

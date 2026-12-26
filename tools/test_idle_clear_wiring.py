@@ -36,7 +36,7 @@ class IdleClearWiring(unittest.TestCase):
     def test_the_key_ships_on_and_is_documented(self):
         self.assertRegex(text("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(KEY)} = 1$")
         self.assertIn(f"| `{KEY}` | `1` |", text("docs/server/configuration.md"))
-        self.assertIn(f'holdClearOfIdle = sConfigMgr->GetBoolDefault("{KEY}", true);', text("forever/src/host/run/TbRunTuning.cpp"))
+        self.assertIn(f'holdClearOfIdle = sConfigMgr->GetBoolDefault("{KEY}", true, true);', text("forever/src/host/run/TbRunTuning.cpp"))
         self.assertIn("bool holdClearOfIdle = true;", text("runtime/DungeonRunTuning.h"))
 
     def test_the_key_off_returns_before_any_run_is_read(self):
@@ -60,7 +60,7 @@ class IdleClearWiring(unittest.TestCase):
         self.assertLess(actions.index("IdleClearReachHeld(ai, bot, target,"),
                         actions.index("MoveIntoRange(target, chaseDist)"))
         # A cast already in range and sight returns before the rule: no walk, no hold.
-        self.assertLess(actions.index("RangedApproachInPosition(stopDist, range"),
+        self.assertLess(actions.index("ownSideStep == OwnSideReachStep::Stop : inLos && inRange"),
                         actions.index("IdleClearReachHeld(ai, bot, target,"))
         rule = body(REACH, "bool ai::IdleClearReachHeld(")
         for needle in ("IdleClearRoleHeld(", "ai::IdleClearWalkEnd(", "ai::IdleClearEndHeld(end, packs",
@@ -136,7 +136,7 @@ class IdleClearWiring(unittest.TestCase):
         follow = body("ai/playerbot/strategy/actions/MovementActions.cpp", "bool MovementAction::Follow(Unit* target, float distance, float angle)")
         self.assertIn("StandLeashFollowDestination(target, bot, distance, angle, slotX, slotY, slotZ)", follow)
         self.assertLess(follow.index("FormationWalkRefused(ai, bot, slotX, slotY, slotZ)"),
-                        follow.index("mm.MoveFollow(target, distance, ChaseAngle(angle))"))
+                        follow.index("GuardedFollow(target, distance, angle)"))
         rescues = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::RescueStalledDungeonFollow(")
         self.assertIn("FormationWalkRefused(ai, bot, destination.getX()", rescues)
         holds = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::FollowHoldingBeforePacks(")

@@ -1048,14 +1048,14 @@ void FillRaidBotDetail(Player* bot, CT::BotExtra& extra, uint32 nowMs)
 void LoadFeeds()
 {
     State& s = Get();
-    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Commander.Feeds", true);
-    s.pathCapture = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.PathCapture", false);
+    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Commander.Feeds", true, true);
+    s.pathCapture = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.PathCapture", false, true);
     PC::noteRequests.store(s.pathCapture, std::memory_order_relaxed);
-    s.mobRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.MobRange", int32(FD::kDefaultMobRange))),
+    s.mobRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.MobRange", int32(FD::kDefaultMobRange), true)),
         FD::kDefaultMobRange);
-    s.objectRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.ObjectRange", int32(FD::kDefaultObjectRange))),
+    s.objectRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.ObjectRange", int32(FD::kDefaultObjectRange), true)),
         FD::kDefaultObjectRange);
-    s.posMs = FD::ClampPosMs(sConfigMgr->GetIntDefault("TortoiseBots.Commander.PosMs", int32(FD::kDefaultPosMs)));
+    s.posMs = FD::ClampPosMs(sConfigMgr->GetIntDefault("TortoiseBots.Commander.PosMs", int32(FD::kDefaultPosMs), true));
     if (ai::GetDungeonPlans().Sealed() && !Bosses().built)
         BuildBossCache();
 }

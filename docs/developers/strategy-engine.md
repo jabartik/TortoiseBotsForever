@@ -14,7 +14,9 @@ relates_to:
 
 TortoiseBots runs PlayerbotAI, an action-scheduling engine derived from Playerbots. Bot behavior emerges from composable **strategies**, **triggers**, **actions** and **multipliers** rather than a monolithic behavior tree.
 
-The engine exists only in the `TORTOISEBOTS_SLICE1` build, which compiles the `ai/playerbot` files listed in `forever/SLICE-W4.txt`. The `.tb` test commands can start a bot without an engine, but it then only follows, assists and stands: no decisions, no chat commands, no strategies.
+The engine exists only in the `TORTOISEBOTS_SLICE1` build, which compiles the `ai/playerbot` files listed in
+`forever/SLICE-W4.txt`. The `.tb` test commands can start a bot without an engine. It follows and assists a master
+or stands still on its own, without engine decisions, chat commands or strategies.
 
 ## Registrations are the contract
 
@@ -28,7 +30,7 @@ The generator's comments state which keys each slice leaves out and why. When a 
 flowchart TD
     Tick["PlayerbotAI::UpdateAI (world tick; its own delay may skip work)"] --> TrigEval["Trigger evaluation"]
     TrigEval -->|"condition met"| ActiveTrigs["Active triggers push actions"]
-    TrigEval -->|"nothing fired"| DefAction["Strategy default actions"]
+    TrigEval --> DefAction["Strategy default actions pushed each tick"]
     ActiveTrigs --> RelCalc["Relevance per NextAction (ActionPriority rungs)"]
     DefAction --> RelCalc
     RelCalc --> Mults["Multipliers (threat, conserve mana, flee, ...)"]
@@ -40,7 +42,8 @@ flowchart TD
     Exec -->|"failure"| Fail["recorded; ActionFailureBackoff grows the retry delay"]
 ```
 
-A *minimal* tick processes triggers normally but defers queue entries whose relevance is below 100 instead of executing them; the basket stays intact for the next full turn.
+A *minimal* tick skips trigger checks when the first action's relevance is below 100. It also defers queued actions
+below 100, which can run on a full turn if they still pass revalidation.
 
 ## Carried baskets and freshness
 
@@ -52,7 +55,9 @@ Each basket records why it was queued: a trigger observation (with its source tr
 - **Default** baskets stay only if this tick's default pass re-pushed them.
 - **Command** and **Explicit** baskets, and the execution-chain baskets, stay until the millisecond expiry (`AiPlayerbot.ExpireActionTime`, default 5000 ms). They are orders or work already chosen, not observations of the world.
 
-A fresh request that merges into an existing basket refreshes when it was last seen but not its creation time, so expiry remains the entry's hard cap. The `.bot why` trace snapshots the queue after this revalidation, so a dropped stale basket is never reported as a candidate.
+A fresh request that merges into an existing basket refreshes when it was last seen but not its creation time, so
+expiry remains the entry's hard cap. The `.tb why <bot> [seconds]` trace snapshots the queue after this revalidation,
+so a dropped stale basket is never reported as a candidate.
 
 
 ## Module pass and world-tick scheduling
@@ -66,7 +71,9 @@ The module drives every bot from one pass on the world thread: `BotMgr::Update`,
 
 The budget engages only while the previous world tick ran longer than `AiPlayerbot.PoolBudgetWhenTickOverMs` (default 0 = every tick). `AiPlayerbot.PoolTickBudgetUs` and `AiPlayerbot.CombatTickBudgetUs` are its ceilings, and the `AiPlayerbot.TargetWorldTickMs` controller reclaims the full ceilings on healthy ticks. The engine config is read through `engine::ReadTickBudgetConfig`, so the operator keeps TB's key names.
 
-Each visited bot gets the time since *its own* last turn, not one world tick, so a skipped bot does not stretch its think cadence, retries or cast delays. The host tracker (500 ms) runs the module's own bookkeeping (death/ghost checks, entry jobs, master-away grace); the engine then runs `PlayerbotAI::UpdateAI` with that elapsed time.
+Each visited bot gets the time since *its own* last turn, so a skipped bot's elapsed time accumulates. The host
+tracker (500 ms) runs the module's own bookkeeping (death/ghost checks, entry jobs, master-away grace). The engine
+runs `PlayerbotAI::UpdateAI` with the time since its previous poll or visit, capped at 10 seconds.
 
 Every ~30 s of tick time the pass writes one `BOTPERF` line to the module log with the fleet counts and budget figures, plus the pathing calls of its slowest pass and the pass that held the world thread longest. `.tb perf` prints the same figures.
 
@@ -75,10 +82,13 @@ Every ~30 s of tick time the pass writes one `BOTPERF` line to the module log wi
 | Component | Responsibility | Registered examples |
 | :--- | :--- | :--- |
 | **Strategy** | High-level posture or intent container; registers triggers, actions and defaults | `close` (melee combat), `ranged`, `threat`, `dead`, `grind`, `chat`, `flee`, `conserve mana` |
-| **Trigger** | Boolean context check, re-evaluated every turn | `critical health`, `low mana`, `medium health`, `target critical health`, `combat start`, `enemy out of melee` |
+| **Trigger** | Boolean context check, evaluated on its own interval | See the registered examples below. |
 | **Action** | Concrete world interaction or spell cast; returns success | `reach party member to heal`, `reach spell`, `food`/`drink`, `healing potion`, `interrupt current spell` |
 | **Multiplier** | Scales an action's relevance (including to zero) | `ThreatMultiplier`, `ConserveManaMultiplier`, `FleeMultiplier` |
 | **Backoff** | Anti-looping failure throttling | `ActionFailureBackoff` in `strategy/ActionFailureBackoff.h`, owned by `Engine.h` |
+
+Trigger examples include `critical health`, `low mana`, `medium health`, `target critical health`, `combat start`,
+and `enemy out of melee`.
 
 The failure backoff keys one entry by action, source, target, destination and result. Repeated failures double the delay (base, 2x, 4x, 8x, 16x, capped at a maximum). Success clears the entry; map changes and explicit commands clear it through the engine. Its time and cap come from the engine's own configuration.
 

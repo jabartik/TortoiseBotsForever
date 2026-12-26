@@ -59,8 +59,9 @@ class Dalaran(unittest.TestCase):
         orders = read("host/TbOrders.cpp")
         self.assertIn("order.precisePoint = spec.precisePoint", orders)
         walk = orders.split("if (staying && o.fromRun && o.precisePoint", 1)[1].split('return staying ? "ok"', 1)[0]
-        self.assertRegex(walk, r"MovePointCompat\([^;]*MOVE_PATHFINDING\)")
-        self.assertNotIn("return", walk)
+        self.assertRegex(walk, r'if \(!ai::RunDoorPoint\(ai, bot, 0, o\.x, o\.y, o\.z, true, o\.verb\.c_str\(\)\)\)'
+                               r'\s*return "fail:walk-refused";')
+        self.assertEqual(walk.count("return "), 1)
 
     def test_grate_uses_the_script_key_even_when_omitted(self):
         h4 = read("host/TbH4.cpp")

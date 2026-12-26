@@ -27,7 +27,8 @@ guide_blurb: "the 15 legs, 122 pulls and 6 boss steps, run to the end at level 2
 **PROOF:** passed once, on 24 December 2026, at level 22 on core 0.1.44: all 184 steps, all 122 pulls and all six bosses,
 with no deaths, no wipes, no pauses and no help, in 46.9 minutes.
 
-The Deadmines is the level-22 Westfall dungeon on map 36. The `deadmines` plan has been run end to end at level 22 with its doors, the gunpowder and the cannon.
+The Deadmines is the Westfall dungeon on map 36. The bot dungeon finder offers it to both factions at levels 17-26.
+The `deadmines` plan has been run end to end at level 22 with its doors, the gunpowder and the cannon.
 
 - **Recommended level:** 22 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
@@ -36,7 +37,9 @@ The Deadmines is the level-22 Westfall dungeon on map 36. The `deadmines` plan h
 
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -45,7 +48,7 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 
 The plan's first step stands at -17.300 -383.700 62.400. It needs no key and no player hand.
 
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
 **Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
@@ -82,12 +85,13 @@ The plan is 15 legs, and the run plays them in order. Steps and pulls are the pl
 
 ## The bosses
 
-The plan carries six boss steps. The shipped boss-tactic SQL carries rows for Sneed's Shredder, Gilnid, Mr. Smite, Captain Greenskin and Edwin VanCleef. 
+The plan carries six boss steps. Cookie has no boss step. The shipped boss-tactic SQL carries rows for Sneed's
+Shredder, Gilnid, Mr. Smite, Captain Greenskin, Edwin VanCleef and Cookie.
 
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |
 | Rhahk'Zor (644) | 1 / 11 | Boss step with add 1725; his death opens the Factory Door (the plan waits up to 60 s for the object). |
-| Sneed's Shredder (642) | 3 / 8 | Boss step; killing the Shredder ejects Sneed, so the plan waits up to 90 s for no hostile, then opens the Mast Room door and waits for the Heavy Door. |
+| Sneed's Shredder (642) | 3 / 8 | Ejects Sneed. The run waits up to 90 s for the fight, then opens the Mast Room Door. |
 | Gilnid (1763) | 6 / 20 | Boss step with add 1731; his death opens the Foundry Door. |
 | Mr. Smite (646) | 10 / 13 | Boss step. |
 | Captain Greenskin (647) | 13 / 7 | Boss step with add 657. |
@@ -97,7 +101,9 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known weak spots
 
-- **The plan opens its own doors.** It waits for the Factory Door (object 13965), clicks and waits for the Heavy Doors (17153 and 17154), the Mast Room Door (16400) and the Foundry Door (16399). A door that does not open pauses the run at its step.
+- **The plan handles its own doors.** It waits for the Factory Door (13965) and clicks and waits for the
+  Heavy Doors (17153 and 17154), Mast Room Door (16400) and Foundry Door (16399). A door that does not open pauses
+  the run at its step.
 - **Gunpowder and cannon.** Leg 8 loots the Defias Gunpowder (item 5397), waits up to 90 s until no hostile is left (the loot summons a pirate group), then uses the cannon (object 16398) and waits for the iron door (16397).
 - **Deaths in an older run.** In the run of 8 December the tank died at step 29 (a Defias Miner), the tank and the healer at step 91 on the way to Gilnid (goblin craftsman and engineer), and the mage, tank and healer at step 173 before Captain Greenskin (a Squallshaper and Defias Pirates). The run revived the party and went on. The proof run of 24 December had no deaths; its lowest party health at the end of a fight was 67%, at step 145.
 

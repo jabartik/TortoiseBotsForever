@@ -6,9 +6,13 @@
 // game-object tree at two heights, the nearest shut DOOR game object) and keeps the pure values here:
 //   - moved enough: more than 0.3 yd and less than 12 yd, on the same map and instance; more is a teleport, not judged
 //   - a small step keeps the last spot until the sum is over 0.3 yd; a teleport, a map change or 3 s without a sample clears it
-//   - both heights hit the SAME door's own model = crossed; the door must have been shut at the previous sample too
+//   - a door leaf is crossed when the member changes the side of the door's own plane, within the door's width and height,
+//     judged from the raw previous sample; standing before the plane, at any distance, is not crossed
+//   - an object thicker than 4 yd on its thin side, one with no clear thin side, a tilted or lying one and one with no model
+//     box keep the two rays: both heights hit the SAME door's own model = crossed
+//   - either way the door must have been shut at the previous sample too
 //   - report once for each member and door until the door has been open or 60 s passed; the watch writes its own set
-//   - a kept last spot is used only when it was taken after the door shut; else the spot is taken anew and nothing is reported
+//   - for the two rays a kept last spot is used only when it was taken after the door shut; else nothing is reported
 //   - every near shut DOOR with a collision model within 60 yd of a member is cached once a second for the own-step veto
 // Plain data and arithmetic only (no core types); tools/test_run_door_watch_policy.cpp runs the table test.
 #include <cmath>
@@ -39,8 +43,6 @@ inline constexpr float kMaxMoveYd = 12.0f;
 // The two ray heights above the feet the crossing is tested at (both blocked = crossed).
 inline constexpr float kLowHeightYd = 0.5f;
 inline constexpr float kHighHeightYd = 1.5f;
-// The nearest shut DOOR game object within this distance of the walked segment.
-inline constexpr float kDoorReachYd = 12.0f;
 // The shut doors with a collision model a member's own-step veto reads (cached once a second per run).
 inline constexpr float kNearYd = 60.0f;
 // How long a door's report window lasts (each member reports once in it).
@@ -139,6 +141,72 @@ inline std::string EventText(std::uint32_t entry, std::string const& member, std
         ": seen (shut, " + YdText(distanceYd) + " yd)";
 }
 
+// The plane test judges a door leaf only. Thicker than this on its thin side it is a solid object and keeps the two rays.
+inline constexpr float kPlaneMaxThickYd = 4.0f;
+// A leaf is at least this many times as wide as it is thick; a squarer box has no clear side to judge.
+inline constexpr float kPlaneMinWidePerThick = 2.0f;
+// How upright the model must stand: its up axis against the world's (cos of 10 degrees).
+inline constexpr float kPlaneMinUpright = 0.985f;
+// How far beside the box's width, and above or below its height, a crossing of the plane still counts.
+inline constexpr float kPlaneSideYd = 0.5f;
+inline constexpr float kPlaneHeightYd = 2.0f;
+
+// A door's collision model box in the door's own frame, in yards, as the host read it.
+struct DoorBox
+{
+    bool known = false;
+    float x = 0.0f, y = 0.0f, z = 0.0f; // the door's position
+    float toLocal[9] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f}; // world offset to door frame, by rows
+    float low[3] = {0.0f, 0.0f, 0.0f};
+    float high[3] = {0.0f, 0.0f, 0.0f};
+};
+
+inline void ToDoorLocal(DoorBox const& box, float x, float y, float z, float (&out)[3])
+{
+    float const dx = x - box.x, dy = y - box.y, dz = z - box.z;
+    for (int row = 0; row < 3; ++row)
+        out[row] = box.toLocal[row * 3] * dx + box.toLocal[row * 3 + 1] * dy + box.toLocal[row * 3 + 2] * dz;
+}
+
+// The thinner of the box's local X (0) and Y (1): the direction a member passes the leaf.
+inline int ThinAxis(DoorBox const& box)
+{
+    return box.high[0] - box.low[0] <= box.high[1] - box.low[1] ? 0 : 1;
+}
+
+// True when the door's plane may be judged; false keeps the two rays, never "no report".
+inline bool PlaneUsable(DoorBox const& box)
+{
+    if (!box.known)
+        return false;
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    float const thick = box.high[thin] - box.low[thin];
+    float const width = box.high[wide] - box.low[wide];
+    float const height = box.high[2] - box.low[2];
+    return thick > 0.0f && thick <= kPlaneMaxThickYd && width >= kPlaneMinWidePerThick * thick && height >= thick &&
+        box.toLocal[8] >= kPlaneMinUpright;
+}
+
+// True when the step changes the side of the door's plane and meets it inside the door's width and height. The plane
+// goes through the door's position when that lies inside the box on the thin axis, else through the box's middle. No
+// tolerance at the plane: 0.1 yd before it is not crossed, 0.1 yd beyond it is.
+inline bool PlaneCrossed(DoorBox const& box, Spot const& from, Spot const& to)
+{
+    float a[3], b[3];
+    ToDoorLocal(box, from.x, from.y, from.z, a);
+    ToDoorLocal(box, to.x, to.y, to.z, b);
+    int const thin = ThinAxis(box), wide = 1 - thin;
+    float const plane = box.low[thin] <= 0.0f && box.high[thin] >= 0.0f ? 0.0f : (box.low[thin] + box.high[thin]) * 0.5f;
+    float const before = a[thin] - plane, after = b[thin] - plane;
+    if ((before > 0.0f) == (after > 0.0f))
+        return false;
+    float const t = before / (before - after);
+    float const side = a[wide] + (b[wide] - a[wide]) * t;
+    float const height = a[2] + (b[2] - a[2]) * t;
+    return side >= box.low[wide] - kPlaneSideYd && side <= box.high[wide] + kPlaneSideYd &&
+        height >= box.low[2] - kPlaneHeightYd && height <= box.high[2] + kPlaneHeightYd;
+}
+
 struct DoorSeen
 {
     std::uint64_t guidHi = 0, guidLo = 0;
@@ -151,6 +219,7 @@ struct DoorSeen
 struct Track
 {
     Spot last;
+    Spot previous; // the raw previous sample, however small the step since
     std::uint32_t lastSampleMs = 0;
     std::uint32_t lastTakenMs = 0; // when `last` was first taken
     bool has = false;
@@ -163,6 +232,7 @@ struct NearDoor
     std::uint64_t guidHi = 0, guidLo = 0;
     std::uint32_t map = 0, instance = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f;
+    DoorBox box;
 };
 
 struct DoorKey
@@ -207,12 +277,14 @@ inline MoveKind SampleStep(Track& track, Spot const& now, std::uint32_t nowMs, S
     if (!track.has || TrackStale(track.lastSampleMs, nowMs))
     {
         track.last = now;
+        track.previous = now;
         track.lastSampleMs = nowMs;
         track.lastTakenMs = nowMs;
         track.has = true;
         return MoveKind::Ignore;
     }
     MoveKind const kind = ClassifyMove(track.last, now);
+    track.previous = now;
     track.lastSampleMs = nowMs;
     if (kind == MoveKind::Teleport)
     {
@@ -227,6 +299,53 @@ inline MoveKind SampleStep(Track& track, Spot const& now, std::uint32_t nowMs, S
     track.last = now;
     track.lastTakenMs = nowMs;
     return kind;
+}
+
+// The two steps one sample of a member gives. `raw` is from the previous sample, for a door's plane: a member standing
+// in the gate when it shuts keeps no old spot there. `walked` is from the last judged spot, for the two rays.
+struct Steps
+{
+    bool raw = false;
+    bool walked = false;
+    Spot previous, kept, now;
+    std::uint32_t keptTakenMs = 0; // when the spot before this sample was first taken
+};
+
+// No raw step over a gap of kStaleMs, another map or instance, or kMaxMoveYd or more: that was not on foot.
+inline Steps TakeSample(Track& track, Spot const& now, std::uint32_t nowMs)
+{
+    Steps steps;
+    steps.now = now;
+    steps.keptTakenMs = track.lastTakenMs;
+    if (track.has && now.valid && !TrackStale(track.lastSampleMs, nowMs) && track.previous.map == now.map &&
+        track.previous.instance == now.instance &&
+        Distance3d(track.previous.x, track.previous.y, track.previous.z, now.x, now.y, now.z) < kMaxMoveYd)
+    {
+        steps.raw = true;
+        steps.previous = track.previous;
+    }
+    Spot to;
+    steps.walked = SampleStep(track, now, nowMs, steps.kept, to) == MoveKind::Judge;
+    return steps;
+}
+
+// Did this sample take the member through this door? Sets `from` to where the judged step began; it ends at steps.now.
+// The door must have been shut at the previous sample and now. `rays` asks the host's two rays against the door's model
+// and is used only when the door's plane cannot be judged.
+template <class Rays>
+inline bool CrossedShutDoor(DoorBox const& box, bool shutNow, bool shutPrevious, std::uint32_t shutSinceMs,
+    Steps const& steps, Rays const& rays, Spot& from)
+{
+    if (!SteadyShut(shutNow, shutPrevious))
+        return false;
+    if (PlaneUsable(box))
+    {
+        from = steps.previous;
+        return steps.raw && PlaneCrossed(box, steps.previous, steps.now);
+    }
+    // A kept spot from before the shut could have crossed while the door was open.
+    from = steps.kept;
+    return steps.walked && SpotTakenSinceShut(steps.keptTakenMs, shutSinceMs) && rays(steps.kept, steps.now);
 }
 
 // The watch notes a walked-through door in its own set only (ReopenCrossedDoors reads doorsWalkedThrough). True when

@@ -161,9 +161,15 @@ int main()
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "Config.h").write_text(
-                "struct Config { int GetIntDefault(const char*, int v) { return v; } } cfg;\n"
+                "struct Config { int GetIntDefault(const char*, int v, bool = false) { return v; } } cfg;\n"
                 "#define sConfigMgr (&cfg)\n")
             (root / "Log.h").write_text("#define TC_LOG_INFO(...)\n#define TC_LOG_WARN(...)\n")
+            (root / "PathGenerator.h").write_text(
+                "namespace G3D { struct Vector3 { float x, y, z; }; }\n"
+                "struct PathGenerator { G3D::Vector3 p;\n"
+                "  G3D::Vector3 const& GetStartPosition() const { return p; }\n"
+                "  G3D::Vector3 const& GetEndPosition() const { return p; }\n"
+                "  int GetPathType() const { return 0; } };\n")
             binary = root / "scopes"
             subprocess.run(["g++", "-std=c++17", "-pthread", "-I", tmp, "-I", GUARD_CPP.parent.parent,
                             "-x", "c++", "-", "-o", binary], input=harness, text=True, check=True)
@@ -196,7 +202,7 @@ int main()
 
     def test_keys_read_and_shipped(self):
         cpp = read(GUARD_CPP)
-        self.assertIn('sConfigMgr->GetIntDefault(key, fallback)', cpp)
+        self.assertIn('sConfigMgr->GetIntDefault(key, fallback, true)', cpp)
         load = body(cpp, "void LoadConfig()")
         self.assertIn('ConfigMs("AiPlayerbot.PerfSlowStepMs", 250)', load)
         self.assertIn('ConfigMs("AiPlayerbot.PerfWatchdogMs", 5000)', load)
@@ -400,6 +406,9 @@ int main()
         self.assertLess(triggers.index('Work("engine", "triggers.isactive", trigger->getName().c_str()'),
                         triggers.index("Event event = trigger->Check();"))
         self.assertIn("queue.Size(), triggerCheckCount);", triggers)
+        # One mark per checked trigger, none for a row whose turn is not due: the marks are the walk's main cost.
+        self.assertEqual(1, triggers.count("perfguard::Work("))
+        self.assertLess(triggers.index("trigger->needCheck()"), triggers.index("perfguard::Work("))
 
         stale = body(engine, "void Engine::RevalidateQueue()")
         self.assertIn('Work("engine", "triggers.stale", source->getName().c_str()', stale)
@@ -411,11 +420,8 @@ int main()
         self.assertIn('Work("engine", "defaults", nextAction->getName().c_str()', handlers)
         self.assertIn("queue.Push(pushBasket, pushedEntries ? &pushInfo : nullptr, triggerHandlers || defaultHandlers,", handlers)
 
-        check = body(trigger_cpp, "Event Trigger::Check()")
-        self.assertIn('Work("engine", "triggers.isactive", getName().c_str()', check)
-        self.assertIn("GetQueueSize()", check)
-        self.assertIn("GetTriggerCheckCount()", check)
-        self.assertLess(check.index('Work("engine", "triggers.isactive"'), check.index("IsActive()"))
+        # No second mark inside Check: the engine's covers it.
+        self.assertNotIn("perfguard::Work(", body(trigger_cpp, "Event Trigger::Check()"))
 
         push = body(queue_cpp, "ActionBasket* Queue::Push(")
         self.assertIn("bool markQueueScan", push)

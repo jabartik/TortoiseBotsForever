@@ -13,7 +13,9 @@ relates_to:
 
 These settings configure the bots a player logs in as their own characters (`.bot add`), how they follow, the party maintenance and autogear commands, and a few party conveniences. Settings go in `aiplayerbot.conf`; see [How configuration works](../configuration.md).
 
-The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a change needs a server restart. One key on this page is the exception: `AiPlayerbot.OwnedBotSummonCooldown` is read from the module config (`worldserver.conf.d/tortoisebots.conf`), and `.reload config` applies it.
+The bot engine reads `aiplayerbot.conf` at server startup, so most changes need a server restart. The module settings
+below live in `worldserver.conf.d/tortoisebots.conf` and can be reloaded. `AiPlayerbot.OwnedBotSummonCooldown` is
+read from both files, depending on how the summon starts.
 
 > **Which bots these settings apply to.** They shape the bot engine. Every bot the pool logs in, and every character a player adds with `.bot add`, runs the engine. A bot a GameMaster logs in with `.tb login <character> <master>` runs it only with `TortoiseBots.Slice.EngineByDefault = 1` in `tortoisebots.conf`, or after `.tb engine <character> on`.
 
@@ -240,7 +242,7 @@ With this off every gear path behaves as before and `.bot regear` answers that v
 
 ### `AiPlayerbot.CompanionRegearCooldown`
 Seconds before the same companion may be re-geared again.
-**Default:** `300` · **Values:** seconds (`0` to `86400`; `0` no wait) · **Restart:** not needed (`.reload config` applies it)
+**Default:** `300` · **Values:** seconds (`0` to `86400`; `0` no wait) · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>

@@ -23,9 +23,17 @@ def func(text_, signature, end_signature):
 
 
 class MidBindWiring(unittest.TestCase):
+    def test_gossip_requires_an_open_door_regardless_of_later_waits(self):
+        source = text('forever/src/host/run/TbRunMidBind.cpp')
+        gossip = func(source, 'case PlanStepKind::Gossip:', 'case PlanStepKind::WaitClear:')
+        self.assertIn('step.kind == PlanStepKind::Gossip ? 1u : step.objectState', gossip)
+        self.assertNotIn('GossipDoorTarget', source)
+
     def test_the_key_is_read_with_default_true_at_each_start(self):
         cmd = text("forever/src/host/player/TbPlayerCmdRun.cpp")
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.MidBindResume", true)', cmd)
+        self.assertIn('tbhost::livekeys::Get().midBindResume', cmd)
+        # read at config load (TbLiveKeys.cpp); it ships on
+        self.assertIn('flag("TortoiseBots.Run.MidBindResume", true)', (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text(encoding="utf-8"))
         self.assertIn("bool const midBindOn =", func(cmd, "bool StartRun(Player* player", "void ControlRun("))
         other = "\n".join(text(p) for p in (
             "forever/src/host/run/TbRun.cpp",
@@ -63,7 +71,8 @@ class MidBindWiring(unittest.TestCase):
         src = text("forever/src/host/run/TbRunMidBind.cpp")
         self.assertIn("out.unseen = !map->IsGridLoaded(", src)
         self.assertIn("EncounterState const state = script->GetBossState(boss);", src)
-        self.assertIn("midbind::BossStepState(bossDead && !bossAlive, BossRecordOf(map, step.entry))", src)
+        self.assertIn("midbind::BossStepState(bossDead && !bossAlive, BossRecordOf(map, step.entry),", src)
+        self.assertIn("DungeonRun::Tuning().bossDeadNeedsRecord);", src)
         self.assertIn("if (row.entry == step.entry)", src)
         self.assertIn("midbind::PackState(anyAlive, anyDead, anyUnseen)", src)
         self.assertIn("midbind::ReadlessState(step.kind, step.entry)", src)

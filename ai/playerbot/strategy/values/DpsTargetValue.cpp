@@ -30,9 +30,11 @@
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "host/TbGuidKey.h"
 #include "host/TbIgnore.h"
+#include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"
 #include "playerbot/BossPlanTarget.h"
 #include "runtime/BossPlanQuery.h"
+#include "runtime/DungeonRunTuning.h"
 #include "TargetChangeNote.h"
 
 using namespace ai;
@@ -616,15 +618,20 @@ namespace
         return own ? own->FollowReachEnemy(focus) : nullptr;
     }
 
-    // Whether a live, unpulled pack stands by this runner's way (the run's own flee guard, ai::RunnerBesidePack): a
-    // run member does not chase it there, whatever its own leash says. The glue's read is the run's own flee scan
-    // (TbRunPlan.h RunnerPacksOfMember); the units of this bot's fight are not another pack's.
-    bool RunPackBlocksRunner(PlayerbotAI* ai, Player* bot, Unit* unit)
+    ai::RunnerGuardScope RunnerGuardScopeOf(PlayerbotAI* ai, Player* bot)
+    {
+        return ai::RunnerGuardScopeFor(TortoiseBots::run::RunnerGuardOfMember(bot),
+            TortoiseBots::DungeonRun::Tuning().playerRunnerGuard, [ai] { return ai->InPlayerLedDungeon(); });
+    }
+
+    bool RunPackBlocksRunner(PlayerbotAI* ai, Player* bot, Unit* unit,
+        ai::RunnerGuardScope scope = ai::RunnerGuardScope::Run)
     {
         if (!ai || !bot || !unit)
             return false;
         std::vector<ai::RunnerPackReach> packs;
-        if (!TortoiseBots::run::RunnerPacksOfMember(bot, unit, packs))
+        bool const runOnly = scope != ai::RunnerGuardScope::PlayerDungeon;
+        if (!TortoiseBots::run::RunnerPacksOfMember(bot, unit, packs, runOnly))
             return false;
         auto const pulled = [ai](std::uint64_t guid) { return InThisFight(ai, guid); };
         return ai::RunnerBesidePack(TortoiseBots::guid::Key(unit->GetGUID()), unit->GetPositionX(),
@@ -713,6 +720,7 @@ namespace
     // dropped for a fresh mob. Reads the cached attackers list only.
     Unit* FinishRunnerTarget(PlayerbotAI* ai, Player* bot, Unit* current, GeneralDpsStrategy& ccProbe)
     {
+        using TortoiseBots::RunnerWatch::RunnerNote;
         ai::RunnerChaser chaser;
         chaser.healer = PlayerbotAI::IsHeal(bot);
         if (chaser.healer)
@@ -728,7 +736,9 @@ namespace
         float ax = 0.0f, ay = 0.0f, az = 0.0f;
         bool const runBound = TortoiseBots::run::FightAnchorOfMember(bot, ax, ay, az);
 
-        bool const guard = bot != ai->GetMaster() && TortoiseBots::run::RunnerGuardOfMember(bot);
+        auto const scope = bot != ai->GetMaster() ? RunnerGuardScopeOf(ai, bot) : ai::RunnerGuardScope::Off;
+        bool const guard = scope != ai::RunnerGuardScope::Off;
+        bool const noteRefusals = guard && TortoiseBots::run::BotInLiveRun(bot);
         FightShape const shape = guard ? ReadFightShape(ai) : FightShape();
         Unit* const ccTarget = ai->GetAiObjectContext()->GetValue<Unit*>("cc target")->Get();
         Unit* best = nullptr;
@@ -738,11 +748,23 @@ namespace
             Unit* unit = ai->GetUnit(guid);
             if (!unit || unit->IsPlayer() || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId())
                 continue;
+            auto const refuse = [&](char const* reason)
+            {
+                if (noteRefusals && unit->GetHealthPct() < ai::kRunnerFinishHealthPct &&
+                    AttackersValue::IsRunningMob(unit))
+                    TortoiseBots::run::NoteRunnerGuard(bot, guid, RunnerNote::FinishRefused, 0, reason);
+            };
             if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, unit))
+            {
+                refuse("veto: crowd control");
                 continue;
+            }
             // `.tb ignore`: a listed mob is never chased down, even running - unless it is attacking the party (it attacks -> the bots defend).
             if (TortoiseBots::i13::IsIgnored(bot, guid) && !PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
+            {
+                refuse("veto: ignored enemy");
                 continue;
+            }
             ai::RunnerFacts facts;
             facts.alive = unit->IsAlive();
             facts.inPartyFight = true;
@@ -764,10 +786,13 @@ namespace
             bool const canFlee = guard && !facts.running && facts.healthPct < ai::kRunnerFinishHealthPct &&
                 TortoiseBots::run::UnitCanFlee(unit);
             if (!ai::GuardedRunner(facts, canFlee))
+            {
+                refuse("no target");
                 continue;
+            }
             // A live unpulled pack by its way: no chase (the run's own flee guard, the same rule and the same read).
             if (runBound || guard)
-                facts.besidePack = RunPackBlocksRunner(ai, bot, unit);
+                facts.besidePack = RunPackBlocksRunner(ai, bot, unit, scope);
             // #947 (liquid r2): no pick for a runner the reach action would not chase (RunnerNotPicked), asked only for one that
             // passed every other test.
             facts.chaseVetoed = RunnerNotPicked(ai, bot, unit);
@@ -780,15 +805,37 @@ namespace
                 scene.othersToKeep = shape.toKeep > 0;
                 scene.wakesPack = !scene.inReach && KillWakesPack(ai, bot, unit);
                 if (!ai::ShouldFinishGuardedRunner(facts, chaser, canFlee, scene))
+                {
+                    if (chaser.tank && scene.othersToKeep)
+                        refuse("veto: tank holds other enemies");
+                    else if (facts.letGo)
+                        refuse("veto: ledge");
+                    else if (scene.healerHit)
+                        refuse("veto: protect healer");
+                    else if (scene.wakesPack || (facts.running && scene.besidePack))
+                        refuse("veto: nearby pack");
+                    else if (facts.chaseVetoed)
+                        refuse("veto: chase safety");
+                    else if (facts.anchorDistance > ai::kRunnerFightLeashYd)
+                        refuse("veto: fight leash");
+                    else
+                        refuse("out of range");
                     continue;
+                }
             }
             else if (!ai::ShouldFinishRunner(facts, chaser))
                 continue;
             if (IsWastedDpsTarget(ai, unit) || HeldDpsTarget(ai, bot, unit) ||
                 AttackersValue::IsKeepoutSetAside(unit, bot))
+            {
+                refuse("veto: damage target safety");
                 continue;
+            }
             if (chaser.ranged && !bot->IsWithinLOSInMap(unit))
+            {
+                refuse("not in sight");
                 continue;
+            }
             if (!best || ai::RunnerBetter(facts, unit == current, bestFacts, best == current))
             {
                 best = unit;
@@ -802,34 +849,42 @@ namespace
 namespace
 {
     // The guard has a say on this bot's way to `target`: it runs, the guard is on, and no player ordered this attack.
-    bool GuardedChase(PlayerbotAI* ai, Player* bot, Unit* target)
+    ai::RunnerGuardScope GuardedChaseScope(PlayerbotAI* ai, Player* bot, Unit* target)
     {
-        if (!ai || !bot || !target || bot == ai->GetMaster() || !AttackersValue::IsRunningMob(target) ||
-            !TortoiseBots::run::RunnerGuardOfMember(bot))
-            return false;
+        if (!ai || !bot || !target || bot == ai->GetMaster() || !AttackersValue::IsRunningMob(target))
+            return ai::RunnerGuardScope::Off;
+        auto const scope = RunnerGuardScopeOf(ai, bot);
+        if (scope == ai::RunnerGuardScope::Off)
+            return scope;
         ObjectGuid const ordered = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
-        return ordered != target->GetGUID() || !ai::TargetOrderedByPlayer(ai, bot);
+        return ordered == target->GetGUID() && ai::TargetOrderedByPlayer(ai, bot) ? ai::RunnerGuardScope::Off : scope;
     }
 }
 
 bool ai::RunnerGuardBeside(PlayerbotAI* ai, Player* bot, Unit* target)
 {
-    return GuardedChase(ai, bot, target) && RunPackBlocksRunner(ai, bot, target);
+    auto const scope = GuardedChaseScope(ai, bot, target);
+    return scope != ai::RunnerGuardScope::Off && RunPackBlocksRunner(ai, bot, target, scope);
 }
 
 bool ai::RunnerGuardStopsWalk(PlayerbotAI* ai, Player* bot, Unit* target)
 {
-    if (!GuardedChase(ai, bot, target) || HitsFromHere(ai, bot, target))
+    auto const scope = GuardedChaseScope(ai, bot, target);
+    if (scope == ai::RunnerGuardScope::Off || HitsFromHere(ai, bot, target))
         return false;
     // The tank keeps the others and his stand: a nearly dead runner is the damage dealers'.
-    if (PlayerbotAI::IsTank(bot) && target->GetHealthPct() < ai::kRunnerFinishHealthPct && ReadFightShape(ai).toKeep)
-        return true;
-    return RunPackBlocksRunner(ai, bot, target);
+    bool const tankHolds = PlayerbotAI::IsTank(bot) &&
+        target->GetHealthPct() < ai::kRunnerFinishHealthPct && ReadFightShape(ai).toKeep;
+    bool const stopped = tankHolds || RunPackBlocksRunner(ai, bot, target, scope);
+    if (stopped)
+        TortoiseBots::run::NoteRunnerGuard(bot, target->GetGUID(), TortoiseBots::RunnerWatch::RunnerNote::HeldBack);
+    return stopped;
 }
 
 Unit* ai::RunnerGuardSlowTarget(PlayerbotAI* ai, Player* bot)
 {
-    if (!ai || !bot || !TortoiseBots::run::RunnerGuardOfMember(bot) || bot == ai->GetMaster() || PlayerbotAI::IsHeal(bot))
+    if (!ai || !bot || bot == ai->GetMaster() || PlayerbotAI::IsHeal(bot) ||
+        RunnerGuardScopeOf(ai, bot) == ai::RunnerGuardScope::Off)
         return nullptr;
     // The tank keeps the others. A mob on a healer forbids no slow: a slow walks nowhere.
     if (PlayerbotAI::IsTank(bot) && ReadFightShape(ai).toKeep)
@@ -857,6 +912,9 @@ Unit* ai::RunnerGuardSlowTarget(PlayerbotAI* ai, Player* bot)
 
 bool ai::RunnerGuardNovaSafe(PlayerbotAI* ai, Player* bot)
 {
+    auto const scope = RunnerGuardScopeOf(ai, bot);
+    if (scope == ai::RunnerGuardScope::Off)
+        return false;
     // The raw cast has none of the AoE action's own checks: never over a sheep.
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
     {
@@ -866,7 +924,8 @@ bool ai::RunnerGuardNovaSafe(PlayerbotAI* ai, Player* bot)
             return false;
     }
     std::vector<ai::RunnerPackReach> packs;
-    if (!TortoiseBots::run::RunnerPacksOfMember(bot, bot, packs))
+    bool const runOnly = scope != ai::RunnerGuardScope::PlayerDungeon;
+    if (!TortoiseBots::run::RunnerPacksOfMember(bot, bot, packs, runOnly))
         return false; // unread: no nova
     auto const pulled = [ai](std::uint64_t guid) { return InThisFight(ai, guid); };
     return ai::RunnerNovaSafe(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), packs, pulled);

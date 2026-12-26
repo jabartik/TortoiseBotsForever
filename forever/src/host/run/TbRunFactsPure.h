@@ -684,6 +684,8 @@ struct CreatureObs
     bool randomMoves = false;       // its default movement is RANDOM (ReadCreatureRandomMoves; the wander wait's gate)
     bool ownWaypoint = false;       // its default movement type is WAYPOINT
     bool followsWaypointLeader = false;
+    float patrolWakeYd = -1.0f;     // read at the patrol timeout for a walker with no required loot
+    bool coreBoss = false;
     // The formation it walks in (fx::FormationOf: its CreatureGroup's leader handle, or its own handle when it walks in
     // none; 0: not read). Kept on the facts on a stand-pull pull row only (UnitFact::formation, ScopeStandPullFacts).
     std::uint64_t formation = 0;
@@ -966,6 +968,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.spawnId = c.spawnId;
         u.distLead = c.distLead;
         u.distSpot = fromPoint;
+        u.patrolWakeYd = c.patrolWakeYd;
+        u.coreBoss = c.coreBoss;
         u.x = c.x;
         u.y = c.y;
         u.z = c.z;
@@ -1138,6 +1142,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         }
         if (residue)
         {
+            u.patrolWakeYd = c.patrolWakeYd;
+            u.coreBoss = c.coreBoss;
             u.x = c.x;
             u.y = c.y;
             u.distSpot = read.fromPoint2d;
@@ -1400,14 +1406,6 @@ inline void NoteRaisedWalk(DungeonRun::Facts& f, std::size_t idx, bool read, Res
     }
 }
 
-// A navmesh route reaches the rest point by the move rows' own reach rule (NavPathReaches: no fallback and not ending
-// short), with at least one leg to walk.
-inline bool RestWalkPathOk(PathObs const& p, float x, float y, float z)
-{
-    return p.valid && p.calculated && p.points.size() >= 2 &&
-        DungeonRun::NavPathReaches(p.noPath, p.incomplete, p.shortcut, p.notUsingPath, p.endX, p.endY, p.endZ, x, y, z);
-}
-
 // The off-lap body's way from the lead bot is a complete navmesh path. NavPathReaches accepts an incomplete path ending
 // within 10 yd of the point; the locate pull walks the whole way, so an incomplete path is refused.
 inline bool AwayRoutePathOk(PathObs const& p, float x, float y, float z)
@@ -1420,6 +1418,14 @@ inline bool AwayRoutePathOk(PathObs const& p, float x, float y, float z)
     auto const& end = p.points.back();
     float const dx = end.x - x, dy = end.y - y, dz = end.z - z;
     return dx * dx + dy * dy + dz * dz <= DungeonRun::kArriveYd * DungeonRun::kArriveYd;
+}
+
+inline bool RestWalkPathOk(PathObs const& p, float x, float y, float z, bool requireComplete = false)
+{
+    if (requireComplete)
+        return AwayRoutePathOk(p, x, y, z);
+    return p.valid && p.calculated && p.points.size() >= 2 &&
+        DungeonRun::NavPathReaches(p.noPath, p.incomplete, p.shortcut, p.notUsingPath, p.endX, p.endY, p.endZ, x, y, z);
 }
 
 // The island reading and the good-path reading of a path toward (x,y,z) (Commander.cpp NoteLeadWay). No path read: both false (P then hops or pauses,
@@ -2066,6 +2072,44 @@ inline bool ScanStepOffProbes(float sx, float sy, float dx, float dy, float limi
     return false;
 }
 
+
+// Keep the mesh corners in the prefix, including when the sight point falls inside a leg.
+template <class Sees>
+inline bool TankFetchPrefix(const std::vector<ai::ApproachPoint>& path, float maxYd, Sees&& sees,
+    std::vector<ai::ApproachPoint>& prefix, float& length)
+{
+    length = 0.0f;
+    prefix.clear();
+    if (path.empty())
+        return false;
+    prefix.push_back(path.front());
+    for (std::size_t i = 1; i < path.size() && length < maxYd; ++i)
+    {
+        auto const& a = path[i - 1];
+        auto const& b = path[i];
+        float const leg = ai::PlanDistance(a.x, a.y, a.z, b.x, b.y, b.z);
+        if (leg <= 0.0f)
+            continue;
+        float const end = std::min(leg, maxYd - length);
+        for (float yd = std::min(1.0f, end); ; yd = std::min(yd + 1.0f, end))
+        {
+            float const t = yd / leg;
+            ai::ApproachPoint const point{a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)};
+            if (sees(point))
+            {
+                prefix.push_back(point);
+                length += yd;
+                return true;
+            }
+            if (yd >= end)
+                break;
+        }
+        prefix.push_back(b);
+        length += end;
+    }
+    prefix.clear();
+    return false;
+}
 
 // UnitFact::losLead and UnitFact::patrols of a stand-pull row's units, residue and patrollers (the lists
 // PatrolStandPullGate and the boss stand pull judge), read only when the row has a shot (Facts::leadShotYd past the
@@ -3227,7 +3271,9 @@ struct TaskView
     int reply = 0;                                  // the task module's answer since the order: 0 none, 1 ACK, 2 ERR
     std::string replyText;
     std::string taskOrder;                          // the raw order the newest task answer belongs to (empty: unknown)
+    bool lootCorpse = false;
     bool complete = true;                           // every group member resolved and read (false: unresolved/truncated)
+    bool loading = false;
     std::size_t row = static_cast<std::size_t>(-1); // the run step the bags were read for (-1: unset)
     std::vector<std::uint64_t> unresolvedGuids;     // group member guid keys the read could not resolve
     CorpseObs corpse;
@@ -3244,6 +3290,7 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
     for (BagObs const& b : v.bags)
         bags.push_back(b.fact);
     f.taskBagsComplete = v.complete;
+    f.taskBagsLoading = v.loading;
     f.taskBagsRow = v.row;
     f.taskBagsUnresolved = v.unresolvedGuids;
     f.taskCarrierPinned = false;
@@ -3351,6 +3398,7 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
         {
             f.taskReply = v.reply;
             f.taskText = v.replyText;
+            f.taskLootCorpse = v.lootCorpse;
         }
     }
     if (step.item)
@@ -3756,7 +3804,8 @@ public:
         AwayRouteObs& /*out*/) { return false; }
     // TortoiseBots.Run.RestWalksToPoint: the way from the lead bot to a rest row's point (Run::restWalkWanted): a navmesh
     // path reaches it (RestWalkPathOk), and no live hostile's waking reach plus kLiveHostileMarginYd meets the way.
-    virtual bool RestWalkRoute(float /*x*/, float /*y*/, float /*z*/, RestWalkRouteObs& /*out*/) { return false; }
+    virtual bool RestWalkRoute(float /*x*/, float /*y*/, float /*z*/, RestWalkRouteObs& /*out*/,
+        bool /*requireComplete*/ = false) { return false; }
     // Hostile creatures within `range` of the lead that may be hop-pulled around (cx,cy,cz): the world applies the budget (line of sight, at most
     // kMaxHopPaths path queries) and leaves `pathRead` false on the rest.
     virtual void HopCandidates(float range, float cx, float cy, float cz, std::vector<HopObs>& out) = 0;
@@ -4303,11 +4352,13 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             if (!w.TaskBags(*step, view))
             {
                 f.taskBagsComplete = false;
-                f.taskBagsRow = run.step;
+                if (step->kind != ai::PlanStepKind::Loot)
+                    f.taskBagsRow = FactStepIndex(run);
                 f.taskCarrierPinned = false;
                 f.taskItemHolders.clear();
                 break;
             }
+            view.row = FactStepIndex(run);
             // An order whose bot is gone is retired and the step is read again from a fresh pick (a policy that retires keeps no stale answer).
             if (ReadTaskFacts(f, run, *step, lead.name, view))
             {
@@ -4315,7 +4366,10 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
                 f.itemsSplit.clear();
                 TaskView again;
                 if (w.TaskBags(*step, again))
+                {
+                    again.row = view.row;
                     ReadTaskFacts(f, run, *step, lead.name, again);
+                }
             }
             break;
         }
@@ -4588,7 +4642,7 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
         f.restWalkRead = true;
         f.restWalkFor = run.restWalkWanted;
         RestWalkRouteObs route;
-        if (w.RestWalkRoute(rest.x, rest.y, rest.z, route))
+        if (w.RestWalkRoute(rest.x, rest.y, rest.z, route, run.restWalkLastReadYd > 0.0f))
         {
             f.restWalkPathOk = route.pathOk;
             f.restWalkBlocked = route.blocked;

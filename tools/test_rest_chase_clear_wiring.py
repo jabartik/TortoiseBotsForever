@@ -41,7 +41,7 @@ class KeyAndDocs(unittest.TestCase):
     def test_the_key_ships_off_and_is_documented(self):
         self.assertRegex(text("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(KEY)} = 0$")
         self.assertIn(f"| `{KEY}` | `0` |", text("docs/server/configuration.md"))
-        self.assertIn(f'restChaseClear = sConfigMgr->GetBoolDefault("{KEY}", false);',
+        self.assertIn(f'restChaseClear = sConfigMgr->GetBoolDefault("{KEY}", false, true);',
                       text("forever/src/host/run/TbRunTuning.cpp"))
         self.assertIn("bool restChaseClear = false;", text("forever/src/host/run/TbRunTuning.cpp"))
         self.assertIn("bool RestChaseClearOn();", text("forever/src/host/run/TbRunTuning.h"))
@@ -149,7 +149,7 @@ class OneChaseHelper(unittest.TestCase):
         self.assertLess(call, base.index("MoveNear(target, chaseDist)"))
         for cls in ("ReachMeleeAction", "ReachSpellAction"):
             exe = body(REACH_H, rf"class {cls} : public ReachTargetAction")
-            self.assertIn("return ReachTargetAction::Execute(event);", exe)
+            self.assertIn("return ReachTargetAction::ExecuteReach(event);", exe)
 
     def test_charge_intercept_and_feral_charge_ask_the_helper(self):
         header = text(REACH_H)
@@ -176,6 +176,10 @@ class OneChaseHelper(unittest.TestCase):
         self.assertIn("!ai->PlayerPetOrdered(pet->GetGUID())", can_pet[guard - 160:guard])
         actions = "ai/playerbot/strategy/actions/GenericActions.cpp"
         self.assertIn("AttackAction::CanPetAttack(ai, pet, target)", body(actions, "bool PetAttackAction::isUseful()"))
+
+    def test_the_release_log_names_its_own_switch(self):
+        held = body(REACH, "bool ai::IdleClearReachHeld(")
+        self.assertIn('restRule ? "rest-chase-clear" : "hold-clear-of-idle", lead->GetName().c_str());', held)
 
 
 if __name__ == "__main__":

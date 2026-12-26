@@ -8,6 +8,7 @@
 
 #include <cstdint>
 
+class Item;
 class Player;
 
 namespace TortoiseBots
@@ -22,6 +23,15 @@ bool MayHoldGuardedAmmo(Player* bot);
 
 // Give a new guarded stack of `itemId` (count clamped to a stack) through GiveRunItem; 0 when there is no room.
 std::uint64_t GiveGuardedAmmo(Player* bot, std::uint32_t itemId, std::uint32_t count, RunGivenItems::Kind kind);
+
+// Equip an existing thrown weapon on a hire whose ranged slot is empty.
+bool CanEquipHireThrown(Player* bot, Item* item);
+void EquipHireThrown(Player* bot, std::uint64_t itemGuid);
+
+bool HasStarterThrownRefusal(Player* bot);
+
+// Give a hire one guarded starter thrown weapon directly into an empty ranged slot or into the bags.
+bool GiveStarterThrown(Player* bot, std::uint32_t itemId);
 
 // One log line per bot per minute: no room for a new guarded stack, so no free ammunition.
 void NoteNoAmmoRoom(Player* bot, char const* why);

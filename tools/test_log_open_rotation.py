@@ -33,7 +33,7 @@ class LogOpenRotationTest(unittest.TestCase):
 #include <zlib.h>
 #include "LogFileRotation.h"
 using namespace std;
-struct Config { string dir; string GetStringDefault(char const*, char const*) { return dir; } };
+struct Config { string dir; string GetStringDefault(char const*, char const*, bool = false) { return dir; } };
 static Config sConfig;
 static Config* sConfigMgr = &sConfig;
 struct Log { unsigned errors=0; void outError(char const*, ...) { ++errors; } } sLog;

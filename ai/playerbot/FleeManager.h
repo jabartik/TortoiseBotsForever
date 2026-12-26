@@ -2,6 +2,8 @@
 
 #include "WorldPosition.h"
 
+#include <functional>
+
 class Player;
 
 namespace ai
@@ -63,8 +65,9 @@ namespace ai
 		}
 
 	public:
+        using DestinationVeto = std::function<bool(float, float, float)>;
 		bool CalculateDestination(float* rx, float* ry, float* rz,
-            FleeFailureMemory const* failures = nullptr, uint32 nowMs = 0);
+            FleeFailureMemory const* failures = nullptr, uint32 nowMs = 0, DestinationVeto const& veto = {});
         bool isUseful();
         bool IsUseful() { return isUseful(); }
         void SetIdleMobVeto(IdleMobVeto const* veto) { idleMobVeto = veto; }
@@ -74,7 +77,7 @@ namespace ai
 		void calculateDistanceToCreatures(FleePoint *point);
 		void cleanup(std::list<FleePoint*> &points);
 		FleePoint* selectOptimalDestination(std::list<FleePoint*> &points,
-            FleeFailureMemory const* failures, uint32 nowMs);
+            FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& skip = {});
 		bool isBetterThan(FleePoint* point, FleePoint* other);
 		bool isTooCloseToEdge(float x, float y, float z, float angle);
 

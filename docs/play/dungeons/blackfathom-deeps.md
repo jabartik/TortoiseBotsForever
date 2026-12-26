@@ -39,14 +39,15 @@ with 0 deaths, 0 wipes, 0 pauses and 0 helps. Old Serra'kis is left alone, not k
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-150.234 106.594 -39.779). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
 .tb run start <LeadBot> blackfathom_deeps
 ```
 
-`AiPlayerbot.DungeonSelfClear` must be on (default `1`). The plan needs no key, door or player hand: it walks, pulls,
+`AiPlayerbot.DungeonSelfClear` must be on (default `1`). The plan needs no key or player hand: it walks, pulls,
 rests, opens the four shrine fires, waits for their waves and the portal, and runs every boss step itself. It carries
 only move, pull, rest, open, wait_clear, wait_object and boss rows.
 
@@ -85,27 +86,31 @@ then kills Twilight Lord Kelris, opens the four shrine fires (21118, 21119, 2112
 
 The plan carries five boss steps; all five were killed. The plan's `kill_first` list does act: damage dealers switch
 to the listed unit when it joins a pull, in this order: 4809 (Twilight Acolyte), then 4813 (Twilight Shadowmage).
-The boss-tactics table carries one row for map 48: Twilight Lord Kelris (4832), interrupt Sleep (8399) and cleanse
-Sleep (8399) from a party member (needs `AiPlayerbot.DungeonRunAuraTactics`).
+Two boss-tactic rows for map 48 interrupt and dispel Twilight Lord Kelris's Sleep (8399). They need
+`AiPlayerbot.DungeonRunInterruptOrder` and `AiPlayerbot.DungeonRunAuraTactics`, respectively.
 
 | Encounter | Leg | What the bots do | What to watch |
 | :--- | :---: | :--- | :--- |
 | Ghamoo-ra (4887) | 0 | Pulled as a boss step at the end of leg 0, after 51 pulls. The tank holds him and the party fights with class AI. | Trample (5568) is an instant stomp on everyone within 10 yd, first at 5-8 s then every 9-13 s. |
-| Lady Sarevess (4831) | 1 | Pulled as a boss step at the end of leg 1 after 8 pulls; her boss row carries 4807 as its first add. | Slow (246) on a random non-tank, Frost Nova (865) on herself (10 yd root), Forked Lightning (8435, a 120-degree cone, not kickable) and Shoot (6660) at the tank. |
+| Lady Sarevess (4831) | 1 | After 8 pulls, before the way back. First add is 4807. | See her spells below. |
 | Gelihast (6243) | 2 | Pulled as a boss step at the end of leg 2 after 47 pulls; his boss row carries 4819 and 4820 as its first adds. | Net (12024) roots a victim 0-20 yd away and cuts its threat by 30%, every 15.5-25.3 s. |
 | Old Serra'kis (4830) | 4 | Not fought. He stands on the pool floor, out of reach from the surface; no gate or key needs him, so leg 4 stays on the dry ledge and has no boss step. | Nothing: the boss is left alone, not killed. |
 | Twilight Lord Kelris (4832) | 5 | Pulled as a boss step after 19 pulls. The boss-tactics row interrupts Sleep and cleanses it from a party member. | Mind Blast (15587, kickable) and Sleep (8399, a 5 yd area centred on him, every 15-20 s, magic). On death he unlocks the four shrine fires. |
 | Aku'mai (4829) | 6 | Pulled as a boss step at the end of leg 6 after 3 pulls. | Poison Cloud (3815) on everyone within 8 yd (not kickable) and Frenzied Rage (3490), a self-buff first at 15 s then every 20 s. On death he summons the quest NPC Morridune (6729), who is not fought. |
 
+Lady Sarevess casts Slow (246) on a random non-tank, Frost Nova (865) on herself (10 yd root), Forked Lightning
+(8435, a 120-degree cone that cannot be kicked) and Shoot (6660) at the tank.
+
 The plan's leg 3 is named `velthelaxx_the_defiler` but carries no boss step for Velthelaxx the Defiler (62530): it
-clears three packs on its path and walks on. After Twilight Lord Kelris dies, the plan opens Four Fire of Aku'mai (objects 21118, 21119,
-21120 and 21121) with a stand move before each, waits up to 180 seconds until no hostile remains (the fires spawn
+clears three packs on its path and walks on. After Twilight Lord Kelris dies, the plan opens the four Fires of
+Aku'mai (objects 21118, 21119, 21120 and 21121) with a stand move before each, waits up to 180 seconds until no hostile
+remains (the fires spawn
 waves of 4825 Snapjaws and 4978 Servants, 3 seconds after each), and waits up to 60 seconds for Portal of Aku'mai
 (21117) to become active. Only then does the party clear the four 4825 packs behind the portal (leg 5 seq 45-50) and
 leg 6 start. The two approach rows before the shut portal (leg 5 seq 32 and 33) stop 8-9 yd earlier than before, so no
 member's place in the formation lies past it.
 
-A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names a waived boss, so do not read the
+A waived boss gives no kill credit. `.tb run status <leader>` names a waived boss, so do not read the
 end note as a kill. This proof killed all five boss steps.
 
 ## Known gaps
@@ -116,16 +121,16 @@ end note as a kill. This proof killed all five boss steps.
 
 ## Known limits
 
-- **One boss tactic row for this map.** The boss-tactics table carries only Twilight Lord Kelris (4832): interrupt
-  Sleep (8399) and cleanse Sleep (8399) from a party member (needs `AiPlayerbot.DungeonRunAuraTactics`). The other
+- **Two boss tactic rows for this map.** Both are for Twilight Lord Kelris (4832). Interrupting Sleep (8399) needs
+  `AiPlayerbot.DungeonRunInterruptOrder`. Dispelling Sleep needs `AiPlayerbot.DungeonRunAuraTactics`. The other
   boss fights are the party's ordinary class AI.
 - **The kill-first list is the plan's own.** It runs in this order: 4809 (Twilight Acolyte), then 4813 (Twilight
   Shadowmage). It orders the focus inside a fight; it does not make a pack hit the party at once.
 - **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The
   plan's `cc_priority` names 4820, 4809 (Twilight Acolyte), 4811 (Twilight Aquamancer), 4799 and 4814 (Twilight
   Elementalist), and `cc_always` names 4820 and 4809; the run placed no automatic mark.
-- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
-  and the proof did not set it. The plan's own eight authored stand pulls are the only ones that happen.
+- **The stand-before-pull search setting has no effect** (`AiPlayerbot.DungeonRunStandPullPreCc`).
+  The proof left it unset. The approach row walks to the point named in the plan, which has 15 authored stand pulls.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. The proof had none.
 - **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
@@ -149,7 +154,7 @@ end note as a kill. This proof killed all five boss steps.
 
 | Key | Value | Default | What it does in the run |
 | :--- | :---: | :---: | :--- |
-| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | A bot's own steps cross no shut door. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | Holds certain bot moves at shut doors, up to a time limit. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | A pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |

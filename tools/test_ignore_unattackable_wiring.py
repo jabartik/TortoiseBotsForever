@@ -45,7 +45,7 @@ class KeyIsReloadableAndDefaultsOff(unittest.TestCase):
     def test_loader_reads_the_key_with_the_default_off(self):
         loader = text("forever/src/host/run/TbRunTuning.cpp")
         self.assertIn(
-            f'tuning.ignoreUnattackable = sConfigMgr->GetBoolDefault("{KEY}", defaults.ignoreUnattackable);',
+            f'tuning.ignoreUnattackable = sConfigMgr->GetBoolDefault("{KEY}", defaults.ignoreUnattackable, true);',
             loader)
 
     def test_shipped_conf_default_is_zero(self):

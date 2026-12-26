@@ -284,6 +284,8 @@ struct BotSample
 {
     uint64_t guid = 0;
     bool alive = true;
+    bool ghost = false;
+    float ghostSpeed = 0;
     bool inCombat = false;
     char state = 'n';  // c combat engine, n non-combat, d dead, r reaction
     uint32_t hp = 0, maxHp = 0;
@@ -511,6 +513,8 @@ private:
         l.Guid("g", b.guid).B("al", b.alive).B("cb", b.inCombat).Str("st", std::string(1, b.state))
             .U("hp", b.hp).U("mhp", b.maxHp).U("pw", b.power).U("mpw", b.maxPower).U("pt", b.powerType)
             .F("x", b.x, 1).F("y", b.y, 1).F("z", b.z, 1).B("mv", b.moving);
+        if (b.ghost)
+            l.B("ghost", true).F("ghost_speed", b.ghostSpeed, 2);
         if (b.target)
             l.Guid("tg", b.target);
         if (b.facing >= 0)

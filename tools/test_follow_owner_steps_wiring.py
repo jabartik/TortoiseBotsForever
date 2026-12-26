@@ -132,13 +132,14 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
 
     def test_the_follow_action_walks_the_steps_and_jumps(self):
         self.assertIn("bool FollowOwnerSteps(Unit* followTarget, bool& moved);", FOLLOW_H)
-        execute = body(FOLLOW, "bool FollowAction::Execute(Event& event)")
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)")
         self.assertIn("FollowOwnerSteps(followTarget, moved)", execute)
         # before the hold and the stall rescues, so the normal follow cannot pull the bot off the way
         self.assertLess(execute.index("FollowOwnerSteps("), execute.index("FollowHoldingBeforePacks("))
         walk = body(FOLLOW, "bool FollowAction::FollowOwnerSteps(")
         for needle in ("ai::TrailReindex(", "ai::TrailStepFor(", "action == ai::TrailAction::Jump", "MoveJump(EVENT_JUMP,",
-                       "ai::TrailAction::Done", "MovePoint(0, target.x, target.y, target.z, target.ms == st.joinStepMs)", "kOwnerStepsLostPauseMs",
+                       "ai::TrailAction::Done", "RunDoorPoint(ai, bot, 0, target.x, target.y, target.z,",
+                       "target.ms == st.joinStepMs", "kOwnerStepsLostPauseMs",
                        "ai::OwnerStepsWanted(sPlayerbotAIConfig.followOwnerSteps, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks,"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, walk)

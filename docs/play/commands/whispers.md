@@ -140,6 +140,8 @@ The item is a link, a name from the bags or bank, or a bag/bank search; a bare `
 | `ah bid` | `[itemlink money]` | Owner or GM | Bids on an auction within the budget. |
 | `ah cancel` | `[itemlink\|all]` | Owner or GM | Cancels the bot's own auctions. |
 
+If a trade or auction filter matches both your bot's own items and kit items it must keep, the bot confirms any trade or listing it made and mentions the kit refusal in the same reply.
+
 <a id="banking"></a>
 ### Banking
 
@@ -154,7 +156,7 @@ The module answers these words itself, before the bot's AI command list, and onl
 
 A bot with no banker in reach answers `no banker nearby` and stays where it is; when a banker is in sight but not at the counter, the answer adds how far it is (`no banker nearby (nearest 47 yd away)`), so a player at the wrong NPC knows to walk closer. `gbank` also answers `no guild` when the bot is guildless and `no pending bank work` when its order has nothing to bank. The core enforces the bot rank's tab and withdrawal rights: a tab the rank may not use answers `guild bank denied`, and the delivery then goes by mail with `bank denied, mailed ...` in the same line. The bank list opens with `=== Bank ===` and one clickable item link per item, with its total count; a deposit answers `put <item link> to bank` and a withdrawal `got <item link> from bank`. `bank: no '<item>' in my bags` and `bank: no '<item>' in my bank` say the item was not found, and `bank: no room` / `bank: bags full` say the bank or the bags are full.
 
-In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`, `all gbank`); a bare party `bank` or `gbank` is read by every bot in the party. Give a bank word as the whole line: a line chained with the command separator goes to the bot's own command list instead, so its other commands still run. The personal bank is the character bank: the account bank and guild bank item withdrawals are not available on ForeverCore. ForeverCore starts a character without a bank tab and gives the first one free at the banker; a bot that stands at a banker with no tab buys that same free first tab before it lists, deposits or withdraws, and never buys a paid tab. If that free tab cannot be created the word answers `bank: no tab`.
+In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`, `all gbank`); a bare party `bank` or `gbank` is read by every bot in the party. Give a bank word as the whole line: a line chained with the command separator goes to the bot's own command list instead, so its other commands still run. The personal bank command uses the character bank. The account bank is unavailable through this command. Use a guild order if a bot needs to withdraw a reagent from the guild bank. ForeverCore starts a character without a bank tab and gives the first one free at the banker; a bot that stands at a banker with no tab buys that same free first tab before it lists, deposits or withdraws, and never buys a paid tab. If that free tab cannot be created the word answers `bank: no tab`.
 
 ### Quests
 
@@ -176,7 +178,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | :--- | :--- | :--- | :--- |
 | `trainer` | none | Owner or GM | Learns every class spell and rank it can afford from the selected trainer. |
 | `talents` | `[reset]` | Owner or GM | Spends the bot's free talent points along the build of the spec it plays; `reset` wipes the points spent in the active combat configuration and re-spends the whole build (a respec). |
-| `spells` | none | Group member | Lists known spells. |
+| `spells` | none | Group member | Lists up to 150 active spells, with a spell link first on crafting rows, and adds `<n> more...` when more are available. |
 | `spell` | `<spell link or name>` | Owner or GM | Describes one spell. |
 | `cast` | `<spell id, link or name>` | Owner or GM | Casts a spell the bot knows for one attempt, on your selected target. When the attempt fails only because a reagent is missing, the bot whispers which reagent it lacks; any other refusal stays silent. |
 | `ss` | `[?\|reset\|<spell link or name>]` | Owner or GM | Lists, clears or edits the spells the bot may not cast; `-spell` takes one off the list. |
@@ -223,7 +225,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | `pull back` | none | Group member | Pulls your target and returns to the spot. |
 | `pull rti` | `<mark>` | Group member | A tank pulls the enemy with that raid mark. |
 | `stance` | `[stance]` | Group member | Shows or sets the combat stance (near, tank, turnback, behind). |
-| `wait for attack time` | `<seconds>` | Group member | Sets how long the bot holds its attacks for the tank's swing timer (1-99). |
+| `wait for attack time` | `<seconds>` | Group member | Sets how long the bot holds its attacks for the tank's swing timer (1-99). When the dungeon run's runner guard is on, the bot can still slow a runner. |
 | `buff` | none | Owner or GM | Lists the buff items the bot carries (elixirs, flasks, scrolls, food, enchants). |
 | `emote` | `[emote name]` | Group member | Plays an emote at your selected target, or a random one. |
 | `chat` | `[channel]` | Owner or GM | Shows or sets the channel the bot chats in. |
@@ -382,7 +384,9 @@ Two settings decide what happens, and they are independent:
 | Setting | Default | What it turns on |
 | :--- | :--- | :--- |
 | `TortoiseBots.ObjectUse.Commands` | `0` | The words themselves, and the holds they start: `use` walks one bot to the object, `ritual` casts and holds the bots that click the portal. These holds are not released because the fill is off. |
-| `TortoiseBots.RitualFill.Enable` | `0` | The automatic fill: your bots join any multi-user object you use, without a word. Its holds are released when it is switched off; a hold a word started is not. |
+
+With `TortoiseBots.RitualFill.Enable` on, your bots join multi-user objects you use. Turning it off releases the
+automatic holds. Holds started by a command continue until their usual release conditions are met.
 
 A bot's owner saying `follow`, `stay` or `attack` to it — by whisper or in party chat, and `.bot follow`/`stay`/`attack` too — always frees it, whichever hold it is in and whichever setting is on.
 

@@ -11,6 +11,7 @@
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
 #include "playerbot/strategy/hunter/HunterValues.h"
+#include "HunterCloseIn.h"
 
 namespace ai
 {
@@ -289,9 +290,13 @@ private:
             return HunterDeadZoneStep::None;
         Player* bot = ai->GetBot();
         uint32 const now = WorldTimer::getMSTime();
+        uint64 const targetRaw = GuidKeyCompat(target->GetGUID());
+        if (state->closeInTarget == targetRaw && HunterCloseInWalking(bot, *state) &&
+            HunterStepOutEpisodeOpen(*state, targetRaw, now))
+            return HunterDeadZoneStep::Stuck;
         bool const moving = !bot->IsStopped() || sServerFacade.isMoving(bot);
         bool const retryBlocked = ai::HunterStepOutRealRangeEnabled(bot) && HunterStepOutRetryWait(*state, now);
-        return DecideHunterDeadZoneStep(*state, GuidKeyCompat(target->GetGUID()),
+        return DecideHunterDeadZoneStep(*state, targetRaw,
             now, HunterTargetInDeadZone(ai, target), target->GetVictim() == bot, moving, retryBlocked);
     }
 
@@ -651,7 +656,7 @@ private:
 
     // Forever teaches Aimed Shot (19434) to every hunter at 20, on its own
     // cooldown (shared with Multi-Shot). Arcane Shot's is another, so both
-    // rows run; a hunter with Aimed Shot keeps a mana floor for this one.
+    // rows run; a hunter with Aimed Shot keeps mana floors for this one.
     class ArcaneShotTrigger : public Trigger
     {
     public:
@@ -663,7 +668,8 @@ private:
             Unit* target = GetTarget();
             if (!target)
                 return false;
-            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target")))
+            bool const moving = !bot->IsStopped() || sServerFacade.isMoving(bot);
+            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target"), moving))
                 return false;
             return ai->CanCastSpell("arcane shot", target, true, nullptr, true);
         }

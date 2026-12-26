@@ -240,7 +240,7 @@ class TheSkullDefersToTheTanksFight(unittest.TestCase):
 
     def test_the_held_unit_rule_is_asked_at_the_skull_and_the_boss_plan_twin(self):
         dps = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "DpsTargetValue.cpp").read_text()
-        helper = block(dps, "bool SkullDefersToTank(", "\n    // Whether a live, unpulled pack")
+        helper = block(dps, "bool SkullDefersToTank(", "\n    }\n")
         self.assertIn("ai::SkullHeldByOtherLivingTank(", helper)
         self.assertIn("TortoiseBots::bossplan::IsRunMark(group, skullGuid)", helper)
         self.assertIn("ai::SkullYieldsToTank(true, tankTarget != nullptr,", helper)
@@ -279,7 +279,7 @@ class TheSkullDefersToTheTanksFight(unittest.TestCase):
         self.assertLess(queue.index("!tuning::TargetEventsOn()"), queue.index("LedgeHoldNoteMutex"))
         orders = text("host/run/TbRunOrders.cpp")
         self.assertIn("ctx.fromRun && ctx.runRec && tuning::TargetEventsOn()", orders)
-        self.assertIn('GetBoolDefault("TortoiseBots.Run.TargetEvents", false)', text("host/run/TbRunTuning.cpp"))
+        self.assertIn('GetBoolDefault("TortoiseBots.Run.TargetEvents", false, true)', text("host/run/TbRunTuning.cpp"))
         self.assertIn("BotInLiveRun(member)", queue)
         self.assertIn("ai::targetchange::EventDue(", queue)
         self.assertIn("notes.size() >= 512", queue)

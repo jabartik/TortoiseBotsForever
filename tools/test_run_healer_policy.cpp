@@ -72,8 +72,34 @@ static void TestHealOnlyEndsWithTheRunPartyAndRole()
     CHECK(!HealerKeptToHeals(false, true, false, true)); // paused, stopped or done
 }
 
+static void TestRunHealerReachesOnlyForSupport()
+{
+    using TortoiseBots::DungeonRun::HealerReachHeld;
+    enum class Outcome { Hold, Walk, Cast };
+    struct Case
+    {
+        bool runHealer, hostile, separated, inReach;
+        Outcome expected;
+    };
+    Case const cases[] = {
+        {true, true, false, false, Outcome::Hold},  // damage out of reach in a bot-led run
+        {true, true, false, true, Outcome::Cast},   // damage already in reach
+        {true, false, false, false, Outcome::Walk}, // heal out of reach
+        {true, false, false, true, Outcome::Cast},  // heal already in reach
+        {false, true, false, false, Outcome::Walk}, // outside a bot-led run or not the healer
+        {true, true, true, false, Outcome::Walk},   // alone or cut off
+    };
+    for (Case const& c : cases)
+    {
+        bool const walk = !c.inReach && !HealerReachHeld(c.runHealer, c.hostile, c.separated);
+        Outcome const actual = walk ? Outcome::Walk : (c.inReach ? Outcome::Cast : Outcome::Hold);
+        CHECK(actual == c.expected);
+    }
+}
+
 int main()
 {
+    TestRunHealerReachesOnlyForSupport();
     TestHealOnlyEndsWithTheRunPartyAndRole();
     TestHealOnlyHealerNeverWands();
     TestHealerStandsBehindTheTank();

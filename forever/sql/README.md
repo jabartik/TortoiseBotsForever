@@ -1,25 +1,54 @@
 # forever/sql: database rows the module ships
 
-`world/` holds world-database rows; `characters/` holds the module's characters-database tables (the same delivery rules, applied to the characters
-database: copy the folder and add its own `updates_include` row, or run the file by hand). `hotfixes/` holds rows for the separate hotfixes database
-(Forever keeps `broadcast_text` there, not in `world`): copy it to `<SourceDirectory>/sql/tortoisebots/hotfixes/` and add
-`('$/sql/tortoisebots/hotfixes', 'RELEASED')` to the **hotfixes** database's `updates_include` (the existing rows are `$/sql/custom/hotfixes` and
-`$/sql/updates/hotfixes`), or run the file by hand against `hotfixes`.
+`world/`, `characters/` and `hotfixes/` each go to the database with the matching purpose.
+The build and install leave SQL application to the server operator.
 
-The core's auto-updater (`DBUpdater<WorldDatabase>::Update`, DBUpdater.cpp:304) reads the directories listed in the world database's `updates_include` table (UpdateFetcher.cpp:98-118: `$` = the configured `SourceDirectory`,
-a directory that does not exist is skipped with a warning, :107-114), takes every `.sql` file in them, recursively (:61-73, the `.sql` test at :73), and applies the files in FILE NAME order (names must be unique across all included directories, :80-88; a file is recorded in `updates` by its name and hash and applied again when its hash changes, :326-332; the fork runs each file over its own connection and checks a marker, DBUpdater.cpp:421-). The module's files are therefore delivered by ONE data row, no core change:
+1. With worldserver stopped, copy all three folders from `forever/sql/` into
+   `<SourceDirectory>/sql/tortoisebots/`. Use the `SourceDirectory` from worldserver's configuration.
+2. Add one row to each database's `updates_include` table if the row is missing. In the path, `$` is `SourceDirectory`.
 
-1. the test setup copies `forever/sql/world/` to `<SourceDirectory>/sql/tortoisebots/world/` and `forever/sql/characters/` to `<SourceDirectory>/sql/tortoisebots/characters/` (the test server has `SourceDirectory = "/sqlsrc"`, so `~/forever-run/sqlsrc/sql/tortoisebots/{world,characters}/`);
-2. once, `INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/world', 'RELEASED');` in the `world` database and `INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/characters', 'RELEASED');` in the `characters` database (the existing rows are `$/sql/custom/world` and `$/sql/updates/world` RELEASED and the ARCHIVED `$/sql/old/*`, read on a test server);
-3. restart the worldserver: the updater applies the files that are new or changed. A directory outside `/custom/` is not in the fork's "re-apply every later custom file" chain (UpdateFetcher.cpp:291).
+   | Database | Path | State |
+   | :--- | :--- | :--- |
+   | World | `$/sql/tortoisebots/world` | `RELEASED` |
+   | Characters | `$/sql/tortoisebots/characters` | `RELEASED` |
+   | Hotfixes | `$/sql/tortoisebots/hotfixes` | `RELEASED` |
 
-Every file here is idempotent (`CREATE TABLE IF NOT EXISTS`, `INSERT IGNORE`, or an `INSERT ... SELECT` guarded by `NOT EXISTS`), has a unique name (`YYYY_MM_DD_NN_<what>.sql`, the date and number put it after the core's own files of that day), and ends with a statement and a newline (the fork appends its marker statement to the file text). Nothing in this folder is applied by the build, by `setup.sh` or by any package: whoever sets up a test server does it, and says so in the notes.
-Every file here lives in the same folder, so with the `updates_include` row it is applied by the updater too; the hand command further down still works on a server that has no such row.
+   For example, in the world database run:
+
+   ```sql
+   INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/world', 'RELEASED');
+   ```
+
+3. Start worldserver with database updates enabled. The updater looks for `.sql` files under each included
+   folder and processes them in file-name order. It records them in `updates`. New files and changed files
+   that need reapplying run at startup. A change to one module file does not rerun all later files.
+
+If you apply SQL by hand, run the files in name order against the matching database and skip the include rows.
+If your world database has a different name, some files need their explicit `world` prefix removed from the copy
+you apply. See [Applying a file by hand](../../docs/server/install.md#applying-a-file-by-hand) for the files and commands.
+
+Give each migration a unique `YYYY_MM_DD_NN_<what>.sql` name and end it with a statement and a newline.
 The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was removed at integration batch 3: it taught Defensive Stance, Taunt and Sunder Armor as trainer rows, which is wrong in Classic (they come from the level-10 warrior quest chain, Path of Defense 8121), and the module teaches them with `.tb learn` / the class skill-line pass of `.tb train` instead (forever/docs/SLICE4-M-NOTES.md section 2, forever/docs/SLICE9-K9-NOTES.md).
+
+**New guarded route updates** check the contents of the committed dungeon plan rows before applying the new route.
+Older route files may replace edited rows. See [Dungeon routes you changed](../../docs/server/install.md#dungeon-routes-you-changed).
+The checksum pattern is in [`forever/tools/route_guard.py`](../tools/route_guard.py).
+
+1. One transaction: `START TRANSACTION;` first, `COMMIT;` last. The updater runs a stopped file again, and a half-applied one would then fail its own guard for good. What commits by itself cannot be rolled back (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, `PREPARE`), and neither can a change to a MyISAM table: a route file holds none of these.
+2. `guard_sql` writes one guard variable, with one scope for every table the file deletes from, and the line that records a skip in `ai_route_skip` with the file's own name and map. The file's name sorts after `world/2026_12_25_09_tortoisebots_route_skips.sql`, which creates that table: the updater applies files in name order, so an earlier name stops a new server's start.
+3. Every `DELETE`, `UPDATE` and `INSERT` of plan rows is conditioned on that variable (`INSERT ... SELECT ... WHERE @var = 1`). An unguarded `INSERT` after a skipped `DELETE` stops the server's start on a duplicate key, or mixes new rows into the owner's route.
+4. The expected rows are what the earlier files of this folder leave: take them from those files, or from a scratch database with all of them applied (`value_sql`), never from floats a client printed.
+
+When the guard does not hold the file changes nothing, and later guarded files for that dungeon skip too. A file for one step may instead compare every column of the rows it changes (same rules: one transaction, one guard, guarded inserts and the `record_sql` line), and an `UPDATE` that compares the old value of every column it sets needs no guard. `forever/tools/test_route_guard.py` fails a new file that breaks the pattern or expects other rows than the earlier files leave; with `TB_SCRATCH_MYSQL` set it also runs the guard on a real MySQL 8 or MariaDB. The files merged before the rule are listed in `forever/tools/route_guard_exceptions.txt` and are never edited.
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_25_18_tortoisebots_boss_tactics_zulfarrak_ward.sql` | Prioritize Greater Healing Wards | 1 tactic row |
+| `world/2026_12_25_17_tortoisebots_plan_dire_maul_north_route_1225.sql` | Dire Maul North (TBF #1319), after the 25 December full run on core 0.1.44. Leg 2 seq 17 waits for the Eyes to clear, adds a 95% health and mana rest and keeps only the two Warlocks. Leg 4 gives three wanderers a separate pull and shifts the later steps and their units. One guarded transaction, idempotent. | 195 to 196 step rows, 74 to 75 pull rows, 236 to 235 unit rows |
+| `world/2026_12_25_16_tortoisebots_plan_stratholme_live_route_1225.sql` | Stratholme living side, full run of 25 December 2026 on core 0.1.44. Reorders street pulls, opens door 176194 before the pair behind it, splits the middle hall pulls and clears Willey's remaining riflemen. | 254 to 260 steps, 59 pulls, 212 unit rows |
+| `world/2026_12_25_09_tortoisebots_route_skips.sql` | the table `ai_route_skip`: a route file that guards its plan rows on their content writes there whether it skipped them; the server logs one line per skipped file when it loads the plans | 0 (table only) |
 | `world/2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql` | Blackfathom Deeps (TBF #1265): 10 move rows walk round the pools before the pull at -342,10 (leg 2 seq 83-92) and the two approach rows before the shut Portal of Aku'Mai 21117 (leg 5 seq 32, 33) stop 8-9 yd earlier. Guarded and idempotent. Passed a full run on 25 December 2026 (394 of 394 steps, 0 deaths, 0 wipes, 0 pauses, 0 helps) | 384 -> 394 steps, 142 pull groups, 196 unit rows |
+| `world/2026_12_25_15_tortoisebots_plan_dire_maul_west_route_1225.sql` | Dire Maul West after the full run of 25 December: leg 3 seq 49 gets the patrolling Eldreth Spectre as a patrol unit with a wait and a 95 % mana rest, and leg 0 seq 74 and 77 no longer list the loop Spectres. One guarded transaction, idempotent | 3 step rows, 1 unit row; plan 467 steps, 89 pull groups, 239 unit rows |
 | `world/2026_12_25_12_tortoisebots_plan_shadowfang_keep_route_1225.sql` | Shadowfang Keep (TBF #1265): the proven 309-step route, replacing the 305-step plan: lever 101811 opens Cell Door 18935 before Rethilgore, and Wolf Master Nandos is fought before Arugal's Lair 18971, which the run then waits for; 10 legs, 64 pulls, 138 unit rows, 8 bosses, 1 tactic. Passed a full run on 25 December 2026 (309 of 309 steps, 0 deaths, 0 wipes, 0 pauses, 0 helps) | 305 -> 309 steps, 64 pull groups, 138 unit rows |
 | `world/2026_12_25_11_tortoisebots_plan_scholomance_route_1225.sql` | Scholomance (TBF #1265): the proven 542-step route in the geographic order, replacing the 451-step plan; 11 legs, 11 bosses, the 30 boss stands and 11 tactics of this plan only, no leg need; the Viewing Room Door 175167 with key 13873, gates 175611/175612/175613/175614/175615/175617/175618 opened by the plan's own rows and the side rooms 177371-177377 by the Gandling fight; the hatchery passed by two sneak rows with Invisibility Potion 9172. Passed a full run on 25 December 2026 (542 of 542 steps, 0 deaths, 0 wipes, 0 pauses, 0 helps, 11 of 11 bosses) | 451 -> 542 steps, 130 -> 129 pull groups, 338 -> 281 unit rows, 37 -> 30 boss stands |
 | `world/2026_12_25_10_tortoisebots_plan_lower_blackrock_spire_route_1225.sql` | Lower Blackrock Spire (TBF #1265): the proven 535-step route on foot from the entrance ramp to Overlord Wyrmthalak, replacing the 422-step draft; the bridge and plank-bridge ledge lines, the Scarshield camp and the three drops to the pit stairs; no gate of map 229 lies within 36 yd of the way; 535 steps, 123 pulls, 348 unit rows and 8 bosses. Passed a full run on 25 December 2026 (535 of 535 steps, 0 deaths, 0 wipes, 0 pauses, 0 helps) | 422 -> 535 steps, 111 -> 123 pull groups, 335 -> 348 unit rows |

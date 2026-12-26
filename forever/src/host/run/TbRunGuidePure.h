@@ -1,10 +1,11 @@
 // The player-tank guide (TortoiseBots.Run.PlayerTankGuide, default 0): the player is the party's tank and pulls, the bots
-// follow, assist and heal him as outside a run, and the run only says which step is next and marks steps done. It gives no
-// pull and no walk. Pure half; forever/tools/test_run_playerled.cpp runs it standalone, the host is TbRun.cpp.
+// follow, assist and heal him. The guide names steps and can send a bot to open an ordinary object.
+// Pure half. The standalone checks are in forever/tools/test_run_playerled.cpp and the host is TbRun.cpp.
 #pragma once
 
 #include "../../../../ai/playerbot/DungeonPlanPolicy.h"
 
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -32,6 +33,8 @@ inline bool Wanted(bool keyOn, bool leadsParty, bool ownBinding, bool namesSelf,
     return namesSelf || (!ownBinding && !botCanTank && playerIsTank);
 }
 
+enum class Progress : std::uint8_t { Ready, Approach, Waiting, Active, Done };
+
 // One plan step as the world reads this tick.
 struct Sight
 {
@@ -44,6 +47,7 @@ struct Sight
     bool beside = false; // he stands within kWalkedPastYd of it now, on its floor
     bool room = false;   // a wait_clear row: it closes by itself, at its turn, when `clear`
     bool clear = false;  // ... nothing hostile lives in its radius
+    Progress progress = Progress::Ready;
 };
 
 // A bot the guide may hold or send back to his player: the run's own start roster (its leader or a bound bot) and still a
@@ -51,6 +55,89 @@ struct Sight
 inline bool OwnsBot(bool isLeader, bool inStartRoster, bool inParty)
 {
     return (isLeader || inStartRoster) && inParty;
+}
+
+// The names, four at most.
+inline std::string DeadNames(std::vector<std::string> const& names)
+{
+    std::string out;
+    for (std::size_t i = 0; i < names.size() && i < 4; ++i)
+        out += (i ? ", " : "") + names[i];
+    if (names.size() > 4)
+        out += " and " + std::to_string(names.size() - 4) + " more";
+    return out;
+}
+
+enum class CompanionLife : std::uint8_t { Unseen, Alive, Fallen };
+
+inline CompanionLife ReadCompanionLife(bool alive, bool inInstance)
+{
+    if (alive)
+        return CompanionLife::Alive;
+    return inInstance ? CompanionLife::Fallen : CompanionLife::Unseen;
+}
+
+struct Companion
+{
+    std::string name;
+    bool connected = false;
+    CompanionLife life = CompanionLife::Unseen;
+};
+
+using Companions = std::map<std::uint64_t, Companion>;
+
+inline std::vector<std::string> CompanionChanges(Companions& seen, Companions party)
+{
+    std::vector<std::string> lines;
+    std::string joined;
+    std::vector<std::string> fallen;
+    std::size_t count = 0;
+    for (auto& [guid, member] : party)
+    {
+        auto const was = seen.find(guid);
+        if (was == seen.end())
+        {
+            joined += (count ? ", " : "") + member.name;
+            ++count;
+        }
+        else if (was->second.connected && !member.connected)
+            lines.push_back(member.name + " logged out.");
+        bool const wasFallen = was != seen.end() && was->second.life == CompanionLife::Fallen;
+        if (member.life == CompanionLife::Fallen && !wasFallen)
+            fallen.push_back(member.name);
+        if (member.life == CompanionLife::Unseen && wasFallen)
+            member.life = CompanionLife::Fallen;
+    }
+    for (auto const& [guid, member] : seen)
+        if (!party.count(guid))
+            lines.push_back(member.name + " left the party.");
+    if (count)
+        lines.push_back(joined + (count == 1 ? " plays along: the bots do not wait for him." :
+            " play along: the bots do not wait for them."));
+    if (!fallen.empty())
+        lines.push_back("TortoiseBots: " + DeadNames(fallen) + (fallen.size() == 1 ? " is dead." : " are dead."));
+    seen = std::move(party);
+    return lines;
+}
+
+inline bool MayStartWithBot(bool commandedByTank, bool commandedByOtherPlayer, bool bindingPending)
+{
+    return !commandedByOtherPlayer && (commandedByTank || bindingPending);
+}
+
+inline std::string CommanderRefusal(std::string const& bot, std::string const& commander)
+{
+    return commander.empty() ? bot + " is not commanded by you." : bot + " is commanded by " + commander + ".";
+}
+
+inline bool MayControl(std::uint64_t caller, std::uint64_t tank)
+{
+    return caller == 0 || caller == tank;
+}
+
+inline bool HoldsOnDeath(bool dead, bool companion)
+{
+    return dead && !companion;
 }
 
 // The guide's hold at the door is lifted: the run's hold is always given back, but only a bot the guide owns is sent
@@ -168,26 +255,14 @@ inline bool DeadLineDue(Deaths& d, std::vector<std::string> const& names, std::u
     return true;
 }
 
-// The names, four at most.
-inline std::string DeadNames(std::vector<std::string> const& names)
-{
-    std::string out;
-    for (std::size_t i = 0; i < names.size() && i < 4; ++i)
-        out += (i ? ", " : "") + names[i];
-    if (names.size() > 4)
-        out += " and " + std::to_string(names.size() - 4) + " more";
-    return out;
-}
-
-// Whether a row asks anything of the player. The rest (walks, rests, holds) are never named and close at once; a loot row
-// asks only when something later needs its item.
+// A loot row asks only when something later needs its item.
 inline bool Asks(ai::PlanStepKind kind, bool neededLater)
 {
     using K = ai::PlanStepKind;
     switch (kind)
     {
         case K::Pull: case K::Boss: case K::Open: case K::UseOn: case K::UseItem: case K::WaitObject: case K::WaitClear:
-        case K::Ritual: case K::Gossip: case K::Quest:
+        case K::Ritual: case K::Gossip: case K::Quest: case K::Lua:
             return true;
         case K::Loot:
             return neededLater;
@@ -225,24 +300,170 @@ inline std::string What(ai::PlanStepKind kind, std::string const& name, bool doo
     }
 }
 
+inline bool Interaction(ai::PlanStepKind kind)
+{
+    using K = ai::PlanStepKind;
+    return kind == K::Open || kind == K::UseOn || kind == K::UseItem || kind == K::Ritual ||
+        kind == K::Gossip || kind == K::Quest || kind == K::Lua;
+}
+
+inline std::size_t NextAction(ai::DungeonPlan const& plan, std::size_t i, std::uint32_t team, bool throughOpens = false)
+{
+    using K = ai::PlanStepKind;
+    for (++i; i < plan.steps.size(); ++i)
+    {
+        ai::PlanStep const& next = plan.steps[i];
+        if (ai::StepForTeam(next, team) && next.kind != K::Move && next.kind != K::MoveDirect && next.kind != K::Rest &&
+                !(throughOpens && next.kind == K::Open))
+            return i;
+    }
+    return kNone;
+}
+
+inline char const* ObjectEvent(ai::PlanStep const& step)
+{
+    if (step.kind != ai::PlanStepKind::Open)
+        return nullptr;
+    switch (step.entry)
+    {
+        case 124371: return "fight Ironaya when the seal opens";
+        case 16398: return "be ready for the Defias behind the blasted door";
+        case 174744: case 174745: return "be ready for Magmus once both braziers are lit";
+        case 21118: case 21119: case 21120: case 21121: return "fight the wave from the shrine fire";
+        case 176951: case 176952: case 176953: case 176954: case 176955: case 176956: case 176957:
+            return "be ready for Majordomo Executus once all seven runes are doused";
+        default: return nullptr;
+    }
+}
+
+inline bool BotOpens(ai::PlanStep const& step, bool ordinaryObject, ai::PlanStepKind next)
+{
+    using K = ai::PlanStepKind;
+    return step.kind == K::Open && ordinaryObject && !step.openProof && !ObjectEvent(step) &&
+        next != K::Hold && next != K::Boss && next != K::Lua && next != K::WaitClear;
+}
+
+inline std::string ApproachLine(std::string const& name, std::string const& where)
+{
+    return "TortoiseBots: go to " + (name.empty() ? "the object" : name) + " (" + where + ").";
+}
+
+inline std::string PlayerLine(ai::PlanStepKind kind, std::string const& name, std::string const& item,
+    std::string const& where, std::string const& follows, Progress progress)
+{
+    using K = ai::PlanStepKind;
+    if (progress == Progress::Active)
+        return "TortoiseBots: " + follows + ".";
+    std::string const target = name.empty() ? "the object" : name;
+    std::string click = "click " + target;
+    if (kind == K::Gossip || kind == K::Quest)
+        click = "talk to " + (name.empty() ? "the speaker" : name);
+    else if (kind == K::UseOn)
+        click = "use " + (item.empty() ? "the item" : item) + " on " + target;
+    else if (kind == K::UseItem)
+        click = "use " + (name.empty() ? "the item" : name);
+    else if (kind == K::Lua)
+        click = "start the event";
+    if (progress == Progress::Waiting)
+        return "TortoiseBots: waiting for " + target + " to appear (" + where + ").";
+    return "TortoiseBots: when ready, " + click + " (" + where + "). Then " + follows + ".";
+}
+
+constexpr float kActStopYd = 60.0f;
+constexpr float kActBotYd = 40.0f;
+enum class Act : std::uint8_t { Wait, Start, Stop, Done, Ask };
+
+struct ActObs
+{
+    bool present = false;
+    bool closeBy = false;
+    bool left = false;
+    bool fight = false;
+    bool ordered = false;
+    bool locked = false;
+    bool able = false;
+    bool ready = false;
+    bool enemies = false;
+    bool busy = false;
+    int reply = 0;
+};
+
+struct ActState
+{
+    std::size_t step = kNone;
+    std::string bot;
+    bool running = false;
+    bool said = false;
+    bool asked = false;
+    bool failed = false;
+};
+
+inline void Retarget(ActState& a, std::size_t step)
+{
+    a = ActState();
+    a.step = step;
+}
+
+inline Act Decide(ActState& a, ActObs const& o)
+{
+    if (a.running)
+    {
+        if (o.reply == 1)
+        {
+            a.running = false;
+            a.bot.clear();
+            return Act::Done;
+        }
+        if (!o.present || o.fight || o.left || o.ordered)
+        {
+            a.failed = o.ordered;
+            return Act::Stop;
+        }
+        if (!o.busy)
+        {
+            a.running = false;
+            a.bot.clear();
+            a.failed = o.reply == 2;
+        }
+        return Act::Wait;
+    }
+    if (!o.closeBy || o.fight || !o.present)
+        return Act::Wait;
+    if (a.failed || o.locked || !o.able || o.enemies)
+    {
+        if (a.asked)
+            return Act::Wait;
+        a.asked = true;
+        return Act::Ask;
+    }
+    if (!o.ready)
+        return Act::Wait;
+    a.running = true;
+    return Act::Start;
+}
+
 enum class Mark : std::uint8_t { Open, Done, Passed, Skipped };
 
 struct State
 {
     std::vector<Mark> mark;
     std::vector<bool> been;      // he has stood near the step
+    std::vector<std::bitset<static_cast<std::size_t>(Progress::Done) + 1>> announced;
     std::size_t current = kNone;
     bool read = false;
+    Progress progress = Progress::Ready;
+    bool recovering = false;
     // The host's: what it has said once.
     bool saidSkip = false;
     Deaths dead;
     std::string line; // the named step's chat line, the status note between waits
+    ActState act;     // the named step's deed (#1318)
 };
 
 struct News
 {
     std::size_t current = kNone; // the first open step
-    bool changed = false;        // ... it is not the one of the last read
+    bool changed = false;        // a new line for the current step's progress
     std::size_t passed = 0;      // steps this read closed because he killed past them
     std::vector<std::size_t> named; // ... of them, the bosses and objects
     bool finished = false;
@@ -251,8 +472,8 @@ struct News
 // A step is done when the world reads it done, whoever did it. A pack or boss that dies passes the open steps before it that
 // he has stood near (never a `needed` one), so a pack he walked by hides nothing later. An absent one is not named, and a later kill closes it
 // without a word. Only an open step takes the done mark: one already passed or skipped keeps that mark, so a boss passed and
-// killed later still counts as passed. The first read passes nothing. While anybody of the party is dead nothing moves: the same step stays.
-inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
+// killed later still counts as passed. The first read passes nothing. A dead tank or bot holds the current step.
+inline News Update(State& s, std::vector<Sight> const& steps, bool heldOnDeath)
 {
     News n;
     if (s.mark.size() != steps.size())
@@ -260,12 +481,16 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
         s = State();
         s.mark.assign(steps.size(), Mark::Open);
         s.been.assign(steps.size(), false);
+        s.announced.resize(steps.size());
     }
     for (std::size_t i = 0; i < steps.size(); ++i)
         if (steps[i].beside)
             s.been[i] = true;
-    if (anyDead)
+    s.recovering = heldOnDeath;
+    if (heldOnDeath)
     {
+        if (s.current < s.announced.size())
+            s.announced[s.current].reset();
         n.current = s.current;
         return n;
     }
@@ -301,7 +526,16 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
             else
                 n.current = i;
         }
+    Progress const progress = n.current == kNone ? Progress::Ready : steps[n.current].progress;
     n.changed = !s.read || n.current != s.current;
+    if (n.current != kNone)
+    {
+        auto& announced = s.announced[n.current];
+        std::size_t const state = static_cast<std::size_t>(progress);
+        n.changed = !announced.test(state);
+        announced.set(state);
+    }
+    s.progress = progress;
     n.finished = n.current == kNone;
     s.current = n.current;
     s.read = true;
@@ -309,7 +543,7 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
 }
 
 // The named step's line, built on every tick: the yards and the direction are from where he stands now. Returns what chat
-// gets: the line when the step is new, else nothing.
+// gets the line when the step or what the player should do there changes.
 template <class Build>
 std::string Name(State& s, News const& n, Build&& build)
 {
@@ -320,6 +554,15 @@ std::string Name(State& s, News const& n, Build&& build)
 inline std::string SkippedLine(std::size_t step)
 {
     return "TortoiseBots: skipped step " + std::to_string(step + 1) + ".";
+}
+
+// A confirmed open task can close an ordinary object whose state returns to ready before the next read.
+inline bool Close(State& s)
+{
+    if (s.current >= s.mark.size() || s.mark[s.current] != Mark::Open)
+        return false;
+    s.mark[s.current] = Mark::Done;
+    return true;
 }
 
 // `.bot run skip`: the named step is left out. False when none is named.
@@ -343,6 +586,27 @@ inline std::size_t Passed(State const& s)
 constexpr std::uint32_t kAfterHitMs = 2000;     // after his first hit on it
 constexpr std::uint32_t kWeakMs = 3000;         // an enemy on the healer or a member under half health this long
 constexpr float kWeakPct = 50.0f;
+constexpr std::uint32_t kWeakSampleGapMs = 2500;
+
+inline bool WeakMember(bool healer, float healthPct)
+{
+    return healer || healthPct < kWeakPct;
+}
+
+struct WeakClock
+{
+    std::uint64_t victim = 0;
+    std::uint32_t from = 0, seen = 0;
+
+    std::uint32_t Observe(std::uint64_t who, std::uint32_t nowMs)
+    {
+        if (victim != who || nowMs - seen > kWeakSampleGapMs)
+            from = nowMs;
+        victim = who;
+        seen = nowMs;
+        return nowMs - from;
+    }
+};
 constexpr float kPlayerAwayYd = 40.0f;          // farther from the bot (or dead): the rules of no guide
 
 // His first hit on each creature. Keys: (player, creature).
@@ -431,12 +695,14 @@ inline std::string PassedLine(std::vector<std::string> const& names)
 }
 
 // What he has to do at a step: nothing to say for a pack or boss; an object is his, with the item it takes or gives
-// (by name, empty for none).
-inline std::string Todo(bool fight, bool loot, std::string const& item)
+// (by name, empty for none), unless `bots` do it (BotsDo).
+inline std::string Todo(bool fight, bool loot, std::string const& item, bool bots = false)
 {
     if (fight)
         return std::string();
     std::string const with = item.empty() ? std::string() : std::string(loot ? " (take " : " (needs ") + item + ")";
+    if (bots)
+        return "a nearby free bot can open it" + with;
     return "yours to do" + with + "; .bot run skip once done";
 }
 

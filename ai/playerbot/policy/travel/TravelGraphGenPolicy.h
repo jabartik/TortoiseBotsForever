@@ -10,11 +10,28 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <vector>
 
 namespace ai
 {
+    using TravelGenSkippedMaps = std::map<std::uint32_t, std::uint32_t>;
+
+    inline bool TravelGenPruneProgressDue(std::uint32_t now, std::uint32_t lastLogMs)
+    {
+        return now - lastLogMs >= 15000;
+    }
+
+    inline bool TravelGenAcceptMap(std::uint32_t mapId, bool hasMapEntry, TravelGenSkippedMaps* skipped)
+    {
+        if (hasMapEntry)
+            return true;
+        if (skipped)
+            ++(*skipped)[mapId];
+        return false;
+    }
+
     // First-boot density limits: each node links to at most 8 nearest neighbours within 400 yd, and skips a Detour query
     // when an existing graph route is already within 1.5x of the direct distance.
     constexpr std::uint32_t kTravelGenMaxLinksPerNode = 8;
@@ -40,6 +57,45 @@ namespace ai
     inline bool TravelGenIsTwoPointJump(std::size_t pathPoints, float startEndDistance)
     {
         return pathPoints == 2 && startEndDistance > 5.0f;
+    }
+
+    template <typename Path>
+    inline bool TravelGenCanJoinWalkPaths(Path const& forward, Path const& back)
+    {
+        return forward.size() > 1 && back.size() > 1 &&
+            forward.back().GetMapId() == back.back().GetMapId() && forward.back().distance(back.back()) < 5.0f;
+    }
+
+    template <typename Path>
+    inline bool TravelGenIsSinglePointPath(Path const& path)
+    {
+        return !path.empty() && std::all_of(path.begin(), path.end(),
+            [&path](auto const& point) { return point == path.front(); });
+    }
+
+    constexpr float kTravelGenMaxWalkEndpointGapYd = 20.0f;
+
+    enum class TravelGenWalkPathIssue
+    {
+        None,
+        SinglePoint,
+        EndpointGap
+    };
+
+    template <typename Path, typename Point>
+    inline TravelGenWalkPathIssue TravelGenCheckWalkPath(Path const& path, Point const& start, Point const& end)
+    {
+        if (path.empty())
+            return TravelGenWalkPathIssue::None;
+        if (TravelGenIsSinglePointPath(path))
+            return TravelGenWalkPathIssue::SinglePoint;
+
+        constexpr float maxGapSq = kTravelGenMaxWalkEndpointGapYd * kTravelGenMaxWalkEndpointGapYd;
+        if (path.front().GetMapId() != start.GetMapId() || path.back().GetMapId() != end.GetMapId() ||
+            path.front().sqDistance(start) > maxGapSq || path.back().sqDistance(end) > maxGapSq)
+            return TravelGenWalkPathIssue::EndpointGap;
+
+        return TravelGenWalkPathIssue::None;
     }
 
     // True when the first or last leg of a multi-point walk path climbs or drops more than 10 yd vertically at a

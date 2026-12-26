@@ -15,25 +15,19 @@ dungeon: "Blackrock Depths"
 order: 30
 reference_order: 5
 level: 60
-proof: "full run"
-proof_date: "2026-12-24"
-proof_note: "passed once on core 0.1.44: 959 of 959 steps, 248 of 248 pulls, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit"
-status: "To be repeated (the run crossed a shut door): full run, level 60, 2026-12-24 (passed once on core 0.1.44: 959 of 959 steps, 248 of 248 pulls, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit)"
+status: "Not proven yet: the full run of 2026-12-24 at level 60 does not count (the bots crossed a shut door); to be repeated"
 players_blurb: "Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning."
 guide_blurb: "level 60, ten parts, eleven boss steps"
 ---
 
 # Blackrock Depths Guide
 
-**PROOF:** passed once, on 24 December 2026, at level 60 on core 0.1.44: all 959 steps, all 248 pulls and all eleven
-bosses, with no deaths, no wipes, no pauses and no help, in 4 hours and 23 minutes. The lowest health in the run was 33 %.
-The run used a resting limit of 120 seconds. Steps 41 to 44 were improved on the same day and played separately.
-
-**To be repeated:** in this run the bots crossed a door that was shut, so it does not count as a clean run until
-a new one has passed.
+**Not proven yet.** A full run on 24 December 2026, at level 60 on core 0.1.44, reached the end of the plan of that day
+(959 steps, 248 pulls, all eleven bosses) in 4 hours and 23 minutes. It does not count: the bots crossed a door that was
+shut. The run is to be repeated. It used a resting limit of 120 seconds, and the lowest health in it was 33 %.
 
 Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 965 steps
-and 248 pulls. The 24 December proof ran the earlier 959-step rows.
+and 248 pulls. The 24 December run played the earlier 959-step rows.
 
 ## Level and party
 
@@ -46,7 +40,7 @@ and 248 pulls. The 24 December proof ran the earlier 959-step rows.
 The party usually kills Princess Moira together with the Emperor. This quest needs her alive. If you need it, stop the
 run before the last part:
 
-- For a run that you start as a player, type `.bot run start blackrock_depths until leg emperor_dagran_thaurissan`.
+- For a bot-led run that you start as a player, type `.bot run start blackrock_depths until leg emperor_dagran_thaurissan`.
 - For a run that is already going, type `.bot run stop` before the last part starts. `.bot run status` shows the part.
 
 After the stop the last room is yours to play. Your bots may still attack her there.
@@ -57,8 +51,9 @@ The run leader is a Game Master tool. `<LeadBot>` is your tank bot, which leads 
 Master character, which gives the orders.
 
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
-2. Check that every bot has at least 12 free bag slots. The run will not start without them.
-3. Bring the party into the dungeon and wait until everybody has arrived.
+2. Check that every bot has 12 free slots for ordinary loot. The run clears spare junk first and refuses if that
+   still leaves too few.
+3. Bring the party into the dungeon near the first step (467.846 -14.689 -68.216) and wait until everybody arrives.
 4. Let the bots finish their buffs, then type:
 
 ```text
@@ -74,7 +69,7 @@ About five hours. Do it when you have the time to let it run. The run stops by i
 
 ## The bosses, in order
 
-The last boss is the Emperor. Phalanx only comes after the party has opened the bar. The party walks the highway first,
+The last boss is the Emperor. Phalanx turns hostile after the party starts the bar event. The party walks the highway first,
 then Lord Incendius and Fineous Darkvire, then uses the Shadowforge Lock and crosses the stone bridge to General
 Angerforge and Golem Lord Argelmach.
 
@@ -87,7 +82,7 @@ Angerforge and Golem Lord Argelmach.
 | 5 | Fineous Darkvire | - |
 | 6 | General Angerforge | - |
 | 7 | Golem Lord Argelmach | - |
-| 8 | Phalanx | Appears when the bar door has been opened. |
+| 8 | Phalanx | Turns hostile in the bar event. |
 | 9 | Ambassador Flamelash | - |
 | 10 | Magmus | Comes after both braziers are lit. |
 | 11 | Emperor Dagran Thaurissan | Read the Princess Moira warning above. |
@@ -100,12 +95,13 @@ Guards walk around in the first halls. Sometimes two groups join one fight. The 
 
 ### The Shadowforge Lock and the stone bridge
 
-After Fineous Darkvire the party returns to the highway and uses the Shadowforge Lock. The gate opens 20 to 30 seconds
-after the lock is used. Then the party crosses the stone bridge to General Angerforge and Golem Lord Argelmach. There
-is no jump any more.
+After Fineous Darkvire the party returns to the highway and uses the Shadowforge Lock. The plan waits for the gate,
+which the route notes say opens 20 to 32 seconds after the lock is used.
+Then the party crosses the stone bridge to General Angerforge and Golem Lord Argelmach. Two short hops cross breaks
+in the walking route at either end of the bridge.
 
-A bot or a player with the Shadowforge Key can open the lock, or a rogue with Lockpicking 250. Without either, the run
-stops at the lock and says so.
+The Shadowforge Key (11000) or Lockpicking 250 opens the lock. By default the run lends missing keys to a bot-only
+party. If you join the party, bring the key or use your own Lockpicking.
 
 The East Garrison Door, both Shadowforge Gates and The Lyceum are key doors: the Shadowforge Key 11000 or Lockpicking
 250 opens each. The Supply Room Door early in the hall is a plain click. Before the Ring of Law the party takes a full
@@ -115,7 +111,8 @@ Seven are dead.
 
 ### The arena and the bar
 
-The bots buy a drink for a dwarf in the bar to get on. Every bot needs some money (one gold piece each is plenty). The bar fight is big and can wipe the party.
+The bots buy ale and turn in Rocknot's quest three times to start the bar event. Every bot needs some money (one gold
+piece each is plenty). The bar fight is big and can wipe the party.
 
 ### The torches and braziers
 
@@ -130,7 +127,7 @@ Five dwarves stand close to the Emperor. About one time in four this fight goes 
 - Do not pull or attack anything yourself. The bots decide when to pull.
 - Do not give the bots other orders while the run goes on. It can break the plan.
 - Do not stop the run and start it again in the middle. Enemies come back after two hours.
-- Do not light the braziers or open other doors for the bots.
+- Let the bots light the braziers and open the doors in a bot-only run.
 
 ## Settings
 

@@ -45,6 +45,51 @@ int main()
     CHECK(!Applies(partyraise::RaiseScopeFor(true, true, false, false, true, false)));   // battleground
     CHECK(!Applies(partyraise::RaiseScopeFor(false, false, false, false, false, false))); // bots only
 
+    EnemyMovement walker{};
+    walker.now = { 60.0f, 0.0f, 0.0f };
+    walker.wakeYd = kPullYd;
+    CHECK(PartySpotClear(Spot{}, { walker }));
+    EnemyMovement const stationary = walker;
+    walker.waypoints = { { 60.0f, 0.0f, 0.0f }, { 10.0f, 0.0f, 0.0f } };
+    CHECK(!PartySpotClear(Spot{}, { stationary, walker }));
+    walker.waypoints.back().x = -60.0f;
+    CHECK(EnemyWakesAt(Spot{}, walker));
+    CHECK(!EnemyWakesAt(Spot{ 0.0f, 0.0f, 21.0f }, walker));
+    walker.waypoints.clear();
+    walker.home = { 30.0f, 0.0f, 0.0f };
+    walker.wanderYd = 10.0f;
+    CHECK(EnemyWakesAt(Spot{}, walker));
+    CHECK(!EnemyWakesAt(Spot{ -1.0f, 0.0f, 0.0f }, walker));
+    CHECK(!EnemyWakesAt(Spot{ 0.0f, 0.0f, 1.0f }, walker));
+    walker.wanderYd = 0.0f;
+    CHECK(!EnemyWakesAt(Spot{}, walker));
+    CHECK(EnemyWakesAt(Spot{ 40.0f, 0.0f, 0.0f }, walker));
+
+    using Scope = partyraise::RaiseScope;
+    ReclaimHold hold;
+    CHECK(!hold.Update(100, Scope::Outdoors, true, true, false));
+    hold.Start(100);
+    CHECK(hold.Update(101, Scope::Outdoors, true, true, false));
+    CHECK(!hold.Update(102, Scope::Outdoors, true, true, true));
+    CHECK(!hold.Update(103, Scope::Outdoors, true, true, false));
+    hold.Start(100);
+    CHECK(hold.Update(101, Scope::Outdoors, true, false, true));
+    CHECK(hold.Update(102, Scope::Outdoors, true, true, false));
+    CHECK(!hold.Update(103, Scope::Outdoors, true, true, true));
+    hold.Start(100);
+    CHECK(hold.Update(60099, Scope::Outdoors, true, false, false));
+    CHECK(!hold.Update(60100, Scope::Outdoors, true, false, false));
+    hold.Start(100);
+    hold.Clear(); // A player order or a successful catch-up.
+    CHECK(!hold.Update(101, Scope::Outdoors, true, true, false));
+    for (Scope scope : { Scope::Dungeon, Scope::None })
+    {
+        hold.Start(100);
+        CHECK(!hold.Update(101, scope, true, false, false));
+    }
+    hold.Start(100);
+    CHECK(!hold.Update(101, Scope::Outdoors, false, true, false));
+
     Spot const ghost{ 5.0f, 0.0f, 0.0f };
     std::vector<Spot> const spots = Spots(Spot{ 0.0f, 0.0f, 0.0f }, ghost);
     CHECK(spots.size() == 1 + 4 * kSpotsPerRing);
@@ -155,6 +200,11 @@ int main()
 
         CHECK(WaitLine(true).find(".bot revive all here") != std::string::npos);
         CHECK(WaitLine(false).find(".bot") == std::string::npos);
+        CHECK(WaitLine(true, 0).find("cooldown") == std::string::npos);
+        CHECK(WaitLine(false, 75) == WaitLine(false));
+        CHECK(WaitLine(true, 1).find("1 second left") != std::string::npos);
+        CHECK(WaitLine(true, 75).find("75 seconds") != std::string::npos);
+        CHECK(WaitLine(true, UINT32_MAX).size() < 255);
     }
 
     std::printf("party ghost policy: %d checks OK\n", checks);

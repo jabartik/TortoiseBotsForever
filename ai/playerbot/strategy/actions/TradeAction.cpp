@@ -82,9 +82,19 @@ bool TradeAction::Execute(Event& event)
     }
 
     int traded = 0;
+    bool tradeChanged = copper > 0;
+    bool kit = false;
     for (std::list<Item*>::iterator i = found.begin(); i != found.end(); i++)
     {
         Item* item = *i;
+
+        if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        {
+            kit = true;
+            continue;
+        }
+        if (traded > 0 && traded >= count)
+            continue;
 
         // Never trade away order stock.
         if (bot->GetGuildId() && GuildOrderConsumesItem(bot, item->GetEntry()))
@@ -94,11 +104,24 @@ bool TradeAction::Execute(Event& event)
             continue;
 
         int8 slot = item->CanBeTraded() ? -1 : TRADE_SLOT_NONTRADED;
-        if (TradeItem(*item, slot) && slot != TRADE_SLOT_NONTRADED && ++traded >= count)
-            break;
+        if (TradeItem(*item, slot))
+        {
+            tradeChanged = true;
+            if (slot != TRADE_SLOT_NONTRADED)
+                ++traded;
+        }
     }
 
-    ai->TellPlayer(requester, "Trade window is ready", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+    std::string answer;
+    if (!kit || tradeChanged)
+        answer = "Trade window is ready";
+    if (kit)
+    {
+        if (!answer.empty())
+            answer += ". ";
+        answer += TortoiseBots::poolbags::kKitItemRefusal;
+    }
+    ai->TellPlayer(requester, answer, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
     return true;
 }
 
@@ -110,9 +133,6 @@ bool TradeAction::TradeItem(const Item& item, int8 slot)
     TradeData* pTrade = bot->GetTradeData();
     if (!pTrade)
         return false;
-    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, itemPtr))   // a hire gives away only what it received (#1314)
-        return false;
-
     if ((slot >= 0 && slot < TRADE_SLOT_COUNT) && pTrade->GetItem(TradeSlots(slot)) == NULL)
         tradeSlot = slot;
 

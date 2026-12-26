@@ -34,7 +34,7 @@ class GuideHold(unittest.TestCase):
         self.assertIn('hurtlog::WatchPlayer(', run)
         self.assertIn('guide::ForgetHits(', run)
         self.assertIn('hurtlog::ForgetPlayerHits(', run)
-        self.assertIn('!rec->pl.guide || Ended(*rec)', run)        # no guide run (key 0): nothing is held
+        self.assertIn('if (rec && rec->pl.guide && !Ended(*rec) && GuideRosterBot(*rec, guid, bot->GetGroup()))', run)        # no guide run (key 0): nothing is held
 
     def test_the_live_fights(self):
         harmful = span(SRC, 'bool IsHarmfulTargetedAction(Action* action)', '// Mechanics that make a cast control')

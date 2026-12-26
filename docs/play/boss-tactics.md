@@ -16,7 +16,7 @@ Boss tactics are per-boss rows read once at startup, applied by a bot that has t
 combat. They run on the dungeons and raids in [the table below](#which-dungeons-have-rows). The raid rule engine is in the build too: a bot entering Molten Core,
 Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair arms that raid's strategy, and a boss-fight strategy
 starts and stops with each encounter. Naxxramas and Ahn'Qiraj ship raid rows; the other raids keep the fight switch and
-fire no rule until their rows land.
+have no shipped boss rows.
 
 ## What a party sees
 
@@ -27,6 +27,7 @@ fire no rule until their rows land.
   [Dungeon run leader](dungeon-run-leader.md#interrupt-order)).
 - **Kill first**: damage dealers switch to the listed add while it is engaged; explicit orders still win. An add more
   than 40 yards away is not worth the run, and of two adds at the same priority the one chewing on a healer comes first.
+  In Zul'Farrak, damage dealers outside a dungeon run focus visible Greater Healing Wards from the party's fight.
 - **Stay behind**: a non-tank outside melee leaves the boss's front cone/marked radius.
 - **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs. A tank the caster is on
   holds position unless `AiPlayerbot.DungeonRunAvoidCastAll` is on, which sends every role out.
@@ -72,7 +73,7 @@ fire no rule until their rows land.
 | Uldaman | 70 | 19 | 22 |
 | Gnomeregan | 90 | 2 | — |
 | Sunken Temple | 109 | 1 | — |
-| Zul'Farrak | 209 | 8 | 9 |
+| Zul'Farrak | 209 | 9 | 9 |
 | Blackrock Depths | 230 | 17 | — |
 | Scholomance | 289 | 11 | 30 |
 | Stratholme | 329 | 9 | 19 |
@@ -153,7 +154,7 @@ seats leaves the extra bot unseated (it keeps the reactive dodge).
 Bots run boss tactics when all of these hold:
 
 - `AiPlayerbot.DungeonTactics` is on (default 1), or the bot is in a group a remote commander has bound.
-- The bot is on a five-man map with rows (a map without rows pays nothing).
+- The bot is on a dungeon or raid map with rows.
 - The bot has the `boss tactics` strategy in combat, which the dungeon strategy adds on that map.
 
 `.tb run start` tours also set it. `AiPlayerbot.BossStandWholeRaid` (default 0) widens "in the fight" to both sides

@@ -39,7 +39,7 @@ group of four creatures north of the altar, which belonged to no pull, now has a
 slope; that was tried twice on its own without a death. A full rest was added before the Hydromancer's step, where a
 later full run lost its tank and healer to a second pack.
 
-- **Recommended level:** 48 (44-50 range). The proof runs were at level 48.
+- **Recommended level:** 48 (group finder range 40-50). The proof runs were at level 48.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The run on 0.1.44 had a warrior tank, a
   priest, a mage, a rogue and a hunter.
 - **Time:** about an hour and a half (88 minutes).
@@ -52,7 +52,8 @@ later full run lost its tank and healer to a second pack.
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (1252.300 836.400 9.100). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -94,7 +95,7 @@ Eight boss steps ship; seven were killed. The per-boss rows are the interrupts a
 | Hydromancer Velratha (7795) | pool | Fought with class AI. The healer and ranged take the two stand seats of its boss-tactics rows. | Her spells; no tactic row names her, so a kick is only what a class AI casts. |
 | Gahz'rilla (7273) | altar | Not fought. The Mallet of Zul'Farrak (item 9240) is not in this world's item data, so no bot or player can ring the gong; the run clears the altar's packs and walks on. | Nothing: the boss is waived, not killed. |
 | Witch Doctor Zum'rah (7271) | grave field | The run opens all 31 Shallow Graves (128403); each releases its zombies, and the next pull fights them. Then Zum'rah is pulled as a boss step. | The zombies the graves release; no Zul'Farrak row names him, so his adds are class-AI targets. |
-| Sandfury Executioner (7274) | stairs top | A boss step. He drops the Executioner's Key (8444), and the plan's next step opens door 141073 with it. | The key loot: the earlier `dev` run's one pause was here (see the limits). |
+| Sandfury Executioner (7274) | stairs top | Loot the Executioner's Key (8444) before opening door 141073. | See limits. |
 | Pyramid event (legs 12-14) | stairs | After the door, the party stands with Bly's crew at the ramp head and fights waves 1 and 2 there (40 of 40 trolls in all); the third wave meets it at the stairs' foot with Sezz'ziz and Nekrum. | Weegli must live (see below); do not run down the ramp into the wave stream. |
 | Shadowpriest Sezz'ziz (7275) | stairs' foot | Pulled with Nekrum Gutchewer (7796). Bots can interrupt Renew (8362) and Psychic Scream (13704). | Nekrum and the wave-3 trolls; the plan's wait is done only when every one of them is dead. |
 | Weegli Blastfuse (7607) | stairs' foot | After the event the plan talks to Weegli; he walks over and blows the End Door (146084). The row retries his gossip for 90 seconds while he walks. | Weegli's life: a Weegli killed in the waves pauses the run, and he respawns in about 5 hours. |
@@ -125,11 +126,11 @@ pool's edge, where an earlier try of that day had paused.
 
 - **Gahz'rilla is skipped, not killed.** The Mallet of Zul'Farrak (9240) is not in this world's item data; the plan's
   altar leg clears the packs and waives the boss.
-- **The tactic rows name three bosses.** Antu'sul carries two interrupts and a kill-first, Sezz'ziz two
+- **The tactic rows name four bosses.** Antu'sul carries two interrupts and a kill-first, Sezz'ziz two
   interrupts, Ukorz a stay-behind; Gahz'rilla's two interrupt rows never fire because he is not summoned. Theka and
   Velratha have stand seats. Zum'rah, the Executioner and the crew are class-AI fights.
 - **Automatic crowd control is off in a five-man run** (the default now). The run places no automatic mark.
-- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is forced off, so its
+- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect, so its
   proof value (`0`) changes nothing.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that is
   re-sent without motion and pauses a partial route as `stall:partial`.
@@ -138,7 +139,7 @@ pool's edge, where an earlier try of that day had paused.
   group held; a party with no key cannot open the door.
 - **The grave loot is quest-only.** Each grave is opened and its zombies come; a bot with no quest for the grave
   leaves its loot behind, and the run counts the step done without pausing. Bring the quest for the contents.
-- **A boss that is out of reach is waived, not killed.** `.tb run status <leader>` names a waived boss; do not read
+- **A waived boss gives no kill credit.** `.tb run status <leader>` names a waived boss; do not read
   the end note as a kill.
 - **If the run pauses,** read `.tb run status <leader>` for the step, fix the situation, or move past the step with
   `.tb run skip <leader>`. A pause is not a wipe: no full run had a wipe.
@@ -153,12 +154,12 @@ pool's edge, where an earlier try of that day had paused.
 
 ## The keys the proof used
 
-The table is of the 2026-12-10 run. Nothing needs to be set today: these are the defaults, or are not read.
+The table is of the 2026-12-10 run. Nothing needs to be set today: these are the defaults or have no effect.
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Forced off by this build; the stand-before-pull search is not ported. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole

@@ -73,7 +73,19 @@ namespace
     }
 }
 
-bool FollowAction::Execute(Event& event)
+bool FollowAction::Execute(Event&)
+{
+    Unit* const followTarget = AI_VALUE(Unit*, "follow target");
+    if (!InWaterForApproach(bot))
+        return ExecuteFollow(followTarget);
+    if (SurfacingForBreath(ai))
+        return false;
+    uint32 const splineBefore = bot->movespline->GetId();
+    bool const moved = ExecuteFollow(followTarget);
+    return WaterMovementResult(moved, splineBefore, followTarget, true);
+}
+
+bool FollowAction::ExecuteFollow(Unit* followTarget)
 {
     SetDuration(sPlayerbotAIConfig.reactDelay);
     // A direct step's follower crosses on one spline across the hole: the
@@ -89,7 +101,6 @@ bool FollowAction::Execute(Event& event)
     if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
         return false;
     bool moved = false;
-    Unit* followTarget = AI_VALUE(Unit*, "follow target");
     Formation* formation = AI_VALUE(Formation*, "formation");
     // #1265: the NoSpot stop, read once for the stand-up and the follow step below.
     bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation);
@@ -128,6 +139,9 @@ bool FollowAction::Execute(Event& event)
             return false;
         if (leashVerdict.move == StandLeashMove::ToEdge)
         {
+            if (ai::OwnStepShutDoorPathVetoed(ai, bot, leashVerdict.x, leashVerdict.y,
+                    leashVerdict.z, "follow stand edge"))
+                return false;
             LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
             // TortoiseBots.Run.FollowShutDoorWaitSec: a follow walk, so the periodic shut-door check sees it.
             if (TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0 && !bot->GetMap()->IsRaid() &&
@@ -224,6 +238,8 @@ bool FollowAction::Execute(Event& event)
                 else
                     moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
             }
+            else if (InWaterForApproach(bot) && InWaterForApproach(followTarget))
+                moved = Follow(followTarget, ai->GetRange("follow"), formation->GetAngle());
             else if (ai::FollowNearExit(bot, followTarget, ai->GetRange("follow") + kExitFollowSlackYd))
             {
                 // No spot beside an exit: he stays where he is and no core follow goes on. Asked again each tick.
@@ -232,6 +248,8 @@ bool FollowAction::Execute(Event& event)
                 moved = true;
             }
         }
+        else if (InWaterForApproach(bot) && InWaterForApproach(followTarget))
+            moved = Follow(followTarget);
     }
     else
         moved = Follow(followTarget, 0, 0);
@@ -302,6 +320,9 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
         float const dx = target.x - bot->GetPositionX();
         float const dy = target.y - bot->GetPositionY();
         float const speed = std::max(4.0f, std::min(30.0f, std::sqrt(dx * dx + dy * dy) / (float(airMs) / 1000.0f)));
+        WorldPosition const landing(bot->GetMapId(), target.x, target.y, target.z);
+        if (ai::OwnStepShutDoorVetoed(ai, bot, {WorldPosition(bot), landing}, getName().c_str()))
+            return true;
         ai->InterruptSpell(false, "jump");
         ai->StopMoving();
         bot->SetFacingTo(std::atan2(dy, dx));
@@ -315,7 +336,8 @@ bool FollowAction::FollowOwnerSteps(Unit* followTarget, bool& moved)
     {
         // The first step is where the navmesh route the probe checked ends, so it is walked on that route. The steps after it are where he
         // ran, with no link on the mesh: straight moves.
-        bot->GetMotionMaster()->MovePoint(0, target.x, target.y, target.z, target.ms == st.joinStepMs);
+        if (!ai::RunDoorPoint(ai, bot, 0, target.x, target.y, target.z, target.ms == st.joinStepMs, getName().c_str()))
+            return true;
         LogMovementReason(ai, bot, getName().c_str(), "MovePoint", bot->GetMapId(), target.x, target.y, target.z);
         st.issuedStepMs = target.ms;
     }
@@ -492,6 +514,8 @@ bool FollowAction::isUseful()
         sServerFacade.GetChaseTarget(bot) &&
         sServerFacade.GetChaseTarget(bot)->GetGUID() == followTarget->GetGUID())
     {
+        if (InWaterForApproach(bot) && !WaterMovementLive(followTarget, true))
+            return true;
         // Not beside an instance exit: Follow() replaces it there (the radius covers the widest formation spot).
         if (ai::FollowNearExit(bot, followTarget, ai->GetRange("follow") + kExitFollowSlackYd))
             return true;
@@ -579,7 +603,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         return true;
     }
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
-    moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow");
+    moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow",
+        nullptr, false, false, followTarget);
     followStallWatch.Walked(nowMs, moved);
     if (moved)
         ai->TellDebug(GetMaster(), "Core follow stood still in a dungeon - walking the path to you", "debug move");
@@ -764,8 +789,9 @@ bool FollowAction::RescueStalledOpenFollow(Unit* followTarget, bool& moved)
             return true;
     }
     float const startDist = bot->GetDistance(followTarget);
-    bot->GetMotionMaster()->MovePoint(bot->GetMapId(), step.x, step.y, stepGroundZ, false, {}, {},
-        MovementWalkRunSpeedSelectionMode::ForceRun);
+    if (!ai::RunDoorPoint(ai, bot, bot->GetMapId(), step.x, step.y, stepGroundZ, false, "follow rescue",
+            MovementWalkRunSpeedSelectionMode::ForceRun))
+        return true;
     LogMovementReason(ai, bot, getName().c_str(), "MovePoint", bot->GetMapId(), step.x, step.y, stepGroundZ);
     WaitForReach(bot->GetDistance(step.x, step.y, stepGroundZ));
     moved = true;
@@ -840,7 +866,8 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
             destination = WorldPosition(loc);
     }
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");
-    moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");
+    moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow",
+        nullptr, false, false, followTarget);
 
     // MoveTo2 can return without launching a move (path collapsed, no route, a
     // clip that left nothing). A core follow started before the gate opened would
@@ -948,7 +975,8 @@ Unit* ReachLeaderFightAction::FindAnchor(bool hasTarget)
         if (!ai::LeaderFightAnchorEligible(leaderMasterOrTank, member == bot, member->IsAlive(),
                 member->IsInWorld(), member->IsBeingTeleported(), member->IsInCombat(), sameMapAndInstance))
             return false;
-        float const distance = sServerFacade.GetDistance2d(bot, member);
+        float const distance = InWaterForApproach(bot) && InWaterForApproach(member) ?
+            WorldPosition(bot).distance(WorldPosition(member)) : sServerFacade.GetDistance2d(bot, member);
         return ai::LeaderFightApproachWanted(inCombatState, alive, hasTarget, joinAllowed,
             member->IsInCombat(), sameMapAndInstance, distance, sPlayerbotAIConfig.reactDistance);
     };
@@ -1003,17 +1031,26 @@ bool ReachLeaderFightAction::Execute(Event& event)
     Unit* anchor = FindAnchor(hasTarget);
     if (!anchor)
         return false;
+    bool const water = InWaterForApproach(bot) || InWaterForApproach(anchor);
+    uint32 const splineBefore = bot->movespline->GetId();
+    if (water && SurfacingForBreath(ai))
+        return false;
+    float const stop = ai::kLeaderFightApproachStopYd;
+    LeashSourceScope const leashScope(*this, water ? StandLeashSource::Follow : leashSource);
+    if (auto const swim = TrySwimApproach(anchor, stop, "reach leader"))
+        return WaterMovementResult(*swim, splineBefore, anchor);
     float const dx = bot->GetPositionX() - anchor->GetPositionX();
     float const dy = bot->GetPositionY() - anchor->GetPositionY();
     float const distance = std::sqrt(dx * dx + dy * dy);
-    float const stop = ai::kLeaderFightApproachStopYd;
     if (distance <= stop)
         return false;
     float const t = stop / distance;
     float const x = anchor->GetPositionX() + dx * t;
     float const y = anchor->GetPositionY() + dy * t;
     float const z = anchor->GetPositionZ() + (bot->GetPositionZ() - anchor->GetPositionZ()) * t;
-    return MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, false, false, false, nullptr, "reach leader");
+    bool const moved = MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, false, false, false, nullptr, "reach leader",
+        nullptr, false, false, anchor);
+    return water ? WaterMovementResult(moved, splineBefore, anchor) : moved;
 }
 
 bool FleeToMasterAction::Execute(Event& event)

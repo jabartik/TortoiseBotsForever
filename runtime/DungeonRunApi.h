@@ -79,12 +79,14 @@ struct HazardRestCandidate
 {
     float x = 0.0f, y = 0.0f, z = 0.0f;
     bool floorOk = false;     // a floor at the bot's own level lies under it
-    bool pathOk = false;      // a complete navmesh path leads to it
+    bool pathOk = false;      // a complete walk leads to it without crossing a shut door or ledge line
     float pathLenYd = 0.0f;   // that path's length
     float cloudClearYd = 0.0f; // the smallest distance past any effect's edge
     float hostileSlackYd = 1000.0f; // the smallest distance past any hostile's reach (HazardRestHostileSlack)
     float routeSlackYd = 1000.0f;   // the same, the smallest over every point of the walk (the route can bend past an idle pack)
     bool crossesCloud = false; // the walk enters an effect's circle, or goes deeper into one: taken only when no other serves
+    bool doorBlocked = false;
+    bool doorEdge = false;
 };
 
 

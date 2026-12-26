@@ -38,6 +38,11 @@ namespace tasks
 {
 // The Lockpicking the object's lock row asks (the row `.tb cmd open` is judged by); 0: it has no picking row.
 std::uint32_t LockpickingNeeded(Player* bot, GameObject* go);
+// Whether the object's lock takes a key or a skill; `keyItem` the key it names (0: none), `opens` whether `bot` passes it
+// (the rule `open` is judged by).
+bool Locked(Player* bot, GameObject* go, std::uint32_t& keyItem, bool& opens);
+// Whether the bot of the running task has got another order since the task sent it walking.
+bool OrderedSince(ObjectGuid leader, std::string const& botName);
 
 // `open` and `loot`: judged now (the bot, the target, the reach, the lock), accepted when a task could be queued. `bots` = the host bots of the party on the
 // lead's map and instance, the lead first (the executor's party). A refusal changes nothing.
@@ -101,6 +106,7 @@ struct TaskState
     int reply = 0;              // 0 none yet, 1 ACK, 2 ERR (the policy's Facts::taskReply)
     std::string text;           // the payload of an ACK ("opened", "5397:1,copper:30") or "<code>: <message>" of an ERR
     std::string order;          // the raw order the newest task belongs to (the policy tells a loot-ahead answer from its step's)
+    bool lootCorpse = false;
 };
 TaskState StateOf(ObjectGuid leader);
 

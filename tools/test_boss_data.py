@@ -6914,6 +6914,7 @@ class KarrzTrashImportTest(unittest.TestCase):
         (3065, 263438),  # Dark Iron Summoner (Magmatus's kill-first and Fireball/Summon interrupts)
         (109, 5271),   # Atal'ai Deathwalker (Fear interrupt, 2026_12_14_53; a Sunken Temple pack mob)
         (429, 11448),  # Gordok Warlock (kill_first from the full-run-3 bake; a Dire Maul North pack mob)
+        (209, 8179),   # Greater Healing Ward (kill_first; a ward set down by a Zul'Farrak pack, not a boss)
     }
 
     def test_every_tactic_boss_is_a_dungeon_plan_boss_entry(self):

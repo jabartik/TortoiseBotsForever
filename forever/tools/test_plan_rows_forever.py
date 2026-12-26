@@ -32,6 +32,7 @@ import os
 import re
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import plan_rows_forever as P  # noqa: E402
 import plan_clearance as PC  # noqa: E402
+import route_guard  # noqa: E402
 
 
 _STEP_QUEST_DEFAULTS = {'vendor': 0, 'vendor_item': 0, 'vendor_count': 0, 'object_state': 0}
@@ -356,6 +358,8 @@ def read_plan(path):
     for stmt in _split_sql_statements(text):
         if not re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\b", stmt, re.I):
             continue
+        if re.match(r"^INSERT\s+INTO\s+`?ai_route_skip\b", stmt, re.I):
+            continue   # route_guard.record_sql: the note of a skipped file, no plan row
         table, cols, rows = _parse_insert_rows(stmt, os.path.basename(path), 'cannot read plan SQL')
         if table not in out:
             out[table] = (cols, rows)
@@ -2652,54 +2656,60 @@ ZF_FIX_LEGS = (9, 11)          # the only legs the fix migration may write
 ZF_RETURN = [(1706.0, 1206.0, 9.15), (1690.667, 1199.733, 9.433)]
 
 
-def _split_sql_statements(text):
-    """Split SQL text into statements on ';' outside single quotes, backticks and comments."""
+def _split_sql_statements(text, with_lines=False):
+    """Split SQL outside quotes and comments, optionally returning (line, statement) pairs."""
     out, buf = [], []
     i, n = 0, len(text)
-    in_sq = in_bt = False
+    quote = None
+    start = None
+    line, previous = 1, 0
+
+    def finish():
+        nonlocal line, previous
+        if start is not None:
+            stmt = ''.join(buf).strip()
+            if with_lines:
+                line += text.count('\n', previous, start)
+                previous = start
+                out.append((line, stmt))
+            else:
+                out.append(stmt)
+
     while i < n:
         ch = text[i]
-        if in_sq:
+        if quote:
             buf.append(ch)
-            if ch == "'" and i + 1 < n and text[i + 1] == "'":
+            if ch == quote and i + 1 < n and text[i + 1] == quote:
                 buf.append(text[i + 1])
                 i += 2
                 continue
-            if ch == '\\' and i + 1 < n:
+            if ch == '\\' and quote != '`' and i + 1 < n:
                 buf.append(text[i + 1])
                 i += 2
                 continue
-            if ch == "'":
-                in_sq = False
-        elif in_bt:
-            buf.append(ch)
-            if ch == '`':
-                in_bt = False
-        elif ch == '-' and i + 1 < n and text[i + 1] == '-':
-            while i < n and text[i] != '\n':
-                i += 1
+            if ch == quote:
+                quote = None
+        elif ch == '#' or (text.startswith('--', i) and (i + 2 == n or text[i + 2].isspace())):
+            end = text.find('\n', i)
+            i = n if end == -1 else end
             continue
-        elif ch == '/' and i + 1 < n and text[i + 1] == '*':
+        elif ch == '/' and text.startswith('/*', i) and not text.startswith(('/*!', '/*M!'), i):
             end = text.find('*/', i + 2)
+            buf.append(' ')
             i = n if end == -1 else end + 2
             continue
-        elif ch == "'":
-            in_sq = True
-            buf.append(ch)
-        elif ch == '`':
-            in_bt = True
-            buf.append(ch)
         elif ch == ';':
-            stmt = ''.join(buf).strip()
-            if stmt:
-                out.append(stmt)
+            finish()
             buf = []
+            start = None
         else:
+            if start is None and not ch.isspace():
+                start = i
+            if ch in "'\"`":
+                quote = ch
             buf.append(ch)
         i += 1
-    stmt = ''.join(buf).strip()
-    if stmt:
-        out.append(stmt)
+    finish()
     return out
 
 
@@ -3078,6 +3088,14 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
         m_all = re.match(r"^SET\s+@(\w+)\s*:?=\s*(@\1\s*=\s*\d+\s+AND\s+.+)$", stmt, re.I | re.S)
         if m_all and (held := _compound_guard(rows, units, m_all.group(2), vars_map, source, stmt)) is not None:
             vars_map[m_all.group(1)] = held
+            continue
+        if (content := route_guard.parse(stmt)) is not None:
+            var, narrows, tbl, count, where, want = content
+            held = vars_map.get(var) == 1 if narrows else True
+            among = rows.values() if tbl == 'ai_dungeon_step' else units if tbl == 'ai_dungeon_step_unit' else None
+            if among is not None:   # the overlay holds step and unit rows only; the other tables are taken as committed
+                held = held and route_guard.checksum(tbl, where, among, count) == want
+            vars_map[var] = int(held)
             continue
         if re.match(r"^(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
             continue
@@ -3473,7 +3491,7 @@ def _plan_metadata_value(column, expr, source, stmt):
     return value
 
 
-def _plan_metadata_where(plan, where_clause, source, stmt):
+def _plan_metadata_where(plan, where_clause, source, stmt, committed_guards):
     plan_value = None
     guards = []
     for clause in _split_outside(where_clause, r"\s+AND\s+"):
@@ -3490,6 +3508,8 @@ def _plan_metadata_where(plan, where_clause, source, stmt):
         return plan_value, None
     parsed = []
     for clause in guards:
+        if (match := re.fullmatch(r"@(\w+)\s*=\s*1", clause)) and match[1] in committed_guards:
+            continue
         if re.fullmatch(r"@\w+\s*=\s*\d+", clause):
             # a session variable from the step guards: like an untracked column, only harmless without map or comment
             parsed.append((None, clause))
@@ -3507,7 +3527,7 @@ def _plan_metadata_where(plan, where_clause, source, stmt):
     return plan_value, parsed
 
 
-def _apply_plan_metadata_statement(plan, values, stmt, source):
+def _apply_plan_metadata_statement(plan, values, stmt, source, committed_guards):
     if re.match(r"^(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
         return
     if not _mentions_plan_table(stmt):
@@ -3520,7 +3540,7 @@ def _apply_plan_metadata_statement(plan, values, stmt, source):
         if len(parts) < 2:
             raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
         set_part, where_part = parts[0], " WHERE ".join(parts[1:])
-        plan_value, guards = _plan_metadata_where(plan, where_part, source, stmt)
+        plan_value, guards = _plan_metadata_where(plan, where_part, source, stmt, committed_guards)
         if not _text_equal(plan_value, plan):
             return
         assigns = {}
@@ -3548,7 +3568,7 @@ def _apply_plan_metadata_statement(plan, values, stmt, source):
         return
     m_del = re.match(r"^DELETE\s+FROM\s+`?ai_dungeon_plan`?\s+WHERE\s+(.+)$", stmt, re.I | re.S)
     if m_del:
-        plan_value, guards = _plan_metadata_where(plan, m_del.group(1), source, stmt)
+        plan_value, guards = _plan_metadata_where(plan, m_del.group(1), source, stmt, committed_guards)
         if not _text_equal(plan_value, plan):
             return
         if any(column is None for column, _value in guards):
@@ -3574,6 +3594,7 @@ def apply_plan_metadata(map_id, comment, text, plan, source='<migration>', defin
     values = {'map': int(map_id), 'comment': str(comment)}
     defined = define_stmt is None
     snapshot = None
+    committed_guards = set()
     for index, stmt in enumerate(_split_sql_statements(text)):
         if re.match(r"^(?:START\s+TRANSACTION|BEGIN)\b", stmt, re.I):
             snapshot = (defined, values['map'], values['comment'])
@@ -3593,7 +3614,16 @@ def apply_plan_metadata(map_id, comment, text, plan, source='<migration>', defin
         if define_stmt is not None and index == define_stmt:
             defined = True
             continue
-        _apply_plan_metadata_statement(plan, values, stmt, source)
+        if (content := route_guard.parse(stmt)) is not None:
+            var, narrows, table, _count, scope, _expected = content
+            if not narrows:
+                committed_guards.discard(var)
+            # This overlay only has map and comment. The full replay checks the other columns and tables.
+            if table == 'ai_dungeon_plan' and scope == {'plan': plan}:
+                committed_guards.add(var)
+        elif assigned := re.match(r'^SET\s+@(\w+)\s*:?=', stmt, re.I):
+            committed_guards.discard(assigned[1])
+        _apply_plan_metadata_statement(plan, values, stmt, source, committed_guards)
     if snapshot is not None:
         raise ValueError(f"{source}: cannot apply plan metadata: unterminated transaction")
     if not defined:
@@ -3676,13 +3706,14 @@ def _creature_state_for(map_id):
         return _CREATURE_STATE_CACHE[key]
     state = {}
     if sig is not None:
-        for line in open(path, encoding='utf-8'):
-            if line.startswith('#') or not line.strip():
-                continue
-            cols = line.rstrip('\n').split('\t')
-            if len(cols) >= 8 and cols[6] == 'creature':
-                state[int(cols[0])] = {'id': int(cols[1]), 'x': float(cols[2]), 'y': float(cols[3]),
-                                       'z': float(cols[4])}
+        with open(path, encoding='utf-8') as handle:
+            for line in handle:
+                if line.startswith('#') or not line.strip():
+                    continue
+                cols = line.rstrip('\n').split('\t')
+                if len(cols) >= 8 and cols[6] == 'creature':
+                    state[int(cols[0])] = {'id': int(cols[1]), 'x': float(cols[2]), 'y': float(cols[3]),
+                                           'z': float(cols[4])}
     _CREATURE_STATE_CACHE[key] = state
     return state
 
@@ -37482,21 +37513,20 @@ def test_stratholme_live_group26_stand_range_1312():
     """TBF #1312: every standing unit of pull group 26 (seq 188 and its second row 204) is within 28.5 yd of the stand
     row before it. Red first: at 3606 -3084 the 10420 is 29.26 yd off."""
     problems = []
-    final, final_units = final_plan('stratholme_live')
+    if not os.path.exists(SL_G26_STAND):
+        return [f'{os.path.basename(SL_G26_STAND)} is missing']
+    name = os.path.basename(SL_G26_STAND)
+    text = open(SL_G26_STAND, encoding='utf-8').read()
+    base, base_units = final_plan('stratholme_live', upto=os.path.join(ROOT, 'sql', 'world', SL_FULL6B))
+    rows, units = final_plan('stratholme_live', upto=SL_G26_STAND)
     for pull in (188, 204):
-        stand = final[(0, pull - 1)]
-        for u in final_units:
+        stand = rows[(0, pull - 1)]
+        for u in units:
             if int(u['leg']) != 0 or int(u['seq']) != pull:
                 continue
             d = math.dist((float(stand['x']), float(stand['y'])), (float(u['x']), float(u['y'])))
             if d > 28.5:
                 problems.append(f"leg 0 seq {pull}: {u['entry']} is {d:.2f} yd from the stand of seq {pull - 1}")
-    if not os.path.exists(SL_G26_STAND):
-        return problems + [f'{os.path.basename(SL_G26_STAND)} is missing']
-    name = os.path.basename(SL_G26_STAND)
-    text = open(SL_G26_STAND, encoding='utf-8').read()
-    base, base_units = final_plan('stratholme_live', upto=os.path.join(ROOT, 'sql', 'world', SL_FULL6B))
-    rows, units = final_plan('stratholme_live', upto=SL_G26_STAND)
     if sorted(k for k in rows if rows[k] != base.get(k)) != [(0, 187), (0, 203)] or len(rows) != len(base):
         problems.append('rows other than leg 0 seq 187 and 203 changed')
     if sorted(map(repr, units)) != sorted(map(repr, base_units)):
@@ -39924,14 +39954,24 @@ def main():
                       ('scholomance students room 1222', test_scholomance_students_room_1222),
                       ('scholomance geographic order 1222', test_scholomance_geographic_order_1222),
                       ('scholomance route 1225 live rows and pins', test_scholomance_route_1225),
+                      ('scholomance west pull mana rest', test_scholomance_route_1226),
                       ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
+                      ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
+                      ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
+                      ('gnomeregan patrol splits', test_gnomeregan_patrol_splits),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
                       ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
                       ('blackrock_depths Loregrain row 1265', test_blackrock_depths_loregrain_row_1265),
                       ('stratholme_live group 26 stand range 1312', test_stratholme_live_group26_stand_range_1312),
                       ('stratholme_live core 0.1.43 rows 1265', test_stratholme_live_core0143_rows_1265),
+                      ('stratholme_live ghoul patrol before group 2', test_stratholme_live_ghoul_patrol_1225),
+                      ('stratholme_live kill order', test_stratholme_live_kill_order_1225),
+                      ('stratholme_live group 4 before the horror', test_stratholme_live_group4_1225),
+                      ('stratholme_live Willey and riflemen', test_stratholme_live_willey_1225),
+                      ('stratholme_live Hall of the High Command door', test_stratholme_live_door_1225),
+                      ('stratholme_live middle formations', test_stratholme_live_middle_formations_1225),
                       ('the_shapers_terrace magma dry way 1222', test_the_shapers_terrace_magma_dry_way_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
@@ -39947,6 +39987,7 @@ def main():
                       ('lbrs lbrsscout0 step 55/58 ledge design 1222', test_lbrs_lbrsscout0_s55_58_ledge_design_1222),
                       ('lbrs ledge line v3 steps 53-58 design 1222', test_lbrs_ledge_line_v3_1265),
                       ('lbrs route 1225 live rows and pins', test_lbrs_route_1225),
+                      ('lbrs pit grunt plain pull', test_lbrs_route_1226),
                       ('lbrs lbrsscout0 step 58 9098 entries 1222', test_lbrs_lbrsscout0_s58_9098_entries_1222)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
@@ -41676,7 +41717,7 @@ def test_lbrs_route_1225():
     before, before_units = final_plan('lower_blackrock_spire', skip=name, upto=name)
     if (len(before), len(before_units)) != (422, 335):
         problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 422/335')
-    got, got_units = final_plan('lower_blackrock_spire')
+    got, got_units = final_plan('lower_blackrock_spire', upto=name)
     applied, applied_units = apply_migration(before, before_units, text, 'lower_blackrock_spire', source=name)
     if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
         problems.append('applying the migration to the committed rows does not give final_plan')
@@ -41741,6 +41782,47 @@ def test_lbrs_route_1225():
     if kept != edited:
         problems.append('a hand edit after the migration is reset by a second run')
     return problems
+
+
+def _test_route_row_update(plan, name, key, changes):
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    got, got_units = final_plan(plan)
+    problems = []
+    expected = dict(before)
+    expected[key] = {**before[key], **changes}
+    if got.get(key) != expected[key]:
+        problems.append(f'leg {key[0]} seq {key[1]} does not hold {changes}')
+    if {k: v for k, v in got.items() if k != key} != {k: v for k, v in before.items() if k != key}:
+        problems.append('other step rows changed')
+    if got_units != before_units:
+        problems.append('unit rows changed')
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.isfile(path):
+        return problems + [f'{name} is missing']
+    with open(path, encoding='utf-8') as handle:
+        sql = handle.read()
+    if apply_migration(got, got_units, sql, plan, source=name) != (got, got_units):
+        problems.append('a second apply changes the route')
+    wrong = dict(before)
+    wrong[(0, 0)] = {**wrong[(0, 0)], 'comment': 'Local edit'}
+    if apply_migration(wrong, before_units, sql, plan, source=name) != (wrong, before_units):
+        problems.append('the migration changes a route with an edited step')
+    wrong_units = [{**before_units[0], 'comment': 'Local edit'}, *before_units[1:]]
+    if apply_migration(before, wrong_units, sql, plan, source=name) != (before, wrong_units):
+        problems.append('the migration changes a route with an edited unit')
+    return problems
+
+
+def test_lbrs_route_1226():
+    return _test_route_row_update(
+        'lower_blackrock_spire', '2026_12_26_00_tortoisebots_plan_lower_blackrock_spire_route_1226.sql',
+        (1, 7), {'flags': 0, 'param': 0, 'step_off_yd': None})
+
+
+def test_scholomance_route_1226():
+    return _test_route_row_update(
+        'scholomance', '2026_12_26_01_tortoisebots_plan_scholomance_route_1226.sql',
+        (2, 34), {'rest_mana_pct': 100})
 
 
 SCHOLO_SCOLOSCOUT0_MIG = os.path.join(
@@ -42580,7 +42662,7 @@ def test_scholomance_route_1225():
     before, before_units = final_plan('scholomance', skip=name, upto=name)
     if (len(before), len(before_units)) != (451, 338):
         problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 451/338')
-    got, got_units = final_plan('scholomance')
+    got, got_units = final_plan('scholomance', upto=name)
     applied, applied_units = apply_migration(before, before_units, text, 'scholomance', source=name)
     if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
         problems.append('applying the migration to the committed rows does not give final_plan')
@@ -42776,6 +42858,224 @@ def test_blackfathom_route_1225():
     return problems
 
 
+def test_stratholme_live_ghoul_patrol_1225():
+    rows, units = final_plan('stratholme_live')
+    actions = [(rows[(0, seq)]['kind'], rows[(0, seq)]['entries']) for seq in range(15, 20)]
+    expected = [('pull', '10405'), ('wait_clear', ''), ('rest', ''), ('move', ''), ('pull', '10382,10390,10391')]
+    ghoul = [int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (0, 15)]
+    if actions != expected or ghoul != [10405]:
+        return ['the ghoul must be pulled alone and cleared before the party rests and pulls group 2']
+    return []
+
+
+def test_stratholme_live_kill_order_1225():
+    from test_route_guard import Replay
+
+    replay = Replay()
+    for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
+        replay.apply(os.path.basename(path), _load_sql_file(path)[1])
+    row = replay.db.execute('SELECT kill_first FROM ai_dungeon_plan WHERE plan = ?', ('stratholme_live',)).fetchone()
+    if row is None or row['kill_first'] != '10390,10423,10421,10420,11032':
+        return ['the Skeletal Guardian must be first in the kill order']
+    return []
+
+
+def test_stratholme_live_group4_1225():
+    rows, units = final_plan('stratholme_live')
+    actions = [rows[(0, seq)]['kind'] for seq in range(33, 41)]
+    entries = {seq: sorted(int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (0, seq))
+               for seq in (35, 39)}
+    if (actions != ['rest', 'move', 'pull', 'move', 'rest', 'move', 'pull', 'wait_clear']
+            or entries != {35: [10381, 10382, 10382, 10390, 10390, 10391, 10391], 39: [10414]}):
+        return ['group 4 must be pulled before the lone Patchwork Horror, then the party waits for it to clear']
+    return []
+
+
+def test_stratholme_live_willey_1225():
+    rows, units = final_plan('stratholme_live')
+    boss = rows[(2, 41)]
+    cleanup = rows.get((2, 42), {})
+    if (boss['kind'], int(boss['entry']), int(boss['flags'])) != ('boss', 10997, 32768):
+        return ['Willey must keep his boss-burn flag for the riflemen waves']
+    summoned = not any(int(u['leg']) == 2 and int(u['seq']) == 42 for u in units)
+    if (cleanup.get('kind'), cleanup.get('entries')) != ('pull', '11054') or not summoned:
+        return ['the last pull must clear the summoned riflemen after Willey']
+    return []
+
+
+def test_stratholme_live_door_1225():
+    rows, units = final_plan('stratholme_live')
+    door = rows[(0, 195)]
+    entries = {seq: sorted(int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (0, seq))
+               for seq in (193, 196)}
+    if ((door['kind'], int(door['entry'])) != ('open', 176194)
+            or int(door['item']) != 7146 or rows[(0, 196)]['kind'] != 'pull'
+            or rows[(0, 196)]['entries'] != '10424,10425'
+            or entries != {193: [10424, 10424, 10426, 10426], 196: [10424, 10425]}):
+        return ['the party must open door 176194 between the four in front and the two behind it']
+    return []
+
+
+def test_stratholme_live_middle_formations_1225():
+    rows, units = final_plan('stratholme_live')
+    actions = [rows[(0, seq)]['kind'] for seq in range(172, 178)]
+    formations = {seq: sorted((int(u['entry']), round(float(u['x']), 2)) for u in units
+                              if (int(u['leg']), int(u['seq'])) == (0, seq)) for seq in (174, 177)}
+    if (actions != ['rest', 'move', 'pull'] * 2
+            or formations != {174: [(10418, 3623.20), (10419, 3616.10)], 177: [(10418, 3622.81), (10419, 3619.75)]}):
+        return ['each middle formation must have its own stand pull, two units and a full rest beforehand']
+    if any(not int(rows[(0, seq)]['flags']) & 1048576 for seq in (172, 175)):
+        return ['both rests before the middle formations must be full rests']
+    return []
+
+
+def test_dire_maul_north_route_1225():
+    """The patrol wait and rest before the warlocks, and the split first pull on the way to the final boss."""
+    plan = 'dire_maul_north'
+    name = '2026_12_25_17_tortoisebots_plan_dire_maul_north_route_1225.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    problems = []
+    counts = (len({leg for leg, _ in rows}), len(rows), sum(r['kind'] == 'pull' for r in rows.values()), len(units))
+    if counts != (5, 196, 75, 235):
+        problems.append(f'played route counts are {counts}')
+    if os.path.exists(path) and header_counts(path, plan) != counts:
+        problems.append('the route header does not match the replayed counts')
+
+    warlocks = [u['entry'] for u in units if (u['leg'], u['seq']) == (2, 17)]
+    if warlocks != [11448, 11448]:
+        problems.append(f'leg 2 seq 17 must hold only the two warlocks, found {warlocks}')
+    overrides = dict(patrol_wait_s=400, patrol_clear_yd=50, rest_hp_pct=95, rest_mana_pct=95)
+    expected = {(leg, seq + 1 if leg == 4 and seq >= 2 else seq):
+                dict(row, seq=seq + 1 if leg == 4 and seq >= 2 else seq)
+                for (leg, seq), row in before.items()}
+    expected[(2, 17)].update(overrides)
+    expected[(4, 1)]['entries'] = '11445'
+    expected[(4, 2)] = dict(expected[(4, 1)], seq=2, x=684.255, y=457.807, z=29.46, radius=20,
+                             patrol_wait_s=259, entries='13036', comment='wanderers-1225 own pull 13036')
+
+    def stored(table, row):
+        return tuple(struct.pack('<f', float(row[c])) if kind == 'f' and row.get(c) is not None else row.get(c)
+                     for c, kind, _ in route_guard.COLUMNS[table])
+
+    changed = sorted(key for key in expected.keys() | rows.keys()
+                     if stored('ai_dungeon_step', expected.get(key, {})) != stored('ai_dungeon_step', rows.get(key, {})))
+    if changed:
+        problems.append(f'steps differ from the played route at {changed}')
+
+    expected_units = []
+    first_pull = {0: (1, 0), 1: (1, 1), 2: (2, 0), 3: (2, 1), 4: (2, 2), 5: (1, 2)}
+    for unit in before_units:
+        leg, seq, idx = (unit[c] for c in ('leg', 'seq', 'idx'))
+        if leg == 4 and seq == 1:
+            if idx not in first_pull:
+                continue
+            seq, idx = first_pull[idx]
+        elif leg == 4 and seq >= 2:
+            seq += 1
+        expected_units.append(dict(unit, seq=seq, idx=idx))
+    if (sorted(stored('ai_dungeon_step_unit', u) for u in units)
+            != sorted(stored('ai_dungeon_step_unit', u) for u in expected_units)):
+        problems.append('the split pull or later steps have the wrong unit rows')
+    return problems
+
+
+def test_gnomeregan_patrol_splits():
+    """Both patrol pulls follow their packs, with every other step and unit carried forward."""
+    plan = 'gnomeregan'
+    name = '2026_12_26_02_tortoisebots_plan_gnomeregan_patrol_splits.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    problems = []
+
+    def shifted(leg, seq):
+        return seq + (int(seq > 7) + int(seq > 11) if leg == 1 else 0)
+
+    expected = {(leg, shifted(leg, seq)): dict(row, seq=shifted(leg, seq)) for (leg, seq), row in before.items()}
+    expected[(1, 7)]['entries'] = '6223'
+    for seq, x, y, z, radius, wait, group in (
+            (8, -428.941, 240.286, -211.544, 12, 192, 5),
+            (13, -446.458, 229.621, -207.906, 8, 148, 7)):
+        row = dict(plan=plan, leg=1, seq=seq, kind='pull', x=x, y=y, z=z, radius=radius, entries='6233',
+                   patrol_wait_s=wait, comment=f'patrol after group {group}')
+        _fill_schema_defaults(row, STEP_COLUMNS, name, '')
+        expected[(1, seq)] = row
+    changed = sorted(key for key in expected.keys() | rows.keys() if expected.get(key) != rows.get(key))
+    if changed:
+        problems.append(f'steps differ from the split route at {changed}')
+
+    split_units = {
+        (1, 7): [(8, 0, 'patrol'), (7, 0, 'pack'), (8, 1, 'patrol')],
+        (1, 11): [(13, 0, 'patrol'), (12, 0, 'pack'), (12, 1, 'pack')],
+    }
+    expected_units = []
+    for unit in before_units:
+        leg, seq, idx = (unit[c] for c in ('leg', 'seq', 'idx'))
+        if (leg, seq) in split_units:
+            seq, idx, role = split_units[(leg, seq)][idx]
+        else:
+            seq, role = shifted(leg, seq), unit['role']
+        expected_units.append(dict(unit, seq=seq, idx=idx, role=role))
+    if sorted(units, key=_unit_key) != sorted(expected_units, key=_unit_key):
+        problems.append('the split pulls or shifted steps have the wrong unit rows')
+
+    if not os.path.exists(path):
+        return problems + [f'{name} is missing']
+    if header_counts(path, plan) != (5, 184, 81, 168):
+        problems.append('the route header has the wrong counts')
+    text = open(path, encoding='utf-8').read()
+    again, again_units = apply_migration(rows, units, text, plan, source=name)
+    if again != rows or sorted(again_units, key=_unit_key) != sorted(units, key=_unit_key):
+        problems.append('a second apply changes the route')
+
+    edited = {key: dict(row) for key, row in before.items()}
+    edited[(3, 36)]['x'] += 1
+    edited_units = [dict(unit, comment='owner edit') if i == 0 else unit for i, unit in enumerate(before_units)]
+    for owner_rows, owner_units in ((edited, before_units), (before, edited_units)):
+        kept, kept_units = apply_migration(owner_rows, owner_units, text, plan, source=name)
+        if kept != owner_rows or sorted(kept_units, key=_unit_key) != sorted(owner_units, key=_unit_key):
+            problems.append("the migration changes an owner's edited route")
+    return problems
+
+
+DMW_ROUTE_1225_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_25_15_tortoisebots_plan_dire_maul_west_route_1225.sql')
+
+
+def test_dire_maul_west_route_1225():
+    """The two live rows of the proven Dire Maul West run: three rows and one unit row; a second run changes nothing and a
+    plan in another state is left alone."""
+    name = os.path.basename(DMW_ROUTE_1225_MIG)
+    if not os.path.exists(DMW_ROUTE_1225_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(DMW_ROUTE_1225_MIG, encoding='utf-8').read()
+    if header_counts(DMW_ROUTE_1225_MIG, 'dire_maul_west') != (6, 467, 89, 239):
+        problems.append(f'header counts are {header_counts(DMW_ROUTE_1225_MIG, "dire_maul_west")}')
+    before, before_units = final_plan('dire_maul_west', skip=name, upto=name)
+    got, got_units = final_plan('dire_maul_west', upto=name)
+    changed = sorted(k for k in set(before) | set(got) if before.get(k) != got.get(k))
+    if changed != [(0, 74), (0, 77), (3, 49)]:
+        return problems + [f'changed rows are {changed}']
+    if (got[(0, 74)]['entries'], got[(0, 77)]['entries']) != ('11475,11472,11471', '11471,11472,11475'):
+        problems.append('the standing packs still list the Spectre')
+    row = got[(3, 49)]
+    if [int(row[c]) for c in ('rest_mana_pct', 'patrol_clear_yd', 'patrol_wait_s')] != [95, 50, 360]:
+        problems.append('leg 3 seq 49 lacks its rest and patrol wait')
+    added = [(int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), str(u['role']))
+             for u in got_units if u not in before_units]
+    if added != [(3, 49, 3, 11473, 'patrol')] or len(got_units) != len(before_units) + 1:
+        problems.append(f'added unit rows are {added}')
+    again, again_units = apply_migration(got, got_units, text, 'dire_maul_west', source=name)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in before.items()}
+    wrong[(0, 77)]['radius'] = 12
+    kept, kept_units = apply_migration(wrong, before_units, text, 'dire_maul_west', source=name)
+    if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
+        problems.append("the guard does not hold: an owner's edited plan changed")
+    return problems
 DMW_NO_HALL = os.path.join(ROOT, 'sql', 'world', '2026_12_23_02_tortoisebots_plan_dire_maul_west_no_eldreth_hall.sql')
 
 

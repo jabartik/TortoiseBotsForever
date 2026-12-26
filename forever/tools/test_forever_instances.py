@@ -8,6 +8,7 @@ generated table's own numbers must come from the pinned text.
 """
 import io
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -51,6 +52,14 @@ class FixtureTable(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rows = fixture_rows()
+
+    def test_markdown_command_uses_a_shell_safe_core_path(self):
+        command = fi.render_md(self.rows).split("```", 2)[1].partition("\n")[2]
+        args = shlex.split(command.replace("\\\n", ""))
+        core = args[args.index("--core") + 1]
+        self.assertNotIn("<", core)
+        self.assertNotIn(">", core)
+        self.assertEqual(args[args.index("--core") + 2], "--bosses")
 
     def test_server_at_entry_is_not_client_at(self):
         rol = row(self.rows, 2999)

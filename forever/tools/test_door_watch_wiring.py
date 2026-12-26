@@ -39,7 +39,7 @@ class ThePureRulesAreTableTested(unittest.TestCase):
     def test_pure_header_and_table(self):
         header = read(RUNTIME / "RunDoorWatchPolicy.h")
         for needle in ("kMinMoveYd = 0.3f", "kMaxMoveYd = 12.0f", "kLowHeightYd = 0.5f",
-                       "kHighHeightYd = 1.5f", "kDoorReachYd = 12.0f", "kNearYd = 60.0f",
+                       "kHighHeightYd = 1.5f", "kNearYd = 60.0f",
                        "kForgetMs = 60000", "kStaleMs = 3000", "kSampleMs = 250",
                        "DoorTypeCounts", "SpotTakenSinceShut",
                        "ClassifyMove", "Crossed", "DoorCrossed", "SteadyShut", "SampleStep",
@@ -75,9 +75,9 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         body = function_body(run, r"void Update\(uint32 diffMs\)\s*\{")
         self.assertIn("TortoiseBots::DoorWatch::kSampleMs", body)
         self.assertIn("doorWatchTick", body)
-        self.assertIn("DoorWatchTick(*rec, doorNowMs)", body)
-        self.assertIn("!Ended(*rec)", body)
-        self.assertLess(body.index("DoorWatchTick(*rec, doorNowMs)"), body.index("if (!tick)"))
+        self.assertIn("DoorWatchTick(rec, doorNowMs)", body)
+        self.assertIn("if (Ended(rec))", body)
+        self.assertLess(body.index("DoorWatchTick(rec, doorNowMs)"), body.index("if (!tick)"))
 
     def test_each_doors_own_model_at_both_heights(self):
         cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")
@@ -96,13 +96,27 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         self.assertIn("DoorHitAt(door, phaseShift, from, to, DoorWatch::kLowHeightYd)", crossed)
         self.assertIn("DoorHitAt(door, phaseShift, from, to, DoorWatch::kHighHeightYd)", crossed)
         tick = function_body(cpp, r"void DoorWatchTick\(RunRec& rec, uint32 nowMs\)\s*\{")
-        self.assertIn("DoorCrossedBySegment(candidate.go, phase, from, to)", tick)
+        self.assertIn("return DoorCrossedBySegment(candidate.go, phase, a, b);", tick)
         self.assertIn("bot->GetPhaseShift()", tick)
-        self.assertIn("DoorWatch::SteadyShut(candidate.shutNow, candidate.shutPrev)", tick)
-        self.assertIn("spotTakenMs", tick)
-        self.assertIn("DoorWatch::SpotTakenSinceShut(spotTakenMs, candidate.shutSinceMs)", tick)
+        self.assertRegex(tick, r"DoorWatch::CrossedShutDoor\(spot\.box, candidate\.shutNow, candidate\.shutPrev, "
+                         r"candidate\.shutSinceMs,\s*steps, rays, from\)")
+        header = read(RUNTIME / "RunDoorWatchPolicy.h")
+        rule = function_body(header, r"inline bool CrossedShutDoor\([^)]*\)\s*\{")
+        for needle in ("SteadyShut(shutNow, shutPrevious)", "PlaneUsable(box)",
+                       "PlaneCrossed(box, steps.previous, steps.now)",
+                       "SpotTakenSinceShut(steps.keptTakenMs, shutSinceMs)", "rays(steps.kept, steps.now)"):
+            self.assertIn(needle, rule)
         self.assertIn("IsPlayerLed(rec)", tick)
         self.assertIn("DungeonRun::State::Running", tick)
+
+    def test_each_near_door_carries_the_box_of_its_own_model(self):
+        cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")
+        box = function_body(cpp, r"DoorWatch::DoorBox ReadDoorBox\(GameObjectModel const& model\)\s*\{")
+        for needle in ("model.GetWorldModel()", "getGroupModels()", "GetMeshTreeBound()", "model.GetInvRot()",
+                       "model.GetPosition()", "model.GetScale()", "box.known = true;"):
+            self.assertIn(needle, box)
+        read_door = function_body(cpp, r"DoorWatch::NearDoor ReadNearDoor\([^)]*\)\s*\{")
+        self.assertIn("door.box = ReadDoorBox(*go->m_model);", read_door)
 
     def test_door_types_and_steady_state_sample_to_sample(self):
         cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")
@@ -125,7 +139,7 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         self.assertIn("rec.bound", refresh)
         tick = function_body(cpp, r"void DoorWatchTick\(RunRec& rec, uint32 nowMs\)\s*\{")
         self.assertIn("RefreshNearDoors(rec, nowMs)", tick)
-        self.assertIn("DoorWatch::SampleStep(track, now, nowMs, from, to) != DoorWatch::MoveKind::Judge", tick)
+        self.assertIn("DoorWatch::TakeSample(state.last[id], now, nowMs)", tick)
         self.assertIn("state.shutSince", tick)
         self.assertNotIn("state.last[id] = now", tick)
 

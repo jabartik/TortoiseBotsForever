@@ -1,8 +1,8 @@
-"""A hunter with Aimed Shot fires Arcane Shot on cooldown again, above a 40 % mana floor.
+"""A hunter with Aimed Shot fires Arcane Shot with mana to spare (above 80 %), or while moving above 40 %.
 
 Aimed Shot (19434) and Multi-Shot share one cooldown, Arcane Shot has another, so knowing Aimed Shot must not
-switch the Arcane Shot row off. The floor (HunterArcaneShotPolicy.h) is 40 % mana, and both the trigger and the
-action (Aimed Shot's fallback) enforce it; a hunter without Aimed Shot keeps firing whenever he can.
+switch the Arcane Shot row off. The floors are in HunterArcaneShotPolicy.h, and both the trigger and the action
+(Aimed Shot's fallback) enforce them; a hunter without Aimed Shot keeps firing whenever he can.
 
 Run: python3 -m unittest tools/test_hunter_arcane_shot_wiring.py
 """
@@ -30,12 +30,12 @@ class HunterArcaneShotWiring(unittest.TestCase):
 
     def test_the_trigger_asks_the_mana_policy(self):
         body = arcane_trigger()
-        self.assertIn("HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, \"mana\", \"self target\"))", body)
+        self.assertIn("HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, \"mana\", \"self target\"), moving)", body)
         self.assertIn('ai->CanCastSpell("arcane shot", target', body)
 
     def test_the_action_asks_the_mana_policy_too(self):
         body = arcane_action()
-        self.assertIn("HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, \"mana\", \"self target\"))", body)
+        self.assertIn("HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, \"mana\", \"self target\"), moving)", body)
 
 
 if __name__ == "__main__":

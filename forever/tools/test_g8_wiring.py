@@ -104,11 +104,12 @@ class G8Wiring(unittest.TestCase):
 
     def test_gather_extension(self):
         run = text("forever/src/host/run/TbRun.cpp")
+        run = run[run.index("void TickRun(RunRec& rec, uint32 nowMs)"):]
         self.assertIn("gather::Decide(rec.gatherExt", run)
         self.assertIn("DungeonRun::Resume(run, DungeonRun::ResumeKind::Automatic)", run)
         # the order of the calls: the extension sits right after the policy's tick, before the executor and before Observe sees the pause
         self.assertLess(run.index("DungeonRun::Tick(run, facts, dt)"), run.index("gather::Decide(rec.gatherExt"))
-        self.assertLess(run.index("gather::Decide(rec.gatherExt"), run.index("Issue(rec, order, nowMs"))
+        self.assertLess(run.index("gather::Decide(rec.gatherExt"), run.rindex("Issue(rec, order, nowMs"))
 
     # Review fix round: a refused clear changes nothing, and the run's end resets every bot a run `cc` order marked, not only Run::ccHolds.
     def test_clear_is_atomic(self):

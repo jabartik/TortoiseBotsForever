@@ -1,7 +1,9 @@
 // Standalone test of the #1277 spell floor check (forever/src/host/cmd/TbSpellCheckPure.h):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_spell_check_pure.cpp -o /tmp/test_spell_check && /tmp/test_spell_check
 #include "forever/src/host/cmd/TbSpellCheckPure.h"
+#include "forever/src/host/data/TbSpellReference.gen.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <fstream>
 
@@ -53,6 +55,19 @@ int main()
     std::string why, diff;
     Reference const ref = ReadTestReference();
     CHECK(ref.size() == 2);
+
+    Reference shipped;
+    for (char const* row : kReferenceRows)
+        if (row[0] != '#')
+            CHECK(AddRow(shipped, row));
+    std::string const source = __FILE__;
+    std::ifstream file(source.substr(0, source.find_last_of("/\\") + 1) + "../data/spell-reference.tsv");
+    CHECK(file.is_open());
+    std::size_t rows = 0;
+    for (std::string line; std::getline(file, line);)
+        if (!line.empty() && line[0] != '#')
+            ++rows;
+    CHECK(shipped.size() == rows);
 
     // Core data against the reference file: the ticket's proof that a deliberately broken coefficient FAILs.
     std::vector<DataRow> now{ ref.at({ 900001u, 0u }) };
@@ -120,6 +135,33 @@ int main()
     half.application = 300.0;
     CHECK(Record(dot, half));
     CHECK(Judge(dot, why) == Verdict::Fail && why == "dot");
+
+    CHECK(CastHealth(601, false) == 601);
+    CHECK(CastHealth(601, true) == 300 && CastHealth(1, true) == 1);
+
+    {
+        ChannelAttempt channel{ 4500 };
+        channel.Observe(500, 3000);
+        channel.Observe(1500, 2000);
+        CHECK(channel.CutReason(1500) == "channel-cut channel-ms=1000");
+        CHECK(channel.CutReason(2000).empty());
+        CHECK(channel.CutReason(3500).empty());
+        CHECK(ChannelAttempt{ 3000 }.CutReason(500) == "channel-cut channel-ms=0");
+
+        SpellResult channeled;
+        channeled.dot = true;
+        channeled.tick = Range{ 100.0, 100.0, 100.0 };
+        channeled.ticks = 3;
+        std::vector<std::uint32_t> const tickSpells{ 900004 };
+        CHECK(IsTriggeredTick(tickSpells, 900004));
+        CHECK(!IsTriggeredTick(tickSpells, 900005) && !IsTriggeredTick({}, 900004));
+        Attempt ticks;
+        for (std::uint32_t id : { 900003u, 900004u, 900005u, 900004u })
+            if (id == 900003 || IsTriggeredTick(tickSpells, id))
+                ticks.application += NormalTick(100.0, channeled);
+        CHECK(Record(channeled, ticks) && channeled.applications.Avg() == 300.0);
+        CHECK(Judge(channeled, why) == Verdict::Pass);
+    }
 
     // A self-heal is held to the same data sum: base roll plus healing power at the coefficient.
     SpellResult heal;

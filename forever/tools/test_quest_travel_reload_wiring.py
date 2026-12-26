@@ -84,7 +84,7 @@ class QuestTravelReload(unittest.TestCase):
         self.assertLess(body.index("writeLock(destinationReloadMutex)"), body.index("delete dest;"))
         self.assertIn("std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);", MGR)
         self.assertIn("DestinationList TravelMgr::GetDestinationsLocked(", MGR)
-        self.assertIn("DestinationList destinations = GetDestinationsLocked(", MGR)
+        self.assertIn("scan.SetDestinations(SnapshotDestinationsLocked(purposeFlag, entries));", MGR)
         self.assertIn("std::shared_mutex destinationReloadMutex;", MGR_H)
         clear = function(MGR, "void TravelMgr::Clear()")
         self.assertLess(clear.index("ClearData();"), len(clear))
@@ -94,8 +94,10 @@ class QuestTravelReload(unittest.TestCase):
     def test_chooser_rejects_scans_and_futures_from_a_previous_generation(self):
         chooser = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
         values = (ROOT / "ai/playerbot/strategy/values/TravelValues.h").read_text(encoding="utf-8")
-        self.assertIn("TravelPickGenerationCurrent(resume.destinationGeneration, TravelDestinationGeneration())", chooser)
-        self.assertIn("resume.destinationGeneration = TravelDestinationGeneration();", chooser)
+        execute = function(chooser, "bool ChooseTravelTargetAction::Execute(Event& event)")
+        check = execute.index("TravelPickGenerationCurrent(resume.destinationGeneration, generation)")
+        self.assertLess(execute.index("generation = TravelDestinationGeneration();"), check)
+        self.assertLess(check, execute.index("resume.destinationGeneration = generation;"))
         self.assertIn("void InvalidateTravelPickResumes();", (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.h").read_text(encoding="utf-8"))
         self.assertIn("sTravelPickScans.clear();", chooser)
         self.assertIn("generation_ = TravelDestinationGeneration();", values)
@@ -152,32 +154,44 @@ class QuestSearchesStayOffWorkers(unittest.TestCase):
 
     CHOOSER = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
 
+    def test_performance_docs_distinguish_candidate_collection_from_the_sliced_pick(self):
+        docs = (ROOT / "docs/server/settings/performance.md").read_text(encoding="utf-8")
+        setting = docs.split("### `AiPlayerbot.AsyncTravelPartitions`", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("eligible searches can collect candidates on a worker thread", setting)
+        self.assertIn("Searches for quest givers, objectives and takers", setting)
+        self.assertIn("stay on the world thread", setting)
+        self.assertIn("`TravelPickBudgetUs` limits the split searches on the world thread", setting)
+
     def test_the_quest_request_is_never_launched_on_a_worker(self):
         start = self.CHOOSER.index("bool RequestQuestTravelTargetAction::Execute(")
         quest = self.CHOOSER[start:self.CHOOSER.index("bool RequestQuestTravelTargetAction::isAllowed()", start)]
-        launch = quest[quest.index("std::async("):]
-        self.assertTrue(launch.startswith("std::async(std::launch::deferred,"),
-                        "the quest search reads Quest data on a worker thread with AsyncTravelPartitions")
+        self.assertNotIn("std::async(", quest, "the quest search reads Quest data on a worker thread")
+        self.assertNotIn("std::launch::async", quest)
+        self.assertIn("SetResumable(", quest)
+        self.assertIn("TravelPartitionTask", quest)
 
     def test_a_named_request_stays_home_for_a_quest_purpose(self):
         start = self.CHOOSER.index("bool RequestTravelTargetAction::Execute(")
         named = self.CHOOSER[start:self.CHOOSER.index("RequestTravelTargetAction::isAllowed()", start)]
         self.assertIn("ai::TravelSearchMayUseWorker(sPlayerbotAIConfig.asyncTravelPartitions, (uint32)actionPurpose)",
                       named)
-        self.assertIn("std::async((onWorker ? std::launch::async : std::launch::deferred),", named)
+        self.assertIn("if (onWorker)", named)
+        self.assertIn("std::async(std::launch::async,", named)
+        self.assertIn("SetResumable(", named)
+        self.assertNotIn("std::launch::deferred", named)
 
-    def test_no_other_worker_search_names_a_quest_purpose(self):
-        marker = "std::async((sPlayerbotAIConfig.asyncTravelPartitions"
+    def test_no_deferred_named_search_remains(self):
+        self.assertNotIn("std::launch::deferred", self.CHOOSER)
+        marker = "std::async("
         launch = self.CHOOSER.find(marker)
         seen = 0
         while launch >= 0:
             body = lambda_at(self.CHOOSER, launch)
             self.assertNotIn("TravelDestinationPurpose::Quest", body)
             self.assertNotIn("TravelDestinationPurpose::None", body)
-            self.assertNotIn("(uint32)purpose", body)
             seen += 1
             launch = self.CHOOSER.find(marker, launch + 1)
-        self.assertGreater(seen, 5)
+        self.assertEqual(seen, 1)
 
 
 if __name__ == "__main__":

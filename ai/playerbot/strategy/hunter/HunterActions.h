@@ -50,6 +50,7 @@ namespace ai
             std::string targetName = "current target", bool waitsAfterFailedStep = true)
             : MovementAction(ai, std::move(name)), targetName(std::move(targetName)),
               waitsAfterFailedStep(waitsAfterFailedStep) {}
+        bool isPossible() override;
         bool Execute(Event& event) override;
 
     private:
@@ -112,8 +113,9 @@ public:
         virtual bool isUseful() override
         {
             // Also gates Aimed Shot's fallback path, which bypasses ArcaneShotTrigger.
+            bool const moving = !bot->IsStopped() || sServerFacade.isMoving(bot);
             return HunterHasRangedAmmo(ai) &&
-                HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target")) &&
+                HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target"), moving) &&
                 CastSpellAction::isUseful();
         }
     END_SPELL_ACTION()
@@ -417,6 +419,7 @@ public:
     {
     public:
         CastDisengageAction(PlayerbotAI* ai) : CastSpellAction(ai, "disengage") {}
+        bool DropsThreat() const override { return true; }
         // A threat drop, like Feint: the party threat back-off vetoes single-target actions at high threat, which is exactly
         // when it is needed. The spell's cooldown (below) and the trigger's living-tank rule bound it.
         virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }

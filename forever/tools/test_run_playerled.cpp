@@ -621,6 +621,104 @@ void TestGuideNamesAllTheDead()
     CHECK(gd::DeadNames({ "a", "b", "c", "d", "e" }) == "a, b, c, d and 1 more");
 }
 
+void TestGuideCompanionChanges()
+{
+    gd::Companions seen;
+    gd::Companions party{ { 2, { "Companion", false } } };
+    CHECK(gd::CompanionChanges(seen, party) ==
+        std::vector<std::string>{ "Companion plays along: the bots do not wait for him." });
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    party.at(2).connected = true;
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    party.at(2).connected = false;
+    CHECK(gd::CompanionChanges(seen, party) == std::vector<std::string>{ "Companion logged out." });
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    party.clear();
+    CHECK(gd::CompanionChanges(seen, party) == std::vector<std::string>{ "Companion left the party." });
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    party = { { 2, { "Companion", true } }, { 3, { "Healer", true } } };
+    CHECK(gd::CompanionChanges(seen, party) ==
+        std::vector<std::string>{ "Companion, Healer play along: the bots do not wait for them." });
+    party.erase(3);
+    CHECK(gd::CompanionChanges(seen, party) == std::vector<std::string>{ "Healer left the party." });
+    CHECK(gd::CompanionChanges(seen, party).empty());
+}
+
+void TestGuideCompanionDeath()
+{
+    gd::Companions seen;
+    gd::Companions party{ { 2, { "Companion", true } } };
+    gd::CompanionChanges(seen, party);
+    auto& life = party.at(2).life;
+    life = gd::ReadCompanionLife(false, false);
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    life = gd::ReadCompanionLife(false, true);
+    CHECK(gd::CompanionChanges(seen, party) == std::vector<std::string>{ "TortoiseBots: Companion is dead." });
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    life = gd::ReadCompanionLife(false, false);
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    life = gd::ReadCompanionLife(false, true);
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    life = gd::ReadCompanionLife(true, true);
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    life = gd::ReadCompanionLife(false, true);
+    CHECK(gd::CompanionChanges(seen, party) == std::vector<std::string>{ "TortoiseBots: Companion is dead." });
+
+    gd::State state;
+    std::vector<gd::Sight> steps{ Pack(), Door() };
+    CHECK(gd::Update(state, steps, false).current == 0);
+    steps[0].done = true;
+    CHECK(gd::Update(state, steps, gd::HoldsOnDeath(true, true)).current == 1);
+    CHECK(gd::HoldsOnDeath(true, false));
+    CHECK(!gd::HoldsOnDeath(false, false));
+}
+
+void TestGuideControl()
+{
+    CHECK(gd::MayControl(1, 1));
+    CHECK(!gd::MayControl(2, 1));
+    CHECK(gd::MayControl(0, 1));
+}
+
+void TestGuideForeignBots()
+{
+    CHECK(gd::MayStartWithBot(true, false, false));
+    CHECK(!gd::MayStartWithBot(false, true, false));
+    CHECK(!gd::MayStartWithBot(false, true, true));
+    CHECK(gd::MayStartWithBot(false, false, true));
+    CHECK(!gd::MayStartWithBot(false, false, false));
+    CHECK(gd::CommanderRefusal("Bot", "Companion") == "Bot is commanded by Companion.");
+    CHECK(!gd::OwnsBot(false, false, true));
+}
+
+void TestGuideCompanionHold()
+{
+    gd::Enemy enemy;
+    enemy.sinceHitMs = gd::kAfterHitMs;
+    CHECK(!gd::MayHarm(enemy, false, false, false));
+    CHECK(!gd::MayHarm(enemy, true, false, false));
+    enemy.hit = true;
+    CHECK(gd::MayHarm(enemy, true, false, false));
+    enemy.hit = false;
+
+    CHECK(gd::WeakMember(true, 100.0f));
+    CHECK(gd::WeakMember(false, 49.0f));
+    CHECK(!gd::WeakMember(false, 50.0f));
+    gd::WeakClock clock;
+    CHECK(clock.Observe(2, 1000) == 0);
+    CHECK(clock.Observe(2, 2000) == 1000);
+    CHECK(clock.Observe(2, 3000) == 2000);
+    enemy.onWeakMs = clock.Observe(2, 4000);
+    CHECK(!gd::MayHarm(enemy, false, false, false));
+    enemy.onWeakMs = clock.Observe(2, 4001);
+    CHECK(gd::MayHarm(enemy, false, false, false));
+    CHECK(!gd::MayHarm(enemy, false, true, false));
+    CHECK(gd::MayHarm(enemy, false, true, true));
+    CHECK(!gd::MayHarm(enemy, true, false, false));
+    CHECK(clock.Observe(3, 4002) == 0);
+    CHECK(clock.Observe(3, 7002) == 0);
+}
+
 // Live 08:04:50: "Start again with .bot run start." was refused on a map with several plans (Scarlet Monastery).
 void TestGuideEndLineNamesThePlan()
 {
@@ -638,7 +736,9 @@ void TestGuideSpeaksToThePlayerForEveryRowKind()
     Row const rows[] = {
         // "" : asks nothing, never named, closes at once
         { K::None, false, "" }, { K::Move, false, "" }, { K::MoveDirect, false, "" }, { K::Rest, false, "" },
-        { K::Hold, false, "" }, { K::Portal, false, "" }, { K::Sneak, false, "" }, { K::Lua, false, "" },
+        { K::Hold, false, "" }, { K::Portal, false, "" }, { K::Sneak, false, "" },
+        // The player starts the event.
+        { K::Lua, false, "event" },
         // closes when its units are dead
         { K::Pull, false, "pull Scarlet Soldier" }, { K::Boss, false, "boss Scarlet Soldier" },
         // closes when the world reads it done
@@ -709,6 +809,229 @@ void TestGuideEveryEnd()
     CHECK(gd::EndReason(true, true, true, false) != nullptr); // the run's bot left
 }
 
+// ---- the player handles event starters and bots can open ordinary objects ----
+gd::ActObs AtStep()
+{
+    gd::ActObs o;
+    o.present = true;
+    o.closeBy = true;
+    o.able = true;
+    o.ready = true;
+    return o;
+}
+
+void TestGuideSafeOpens()
+{
+    using K = ai::PlanStepKind;
+    ai::DungeonPlan plan;
+    plan.steps.resize(6);
+    plan.steps[0].kind = K::Open;
+    plan.steps[1].kind = K::Move;
+    plan.steps[2].kind = K::Open;
+    plan.steps[2].flags = ai::kPlanFlagHorde;
+    plan.steps[3].kind = K::Rest;
+    plan.steps[4].kind = K::WaitClear;
+    CHECK(gd::NextAction(plan, 0, ai::kPlanFlagAlliance) == 4);
+    CHECK(gd::NextAction(plan, 0, ai::kPlanFlagHorde) == 2);
+    CHECK(gd::NextAction(plan, 0, ai::kPlanFlagHorde, true) == 4);
+    auto& step = plan.steps.front();
+    CHECK(gd::BotOpens(step, true, K::Pull));
+    CHECK(!gd::BotOpens(step, false, K::Pull));
+    for (K next : { K::Boss, K::Hold, K::Lua, K::WaitClear })
+        CHECK(!gd::BotOpens(step, true, next));
+    step.entry = 124371;
+    CHECK(!gd::BotOpens(step, true, K::WaitObject));
+    char const* const warning = gd::ObjectEvent(step);
+    CHECK(warning && std::string(warning).find("Ironaya") != std::string::npos);
+    step.entry = 124372;
+    CHECK(gd::BotOpens(step, true, K::Pull));
+    step.openProof = true;
+    CHECK(!gd::BotOpens(step, true, K::Pull));
+    step.openProof = false;
+    for (K kind : { K::Gossip, K::Ritual, K::UseOn, K::UseItem, K::Quest, K::Lua, K::WaitObject })
+    {
+        step.kind = kind;
+        CHECK(!gd::BotOpens(step, true, K::Move));
+    }
+}
+
+void TestGuideEventResetsBeforeTheDoor()
+{
+    using P = gd::Progress;
+    gd::State state;
+    std::vector<gd::Sight> steps{ Door(), Door() };
+    auto const update = [&](P progress, bool dead = false)
+    {
+        steps[0].progress = progress;
+        steps[0].done = progress == P::Done;
+        return gd::Update(state, steps, dead);
+    };
+    auto const chat = [&](gd::News const& news)
+    {
+        return gd::Name(state, news, [&](std::size_t)
+        {
+            return gd::PlayerLine(ai::PlanStepKind::Gossip, "Doom'rel", "", "3 yd E", "fight the Seven", state.progress);
+        });
+    };
+    std::string const starter = "TortoiseBots: when ready, talk to Doom'rel (3 yd E). Then fight the Seven.";
+    std::string const fight = "TortoiseBots: fight the Seven.";
+    CHECK(update(P::Waiting).changed);
+    CHECK(!update(P::Waiting).changed);
+    CHECK(chat(update(P::Ready)) == starter);
+    CHECK(chat(update(P::Ready)).empty());
+    CHECK(chat(update(P::Active)) == fight);
+    CHECK(chat(update(P::Active)).empty());
+    for (int tick = 0; tick < 2; ++tick)
+    {
+        auto const dead = update(P::Ready, true);
+        CHECK(dead.current == 0 && !dead.changed && state.recovering && state.progress == P::Active);
+    }
+    auto const reset = update(P::Ready);
+    CHECK(reset.current == 0 && !state.recovering && state.progress == P::Ready);
+    CHECK(chat(reset) == starter);
+    CHECK(chat(update(P::Ready)).empty());
+    CHECK(chat(update(P::Active)) == fight);
+    CHECK(chat(update(P::Active)).empty());
+    CHECK(update(P::Done).current == 1);
+    gd::State reentered;
+    CHECK(gd::Update(reentered, steps, false).current == 1);
+}
+
+void TestGuideCrossesObjectSearchRange()
+{
+    using P = gd::Progress;
+    gd::State state;
+    std::vector<gd::Sight> steps{ Door(), Door() };
+    auto const update = [&](std::size_t row, P progress)
+    {
+        steps[row].progress = progress;
+        return gd::Update(state, steps, false).changed;
+    };
+    CHECK(update(0, P::Approach));
+    CHECK(update(0, P::Waiting));
+    CHECK(!update(0, P::Approach));
+    CHECK(state.progress == P::Approach);
+    CHECK(!update(0, P::Waiting));
+    CHECK(state.progress == P::Waiting);
+    CHECK(update(0, P::Ready));
+    CHECK(!update(0, P::Ready));
+    steps[0].absent = true;
+    CHECK(update(1, P::Approach));
+    steps[0].absent = false;
+    CHECK(!update(0, P::Ready));
+    CHECK(state.current == 0);
+    steps[0].done = true;
+    CHECK(!update(1, P::Approach));
+    CHECK(update(1, P::Waiting));
+    CHECK(gd::ApproachLine("Altar", "95 yd N") == "TortoiseBots: go to Altar (95 yd N).");
+}
+
+void TestGuideWaitsForLateObject()
+{
+    gd::ActState state;
+    gd::Retarget(state, 0);
+    auto obs = AtStep();
+    obs.present = false;
+    for (int tick = 0; tick < 20; ++tick)
+        CHECK(gd::Decide(state, obs) == gd::Act::Wait);
+    CHECK(!state.failed && !state.asked);
+    obs.present = true;
+    CHECK(gd::Decide(state, obs) == gd::Act::Start);
+    obs.present = false;
+    obs.reply = 2;
+    CHECK(gd::Decide(state, obs) == gd::Act::Stop);
+    CHECK(!state.failed);
+}
+
+void TestGuideActStartsOnceAndCloses()
+{
+    gd::State s;
+    std::vector<gd::Sight> steps{ Door(), Pack() };
+    gd::Update(s, steps, false);
+    gd::Retarget(s.act, s.current);
+    auto obs = AtStep();
+    obs.closeBy = false;
+    CHECK(gd::Decide(s.act, obs) == gd::Act::Wait);
+    obs.closeBy = obs.fight = true;
+    CHECK(gd::Decide(s.act, obs) == gd::Act::Wait);
+    obs.fight = obs.ready = false;
+    CHECK(gd::Decide(s.act, obs) == gd::Act::Wait);
+    CHECK(gd::Decide(s.act, AtStep()) == gd::Act::Start);
+    obs.busy = true;
+    CHECK(gd::Decide(s.act, obs) == gd::Act::Wait);
+    obs.busy = false;
+    obs.reply = 1;
+    CHECK(gd::Decide(s.act, obs) == gd::Act::Done);
+    CHECK(gd::Close(s));
+    CHECK(gd::Update(s, steps, false).current == 1);
+}
+
+void TestGuideActStops()
+{
+    for (int reason = 0; reason < 3; ++reason)
+    {
+        gd::ActState state;
+        CHECK(gd::Decide(state, AtStep()) == gd::Act::Start);
+        auto obs = AtStep();
+        obs.busy = true;
+        (reason == 0 ? obs.fight : reason == 1 ? obs.left : obs.ordered) = true;
+        CHECK(gd::Decide(state, obs) == gd::Act::Stop);
+        CHECK(state.failed == (reason == 2));
+    }
+    gd::State s;
+    std::vector<gd::Sight> steps{ Door(), Pack() };
+    gd::Update(s, steps, false);
+    gd::Retarget(s.act, s.current);
+    CHECK(gd::Decide(s.act, AtStep()) == gd::Act::Start);
+    steps[0].done = true;
+    CHECK(gd::Update(s, steps, false).current == 1);
+    CHECK(s.act.step == 0 && s.act.running);
+}
+
+void TestGuideActAsks()
+{
+    for (int reason = 0; reason < 4; ++reason)
+    {
+        gd::ActState state;
+        auto obs = AtStep();
+        if (reason == 0)
+            obs.locked = true;
+        else if (reason == 1)
+            obs.able = false;
+        else if (reason == 2)
+            obs.enemies = true;
+        else
+        {
+            CHECK(gd::Decide(state, AtStep()) == gd::Act::Start);
+            obs.reply = 2;
+            CHECK(gd::Decide(state, obs) == gd::Act::Wait);
+            CHECK(state.failed);
+        }
+        CHECK(gd::Decide(state, obs) == gd::Act::Ask);
+        CHECK(gd::Decide(state, obs) == gd::Act::Wait);
+    }
+}
+
+void TestGuideActLines()
+{
+    using K = ai::PlanStepKind;
+    using P = gd::Progress;
+    CHECK(gd::PlayerLine(K::Gossip, "Keeper", "", "3 yd E", "fight the next wave", P::Ready) ==
+        "TortoiseBots: when ready, talk to Keeper (3 yd E). Then fight the next wave.");
+    CHECK(gd::PlayerLine(K::Ritual, "Altar", "", "3 yd E", "fight the boss", P::Waiting) ==
+        "TortoiseBots: waiting for Altar to appear (3 yd E).");
+    CHECK(gd::PlayerLine(K::Ritual, "Altar", "", "3 yd E", "fight the boss", P::Active) ==
+        "TortoiseBots: fight the boss.");
+    CHECK(gd::PlayerLine(K::UseOn, "Gong", "Mallet", "3 yd E", "fight the boss", P::Ready) ==
+        "TortoiseBots: when ready, use Mallet on Gong (3 yd E). Then fight the boss.");
+}
+
+void TestGuideActOnlyWithTheSwitch()
+{
+    CHECK(!gd::Wanted(false, true, false, true, false, false, true, true));
+    CHECK(gd::EndReason(false, true, true, true) != nullptr);
+}
+
 void TestGuideTodo()
 {
     CHECK(gd::Todo(true, false, "").empty()); // a pack or boss: nothing to say
@@ -776,12 +1099,26 @@ int main()
     TestGuideBotsWaitAtTheDoor();
     TestGuideLift();
     TestGuideNamesAllTheDead();
+    TestGuideCompanionChanges();
+    TestGuideCompanionDeath();
+    TestGuideControl();
+    TestGuideForeignBots();
+    TestGuideCompanionHold();
     TestGuideEndLineNamesThePlan();
     TestGuideSpeaksToThePlayerForEveryRowKind();
     TestGuidePlainWordsForEveryKind();
     TestGuideEveryEnd();
     TestGuideTodo();
     TestGuideLine();
+    TestGuideSafeOpens();
+    TestGuideEventResetsBeforeTheDoor();
+    TestGuideCrossesObjectSearchRange();
+    TestGuideWaitsForLateObject();
+    TestGuideActStartsOnceAndCloses();
+    TestGuideActStops();
+    TestGuideActAsks();
+    TestGuideActLines();
+    TestGuideActOnlyWithTheSwitch();
     std::printf("%d checks, %d failures\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

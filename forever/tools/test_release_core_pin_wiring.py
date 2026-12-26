@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The release build and the release use the core commit of forever/PINNED_CORE, never the head of a core branch.
+"""Check the core pin used by release jobs and the dashboard downloads they produce.
 
 Runs the real CI job lines with a fake `curl`/`apk` and a throwaway local repository as the core: no network.
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -200,6 +201,53 @@ class ReleaseCorePin(unittest.TestCase):
             self.assertRegex(sample, bad)
         found = [f"{f}: {m.group(0)}" for f in files for m in bad.finditer((ROOT / f).read_text(errors="replace"))]
         self.assertEqual(found, [])
+
+
+class ReleaseDashboardAssets(unittest.TestCase):
+    def test_release_checks_then_builds_both_programs_and_their_checksums(self):
+        command = variable("ASSETS_COMMAND")
+        with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+            work = pathlib.Path(tmp).resolve()
+            (work / "tools/ci").mkdir(parents=True)
+            (work / "tools/ci/core_ref.sh").write_text("echo " + "a" * 40 + "\n")
+            (work / "tools/observability").mkdir()
+            bin_dir = work / "bin"
+            bin_dir.mkdir()
+            for name, body in (
+                ("apk", "exit 0"),
+                ("go", """case "$1" in
+test) exit "$GO_TEST_STATUS" ;;
+build)
+  while [ "$1" != -o ]; do shift; done
+  printf '%s/%s' "$GOOS" "$GOARCH" > "$2" ;;
+esac"""),
+            ):
+                script = bin_dir / name
+                script.write_text("#!/bin/sh\n" + body + "\n")
+                script.chmod(0o755)
+
+            names = {
+                "tortoise-observability-linux-amd64": b"linux/amd64",
+                "tortoise-observability-windows-amd64.exe": b"windows/amd64",
+            }
+            for status in ("0", "7"):
+                with self.subTest(go_test_status=status):
+                    assets = work / f"assets-{status}"
+                    assets.mkdir()
+                    env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                               ASSETS_DIR=str(assets), GO_TEST_STATUS=status)
+                    result = subprocess.run(["sh", "-c", command], cwd=work, env=env, capture_output=True, text=True)
+                    checksums = assets / "tortoise-observability-sha256.txt"
+                    if status == "0":
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        for name, content in names.items():
+                            self.assertEqual((assets / name).read_bytes(), content)
+                        expected = [f"{hashlib.sha256(content).hexdigest()}  {name}" for name, content in names.items()]
+                        self.assertEqual(checksums.read_text().splitlines(), expected)
+                    else:
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+                        self.assertFalse(checksums.exists())
+                        self.assertFalse(any((assets / name).exists() for name in names))
 
 
 if __name__ == "__main__":

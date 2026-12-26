@@ -161,11 +161,20 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
     std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", "all");
     uint32 freeMoney = AI_VALUE2(uint32, "free money for", static_cast<uint32>(NeedMoneyFor::ah));
     bool postedAny = false;
+    bool kit = false;
     std::string lastSellFail;
 
     for (Item* item : items)
     {
         if (!item || !MatchesItemQuery(item, itemFilter))
+            continue;
+
+        if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        {
+            kit = true;
+            continue;
+        }
+        if (isExplicitSell && postedAny)
             continue;
 
         ItemTemplate const* proto = item->GetTemplate();
@@ -233,8 +242,6 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
                 freeMoney -= static_cast<uint32>(deposit);
             else
                 freeMoney = 0;
-            if (isExplicitSell)
-                break;
         }
         else if (!failReason.empty())
         {
@@ -242,6 +249,15 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
         }
     }
 
+    if (kit && isExplicitSell)
+    {
+        if (!postedAny)
+            tbhost::ah::SetLastFailCode(bot, "kit-item");
+        std::string answer = postedAny ? "Auction posted. " : "";
+        answer += TortoiseBots::poolbags::kKitItemRefusal;
+        ai->TellPlayerNoFacing(requester, answer);
+        return true;
+    }
     if (!postedAny && !lastSellFail.empty())
         tbhost::ah::SetLastFailCode(bot, lastSellFail);
     if (!postedAny && lastSellFail == "kit-money")

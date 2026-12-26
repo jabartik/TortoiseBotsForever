@@ -40,7 +40,7 @@ def function_body(source, signature):
 class KeyAndConf(unittest.TestCase):
     def test_key_is_read_only_at_load_default_true(self):
         tuning = text("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn(f'sideRoomGates = sConfigMgr->GetBoolDefault("{KEY}", true);', tuning)
+        self.assertIn(f'sideRoomGates = sConfigMgr->GetBoolDefault("{KEY}", true, true);', tuning)
         self.assertIn("bool SideRoomGatesOn()", tuning)
         self.assertIn("bool SideRoomGatesOn();", text("forever/src/host/run/TbRunTuning.h"))
         for base in ("ai", "forever/src", "runtime"):
@@ -178,7 +178,7 @@ class CallSites(unittest.TestCase):
         self.assertIn("return false;", follow[follow_at:follow_at + 200])
         self.assertLess(follow_at, follow.index("FOLLOW_MOTION_TYPE"))
         self.assertLess(follow_at, follow.index("HoldFollowOutOfMagma("))
-        self.assertLess(follow_at, follow.index("mm.MoveFollow("))
+        self.assertLess(follow_at, follow.index("GuardedFollow("))
         chase = function_body(self.moves, "bool MovementAction::ChaseTo(")
         target_hook = chase.index("ai::SideRoomWalkRefused(ai, bot, obj->getPositionX()") if "obj->getPositionX()" in chase else chase.index("ai::SideRoomWalkRefused(ai, bot, obj->GetPositionX()")
         order_if = chase.index("if (!playerOrdered)")

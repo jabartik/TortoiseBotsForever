@@ -93,7 +93,7 @@ class MealActionWiring(unittest.TestCase):
             # The key is asked before any inventory lookup: with it off, a trigger check reads no inventory.
             self.assertIn("drinkFirst && UpkeepWaitsForDrink(", body, cls)
             self.assertLess(body.index("bool const drinkFirst = "), body.index("AI_VALUE"), cls)
-            self.assertRegex(body, r'GetBoolDefault\("TortoiseBots\.Run\.RestDrinkFirst"\s*,\s*false',
+            self.assertRegex(body, r'livekeys::Get\(\)\.restDrinkFirst',
                              cls)
         conf = CONF.read_text(encoding="utf-8")
         self.assertRegex(conf, r"(?m)^TortoiseBots\.Run\.RestDrinkFirst\s*=\s*0\s*$")

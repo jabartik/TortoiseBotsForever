@@ -8,7 +8,7 @@
 
 #include "../../DungeonPlanPolicy.h"
 
-// Pure rules for a plan row's ledge hold v2 (TortoiseBots.Run.LedgeHold, off by default, #1265).
+// Pure rules for a plan row's ledge hold (TortoiseBots.Run.LedgeHold).
 //
 // A row's `ledge` column names a world x/y line (ai_dungeon_step.ledge, "ax ay bx by", parsed by
 // ai::ParsePlanLedgeText). Its near side is the left side of the directed line a -> b: a point's signed distance
@@ -17,8 +17,8 @@
 //
 // With the key on in a running, bot-only dungeon run (not player-led, no real player in the party), while the run's
 // current row (or the row of the armed stand-pull leash) has a ledge line and the lead bot or the member is in
-// combat now, no member chases a unit beyond the ledge. Only the chase is held: targets are kept and attacks from
-// where the member stands are unchanged.
+// combat now, ordinary chases of a unit beyond the ledge are held. Members keep their target and can attack from
+// where they stand. A guarded point move can bring a non-tank into range on the near side.
 //
 // Ledge hold v3 (same key): on a row with a ledge line the stand pull's 20 s give-up never releases the tank or the members
 // (DungeonRun::LedgeRow), a pet is not sent at a unit beyond the line and not recalled or stopped while no floor lies below it,
@@ -120,6 +120,41 @@ namespace ai
     {
         float x = 0.0f, y = 0.0f;
     };
+
+    constexpr float kLedgeHoldMeleeMarginYd = 0.5f;
+
+    inline bool LedgeHoldMeleeEndAllowed(LedgeHold const& l, float x, float y)
+    {
+        return l.on && LedgeHoldSignedYd(l, x, y) >= kLedgeHoldMeleeMarginYd;
+    }
+
+    inline bool LedgeHoldMeleeTargetAllowed(LedgeHold const& l, float x, float y)
+    {
+        return l.on && LedgeHoldSignedYd(l, x, y) > 0.0f;
+    }
+
+    inline LedgeHoldXY LedgeHoldNearPoint(LedgeHold const& l, LedgeHoldXY p, float margin)
+    {
+        float const dx = l.bx - l.ax, dy = l.by - l.ay;
+        float const shift = std::max(0.0f, margin - LedgeHoldSignedYd(l, p.x, p.y)) / std::hypot(dx, dy);
+        return {p.x - dy * shift, p.y + dx * shift};
+    }
+
+    inline LedgeHoldXY LedgeHoldSightGoal(LedgeHold const& l, LedgeHoldXY start, LedgeHoldXY target, float walkYd)
+    {
+        float const dx = start.x - target.x, dy = start.y - target.y;
+        float const length = std::hypot(dx, dy);
+        LedgeHoldXY const away = length > 0.0f
+            ? LedgeHoldXY{start.x + dx * walkYd / length, start.y + dy * walkYd / length} : start;
+        if (!LedgeHoldBeyond(l, away.x, away.y) && length > 0.0f)
+            return away;
+        return LedgeHoldNearPoint(l, start, LedgeHoldSignedYd(l, start.x, start.y) + walkYd);
+    }
+
+    inline bool LedgeHoldSightFloor(float startZ, float pointZ, float floorZ)
+    {
+        return std::abs(startZ - floorZ) <= 2.0f && std::abs(pointZ - floorZ) <= 1.0f;
+    }
 
     // B.1, the route test: a walk that starts above -kLedgeHoldRouteMarginYd (signed distance to the row's line, positive on the
     // near side) and has a LATER vertex at or below it crosses the ledge. It is refused whole, never cut (a cut ends over the pit).

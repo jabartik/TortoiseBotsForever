@@ -50,14 +50,14 @@ NEW_FILES = (PURE_H, HOST_H, HOST_CPP)
 
 # Section 2 of the spec: key, value in the template, the code fallback as written.
 CONFIG_KEYS = (
-    ("TortoiseBots.RaidChat.Enable", "0", 'GetBoolDefault("TortoiseBots.RaidChat.Enable", false)'),
-    ("TortoiseBots.RaidChat.Bombs", "1", 'GetBoolDefault("TortoiseBots.RaidChat.Bombs", true)'),
-    ("TortoiseBots.RaidChat.Charm", "1", 'GetBoolDefault("TortoiseBots.RaidChat.Charm", true)'),
-    ("TortoiseBots.RaidChat.CrowdControl", "1", 'GetBoolDefault("TortoiseBots.RaidChat.CrowdControl", true)'),
-    ("TortoiseBots.RaidChat.Boss", "1", 'GetBoolDefault("TortoiseBots.RaidChat.Boss", true)'),
-    ("TortoiseBots.RaidChat.BotCooldownSeconds", "8", 'GetIntDefault("TortoiseBots.RaidChat.BotCooldownSeconds", 8)'),
-    ("TortoiseBots.RaidChat.GroupGapSeconds", "3", 'GetIntDefault("TortoiseBots.RaidChat.GroupGapSeconds", 3)'),
-    ("TortoiseBots.RaidChat.GroupPerMinute", "6", 'GetIntDefault("TortoiseBots.RaidChat.GroupPerMinute", 6)'),
+    ("TortoiseBots.RaidChat.Enable", "0", 'GetBoolDefault("TortoiseBots.RaidChat.Enable", false, true)'),
+    ("TortoiseBots.RaidChat.Bombs", "1", 'GetBoolDefault("TortoiseBots.RaidChat.Bombs", true, true)'),
+    ("TortoiseBots.RaidChat.Charm", "1", 'GetBoolDefault("TortoiseBots.RaidChat.Charm", true, true)'),
+    ("TortoiseBots.RaidChat.CrowdControl", "1", 'GetBoolDefault("TortoiseBots.RaidChat.CrowdControl", true, true)'),
+    ("TortoiseBots.RaidChat.Boss", "1", 'GetBoolDefault("TortoiseBots.RaidChat.Boss", true, true)'),
+    ("TortoiseBots.RaidChat.BotCooldownSeconds", "8", 'GetIntDefault("TortoiseBots.RaidChat.BotCooldownSeconds", 8, true)'),
+    ("TortoiseBots.RaidChat.GroupGapSeconds", "3", 'GetIntDefault("TortoiseBots.RaidChat.GroupGapSeconds", 3, true)'),
+    ("TortoiseBots.RaidChat.GroupPerMinute", "6", 'GetIntDefault("TortoiseBots.RaidChat.GroupPerMinute", 6, true)'),
 )
 
 FORBIDDEN_CHANNELS = ("CHAT_MSG_WHISPER", "->Whisper(", "->Say(", "->Yell(", "CHAT_MSG_SAY",
@@ -73,7 +73,7 @@ def host_text():
     text = read(HOST_CPP)
     if MUTATE:
         # A default that would turn the feature on, and a whisper line that must be caught.
-        text = text.replace('GetBoolDefault("TortoiseBots.RaidChat.Enable", false)',
+        text = text.replace('GetBoolDefault("TortoiseBots.RaidChat.Enable", false, true)',
                             'GetBoolDefault("TortoiseBots.RaidChat.Enable", true)')
         text += '\nstatic void Mutant(Player* bot) { bot->Whisper("mutant", LANG_UNIVERSAL, nullptr); }\n'
     return text
@@ -155,7 +155,7 @@ class TestRaidChatWiring(unittest.TestCase):
     def test_switch_is_off_in_template(self):
         conf = read(CONF)
         self.assertIn("TortoiseBots.RaidChat.Enable = 0", conf, "the raid chat switch must be 0 in the template")
-        self.assertIn('GetBoolDefault("TortoiseBots.RaidChat.Enable", false)', host_text(),
+        self.assertIn('GetBoolDefault("TortoiseBots.RaidChat.Enable", false, true)', host_text(),
                       "the code default of the raid chat switch must be off")
 
     def test_every_hook_checks_the_switch_first(self):

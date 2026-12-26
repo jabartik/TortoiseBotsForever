@@ -1,1 +1,156 @@
+## Base values are for level 60 without talents.
+## The rows come from `.tb spellcheck <bot> export`, run on one level 60 bot per class.
+## To renew, export all nine classes from one core version and replace the data rows without the `[SPELLREF]` prefix.
+## Update the source note below and sort the rows by spell ID and effect index, with one row per pair.
+## Run `python3 forever/tools/gen_data_tables.py` and rebuild.
+# The server build did not report its core version, so every row records unknown.
 # spell	effect	rank	name	base_low	base_high	coefficient	ap_coefficient	school	cast_ms	core
+75	0	1	Auto Shot	0.0	0.0	0.287	0.000	1	0	unknown
+603	0	1	Curse of Doom	1742.0	1742.0	4.000	0.000	32	0	unknown
+1672	1	3	Shield Bash	45.0	45.0	0.000	0.000	1	0	unknown
+1680	0	1	Whirlwind	0.0	0.0	1.000	0.000	1	0	unknown
+1769	0	4	Kick	80.0	80.0	1.000	0.000	1	0	unknown
+2053	0	1	Lesser Heal	156.3	181.7	0.446	0.000	2	2500	unknown
+2643	0	1	Multi-Shot	0.0	0.0	0.925	0.000	1	0	unknown
+2764	0	1	Throw	0.0	0.0	1.000	0.000	1	0	unknown
+6064	0	1	Heal	632.6	714.4	0.857	0.000	2	3000	unknown
+6554	0	2	Pummel	50.0	50.0	1.000	0.000	1	0	unknown
+7373	0	3	Hamstring	45.0	45.0	1.000	0.000	1	0	unknown
+9826	0	3	Pounce Bleed	31.0	31.0	0.000	0.000	1	0	unknown
+9830	0	5	Shred	80.0	80.0	1.000	0.000	1	0	unknown
+9830	1	5	Shred	200.0	200.0	1.000	0.000	1	0	unknown
+9835	0	1	Moonfire	60.0	60.0	0.130	0.000	64	0	unknown
+9835	1	1	Moonfire	128.7	150.5	0.150	0.000	64	0	unknown
+9850	0	5	Claw	115.0	115.0	1.000	0.000	1	0	unknown
+9850	1	5	Claw	140.0	140.0	0.000	0.000	1	0	unknown
+9853	1	1	Entangling Roots	26.0	26.0	0.060	0.000	8	1500	unknown
+9858	0	1	Regrowth	965.2	1076.8	0.286	0.000	8	2000	unknown
+9858	1	1	Regrowth	142.0	142.0	0.071	0.000	8	2000	unknown
+9863	0	1	Tranquility	285.0	285.0	0.067	0.000	8	0	unknown
+9881	0	7	Maul	128.0	128.0	1.000	0.000	1	0	unknown
+9896	0	6	Rip	19.0	19.0	0.000	0.000	1	0	unknown
+9904	0	4	Rake	76.0	76.0	0.000	0.000	1	0	unknown
+9904	1	4	Rake	42.0	42.0	0.000	0.000	1	0	unknown
+9908	0	1	Swipe	83.0	83.0	1.000	0.000	1	0	unknown
+9912	0	1	Wrath	91.6	102.4	0.571	0.000	8	2000	unknown
+10161	1	1	Cone of Cold	328.3	357.7	0.129	0.000	16	0	unknown
+10199	0	1	Fire Blast	415.4	490.6	0.429	0.000	4	0	unknown
+10202	0	1	Arcane Explosion	238.7	258.3	0.143	0.000	64	0	unknown
+10207	0	1	Scorch	166.4	196.4	0.429	0.000	4	1500	unknown
+10216	0	1	Flamestrike	381.1	466.5	0.157	0.000	4	3000	unknown
+10230	0	1	Frost Nova	71.5	79.5	0.029	0.000	16	0	unknown
+10314	0	1	Exorcism	474.7	529.3	0.429	0.000	2	0	unknown
+10318	0	1	Holy Wrath	490.0	576.0	0.190	0.000	2	2000	unknown
+10333	0	1	Holy Strike	81.4	104.6	0.429	0.000	2	0	unknown
+10333	1	1	Holy Strike	50.0	50.0	0.000	0.000	2	0	unknown
+10414	0	1	Earth Shock	517.0	545.0	0.386	0.000	8	0	unknown
+10468	0	1	Lesser Healing Wave	775.3	864.7	0.429	0.000	8	1500	unknown
+10473	1	1	Frost Shock	495.3	523.9	0.386	0.000	16	0	unknown
+10605	0	1	Chain Lightning	494.1	552.3	0.714	0.000	8	2500	unknown
+10623	0	1	Chain Heal	473.0	540.0	0.714	0.000	8	2500	unknown
+10894	0	1	Shadow Word: Pain	127.0	127.0	0.200	0.000	32	0	unknown
+10917	0	1	Flash Heal	772.4	911.2	0.429	0.000	2	1500	unknown
+10934	0	1	Smite	166.6	186.4	0.714	0.000	2	2500	unknown
+10947	0	1	Mind Blast	476.9	503.5	0.429	0.000	32	1500	unknown
+11275	0	6	Rupture	41.0	41.0	0.000	0.000	1	0	unknown
+11286	0	5	Gouge	75.0	75.0	1.000	0.000	1	0	unknown
+11294	0	8	Sinister Strike	68.0	68.0	1.000	0.000	1	0	unknown
+11574	0	7	Rend	21.0	21.0	0.000	0.000	1	0	unknown
+11581	0	6	Thunder Clap	103.0	103.0	0.000	0.000	1	0	unknown
+11585	0	4	Overpower	35.0	35.0	1.000	0.000	1	0	unknown
+11605	0	5	Slam	87.0	87.0	1.000	0.000	1	1500	unknown
+11675	1	1	Drain Soul	84.0	84.0	0.100	0.000	32	0	unknown
+11682	0	1	Hellfire Effect	210.2	210.2	0.022	0.000	4	0	unknown
+11684	1	1	Hellfire	210.2	210.2	0.022	0.000	4	0	unknown
+11700	0	1	Drain Life	51.0	51.0	0.100	0.000	32	0	unknown
+11713	0	1	Curse of Agony	46.0	46.0	0.133	0.000	32	0	unknown
+13021	0	1	Blast Wave	452.8	533.2	0.129	0.000	4	0	unknown
+14268	1	1	Wing Clip	50.0	50.0	1.000	0.000	1	0	unknown
+14271	0	1	Mongoose Bite	57.0	57.0	1.000	0.000	1	0	unknown
+14287	0	1	Arcane Shot	196.0	196.0	0.000	0.150	64	0	unknown
+14301	0	1	Immolation Trap	138.0	138.0	0.000	0.000	4	0	unknown
+14315	0	1	Explosive Trap	207.3	265.1	0.000	0.000	4	0	unknown
+15208	0	1	Lightning Bolt	341.8	381.0	0.714	0.000	8	2500	unknown
+15261	0	1	Holy Fire	183.7	232.3	0.750	0.000	2	3500	unknown
+15261	1	1	Holy Fire	15.0	15.0	0.050	0.000	2	3500	unknown
+16511	0	1	Hemorrhage	0.0	0.0	1.000	0.000	1	0	unknown
+16511	3	1	Hemorrhage	145.0	145.0	1.000	0.000	1	0	unknown
+17364	0	1	Stormstrike	0.0	0.0	0.000	0.000	1	0	unknown
+17364	2	1	Stormstrike	100.0	100.0	0.000	0.000	1	0	unknown
+17923	0	1	Searing Pain	107.0	125.8	0.429	0.000	4	1500	unknown
+17924	0	1	Soul Fire	389.3	487.9	1.000	0.000	4	6000	unknown
+17926	0	1	Death Coil	460.0	460.0	0.214	0.000	32	0	unknown
+18562	0	1	Swiftmend	1.0	1.0	0.000	0.000	8	0	unknown
+18807	0	1	Mind Flay	130.0	130.0	0.167	0.000	32	0	unknown
+18809	0	1	Pyroblast	519.8	646.2	1.000	0.000	4	6000	unknown
+18809	1	1	Pyroblast	53.0	53.0	0.150	0.000	4	6000	unknown
+18871	1	1	Shadowburn	258.3	288.1	0.429	0.000	32	0	unknown
+18881	0	1	Siphon Life	41.0	41.0	0.050	0.000	32	0	unknown
+18932	0	1	Conflagrate	251.1	312.9	0.429	0.000	4	0	unknown
+19280	0	1	Devouring Plague	106.0	106.0	0.100	0.000	32	0	unknown
+19503	0	1	Scatter Shot	50.0	50.0	1.000	0.000	1	0	unknown
+19943	0	1	Flash of Light	291.2	325.2	0.429	0.000	2	1500	unknown
+20286	0	1	Judgement of Righteousness	169.8	186.6	0.429	0.000	2	0	unknown
+20414	0	1	Judgement of Fury	125.3	136.8	0.352	0.000	2	0	unknown
+20560	0	5	Mocking Blow	93.0	93.0	1.000	0.000	1	0	unknown
+20569	0	5	Cleave	50.0	50.0	1.000	0.000	1	0	unknown
+20904	0	1	Aimed Shot	350.0	350.0	1.000	0.000	1	2500	unknown
+20910	0	1	Counterattack	110.0	110.0	1.000	0.000	1	0	unknown
+20910	1	1	Counterattack	50.0	50.0	1.000	0.000	1	0	unknown
+20966	0	1	Judgement of Command	339.0	373.0	0.429	0.000	2	0	unknown
+21553	1	4	Mortal Strike	160.0	160.0	1.000	0.000	1	0	unknown
+21553	2	4	Mortal Strike	150.0	150.0	1.000	0.000	1	0	unknown
+23894	0	4	Bloodthirst	48.0	48.0	1.000	0.000	1	0	unknown
+23925	1	4	Shield Slam	640.0	670.0	1.000	0.000	1	0	unknown
+24120	0	1	Lacerate	45.6	45.6	0.000	0.000	1	0	unknown
+24239	0	1	Hammer of Wrath	473.6	522.4	0.429	0.000	2	1000	unknown
+24530	0	1	Felfire	500.0	500.0	1.000	0.000	4	0	unknown
+24977	0	1	Insect Swarm	31.0	31.0	0.158	0.000	8	0	unknown
+25286	0	9	Heroic Strike	157.0	157.0	1.000	0.000	1	0	unknown
+25288	0	6	Revenge	137.7	168.3	1.000	0.000	1	0	unknown
+25292	0	1	Holy Light	1495.4	1664.6	0.714	0.000	2	2500	unknown
+25295	0	1	Serpent Sting	135.0	135.0	0.000	0.050	8	0	unknown
+25297	0	1	Healing Touch	2138.6	2525.4	1.000	0.000	8	3500	unknown
+25298	0	1	Starfire	489.6	576.4	1.000	0.000	64	3500	unknown
+25299	0	1	Rejuvenation	194.0	194.0	0.200	0.000	8	0	unknown
+25300	0	9	Backstab	150.0	150.0	1.000	0.000	1	0	unknown
+25300	1	9	Backstab	150.0	150.0	1.000	0.000	1	0	unknown
+25304	1	1	Frostbolt	457.2	492.8	0.814	0.000	16	3000	unknown
+25306	0	1	Fireball	424.6	541.4	1.000	0.000	4	3500	unknown
+25306	1	1	Fireball	15.0	15.0	0.000	0.000	4	3500	unknown
+25307	0	1	Shadow Bolt	253.3	282.7	0.857	0.000	32	3000	unknown
+25309	0	1	Immolate	55.0	55.0	0.130	0.000	4	2000	unknown
+25309	1	1	Immolate	158.0	158.0	0.200	0.000	4	2000	unknown
+25311	0	1	Corruption	73.0	73.0	0.200	0.000	32	2000	unknown
+25314	0	1	Greater Heal	1852.6	2067.4	0.857	0.000	2	3000	unknown
+25315	0	1	Renew	166.0	166.0	0.200	0.000	2	0	unknown
+25316	0	1	Prayer of Healing	1041.0	1099.0	0.286	0.000	2	3000	unknown
+25357	0	1	Healing Wave	1508.0	1722.0	0.857	0.000	8	3000	unknown
+25903	0	1	Holy Shock	737.7	798.3	0.429	0.000	2	0	unknown
+25997	0	1	Eye for an Eye	1.0	1.0	0.000	0.000	2	0	unknown
+26363	0	1	Lightning Shield	178.0	178.0	0.267	0.000	8	0	unknown
+27805	0	1	Holy Nova	288.1	333.9	0.107	0.000	2	0	unknown
+29228	0	1	Flame Shock	292.0	292.0	0.214	0.000	4	0	unknown
+29228	1	1	Flame Shock	80.0	80.0	0.100	0.000	4	0	unknown
+31016	0	9	Eviscerate	60.0	180.0	1.000	0.000	1	0	unknown
+31018	0	6	Ferocious Bite	64.7	139.3	1.000	0.000	1	0	unknown
+402927	0	1	Victory Rush	1.0	1.0	0.000	0.000	1	0	unknown
+415343	0	1	Raptor Strike	140.0	140.0	1.000	0.000	1	0	unknown
+1235827	0	5	Lacerate	15.0	15.0	0.000	0.000	1	0	unknown
+1237313	1	1	Frostfire Bolt	269.6	314.4	0.814	0.000	20	3000	unknown
+1237313	2	1	Frostfire Bolt	19.0	19.0	0.000	0.000	20	3000	unknown
+1238070	0	3	Primal Bite	77.0	77.0	1.000	0.000	1	0	unknown
+1238070	1	3	Primal Bite	100.0	100.0	0.000	0.000	1	0	unknown
+1238215	0	1	Wild Growth	97.0	97.0	0.066	0.000	8	3000	unknown
+1239243	1	1	Riptide	161.0	161.0	0.200	0.000	8	0	unknown
+1239700	0	1	Arcane Blast	218.2	253.8	0.429	0.000	64	1500	unknown
+1240047	0	1	Ice Lance	136.2	161.0	0.110	0.000	16	0	unknown
+1277378	0	1	Divine Grace	1284.0	1514.8	0.429	0.000	2	0	unknown
+1293527	0	1	Summon Hawk	81.0	81.0	0.000	0.000	1	0	unknown
+1293813	0	1	Incinerate	200.7	233.3	0.714	0.000	4	2500	unknown
+1309636	0	1	Shadow Word: Death	444.1	471.9	0.429	0.000	32	0	unknown
+1310222	0	1	Spearing Strike	0.0	0.0	0.287	0.000	1	0	unknown
+1310222	1	1	Spearing Strike	75.0	75.0	0.287	0.000	1	0	unknown
+1310786	0	1	Sniper Shot	590.0	590.0	1.000	0.000	1	4500	unknown
+1326082	0	1	Arcane Wrath	405.7	496.3	1.000	0.000	64	3500	unknown
+1329549	0	2	Shank	50.0	50.0	1.000	0.000	1	0	unknown
