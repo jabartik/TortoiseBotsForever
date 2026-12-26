@@ -1883,6 +1883,23 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
     return getPathStepFrom(startPos, pathfinder, bot, forceNormalPath);
 }
 
+std::vector<WorldPosition> WorldPosition::GetRaisePathTo(WorldPosition const& end, Unit const* bot) const
+{
+    if (CanSearchPathTo(end))
+        return GetPathTo(end, bot);
+    if (!bot || !CanSearchRaisePath(GetMapId() == end.GetMapId(), sqDistance(end)))
+    {
+        LastPathStepType() = 0;
+        return { *this };
+    }
+    // One query, no chain: the core's path for a bot player holds far more points than such a way needs.
+    std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
+    std::vector<WorldPosition> path = end.PathStepFrom(*this, pathfinder, bot, false);
+    if (path.empty())
+        return { *this };
+    return path;
+}
+
 bool WorldPosition::isPathTo(const std::vector<WorldPosition>& path, float const maxDistance, float const maxZDistance) const
 {
     float realMaxDistance = maxDistance ? maxDistance : sPlayerbotAIConfig.targetPosRecalcDistance;
