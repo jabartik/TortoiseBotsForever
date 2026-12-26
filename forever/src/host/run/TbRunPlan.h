@@ -47,6 +47,7 @@ bool FightAnchorOfMember(Player* member, float& x, float& y, float& z);
 
 // TortoiseBots.Run.RunnerGuard: the key is on and `member` is in a running dungeon run (bot-led or player-led).
 bool RunnerGuardOfMember(Player* member);
+void NoteRunnerGuard(Player* member, ObjectGuid target, bool slowed);
 
 // TortoiseBots.Run.PlayerTankGuide: what the bots' hold on an enemy reads (TbRunGuidePure.h MayHarm). GuidePlayerOf: the player
 // of `bot`'s guide run while he is alive and within reach, else null (nothing is held).

@@ -833,9 +833,12 @@ bool ai::RunnerGuardStopsWalk(PlayerbotAI* ai, Player* bot, Unit* target)
     if (scope == ai::RunnerGuardScope::Off || HitsFromHere(ai, bot, target))
         return false;
     // The tank keeps the others and his stand: a nearly dead runner is the damage dealers'.
-    if (PlayerbotAI::IsTank(bot) && target->GetHealthPct() < ai::kRunnerFinishHealthPct && ReadFightShape(ai).toKeep)
-        return true;
-    return RunPackBlocksRunner(ai, bot, target, scope);
+    bool const tankHolds = PlayerbotAI::IsTank(bot) &&
+        target->GetHealthPct() < ai::kRunnerFinishHealthPct && ReadFightShape(ai).toKeep;
+    bool const stopped = tankHolds || RunPackBlocksRunner(ai, bot, target, scope);
+    if (stopped)
+        TortoiseBots::run::NoteRunnerGuard(bot, target->GetGUID(), false);
+    return stopped;
 }
 
 Unit* ai::RunnerGuardSlowTarget(PlayerbotAI* ai, Player* bot)

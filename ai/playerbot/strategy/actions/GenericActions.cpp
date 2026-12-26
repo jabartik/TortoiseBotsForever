@@ -890,7 +890,8 @@ bool SlowRunnerAction::Execute(Event& event)
     Unit* const target = ai::RunnerGuardSlowTarget(ai, bot);
     if (!target)
         return false;
-    return ai::PickRunnerSlow([&](char const* spell)
+    ObjectGuid const guid = target->GetGUID();
+    bool const slowed = ai::PickRunnerSlow([&](char const* spell)
     {
         // Frost Nova goes out around the bot: only with the runner in it and no sheep or idle pack.
         if (std::strcmp(spell, "frost nova") == 0 &&
@@ -898,6 +899,9 @@ bool SlowRunnerAction::Execute(Event& event)
             return false;
         return ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target);
     }) != nullptr;
+    if (slowed)
+        TortoiseBots::run::NoteRunnerGuard(bot, guid, true);
+    return slowed;
 }
 
 bool PetAttackAction::Execute(Event& event)

@@ -108,6 +108,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `event-hp` | The run sampled a living escort's health. | Escort entry and health percent. | Current | Plan entry | Normal |
 | `hazard-wait` | A hostile ground effect delayed a pull. | Hazard wait and its time limit. | Current | Plan entry | Normal |
 | `guard-chase-skipped` | The run skipped chasing a fleeing wait guard after the pack check gave up. | Guard entry and why the check stopped. | Current | Plan entry | Look at it |
+| `runner` | The run finished tracking an enemy first seen fleeing below 30% health. | Starting health, sampled distance, time, and outcome: `dead`, `back` after 3 seconds of fighting without a new enemy, `fetched` with the number that joined within 5 seconds and 30 yards, or `lost` after 10 seconds without a sighting. Includes the starting guard setting, successful slow casts, and the number of distinct members held back. | Current | Runner entry | Look at it if enemies joined |
 
 ## Rest
 

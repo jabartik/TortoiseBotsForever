@@ -1,0 +1,96 @@
+#include "../runtime/RunnerWatchPolicy.h"
+
+#include <cstdlib>
+#include <iostream>
+
+#define CHECK(x) do { \
+    if (!(x)) { \
+        std::cerr << "Assertion failed at line " << __LINE__ << ": " #x "\n"; \
+        std::exit(1); \
+    } \
+} while (0)
+
+using namespace TortoiseBots::RunnerWatch;
+
+static Enemy Runner(float x = 0, bool fleeing = true)
+{
+    return {1, 8896, 12, {x, 0, 0}, fleeing};
+}
+
+static Enemy Joiner(Id id, float x)
+{
+    return {id, 23, 100, {x, 0, 0}, false};
+}
+
+struct Sample
+{
+    std::uint32_t ms;
+    std::vector<Enemy> engaged;
+    Deaths deaths = {};
+    std::string expected = {};
+};
+
+static void CheckSamples(std::vector<Sample> const& samples)
+{
+    Watch watch;
+    for (Sample const& sample : samples)
+    {
+        auto const reports = Tick(watch, sample.ms, sample.engaged, sample.deaths, false, {});
+        CHECK(reports.size() == (sample.expected.empty() ? 0u : 1u));
+        if (!reports.empty())
+            CHECK(EventText(reports.front()) == sample.expected + "; guard off: slowed 0, held back 0");
+    }
+}
+
+int main()
+{
+    std::vector<std::vector<Sample>> const cases{
+        {{0, {Runner()}}, {1000, {}, {{1, {4, 0, 0}}}, "runner 8896 at 12 %, ran 4 yd, 1 s, dead"},
+            {2000, {}, {{1, {4, 0, 0}}}}},
+        {{0, {Runner()}}, {1000, {Runner(5, false)}}, {3999, {Runner(7, false)}},
+            {4000, {Runner(8, false)}, {}, "runner 8896 at 12 %, ran 5 yd, 4 s, back"}},
+        {{0, {Runner(), Joiner(2, 0)}}, {1000, {Runner(27), Joiner(2, 27)}},
+            {5000, {Runner(27), Joiner(3, 57), Joiner(4, 29), Joiner(5, 30), Joiner(6, 31), Joiner(7, 32)}, {},
+                "runner 8896 at 12 %, ran 27 yd, 5 s, fetched 5"},
+            {6000, {Runner(28), Joiner(8, 28)}}},
+        {{0, {Runner()}}, {9999, {}}, {10000, {}, {}, "runner 8896 at 12 %, ran 0 yd, 10 s, lost"}, {11000, {}}},
+        {{0, {Runner()}}, {1000, {Joiner(2, 4)}}, {10000, {}, {}, "runner 8896 at 12 %, ran 0 yd, 10 s, lost"}},
+        {{0, {Runner()}}, {1000, {Joiner(2, 47)}, {{1, {7, 0, 0}}}, "runner 8896 at 12 %, ran 7 yd, 1 s, dead"}},
+        {{0, {Runner()}}, {1000, {Runner(7), Joiner(2, 47)}}, {2000, {Runner(7, false), Joiner(2, 8)}},
+            {5000, {Runner(7, false), Joiner(2, 8)}, {}, "runner 8896 at 12 %, ran 7 yd, 5 s, back"}},
+        {{0, {Runner()}}, {1000, {Joiner(2, 9)}, {{1, {7, 0, 0}}}, "runner 8896 at 12 %, ran 7 yd, 1 s, fetched 1"}},
+        {{0, {Runner()}}, {1000, {Runner(5, false)}},
+            {4000, {Runner(5, false), Joiner(2, 6)}, {}, "runner 8896 at 12 %, ran 5 yd, 4 s, fetched 1"}},
+        {{0, {Runner()}}, {5001, {Runner(5, false), Joiner(2, 5)}},
+            {8001, {Runner(5, false), Joiner(2, 5)}, {}, "runner 8896 at 12 %, ran 5 yd, 8 s, back"}},
+        {{0, {Runner()}}, {1000, {Runner(5, false)}}, {3000, {Runner(5, false), Joiner(2, 45)}},
+            {4000, {Runner(5, false), Joiner(2, 45)}},
+            {6000, {Runner(5, false), Joiner(2, 45)}, {}, "runner 8896 at 12 %, ran 5 yd, 6 s, back"}},
+        {{0, {Runner()}}, {1000, {Runner(5, false)}}, {3000, {}}, {4000, {Runner(5, false)}},
+            {7000, {Runner(5, false)}, {}, "runner 8896 at 12 %, ran 5 yd, 7 s, back"}},
+        {{0, {{1, 8896, 30, {}, true}}}, {1000, {}, {{1, {4, 0, 0}}}}},
+    };
+    for (auto const& samples : cases)
+        CheckSamples(samples);
+
+    Watch watch;
+    Enemy const other{2, 8896, 23, {50, 0, 0}, true};
+    CHECK(Tick(watch, 0, {Runner(), other}, {}, true,
+        {{1, 3, false}, {1, 3, false}, {1, 4, false}, {1, 3, true}, {2, 3, false}}).empty());
+    auto reports = Tick(watch, 1000, {other, Joiner(3, 5)}, {{1, {4, 0, 0}}}, true, {{1, 3, false}});
+    CHECK(reports.size() == 1);
+    CHECK(EventText(reports[0]) == "runner 8896 at 12 %, ran 4 yd, 1 s, fetched 1; guard on: slowed 1, held back 2");
+    reports = Tick(watch, 2000, {}, {{2, {55, 0, 0}}}, true, {});
+    CHECK(reports.size() == 1);
+    CHECK(EventText(reports[0]) == "runner 8896 at 23 %, ran 5 yd, 2 s, dead; guard on: slowed 0, held back 1");
+
+    CHECK(Tick(watch, 3000, {Runner()}, {}, true, {{1, 3, true}}).empty());
+    watch = {};
+    CHECK(Tick(watch, 4000, {}, {{1, {4, 0, 0}}}, false, {}).empty());
+    CHECK(Tick(watch, 5000, {Runner()}, {}, false, {}).empty());
+    reports = Tick(watch, 6000, {}, {{1, {4, 0, 0}}}, false, {});
+    CHECK(reports.size() == 1);
+    CHECK(EventText(reports[0]) == "runner 8896 at 12 %, ran 4 yd, 1 s, dead; guard off: slowed 0, held back 0");
+
+    std::cout << "Runner watch policy checks passed\n";
+}
