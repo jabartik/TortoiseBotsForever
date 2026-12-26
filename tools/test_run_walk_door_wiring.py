@@ -23,6 +23,17 @@ MOTION = re.compile(
 
 
 class RunWalkDoorWiring(unittest.TestCase):
+    def test_refused_leader_walk_can_use_a_checked_prefix(self):
+        dispatch = function_body(read(MOVES), r"MovementAction::DispatchMovement\(")
+        self.assertIn('getName() == "return to stay position"', dispatch)
+        self.assertLess(dispatch.index("RunWalkDoorVetoed("), dispatch.index("init.MovebyPath(pointPath)"))
+        self.assertLess(dispatch.index("pointPath.swap(doorPrefix)"), dispatch.index("init.MovebyPath(pointPath)"))
+        reach = read(REACH)
+        approach = function_body(reach, r"bool LeadDoorWalkPrefix\(")
+        self.assertIn("LeadDoorApproachPoint(", approach)
+        self.assertIn("FirstShutDoorOnRoute(", approach)
+        self.assertIn("BotRunDoorApproachClear(", approach)
+
     def test_closing_boss_door_waits_for_the_whole_party(self):
         policy = read("runtime/DungeonRunPolicy.h")
         gather = function_body(policy, r"inline bool BossDoorGatherTick\(")

@@ -200,6 +200,35 @@ inline bool PlaneUsable(DoorBox const& box)
         box.toLocal[8] >= kPlaneMinUpright;
 }
 
+inline bool LeadDoorApproachPoint(DoorBox const& box, Spot const& start, Spot const& from, Spot const& to,
+    float openingYd, Spot& point)
+{
+    if (!PlaneUsable(box) || openingYd <= 7.0f)
+        return false;
+    // Leave room for the run tick to see the lead in range before the shortened walk ends.
+    float const range = openingYd - 7.0f;
+    float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+    float const x = from.x - box.x, y = from.y - box.y, z = from.z - box.z;
+    float const a = dx * dx + dy * dy + dz * dz;
+    float const b = x * dx + y * dy + z * dz;
+    float const c = x * x + y * y + z * z - range * range;
+    float const disc = b * b - a * c;
+    if (a <= 0.0f || disc < 0.0f)
+        return false;
+    float const t = c <= 0.0f ? 0.0f : (-b - std::sqrt(disc)) / a;
+    if (t < 0.0f || t > 1.0f)
+        return false;
+    point = from;
+    point.x += t * dx;
+    point.y += t * dy;
+    point.z += t * dz;
+    float local[3];
+    ToDoorLocal(box, point.x, point.y, point.z, local);
+    int const thin = ThinAxis(box);
+    return DoorPlaneOffset(box, start.x, start.y, start.z) < 0.0f
+        ? local[thin] <= box.low[thin] - 5.0f : local[thin] >= box.high[thin] + 5.0f;
+}
+
 // True when the step changes the side of the door's plane and meets it inside the door's width and height. The plane
 // goes through the door's position when that lies inside the box on the thin axis, else through the box's middle. No
 // tolerance at the plane: 0.1 yd before it is not crossed, 0.1 yd beyond it is.

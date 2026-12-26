@@ -2746,12 +2746,27 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         dispatchMove.setPath(TravelPath());
         return false;
     }
-    if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str()))
+    std::vector<G3D::Vector3> doorPrefix;
+    auto* const approach = !swimLeg && ai->RunHoldActive() && getName() == "return to stay position" ? &doorPrefix : nullptr;
+    if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str(), true, approach))
     {
         dispatchMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
         return false;
     }
-    if (fixedSpline)
+    bool const approachingDoor = !doorPrefix.empty();
+    if (approachingDoor)
+    {
+        pointPath.swap(doorPrefix);
+        if (CloudWalkVerdict(clouds, pointPath.back().x, pointPath.back().y, pointPath.back().z) != CloudWalk::Allow)
+        {
+            dispatchMove.moveFailReason = MOVE_FAIL_GROUND_CLOUD;
+            return false;
+        }
+        size = 0.0f;
+        for (std::size_t i = 1; i < pointPath.size(); ++i)
+            size += (pointPath[i] - pointPath[i - 1]).length();
+    }
+    if (fixedSpline || approachingDoor)
     {
         // A point generator can replace the checked spline with a new path on a speed change.
         mm.Clear(MOTION_SLOT_DEFAULT);
@@ -2785,7 +2800,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         {
             dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);
             dispatchMove.plannedRouteSplineEndSet = true;
-            dispatchMove.plannedRouteEndFull = routeEndFull;
+            dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor;
         }
     }
     // dmn-r10: the guarded route is the spline just launched, dispatched unchanged. The point generator left under it re-paths in the core

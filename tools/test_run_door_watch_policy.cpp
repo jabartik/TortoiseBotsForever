@@ -250,6 +250,20 @@ Spot Off(DoorBox const& box, float along, float side, float up = 0.0f)
         box.y + box.toLocal[1] * along + box.toLocal[4] * side, box.z + up);
 }
 
+void TestLeaderApproachPoint()
+{
+    DoorBox const gate = Gate(3624.91f, -3642.16f, 138.445f, -2.68781f);
+    Spot const start = Off(gate, 34.0f, 0.0f);
+    Spot const beyond = Off(gate, -12.0f, 0.0f);
+    Spot point;
+    CHECK(LeadDoorApproachPoint(gate, start, start, beyond, 25.0f, point));
+    CHECK(std::hypot(point.x - gate.x, point.y - gate.y) < 25.0f);
+    CHECK(DoorPlaneOffset(gate, point.x, point.y, point.z) >= gate.high[0] + 5.0f);
+    CHECK(!PlaneCrossed(gate, start, point));
+    CHECK(!LeadDoorApproachPoint(gate, start, Off(gate, -30.0f, 0.0f), beyond, 25.0f, point));
+    ++cases;
+}
+
 // Stands for the host's two rays: a segment that touches the model box, its near face too.
 bool RayTouches(DoorBox const& box, Spot const& from, Spot const& to)
 {
@@ -542,6 +556,7 @@ int main()
     TestWatchSetAndReopenTable();
     TestSegmentDistanceTable();
     TestOncePerMemberAndDoor();
+    TestLeaderApproachPoint();
     TestRealEventsTable();
     TestPlaneSampleTable();
     TestSideBySideAndBoxShapes();

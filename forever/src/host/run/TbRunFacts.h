@@ -24,6 +24,7 @@ class Map;
 
 namespace ai
 {
+struct ApproachPoint;
 struct DungeonPlan;
 }
 
@@ -68,6 +69,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& out, FactsReport* r
 // The live, not evading hostile packs around the run's leg door (Facts::doorReach/doorReachRead), read from the lead
 // within kRescueScanYd of the door when the door is found closed near it. Maps to run handles (HandleFor).
 void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs);
+bool DoorApproachPacksClear(Player* lead, std::vector<ai::ApproachPoint> const& path);
 void ReadGateWaitFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs);
 
 // The lead bot's live floor read for the paused off-floor check: its z, the floor under it, the off-floor judgement and

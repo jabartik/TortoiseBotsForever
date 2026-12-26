@@ -401,7 +401,7 @@ NeedStart CheckStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fr
     return out;
 }
 
-void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
+void ReadNeedFacts(RunRec const& rec, Player* lead, DungeonRun::Facts& f, GameObject* blockedDoor)
 {
     f.botKeysForPlayers = sPlayerbotAIConfig.dungeonRunBotKeysForPlayers;
     if (!lead || !rec.run.plan)
@@ -409,7 +409,8 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
     std::vector<uint32> const items = RunItemNeed::LegNeedItems(rec.run);
     if (items.empty())
         return;
-    RunItemNeed::FillLegNeedFacts(rec.run, ReadNeedParty(lead, items), f);
+    uint32 const blockedEntry = blockedDoor ? blockedDoor->GetEntry() : 0;
+    RunItemNeed::FillLegNeedFacts(rec.run, ReadNeedParty(lead, items), f, blockedEntry);
     auto nearest = [lead](uint32 entry) -> GameObject*
     {
         std::list<GameObject*> found;
@@ -432,7 +433,7 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
         return best;
     };
     // A leg with several doors: each one's state, so the run can watch them all (DungeonRun::WatchLegDoors).
-    if (std::vector<uint32> const doors = DungeonRun::LegWatchedDoors(rec.run); doors.size() > 1)
+    if (std::vector<uint32> const doors = DungeonRun::LegWatchedDoors(rec.run); !blockedDoor && doors.size() > 1)
     {
         f.legDoorsRead = true;
         for (uint32 const entry : doors)
@@ -441,10 +442,10 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
                     go->GetPositionZ()});
     }
     // The leg's door, found near the lead bot this tick (DoorNear): not found is NOT known closed, so nothing is held on it.
-    ai::PlanLegNeed const* door = DungeonRun::LegDoorNeed(rec.run);
+    ai::PlanLegNeed const* door = DungeonRun::LegDoorNeed(rec.run, blockedEntry);
     if (!door || !door->object)
         return;
-    GameObject* best = nearest(door->object);
+    GameObject* best = blockedDoor ? blockedDoor : nearest(door->object);
     if (!best)
         return;
     f.doorNeedRead = true;

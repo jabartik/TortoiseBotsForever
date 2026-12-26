@@ -640,6 +640,33 @@ int main()
         CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
         ++cases;
     }
+    for (bool opensWhileWalking : {false, true})
+    {
+        DungeonPlan plan = DoorPlan(false);
+        plan.steps[0].x = 80.0f;
+        Run r = Start(&plan);
+        Facts f = DoorFacts(PartyMode::BotsOnly, Holder::BotKey);
+        f.leadX = 21.0f;
+        CHECK(Tick(r, f) == "move 80.0 0.0 0.0");
+        CHECK(LeadDoorCanApproach(r, f, 170560));
+        CHECK(!LeadDoorCanApproach(r, f, 170561));
+        f.doorNeedCarrier.clear();
+        CHECK(!LeadDoorCanApproach(r, f, 170560));
+        f.doorNeedCarrier = f.carrier;
+        f.leadX = 31.0f;
+        f.leadMoving = true;
+        CHECK(!LeadDoorCanApproach(r, f, 170560));
+        if (!opensWhileWalking)
+        {
+            CHECK(Tick(r, f) == "stay");
+            CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 " + f.carrier);
+        }
+        f.doorNeedState = 1;
+        CHECK(Tick(r, f) == (opensWhileWalking ? "" : "move 80.0 0.0 0.0"));
+        CHECK(r.step == 0 && r.phase == Phase::Walk);
+        CHECK(!LeadDoorCanApproach(r, f, 170560));
+        ++cases;
+    }
     // The same door crossed twice in one leg: shut again, it is opened again.
     {
         DungeonPlan plan = DoorPlan(false);

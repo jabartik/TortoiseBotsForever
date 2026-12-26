@@ -18,6 +18,10 @@ Per hit the verdict is one of:
   UNSURE (why: e.g. a script trigger not met earlier, or a type-0 object that
           is not a door)
 
+Use --opening-gaps to list only walks whose destination is across a shut door
+and whose previous standing point is over 25 yd from the door. Add --start
+X Y Z to also check the first step of one plan from a known starting position.
+
 Data inputs:
   plans     the newest plan file and every later migration of --root (default:
             this repository), replayed by its test_plan_rows_forever.final_plan
@@ -61,6 +65,7 @@ DOOR_HEIGHT_YD = 3.0          # crossing must be within 3 yd of the door spawn
 SAME_FLOOR_YD = 8.0           # a walk between floors is not a straight walk
 MOVE_KINDS = ('move', 'move_direct', 'move_hop_exact')
 STAND_PULL_FLAG = 8192
+DOOR_OPEN_RANGE_YD = 25.0
 
 
 # ----------------------------------------------------------------------------------------------------------- geometry
@@ -117,6 +122,14 @@ def seg_cross(a, b, c, d):
     if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= u <= 1 + 1e-9:
         return max(0.0, min(1.0, t)), max(0.0, min(1.0, u))
     return None
+
+
+def opposite_sides(a, b, line):
+    c, d = line
+    dx, dy = d[0] - c[0], d[1] - c[1]
+    side_a = dx * (a[1] - c[1]) - dy * (a[0] - c[0])
+    side_b = dx * (b[1] - c[1]) - dy * (b[0] - c[0])
+    return side_a * side_b < 0.0
 
 
 # ----------------------------------------------------------------------------------------------------------- inputs
@@ -980,7 +993,7 @@ def evaluate_points(plan, map_id, points, doors, boxes=None, locks=None, script_
 
 
 def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, script_openers=None,
-                  leg_needs=(), loot=None, item_names=None, hops=None):
+                  leg_needs=(), loot=None, item_names=None, hops=None, *, opening_gaps=False, start=None):
     """All shut-door crossing findings for one plan.
 
     steps is {(leg, seq): row}; doors is the plan map's door list; returns
@@ -1005,9 +1018,9 @@ def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, 
     waited = set()
     used_objects = set()
     findings = []
-    pos = None
+    pos = start
     pos_key = None
-    prev_key = None
+    reported_gaps = set()
     for i, (key, r) in enumerate(rows):
         kind = r.get('kind', '')
         flags = parse_int(r.get('flags'))
@@ -1031,7 +1044,6 @@ def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, 
             moves = True
         elif kind == 'portal':
             pos, pos_key = here, key
-            prev_key = key
             continue
         if moves and pos is not None and (math.hypot(here[0] - pos[0], here[1] - pos[1]) > 0.5 or
                                            (hops and key in hops)):
@@ -1060,9 +1072,13 @@ def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, 
                         continue
                     if d.get('entry') in opened or d.get('entry') in waited:
                         continue
-                    if d.get('entry') in need_from_leg and key[0] >= need_from_leg[d['entry']]:
+                    keyed = d.get('entry') in need_from_leg and key[0] >= need_from_leg[d['entry']]
+                    if keyed and not opening_gaps:
                         continue
                     line = door_line(d, boxes.get(d.get('display')))
+                    gap_key = (key, d.get('guid'), d.get('entry'))
+                    if opening_gaps and (gap_key in reported_gaps or not opposite_sides(pos, here, line)):
+                        continue
                     cr = seg_cross(a, b, line[0], line[1])
                     if not cr:
                         continue
@@ -1073,6 +1089,16 @@ def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, 
                     verdict, detail = verdict_for_hit(
                         (key, pos_key, t, u), d, locks, script_openers, loot, item_names,
                         kills_before.get(key, {}), used_objects)
+                    gap = {}
+                    if opening_gaps:
+                        distance = math.dist(pos, (d['x'], d['y'], d['z']))
+                        if distance <= DOOR_OPEN_RANGE_YD or verdict == 'OPENED BY SCRIPT':
+                            continue
+                        verdict = 'OUT OF OPEN RANGE'
+                        reported_gaps.add(gap_key)
+                        gap = dict(opening_distance=distance, plan_opener=keyed)
+                        opener = 'plan key door' if keyed else 'no plan opener'
+                        detail = f'{distance:.1f} yd before the walk; {DOOR_OPEN_RANGE_YD:g} yd opening range; {opener}'
                     findings.append(dict(
                         plan=plan, map=map_id, verdict=verdict, detail=detail,
                         row_from=row_index.get(pos_key, 0), row_to=row_index.get(key, 0),
@@ -1082,10 +1108,9 @@ def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, 
                         door_guid=d.get('guid'), x=d.get('x'), y=d.get('y'), z=d.get('z'),
                         lock=d.get('lock', 0), key_item=(locks.get(d.get('lock', 0)) or {}).get('key_item', 0),
                         pick=(locks.get(d.get('lock', 0)) or {}).get('pick', 0),
-                        door_script=d.get('script', ''), u=u, z_cross=zc))
+                        door_script=d.get('script', ''), u=u, z_cross=zc, **gap))
         if moves and not is_stand_pull:
             pos, pos_key = here, key
-        prev_key = key
     return findings
 
 
@@ -1110,6 +1135,8 @@ def make_parser():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--plan', default='', help='one plan name')
     ap.add_argument('--all', action='store_true', help='every shipped plan in --root')
+    ap.add_argument('--opening-gaps', action='store_true', help='report walks starting outside shut-door opening range')
+    ap.add_argument('--start', nargs=3, type=float, metavar='YD', help='first walk origin with --opening-gaps and --plan')
     ap.add_argument('--csv', default='', help='write the findings as CSV to this file')
     ap.add_argument('--root', default=DEFAULT_ROOT, help='repository root (default: this worktree)')
     ap.add_argument('--mysql', default='', help='mysql command for the read-only world database (same shape as plan_scout.py)')
@@ -1129,6 +1156,8 @@ def main(argv=None):
         raise SystemExit('name --plan NAME or --all')
     if args.points and (args.all or not args.plan):
         raise SystemExit('--points needs one --plan NAME')
+    if args.start and (not args.opening_gaps or args.all or not args.plan):
+        raise SystemExit('--start needs --opening-gaps and one --plan NAME')
     T = load_plan_module(args.root)
     shipped = T.shipped()
     names = sorted(shipped) if args.all else [args.plan]
@@ -1157,6 +1186,8 @@ def main(argv=None):
             point_traces.append((ppath, pdata))
     if (point_hops or point_traces) and len(names) != 1:
         raise SystemExit('--points needs one --plan NAME')
+    if args.opening_gaps and point_traces:
+        raise SystemExit('--opening-gaps needs plan rows or hop points with row numbers')
     key_ids = set()
     for mp in map_ids:
         for d in doors.get(mp, ()):
@@ -1190,7 +1221,8 @@ def main(argv=None):
         if point_hops:
             plugs.update(point_hops)
         plan_findings = evaluate_plan(name, mp, steps, doors.get(mp, ()), units, boxes, locks, openers,
-                                      leg_needs=needs, loot=loot, item_names=item_names, hops=plugs)
+                                      leg_needs=needs, loot=loot, item_names=item_names, hops=plugs,
+                                      opening_gaps=args.opening_gaps, start=args.start)
         if point_traces:
             plan_open_entries = {parse_int(r.get('entry')) for r in steps.values()
                                  if r.get('kind') in ('open', 'use_on', 'wait_object') and parse_int(r.get('entry'))}
@@ -1213,8 +1245,13 @@ def main(argv=None):
             for f in findings:
                 w.writerow(f)
     print(f'plans {len(names)}; hits {len(findings)}; plans with hits {len(plans_with_hits)}')
-    for v in ('KEY NEEDED', 'NO WAY FOUND', 'UNSURE', 'OPENED BY SCRIPT'):
+    verdicts = ('OUT OF OPEN RANGE',) if args.opening_gaps else ('KEY NEEDED', 'NO WAY FOUND', 'UNSURE', 'OPENED BY SCRIPT')
+    for v in verdicts:
         print(f'  {v}: {counts.get(v, 0)}')
+    if args.opening_gaps:
+        print(f'door data for {len(map_ids.intersection(doors))} of {len(map_ids)} plan maps')
+        if args.start is None:
+            print('first steps need a known starting position')
     print('straight lines: a way round a corner is not seen')
     if point_hops or point_traces:
         print(f"points: {sum(len(v) for v in point_hops.values())} hop corners, "
@@ -1225,9 +1262,12 @@ def main(argv=None):
         print(f"{f['verdict']:16s} {f['plan']:20s} {where} door {f['door_entry']} {f['door_name']} "
               f"lock {f['lock']} | {f['detail']}")
     hit_plans = sorted({f['plan'] for f in findings})
-    no_hit = sorted(set(names) - set(hit_plans))
+    checked = {n for n in names if not args.opening_gaps or int(shipped[n][1]) in doors}
+    no_hit = sorted(checked - set(hit_plans))
     if no_hit:
         print('plans without a hit: ' + ', '.join(no_hit))
+    if missing := sorted(set(names) - checked):
+        print('plans without door data: ' + ', '.join(missing))
     return 0
 
 
