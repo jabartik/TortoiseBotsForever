@@ -550,6 +550,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - `.tb spellcheck` restores full bot health before each damage cast.
 - `.tb spellcheck` waits for channels, counts their triggered ticks, and reports channels cut before half their duration.
+- `.bot summon` checks all nine nearby spots before using your position, which needs no line of sight.
 - Roster refreshes keep behaviour settings and the last known bag and gift details for bots you can manage through Behaviour. Opening one bot's Behaviour panel keeps the other bots' settings visible.
 - Mailing from a bot's bag menu uses the same checks as a whisper and reports whether the mail was sent, submitted, or refused.
 - The addon spell panel can read crafting spells and receives the spell list beyond the first 50 rows (up to 150).
