@@ -384,7 +384,9 @@ Two settings decide what happens, and they are independent:
 | Setting | Default | What it turns on |
 | :--- | :--- | :--- |
 | `TortoiseBots.ObjectUse.Commands` | `0` | The words themselves, and the holds they start: `use` walks one bot to the object, `ritual` casts and holds the bots that click the portal. These holds are not released because the fill is off. |
-| `TortoiseBots.RitualFill.Enable` | `0` | The automatic fill: your bots join any multi-user object you use, without a word. Its holds are released when it is switched off; a hold a word started is not. |
+
+With `TortoiseBots.RitualFill.Enable` on, your bots join multi-user objects you use. Turning it off releases the
+automatic holds. Holds started by a command continue until their usual release conditions are met.
 
 A bot's owner saying `follow`, `stay` or `attack` to it — by whisper or in party chat, and `.bot follow`/`stay`/`attack` too — always frees it, whichever hold it is in and whichever setting is on.
 

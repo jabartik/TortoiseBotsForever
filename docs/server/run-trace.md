@@ -51,9 +51,9 @@ Under `AiPlayerbot.RunTrace.Dir` (default `traces`, relative to `LogsDir`):
 | Key | Default | Meaning |
 | :--- | :---: | :--- |
 | `AiPlayerbot.RunTrace.Enabled` | 0 | Record traces. |
-| `AiPlayerbot.RunTrace.IntervalMs` | 500 | Milliseconds between frames (250-10000). |
+| `AiPlayerbot.RunTrace.IntervalMs` | unset | Milliseconds between frames (250-10000). The engine uses 500 when unset. |
 | `AiPlayerbot.RunTrace.Dir` | `traces` | Output folder. An absolute path stands as written; a relative one sits under `LogsDir`. |
-| `AiPlayerbot.RunTrace.MaxFileMb` | 64 | Size cap of one trace file. |
+| `AiPlayerbot.RunTrace.MaxFileMb` | unset | Size cap of one trace file in MB. The engine uses 64 when unset. |
 
 The keys are read when the engine configuration loads, not by `.reload config`.
 

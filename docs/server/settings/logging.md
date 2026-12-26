@@ -45,9 +45,9 @@ The live dashboard in this build uses the Go observability daemon (`tools/observ
 | [`AiPlayerbot.ReactionMetrics`](#aiplayerbotreactionmetrics) | `0` | Logs GCD gap, interrupt latency, time spent in harmful ground effects and time to leave one. |
 | [`AiPlayerbot.TurnCostLog`](#aiplayerbotturncostlog) | `0` | Logs the work and elapsed time of bot engine turns at the interval you set. |
 | [`AiPlayerbot.RunTrace.Enabled`](#aiplayerbotruntraceenabled) | `0` | Allows a GM to record a party's run as a trace file. |
-| [`AiPlayerbot.RunTrace.IntervalMs`](#aiplayerbotruntraceintervalms) | `500` | Milliseconds between two frames of a trace. |
+| [`AiPlayerbot.RunTrace.IntervalMs`](#aiplayerbotruntraceintervalms) | unset | Milliseconds between trace frames. The engine uses 500 when unset. |
 | [`AiPlayerbot.RunTrace.Dir`](#aiplayerbotruntracedir) | `traces` | Folder for trace files, relative to `LogsDir`. |
-| [`AiPlayerbot.RunTrace.MaxFileMb`](#aiplayerbotruntracemaxfilemb) | `64` | Size cap of one trace file. |
+| [`AiPlayerbot.RunTrace.MaxFileMb`](#aiplayerbotruntracemaxfilemb) | unset | Size cap of one trace file in MB. The engine uses 64 when unset. |
 
 ## Log destinations
 

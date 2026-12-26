@@ -242,6 +242,11 @@ Run control accepts the player tank and retains the usual access for the server 
 | Module settings | `forever/conf/tortoisebots.conf.dist` |
 | Engine settings | `forever/conf/aiplayerbot.conf.dist` (generated from the code's reads) |
 
+### Engine config path
+
+Set `AiPlayerbot.ConfigFile` in `worldserver.conf` to read the engine settings from a custom path.
+When it is empty, the module looks for `aiplayerbot.conf` beside `worldserver.conf`.
+
 ## 10. Checks
 
 Before claiming a module/core pair works:

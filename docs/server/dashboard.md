@@ -50,7 +50,11 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 | `TortoiseBots.Dashboard.ArtDir` | empty | The dashboard's `-art-dir`: the ForeverCore art folder (`maps/`, `icons/` and the lookup tables) from `gen_forever_art.py`. Empty = `forever-art` next to `worldserver` when the build installed it there; with neither, no client art. |
 | `TortoiseBots.Dashboard.Ui3D` | 1 | The dashboard's `-ui-3d` 3D model viewer. It loads model data from Wowhead. |
 | `TortoiseBots.Dashboard.IntervalMs` | 2000 | How often the roster is sent (at least 500). |
-| `TortoiseBots.Dashboard.ItemsFile`, `UiMapsFile`, `SpellsFile`, `TalentsFile`, `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. The auto-start passes `ItemsFile` and `UiMapsFile` as the daemon's `-items-file` and `-uimaps-file`; a hand-started daemon needs those flags (or a `-data-dir` holding files with the default names). |
+| `TortoiseBots.Dashboard.ItemsFile` / `UiMapsFile` / `SpellsFile` / `TalentsFile` / `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. The auto-start passes `ItemsFile` and `UiMapsFile` as the daemon's `-items-file` and `-uimaps-file`; a hand-started daemon needs those flags (or a `-data-dir` holding files with the default names). |
+| `TortoiseBots.Commander.Feeds` | `1` | Send nearby enemies, objects, bosses and bot actions to the Commanders tab for each active binding. Requires the bot engine. |
+| `TortoiseBots.Commander.MobRange` | `60` | Scan radius in yards around the lead bot for nearby enemies. |
+| `TortoiseBots.Commander.ObjectRange` | `40` | Scan radius in yards around the lead bot for nearby objects. |
+| `TortoiseBots.Commander.PosMs` | `100` | Time in milliseconds between commander position reports. |
 | `TortoiseBots.Dashboard.Runs` | 1 | Send dungeon runs to the Commanders tab. Engine build only, and only while the dashboard is enabled. |
 | `TortoiseBots.Dashboard.LiveHits` | 1 | Send aggregated damage and healing hit events on the live fight stream (`COMBAT_EVENTS`). Engine build only. 0 turns them off. |
 | `TortoiseBots.Dashboard.PathCapture` | 0 | Send where the bots of a dungeon run, or of a fight, are walking, for the 3D fight view. It asks for no path and changes no movement; while on, the movement code also keeps the destination each move was asked for. Engine build only. |
