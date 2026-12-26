@@ -29,6 +29,7 @@
 #include "MiscPackets.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "host/TbAutogear.h"
 #include "host/TbAutoFood.h"
 #include "host/TbAutoFoodPure.h"
@@ -389,17 +390,19 @@ bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid u
     if (index < 0)
         index = 7;
 
+    // The group's marks go back on every way out, an action that throws included.
+    orderguard::AtExit const putBack([&]
+    {
+        for (int pass = 0; pass < 2; ++pass)
+            for (uint8 i = 0; i < 8; ++i)
+                if (group->GetTargetIcon(i) != saved[i])
+                    group->SetTargetIcon(i, saved[i], owner->GetGUID());
+    });
     group->SetTargetIcon(uint8(index), unit, owner->GetGUID());
     // "rti target" is a cached value: ask again.
     if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("rti target"))
         value->Reset();
-    bool const ok = ai->DoSpecificAction(action, Event(runIssued ? "tb run order" : "tb order", unit, owner), true);
-
-    for (int pass = 0; pass < 2; ++pass)
-        for (uint8 i = 0; i < 8; ++i)
-            if (group->GetTargetIcon(i) != saved[i])
-                group->SetTargetIcon(i, saved[i], owner->GetGUID());
-    return ok;
+    return ai->DoSpecificAction(action, Event(runIssued ? "tb run order" : "tb order", unit, owner), true);
 }
 
 // The run's `attack` order path: an explicit target over stale movement and stay/follow, then the engine's mark-based action. The lead's

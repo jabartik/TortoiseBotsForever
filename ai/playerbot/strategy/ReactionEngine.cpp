@@ -6,6 +6,7 @@
 #include "playerbot/BombRunoutPolicy.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "host/TbPerfGuard.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "../../../runtime/ReactionWorkPolicy.h"
 #include "../../../runtime/RunTrace.h"
@@ -178,6 +179,9 @@ bool ReactionEngine::StartReaction()
     bool reactionExecuted = false;
     if (incomingReaction.IsValid())
     {
+        // Removed on every way out: a reaction that throws is not started again at the next tick.
+        TortoiseBots::orderguard::AtExit const taken([this] { incomingReaction.Reset(); });
+
         // Capture before executing: Execute can re-entrantly Reset() (nulling
         // the reaction's action) on paths that then return false, so reading
         // the action back afterwards can null-deref - even with the counter
@@ -203,9 +207,6 @@ bool ReactionEngine::StartReaction()
             // Move the incoming reaction to the ongoing reaction
             ongoingReaction = incomingReaction;
         }
-
-        // Remove the incoming reaction
-        incomingReaction.Reset();
     }
 
     return reactionExecuted;

@@ -2479,7 +2479,9 @@ Outcome BindOwnParty(Player* player, std::string const& lead)
 }
 }
 
+// The `.bot` words run outside the engine's tick: a std::exception ends the order here (the line stays claimed).
 bool Dispatch(Player* player, std::string_view rest)
+try
 {
     if (!player)
         return false;
@@ -2663,6 +2665,11 @@ bool Dispatch(Player* player, std::string_view rest)
         return cmdr::HandleRunCommand(player, AfterFirstWord(rest));
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
+    return true;
+}
+catch (std::exception const& e)
+{
+    engine::NoteDroppedOrder(player, rest, e.what());
     return true;
 }
 

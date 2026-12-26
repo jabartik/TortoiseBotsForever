@@ -22,6 +22,7 @@
 
 
 #include "TbBotMgr.h"
+#include "host/TbEngineBrain.h"
 #include "host/TbUnitHelpers.h"
 #include "host/TbH3.h"
 #include "host/TbOrdersApi.h"
@@ -1223,6 +1224,7 @@ bool IsPlaceText(std::string const& text)
 }
 
 bool HandleChat(Player* sender, std::string const& text, Group* group, Refusal* refusal)
+try
 {
     if (!sender || !sender->GetSession() || !IsPlaceText(text))
         return false;
@@ -1244,6 +1246,11 @@ bool HandleChat(Player* sender, std::string const& text, Group* group, Refusal* 
     h3::Words const args = h3::Split(text);
     ChatHandler handler(sender->GetSession());
     return Handle(&handler, args, refusal);
+}
+catch (std::exception const& e)
+{
+    engine::NoteDroppedOrder(sender, text, e.what());
+    return true;
 }
 
 void OnPacket(WorldSession* session, WorldPacket& packet)

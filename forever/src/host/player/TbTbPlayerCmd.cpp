@@ -6,6 +6,7 @@
 #include "host/player/TbTbPlayerCmd.h"
 #include "host/player/TbTbPlayerScopePure.h"
 
+#include "host/TbEngineBrain.h"
 #include "host/TbH3.h"
 #include "host/TbHostLfgFill.h"
 #include "host/TbLosQuery.h"
@@ -220,6 +221,7 @@ public:
     tortoisebots_tb_player() : PlayerScript("tortoisebots_tb_player") { }
 
     bool OnCommand(Player* player, std::string_view command) override
+    try
     {
         if (!player || !player->GetSession())
             return false;
@@ -272,6 +274,11 @@ public:
             case TbVerb::Pet:    TortoiseBots::p11::HandlePet(&handler, args); break;
             default: break;
         }
+        return true;
+    }
+    catch (std::exception const& e)
+    {
+        engine::NoteDroppedOrder(player, command, e.what());
         return true;
     }
 };

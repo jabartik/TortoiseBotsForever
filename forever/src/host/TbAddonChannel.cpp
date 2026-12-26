@@ -12,6 +12,7 @@
 
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 
 #include "Group.h"
 #include "Log.h"
@@ -132,7 +133,8 @@ void Drain()
                 Err(requester, parsed.verb, "unsupported", "not available on this server yet");
                 return;
             }
-            handler(requester, parsed.args);
+            orderguard::Run([&] { handler(requester, parsed.args); },
+                [&](char const* what) { engine::NoteDroppedOrder(requester, parsed.verb, what); });
         },
         [](Player* requester, pure::DroppedReport const& dropped)
         {

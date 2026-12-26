@@ -558,6 +558,7 @@ public:
     tortoisebots_autogear_cmd() : PlayerScript("tortoisebots_autogear_cmd") { }
 
     bool OnCommand(Player* player, std::string_view command) override
+    try
     {
         std::string_view rest;
         if (!ClaimsAutogearCommand(command, rest))
@@ -565,6 +566,11 @@ public:
         if (!BotMgr::Instance().Enabled() || !engine::Built())
             return false;
         return HandlePlayerAutogear(player, rest);
+    }
+    catch (std::exception const& e)
+    {
+        engine::NoteDroppedOrder(player, command, e.what());
+        return true;
     }
 };
 
