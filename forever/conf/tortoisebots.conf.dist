@@ -2272,6 +2272,18 @@ TortoiseBots.Run.PatrolGateDirection = 1
 TortoiseBots.Run.PatrolGateEndPull = 1
 
 #
+#    TortoiseBots.Run.LeaveFarPatroller
+#        Description: When a pull's patrol wait ends, continue if its only remaining enemy is a walking patrol more
+#                     than 20 yd beyond its waking range from the pull point. The run marks the pull not cleared and
+#                     logs which enemy is still alive. Later pulls and rests treat it as a possible visitor.
+#                     Bosses and enemies needed by boss fights, keys, objects or doors still hold the run.
+#                     Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.LeaveFarPatroller = 0
+
+#
 #    TortoiseBots.Run.RepullSharedSpawns
 #        Description: A pull row whose unit rows match no spawn of the map because an earlier row already claimed the same spawns
 #                     (a copied row, a second try at a pack) owns those spawns and is an ordinary pull row: the pack is pulled when

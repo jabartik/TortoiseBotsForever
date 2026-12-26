@@ -61,6 +61,7 @@ DEFAULTS = {
     "HeldLeadJoinsOwnRow": "0",
     "PatrolGateDirection": "1",
     "PatrolGateEndPull": "1",
+    "LeaveFarPatroller": "0",
     "RepullSharedSpawns": "1",
     "DeferredOpenAnyStep": "1",
     "TorchBodyMarginYd": "8",
@@ -172,6 +173,12 @@ class RunTuningWiring(unittest.TestCase):
         self.assertIn("Tuning().questLootTooFarNext", policy)
         tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
         self.assertIn("bool questLootTooFarNext = false;", tuning)
+
+    def test_far_patroller_uses_the_existing_timeout(self):
+        wait = function_body(POLICY.read_text(), r"inline bool WaitForPatroller\(")
+        self.assertIn("Tuning().leaveFarPatroller", wait)
+        self.assertLess(wait.index("r.patrolWaitMs >= capMs"), wait.index("LeaveFarPatroller(r,"))
+        self.assertLess(wait.index("LeaveFarPatroller(r,"), wait.index("MopUpPull(r,"))
 
     def test_fight_back_ranged_follow_is_read_by_the_policy(self):
         policy = POLICY.read_text()

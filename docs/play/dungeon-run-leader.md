@@ -979,6 +979,7 @@ The run's own numbers are `TortoiseBots.Run.*` keys in `tortoisebots.conf`, read
 | `WalkFloorHealthPct` | `50` | 1-100 | A member under this health rests before a walk step. |
 | `RestCapSec` | `120` | 10-600 | The longest one rest holds the party. |
 | `PatrolWaitSec` | `60` | 5-600 | How long a pull step waits for a patrol outside its radius (a shorter row `timeout_s` and `PatrolWaitCapSec` still cap it). |
+| `LeaveFarPatroller` | `0` | 0/1 | When the patrol wait ends, a lone walking patrol more than 20 yd beyond its waking range from the pull point can be left alive. The pull is not cleared, the log names the patrol, and later pulls and rests still treat it as a possible visitor. Bosses and enemies needed for boss fights, keys, objects or doors keep their usual waits. |
 | `PatrolLapSec` | `90` | 10-600 | One patrol loop when the glue could not read the loop from the waypoint path. |
 | `PatrolWaitCapSec` | `1800` | 60-3600 | The hard ceiling of any patrol wait. |
 | `TwoLapRowTimeout` | `0` | 0/1 | With `1`, an unread patrol lap's stand-pull wait is capped by the row's own `timeout_s`, as a read lap is; `0` keeps the fixed loops. |

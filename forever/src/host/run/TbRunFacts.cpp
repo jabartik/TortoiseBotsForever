@@ -31,6 +31,7 @@
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
 #include "host/run/TbRunTuning.h"
+#include "host/gear/TbGearSourceTier.h"
 
 #include <chrono>
 #include <algorithm>
@@ -1702,6 +1703,20 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
         o.crewZ = victim->GetPositionZ();
     }
     return o;
+}
+
+bool PatrolDropsRouteItem(Creature* creature, DungeonRun::Run const& run, ai::PlanStep const& step)
+{
+    for (uint32 const item : TortoiseBots::gear::CreatureLootItems(creature->GetLootId()))
+    {
+        for (const ai::PlanLegNeed& need : run.plan->needs)
+            if (need.leg >= step.leg && need.item == item)
+                return true;
+        for (std::size_t i = run.step + 1; i < run.plan->steps.size(); ++i)
+            if (DungeonRun::StepNeedsItem(run.plan->steps[i], item))
+                return true;
+    }
+    return false;
 }
 
 // ---- the party ----
@@ -4208,6 +4223,10 @@ public:
     std::vector<fx::CreatureObs> CreaturesOfEntry(std::uint32_t entry, float range) override
     {
         std::vector<fx::CreatureObs> out;
+        DungeonRun::Run const& run = _c.rec->run;
+        ai::PlanStep const* const step = DungeonRun::Current(run);
+        bool const readPatrolWake = DungeonRun::Tuning().leaveFarPatroller && step &&
+            step->kind == ai::PlanStepKind::Pull && run.patrolWaitMs >= DungeonRun::PatrolWaitCapMs(*step);
         std::list<Creature*> found;
         ++_c.R().gridScans;
         _c.lead->GetCreatureListWithEntryInGrid(found, entry, range);       // Object.h:500, the same call as the Turtle glue
@@ -4220,8 +4239,15 @@ public:
             }
             ++_c.R().creaturesSeen;
             fx::CreatureObs o = ObserveCreature(_c, creature);
-            if (auto const* step = DungeonRun::Current(_c.rec->run); step && (step->flags & ai::kPlanFlagDoneAttackable) &&
-                step->entry == o.entry)
+            if (readPatrolWake && o.alive && o.hostile && !o.inCombat &&
+                (o.ownWaypoint || o.followsWaypointLeader))
+            {
+                o.coreBoss = creature->IsDungeonBoss() || creature->isWorldBoss() ||
+                    ai::GetDungeonPlans().IsBossEntry(_c.map->GetId(), o.entry);
+                if (!o.coreBoss && !PatrolDropsRouteItem(creature, run, *step))
+                    o.patrolWakeYd = HazardReach(creature, _c.lead);
+            }
+            if (step && (step->flags & ai::kPlanFlagDoneAttackable) && step->entry == o.entry)
                 o.protectionCleared = _c.lead->IsValidAttackTarget(creature) &&
                     !creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) && (!step->param || !creature->HasAura(step->param));
             auto const authored = _authored.find(o.entry);
