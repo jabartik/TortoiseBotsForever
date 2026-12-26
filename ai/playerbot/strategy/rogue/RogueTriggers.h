@@ -61,9 +61,7 @@ namespace ai
         bool IsActive() override;
     };
 
-    // Assassination and Subtlety build with a dagger. When neither Mutilate (a dagger in each hand) nor Backstab (a dagger,
-    // behind the target) can be cast, their triggers stay silent and the rogue stood at full energy (live 2026-12-24):
-    // Sinister Strike builds instead (runtime/policy/class/RogueBuilderPolicy.h).
+    // An Assassination rogue can stand at full energy when its weapons or position prevent both dagger strikes.
     class NoDaggerMainHandTrigger : public SpellCanBeCastedTrigger
     {
     public:
@@ -119,6 +117,13 @@ namespace ai
         SliceAndDiceTrigger(PlayerbotAI* ai, uint8 comboPoints = 3) : NoBuffAndComboPointsAvailableTrigger(ai, "slice and dice", comboPoints) {}
     };
 
+    class SubtletySliceAndDiceTrigger : public SliceAndDiceTrigger
+    {
+    public:
+        SubtletySliceAndDiceTrigger(PlayerbotAI* ai) : SliceAndDiceTrigger(ai, 1) {}
+        bool IsActive() override;
+    };
+
     class RogueBoostBuffTrigger : public BoostTrigger
     {
     public:
@@ -132,10 +137,38 @@ namespace ai
         RuptureTrigger(PlayerbotAI* ai, uint8 comboPoints = 4) : NoDebuffAndComboPointsAvailableTrigger(ai, "rupture", comboPoints) {}
     };
 
+    class SubtletyRuptureTrigger : public RuptureTrigger
+    {
+    public:
+        SubtletyRuptureTrigger(PlayerbotAI* ai) : RuptureTrigger(ai) {}
+        bool IsActive() override;
+    };
+
     class EviscerateTrigger : public ComboPointsAvailableTrigger
     {
     public:
         EviscerateTrigger(PlayerbotAI* ai, uint8 comboPoints = 4) : ComboPointsAvailableTrigger(ai, comboPoints) {}
+    };
+
+    class SubtletyEviscerateTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        SubtletyEviscerateTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "eviscerate") {}
+        bool IsActive() override;
+    };
+
+    class SubtletyBackstabTrigger : public BackstabTrigger
+    {
+    public:
+        SubtletyBackstabTrigger(PlayerbotAI* ai) : BackstabTrigger(ai) {}
+        bool IsActive() override;
+    };
+
+    class SubtletySinisterStrikeTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        SubtletySinisterStrikeTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "sinister strike") {}
+        bool IsActive() override;
     };
 
     // Almost-dead finisher dump (mod-playerbots DpsRogueStrategy "target with

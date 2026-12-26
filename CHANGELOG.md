@@ -542,6 +542,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - Destruction warlocks keep Bane of Agony up alongside Curse of the Elements on their main target.
 - Demonology warlocks low on mana use Drain Life when their health is too low for Life Tap.
 - In PvE parties with a tank, Demonology damage dealers summon a Succubus or Imp and keep either one while it is out.
+- Subtlety rogue bots refresh Slice and Dice at one to three combo points against healthy targets.
+- Subtlety rogue bots use Ghostly Strike when ready and build with Hemorrhage from any side.
+- Before learning Hemorrhage, Subtlety rogue bots save energy for Backstab from behind with a dagger instead of spending it on Sinister Strike.
+- Subtlety rogue bots use Rupture from four combo points if the target is expected to live at least eight seconds.
+- Subtlety rogue bots wait for five combo points for Eviscerate and spend any banked points on nearly dead targets.
 - Warrior tank bots delay Demoralizing Shout and Sunder Armor if spending the rage would leave too little to interrupt a nearby cast with Shield Bash.
 - Bots: while its own Blizzard, Volley, Rain of Fire or Hurricane runs over 3 or more enemies, a bot no longer cuts it with its own damage spell or debuff; Disengage and other threat drops, kicks, enemy dispels, roots, stuns and sheep, shields and heals, a cast a player ordered and a bot under low health still break it, and so does a sheeped or sapped enemy in the area
 - Bots: an area damage spell (Blizzard, Flamestrike, Volley, Rain of Fire and the others) that comes due while the bot is casting or on the global cooldown is now asked again as soon as the bot can cast, instead of being passed over for the next single-target spell

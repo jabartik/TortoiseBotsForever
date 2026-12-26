@@ -62,6 +62,45 @@ bool DeathMarkTrigger::IsActive()
 	return AI_VALUE2(uint8, "health", "current target") > 30;
 }
 
+bool SubtletySliceAndDiceTrigger::IsActive()
+{
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return target && target->IsAlive() && target->GetHealthPct() > 40.0f &&
+        AI_VALUE2(uint8, "combo", "current target") <= 3 && SliceAndDiceTrigger::IsActive() &&
+        ai->CanCastSpell("slice and dice", target, true, nullptr, true);
+}
+
+bool SubtletyRuptureTrigger::IsActive()
+{
+    return RuptureTrigger::IsActive() && AI_VALUE2(float, "estimated lifetime", "current target") >= 8.0f;
+}
+
+bool SubtletyEviscerateTrigger::IsActive()
+{
+    return AI_VALUE2(uint8, "combo", "current target") >= 5 && SpellCanBeCastedTrigger::IsActive();
+}
+
+bool SubtletyBackstabTrigger::IsActive()
+{
+    return !ai->HasSpell("hemorrhage") && BackstabTrigger::IsActive();
+}
+
+bool SubtletySinisterStrikeTrigger::IsActive()
+{
+    if (!ai->HasSpell("hemorrhage") && ai->HasSpell("backstab"))
+    {
+        Unit* target = GetTarget();
+        Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+        ItemTemplate const* proto = weapon ? weapon->GetTemplate() : nullptr;
+        bool const dagger = proto && proto->GetClass() == ITEM_CLASS_WEAPON &&
+            proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_DAGGER;
+        // Sinister Strike would spend the energy before Backstab could fire.
+        if (RogueBackstabCastable(dagger, target && !target->HasInArc(M_PI_F, bot)))
+            return false;
+    }
+    return SpellCanBeCastedTrigger::IsActive();
+}
+
 bool RogueShankTrigger::IsActive()
 {
     // On by default; refreshed on `.reload config` through TbLiveKeys.

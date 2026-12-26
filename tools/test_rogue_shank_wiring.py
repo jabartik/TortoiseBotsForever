@@ -53,10 +53,10 @@ def priorities():
 
 
 def value(expr):
-    m = re.fullmatch(r"(ACTION_[A-Z_]+)(?:\s*\+\s*([0-9.]+)f?)?", expr.strip())
+    m = re.fullmatch(r"(ACTION_[A-Z_]+)(?:\s*([+-])\s*([0-9.]+)f?)?", expr.strip())
     if not m:
         raise AssertionError("unparsed priority: " + expr)
-    return priorities()[m.group(1)] + float(m.group(2) or 0)
+    return priorities()[m.group(1)] + float((m.group(2) or "+") + (m.group(3) or "0"))
 
 
 def rows(path, cls, method):
@@ -147,7 +147,7 @@ class Priority(unittest.TestCase):
         cls, method = "SubtletyRogueStrategy", "InitCombatTriggers"
         shank = row_value(path, cls, method, "shank")
         for lower in ("death mark", "eviscerate", "slice and dice", "rupture",
-                      "ghostly strike", "hemorrhage back", "hemorrhage front"):
+                      "ghostly strike", "hemorrhage", "backstab", "sinister strike"):
             self.assertGreater(shank, row_value(path, cls, method, lower), lower)
 
 
