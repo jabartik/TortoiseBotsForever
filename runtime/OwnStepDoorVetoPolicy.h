@@ -3,9 +3,9 @@
 //
 // The rules of TortoiseBots.Run.OwnStepsShutDoors (default 1): in a bot-led dungeon run (never a raid) a fixed list of a bot's own
 // steps (set behind, side steps, flee, blink back, cloud and hazard exits, reach melee, reach spell, charge, formation
-// station, loot walk, buff walk) does not cross a shut DOOR whose collision model the walked segment hits at both
-// heights of door-seen. The host asks each near shut door's own model (GameObjectModel::IntersectRay) and keeps the
-// pure decision here:
+// station, loot walk, buff walk, hunter step out, freezing trap step, Sap approach) does not cross a shut DOOR whose
+// collision model the walked segment hits at both heights of door-seen. The host asks each near shut door's own model
+// (GameObjectModel::IntersectRay) and keeps the pure decision here:
 //   - key 0: exactly the base (no veto)
 //   - a bot-led run only, never on a raid map; every run order and way back to the party is not on the list and never asks
 //   - a vetoed step is not asked again for 2 s for the same destination (within 2 yd) and the same action; another

@@ -6,12 +6,21 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Added an offline report that shows when a pull has no enemy in reach, even as its patrols move.
+- Route tests replay a full run with 5, 20 and 40 bots and cover late arrivals, deaths and low healer mana.
+- Hunters stepping back to shooting range in bot-led dungeons check up to three spots for a route that avoids shut doors.
+- Hunters check for shut doors before stepping into Freezing Trap range in bot-led dungeons.
+- Rogues skip Sap for 30 seconds when a shut door blocks their approach in a bot-led dungeon.
+- Decision recording tests replay 240 turns with changing unit lists, member lists and run state.
+- Decision recording tests check state around keyframes, after size limits and when replay restarts after a cut line.
+- Debug builds flag misordered input to the fast decision comparison. Release builds compare that input by field name.
 - The plan scout excludes the default pack-clear band from estimated patrol waits.
 - The plan scout explains that a run can try a pull before it pauses for a patrol.
 - The plan scout still flags missing pull targets after a door or event that does not name those targets.
 - The plan scout flags targets that may be missed even when other targets in the pull have fixed spawns.
 - `.bot dungeon` reports which bots it could not summon. Bots may still follow you after you use the entrance portal.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
+- Route updates preserve custom plans in Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps.
 - Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss. Five level-60 bots passed one full run on 25 December, with a live pull correction and no deaths, wipes, pauses or outside help.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Removed the unused setting that promised to keep the run's fallback skull off boss-tactic targets.
@@ -159,6 +168,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- Ammo battle calls name bullets for guns and arrows for bows and crossbows. Thrown weapons get no ammo call.
 - Refused party invites from the game client now show a player who leads the party a reason.
 - A melee bot walking up to an enemy on its own melee step now acts when it gets there, instead of waiting out the walk it first expected. This holds in every dungeon run, runs led by bots too. A walk ordered by another step (grinding, self-defence) is still waited out.
 - When an enemy goes for you, the tank in your party notices at once, in a dungeon run you lead too. Its `stay` and `passive` orders and how far it goes are unchanged. Runs led by bots notice as before.

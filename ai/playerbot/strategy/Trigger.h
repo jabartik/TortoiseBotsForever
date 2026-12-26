@@ -36,6 +36,7 @@ namespace ai
             this->triggered = true;
         }
         virtual bool IsActive() { return false; }
+        std::string const& TurnCostName() const { return name; }
         virtual bool IsAlreadyTriggered() { return triggered; }
         // Set by ExternalEventHelper for an owner's chat/command or packet
         // while the event is live: the handler is an order, not a world

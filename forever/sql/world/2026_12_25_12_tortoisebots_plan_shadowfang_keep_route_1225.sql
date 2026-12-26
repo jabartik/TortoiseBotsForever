@@ -3,13 +3,59 @@
 -- 0 deaths, 0 wipes, 0 pauses, 0 helps, 8 of 8 bosses. New to the committed rows: the lever 101811 opens Cell Door 18935
 -- before Rethilgore, and the Wolf Master Nandos fight comes before Arugal's Lair 18971, which the run then waits for.
 -- One clean replacement of the plan rows, legs, bosses, boss stands and tactics of this plan only.
--- Guard: committed plan state (305 steps, 138 unit rows). A second apply changes nothing; only this plan and map 33 are touched.
+-- The guard matches the committed plan rows before applying the route. A second apply changes nothing.
 START TRANSACTION;
-SET @g_sfkroute := (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan`='shadowfang_keep');
-SET @g_sfkroute := @g_sfkroute = 305
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan`='shadowfang_keep') = 138
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan`='shadowfang_keep' AND `leg`=0 AND `seq`=6 AND `kind`='boss' AND `entry`=3914)=1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan`='shadowfang_keep' AND `leg`=8 AND `seq`=17 AND `kind`='boss' AND `entry`=3927)=1;
+SET @g_sfkroute := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, `seq`, QUOTE(`kind`), `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`radius` * 1000 + 0.5) AS SIGNED), `item`, `param`, `door`, `vendor`, `vendor_item`, `vendor_count`,
+  `object_state`, QUOTE(`ledge`), IFNULL(CAST(FLOOR(`stand_leash_yd` * 1000 + 0.5) AS SIGNED), 'N'),
+  IFNULL(CAST(FLOOR(`step_off_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`patrol_wait_s`, 'N'),
+  IFNULL(CAST(FLOOR(`patrol_clear_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`pull_no_healer`, 'N'),
+  IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`), `flags`, `timeout_s`, QUOTE(`entries`),
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_step`
+  WHERE `plan` = 'shadowfang_keep') = '305:648404048560';
+SET @g_sfkroute := @g_sfkroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, `seq`, `idx`, `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`),
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_step_unit`
+  WHERE `plan` = 'shadowfang_keep') = '138:310061217395';
+SET @g_sfkroute := @g_sfkroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `map`, QUOTE(`cc_priority`), QUOTE(`cc_always`), QUOTE(`kill_first`), QUOTE(`cc_never`),
+  QUOTE(`interrupt_spells`), QUOTE(`source`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_plan`
+  WHERE `plan` = 'shadowfang_keep') = '1:3179142415';
+SET @g_sfkroute := @g_sfkroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, QUOTE(`name`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_leg`
+  WHERE `plan` = 'shadowfang_keep') = '10:16927514508';
+SET @g_sfkroute := @g_sfkroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, `item`, `mode`, `pick`, `object`, QUOTE(`name`), QUOTE(`how`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_leg_need`
+  WHERE `plan` = 'shadowfang_keep') = '0:0';
+SET @g_sfkroute := @g_sfkroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  `map`, `entry`, QUOTE(`name`)), 256))), 0))
+  FROM `ai_dungeon_boss`
+  WHERE `map` = 33 AND `entry` IN (3886,3887,3914,3927,4274,4275,4278,4279)) = '8:20533023703';
+SET @g_sfkroute := @g_sfkroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  `map`, `boss_entry`, `anchor`, CAST(FLOOR(`anchor_x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`anchor_y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`anchor_r` * 1000 + 0.5) AS SIGNED), QUOTE(`role`),
+  `window_spell`, `aura`, `side`, `seq`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`dx` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`dy` * 1000 + 0.5) AS SIGNED), `slots`, `hold_ms`, `release_anchor`, QUOTE(`window_signal`),
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_boss_stand`
+  WHERE `map` = 33 AND `boss_entry` IN (3886,3887,3914,3927,4274,4275,4278,4279)) = '0:0';
+SET @g_sfkroute := @g_sfkroute = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  `map`, `boss_entry`, QUOTE(`kind`), `target_entry`, `spell_id`, `priority`, CAST(FLOOR(`param` * 1000 + 0.5) AS SIGNED),
+  QUOTE(`burn_order`), `hp_min`, `hp_max`, `bot_aura`, QUOTE(`tactic_mode`), CAST(FLOOR(`window_s` * 1000 + 0.5) AS SIGNED),
+  `cycle_spell`, CAST(FLOOR(`cycle_s` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`spot_x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`spot_y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`spot_z` * 1000 + 0.5) AS SIGNED), `healers`,
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_boss_tactic`
+  WHERE `map` = 33 AND `boss_entry` IN (3886,3887,3914,3927,4274,4275,4278,4279)) = '1:3217343736';
 SELECT @g_sfkroute AS guard_expect_1;
 DELETE FROM `ai_dungeon_step_unit` WHERE @g_sfkroute=1 AND `plan`='shadowfang_keep';
 DELETE FROM `ai_dungeon_step` WHERE @g_sfkroute=1 AND `plan`='shadowfang_keep';

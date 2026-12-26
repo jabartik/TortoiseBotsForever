@@ -105,7 +105,7 @@ public:
         pendingFacts_ = EncodeFacts(facts);
         AddEncodeMicros(clock);
         clock = std::chrono::steady_clock::now();
-        pendingRun_ = EncodeFields(run);
+        pendingRun_ = SnapshotFields<DungeonRun::Run>::Encode(run);
         AddEncodeMicros(clock);
         pendingDt_ = dt;
         pendingNow_ = nowUnixMs;
@@ -132,7 +132,7 @@ public:
             return;
         pending_ = false;
         auto const clock = std::chrono::steady_clock::now();
-        FieldMap const postRun = EncodeFields(run);
+        auto const postRun = SnapshotFields<DungeonRun::Run>::Encode(run);
         AddEncodeMicros(clock);
         stats_.lastCapUs = capUs_;
 
@@ -300,20 +300,18 @@ public:
     }
 
 private:
-    FieldMap EncodeFacts(const DungeonRun::Facts& facts)
+    SnapshotFields<DungeonRun::Facts> EncodeFacts(const DungeonRun::Facts& facts)
     {
-        FieldMap out;
-        StructFields<DungeonRun::Facts>::Each(facts, [&](const char* name, const auto& field)
+        return SnapshotFields<DungeonRun::Facts>::Encode(facts, [&](const char* name, const auto& field)
         {
             using Field = std::decay_t<decltype(field)>;
             if constexpr (std::is_same_v<Field, std::vector<DungeonRun::UnitFact>>)
-                out.emplace_back(name, unitRows_[name].Encode(field, EncodeValue<DungeonRun::UnitFact>));
+                return unitRows_[name].Encode(field, EncodeValue<DungeonRun::UnitFact>);
             else if constexpr (std::is_same_v<Field, std::vector<DungeonRun::MemberFact>>)
-                out.emplace_back(name, memberRows_[name].Encode(field, EncodeValue<DungeonRun::MemberFact>));
+                return memberRows_[name].Encode(field, EncodeValue<DungeonRun::MemberFact>);
             else
-                out.emplace_back(name, EncodeValue(field));
+                return EncodeValue(field);
         });
-        return out;
     }
 
     // The header's settings are a JSON object; anything else would corrupt
@@ -367,7 +365,7 @@ private:
         return out;
     }
 
-    void KeepBase(const FieldMap& postRun)
+    void KeepBase(const SnapshotFields<DungeonRun::Run>& postRun)
     {
         baseRun_ = postRun;
         baseFacts_ = pendingFacts_;
@@ -517,8 +515,8 @@ private:
     bool headerPending_ = false;
     bool headerAccepted_ = false;
 
-    FieldMap baseFacts_;
-    FieldMap baseRun_;
+    SnapshotFields<DungeonRun::Facts> baseFacts_;
+    SnapshotFields<DungeonRun::Run> baseRun_;
     bool haveBase_ = false;
     bool nextKey_ = true;
     bool doneWritten_ = false;
@@ -527,8 +525,8 @@ private:
     bool haveOversized_ = false;
     std::uint64_t lastOversizedAt_ = 0;
 
-    FieldMap pendingFacts_;
-    FieldMap pendingRun_;
+    SnapshotFields<DungeonRun::Facts> pendingFacts_;
+    SnapshotFields<DungeonRun::Run> pendingRun_;
     std::unordered_map<std::string_view, RowEncoding<DungeonRun::UnitFact>> unitRows_;
     std::unordered_map<std::string_view, RowEncoding<DungeonRun::MemberFact>> memberRows_;
     std::uint32_t pendingDt_ = 0;

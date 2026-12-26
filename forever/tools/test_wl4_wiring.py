@@ -517,13 +517,32 @@ class ReviewFixes(unittest.TestCase):
         for body in (detour, func(TRAVEL, "TravelNodePath* TravelNode::buildPath(")):
             self.assertIn("else if (ai::TravelGenCanJoinWalkPaths(path, backPath))", body)
 
-    def test_the_loader_drops_single_point_walk_links_after_reading_their_points(self):
+    def test_the_loader_drops_bad_walk_links_after_reading_their_points(self):
         body = func(TRAVEL, "void TravelNodeMap::loadNodeStore()")
-        guard = "path->getPathType() != TravelNodePathType::walk || !path->hasSinglePointPath()"
-        self.assertIn(guard, body)
-        drop = body[body.index(guard):]
-        self.assertIn("node->removeLinkTo(endNode, true);", drop)
-        self.assertLess(body.index("path->appendPathPoint("), body.index(drop))
+        cleanup = body.index("uint32 droppedSinglePointWalk")
+        drop = body[cleanup:body.index("for (auto& node : getNodes())", cleanup)]
+        self.assertLess(body.index("path->appendPathPoint("), cleanup)
+        self.assertLess(drop.index("*link++"), drop.index("node->removeLinkTo(endNode, true);"))
+        guard = "if (path->getPathType() != TravelNodePathType::walk)"
+        self.assertIn(guard, drop)
+        self.assertIn("path->getWalkPathIssue(", drop)
+        self.assertLess(drop.index(guard), drop.index("path->getWalkPathIssue("))
+        self.assertIn("++droppedSinglePointWalk;", drop)
+        self.assertIn("++droppedWalkEndpointGap;", drop)
+        self.assertEqual(drop.count("node->removeLinkTo(endNode, true);"), 1)
+        self.assertNotIn("hasToSave", drop)
+        self.assertNotIn("hasToGen", drop)
+        issue = func(TRAVEL, "TravelNodePath::getWalkPathIssue(")
+        self.assertIn("ai::TravelGenCheckWalkPath(path, start, end)", issue)
+
+    def test_walk_path_builders_check_endpoints_before_linking(self):
+        detour = func(TRAVEL, "bool LinkTravelNodesDetour(")
+        legacy = func(TRAVEL, "TravelNodePath* TravelNode::buildPath(")
+        check = "ai::TravelGenCheckWalkPath(path, startPos, endPos)"
+        for body, link in ((detour, "endNode->setLinkTo(startNode);"), (legacy, "setLinkTo(endNode);")):
+            self.assertIn(check, body)
+            self.assertLess(body.index("ai::TravelGenCanJoinWalkPaths("), body.index(check))
+            self.assertLess(body.index(check), body.index(link))
 
     def test_the_saver_writes_in_one_transaction(self):
         self.assertIn("WorldDatabase.BeginTransaction()", func(COMPAT_FN, "inline void TravelDbBeginCompat()"))

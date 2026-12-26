@@ -52,6 +52,7 @@ using namespace ai;
 namespace ai
 {
     class WorldPosition;
+    enum class TravelGenWalkPathIssue;
 
     //What TravelNodePath::getCost needs to know about the traveller. It is
     //built once per route search (TravelNodeMap::getRoute) so the A* does not
@@ -112,7 +113,7 @@ namespace ai
         bool GetComplete() { return getComplete(); }
         std::vector<WorldPosition> getPath() { return path; }
         std::vector<WorldPosition> GetPath() { return getPath(); }
-        bool hasSinglePointPath() const;
+        TravelGenWalkPathIssue getWalkPathIssue(WorldPosition const& start, WorldPosition const& end) const;
 
         TravelNodePathType getPathType() { return pathType; }
         TravelNodePathType GetPathType() { return getPathType(); }

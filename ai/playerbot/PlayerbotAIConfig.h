@@ -1690,6 +1690,7 @@ public:
     uint32 castEventWindowSeconds = 60;
     // Opt-in per-role GCD gap reaction metrics (ReactionMetricsPolicy.h), logged once per minute.
     bool reactionMetrics = false;
+    uint32 turnCostLog = 0;
     std::list<std::string> allowedLogFiles;
     std::list<std::string> debugFilter;
 

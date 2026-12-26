@@ -18,6 +18,9 @@ Checks:
       Info: the walker is in the standing pack's formation. Time in the default pack-clear band is excluded from the wait.
   C11: info for pull unit rows with no fixed spawn and for targets with neither a fixed spawn nor a unit row that the
       pull could miss. A door or event condition alone gives no evidence that the target appears.
+  C12 FIGHT PLACE: living hostiles near a boss fight's tank point or configured seats on the same storey (offline).
+      Boss rows only. Scripted groups are covered by a small list of known summons.
+      No line of sight is checked, so a wall may be between the fight place and the hostile.
 
 Which checks earned their place (live stops of 2026-12-21/22) and which are noise:
   proven useful: C6, C1 (ranked first), C8 RANGE (BRD leg 1 seq 247: a unit 33-36 yd from its stand), C9 WALK
@@ -43,11 +46,14 @@ Stdlib Python only; no hosts, accounts or passwords in code or output.
 """
 import argparse
 import collections
+from contextlib import closing
+from functools import lru_cache
 import glob
 import math
 import os
 import re
 import shlex
+import sqlite3
 import subprocess
 import sys
 import time
@@ -83,7 +89,8 @@ STAND_POINT_KINDS = ('rest', 'hold')
 POINT_KINDS = MOVE_KINDS + STAND_POINT_KINDS + ('portal',)
 
 # Output ranking: C6 and C1 first, then the mesh checks and the rest.
-CHECK_RANK = {'C6': 0, 'C1': 1, 'C10': 2, 'C8': 3, 'C9': 4, 'C2': 5, 'C5': 6, 'C7': 7, 'C3': 8, 'C4': 9, 'C11': 10}
+CHECK_RANK = {check: rank for rank, check in enumerate(
+    ('C6', 'C1', 'C12', 'C10', 'C8', 'C9', 'C2', 'C5', 'C7', 'C3', 'C4', 'C11'))}
 
 # C10: the run's own reads (runtime/DungeonRunPolicy.h kPatrolSeeYd, kSpawnPatrolSeeYd, kStandPullSeeYd, kSpawnOwnTolYd,
 # kPatrolWaitMs) and the report's own limits.
@@ -121,6 +128,9 @@ DEFAULTS = dict(
     range_hit_yd=28.5,
     range_warn_yd=27.0,
     walk_yd=20.0,
+    fight_tank_yd=20.0,
+    fight_seat_yd=15.0,
+    fight_warn_yd=8.0,
     c4=False,
 )
 
@@ -324,6 +334,49 @@ def load_plan_migrations(plan):
             u[c] = parse_float(u[c])
         clean_units.append(u)
     return plan, map_id, steps, clean_units
+
+
+@lru_cache(maxsize=1)
+def load_boss_seats():
+    """Replay the committed stand table and return {(map, boss entry): [(seat name, point)]}."""
+    import test_plan_rows_forever as T
+
+    seats = collections.defaultdict(dict)
+    table_stmt = re.compile(
+        r'^(CREATE TABLE(?: IF NOT EXISTS)?|INSERT(?: IGNORE)? INTO|DELETE FROM|UPDATE|REPLACE INTO)'
+        r'\s+`?ai_boss_stand\b', re.I)
+    with closing(sqlite3.connect(':memory:')) as db:
+        db.execute('CREATE TABLE DUAL (dummy)')
+        db.execute('INSERT INTO DUAL VALUES (1)')
+        for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                sql = f.read()
+            if 'ai_boss_stand' not in sql:
+                continue
+            statements = T._split_sql_statements(sql)
+            # The guard expectations describe the shipped route state used by the offline replay.
+            guards = {m[1]: 1 for stmt in statements
+                      if (m := re.fullmatch(r'SELECT\s+@(\w+)\s+AS\s+guard_expect_1', stmt, re.I))}
+            for stmt in statements:
+                if not table_stmt.match(stmt):
+                    continue
+                stmt = re.sub(r'\s+ENGINE\s*=.*$', '', stmt, flags=re.I | re.S)
+                stmt = re.sub(r'^INSERT IGNORE\b', 'INSERT OR IGNORE', stmt, flags=re.I)
+                db.execute(stmt, guards)
+        for mp, boss, role, x, y, z, dx, dy, ax, ay, slots in db.execute(
+                "SELECT map, boss_entry, role, x, y, z, dx, dy, anchor_x, anchor_y, slots FROM ai_boss_stand "
+                "WHERE role IN ('tank', 'melee', 'ranged', 'healer') AND slots BETWEEN 1 AND 8 "
+                "ORDER BY map, boss_entry, anchor, role, window_spell, side, seq"):
+            # BossStandPolicy.h SlotPosition uses 9 yd spacing and falls back to the direction from the anchor.
+            if math.hypot(dx, dy) <= 0.0001:
+                dx, dy = x - ax, y - ay
+            length = math.hypot(dx, dy)
+            if length <= 0.0001:
+                dx, dy, length = 1.0, 0.0, 1.0
+            for slot in range(slots):
+                offset = 9.0 * slot / length
+                seats[mp, boss][(f'{role} seat', (x + dx * offset, y + dy * offset, z))] = None
+    return {key: tuple(places) for key, places in seats.items()}
 
 
 def read_conf_assist_radius(path):
@@ -840,6 +893,10 @@ def stand_point_for(steps, key):
     return (float(row['x']), float(row['y']), float(row['z']))
 
 
+def _same_storey(a, b, storey_yd):
+    return abs(a[2] - b[2]) <= storey_yd
+
+
 def check_c3(plan, steps, units, spawns, dead_before, step_index, t, ignore_entries):
     findings = []
     aggro = t['aggro_yd']
@@ -866,7 +923,7 @@ def check_c3(plan, steps, units, spawns, dead_before, step_index, t, ignore_entr
         us = _fmt_units(by_step_units.get(key, []))
         for h in alive_hostiles:
             hp = _spawn_xyz(h)
-            if abs(point[2] - hp[2]) > t['storey_yd'] and console is not None:
+            if not _same_storey(point, hp, t['storey_yd']) and console is not None:
                 sight = console.los((point[0], point[1], point[2] + eye_z),
                                     (hp[0], hp[1], hp[2] + eye_z))
                 if sight and not sight.get('reason') and sight.get('los') == '0':
@@ -1134,6 +1191,86 @@ def check_c6(plan, steps, units, spawns, formations, dead_before, matched_by_ste
             findings.append(Finding(plan, key[0], key[1], step_index[key], row.get('kind', ''), 'C6',
                                     sev, d, abs(float(o['z']) - float(s['z'])), detail, us,
                                     _fmt_spawns(sp_items), max(0.0, assist - d)))
+    return findings
+
+
+# ------------------------------------------------------------------------------------------------------------- C12
+
+# (map, boss entry): groups released after the fight, with approximate home positions and no spawn IDs.
+FIGHT_SUMMONS = {
+    (329, 10439): (dict(entry=10394, name='Black Guard Sentry', x=4033.0, y=-3396.0, z=116.6),),
+}
+
+
+def check_c12(plan, map_id, steps, spawns, formations, dead_before, kill_step, matched_by_step, step_index,
+              order, t, ignore_entries):
+    if not any(row.get('kind') == 'boss' for row in steps.values()):
+        return []
+    boss_seats = load_boss_seats()
+    findings = []
+    later_owners = {}
+    hostiles = [s for s in spawns if is_hostile(s, ignore_entries)]
+    for key in reversed(order):
+        row = steps[key]
+        kind = row.get('kind')
+        if kind not in ('pull', 'boss') or not row_allowed(row, t['faction']):
+            continue
+        own = _formation_closure(matched_by_step.get(key, ()), formations)
+        later_owners.update(dict.fromkeys(own, key))
+        if kind != 'boss':
+            continue
+        stand = stand_point_for(steps, key)
+        point = stand if stand is not None else _spawn_xyz(row)
+        tank_name = 'tank stand' if stand is not None else 'tank row point'
+        places = [(tank_name, point, t['fight_tank_yd'])]
+        encounter = (map_id, int(row.get('entry') or 0))
+        for name, seat in boss_seats.get(encounter, ()):
+            places.append((name, seat, t['fight_seat_yd']))
+        summons = [s for s in FIGHT_SUMMONS.get(encounter, ()) if is_hostile(s, ignore_entries)]
+        dead = dead_before[key]
+        for s in hostiles + summons:
+            guid = int(s['guid']) if 'guid' in s else None
+            if guid in dead or guid in own:
+                continue
+            home = _spawn_xyz(s)
+            for name, point, hit in places:
+                if not _same_storey(point, home, t['storey_yd']):
+                    continue
+                distance = _dist(point, home)
+                warn = hit + t['fight_warn_yd']
+                if distance > warn:
+                    continue
+                severity = 'hit' if distance < hit else 'warn'
+                margin = (hit if severity == 'hit' else warn) - distance
+                if s.get('pooled'):
+                    severity = 'pooled'
+                if guid is None:
+                    later = next((k for k in order[step_index[key] + 1:] if steps[k]['kind'] == 'pull'
+                                  and row_allowed(steps[k], t['faction']) and s['entry'] in listed_entries(steps[k])
+                                  and _dist(home, _spawn_xyz(steps[k])) <= float(steps[k].get('radius') or 0)), None)
+                    target = f"{s['name']} entry {s['entry']}"
+                    kill_text = 'summoned after this fight'
+                    kill_text += f', planned pull at leg {later[0]} seq {later[1]}' if later else ', no later pull found'
+                    spawn_text = ''
+                else:
+                    killed = kill_step.get(guid)
+                    # The home assist ring may count this spawn dead here even when a later pull owns it.
+                    later = killed[0] if killed and killed[0] > key else later_owners.get(guid)
+                    if later:
+                        kill_text = f'killed later at leg {later[0]} seq {later[1]}'
+                    elif killed and killed[0] == key:
+                        if severity != 'pooled':
+                            severity = 'info'
+                        estimate = 'kill' if t.get('radius_kills') else 'assist'
+                        kill_text = f'joins this fight by the {estimate} estimate'
+                    else:
+                        kill_text = 'never killed later'
+                    target = f"spawn {guid} entry {s['entry']}"
+                    spawn_text = _fmt_spawns([(s, distance)])
+                detail = (f"{name} ({point[0]:.1f},{point[1]:.1f},{point[2]:.1f}) "
+                          f"{distance:.1f} yd from {target} ({kill_text})")
+                findings.append(Finding(plan, *key, step_index[key], kind, 'C12', severity, distance,
+                                        abs(point[2] - home[2]), detail, '', spawn_text, margin))
     return findings
 
 
@@ -1942,6 +2079,8 @@ def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
     findings += check_c5(plan, steps, units, match_units, spawn_by_guid, step_index, t)
     findings += check_c6(plan, steps, units, spawns, formations, dead_before, matched_by_step,
                          step_index, t, ignore)
+    findings += check_c12(plan, map_id, steps, spawns, formations, dead_before, kill_step, matched_by_step,
+                          step_index, order, t, ignore)
     findings += check_c7(plan, steps, step_index, order, t)
     findings.sort(key=lambda f: (CHECK_RANK.get(f.check, len(CHECK_RANK)), f.step, f.check, f.seq, f.severity,
                                  f.value_yd if isinstance(f.value_yd, (int, float)) and f.value_yd != '' else 0))
@@ -1991,6 +2130,8 @@ def summary_text(plan, findings, steps, thresholds, meta=None):
             note = '; skipped: no console'
         elif not console_present and c == 'C7':
             note = '; paths unproved: no console'
+        elif c == 'C12':
+            note = '; FIGHT PLACE, a wall may be between the fight place and the hostile'
         if c == 'C4' and not thresholds.get('c4'):
             L.append('- C4: off (noise; --c4 turns it on)')
             continue
@@ -2009,6 +2150,8 @@ def summary_text(plan, findings, steps, thresholds, meta=None):
              f"assist_eff {thresholds['assist_eff']:g}, radius_kills {bool(thresholds.get('radius_kills'))}, "
              f"faction {thresholds['faction']}, floor_gap_yd {thresholds['floor_gap_yd']:g}, detour_x {thresholds['detour_x']:g}, "
              f"eye_z {thresholds['eye_z']:g}, character {thresholds.get('character', '') or '(none)'}")
+    L.append(f"- fight_tank_yd {thresholds['fight_tank_yd']:g}, fight_seat_yd {thresholds['fight_seat_yd']:g}, "
+             f"fight_warn_yd {thresholds['fight_warn_yd']:g} beyond each hit limit")
     L.append('')
     L.append('## 20 findings ranked (C6 and C1 first, then smallest margin)')
     ranked = sorted(reported, key=lambda f: (CHECK_RANK.get(f.check, len(CHECK_RANK)), f.margin, f.step, f.check, f.seq))
@@ -2051,8 +2194,9 @@ def summary_text(plan, findings, steps, thresholds, meta=None):
 
 def thresholds_from_args(args):
     t = dict(DEFAULTS)
-    for k in ('range_hit_yd', 'range_warn_yd', 'walk_yd', 'shot_yd', 'aggro_yd', 'spread_yd', 'held_yd', 'floor_yd', 'end_gap_yd', 'storey_yd',
-              'floor_gap_yd', 'detour_x', 'eye_z', 'dead_zone_yd'):
+    for k in ('range_hit_yd', 'range_warn_yd', 'walk_yd', 'shot_yd', 'aggro_yd', 'spread_yd', 'held_yd', 'floor_yd',
+              'end_gap_yd', 'storey_yd', 'floor_gap_yd', 'detour_x', 'eye_z', 'dead_zone_yd',
+              'fight_tank_yd', 'fight_seat_yd', 'fight_warn_yd'):
         setattr_value = getattr(args, k, None)
         if setattr_value is not None:
             t[k] = setattr_value
@@ -2070,7 +2214,9 @@ def thresholds_from_args(args):
 
 def make_parser():
     ap = argparse.ArgumentParser(
-        description='TBF plan scout (checks C1..C11). C11 checks pulls with no fixed spawn.',
+        description='TBF plan scout (checks C1..C12). C11 checks pulls with no fixed spawn.\n'
+                    'C12 FIGHT PLACE checks boss rows only and covers only listed scripted summons.\n'
+                    'It is offline, so a wall may be between the fight place and the hostile.',
         epilog=(__doc__ or '').split('Which checks earned', 1)[-1],
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--plan', default='', help='the plan name (required, except with --wanderers or --export-movement)')
@@ -2104,8 +2250,11 @@ def make_parser():
     ap.add_argument('--range-hit-yd', type=float, default=None, help='C8 RANGE hit above this stand-to-unit distance (28.5)')
     ap.add_argument('--range-warn-yd', type=float, default=None, help='C8 RANGE warn above this distance (27)')
     ap.add_argument('--walk-yd', type=float, default=None, help='C9 WALK distance to a living foreign pack (20)')
+    ap.add_argument('--fight-tank-yd', type=float, help='C12 hit below this distance from the tank place (20)')
+    ap.add_argument('--fight-seat-yd', type=float, help='C12 hit below this distance from a configured seat (15)')
+    ap.add_argument('--fight-warn-yd', type=float, help='C12 warning distance beyond either hit limit (8)')
     ap.add_argument('--faction', default='horde', choices=('horde', 'alliance'))
-    ap.add_argument('--ignore-entries', default='')
+    ap.add_argument('--ignore-entries', default='', help='skip creature entries, separated by commas (4075 skips rats)')
     return ap
 
 

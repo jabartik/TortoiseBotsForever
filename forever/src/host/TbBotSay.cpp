@@ -28,14 +28,19 @@ bool Enabled()
     return g_enabled.load(std::memory_order_relaxed);
 }
 
-std::string Line(std::string_view qualifier, std::uint32_t pick)
+std::string Line(std::string_view qualifier, std::uint32_t pick, std::uint32_t weaponSubclass)
 {
+    using namespace TortoiseBots::botsay::pure;
     if (!Enabled())
-        return std::string();
-    TortoiseBots::botsay::pure::KindLines const* row = TortoiseBots::botsay::pure::FindKind(qualifier);
+        return {};
+    KindLines const* row = FindKind(qualifier);
     if (!row)
-        return std::string();
-    return TortoiseBots::tbtext::For(nullptr, TortoiseBots::botsay::pure::PickLine(*row, pick));
+        return {};
+    char const* key = PickLine(*row, pick);
+    if (!IsAmmoCall(row->kind))
+        return TortoiseBots::tbtext::For(nullptr, key);
+    char const* ammo = AmmoWord(weaponSubclass);
+    return ammo ? TortoiseBots::tbtext::For(nullptr, key, {ammo}) : std::string();
 }
 
 std::string SayItLine()

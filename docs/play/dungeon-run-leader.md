@@ -838,9 +838,35 @@ The `comment` column of a plan's `ai_dungeon_plan` row is a short note written w
 A plan whose map, creature, object or item this world's database does not have, or whose unit row stands away from its creature's spawn, is refused at load with one line per plan (`ai_dungeon_plan: plan '<name>' refused: <why>`), and the plan is not loaded; `.tb plan reload` refuses the whole reload while an old set is live, so a good plan set is never replaced by a partial one.
 
 To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> --out <directory>`.
+
+- Run `python3 forever/tools/plan_scout_all.py --out <directory>` to check all shipped plans using committed data.
+- Repeat `--plan NAME` to select plans, or use `--raids` or `--dungeons` to select a group.
+- Each plan shows its step count and hits and warnings per check, or says `not checked: no spawn list`.
+- The sorted `scout-all.tsv` contains every finding. Use `--times` to print the time per plan to standard error.
+- The tool compares hits with `forever/data/plans/scout-known.tsv` and counts warnings in the table.
+- After exact matches, hits with the same check and spawn or entry in a leg pair in sequence order as `MOVED`.
+- `value_yd` stores the worst distance for each finding key to two decimals and is blank when no distance is available.
+- `WORSE` means the distance worsened by at least 2 yd, including moves. Older files without distances skip this check.
+- Shorter distances are worse for proximity checks. Longer distances are worse for C1, C8 and C10.
+- `NEW` and `WORSE` are listed first and give exit code 1. Moves and gone hits alone give exit code 0.
+- Hits from a check the file does not know are listed as `new check, not compared`.
+- `--write-known` refreshes moves, removals and distances. Add `--accept-new` to also record new or worse hits.
+- Run `--write-known` without filters to include new checks. Their hits require `--accept-new` too.
+
 C10 checks patrols from spawn and movement data. Its wait estimate excludes time in the default pack-clear band.
 The run can try a pull or mop up a lone survivor before it pauses. Scripted movement, including escorts, is outside
 the scout's movement data.
+
+C12 FIGHT PLACE checks boss stands or row points on dungeon and raid plans.
+It also checks configured tank, melee, ranged and healer seats.
+It checks the same storey and uses straight-line distance, so a wall may be between a hostile and the fight place.
+Hits are below 20 yd from the tank point or 15 yd from a seat, with warnings up to 8 yd farther.
+Use `--fight-tank-yd`, `--fight-seat-yd` and `--fight-warn-yd` to set those distances.
+Spawn findings give the place, distance, spawn ID, creature entry and later kill row or “never”.
+Hostiles estimated to join the current fight appear as info when no later row owns them.
+Only listed scripted groups are checked, using approximate positions and showing their planned pull when one is found.
+Pooled spawns are marked when the input identifies them. Use `--ignore-entries 4075` to skip rats.
+
 C11 reports pull unit rows with no fixed spawn as hints. It also lists targets with neither a fixed spawn nor a
 unit row, including on pulls with other targets that have fixed spawns. Loot immediately before the pull can
 trigger the spawn. A units hold immediately after the pull can wait and fight if it covers those targets. The scout
@@ -848,6 +874,30 @@ looks back past movement and rest for a hold on the targets. A nearby door or ev
 different encounter, so the hint stays unless the plan identifies the targets. Spawn rows count even when their
 creatures appear only in a random group or during an event. Repeated hints list all affected sequences on one line
 and rank below other checks.
+
+Review rest points with `python3 forever/tools/plan_rest_points.py > rest-points.tsv 2> rest-points-summary.txt`.
+Add `--plan NAME` for one shipped plan or `--faction alliance` to use Alliance route rows. The default uses Horde rows.
+The report skips known neutral creatures from the clearance check. Add more with `--ignore-entries ID,ID`.
+The TSV gives distances from the party's last estimated position and to the next row's point, in yards.
+It marks rest rows with flag 64 and lists the nearest surviving spawn at the point and along the way, with its later kill row if known.
+The report uses straight lines, spawn locations and the scout's simulated kills, with no line of sight checks.
+It uses the scout's 8 yd height threshold and its fixed 20 yd aggro estimate plus the run's 8 yd margin.
+In game, the run uses each creature's actual aggro reach.
+The summary says `ready to switch on` when no rest row is `far`, `pack-at-point` or `pack-on-way`.
+
+Run `python3 forever/tools/plan_pull_reach.py` for every shipped pull, or pass `--plan NAME` for one plan. The TSV
+goes to standard output. The summary and one suggested change per `far` row go to standard error. Step numbers start
+at zero. The report uses the previous move for a stand pull and the row's point otherwise. It matches unit rows to
+spawns, or checks named entries inside the row's radius when there are no unit rows. It marks bait, configured waits,
+unmatched units and entries with no fixed spawn, which may be summoned.
+
+`ok` means an enemy is always within 28.5 yd. `walks` allows up to 8 yd of step-off at a stand or up to 60 yd from
+the point for a plain pull, using the run's `kSeeYd` read limit. `sometimes` means only a moving enemy comes within
+reach. Each recorded path shows its closest point and the intervals in reach. The wait is the shortest of the
+available worst waits for individual rounds. `far` means every found enemy stays beyond the limit in the recorded
+data. `nobody` means no named spawn matched. These are straight-line estimates. Walls, scripted movement, and
+earlier fights can change what the party can pull. Pass the scout's `--movement FILE` to include its speeds, path
+types and delays. Random movement has no fixed round to time.
 
 Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
 or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd

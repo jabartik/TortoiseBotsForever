@@ -8,6 +8,7 @@ relates_to:
   - server-configuration
   - server-bot-pool
   - server-dashboard
+  - server-log-messages
 ---
 
 # Building, Installing & Updating TortoiseBots
@@ -200,6 +201,8 @@ and the same for the other two. With the core updater, remove the prefix in the 
 | `.tb version` | The same first line, also from the server console. |
 | `.tb unported` | The closed list of unported features with the number of times the engine reached each. |
 
+For other messages from the module, see [Server log messages](log-messages.md).
+
 The version is baked in when the server is built, from `VERSION.txt` (the last release) and, in a git checkout, the commit:
 
 - a clean build from a git checkout at the tag matching `VERSION.txt` says the release alone, for example `0.4.1`;
@@ -357,6 +360,11 @@ The database commands read the user, password and host from your MySQL option fi
    It must say `CHECKED` and list the new files. `NOT CHECKED` names what it could not read. If you apply SQL by hand you have no include rows: it then always says `NOT CHECKED`, here and in step 11, and you can skip it.
 10. **Start worldserver, then bnetserver.** Before the world opens, the core applies its own new database files and the module's, one by one. This first start can take several minutes. Do not interrupt it.
 
+    <a id="first-start-after-an-update"></a>
+
+    After updating the extracted client data, empty `ai_playerbot_travelnode_path`, `ai_playerbot_travelnode_link` and
+    `ai_playerbot_travelnode` in the world database before starting so the travel map is built again.
+
     | Log line | Meaning |
     | :--- | :--- |
     | `Updating World database...` (and the other databases) | The updater is at work. |
@@ -375,7 +383,7 @@ The database commands read the user, password and host from your MySQL option fi
 This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `ai_boss_tactic`).
 
 - **Newer route files keep your edit, and you get no more route fixes for that dungeon.** Such a file compares what is in the rows. When they differ from what it expects it changes nothing, and the later files for that dungeon skip too. The server says so at every start, one line per file: `dungeon <map>: rows differ from the shipped ones (your edit, or another core than the pinned one), so the update <file> was not applied`. The same list: `SELECT * FROM ai_route_skip WHERE skipped = 1;` in the world database.
-- **Older route files do not all look.** They can replace your rows, also when your edit left the number of rows the same (the Lower Blackrock Spire, Scholomance and Shadowfang Keep route files of 25 December 2026 can). No later update brings the edit back: take it from the backup of step 2 and enter it again.
+- **Older route files do not all look.** They can replace your rows, also when your edit left the number of rows the same. The route files of 25 December 2026 for Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps do look: they keep your edit, but they run before the list of skipped files exists, so the server does not name them there. When an older file replaced your rows, no later update brings the edit back: take it from the backup of step 2 and enter it again.
 
 **Going back to the shipped rows.** This removes your edits in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of [Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
 

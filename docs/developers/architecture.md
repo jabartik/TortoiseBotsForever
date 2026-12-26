@@ -94,6 +94,9 @@ The one exception is the travel path workers (`host/travel/TbAsyncTravelPath.h`,
 
 The dashboard run feed takes step coordinates from the run’s in-memory dungeon plan. The 3D viewer uses the reported world height to choose a floor, so the sender needs no terrain query.
 
+When turn cost logging is enabled, engine turns write to per-thread counters. The host tick switches those counters to a new
+interval and collects the previous interval once its last turn has finished.
+
 Player-facing entry points:
 
 | Entry | Thread and handling |

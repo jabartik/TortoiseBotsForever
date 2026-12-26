@@ -373,15 +373,21 @@ std::string EncodeValue(const T& value)
         return EncodeStructObject(value);
 }
 
-template <typename T>
-FieldMap EncodeFieldsOf(const T& value)
+template <typename T, typename EncodeField>
+FieldMap EncodeFieldsOf(const T& value, EncodeField encodeField)
 {
     FieldMap out;
     StructFields<T>::Each(value, [&](const char* name, const auto& field)
     {
-        out.emplace_back(name, EncodeValue(field));
+        out.emplace_back(name, encodeField(name, field));
     });
     return out;
+}
+
+template <typename T>
+FieldMap EncodeFieldsOf(const T& value)
+{
+    return EncodeFieldsOf(value, [](const char*, const auto& field) { return EncodeValue(field); });
 }
 
 inline FieldMap EncodeFields(const DungeonRun::Facts& facts)
@@ -393,6 +399,32 @@ inline FieldMap EncodeFields(const DungeonRun::Run& run)
 {
     return EncodeFieldsOf(run);
 }
+
+// Only the encoder can supply fields in the declaration order of T.
+template <typename T>
+class SnapshotFields
+{
+public:
+    SnapshotFields() = default;
+
+    static SnapshotFields Encode(const T& value)
+    {
+        return SnapshotFields(EncodeFieldsOf(value));
+    }
+
+    template <typename EncodeField>
+    static SnapshotFields Encode(const T& value, EncodeField encodeField)
+    {
+        return SnapshotFields(EncodeFieldsOf(value, encodeField));
+    }
+
+    operator const FieldMap&() const { return fields_; }
+
+private:
+    explicit SnapshotFields(FieldMap fields) : fields_(std::move(fields)) { }
+
+    FieldMap fields_;
+};
 
 inline std::string PlanHash(const ai::DungeonPlan& plan)
 {
@@ -555,11 +587,23 @@ inline std::string DeltaObject(const FieldMap& previous, const FieldMap& now)
     });
 }
 
-// Both snapshots come from the same complete field list in declaration order.
+template <typename T>
+inline std::string SnapshotDeltaObject(const SnapshotFields<T>& oldSnapshot, const SnapshotFields<T>& newSnapshot)
+{
+    const FieldMap& previous = oldSnapshot;
+    const FieldMap& now = newSnapshot;
+    assert(previous.size() == now.size());
+#ifdef NDEBUG
+    if (previous.size() != now.size())
+        return DeltaObject(previous, now);
+#endif
+    return BuildDeltaObject(now, [&](std::size_t i) { return &previous[i].second; });
+}
+
 inline std::string SnapshotDeltaObject(const FieldMap& previous, const FieldMap& now)
 {
-    assert(previous.size() == now.size());
-    return BuildDeltaObject(now, [&](std::size_t i) { return &previous[i].second; });
+    assert(false && "SnapshotDeltaObject requires two encoded snapshots of the same type");
+    return DeltaObject(previous, now);
 }
 
 inline void ApplyDelta(FieldMap& fields, const MiniJson::Value& delta)

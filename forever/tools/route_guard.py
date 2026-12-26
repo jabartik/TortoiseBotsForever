@@ -168,7 +168,11 @@ _TERM = re.compile(r"`(\w+)` (?:= ('(?:[^']|'')*'|-?\d+)|IN \((-?\d+(?:,-?\d+)*)
 def parse(statement):
     """(var, narrows, table, column count, where, expected) of one statement of guard_sql, else None. A statement
     whose row expression is not the full one of its table, in order, is not a content guard."""
-    m = _STATEMENT.fullmatch(statement.strip())
+    statement = statement.strip()
+    if not statement.startswith('SET @'):
+        return None
+    flat = re.sub(r"'(?:[^']|'')*'|\s+", lambda m: ' ' if m[0].isspace() else m[0], statement)
+    m = _STATEMENT.fullmatch(flat)
     if not m or m.group(4) not in COLUMNS:
         return None
     table = m.group(4)

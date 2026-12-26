@@ -30,6 +30,7 @@ Rogues deliver exceptional single-target physical melee DPS, pre-combat crowd co
 - Uses *Cheap Shot* as a fallback opener or when lockdown stuns are required.
 - The openers are tried only while the rogue is stealthed. Once the fight runs, the spec's own builder decides: *Mutilate* (needs daggers) or *Backstab* for Assassination, *Sinister Strike* for Combat.
 - **Pre-pull Sap:** When assigned a crowd control mark on an unpulled humanoid, a rogue with a live-client master stealths forward and casts *Sap* before combat begins. With the setting on (off by default), the approach keeps clear of the other mobs in the pack and is skipped when no safe route exists ([`AiPlayerbot.SapApproachAvoidPack`](../server/settings/class-behaviour.md#aiplayerbotsapapproachavoidpack)).
+- In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, a refused walk to a Sap waypoint or the final spot makes the rogue skip that target for 30 seconds.
 - A stealthed rogue still ends a pull's join window on time.
 
 ### Combo Points & Finisher Priority

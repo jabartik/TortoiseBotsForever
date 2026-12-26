@@ -40,6 +40,16 @@ EXCEPTIONS = os.path.join(ROOT, 'forever', 'tools', 'route_guard_exceptions.txt'
 LAST_EXCEPTION = '2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql'
 # The migration that creates ai_route_skip: a file that writes there comes after it.
 SKIP_TABLE = '2026_12_25_14_tortoisebots_route_skips.sql'
+# These four files already have their place in the updater's order, before the skip table exists.
+EARLY_ROUTES = {
+    f'2026_12_25_{number}_tortoisebots_plan_{plan}_route_1225.sql': (plan, map_id, steps)
+    for number, plan, map_id, steps in (
+        ('10', 'lower_blackrock_spire', 229, 535),
+        ('11', 'scholomance', 289, 542),
+        ('12', 'shadowfang_keep', 33, 309),
+        ('13', 'blackfathom_deeps', 48, 394),
+    )
+}
 
 _STRING = re.compile(r"'(?:[^'\\]|\\.|'')*'", re.S)
 _TARGET = re.compile(r'\b(ai_dungeon_\w+|ai_boss_stand|ai_boss_tactic)\b')
@@ -198,7 +208,7 @@ def problems(text, name=None):
         found += _one_transaction(statements)
     if len(guards) > 1:
         found.append(f'a file has one guard with every scope in it, not {sorted(guards)}')
-    elif guards:
+    elif guards and (name not in EARLY_ROUTES or records):
         var = next(iter(guards))
         found += _skip_record(var, records, assigned_at[var], name)
     return found
@@ -514,13 +524,13 @@ def unmet(files, skip=()):
     replay, found = Replay(), []
     for name, text in sorted(files):
         wrong = replay.apply(name, text)
-        writes = any(G.parse(s) or re.match(r'\s*INSERT\b[^(]*\bai_route_skip\b', s, re.I)
-                     for s in _sql_statements(text))
+        statements = _sql_statements(text)
+        writes = any(re.match(r'\s*INSERT\b[^(]*\bai_route_skip\b', s, re.I) for s in statements)
         if writes and name <= SKIP_TABLE:
             found.append(f'{name}: it writes to ai_route_skip before {SKIP_TABLE} creates that table (files run in name '
                          'order), so a new server would not start: rename it to sort after that file, and give its '
                          'ai_route_skip line the new name')
-        new = name not in skip and (name > LAST_EXCEPTION or writes)
+        new = name not in skip and (name > LAST_EXCEPTION or writes or any(G.parse(s) for s in statements))
         found += wrong if new else []
     return found
 
@@ -531,6 +541,51 @@ def exceptions():
 
 
 class Repository(unittest.TestCase):
+    def test_early_route_updates_preserve_owner_edits(self):
+        replay = Replay(schema_ready=False)
+        self.addCleanup(replay.db.close)
+        for path in sorted(glob.glob(os.path.join(SQL_DIR, '*.sql'))):
+            name = os.path.basename(path)
+            if name >= SKIP_TABLE:
+                break
+            with open(path, encoding='utf-8') as f:
+                sql = f.read()
+            if name not in EARLY_ROUTES:
+                replay.apply(name, sql)
+                continue
+
+            plan, map_id, steps = EARLY_ROUTES[name]
+            before = {table: replay.rows(table) for table in G.COLUMNS}
+            for table, rows in before.items():
+                scope, value = ('plan', plan) if G.COLUMNS[table][0][0] == 'plan' else ('map', map_id)
+                if not any(row[scope] == value for row in rows):
+                    continue
+                with self.subTest(file=name, edited_table=table):
+                    edited = Replay(schema_ready=False)
+                    try:
+                        replay.db.backup(edited.db)
+                        column = 'name' if table == 'ai_dungeon_boss' else 'comment'
+                        edited.db.execute(f'UPDATE `{table}` SET `{column}` = ? WHERE rowid = '
+                                          f'(SELECT rowid FROM `{table}` WHERE `{scope}` = ? LIMIT 1)',
+                                          ('Local edit', value))
+                        changes = edited.db.total_changes
+                        edited.apply(name, sql)
+                        self.assertEqual(edited.db.total_changes, changes, 'a same-count edit must stop all writes')
+                    finally:
+                        edited.db.close()
+
+            with self.subTest(file=name, state='committed'):
+                self.assertEqual(replay.apply(name, sql), [])
+                applied = {table: replay.rows(table) for table in G.COLUMNS}
+                self.assertEqual(sum(row['plan'] == plan for row in applied['ai_dungeon_step']), steps)
+                for table, rows in before.items():
+                    scope, value = ('plan', plan) if G.COLUMNS[table][0][0] == 'plan' else ('map', map_id)
+                    self.assertEqual([row for row in applied[table] if row[scope] != value],
+                                     [row for row in rows if row[scope] != value], table)
+                changes = replay.db.total_changes
+                replay.apply(name, sql)
+                self.assertEqual(replay.db.total_changes, changes, 'a second apply must make no writes')
+
     def test_new_migrations_compare_content(self):
         known = set(exceptions())
         found = []

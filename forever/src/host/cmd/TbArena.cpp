@@ -518,6 +518,8 @@ void BeginBench(Player* bot, Fight& fight)
     if (fight.check)
         return;
     OrderAttackDummy(bot, SpawnCreature(bot, fight.spawns.front()));
+    if (fight.groupBench)
+        fight.kit = CombatStrategies(bot);
     TC_LOG_INFO("tortoisebots",
         "[BENCH] start bot={} class={} level={} entry={} mob={} moblevel={} armor={} secs={} fightback={}",
         fight.botName, fight.classId, fight.level, fight.entry, fight.mobName, fight.mobLevel, fight.mobArmor,
@@ -693,15 +695,12 @@ void EndGone(Fight& fight, char const* reason)
     Finish(fight, Outcome::Gone, bench::Outcome::Gone);
 }
 
-bool AtSlot(Player* bot, Fight const& fight)
+bool AtSlot(Player const* bot, Fight const& fight, float radius = kSlotArriveYd)
 {
-    if (!bot || bot->IsBeingTeleported() || bot->GetMapId() != kIslandMapId)
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->GetMapId() != kIslandMapId)
         return false;
     Slot const& slot = Slots()[std::size_t(fight.slot)];
-    float const dx = bot->GetPositionX() - slot.x;
-    float const dy = bot->GetPositionY() - slot.y;
-    float const dz = bot->GetPositionZ() - slot.z;
-    return dx * dx + dy * dy + dz * dz <= kSlotArriveYd * kSlotArriveYd;
+    return bot->GetExactDistSq(slot.x, slot.y, slot.z) <= radius * radius;
 }
 
 char const* TickArrival(Player* bot, Fight& fight, uint32 diff)
@@ -907,7 +906,8 @@ bool MoveToSlot(Player* bot, Fight&& fight, int slot)
     fight.classId = bot->GetClass();
     fight.level = bot->GetLevel();
     fight.slot = slot;
-    fight.kit = CombatStrategies(bot);
+    if (!fight.groupBench)
+        fight.kit = CombatStrategies(bot);
     fight.pet = HasLivingPet(bot);
     fight.home = Home{ bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation() };
 
@@ -949,7 +949,7 @@ bool Launch(ChatHandler* handler, Player* bot, Fight&& fight, int& slot)
     return !Refuse(handler, bot ? bot->GetName() : std::string(), why ? why : "busy");
 }
 
-char const* CheckGroupMember(Player* bot)
+char const* CheckGroupMember(Player* bot, Player const* first)
 {
     if (char const* reason = CheckFight(bot))
         return reason;
@@ -969,7 +969,7 @@ char const* CheckGroupMember(Player* bot)
     if (!session || !AccountMgr::GetName(session->GetAccountId(), accountName) ||
         !world::CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", "")))
         return "account-not-allowed";
-    return nullptr;
+    return bench::GroupFactionRefusal(!first || first->GetTeam() == bot->GetTeam());
 }
 
 Player* OpenBenchParty(GroupBench& benchGroup, std::vector<Player*> const& bots)
@@ -1043,8 +1043,11 @@ void ReturnCancelledMembers(GroupBench& group, uint32 diff, bool stopping = fals
             ++it;
             continue;
         }
-        if (bot && bot->IsInWorld() && bot->GetMapId() == kIslandMapId)
-            SendHome(bot, fight);
+        bool const settled = bot && bot->IsInWorld() && !bot->IsBeingTeleported();
+        bool const atHome = settled && bot->GetMapId() == fight.home.mapId &&
+            bot->GetExactDistSq(fight.home.x, fight.home.y, fight.home.z) == 0.0f;
+        fight.movedAway = !bench::CanReturnCancelledMember(settled, AtSlot(bot, fight, kDummyLeashYd), atHome);
+        ReturnBot(bot, fight);
         std::lock_guard<std::mutex> lock(FightsMutex());
         Fights().erase(*it);
         it = group.members.erase(it);
@@ -1053,9 +1056,46 @@ void ReturnCancelledMembers(GroupBench& group, uint32 diff, bool stopping = fals
         CloseGroupBench(group, "refused");
 }
 
+bool AtBench(Player const* player, Fight const& fight, Creature const* dummy)
+{
+    if (!dummy)
+        return AtSlot(player, fight, kDummyLeashYd);
+    return player && player->IsInWorld() && !player->IsBeingTeleported() &&
+        player->GetMap() == dummy->GetMap() && player->IsWithinDist(dummy, kDummyLeashYd);
+}
+
+bool PlayerAtBench(Player* bot, Fight const& fight, Creature const* dummy)
+{
+    BotMgr const& mgr = BotMgr::Instance();
+    auto const playerNear = [&](ObjectGuid guid)
+    {
+        return !guid.IsEmpty() && guid != fight.botGuid && !mgr.IsBot(guid) &&
+            AtBench(ObjectAccessor::FindPlayer(guid), fight, dummy);
+    };
+    if (playerNear(mgr.MasterOf(fight.botGuid)))
+        return true;
+    if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot); ai && ai->HasRealPlayerMaster())
+        if (Player* master = ai->GetLiveMaster(); AtBench(master, fight, dummy))
+            return true;
+    if (Group* party = bot->GetGroup())
+        for (Group::MemberSlot const& member : party->GetMemberSlots())
+            if (playerNear(member.guid))
+                return true;
+    return false;
+}
+
 void FinishGroupBench(GroupBench& group, char const* reason, uint64 failedKey = 0,
     bench::Outcome failedOutcome = bench::Outcome::Gone)
 {
+    Creature const* dummy = SpawnCreature(nullptr, group.dummy);
+    for (uint64 key : group.members)
+    {
+        Fight& fight = Fights().at(key);
+        Player* bot = ObjectAccessor::FindPlayer(fight.botGuid);
+        bool const nearArena = AtBench(bot, fight, dummy);
+        fight.movedAway = bench::GroupMemberMovedAway(nearArena, nearArena && run::BotInLiveRun(bot),
+            nearArena && PlayerAtBench(bot, fight, dummy));
+    }
     CloseBenchParty(group);
     for (uint64 key : group.members)
     {
@@ -1066,8 +1106,8 @@ void FinishGroupBench(GroupBench& group, char const* reason, uint64 failedKey = 
         std::lock_guard<std::mutex> lock(FightsMutex());
         Fights().erase(key);
     }
-    if (Creature* dummy = SpawnCreature(nullptr, group.dummy))
-        dummy->DespawnOrUnsummon();
+    if (Creature* remaining = SpawnCreature(nullptr, group.dummy))
+        remaining->DespawnOrUnsummon();
     CloseGroupBench(group, reason);
 }
 
@@ -1099,9 +1139,7 @@ void TickGroupBench(uint32 diff)
                 FinishGroupBench(group, "bot-not-in-world", key);
                 return;
             }
-            fight.movedAway = bot->IsBeingTeleported() || bot->GetMap() != dummy->GetMap() ||
-                run::BotInLiveRun(bot) || TakenByOtherPlayer(bot, ObjectGuid::Empty);
-            if (fight.movedAway || !bot->IsWithinDist(dummy, kDummyLeashYd) ||
+            if (!AtBench(bot, fight, dummy) || run::BotInLiveRun(bot) || TakenByOtherPlayer(bot, ObjectGuid::Empty) ||
                 !bot->GetGroup() || bot->GetGroup()->GetGUID() != group.party)
             {
                 FinishGroupBench(group, "bot-left-the-arena", key);
@@ -1197,7 +1235,7 @@ bool HandleGroupBench(ChatHandler* handler, Args const& parsed)
     for (std::string const& name : parsed.groupBots)
     {
         Player* bot = ResolveBot(name);
-        if (char const* reason = CheckGroupMember(bot))
+        if (char const* reason = CheckGroupMember(bot, bots.empty() ? nullptr : bots.front()))
             return Refuse(handler, name, reason);
         if (std::find(bots.begin(), bots.end(), bot) != bots.end())
             return Refuse(handler, name, "duplicate-bot");

@@ -185,6 +185,12 @@ first, and a `set` is validated for every target before the first value changes.
 The administrator command `.tb arena group <bot>[,<bot>...] dummy [seconds]` runs a shared dummy test.
 See [Admin commands](../../docs/server/admin-commands.md#diagnostics).
 
+- If setup is cancelled, bots near their arena slot or still at their starting position are returned.
+- Dead bots returned after a cancelled setup are revived before they go back.
+- A roster with both factions is refused with `reason=mixed-faction` before any bot moves.
+- The result's `kit=` shows the combat strategies active when the group fight starts.
+- If a player takes over a bot during the fight, it is returned if it is still at the arena and the player is away.
+
 ## 3. Reply grammar, version 2 (every tokened reply of the commands below)
 
 Lead decision 2026-11-20; the one encoder is `Enc`/`Rec`/`Reply` in `forever/src/host/TbH3.cpp`, and `.tb grammar selftest` prints fixed records so a client can test its parser against the module.
