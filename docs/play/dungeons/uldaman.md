@@ -37,6 +37,26 @@ Uldaman is a five-man instance on map 70. The `uldaman` plan is proven end to en
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `uldaman` (14 legs, 141 steps, 63 pulls).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- In the entrance side rooms, fight **Baelog**, **Eric** and **Olaf** if you're Horde. Loot the Gni'kiv Medallion there.
+  Kill **Revelosh** and loot the Shaft of Tsol. Use the medallion to make the Staff of Prehistoria.
+- Use the Staff on the keystone at the **door to the inner hall**. Wait for the seal to open and clear the packs.
+  Fight **Ironaya** and stay out of her front if you aren't tanking.
+- Cross the scorpion cave to **Obsidian Sentinel** and kill its Obsidian Shards first. Continue to **Ancient Stone Keeper**.
+- Pull the forge packs back before **Galgann Firehammer**. Interrupt Flame Shock or Flame Lash and keep ranged fighters
+  back for Fire Nova. Then take the tunnel to **Grimlok** and interrupt Chain Bolt or Lightning Bolt if you can.
+- Split the last pack before the **door to the Keepers' altar** into two pulls. Open that door yourself and clear to the
+  altar. Let the healer fill up before starting the ritual there. Kill all four Stone Keepers to open the
+  **door to the descent**.
+- Clear the Stone Steward in the lane, then the other packs down the ramp. Open the **door to Archaedas's altar** and
+  start the ritual there. The bots won't start either altar ritual on their own.
+- Fight **Archaedas**. Kill Earthen Custodians before Earthen Guardians, then switch to the boss when the Vault Warders wake.
+  Wait for the **door beyond Archaedas** to open.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 Bring the party into the instance near the first step (-236.500 54.900 -46.000). The commands below are

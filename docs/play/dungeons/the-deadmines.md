@@ -35,6 +35,23 @@ The `deadmines` plan has been run end to end at level 22 with its doors, the gun
 - **Plan:** `deadmines` (15 legs, 184 steps, 122 pulls, 6 boss steps).
 - **Time:** about 47 min in the run on ForeverCore 0.1.44 (57.9 min in the older run).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Kill **Rhahk'Zor** and wait for the **Factory Door** to open. Click the **Heavy Door in the factory** on the way to
+  **Sneed's Shredder**.
+- Interrupt the Shredder's Terrify and Sneed's Disarm if you can. Kill Sneed when he jumps out. Click the **Mast Room Door**
+  if it is still shut, then click the **Heavy Door beyond the mast room** on the way to the foundry.
+- Fight **Gilnid** and interrupt Molten Metal if you can. Use the **Foundry Door** after he dies. If either the Mast Room
+  Door or Foundry Door shuts behind you, its lever is just past it on the far side.
+- Loot the Defias Gunpowder near the cannon yourself. Kill the Defias Overseer that comes when you take it. Let the healer
+  drink, then fire the Defias Cannon with the powder to open the **Iron Clad Door**. The bots won't fire it on their own.
+- At the dock, fight **Mr. Smite**. Keep the healer and ranged fighters back before his Stomp at 66% and 33% health.
+- Climb the ship to **Captain Greenskin**, then **Edwin VanCleef**. Interrupt Greenskin's Poisoned Harpoon if you can.
+  Kill the Defias Blackguards first when VanCleef calls them at half health.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your

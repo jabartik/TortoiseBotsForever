@@ -37,6 +37,23 @@ City of Dalaran is a Forever-only five-man dungeon on map 2959. The `city_of_dal
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander.
 - **Plan:** `city_of_dalaran` (8 legs, 175 steps: 34 pulls, 8 boss steps; 137 unit rows).
 
+## If you lead yourself
+
+- Gather your four bots in click range of the Sewer Grate while everyone is out of combat. Bring the Dalaran Sewer Key
+  to open the grate and the Tome of Dalaran for the circle. Use the grate and make sure everyone lands inside.
+- Clear the sewer landing packs and let the healer drink. Pull **Atrexis the Grave Knight** from dry ground west of the
+  pit. Kill the Kirin Tor Necromancer first so it doesn't raise more Skeletons.
+- Take the dry ramp around the pits. Rest on the bridge and pull the two packs near the Summoning Circle separately.
+  Clear the circle and let the healer drink again. Burn the Tome there yourself to summon **Lyn the Ignored**.
+- Climb to the **city gate** that Atrexis opened. Clear the packs beyond and rest before **Unstable Sentinel**.
+- Fight **Arcanic Enigma** in the southern square, **Arcane Anomaly** in the next square and **Mana Devourer** to the north.
+  Let the healer drink before each fight.
+- Wait for those three kills to remove the **Prismatic Doors**. Rest before fighting **Fel Ancient**.
+- Climb to the Violet Chamber and gather at the Purple Parlor portal. Rest, then click it yourself and make sure the bots
+  cross before fighting **Shade of the Archmage**. The bots won't burn the Tome or use the portal on their own.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 Put the **Dalaran Sewer Key (277507)** on a party bot for the entrance grate. The run needs a bot carrying the
