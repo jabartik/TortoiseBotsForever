@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The test selector reports every skipped file after the test list or results and shows how to run the full check.
+- The settings documentation check catches unknown settings in single-key rows and checks developer guides too.
+- The guild supply guide names the functions that provide the enchant catalogue and reagent lists.
 - The settings documentation check counts table rows with no default to compare and lists their locations on request.
 - The settings documentation check reports unknown keys in grouped rows, and the population guide identifies legacy settings that have no effect.
 - The test selector reports files skipped because too many tests read them and says when the comparison starts at the branch's pushed tip.
