@@ -255,6 +255,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Added an offline report that shows when a pull has no enemy in reach, even as its patrols move.
 - The pull reach report marks a distant pull for review when a wandering enemy has no recorded wander distance.
+- Added an offline Markdown report for each raid with ranked findings, counts per leg, and a comparison with known hits.
 - Route tests replay a full run with 5, 20 and 40 bots and cover late arrivals, deaths and low healer mana.
 - In bot-led dungeons, hunters check up to three routes to shooting range and prefer a new direction if a door blocks one.
 - Hunters stop looking for a Freezing Trap spot after three routes are blocked by shut doors.
