@@ -1,16 +1,16 @@
 #pragma once
 
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <tuple>
 #include <unordered_map>
 
 #include "TravelGraphPolicy.h"
-#include "TravelRoutePolicy.h"
 
 namespace ai
 {
@@ -42,7 +42,18 @@ namespace ai
         Table<Point> points;
     };
 
-    constexpr float kTravelStorePointTolerance = 0.01f;
+    // The database's text query returns FLOAT values with six significant digits.
+    inline float TravelStoreFloat(float value)
+    {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%.6g", value);
+        return std::strtof(text, nullptr);
+    }
+
+    inline bool TravelStoreFloatsMatch(float saved, float current)
+    {
+        return saved == current || TravelStoreFloat(saved) == TravelStoreFloat(current);
+    }
 
     inline bool TravelStoreRowsMatch(TravelStoreRows::Node const& saved, TravelStoreRows::Node const& current)
     {
@@ -56,20 +67,17 @@ namespace ai
         if (std::get<0>(saved) != travel_graph::kFlightPath || std::get<0>(current) != travel_graph::kFlightPath)
             return false;
 
-        auto const [type, object, distance, swim, extra, calculated, level0, level1, level2] = current;
-        float const savedExtra = std::get<4>(saved);
-        // The text query rounds costs to six significant digits, and the rebuilt path can use two rounded endpoints.
-        float const tolerance = std::abs(extra) * 5e-6f + GetTaxiRouteCost(4 * kTravelStorePointTolerance);
-        return std::abs(savedExtra - extra) <= tolerance &&
-            saved == TravelStoreRows::Link{type, object, distance, swim, savedExtra, calculated, level0, level1, level2};
+        auto sameCost = current;
+        std::get<4>(sameCost) = std::get<4>(saved);
+        return saved == sameCost && TravelStoreFloatsMatch(std::get<4>(saved), std::get<4>(current));
     }
 
     inline bool TravelStoreRowsMatch(TravelStoreRows::Point const& saved, TravelStoreRows::Point const& current)
     {
         auto const& [savedMap, savedX, savedY, savedZ] = saved;
         auto const& [map, x, y, z] = current;
-        return savedMap == map && std::abs(savedX - x) <= kTravelStorePointTolerance &&
-            std::abs(savedY - y) <= kTravelStorePointTolerance && std::abs(savedZ - z) <= kTravelStorePointTolerance;
+        return savedMap == map && TravelStoreFloatsMatch(savedX, x) &&
+            TravelStoreFloatsMatch(savedY, y) && TravelStoreFloatsMatch(savedZ, z);
     }
 
     template <typename Table, typename Erase, typename Write>

@@ -150,7 +150,7 @@ and the same for the other two. With the core updater, remove the prefix in the 
 
 The first start can spend several minutes building the bot travel map. While it removes redundant paths, the log reports how many locations it has checked every 15 seconds.
 Later starts load the saved map and write only changes to its locations or routes.
-Point differences of up to 0.01 yards on each axis are ignored, including for rebuilt flights.
+Route points and flight costs are compared at the database's six-digit precision.
 
 | Where | What you should see |
 | :--- | :--- |

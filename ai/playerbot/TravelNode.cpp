@@ -4073,6 +4073,13 @@ void TravelNodeMap::generateHelperNodes()
 
 void TravelNodeMap::generateTaxiPaths(bool countSkipped)
 {
+    // An attached endpoint must give the same path and cost before and after loading the saved node.
+    auto const atStorePrecision = [](WorldPosition const& pos)
+    {
+        return WorldPosition(pos.GetMapId(), ai::TravelStoreFloat(pos.getX()), ai::TravelStoreFloat(pos.getY()),
+            ai::TravelStoreFloat(pos.getZ()), pos.getO());
+    };
+
     for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
     {
         TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(i);
@@ -4127,8 +4134,9 @@ void TravelNodeMap::generateTaxiPaths(bool countSkipped)
 
         WorldPosition firstLeg(nodes[0]->ContinentID, nodes[0]->Loc.X,
             nodes[0]->Loc.Y, nodes[0]->Loc.Z, 0.0);
-        if (startNode->fDist(firstLeg) > 0.1f)
-            ppath.push_back(*startNode->getPosition());
+        WorldPosition const startPoint = atStorePrecision(*startNode->getPosition());
+        if (startPoint.fDist(firstLeg) > 0.1f)
+            ppath.push_back(startPoint);
 
         for (size_t nodeIndex = 0; nodeIndex < nodes.size(); ++nodeIndex)
         {
@@ -4144,8 +4152,9 @@ void TravelNodeMap::generateTaxiPaths(bool countSkipped)
         if (ppath.empty())
             continue;
 
-        if (endNode->fDist(ppath.back()) > 0.1f)
-            ppath.push_back(*endNode->getPosition());
+        WorldPosition const endPoint = atStorePrecision(*endNode->getPosition());
+        if (endPoint.fDist(ppath.back()) > 0.1f)
+            ppath.push_back(endPoint);
 
         float totalTime = GetTaxiRouteCost(startPos.GetPathLength(ppath));
 

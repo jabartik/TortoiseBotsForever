@@ -5,6 +5,7 @@
 // duplicate schedule double-frees under _GLIBCXX_DEBUG (and AddressSanitizer).
 #include "../ai/playerbot/policy/travel/TravelGraphGenPolicy.h"
 #include "../ai/playerbot/policy/travel/TravelNodeStorePolicy.h"
+#include "../ai/playerbot/policy/travel/TravelRoutePolicy.h"
 #include "../ai/playerbot/policy/world/PoolCompositionPolicy.h"
 
 #include <algorithm>
@@ -599,22 +600,25 @@ int main()
 
     {
         using Point = ai::TravelStoreRows::Point;
-        Point const saved{0, -8835.76f, 0.f, 0.f};
-        struct PointCase { Point current; bool same; };
+        struct PointCase { Point saved; Point current; bool same; };
         PointCase const cases[] = {
-            { {0, -8835.7607f, 0.f, 0.f}, true },
-            { {0, -8835.765f, 0.01f, -0.01f}, true },
-            { {0, -8835.78f, 0.f, 0.f}, false },
-            { {0, -8835.76f, 0.0101f, 0.f}, false },
-            { {0, -8835.76f, 0.f, -0.0101f}, false },
-            { {1, -8835.76f, 0.f, 0.f}, false },
+            { {0, -8835.76f, 0.f, 0.f}, {0, -8835.7607f, 0.f, 0.f}, true },
+            { {0, -10628.3f, 0.f, 0.f}, {0, -10628.27f, 0.f, 0.f}, true },
+            { {0, -10628.29f, 0.f, 0.f}, {0, -10628.27f, 0.f, 0.f}, true },
+            { {0, 0.f, -14448.6f, 0.f}, {0, 0.f, -14448.6143f, 0.f}, true },
+            { {0, 0.f, 0.f, 1234.57f}, {0, 0.f, 0.f, 1234.5678f}, true },
+            { {0, -8835.76f, 0.f, 0.f}, {0, -8835.766f, 0.f, 0.f}, false },
+            { {0, 0.f, 0.f, 0.f}, {0, 0.f, 0.01f, 0.f}, false },
+            { {0, 0.f, 0.f, 0.f}, {0, 0.f, 0.f, -0.01f}, false },
+            { {0, 0.f, 0.f, 0.f}, {1, 0.f, 0.f, 0.f}, false },
         };
         for (auto const& row : cases)
-            CHECK(ai::TravelStoreRowsMatch(saved, row.current) == row.same);
+            CHECK(ai::TravelStoreRowsMatch(row.saved, row.current) == row.same);
     }
 
     {
-        auto const roundTrip = [](float value) {
+        auto const roundTrip = [](float value)
+        {
             char text[32];
             std::snprintf(text, sizeof(text), "%.9g", value);
             std::snprintf(text, sizeof(text), "%.6g", std::strtof(text, nullptr));
@@ -622,8 +626,10 @@ int main()
         };
         using Link = ai::TravelStoreRows::Link;
         ai::TravelStoreKey const edge{4, 9, 0}, last{4, 9, 1};
-        float const endpoint = -8835.7607f, waypoint = -7382.1234f;
-        auto const buildFlight = [&](float start) {
+        float const waypoint = -7382.1234f;
+        auto const buildFlight = [&](float start)
+        {
+            start = ai::TravelStoreFloat(start);
             ai::TravelStoreRows rows;
             rows.links.emplace(edge, Link{ai::travel_graph::kFlightPath, 42, 0.1f, 0.f,
                 ai::GetTaxiRouteCost(std::abs(waypoint - start)), true, 0, 0, 0});
@@ -631,26 +637,43 @@ int main()
             rows.points.emplace(last, ai::TravelStoreRows::Point{0, waypoint, 20.f, 30.f});
             return rows;
         };
-        auto const first = buildFlight(endpoint);
-        auto stored = first;
-        for (auto& entry : stored.points)
-            std::get<1>(entry.second) = roundTrip(std::get<1>(entry.second));
-        std::get<4>(stored.links.at(edge)) = roundTrip(std::get<4>(stored.links.at(edge)));
-        CHECK(stored.points != first.points && stored.links != first.links);
-
-        auto rebuilt = buildFlight(roundTrip(endpoint));
         auto const unexpected = [](auto const&...) { CHECK(false); };
-        CHECK(ai::VisitChangedTravelRows(stored.points, rebuilt.points, unexpected, unexpected) == 0);
-        CHECK(ai::VisitChangedTravelRows(stored.links, rebuilt.links, unexpected, unexpected) == 0);
-        CHECK(rebuilt.points == stored.points && rebuilt.links == stored.links);
+        for (float endpoint : {1234.5678f, -10234.567f, 14321.98f})
+        {
+            using Point = ai::TravelStoreRows::Point;
+            Point const loadedPoint{0, roundTrip(endpoint), 20.f, 30.f};
+            CHECK(ai::TravelStoreRowsMatch(loadedPoint, Point(0, endpoint, 20.f, 30.f)));
+            CHECK(!ai::TravelStoreRowsMatch(loadedPoint, Point(0, endpoint + 1.f, 20.f, 30.f)));
 
-        Link changed = first.links.at(edge);
+            auto const first = buildFlight(endpoint);
+            auto stored = first;
+            for (auto& entry : stored.points)
+                std::get<1>(entry.second) = roundTrip(std::get<1>(entry.second));
+            std::get<4>(stored.links.at(edge)) = roundTrip(std::get<4>(stored.links.at(edge)));
+            CHECK(stored.points != first.points);
+
+            auto rebuilt = buildFlight(roundTrip(endpoint));
+            CHECK(ai::VisitChangedTravelRows(stored.points, rebuilt.points, unexpected, unexpected) == 0);
+            CHECK(ai::VisitChangedTravelRows(stored.links, rebuilt.links, unexpected, unexpected) == 0);
+            CHECK(rebuilt.points == stored.points && rebuilt.links == stored.links);
+
+            auto moved = buildFlight(endpoint + 1.f);
+            CHECK(ai::VisitChangedTravelRows(stored.points, moved.points, unexpected,
+                [&](auto const& key, auto const&) { CHECK(key == edge); }) == 1);
+            CHECK(ai::VisitChangedTravelRows(stored.links, moved.links, unexpected,
+                [&](auto const& key, auto const&) { CHECK(key == edge); }) == 1);
+        }
+
+        Link const flight{ai::travel_graph::kFlightPath, 42, 0.1f, 0.f, 1.2345678f, true, 0, 0, 0};
+        Link changed = flight;
+        std::get<4>(changed) = roundTrip(std::get<4>(flight));
+        CHECK(ai::TravelStoreRowsMatch(flight, changed));
         std::get<1>(changed) = 43;
-        CHECK(!ai::TravelStoreRowsMatch(stored.links.at(edge), changed));
-        changed = first.links.at(edge);
-        std::get<4>(changed) += 0.01f;
-        CHECK(!ai::TravelStoreRowsMatch(stored.links.at(edge), changed));
-        Link walk = first.links.at(edge);
+        CHECK(!ai::TravelStoreRowsMatch(flight, changed));
+        changed = flight;
+        std::get<4>(changed) += 0.00002f;
+        CHECK(!ai::TravelStoreRowsMatch(flight, changed));
+        Link walk = flight;
         std::get<0>(walk) = ai::travel_graph::kWalk;
         changed = walk;
         std::get<4>(changed) = roundTrip(std::get<4>(walk));

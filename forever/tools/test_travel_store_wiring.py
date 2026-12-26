@@ -29,6 +29,15 @@ class TravelStoreWiring(unittest.TestCase):
         delta = STORE.split("std::size_t VisitChangedTravelRows(", 1)[1]
         self.assertIn("TravelStoreRowsMatch(previous->second, row)", delta)
 
+    def test_flight_cost_uses_endpoints_at_database_precision(self):
+        taxi = SOURCE.split("void TravelNodeMap::generateTaxiPaths(", 1)[1].split(
+            "void TravelNodeMap::removeLowNodes()", 1
+        )[0]
+        for endpoint in ("start", "end"):
+            self.assertIn(f"ppath.push_back({endpoint}Point)", taxi)
+            self.assertIn(f"atStorePrecision(*{endpoint}Node->getPosition())", taxi)
+        self.assertIn('std::snprintf(text, sizeof(text), "%.6g", value)', STORE)
+
     def test_pruning_logs_elapsed_progress_and_indexes_discovery(self):
         prune = SOURCE.split("void TravelNodeMap::removeUselessPathMap(", 1)[1].split(
             "void TravelNodeMap::removeUselessPaths()", 1

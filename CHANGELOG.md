@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
-- Bot travel maps keep saved locations and write only changes, ignoring rounding differences even for rebuilt flights.
+- Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
 - Performance: the bots look up their values by name without building a string on every lookup (the same values, the same answers)
 - Performance: the bots' action queue copies fewer arrays and names (the same actions in the same order)
