@@ -2,11 +2,14 @@
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 HOST = ROOT / 'forever/src/host/run'
+sys.path.insert(0, str(ROOT))
+from tools.cxx_test_build import build_cpp  # noqa: E402
 
 
 class BlackmawHostPause(unittest.TestCase):
@@ -20,9 +23,10 @@ class BlackmawHostPause(unittest.TestCase):
                     host.index('SnapshotStepFacts(rec, facts);')]
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / 'checkpoint'
-            subprocess.run(['g++', '-std=c++17', '-I.', '-Iruntime', '-x', 'c++', '-', '-o', exe],
-                           cwd=ROOT, input=DRIVER.replace('HOST_READ', read).replace('HOST_LOOT', loot),
-                           text=True, check=True)
+            build_cpp('g++', ['-std=c++17', '-O0', '-I.', '-Iruntime'], '-', exe,
+                      cwd=ROOT, header='runtime/DungeonRunPolicy.h',
+                      input=DRIVER.replace('HOST_READ', read).replace('HOST_LOOT', loot),
+                      text=True, check=True)
             subprocess.run([exe], cwd=tmp, check=True)
 
 

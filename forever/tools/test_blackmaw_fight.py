@@ -3,11 +3,14 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 HOST = ROOT / 'forever/src/host/run'
+sys.path.insert(0, str(ROOT))
+from tools.cxx_test_build import build_cpp  # noqa: E402
 
 
 class FactsRegistry(unittest.TestCase):
@@ -29,9 +32,10 @@ class BlackmawFight(unittest.TestCase):
         observe = observe.rsplit('rec.seenPhase = run.phase;', 1)[1].split('// #809: a member out', 1)[0]
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / 'combat'
-            subprocess.run(['g++', '-std=c++17', '-I.', '-Iruntime', '-x', 'c++', '-', '-o', exe],
-                           cwd=ROOT, input=DRIVER.replace('HOST_SCAN', scan).replace('HOST_OBSERVE', observe),
-                           text=True, check=True)
+            build_cpp('g++', ['-std=c++17', '-O0', '-I.', '-Iruntime'], '-', exe,
+                      cwd=ROOT, header='runtime/DungeonRunPolicy.h',
+                      input=DRIVER.replace('HOST_SCAN', scan).replace('HOST_OBSERVE', observe),
+                      text=True, check=True)
             for case in ('eat', 'fallen', 'duplicate', 'gone', 'grace'):
                 with self.subTest(case=case):
                     subprocess.run([exe, case], cwd=tmp, check=True)

@@ -18,6 +18,9 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tools.cxx_test_build import build_cpp  # noqa: E402
+
 TOOLS = ROOT / "forever" / "tools"
 PURE = (ROOT / "forever/src/host/TbLuaBotsPure.h").read_text()
 HEADER = (ROOT / "forever/src/host/TbLuaBots.h").read_text()
@@ -612,8 +615,9 @@ class LuaBotsWiring(unittest.TestCase):
             self.skipTest("no C++ compiler")
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / source.stem
-            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(source), "-o", str(exe)],
-                                   capture_output=True, text=True)
+            header = "runtime/DungeonRunPolicy.h" if source == ORDERS_CHECK_CPP else None
+            build = build_cpp(gxx, ["-std=c++17", "-O0", "-Wall", "-Wextra", f"-I{ROOT}"], source, exe,
+                              cwd=ROOT, header=header, capture_output=True, text=True)
             if build.returncode != 0:
                 self.fail(source.name + " does not compile:\n" + build.stderr[-3000:])
             run = subprocess.run([str(exe)], capture_output=True, text=True)
@@ -632,7 +636,7 @@ class LuaBotsWiring(unittest.TestCase):
             self.skipTest("no C++ compiler")
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / "test_order_ring_check"
-            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(RING_CPP), "-o", str(exe)],
+            build = subprocess.run([gxx, "-std=c++17", "-O0", "-Wall", "-Wextra", f"-I{ROOT}", RING_CPP, "-o", exe],
                                    capture_output=True, text=True)
             if build.returncode != 0:
                 self.fail("test_order_ring_check.cpp does not compile:\n" + build.stderr[-3000:])
@@ -646,7 +650,7 @@ class LuaBotsWiring(unittest.TestCase):
             self.skipTest("no C++ compiler")
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / "test_lua_bots_check"
-            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(CHECK_CPP), "-o", str(exe)],
+            build = subprocess.run([gxx, "-std=c++17", "-O0", "-Wall", "-Wextra", f"-I{ROOT}", CHECK_CPP, "-o", exe],
                                    capture_output=True, text=True)
             if build.returncode != 0:
                 self.fail("test_lua_bots_check.cpp does not compile:\n" + build.stderr[-3000:])

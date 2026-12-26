@@ -16,12 +16,15 @@ Run: python3 -m unittest forever/tools/test_run_party_players_wiring.py
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 SRC = ROOT / "forever" / "src"
+sys.path.insert(0, str(ROOT))
+from tools.cxx_test_build import build_cpp  # noqa: E402
 
 
 def text(rel):
@@ -145,15 +148,15 @@ class TheRuleBehaves(unittest.TestCase):
     def test_the_party_players_test_builds_and_passes(self):
         if shutil.which("g++") is None:
             self.skipTest("no g++")
-        build = Path(tempfile.mkdtemp(prefix="run-party-players-"))
-        binary = build / "test_run_party_players"
-        source = ROOT / "forever" / "tools" / "test_run_party_players.cpp"
-        built = subprocess.run(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(source), "-o", str(binary)],
-                               capture_output=True, text=True, timeout=180)
-        self.assertEqual(built.returncode, 0, "did not compile:\n%s%s" % (built.stdout, built.stderr))
-        ran = subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
-        self.assertEqual(ran.returncode, 0, "failed:\n%s%s" % (ran.stdout, ran.stderr))
-        self.assertIn("RESULT: PASS", ran.stdout)
+        with tempfile.TemporaryDirectory(prefix="run-party-players-") as build:
+            binary = Path(build) / "test_run_party_players"
+            source = ROOT / "forever/tools/test_run_party_players.cpp"
+            built = build_cpp("g++", ["-std=c++17", "-O0", "-Wall", "-Wextra", f"-I{ROOT}"], source, binary,
+                              cwd=ROOT, header="runtime/DungeonRunPolicy.h", capture_output=True, text=True, timeout=180)
+            self.assertEqual(built.returncode, 0, "did not compile:\n%s%s" % (built.stdout, built.stderr))
+            ran = subprocess.run([binary], capture_output=True, text=True, timeout=120)
+            self.assertEqual(ran.returncode, 0, "failed:\n%s%s" % (ran.stdout, ran.stderr))
+            self.assertIn("RESULT: PASS", ran.stdout)
 
 
 if __name__ == "__main__":

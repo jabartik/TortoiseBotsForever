@@ -21,7 +21,9 @@ The Turtle-route plans (TBF #546) are also regenerated from their data/sql sourc
 --from-steps and compared byte for byte with the shipped file, so the commits stay the tool's output.
 
 usage: python3 forever/tools/test_plan_rows_forever.py        (exit 0 = PASS)"""
+import atexit
 import collections
+import functools
 import glob
 import csv
 import hashlib
@@ -40,6 +42,8 @@ import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+from tools.cxx_test_build import build_cpp  # noqa: E402
 import plan_rows_forever as P  # noqa: E402
 import plan_clearance as PC  # noqa: E402
 import route_guard  # noqa: E402
@@ -1724,12 +1728,27 @@ def write_tsv(files, path, with_legs):
                 out.write('\t'.join(fields) + '\n')
 
 
+@functools.lru_cache(maxsize=2)
+def _build_plan_probe(source):
+    start = source == 'forever/tools/test_plan_start.cpp'
+    flags = ['-std=c++17', '-O0', '-Wall', '-Wextra']
+    if start:
+        flags.append(f'-I{REPO}')
+    work = tempfile.TemporaryDirectory()
+    atexit.register(work.cleanup)
+    binary = os.path.join(work.name, 'probe')
+    built = build_cpp('g++', flags, os.path.join(REPO, source), binary, cwd=REPO,
+                      header='runtime/DungeonRunPolicy.h' if start else None,
+                      check=True, capture_output=True, text=True)
+    sys.stdout.write(built.stdout)
+    sys.stderr.write(built.stderr)
+    return binary
+
+
 def run_rows_loader(files, work):
     tsv = os.path.join(work, 'rows.tsv')
     write_tsv(files, tsv, with_legs=False)
-    binary = os.path.join(work, 'test_dungeon_plan_rows')
-    subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', os.path.join(REPO, 'tools', 'test_dungeon_plan_rows.cpp'),
-                    '-o', binary], check=True)
+    binary = _build_plan_probe('tools/test_dungeon_plan_rows.cpp')
     with open(tsv) as stdin:
         run = subprocess.run([binary], stdin=stdin, capture_output=True, text=True)
     lines = run.stdout.strip().splitlines()
@@ -1741,9 +1760,7 @@ def run_rows_loader(files, work):
 def run_start(files, work):
     tsv = os.path.join(work, 'plans.tsv')
     write_tsv(files, tsv, with_legs=True)
-    binary = os.path.join(work, 'test_plan_start')
-    subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-I', REPO,
-                    os.path.join(REPO, 'forever', 'tools', 'test_plan_start.cpp'), '-o', binary], check=True)
+    binary = _build_plan_probe('forever/tools/test_plan_start.cpp')
     run = subprocess.run([binary, tsv], capture_output=True, text=True)
     if run.returncode or 'plan start: PASS' not in run.stdout:
         return f"a plan does not start: {(run.stdout + run.stderr).strip()[:600]}"
@@ -12304,9 +12321,7 @@ def test_stratholme_live_pulls_fix():
                                          f"{float(st['x']):.3f}", f"{float(st['y']):.3f}", f"{float(st['z']):.3f}",
                                          f"{float(st['radius']):.3f}", str(st['item']), str(st['param']), str(st['flags']),
                                          str(st['timeout_s']), str(st['entries'])]) + '\n')
-            binary = os.path.join(work, 'test_dungeon_plan_rows')
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', os.path.join(REPO, 'tools', 'test_dungeon_plan_rows.cpp'),
-                            '-o', binary], check=True)
+            binary = _build_plan_probe('tools/test_dungeon_plan_rows.cpp')
             with open(tsv) as stdin:
                 run = subprocess.run([binary], stdin=stdin, capture_output=True, text=True)
             lines = run.stdout.strip().splitlines()
@@ -19074,9 +19089,7 @@ def test_stratholme_undead_live_fix():
                                          f"{float(st['x']):.3f}", f"{float(st['y']):.3f}", f"{float(st['z']):.3f}",
                                          f"{float(st['radius']):.3f}", str(st['item']), str(st['param']), str(st['flags']),
                                          str(st['timeout_s']), str(st['entries'])]) + '\n')
-            binary = os.path.join(work, 'test_dungeon_plan_rows')
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', os.path.join(REPO, 'tools', 'test_dungeon_plan_rows.cpp'),
-                            '-o', binary], check=True)
+            binary = _build_plan_probe('tools/test_dungeon_plan_rows.cpp')
             with open(tsv) as stdin:
                 run = subprocess.run([binary], stdin=stdin, capture_output=True, text=True)
             lines = run.stdout.strip().splitlines()
@@ -36193,14 +36206,9 @@ def test_tsv_round_trip_overrides():
         if shutil.which('g++') is None:
             return problems
 
-        rows_bin = os.path.join(work, 'test_dungeon_plan_rows')
-        start_bin = os.path.join(work, 'test_plan_start')
         try:
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', os.path.join(REPO, 'tools', 'test_dungeon_plan_rows.cpp'),
-                            '-o', rows_bin], check=True, capture_output=True, text=True)
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-I', REPO,
-                            os.path.join(REPO, 'forever', 'tools', 'test_plan_start.cpp'), '-o', start_bin],
-                           check=True, capture_output=True, text=True)
+            rows_bin = _build_plan_probe('tools/test_dungeon_plan_rows.cpp')
+            start_bin = _build_plan_probe('forever/tools/test_plan_start.cpp')
         except subprocess.CalledProcessError as exc:
             return [f"loader fixture compile failed: {exc.stderr.strip()[:400]}"]
         with open(valid_tsv, encoding='utf-8') as stdin:
