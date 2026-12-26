@@ -443,6 +443,7 @@ sneakRead	3136	no	skipped	3	not read by an RFC run (no sneak rows; the host glue
 sneakNear	3137	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
 sneakAuraMaxMs	3139	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
 gateWaitOn	2820	no	skipped	1	TortoiseBots.Run.FollowShutDoorWaitSec is on for a bot-led run outside a raid (default 30): false with the key at 0
-gateReach	2821	no	skipped	1	the live packs around the lead bot (its walk back to the gate), read only while a member waits before a shut gate: empty with the default
-gateReachRead	2822	no	skipped	1	whether gateReach was read this tick: false with the default, and while no member waits
+gateReach	2821	no	skipped	1	the live packs around the lead bot (its walk back to the gate), read only while a member waits before a shut gate or is shut out of one: empty with the default
+gatesSeenOpen	2879	no	skipped	1	the gates of the run's shut-out holds (Run::shutOutHolds) that read open this tick: empty with no such hold
+gateReachRead	2822	no	skipped	1	whether gateReach was read this tick: false with the default, and while no member waits or is shut out
 passedLeftAliveUnits	2895	no	skipped	1	the units a pull row passed over and left alive (Run::passedLeftAlive), read back by guid every tick, report only: empty unless a row left one

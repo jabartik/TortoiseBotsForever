@@ -68,6 +68,13 @@ struct FollowShutDoorWalkScope
     // True while this member waits at a shut door now (the door's cached spot in `spot` when given): the host facts glue.
     bool FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot = nullptr);
 
+    // True while this member is shut out of a gate (FollowDoorWait::ShutOutOfGate): his wait there is over and the shut gate
+    // (`spot`) still stands between him and the lead bot with OwnStepsShutDoors on: the host facts glue.
+    bool FollowShutDoorShutOutOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot = nullptr);
+
+    // True when the run's gate of this entry at this place reads open now (unknown: false).
+    bool FollowShutDoorReadsOpen(Player* bot, std::uint32_t entry, float x, float y, float z);
+
     // The point of the lead bot's recorded way it may walk back to for this waiting member (MemberFact::doorWaitBack), only
     // where that way went through the door (FollowDoorWait::LeadBackPoint).
     bool FollowShutDoorLeadBack(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, float maxYd, float& x, float& y,

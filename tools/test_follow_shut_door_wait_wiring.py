@@ -196,7 +196,9 @@ class Glue(unittest.TestCase):
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
         wait_of = function_body(reach, r"bool ai::FollowShutDoorWaitOf\(Player\* bot, TortoiseBots::DoorWatch::NearDoor\* spot\)\s*\{")
         gate = function_body(reach, r"FollowDoorWait::Gate FollowDoorGateOf\(Player\* bot, std::int32_t sec\)\s*\{")
-        for body in (before, wait_of):
+        out_of = function_body(reach, r"bool ai::FollowShutDoorShutOutOf\(Player\* bot, "
+                                      r"TortoiseBots::DoorWatch::NearDoor\* spot\)\s*\{")
+        for body in (before, wait_of, out_of):
             key = body.index("FollowShutDoorWaitSec()")
             state = body.index("FollowDoorMemoryOf")
             self.assertLess(key, state)
@@ -411,6 +413,22 @@ class Glue(unittest.TestCase):
         for field in ("roundSplineId", "roundStart", "roundStartedMs", "replacedBy"):
             self.assertIn(field, note)
         self.assertIn('"gate-wait"', function_body(read(RUN), r"void DrainDoorWaitNotes\(\)"))
+
+    def test_a_shut_out_member_is_read_beside_the_waiting_one(self):
+        facts = read(FACTS)
+        member = facts[facts.index("ai::FollowShutDoorWaitOf(bot, &spot)"):facts.index("m.yd = bot == lead")]
+        self.assertIn("else if (ai::FollowShutDoorShutOutOf(bot, &spot) && spot.entry)", member)
+        for needle in ("m.shutOut = true", "m.shutOutDoor = spot.entry", "m.shutOutX = spot.x"):
+            self.assertIn(needle, member)
+        self.assertEqual(member.count("ai::FollowShutDoorLeadBack(bot, spot"), 2)
+        gate = function_body(facts, r"void ReadGateWaitFacts\([^)]*\)\s*\{")
+        self.assertIn("ai::FollowShutDoorReadsOpen(lead, hold.door, hold.x, hold.y, hold.z)", gate)
+        self.assertIn("f.gatesSeenOpen.push_back(hold.door)", gate)
+        self.assertIn("m.doorWait || m.shutOut", gate)
+        out_of = function_body(read(REACH), r"bool ai::FollowShutDoorShutOutOf\([^)]*\)\s*\{")
+        self.assertIn("FollowDoorWait::ShutOutOfGate(", out_of)
+        self.assertIn("tuning::OwnStepsShutDoorsOn()", out_of)
+        self.assertIn("FollowDoorGateOf(bot, sec)", out_of)
 
     def test_run_facts_and_event(self):
         facts = read(FACTS)
