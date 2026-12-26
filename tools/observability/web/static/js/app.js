@@ -8303,9 +8303,7 @@
     Object.keys(cmdFd).forEach(k => { if (cmdFd[k].liveKey && !fdLive[k]) fdLiveReconcile(k); });
   }
 
-  // The SSE `fight` frame is a notification, not the only way to the filed fight: when frames were lost, or the live row is gone
-  // (404), look the live key up in the filed fights of its commander and hand over when it is there. The lookup is bounded (the
-  // newest 50 rows, a 10 s limit) and asked once at a time per view; the card forgets its live key once the row is found.
+  // If the finish notification was missed, check the exact key. A live row may still be present for that key.
   function fdLiveReconcile(name) {
     const st = fdLive[name], fd = cmdFd[name];
     const key = (st && st.key) || (fd && fd.liveKey) || null;
@@ -8313,7 +8311,7 @@
     if (!key || !cmd || fdLiveReconciling[name]) return;
     fdLiveReconciling[name] = true;
     const gen = st ? st.gen : 0;
-    fdLiveJson('/api/v1/combat/fights?commander=' + encodeURIComponent(cmd) + '&limit=50')
+    fdLiveJson('/api/v1/combat/fights?commander=' + encodeURIComponent(cmd) + '&key=' + encodeURIComponent(key))
       .then(res => {
         const list = res.json;
         if (st && (fdLive[name] !== st || st.gen !== gen)) return; // the view moved on to another fight meanwhile

@@ -1066,6 +1066,11 @@ bool FeedsActive()
     return s.enabled && BotMgr::Instance().Enabled();
 }
 
+bool PathCaptureActive()
+{
+    return Get().pathCapture && FeedsActive();
+}
+
 bool ResolveWireUnit(ObjectGuid anchor, uint64_t id, ObjectGuid& out)
 {
     out = ObjectGuid::Empty;
@@ -1613,6 +1618,7 @@ void UpdateView(uint32) {}
 void FillFeeds(std::vector<::TortoiseBots::CommanderTelemetry::BindingInfo>&) {}
 void FillRaidBotDetail(Player*, ::TortoiseBots::CommanderTelemetry::BotExtra&, uint32) {}
 bool FeedsActive() { return false; }
+bool PathCaptureActive() { return false; }
 bool ResolveWireUnit(ObjectGuid, uint64_t, ObjectGuid&) { return false; }
 }
 }

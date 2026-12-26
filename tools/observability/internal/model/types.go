@@ -997,6 +997,7 @@ type CommandersPayload struct {
 	TS         int64              `json:"ts"`
 	TSMs       int64              `json:"ts_ms,omitempty"`
 	Type       string             `json:"type"`
+	PathsOff   bool               `json:"paths_off,omitempty"`
 	Commanders []CommanderBinding `json:"commanders"`
 }
 

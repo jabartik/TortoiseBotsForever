@@ -463,8 +463,52 @@ assert.deepEqual(view.errors, []);
   assert.equal(dashed(), 1);
   assert.equal(api.pathGroup.children.length, 3, "dashed line from the bot, destination mark, words");
   assert.equal(Debug.pathLine({ x: 0, y: 0, path: { n: 1, p: [], to: [30, 40, 0] } }), "Walking: move refused · asked to go 50 yd away · 1 move request");
-  api.applyAnswer(frame([unit(), mage, tank].slice(0, 1), { run }));
-  assert.equal(api.pathGroup.children.length, 0, "no record, nothing drawn");
+  api.state.popoverUnitId = String(mage.id);
+  api.applyAnswer(frame([tank, mage], { run }));
+  assert.ok(api.pathGroup.children.length > 0);
+  api.applyAnswer(frame([{ ...tank, path: undefined }, { ...mage, path: undefined }], { run }));
+  assert.equal(api.pathGroup.children.length, 0, "withdrawn paths and stalls clear while the bots stay in view");
+  assert.doesNotMatch(boxText("v3d-facts"), /Walking:/);
   assert.deepEqual(view.errors, []);
   console.log("PASS walking: path, farthest point, partial and stall seconds");
+}
+
+// A corpse and fresh combat evidence can arrive in the same report.
+{
+  const watch = Debug.createWatcher();
+  const expected = [{ spawn: 501, n: "Enemy" }];
+  const pullRun = { ...running, expected };
+  const enemy = { ...worm, spawn: 501, name: "Enemy", dead: true };
+  watch.push({ units: [unit()], run: pullRun }, 1000);
+  watch.push({ units: [unit(), enemy], run: pullRun,
+    events: [{ kind: "damage", src: "1", dst: enemy.id, t: 1500 }] }, 2000);
+  assert.equal(watch.pack().deadUnseen, 0);
+  assert.match(Debug.packLines(watch.pack()).join(" "), /Enemy joined and died/);
+
+  const timed = Debug.createWatcher();
+  timed.push({ units: [unit()], run: pullRun }, 1000);
+  timed.push({ units: [unit(), enemy], run: pullRun, events: [
+    { kind: "death", dst: enemy.id, t: 2100 },
+    { kind: "damage", src: "1", dst: enemy.id, t: 1100 },
+  ] }, 3000);
+  assert.ok(Debug.packLines(timed.pack()).includes(
+    "Enemy joined at " + Debug.clock(1100) + " and died at " + Debug.clock(2100)));
+}
+
+// A death event can arrive after the unit has already been raised.
+{
+  const watch = Debug.createWatcher();
+  const death = { kind: "death", dst: healer.id, t: 2000, text: healer.name + " died" };
+  watch.push({ units: [unit(), healer] }, 1000);
+  watch.push({ units: [unit(), healer], events: [death] }, 13000);
+  watch.push({ units: [unit(), healer], events: [death] }, 14000);
+  const deaths = watch.marks().filter((m) => m.kind === "death");
+  assert.equal(deaths.length, 1);
+  assert.equal(deaths[0].at, death.t);
+
+  const delayed = Debug.createWatcher();
+  delayed.push({ units: [unit(), healer] }, 1000);
+  delayed.push({ units: [unit(), { ...healer, dead: true }] }, 2500);
+  delayed.push({ units: [unit(), healer], events: [death] }, 3000);
+  assert.equal(delayed.marks().filter((m) => m.kind === "death").length, 1);
 }

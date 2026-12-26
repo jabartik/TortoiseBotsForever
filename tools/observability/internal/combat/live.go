@@ -146,6 +146,7 @@ func (s *Store) ApplyEvents(dg EventsDatagram, now time.Time) (FightSummary, boo
 	}
 	changed := false
 	if h := dg.Fight; h != nil && h.ID != "" {
+		s.advanceReplacementSessionLocked(dg.Commander, dg.Session)
 		switch {
 		case row != nil && row.session == dg.Session && row.id == h.ID:
 			// The module derives start_ms from its wall clock on every datagram, a few ms apart; the events' times are
@@ -291,11 +292,7 @@ func (lf *liveFight) logForFile() ([]json.RawMessage, int) {
 
 // seenLocked reports whether a finished fight of this (session, id) is filed.
 func (s *Store) seenLocked(commander string, session uint64, id string) bool {
-	seen := s.seenIDs[commander]
-	if seen == nil {
-		return false
-	}
-	return seen[strconv.FormatUint(session, 10)+"\x00"+id]
+	return s.seenIDs[commander][strconv.FormatUint(session, 10)+"\x00"+id] || s.replacedLocked(commander, session, id)
 }
 
 // expireLocked files the live rows that went quiet as unfinished.

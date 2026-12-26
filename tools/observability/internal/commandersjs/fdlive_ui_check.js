@@ -231,7 +231,8 @@ assert.deepStrictEqual(Array.from(tileU.events), ["needs a bound commander"], "t
   await settle();
   assert.ok(calls.some((c) => c.startsWith("/api/v1/combat/live?commander=Gbmage&since=")), "the catch-up asks for the commander: " + calls.join(" | "));
   assert.ok(!calls.some((c) => c.includes("raid%237")), "the alias is never sent to a route");
-  assert.ok(calls.some((c) => c === "/api/v1/combat/fights?commander=Gbmage&limit=50"), "the 404 and the resync look the filed fights up under the commander, newest 50");
+  const lookup = "/api/v1/combat/fights?commander=Gbmage&key=" + encodeURIComponent(KEY);
+  assert.ok(calls.includes(lookup), "the 404 and the resync request the exact key");
   assert.strictEqual(fd.sel, "live", "the fight is not filed yet: nothing handed over");
   // the fight is filed and the `fight` frame was lost: the next resync hands over
   fights = [{ key: KEY, live: false, id: "55-6" }];

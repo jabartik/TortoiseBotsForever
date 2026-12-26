@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -180,6 +181,9 @@ func TestFightsListQueryWired(t *testing.T) {
 	st := combat.NewStore(nil)
 	add := func(id string, start int64, deaths int, boss, outcome string) {
 		f := combat.Fight{ID: id, Commander: "G", Start: start, DurMS: 30000, Outcome: outcome, BossName: boss}
+		if boss != "" {
+			f.Boss = 1
+		}
 		for i := 0; i < deaths; i++ {
 			f.Deaths = append(f.Deaths, combat.FightDeath{Name: "T"})
 		}
@@ -209,6 +213,8 @@ func TestFightsListQueryWired(t *testing.T) {
 	cases := []struct{ q, want, more string }{
 		{"", "d c b a", ""},
 		{"&limit=2", "d c", "1"},
+		{"&key=" + url.QueryEscape(combat.Key("G", 1, "a")), "a", ""},
+		{"&key=" + url.QueryEscape(combat.Key("G", 2, "a")), "", ""},
 		{"&before=300", "b a", ""},
 		{"&before=300&limit=1", "b", "1"},
 		{"&since=200&limit=10", "d c b", ""},
@@ -224,6 +230,13 @@ func TestFightsListQueryWired(t *testing.T) {
 	}
 	if code, _, _, body := do("&limit=0"); code != 400 || !strings.Contains(body, "bad limit") {
 		t.Errorf("limit=0: %d %s", code, body)
+	}
+	for i := 0; i < 50; i++ {
+		add(strconv.Itoa(i), int64(500+i), 0, "", "end")
+	}
+	code, rows, more, body := do("&key=" + url.QueryEscape(combat.Key("G", 1, "c")))
+	if code != 200 || ids(rows) != "c" || more != "" {
+		t.Fatalf("older boss lookup: %d %s more=%q", code, body, more)
 	}
 }
 
