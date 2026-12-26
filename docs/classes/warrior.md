@@ -29,11 +29,11 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 - **Automatic pull-back:** In a dungeon, when the tank starts a pull on its own, it opens from range and then walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
 - **Healer Rescue:** In combat, a mob hitting the healer or another non-tank member 8-25 yards away gets *Intercept* (a Berserker Stance swap and back) when the rage left after the swap pays for it; otherwise the tank runs in and taunts.
 - **Threat Generation:**
-  - Maintains *Shield Block* on cooldown, which opens up *Revenge*.
+  - Maintains *Shield Block* on cooldown, which opens up *Revenge*. While something hits the tank in melee and it is under 80% health, or two or more do, the block goes before *Sunder Armor* and *Shield Slam* (five-player parties only; raids, battlegrounds and solo bots keep the old order).
   - Uses *Revenge* as soon as a block, dodge or parry opens it, before *Sunder Armor* and *Shield Slam*.
   - Stacks *Sunder Armor* to 5 stacks, refreshing before expiry. With [`AiPlayerbot.AnnounceSunderStacks`](../server/settings/class-behaviour.md#aiplayerbotannouncesunderstacks) on (off by default), says "5 Sunders on <target>" once per elite or boss target when a real player is in the group; damage-dealing warriors do the same.
   - Casts *Shield Slam* on cooldown (or when procced by Improved Shield Slam).
-  - Uses *Thunder Clap* against 2 or more melee attackers. On Forever the spell needs Battle or Defensive Stance; the tank stays in Defensive, so it can cast it.
+  - Uses *Thunder Clap* against 2 or more melee attackers, again once the target lost it. With 3 or more enemies within its 8 yards it is cast whenever it is ready and paid; those extra casts are held back when an idle enemy stands in the blast. They happen in five-player parties only (not in raids, battlegrounds or solo), and beside a second tank only for the tank whom most of those enemies attack. On Forever the spell needs Battle or Defensive Stance; the tank stays in Defensive, so it can cast it.
   - Opens with *Shield Slam* when it is ready and treats *Sunder Armor* as the filler while the stack builds.
   - On Forever, presses *Victory Rush* whenever a killing blow opens its window: a free hit that also heals the warrior and builds threat, above the plain rotation while *Shield Block* and *Revenge* keep their higher band. The core grants the window aura (402975) on the killing blow, so the row fires inside it; bots learn the spell at level 20 with the rest of the class trainer's list. The row exists only in the Forever build.
 - **Mitigation & Taunts:**
@@ -78,6 +78,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 
 - **Interrupts:**
   - *Protection:* Relies strictly on *Shield Bash* to remain in Defensive Stance.
+  - Warrior tanks delay *Demoralizing Shout* and *Sunder Armor* if spending the rage would leave too little for a learned, ready *Shield Bash* with a shield equipped and an interrupt assigned to them in melee range.
   - *Fury:* Uses *Pummel* (in Berserker Stance).
   - *Arms:* Uses *Pummel* first (stepping into Berserker Stance and back to Battle), falling back to *Shield Bash* without stance dancing.
   - Interrupts only fire on active cast bars or channels; delayed instants never trigger interrupts.
