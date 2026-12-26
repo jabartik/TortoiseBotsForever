@@ -19,6 +19,13 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hunters wait 3 s before retrying a walk blocked by a shut door, an idle pack, a ledge line, the fight boundary, or a harmful ground effect.
 - Hunters stop closing in when their target moves into shooting range or turns on them, and try stepping out again 10 s after the first attempt.
 - An offline route check flags unsafe gathering points at doors that close during boss fights and suggests recorded points farther inside. It covers holds that list the boss and reports missing boss steps.
+- Party bots reclaiming outdoors choose spots clear of enemy patrol routes and wandering areas.
+- After reclaiming outdoors, a party bot more than 100 yards from you waits in place and skips the usual 10-second catch-up wait.
+- A party bot that reclaims while you are dead or a ghost stays where it revived and defends itself for up to 60 seconds.
+- A healer waiting after reviving outdoors can still take a checked route to raise a party member and only reports a stall
+  when it can move.
+- Party bots that use a soulstone or ankh on their own outdoors wait under the same rules as bots that reclaim their bodies.
+- Waiting party bots can still follow you through a nearby dungeon portal when the entry checks pass.
 - A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
 - An offline trace report counts steep climbs and drops by place, shows recording gaps, and lists steps excluded by run events.
 - Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.

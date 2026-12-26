@@ -2774,6 +2774,8 @@ bool Enqueue(Player* bot, Order order, std::string& code, std::string& detail, u
     rec.result = "queued";
     rec.ring.Push(order.seq, order.verb, "queued");
     Outcomes().Push(order.seq, "queued");
+    if (!order.fromRun && !order.placeMaintenance && order.verb != "rekit")
+        ai->ClearPartyReclaimHold();
     rec.queue.push_back(std::move(order));
     return true;
 }

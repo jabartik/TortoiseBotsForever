@@ -451,6 +451,7 @@ namespace ai
         bool GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange = true); //Generic terrain.
         std::vector<WorldPosition> ComputePathToRandomPoint(const Player* bot, const float radius, const bool randomRange = true); //For use with transports.
 
+        static float ReviveAggroRange(Unit const* unit, Player const* bot);
         uint32 getUnitsAggro(const std::list<ObjectGuid>& units, const Player* bot) const;
         uint32 GetUnitsAggro(const std::list<ObjectGuid>& units, const Player* bot) const { return getUnitsAggro(units, bot); }
 

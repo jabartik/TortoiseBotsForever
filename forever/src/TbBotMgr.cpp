@@ -3687,11 +3687,17 @@ void BotMgr::Think(Bot& bot, Player* me)
     // N2 (package N): the catch-up teleport has brakes. A bound bot is put next to its master only in the open world: never while the bot or the
     // master is in combat, dead, being teleported or changing maps; never into or inside an instance map and never between instances (a bot gets into
     // a dungeon by its own entry in slice 4, or by an explicit console command); on the same continent map only when it is over 100 yd away and has
-    // been out of line of sight for 10 s; on another (non-instance) map at once; at most once per 30 s per bot. A refused catch-up sets the blocked
-    // reason `.tb state` shows (`stuck=blocked:<reason>`); a bot whose master is in sight or close just follows.
+    // waited 10 s out of line of sight unless it just reclaimed its body. Catch-up has a 30 s cooldown.
+    // A refused catch-up sets the blocked reason shown by `.tb state`.
     bool const sameMap = me->GetMap() == master->GetMap();
     bool const sameMapId = me->GetMapId() == master->GetMapId();
     bool const far = sameMap && !me->IsWithinDist(master, 100.0f);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    PlayerbotAI* const catchUpAI = PlayerbotAIStorage::Instance().GetAI(me);
+    bool const reclaimHeld = catchUpAI && catchUpAI->PartyReclaimHeld();
+#else
+    bool const reclaimHeld = false;
+#endif
     if (sameMap && !far)
         bot.outOfSightMs = 0;
     else if (far)
@@ -3756,7 +3762,7 @@ void BotMgr::Think(Bot& bot, Player* me)
 #endif
         else if (me->IsInCombat() || master->IsInCombat())
             reason = "in combat";
-        else if (!me->IsAlive() || !master->IsAlive())
+        else if (!me->IsAlive() || !master->IsAlive() || (reclaimHeld && master->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
             reason = "dead";
         else if (me->IsBeingTeleported() || master->IsBeingTeleported() || !master->IsInWorld())
             reason = "teleporting";
@@ -3787,7 +3793,7 @@ void BotMgr::Think(Bot& bot, Player* me)
             reason = "bot in an instance";
         else if (sameMap && !bot.placed && !far)
             wanted = false;
-        else if (far && bot.outOfSightMs < 10000)
+        else if (far && bot.outOfSightMs < 10000 && !reclaimHeld)
         {
             wanted = false;                     // in sight (or not yet 10 s out of it): the engine's own follow walks
             bot.followBlocked = false;
@@ -3877,6 +3883,10 @@ void BotMgr::Think(Bot& bot, Player* me)
                         bot.instanceExit = false;
                         bot.instanceExitMaster.Clear();
                         ++bot.catchups;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+                        if (reclaimHeld)
+                            catchUpAI->ClearPartyReclaimHold();
+#endif
                         return;
                     }
                     reason = "Player::TeleportTo refused the teleport";
@@ -3900,11 +3910,11 @@ void BotMgr::Think(Bot& bot, Player* me)
             // (DeadBackstop) covers a brain that cannot be built. An alive bot inside an instance its party stands in keeps its engine too
             // (EngineKeptOnOtherMap): it follows the group's leader there, and the bots that entered while their commander stayed outside must go on.
             // A bot aboard a transport keeps it as well: the ride's dock end is host state, and dropping the brain mid-crossing was how a ship ride
-            // never saw its destination.
-            bool kept = false;
+            // never saw its destination. A bot holding at its reclaimed body also keeps its engine so it can defend itself.
+            bool kept = reclaimHeld;
             if (!sameMap)
             {
-                if (me->IsAlive())
+                if (me->IsAlive() && !kept)
                 {
                     // A party stands beside the bot when one OTHER member is in the world, not between maps, on the bot's exact map (same instance): the
                     // group's leader is no proxy for that. A bot that leads its own group (a run's leader) still has its party in the instance and keeps
