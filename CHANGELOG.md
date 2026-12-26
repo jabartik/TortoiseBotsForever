@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The player-led check accepts an optional client gap limit, counts unresolved tank openers separately, and holds the nearby healer's idle timer while the party is healthy.
 - A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
 - An offline trace report counts steep climbs and drops by place, shows recording gaps, and lists steps excluded by run events.
 - Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.
