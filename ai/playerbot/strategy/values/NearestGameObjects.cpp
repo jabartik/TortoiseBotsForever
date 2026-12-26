@@ -109,7 +109,8 @@ std::list<ObjectGuid> NearestGameObjects::Calculate()
 static float GroundEffectScanRange(Player* bot, float range)
 {
     // A follow slot can be in a cloud while the leader is still 40 yards away.
-    if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot))
+    if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot) &&
+        CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)))
         return std::max(range, 50.0f);
     return range;
 }
@@ -489,7 +490,7 @@ void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
     bool creatureCastersOnly)
 {
     if (creatureCastersOnly && ai && bot && TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
-        TortoiseBots::aoe::KeepLandingOn(bot))
+        TortoiseBots::aoe::KeepLandingOn(bot) && CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)))
         out = CreatureGroundCloudsThisTurn(ai, bot);
     else
         ReadDamagingDynObjHazards(ai, bot, out, creatureCastersOnly);

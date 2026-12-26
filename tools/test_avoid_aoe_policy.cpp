@@ -67,20 +67,31 @@ static void TestCloudWalk()
     std::vector<AoeHazardCircle> const clouds{{0, 0, 0, 8}};
     using Walk = ai::CloudWalk;
     AoePoint const outside{10, 0, 0}, inside{6, 0, 0};
-    auto const walk = [&](bool rule, AoePoint from, AoePoint to, bool tank = false, float health = 100.0f,
-                          AoePoint target = {}, float reach = 0.0f)
+    struct Row
     {
-        return ai::CloudWalkFor(ai::CloudWalkEnters(rule, clouds, from, to), tank, health, clouds, target, reach);
+        AoePoint from, to;
+        Walk expected;
+        bool tank = false;
+        AoePoint target{};
+        float reach = 0.0f;
+        bool rule = true;
     };
-    CHECK(walk(true, outside, inside) == Walk::Refuse);
-    CHECK(walk(true, outside, outside) == Walk::Allow);
-    CHECK(walk(true, inside, {0, 0, 0}) == Walk::Allow);
-    CHECK(walk(true, outside, inside, true) == Walk::Allow);
-    CHECK(walk(true, outside, inside, false, 100, {0, 0, 0}, 5) == Walk::Allow);
-    CHECK(walk(true, outside, inside, false, 100, inside, 5) == Walk::FindMeleePoint);
-    CHECK(walk(true, outside, inside, false, 34) == Walk::Allow);
-    CHECK(walk(true, outside, inside, false, 35) == Walk::Refuse);
-    CHECK(walk(false, outside, inside) == Walk::Allow);
+    Row const rows[] = {
+        {outside, inside, Walk::Refuse},
+        {outside, outside, Walk::Allow},
+        {inside, {}, Walk::Allow},
+        {outside, inside, Walk::Allow, true},
+        {outside, inside, Walk::Allow, false, {}, 5},
+        {outside, inside, Walk::FindMeleePoint, false, inside, 5},
+        {outside, inside, Walk::Allow, false, {}, 0, false},
+    };
+    for (Row const& row : rows)
+        for (bool healer : {false, true})
+        {
+            bool const enters = ai::CloudWalkEnters(row.rule && ai::CloudWalkAppliesTo(healer), clouds, row.from, row.to);
+            auto const verdict = ai::CloudWalkFor(enters, row.tank, clouds, row.target, row.reach);
+            CHECK(verdict == (healer ? Walk::Allow : row.expected));
+        }
 
     auto friendly = clouds;
     friendly.front().friendlyCaster = true;
@@ -111,40 +122,43 @@ static void TestCloudFollow()
 {
     std::vector<AoeHazardCircle> clouds{{0, 0, 0, 8}};
     clouds.front().landOutYd = 1.5f;
-    AoePoint const tank{}, far{40, 0, 0}, slot{4, 0, 0}, edge{10, 0, 0};
-    auto canHealFrom = [&](AoePoint point)
+    AoePoint const slot{4, 0, 0}, leader{2, 0, 0};
+    struct Row
     {
-        return ai::CloudFollowInReachAndSight(point, tank, 30.0f, [](AoePoint) { return true; });
+        AoePoint from, to;
+        float reach, sightLimit;
+        std::optional<float> stopX;
+        bool twoClouds = false;
     };
-    CHECK(ai::CloudWalkEnters(true, clouds, far, slot));
-    CHECK(!canHealFrom(far));
-    auto spot = ai::CloudFollowStopOnSegment(clouds, far, slot, canHealFrom);
-    CHECK(spot && spot->x <= 30.0f && spot->x >= 29.5f);
-    CHECK(canHealFrom(edge));
-
-    auto canHealAroundCorner = [&](AoePoint point)
-    {
-        return ai::CloudFollowInReachAndSight(point, tank, 30.0f,
-            [](AoePoint inSight) { return inSight.x <= 12.0f; });
+    Row const rows[] = {
+        {{42, 0, 0}, slot, 5, 42, 9.5f},
+        {{42, 0, 0}, {20, 0, 0}, 5, 42, std::nullopt},
+        {{20, 0, 0}, slot, 5, 42, 9.5f},
+        {{9.5f, 0, 0}, slot, 5, 42, 9.5f},
+        {{40, 0, 0}, slot, 30, 0, 9.5f},
+        {{40, 0, 0}, slot, 30, 40, 32.0f},
+        {{25, 0, 0}, slot, 30, 12, 12.0f},
+        {{40, 0, 0}, slot, 30, 18, 24.0f, true},
     };
-    CHECK(!canHealAroundCorner({25, 0, 0}));
-    spot = ai::CloudFollowStopOnSegment(clouds, {25, 0, 0}, slot, canHealAroundCorner);
-    CHECK(spot && spot->x <= 12.0f && spot->x >= 11.5f);
-
-    AoePoint const deepTank{2, 0, 0}, rogue{42, 0, 0};
-    auto canMeleeFrom = [&](AoePoint point)
-    {
-        return ai::CloudFollowInReachAndSight(point, deepTank, 5.0f, [](AoePoint) { return true; });
-    };
-    spot = ai::CloudFollowStopOnSegment(clouds, rogue, slot, canMeleeFrom);
-    CHECK(spot && spot->x >= 9.5f && spot->x <= 10.01f && !canMeleeFrom(*spot));
-    CHECK(!ai::CloudFollowStopOnSegment(clouds, rogue, {20, 0, 0}, canMeleeFrom));
-    spot = ai::CloudFollowStopOnSegment(clouds, {20, 0, 0}, slot, canMeleeFrom);
-    CHECK(spot && spot->x == 9.5f);
-    spot = ai::CloudFollowStopOnSegment(clouds, {9.5f, 0, 0}, slot, canMeleeFrom);
-    CHECK(spot && spot->x == 9.5f);
-    spot = ai::CloudFollowStopOnSegment(clouds, far, slot, [](AoePoint) { return false; });
-    CHECK(spot && spot->x >= 9.5f && spot->x <= 10.01f);
+    for (Row const& row : rows)
+        for (bool healer : {false, true})
+        {
+            auto circles = clouds;
+            if (row.twoClouds)
+                circles.push_back({20, 0, 0, 4});
+            std::optional<AoePoint> stop;
+            if (ai::CloudWalkEnters(ai::CloudWalkAppliesTo(healer), circles, row.from, row.to))
+                stop = ai::CloudFollowStopOnSegment(circles, row.from, row.to, [&](AoePoint point)
+                {
+                    return ai::CloudFollowInReachAndSight(point, leader, row.reach,
+                        [&](AoePoint inSight) { return inSight.x <= row.sightLimit; });
+                });
+            if (healer || !row.stopX)
+                CHECK(!stop);
+            else
+                CHECK(stop && std::fabs(stop->x - *row.stopX) < 0.01f);
+        }
+    CHECK(!ai::CloudFollowStopOnSegment(clouds, {42, 0, 0}, {20, 0, 0}, [](AoePoint) { return false; }));
 }
 
 // #1265: the ledge hold over the step out of a ground effect or a mine. The line runs along y = 115, the near side is north of it.

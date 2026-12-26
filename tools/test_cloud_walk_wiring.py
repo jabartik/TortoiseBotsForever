@@ -41,14 +41,14 @@ class CloudWalkWiringTest(unittest.TestCase):
         chase = body("bool MovementAction::ChaseTo(")
         self.assertLess(chase.index("CloudWalkVerdict("), chase.index("mm.MoveChase("))
 
-    def test_cloud_blocked_follow_keeps_the_leader_in_heal_range_and_sight(self):
+    def test_cloud_blocked_follow_keeps_the_leader_in_reach_and_sight(self):
         follow = body("bool MovementAction::Follow(Unit* target, float distance, float angle)")
         self.assertIn("FollowOutsideCloud(target, x, y, z)", follow)
         self.assertIn("FollowOutsideCloud(target, fx, fy, clampedSlotZ)", follow)
         move = body("bool MovementAction::MoveTo2(")
         self.assertIn("FindCloudFollowRoute(*clouds, followTarget, endPos)", move)
         route = body("MovementAction::FindCloudFollowRoute(")
-        self.assertIn('ai->GetRange("heal")', route)
+        self.assertNotIn('ai->GetRange("heal")', route)
         self.assertIn("target->IsWithinLOS(", route)
         self.assertLess(route.index("usable(from)"), route.index("getPathStepFrom("))
         follow_actions = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
@@ -70,12 +70,23 @@ class CloudWalkWiringTest(unittest.TestCase):
         for sensor in ("NearestDynamicObjects::Calculate(", "NearestAreaTriggers::Calculate("):
             self.assertIn("GroundEffectScanRange(bot, range)", body(sensor, near))
 
-    def test_the_heal_walk_reads_its_patient(self):
+    def test_healers_use_base_movement_before_any_new_cloud_read(self):
+        gate = "CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true))"
+        clouds = body("MovementAction::CloudsForWalk(")
+        self.assertIn(gate, clouds)
+        self.assertLess(clouds.index(gate), clouds.index("CreatureGroundCloudsThisTurn("))
         verdict = body("CloudWalk MovementAction::CloudWalkVerdict(")
-        self.assertIn('getName() == "reach party member to heal"', verdict)
-        self.assertIn('AI_VALUE(Unit*, "party member to heal")', verdict)
-        self.assertIn("health = patient->GetHealthPct();", verdict)
-        self.assertIn("CloudHealUrgent(healed->GetHealthPct())", body("static bool HealsOtherInNeed("))
+        self.assertIn("if (!clouds)\n        return CloudWalk::Allow;", verdict)
+        self.assertNotIn("party member to heal", verdict)
+        self.assertIn("healed->GetHealthPct() < 35.0f", body("static bool HealsOtherInNeed("))
+
+        near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
+        self.assertIn(gate, body("float GroundEffectScanRange(", near))
+        self.assertIn(gate, body("void ai::CollectDamagingDynObjHazards(", near))
+
+        follow = body("bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        fallback = follow[follow.index("float const destX = slotSameFloor"):]
+        self.assertIn(f"if (!{gate})\n                    return MoveTo(target->GetMapId(),", fallback)
 
 
 if __name__ == "__main__":

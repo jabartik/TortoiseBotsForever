@@ -3484,7 +3484,7 @@ std::vector<AoeHazardCircle> const* MovementAction::CloudsForWalk()
 {
     if (IsReaction() || leashSource == StandLeashSource::Hazard || bot->IsFlying() || bot->IsInFlight() ||
         bot->GetTransport() || !TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm ||
-        !TortoiseBots::aoe::KeepLandingOn(bot))
+        !TortoiseBots::aoe::KeepLandingOn(bot) || !CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)))
         return nullptr;
 
     // A run's come order uses the stay walk until the member reaches the ordered point.
@@ -3498,7 +3498,7 @@ std::vector<AoeHazardCircle> const* MovementAction::CloudsForWalk()
 
 Unit* MovementAction::CloudWalkMeleeTarget()
 {
-    if (PlayerbotAI::IsHeal(bot, true) || ai->IsRanged(bot))
+    if (ai->IsRanged(bot))
         return nullptr;
     Unit* const target = AI_VALUE(Unit*, "current target");
     return target && target->IsInWorld() && target->IsAlive() && target->GetMap() == bot->GetMap() &&
@@ -3514,21 +3514,13 @@ CloudWalk MovementAction::CloudWalkVerdict(std::vector<AoeHazardCircle> const* c
     if (!CloudWalkEnters(true, *clouds, from, {x, y, z}))
         return CloudWalk::Allow;
     bool const tankFighting = bot->IsInCombat() && PlayerbotAI::IsTank(bot);
-    float health = 100.0f;
-    if (!tankFighting && getName() == "reach party member to heal" && PlayerbotAI::IsHeal(bot, true))
-    {
-        Unit* const patient = AI_VALUE(Unit*, "party member to heal");
-        if (patient && patient != bot && (!target || target == patient) && patient->IsAlive() &&
-            patient->GetMap() == bot->GetMap())
-            health = patient->GetHealthPct();
-    }
     bool const reaching = target || leashSource == StandLeashSource::HostileReach ||
         getName() == "set behind" || getName() == "rear flank";
     Unit* const melee = reaching && !tankFighting ? CloudWalkMeleeTarget() : nullptr;
     if (melee && (!target || target == melee))
-        return CloudWalkFor(true, tankFighting, health, *clouds,
+        return CloudWalkFor(true, tankFighting, *clouds,
             {melee->GetPositionX(), melee->GetPositionY(), melee->GetPositionZ()}, bot->GetMeleeRange(melee));
-    return CloudWalkFor(true, tankFighting, health, *clouds, {}, 0.0f);
+    return CloudWalkFor(true, tankFighting, *clouds, {}, 0.0f);
 }
 
 std::vector<WorldPosition> MovementAction::FindCloudFollowRoute(std::vector<AoeHazardCircle> const& clouds,
@@ -3538,8 +3530,7 @@ std::vector<WorldPosition> MovementAction::FindCloudFollowRoute(std::vector<AoeH
         return {};
 
     AoePoint const leader{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()};
-    float const reach = PlayerbotAI::IsHeal(bot, true) ? ai->GetRange("heal") :
-        (ai->IsRanged(bot) ? ai->GetRange("spell") : bot->GetMeleeRange(target));
+    float const reach = ai->IsRanged(bot) ? ai->GetRange("spell") : bot->GetMeleeRange(target);
     auto const usable = [&](AoePoint const& spot)
     {
         return CloudFollowInReachAndSight(spot, leader, reach, [&](AoePoint const& point)
@@ -5034,6 +5025,8 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                 float const destX = slotSameFloor ? fx : target->GetPositionX();
                 float const destY = slotSameFloor ? fy : target->GetPositionY();
                 float const destZ = slotSameFloor ? slotFloorZ : target->GetPositionZ();
+                if (!CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)))
+                    return MoveTo(target->GetMapId(), destX, destY, destZ, false, false, false, false, "move_follow");
                 return MoveTo2(WorldPosition(target->GetMapId(), destX, destY, destZ),
                     false, false, false, false, nullptr, "move_follow", nullptr, false, false, target);
             }
@@ -7015,7 +7008,7 @@ static bool HealsOtherInNeed(PlayerbotAI* botAi, Player* bot)
         if (effect.Effect == SPELL_EFFECT_HEAL || effect.ApplyAuraName == SPELL_AURA_PERIODIC_HEAL)
         {
             Unit* const healed = botAi->GetUnit(spell->m_targets.GetUnitTargetGUID());
-            return healed && healed != bot && CloudHealUrgent(healed->GetHealthPct());
+            return healed && healed != bot && healed->GetHealthPct() < 35.0f;
         }
     return false;
 }

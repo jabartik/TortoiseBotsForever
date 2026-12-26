@@ -364,6 +364,8 @@ namespace ai
 
     enum class CloudWalk { Allow, Refuse, FindMeleePoint };
 
+    inline bool CloudWalkAppliesTo(bool healer) { return !healer; }
+
     inline float CloudContactRadius(AoeHazardCircle const& cloud)
     {
         return cloud.contactRadius > 0.0f ? cloud.contactRadius : cloud.radius;
@@ -379,12 +381,10 @@ namespace ai
             });
     }
 
-    inline bool CloudHealUrgent(float healthPct) { return healthPct < 35.0f; }
-
-    inline CloudWalk CloudWalkFor(bool enters, bool tankFighting, float patientHealth,
+    inline CloudWalk CloudWalkFor(bool enters, bool tankFighting,
         const std::vector<AoeHazardCircle>& clouds, AoePoint target, float reach)
     {
-        if (!enters || tankFighting || CloudHealUrgent(patientHealth))
+        if (!enters || tankFighting)
             return CloudWalk::Allow;
         if (reach <= 0.0f)
             return CloudWalk::Refuse;
