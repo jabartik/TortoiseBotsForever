@@ -782,6 +782,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server and settings
 
+- The startup log shows the same version and build details as `.tb version` and says whether bots are enabled.
+- Chat, dashboard and log messages describe the basic follow-and-assist mode in plain English.
 - Slow travel path logs show how much time went into loading tiles, preparing the search, and calculating the path.
 - The 3D fight view uses the server's clock for marks, gaps, and pull times.
 - Fight events newer than the current report wait for the next report that covers them.

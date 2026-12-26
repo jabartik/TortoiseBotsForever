@@ -195,7 +195,7 @@ Route points and refreshed flight or custom ship costs are compared at the datab
 
 | Where | What you should see |
 | :--- | :--- |
-| Server startup log | `TortoiseBots (ForeverCore port, spike): enabled` (or `disabled` when `TortoiseBots.Enable = 0`). |
+| Server startup log | `TortoiseBots <version> (commit <module commit>, core <core commit>): enabled` (or `disabled` when `TortoiseBots.Enable = 0`). |
 | Server log | `TortoiseBots: engine configuration loaded in <n> ms` in a `TORTOISEBOTS_SLICE1` build; a warning naming the reason when it is missing. |
 | Server log | `>> Loaded <n> fish locations (<m> with a fishable zone)` after `Loading Fish locations.`; `<m>` must be non-zero. `No persisted fish locations` means the fish rows could not be read. A zero fishable count and `none of the ... fish rows maps to a fishing zone` mean the area data does not match the rows. |
 | Server log | The first `not ported yet` line, when the engine reaches one of the unported services. |

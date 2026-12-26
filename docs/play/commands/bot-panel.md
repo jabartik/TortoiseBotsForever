@@ -34,7 +34,7 @@ On ForeverCore, the bot panel is split between chat commands (`.bot ...`) and ad
 .bot who [all]
 ```
 
-Prints the count and one line per online bot you may order, with the name, level, class, map id, movement (`follow`, `stay`, `free`) and brain (`engine`, or `spike` for a bot without an AI). `.bot list` is an alias. A GameMaster's `all` lists every bot in the world. `.bot roster` gives the same chat list until your character sends TBM during this server run, when it becomes a [chat fallback for the addon](addon.md#transport).
+Prints the count and one line per online bot you may order, with the name, level, class, map id, movement (`follow`, `stay`, `free`) and brain (`engine`, or `basic` for a bot without the engine). `.bot list` is an alias. A GameMaster's `all` lists every bot in the world. `.bot roster` gives the same chat list until your character sends TBM during this server run, when it becomes a [chat fallback for the addon](addon.md#transport).
 
 ### `.bot stats`
 

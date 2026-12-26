@@ -254,8 +254,8 @@ std::string BrainWord(ObjectGuid guid)
     std::uint32_t awaySeconds = 0;
     std::string blockedWhy;
     if (!BotMgr::Instance().FollowStatus(guid, away, awaySeconds, blocked, blockedWhy, hasBrain))
-        return "spike";
-    return hasBrain ? "engine" : "spike";
+        return "basic";
+    return hasBrain ? "engine" : "basic";
 }
 
 // Who sees a bot in `who`: the same four faces D-4 lets order it, without the GM widening (that is `who all`) and without the run
