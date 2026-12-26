@@ -219,6 +219,9 @@ Features that do not work yet are listed in `forever/docs/UNPORTED.md`, counted 
 
 ## 9. Ownership model
 
+The loot bag reader records when a member is connected and outside the world. Offline and loading members supply
+no inventory facts.
+
 The run task adapter's `BeginRitual` accepts only the current plan's altar and
 owned named roster. It shares `Update`, `Cancel`, `StateOf` and `Busy` with the
 object tasks. Its aggregate reply confirms the following hold's `InstanceScript::GetData`

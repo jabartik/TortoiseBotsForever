@@ -4977,9 +4977,10 @@ public:
             b.fact.guid = GuidKeyCompat(guid);
             if (!bot)
             {
-                // A member not in the world carries nothing the run can use; it is not listed, and the read is incomplete.
                 out.complete = false;
                 out.unresolvedGuids.push_back(GuidKeyCompat(guid));
+                if (step.kind == ai::PlanStepKind::Loot && ObjectAccessor::FindConnectedPlayer(guid))
+                    out.loading = true;
                 continue;
             }
             if (!bot->IsAlive())

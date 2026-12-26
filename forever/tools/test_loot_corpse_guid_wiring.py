@@ -168,6 +168,12 @@ class LootCorpseGuidWiring(unittest.TestCase):
         self.assertIn("b.hasStepItem = found || bot->HasItemCount(step.item, 1, false);", bags)
         self.assertRegex(bags, r'if \(!bot->IsAlive\(\)\)\s+b.fact.away = "dead";')
 
+    def test_loot_loading_wait_uses_connected_members(self):
+        bags = function_body(FACTS_GLUE, r"bool TaskBags\(ai::PlanStep const& step, fx::TaskView& out\) override")
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(guid)", bags)
+        self.assertIn("out.loading", bags)
+        self.assertIn("f.taskBagsLoading = v.loading", FACTS_PURE)
+
     def test_loot_ahead_in_combat_refusal_keeps_the_mark_for_one_retry(self):
         ahead = function_body(POLICY, r"TB_RUN_FN bool LootAheadTick\(Run& r, const Facts& f, std::string& order")
         self.assertIn("RetryLootAheadAfterCombat(r, text)", ahead)

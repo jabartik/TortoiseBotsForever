@@ -15789,7 +15789,7 @@ static void TestTorchChainRecheckOnFailure()
     auto incomplete = [&](Facts f)
     {
         f.taskBagsComplete = false;
-        f.taskBagsUnresolved = {0xBEEF};
+        f.taskBagsRow = static_cast<std::size_t>(-1);
         return f;
     };
 
@@ -15813,7 +15813,6 @@ static void TestTorchChainRecheckOnFailure()
         CHECK(Tick(q, incomplete(base())).empty());
         CHECK(q.state == State::Paused && q.step == 0 && !q.orderSent);
         CHECK(q.note.find("unreadable") != std::string::npos);
-        CHECK(q.note.find("0x000000000000beef") != std::string::npos);
         Run w = Start(&plan, 0);
         Facts wrong = base();
         wrong.taskBagsRow = 2; // another row's negative
@@ -107710,6 +107709,8 @@ static void TestCreatureLootRefusedWithPartyKey()
         bool heldAfterRefusal;
         bool dead;
         bool countOnly;
+        bool loading = false;
+        bool offline = false;
     };
     Case const cases[] = {
         {true, true, false, false, false},
@@ -107718,6 +107719,10 @@ static void TestCreatureLootRefusedWithPartyKey()
         {false, false, false, false, false},
         {false, true, false, false, true},
         {true, false, true, true, false},
+        {true, true, false, false, false, true},
+        {true, false, true, true, false, true},
+        {true, true, false, false, false, false, true},
+        {true, false, false, false, false, false, true},
     };
     for (Case const& c : cases)
     {
@@ -107725,6 +107730,11 @@ static void TestCreatureLootRefusedWithPartyKey()
         if (c.remembered)
             r.corpses[loot.entry] = {116, 100, 0, 0};
         Facts f = Party(100);
+        f.taskBagsRow = 0;
+        f.taskBagsLoading = c.loading;
+        f.taskBagsComplete = !(c.loading || c.offline);
+        if (!f.taskBagsComplete)
+            f.taskBagsUnresolved = {399};
         f.members = {Mem(f.carrier, 0)};
         if (c.dead)
         {
@@ -107767,7 +107777,10 @@ static void TestCreatureLootRefusedWithPartyKey()
         }
         else
         {
+            if (c.loading)
+                f.taskBagsLoading = false; // it starts loading while the first order is out
             CHECK(tick().find("loot ") == 0 && r.lootOrderCorpseGuid == 0);
+            f.taskBagsLoading = c.loading;
             f.taskReply = 2;
             f.taskText = kLootItemAbsentText;
             f.taskLootCorpse = true;
@@ -107781,6 +107794,8 @@ static void TestCreatureLootRefusedWithPartyKey()
             if (!c.dead)
             {
                 f.taskReply = 0;
+                f.taskBagsRow = 1;
+                f.taskBagsComplete = true;
                 CHECK(tick() == "open " + EntryArg(door.entry, door.x, door.y, door.z) + " healer");
             }
         }
@@ -107798,6 +107813,28 @@ static void TestCreatureLootRefusedWithPartyKey()
             held();
             CHECK(tick().empty() && r.step == 1 && pauses == 1);
         }
+    }
+    for (bool loading : {false, true})
+    {
+        Run r = Start(&plan);
+        r.corpses[loot.entry] = {116, 100, 0, 0};
+        Facts f = Party(100);
+        f.taskBagsRow = 0;
+        f.taskBagsComplete = false;
+        f.taskBagsUnresolved = {399};
+        f.taskBagsLoading = loading;
+        std::string order;
+        TaskStep(r, f, loot, order);
+        if (loading)
+        {
+            CHECK(order.empty() && r.state == State::Running);
+            r.runMs = 9999;
+            TaskStep(r, f, loot, order);
+            CHECK(order.empty() && r.state == State::Running);
+            r.runMs = 10000;
+            TaskStep(r, f, loot, order);
+        }
+        CHECK(order.find("loot ") == 0 && r.state == State::Running);
     }
 }
 
