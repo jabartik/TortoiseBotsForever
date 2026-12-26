@@ -1,8 +1,9 @@
 -- Blackrock Depths group 11 trial, map 230. Use a fresh instance.
--- Apply only one of this trial and route-blackrock_depths.sql. In either order, the second guard reports fits = 0.
+-- Can run alone or with route-blackrock_depths.sql and brd-throne.sql. Apply and undo in any order.
+-- This trial checks steps and units in leg 0.
 -- Back up both plan tables for this route. Apply and reload the plan when fits is 1.
 -- Clear through step 25 for setup and keep the later pulls alive. Gather at (345.47, -116.64, -64.87).
--- Start the short run from step 26 until step 42. It plays steps 26 to 40, then stops before step 41.
+-- Alone or with all three, start from step 26 until step 42. It plays steps 26 to 40, then stops before step 41.
 -- From counts from 0. Until counts from 1 and stops before its row.
 -- At step 27, check the full party is ready and makes first contact with 9018 on the boss row.
 -- At steps 28, 30, 32, 33 and 34, record the first target and any group that joins early.
@@ -31,11 +32,12 @@ SET @fit := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
     + 0.5) AS SIGNED), 'N'), IFNULL(CAST(FLOOR(`step_off_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`patrol_wait_s`,
     'N'), IFNULL(CAST(FLOOR(`patrol_clear_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`pull_no_healer`, 'N'),
     IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`), `flags`, `timeout_s`, QUOTE(`entries`),
-    QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step` WHERE `plan` = 'blackrock_depths') = '965:2138090751362';
+    QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step`
+    WHERE `plan` = 'blackrock_depths' AND `leg` = 0) = '76:171357223449';
 SET @fit := @fit = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`,
     `seq`, `idx`, `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED),
     CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step_unit`
-    WHERE `plan` = 'blackrock_depths') = '928:2017185252964';
+    WHERE `plan` = 'blackrock_depths' AND `leg` = 0) = '121:260229584485';
 SELECT @fit AS `fits`;
 
 -- Move the old row numbers out of range before assigning the new ones to avoid duplicate keys.

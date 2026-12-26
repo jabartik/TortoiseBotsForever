@@ -1,5 +1,5 @@
--- Undo the Blackrock Depths group 11 trial, map 230.
--- The content guard checks both trial tables. Reload the plan when fits is 1.
+-- Undo brd-group11.sql. Checks steps and units in leg 0.
+-- Can run before or after either other Blackrock Depths undo. Reload the plan when fits is 1.
 
 START TRANSACTION;
 SET @fit := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`, `seq`,
@@ -9,11 +9,12 @@ SET @fit := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
     + 0.5) AS SIGNED), 'N'), IFNULL(CAST(FLOOR(`step_off_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`patrol_wait_s`,
     'N'), IFNULL(CAST(FLOOR(`patrol_clear_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`pull_no_healer`, 'N'),
     IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`), `flags`, `timeout_s`, QUOTE(`entries`),
-    QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step` WHERE `plan` = 'blackrock_depths') = '974:2151137092884';
+    QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step`
+    WHERE `plan` = 'blackrock_depths' AND `leg` = 0) = '85:184403564971';
 SET @fit := @fit = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`,
     `seq`, `idx`, `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED),
     CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step_unit`
-    WHERE `plan` = 'blackrock_depths') = '928:2004551437576';
+    WHERE `plan` = 'blackrock_depths' AND `leg` = 0) = '121:247595769097';
 SELECT @fit AS `fits`;
 
 DELETE FROM `ai_dungeon_step`

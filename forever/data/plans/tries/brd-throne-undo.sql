@@ -1,6 +1,5 @@
--- Restore the Blackrock Depths rows from before the throne approach trial.
--- Undo this trial before route-blackrock_depths-undo.sql when both are loaded.
--- Reload the plan after fits is 1.
+-- Undo brd-throne.sql. Checks steps and units in legs 8 and 9.
+-- Can run before or after either other Blackrock Depths undo. Reload the plan when fits is 1.
 
 START TRANSACTION;
 SET @fit := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`, `seq`,
@@ -11,11 +10,11 @@ SET @fit := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
     IFNULL(`patrol_wait_s`, 'N'), IFNULL(CAST(FLOOR(`patrol_clear_yd` * 1000 + 0.5) AS SIGNED), 'N'),
     IFNULL(`pull_no_healer`, 'N'), IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`),
     `flags`, `timeout_s`, QUOTE(`entries`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step`
-    WHERE `plan` = 'blackrock_depths' AND `leg` = 8) = '154:335315446201';
+    WHERE `plan` = 'blackrock_depths' AND `leg` IN (8,9)) = '172:376526478489';
 SET @fit := @fit = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`,
     `seq`, `idx`, `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED),
-    CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM
-    `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths' AND `leg` = 8) = '226:515834229109';
+    CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step_unit`
+    WHERE `plan` = 'blackrock_depths' AND `leg` IN (8,9)) = '259:583764528579';
 SELECT @fit AS `fits`;
 
 UPDATE `ai_dungeon_step` SET `flags` = 0
