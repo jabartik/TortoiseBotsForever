@@ -941,6 +941,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
+- The Python test runner no longer counts skipped tests as checks, fails a script that reports failed checks, and shows why a file passed only on the retry.
 - Dungeon policy builds report lock waits immediately and every minute, and fail after 45 minutes by default.
 - Removed the sample settings and two old integration reports from the repository root.
 - Git ignores local bot settings and report files in the repository root.

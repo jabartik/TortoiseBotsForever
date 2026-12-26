@@ -17,14 +17,19 @@ runs it from the repo root, and counts what the file actually ran:
   * script mode: the reported check count or unittest summary, with success lines such as
     "PASS" or "OK: ..." accepted from scripts that do not print counts.
 
-A successful file that ran no checks and prints SKIP with a reason is listed at the end.
+Skipped tests (skipped=N on unittest's last line) are no checks: the PASS line shows them, and a file whose tests
+are all skipped is SKIPPED. A script that passes and also prints a SKIP line shows "part skipped". A script that
+ends with code 0 and reports failed checks (a line that begins with FAIL, "2 failed", "3 checks, 2 failed") is FAILED.
+
+A successful file that ran no checks and prints SKIP with a reason, or skipped all its tests, is listed at the end.
 Zero checks without a reason fail the run.
 
 An unfiltered run with --dir tools loads the unittest discovery suite once to check its count against
 the sum from the isolated files. Script checks are also run and reported.
 
 A file that fails once is run once more (the fake-ssh census tests use flock and are timing sensitive on a
-loaded box), alone after every first attempt, and only the second result counts. A skipped file is not run again.
+loaded box), alone after every first attempt, and only the second result counts; a retry that only skips does not
+count as a pass. The first output of a file that passed on the retry is printed. A skipped file is not run again.
 Duplicate test definitions in the same module or class fail with both line numbers.
 
 A file in KNOWN_FAILING that ran checks is reported as KNOWN and does not fail the run: those are the
@@ -70,6 +75,16 @@ RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 CHECKS_RE = re.compile(r"\b(\d+) checks?\b")
 SCRIPT_RESULT_RE = re.compile(r"^(?:RESULT:\s*)?(?:PASS|OK)\b|:\s*(?:PASS|OK|pins hold|all checks passed)\b", re.I)
 SKIP_RE = re.compile(r"(?:[\w.-]+:\s*)?SKIP\s*(?:\(\s*\S.*\)|:\s*\S.*)")
+SKIP_REASON_RE = re.compile(r"SKIP\s*(?:\((.*)\)|:\s*(.*))$")
+UNITTEST_RESULT_RE = re.compile(r"^(?:OK|FAILED|NO TESTS RAN)(?: \(([^()]*)\))?\r?$", re.MULTILINE)
+# How the test scripts here report failed checks. Each form must be the whole line (or the end of the "N checks" line),
+# so that a sentence with the word "failed" in it is no hit. A count of 0 is no failure.
+FAILED_LINE_RE = re.compile(
+    r"FAIL(?:ED)?(?![\w-])(?!\s*[:=]?\s*0+$).*"
+    r"|(?:[\w.-]+:\s*)?FAIL"
+    r"|(?:[\w.-]+:\s*)?RESULT:\s*FAIL(?![\w-]).*"
+    r"|(?:[\w.-]+:\s*)?[1-9]\d* (?:(?:checks? |check\(s\) ))?(?i:failed|failures?|failure\(s\))"
+    r"|(?:.*\W)?\d+ checks?, [1-9]\d* (?i:failed)")
 
 
 class TestFile:
@@ -80,10 +95,15 @@ class TestFile:
         source = read_text(os.path.join(ROOT, path))
         self.kind = classify(source)
         self.duplicate_tests = find_duplicate_tests(source, path)
-        self.checked = 0                                  # tests run, or checks a script reports
+        self.checked = 0                                  # tests run less the skipped ones, or checks a script reports
+        self.ran = 0                                      # unittest's "Ran N tests", skipped ones included
+        self.skipped = 0                                  # unittest's skipped=N
+        self.part_skip = ""                               # a script's SKIP reason beside its result
+        self.failed_line = ""                             # a script's own report of failed checks
         self.ok = False
         self.skip = ""
         self.retried = False
+        self.first_failure = ""                           # the output before the retry
         self.output = ""
         self.seconds = 0.0
         self.code = 0
@@ -149,11 +169,18 @@ def find_duplicate_tests(source, path):
     return errors
 
 
+def count_skipped(output):
+    """skipped=N on unittest's last result line."""
+    results = UNITTEST_RESULT_RE.findall(output)
+    found = re.search(r"\bskipped=(\d+)", results[-1]) if results else None
+    return int(found[1]) if found else 0
+
+
 def count_checks(kind, stdout_lines, output):
     """How many checks the file ran, as the file reports it."""
     ran = RAN_RE.findall(output)
     if kind == "unittest" or ran:
-        return int(ran[-1]) if ran else 0
+        return max(0, int(ran[-1]) - count_skipped(output)) if ran else 0
     if kind == "script":
         counts = CHECKS_RE.findall("\n".join(line for line in output.splitlines()
                                              if not SKIP_RE.fullmatch(line.strip())))
@@ -245,12 +272,30 @@ def run_one(test_file, timeout=600):
     test_file.seconds += time.monotonic() - start
     test_file.output = (stdout + "\n" + stderr).strip()
     test_file.checked = count_checks(test_file.kind, stdout.splitlines(), test_file.output)
-    test_file.ok = test_file.code == 0 and test_file.checked > 0
+    ran = RAN_RE.findall(test_file.output)
+    test_file.ran = int(ran[-1]) if ran else 0
+    test_file.skipped = count_skipped(test_file.output) if ran else 0
+    lines = [line.strip() for line in test_file.output.splitlines()]
+    skip_line = next((line for line in lines if SKIP_RE.fullmatch(line)), "")
+    test_file.failed_line = ""
+    if test_file.kind == "script" and test_file.code == 0:
+        test_file.failed_line = next((line for line in lines if FAILED_LINE_RE.fullmatch(line)), "")
+    passed = test_file.code == 0 and not test_file.failed_line
+    test_file.ok = passed and test_file.checked > 0
     test_file.skip = ""
-    if test_file.code == 0 and test_file.checked == 0:
-        test_file.skip = next((line for line in map(str.strip, test_file.output.splitlines())
-                               if SKIP_RE.fullmatch(line)), "")
+    if passed and test_file.checked == 0:
+        test_file.skip = skip_line or ("%d tests skipped" % test_file.skipped if test_file.skipped else "")
+    test_file.part_skip = ""
+    if test_file.kind == "script" and test_file.ok and skip_line:
+        reason = SKIP_REASON_RE.search(skip_line)
+        test_file.part_skip = (reason[1] or reason[2]).strip()
     return test_file
+
+
+def print_output(title, output):
+    print(title)
+    for line in output.splitlines()[-40:]:
+        print("         | " + line)
 
 
 def find_tests(words=None, test_dir=TESTS_GLOB_DIR):
@@ -322,6 +367,7 @@ def main(argv=None):
         for test_file in tests:
             if not test_file.ok and not test_file.skip:
                 test_file.retried = True
+                test_file.first_failure = test_file.output or "(no output, exit %d)" % test_file.code
                 run(test_file)
 
     failed, known, passed, skipped = [], [], [], []
@@ -329,9 +375,13 @@ def main(argv=None):
         line = f"{test_file.kind:8} {test_file.checked:<4} {test_file.seconds:6.1f}s  {test_file.path}"
         if test_file.ok:
             passed.append(test_file)
-            retry = "  (passed on the retry)" if test_file.retried else ""
-            print(f"PASS     {line}{retry}")
-        elif test_file.skip:
+            notes = "  (passed on the retry)" if test_file.retried else ""
+            if test_file.skipped:
+                notes += f"  ({test_file.skipped} skipped)"
+            if test_file.part_skip:
+                notes += f"  (part skipped: {test_file.part_skip})"
+            print(f"PASS     {line}{notes}")
+        elif test_file.skip and not test_file.retried:
             skipped.append(test_file)
         elif test_file.checked > 0 and test_file.path in KNOWN_FAILING:
             known.append(test_file)
@@ -339,25 +389,34 @@ def main(argv=None):
         else:
             failed.append(test_file)
             status = f"signal {-test_file.code}" if test_file.code < 0 else f"exit {test_file.code}"
-            zero = ", ran zero checks" if test_file.checked == 0 else ""
-            print(f"FAILED   {line}  ({status}{zero})")
+            why = ", ran zero checks" if test_file.checked == 0 else ""
+            if test_file.failed_line:
+                why = f", says checks failed: {test_file.failed_line}"
+            elif test_file.skip:
+                why = ", failed first and the retry skipped"
+            print(f"FAILED   {line}  ({status}{why})")
 
     for test_file in failed:
+        if test_file.skip:
+            print_output(f"First failure of {test_file.path} (the retry skipped):", test_file.first_failure)
         if test_file.output:
-            print(f"Output from {test_file.path}:")
-            for line in test_file.output.splitlines()[-40:]:
-                print("         | " + line)
+            print_output(f"Output from {test_file.path}:", test_file.output)
+    for test_file in passed:
+        if test_file.retried:
+            print_output(f"First failure of {test_file.path} (passed on the retry):", test_file.first_failure)
 
     if expected is not None:
-        ran = sum(test_file.checked for test_file in tests if test_file.kind == "unittest")
+        ran = sum(test_file.ran for test_file in tests if test_file.kind == "unittest")
         discovery_ok = ran == expected
         status = "" if discovery_ok else "FAILED discovery count: "
         print(f"{status}{ran} unittest tests ran and {expected} were found by discovery")
 
+    retries = sum(test_file.retried for test_file in passed)
     print("%d files: %d passed, %d skipped, %d known-failing (issue listed), %d failed"
-          % (len(tests), len(passed), len(skipped), len(known), len(failed)))
+          % (len(tests), len(passed), len(skipped), len(known), len(failed))
+          + (", %d passed on the retry" % retries if retries else ""))
     for test_file in skipped:
-        print("SKIPPED  %s  |  %s" % (test_file.path, test_file.skip))
+        print("SKIPPED  %s  |  %s  (not run)" % (test_file.path, test_file.skip))
     print("Slowest files (up to 10):")
     for test_file in sorted(tests, key=lambda test: -test.seconds)[:10]:
         print(f"  {test_file.seconds:6.1f}s  {test_file.path}")
