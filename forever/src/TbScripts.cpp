@@ -17,6 +17,7 @@
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
 #include "ai/playerbot/SharedEnemyScanPolicy.h"
+#include "ai/playerbot/HunterTrapPolicy.h"
 #include "ai/playerbot/policy/quest/QuestTravelReloadPolicy.h"
 #include "ai/playerbot/policy/world/PoolPurgePolicy.h"
 #include "ai/playerbot/policy/world/PoolPairsFixPolicy.h"
@@ -2738,6 +2739,12 @@ public:
             return false;
         }
 #endif
+        if (ai::ExplosiveTrapHeld(bot, spellId))
+        {
+            handler->SendSysMessage("Explosive Trap can hurt allies. Hunter bots skip it in dungeon and raid groups.");
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
         SpellCastResult const result = bot->CastSpell(target, spellId);
         handler->PSendSysMessage("TortoiseBots: %s casts %u on %s: result %u (0 = ok).", name.c_str(), spellId,
             target->GetName().c_str(), uint32(result));

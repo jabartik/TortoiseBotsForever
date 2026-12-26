@@ -59,6 +59,30 @@ class HunterTrapWiringTest(unittest.TestCase):
         self.assertIn("getAttackers()", hits)
         self.assertIn("SPELL_AURA_PERIODIC_DAMAGE", hits)
 
+    def test_explosive_trap_is_held_only_in_grouped_dungeons_and_raids(self):
+        policy = ROOT / "ai/playerbot/HunterTrapPolicy.h"
+        self.assertTrue(policy.is_file(), "Explosive Trap needs a shared cast guard")
+        code = policy.read_text()
+        rule = between(code, "bool ExplosiveTrapHeld(", "\n    }")
+        self.assertIn("spellId != 13813 && spellId != 14316 && spellId != 14317", rule)
+        self.assertIn("|| !bot->GetGroup()", rule)
+        self.assertIn("return false;", rule)
+        self.assertIn("return map && (map->IsDungeon() || map->IsRaid());", rule)
+
+    def test_every_bot_cast_gate_checks_explosive_trap(self):
+        code = (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text()
+        for method, spell in (("CanCastSpell", "spellid"), ("CastSpell", "spellId")):
+            for target in ("Unit* target", "GameObject* goTarget", "float x"):
+                signature = f"bool PlayerbotAI::{method}(uint32 {spell}, {target},"
+                with self.subTest(signature=signature):
+                    body = between(code, signature, "\n}\n")
+                    self.assertIn(f"ExplosiveTrapHeld(bot, {spell})", body)
+
+        scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
+        command = between(scripts, "static bool HandleCast(", "static bool HandleStatus(")
+        self.assertIn("ExplosiveTrapHeld(bot, spellId)", command)
+        self.assertLess(command.index("ExplosiveTrapHeld("), command.index("bot->CastSpell("))
+
     def test_the_shared_cooldown_has_one_order(self):
         code = read("HunterStrategy.cpp")
 
