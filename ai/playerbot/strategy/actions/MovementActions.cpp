@@ -3664,7 +3664,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         std::vector<WorldPosition> track;
         if (ai::RunLeadTrackWalk(ai, bot, length, track))
         {
-            ai::RunWalkDoorVetoed(ai, bot, movePath.GetPointPath(), getName().c_str(), false);
+            ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath()), getName().c_str(), false);
             movePath = TravelPath();
             movePath.addPath(track);
             leadTrackPath = true;
