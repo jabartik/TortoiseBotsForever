@@ -17,8 +17,16 @@ def nonzero_number(value):
     try:
         number = Decimal(value)
     except InvalidOperation:
+        return None
+    return number != 0 if number.is_finite() else None
+
+
+def needs_classification(value):
+    if len(value) >= 2 and value[0] in "\"'" and value[0] == value[-1]:
+        value = value[1:-1].strip()
+    if value.lower() in ("", "false", "no", "off"):
         return False
-    return number.is_finite() and number != 0
+    return value.lower() in ("true", "yes", "on") or value == "0" or nonzero_number(value) is not False
 
 
 def check(root):
@@ -30,10 +38,13 @@ def check(root):
         key, _, value = line.partition("\t")
         baseline[key] = value
     run_only = set((root / RUN_ONLY).read_text(encoding="utf-8").split())
-    numeric_settings = set((root / NUMERIC_SETTINGS).read_text(encoding="utf-8").split())
+    numeric_settings = {
+        line.partition("#")[0].strip()
+        for line in (root / NUMERIC_SETTINGS).read_text(encoding="utf-8").splitlines()
+    }
     enabled = {key for key, value in values.items() if nonzero_number(value)}
     new = values.keys() - baseline.keys()
-    newly_on = {key for key in enabled & baseline.keys() if baseline[key] and Decimal(baseline[key]) == 0}
+    newly_on = {key for key in enabled & baseline.keys() if nonzero_number(baseline[key]) is False}
     changed = new | newly_on
     classified = players.keys() | reasons.keys() | run_only
     errors = []
@@ -54,30 +65,39 @@ def check(root):
     for key, (group, _, why) in reasons.items():
         if key in newly_on and key not in run_only and group != "dungeon" and not why.startswith("approved:"):
             errors.append(f"{key}: was off in 0.4.1 and ships on without an approved reason")
-    for key, row in (reasons | players).items():
-        if row[-1].lower().startswith("approved: open question"):
-            errors.append(f"{key}: replace the placeholder approval")
+    undecided = []
+    for key, row in sorted((reasons | players).items()):
+        why = row[-1].lower()
+        if "still being decided" in why or "open question" in why:
+            shipped = players[key][2] if key in players else values.get(key, "missing shipped value")
+            undecided.append(f"{key}: {shipped}")
 
     for key in sorted(changed - classified):
-        if key in newly_on or (key not in numeric_settings and (key in enabled or values[key] == "0")):
+        if key in newly_on or (key not in numeric_settings and needs_classification(values[key])):
             errors.append(f"{key}: say who notices this switch")
     notices = [f"{key}: new switch ships on in switch-reasons.tsv" for key in sorted(new & enabled & reasons.keys())]
-    return errors, notices
+    return errors, notices, undecided
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT, help="repository root")
+    parser.add_argument("--release", action="store_true", help="fail if any shipped defaults are undecided")
     args = parser.parse_args()
     try:
-        errors, notices = check(args.root)
+        errors, notices, undecided = check(args.root)
     except (OSError, ValueError) as error:
-        errors, notices = [str(error)], []
+        errors, notices, undecided = [str(error)], [], []
     for notice in notices:
         print(notice)
+    if undecided:
+        output = sys.stderr if args.release else sys.stdout
+        print("Undecided:", file=output)
+        for row in undecided:
+            print(f"  {row}", file=output)
     for error in errors:
         print(error, file=sys.stderr)
-    return int(bool(errors))
+    return int(bool(errors or (args.release and undecided)))
 
 
 if __name__ == "__main__":
