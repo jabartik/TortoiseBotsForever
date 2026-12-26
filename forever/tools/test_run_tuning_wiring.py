@@ -72,6 +72,7 @@ DEFAULTS = {
     "RestSettleMs": "4000",
     "MoveHealerGather": "0",
     "HoldUnreachableLead": "0",
+    "HoldLeashTankOnly": "0",
     "RunnerGuard": "0",
     "FightBackPassIdle": "0",
     "PatrollerShotGate": "0",

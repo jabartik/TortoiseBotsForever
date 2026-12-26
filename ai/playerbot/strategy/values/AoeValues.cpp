@@ -164,9 +164,14 @@ AreaPackPlan TankAreaPackValue::Calculate()
         }
         bool const damageable = bot->IsValidAttackTarget(unit, spell) &&
             !AoeCountValue::ImmuneToAreaSpell(bot, unit, spell);
+        AreaPackHolder packHolder = AreaPackHeld(hold, botLedRun) ? hold : AreaPackHolder::Loose;
+        // AiPlayerbot.DungeonRunLooseTrash alone (never the older AoeIgnoresLooseTrash): a loose normal enemy it leaves
+        // out of the threat limit is a target of the pack too.
+        if (packHolder == AreaPackHolder::Loose && ThreatIgnoresLooseTrash(bot, unit, true, false))
+            packHolder = AreaPackHolder::LooseTrash;
         engaged.push_back(unit);
         enemies.push_back({{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()},
-            unit->GetCombatReach(), AreaPackHeld(hold, botLedRun) ? hold : AreaPackHolder::Loose, damageable});
+            unit->GetCombatReach(), packHolder, damageable});
     }
     bool hasLivingTank = false;
     for (Player* member : LiveGroupMembers(group))
@@ -251,8 +256,9 @@ AreaPackPlan TankAreaPackValue::Calculate()
         for (std::size_t i = 0; i < enemies.size(); ++i)
         {
             auto const& enemy = enemies[i];
-            if (enemy.IsHeld() && enemy.damageable && SpellHitsUnit(AreaPackDistance(plan.point, enemy.position),
-                    plan.point.z - enemy.position.z, radius, enemy.reach))
+            if (AreaPackReadsThreat(enemy.holder) && enemy.damageable &&
+                SpellHitsUnit(AreaPackDistance(plan.point, enemy.position), plan.point.z - enemy.position.z, radius,
+                    enemy.reach))
             {
                 Unit* const target = engaged[i];
                 Unit* const holder = AreaPackUsesHolderThreat(enemy.holder) ? target->GetVictim() : nullptr;

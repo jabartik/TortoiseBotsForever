@@ -145,6 +145,42 @@ int main()
         CHECK(plan.refusal == row.refusal && plan.count == row.count);
     }
 
+    // AiPlayerbot.DungeonRunLooseTrash: a loose normal enemy the key's rule lets through is a target and refuses no point.
+    DungeonRunLooseTrashFacts trash;
+    trash.keyOn = trash.botLedDungeon = trash.damageDealer = trash.normalRank = trash.victimIsLivingGroupMember = true;
+    auto looseEnemy = [](DungeonRunLooseTrashFacts const& facts)
+    {
+        AreaPackHolder const holder = DungeonRunLooseTrashIgnores(facts, true) ? Holder::LooseTrash : Holder::Loose;
+        return AreaPackUnit{{}, 0.0f, holder, true};
+    };
+    enemies.assign(5, looseEnemy(trash));
+    auto const loosePack = find({});
+    CHECK(loosePack.refusal == Refusal::None && loosePack.count == 5);
+    DungeonRunLooseTrashFacts keyOff = trash;
+    keyOff.keyOn = false;
+    enemies.assign(5, looseEnemy(keyOff));
+    CHECK(find({}).refusal == Refusal::Loose && find({}).count == 0);
+    DungeonRunLooseTrashFacts elite = trash;
+    elite.eliteOrBoss = true;
+    enemies.assign(4, looseEnemy(trash));
+    enemies.push_back(looseEnemy(elite));
+    CHECK(find({}).refusal == Refusal::Loose);
+    DungeonRunLooseTrashFacts hurt = trash; // the caster is their victim and below medium health
+    hurt.victimIsHurtBot = true;
+    enemies.assign(5, looseEnemy(hurt));
+    CHECK(find({}).refusal == Refusal::Loose);
+    enemies.assign(3, {{}, 0.0f, Holder::Tank, true});
+    enemies.insert(enemies.end(), 2, looseEnemy(trash));
+    auto const mixed = find({});
+    CHECK(mixed.refusal == Refusal::None && mixed.count == 5);
+    enemies.assign(2, looseEnemy(trash));
+    CHECK(find({}).refusal == Refusal::Count);
+    // The tank does not hold a loose one: its threat reading is not used, so it cannot stop the spell.
+    CHECK(!AreaPackReadsThreat(Holder::LooseTrash) && !AreaPackUsesHolderThreat(Holder::LooseTrash));
+    CHECK(!AreaPackReadsThreat(Holder::Loose));
+    CHECK(AreaPackReadsThreat(Holder::Tank) && AreaPackReadsThreat(Holder::Pet) && AreaPackReadsThreat(Holder::Player));
+    enemies.assign(8, {{}, 0.0f, Holder::Tank, true});
+
     CHECK(AreaPackPowerRefusal(299, 300) == Refusal::Mana);
     CHECK(AreaPackPowerRefusal(300, 300) == Refusal::None);
     std::time_t lastCheck = 10;

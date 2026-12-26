@@ -11,6 +11,7 @@ TortoiseBots.Run.FleeFinishJoinerPct
 TortoiseBots.Run.GossipWaitCountsFight
 TortoiseBots.Run.HeldLeadJoinsOwnRow
 TortoiseBots.Run.HoldClearOfIdle
+TortoiseBots.Run.HoldLeashTankOnly
 TortoiseBots.Run.HoldUnreachableLead
 TortoiseBots.Run.HunterStepOutRealRange
 TortoiseBots.Run.HunterStuckMelee

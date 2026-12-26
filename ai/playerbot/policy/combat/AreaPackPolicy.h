@@ -9,7 +9,10 @@ namespace ai
     constexpr std::size_t kAreaPackMinimum = 3;
 
     enum class AreaPackRefusal { Legacy, None, Count, Control, Idle, Loose, Mana, Reach };
-    enum class AreaPackHolder { Loose, Tank, Pet, Player };
+    // LooseTrash: a loose normal enemy that AiPlayerbot.DungeonRunLooseTrash lets an area spell hit
+    // (ThreatIgnoresLooseTrash). It is a target like a held one, but no tank holds it, so its threat reading is not used
+    // (AreaPackReadsThreat).
+    enum class AreaPackHolder { Loose, Tank, Pet, Player, LooseTrash };
 
     struct AreaPackPoint { float x = 0, y = 0, z = 0; };
 
@@ -26,6 +29,7 @@ namespace ai
         AreaPackHolder holder;
         bool damageable;
 
+        // Whether the area spell may hit it; a loose one that may not refuses every point that reaches it.
         bool IsHeld() const { return holder != AreaPackHolder::Loose; }
     };
 
@@ -56,6 +60,12 @@ namespace ai
     inline bool AreaPackUsesHolderThreat(AreaPackHolder holder)
     {
         return holder == AreaPackHolder::Pet || holder == AreaPackHolder::Player;
+    }
+
+    // Whether the enemy's threat reading counts toward the plan's threat (the veto of the cast).
+    inline bool AreaPackReadsThreat(AreaPackHolder holder)
+    {
+        return holder != AreaPackHolder::Loose && holder != AreaPackHolder::LooseTrash;
     }
 
     inline AreaPackRefusal AreaPackPowerRefusal(std::uint32_t mana, std::uint32_t cost)

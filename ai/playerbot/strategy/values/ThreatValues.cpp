@@ -77,9 +77,9 @@ uint8 ThreatValue::Calculate()
     return Calculate(target);
 }
 
-bool ai::ThreatIgnoresLooseTrash(Player* bot, Unit* target, bool area)
+bool ai::ThreatIgnoresLooseTrash(Player* bot, Unit* target, bool area, bool olderKey)
 {
-    bool const legacyArea = area && sPlayerbotAIConfig.aoeIgnoresLooseTrash;
+    bool const legacyArea = olderKey && area && sPlayerbotAIConfig.aoeIgnoresLooseTrash;
     bool const looseTrashOn = sPlayerbotAIConfig.dungeonRunLooseTrash;
     if ((!legacyArea && !looseTrashOn) || !target)
         return false;

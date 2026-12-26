@@ -161,6 +161,7 @@ inline constexpr char const* kConfigKeys[] = {
     "TortoiseBots.Run.HazardWalkOutFirm",
     "TortoiseBots.Run.HeldLeadJoinsOwnRow",
     "TortoiseBots.Run.HoldClearOfIdle",
+    "TortoiseBots.Run.HoldLeashTankOnly",
     "TortoiseBots.Run.HoldUnreachableLead",
     "TortoiseBots.Run.HunterLoneWolf",
     "TortoiseBots.Run.HunterStepOutRealRange",
