@@ -37,6 +37,29 @@ with 0 deaths, 0 wipes, 0 pauses and 0 helps. Old Serra'kis is left alone, not k
   a holy priest, a frost mage, an assassination rogue and a marksmanship hunter.
 - **Plan:** `blackfathom_deeps` (7 legs, 394 steps, 142 pulls).
 
+## If you lead yourself
+
+- Before you walk through the portal, gather your four bots within 40 yards of it and make sure the party is out of combat.
+  A bot farther away, in a fight or told to stay waits outside. Use `.bot summon <name>` to bring it once combat ends.
+- Lead the swim through the entrance pool. Bots swim after you and can surface for breath. Don't swim ahead of them.
+- At Ghamoo-ra, keep out of Trample range if you fight at range. Fight Lady Sarevess from the dry ledge and stay out
+  of her front if you aren't tanking. Cross back through the pool and clear the cave packs on the way to Gelihast.
+- At Gelihast, watch for his net and keep enemies off the healer if it roots the tank. Stay on the dry ledge to pass
+  Old Serra'kis, who can be left alone.
+- At Twilight Lord Kelris, interrupt Sleep or dispel it if you can. His death unlocks the four shrine fires.
+- Light one shrine fire yourself, fight its wave, then repeat for the other three. Wait for the Portal of Aku'mai to open.
+  The bots won't light the fires for you. Clear the packs beyond the portal and stay out of Aku'mai's Poison Cloud if you can.
+
+Stop on dry ground between pulls to let the healer drink, especially before the fires. If party chat callouts are enabled,
+the healer can say “I am almost out of mana” or “Drinking, … mana, wait for me please.” Wait for “Ready.” or check the mana bar.
+
+After a death, clear the fight. A bot that can resurrect tries to reach the body, with yours first. It waits if enemies
+block the way and can tell you it needs mana or cannot reach the body.
+After a wipe, the bots wait up to 60 seconds for you to release. They revive at the dungeon entrance.
+When you release, any surviving bots stay in your copy and defend themselves. They wait while you're a ghost and for up to
+60 seconds after you revive outside. Return to the same copy and they follow again. Bots at the entrance wait until you're
+alive inside and the way to you is clear.
+
 ## Before you start
 
 Bring the party into the instance near the first step (-150.234 106.594 -39.779). The commands below are
