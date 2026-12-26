@@ -15245,6 +15245,8 @@ inline void DoorLetGoTick(Run& r, const Facts& f)
 // reaches the lock's pick.
 inline bool DoorPlayerQualified(const Facts& f, const ai::PlanLegNeed& door)
 {
+    if (ai::PlanNeedIsHandDoor(door))
+        return !f.players.empty();
     for (const auto& have : f.legNeedHolders)
         if (have.first == door.item && !have.second.empty())
         {
@@ -15281,12 +15283,32 @@ inline bool DoorQualified(const Run& r, const Facts& f, const ai::PlanLegNeed& d
     return false;
 }
 
-// What opens the door, for the notes: "Shadowforge Key (item 11000) or Lockpicking 250".
+// What opens the door, for the notes: "Shadowforge Key (item 11000) or Lockpicking 250", or "by hand".
 inline std::string DoorOpener(const ai::PlanLegNeed& door)
 {
+    if (ai::PlanNeedIsHandDoor(door))
+        return "by hand";
     std::string const item = door.name.empty() ? "item " + std::to_string(door.item)
                                                : door.name + " (item " + std::to_string(door.item) + ")";
     return item + (door.pick > 0 ? " or Lockpicking " + std::to_string(door.pick) : std::string());
+}
+
+// "open it with <key>", or "open it by hand".
+inline std::string DoorAsk(const ai::PlanLegNeed& door)
+{
+    return (ai::PlanNeedIsHandDoor(door) ? "open it " : "open it with ") + DoorOpener(door);
+}
+
+// Whether a Door row of the present leg needs a key or a picked lock.
+inline bool LegHasKeyDoor(const Run& r)
+{
+    const PlanStep* s = Current(r);
+    if (!s || !r.plan)
+        return false;
+    for (const ai::PlanLegNeed& need : r.plan->needs)
+        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && !ai::PlanNeedIsHandDoor(need))
+            return true;
+    return false;
 }
 
 // The bot that opens the leg's door, when a bot may open it at all: bots alone, or a real player's party with
@@ -15366,7 +15388,10 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
     RecordDoorSpot(r, *door, f);
     if (DoorQualified(r, f, *door))
     {
-        r.legNeedDecided.insert(s->leg); // the player opens it himself
+        // The player opens it himself. A hand door does not settle the leg for the bots: with the bot-key switch on
+        // the lead bot opens it, and a later door of the leg may need a key the player lacks.
+        if (!ai::PlanNeedIsHandDoor(*door) || (!f.botKeysForPlayers && !LegHasKeyDoor(r)))
+            r.legNeedDecided.insert(s->leg);
         return false;
     }
     if (!f.doorNeedRead)
@@ -15414,7 +15439,7 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
     for (const auto& have : f.legNeedHolders)
         if (have.first == door->item && !have.second.empty())
             anyoneCarries = true;
-    std::string const ask = "open it with " + DoorOpener(*door);
+    std::string const ask = DoorAsk(*door);
     std::string const howText = !door->how.empty() && !anyoneCarries ? " Get it: " + door->how + "." : "";
     if (!(r.doorPaused && r.doorPausedAsk == ask)) // once per pause, not every tick of the hold
         r.say = "Does anyone have " + (door->name.empty() ? "the key" : door->name) + " to open the door?" +
@@ -15510,7 +15535,8 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
         {
             if (!botsOnly)
                 return false;
-            LetDoorGo(r, f, s->leg, *door, "no living bot can open it: no living bot carries " +
+            LetDoorGo(r, f, s->leg, *door, ai::PlanNeedIsHandDoor(*door) ? std::string("no living bot can open it by hand")
+                : "no living bot can open it: no living bot carries " +
                 (door->name.empty() ? "item " + std::to_string(door->item) : door->name + " (item " +
                     std::to_string(door->item) + ")") +
                 (door->pick > 0 ? " and no living rogue has Lockpicking " + std::to_string(door->pick) : std::string()));
@@ -15520,13 +15546,13 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
     if (shutAgain && r.doorRearms[door->object] >= kDoorRearms)
     {
         std::string const why = "it shut again " + std::to_string(kDoorRearms) +
-            " times before the party was through: open it with " + DoorOpener(*door);
+            " times before the party was through: " + DoorAsk(*door);
         if (botsOnly)
         {
             LetDoorGo(r, f, s->leg, *door, why);
             return false;
         }
-        PauseDoor(r, s->leg, "open it with " + DoorOpener(*door), "door to leg " + NeedLegLabel(*r.plan, s->leg) +
+        PauseDoor(r, s->leg, DoorAsk(*door), "door to leg " + NeedLegLabel(*r.plan, s->leg) +
             " (object " + std::to_string(door->object) + "): " + why +
             "; the bots wait before it and go on by themselves once it reads open (.bot run resume does not pass a "
             "closed door).");
@@ -15572,10 +15598,10 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
         if (botsOnly)
         {
             LetDoorGo(r, f, s->leg, *door, bot + " could not open it in " + std::to_string(kDoorOpenTries) +
-                " tries: open it with " + DoorOpener(*door));
+                " tries: " + DoorAsk(*door));
             return false;
         }
-        std::string const ask = "open it with " + DoorOpener(*door);
+        std::string const ask = DoorAsk(*door);
         PauseDoor(r, s->leg, ask,
             "door to leg " + legText + ": " + bot + " could not open it (object " +
                 std::to_string(door->object) + ") in " + std::to_string(kDoorOpenTries) + " tries: " + ask +
@@ -15588,8 +15614,8 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
     if (r.doorsReadOpen.erase(door->object))
         ++r.doorRearms[door->object];
     order = "open " + EntryArg(door->object, f.doorNeedX, f.doorNeedY, f.doorNeedZ) + " " + bot;
-    r.note = "door to leg " + legText + ": " + bot + (byKey
-        ? " opens it with " + (door->name.empty() ? "item " + std::to_string(door->item) : door->name)
+    r.note = "door to leg " + legText + ": " + bot + (ai::PlanNeedIsHandDoor(*door) ? std::string(" opens it by hand")
+        : byKey ? " opens it with " + (door->name.empty() ? "item " + std::to_string(door->item) : door->name)
         : std::string(" picks its lock")) + " for the party (" +
         std::to_string(r.doorOpenTries) + " of " + std::to_string(kDoorOpenTries) + ")";
     return true;

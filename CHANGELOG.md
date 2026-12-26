@@ -10,6 +10,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - In the Hall of Thanes bot-led parties go round by the north room instead of through the shut Iron Door.
 
+- Bot-led dungeon runs open doors that need no key, and open them again when they shut.
+
+- In Alcaz Prison the bots open the cell doors and gates on their way.
+
 - Changing a bot's formation is safe also when the new one looks at the present place.
 
 - The startup check now accepts a smaller saved ship link total after an update when the ship upgrade only removed old links, with no new links and no "Nothing to change." line, while the saved full rides are kept.

@@ -182,8 +182,28 @@ static void TheBlockedDoorIsTheDoorRead()
     EXPECT(!other.doorNeedRead && other.doorNeedPicker.empty(), "a blocked door the leg has no need for was read");
 }
 
+// A hand door (item 0, pick 0): the leg needs no item, its door is read all the same and the living lead bot is its opener.
+static void AHandDoorIsReadAndTheLeadBotOpensIt()
+{
+    World w;
+    gDoor.item = 0;
+    gDoor.pick = 0;
+    gDoor.mode = ai::LegNeedMode::Door;
+    gDoor.name.clear();
+    RunItemNeed::LegNeedItemsStore().clear();
+    DungeonRun::LegWatchedDoorsStore() = { 170560u };
+    w.nearDoor.lockpickSkill = 0;
+    DungeonRun::Facts f = w.Read();
+    EXPECT(f.doorNeedRead && f.doorNeedX == 5.0f, "a leg with only a hand door did not read its door");
+    EXPECT(f.doorNeedCarrier == "Lead", "the lead bot was not named to open the hand door");
+    EXPECT(f.doorNeedPicker.empty(), "a hand door got a lock picker");
+    w.lead->alive = false;
+    EXPECT(w.Read().doorNeedCarrier.empty(), "a dead lead bot was named to open the hand door");
+}
+
 int main()
 {
+    AHandDoorIsReadAndTheLeadBotOpensIt();
     TheBlockedDoorIsTheDoorRead();
     TheNearestDoorsLockAndALivingRogueBotOnTheLeadsMapPicks();
     APausedRunReadsItsDoorOn();

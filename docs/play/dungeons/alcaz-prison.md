@@ -2,7 +2,7 @@
 id: play-dungeons-alcaz-prison
 title: Alcaz Prison Guide
 category: play
-summary: The proven Alcaz Prison route for the run leader on map 2994, with its level, four legs, 34 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows, the level-55 full-run proof and its known limits.
+summary: The proven Alcaz Prison route for the run leader on map 2994, with its level, four legs, 36 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows, the level-55 full-run proof and its known limits.
 tags: [guide, dungeon, alcaz-prison, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -18,31 +18,34 @@ reference_order: 32
 level: 55
 proof: "full run"
 proof_date: "2026-12-23"
-proof_note: "passed once on core 0.1.44: 80 of 80 steps, 34 of 34 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
+proof_note: "passed once on core 0.1.44 before the door rows: 80 of 80 steps, 34 of 34 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 group: dungeon
-players_blurb: "The proven route, its four legs, 34 pulls, five bosses with Ca'zass first, and its known limits."
-guide_blurb: "the four legs, 34 pulls and five bosses, proven at level 55"
+players_blurb: "The route, its four legs, 36 pulls, five bosses with Ca'zass first, and its known limits."
+guide_blurb: "the four legs, 36 pulls and five bosses, proven at level 55 before the door rows"
 ---
 
 # Alcaz Prison Guide
 
 **PROOF:** passed once, on 23 December 2026, at level 55 on core 0.1.44: all 80 steps, all 34 pulls and all five bosses,
-with no deaths, no wipes, no pauses and no help, in 27.7 minutes.
+with no deaths, no wipes, no pauses and no help, in 27.7 minutes. The plan changed after that run: it now opens the
+cell doors and gates and has 91 steps and 36 pulls. These rows are not played yet, so the proof has to be repeated.
 
-Alcaz Prison is a Forever-only five-man dungeon on map 2994. The `alcaz_prison` plan has four legs, 80 steps, 34
+Alcaz Prison is a Forever-only five-man dungeon on map 2994. The `alcaz_prison` plan has four legs, 91 steps, 36
 pull groups, five boss steps and 81 unit rows. Its `ai_dungeon_plan` row is marked `plan v1, draft (not
 live-checked)`; the plan row's own `comment` changes only when the plan is exported again.
 
 - **Recommended level:** 55, the level of the proof run. The core script's Katerina the Cleaner note tunes her Grievous Garrote bleed to 120 a
   tick for a level 50–55 group; no run has tested a lower level.
 - **Group:** dungeon, a five-man party: one tank, one healer and three damage dealers, all host bots.
-- **Plan:** `alcaz_prison` (4 legs, 80 steps, 34 pulls, 5 boss steps, 81 unit rows).
+- **Plan:** `alcaz_prison` (4 legs, 91 steps, 36 pulls, 5 boss steps, 81 unit rows).
 
 ## If you lead yourself
 
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
 - Let the healer drink in the corridor before Tidemistress Ca'zass. Draw her to the corridor, watch for Blizzard
   and Frost Nova, and be ready for the Enchantresses that join her.
+- Click the cell doors and prison gates on your way. Some shut again after 3 seconds. The Maximum Security Door needs
+  its key (item 263992) or Lockpicking 250.
 - Pull the farther Enchantress on her own after the nearby pack. Wait for The Questioner to walk into reach.
   Watch for Drain Life. Go back through the guard and hound packs to Overseer Wrex. Nearby hounds can join him.
 - Take the corridor pulls into the lower block. At Katerina the Cleaner, kill the Chaplain first and keep an eye
@@ -61,9 +64,9 @@ The commands below are for GameMasters. Bind the party to its tank first, then s
 .tb run start <LeadBot> alcaz_prison
 ```
 
-`AiPlayerbot.DungeonSelfClear` must be on (default `1`). The plan needs no key and no player hand: its first step is
-the route point on the entrance side of the map (-8796.800 2838.100 29.900), and the plan has no door, object, loot
-or event rows.
+`AiPlayerbot.DungeonSelfClear` must be on (default `1`). The first step is the route point on the entrance side of the
+map (-8796.800 2838.100 29.900). The plan has door rows and no object, loot or event rows. One door needs a key; see
+[Doors](#doors).
 
 The pinned core restores Tidemistress Ca'zass's creature spawn (entry 255997, guid 48186004), and
 `2026_12_19_01_tortoisebots_alcaz_prison_cazass_spawn.sql` carries the same row for a world without the core custom
@@ -75,23 +78,42 @@ The plan is four legs, and the run plays them in order. Steps and pulls are the 
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `questioner` | 28 | 14 | The entrance side of the map, three pull groups, the Tidemistress Ca'zass boss step at seq 7, then eleven more pulls to The Questioner. |
-| 1 | `wrex` | 13 | 8 | The walk back from The Questioner's room, the guard and Slavering Hound packs, then Overseer Wrex. |
-| 2 | `katerina` | 32 | 10 | The long walk back and down into the lower block, its corridor packs, then Katerina the Cleaner with her Chaplain. |
+| 0 | `questioner` | 35 | 16 | The entrance side of the map, three pull groups, the Tidemistress Ca'zass boss step at seq 7, then eleven more pulls to The Questioner. |
+| 1 | `wrex` | 14 | 8 | The walk back from The Questioner's room, the guard and Slavering Hound packs, then Overseer Wrex. |
+| 2 | `katerina` | 35 | 10 | The long walk back and down into the lower block, its corridor packs, then Katerina the Cleaner with her Chaplain. |
 | 3 | `blazeroar` | 7 | 2 | The last two packs, then Blazeroar. |
 
 Leg 0 opens at seq 0 (-8796.800 2838.100 29.900) and clears pull groups 0-2 (group 0 is one 255377; group 1 is 255995
 and 255377; group 2 is two 255377). The party then walks to a corridor stand (seq 6), shoots Tidemistress Ca'zass from
 it (seq 7), goes back to it as the fight point (seq 8) and walks to a firing stand (seq 9). Group 3 is two pulls: two
-255995, one 255373 and one 255377 (seq 10), then the far Enchantress (255373) alone (seq 11). Group 4 is two 255995,
-one 255377 and one 255309. After it come groups 5-12 (packs of 255995, 255373, 255309, 255377, 255276, 255367, 255364
-and 255271), and the leg closes on The Questioner at seq 27.
+255995, one 255373 and one 255377 (seq 10), then the far Enchantress (255373) alone behind a cell door (seq 12). Group 4
+is two 255995 and one 255377 (seq 14), then the 255309 in the shut cell (seq 16). Group 5 is two 255995, one 255373 and
+one 255309 (seq 18), then the 255995 in the shut cell (seq 20). After it come groups 6-12 (packs of 255995, 255309,
+255377, 255276, 255367, 255364 and 255271), and the leg closes on The Questioner at seq 34.
 
-Leg 1 clears eight pull groups on the way to Overseer Wrex: packs of 255995, 255373, 255309, 255377 and Slavering
-Hounds (255267), including a four-unit group 5 and a four-unit group 6. Leg 2 takes the walk to the lower block and
-ten pull groups (255271, 255276, 255262, 255377, 255366, 255364 and 260386) across two corridor stretches before
-Katerina the Cleaner at seq 31. Leg 3 clears two pulls before Blazeroar: group 0 is two 255377 and one 255262;
-group 1 is 255377, 255271, 255369, 255364 and 255262.
+Leg 1 goes back through a prison gate and clears eight pull groups on the way to Overseer Wrex: packs of 255995, 255373,
+255309, 255377 and Slavering Hounds (255267), including a four-unit group 5 and a four-unit group 6. Leg 2 takes the walk
+to the lower block and ten pull groups (255271, 255276, 255262, 255377, 255366, 255364 and 260386) across two corridor
+stretches before Katerina the Cleaner at seq 34. Leg 3 clears two pulls before Blazeroar: group 0 is two 255377 and one
+255262; group 1 is 255377, 255271, 255369, 255364 and 255262.
+
+## Doors
+
+The lead bot opens these doors in a bot-led run. A door that shuts before the whole party is through is opened again.
+
+| Leg / step | Door (object) | How it opens |
+| :---: | :--- | :--- |
+| 0 / seq 12 | Cell Door (650882) | a click |
+| 0 / seq 16 | Cell Door (650881) | a click |
+| 0 / seq 20 | Cell Door (650880) | a click |
+| 0 / seq 28 | Prison Gate (649551) | a click; it shuts again after 3 seconds |
+| 0 / seq 30, leg 1 / seq 1 | Prison Gate (649552) | a click; it shuts again after 3 seconds |
+| 2 / seq 13 | Maximum Security Door (649547) | its key (item 263992) or Lockpicking 250 |
+| 2 / seq 19 | Cell Door (652329) | a click; it shuts again after 3 seconds |
+
+The Maximum Security Door is the only way to the second half of leg 2. With `AiPlayerbot.DungeonRunGiveItems = 1` (the
+default) a bot-only run gives the bots the key at the start, if the server has the item; without it only a rogue with
+Lockpicking 250 opens the door.
 
 ## Bosses and the events
 
@@ -102,9 +124,9 @@ class AI.
 | Encounter | Leg / step | What the bots do | What to watch |
 | :--- | :---: | :--- | :--- |
 | Tidemistress Ca'zass (255997) | 0 / seq 7 | A stand pull from the corridor on her spawn (-8797.000 2965.600 18.700), radius 20, timeout 0, no `entries`, after a rest to 90 %. Class AI fights her. | Frostbolt Volley (8398, cast on herself and damaging enemies around her), Frost Nova (15532, self) and Blizzard (8364, random ground spell; the live 1271375 would make an area trigger no client or server data has). On engage two Strashaz Enchantresses (255373) within 15 yd join her. Timers are inferred. |
-| The Questioner (256236) | 0 / seq 27 | Pulled as a boss step after pull groups 0-12; radius 20, 90 s timeout. He patrols two waypoint nodes and the boss step waits for him. Class AI fights him. | Rend (12054, tank, aura) and Drain Life (17620, random target within 30 yd). Timers are inferred. |
-| Overseer Wrex (255391) | 1 / seq 12 | Pulled as a boss step after 8 pulls; radius 45, timeout 0, and `entries` 255267 (Slavering Hound). Class AI fights him. | Battle Shout (9128) on himself and Mortal Strike (16856) on the tank; on engage he calls any Slavering Hound (255267) within 15 yd. Timers are inferred. |
-| Katerina the Cleaner (257016) | 2 / seq 31 | Pulled as a boss step after 10 pulls; radius 25, timeout 0, `entries` 255262 (Alcaz Chaplain), with one Chaplain (255262) as the boss step's `first` unit row. Class AI fights her. | Deadly Poison (3583) and Grievous Garrote (1271761) on the tank (the garrote bleed is raised to 120 a tick for a level 50-55 group); on engage the two Alcaz Chaplains (255262) within 15 yd join her. Timers are inferred. |
+| The Questioner (256236) | 0 / seq 34 | Pulled as a boss step after pull groups 0-12; radius 20, 90 s timeout. He patrols two waypoint nodes and the boss step waits for him. Class AI fights him. | Rend (12054, tank, aura) and Drain Life (17620, random target within 30 yd). Timers are inferred. |
+| Overseer Wrex (255391) | 1 / seq 13 | Pulled as a boss step after 8 pulls; radius 45, timeout 0, and `entries` 255267 (Slavering Hound). Class AI fights him. | Battle Shout (9128) on himself and Mortal Strike (16856) on the tank; on engage he calls any Slavering Hound (255267) within 15 yd. Timers are inferred. |
+| Katerina the Cleaner (257016) | 2 / seq 34 | Pulled as a boss step after 10 pulls; radius 25, timeout 0, `entries` 255262 (Alcaz Chaplain), with one Chaplain (255262) as the boss step's `first` unit row. Class AI fights her. | Deadly Poison (3583) and Grievous Garrote (1271761) on the tank (the garrote bleed is raised to 120 a tick for a level 50-55 group); on engage the two Alcaz Chaplains (255262) within 15 yd join her. Timers are inferred. |
 | Blazeroar (255702) | 3 / seq 6 | Pulled as a boss step after 2 pulls; radius 30, timeout 300 s, no `entries`. Class AI fights him. | Wears Illusion (1267176) as Zarla Ober (255707): Fireball (12466, random) and Flamestrike (18399, random ground). At 30% health he casts Reveal Form (1275847), which removes the illusion and heals him in full; from there he fights as the dragon: Thrash (3391), Flame Breath (9573, front cone), Searing Scales (1271604), Fear (1271593) and Enrage (15716; first at 28 s, matching the live emote). Timers are inferred. |
 
 ## The Ca'zass boss step
@@ -120,10 +142,13 @@ world without the core custom file. That file left a plan of four legs, 77 steps
 upserts. `2026_12_23_24_tortoisebots_plan_alcaz_prison_cazass_first.sql` moves her boss step to leg 0 seq 7, ahead of
 pull group 3, and splits that group into two pulls, giving 80 steps and 34 pulls. On core 0.1.43 group 3 hits much
 harder, and from the old approach point Ca'zass stood 13.5 yards off and joined it.
+`2026_12_26_10_tortoisebots_plan_alcaz_prison_doors.sql` then adds the walk rows at the cell doors and gates, splits pull
+groups 4 and 5 for the enemy in a shut cell and adds the door rows, giving 91 steps and 36 pulls.
 
 ## Known limits
 
-- **Two full runs.** The 80-step plan has been run end to end twice, once on core 0.1.43 and once on 0.1.44, both at level 55, with `DungeonRunAutoCc = 0`, the sight
+- **The door rows are not played.** Play leg 0 and leg 2 three times each, then one full run.
+- **Two full runs before the door rows.** The 80-step plan has been run end to end twice, once on core 0.1.43 and once on 0.1.44, both at level 55, with `DungeonRunAutoCc = 0`, the sight
   pull and stall guards on and `DeferredOpenAnyStep = 1`.
 - **No boss tactic rows on map 2994.** All five bosses are fought by the general class AI; the plan has no
   `cc_priority`, `cc_always` or `kill_first` list, and the map has no stand, interrupt or other `ai_boss_tactic` rows.

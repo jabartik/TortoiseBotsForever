@@ -40307,6 +40307,11 @@ def main():
         print('   ', problem)
     bad += bool(problems)
     print('PASS' if not bad else f'FAIL ({bad} plans/checks)')
+    problems = test_alcaz_prison_doors()
+    print('alcaz_prison doors:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
     return 1 if bad else 0
 
 
@@ -43653,6 +43658,81 @@ def test_dire_maul_west_illyanna_first_1223():
                 'leg 2 seq 33 pull 11476 20300141', 'leg 2 seq 33 pull 11477 20300143']
     if near != accepted:
         problems.append(f'plan_clearance on the new rows: {near}')
+    return problems
+
+
+ALCAZ_DOORS = '2026_12_26_10_tortoisebots_plan_alcaz_prison_doors.sql'
+
+
+def test_alcaz_prison_doors():
+    """The door rows of Alcaz Prison: the walk rows, the two split pulls and four hand or key door rows."""
+    path = os.path.join(ROOT, 'sql', 'world', ALCAZ_DOORS)
+    if not os.path.isfile(path):
+        return [f'{ALCAZ_DOORS} is missing']
+    sys.modules.setdefault('test_plan_rows_forever', sys.modules[__name__])   # no second copy of this file
+    import test_route_guard as R
+    problems = []
+    rows, units = final_plan('alcaz_prison', upto=ALCAZ_DOORS)
+    legs = collections.Counter(leg for leg, _seq in rows)
+    if [legs[leg] for leg in range(4)] != [35, 14, 35, 7] or len(rows) != 91:
+        problems.append(f'steps a leg: {dict(sorted(legs.items()))}')
+    pulls = sum(1 for row in rows.values() if row['kind'] == 'pull')
+    if (pulls, len(units)) != (36, 81):
+        problems.append(f'{pulls} pulls and {len(units)} units')
+    if header_counts(path, 'alcaz_prison') != (4, 91, 36, 81):
+        problems.append(f'header counts {header_counts(path, "alcaz_prison")}')
+
+    def apart(row, x, y, z):
+        return math.dist((float(row['x']), float(row['y']), float(row['z'])), (x, y, z))
+
+    for seq in (14, 16, 18, 20, 25):
+        row = rows[(0, seq)]
+        own = [u for u in units if (int(u['leg']), int(u['seq'])) == (0, seq)]
+        far = [int(u['entry']) for u in own
+               if apart(row, float(u['x']), float(u['y']), float(u['z'])) > float(row['radius'])]
+        if not own or far:
+            problems.append(f'leg 0 seq {seq}: units {len(own)}, outside the radius: {far}')
+    for seq, x, y in ((14, -8794.95, 3007.13), (18, -8756.8, 2967.77)):
+        row = rows[(0, seq)]
+        if apart(row, x, y, float(row['z'])) <= float(row['radius']):
+            problems.append(f'leg 0 seq {seq}: the unit in the shut cell at {x} {y} is inside the radius')
+
+    # The loaded tables, replayed from the files that write this plan.
+    def before():
+        replay = R.Replay()
+        for name in R.world_files():
+            if os.path.basename(name) < ALCAZ_DOORS and 'alcaz_prison' in _sql_text(name):
+                replay.apply_path(name)
+        return replay
+
+    def state(replay):
+        return {table: sorted(repr(sorted(row.items())) for row in replay.rows(table) if row['plan'] == 'alcaz_prison')
+                for table in ('ai_dungeon_step', 'ai_dungeon_step_unit', 'ai_dungeon_leg_need')}
+
+    def skipped(replay):
+        return [r['skipped'] for r in replay.rows('ai_route_skip') if r['file'] == ALCAZ_DOORS]
+
+    replay = before()
+    wrong = replay.apply_path(path)
+    applied = state(replay)
+    if wrong or skipped(replay) != [0] or len(applied['ai_dungeon_step']) != 91:
+        problems.append(f'first run: {wrong}, skipped {skipped(replay)}, {len(applied["ai_dungeon_step"])} steps')
+    need = sorted((int(r['leg']), int(r['item']), int(r['mode']), int(r['pick']), int(r['object']), r['how'])
+                  for r in replay.rows('ai_dungeon_leg_need') if r['plan'] == 'alcaz_prison')
+    if need != [(0, 0, 2, 0, 650882, ' | doors: 650881, 650880, 649551, 649552'), (1, 0, 2, 0, 649552, ''),
+                (2, 0, 2, 0, 652329, ''), (2, 263992, 2, 250, 649547, '')]:
+        problems.append(f'leg need rows: {need}')
+    replay.apply_path(path)
+    if state(replay) != applied or skipped(replay) != [0]:
+        problems.append('a second run changes rows or records a skip')
+
+    edited = before()
+    edited.db.execute("UPDATE ai_dungeon_step SET comment = 'Local edit' WHERE plan = 'alcaz_prison' AND leg = 0 "
+                      'AND seq = 13')
+    local = state(edited)
+    edited.apply_path(path)
+    if state(edited) != local or skipped(edited) != [1]:
+        problems.append(f'one changed row: rows changed {state(edited) != local}, skipped {skipped(edited)}')
     return problems
 
 
