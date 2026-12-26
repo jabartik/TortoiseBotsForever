@@ -168,7 +168,7 @@ nodes:
   - id: play-dungeons-dire-maul-east
     path: play/dungeons/dire-maul-east.md
     category: play
-    summary: The proven Dire Maul East route for the run leader, with its four legs, 94 pulls, four bosses, the Conservatory Door and Pusillin, the level-60 full-run proof, its keys, its known spots and its limits.
+    summary: The Dire Maul East route for the run leader, with its four legs, 95 pulls, four bosses, the Conservatory Door and Pusillin, the level-60 full-run proof, its keys, its known spots and its limits.
   - id: play-dungeons-kroldok-stronghold
     path: play/dungeons/kroldok-stronghold.md
     category: play
@@ -217,6 +217,10 @@ nodes:
     path: play/dungeons/stratholme-live.md
     category: play
     summary: The living-side route through Stratholme, with its doors, four boss steps and one full run at level 60.
+  - id: play-dungeons-stratholme-undead
+    path: play/dungeons/stratholme-undead.md
+    category: play
+    summary: The undead-side route through Stratholme, with its gates, courtyard waves and six boss steps at level 60. Full run pending.
   - id: play-dungeons-ragefire-chasm
     path: play/dungeons/ragefire-chasm.md
     category: play

@@ -3,5 +3,6 @@
   "name": "Stratholme (undead side)",
   "group": "dungeon",
   "order": 28,
-  "map": 329
+  "map": 329,
+  "fallback": true
 }

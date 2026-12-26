@@ -13,7 +13,7 @@
     moving: "cannot cast while moving", casting: "another cast is running", "no-item": "a required item is missing",
     "no-target": "no valid target" };
   const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall", switch: "Left the tank", late: "Joined late", gap: "Gap" };
-  const EXPENDABLE = { late: true, switch: true }; // dropped first when the list is full
+  const EXPENDABLE = { late: true, switch: true, gap: true }; // dropped first when the list is full
 
   const clean = (s, max) => Core.cleanText(s == null ? "" : s, max || 96);
   const isParty = (u) => !!u && (u.kind === "agent" || u.kind === "party");

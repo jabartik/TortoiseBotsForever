@@ -88,6 +88,8 @@ bool FollowAction::Execute(Event&)
 bool FollowAction::ExecuteFollow(Unit* followTarget)
 {
     SetDuration(sPlayerbotAIConfig.reactDelay);
+    if (ai::FollowShutDoorRoundHasPriority(ai, bot))
+        return true;
     // A direct step's follower crosses on one spline across the hole: the
     // follow that wakes after the order's sleep must not clear it before the
     // follower lands (Follow() would clear the spline and plan a navmesh route).
@@ -1027,6 +1029,8 @@ bool ReachLeaderFightAction::isUseful()
 
 bool ReachLeaderFightAction::Execute(Event& event)
 {
+    if (ai::FollowShutDoorRoundHasPriority(ai, bot))
+        return false;
     bool const hasTarget = AI_VALUE(Unit*, "current target") != nullptr || bot->GetVictim() != nullptr;
     Unit* anchor = FindAnchor(hasTarget);
     if (!anchor)
@@ -1103,6 +1107,8 @@ bool FleeToMasterAction::Execute(Event& event)
 
 bool FormationStationAction::Execute(Event& event)
 {
+    if (ai::FollowShutDoorRoundHasPriority(ai, bot))
+        return false;
     Formation* formation = AI_VALUE(Formation*, "formation");
     if (!formation)
         return false;

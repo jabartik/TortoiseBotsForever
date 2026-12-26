@@ -17,7 +17,7 @@ reference_order: 5
 level: 60
 proof: "full run"
 proof_date: "2026-12-26"
-proof_note: "passed once on core 0.1.44: 965 of 965 steps in 4 hours 3 minutes, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, no shut-door crossings; one pack at step 27 skipped as out of reach"
+proof_note: "passed once on core 0.1.44: 965 of 965 steps in 4 hours 3 minutes, 247 planned pulls, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, no shut-door crossings; one pack at step 27 skipped as out of reach"
 players_blurb: "Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning."
 guide_blurb: "level 60, ten parts, eleven boss steps"
 ---
@@ -28,8 +28,8 @@ guide_blurb: "level 60, ten parts, eleven boss steps"
 in 4 hours 3 minutes. They had no deaths, wipes, pauses or crossings through a shut door. They skipped one pack
 at step 27 because it was out of reach.
 
-Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 965 steps
-and 248 pulls.
+Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The shipped route is the one from
+that run, with ten parts, 965 steps and 247 pulls.
 
 ## Level and party
 

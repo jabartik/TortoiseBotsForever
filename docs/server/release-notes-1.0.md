@@ -51,10 +51,11 @@ Raid routes remain experimental and are off by default.
   Armory, Scarlet Monastery: Graveyard, Scarlet Monastery: Library, Scholomance, The Stockade, Stratholme (live side),
   Shadowfang Keep, Uldaman, Sunken Temple, Dire Maul (West), Scarlet Monastery: Cathedral, Zul'Farrak, Ruins of
   Lordaeron, Alcaz Prison, and The Drowned City.
-- Blackrock Depths passed on 26 December on core 0.1.44. The party finished 965 of 965 steps in 4 hours 3 minutes and
-  killed all 11 bosses, with no deaths, wipes, pauses or shut-door crossings. One pack at step 27 was skipped because it
-  was out of reach.
-- Stratholme (undead side) is still a draft. Upper Blackrock Spire has no shipped plan.
+- Blackrock Depths ships the 247-pull route that passed on 26 December on core 0.1.44. The party finished 965 of 965 steps
+  in 4 hours 3 minutes and killed all 11 bosses, with no deaths, wipes, pauses or shut-door crossings. One pack at step 27
+  was skipped because it was out of reach.
+- The [Stratholme undead guide](../play/dungeons/stratholme-undead.md) covers the shipped route, which still needs a full
+  test run. Upper Blackrock Spire has no shipped plan.
 - Start with [`.bot run start`](../play/dungeon-run-leader.md#run-leader). Partway through a dungeon, the run can pick up at the first step that still needs doing.
 - Bot-only parties can open supported locked doors with a key or a rogue who can pick the lock. The run can skip a key's loot step if a party member already carries it. Followers can wait or look for a clear way around shut doors.
 - Tanks can fight nearby pull targets in melee, draw casters around corners and wait for approaching patrols before pulling.
@@ -75,7 +76,8 @@ Raid routes remain experimental and are off by default.
 - Use the step number shown in run status to resume from a chosen step. The party explains when run orders block your
   orders to follow, stay, attack or flee.
 - Follow and formation moves check for shut doors while walking. Bots can wait for doors to open or follow a clear
-  detour. The run reports failed walks and can retry them before pausing.
+  detour. Ordinary follow, formation and stay returns wait while the detour is underway or ready to retry. The run
+  reports failed walks and can retry them before pausing.
 - The party waits before taking a group invisibility potion and on ledges with stragglers. A party raised without a
   full wipe can walk back when its route is short enough.
 - Runs leave harmless creatures and quest chests nobody can use alone. They can go back to a brazier when the party
@@ -197,6 +199,8 @@ Raid routes remain experimental and are off by default.
 - You can run a group training-dummy test or check bot spell damage against reference data. Dummy reports count misses and critical hits.
 - The 3D fight view shows which enemies a pull expects and why a bot is holding back. Bot paths are off by default. Set `TortoiseBots.Dashboard.PathCapture = 1` to show them.
 - Saved fight replays keep bot decisions across dashboard restarts, and `.tb trace` can record several runs at once.
+- The live list keeps up to 20 older boss fights in addition to the latest 50 fights. If the watcher list fills up,
+  reporting gaps are dropped before death markers.
 - The route checker points out pulls with enemies that may never come into reach and distinguishes patrols that may or may not spawn.
 - Startup skips travel points whose maps are missing from client data and reports the affected maps in the log.
 - During shutdown, bot character creation stops and pending saves get up to five seconds before bots log out.

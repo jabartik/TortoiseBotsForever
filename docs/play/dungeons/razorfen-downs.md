@@ -35,6 +35,29 @@ bosses, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 77.6 minutes.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `razorfen_downs` (3 legs, 489 steps, 59 pulls).
 
+## If you lead yourself
+
+- Before you walk through the portal, gather your four bots within 40 yards of it and make sure the party is out of combat.
+  A bot farther away, in a fight or told to stay waits outside. Use `.bot summon <name>` to bring it once combat ends.
+- Follow the outer ring to Mordresh Fire Eye. Interrupt Fireball if you can and keep clear of Fire Nova.
+- For the optional Tuten'kash fight, ring the gong yourself and clear the waves that come before the boss.
+  Start with full mana and stay out of Tuten'kash's front if you aren't tanking so his Web Spray misses you.
+- Go back through the central ring and down to Glutton. Pull the nearby packs separately when you can.
+  Give the healer time to drink before Glutton, who can enrage.
+- Cross the lower level and climb to Amnennar the Coldbringer. Watch for Frost Nova and call out any Frost Spectres
+  you want the party to kill first.
+- Lead the way and handle any doors or event objects yourself. The bots won't work the gong or follow the route on their own.
+
+Stop between pulls when the healer needs mana, especially before the gong or a boss. If party chat callouts are enabled,
+the healer can say “I am almost out of mana” or “Drinking, … mana, wait for me please.” Wait for “Ready.” or check the mana bar.
+
+After a death, clear the fight. A bot that can resurrect tries to reach the body, with yours first. It waits if enemies
+block the way and can tell you it needs mana or cannot reach the body.
+After a wipe, the bots wait up to 60 seconds for you to release. They revive at the dungeon entrance.
+When you release, any surviving bots stay in your copy and defend themselves. They wait while you're a ghost and for up to
+60 seconds after you revive outside. Return to the same copy and they follow again. Bots at the entrance wait until you're
+alive inside and the way to you is clear.
+
 ## Before you start
 
 Bring the party into the instance near the first step (2591.581 1061.336 53.776). The commands below are

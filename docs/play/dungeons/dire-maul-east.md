@@ -2,7 +2,7 @@
 id: play-dungeons-dire-maul-east
 title: Dire Maul East Guide
 category: play
-summary: The proven Dire Maul East route for the run leader, with its four legs, 94 pulls, four bosses, the Conservatory Door and Pusillin, the level-60 full-run proof, its keys, its known spots and its limits.
+summary: The Dire Maul East route for the run leader, with its four legs, 95 pulls, four bosses, the Conservatory Door and Pusillin, the level-60 full-run proof, its keys, its known spots and its limits.
 tags: [guide, dungeon, dire-maul-east, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -20,13 +20,14 @@ proof: "full run"
 proof_date: "2026-12-23"
 proof_note: "passed once on core 0.1.44: 380 of 380 steps, 94 of 94 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps; Pusillin left alone"
 players_blurb: "The proven route, four bosses, the Conservatory Door and Pusillin, and the level-60 proof's limits."
-guide_blurb: "the four legs, 94 pulls, four bosses and the Conservatory Door, proven at level 60"
+guide_blurb: "the four legs, 95 pulls, four bosses and the Conservatory Door, with full-run and trial results"
 ---
 
 # Dire Maul East Guide
 
 **PROOF:** passed once, on 23 December 2026, at level 60 on core 0.1.44: all 380 steps, all 94 pulls and all four bosses,
 with no deaths, no wipes, no pauses and no help, in 105 minutes. Pusillin was left alone.
+That full run used the route before the 26 December patrol split.
 
 Dire Maul East is a five-man wing of map 429. The `dire_maul_east` plan is proven end to end: a full self-driven run
 on core 0.1.44 finished all 380 steps and all 94 pulls, killed Zevrim Thornhoof, Hydrospawn, Lethtendris and Alzzin the
@@ -36,7 +37,7 @@ Wildshaper, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 105 minutes. The ta
   earlier run of 13 December ran a level-58 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The run of 13 December had a warrior tank with a priest,
   a mage, a rogue and a hunter.
-- **Plan:** `dire_maul_east` (4 legs, 380 steps, 94 pulls).
+- **Plan:** `dire_maul_east` (4 legs, 381 steps, 95 pulls).
 
 ## Before you start
 
@@ -58,7 +59,7 @@ The plan is four legs, and the run plays them in order. Steps and pulls are the 
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `zevrim_thornhoof` | 199 | 57 | The courtyard, the south pods and the basin corridor on the walk down to Zevrim Thornhoof. |
+| 0 | `zevrim_thornhoof` | 200 | 58 | The courtyard, the south pods and the basin corridor on the walk down to Zevrim Thornhoof. |
 | 1 | `hydrospawn` | 79 | 30 | The rest of the basin, the Ironbark gossip and Hydrospawn. |
 | 2 | `lethtendris` | 28 | 1 | The climb to Lethtendris' balcony; Pimgib first, then Lethtendris. |
 | 3 | `alzzin_the_wildshaper` | 74 | 6 | The walk back to the Conservatory Door, its wait, the Conservatory halls and the cave descent to Alzzin. |
@@ -69,6 +70,11 @@ Ironbark on the way; its boss step is Hydrospawn. Leg 2 is almost all walking, w
 Leg 3 walks back across the wing, waits for the Conservatory Door and clears the six cave pulls on the way down to
 Alzzin.
 
+On 26 December, leg 0 step 58 was split into the Phase Lasher at step 58 and a three-enemy patrol at step 59.
+The next camp moved to step 61. Both live attempts with the old rows and all five with the new rows finished
+this section without a death. The lasher, patrol and camp came in three separate pulls in the five trials
+with the new rows. The old rows sometimes brought four enemies into one fight.
+
 ## Bosses and the events
 
 Four boss steps ship. There are no per-boss tactic rows for the East wing bosses: a boss step gives the party
@@ -77,7 +83,7 @@ switch to the listed trash unit when it joins a pull.
 
 | Encounter | Leg | What the bots do | What to watch |
 | :--- | :---: | :--- | :--- |
-| Zevrim Thornhoof (11490) | 0 | Pulled as a boss step after 57 pulls. The tank holds him and the party fights with class AI. | He sacrifices a random attacker (22651) every 15-18 seconds, so a member can be out of the fight for a moment. The plan's kill-first list opens with the Warpwood Treant (11462) and the Warpwood Tangler (11464); the Warpwood Guardian (11461) is fourth because its Regrowth heals the pack. |
+| Zevrim Thornhoof (11490) | 0 | Pulled as a boss step after 58 pulls. The tank holds him and the party fights with class AI. | He sacrifices a random attacker (22651) every 15-18 seconds, so a member can be out of the fight for a moment. The plan's kill-first list opens with the Warpwood Treant (11462) and the Warpwood Tangler (11464); the Warpwood Guardian (11461) is fourth because its Regrowth heals the pack. |
 | Hydrospawn (13280) | 1 | Pulled as a boss step at the end of the basin. | He summons Hydrolings (22714) at 75 percent health; they are ordinary class-AI targets. |
 | Lethtendris (14327) | 2 | Her boss row carries Pimgib (14349) as its first unit, so the imp dies first. | Her Shadow Bolt Volley (14887) hits the whole party; the healer's mana is the thing to watch. |
 | Alzzin the Wildshaper (11492) | 3 | Pulled as a boss step at the end of the cave, after the six cave pulls. | His Wither (22662) is a stacking damage-over-time effect; a long fight is what makes it hurt. |
@@ -88,7 +94,7 @@ a kill. The proof run killed all four.
 ## The Conservatory Door and Pusillin
 
 The Conservatory Door (176907) is the gate between the basin and Alzzin's cave. It opens only through Redeemed
-Ironbark's (14241) gossip once Zevrim is dead; the plan gossips with him in leg 1, at about step 246, so the door is
+Ironbark's (14241) gossip once Zevrim is dead; the plan gossips with him in leg 1 at step 247, so the door is
 already open when the party comes back in leg 3. A fixed floor point before the gossip keeps the party walkable to the
 treant; earlier runs stalled there with "no walkable path" when the gossip was read from the far side of the wing.
 
@@ -99,26 +105,26 @@ first pulls in the halls single-target, or expect the chase.
 
 ## Known spots
 
-- **Steps 79-82, the Warpwood Guardians (11461).** The rogue of the run of 13 December died at step 82 to a Warpwood Guardian, and an
+- **Steps 80-83, the Warpwood Guardians (11461).** The rogue of the run of 13 December died at step 82 to a Warpwood Guardian, and an
   earlier run lost its hunter at step 79 to the same mob. The guardians patrol the courtyard in long loops and their
   Regrowth heals the pack, which is why 11461 is fourth on the kill-first list, after the Warpwood Treant, the Warpwood
   Tangler and the Phase Lasher. Kill it as soon as those three are down and do not let the fight drift into the next
   loop.
-- **Step 177, the Phase Lasher pair.** Pull group 46 is the Phase Lasher (13196) and the Fel Lash (13197); their
+- **Step 178, the Phase Lasher pair.** Pull group 46 is the Phase Lasher (13196) and the Fel Lash (13197); their
   spawns are 10 yards apart, so they always come together. The group's stand sits 13.4 yards from the Phase Lasher
   (inside the plan's kill-first reach), 22.7 yards from the Fel Lash, and clear of group 47 and Hydrospawn's patrol
   lane. Fight them at that stand: the lasher's volleys killed the priest in an earlier run, and the run of 13 December passed this
   step without a death.
-- **Steps 221-223, the Wildspawn Rogues (11452).** This is the Shadowstalker ambush and group 26, the six satyrs at
+- **Steps 222-224, the Wildspawn Rogues (11452).** This is the Shadowstalker ambush and group 26, the six satyrs at
   the east end of the basin. The priest of the run of 13 December died at this pull (step 222 then). The approach and the ambush point were moved off
   group 26's camp and the stalker's patrol lane, and group 26 is a stand pull with 60 yards of patrol clearance. If a
   patroller joins anyway, the rogue's damage is usually what kills.
 
 ## Known limits
 
-- **Pull group 34 (step 134) can wipe a tired party.** In a full run on the newer core (379 of 379 steps, 8 deaths) that
+- **Pull group 34 (step 135) can wipe a tired party.** In a full run on the newer core (379 of 379 steps, 8 deaths) that
   one fight took 7 of the deaths and the only wipe; the healer went in with 66% mana. The plan now rests the party to
-  full just before it (step 132). The run of 13 December had no such rest; the run on ForeverCore 0.1.44 played it.
+  full just before it (step 133). The run of 13 December had no such rest; the run on ForeverCore 0.1.44 played it.
 - **Two deaths, no wipe, on 13 December.** The run of 13 December lost the rogue at step 82 (Warpwood Guardian) and the priest at step 222
   (Wildspawn Rogue); the priest revived both, and the tank stayed alive for the whole run. 0 wipes, 0 pauses, 0 helps.
 - **No boss tactic rows for the East wing bosses.** Interrupts, add control, dispels and movement come from the

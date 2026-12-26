@@ -7,11 +7,14 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
-- With `TortoiseBots.Run.HunterStepOutRealRange` enabled, hunter movement logs show when a search went around the target and why a hunter could not move.
+- With `TortoiseBots.Run.HunterStepOutRealRange` enabled, hunter movement logs show when a search went around the target and why a hunter could not move. The setting is off by default.
 - Bots keep moving around dangerous ground when they detour during a chase.
 - Rogues skip Sap for 30 seconds when a shut door blocks their approach in a bot-led dungeon.
 - Hunters check for shut doors before stepping into Freezing Trap range in bot-led dungeons.
 - In bot-led dungeons, hunters check up to three routes to shooting range and prefer a new direction if a door blocks one.
+- Dire Maul East pulls a Phase Lasher and a nearby three-enemy patrol separately.
+- Ruins of Lordaeron adjusts two pulls so the party can fight a wandering enemy without a second wait.
+- Added a draft guide for the undead side of Stratholme, including its gates and courtyard waves.
 - A player order given before a guide's door-opening walk takes priority over the walk.
 - A bot opening a door for the player-tank guide waits if a party member starts fighting in the same instance.
 - A follower beside the leader keeps waiting if its formation spot is across a shut door. A stalled detour can still time out.
@@ -33,6 +36,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - With the optional real-range setting, hunters in bot-led dungeons can look for a safe shooting spot around their target when every step back is blocked.
 - In bot-led dungeon runs using ledge hold, ranged damage dealers and healers try safe firing positions after three seconds, and melee damage dealers can approach enemies on their side.
 - Bots taking a pack-guarded walk out of a ground effect can resume after a root expires, even with ledge hold off.
+- The Razorfen Downs, Zul'Farrak and Blackfathom Deeps guides explain how to lead four bots through the fights and events.
 - Gnomeregan gives three patrolling enemies two separate pulls after their standing packs.
 - With the optional stuck melee setting, hunters in bot-led dungeons can walk up to 8 yd into melee reach after three failed attempts to reach shooting range.
 - Hunters wait 3 s before retrying a walk blocked by a shut door, an idle pack, a ledge line, the fight boundary, or a harmful ground effect.
@@ -95,8 +99,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: before a pull the run now waits for the mana of a player who heals, for at most 90 seconds (`AiPlayerbot.DungeonRunPullHealerWaitSec`), and says in chat whom it waits for. A player who tanks and types `.bot run start` is now told that the run needs a bot as tank and how to get one, instead of being sent in a circle
 - Dungeon runs with a real player: when you die and nobody fights, your bots go back to your body to raise you; when they cannot, your chat says why and what to do, and a way refused once is tried again after 20 seconds (#1265)
 - New key `AiPlayerbot.InterruptKeepForListed` (default off): while an enemy with a listed dangerous cast is in the fight, one kick is kept for it (#1265)
-- Blackrock Depths has safer stands and pulls in four parts. The party opens the Shadowforge Lock and crosses
-  the stone bridge on foot before the next bosses (#1265).
+- Blackrock Depths ships the proven route with 247 pulls, including safer stands and pulls in four parts. The party
+  opens the Shadowforge Lock and crosses the stone bridge on foot before the next bosses (#1265).
   On 26 December the level-60 route passed on core 0.1.44 in 4 hours 3 minutes with 965 of 965 steps and 11 of 11 bosses.
   There were no deaths, wipes, pauses or shut-door crossings. The party skipped one pack at step 27 that was out of reach.
 - Dungeon plans on ForeverCore 0.1.44: Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge; proven by a full run (#1265)
@@ -158,6 +162,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A refused return, knock-off or 20-second return timeout pauses the run. Any pause or stop lets the party fight as usual.
 - If the tank finds no point in sight, the run tries a plain pull without pausing. The run records a chosen point and walking distance.
 - In bot-led dungeons, followers keep moving around a shut door and still stop if a door closes ahead.
+  Ordinary follow, formation and stay returns wait while the detour is underway or ready to retry.
 - Followers check once more for a clear route before a shut-door wait expires.
 - In bot-led dungeons and raids with shut-door checks enabled, bots returning to a stay place they reached can wait at a shut door. Five-man members can also go around it. Fresh orders can move right away.
 - A stay return held by a shut door records a door veto and shows up as a failed walk for the run leader.
@@ -173,6 +178,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Only a ledge step that starts moving counts toward the step limit.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
 - Route updates preserve custom plans in Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps.
+- Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss. Five level-60 bots passed one full run on 25 December, with a live pull correction and no deaths, wipes, pauses or outside help.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Removed the unused setting that promised to reserve assigned enemies for their raid tanks.
@@ -290,7 +296,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A bot no longer walks back to a place left over from an earlier fight (#1265)
 - A player's skull mark stays theirs, even on a unit the run marked before. A focus order still attacks its target.
 - New under `TortoiseBots.Run.`, off by default: `RestWalksToPoint`, `NoPathStepBack`, `TargetEvents`.
-- Two hunter switches, off by default: `TortoiseBots.Run.HunterStepOutRealRange` and `TortoiseBots.Run.HunterStuckMelee`
+- `TortoiseBots.Run.HunterStuckMelee` is off by default.
 - `TortoiseBots.Run.HoldClearOfIdle` (on by default in bot-led runs) now also keeps side steps and pets away from sleeping groups
 - `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit` (off by default): the run's skull stays while another living tank holds that enemy
 - With `TortoiseBots.Run.SideRoomGates = 1` a healer no longer targets a member behind a shut side-room gate that it would have to walk to (unseen or out of heal range) while another hurt member can be healed
@@ -689,6 +695,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Saved fight replays show each bot's decisions and survive a dashboard restart. The default limits are 50 files,
   200 MiB and 14 days. The dashboard can open, delete or mark a replay to keep when space runs low.
 - Saved replays drop unkept small fights before bosses and refuse new saves when kept fights fill the folder.
+- The dashboard keeps up to 20 older boss fights beyond the latest 50 fights and drops reporting gaps before death markers.
 - Fights saved in the same second keep their save order after a dashboard restart.
 - The 3D fight view shows how long ago a path was reported and stops adding time to an old stall.
 - Enemies seen dead count as dead and lose their pull rings, even if they joined the fight.

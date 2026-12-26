@@ -187,6 +187,25 @@ class DocsListsTest(unittest.TestCase):
                           reference)
             self.assertNotIn("Proven:", reference)
 
+    def test_guide_takes_precedence_over_explicit_reference_fallback(self):
+        with tempfile.TemporaryDirectory(prefix="tbf-docs-lists-") as name:
+            root = Path(name)
+            self.make_fixture(root)
+            path = root / "forever/data/plans/reference/new_plan.json"
+            data = {"name": "Fallback Instance", "group": "dungeon", "order": 1, "map": 999}
+            path.write_text(json.dumps(data), encoding="utf-8")
+            duplicate = run_tool(root)
+            self.assertEqual(duplicate.returncode, 2, duplicate.stdout)
+            self.assertIn("new_plan already has a guide", duplicate.stdout)
+
+            data["fallback"] = True
+            path.write_text(json.dumps(data), encoding="utf-8")
+            result = run_tool(root)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            reference = (root / "docs/play/dungeon-reference.md").read_text(encoding="utf-8")
+            self.assertIn("| New Instance | 999 | `new_plan` |", reference)
+            self.assertNotIn("Fallback Instance", reference)
+
     def test_concurrent_save_during_render_is_not_overwritten(self):
         sys.path.insert(0, str(REPO / "tools"))
         import gen_docs_lists
