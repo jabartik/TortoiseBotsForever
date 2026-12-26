@@ -151,7 +151,7 @@ struct Entry
     float best = 0.0f;         // the walk's length to the lead at that progress
     Point mark;                // the lead's place then: his walking on is not this member's progress
     Point markSelf;
-    std::optional<Point> goal; // a fixed follow destination, when the wait was started by a formation walk
+    std::optional<Point> goal; // the last formation destination supplied for this wait
     std::optional<std::uint32_t> pausedMs;
     std::uint32_t fightPauseMs = 0;
     std::optional<std::uint32_t> fightPauseSinceMs;
@@ -1144,7 +1144,7 @@ Action GoRound(Memory& memory, Gate const& gate, std::string const& member, Door
     return Action::Follow;
 }
 
-// Recheck the route that started the wait. An ordinary follow still tracks the moving target.
+// Recheck the route to the last formation destination or to the moving follow target.
 template <class World>
 bool JudgeWay(Memory& memory, Gate const& gate, std::string const& member, std::uint32_t nowMs, World& world,
     std::vector<Ending>& out)
@@ -1178,6 +1178,13 @@ Action BeforeFollow(Memory& memory, Gate const& gate, std::string const& member,
     if ((RoundPending(memory) || memory.roundSplineId) && world.Shut(memory.roundSpot) &&
         !Free(memory.state, member, memory.roundSpot.entry))
         return Action::WalkRound;
+    std::uint32_t waitingDoor = 0;
+    if (Waiting(memory.state, member, &waitingDoor))
+    {
+        Entry& wait = memory.state.entries.at(Key{member, waitingDoor});
+        if (wait.goal)
+            wait.goal = goal;
+    }
     if (JudgeWay(memory, gate, member, nowMs, world, out))
         return Action::WalkRound;
     if (Waiting(memory.state, member))

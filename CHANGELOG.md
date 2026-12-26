@@ -15,7 +15,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
-- Bot-led dungeons keep the formation spot as the wait destination, clear the stop after a resurrection walk,
+- Bot-led dungeons recheck door waits against the current formation spot, clear the stop after a resurrection walk,
   count only sent pulls, use one wait clock, end waits when both door settings are off, and omit wait expiry for the lead bot.
 
 - The player-led check counts completed resurrection casts from living party bots when the player returns to life in time.

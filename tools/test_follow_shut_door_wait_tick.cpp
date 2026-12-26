@@ -656,7 +656,8 @@ void TestAStationOnHisSideKeepsTheWait()
     ++cases;
     CHECK(Follow(mage, 25, false, 1000, kLead) == Door::Action::Wait);
     mage.world.station = {Door::Point{3.0f, 6.0f, 0.0f}};
-    CHECK(Follow(mage, 25, false, 2500, kLead) == Door::Action::Wait);
+    CHECK(Door::BeforeFollow(mage.memory, Key(25), mage.name, false, 2500, mage.world, mage.ended,
+        mage.world.station.front()) == Door::Action::Wait);
     CHECK(mage.ended.empty() && Door::Waiting(mage.memory.state, "Mage"));
 }
 
@@ -677,6 +678,24 @@ void TestAStationAcrossTheDoorKeepsItsWait()
     world.shut = false;
     Door::Net(member.memory, gate, member.name, false, 2500, world, member.ended);
     CHECK(member.ended.size() == 1 && member.ended.front().why == Door::Why::Open);
+}
+
+void TestAMovingStationEndsTheWait()
+{
+    ++cases;
+    Follower member = Lagging("member", 0.0f, 6.0f);
+    World& world = member.world;
+    world.target = {0.0f, 10.0f};
+    world.station = {{0.0f, -4.0f}};
+    Door::Gate const gate = Key(30);
+    CHECK(Door::BeforeFollow(member.memory, gate, member.name, false, 1000, world, member.ended,
+        world.station.front()) == Door::Action::Wait);
+
+    world.station = {{3.0f, 6.0f}};
+    CHECK(Door::BeforeFollow(member.memory, gate, member.name, false, 2500, world, member.ended,
+        world.station.front()) == Door::Action::Follow);
+    CHECK(!Door::Waiting(member.memory.state, member.name));
+    CHECK(member.ended.size() == 1 && member.ended.front().why == Door::Why::Through);
 }
 
 void TestADroppedPullSpendsNoAttempts()
@@ -1175,6 +1194,7 @@ int main()
     TestTheLeadComesBack();
     TestAStationOnHisSideKeepsTheWait();
     TestAStationAcrossTheDoorKeepsItsWait();
+    TestAMovingStationEndsTheWait();
     TestADroppedPullSpendsNoAttempts();
     TestAFightBegins();
     TestAWalkFromFartherOutStopsShort();
