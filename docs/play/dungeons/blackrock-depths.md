@@ -91,6 +91,8 @@ Angerforge and Golem Lord Argelmach.
 
 Guards walk around in the first halls. Sometimes two groups join one fight. The bots rest before the big groups.
 
+The optional [hub trial](../../../forever/data/plans/tries/brd-hub.sql) adds a full rest between groups 23 and 22.
+
 ### The Shadowforge Lock and the stone bridge
 
 After Fineous Darkvire the party returns to the highway and uses the Shadowforge Lock. The plan waits for the gate,

@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- An optional Blackrock Depths trial adds a full rest before the hardest hub pull.
 - Blackrock Depths uses the route that finished all 965 steps and defeated all 11 bosses without a death.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - A player order given before a guide's door-opening walk takes priority over the walk.

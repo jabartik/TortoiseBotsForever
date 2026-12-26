@@ -810,7 +810,7 @@ class C2C5C7Tests(unittest.TestCase):
 class RangeAndWalkTests(unittest.TestCase):
     def stand_plan(self, unit_x, walk_spawns=()):
         steps = {
-            (1, 0): step('rest', 0, 0),
+            (1, 0): step('move', 0, 0),
             (1, 1): step('move', 100, 0),                 # the stand
             (1, 2): step('pull', 100, 0, flags=STAND, entry=101),
         }
@@ -845,10 +845,20 @@ class RangeAndWalkTests(unittest.TestCase):
         self.assertEqual(by_check(findings, 'C9'), [])
 
     def test_walk_ignores_a_dead_pack(self):
-        steps = {(0, 0): step('pull', 50, 12, entry=300), (1, 0): step('rest', 0, 0), (1, 1): step('move', 100, 0),
+        steps = {(0, 0): step('pull', 50, 12, entry=300), (1, 0): step('move', 0, 0), (1, 1): step('move', 100, 0),
                  (1, 2): step('pull', 100, 0, flags=STAND, entry=101)}
         units = [unit(0, 0, 0, 300, 50, 12), unit(1, 2, 0, 101, 120, 0)]
         spawns = [spawn(50, 300, 50, 12, 0), spawn(1, 101, 120, 0, 0)]
+        findings, _ = run_scout(steps, units, spawns)
+        self.assertEqual(by_check(findings, 'C9'), [])
+
+    def test_walk_ignores_an_in_place_rest(self):
+        steps, units, spawns = self.stand_plan(120.0, [spawn(50, 300, 50, 12, 0)])
+        steps[1, 0] = step('move', 75, 0)
+        steps[1, 3] = steps.pop((1, 2))
+        steps[1, 2] = steps[1, 1]
+        steps[1, 1] = step('rest', 0, 0)
+        units = [dict(u, seq=3) for u in units]
         findings, _ = run_scout(steps, units, spawns)
         self.assertEqual(by_check(findings, 'C9'), [])
 
