@@ -242,6 +242,17 @@ class PartyReturnWiring(unittest.TestCase):
         start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
         self.assertIn("PartyRaiseCompanyHealer(true)", start)
 
+    def test_a_stalled_claim_is_checked_every_update_and_given_back(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        update = body(ai, "if (raiseCompanyOrder_.first ||", "UpdateEvadeProbe();")
+        self.assertIn("PartyRaiseStallCheck();", update)
+        check = body(ai, "void PlayerbotAI::PartyRaiseStallCheck()", "\n}\n")
+        self.assertIn("PartyRaiseOtherCanGo(player)", check)
+        start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
+        self.assertIn("PartyRaiseYields(death) && PartyRaiseOtherCanGo(player)", start)
+        header = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
+        self.assertIn("ai->NotePartyRaiseWay(leg.wayYd);", header)
+
     def test_player_order_ends_company_wait_but_keeps_checked_raise_walk(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")

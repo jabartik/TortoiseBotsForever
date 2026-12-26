@@ -69,7 +69,8 @@ class RaiseActionPlay(unittest.TestCase):
                     "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes", "PartyRaiseUnreadMs",
                     "PartyRaiseSayManaOnce", "PartyRaiseSayEnemiesOnce", "PartyRaiseSayNoWayOnce", "PartyRaiseOwnsWalk",
                     "PartyRaiseCompanyPlayer", "PartyRaiseCompanyHealer", "UsesPartyRaiseRoute", "StartPartyRaiseCompany",
-                    "PartyRaiseCompanyWait", "NotePartyRaiseCompanyOrder")]
+                    "PartyRaiseCompanyWait", "NotePartyRaiseCompanyOrder", "PartyRaiseYields", "PartyRaiseOtherCanGo",
+                    "PartyRaiseStallCheck")]
         self.assertTrue(all(members), "a PlayerbotAI member was not found")
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)

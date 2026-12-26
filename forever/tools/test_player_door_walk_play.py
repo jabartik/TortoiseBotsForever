@@ -25,7 +25,8 @@ MOVEMENT = "ai/playerbot/strategy/actions/MovementActions.cpp"
 class PlayerDoorWalkPlay(unittest.TestCase):
     def test_the_real_door_rules(self):
         cpp = text(REACH)
-        names = ("PlayerDungeonFollowLeader", "PlayerDungeonGates", "HasNearbyShutDoor", "PlayerDungeonHasShutDoor",
+        names = ("PlayerDungeonRealPlayer",
+                 "PlayerDungeonFollowLeader", "PlayerDungeonGates", "HasNearbyShutDoor", "PlayerDungeonHasShutDoor",
                  "PlayerDungeonShutDoorOnWay", "PlayerDungeonLeapShut", "WayToFiringPoint", "PlayerDungeonEnemyBehindDoor",
                  "PlayerDungeonFollowRouteBlocked", "PlayerDungeonFollowDoorNet")
         code = [definition(cpp, name) for name in names]

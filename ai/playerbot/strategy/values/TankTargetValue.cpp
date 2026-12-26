@@ -937,9 +937,9 @@ Unit* TankTargetValue::Calculate()
         ai->IsTank(bot) && !ai->HasStrategy("stay", ai->GetState()) && !ai->HasStrategy("passive", ai->GetState()) &&
         !WaitForAttackStrategy::ShouldWait(ai))
     {
-        Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
-        if (leader && leader != bot && leader->IsAlive() && leader->IsInWorld() && !leader->IsBeingTeleported() &&
-            leader->GetMap() == map && ai->IsRealPlayer(leader))
+        // The same player as the door rules: the tank's master here, else a real leader here.
+        Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot);
+        if (leader && leader->IsAlive() && !leader->IsBeingTeleported())
         {
             unsigned attackers = 0;
             for (Unit* attacker : leader->getAttackers())

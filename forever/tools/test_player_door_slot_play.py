@@ -18,7 +18,7 @@ ACTION_CPP = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
 MEMORY_H = "ai/playerbot/strategy/values/LastMovementValue.h"
 
 HELPERS = ("HasNearbyShutDoor", "WalkCrossesShutDoor", "FirstShutDoorOnRoute", "FollowDoorObject", "FollowDoorShut",
-           "PlayerDungeonFollowLeader", "PlayerDungeonGates")
+           "PlayerDungeonRealPlayer", "PlayerDungeonFollowLeader", "PlayerDungeonGates")
 SPOTS = ("PlayerDungeonHasShutDoor", "PlayerDungeonFollowSpot", "PlayerDungeonFollowRouteBlocked")
 
 

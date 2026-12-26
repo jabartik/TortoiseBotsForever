@@ -168,6 +168,8 @@ struct Player : Unit
     int GetPhaseShift() const { return 0; }
     bool inCombat = false;
     bool IsInCombat() const { return inCombat; }
+    bool casting = false;
+    bool IsNonMeleeSpellCast(bool) const { return casting; }
     bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
     PlayerbotAI* ai = nullptr;
     inline static Map g_map;
@@ -346,6 +348,10 @@ public:
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{};
     bool raiseCompanyRefused_ = false;
+    TortoiseBots::partyraise::RaiseClaimStall raiseClaimStall_;
+    float raiseClaimWayYd_ = 0.0f;
+    TortoiseBots::partyraise::RaiseTargetKey raiseYieldBody_{};
+    uint32 raiseYieldMs_ = 0;
     TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
@@ -409,6 +415,10 @@ public:
     bool UsesPartyRaiseRoute(Unit* target);
     bool StartPartyRaiseCompany(Unit* target, bool claim = true);
     bool PartyRaiseCompanyWait(Unit* target);
+    void PartyRaiseStallCheck();
+    void NotePartyRaiseWay(float wayYd) { raiseClaimWayYd_ = wayYd; }
+    bool PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const;
+    bool PartyRaiseOtherCanGo(Player* player);
     void NotePartyRaiseCompanyOrder();
     void StopPartyRaiseMove() { StopMoving(); }
     void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
@@ -591,6 +601,7 @@ struct Stage
     void Act(float stepYd = 3.5f)
     {
         NewTick(ai.partyWays_, 0);
+        ai.PartyRaiseStallCheck(); // as PlayerbotAI::UpdateAIInternal does before the engine
         int const before = g_world.searches;
         g_walk = Walk();
         ai::Event event;
@@ -1441,43 +1452,134 @@ static void TwoHealersBothReachOneBody()
     CHECK(two.a.worstTick <= 3 && two.b.worstTick <= 3);
 }
 
-// A refused way releases her claim at once: the second healer, whose way is free, goes. Never both.
-static void ARefusedHealerLetsTheSecondOneRaiseThePlayer()
+// Two healers and the dead player they follow; b stands bY to the side of a, and the body is out of sight.
+struct HealersOfPlayer
 {
-    Stage a(100.0f), b(100.0f);
-    b.bot.guid.id = 4;
-    b.bot.y = 25.0f; // her way passes beside the door
-    a.RaisePlayer();
-    a.group.members = { &a.bot, &b.bot, &a.player };
-    b.bot.group = &a.group;
-    b.ai.master = &a.player;
-    b.selectTarget = true;
+    Stage a, b;
+    HealersOfPlayer(float bY) : a(100.0f), b(100.0f)
+    {
+        b.bot.guid.id = 4;
+        b.bot.y = bY;
+        a.RaisePlayer();
+        a.group.members = { &a.bot, &b.bot, &a.player };
+        b.bot.group = &a.group;
+        b.ai.master = &a.player;
+        b.selectTarget = true;
+        g_world.sight = false;
+    }
+};
+
+// The hand-over: A claims and walks, the door shuts on her way, her refusal gives the claim back, B (a free way) goes.
+static void ARefusedHealerHandsTheClaimToTheSecondOne()
+{
+    HealersOfPlayer two(15.0f); // B's way passes beside the door
+    Stage& a = two.a;
+    Stage& b = two.b;
     g_world.door = true;
+    g_world.doorShut = false;
     g_world.doorX = 50.0f;
     g_world.doorHalf = 5.0f;
-    g_world.sight = false;
-    bool bWalked = false;
-    for (int round = 0; round < 8 && !bWalked; ++round)
+    CHECK(a.WalksWithin(8));
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
+    for (int round = 0; round < 3; ++round)
     {
-        g_now += 500;
-        a.Act();
-        CHECK(!g_walk.checked && !g_walk.unchecked);
-        b.Act();
-        bWalked = g_walk.checked;
+        b.Tick();
+        CHECK(!g_walk.checked && !g_walk.unchecked); // never both
+        a.Tick();
     }
-    CHECK(bWalked);
+    g_world.doorShut = true;
+    for (int round = 0; round < 10 && !a.ai.saidShutDoor; ++round)
+        a.Tick();
     CHECK(a.ai.saidShutDoor == 1);
+    CHECK(b.WalksWithin(8));
     CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
     CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
-    g_world.doorShut = false; // her own way is free now: the claim stays with the second one
-    for (int round = 0; round < 50; ++round)
+    g_world.doorShut = false; // her own way is free again: the claim stays with the second one
+    for (int round = 0; round < 10; ++round)
     {
-        g_now += 500;
-        a.Act();
+        a.Tick();
         CHECK(!g_walk.checked && !g_walk.unchecked);
-        b.Act();
+        b.Tick();
     }
     CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+}
+
+// A claimed walk that gets no step closer for 8 s goes to the second healer.
+static void AStuckHealerHandsTheClaimOver()
+{
+    HealersOfPlayer two(15.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    CHECK(a.WalksWithin(8));
+    int bWalkedAt = 0;
+    for (int tick = 1; tick <= 40 && !bWalkedAt; ++tick)
+    {
+        g_now += 500;
+        a.Act(0.0f); // she is asked, and takes not a step
+        b.Act();
+        if (g_walk.checked)
+            bWalkedAt = tick;
+    }
+    CHECK(bWalkedAt >= 16 && bWalkedAt <= 20);
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
+    CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+}
+
+// She does not take the body again for 15 s while another healer can go (b never asks here).
+static void AStuckHealerStaysOffForAWhile()
+{
+    HealersOfPlayer two(15.0f);
+    Stage& a = two.a;
+    CHECK(a.WalksWithin(8));
+    int releasedAt = 0, againAt = 0;
+    for (int tick = 1; tick <= 60 && !againAt; ++tick)
+    {
+        g_now += 500;
+        a.Act(0.0f);
+        if (!releasedAt && a.ai.raiseCompanyRefused_)
+            releasedAt = tick;
+        else if (releasedAt && g_walk.checked)
+            againAt = tick;
+    }
+    CHECK(releasedAt >= 16 && releasedAt <= 18);
+    CHECK(againAt >= releasedAt + 30 && againAt <= releasedAt + 34);
+}
+
+// Alone she keeps the claim however long she is stuck; casting and waiting for the group are no stall.
+static void ASoloOrBusyHealerKeepsTheClaim()
+{
+    {
+        Stage s(100.0f);
+        s.RaisePlayer();
+        g_world.sight = false;
+        CHECK(s.WalksWithin(8));
+        for (int tick = 0; tick < 40; ++tick)
+        {
+            g_now += 500;
+            s.Act(0.0f);
+            CHECK(!s.ai.raiseCompanyRefused_);
+        }
+        CHECK(s.ai.PartyRaiseCompanyHealer() == &s.bot);
+    }
+    {
+        HealersOfPlayer two(15.0f);
+        CHECK(two.a.WalksWithin(8));
+        two.a.bot.casting = true;
+        for (int tick = 0; tick < 40; ++tick)
+        {
+            g_now += 500;
+            two.a.Act(0.0f);
+        }
+        CHECK(!two.a.ai.raiseCompanyRefused_);
+    }
+    HealersOfPlayer far(50.0f); // the second one is more than 30 yd off: the first waits for her
+    for (int tick = 0; tick < 40; ++tick)
+    {
+        g_now += 500;
+        far.a.Act(0.0f);
+    }
+    CHECK(far.a.ai.PartyRaiseCompanyHealer() == &far.a.bot);
+    CHECK(!far.a.ai.raiseCompanyRefused_);
 }
 
 // A player's dungeon group: a body behind a shut door. No walk, the line once a death; the door opens and she goes.
@@ -1572,7 +1674,10 @@ int main()
     WaitingDoesNotCostAPart(false);
     APauseDoesNotCostAPart(true);
     APauseDoesNotCostAPart(false);
-    ARefusedHealerLetsTheSecondOneRaiseThePlayer();
+    ARefusedHealerHandsTheClaimToTheSecondOne();
+    AStuckHealerHandsTheClaimOver();
+    AStuckHealerStaysOffForAWhile();
+    ASoloOrBusyHealerKeepsTheClaim();
     ABlockedPlayerDoesNotStopRaisesOnClearWays();
     AnOrderEndsCompanyButTheHealerResumesAfterFollowPause();
     BuffWalkCannotPullTheHealerBack();
