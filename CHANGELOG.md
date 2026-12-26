@@ -25,6 +25,12 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Added a Scholomance trial that asks for full mana before the West B pull.
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
+- Config comparisons hide private values and show the last line number for repeated settings.
+- Config comparisons show short whole numbers for hiring security and login limits when both values qualify.
+- The player defaults check catches older switches that turn on with values such as `true` or `yes`.
+- The player defaults check flags new unlisted settings and reports undecided defaults, which cause failure in `--release` mode.
+- The rest point report marks a map wave as `wave after` once a route row kills its entry.
+- The long raid replay guide explains how to run the test and set a wait limit.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
 - The test selector reports every skipped file after the test list or results and shows how to run the full check.
 - The settings documentation check catches unknown settings in single-key rows and checks developer guides too.

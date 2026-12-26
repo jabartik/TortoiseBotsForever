@@ -127,7 +127,10 @@ def render(reasons, values):
             change = "Set a positive count and number of seconds, separated by a comma."
         elif key == "AiPlayerbot.PoolBotTradeMode":
             change = "Set `2` to let strangers give, `3` to let them take, or `4` for both."
-        cells = (f"`{key}`", f"`{value}`", notice, why.removeprefix("approved:").strip(), change)
+        reason = why.removeprefix("approved:").strip()
+        if why.startswith("open:"):
+            reason = f"Undecided. {why.removeprefix('open:').strip()}"
+        cells = (f"`{key}`", f"`{value}`", notice, reason, change)
         row = " | ".join(cell.replace("|", r"\|") for cell in cells)
         tables[group, enabled].append(f"| {row} |")
 

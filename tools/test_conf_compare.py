@@ -104,7 +104,7 @@ class ConfCompareTest(unittest.TestCase):
                 )
                 self.old.write_text(
                     header + "Password = redacted-a\nSomePass = redacted-h\nCustomLogin = redacted-i\n"
-                    "SameHost = redacted-g\n",
+                    "SameHost = redacted-g\nRemovedAccount = redacted-e\n",
                     encoding="utf-8",
                 )
                 self.new.write_text(
@@ -117,6 +117,7 @@ class ConfCompareTest(unittest.TestCase):
                 release = self.report("--old", self.old, "--markdown")
                 self.assertNotIn("redacted-", owner + without_old + release)
                 hidden_line = 4 if header else 3
+                repeated_line = 7 if header else 6
                 self.assertEqual(owner.splitlines(), [
                     "old default, probably never chosen by you",
                     "  Password = changed",
@@ -130,13 +131,38 @@ class ConfCompareTest(unittest.TestCase):
                     "  RemovedAccount (value not shown)",
                     "  RemovedSecret = (hidden)",
                     "Repeated settings (last line used)",
-                    "  Password (value not shown)",
+                    f"  Password uses line {repeated_line} (value not shown)",
                     f"  SomePass uses line {hidden_line} = (hidden)",
                 ])
                 self.assertIn("Settings missing from your file\n  ApiTOKEN (value not shown)\n", without_old)
                 self.assertIn("| Password |  | changed |", release)
                 self.assertIn("| CustomLogin |  | changed |", release)
+                self.assertIn("| ApiTOKEN |  | (value not shown) |", release)
+                self.assertIn("| RemovedAccount |  | (value not shown) |", release)
                 self.assertNotIn("SameHost", release)
+
+    def test_numeric_exceptions_require_two_short_integers(self):
+        cases = (
+            ("AiPlayerbot.HireMinAccountSecurity", "0", "1", True),
+            ("TortoiseBots.Pool.LoginsPerMinute", "999999", "1800", True),
+            ("TortoiseBots.LoginsPerPass", "1", "2", True),
+            ("TortoiseBots.LoginsPerPass", "1000000", "2", False),
+            ("TortoiseBots.LoginsPerPass", "1", "2.0", False),
+            ("TortoiseBots.LoginsPerPass", "1", "redacted", False),
+            ("Example.LoginsPerPass", "1", "2", False),
+        )
+        for key, before, after, visible in cases:
+            with self.subTest(key=key, before=before, after=after):
+                for path, value in ((self.mine, before), (self.old, before), (self.new, after)):
+                    path.write_text(f"[AiPlayerbotConf]\n{key} = {value}\n", encoding="utf-8")
+                owner = self.report("--mine", self.mine)
+                release = self.report("--old", self.old, "--markdown")
+                if visible:
+                    self.assertIn(f"{key} = {before} (new default: {after})", owner)
+                    self.assertIn(f"| {key} | {before} | {after} |", release)
+                else:
+                    self.assertIn(f"{key} = changed", owner)
+                    self.assertIn(f"| {key} |  | changed |", release)
 
     def test_both_reports_hide_every_shipped_sensitive_key(self):
         keys = {"Example.Database", "Example.Password", "Example.Token"}
