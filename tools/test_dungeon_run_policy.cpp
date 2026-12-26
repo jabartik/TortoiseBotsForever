@@ -64556,7 +64556,7 @@ static void TestPatrollerShotGateKeepsStandPositioningDuringPatrolWait()
 static void TestFarPatrollerTimeout()
 {
     PatrollerShotGateGuard guard;
-    enum class Hold { None, Boss, BossAdd, Loot, Door, SecondPatrol, UnreadSpawn };
+    enum class Hold { None, Boss, BossAdd, LinkedDeath, Loot, Door, SecondPatrol, UnreadSpawn };
     struct Case
     {
         bool enabled;
@@ -64570,6 +64570,7 @@ static void TestFarPatrollerTimeout()
         {true, 40.0f, Hold::None, false},
         {true, 77.8f, Hold::Boss, false},
         {true, 77.8f, Hold::BossAdd, false},
+        {true, 77.8f, Hold::LinkedDeath, false},
         {true, 77.8f, Hold::Loot, false},
         {true, 77.8f, Hold::Door, false},
         {true, 77.8f, Hold::SecondPatrol, false},
@@ -64583,6 +64584,7 @@ static void TestFarPatrollerTimeout()
         tuning.packMopUp = false;
         SetTuning(tuning);
         DungeonPlan plan;
+        plan.map = 309;
         plan.steps = {PullStep(0, {1, 2}), Step(PlanStepKind::Rest)};
         plan.steps[0].radius = 20.0f;
         plan.steps[0].patrolWaitS = 60;
@@ -64612,6 +64614,25 @@ static void TestFarPatrollerTimeout()
         walker.spawnOwned = true;
         walker.coreBoss = c.hold == Hold::Boss;
         f.patrollers = {walker};
+        ai::BossTacticTable tactics;
+        if (c.hold == Hold::LinkedDeath)
+        {
+            ai::BossTacticRow row;
+            row.map = plan.map;
+            row.bossEntry = 3;
+            row.kind = ai::BossTacticKind::LinkedDeath;
+            row.targetEntry = walker.entry;
+            row.priority = 1;
+            row.param = 2.0f;
+            CHECK(tactics.Add(row));
+            row.targetEntry = 4;
+            CHECK(tactics.Add(row));
+            tactics.Seal();
+            r.liveTactics = &tactics;
+            f.linkedDeath = true;
+            f.engagedUnits = {Unit(30, 3, 10), Unit(40, 4, 12)};
+            CHECK(LinkedDeathMemberEntry(r, f, walker.entry));
+        }
         PackSpawnFact companion;
         companion.entry = 2;
         companion.spawnId = 12;
@@ -128679,18 +128700,24 @@ static void TestRestWalkLongStalePointsRestInPlace()
 
 static void TestRestWalkLongPointStopsWhenTheRouteIsRefused()
 {
+    enum class Stop { Accepted, RefusedTwice, Pushed, Limit, Fight };
     struct Case
     {
         bool enabled;
         bool pathOk;
         std::uint32_t pack;
         const char* reason;
+        Stop stop = Stop::Accepted;
     };
     const Case cases[] = {
         {true, true, 1234, "a sleeping pack 1234"},
         {false, true, 1234, "a sleeping pack 1234"},
         {true, false, 0, "no path reaches the rest point"},
         {true, true, 0, "the way could not be read clear of packs"},
+        {true, false, 0, "no path reaches the rest point", Stop::RefusedTwice},
+        {true, false, 0, "no path reaches the rest point", Stop::Pushed},
+        {true, false, 0, "no path reaches the rest point", Stop::Limit},
+        {true, false, 0, "no path reaches the rest point", Stop::Fight},
     };
     for (const Case& test : cases)
     {
@@ -128720,15 +128747,56 @@ static void TestRestWalkLongPointStopsWhenTheRouteIsRefused()
         f.members.front().staying = true;
         f.members.front().stayKnown = true;
         f.members.front().stayX = 60.0f;
-        CHECK(Tick(r, f) == "stay " + f.carrier && !r.restWalkOn && r.restWalkRefused && !r.stepRested);
-        CHECK(Tick(r, f).empty() && !r.stepRested);
-        f.leadMoving = false;
-        CHECK(Tick(r, f).empty() && !r.stepRested);
-        f.members.front().stayX = f.leadX;
-        f.leadMoving = true;
-        CHECK(Tick(r, f).empty() && !r.stepRested);
-        f.leadMoving = false;
-        CHECK(Tick(r, f) == "rest" && r.phase == Phase::Rest && r.stepRested);
+        std::string const stay = "stay " + f.carrier;
+        CHECK(Tick(r, f) == stay && !r.restWalkOn && r.restWalkRefused && !r.stepRested);
+        auto checkNextOrder = [&](const std::string& expected)
+        {
+            CHECK(Tick(r, f).empty() && !r.stepRested);
+            CHECK(Tick(r, f).empty() && !r.stepRested);
+            CHECK(Tick(r, f) == expected);
+        };
+        if (test.stop == Stop::RefusedTwice)
+            for (int i = 0; i < 2; ++i)
+            {
+                OrderRefused(r, stay, "refused", &f);
+                checkNextOrder(stay);
+            }
+        if (test.stop == Stop::Pushed)
+        {
+            f.members.front().stayX = f.leadX;
+            f.leadX += 4.0f;
+            f.leadMoving = false;
+            checkNextOrder(stay);
+        }
+        if (test.stop == Stop::Limit || test.stop == Stop::Fight)
+            for (int i = 1; i < 5; ++i)
+                checkNextOrder(stay);
+        if (test.stop == Stop::Fight)
+        {
+            Facts fight = f;
+            fight.anyInCombat = fight.leadInCombat = fight.engagedRead = true;
+            fight.engagedUnits = {Unit(71, 1234, 4.0f)};
+            Tick(r, fight);
+            CHECK(r.fighting && !r.stepRested);
+            CHECK(Tick(r, f) == stay && !r.stepRested);
+            for (int i = 1; i < 5; ++i)
+                checkNextOrder(stay);
+        }
+        if (test.stop == Stop::Accepted)
+        {
+            CHECK(Tick(r, f).empty() && !r.stepRested);
+            f.leadMoving = false;
+            CHECK(Tick(r, f).empty() && !r.stepRested);
+        }
+        if (test.stop == Stop::Limit || test.stop == Stop::Fight)
+            checkNextOrder("rest");
+        else
+        {
+            f.members.front().stayX = f.leadX;
+            f.leadMoving = false;
+            CHECK(Tick(r, f) == "rest");
+        }
+        CHECK(r.phase == Phase::Rest && r.state == State::Running && r.stepRested);
         CHECK(CountEvents(r, "rest-walk-skipped") == 1);
         CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(), [&](const Run::EventNote& e)
         {

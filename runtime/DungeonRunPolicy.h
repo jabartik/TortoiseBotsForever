@@ -881,6 +881,8 @@ constexpr float kRestWalkMinYd = 5.0f;
 constexpr float kRestWalkMaxYd = 45.0f;
 constexpr float kRestWalkLongMaxYd = 120.0f;
 constexpr float kRestWalkRecheckYd = 40.0f;
+constexpr std::uint32_t kRestWalkStopRetryMs = 3000;
+constexpr std::uint32_t kRestWalkStopMax = 5;
 // The rest cap extension (TortoiseBots.Run.RestCapExtend): a full-flag rest row's cap waits on while nobody fights
 // the party, no hostile holds a member within its aggro reach and every short reading rose since one window ago, to
 // a hard cap of 3 x the rest cap (TortoiseBots.Run.RestCapSec). The window is the age of the readings a still-recovering
@@ -4089,7 +4091,8 @@ struct Run
     std::size_t restWalkWanted = static_cast<std::size_t>(-1);
     float restWalkLastReadYd = 0.0f; // distance to the point at the last route read, 0 for a short walk
     bool restWalkMoveSent = false; // a long walk sent a move and must stop before resting on refusal
-    bool restWalkStopSent = false;
+    std::uint32_t restWalkStops = 0;
+    std::uint64_t restWalkStopMs = 0;
     bool restWalkPauseGuard = false;
     bool restWalkPauseHit = false;
     bool stepRested = false; // a `rest` step has had its gate
@@ -8799,7 +8802,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.restWalkWanted = static_cast<std::size_t>(-1);
     r.restWalkLastReadYd = 0.0f;
     r.restWalkMoveSent = false;
-    r.restWalkStopSent = false;
+    r.restWalkStops = 0;
+    r.restWalkStopMs = 0;
     r.restWalkPauseGuard = false;
     r.restWalkPauseHit = false;
     r.orderSent = false;
@@ -43003,7 +43007,8 @@ inline bool LeaveFarPatroller(Run& r, const Facts& f, const PlanStep& s, const U
 {
     float const distance = ai::PlanDistance(s.x, s.y, s.z, u.x, u.y, u.z);
     if (!u.entry || u.patrolWakeYd < 0.0f || distance <= u.patrolWakeYd + 20.0f || u.evading || u.fleeing ||
-        u.coreBoss || r.stragglerGuid || !r.plan || !PullMayBeDeferred(r, u.entry) || f.standPullOwnUnread)
+        u.coreBoss || r.stragglerGuid || !r.plan || !PullMayBeDeferred(r, u.entry) || f.standPullOwnUnread ||
+        LinkedDeathMemberEntry(r, f, u.entry))
         return false;
     for (const UnitFact& other : f.units)
         if (other.guid != u.guid && other.hostile)
@@ -63539,18 +63544,21 @@ inline bool RestWalkStopTick(Run& r, const Facts& f, std::string& order)
         return true;
     const MemberFact* const lead = MemberNamed(f, f.carrier);
     // The old move also uses stay. Only a stay at the tank's feet keeps it from walking on during rest.
-    if (r.restWalkStopSent && !f.leadMoving && lead && lead->staying && lead->stayKnown &&
-        ai::PlanDistance(lead->stayX, lead->stayY, lead->stayZ, f.leadX, f.leadY, f.leadZ) <= kArriveYd)
+    bool const stopped = r.restWalkStops && !f.leadMoving && lead && lead->staying && lead->stayKnown &&
+        ai::PlanDistance(lead->stayX, lead->stayY, lead->stayZ, f.leadX, f.leadY, f.leadZ) <= kArriveYd;
+    bool const due = !r.restWalkStops || r.runMs - r.restWalkStopMs >= kRestWalkStopRetryMs;
+    if (stopped || (due && r.restWalkStops >= kRestWalkStopMax))
     {
         r.restWalkMoveSent = false;
-        r.restWalkStopSent = false;
         return false;
     }
-    if (!r.restWalkStopSent && !f.carrier.empty())
+    if (due && !f.carrier.empty())
     {
         order = "stay " + f.carrier;
-        r.restWalkStopSent = true;
-        r.stepIdleMs = 0; // the walk can have spent the step's idle time before the stop went out
+        if (!r.restWalkStops)
+            r.stepIdleMs = 0; // the walk can have spent the step's idle time before the first stop
+        ++r.restWalkStops;
+        r.restWalkStopMs = r.runMs;
     }
     r.note = "waiting for the lead bot to stop before resting";
     return true;
@@ -65900,7 +65908,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // A joiner skirmish that leaves a member under the walk floor still owes the rest: a pull, boss or hold step
         // has no walk-floor gate of its own, and the spent sum alone would let the pull go out at that health.
         r.restDue = !fleeLive && (!skirmishEnd || r.skirmishRestMs < kRestCapMs || f.minHealthPct < kWalkFloorHealthPct);
-        r.restWalkStopSent = false; // a fight can replace the stay the rest walk is waiting for
+        r.restWalkStops = 0; // a fight can replace the stay the rest walk is waiting for
         r.eatWaitMs = 0;
         r.restForPullMana = false; // a fight ended the hold's rest: the rest due now is an ordinary rest, not the mana line's
         // The wait so far does not eat the rest's cap after the fight (each stretch given back once); the 30 s stay

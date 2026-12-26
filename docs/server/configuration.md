@@ -387,6 +387,7 @@ allowed up to 30 yd for a Charge if they have sight and floor. If a straight joi
 for a complete path to the lead, then to older trail points at least 6 yd apart. It tries up to four points once a
 second and uses the first path and trail that cross no shut door. The whole route has a 60 yd limit and ends 2 yd
 short of the lead. A refused reach behind a shut door or a blocked walk back can choose a route round during a fight.
+The first route recheck is due one second after the walk starts. A door that closes ahead can still stop the bot sooner.
 The walk stops before waking a sleeping pack (`HoldClearOfIdle`) or entering a side room during a fight. If the
 remaining route becomes unsafe, the member stops and checks for a safe route from where it stands. The door is free
 after the wait time without 5 yd of progress. A member who reaches the lead within 5 yd with a clear way stays there.
