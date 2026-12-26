@@ -247,12 +247,23 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- Added an offline report that shows when a pull has no enemy in reach, even as its patrols move.
+- Route tests replay a full run with 5, 20 and 40 bots and cover late arrivals, deaths and low healer mana.
+- Hunters stepping back to shooting range in bot-led dungeons check up to three spots for a route that avoids shut doors.
+- Hunters check for shut doors before stepping into Freezing Trap range in bot-led dungeons.
+- Rogues skip Sap for 30 seconds when a shut door blocks their approach in a bot-led dungeon.
+- Decision recording tests replay 240 turns with changing unit lists, member lists and run state.
+- Decision recording tests check state around keyframes, after size limits and when replay restarts after a cut line.
+- Debug builds flag misordered input to the fast decision comparison. Release builds compare that input by field name.
+- Bots avoid shut doors when choosing a way out of a harmful ground effect between fights.
+- If every way out is blocked, a bot inside the effect stays put and waits for it to clear or the run to pause.
 - The plan scout excludes the default pack-clear band from estimated patrol waits.
 - The plan scout explains that a run can try a pull before it pauses for a patrol.
 - The plan scout still flags missing pull targets after a door or event that does not name those targets.
 - The plan scout flags targets that may be missed even when other targets in the pull have fixed spawns.
 - `.bot dungeon` reports which bots it could not summon. Bots may still follow you after you use the entrance portal.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
+- Route updates preserve custom plans in Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps.
 - Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss. Five level-60 bots passed one full run on 25 December, with a live pull correction and no deaths, wipes, pauses or outside help.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Removed the unused setting that promised to keep the run's fallback skull off boss-tactic targets.
@@ -267,6 +278,10 @@ All notable changes to TortoiseBotsForever are documented here.
   route if a patrol cuts off the walk.
 - Dungeon runs around shut doors can retry a walk stopped at its start. The lead bot comes back for a waiting member
   only when its own trail crossed that door.
+- In bot-led runs, stalled followers check for shut doors before taking a straight rescue step.
+- In bot-led runs, followers check for shut doors before walking to the edge of their stand area.
+- In bot-led runs, a freshly revived bot looks for another escape route if a shut door blocks its first choice.
+- In bot-led runs, healers check for shut doors before walking to raise a fallen party member.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
 - With `TortoiseBots.Run.PlayerTankGuide` (off by default), bots open ordinary doors, levers and chests. You start fights
   and events, and the guide tells you what to use and what follows (#1318).
@@ -392,6 +407,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- Ammo battle calls name bullets for guns and arrows for bows and crossbows. Thrown weapons get no ammo call.
 - Refused party invites from the game client now show a player who leads the party a reason.
 - A melee bot walking up to an enemy on its own melee step now acts when it gets there, instead of waiting out the walk it first expected. This holds in every dungeon run, runs led by bots too. A walk ordered by another step (grinding, self-defence) is still waited out.
 - When an enemy goes for you, the tank in your party notices at once, in a dungeon run you lead too. Its `stay` and `passive` orders and how far it goes are unchanged. Runs led by bots notice as before.
@@ -485,6 +501,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- Added a page showing which behaviour switches ship on or off in 1.0, why, and how to change them.
 - Administrators can run a timed test with up to ten free test or pool bots fighting one training dummy together.
 - The bot engine build option names the source list it uses.
 - On Windows, the dashboard and its map art install beside the server in the folder chosen when you configure the build.
@@ -532,6 +549,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- Roster refreshes keep behaviour settings and the last known bag and gift details for bots you can manage through Behaviour. Opening one bot's Behaviour panel keeps the other bots' settings visible.
+- Mailing from a bot's bag menu uses the same checks as a whisper and reports whether the mail was sent, submitted, or refused.
+- The addon spell panel can read crafting spells and receives the spell list beyond the first 50 rows (up to 150).
 - Bot travel maps stop joining failed walks and skip one-point walk links when loading saved maps.
 - If you hearth or leave during a dungeon summon, late bots stay where they are and you get one report.
 - Temporary weapons stay out of mail, trades, banks and auctions, even when replaced with full bags.

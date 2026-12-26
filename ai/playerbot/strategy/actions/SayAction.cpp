@@ -3,6 +3,8 @@
 #include "host/TbBotSayPure.h"
 #include "SayAction.h"
 
+#include "Item.h"
+
 using namespace ai;
 
 bool SayAction::Execute(Event& /*event*/)
@@ -10,7 +12,10 @@ bool SayAction::Execute(Event& /*event*/)
     if (qualifier.empty() || !tbhost::botsay::Enabled())
         return false;
 
-    std::string text = tbhost::botsay::Line(qualifier, urand(0, 15));
+    Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    ItemTemplate const* weapon = ranged ? ranged->GetTemplate() : nullptr;
+    uint32 const subclass = weapon && weapon->GetClass() == ITEM_CLASS_WEAPON ? weapon->GetSubClass() : kRangedSubNone;
+    std::string text = tbhost::botsay::Line(qualifier, urand(0, 15), subclass);
     if (text.empty() || !ai->Say(text))
         return false;
 

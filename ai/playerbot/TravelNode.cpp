@@ -128,9 +128,9 @@ void TravelNodePath::calculateCost(bool distanceOnly)
     }
 }
 
-bool TravelNodePath::hasSinglePointPath() const
+ai::TravelGenWalkPathIssue TravelNodePath::getWalkPathIssue(WorldPosition const& start, WorldPosition const& end) const
 {
-    return ai::TravelGenIsSinglePointPath(path);
+    return ai::TravelGenCheckWalkPath(path, start, end);
 }
 
 TravelCostContext::TravelCostContext(Unit* unit)
@@ -473,6 +473,9 @@ TravelNodePath* TravelNode::buildPath(TravelNode* endNode, Unit* bot, bool postP
             }
         }
     }
+
+    if (canPath && ai::TravelGenCheckWalkPath(path, startPos, endPos) != ai::TravelGenWalkPathIssue::None)
+        canPath = false;
 
     returnNodePath->setPath(path);
     returnNodePath->setComplete(canPath);
@@ -3355,23 +3358,6 @@ bool LinkTravelNodesDetour(TravelNode* startNode, TravelNode* endNode)
         }
     }
 
-    forward->setPath(path);
-    forward->setComplete(canPath);
-
-    // Reversing an unfinished path would seed the other direction away from its start node.
-    if (canPath && !endNode->hasPathTo(startNode))
-    {
-        TravelNodePath* back = endNode->setPathTo(startNode, TravelNodePath(), false);
-        std::vector<WorldPosition> backPath = path;
-        std::reverse(backPath.begin(), backPath.end());
-        back->setPath(backPath);
-        back->setComplete(true);
-        endNode->setLinkTo(startNode);
-        // Loaded graphs skip the later calculatePathCosts pass; a bridge
-        // link added after load still needs both directions priced.
-        back->calculateCost(true);
-    }
-
     if (!canPath && endNode->hasPathTo(startNode))
     {
         TravelNodePath* backNodePath = endNode->GetPathTo(startNode);
@@ -3393,8 +3379,25 @@ bool LinkTravelNodesDetour(TravelNode* startNode, TravelNode* endNode)
         }
     }
 
+    if (canPath && ai::TravelGenCheckWalkPath(path, startPos, endPos) != ai::TravelGenWalkPathIssue::None)
+        canPath = false;
+
     forward->setPath(path);
     forward->setComplete(canPath);
+
+    // Reversing an unfinished path would seed the other direction away from its start node.
+    if (canPath && !endNode->hasPathTo(startNode))
+    {
+        TravelNodePath* back = endNode->setPathTo(startNode, TravelNodePath(), false);
+        std::vector<WorldPosition> backPath = path;
+        std::reverse(backPath.begin(), backPath.end());
+        back->setPath(backPath);
+        back->setComplete(true);
+        endNode->setLinkTo(startNode);
+        // Loaded graphs skip the later calculatePathCosts pass; a bridge
+        // link added after load still needs both directions priced.
+        back->calculateCost(true);
+    }
 
     if (canPath && !startNode->hasLinkTo(endNode))
         startNode->setLinkTo(endNode);
@@ -4899,22 +4902,35 @@ void TravelNodeMap::loadNodeStore()
             sLog.outErrorDb(">> Error loading travelNode paths.");
         }
 
-        uint32 droppedSinglePointWalk = 0;
+        uint32 droppedSinglePointWalk = 0, droppedWalkEndpointGap = 0;
         for (TravelNode* node : m_nodes)
         {
             auto& links = *node->GetLinks();
             for (auto link = links.begin(); link != links.end();)
             {
                 auto const [endNode, path] = *link++;
-                if (path->getPathType() != TravelNodePathType::walk || !path->hasSinglePointPath())
+                if (path->getPathType() != TravelNodePathType::walk)
                     continue;
 
+                switch (path->getWalkPathIssue(*node->getPosition(), *endNode->getPosition()))
+                {
+                    case ai::TravelGenWalkPathIssue::None:
+                        continue;
+                    case ai::TravelGenWalkPathIssue::SinglePoint:
+                        ++droppedSinglePointWalk;
+                        break;
+                    case ai::TravelGenWalkPathIssue::EndpointGap:
+                        ++droppedWalkEndpointGap;
+                        break;
+                }
                 node->removeLinkTo(endNode, true);
-                ++droppedSinglePointWalk;
             }
         }
         if (droppedSinglePointWalk)
             sLog.outString(">> Dropped %u walk links whose path stays at one point.", droppedSinglePointWalk);
+        if (droppedWalkEndpointGap)
+            sLog.outString(">> Dropped %u walk links whose path starts or ends too far from its node.",
+                droppedWalkEndpointGap);
 
         //Hotfix inverses transport paths. No longer needed if using db data after (todo date when refreshing next nodes)
 

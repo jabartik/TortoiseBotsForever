@@ -17,6 +17,9 @@
 #include "../../../../runtime/PetRevivePolicy.h"
 #include "host/TbFeignDeath.h"
 
+#include <algorithm>
+#include <iterator>
+
 using namespace ai;
 
 namespace
@@ -424,13 +427,14 @@ bool HunterStepOutAction::Execute(Event& event)
     static float const offsets[] = { 0.0f, M_PI_F / 8, -M_PI_F / 8, M_PI_F / 4, -M_PI_F / 4,
         3 * M_PI_F / 8, -3 * M_PI_F / 8, M_PI_F / 2, -M_PI_F / 2 };
 
-    bool moved = false;
-    bool hasBestLos = false;
-    float bestLosScore = -999999.0f;
-    WorldPosition bestLosCand(botPos);
-    bool hasBestAny = false;
-    float bestAnyScore = -999999.0f;
-    WorldPosition bestAnyCand(botPos);
+    struct ShootingSpot
+    {
+        WorldPosition position;
+        float score;
+        bool seesTarget;
+    };
+    std::vector<ShootingSpot> candidates;
+    candidates.reserve(std::size(offsets));
 
     for (float const offset : offsets)
     {
@@ -514,24 +518,24 @@ bool HunterStepOutAction::Execute(Event& event)
         float const score = ScoreShootingSpot(minEnemyDist, offset);
         bool const seesTarget = target->IsWithinLOS(cand.getX(), cand.getY(),
             cand.getZ() + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
-        if (seesTarget && (!hasBestLos || score > bestLosScore))
-        {
-            bestLosScore = score;
-            bestLosCand = cand;
-            hasBestLos = true;
-        }
-        if (!hasBestAny || score > bestAnyScore)
-        {
-            bestAnyScore = score;
-            bestAnyCand = cand;
-            hasBestAny = true;
-        }
+        candidates.push_back({cand, score, seesTarget});
     }
 
-    if (hasBestLos || hasBestAny)
+    std::stable_sort(candidates.begin(), candidates.end(), [](ShootingSpot const& left, ShootingSpot const& right)
     {
-        WorldPosition const& chosen = hasBestLos ? bestLosCand : bestAnyCand;
+        if (left.seesTarget != right.seesTarget)
+            return left.seesTarget > right.seesTarget;
+        return left.score > right.score;
+    });
+    bool moved = false;
+    std::size_t const checks = std::min<std::size_t>(candidates.size(), 3);
+    for (std::size_t i = 0; i < checks; ++i)
+    {
+        WorldPosition const& chosen = candidates[i].position;
+        if (ai::OwnStepShutDoorPathVetoed(ai, bot, chosen.getX(), chosen.getY(), chosen.getZ(), "step out"))
+            continue;
         moved = MoveTo(bot->GetMapId(), chosen.getX(), chosen.getY(), chosen.getZ(), false, IsReaction(), false, false);
+        break;
     }
 
     NoteHunterStepOutResult(*state, moved, WorldTimer::getMSTime());
@@ -633,7 +637,7 @@ bool HunterFreezeTrapStepAction::isUseful()
 bool HunterFreezeTrapStepAction::Execute(Event& event)
 {
     Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");
-    return target && MoveNear(target);
+    return MoveNear(target, sPlayerbotAIConfig.contactDistance, nullptr, false, "trap step");
 }
 
 namespace ai

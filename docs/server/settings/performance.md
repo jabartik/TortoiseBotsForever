@@ -287,6 +287,9 @@ next start will build again.
 The one-time build is the heaviest thing the module ever does, and it runs on a single thread on purpose: it reads navigation-mesh and terrain data for every map with a node, which on a small server is minutes of disk work. To keep the box usable meanwhile it runs at idle CPU and disk priority, and it holds only a bounded working set of that data (a map's tiles are released when the map is finished), so the server's memory does not grow with the number of maps. A first run on a 4-core machine with a spinning disk can still take a while; later starts only load the saved graph in seconds. The network itself is not saved until the build ends, so stopping the server midway discards it and the next start builds again.
 
 Saved maps skip walk links whose path stays at one point. This happens during loading, without a full rebuild.
+Loading also skips walk links whose first or last point is more than 20 yards from its node in three dimensions.
+The startup log counts the dropped links by reason. Empty walk paths and other link types are kept by this check.
+The map builder checks the same limits before adding walk links in either direction.
 
 `0` skips the build: bots use the saved tables if they exist, or move directly when they are empty too.
 

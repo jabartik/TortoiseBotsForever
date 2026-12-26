@@ -308,6 +308,7 @@ void Engine::Init()
 
 bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
 {
+    auto* const turnCost = aiObjectContext->TurnCost();
     // Hot path: this tick line used to format + append + trim + detail-log on
     // every DoNextAction call. LogAction early-outs for groupless bots, but
     // only after that work; skip the call itself when it would be a no-op.
@@ -467,6 +468,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             }
             // NOTE: queue.Pop() deletes basket
             ActionNode* actionNode = queue.Pop();
+            if (turnCost)
+                ++turnCost->counts.actionsTried;
             // The candidate is the unit the timing names: its construction, usefulness check, multipliers,
             // prerequisites and possibility check all run under it, not under the action the loop ran
             // before. The name is only built while the guard records (ActionNode::getName returns a copy).
@@ -849,6 +852,7 @@ ActionNode* Engine::CreateActionNode(const std::string& name)
 
 bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool skipPrerequisites, const Event& sourceEvent, const char* pushType, Trigger* source)
 {
+    auto* const turnCost = aiObjectContext->TurnCost();
     bool pushed = false;
     Origin const origin = OriginFromPushType(pushType);
     Event event(sourceEvent);
@@ -902,8 +906,15 @@ bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool sk
                     ActionBasket* const pushBasket = new ActionBasket(actionNode, k, skipPrerequisites, event, origin, nowMs, tick, source);
                     if (pushedEntries && pushedFallbackEvent)
                         pushBasket->setBorrowed(pushedKeepsRelevance ? k : pushedFallbackRelevance, *pushedFallbackEvent);
-                    queue.Push(pushBasket, pushedEntries ? &pushInfo : nullptr, triggerHandlers || defaultHandlers,
-                        triggerCheckCount);
+                    auto const entryId = turnCost ? pushBasket->getEntryId() : 0;
+                    auto const* queued =
+                        queue.Push(pushBasket, pushedEntries ? &pushInfo : nullptr, triggerHandlers || defaultHandlers,
+                            triggerCheckCount);
+                    if (turnCost)
+                    {
+                        ++turnCost->counts.pushes;
+                        turnCost->counts.pushMerged += queued->getEntryId() != entryId;
+                    }
                     if (triggerHandlers && TortoiseBots::perfguard::Recording())
                         TortoiseBots::perfguard::Work("engine", "triggers.handlers", nextAction->getName().c_str(),
                             queue.Size(), triggerCheckCount);
@@ -943,6 +954,8 @@ bool Engine::MultiplyAndPush(const std::vector<NextAction>& actions, float force
 
 ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
 {
+    if (auto* const turnCost = aiObjectContext->TurnCost())
+        ++turnCost->counts.actionsTried;
     ActionResult actionResult = ACTION_RESULT_UNKNOWN;
     ActionNode* actionNode = CreateActionNode(name);
     if (actionNode)
@@ -1155,6 +1168,8 @@ Strategy* Engine::GetStrategy(const std::string& name) const
 
 void Engine::ProcessTriggers(bool minimal)
 {
+    auto* const turnCost = aiObjectContext->TurnCost();
+    bool const sampleTriggers = turnCost && turnCost->sampleTriggers;
     triggerCheckCount = 0;
     for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
     {
@@ -1190,7 +1205,15 @@ void Engine::ProcessTriggers(bool minimal)
                 TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
                     queue.Size(), triggerCheckCount);
             // E2E green: PerformanceMonitor stub
+            auto const start = sampleTriggers ? turncost::Clock::now() : turncost::Clock::time_point{};
             Event event = trigger->Check();
+            if (turnCost)
+            {
+                if (sampleTriggers)
+                    turnCost->counts.NoteTrigger(trigger->TurnCostName(), turncost::Clock::now() - start);
+                ++turnCost->counts.triggers;
+                turnCost->counts.triggerHits += !!event;
+            }
 
 #ifdef PLAYERBOT_ELUNA
             // used by eluna
@@ -1241,6 +1264,8 @@ void Engine::PushDefaultActions()
 
 void Engine::RevalidateQueue()
 {
+    auto* const turnCost = aiObjectContext->TurnCost();
+    bool const sampleTriggers = turnCost && turnCost->sampleTriggers;
     // One IsActive() per trigger per sweep: several rows can push the same
     // trigger's actions, and an active check is not necessarily cheap.
     std::unordered_map<Trigger*, bool> active;
@@ -1261,7 +1286,16 @@ void Engine::RevalidateQueue()
                 if (source && TortoiseBots::perfguard::Recording())
                     TortoiseBots::perfguard::Work("engine", "triggers.stale", source->getName().c_str(),
                         queue.Size(), triggerCheckCount);
-                found = active.emplace(source, source && source->IsActive()).first;
+                auto const start = sampleTriggers && source ? turncost::Clock::now() : turncost::Clock::time_point{};
+                bool const hit = source && source->IsActive();
+                if (turnCost && source)
+                {
+                    if (sampleTriggers)
+                        turnCost->counts.NoteTrigger(source->TurnCostName(), turncost::Clock::now() - start);
+                    ++turnCost->counts.triggers;
+                    turnCost->counts.triggerHits += hit;
+                }
+                found = active.emplace(source, hit).first;
                 if (source && TortoiseBots::perfguard::Recording())
                     TortoiseBots::perfguard::Work("engine", "revalidate", "", queue.Size(), triggerCheckCount);
             }
@@ -1350,7 +1384,15 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
             sLog.outString("TortoiseBots AI: Engine executing Action=%s Trigger=%s bot=%s",
             action->getName().c_str(), event.getSource().c_str(), CStrCompat(ai->GetBot()->GetName()));
         }
-    actionExecuted = actionExecutionListeners.AllowExecution(action, event) ? action->Execute(event) : true;
+        if (actionExecutionListeners.AllowExecution(action, event))
+        {
+            auto* const turnCost = aiObjectContext->TurnCost();
+            if (turnCost)
+                ++turnCost->counts.actionsRun;
+            actionExecuted = action->Execute(event);
+        }
+        else
+            actionExecuted = true;
         if (actionExecuted)
         {
             if (action->ConsumesTurn())

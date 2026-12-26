@@ -68,6 +68,31 @@ namespace ai
             [&path](auto const& point) { return point == path.front(); });
     }
 
+    constexpr float kTravelGenMaxWalkEndpointGapYd = 20.0f;
+
+    enum class TravelGenWalkPathIssue
+    {
+        None,
+        SinglePoint,
+        EndpointGap
+    };
+
+    template <typename Path, typename Point>
+    inline TravelGenWalkPathIssue TravelGenCheckWalkPath(Path const& path, Point const& start, Point const& end)
+    {
+        if (path.empty())
+            return TravelGenWalkPathIssue::None;
+        if (TravelGenIsSinglePointPath(path))
+            return TravelGenWalkPathIssue::SinglePoint;
+
+        constexpr float maxGapSq = kTravelGenMaxWalkEndpointGapYd * kTravelGenMaxWalkEndpointGapYd;
+        if (path.front().GetMapId() != start.GetMapId() || path.back().GetMapId() != end.GetMapId() ||
+            path.front().sqDistance(start) > maxGapSq || path.back().sqDistance(end) > maxGapSq)
+            return TravelGenWalkPathIssue::EndpointGap;
+
+        return TravelGenWalkPathIssue::None;
+    }
+
     // True when the first or last leg of a multi-point walk path climbs or drops more than 10 yd vertically at a
     // vertical-to-horizontal ratio > 2.
     inline bool TravelGenEndpointStepTooSteep(float verticalDelta, float horizontalDist)

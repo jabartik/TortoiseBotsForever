@@ -1,6 +1,7 @@
 // Standalone test of the #1277 spell floor check (forever/src/host/cmd/TbSpellCheckPure.h):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_spell_check_pure.cpp -o /tmp/test_spell_check && /tmp/test_spell_check
 #include "forever/src/host/cmd/TbSpellCheckPure.h"
+#include "forever/src/host/data/TbSpellReference.gen.h"
 
 #include <cstdio>
 #include <fstream>
@@ -53,6 +54,12 @@ int main()
     std::string why, diff;
     Reference const ref = ReadTestReference();
     CHECK(ref.size() == 2);
+
+    Reference shipped;
+    for (char const* row : kReferenceRows)
+        if (row[0] != '#')
+            CHECK(AddRow(shipped, row));
+    CHECK(shipped.size() == 149);
 
     // Core data against the reference file: the ticket's proof that a deliberately broken coefficient FAILs.
     std::vector<DataRow> now{ ref.at({ 900001u, 0u }) };

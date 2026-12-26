@@ -93,6 +93,21 @@ def resolve_priority(token, priorities):
 
 
 class TestBotSayWiring(unittest.TestCase):
+    def test_ammo_lines_use_the_equipped_weapon(self):
+        pure = read(PURE_H)
+        self.assertIn("RangedSubUsesArrows", pure)
+        self.assertIn("RangedSubUsesBullets", pure)
+        self.assertIn("EQUIPMENT_SLOT_RANGED", read(ACTION_CPP))
+        action = read(ACTION_CPP)
+        self.assertIn("tbhost::botsay::Line(qualifier, urand(0, 15), subclass)", action)
+        host = read(HOST_CPP)
+        self.assertIn("AmmoWord(weaponSubclass)", host)
+        self.assertIn("return ammo ? TortoiseBots::tbtext::For(nullptr, key, {ammo}) : std::string();", host)
+        catalog = read(CATALOG)
+        for key in CATALOG_KEYS:
+            if "_ammo_" in key:
+                self.assertRegex(catalog, rf'"{key}".*\{{1\}}')
+
     def test_pure_test_builds_and_passes(self):
         work = tempfile.mkdtemp(prefix="botsay-")
         try:

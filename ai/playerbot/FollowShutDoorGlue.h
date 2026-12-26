@@ -13,6 +13,10 @@ class PlayerbotAI;
 
 namespace ai
 {
+    class WorldPosition;
+
+    bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to);
+
     // Before a follow or a formation station walk toward this point: true when the caller sends nothing (the member waits
     // at a shut door, or was sent to the point short of it). Key 0 returns false first.
     bool FollowShutDoorWaitBeforeFollow(PlayerbotAI* ai, Player* bot, float x, float y, float z);

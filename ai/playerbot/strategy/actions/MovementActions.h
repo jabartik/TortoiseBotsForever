@@ -421,7 +421,8 @@ namespace ai
         // A chase to a unit walks through the same interrupt: the site names the reason there too.
         bool MoveTo(Unit* target, float distance = 0.0f, const char* castCancelSite = nullptr);
         // supportWalkRouteGuard rides each candidate walk's own dispatch (the near point is the core's, not a checked line).
-        bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance, IdleMobVeto const* veto = nullptr, bool supportWalkRouteGuard = false);
+        bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance,
+            IdleMobVeto const* veto = nullptr, bool supportWalkRouteGuard = false, char const* ownStep = nullptr);
         // One checked step on land (LandWalkPolicy.h): asks the core for a real
         // navmesh path with steep slopes excluded and walks it only when the
         // answer is NORMAL (or an INCOMPLETE that closes the gap); NOPATH, a

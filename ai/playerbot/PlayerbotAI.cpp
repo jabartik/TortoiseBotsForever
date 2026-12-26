@@ -4538,7 +4538,13 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
 
     SC_PHASE("DoNextAction.engineDoNextAction", bot ? bot->GetName().c_str() : "(null)");
-    currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
+    if (sPlayerbotAIConfig.turnCostLog)
+    {
+        ai::turncost::TurnScope turnCost(aiObjectContext->TurnCostSlot());
+        currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
+    }
+    else
+        currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
     SC_PHASE("DoNextAction.afterEngine", bot ? bot->GetName().c_str() : "(null)");
 
     if (!bot->IsInWorld()) //Teleport out of bg

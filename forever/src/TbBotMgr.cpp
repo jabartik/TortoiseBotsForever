@@ -2788,6 +2788,9 @@ BotMgr::FleetCounts BotMgr::GetFleetCounts() const
 
 void BotMgr::Update(uint32 diff)
 {
+    for (std::string const& line : engine::TakeTurnCostLines())
+        TC_LOG_INFO("tortoisebots", "{}", line);
+
     // #1208: at most this many loaded characters enter the world per pass (BotSession::BeginLoginPass).
     BotSession::BeginLoginPass(_loginsPerPass);
     // S1-R2: the chat lines the hook queued since the last update, resolved and judged here, on the world thread, before any bot's

@@ -229,7 +229,7 @@ A ranged bot or healer stays put when the target turns, as long as it has castin
 <summary>How it works in detail</summary>
 
 - At `0`, a chase can keep an angle to the target's facing and take the bot around the target when it turns.
-- At `1`, the bot walks to a fixed point on its own side and aims a little inside casting range, usually 3 yards. In a hunter's dead zone, the usual close-range tactics take over.
+- At `1`, the bot walks to a fixed point on its own side and aims a little inside casting range, usually 3 yards. Inside minimum range, the bot uses its usual close-range tactics if it can see the target. If the target is hidden, the bot uses the normal approach to regain sight.
 - The bot can step around a ground hazard at the chosen spot. The dungeon floor checks and outdoor lava waits also apply. A turn or step by the target cannot redirect the approved walk.
 - Melee movement, the `behind` strategy, follow orders and dungeon positioning rules still apply.
 

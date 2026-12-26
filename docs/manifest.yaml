@@ -322,6 +322,14 @@ nodes:
     path: server/configuration.md
     category: server
     summary: Configuration files, restart rules, a starting preset, the settings index, and keys the Forever build does not read.
+  - id: server-switches
+    path: server/switches.md
+    category: server
+    summary: Behaviour switches that ship on or off in 1.0, why, and how to change them.
+  - id: server-log-messages
+    path: server/log-messages.md
+    category: server
+    summary: Common TortoiseBots log messages, what they mean, and what to do about them.
   - id: server-config-keys
     path: server/config-keys.md
     category: server
@@ -382,6 +390,10 @@ nodes:
     path: server/dashboard.md
     category: server
     summary: How the ForeverCore build feeds the optional web dashboard, the module settings behind it, and what its tabs and APIs show.
+  - id: server-run-events
+    path: server/run-events.md
+    category: server
+    summary: Read the dungeon run event ring and look up every kind, its fields, and any special help the run gave.
   - id: server-run-trace
     path: server/run-trace.md
     category: server

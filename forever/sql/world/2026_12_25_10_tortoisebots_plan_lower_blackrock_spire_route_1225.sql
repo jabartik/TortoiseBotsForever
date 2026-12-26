@@ -1,47 +1,62 @@
 -- lower_blackrock_spire: map 229, 8 legs, 535 steps, 123 pull groups, 348 unit rows
 -- Lower Blackrock Spire: the walked route from the entrance to Overlord Wyrmthalak on foot (TBF #1265).
 -- The plan row, its 8 legs, its 8 boss rows and no leg_need row stay as committed; this file replaces only this
--- plan's step and unit rows, in one guarded transaction. A second run changes nothing.
+-- plan's step and unit rows, in one guarded transaction.
+-- The guard matches the committed plan rows before applying the route. A second apply changes nothing.
 -- Doors: no gate of map 229 lies within 36 yd of the way; no door row is needed.
 -- After: .tb plan reload, then a fresh start.
 START TRANSACTION;
-SET @lbrs_route := (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire');
-SET @lbrs_route := @lbrs_route = 422
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'lower_blackrock_spire') = 335
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `kind` = 'pull') = 111
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `kind` = 'boss') = 8
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 0) = 94
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 1) = 92
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 2) = 98
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 3) = 40
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 4) = 34
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 5) = 53
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 6) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 7) = 10
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 0) = 60
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 1) = 63
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 2) = 90
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 3) = 22
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 4) = 14
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 5) = 67
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 6) = 0
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 7) = 19
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 0 AND `seq` = 91 AND `kind` = 'boss' AND `entry` = 9196 AND ABS(`x` - (-22.652000)) < 0.005 AND ABS(`y` - (-299.750000)) < 0.005 AND ABS(`z` - (31.702000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 1 AND `seq` = 91 AND `kind` = 'boss' AND `entry` = 9236 AND ABS(`x` - (-121.190000)) < 0.005 AND ABS(`y` - (-482.180000)) < 0.005 AND ABS(`z` - (24.710000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 2 AND `seq` = 97 AND `kind` = 'boss' AND `entry` = 9237 AND ABS(`x` - (-16.976000)) < 0.005 AND ABS(`y` - (-459.149000)) < 0.005 AND ABS(`z` - (-18.644000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 3 AND `seq` = 39 AND `kind` = 'boss' AND `entry` = 10596 AND ABS(`x` - (-135.510000)) < 0.005 AND ABS(`y` - (-565.850000)) < 0.005 AND ABS(`z` - (10.170000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 4 AND `seq` = 33 AND `kind` = 'boss' AND `entry` = 9736 AND ABS(`x` - (-199.061000)) < 0.005 AND ABS(`y` - (-458.927000)) < 0.005 AND ABS(`z` - (87.390000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 5 AND `seq` = 52 AND `kind` = 'boss' AND `entry` = 10220 AND ABS(`x` - (-193.914000)) < 0.005 AND ABS(`y` - (-338.148000)) < 0.005 AND ABS(`z` - (64.488000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 6 AND `seq` = 0 AND `kind` = 'boss' AND `entry` = 10268 AND ABS(`x` - (-193.914000)) < 0.005 AND ABS(`y` - (-338.148000)) < 0.005 AND ABS(`z` - (64.488000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 7 AND `seq` = 9 AND `kind` = 'boss' AND `entry` = 9568 AND ABS(`x` - (-22.632000)) < 0.005 AND ABS(`y` - (-486.186000)) < 0.005 AND ABS(`z` - (90.753000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 0 AND `seq` = 0 AND `kind` = 'move' AND `entry` = 0 AND `flags` = 0 AND ABS(`x` - (80.000000)) < 0.005 AND ABS(`y` - (-230.000000)) < 0.005 AND ABS(`z` - (50.820000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 1 AND `seq` = 0 AND `kind` = 'move' AND `entry` = 0 AND `flags` = 0 AND ABS(`x` - (-2.000000)) < 0.005 AND ABS(`y` - (-428.000000)) < 0.005 AND ABS(`z` - (-18.700000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 2 AND `seq` = 0 AND `kind` = 'move' AND `entry` = 0 AND `flags` = 0 AND ABS(`x` - (-71.786000)) < 0.005 AND ABS(`y` - (-482.600000)) < 0.005 AND ABS(`z` - (17.511000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 3 AND `seq` = 0 AND `kind` = 'move' AND `entry` = 0 AND `flags` = 0 AND ABS(`x` - (-28.800000)) < 0.005 AND ABS(`y` - (-454.933000)) < 0.005 AND ABS(`z` - (-16.767000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 4 AND `seq` = 0 AND `kind` = 'move' AND `entry` = 0 AND `flags` = 0 AND ABS(`x` - (-130.667000)) < 0.005 AND ABS(`y` - (-550.667000)) < 0.005 AND ABS(`z` - (11.499000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 5 AND `seq` = 0 AND `kind` = 'move' AND `entry` = 0 AND `flags` = 0 AND ABS(`x` - (-176.267000)) < 0.005 AND ABS(`y` - (-452.000000)) < 0.005 AND ABS(`z` - (88.299000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 7 AND `seq` = 0 AND `kind` = 'move' AND `entry` = 0 AND `flags` = 0 AND ABS(`x` - (-56.991000)) < 0.005 AND ABS(`y` - (-427.546000)) < 0.005 AND ABS(`z` - (77.832000)) < 0.005) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 0 AND `seq` = 93 AND `kind` = 'portal' AND `entry` = 0 AND `flags` = 268435456 AND ABS(`x` - (57.000000)) < 0.005 AND ABS(`y` - (-530.000000)) < 0.005 AND ABS(`z` - (-5.880000)) < 0.005) = 1;
+SET @lbrs_route := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, `seq`, QUOTE(`kind`), `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`radius` * 1000 + 0.5) AS SIGNED), `item`, `param`, `door`, `vendor`, `vendor_item`, `vendor_count`,
+  `object_state`, QUOTE(`ledge`), IFNULL(CAST(FLOOR(`stand_leash_yd` * 1000 + 0.5) AS SIGNED), 'N'),
+  IFNULL(CAST(FLOOR(`step_off_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`patrol_wait_s`, 'N'),
+  IFNULL(CAST(FLOOR(`patrol_clear_yd` * 1000 + 0.5) AS SIGNED), 'N'), IFNULL(`pull_no_healer`, 'N'),
+  IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`), `flags`, `timeout_s`, QUOTE(`entries`),
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_step`
+  WHERE `plan` = 'lower_blackrock_spire') = '422:888210052233';
+SET @lbrs_route := @lbrs_route = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, `seq`, `idx`, `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`),
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_step_unit`
+  WHERE `plan` = 'lower_blackrock_spire') = '335:715924907009';
+SET @lbrs_route := @lbrs_route = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `map`, QUOTE(`cc_priority`), QUOTE(`cc_always`), QUOTE(`kill_first`), QUOTE(`cc_never`),
+  QUOTE(`interrupt_spells`), QUOTE(`source`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_plan`
+  WHERE `plan` = 'lower_blackrock_spire') = '1:2210283894';
+SET @lbrs_route := @lbrs_route = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, QUOTE(`name`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_leg`
+  WHERE `plan` = 'lower_blackrock_spire') = '8:18307216615';
+SET @lbrs_route := @lbrs_route = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  QUOTE(`plan`), `leg`, `item`, `mode`, `pick`, `object`, QUOTE(`name`), QUOTE(`how`), QUOTE(`comment`)), 256))), 0))
+  FROM `ai_dungeon_leg_need`
+  WHERE `plan` = 'lower_blackrock_spire') = '0:0';
+SET @lbrs_route := @lbrs_route = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  `map`, `entry`, QUOTE(`name`)), 256))), 0))
+  FROM `ai_dungeon_boss`
+  WHERE `map` = 229 AND `entry` IN (9196,9236,9237,9568,9736,10220,10268,10596)) = '8:17014786477';
+SET @lbrs_route := @lbrs_route = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  `map`, `boss_entry`, `anchor`, CAST(FLOOR(`anchor_x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`anchor_y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`anchor_r` * 1000 + 0.5) AS SIGNED), QUOTE(`role`),
+  `window_spell`, `aura`, `side`, `seq`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`dx` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`dy` * 1000 + 0.5) AS SIGNED), `slots`, `hold_ms`, `release_anchor`, QUOTE(`window_signal`),
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_boss_stand`
+  WHERE `map` = 229 AND `boss_entry` IN (9196,9236,9237,9568,9736,10220,10268,10596)) = '0:0';
+SET @lbrs_route := @lbrs_route = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
+  `map`, `boss_entry`, QUOTE(`kind`), `target_entry`, `spell_id`, `priority`, CAST(FLOOR(`param` * 1000 + 0.5) AS SIGNED),
+  QUOTE(`burn_order`), `hp_min`, `hp_max`, `bot_aura`, QUOTE(`tactic_mode`), CAST(FLOOR(`window_s` * 1000 + 0.5) AS SIGNED),
+  `cycle_spell`, CAST(FLOOR(`cycle_s` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`spot_x` * 1000 + 0.5) AS SIGNED),
+  CAST(FLOOR(`spot_y` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`spot_z` * 1000 + 0.5) AS SIGNED), `healers`,
+  QUOTE(`comment`)), 256))), 0))
+  FROM `ai_boss_tactic`
+  WHERE `map` = 229 AND `boss_entry` IN (9196,9236,9237,9568,9736,10220,10268,10596)) = '0:0';
 SELECT @lbrs_route AS guard_expect_1;
 DELETE FROM `ai_dungeon_step_unit` WHERE @lbrs_route = 1 AND `plan` = 'lower_blackrock_spire';
 DELETE FROM `ai_dungeon_step` WHERE @lbrs_route = 1 AND `plan` = 'lower_blackrock_spire';

@@ -462,7 +462,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         chase = body(moves, r"bool MovementAction::ChaseTo\(WorldObject\* obj, float distance, float angle\)")
         hook = chase.index("ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX()")
-        self.assertIn("if (!playerOrdered)", chase[hook - 120:hook])
+        self.assertRegex(chase[hook - 120:hook], r"\(!playerOrdered &&\s*$")
         self.assertIn("return false;", chase[hook:hook + 200])
         # round 4: the SLOT (distance + angle) is tested too, and a MoveTo that was refused ends the chase instead of falling through
         slot = chase.index("ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)")

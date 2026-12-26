@@ -520,6 +520,62 @@ class CheckGate(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+class SpellReferenceRows(unittest.TestCase):
+    header = "# spell\teffect\trank\tname\tbase_low\tbase_high\tcoefficient\tap_coefficient\tschool\tcast_ms\tcore\n"
+    row = "123\t0\t1\tTest Spell\t0.0\t1.0\t0.000\t0.000\t1\t0\tunknown"
+
+    def test_shipped_reference(self):
+        lines = gen.REFERENCE.read_text().splitlines()
+        self.assertIn(self.header.rstrip("\n"), lines)
+        rows = [line.split("\t") for line in lines if not line.startswith("#")]
+        self.assertEqual(len(rows), 149)
+        keys = [(int(row[0]), int(row[1])) for row in rows]
+        self.assertEqual(keys, sorted(keys))
+        self.assertEqual({row[-1] for row in rows}, {"unknown"})
+        self.assertIn(["17364", "0", "1", "Stormstrike", "0.0", "0.0", "0.000", "0.000", "1", "0", "unknown"], rows)
+        self.assertEqual(gen.build_reference(gen.REFERENCE), gen.REFERENCE_OUTPUT.read_text())
+
+    def test_bad_rows_report_file_line_and_reason(self):
+        cases = (
+            (0, "-1", "spell '-1' is not a number"),
+            (0, "0", "spell 0 is outside 1.."),
+            (1, "0.5", "effect '0.5' is not a number"),
+            (2, "-1", "rank '-1' is not a number"),
+            (3, "", "empty name"),
+            (4, "2", "base_low is greater than base_high"),
+            (5, "high", "base_high 'high' is not a finite number"),
+            (6, "NaN", "coefficient 'NaN' is not a finite number"),
+            (7, "none", "ap_coefficient 'none' is not a finite number"),
+            (8, "fire", "school 'fire' is not a number"),
+            (9, "-1", "cast_ms '-1' is not a number"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            table = pathlib.Path(tmp) / "spell-reference.tsv"
+            for column, value, reason in cases:
+                with self.subTest(column=column, value=value):
+                    cells = self.row.split("\t")
+                    cells[column] = value
+                    table.write_text(self.header + "# a comment\n" + "\t".join(cells) + "\n")
+                    with self.assertRaises(gen.RowError) as caught:
+                        gen.build_reference(table)
+                    self.assertTrue(str(caught.exception).startswith(f"{table}:line 3: {reason}"), caught.exception)
+
+    def test_empty_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = pathlib.Path(tmp) / "spell-reference.tsv"
+            table.write_text("")
+            self.assertIn('kReferenceRows[] = {\n    "#",\n};', gen.build_reference(table))
+
+    def test_comments_are_allowed_anywhere(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = pathlib.Path(tmp) / "spell-reference.tsv"
+            second = self.row.replace("123\t0\t", "123\t1\t", 1)
+            table.write_text(f"# before the header\n{self.header}{self.row}\n# between rows\n{second}\n# after rows\n")
+            header = gen.build_reference(table)
+            for row in (self.row, second):
+                self.assertIn('"' + row.replace("\t", "\\t") + '"', header)
+
+
 def mutation_proof():
     """A hand edit of either CSV must be caught by the pins above.
 
