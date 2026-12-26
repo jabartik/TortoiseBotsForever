@@ -8,6 +8,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "Player.h"
 #include "Position.h"
 #include "Timer.h"
@@ -806,7 +807,8 @@ void TickRide(Player* bot, uint32_t diffMs)
                 rs.outcome = ai::RideOrderResult(rs.active, rs.boarded, rs.arrived, rs.offDeckRefused, "");
                 break;
             }
-            if (found.obj && !bot->isMoving())
+            // The forward movement flag can outlast the walk to the dock.
+            if (found.obj && (!bot->movespline || bot->movespline->Finalized()))
             {
                 ai::DeckPoint const& p = rs.boardingPoint;
                 float const d = Dist2D(bot->GetPositionX(), bot->GetPositionY(), p.x, p.y);

@@ -617,6 +617,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Auction house status shows when the seller is off, stopped, or busy. If empty cannot remove listings, it gives the reason and asks you to retry only when busy.
 - Auction house: resumed sell rounds count restored listings toward each item's limit.
 - Bots walk to the boarding point and can stay aboard boats and zeppelins until the dock their route calls for.
+- Bots can board a docked ship after finishing their walk to the dock, even if they still appear to be moving.
 - Travel: a bot picks a travel target in short steps across turns, so heavy destination searches no longer hold the server up (#1265)
 - Travel: a bot on a running trip no longer works out most of the needs for a new errand, which it would refuse anyway; the same errands start as before, and this should be less work for the server (#1307)
 - Gear: the cost of repairs is worked out again every 30 s; before, its refresh interval was never set, so a bot could keep an old price for the whole session or redo it every second
