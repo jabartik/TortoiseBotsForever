@@ -15,6 +15,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Pulls count toward the retry limits once an order at an open enemy has had time to take effect.
+- After fighting only extra enemies, the party tries the planned pack again once it is ready.
+- A step pauses after 20 sent pull orders if another is needed, including orders that were interrupted or refused.
+- When completed pulls fail to kill a planned enemy, the run names the targets it tried.
 - With tank fetch enabled, the tank returns if the waiting party is attacked or a member dies.
 - With tank fetch enabled, a fallback pull still checks for another patrol on the way.
 - Ranged bots in player-led dungeons check for sleeping enemies before stepping off a ledge.

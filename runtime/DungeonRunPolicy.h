@@ -697,7 +697,7 @@ inline bool StandAbovePackReach(float x, float y, float z, const std::vector<Sta
 {
     return StandPackBlocker(x, y, z, pack) == nullptr;
 }
-constexpr std::uint32_t kMaxPullsPerStep = 20;
+constexpr std::uint32_t kMaxPullsPerStep = 20; // orders sent, including interrupted and refused orders
 constexpr std::uint32_t kMaxWalkBackPulls = 8;    // pulls on the way of a walk back (their own count), then pause
 // The healer gate before a pull (Facts::healerPullGate; WC run 8: the tank was the top victim, 24 of 77 deaths, dying first
 // with the healer out of heal range or out of sight): no pull goes out while no living healer is within kPullHealerMaxYd of
@@ -4580,7 +4580,21 @@ struct Run
     std::uint32_t pullSwungMs = 0;
     std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
+    std::uint32_t pullOrders = 0;
+    // Dispatch callers read these counters on the send tick. A row attempt interrupted before it can finish refunds them.
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
+    struct PullTarget
+    {
+        std::uint64_t guid = 0;
+        std::uint32_t entry = 0;
+    };
+    struct RowPullAttempt
+    {
+        PullTarget target;
+        std::unordered_set<std::uint64_t> open;
+        bool countedPull = false;
+        bool engaged = false;
+    } rowPull;
     // Units a row no failed pull may skip (FailedPullPauses) has pulled (PullUnit): owed while they live, so one that
     // cannot be attacked keeps the row open until it dies, fights the party, or the row ends (ResetStep). A pause and
     // resume keeps them (fresh tries come from ResetStep); an ordinary row's set stays empty.
@@ -4602,6 +4616,7 @@ struct Run
     bool pullHop = false;           // the pull out is a hop pull (a move's or the walk back's)
     std::size_t openAtLastPull = 0;
     std::uint32_t fruitlessPulls = 0;
+    std::vector<PullTarget> fruitlessPullTargets;
     // The pull/rest/fight-end loop (kFruitlessFights): the step the run's fight rounds belong to, how many non-wipe
     // rounds ended with none of the row's open units gone (whatever held them), the guids of those units, and whether
     // this fight engaged the pack's own units or hit a wipe / near-wipe. ResetStep and any wiping fight or kill clear
@@ -5606,6 +5621,8 @@ struct Run
         bool hasSaved = false;
         std::uint32_t wipesAtReturn = 0; // Run::wipes when the return began: a later count is a wipe on the way back
         std::uint32_t savedPulls = 0, savedFruitlessPulls = 0, savedFruitlessFights = 0, savedPackRepulls = 0, savedOpenAtLastPull = 0;
+        std::uint32_t savedPullOrders = 0;
+        std::vector<PullTarget> savedFruitlessPullTargets;
         std::unordered_map<std::uint64_t, std::uint32_t> savedPullTries;
         std::unordered_set<std::uint64_t> savedPassed;
         std::unordered_set<std::uint64_t> savedRespawnPassed; // the guards RespawnedPackTick put into `passed` (a respawn), kept with it
@@ -7998,8 +8015,48 @@ inline std::string AheadNoteText(const Facts& f)
     return ahead;
 }
 
+inline bool RefundRowPull(Run& r, std::uint64_t guid)
+{
+    if (!guid || r.rowPull.target.guid != guid)
+        return false;
+    auto const tried = r.pullTries.find(guid);
+    if (tried != r.pullTries.end() && tried->second > 0)
+        --tried->second;
+    if (r.rowPull.countedPull && r.pulls > 0)
+        --r.pulls;
+    if (r.residuePullGuid == guid && r.packRepulls > 0)
+        --r.packRepulls;
+    r.mopUpTried.erase(guid);
+    r.rowPull = {};
+    return true;
+}
+
+inline bool RefundSentPull(Run& r, std::uint64_t guid, bool countedPull)
+{
+    if (RefundRowPull(r, guid))
+        return true;
+    auto const tried = r.pullTries.find(guid);
+    if (tried != r.pullTries.end() && tried->second > 0)
+        --tried->second;
+    if (countedPull && r.pulls > 0)
+        --r.pulls;
+    return false;
+}
+
+inline void InterruptRowPull(Run& r)
+{
+    if (!RefundRowPull(r, r.pullGuid))
+        return;
+    r.pullGuid = 0;
+    r.pullLosFailedGuid = 0;
+    r.pullEntry = 0;
+    r.bodyPullOrder.clear();
+}
+
 TB_RUN_FN void EnterPhase(Run& r, Phase p)
 {
+    if (p == Phase::Rest || p == Phase::Gather)
+        InterruptRowPull(r);
     if (p != Phase::Rest)
         r.restFloor = false; // the walk-floor rest is over: only the rest that starts now can arm it again
     if (p != Phase::Walk)
@@ -8918,6 +8975,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullLosFailedGuid = 0;
     r.pullEntry = 0;
     r.pulls = 0;
+    r.pullOrders = 0;
+    r.rowPull = {};
     r.pullCancels = 0;
     r.pullCapStartMs = 0;
     r.pullTries.clear();
@@ -8939,6 +8998,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullHop = false;
     r.openAtLastPull = 0;
     r.fruitlessPulls = 0;
+    r.fruitlessPullTargets.clear();
     r.fightRoundStep = static_cast<std::size_t>(-1);
     r.fightOpen.clear();
     r.fightPackGuids.clear();
@@ -12506,8 +12566,22 @@ inline void ResetDoorMarks(Run& r)
     r.doorBotOpenDecided.clear();
 }
 
+inline void ResetStepForRecovery(Run& r, bool sameStep = true)
+{
+    std::uint32_t const orders = r.pullOrders;
+    ResetStep(r);
+    if (sameStep)
+        r.pullOrders = orders;
+}
+
 inline void BeginRegroup(Run& r)
 {
+    if (r.rowPull.target.guid)
+    {
+        InterruptRowPull(r);
+        if (r.phase == Phase::AwaitPull)
+            EnterPhase(r, Phase::Begin);
+    }
     // A death regroup starts before the pull gate runs (the death check returns first): the walk back to the firing
     // stand is revoked here as the gate revokes it when a patrol blocks the way, so the token and its queued order die
     // with the regroup and the tank does not walk on into the patrol while the dead are raised.
@@ -14043,7 +14117,7 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
     // A paused row's owed pulled unit stays owed through the resume: ResetStep clears the row's tries for the fresh
     // attempt, and the owed unit still holds the row (never a "pack cleared" beside it).
     std::set<std::uint64_t> const keptPullOwed = r.pullOwed;
-    ResetStep(r);
+    ResetStepForRecovery(r, kind == ResumeKind::Automatic);
     r.pullOwed = keptPullOwed;
     if (r.luaHookStep == r.step)
     {
@@ -16757,7 +16831,9 @@ inline void SaveDeferredCounters(Run& r, Run::DeferredOpen& d)
 {
     d.hasSaved = true;
     d.savedPulls = r.pulls;
+    d.savedPullOrders = r.pullOrders;
     d.savedFruitlessPulls = r.fruitlessPulls;
+    d.savedFruitlessPullTargets = r.fruitlessPullTargets;
     d.savedFruitlessFights = r.fruitlessFights;
     d.savedPackRepulls = r.packRepulls;
     d.savedOpenAtLastPull = static_cast<std::uint32_t>(r.openAtLastPull);
@@ -16774,7 +16850,9 @@ inline void RestoreDeferredCounters(Run& r, const Run::DeferredOpen& d)
     if (!d.hasSaved)
         return;
     r.pulls = d.savedPulls;
+    r.pullOrders = d.savedPullOrders;
     r.fruitlessPulls = d.savedFruitlessPulls;
+    r.fruitlessPullTargets = d.savedFruitlessPullTargets;
     r.fruitlessFights = d.savedFruitlessFights;
     r.packRepulls = d.savedPackRepulls;
     r.openAtLastPull = d.savedOpenAtLastPull;
@@ -19648,6 +19726,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     if ((rangedPullOrder || bodyPullOrder) && answer.compare(0, 14, "invalid-target") == 0)
     {
         std::uint64_t const guid = std::strtoull(order.c_str() + (rangedPullOrder ? 9 : 5), nullptr, 10);
+        RefundRowPull(r, guid);
         r.unreachable.insert(guid);
         if (r.pullGuid == guid)
         {
@@ -19855,6 +19934,8 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // TortoiseBots.Run.RetryRefusedMove: the walk ordered again a few times, before the pause.
     if (MoveRetryRefused(r, order, answer, facts))
         return;
+    if (rangedPullOrder || bodyPullOrder)
+        RefundRowPull(r, std::strtoull(order.c_str() + (rangedPullOrder ? 9 : 5), nullptr, 10));
     PauseRefusedOrder(r, order, answer);
 }
 
@@ -27548,6 +27629,50 @@ inline std::size_t OpenPullUnits(const Run& r, const Facts& f, std::vector<const
     return n;
 }
 
+inline void TrackRowPull(Run& r, const Facts& f, const UnitFact& target, bool countedPull)
+{
+    std::vector<const UnitFact*> open;
+    std::size_t const openCount = OpenPullUnits(r, f, &open);
+    bool const listed = std::any_of(open.begin(), open.end(), [&](const UnitFact* u) { return u->guid == target.guid; });
+    if (!listed && f.packNearestLeft.guid != target.guid &&
+        std::none_of(f.standPullOwnBodies.begin(), f.standPullOwnBodies.end(),
+            [&](const StandPullOwnBody& u) { return u.guid == target.guid; }) &&
+        std::none_of(f.stepPackSpawns.begin(), f.stepPackSpawns.end(),
+            [&](const PackSpawnFact& u) { return u.guid == target.guid && u.alive && u.hostile && u.attackable; }) &&
+        std::none_of(f.stepFightUnits.begin(), f.stepFightUnits.end(),
+            [&](const OwnUnitFact& u) { return u.guid == target.guid && u.state == OwnUnitState::Alive; }))
+        return;
+
+    r.openAtLastPull = openCount;
+    r.rowPull.target = {target.guid, target.entry};
+    r.rowPull.countedPull = countedPull;
+    r.rowPull.open.insert(target.guid);
+    for (const UnitFact* u : open)
+        r.rowPull.open.insert(u->guid);
+}
+
+inline void FinishRowPull(Run& r, const Facts& f)
+{
+    if (!r.rowPull.target.guid)
+        return;
+    auto const died = [&](const OwnUnitFact& u) { return u.state == OwnUnitState::Dead && r.rowPull.open.count(u.guid); };
+    bool const killedInFight = r.rowPull.engaged && std::any_of(r.fightShape.killed.begin(), r.fightShape.killed.end(),
+        [&](std::uint64_t guid) { return r.rowPull.open.count(guid) != 0; });
+    if (killedInFight || std::any_of(f.ownFightUnits.begin(), f.ownFightUnits.end(), died) ||
+        std::any_of(f.stepFightUnits.begin(), f.stepFightUnits.end(), died) ||
+        (!f.ownFightRead && f.seen && OpenPullUnits(r, f) < r.openAtLastPull))
+    {
+        r.fruitlessPulls = 0;
+        r.fruitlessPullTargets.clear();
+    }
+    else
+    {
+        ++r.fruitlessPulls;
+        r.fruitlessPullTargets.push_back(r.rowPull.target);
+    }
+    r.rowPull = {};
+}
+
 inline std::string OpenPullUnitNote(const Run& r, const Facts& f)
 {
     std::vector<const UnitFact*> units;
@@ -29330,9 +29455,10 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
         r.standPullShotGuid = 0; // the pull never went out (gather first)
         return;
     }
-    if (!walkBack && r.pulls >= kMaxPullsPerStep)
+    if (!walkBack && r.pullOrders >= kMaxPullsPerStep)
     {
-        Pause(r, std::to_string(kMaxPullsPerStep) + " pulls did not clear the step");
+        Pause(r, "step pull order limit reached after " + std::to_string(r.pullOrders) + " orders sent; next target " +
+            std::to_string(u.entry) + " " + GuidArg(u.guid));
         r.standPullShotGuid = 0; // the pull never went out (the cap paused the step)
         return;
     }
@@ -29548,12 +29674,15 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
         r.note = "the pull waits for a hostile ground effect";
         return;
     }
+    RefundRowPull(r, r.rowPull.target.guid);
+    if (!walkBack)
+        ++r.pullOrders;
     if (!r.pullStationary)
         ++tries;
-    // The body-pull retry is no pull of the step (Run::pulls), the way a refused order is none: the
-    // step's fruitless count and its pull cap read the pulls that started a fight.
     if (!body)
         ++(walkBack ? r.walkBackPulls : r.pulls);
+    if (!hop && !r.pullStationary && curStep && (curStep->kind == PlanStepKind::Pull || curStep->kind == PlanStepKind::Boss))
+        TrackRowPull(r, f, u, !body);
     r.pullGuid = u.guid;
     r.pullEntry = u.entry;
     // A row no failed pull may skip owes the unit from the moment its pull goes out, so every way a pull can end without
@@ -29673,6 +29802,7 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
     bool const hop = r.pullHop;
     if (hop)
         r.neverCame.insert(r.pullGuid);
+    FinishRowPull(r, f);
     ClearStandTankHold(r);
     ClearStandLeash(r);
     r.pullGuid = 0;
@@ -29739,6 +29869,7 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
     event.name = "pull-no-answer";
     event.why = "step " + std::to_string(r.step) + ": " + why;
     r.runEvents.push_back(event);
+    FinishRowPull(r, f);
     ClearStandTankHold(r);
     ClearStandLeash(r);
     r.pullGuid = 0;
@@ -29794,11 +29925,7 @@ inline void AwaitPull(Run& r, const Facts& f)
     // can trigger the shot again, never sit in AwaitPull for kPullNoFightMs.
     if (Tuning().standPullShotLosAhead && f.pullCastLosFailed && !f.anyInCombat && !f.leadInCombat && r.pullGuid != 0)
     {
-        auto const tried = r.pullTries.find(r.pullGuid);
-        if (tried != r.pullTries.end() && tried->second > 0)
-            --tried->second;
-        if (r.pulls > 0)
-            --r.pulls;
+        RefundSentPull(r, r.pullGuid, true);
         ClearStandTankHold(r);
         ClearStandLeash(r);
         r.pullGuid = 0;
@@ -29815,6 +29942,7 @@ inline void AwaitPull(Run& r, const Facts& f)
     }
     if (r.phaseMs < kPullNoFightMs)
         return;
+    FinishRowPull(r, f);
     // A wait's walker pull that drew no fight is no ban: the same walker may come back into reach, and the wait's own
     // kWaitWalkerPulls (and kMaxPullsPerTarget) are its cap.
     bool const walkerPull = r.pullGuid != 0 && r.pullGuid == r.waitWalkerOutGuid;
@@ -29830,7 +29958,7 @@ inline void AwaitPull(Run& r, const Facts& f)
         if (r.pullGuid != 0 && !r.pullHop && pending && pending->kind == PlanStepKind::Pull && FailedPullPauses(*pending))
         {
             std::string const answer = PulledUnitText(f, r.pullGuid) + " drew no answer in " +
-                std::to_string(kPullNoFightMs / 1000) + " s: a swing at it started no fight";
+                std::to_string(kPullNoFightMs / 1000) + " s";
             Run::EventNote event;
             event.name = "pull-no-answer";
             event.why = "step " + std::to_string(r.step) + ": the pull at " + answer;
@@ -29930,11 +30058,7 @@ inline bool StandPullShotLosFailedTick(Run& r, const Facts& f, const PlanStep& s
         Num(yd) + " yd from the stand " + (st ? StandHoldPoint(st->x, st->y, st->z) : std::string("(none)")) +
         ": the pull ends";
     r.runEvents.push_back(event);
-    auto const tried = r.pullTries.find(failedGuid);
-    if (tried != r.pullTries.end() && tried->second > 0)
-        --tried->second;
-    if (r.pulls > 0)
-        --r.pulls;
+    RefundSentPull(r, failedGuid, true);
     ClearStandTankHold(r);
     ClearStandLeash(r);
     r.pullGuid = 0;
@@ -29989,11 +30113,7 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
         std::string const abortedUnit = StandPullShotUnitText(r, f, s, pullGuid);
         // The aborted shot started no fight: the step's pull count and the unit's tries go back so the next gate pass
         // can shoot again (kMaxPullsPerTarget).
-        auto const tried = r.pullTries.find(pullGuid);
-        if (tried != r.pullTries.end() && tried->second > 0)
-            --tried->second;
-        if (r.pulls > 0)
-            --r.pulls;
+        RefundSentPull(r, pullGuid, true);
         Run::EventNote event;
         event.name = "stand-pull-shot-abort";
         event.why = "stand pull: no fight yet and the tank is " + Num(walked) +
@@ -30031,6 +30151,7 @@ inline bool StandPullShotWalkBound(Run& r, const Facts& f, const PlanStep& s, st
             return false;
         ++r.standShotRecalls;
         std::uint64_t const pullGuid = r.pullGuid;
+        RefundRowPull(r, pullGuid);
         std::string const recalledUnit = StandPullShotUnitText(r, f, s, pullGuid);
         Run::EventNote event;
         event.name = "stand-pull-shot-recall";
@@ -30803,7 +30924,7 @@ inline void BodyPullOrderCommit(Run& r, const Facts& f, const std::string& order
     }
 }
 
-inline bool FightEngagedOwnPack(const Run& r, const Facts& f)
+inline bool FightEngagedOwnPack(const Run& r, const Facts& f, const std::unordered_set<std::uint64_t>* open = nullptr)
 {
     const PlanStep* const s = Current(r);
     if (!s || (s->kind != PlanStepKind::Pull && s->kind != PlanStepKind::Boss))
@@ -30813,6 +30934,8 @@ inline bool FightEngagedOwnPack(const Run& r, const Facts& f)
     {
         if (!guid)
             return false;
+        if (open)
+            return open->count(guid) != 0;
         if (r.fightOpen.count(guid))
             return true;
         if (unit)
@@ -30836,7 +30959,7 @@ inline bool FightEngagedOwnPack(const Run& r, const Facts& f)
         for (const UnitFact& u : m.engaged)
             if (isOwn(u.guid, &u))
                 return true;
-    if (f.ccHeldRead)
+    if (!open && f.ccHeldRead)
         for (const UnitFact& u : f.ccHeld)
             if (isOwn(u.guid, &u))
                 return true;
@@ -31487,13 +31610,7 @@ inline bool PullbackRefusedUnreachable(Run& r, const std::string& order, const s
     if (!s || (s->kind != PlanStepKind::Pull && s->kind != PlanStepKind::Boss) || r.walkBack || r.pullHop ||
         r.phase != Phase::AwaitPull || r.pullGuid != guid || InEvent(r))
         return false;
-    // A refused order started no fight: not a pull of the step, nor of the unit (kMaxPullsPerTarget).
-    auto const tried = r.pullTries.find(guid);
-    if (tried != r.pullTries.end() && tried->second > 0)
-        --tried->second;
-    // A refused body pull was no pull of the step (PullUnit, `body`): only a ranged one was counted.
-    if (ranged && r.pulls > 0)
-        --r.pulls;
+    bool const refundedRowPull = RefundSentPull(r, guid, ranged);
     r.pullGuid = 0;
     r.pullLosFailedGuid = 0;
     r.bodyPullOrder.clear();
@@ -31508,7 +31625,7 @@ inline bool PullbackRefusedUnreachable(Run& r, const std::string& order, const s
     if (r.residuePullGuid == guid && s->kind == PlanStepKind::Pull)
     {
         r.residuePullGuid = 0;
-        if (r.packRepulls > 0)
+        if (!refundedRowPull && r.packRepulls > 0)
             --r.packRepulls;
         r.residueOutOfReach[guid] = "its pullback refused unreachable";
         r.note = "residue " + std::to_string(r.residuePullEntry) + " " + GuidArg(guid) + " left for this step: " + why;
@@ -35642,6 +35759,7 @@ inline void WipeReturnLanded(Run& r, std::size_t target, const std::string& note
     ForgetLootAhead(r);
     ForgetLootAheadDeaths(r);
     // #1265: the return of a skipped living boss leaves the run on the boss row (BossSkipSettle pauses or goes on).
+    std::size_t const previous = r.step;
     if (r.bossSkipRow != r.step)
         r.step = target;
     // #1104 follow-up (1212 review): a landing at or past the stand a return settled short of was read clear there, so
@@ -35665,7 +35783,7 @@ inline void WipeReturnLanded(Run& r, std::size_t target, const std::string& note
     r.autoRegroups = 0; // the run is at another step now: its regroups start over, as the next step's do
     r.fightWalkerMs = 0;
     r.fightMs = 0;
-    ResetStep(r);
+    ResetStepForRecovery(r, r.step == previous);
     if (fightBackStandStep != static_cast<std::size_t>(-1) && target + 1 < fightBackStandStep)
         r.standFightBackStandStep = fightBackStandStep;
     ResetStandPullHold(r); // a wipe return starts the row's wait over (not a resume: the answer keeps nothing)
@@ -45297,44 +45415,31 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
                 return;
             }
         }
-        // A pull the dispatch's path check holds back (StandPullPlainHoldTick) is no pull at all: it spends no tick of the
-        // failed-pull budget below, which counts dispatches that went out and killed nothing.
         if (StandPullPlainHoldTick(r, f, *pick))
             return;
-        // Pulls that kill nothing, three in a row: the rest of the pack is
-        // out of reach (a pit, a ledge). It is left, not counted cleared.
-        // A secondary target the ranged gate or the plain fallback can pull counts too, so killing it resets the streak.
-        std::size_t const open = OpenPullUnits(r, f);
-        // A tick the pull stand held (HoldForShot) is the same pull, not another one.
-        if (r.phase != Phase::Gather && !r.shotStandPrep)
-        {
-            // The party's placement at the fight point is the pull's wait, not a pull that killed nothing.
-            if (r.pulls > 0 && open >= r.openAtLastPull)
-            {
-                if (!BodyPullPlacingParty(r, f))
-                    ++r.fruitlessPulls;
-            }
-            else if (r.pulls > 0)
-                r.fruitlessPulls = 0;
-            r.openAtLastPull = open;
-        }
         if (r.fruitlessPulls >= kFruitlessPulls)
         {
+            std::size_t const open = OpenPullUnits(r, f);
             std::string const openNote = OpenPullUnitNote(r, f);
+            std::string tried;
+            for (const Run::PullTarget& target : r.fruitlessPullTargets)
+            {
+                tried += tried.empty() ? "; tried " : ", ";
+                tried += std::to_string(target.entry) + " " + GuidArg(target.guid);
+            }
+            std::string const attempts = std::to_string(r.fruitlessPulls) + " row pulls with no confirmed kill" + tried;
             if (s.kind == PlanStepKind::Boss && FailedPullPauses(s))
             {
-                Pause(r, "boss " + std::to_string(s.entry) + " out of reach after " +
-                    std::to_string(kFruitlessPulls) +
-                    " pulls that killed nothing: bring the party where it can reach him, then .bot run resume, "
+                Pause(r, "boss " + std::to_string(s.entry) + " still alive after " + attempts +
+                    ": bring the party where it can reach him, then .bot run resume, "
                     "or .bot run skip" + openNote);
                 return;
             }
             if (StandPullNoWalk(s))
             {
-                Pause(r, "stand pull: " + StandPullRowUnit(r, f, s) + " out of reach: " + std::to_string(open) +
-                    " units after " + std::to_string(kFruitlessPulls) +
-                    " pulls that killed nothing: pull it where the party can, then .bot run resume, "
-                    "or .bot run skip" + openNote);
+                Pause(r, "stand pull: " + StandPullRowUnit(r, f, s) +
+                    ": " + std::to_string(open) + " units still open after " + attempts +
+                    ": pull it where the party can, then .bot run resume, or .bot run skip" + openNote);
                 return;
             }
             for (const UnitFact& u : f.units)
@@ -45344,8 +45449,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
             if (s.kind == PlanStepKind::Boss)
                 NoteWaivedBoss(r);
             NextStep(r, std::string(s.kind == PlanStepKind::Boss ? "boss" : "pack") + " skipped, not cleared: " +
-                std::to_string(open) + " units out of reach after " + std::to_string(kFruitlessPulls) +
-                " pulls that killed nothing" + openNote);
+                std::to_string(open) + " units still open after " + attempts + openNote);
             return;
         }
         CcPick ccPick = PickCcOrder(r, f, pick->guid);
@@ -55259,7 +55363,7 @@ inline bool LeadRevivedAway(Run& r, const Facts& f)
         {
             ++r.autoRegroups;
             r.fighting = false;
-            ResetStep(r);
+            ResetStepForRecovery(r);
             if (why == OtherPartBlock::None && OtherPartRescue(r, f))
                 return true;
             BeginRegroup(r);
@@ -55290,7 +55394,7 @@ inline bool LeadRevivedAway(Run& r, const Facts& f)
     }
     ++r.autoRegroups;
     r.fighting = false;
-    ResetStep(r);
+    ResetStepForRecovery(r);
     RearmRescueAfterDeath(r);
     BeginRegroup(r);
     r.walkBackDue = true;
@@ -57145,7 +57249,7 @@ inline bool DriftWalkBackTick(Run& r, const Facts& f)
     }
     ++r.driftWalkBacks;
     r.fighting = false;
-    ResetStep(r);
+    ResetStepForRecovery(r);
     BeginRegroup(r);
     r.walkBackDue = true;
     r.note = "the party stands " + Num(away) + " yd from the last reached point (step " + std::to_string(anchor + 1) + ") and nothing has moved for " +
@@ -65457,7 +65561,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // #1104: a fourth death ends the stand row's regroup and starts it over below: the debt it owed is the stand
         // row's still, so the restart never turns it into the full wipe's release.
         bool const standOwed = r.wipeReturnStandRow;
-        ResetStep(r);
+        ResetStepForRecovery(r, rearmed == static_cast<std::size_t>(-1));
         // A wipe's regroup is a fresh attempt: the stand row's wait (its hold, the other patrols' time, the ceiling a lap
         // wait raised) starts over, as it does at a landed return, not on the same step's earlier tick.
         ResetStandPullHold(r);
@@ -65979,6 +66083,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         }
         if (!r.fightOwnEngaged && FightEngagedOwnPack(r, f))
             r.fightOwnEngaged = true;
+        if (r.rowPull.target.guid && !r.rowPull.engaged && FightEngagedOwnPack(r, f, &r.rowPull.open))
+            r.rowPull.engaged = true;
         // The fight's own read (FruitlessFightsTick): what was fought at all, and whether the party took a hit. An
         // engaged unit is fought when it lost hp, has a party member or pet as its victim or is a run hold; a unit
         // with no hp read is fought by default, as #830's phantom needs the full-health proof to let a fight go. A
@@ -66193,7 +66299,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             // a wipe, not a long fight. The regroup starts.
             ++r.autoRegroups;
             r.fighting = false;
-            ResetStep(r);
+            ResetStepForRecovery(r);
             RearmRescueAfterDeath(r);
             BeginRegroup(r);
             r.walkBackDue = true;
@@ -66741,6 +66847,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         if (!joinerStand.empty())
             r.fightShape.record += (r.fightShape.record.empty() ? "" : "; ") + joinerStand;
         r.fightShapeReady = true;
+        if (r.rowPull.engaged && !r.fightWipe && !wipeNow)
+            FinishRowPull(r, f);
+        else
+            RefundRowPull(r, r.rowPull.target.guid);
         r.fighting = false;
         r.fightOwnEngaged = false;
         r.fightWipe = false;
