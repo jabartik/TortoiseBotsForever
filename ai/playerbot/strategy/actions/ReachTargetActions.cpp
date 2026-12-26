@@ -1993,7 +1993,11 @@ static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std
         {
             WayRoute found;
             WorldPosition::LastPathStepType() = 0;
-            for (WorldPosition const& point : from.GetPathTo(to, bot))
+            // The dead player of a dungeon he leads may lie past the travel limit: the longer query is for him alone. It is
+            // told by the goal here, so every caller that shares the kept answer gets the same path.
+            Player* const dead = bot->IsAlive() ? ai->PartyRaiseCompanyPlayer() : nullptr;
+            bool const toDead = dead && dead->GetGUID().GetCounter() == goal;
+            for (WorldPosition const& point : toDead ? from.GetRaisePathTo(to, bot) : from.GetPathTo(to, bot))
                 found.path.push_back(RaiseWayPoint(point));
             found.type = WorldPosition::LastPathStepType();
             return found;

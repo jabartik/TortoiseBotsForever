@@ -17,6 +17,7 @@ ACTION_H = "ai/playerbot/strategy/actions/ReachTargetActions.h"
 ACTION_CPP = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
 AI_CPP = "ai/playerbot/PlayerbotAI.cpp"
 VALUE_CPP = "ai/playerbot/strategy/values/PartyMemberToResurrect.cpp"
+POSITION_CPP = "ai/playerbot/WorldPosition.cpp"
 
 
 def text(rel):
@@ -54,6 +55,8 @@ class RaiseActionPlay(unittest.TestCase):
         self.assertIsNotNone(declared, "the RaiseWalkLegFor declaration not found")
         value = definition(text(VALUE_CPP), "Calculate")
         self.assertTrue(value, "PartyMemberToResurrect::Calculate not found")
+        search = definition(text(POSITION_CPP), "GetRaisePathTo")
+        self.assertTrue(search, "WorldPosition::GetRaisePathTo not found")
         action = header[header.index("    class ReachPartyMemberToResurrectAction"):
                         header.index("    class ReachPartyMemberForTotemAction")]
         guard = re.search(r"if \(walks && !playerOrder[^;]*return false;", header)
@@ -77,6 +80,7 @@ class RaiseActionPlay(unittest.TestCase):
             (folder / "leg.inc").write_text(leg.group(0) + "\n")
             (folder / "declared.inc").write_text(declared.group(0) + "\n")
             (folder / "value.inc").write_text(value)
+            (folder / "raise_search.inc").write_text(search)
             (folder / "walk.inc").write_text("\n".join(walk))
             (folder / "members.inc").write_text("\n".join(members))
             (folder / "action.inc").write_text(action)

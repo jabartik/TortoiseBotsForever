@@ -23,6 +23,20 @@ class TravelPathLimitTest(unittest.TestCase):
                        "WorldPosition::PathStepFrom(")
         self.assert_before(step, "CanSearchPathTo", "asyncpath::StepBegin()")
 
+    def test_raise_search_checks_its_own_range_and_only_the_party_way_asks(self):
+        search = between("ai/playerbot/WorldPosition.cpp", "WorldPosition::GetRaisePathTo(", "WorldPosition::isPathTo(")
+        self.assert_before(search, "CanSearchRaisePath", "PathGenerator")
+        callers = []
+        for folder in ("ai", "runtime", "forever/src"):
+            for path in sorted((ROOT / folder).rglob("*")):
+                if path.suffix in (".cpp", ".h"):
+                    source = path.read_text(errors="replace")
+                    calls = source.count(".GetRaisePathTo(") + source.count("->GetRaisePathTo(")
+                    callers += [path.relative_to(ROOT).as_posix()] * calls
+        self.assertEqual(callers, ["ai/playerbot/strategy/actions/ReachTargetActions.cpp"])
+        way = between(callers[0], "static std::vector<WorldPosition> PartyWayPath(", "bool ai::HealSightWalkWakes(")
+        self.assertIn(".GetRaisePathTo(", way)
+
     def test_full_route_checks_range_before_direct_search_and_keeps_graph_legs(self):
         route = between("ai/playerbot/TravelNode.cpp", "TravelNodeMap::getFullPath(", "TravelNodeMap::cropUselessNode(")
         self.assert_before(route, "if (canSearchDirect)", "endPos.GetPathFromPath(")

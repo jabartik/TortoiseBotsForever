@@ -439,6 +439,10 @@ namespace ai
         std::vector<WorldPosition> GetPathFrom(const WorldPosition& startPos, const Unit* bot) { return getPathFrom(startPos, bot); }
         std::vector<WorldPosition> getPathTo(WorldPosition endPos, const Unit* bot) const { return endPos.getPathFrom(*this, bot); }
         std::vector<WorldPosition> GetPathTo(WorldPosition endPos, const Unit* bot) const { return getPathTo(endPos, bot); }
+        // GetPathTo up to the travel limit; past it ONE mesh query, up to kMaxRaisePathSearchYd. Only for the raise walk to
+        // the dead player of a player-led dungeon (PartyWayPath). No way: this one point, or nothing when the long query
+        // found none.
+        std::vector<WorldPosition> GetRaisePathTo(WorldPosition const& end, Unit const* bot) const;
         bool isPathTo(const std::vector<WorldPosition>& path, float const maxDistance = 0, float const maxZDistance = 2.0f) const;
         bool IsPathTo(const std::vector<WorldPosition>& path, float const maxDistance = 0, float const maxZDistance = 2.0f) const { return isPathTo(path, maxDistance, maxZDistance); }
         bool cropPathTo(std::vector<WorldPosition>& path, const float maxDistance = 0) const;

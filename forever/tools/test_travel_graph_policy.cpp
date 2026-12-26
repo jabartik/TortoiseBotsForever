@@ -159,6 +159,16 @@ int main()
     }
 
     {
+        // The raise walk alone may ask past the travel limit (#1319): 517 yd in Zul'Farrak.
+        float const farYd = 516.6f;
+        CHECK(!ai::CanSearchTravelPath(true, farYd * farYd));
+        CHECK(ai::CanSearchRaisePath(true, farYd * farYd));
+        CHECK(ai::CanSearchRaisePath(true, 1500.0f * 1500.0f));
+        CHECK(!ai::CanSearchRaisePath(true, 1501.0f * 1501.0f));
+        CHECK(!ai::CanSearchRaisePath(false, 100.0f * 100.0f));
+    }
+
+    {
         Graph oldGraph{}, newGraph{};
         SeedGraph(oldGraph);
         SeedGraph(newGraph);

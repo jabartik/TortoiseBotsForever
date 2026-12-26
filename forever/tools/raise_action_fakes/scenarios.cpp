@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <list>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,6 +17,7 @@
 #include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/policy/death/PartyWayPolicy.h"
+#include "playerbot/policy/travel/TravelRoutePolicy.h"
 
 using uint32 = std::uint32_t;
 using uint64 = std::uint64_t;
@@ -41,6 +43,8 @@ struct World
 {
     std::vector<Pack> packs;
     int searches = 0;
+    int farSearches = 0; // of them, the raise walk's searches past the travel limit
+    bool noFarWay = false; // those searches find nothing
     float shortOfBodyYd = 0.0f; // a path to the body itself stops this far short
     int standsFromSeenSpot = 0; // the n-th stand asked (and every later ask of it) is the first that arrives; 0: none
     float bodyX = 0.0f, bodyY = 0.0f;
@@ -77,6 +81,8 @@ struct Unit;
 struct Player;
 class PlayerbotAI;
 
+struct PathGenerator { explicit PathGenerator(Unit const*) {} };
+
 struct WorldPosition
 {
     uint32 map = 0;
@@ -94,6 +100,16 @@ struct WorldPosition
         return std::sqrt((x - o.x) * (x - o.x) + (y - o.y) * (y - o.y) + (z - o.z) * (z - o.z));
     }
     std::vector<WorldPosition> GetPathTo(WorldPosition end, Unit const*) const;
+    std::vector<WorldPosition> GetRaisePathTo(WorldPosition const& end, Unit const* bot) const; // the real one
+    float sqDistance(WorldPosition const& o) const { return distance(o) * distance(o); }
+    bool CanSearchPathTo(WorldPosition const& end) const
+    {
+        return ai::CanSearchTravelPath(map == end.map, sqDistance(end));
+    }
+    // The one mesh query of GetRaisePathTo: from `start` to this point.
+    std::vector<WorldPosition> PathStepFrom(WorldPosition const& start, std::unique_ptr<PathGenerator>&, Unit const*,
+        bool) const;
+    std::vector<WorldPosition> Search(WorldPosition end, bool refused) const; // one counted search of the fake world
     bool isPathTo(std::vector<WorldPosition> const& path, float within) const { return !path.empty() && distance(path.back()) <= within; }
     float getPathLength(std::vector<WorldPosition> const& path) const
     {
@@ -179,7 +195,27 @@ Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
 
 WorldPosition::WorldPosition(Unit const* unit) : x(unit->x), y(unit->y), z(unit->z) {}
 
+// As the game: a goal past the travel limit is asked and answers nothing (TravelRoutePolicy.h).
 std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit const*) const
+{
+    float const length = distance(end);
+    return Search(end, !ai::CanSearchTravelPath(map == end.map, length * length));
+}
+
+std::vector<WorldPosition> WorldPosition::PathStepFrom(WorldPosition const& start, std::unique_ptr<PathGenerator>&,
+    Unit const*, bool) const
+{
+    ++g_world.farSearches;
+    std::vector<WorldPosition> path = start.Search(*this, g_world.noFarWay);
+    if (g_world.noFarWay)
+        path.clear();
+    return path;
+}
+
+using ai::CanSearchRaisePath;
+#include "raise_search.inc"
+
+std::vector<WorldPosition> WorldPosition::Search(WorldPosition end, bool refused) const
 {
     ++g_world.searches;
     float const length = distance(end);
@@ -201,6 +237,11 @@ std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit cons
     }
     else if (byBody)
         ++g_world.standReads;
+    if (refused)
+    {
+        LastPathStepType() = 0;
+        return { *this };
+    }
     float reach = 1.0f;
     if (toBody && g_world.shortOfBodyYd > 0.0f && length > 0.0f)
         reach = std::max(0.0f, length - g_world.shortOfBodyYd) / length;
@@ -1276,7 +1317,7 @@ static void AnOrderEndsCompanyButTheHealerResumesAfterFollowPause()
 
 static void BuffWalkCannotPullTheHealerBack()
 {
-    Stage s(550.0f);
+    Stage s(290.0f);
     Player buffTarget;
     s.ai.context.target = &s.body;
     CHECK(ai::BuffWalkUseful(&s.ai, &s.bot, &buffTarget, true));
@@ -1651,8 +1692,171 @@ static void TheLedgeStepKeepsBothAsks()
     CHECK(s.action->ledgeAsks.size() == 2);
 }
 
+// Zul'Farrak, found live (#1319): the healer alive at the entrance, the dead player 517 yd away, past the 300 yd travel
+// limit. Call after RaisePlayer: both axes are set.
+static void LieFarFromTheEntrance(Stage& s)
+{
+    s.bot.x = 1212.67f;
+    s.bot.y = 842.04f;
+    s.body.x = s.player.x = g_world.bodyX = 1646.38f;
+    s.body.y = s.player.y = g_world.bodyY = 1122.78f;
+}
+
+// Casting reach. The way is cut 29.5 yd before the body and may end up to half a yard short of that cut.
+static constexpr float kArrivedYd = 30.0f;
+
+static void AFarDeadPlayerIsWalkedTo()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    for (int i = 0; i < 170 && s.bot.GetDistance(&s.player) > kArrivedYd; ++i)
+        s.Tick();
+    CHECK(s.bot.GetDistance(&s.player) <= kArrivedYd);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.noWayLogs == 0);
+    CHECK(s.worstTick <= 3);
+    CHECK(g_world.farSearches > 0);
+}
+
+// The long search ends 200 yd along the way: she walks that part, then the rest.
+static void AFarShortWayContinuesFromItsEnd()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    g_world.partialEndX = 1380.6f;
+    g_world.nextPartFromX = 1378.6f;
+    for (int i = 0; i < 200 && s.bot.GetDistance(&s.player) > kArrivedYd; ++i)
+        s.Tick();
+    CHECK(s.bot.GetDistance(&s.player) <= kArrivedYd);
+    CHECK(std::any_of(g_world.bodyReadStarts.begin(), g_world.bodyReadStarts.end(), [](float x) { return x >= 1378.6f; }));
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.noWayLogs == 0);
+    CHECK(s.worstTick <= 3);
+}
+
+// The entrance wait asks first, in the same second: the kept answer the raise walk then reads is the long one.
+static void TheEntranceWaitsReadKeepsTheFarWay()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    g_world.packs.push_back(Pack{ 1400.0f, 700.0f, 5.0f, 9 }); // idle, far off the way
+    CHECK(!s.ai.PartyReturnWayWakes(&s.player));
+    CHECK(g_world.farSearches == 1);
+    s.Tick();
+    CHECK(g_walk.checked);
+    CHECK(g_world.farSearches == 1);
+}
+
+// The long search is for a living bot and the dead player alone.
+static void OnlyTheDeadPlayerGetsTheLongSearch()
+{
+    Stage s(0.0f);
+    LieFarFromTheEntrance(s); // the player lives: the body far off is somebody else's
+    s.StandsStill(40);
+    CHECK(g_world.farSearches == 0);
+    g_world.packs.push_back(Pack{ 1400.0f, 700.0f, 5.0f, 9 });
+    auto ask = [&s](Unit* goal)
+    {
+        g_now += 2000; // past the kept answer
+        NewTick(s.ai.partyWays_, 0);
+        ai::PartyWayWakes(&s.ai, &s.bot, goal);
+    };
+    ask(&s.player); // a living goal
+    CHECK(g_world.farSearches == 0);
+    s.player.alive = false;
+    s.player.guid.id = 3;
+    CHECK(s.ai.PartyRaiseCompanyPlayer() == &s.player);
+    ask(&s.body); // another dead one, while the player lies dead too
+    CHECK(g_world.farSearches == 0);
+    s.bot.alive = false;
+    ask(&s.player); // a dead bot
+    CHECK(g_world.farSearches == 0);
+    s.bot.alive = true;
+    ask(&s.player);
+    CHECK(g_world.farSearches == 1);
+}
+
+static void NoLongSearchOutsideAPlayerLedDungeon()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    s.ai.inPlayerLedDungeon = false;
+    for (int i = 0; i < 40; ++i)
+        s.Tick();
+    CHECK(g_world.farSearches == 0);
+}
+
+// 1600 yd is past the raise walk's own limit: she says once that she finds no way.
+static void ADeadPlayerPastTheRaiseLimitIsNotSearched()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    s.body.x = s.player.x = g_world.bodyX = s.bot.x + 1600.0f;
+    s.body.y = s.player.y = g_world.bodyY = s.bot.y;
+    s.StandsStill(40);
+    CHECK(s.ai.saidNoWay == 1);
+    CHECK(g_world.farSearches == 0);
+}
+
+static void AnIdlePackOnTheFarWayStopsHer()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    g_world.packs.push_back(Pack{ 1429.5f, 982.4f, 10.0f, 9 }); // half way
+    s.StandsStill(20);
+    CHECK(s.ai.saidEnemies == 1);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.farSearches > 0);
+}
+
+// The long search finds nothing: the empty answer is kept like a way, so it is made once a second, not at each ask.
+static void AFarSearchThatFindsNothingIsMadeOnceASecond()
+{
+    {
+        Stage s(0.0f);
+        s.RaisePlayer();
+        LieFarFromTheEntrance(s);
+        g_world.noFarWay = true;
+        uint32 const start = g_now;
+        for (int i = 0; i < 40; ++i)
+        {
+            s.StandsStill(1);
+            CHECK(g_world.farSearches <= int((g_now - start) / 1000) + 1);
+        }
+        CHECK(g_world.farSearches > 0);
+        CHECK(s.ai.saidNoWay == 1);
+        CHECK(g_world.noWayLogs == 1);
+    }
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    g_world.noFarWay = true;
+    g_world.packs.push_back(Pack{ 1400.0f, 700.0f, 5.0f, 9 });
+    for (int i = 0; i < 30; ++i) // three seconds, ten asks a second
+    {
+        g_now += 100;
+        NewTick(s.ai.partyWays_, 0);
+        CHECK(!ai::PartyWayWakes(&s.ai, &s.bot, &s.player));
+    }
+    CHECK(g_world.farSearches == 3);
+}
+
 int main()
 {
+    AFarSearchThatFindsNothingIsMadeOnceASecond();
+    AFarDeadPlayerIsWalkedTo();
+    AFarShortWayContinuesFromItsEnd();
+    TheEntranceWaitsReadKeepsTheFarWay();
+    OnlyTheDeadPlayerGetsTheLongSearch();
+    NoLongSearchOutsideAPlayerLedDungeon();
+    ADeadPlayerPastTheRaiseLimitIsNotSearched();
+    AnIdlePackOnTheFarWayStopsHer();
     ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(false);
     ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(true);
     ASecondWayPastAShutDoorIsWalked(false);

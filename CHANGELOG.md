@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- In a five-player dungeon you lead, after a wipe the healer also finds the way back to you when you lie more than 300 yards from the entrance.
+
 - A dungeon run waiting at a shut boss door now gives the door a full 30 seconds again after the party has revived a member who died there.
 
 - A dungeon run gathering the party inside a boss door no longer uses up its 90 seconds while a fallen member is being revived.
