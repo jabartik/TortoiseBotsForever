@@ -105,7 +105,8 @@ void TestTheLeadVetoExpiresQuietly()
     Memory memory;
     std::vector<Ending> out;
     NearDoor const door = Door(7);
-    CHECK(VetoHolds(memory, "lead", door, VetoWaitMs(0), 1000, out, 0.0f, false));
+    for (std::uint32_t now = 1000; now < 31000; now += 2000)
+        CHECK(VetoHolds(memory, "lead", door, VetoWaitMs(0), now, out, 0.0f, false));
     CHECK(VetoHolds(memory, "lead", door, VetoWaitMs(0), 30999, out, 0.0f, false));
     CHECK(!VetoHolds(memory, "lead", door, VetoWaitMs(0), 31000, out, 0.0f, false));
     CHECK(!Waiting(memory.state, "lead") && Free(memory.state, "lead", door.entry) && out.empty());
