@@ -1265,6 +1265,7 @@ public:
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
     Unit* PlayerPullTarget();
+    Unit* PlayerPullPriorityTarget();
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
     Unit* SelfDefenceTarget();
@@ -1547,6 +1548,7 @@ protected:
     uint32 playerPullStartedMs_ = 0;
     bool playerPullChanged_ = false;
     void UpdatePlayerPull();
+    void StartPlayerPullSwing();
     // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
     // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
     uint32 channelWaitSpellId = 0;

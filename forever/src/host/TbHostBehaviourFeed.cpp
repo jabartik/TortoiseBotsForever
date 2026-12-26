@@ -28,7 +28,7 @@ namespace tbhost
 namespace botai
 {
 
-void NoteDungeonPullHit(Unit* attacker, Unit* victim)
+void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
 {
     Player* const player = attacker ? attacker->ToPlayer() : nullptr;
     Map* const map = player ? player->FindMap() : nullptr;
@@ -37,13 +37,14 @@ void NoteDungeonPullHit(Unit* attacker, Unit* victim)
 
     if (player->GetSession()->IsBot())
     {
-        if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(player))
-            botAI->NotePlayerPullHit(victim);
+        if (ability)
+            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(player))
+                botAI->NotePlayerPullHit(victim);
         return;
     }
 
     Group* const group = player->GetGroup();
-    if (!group || !group->IsLeader(player->GetGUID()))
+    if (ability || !group || !group->IsLeader(player->GetGUID()))
         return;
     for (Player* member : LiveGroupMembers(group))
         if (member != player && member->FindMap() == map && member->IsInWorld() && !member->IsInCombat())

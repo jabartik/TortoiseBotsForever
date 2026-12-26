@@ -350,7 +350,8 @@ The host returns the path type for an accepted member walk so the run can detect
 
 ### Instance-data holds and combat
 
-The existing unit damage hook forwards the party leader's opening hit and the tank's hit on the same enemy.
+The unit damage hook forwards the party leader's opening hit.
+The spell damage hook ends priority when the tank damages that enemy with an ability.
 
 An instance-data hold with listed creature entries reads those units inside the existing bounded event area as well as the instance completion value. The combat guard needs the awake units even when combat starts before the hold's first non-combat tick. That read enables the event guard; the instance value remains the completion authority. Dormant, immune, evading and held-CC units remain excluded from attack orders. A hold without listed entries and object-completed holds retain their existing read behavior.
 

@@ -10,6 +10,7 @@
 #include "Engine.h"
 #include "shaman/ShamanTotemCommandPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/ServerFacade.h"
 #include "playerbot/policy/combat/SpellSchoolChoicePolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 // #include "playerbot/PerformanceMonitor.h" // E2E green
@@ -24,6 +25,7 @@
 #include "../../../runtime/WhyTrace.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 
 namespace
@@ -70,6 +72,24 @@ namespace
             return false;
         SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         return info && bot->GetSpellHistory()->GetRemainingCooldown(info).count() > 0;
+    }
+
+    bool PlayerOpeningAllowsAction(Player* bot, Unit* opening, ai::Action* action, ai::Event const& event)
+    {
+        if (!opening || event.IsPlayerOrder())
+            return true;
+
+        Unit* const target = action->GetTarget();
+        if (target && target != opening && target != bot && !sServerFacade.IsFriendlyTo(bot, target))
+            return false;
+
+        auto const* cast = dynamic_cast<ai::CastSpellAction const*>(action);
+        SpellInfo const* const spell = cast ? sSpellMgr->GetSpellInfo(cast->GetSpellID(), DIFFICULTY_NONE) : nullptr;
+        if (!spell || !(spell->HasAura(SPELL_AURA_MOD_TAUNT) || spell->HasEffect(SPELL_EFFECT_ATTACK_ME)))
+            return true;
+
+        Unit* const victim = opening->GetVictim();
+        return target == opening && victim && victim != bot;
     }
 }
 
@@ -422,6 +442,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     std::string slowRunnerVeto;
 
     int iterations = 0;
+    Unit* const opening = state == BotState::BOT_STATE_COMBAT ? ai->PlayerPullPriorityTarget() : nullptr;
     int iterationsPerTick = queue.Size() * (minimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
     do
     {
@@ -542,7 +563,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                 if ((!isStunned || action->isUsefulWhenStunned()) && TankFetchAllowsAction(ai->GetBot(), action, event))
                 {
                     // E2E green: PerformanceMonitor stub
-                    isUseful = action->isUseful();
+                    isUseful = action->isUseful() && PlayerOpeningAllowsAction(tickBot, opening, action, event);
 // E2E green: pmo stub
                 }
                 else

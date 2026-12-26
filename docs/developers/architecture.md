@@ -240,8 +240,9 @@ An opted-in body pull stores its outbound path so the tank can retrace it. The c
 attacks until the tank returns and an enemy reaches the fight point, or until the run pauses or stops.
 The healer can cast support during the hold.
 
-The tank remembers the enemy the player opened on and wakes before its action delay expires.
-The opening priority lasts at most eight seconds and yields to a valid enemy attacking the healer.
+The tank remembers the enemy the player opened on and arms its melee swing in reach before the combat engine runs.
+The opening priority lasts until a damaging ability lands or eight seconds pass.
+Healer protection and player rescue take precedence.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.
