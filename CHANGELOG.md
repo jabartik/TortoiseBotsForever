@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- A debug value change with an unusable number or value name is refused with one message.
+
 - Changing a bot's formation is safe also when the new one looks at the present place.
 
 - The startup check now accepts a smaller saved ship link total after an update when the ship upgrade only removed old links, with no new links and no "Nothing to change." line, while the saved full rides are kept.
