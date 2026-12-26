@@ -1,7 +1,11 @@
 """Coverage for the dungeon run event reference."""
 import unittest
 
-from forever.tools import check_run_event_kinds as checker
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_run_event_kinds as checker
 
 
 class RunEventKindsTest(unittest.TestCase):
