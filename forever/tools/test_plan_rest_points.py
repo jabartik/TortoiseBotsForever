@@ -4,9 +4,10 @@ import contextlib
 import csv
 import io
 import os
+import sqlite3
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plan_rest_points as R
@@ -97,6 +98,98 @@ class RestPointTests(unittest.TestCase):
         text = R.summary('fixture', [self.single(46)])
         self.assertNotIn('ready to switch on', text)
         self.assertIn('0/1 far', text)
+
+    def cli_report(self, steps, summons=None, spawns=(), units=()):
+        options = [] if summons is None else ['--summons', 'waves.tsv']
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err, \
+             patch.object(R.S, 'load_plan_migrations', return_value=('fixture', 329, steps, units)), \
+             patch.object(R.S, 'read_spawns_tsv', return_value=spawns), \
+             patch.object(R.S, 'read_formations_tsv', return_value=[]), \
+             patch('builtins.open', mock_open(read_data=summons)):
+            R.main(['--plan', 'fixture', *options])
+        return out.getvalue(), err.getvalue()
+
+    def wave_report(self, steps, *waves, spawns=(), units=()):
+        summons = 'map\tsummoner\tgroup\tentry\tx\ty\tz\n' + ''.join('\t'.join(map(str, wave)) + '\n' for wave in waves)
+        out, err = self.cli_report(steps, summons, spawns, units)
+        return list(csv.DictReader(out.splitlines(), delimiter='\t')), err
+
+    def test_cli_without_summons_preserves_output(self):
+        steps = {(0, 0): step('hold', 10, 0), (0, 1): step('rest', 40, 0)}
+        out, err = self.cli_report(steps)
+        self.assertEqual(out, 'plan\tleg\tseq\twalks_already\tverdict\tfrom_yd\tnext_yd\tpoint_yd\tpoint_spawn\t'
+                         'point_entry\tpoint_kill_row\tway_yd\tway_spawn\tway_entry\tway_kill_row\n'
+                         'fixture\t0\t1\t0\tgood\t30.0\t\t\t\t\t\t\t\t\t\n')
+        self.assertEqual(err, 'Straight lines and no sight checks. Route faction: horde.\n'
+                         'fixture\t1 rest rows\tready to switch on\n')
+
+    def test_wave_distances_and_storeys(self):
+        steps = {(0, 0): step('move', 0, 0), (0, 1): step('rest', 40, 0)}
+        cases = ((10, 10, 'wave'), (24, 10, 'wave'), (25, 0, 'wave near'), (30, 0, 'wave near'),
+                 (40, 0, 'wave near'), (60, 0, 'good'), (10, 10.1, 'good'))
+        for yd, z, expected in cases:
+            with self.subTest(yd=yd, z=z):
+                (row,), err = self.wave_report(steps, (329, 101, 2, 102, 40 + yd, 0, z), (1, 103, 0, 104, 40, 0, 0))
+                self.assertEqual(row['verdict'], expected)
+                fields = tuple(row[f'wave_{field}'] for field in ('yd', 'entry', 'group', 'summoner'))
+                self.assertEqual(fields, (f'{yd:.1f}', '102', '2', '101') if expected.startswith('wave') else ('',) * 4)
+                self.assertEqual('ready to switch on' in err, expected != 'wave')
+
+    def test_wave_reports_summoner_row_and_ignores_an_earlier_kill(self):
+        steps = {(0, 0): step('move', 0, 0), (0, 1): step('rest', 40, 0),
+                 (0, 2): step('boss', 1, 0, entry=101), (0, 3): step('rest', 40, 0)}
+        rows, err = self.wave_report(steps, (329, 101, 2, 102, 50, 0, 0))
+        self.assertEqual([(r['verdict'], r['wave_summoner_row']) for r in rows], [('wave', '0/2'), ('good', '0/2')])
+        self.assertIn('0/1 wave', err)
+        self.assertNotIn('0/3 wave', err)
+
+    def test_only_holds_followed_by_rest_or_boss_are_reported(self):
+        steps = {(0, 0): step('hold', 10, 0), (0, 1): step('move', 0, 0), (0, 2): step('hold', 40, 0),
+                 (0, 3): step('rest', 40, 0), (0, 4): step('hold', 40, 0),
+                 (0, 5): step('boss', 50, 0, entry=101), (0, 6): step('hold', 50, 0)}
+        rows, _ = self.wave_report(steps, (329, 329, 2, 102, 50, 0, 0))
+        self.assertEqual([(r['seq'], r['verdict']) for r in rows], [('2', 'wave'), ('3', 'wave'), ('4', 'wave')])
+
+    def test_only_wave_blockers_on_holds_count_toward_rest_walk_readiness(self):
+        steps = {(0, 0): step('move', 0, 0), (0, 1): step('hold', 60, 0), (0, 2): step('rest', 70, 0)}
+        _, err = self.wave_report(steps)
+        self.assertIn('ready to switch on', err)
+        _, err = self.wave_report(steps, (329, 329, 2, 102, 60, 0, 0))
+        self.assertIn('0/1 wave', err)
+
+    def test_wave_proposes_nearest_clear_earlier_point_or_none(self):
+        steps = {(0, 0): step('move', 0, 0), (0, 1): step('move', 5, 0), (0, 2): step('move', 10, 0),
+                 (0, 3): step('move', 35, 0), (0, 4): step('rest', 40, 0)}
+        wave = (329, 329, 2, 102, 50, 0, 0)
+        (row,), _ = self.wave_report(steps, wave)
+        self.assertEqual(row['wave_proposal'], '0/1')
+        (row,), _ = self.wave_report(steps, wave, spawns=[spawn(7, 103, -18, 0, 0)])
+        self.assertEqual(row['wave_proposal'], 'none')
+
+    def test_bad_summons_file_reports_header_or_row(self):
+        cases = (('map\tx\n', 'header'), ('map\tsummoner\tgroup\tentry\tx\ty\tz\n329\t101\t2\t102\tnan\t0\t0\n',
+                                         'line 2'))
+        for summons, message in cases:
+            with self.subTest(message=message), patch.object(R.argparse.ArgumentParser, 'error') as error:
+                error.side_effect = SystemExit(2)
+                with self.assertRaises(SystemExit):
+                    self.cli_report({}, summons)
+                self.assertIn('waves.tsv', error.call_args.args[0])
+                self.assertIn(message, error.call_args.args[0])
+
+    def test_summons_query_exports_shipped_maps_without_duplicate_spawns(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+             patch('test_plan_rows_forever.shipped', return_value={'one': (None, 329), 'two': (None, 289)}):
+            self.assertEqual(R.main(['--summons-query']), 0)
+        with contextlib.closing(sqlite3.connect(':memory:')) as db:
+            db.executescript('CREATE TABLE creature (id, map); INSERT INTO creature VALUES (101, 329), (101, 329);'
+                             'CREATE TABLE creature_summon_groups (summonerId, summonerType, groupId, entry,'
+                             ' position_x, position_y, position_z); INSERT INTO creature_summon_groups VALUES '
+                             '(101, 0, 2, 102, 50, 0, 0), (289, 2, 1, 104, 60, 0, 0),'
+                             '(329, 1, 1, 105, 0, 0, 0), (1, 2, 1, 106, 0, 0, 0);')
+            rows = db.execute(out.getvalue())
+            self.assertEqual([col[0] for col in rows.description], ['map', 'summoner', 'group', 'entry', 'x', 'y', 'z'])
+            self.assertEqual(rows.fetchall(), [(289, 289, 1, 104, 60, 0, 0), (329, 101, 2, 102, 50, 0, 0)])
 
 
 if __name__ == '__main__':

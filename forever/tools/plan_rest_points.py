@@ -3,6 +3,7 @@
 import argparse
 import collections
 import csv
+import math
 import sys
 
 import plan_scout as S
@@ -15,11 +16,51 @@ EXACT = 64  # DungeonPlanPolicy.h kPlanFlagExact
 STOREY_YD = S.DEFAULTS['storey_yd']
 NEAR_YD = S.DEFAULTS['aggro_yd'] + HOSTILE_MARGIN_YD
 ASSIST_YD = 10.0 + S.DEFAULTS['assist_margin_yd']  # plan scout's default assist radius and margin
+WAVE_BLOCK_YD = 25.0
+WAVE_NEAR_YD = 40.0
+WAVE_HEIGHT_YD = 10.0
 
-BLOCKING = ('far', 'pack-at-point', 'pack-on-way')
+BLOCKING = ('far', 'pack-at-point', 'pack-on-way', 'wave')
 LOCATION_FIELDS = ('yd', 'spawn', 'entry', 'kill_row')
 COLUMNS = ('plan', 'leg', 'seq', 'walks_already', 'verdict', 'from_yd', 'next_yd') + tuple(
     f'{place}_{field}' for place in ('point', 'way') for field in LOCATION_FIELDS)
+SUMMON_HEADER = ('map', 'summoner', 'group', 'entry', 'x', 'y', 'z')
+WAVE_COLUMNS = ('wave_yd', 'wave_entry', 'wave_group', 'wave_summoner', 'wave_summoner_row', 'wave_proposal')
+Summon = collections.namedtuple('Summon', 'summoner group entry point map_wide')
+
+
+def summons_query(map_ids):
+    maps = ', '.join(map(str, sorted(set(map_ids)))) or 'NULL'
+    return f"""SELECT c.map AS `map`, s.summonerId AS `summoner`, s.groupId AS `group`, s.entry AS `entry`,
+       s.position_x AS `x`, s.position_y AS `y`, s.position_z AS `z`
+FROM creature_summon_groups s
+JOIN creature c ON c.id = s.summonerId
+WHERE s.summonerType = 0 AND c.map IN ({maps})
+UNION
+SELECT s.summonerId, s.summonerId, s.groupId, s.entry, s.position_x, s.position_y, s.position_z
+FROM creature_summon_groups s
+WHERE s.summonerType = 2 AND s.summonerId IN ({maps})
+ORDER BY `map`, `summoner`, `group`, `entry`, `x`, `y`, `z`;"""
+
+
+def read_summons(path):
+    by_map = collections.defaultdict(list)
+    with open(path, encoding='utf-8', newline='') as file:
+        reader = csv.reader(file, delimiter='\t', strict=True)
+        if tuple(next(reader, ())) != SUMMON_HEADER:
+            raise ValueError(f"expected TSV header {' '.join(SUMMON_HEADER)}")
+        for fields in reader:
+            if not fields:
+                continue
+            try:
+                map_id, summoner, group, entry = map(int, fields[:4])
+                point = tuple(map(float, fields[4:]))
+                if len(point) != 3 or min(map_id, summoner, group) < 0 or entry <= 0 or not all(map(math.isfinite, point)):
+                    raise ValueError
+            except ValueError:
+                raise ValueError(f'line {reader.line_num} must have four IDs and three finite coordinates') from None
+            by_map[map_id].append(Summon(summoner, group, entry, point, summoner == map_id))
+    return by_map
 
 
 def row_point(row):
@@ -87,7 +128,55 @@ def hostile_columns(place, nearest, kill_step):
     return {f'{place}_{field}': value for field, value in zip(LOCATION_FIELDS, values)}
 
 
-def rest_rows(plan, steps, units, spawns, formations, faction=S.DEFAULTS['faction'], *, ignore_entries=()):
+def summoner_rows(steps, route, units):
+    unit_entries = collections.defaultdict(set)
+    for unit in units:
+        unit_entries[int(unit['leg']), int(unit['seq'])].add(int(unit['entry']))
+    found = {}
+    for key in route:
+        row = steps[key]
+        listed = S.listed_entries(row)
+        if row['kind'] in ('pull', 'boss'):
+            entries = listed | unit_entries[key] | {int(row.get('entry') or 0)}
+        elif row['kind'] == 'hold':
+            entries = {entry for entry in listed | {int(row.get('entry') or 0)} if S.waits_for_targets(row, {entry})}
+        else:
+            continue
+        for entry in entries - {0}:
+            found.setdefault(entry, key)
+    return found
+
+
+def flat_distance(a, b):
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def nearby_waves(point, waves):
+    if point is not None:
+        for wave in waves:
+            if abs(point[2] - wave.point[2]) <= WAVE_HEIGHT_YD:
+                yd = flat_distance(point, wave.point)
+                if yd <= WAVE_NEAR_YD:
+                    yield yd, wave
+
+
+def wave_proposal(earlier, point, wave, active, hostiles, dead, previous):
+    group = [s for s in active if (s.summoner, s.group) == (wave.summoner, wave.group)]
+    for key, candidate in sorted(reversed(earlier), key=lambda item: S._dist(point, item[1])):
+        if any(flat_distance(candidate, s.point) <= WAVE_NEAR_YD for s in group):
+            continue
+        if next(nearby_waves(candidate, active), None) is not None:
+            continue
+        distance = S._dist(previous, candidate) if previous is not None else None
+        at_point, along_way = nearest_hostiles(hostiles, dead, previous, candidate)
+        if at_point and at_point[0] < NEAR_YD:
+            continue
+        if verdict(distance, at_point, along_way) not in BLOCKING:
+            return row_label(key)
+    return 'none'
+
+
+def rest_rows(plan, steps, units, spawns, formations, faction=S.DEFAULTS['faction'], *, ignore_entries=(), summons=None):
     by_entry = collections.defaultdict(list)
     for spawn in spawns:
         by_entry[int(spawn['entry'])].append(spawn)
@@ -96,32 +185,65 @@ def rest_rows(plan, steps, units, spawns, formations, faction=S.DEFAULTS['factio
         steps, spawns, formations, matched, ASSIST_YD, faction, ignore_entries=ignore_entries)
     hostiles = [(int(s['guid']), int(s['entry']), S._spawn_xyz(s)) for s in spawns if S.is_hostile(s, ignore_entries)]
     route = [key for key in order if S.row_allowed(steps[key], faction)]
+    named = summoner_rows(steps, route, matched) if summons else {}
+    wave_steps = {wave: None if wave.map_wide else named.get(wave.summoner) for wave in (summons or ())}
+    earlier = []
     previous = None
     for key, next_key in zip(route, route[1:] + [None]):
         row = steps[key]
         kind = row['kind']
         point = row_point(row)
-        if kind != 'rest':
-            if point is not None and (kind in S.POINT_KINDS or kind in ('pull', 'boss')):
-                previous = S._live_stand(steps, key) or point
-            continue
-        next_point = row_point(steps[next_key]) if next_key is not None else None
-        distance = S._dist(previous, point) if previous is not None and point is not None else None
-        next_distance = S._dist(point, next_point) if point is not None and next_point is not None else None
-        at_point, along_way = nearest_hostiles(hostiles, dead_before[key], previous, point)
-        result = verdict(distance, at_point, along_way)
-        walks_already = bool(row['flags'] & EXACT)
-        yield dict(plan=plan, leg=key[0], seq=key[1], walks_already=int(walks_already), verdict=result,
-                   from_yd=distance, next_yd=next_distance, **hostile_columns('point', at_point, kill_step),
-                   **hostile_columns('way', along_way, kill_step))
-        if walks_already and result == 'good':
+        next_row = steps.get(next_key, {})
+        check_hold = summons is not None and kind == 'hold' and next_row.get('kind') in ('rest', 'boss')
+        walks_already = kind == 'rest' and bool(row['flags'] & EXACT)
+        result = None
+        if kind == 'rest' or check_hold:
+            next_point = row_point(next_row) if next_row else None
+            distance = S._dist(previous, point) if previous is not None and point is not None else None
+            next_distance = S._dist(point, next_point) if point is not None and next_point is not None else None
+            dead = dead_before[key]
+            at_point, along_way = nearest_hostiles(hostiles, dead, previous, point)
+            result = verdict(distance, at_point, along_way)
+            report = dict(plan=plan, leg=key[0], seq=key[1], walks_already=int(walks_already), verdict=result,
+                          from_yd=distance, next_yd=next_distance, **hostile_columns('point', at_point, kill_step),
+                          **hostile_columns('way', along_way, kill_step))
+            if summons is not None:
+                active = [wave for wave, meet in wave_steps.items() if meet is None or meet >= key]
+                active_hit = min(nearby_waves(point, active), default=None)
+                hit = active_hit or min(nearby_waves(point, wave_steps), default=None)
+                values = (None,) * len(WAVE_COLUMNS)
+                if hit is not None:
+                    yd, wave = hit
+                    meet = wave_steps[wave]
+                    proposal = None
+                    if active_hit is not None:
+                        if yd < WAVE_BLOCK_YD:
+                            report['verdict'] = 'wave'
+                        elif result not in BLOCKING:
+                            report['verdict'] = 'wave near'
+                        proposal = wave_proposal(earlier, point, wave, active, hostiles, dead, previous)
+                    values = yd, wave.entry, wave.group, wave.summoner, row_label(meet) if meet else None, proposal
+                report.update(zip(WAVE_COLUMNS, values))
+            yield report
+        stand = S._live_stand(steps, key) if point is not None else None
+        if point is not None and kind != 'rest' and (kind in S.POINT_KINDS or kind in ('pull', 'boss')):
+            previous = stand or point
+        elif walks_already and result == 'good':
             previous = point
+        if summons is not None and point is not None and (stand is not None or kind in S.MOVE_KINDS + ('rest', 'hold')):
+            earlier.append((key, stand or point))
 
 
-def summary(plan, rows):
-    blockers = [f"{row_label((r['leg'], r['seq']))} {r['verdict']}" for r in rows if r['verdict'] in BLOCKING]
+def summary(plan, rows, *, steps=None):
+    blockers = []
+    for row in rows:
+        key = row['leg'], row['seq']
+        result = row['verdict']
+        if result == 'wave' or (result in BLOCKING and (steps is None or steps[key]['kind'] == 'rest')):
+            blockers.append(f'{row_label(key)} {result}')
     status = ', '.join(blockers) if blockers else 'ready to switch on'
-    return f'{plan}\t{len(rows)} rest rows\t{status}'
+    kinds = 'rest/hold' if steps is not None else 'rest'
+    return f'{plan}\t{len(rows)} {kinds} rows\t{status}'
 
 
 def main(argv=None):
@@ -130,26 +252,44 @@ def main(argv=None):
     parser.add_argument('--faction', choices=('horde', 'alliance'), default=S.DEFAULTS['faction'],
                         help='apply faction-specific route rows (default: %(default)s)')
     parser.add_argument('--ignore-entries', default='', help='comma-separated entries to ignore in addition to map defaults')
+    summons_options = parser.add_mutually_exclusive_group()
+    summons_options.add_argument('--summons', metavar='FILE',
+                                 help=f"check summoned waves from a TSV with header {' '.join(SUMMON_HEADER)}")
+    summons_options.add_argument('--summons-query', action='store_true',
+                                 help='print read-only export SQL for shipped maps. Check that your world database uses '
+                                      'summonerType 0 for creature entries and 2 for map IDs before running it')
     args = parser.parse_args(argv)
+    from test_plan_rows_forever import shipped
+
+    if args.summons_query:
+        print(summons_query(map_id for _, map_id in shipped().values()))
+        return 0
+    summons = None
+    if args.summons is not None:
+        try:
+            summons = read_summons(args.summons)
+        except (OSError, ValueError, csv.Error) as exc:
+            parser.error(f'--summons {args.summons}: {exc}')
     try:
         extra_ignores = {int(entry) for entry in args.ignore_entries.split(',') if entry.strip()}
     except ValueError:
         parser.error('--ignore-entries expects comma-separated integers')
-    from test_plan_rows_forever import shipped
-
     plans = [args.plan] if args.plan else sorted(shipped())
     print(f'Straight lines and no sight checks. Route faction: {args.faction}.', file=sys.stderr)
-    writer = csv.DictWriter(sys.stdout, COLUMNS, delimiter='\t', lineterminator='\n')
+    columns = COLUMNS + WAVE_COLUMNS if summons is not None else COLUMNS
+    writer = csv.DictWriter(sys.stdout, columns, delimiter='\t', lineterminator='\n')
     writer.writeheader()
     for name in plans:
         plan, map_id, steps, units = S.load_plan_migrations(name)
         spawns = S.read_spawns_tsv(S.DATA, map_id)
         formations = S.read_formations_tsv(S.DATA, map_id)
         ignore_entries = extra_ignores.union(MAP_OPTIONS.get(map_id, {}).get('neutral', ()))
-        rows = list(rest_rows(plan, steps, units, spawns, formations, args.faction, ignore_entries=ignore_entries))
+        waves = summons.get(map_id, ()) if summons is not None else None
+        rows = list(rest_rows(plan, steps, units, spawns, formations, args.faction, ignore_entries=ignore_entries,
+                              summons=waves))
         for row in rows:
             writer.writerow({key: f'{value:.1f}' if isinstance(value, float) else value for key, value in row.items()})
-        print(summary(plan, rows), file=sys.stderr)
+        print(summary(plan, rows, steps=steps if summons is not None else None), file=sys.stderr)
     return 0
 
 
