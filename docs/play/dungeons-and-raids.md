@@ -81,7 +81,9 @@ Your orders and a healer's walk to a party member take priority.
 
 ## Crowd control
 
-- In a five-player dungeon you lead, bots avoid harming a party member under creature control, that member's pet, or a pet under creature control itself.
+- In a five-player dungeon without a bot-led run, bots avoid harming a party member under creature control, that member's
+  pet, or a pet under creature control itself when a player in the party is in the same instance or the player leader is
+  returning after dying inside.
 - Bots stop swings, Auto Shot, wand shots and queued strikes aimed at the controlled member, and skip area or multi-target attacks that would hit them.
 - Bot pets stand down during the charm, and other bots keep fighting hostile creatures, preferring the charmer when they can attack it safely.
 - Bots may use ready crowd control that deals no damage, such as Polymorph, Fear or Sap.

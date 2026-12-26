@@ -305,7 +305,9 @@ public:
     void AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master);
     void WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy);
     void EndDungeonReleaseWaits(Player* master);
-    bool HoldsDungeonExit(Player const* bot) const;
+    // Map-thread callers pass their own map so the corpse check stays in that copy.
+    static tbhost::dungeonwait::Copy DungeonReleaseCopy(Player* leader, Map* source = nullptr);
+    bool HoldsDungeonExit(Player const* bot, ObjectGuid leader = ObjectGuid::Empty) const;
     Corpse* DungeonCorpseForReturn(Player* bot, Player* master) const;
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)
