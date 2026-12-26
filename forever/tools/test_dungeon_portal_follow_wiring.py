@@ -15,7 +15,7 @@ MGR = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
 class PortalFollow(unittest.TestCase):
     def test_think_tries_the_portal_before_it_leaves_the_bot_outside(self):
         think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]
-        call = think.index("if (!inInstance && FollowThroughPortal(bot, me, master))")
+        call = think.index("if (!reclaimHeld && !inInstance && FollowThroughPortal(bot, me, master))")
         self.assertLess(call, think.index('reason = "commander in an instance'))
         self.assertIn("bot.portalTriedInstance = 0;", think)
 

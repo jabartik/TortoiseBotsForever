@@ -39,6 +39,7 @@
 #include "playerbot/ReactionMetricsPolicy.h"
 #include "playerbot/SharedEnemyScanPolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/death/PartyGhostPolicy.h"
 #include "playerbot/policy/death/PartyWayPolicy.h"
 #include "../../runtime/BotManager.h"
 
@@ -918,6 +919,9 @@ public:
     bool TakeFollowWalkRefused() { bool const refused = followWalkRefused_; followWalkRefused_ = false; return refused; }
     // R3: come back together at the entrance.
     bool PartyHoldFollow(Unit* followTarget);
+    void StartPartyReclaimHold();
+    bool PartyReclaimHeld();
+    void ClearPartyReclaimHold() { partyReclaimHold_.Clear(); }
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
     bool PartyRaiseWalkPaused(Unit* target);
     bool PartyRaiseOwnsWalk();
@@ -1308,6 +1312,7 @@ public:
     std::map<uint64, float> raiserApproachYd_;
     bool partyPlayerComingToRaise_ = false;
     bool followWalkRefused_ = false;
+    TortoiseBots::partyghost::ReclaimHold partyReclaimHold_;
     bool partyReturnWait_ = false;
     bool partyReturnOrdered_ = false;
     uint32 partyReturnMapId_ = 0;
