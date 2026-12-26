@@ -2425,7 +2425,9 @@ struct MemberFact
     bool engagedRead = false;
     // The member can attack at least one of its combat partners by its own IsValidAttackTarget (the core's
     // attacker-specific check, unlike UnitFact::attackable's party judge): a walk drop never stops a member
-    // in a fight it can win.
+    // in a fight it can win. While a held bystander is in the run's read (or the party walks past one) the glue fills it
+    // from the units the member or its pet attacks or is attacked by, without held bystanders and units that cannot die
+    // now; a cut list counts as such a fight.
     bool attackablePartner = false;
     bool attackableControlledPartner = false;
     // Dire Maul West r38 slot B (2026-10-24): the bot is not on the plan's map (the glue: its map id is not the
@@ -44816,11 +44818,12 @@ inline bool BossDoorBlocksMember(const Facts& f, std::uint32_t door)
     return f.objectIsDoor && f.objectState == 0 && std::any_of(f.members.begin(), f.members.end(), blocked);
 }
 
+// Death and wipe recovery go first, as at a follower's gate (GateHoldTick): a dead member is revived, then the door.
 inline bool BossDoorClosedHold(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     const PlanStep* const boss = BossDoorRow(r);
     if (!boss || r.state != State::Running || FactStep(r) != Current(r) || !f.leadAlive ||
-        f.anyInCombat || f.leadInCombat ||
+        f.anyInCombat || f.leadInCombat || f.dead > 0 || (r.regroup && r.wipeReturnOwed) ||
         !f.objectIsDoor || f.objectState != 0 || BossDoorBossDown(r, f, *boss))
         return false;
     if (r.phase == Phase::Gather)
@@ -58319,6 +58322,14 @@ inline bool HasHeldBystander(const Run& r, const Facts& f)
         [&](const UnitFact& u) { return AvoidHeldTargetFact(r, u); });
 }
 
+// A member in a fight of its own that it can win: by the member's own check (MemberFact::attackablePartner), or a
+// guardian's or totem's. Beside a held bystander such a fight is a real one: no walk away, no grace and no drop.
+inline bool MemberFightsOwnEnemy(const Facts& f)
+{
+    return std::any_of(f.members.begin(), f.members.end(), [](const MemberFact& m)
+        { return m.inCombat && (m.attackablePartner || m.attackableControlledPartner); });
+}
+
 // A bot-led fight that only a bystander held from the start (or a party already walking away from one) and units
 // the run may leave keep on: no member or pet of the party fights anything else.
 inline bool LeavableHeldFight(const Run& r, const Facts& f)
@@ -58331,12 +58342,11 @@ inline bool LeavableHeldFight(const Run& r, const Facts& f)
             !PlanBossOrHoldEntry(r, u.entry) && !PlanBossOrHoldEntry(r, u.engagedFormOf));
     };
     if ((!r.walkPastHeld && !HasHeldBystander(r, f)) ||
-        !std::all_of(f.engagedUnits.begin(), f.engagedUnits.end(), canLeave))
+        !std::all_of(f.engagedUnits.begin(), f.engagedUnits.end(), canLeave) || MemberFightsOwnEnemy(f))
         return false;
     return std::all_of(f.members.begin(), f.members.end(), [&](const MemberFact& m)
     {
-        return !m.inCombat || (!m.attackableControlledPartner && m.engagedRead &&
-            std::all_of(m.engaged.begin(), m.engaged.end(), canLeave));
+        return !m.inCombat || (m.engagedRead && std::all_of(m.engaged.begin(), m.engaged.end(), canLeave));
     });
 }
 
@@ -58431,7 +58441,10 @@ inline bool HeldCombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
     WaterReleaseGuard gate;
     bool const leavable = r.walkPastHeld || LeavableHeldFight(r, f);
     bool letGo = leavable;
-    if (!letGo && r.state == State::Running && f.anyInCombat && UnattackableLetGoStep(r) && !HasHeldBystander(r, f))
+    // A held bystander is left out of the judging (it keeps no fight on): the other units count as without it, unless a
+    // member fights its own enemy.
+    if (!letGo && r.state == State::Running && f.anyInCombat && UnattackableLetGoStep(r) &&
+        !(HasHeldBystander(r, f) && MemberFightsOwnEnemy(f)))
     {
         gate = WaterReleaseGuardOf(r, f);
         letGo = (UnattackableOnlyFightOrHeld(r, f) || WaterReleasedFight(r, f, gate)) && !gate.bossOrHold;
@@ -62673,8 +62686,15 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         r.heldCombatNextMs = 0;
     }
     r.walkPastHeld = walkPastHeld;
-    bool const unattackable = r.walkPastHeld ||
-        ((!HasHeldBystander(r, in) || LeavableHeldFight(r, in)) && UnattackableGraceTick(r, in, dt));
+    // Beside a held bystander the grace judges the other units as without it. A member's own fight there is a real one:
+    // the grace starts at 0 again after it.
+    bool const ownFight = HasHeldBystander(r, in) && MemberFightsOwnEnemy(in);
+    if (ownFight)
+    {
+        r.unattackableSet.clear();
+        r.unattackableMs = 0;
+    }
+    bool const unattackable = r.walkPastHeld || (!ownFight && UnattackableGraceTick(r, in, dt));
     Facts quiet;
     // A combat only a respawn nest holds is no fight, at once: the step runs on the same quiet view (NestOnlyCombat),
     // so a bot left fighting the pit's trolls does not hold the regroup ("13 dead: fighting on") or a walk.

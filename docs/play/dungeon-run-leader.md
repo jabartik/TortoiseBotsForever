@@ -617,6 +617,8 @@ Walk back to the stand after every guarded fight is opt-in with `AiPlayerbot.Dun
 - Once only such enemies and other unattackable enemies remain, the party stops attacking and follows the route. It drops combat only if the fight still holds after 60 seconds.
 - With a real player in combat, the party does not walk out of such a fight: the fight stops counting after 10 seconds, the step goes on, and the same 60-second drop stays as the last way out (the bots only).
 - Beside such an enemy, another enemy that cannot be attacked is left too, unless it is a boss or an event unit.
+- A member who fights an enemy it can attack itself keeps that fight: the party does not walk out and no drop ends it.
+- Beside such an enemy, an enemy that cannot die now is treated as without it: the 30-second rule above applies.
 - While such an enemy is in sight of a bot in a bot-led dungeon run, that bot's pet is kept passive and attacks on its owner's order, so it does not hit the enemy.
 - A pause for the fight ceiling goes on by itself only when every engaged unit cannot be attacked or cannot die now; respawn-nest units are real fights on ForeverCore.
 - Charmed and fake-death units read as cannot-attack. A party member possessed by a damage-break possess (Baroness
