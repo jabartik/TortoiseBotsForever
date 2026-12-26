@@ -1776,8 +1776,16 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("dispatchMove.plannedRouteSplineId = bot->movespline->GetId();", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEndSet = true;", dispatch)
-        self.assertIn("dispatchMove.plannedRouteEndFull = routeEndFull;", dispatch)
-        self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index("dispatchMove.plannedRouteEndFull = routeEndFull;"))
+        full = "dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor;"
+        self.assertIn(full, dispatch)
+        self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index(full))
+        # a walk that stops in front of a shut door never counts as a full route end: the dispatch only clears the mark or
+        # sets it with the door walk left out, and a swim hand-off (recorded elsewhere) is never a door walk
+        self.assertEqual(re.findall(r"dispatchMove\.plannedRouteEndFull = ([^;]+);", dispatch),
+                         ["false", "routeEndFull && !approachingDoor"])
+        self.assertIn("auto* const approach = !swimLeg && ", dispatch)
+        self.assertIn("bool const approachingDoor = !doorPrefix.empty();", dispatch)
+        self.assertLess(dispatch.index("pointPath.swap(doorPrefix);"), dispatch.index("int32 const launchMs = init.Launch();"))
         helper = body(self.MOVE, "static bool StandLeashLaunchedWalkEnd(Player* bot, LastMovement const& lastMove,", "\n}\n")
         self.assertIn("ai::StandLeashLaunchedWalkMatches(current, lastMove.plannedRouteSplineId, lastMove.plannedRouteSplineEndSet)", helper)
         self.assertIn("lastMove.plannedRouteSplineEnd.getX()", helper)
