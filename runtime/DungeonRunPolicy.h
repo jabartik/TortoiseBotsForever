@@ -7240,6 +7240,8 @@ struct UntilArgs
 #if defined(TB_RUN_POLICY_SPLIT) && !defined(TB_RUN_POLICY_BODY_TU)
 #include "DungeonRunApi.gen.h" // split mode: the declarations; the body compiles once in host/run/TbRunPolicyBody.cpp
 #else
+#include <regex>
+
 namespace TortoiseBots {
 namespace DungeonRun {
 
@@ -12855,6 +12857,19 @@ inline bool StopAtUntil(Run& r)
 inline Run::DeferredOpen EndDeferredOpen(Run& r, const char* how); // defined with DeferOpenPair
 inline void RestoreDeferredCounters(Run& r, const Run::DeferredOpen& d);
 inline void ForgetDeferredOpens(Run& r, std::uint32_t openEntry, std::size_t exceptStep);
+
+TB_RUN_FN std::string PlayerPackPauseNote(const std::string& note)
+{
+    if (note.rfind("pack cleared", 0) != 0 && note.rfind("pack skipped", 0) != 0 &&
+        !(note.rfind("pack at ", 0) == 0 && note.find(" skipped, not cleared") != std::string::npos))
+        return note;
+
+    static const std::regex internalDetails(
+        R"( \(formations? 0x[0-9a-f]+(?:, 0x[0-9a-f]+)*\))"
+        R"(|; engaged but judged not the row's: 0x[0-9a-f]+(?:, 0x[0-9a-f]+)*)"
+        R"(| 0x[0-9a-f]+| spawn [0-9]+|(?: at)? (?:-?[0-9]+\.[0-9]+ ){2}-?[0-9]+\.[0-9]+)");
+    return std::regex_replace(note, internalDetails, "");
+}
 
 TB_RUN_FN void NextStep(Run& r, const std::string& note)
 {
@@ -43279,11 +43294,14 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
     float const armX = r.postClearX, armY = r.postClearY, armZ = r.postClearZ, armYd = r.postClearYd;
     std::string const unitNotes = timedOut + passedNote + nearestNote + recordNote;
     std::string const dropNote = WaitSpawnDropNotes(r, f.stepPackSpawns, &namedSpawns);
-    std::size_t dead = 0, unread = 0, pooled = 0;
+    std::size_t packListed = 0, dead = 0, unread = 0, pooled = 0;
     std::vector<std::pair<float, const PackSpawnFact*>> alive;
     for (const PackSpawnFact& p : f.stepPackSpawns)
     {
-        if (p.role != "pack" || namedSpawns.count(p.spawnId) || namedUnits.count(p.guid) ||
+        if (p.role != "pack")
+            continue;
+        ++packListed;
+        if (namedSpawns.count(p.spawnId) || namedUnits.count(p.guid) ||
             (p.guid && unitNotes.find(GuidArg(p.guid)) != std::string::npos))
             continue;
         auto const assignedLater = [&](const OwnUnitFact& u) { return u.spawnOfLaterRow && u.spawnId == p.spawnId; };
@@ -43305,8 +43323,8 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
     if (!alive.empty() || unread || pooled)
     {
         std::size_t const listed = dead + alive.size() + unread + pooled;
-        listedNote = "; of its " + std::to_string(listed) + " listed: " + std::to_string(dead) + " dead, " +
-            std::to_string(alive.size()) + " alive";
+        listedNote = "; of its " + std::to_string(listed) + (listed < packListed ? " others listed: " : " listed: ") +
+            std::to_string(dead) + " dead, " + std::to_string(alive.size()) + " alive";
         if (!alive.empty())
         {
             std::stable_sort(alive.begin(), alive.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -46898,6 +46916,8 @@ inline void LootFfaStart(Run& r, const Facts& f, std::string& order)
     order = "lootmethod ffa";
 }
 
+inline bool LootBagsNeedRead(Facts const& f, Run const& r);
+
 // The detour's later ticks; true when the tick is spent (an order sent, or waiting). False: go on with the
 // usual loot step (the detour ended, or never took).
 inline bool LootFfaStep(Run& r, const Facts& f, const PlanStep& s, std::string& order)
@@ -46915,12 +46935,12 @@ inline bool LootFfaStep(Run& r, const Facts& f, const PlanStep& s, std::string& 
                 r.note = "loot: free-for-all did not take: looking for another bot to take it";
                 return false;
             }
-            bool const bagsUnclean = TaskBagsUnclean(f, r);
-            if (bagsUnclean || f.carrierHasItem || f.partyHasItem)
+            bool const bagsNeedRead = LootBagsNeedRead(f, r);
+            if (bagsNeedRead || f.carrierHasItem || f.partyHasItem)
             {
                 r.lootFfa = LootFfa::Restoring;
                 order = LootRestoreOrder(r);
-                r.note = bagsUnclean ? "loot: the bag read is incomplete: the loot method goes back" :
+                r.note = bagsNeedRead ? "loot: no bag read for this row: the loot method goes back" :
                     "loot: the item is in a bag already: the loot method goes back";
                 return true;
             }
@@ -49326,7 +49346,7 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     // TortoiseBots.Run.DeferredOpenAnyStep on: no way back from here, the row is credited and DeferredOpenReturnTick decides.
     if (!Tuning().deferredOpenAnyStep && r.deferredOpen.active && !r.deferredOpen.returning && s.kind == PlanStepKind::Loot &&
         s.item == r.deferredOpen.item && r.step > r.deferredOpen.openStep &&
-        !TaskBagsUnclean(f, r) && (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
+        !LootBagsNeedRead(f, r) && (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
     {
         std::string const holder = f.itemHolder.empty() ? f.carrier : f.itemHolder;
         ReturnToDeferredOpen(r, r.step + 1, "loot " + std::to_string(s.entry) + ": item " +
@@ -63975,6 +63995,13 @@ inline bool RestWalkStopTick(Run& r, const Facts& f, std::string& order)
     bool const due = !r.restWalkStops || r.runMs - r.restWalkStopMs >= kRestWalkStopRetryMs;
     if (stopped || (due && r.restWalkStops >= kRestWalkStopMax))
     {
+        if (!stopped)
+        {
+            Run::EventNote event;
+            event.name = "rest-walk-stop-refused";
+            event.why = "tries=" + std::to_string(r.restWalkStops);
+            r.runEvents.push_back(std::move(event));
+        }
         r.restWalkMoveSent = false;
         return false;
     }

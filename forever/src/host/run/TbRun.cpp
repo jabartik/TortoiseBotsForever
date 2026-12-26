@@ -2223,7 +2223,8 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
             if (!playerwait::PauseIsHisOwn(rec.pauseCode))
                 TellPlayer(rec, nowMs, playerwait::Told::Pause, rec.pauseCode == "lead-dead"
                     ? playerwait::DeadLeadPausedLine(rec.leaderName, uint32(cmd::store::LeadDeadGraceMs() / 60000))
-                    : playerwait::PauseLine(TortoiseBots::player::cmdr::PlayerStepNumbers(run.note),
+                    : playerwait::PauseLine(TortoiseBots::player::cmdr::PlayerStepNumbers(
+                          DungeonRun::PlayerPackPauseNote(run.note)),
                           rec.pauseCode == "lead-off-map" || rec.pauseCode == partyplayers::kJoinPauseCode || run.playerHoldPaused));
         }
         else if (run.state == State::Running)

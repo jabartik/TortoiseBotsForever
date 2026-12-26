@@ -42,8 +42,9 @@ relates_to:
 
 ## Pulls
 
-- A pack clear note counts listed spawns still alive, unread or out of the pool alongside the dead, and names up to three living ones with their flat distances from the row when known. It omits spawns already named in the note or owned by a later row.
+- A pack clear note counts listed spawns still alive, unread or out of the pool alongside the dead, and names up to three living ones with their flat distances from the row when known. It says “others listed” when it leaves out spawns already named in the note or owned by a later row.
 - When three pulls kill nothing, the skip or pause note names up to three open units with their entry, guid, position, and distances from the lead bot and from their spawn point when known.
+- Pack clear and skip reasons keep full details in events. Player pause chat omits GUIDs, spawn IDs, and coordinates.
 
 | Kind | What happened | `why` | `step` | `unit` | How to read it |
 | --- | --- | --- | --- | --- | --- |
@@ -140,6 +141,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | --- | --- | --- | --- | --- | --- |
 | `rest` | The party entered its rest phase. | Empty. | Current | Plan entry | Normal |
 | `rest-walk-skipped` | The party left out the walk to a rest point and rested where it stood. | Rest point, row, and why it did not walk there. | Current | Plan entry | Look at it |
+| `rest-walk-stop-refused` | The party began resting after five attempts to stop the tank without seeing it stop. | `tries` is the number of stop orders. | Current | Plan entry | Informational |
 | `hazard-rest` | A hazard held up the rest while the run tried to move a member out. | Affected member, spell, and distance or movement detail. | Current | Plan entry | Look at it |
 | `hazard-rest-end` | The hazard hold cleared or reached its limit. | Time clear or the effect and member still stuck. | Current | Plan entry | Normal or look at it if still stuck |
 | `bag-clear` | Run setup destroyed an item to free bag space. | Member, item, quality, and reason. | — | — | Look at it |

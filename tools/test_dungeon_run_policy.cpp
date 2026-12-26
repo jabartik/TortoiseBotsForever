@@ -11127,6 +11127,28 @@ static void TestLootFfaOrderSequence()
     CHECK(!r.lootFfaLive && r.lootRestoreTries == 0);
 }
 
+static void TestLootFfaUsesCurrentBagRead()
+{
+    struct Case { bool complete; bool loading; };
+    for (Case const& c : {Case{true, false}, Case{false, false}, Case{false, true}})
+    {
+        DungeonPlan plan = FfaPlan();
+        Run r = Start(&plan);
+        Facts f = FfaParty();
+        f.taskBagsRow = 0;
+        OrderRefused(r, Tick(r, f), kFfaRights);
+        CHECK(Tick(r, f) == "lootmethod ffa");
+        f.lootMethod = RemoteCommander::kLootFfa;
+        f.taskBagsComplete = c.complete;
+        f.taskBagsLoading = c.loading;
+        if (!c.complete)
+            f.taskBagsUnresolved = {399};
+        CHECK(Has(Tick(r, f), "loot ") && r.lootFfa == LootFfa::Looting && r.step == 0);
+        f.taskReply = 1;
+        CHECK(Tick(r, f) == "lootmethod group" && r.lootFfa == LootFfa::Restoring);
+    }
+}
+
 // An ERR answer restores too, then the old path goes on (the next bot), without a second ffa.
 static void TestLootFfaRestoresOnAnErrAnswerAndNeverTwice()
 {
@@ -52541,6 +52563,37 @@ static void TestDeferredBrazierOpenReturnAndSeparateTorch()
     }
 }
 
+static void TestLootReturnsToDeferredOpenWithCurrentBagRead()
+{
+    CHECK(!Tuning().deferredOpenAnyStep);
+    PlanStep const open = RequiredOpenStep(174744, 20.0f, 0.0f, 0.0f);
+    PlanStep const loot = RequiredLootStep(40.0f, 0.0f, 0.0f);
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 20.0f), open, loot, Step(PlanStepKind::Move, 60.0f)};
+    struct Case { bool complete; bool loading; };
+    for (Case const& c : {Case{true, false}, Case{false, false}, Case{false, true}})
+    {
+        Run r = Start(&plan, 2);
+        r.deferredOpen.active = true;
+        r.deferredOpen.standStep = 0;
+        r.deferredOpen.openStep = 1;
+        r.deferredOpen.openEntry = open.entry;
+        r.deferredOpen.item = loot.item;
+        Facts f = Party(loot.x);
+        f.taskBagsRow = r.step;
+        f.taskBagsComplete = c.complete;
+        f.taskBagsLoading = c.loading;
+        if (!c.complete)
+            f.taskBagsUnresolved = {399};
+        f.carrierHasItem = f.partyHasItem = true;
+        f.itemHolder = f.carrier;
+        std::string order;
+        TaskStep(r, f, loot, order);
+        CHECK(order.empty() && r.state == State::Running && r.step == 0);
+        CHECK(r.deferredOpen.returning && r.deferredOpen.resumeStep == 3);
+    }
+}
+
 // #1265: an expired torch (historical heldItems only, no current holder) at brazier 174745 can still use the existing
 // deferred-open return: the open defers, drops the stale hold, the later keeper loot secures a fresh torch, the run
 // returns to the stand and clicks the brazier, then resumes after the refill loot row.
@@ -58680,6 +58733,7 @@ static void TestZeroPullClearNamesNearestLeft()
     {
         std::vector<PackSpawnFact> spawns;
         const char* note;
+        bool namedInFight = false;
     };
     for (const Case& c : {
              Case{{dead, Spawn(7, 9259, true, "patrol")}, "pack cleared"},
@@ -58694,12 +58748,23 @@ static void TestZeroPullClearNamesNearestLeft()
                  "9259 spawn 13 30.0 yd from the row, 9259 spawn 14 40.0 yd from the row, +2), "
                  "0 not read, 0 not in the pool"},
              Case{{dead, laterSpawn}, "pack cleared"},
+             Case{{dead, far, unread}, "pack cleared; its fight record left alive: 9259 0x0000000000000002 "
+                 "25% (not hostile); of its 2 others listed: 1 dead, 0 alive, 1 not read, 0 not in the pool", true},
          })
     {
         Run r = Start(&listed);
         r.pulls = 1;
         Facts read = Party(10);
         read.stepPackSpawns = c.spawns;
+        if (c.namedInFight)
+        {
+            OwnUnitFact unit;
+            unit.guid = far.guid;
+            unit.entry = far.entry;
+            unit.state = OwnUnitState::Alive;
+            unit.health = 25;
+            read.stepFightUnits = {unit};
+        }
         CompletePullRowClear(r, read, listed.steps.front());
         CHECK(r.step == 1 && r.note == c.note);
     }
@@ -58711,6 +58776,33 @@ static void TestZeroPullClearNamesNearestLeft()
         read.stepPackSpawns = {far};
         CompletePullRowClear(r, read, listed.steps.front());
         CHECK(r.step == 1 && r.note == "pack skipped, not cleared: 9259 left alive");
+    }
+}
+
+static void TestPlayerPackPauseNote()
+{
+    struct Case { const char* event; const char* chat; };
+    const Case cases[] = {
+        {"pack cleared; the row's own pack is dead (formation 0x0000000000000010); "
+         "nearest of its units left: 9259 0x0000000000000020 64.0 yd from the centre",
+         "pack cleared; the row's own pack is dead; nearest of its units left: 9259 64.0 yd from the centre"},
+        {"pack skipped, not cleared: 2 units out of reach; open units: 9259 0x0000000000000020 at -10.0 20.0 30.0, "
+         "64.0 yd from the lead bot; 9260 spawn 132 did not hold: dead",
+         "pack skipped, not cleared: 2 units out of reach; open units: 9259, 64.0 yd from the lead bot; "
+         "9260 did not hold: dead"},
+        {"pack cleared; engaged but judged not the row's: 0x0000000000000020, 0x0000000000000030", "pack cleared"},
+        {"pack at -10.0 20.0 30.0 skipped, not cleared: the stand 1.0 2.0 3.0 did not bring it within 60.0 yd",
+         "pack skipped, not cleared: the stand did not bring it within 60.0 yd"},
+        {"waiting for a door", "waiting for a door"},
+    };
+    DungeonPlan plan;
+    plan.steps = {PullStep(10.0f, {9259}), Step(PlanStepKind::Rest)};
+    for (Case const& c : cases)
+    {
+        Run r = Start(&plan);
+        NextStep(r, c.event);
+        CHECK(PlayerPackPauseNote(r.note) == c.chat);
+        CHECK(r.stepEndNote == c.event);
     }
 }
 
@@ -129058,7 +129150,11 @@ static void TestRestWalkLongPointStopsWhenTheRouteIsRefused()
         }
         if (test.stop == Stop::Limit || test.stop == Stop::Fight)
             for (int i = 1; i < 5; ++i)
+            {
+                if (test.stop == Stop::Limit)
+                    OrderRefused(r, stay, "refused", &f);
                 checkNextOrder(stay);
+            }
         if (test.stop == Stop::Fight)
         {
             Facts fight = f;
@@ -129076,7 +129172,11 @@ static void TestRestWalkLongPointStopsWhenTheRouteIsRefused()
             f.leadMoving = false;
             CHECK(Tick(r, f).empty() && !r.stepRested);
         }
-        if (test.stop == Stop::Limit || test.stop == Stop::Fight)
+        if (test.stop == Stop::Limit)
+            OrderRefused(r, stay, "refused", &f);
+        CHECK(CountEvents(r, "rest-walk-stop-refused") == 0);
+        bool const stopLimit = test.stop == Stop::Limit || test.stop == Stop::Fight;
+        if (stopLimit)
             checkNextOrder("rest");
         else
         {
@@ -129090,6 +129190,16 @@ static void TestRestWalkLongPointStopsWhenTheRouteIsRefused()
         {
             return e.name == "rest-walk-skipped" && e.why.find(test.reason) != std::string::npos;
         }));
+        CHECK(CountEvents(r, "rest-walk-stop-refused") == (stopLimit ? 1 : 0));
+        if (stopLimit)
+        {
+            CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(), [](const Run::EventNote& e)
+            {
+                return e.name == "rest-walk-stop-refused" && e.why == "tries=5";
+            }));
+            Tick(r, f);
+            CHECK(CountEvents(r, "rest-walk-stop-refused") == 1);
+        }
     }
 }
 
@@ -129669,6 +129779,7 @@ int main()
     TestRequiredLootSourceFoughtEvaderHolds();
     TestRequiredLootSourceDeathClears();
     TestDeferredBrazierOpenReturnAndSeparateTorch();
+    TestLootReturnsToDeferredOpenWithCurrentBagRead();
     TestExpiredTorchOpenDefersToLaterLoot();
     TestCutReadSurvivorIsRecordedAndPulledAgain();
     TestStepFightRecordKeepsLaterRowsAndTrapsOut();
@@ -129777,6 +129888,7 @@ int main()
     TestStepFoughtHandlesAreKeptForTheStep();
     TestSettleNoteNamesTheUnpullableResidue();
     TestZeroPullClearNamesNearestLeft();
+    TestPlayerPackPauseNote();
     TestNoPatrollerWaitWithoutALivingHostilePatroller();
     TestBigPackStandWalkWaitsForTheParty();
     TestBigPackGateHoldsOnAJoinerRestTick();
@@ -130124,6 +130236,7 @@ int main()
     TestLootAlreadyOpenOnTheFirstAnswerIsDone();
     TestGoneChestForeverCoreRefusalIsDone();
     TestLootFfaOrderSequence();
+    TestLootFfaUsesCurrentBagRead();
     TestLootFfaRestoresOnAnErrAnswerAndNeverTwice();
     TestLootFfaStaysLiveThroughAPause();
     TestLootRestoreKeepsMethodAndThreshold();
