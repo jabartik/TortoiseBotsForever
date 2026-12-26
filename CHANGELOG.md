@@ -8,6 +8,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
 - The Stratholme undead route trial fights the trap-side pack farther back with full mana, caps the bait wait at two minutes, and assigns the crossing patrols once.
 - The Lower Blackrock Spire route trial lets the party approach the lone pit Grunt instead of holding at the firing spot.
+- The Blackrock Depths route trial adds a rest before the descent and pulls two groups from farther away.
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
 - The test selector reports every skipped file after the test list or results and shows how to run the full check.
