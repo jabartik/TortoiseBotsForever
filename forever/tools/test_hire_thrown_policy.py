@@ -38,7 +38,8 @@ class HireThrownWiring(unittest.TestCase):
         ammo = (HOST / "TbFreeAmmo.cpp").read_text()
         self.assertRegex(
             ammo, r"fieldkit::IsLastingThrownRefusal\(result, EQUIP_ERR_OK,\s*"
-            r"EQUIP_ERR_CLIENT_LOCKED_OUT,\s*EQUIP_ERR_GENERIC_STUNNED\)",
+            r"EQUIP_ERR_CLIENT_LOCKED_OUT,\s*EQUIP_ERR_GENERIC_STUNNED,\s*"
+            r"EQUIP_ERR_NOT_IN_COMBAT,\s*EQUIP_ERR_ITEM_COOLDOWN\)",
         )
         starter = ammo.split("bool GiveStarterThrown(", 1)[1].split("\n}", 1)[0]
         self.assertRegex(starter, r"if \(!given && IsLastingThrownRefusal\(result\)\)\s*\{")
@@ -49,6 +50,15 @@ class HireThrownWiring(unittest.TestCase):
         ammo = (HOST / "TbFreeAmmo.cpp").read_text()
         log = ammo.split("void NoteThrownEquipRefused(", 1)[1].split("\n}", 1)[0]
         self.assertRegex(log, r"if \(fieldkit::ThrownRefusalLimitExceeded\(logged\.size\(\)\)\)\s+logged\.clear\(\);")
+
+    def test_swap_failure_uses_the_once_per_hire_log(self):
+        ammo = (HOST / "TbFreeAmmo.cpp").read_text()
+        equip = ammo.split("void EquipHireThrown(", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(equip, r"if \(!EquipGuardedThrown\(bot, itemGuid\) && bot\)\s+"
+                                r"NoteThrownEquipRefused\(bot, EQUIP_ERR_OK\);\s*$")
+        log = ammo.split("void NoteThrownEquipRefused(", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(log, r"if \(!shouldLog\)\s+return;\s+if \(result == EQUIP_ERR_OK\)")
+        self.assertIn("could not equip a thrown weapon although the check allowed it", log)
 
     def test_refusal_log_includes_the_reason_and_uses_it_to_deduplicate(self):
         ammo = (HOST / "TbFreeAmmo.cpp").read_text()

@@ -221,6 +221,33 @@ static void TestCut()
     CHECK_EQ(Cut("long", 0), "");
 }
 
+static void TestCutWithStatus()
+{
+    std::string const exact(kRowTextBytes, 'x');
+    std::string const prefix(kRowTextBytes - 4, 'x');
+    struct Case
+    {
+        std::string input;
+        std::string expected;
+        bool truncated;
+        std::string_view suffix = "...";
+    };
+    Case const cases[] = {
+        {exact.substr(1), exact.substr(1), false},
+        {exact, exact, false},
+        {exact.substr(2) + "\xC3\xA9", exact.substr(2) + "\xC3\xA9", false},
+        {exact + "y", exact.substr(3) + "...", true},
+        {prefix + "\xC3\xA9 tail", prefix + "...", true},
+        {exact.substr(1) + "\xC3\xA9", exact.substr(1), true, {}},
+    };
+    for (Case const& test : cases)
+    {
+        auto const value = CutWithStatus(test.input, kRowTextBytes, test.suffix);
+        CHECK_EQ(value.text, test.expected);
+        CHECK(value.truncated == test.truncated);
+    }
+}
+
 static void TestRecordMarker()
 {
     RowLog log;
@@ -306,6 +333,7 @@ int main()
     TestLimitClamp();
     TestTextFieldOrder();
     TestCut();
+    TestCutWithStatus();
     TestRecordMarker();
     TestStoredTextIsBounded();
     TestOneRowIsOneLine();

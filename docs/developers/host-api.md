@@ -143,6 +143,7 @@ With portal return enabled, both door picks use the copy the bot manager recorde
 Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
 Hire restock uses the guarded equip path for bagged thrown weapons. It logs each lasting equip refusal once per hire and result code until the log cache clears above 4096 pairs.
+A failed swap after a successful equip check logs once per hire in the same cache.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |

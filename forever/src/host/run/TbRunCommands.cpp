@@ -900,13 +900,9 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             bool truncated = false;
             for (DecisionCapture::TextField const& field : DecisionCapture::TextFields(row))
             {
-                if (field.value->size() > DecisionCapture::kRowTextBytes)
-                {
-                    out.S(field.key, DecisionCapture::Cut(*field.value, DecisionCapture::kRowTextBytes));
-                    truncated = true;
-                }
-                else
-                    out.S(field.key, *field.value);
+                auto const value = DecisionCapture::CutWithStatus(*field.value, DecisionCapture::kRowTextBytes);
+                out.S(field.key, value.text);
+                truncated |= value.truncated;
             }
             if (truncated)
                 out.B("trunc", true);

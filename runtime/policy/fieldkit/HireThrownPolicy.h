@@ -15,9 +15,10 @@ struct ThrownEquipFacts
 };
 
 template <typename Result>
-constexpr bool IsLastingThrownRefusal(Result result, Result success, Result casting, Result stunned)
+constexpr bool IsLastingThrownRefusal(Result result, Result success, Result casting, Result stunned,
+    Result inCombat, Result cooldown)
 {
-    return result != success && result != casting && result != stunned;
+    return result != success && result != casting && result != stunned && result != inCombat && result != cooldown;
 }
 
 constexpr bool ThrownRefusalLimitExceeded(std::size_t entries)

@@ -95,7 +95,8 @@ bool EquipGuardedThrown(Player* bot, std::uint64_t itemGuid)
 
 bool IsLastingThrownRefusal(InventoryResult result)
 {
-    return fieldkit::IsLastingThrownRefusal(result, EQUIP_ERR_OK, EQUIP_ERR_CLIENT_LOCKED_OUT, EQUIP_ERR_GENERIC_STUNNED);
+    return fieldkit::IsLastingThrownRefusal(result, EQUIP_ERR_OK, EQUIP_ERR_CLIENT_LOCKED_OUT, EQUIP_ERR_GENERIC_STUNNED,
+        EQUIP_ERR_NOT_IN_COMBAT, EQUIP_ERR_ITEM_COOLDOWN);
 }
 
 void NoteThrownEquipRefused(Player* bot, InventoryResult result)
@@ -105,7 +106,12 @@ void NoteThrownEquipRefused(Player* bot, InventoryResult result)
     bool const shouldLog = logged.emplace(guid, result).second;
     if (fieldkit::ThrownRefusalLimitExceeded(logged.size()))
         logged.clear();
-    if (shouldLog)
+    if (!shouldLog)
+        return;
+    if (result == EQUIP_ERR_OK)
+        sLog.outString("[ammo] hire %llu could not equip a thrown weapon although the check allowed it",
+            static_cast<unsigned long long>(guid));
+    else
         sLog.outString("[ammo] hire %llu could not equip a thrown weapon (inventory result %u)",
             static_cast<unsigned long long>(guid), static_cast<unsigned>(result));
 }
@@ -348,7 +354,8 @@ bool CanEquipHireThrown(Player* bot, Item* item)
 
 void EquipHireThrown(Player* bot, std::uint64_t itemGuid)
 {
-    EquipGuardedThrown(bot, itemGuid);
+    if (!EquipGuardedThrown(bot, itemGuid) && bot)
+        NoteThrownEquipRefused(bot, EQUIP_ERR_OK);
 }
 
 bool HasStarterThrownRefusal(Player* bot)

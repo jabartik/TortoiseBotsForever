@@ -97,16 +97,29 @@ struct Row
     std::string say;   // the say text after the tick
 };
 
-inline std::string Cut(std::string const& text, std::size_t cap)
+struct CutText
+{
+    std::string text;
+    bool truncated;
+};
+
+inline CutText CutWithStatus(std::string_view text, std::size_t cap, std::string_view suffix = "...")
 {
     if (text.size() <= cap)
-        return text;
-    if (cap < 3)
-        return std::string(cap, '.');
-    std::size_t keep = cap - 3;
+        return {std::string(text), false};
+    if (cap < suffix.size())
+        return {std::string(suffix.substr(0, cap)), true};
+    std::size_t keep = cap - suffix.size();
     while (keep > 0 && (static_cast<unsigned char>(text[keep]) & 0xC0) == 0x80)
         --keep;
-    return text.substr(0, keep) + "...";
+    std::string cut(text.substr(0, keep));
+    cut += suffix;
+    return {std::move(cut), true};
+}
+
+inline std::string Cut(std::string const& text, std::size_t cap)
+{
+    return CutWithStatus(text, cap).text;
 }
 
 // The newest kRowWindow rows, oldest first. Filled on the world thread by the

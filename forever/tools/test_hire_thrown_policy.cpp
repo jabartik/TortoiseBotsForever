@@ -8,11 +8,23 @@ int main()
 {
     using namespace TortoiseBots::fieldkit;
     using Action = HireThrownAction;
-    enum class Result { Ok, ClientLockedOut, GenericStunned, WrongSlot };
-    assert(!IsLastingThrownRefusal(Result::Ok, Result::Ok, Result::ClientLockedOut, Result::GenericStunned));
-    assert(!IsLastingThrownRefusal(Result::ClientLockedOut, Result::Ok, Result::ClientLockedOut, Result::GenericStunned));
-    assert(!IsLastingThrownRefusal(Result::GenericStunned, Result::Ok, Result::ClientLockedOut, Result::GenericStunned));
-    assert(IsLastingThrownRefusal(Result::WrongSlot, Result::Ok, Result::ClientLockedOut, Result::GenericStunned));
+    enum class Result { Ok, ClientLockedOut, GenericStunned, NotInCombat, ItemCooldown, WrongSlot };
+    struct RefusalCase
+    {
+        Result result;
+        bool lasting;
+    };
+    RefusalCase const refusalCases[] = {
+        {Result::Ok, false},
+        {Result::ClientLockedOut, false},
+        {Result::GenericStunned, false},
+        {Result::NotInCombat, false},
+        {Result::ItemCooldown, false},
+        {Result::WrongSlot, true},
+    };
+    for (RefusalCase const& test : refusalCases)
+        assert(IsLastingThrownRefusal(test.result, Result::Ok, Result::ClientLockedOut, Result::GenericStunned,
+            Result::NotInCombat, Result::ItemCooldown) == test.lasting);
     assert(!ThrownRefusalLimitExceeded(4096));
     assert(ThrownRefusalLimitExceeded(4097));
 

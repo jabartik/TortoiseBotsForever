@@ -95,7 +95,8 @@ When turn cost logging is enabled, engine turns write to per-thread counters. Th
 interval and collects the previous interval once its last turn has finished. The host resets the window while logging is off.
 
 A hire's starter thrown weapon uses the shared temporary-item guard even when equipped directly into an empty ranged slot.
-Casting and stun refusals leave the next starter attempt eligible. Other refusals are remembered for the hire's level and thrown skill. The cache clears above 4096 entries.
+Casting, stun, combat and item cooldown refusals leave the next starter attempt eligible.
+Lasting refusals are remembered for the hire's level and thrown skill. The cache clears above 4096 entries.
 
 Long rest walks request route reads on the world thread before moving and after each 40 yd gained toward the point.
 

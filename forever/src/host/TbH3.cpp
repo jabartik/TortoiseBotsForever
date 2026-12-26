@@ -12,6 +12,7 @@
 #include "host/TbPet.h"
 #include "host/cmd/TbTestTargetPure.h"
 #include "host/run/TbRunHooks.h"
+#include "runtime/DecisionCaptureRows.h"
 
 #include "CharacterCache.h"
 #include "Chat.h"
@@ -187,17 +188,15 @@ uint32 LineTooLongCount() { return g_lineTooLong; }
 // Free text, cut to its stated cap BEFORE encoding (N6): the record carries `trunc=yes` (an `error` line, which has only code/cmd/msg, ends its text with "...").
 Rec& Rec::T(std::string_view key, std::string_view text, size_t cap)
 {
-    if (text.size() <= cap)
-        return S(key, text);
-    size_t keep = cap;
-    while (keep > 0 && (static_cast<unsigned char>(text[keep]) & 0xC0) == 0x80)    // not in the middle of a UTF-8 sequence
-        --keep;
-    std::string cut(text.substr(0, keep));
-    if (_kind == "error")
-        cut += "...";
-    else
-        _truncated = true;
-    return S(key, cut);
+    auto value = DecisionCapture::CutWithStatus(text, cap, {});
+    if (value.truncated)
+    {
+        if (_kind == "error")
+            value.text += "...";
+        else
+            _truncated = true;
+    }
+    return S(key, value.text);
 }
 
 void Reply::Send(std::string line)
