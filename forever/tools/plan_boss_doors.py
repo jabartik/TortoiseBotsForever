@@ -27,6 +27,9 @@ COMPARISON = re.compile(rf'({STATE})\s*(!=|==)\s*{IN_PROGRESS}|{IN_PROGRESS}\s*(
 STATE_METHOD = re.compile(
     r'\bSet(?:BossState|Data)\s*\(\s*\w+\s+(\w+)\s*,\s*\w+\s+(\w+)\s*\)[^{;]*\{')
 BOSS_AI = re.compile(r'\b(\w+)\s*\([^;{}]*?\)\s*:\s*BossAI\s*\([^,]+,\s*(\w+)\s*\)')
+COORD = r'([+-]?(?:\d+(?:\.\d*)?|\.\d+))[fF]?'
+SUMMON = re.compile(r'\bSummonCreature\s*\(\s*(\w+)\s*,\s*(?:Position\s*[({]\s*)?'
+                    + r'\s*,\s*'.join((COORD,) * 3) + r'\s*[,)}]')
 FIELDS = (
     'plan', 'map', 'faction', 'boss_row', 'boss_entry', 'boss_point', 'door_entry', 'door_point',
     'party_row', 'party_kind', 'party_point', 'side', 'door_yd', 'verdict', 'suggestion', 'suggestion_source',
@@ -40,6 +43,7 @@ class Closure:
     boss: int | None
     source: str
     reason: str = ''
+    summons: tuple = ()
 
 
 def script_text(text):
@@ -267,6 +271,12 @@ def closures_in(core, map_id, texts, root, use_openers, map_npcs):
     combined = '\n'.join(texts.values())
     constants = constants_in(combined)
     bosses = boss_entries(combined, constants)
+    summons = defaultdict(dict)
+    for path, text in texts.items():
+        for match in SUMMON.finditer(text):
+            coords = tuple(map(float, match.groups()[1:]))
+            summons[number(match[1], constants)][coords] = (
+                f'{path.name}:{text.count(chr(10), 0, match.start()) + 1}')
     guids = defaultdict(set)
     for case in re.finditer(r'\bcase\s+(\w+)\s*:(.*?)(?=\bcase\s+\w+\s*:|\bbreak\s*;|$)', combined, re.S):
         for guid in re.findall(r'\b(\w+)\s*=\s*\w+\s*->\s*GetGUID\s*\(\s*\)', case[2]):
@@ -305,7 +315,7 @@ def closures_in(core, map_id, texts, root, use_openers, map_npcs):
         boss = next(iter(entries)) if len(entries) == 1 else None
         if not door or not boss:
             detail = detail or ('cannot read the boss entry' if door else 'cannot read the door entry')
-        return Closure(door, boss, source, detail)
+        return Closure(door, boss, source, detail, tuple(summons[boss].items()) if boss else ())
 
     for path, text in texts.items():
         for marker in re.finditer(rf'\b{CLOSING}\b', text):
@@ -413,12 +423,18 @@ def door_normal(door, approach):
         a, b = D.door_line(door)
         dx, dy = b[1] - a[1], a[0] - b[0]
         length = math.hypot(dx, dy)
-        return (dx / length, dy / length) if length else None
+        return ((dx / length, dy / length) if length else None), ''
     # The shipped spawn lists omit yaw. At a walk through the door centre, use the walk as the normal.
     x, y, z = point(door)
+    points = [g for g in approach
+              if not (g[1] in D.MOVE_KINDS and math.hypot(g[2][0] - x, g[2][1] - y) < 1e-6
+                      and abs(g[2][2] - z) <= D.DOOR_HEIGHT_YD)]
     nearest = D.DOOR_HALF_YD
     normal = None
-    for a, b in zip(approach, approach[1:]):
+    evidence = ''
+    for (before, _, a), (after, kind, b) in zip(points, points[1:]):
+        if kind not in D.MOVE_KINDS or abs(a[2] - b[2]) >= D.SAME_FLOOR_YD:
+            continue
         dx, dy = b[0] - a[0], b[1] - a[1]
         length = math.hypot(dx, dy)
         if not length:
@@ -428,7 +444,8 @@ def door_normal(door, approach):
             distance = math.hypot(x - (a[0] + t * dx), y - (a[1] + t * dy))
             if distance < nearest:
                 nearest, normal = distance, (dx / length, dy / length)
-    return normal
+                evidence = f'door line estimated from rows {before} and {after}'
+    return normal, evidence
 
 
 def gathering_point(rows, key):
@@ -449,6 +466,29 @@ def party_columns(gather):
     return dict(party_row=key, party_kind=kind, party_point=point_text(coords))
 
 
+def nearest_party(doors, approach):
+    return min(((math.dist(point(door), gather[2]), gather, point(door))
+                for door in doors for gather in approach), default=None, key=lambda match: match[0])
+
+
+def unmatched_door(route, closure, places, approach, named):
+    row = dict(route, boss_entry=closure.boss, door_entry=closure.entry, source=closure.source,
+               verdict='not checked')
+    evidence = ['no matching fight row', f'entry rows: {", ".join(named) or "none"}']
+    nearest = nearest_party(places, approach)
+    if nearest:
+        distance, gather, centre = nearest
+        row.update(party_columns(gather), door_yd=f'{distance:.2f}', door_point=point_text(centre))
+        row['route_distance'] = distance
+    for coords, source in closure.summons:
+        if len(closure.summons) == 1:
+            row['boss_point'] = point_text(coords)
+        close = sorted(approach, key=lambda gather: math.dist(coords, gather[2]))[:5]
+        nearby = ', '.join(f'{name} {kind} ({math.dist(coords, p):.2f} yd)' for name, kind, p in close)
+        evidence.append(f'summon at {point_text(coords)} ({source}); nearest party rows: {nearby or "none"}')
+    return dict(row, detail='; '.join(evidence))
+
+
 def check_door(row, door, approach, boss, candidates):
     if approach:
         row = dict(row, **party_columns(approach[-1]))
@@ -456,16 +496,25 @@ def check_door(row, door, approach, boss, candidates):
         return dict(row, verdict='unknown', detail='no door place')
     centre = point(door)
     row = dict(row, door_point=point_text(centre))
-    normal = door_normal(door, [p for _, _, p in approach] + [boss])
+    if abs(boss[2] - centre[2]) >= D.SAME_FLOOR_YD:
+        gap = abs(boss[2] - centre[2])
+        if approach:
+            party_z = approach[-1][2][2]
+            if abs(party_z - boss[2]) < D.SAME_FLOOR_YD and abs(party_z - centre[2]) >= D.SAME_FLOOR_YD:
+                return dict(row, verdict='other floor', detail=f'party and boss on another floor ({gap:.2f} yd from door)')
+        return dict(row, verdict='unknown', detail=f'boss on another floor ({gap:.2f} yd from door)')
+    normal, estimate = door_normal(door, approach)
     if normal is None:
-        return dict(row, verdict='unknown', detail='no door line or recorded crossing')
+        return dict(row, verdict='unknown', detail='no door angle and no recorded move crosses the doorway')
+    if estimate:
+        row['detail'] = estimate
 
     def side(p):
         return (p[0] - centre[0]) * normal[0] + (p[1] - centre[1]) * normal[1]
 
     boss_side = side(boss)
-    if abs(boss_side) < 1e-6 or abs(boss[2] - centre[2]) > D.SAME_FLOOR_YD:
-        return dict(row, verdict='unknown', detail='boss at door line or on a different floor')
+    if abs(boss_side) < 1e-6:
+        return dict(row, verdict='unknown', detail='boss on the door line')
     if not approach:
         return dict(row, verdict='unknown', detail='no prior party point')
 
@@ -480,8 +529,9 @@ def check_door(row, door, approach, boss, candidates):
         if (math.dist(crossing[:2], centre[:2]) <= D.DOOR_HALF_YD
                 and abs(crossing[2] - centre[2]) <= D.DOOR_HEIGHT_YD):
             party = previous
-            row.update(party_columns(approach[-2]), detail='the last move crosses the door before the party gathers')
-    if abs(party[2] - centre[2]) > D.SAME_FLOOR_YD:
+            detail = 'the last move crosses the door before the party gathers'
+            row.update(party_columns(approach[-2]), detail=', '.join(filter(None, (detail, estimate))))
+    if abs(party[2] - centre[2]) >= D.SAME_FLOOR_YD:
         return dict(row, verdict='unknown', detail='party on a different floor')
     distance = inside(party)
     location = 'line' if abs(distance) < 1e-6 else 'inside' if distance > 0 else 'outside'
@@ -496,8 +546,6 @@ def check_door(row, door, approach, boss, candidates):
                        suggestion_door_yd=f'{inside(p):.2f}', suggestion_boss_yd=f'{math.dist(p, boss):.2f}')
         else:
             row['suggestion_source'] = 'no point known'
-    if 'orient' not in door and 'q' not in door:
-        row['detail'] = ', '.join(filter(None, (row.get('detail'), 'door line estimated from the approach')))
     return row
 
 
@@ -508,8 +556,14 @@ def inspect_plan(plan, map_id, steps, units, doors, closures, mesh=()):
         if not closure.reason:
             bosses[closure.boss].append(closure)
     unit_points = defaultdict(list)
+    unit_entries = defaultdict(set)
+    combat_units = defaultdict(set)
     for u in units:
-        unit_points[u['leg'], u['seq'], u['entry']].append(point(u))
+        key = u['leg'], u['seq']
+        unit_entries[key].add(u['entry'])
+        if u.get('role') != 'patrol':
+            combat_units[key].add(u['entry'])
+            unit_points[(*key, u['entry'])].append(point(u))
     mesh = tuple(mesh)
     variants = any(row.get('flags', 0) & (S.FLAG_ALLIANCE | S.FLAG_HORDE) for row in steps.values())
     found = []
@@ -519,20 +573,28 @@ def inspect_plan(plan, map_id, steps, units, doors, closures, mesh=()):
         candidates = list(mesh)
         approach = []
         matched = set()
+        named = defaultdict(list)
         for key, step in played.items():
             gather = gathering_point(played, key)
             name = f'{key[0]}:{key[1]}'
             if gather:
                 candidates.append((gather[1], f'row {name}'))
-            entries = ()
-            if step['kind'] == 'boss':
-                if step.get('entry'):
-                    entries = (step['entry'],)
-                else:
-                    found.append(dict(route, boss_row=name, verdict='not checked', detail='no boss entry on row'))
-            elif step['kind'] == 'hold':
-                entries = sorted(bosses.keys() & S.listed_entries(step))
-            for entry in entries:
+            kind = step['kind']
+            direct = step.get('entry')
+            listed = S.listed_entries(step)
+            for entry in bosses.keys() & (listed | {direct} | unit_entries[key]):
+                named[entry].append(f'{name} {kind}')
+            entries = set()
+            if kind in ('boss', 'pull', 'hold'):
+                entries = listed | combat_units[key]
+                if kind != 'hold' and direct:
+                    entries.add(direct)
+                entries &= bosses.keys()
+                if kind == 'boss' and direct:
+                    entries.add(direct)
+            if kind == 'boss' and not direct and not entries:
+                found.append(dict(route, boss_row=name, verdict='not checked', detail='no boss entry on row'))
+            for entry in sorted(entries):
                 matched.add(entry)
                 coords = point(step)
                 places = unit_points.get((*key, entry), [coords])
@@ -551,8 +613,7 @@ def inspect_plan(plan, map_id, steps, units, doors, closures, mesh=()):
                 approach.append((name, *gather))
         for entry in sorted(bosses.keys() - matched):
             for closure in bosses[entry]:
-                found.append(dict(route, boss_entry=entry, door_entry=closure.entry, source=closure.source,
-                                  verdict='not checked', detail='no matching boss or hold row'))
+                found.append(unmatched_door(route, closure, doors.get(closure.entry, ()), approach, named[entry]))
     return found
 
 
@@ -560,18 +621,21 @@ def read_known(path):
     known = {}
     with path.open(encoding='utf-8', newline='') as handle:
         rows = csv.DictReader(handle, delimiter='\t')
-        if rows.fieldnames != ['plan', 'door', 'boss', 'reason']:
-            raise ValueError(f'{path}: expected plan, door, boss and reason columns')
+        if rows.fieldnames != ['plan', 'door', 'boss', 'distance_yd', 'reason']:
+            raise ValueError(f'{path}: expected plan, door, boss, distance_yd and reason columns')
         for row in rows:
             try:
                 key = row['plan'], int(row['door']), int(row['boss'])
+                distance = float(row['distance_yd'])
                 if not key[0] or min(key[1:]) <= 0 or not (row['reason'] or '').strip() or None in row:
+                    raise ValueError
+                if not math.isfinite(distance) or distance < 0:
                     raise ValueError
             except (TypeError, ValueError):
                 raise ValueError(f'{path}:{rows.line_num}: invalid known entry') from None
             if key in known:
                 raise ValueError(f'{path}:{rows.line_num}: duplicate known entry')
-            known[key] = row['reason']
+            known[key] = distance, row['reason']
     return known
 
 
@@ -590,7 +654,7 @@ def main(argv=None):
         known = read_known(data / 'boss-doors-known.tsv')
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    known = {key: reason for key, reason in known.items() if not args.plan or key[0] == args.plan}
+    known = {key: value for key, value in known.items() if not args.plan or key[0] == args.plan}
     scripts = scan_core(args.core.expanduser(), {plans[name][1] for name in names})
     writer = csv.DictWriter(sys.stdout, FIELDS, delimiter='\t', lineterminator='\n')
     writer.writeheader()
@@ -615,10 +679,16 @@ def main(argv=None):
             no_doors.append(name)
         for row in inspect_plan(plan, map_id, steps, units, door_places(map_id), closures, list(mesh_points(plan))):
             key = name, row.get('door_entry'), row.get('boss_entry')
+            actual = row.pop('route_distance', None)
             if map_id not in raids:
                 if row['verdict'] == 'not checked' and key in known:
-                    row.update(verdict='known', detail=known[key])
                     used.add(key)
+                    expected, reason = known[key]
+                    if actual is None or abs(actual - expected) > 5:
+                        measured = 'unavailable' if actual is None else f'{actual:.2f} yd'
+                        row.update(verdict='stale known', detail=f'expected {expected:.2f} yd, measured {measured}')
+                    else:
+                        row.update(verdict='known', detail=f'{reason} {row["detail"]}')
                 failed |= row['verdict'] in ('outside', 'not checked')
             write(row)
     path = 'forever/data/plans/boss-doors-known.tsv'
@@ -626,7 +696,7 @@ def main(argv=None):
         detail = 'raid plans cannot have known entries' if name in plans and plans[name][1] in raids else (
             'no matching unchecked boss door')
         write(dict(plan=name, door_entry=door, boss_entry=boss, source=path, verdict='stale known', detail=detail))
-    verdicts = ('outside', 'margin', 'ok', 'unknown', 'not read', 'not checked', 'known', 'stale known')
+    verdicts = ('outside', 'margin', 'ok', 'other floor', 'unknown', 'not read', 'not checked', 'known', 'stale known')
     summary = ', '.join(f'{counts[v]} {v}' for v in verdicts)
     empty = f'; no boss door found: {", ".join(no_doors)}' if no_doors else ''
     print(f'{len(names)} plans, {summary}{empty}', file=sys.stderr)
