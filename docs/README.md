@@ -159,6 +159,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [1.0 behaviour switches](server/switches.md) | Which switches ship on or off, why, and how to change them. |
 | [Server log messages](server/log-messages.md) | Common module messages, what they mean, and what to do. |
 | [Admin commands](server/admin-commands.md) | `.tb` commands for the pool, fill, battlegrounds, guild orders, runs and diagnostics. |
+| [Before a raid](server/before-a-raid.md) | A checklist for administrators testing a raid with bots. |
 | [Bot pool](server/bot-pool.md) | Registry, scheduler, pruning and the startup reset. |
 | [Observability dashboard](server/dashboard.md) | UDP telemetry, the web dashboard, metrics and APIs. |
 | [Dungeon run events](server/run-events.md) | Event kinds, fields, and special help in `.tb run events`. |

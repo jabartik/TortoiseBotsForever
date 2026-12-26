@@ -382,6 +382,10 @@ nodes:
     path: server/admin-commands.md
     category: server
     summary: The .tb GameMaster and server console commands for the bot pool, dungeon fill, battlegrounds, guild orders, runs and diagnostics.
+  - id: server-before-a-raid
+    path: server/before-a-raid.md
+    category: server
+    summary: A test-server checklist for forming, preparing, recording and stopping a raid run with bots.
   - id: server-bot-pool
     path: server/bot-pool.md
     category: server
