@@ -5,6 +5,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased (1.0)
 
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
+- The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
 - The settings documentation check counts table rows with no default to compare and lists their locations on request.
 - The settings documentation check reports unknown keys in grouped rows, and the population guide identifies legacy settings that have no effect.
 - The test selector reports files skipped because too many tests read them and says when the comparison starts at the branch's pushed tip.
