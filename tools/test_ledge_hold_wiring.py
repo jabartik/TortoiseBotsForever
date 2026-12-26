@@ -51,8 +51,8 @@ class KeyAndConf(unittest.TestCase):
         docs = text("docs/server/configuration.md")
         self.assertIn(f"| `{KEY}` | `1` |", docs)
         play = text("docs/play/dungeon-run-leader.md")
-        for needle in ("### Ledge hold", "`ledge`", "out of scope"):
-            self.assertIn(needle, play.lower() if needle == "out of scope" else play)
+        for needle in ("### Ledge hold", "`ledge`", "Player orders take priority"):
+            self.assertIn(needle, play)
 
 
 class PlanColumn(unittest.TestCase):
@@ -71,6 +71,45 @@ class PlanColumn(unittest.TestCase):
         reload = body(text("ai/playerbot/DungeonPlanReloadPolicy.h"),
                       r"inline bool SamePlanStep\(const PlanStep& a, const PlanStep& b\)")
         self.assertIn("a.ledge == b.ledge", reload)
+
+
+class LedgeFightMovement(unittest.TestCase):
+    def test_ranged_walk_waits_for_range_or_sight_and_rechecks_the_held_target(self):
+        src = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        wanted = body(src, r"bool ai::LedgeSightWalkWanted\(")
+        for gate in ("LedgeHoldReachBlocked(", "PlayerbotAI::IsTank(", "PlayerbotAI::IsHeal(",
+                     "RangedSightInRange(", "SightCastSees("):
+            self.assertIn(gate, wanted)
+        supervise = body(src, r"void ai::RangedSightSupervise\(")
+        self.assertLess(supervise.index("LedgeSightWalkWanted("),
+                        supervise.index("if (!TortoiseBots::run::tuning::RangedWalkForSightOn())"))
+        action = body(text("ai/playerbot/strategy/actions/ReachTargetActions.h"), r"class RangedSightWalkAction")
+        self.assertIn("LedgeSightWalkWanted(", action)
+        self.assertIn("RangedSightDue(lm.ledgeSightClock, bound, true, nowMs, kLedgeSightWaitMs)", action)
+        self.assertLess(action.index("WalkIntoSight(target, true, &ledge)"),
+                        action.index("lm.ledgeSightClock = {bound, nowMs};"))
+
+    def test_ranged_walk_filters_candidates_and_the_launched_route(self):
+        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
+        walk = body(reach, r"bool WalkIntoSight\(")
+        self.assertEqual(walk.count("SelectHealSightPoint("), 1)
+        self.assertEqual(walk.count("getPathStepFrom("), 1)
+        self.assertIn('MoveTo2(spot, false, false, false, false, nullptr, "move_reach", &route)', walk)
+        for gate in ("LedgeHoldSightGoal(", "LedgeHoldSightFloor(", "LedgeHoldBeyond(", "LINEOFSIGHT_CHECK_GOBJECT",
+                     "HealSightWalkWakes(", "LedgeHoldRouteRefused("):
+            self.assertIn(gate, walk)
+        guard = walk[walk.index("launchGuard = "):]
+        self.assertIn("stepOk(", guard)
+        self.assertIn("sees(", guard)
+        self.assertIn("RouteCrossesShutDoor(", guard)
+        self.assertIn("onOwnFloor(to)", walk[walk.index("auto const stepOk"):])
+
+    def test_the_near_side_melee_exception_uses_a_point_move(self):
+        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
+        melee = body(reach, r"class ReachMeleeAction")
+        for gate in ("LedgeHoldMeleeLine(", "LedgeHoldMeleeEndAllowed(", "LedgeHoldWalkRefused(", "launchGuard = "):
+            self.assertIn(gate, melee)
+        self.assertLess(melee.index("LedgeHoldMeleeEndAllowed("), melee.index("MoveTo(spot"))
 
 
 class ChaseOnlyWiring(unittest.TestCase):
@@ -121,7 +160,7 @@ class ChaseOnlyWiring(unittest.TestCase):
                     "void ai::LedgeHoldSupervise("):
             self.assertIn(sig, impl)
         blocked = body(impl, r"bool ai::LedgeHoldReachBlocked\(")
-        self.assertIn("LedgeHoldBeyondFor(ai, bot, target)", blocked)
+        self.assertIn("LedgeHoldBeyondFor(ai, bot, target, nullptr, line)", blocked)
         self.assertIn("LedgeHoldChaseBlocked(true, RunnerLiquidWalkOutDue(bot, target))", blocked)
         emergency = body(impl, r"bool RunnerLiquidWalkOutDue\(")
         self.assertIn("AttackersValue::IsRunningMob(target)", emergency)
@@ -429,7 +468,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertIn("ledgeGate == ai::LedgeHoldGate::Route", dispatch[dispatch.rindex("if (", 0, hook):hook])
         contract = dispatch[dispatch.index("ai::LedgeHoldGateFor("):]
         contract = contract[:contract.index(";")]
-        for needle in ("exactRoute", "StandLeashSource::Hazard", "LeavesDamagingLiquid()", "StandLeashSource::Blink",
+        for needle in ("StandLeashSource::Hazard", "LeavesDamagingLiquid()", "StandLeashSource::Blink",
                        "StandPullPlayerOrdered(ai, leashOrderedTarget)"):
             self.assertIn(needle, contract)
         self.assertIn("MOVE_FAIL_STAND_LEASH", dispatch[hook:hook + 450])

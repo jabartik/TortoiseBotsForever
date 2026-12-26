@@ -3465,16 +3465,35 @@ bool ai::RunHealerReachHeld(PlayerbotAI* ai, Player* bot, Unit* target)
     return TortoiseBots::DungeonRun::HealerReachHeld(runHealer, hostile, separated);
 }
 
-ai::SightWalkFence ai::SightWalkFenceOf(PlayerbotAI* ai, Player* bot)
+ai::SightWalkFence ai::SightWalkFenceOf(PlayerbotAI* ai, Player* bot, bool ledgeWalk)
 {
     SightWalkFence fence;
     LedgeHold ledge;
-    // A stand-pull row plays as it does without the walk: many fight behind their corner on purpose.
+    // Ordinary sight walks stay at stand pulls that fight behind a corner.
     fence.closed = ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) || TortoiseBots::run::SightPullOfMember(bot) ||
-        TortoiseBots::run::LedgeHoldRowOfMember(bot, ledge) ||
-        (TortoiseBots::run::RowFlagsOfMember(bot) & kPlanFlagStandPull) != 0;
-    fence.point = TortoiseBots::run::TankFightAnchorOfMember(bot, fence.pointX, fence.pointY, fence.pointZ);
+        (!ledgeWalk && (TortoiseBots::run::LedgeHoldRowOfMember(bot, ledge) ||
+            (TortoiseBots::run::RowFlagsOfMember(bot) & kPlanFlagStandPull) != 0));
+    if (!fence.closed)
+        fence.point = TortoiseBots::run::TankFightAnchorOfMember(bot, fence.pointX, fence.pointY, fence.pointZ);
     return fence;
+}
+
+bool ai::LedgeSightWalkWanted(PlayerbotAI* ai, Player* bot, Unit* target, LedgeHold& ledge)
+{
+    if (!TortoiseBots::run::tuning::LedgeHoldOn() || !target || !target->IsAlive() || !bot->IsAlive() ||
+        !bot->IsInCombat() || !target->IsInCombat() || bot->IsNonMeleeSpellCast(false, true, true) ||
+        !LedgeHoldReachBlocked(ai, bot, target, nullptr, &ledge) || !bot->IsValidAttackTarget(target) ||
+        PlayerbotAI::IsTank(bot) || (!PlayerbotAI::IsHeal(bot) && !ai->IsRanged(bot)))
+        return false;
+    float maxRange = ai->GetRange("spell"), minRange = 0.0f;
+    if (bot->GetClass() == CLASS_HUNTER)
+    {
+        if (!ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT) || !ai->GetSpellRange("auto shot", &maxRange, &minRange))
+            return false;
+    }
+    float const distance = tbhost::Distance(bot, target,
+        ai->IsRanged(bot) ? SizeFactor::CombatReach : SizeFactor::CombatReachWithMelee);
+    return !RangedSightInRange(distance, minRange, maxRange) || !SightCastSees(bot, target);
 }
 
 // Called every engine tick (TbOrders.cpp). TortoiseBots.Run.RangedWalkForSight: in a bot-led dungeon run a ranged damage
@@ -3482,10 +3501,30 @@ ai::SightWalkFence ai::SightWalkFenceOf(PlayerbotAI* ai, Player* bot)
 // useless then: the target is in range).
 void ai::RangedSightSupervise(PlayerbotAI* ai, Player* bot)
 {
-    if (!TortoiseBots::run::tuning::RangedWalkForSightOn())
+    if (!TortoiseBots::run::tuning::LedgeHoldOn() && !TortoiseBots::run::tuning::RangedWalkForSightOn())
         return;
     Map* const map = bot->GetMap();
-    if (!map || !map->IsDungeon() || !bot->IsAlive() || TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+    if (!map || !map->IsDungeon())
+        return;
+
+    LastMovement& lm = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    if (!bot->IsAlive() || TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+    {
+        lm.ledgeSightClock = {};
+        return;
+    }
+    Unit* const target = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint64 const key = target ? GuidKeyCompat(target->GetGUID()) : 0;
+    LedgeHold ledge;
+    bool const ledgeWalk = LedgeSightWalkWanted(ai, bot, target, ledge) &&
+        !ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) && !TortoiseBots::run::SightPullOfMember(bot);
+    if (RangedSightDue(lm.ledgeSightClock, key, ledgeWalk, nowMs, kLedgeSightWaitMs))
+    {
+        if (Engine* const engine = ai->GetEngineByState(BotState::BOT_STATE_COMBAT))
+            engine->QueueAction("ranged sight walk", ACTION_MOVE + 1.0f, Event("ledge sight", std::to_string(key)));
+    }
+    if (!TortoiseBots::run::tuning::RangedWalkForSightOn())
         return;
 
     RangedSightFacts f;
@@ -3495,7 +3534,6 @@ void ai::RangedSightSupervise(PlayerbotAI* ai, Player* bot)
     if (!f.rangedDps)
         return;
 
-    Unit* const target = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
     f.fighting = target && target->IsAlive() && bot->IsInCombat() && target->IsInCombat() &&
         sServerFacade.IsHostileTo(bot, target);
     if (f.fighting)
@@ -3506,15 +3544,12 @@ void ai::RangedSightSupervise(PlayerbotAI* ai, Player* bot)
     if (f.fighting && f.inRange && !f.inSight)
         f.heldByPull = SightWalkFenceOf(ai, bot).closed;
 
-    LastMovement& lm = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    if (!RangedSightDue(lm.sightClock, target ? GuidKeyCompat(target->GetGUID()) : 0, RangedSightWanted(f),
-            WorldTimer::getMSTime()))
+    if (!RangedSightDue(lm.sightClock, key, RangedSightWanted(f), nowMs))
         return;
     // Queued, not run here: the engine's multipliers still hold it (a freeze, a listed cast's blast). Bound to this
     // target's guid: when it runs it is checked against the target it was queued for, the key and the wait time again.
     if (Engine* const engine = ai->GetEngineByState(BotState::BOT_STATE_COMBAT))
-        engine->QueueAction("ranged sight walk", ACTION_MOVE + 1.0f,
-            Event("ranged sight", std::to_string(target ? GuidKeyCompat(target->GetGUID()) : 0)));
+        engine->QueueAction("ranged sight walk", ACTION_MOVE + 1.0f, Event("ranged sight", std::to_string(key)));
 }
 
 // Called every engine tick (TbOrders.cpp). The reach trigger goes quiet once the target is in sight and range, a cast
@@ -3537,7 +3572,8 @@ void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
     {
         float const left = bot->GetExactDist(lm.reachWalkEndX, lm.reachWalkEndY, lm.reachWalkEndZ);
         bool const pickChanged = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() != target;
-        bool const inView = HealSightWalkStops(true, left) && bot->GetDistance(target) <= lm.reachWalkRange &&
+        bool const inView = !lm.reachWalkLedge && HealSightWalkStops(true, left) &&
+            bot->GetDistance(target) <= lm.reachWalkRange &&
             SightCastSees(bot, target);
         if (HealSightWalkEnds(pickChanged, target->IsAlive(), inView, left))
         {
@@ -4028,9 +4064,7 @@ static bool RunnerLiquidWalkOutDue(Player* bot, Unit* target)
         ai::RunnerChaseNow(bot, target) == ai::RunnerChase::WalkOut;
 }
 
-// #1265: the ledge hold v2 (LedgeHoldPolicy.h): only the chase of a hostile unit beyond the current row's ledge
-// line is refused/ended. Targets stay, attacks from where the member stands stay, and nothing else moves differently.
-bool ai::LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
+bool ai::LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target, char const* source, LedgeHold* line)
 {
     if (!ai || !bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
         sServerFacade.IsFriendlyTo(bot, target))
@@ -4049,6 +4083,8 @@ bool ai::LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target, char con
     if (StandPullPlayerOrdered(ai, target))
         return false;
     bool const beyond = ai::LedgeHoldBeyond(hold, target->GetPositionX(), target->GetPositionY());
+    if (beyond && line)
+        *line = hold;
     if (beyond && source)
         LedgeHoldNote(bot, target, source);
     return beyond;
@@ -4061,14 +4097,21 @@ void ai::LedgeHoldNote(Player* bot, Unit* target, char const* source)
     TortoiseBots::run::NoteLedgeHold(bot, source, target->GetEntry(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
 }
 
-bool ai::LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
+bool ai::LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target, char const* source, LedgeHold* line)
 {
-    if (!LedgeHoldBeyondFor(ai, bot, target))
+    if (!LedgeHoldBeyondFor(ai, bot, target, nullptr, line))
         return false;
     if (!ai::LedgeHoldChaseBlocked(true, RunnerLiquidWalkOutDue(bot, target)))
         return false;
     LedgeHoldNote(bot, target, source);
     return true;
+}
+
+bool ai::LedgeHoldMeleeLine(PlayerbotAI* ai, Player* bot, Unit* target, LedgeHold& line)
+{
+    return !PlayerbotAI::IsTank(bot, true) && !PlayerbotAI::IsHeal(bot, true) && ai->IsMelee(bot) &&
+        LedgeHoldBeyondFor(ai, bot, target, nullptr, &line) &&
+        LedgeHoldMeleeTargetAllowed(line, target->GetPositionX(), target->GetPositionY());
 }
 
 bool ai::LedgeHoldMemberOnNoFloor(Player* bot)

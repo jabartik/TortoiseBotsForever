@@ -609,12 +609,18 @@ In a bot-only run, while the tank or a member is in a fight, every member except
 
 ### Ledge hold
 
-With `TortoiseBots.Run.LedgeHold = 1` (default `1`), in a RUNNING, BOT-ONLY dungeon run (not player-led, no real player in the group), while the run's current row (or the row of the armed stand-pull leash) has a `ledge` line and the run's lead bot or the member itself is in combat now, a hostile unit "beyond the ledge" (signed distance < +2 yd, i.e. past the line or within 2 yd of it on the near side) is never chased by any member including the tank:
-1. reach melee, reach spell and `MoveIntoRange` do not walk toward it;
-2. a core chase of it under way is ended (checked every engine tick in `BeforeEngineTick`);
-3. Charge, Intercept, Feral Charge (`CastReachTargetSpellAction`) and the warrior gap closer are not cast at it.
+With `TortoiseBots.Run.LedgeHold = 1` (default `1`), a ledge line holds ordinary chases of enemies past the line
+or within 2 yd of it on the near side. It applies in bot-led parties made up of bots, while the lead bot or the
+member is fighting. The `ledge` line comes from the current row or the row of the active stand-pull leash.
 
-Members KEEP it as their target and still attack it from where they stand when in reach (casts, taunts, melee in range). Target picks, follows, point moves, boss-tactic moves, flees, Blink, raw splines and player orders are NOT changed by the hold (out of scope by design). Paused runs, player-led runs and parties with a real player: no hold.
+The hold stops ordinary walks, ongoing chases, Charge, Intercept and Feral Charge toward held enemies.
+Members keep their target and can still attack it from where they stand when in range. Player orders take priority.
+
+- After 3 seconds without a cast or shot because the held enemy is out of sight or range, ranged damage dealers and
+  healers look for the first spot along the checked path with sight and enough range to cast or shoot. They stay on
+  their floor and at least 2 yd inside the line, with a route clear of the edge, sleeping groups and shut doors. With
+  no spot, they retry after 3 seconds.
+- Melee damage dealers can walk into reach of a held enemy on their side if they stop at least 0.5 yd inside the line.
 
 Ledge hold v3 (same key), added after Lower Blackrock Spire's bridge (step 55 and 58: the fight at the stand lost the party over the bridge into the pit):
 - **No release on a ledge row.** The stand pull's 20 s give-up (`stand-pull-hold-released`) still logs, but on a row whose leash step has a ledge line it frees neither the tank nor the members: the tank keeps its hold and the fight tether's anchor stays the stand or fight point, so nobody follows the tank over the bridge. Without the key, or on a row without a line, the give-up works as before.

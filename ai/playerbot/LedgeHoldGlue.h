@@ -13,15 +13,21 @@ class Pet;
 
 namespace ai
 {
+    struct LedgeHold;
+
     // Whether `target` is a hostile unit in world on the member's map and beyond the active ledge line. No motion is
     // touched. With a `source` (a caller that REFUSES something on this verdict: "reach-spell", "intercept", "gapclose",
     // "pet") a true verdict is also named in the `ledge-hold` event (LedgeHoldNote).
-    bool LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target, char const* source = nullptr);
+    bool LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target, char const* source = nullptr,
+        LedgeHold* line = nullptr);
 
     // LedgeHoldBeyondFor, except not while the runner-liquid safety move is due (the member stands in a damaging
     // liquid with a running target beyond the line: the reach walks it out to dry ground). A true verdict is named in
     // the `ledge-hold` event with `source`.
-    bool LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target, char const* source = "reach");
+    bool LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target, char const* source = "reach",
+        LedgeHold* line = nullptr);
+
+    bool LedgeHoldMeleeLine(PlayerbotAI* ai, Player* bot, Unit* target, LedgeHold& line);
 
     // LedgeHoldReachBlocked, and when true ends a core chase of this target under way (the same clear as
     // FightTetherReachHeld). Return true.

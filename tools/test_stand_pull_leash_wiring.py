@@ -613,7 +613,7 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertLess(guard, launch)
         self.assertLess(guard, dispatch.index("init.MovebyPath(pointPath);"))
         block = dispatch[guard:launch]
-        self.assertIn("ai::StandLeashRouteVetoed(ai, bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource, walkedRoute)", block)
+        self.assertIn("ai::StandLeashRouteVetoed(ai, bot, leashSource, walkedRoute)", block)
         self.assertIn("MOVE_FAIL_SUPPORT_WALK_PACK", block)
         self.assertIn("walkedRoute.push_back(botPos);", block)                       # the member's own start first: the step-away rule
         self.assertIn("for (std::size_t i = 1; i < pointPath.size(); ++i)", block)   # the launched points (Launch overwrites path[0]) ...
@@ -747,12 +747,13 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
     def test_move_funnel_asks_the_policy_for_destination_and_route(self):
         fn = body(self.MOVE, "bool MovementAction::MoveTo2(const WorldPosition& endPosRequested,", "\n}\n")
         self.assertIn("WorldPosition endPos(endPosRequested);", fn)
-        ask = fn.index("ai::StandLeashJudgeDestination(ai, bot, leashRow,")
+        ask = fn.index("ai::StandLeashJudgeDestination(ai, bot, leashSource,")
         self.assertLess(ask, fn.index("UpdateMovementState();"))   # before anything is resolved or dispatched
-        self.assertIn("exactRoute ? ai::StandLeashSource::Hazard : leashSource", fn)  # a mine step-out is a hazard step
+        self.assertIn("leashSource != ai::StandLeashSource::Hazard", fn)
         self.assertIn("lastMove.moveFailReason = MOVE_FAIL_STAND_LEASH;", fn)
         self.assertIn("endPos = WorldPosition(endPos.GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z);", fn)
-        self.assertIn("supportWalkRouteGuard = supportWalkRouteGuard || ai::StandLeashRouteGuardOn(ai, bot, leashRow);", fn)
+        self.assertIn("supportWalkRouteGuard = supportWalkRouteGuard || "
+                      "ai::StandLeashRouteGuardOn(ai, bot, leashSource);", fn)
         self.assertIn("MOVE_FAIL_STAND_LEASH = 17", (ROOT / "ai/playerbot/strategy/values/LastMovementValue.h").read_text())
 
     def test_named_sources(self):
@@ -809,7 +810,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
     def test_guarded_route_is_one_object_dispatched_unchanged(self):
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         launch = dispatch.index("int32 const launchMs = init.Launch();")
-        self.assertIn("ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);", dispatch[launch:])
+        self.assertIn("ai::StandLeashRouteRemember(bot, leashSource);", dispatch[launch:])
         remember = body(REACH, "void ai::StandLeashRouteRemember(Player* bot, StandLeashSource source)")
         self.assertIn("record.source = source;", remember)
         self.assertIn("bot->movespline->GetId()", remember)
@@ -1116,7 +1117,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # Codex r16 medium: both successful launches of a single-point walk are recorded for the supervision.
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         single = dispatch[dispatch.index("if (singlePointMove)\n    {"):dispatch.index("bool const hazardRewrote")]
-        self.assertEqual(single.count("ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);"), 2)
+        self.assertEqual(single.count("ai::StandLeashRouteRemember(bot, leashSource);"), 2)
         self.assertLess(single.index("mm.MovePoint("), single.index("StandLeashRouteRemember"))
         self.assertLess(single.index("WalkChecked(movePosition"), single.rindex("StandLeashRouteRemember"))
 
@@ -1354,8 +1355,11 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # MoveTo2 hands every move the served target: the policy answers Allow, and the route guard is off for it.
         move = body(reach, "bool MovementAction::MoveTo2(const WorldPosition& endPosRequested,", "\n}\n")
         self.assertIn("bool const playerOrdered = ai::StandPullPlayerOrdered(ai, leashOrderedTarget);", move)
-        self.assertIn("StandLeashJudgeDestination(ai, bot, leashRow, endPos.getX(), endPos.getY(), endPos.getZ(), leashOrderedTarget)", move)
-        self.assertIn("if (playerOrdered)\n        supportWalkRouteGuard = false;\n    else\n        supportWalkRouteGuard = supportWalkRouteGuard || ai::StandLeashRouteGuardOn(ai, bot, leashRow);", move)
+        self.assertIn("StandLeashJudgeDestination(ai, bot, leashSource,", move)
+        self.assertIn("endPos.getX(), endPos.getY(), endPos.getZ(), leashOrderedTarget);", move)
+        self.assertIn("if (playerOrdered)\n        supportWalkRouteGuard = false;\n    else\n"
+                      "        supportWalkRouteGuard = supportWalkRouteGuard || "
+                      "ai::StandLeashRouteGuardOn(ai, bot, leashSource);", move)
         # Launches forget the guarded point-move record the player's move replaced, so supervision does not judge it later.
         dispatch = body(reach, "bool MovementAction::DispatchMovement(", "\n}\n")
         self.assertIn("if (ai::StandPullPlayerOrdered(ai, leashOrderedTarget))\n                ai::StandLeashRouteForget(bot);", dispatch)
@@ -1667,7 +1671,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored)", "\n}\n")
         check = dispatch.index("if (walkStartRestored &&")
         block = dispatch[check:dispatch.index("int32 const launchMs = init.Launch();")]
-        self.assertIn("ai::StandLeashJudgeDestination(ai, bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource,", block)
+        self.assertIn("ai::StandLeashJudgeDestination(ai, bot, leashSource,", block)
         self.assertIn("pointPath.back().x, pointPath.back().y, pointPath.back().z, leashOrderedTarget", block)
         self.assertIn(".move != ai::StandLeashMove::Allow", block)
         self.assertIn("MOVE_FAIL_STAND_LEASH", block)

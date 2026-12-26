@@ -28,7 +28,9 @@
 #include "host/bg/TbBgObjective.h"
 #include "playerbot/policy/combat/EvadeChasePolicy.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/SpellReachIdlePolicy.h"
@@ -104,7 +106,8 @@ namespace ai
     // from the target (Spell::IsWithinLOS). One alone can call a spot good that refuses every shot.
     bool SightCastSees(Player* bot, Unit* target);
     // HealSightWalkPolicy.h: what the member's run holds him to, for a ranged damage dealer's sight walk.
-    SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot);
+    SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot, bool ledgeWalk = false);
+    bool LedgeSightWalkWanted(PlayerbotAI* ai, Player* bot, Unit* target, LedgeHold& ledge);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
     // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
@@ -1071,11 +1074,8 @@ namespace ai
             return moved;
         }
 
-        // HealSightWalkPolicy.h: walk the navmesh path towards the unit (a healer's friend, AiPlayerbot.HealerSightWalk, or
-        // with `hostile` a ranged damage dealer's target) up to the first spot that sees him, never through a closed door, over a ledge or into a ground effect; RangedReachWalkSupervise ends
-        // the walk when he comes into view earlier or the pick moves on. False: no walk at all, so he holds
-        // and instant heals go on.
-        bool WalkIntoSight(Unit* target, bool hostile)
+        // Walk the navmesh to a spot with sight. A ledge walk can begin inside a hunter's minimum range.
+        bool WalkIntoSight(Unit* target, bool hostile, LedgeHold const* ledge = nullptr)
         {
             Map* map = bot->GetMap();
             if (!map || bot->GetTransport())
@@ -1091,7 +1091,24 @@ namespace ai
 
             WorldPosition const botPosition(bot);
             WorldPosition const targetPosition(target);
-            std::vector<WorldPosition> const path = targetPosition.getPathStepFrom(botPosition, bot);
+            SightWalkFence const fence = hostile ? SightWalkFenceOf(ai, bot, ledge != nullptr) : SightWalkFence();
+            if (fence.closed)
+                return false;
+            float shotMax = 0.0f, shotMin = 0.0f;
+            bool const hunter = hostile && bot->GetClass() == CLASS_HUNTER &&
+                ai->GetSpellRange("auto shot", &shotMax, &shotMin);
+            bool const ranged = !ledge || ai->IsRanged(bot);
+            float const reaches = ranged ? bot->GetCombatReach() + target->GetCombatReach() :
+                std::max(1.5f, bot->GetCombatReach()) + std::max(1.5f, target->GetCombatReach());
+            float const deadZoneYd = hunter && shotMin > 0.0f ? shotMin + reaches : 0.0f;
+            WorldPosition goal = targetPosition;
+            if (ledge && bot->GetExactDist(target) < deadZoneYd)
+            {
+                LedgeHoldXY const away = LedgeHoldSightGoal(*ledge, {botPosition.getX(), botPosition.getY()},
+                    {targetPosition.getX(), targetPosition.getY()}, kRangedSightMaxWalkYd);
+                goal = WorldPosition(bot->GetMapId(), away.x, away.y, botPosition.getZ());
+            }
+            std::vector<WorldPosition> const path = goal.getPathStepFrom(botPosition, bot);
             if (path.size() < 2)
                 return false;
 
@@ -1111,15 +1128,7 @@ namespace ai
                 points.push_back(point);
             }
 
-            // A damage dealer's walk keeps inside what the run holds him to, out of a hunter's dead zone, and clear of every
-            // sleeping pack's waking range by a margin.
-            SightWalkFence const fence = hostile ? SightWalkFenceOf(ai, bot) : SightWalkFence();
-            if (fence.closed)
-                return false;
-            float deadZoneYd = 0.0f;
-            float shotMax = 0.0f, shotMin = 0.0f;
-            if (hostile && bot->GetClass() == CLASS_HUNTER && ai->GetSpellRange("auto shot", &shotMax, &shotMin) && shotMin > 0.0f)
-                deadZoneYd = shotMin + bot->GetCombatReach() + target->GetCombatReach();
+            // A hostile sight walk leaves extra room for sleeping groups.
             std::vector<ApproachIdlePack> idlePacks;
             if (hostile)
                 for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible targets no los"))
@@ -1140,10 +1149,22 @@ namespace ai
             CollectDamagingDynObjHazards(ai, bot, rings, true);
             float const eye = bot->GetCollisionHeight();
             float const friendEye = target->GetCollisionHeight();
-            float const maxDist = range + bot->GetCombatReach() + target->GetCombatReach();
+            float const maxDist = range + reaches;
+            auto const onOwnFloor = [&](ApproachPoint const& point)
+            {
+                float const floorZ = map->GetHeight(bot->GetPhaseShift(), point.x, point.y, point.z + 1.0f, true);
+                return LedgeHoldSightFloor(front.z, point.z, floorZ);
+            };
             auto const sees = [&](ApproachPoint const& point)
             {
                 float const dx = point.x - target->GetPositionX(), dy = point.y - target->GetPositionY();
+                if (ledge)
+                {
+                    float const dz = point.z - target->GetPositionZ();
+                    float const dist = std::max(0.0f, std::sqrt(dx * dx + dy * dy + dz * dz) - reaches);
+                    if (LedgeHoldBeyond(*ledge, point.x, point.y) || !RangedSightInRange(dist, shotMin, range))
+                        return false;
+                }
                 if (dx * dx + dy * dy > maxDist * maxDist ||
                     !map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y, point.z + eye, target->GetPositionX(),
                         target->GetPositionY(), target->GetPositionZ() + friendEye, LINEOFSIGHT_ALL_CHECKS,
@@ -1151,7 +1172,7 @@ namespace ai
                     return false;
                 if (!hostile)
                     return true;
-                if (dx * dx + dy * dy <= deadZoneYd * deadZoneYd)
+                if (!ledge && dx * dx + dy * dy <= deadZoneYd * deadZoneYd)
                     return false;
                 if (fence.point && !map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y, point.z + eye, fence.pointX,
                         fence.pointY, fence.pointZ + 2.0f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
@@ -1159,12 +1180,13 @@ namespace ai
                 // The cast's own ray, from the target's side (SightCastSees at this spot).
                 Position const from = target->GetHitSpherePointFor(Position(point.x, point.y, point.z + eye));
                 return map->isInLineOfSight(bot->GetPhaseShift(), from.GetPositionX(), from.GetPositionY(),
-                    from.GetPositionZ(), point.x, point.y, point.z + friendEye, LINEOFSIGHT_ALL_CHECKS,
+                    from.GetPositionZ(), point.x, point.y, point.z + (ledge ? eye : friendEye), LINEOFSIGHT_ALL_CHECKS,
                     VMAP::ModelIgnoreFlags::M2);
             };
             auto const stepOk = [&](ApproachPoint const& from, ApproachPoint const& to)
             {
-                if (HealSightDrop(from, to))
+                if (HealSightDrop(from, to) ||
+                    (ledge && (LedgeHoldSignedYd(*ledge, to.x, to.y) < 0.0f || !onOwnFloor(to))))
                     return false;
                 // A closed door is a game object in the way; the navmesh runs through it.
                 if (!map->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + eye, to.x, to.y, to.z + eye,
@@ -1185,29 +1207,60 @@ namespace ai
                 return !IsHazardNearPosition(spot);
             };
 
-            // With or without a stand leash, no walk past a sleeper or to a spot by one.
             auto const clearOfSleepers = [&](ApproachPoint const& point)
             {
-                return !HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), nullptr);
+                if (ledge)
+                {
+                    float const minWalk = sPlayerbotAIConfig.targetPosRecalcDistance;
+                    return ApproachDistanceSq(front, point) >= minWalk * minWalk;
+                }
+                WorldPosition const spot(bot->GetMapId(), point.x, point.y, point.z);
+                return !HealSightWalkWakes(ai, bot, spot, nullptr);
             };
 
+            std::size_t nearestSegment = 0;
             RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk, clearOfSleepers,
-                hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd);
+                hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd, ledge ? &nearestSegment : nullptr);
             if (!choice.valid)
                 return false;
 
-            // A healer goes past the stand pull's edge once the pull is here; a damage dealer never walks on a stand-pull row.
-            // The idle-pack guard reads the route as for every walk.
             LeashSourceScope const sightScope(*this, hostile ? StandLeashSource::HostileReach : StandLeashSource::HealSight);
             uint32 const splineBefore = bot->movespline->GetId();
-            // The route the core really launches can differ from the one read above: it is judged again before the launch.
             WorldPosition const spot(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
             launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
             {
-                return !HealSightWalkWakes(ai, bot, spot, &vertices);
+                WorldPosition landing = spot;
+                if (ledge)
+                {
+                    if (vertices.size() < 2 || LedgeHoldRouteRefused(ai, bot, vertices))
+                        return false;
+                    std::vector<WorldPosition> walkedRoute{botPosition};
+                    walkedRoute.reserve(vertices.size());
+                    ApproachPoint from = front;
+                    for (std::size_t i = 1; i < vertices.size(); ++i)
+                    {
+                        ApproachPoint const to{vertices[i].x, vertices[i].y, vertices[i].z};
+                        if (!stepOk(from, to))
+                            return false;
+                        from = to;
+                        walkedRoute.emplace_back(bot->GetMapId(), to.x, to.y, to.z);
+                    }
+                    landing = walkedRoute.back();
+                    if (!sees(from) || RouteCrossesShutDoor(bot, walkedRoute, landing))
+                        return false;
+                }
+                return !HealSightWalkWakes(ai, bot, landing, &vertices);
             };
-            bool const moved = MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false,
-                "move_reach");
+            std::vector<WorldPosition> route;
+            if (ledge)
+            {
+                route.push_back(botPosition);
+                route.insert(route.end(), path.begin(), path.begin() + (nearestSegment - 1));
+                route.push_back(spot);
+            }
+            bool const moved = ledge ? MoveTo2(spot, false, false, false, false, nullptr, "move_reach", &route) :
+                MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false,
+                    "move_reach");
             launchGuard = nullptr;
             if (!moved)
                 return false;
@@ -1220,6 +1273,7 @@ namespace ai
                 lm.reachWalkTarget = target->GetGUID();
                 lm.reachWalkSight = true;
                 lm.reachWalkHostile = hostile;
+                lm.reachWalkLedge = ledge != nullptr;
                 lm.reachWalkHealPick = !hostile && AI_VALUE(Unit*, "party member to heal") == target;
                 lm.reachWalkEndX = choice.point.x;
                 lm.reachWalkEndY = choice.point.y;
@@ -1814,8 +1868,9 @@ namespace ai
             LeashReachScope const leashReachScope(*this, sPlayerbotAIConfig.meleeDistance);
             if (BossOwnerHoldsMeleeReach(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_BOSS_OWNER);
-            // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
-            if (LedgeHoldReachHeld(ai, bot, GetTarget()))
+            LedgeHold ledge;
+            bool const ledgeApproach = LedgeHoldReachHeld(ai, bot, GetTarget());
+            if (ledgeApproach && !LedgeHoldMeleeLine(ai, bot, target, ledge))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
             // TortoiseBots.Run.OwnStepsShutDoors: reach melee is an own step (its walk or chase); a shut DOOR on the way
             // refuses it and returns false.
@@ -1830,6 +1885,8 @@ namespace ai
                 case 1: return false;
                 case 2:
                 {
+                    if (ledgeApproach)
+                        return WalkToLedgeMelee(target, ledge, wx, wy, wz);
                     LeashSourceScope const leashScope(*this, StandLeashSource::HostileReach); // the leash's own edge point: the reach's rule
                     return MoveTo(bot->GetMapId(), wx, wy, wz);
                 }
@@ -1838,6 +1895,12 @@ namespace ai
             // #1049: a runner past the fight tether's bound is not chased (a melee member is tethered only then).
             if (FightTetherReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_TETHER);
+            if (ledgeApproach)
+            {
+                LedgeHoldXY const end = LedgeHoldNearPoint(ledge,
+                    {target->GetPositionX(), target->GetPositionY()}, kLedgeHoldMeleeMarginYd);
+                return WalkToLedgeMelee(target, ledge, end.x, end.y, target->GetPositionZ());
+            }
             return ReachTargetAction::Execute(event);
         }
 
@@ -1859,11 +1922,50 @@ namespace ai
             if (BossOwnerHoldsMeleeReach(ai, bot, target))
                 return false;
             if (LedgeHoldReachBlocked(ai, bot, target))
-                return false;
+            {
+                LedgeHold ledge;
+                if (!LedgeHoldMeleeLine(ai, bot, target, ledge))
+                    return false;
+            }
             if (target && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                 return false;
 
             return ReachTargetAction::isUseful();
+        }
+
+    private:
+        bool WalkToLedgeMelee(Unit* target, LedgeHold const& ledge, float x, float y, float z)
+        {
+            if (!isUseful() || IdleClearReachHeld(ai, bot, target, 0.0f))
+                return false;
+            if (Creature* const creature = target->ToCreature(); creature && creature->IsInEvadeMode())
+                return false;
+            if (!bot->IsStopped() && !bot->movespline->Finalized())
+            {
+                G3D::Vector3 const end = bot->movespline->FinalDestination();
+                if (LedgeHoldMeleeEndAllowed(ledge, end.x, end.y) &&
+                    target->GetExactDist(end.x, end.y, end.z) < bot->GetMeleeRange(target))
+                    return true;
+            }
+            if (!LedgeHoldMeleeEndAllowed(ledge, x, y) || LedgeHoldWalkRefused(ai, bot, x, y, z))
+                return false;
+
+            WorldPosition const spot(bot->GetMapId(), x, y, z);
+            LeashSourceScope const walkScope(*this, StandLeashSource::HostileReach);
+            launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
+            {
+                if (vertices.size() < 2)
+                    return false;
+                auto const& landing = vertices.back();
+                return LedgeHoldMeleeEndAllowed(ledge, landing.x, landing.y) &&
+                    FightTetherAllowsPointForTarget(ai, bot, target, landing.x, landing.y, landing.z) &&
+                    target->GetExactDist(landing.x, landing.y, landing.z) < bot->GetMeleeRange(target);
+            };
+            bool const moved = MoveTo(spot, false, false, false, false, "move_reach");
+            launchGuard = nullptr;
+            if (moved)
+                arrivalTarget = target->GetGUID();
+            return moved;
         }
     };
 
@@ -1955,8 +2057,7 @@ namespace ai
         return ai->GetRange("spell");
     }
 
-    // A ranged damage dealer whose target stayed out of sight (RangedSightSupervise): the healer's sight walk towards it,
-    // inside what the run holds him to. With no such spot he stays as he is, on the same target.
+    // Ranged damage dealers and healers on ledge rows share the healer's sight walk with ranged damage dealers out of sight.
     class RangedSightWalkAction : public ReachTargetAction
     {
     public:
@@ -1977,15 +2078,26 @@ namespace ai
 
         bool Execute(Event& event) override
         {
-            if (!TortoiseBots::run::tuning::RangedWalkForSightOn())
-                return false;
             Unit* target = GetTarget();
             std::uint64_t const bound = std::strtoull(event.getParam().c_str(), nullptr, 10);
             if (!target || bound == 0 || GuidKeyCompat(target->GetGUID()) != bound ||
-                BossSeatVetoesReach(ai, bot) || BossOwnerHoldsCasterReach(ai, bot, target) ||
-                LedgeHoldReachHeld(ai, bot, target))
+                BossSeatVetoesReach(ai, bot) || BossOwnerHoldsCasterReach(ai, bot, target))
                 return false;
             LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+            if (event.getSource() == "ledge sight")
+            {
+                LedgeHold ledge;
+                uint32 const nowMs = WorldTimer::getMSTime();
+                if (!LedgeSightWalkWanted(ai, bot, target, ledge) ||
+                    !RangedSightDue(lm.ledgeSightClock, bound, true, nowMs, kLedgeSightWaitMs))
+                    return false;
+                range = RangedSightRange(ai, bot);
+                bool const moved = WalkIntoSight(target, true, &ledge);
+                lm.ledgeSightClock = {bound, nowMs};
+                return moved;
+            }
+            if (!TortoiseBots::run::tuning::RangedWalkForSightOn() || LedgeHoldReachHeld(ai, bot, target))
+                return false;
             if (!RangedSightDue(lm.sightClock, bound, true, WorldTimer::getMSTime()))
                 return false;
             range = RangedSightRange(ai, bot);

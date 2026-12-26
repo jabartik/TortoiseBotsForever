@@ -203,9 +203,11 @@ namespace ai
             reachWalkSight = other.reachWalkSight;
             reachWalkHealPick = other.reachWalkHealPick;
             reachWalkHostile = other.reachWalkHostile;
+            reachWalkLedge = other.reachWalkLedge;
             reachWalkOwnSide = other.reachWalkOwnSide;
             reachWalkSpell = other.reachWalkSpell;
             sightClock = other.sightClock;
+            ledgeSightClock = other.ledgeSightClock;
             healSightRefused = other.healSightRefused;
             healSightRefusedMs = other.healSightRefusedMs;
             reachWalkEndX = other.reachWalkEndX;
@@ -243,9 +245,11 @@ namespace ai
             movePathType = 0;
             splineId = 0;
             reachWalkSplineId = 0;
+            reachWalkLedge = false;
             reachWalkOwnSide = false;
             reachWalkSpell.clear();
             sightClock = RangedSightClock();
+            ledgeSightClock = RangedSightClock();
             splineTravel = false;
             splineWalk = false;
             travelDestSet = false;
@@ -357,7 +361,9 @@ namespace ai
         bool reachWalkSight = false;
         bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
         bool reachWalkHostile = false;  // a ranged damage dealer's walk into sight of his target (RangedSightSupervise)
+        bool reachWalkLedge = false;
         RangedSightClock sightClock;    // how long that target has been out of sight
+        RangedSightClock ledgeSightClock;
         ObjectGuid healSightRefused;    // the friend whose sight walk was last refused, and when
         uint32 healSightRefusedMs = 0;
         float reachWalkEndX = 0.0f;

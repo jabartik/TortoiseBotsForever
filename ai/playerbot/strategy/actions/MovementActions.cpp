@@ -2157,7 +2157,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     }
     bool singlePointMove = !noRouteFallback && path.size() == 1 && path.front().GetMapId() == botPos.GetMapId() &&
         path.front().distance(botPos) >= sPlayerbotAIConfig.targetPosRecalcDistance;
-    if (path.size() < 2 && !singlePointMove)
+    if (path.size() < 2 && (!singlePointMove || (exactRoute && launchGuard)))
     {
         AI_VALUE(LastMovement&, "last movement").moveFailReason = MOVE_FAIL_DISPATCH_SHORT;
         return false;
@@ -2166,14 +2166,14 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // #1265 ledge hold: which line test this walk takes (ai::LedgeHoldGateFor). A step out of a ground effect or a mine is tested
     // strictly; the way out of a damaging liquid, Blink and a player's or GM's order are not tested; the run's direct and hop rows
     // walk their own spline, not this dispatch.
-    ai::LedgeHoldGate const ledgeGate = ai::LedgeHoldGateFor(exactRoute, leashSource == ai::StandLeashSource::Hazard,
+    ai::LedgeHoldGate const ledgeGate = ai::LedgeHoldGateFor(false, leashSource == ai::StandLeashSource::Hazard,
         LeavesDamagingLiquid(), leashSource == ai::StandLeashSource::Blink, ai::StandPullPlayerOrdered(ai, leashOrderedTarget));
 
     if (singlePointMove)
     {
         // A support walk that cannot state its route (a lone point ahead, no segment where it walks) is no walk under the guard:
         // the route is what the guard reads, so a move without one waits.
-        if (supportWalkRouteGuard && ai::StandLeashRouteUnstated(ai, bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource))
+        if (supportWalkRouteGuard && ai::StandLeashRouteUnstated(ai, bot, leashSource))
         {
             dispatchMove.moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
             return false;
@@ -2268,8 +2268,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             if (ai::StandPullPlayerOrdered(ai, leashOrderedTarget))
                 ai::StandLeashRouteForget(bot);
             else if (supportWalkRouteGuard)
-                ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);
-            if ((exactRoute ? ai::StandLeashSource::Hazard : leashSource) == ai::StandLeashSource::Hazard)
+                ai::StandLeashRouteRemember(bot, leashSource);
+            if (leashSource == ai::StandLeashSource::Hazard)
                 ai::StandLeashRouteExempt(bot);
             return true;
         }
@@ -2281,8 +2281,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         if (ai::StandPullPlayerOrdered(ai, leashOrderedTarget))
             ai::StandLeashRouteForget(bot);
         else if (supportWalkRouteGuard)
-            ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);
-        if ((exactRoute ? ai::StandLeashSource::Hazard : leashSource) == ai::StandLeashSource::Hazard)
+            ai::StandLeashRouteRemember(bot, leashSource);
+        if (leashSource == ai::StandLeashSource::Hazard)
             ai::StandLeashRouteExempt(bot);
         return true;
     }
@@ -2610,7 +2610,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         return false;
     }
     if (walkStartRestored &&
-        ai::StandLeashJudgeDestination(ai, bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource,
+        ai::StandLeashJudgeDestination(ai, bot, leashSource,
             pointPath.back().x, pointPath.back().y, pointPath.back().z, leashOrderedTarget).move != ai::StandLeashMove::Allow)
     {
         dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
@@ -2636,7 +2636,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             return false;
         }
         if (walkedRoute.size() < 2 ||
-            ai::StandLeashRouteVetoed(ai, bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource, walkedRoute))
+            ai::StandLeashRouteVetoed(ai, bot, leashSource, walkedRoute))
         {
             dispatchMove.moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
             dispatchMove.setPath(TravelPath());
@@ -2656,12 +2656,6 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         return false;
     }
 
-    // The spline below is what moves the bot. The point generator stays under
-    // it, aimed at the last CHECKED point: code that asks "is a walk in
-    // flight" reads POINT_MOTION_TYPE (the ghost corpse run), and it re-paths
-    // in the core when the speed changes. Created only here, after the magma
-    // verdict, so a refused endpoint never reaches a generator and the one
-    // created keeps any dry navmesh z the check restored.
     if (launchGuard && !launchGuard(pointPath)) // the final vertices: what the core is about to walk
     {
         dispatchMove.moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
@@ -2674,9 +2668,20 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         dispatchMove.setPath(TravelPath());
         return false;
     }
-    mm.Add(new DispatchedPathPointGenerator(path.back().GetMapId(), pointPath.back().x, pointPath.back().y,
-        pointPath.back().z,
-        (moveMode == FORCED_MOVEMENT_WALK) ? MovementWalkRunSpeedSelectionMode::ForceWalk : MovementWalkRunSpeedSelectionMode::ForceRun));
+    if (exactRoute && launchGuard)
+    {
+        // A point generator can replace the checked spline with a new path on a speed change.
+        mm.Clear(MOTION_SLOT_DEFAULT);
+        mm.MoveIdle();
+        mm.Update(0); // Idle initialization calls StopMoving.
+    }
+    else
+    {
+        auto const speedMode = moveMode == FORCED_MOVEMENT_WALK ? MovementWalkRunSpeedSelectionMode::ForceWalk :
+            MovementWalkRunSpeedSelectionMode::ForceRun;
+        mm.Add(new DispatchedPathPointGenerator(path.back().GetMapId(), pointPath.back().x, pointPath.back().y,
+            pointPath.back().z, speedMode));
+    }
 
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(pointPath);
@@ -2700,8 +2705,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // A hazard step-out is recorded too, with its source: it replaces the guarded walk it interrupts, and the supervision must end the
     // record at once, not judge the escape (Codex r9).
     if (supportWalkRouteGuard ||
-        ((exactRoute ? ai::StandLeashSource::Hazard : leashSource) == ai::StandLeashSource::Hazard && ai::StandLeashHoldsMember(ai, bot)))
-        ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);
+        (leashSource == ai::StandLeashSource::Hazard && ai::StandLeashHoldsMember(ai, bot)))
+        ai::StandLeashRouteRemember(bot, leashSource);
     dispatchMove.splineId = bot->movespline->GetId();
     // Spline ownership for travel chaining (TravelLegChainDue) belongs to actual travel dispatches only; the
     // splineId stamp itself stays for every module leg (swim-state preservation reads it for all of them).
@@ -2711,7 +2716,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     dispatchMove.splineWalk = moveMode == FORCED_MOVEMENT_WALK;
     if (ai::StandPullPlayerOrdered(ai, leashOrderedTarget))
         ai::StandLeashRouteForget(bot);
-    if ((exactRoute ? ai::StandLeashSource::Hazard : leashSource) == ai::StandLeashSource::Hazard)
+    if (leashSource == ai::StandLeashSource::Hazard)
         ai::StandLeashRouteExempt(bot);
     // The spline keeps walking server-side; wake the next turn a margin
     // BEFORE this leg ends so the travel action can chain the next leg in
@@ -3396,15 +3401,16 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
 
     // dmn-r10: the ONE stand-leash policy (StandPullLeashPolicy.h StandLeashJudgeMove) is asked here, the funnel every point move, flee,
-    // follow and support walk goes through, with the source the action named (leashSource). A mine step-out's scored route is a hazard
-    // step: the hazard wins. Held: the move is not made. ToEdge: it is made to the point inside the stand's edge. The route guard then
-    // rides this move's own dispatch whatever its caller asked for (the policy reads every member, not only the healer).
-    ai::StandLeashSource const leashRow = exactRoute ? ai::StandLeashSource::Hazard : leashSource;
+    // follow and support walk goes through with the action's leashSource. A mine step-out is a hazard step.
+    // Held: the move is not made. ToEdge: a normal walk is redirected, but a scored route would lose its checked landing.
+    // The route guard rides the move's dispatch whatever its caller asked for.
     bool const playerOrdered = ai::StandPullPlayerOrdered(ai, leashOrderedTarget);
-    if (leashRow != ai::StandLeashSource::Hazard && endPos.GetMapId() == bot->GetMapId())
+    if (leashSource != ai::StandLeashSource::Hazard && endPos.GetMapId() == bot->GetMapId())
     {
-        ai::StandLeashMoveVerdict const leashVerdict = ai::StandLeashJudgeDestination(ai, bot, leashRow, endPos.getX(), endPos.getY(), endPos.getZ(), leashOrderedTarget);
-        if (leashVerdict.move == ai::StandLeashMove::Hold)
+        ai::StandLeashMoveVerdict const leashVerdict = ai::StandLeashJudgeDestination(ai, bot, leashSource,
+            endPos.getX(), endPos.getY(), endPos.getZ(), leashOrderedTarget);
+        if (leashVerdict.move == ai::StandLeashMove::Hold ||
+            (exactRoute && leashVerdict.move == ai::StandLeashMove::ToEdge))
         {
             lastMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
             return false;
@@ -3415,7 +3421,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     if (playerOrdered)
         supportWalkRouteGuard = false;
     else
-        supportWalkRouteGuard = supportWalkRouteGuard || ai::StandLeashRouteGuardOn(ai, bot, leashRow);
+        supportWalkRouteGuard = supportWalkRouteGuard || ai::StandLeashRouteGuardOn(ai, bot, leashSource);
 
     // A bound run's bot never leaves the plan's map by its own move (pip S2
     // Deadmines 2026-10-26: a player's ghost outside made the follow ping-pong
@@ -3438,7 +3444,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
     // A walk that may still be refused leaves the cast it found alone until it has launched: a guarded support walk, and a step out
     // of a ground effect or a mine on a row with a ledge line (the dispatch may refuse its rewritten path).
-    ai::LedgeHoldGate const castGate = ai::LedgeHoldGateFor(exactRoute != nullptr, leashSource == ai::StandLeashSource::Hazard,
+    ai::LedgeHoldGate const castGate = ai::LedgeHoldGateFor(false, leashSource == ai::StandLeashSource::Hazard,
         LeavesDamagingLiquid(), leashSource == ai::StandLeashSource::Blink, playerOrdered);
     bool const ledgeStep = castGate == ai::LedgeHoldGate::StepOut &&
         ai::LedgeHoldDefersCastCut(castGate, ai::LedgeHoldStepOutArmed(ai, bot));
@@ -3529,7 +3535,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
 
     WorldPosition flyMovePosition;
-    if (FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
+    if (!(exactRoute && launchGuard) && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
         return true;
 
 
@@ -3909,7 +3915,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         }
         lastMove.setPath(TravelPath());
         // A dispatch-short with a NOPATH route feeds the navmesh-island clock (flag-gated inside).
-        TryPlaceUnstick(lastMove);
+        if (!(exactPath && launchGuard))
+            TryPlaceUnstick(lastMove);
         return false; // nowhere to go: let the caller retry later or drop the target
     }
 

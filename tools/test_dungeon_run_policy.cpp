@@ -123001,6 +123001,23 @@ static void TestLedgeHoldOffWithoutLine()
     CHECK(!ai::LedgeHoldFromText("0 0 0.1 0", hold) && !hold.on && !ai::LedgeHoldBeyond(hold, -5.0f, 5.0f));
 }
 
+static void TestLedgeHoldNearSideMelee()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("190 115 215 115", line));
+    for (auto const& enemy : {ai::LedgeHoldXY{200.8f, 116.1f}, {200.8f, 115.1f}})
+    {
+        CHECK(ai::LedgeHoldBeyond(line, enemy.x, enemy.y));
+        CHECK(ai::LedgeHoldMeleeTargetAllowed(line, enemy.x, enemy.y));
+        auto const end = ai::LedgeHoldNearPoint(line, enemy, ai::kLedgeHoldMeleeMarginYd);
+        CHECK(ai::LedgeHoldMeleeEndAllowed(line, end.x, end.y));
+        CHECK(!ai::LedgeHoldRouteCrosses(line, {{200.2f, 125.0f}, end}));
+    }
+    CHECK(ai::LedgeHoldMeleeEndAllowed(line, 200.8f, 115.5f));
+    CHECK(!ai::LedgeHoldMeleeEndAllowed(line, 200.8f, 115.49f));
+    CHECK(!ai::LedgeHoldMeleeTargetAllowed(line, 200.8f, 114.0f));
+}
+
 static void TestLedgeHoldArmedRules()
 {
     CHECK(ai::LedgeHoldArmed(true, false, true, true, false));
@@ -131930,6 +131947,7 @@ int main()
     TestQuestNoMoneyPausesWithText();
     TestLedgeHoldBeyondFarSide();
     TestLedgeHoldOffWithoutLine();
+    TestLedgeHoldNearSideMelee();
     TestLedgeHoldArmedRules();
     TestLedgeHoldChaseBlockedByLiquidEscape();
     TestLedgeHoldV3NoReleaseOnALedgeRow();
