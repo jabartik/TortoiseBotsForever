@@ -61,6 +61,19 @@ class AreaPackWiringTest(unittest.TestCase):
         self.assertIn("AreaPackHeld(hold, botLedRun) ? hold : AreaPackHolder::Loose", body)
         self.assertIn("AreaPackHeld(AreaPackHolder::Player, botLedRun,", body)
 
+    def test_loose_trash_in_the_pack_reads_the_run_key_alone(self):
+        values = (AI / "strategy/values/AoeValues.cpp").read_text()
+        start = values.index("AreaPackPlan TankAreaPackValue::Calculate()")
+        body = values[start:values.index("\n}\n", start)]
+        # The key's own function, asked without the older AoeIgnoresLooseTrash key.
+        self.assertIn("ThreatIgnoresLooseTrash(bot, unit, true, false)", body)
+        self.assertIn("packHolder = AreaPackHolder::LooseTrash;", body)
+        self.assertIn("AreaPackReadsThreat(enemy.holder)", body)
+        threat = (AI / "strategy/values/ThreatValues.cpp").read_text()
+        self.assertIn("olderKey && area && sPlayerbotAIConfig.aoeIgnoresLooseTrash", threat)
+        self.assertNotIn("dungeonRunLooseTrash", body)
+        self.assertNotIn("aoeIgnoresLooseTrash", body)
+
     def test_pack_threat_uses_the_pet_or_player_holding_each_enemy(self):
         values = (AI / "strategy/values/AoeValues.cpp").read_text()
         threat = (AI / "strategy/values/ThreatValues.cpp").read_text()

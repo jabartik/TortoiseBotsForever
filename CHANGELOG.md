@@ -449,6 +449,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - New `TortoiseBots.Run.RetryRefusedMove` (on by default in bot-led runs): a bot-led five-man run orders a move refused as unreachable again up to 3 times, 2 s apart, before it pauses.
 - A dungeon run that waits at a locked door goes on by itself once you have opened it, and `.bot run resume` works there too
 - Tortulua scripts can answer a `lua` step of a dungeon plan (run hooks); without the add-on such a step pauses the run with its reason, or is skipped when the plan says so
+- With `AiPlayerbot.DungeonRunLooseTrash = 1`, Blizzard, Flamestrike, Volley and Rain of Fire on a tank's pack may also hit loose normal enemies.
+- In a hold that calls the tank back during a fight, the tank now walks back alone; the others keep fighting.
 
 ### Playing with your bots
 

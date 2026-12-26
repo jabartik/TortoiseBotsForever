@@ -46,7 +46,9 @@ namespace ai
     // no hold. True without a group or a target: there is nothing to judge then and the threat value decides alone.
     bool ThreatTankHasClaim(PlayerbotAI* ai, Unit* target);
 
-    bool ThreatIgnoresLooseTrash(Player* bot, Unit* target, bool area);
+    // Whether `target` is left out of this bot's threat limit: AiPlayerbot.DungeonRunLooseTrash, and for `area` also the
+    // older AiPlayerbot.AoeIgnoresLooseTrash unless `olderKey` is false (the tank-pack plan reads the run's key alone).
+    bool ThreatIgnoresLooseTrash(Player* bot, Unit* target, bool area, bool olderKey = true);
 
     // Whether the core makes this target immune to taunts: Creature::HasImmunityFlag(CREATURE_IMMUNITY_TAUNT) reads
     // creature_template.immunity_flags 0x02, which Creature.cpp applies to SPELL_EFFECT_ATTACK_ME and
