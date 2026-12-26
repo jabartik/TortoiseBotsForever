@@ -1574,6 +1574,27 @@ bool MovementAction::UseTransport(PlayerbotAI* ai, uint32 entry, WorldPosition /
     return false;
 }
 
+static bool StartGraphRide(PlayerbotAI* ai, PathNodePoint const& boarding, PathNodePoint const& arrival,
+    LastMovement& lastMove)
+{
+    if (!boarding.entry || arrival.type != PathNodeType::NODE_TRANSPORT || arrival.entry != boarding.entry)
+        return false;
+
+    WorldPosition const botPos(ai->GetBot());
+    if (boarding.point.GetMapId() != botPos.GetMapId() || boarding.point.distance(botPos) >= INTERACTION_DISTANCE)
+    {
+        lastMove.setPath(TravelPath());
+        return false;
+    }
+
+    WorldLocation const destinationDock = arrival.point.ToWorldLocation();
+    if (!tbhost::travel::RideBoard(ai, boarding.entry, nullptr, &destinationDock))
+        return false;
+
+    lastMove.setPath(TravelPath());
+    return true;
+}
+
 bool MovementAction::MinimalMove(PlayerbotAI* ai)
 {
     if (!sPlayerbotAIConfig.enableMinimalMove)
@@ -1640,48 +1661,10 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
         return true;
     }
 
-   //Transport handling: If not on transport wait for transport and teleport on it when it's near (and cut to last transport point). If on transport wait until it is near exit and teleport to exit.
-    if (nextStep != path.end() && nextStep->type == PathNodeType::NODE_TRANSPORT)
+    if (nextStep->type == PathNodeType::NODE_TRANSPORT)
     {
-        auto exitStep = std::next(nextStep);
-
-        WorldPosition exitPos = (exitStep != path.end()) ? exitStep->point : nextStep->point;
-
-        bool didTransport = UseTransport(ai, nextStep->entry, nextStep->point, exitPos, true);
-
-        if (!didTransport) //We did not board yet or are on the transport so just wait.
-        {
-            return true;
-        }
-
-        if (bot->GetTransport()) //Just boarded
-        {
-            PathNodePoint lastStep = *nextStep;
-
-            for (auto& step : path)
-            {
-                if (step.type == PathNodeType::NODE_TRANSPORT && step.entry == nextStep->entry)
-                {
-                    lastStep = step;
-                    continue;
-                }
-
-                break;
-            }
-
-            lastMove.lastPath.cutTo(lastStep, false); //Remove path up to last transport point.
-
-            return true;
-        }
-
-        //Ready to exit
-        lastMove.lastPath.cutTo(*nextStep, true); //Removing boarding point.
-
-        nextStep = path.begin();
-
-        bot->TeleportTo(nextStep->point.ToWorldLocation());
-
-        return true;
+        auto const exitStep = std::next(nextStep);
+        return exitStep != path.end() && StartGraphRide(ai, *nextStep, *exitStep, lastMove);
     }
 
     //Skip over stuff we don't walk.
@@ -1724,9 +1707,13 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
 
     uint32 time = 0;
 
+    auto const walkStart = nextStep;
     for (auto it = std::next(nextStep); it != path.end(); ++it)
     {
         time += (nextStep->point.distance(bot) / bot->GetSpeed(MOVE_RUN)) * 1000;
+
+        if (it->type == PathNodeType::NODE_TRANSPORT && nextStep != walkStart)
+            break;
 
         nextStep = it;
 
@@ -2019,48 +2006,8 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
             return bot->TeleportTo(nextPoint.point.GetMapId(), nextPoint.point.getX(), nextPoint.point.getY(), nextPoint.point.getZ(), nextPoint.point.getO(), TELE_TO_NONE);
     }
 
-    //We are getting 'on' transport.
-    if (nextPoint.type == PathNodeType::NODE_TRANSPORT)
-    {
-        bool usedTransport = UseTransport(ai, nextPoint.entry, nextPoint.point, WorldPosition(), sPlayerbotAIConfig.transportTeleportType > 0);
-
-        uint32 lastTransportEntry = 0;
-
-        if (usedTransport)
-            AI_VALUE(LastMovement&, "last movement").lastTransportEntry = nextPoint.entry;
-
-        WaitForReach(1000.0f);
-        return true;
-    }
-
     if (currentPoint.type == PathNodeType::NODE_TRANSPORT)
-    {
-        bool usedTransport = UseTransport(ai, currentPoint.entry, currentPoint.point, nextPoint.point, sPlayerbotAIConfig.transportTeleportType > 0);
-
-        uint32 lastTransportEntry = 0;
-
-        if (!usedTransport)
-        {
-            if (bot->GetTransport())
-                lastTransportEntry = nextPoint.entry;
-        }
-        else
-        {
-            if (!bot->GetTransport())
-            {
-                // The bot rides (TickRide boards and leaves): the travel dispatch leaves it waiting at the dock.
-                return true;
-            }
-
-            lastTransportEntry = nextPoint.entry;
-        }
-
-        if (lastTransportEntry)
-            AI_VALUE(LastMovement&, "last movement").lastTransportEntry = lastTransportEntry;
-
-        WaitForReach(1000.0f);
-        return true;
-    }
+        return StartGraphRide(ai, currentPoint, nextPoint, AI_VALUE(LastMovement&, "last movement"));
 
     if (nextPoint.type == PathNodeType::NODE_FLIGHTPATH && nextPoint.entry)
         return UseTaxi(ai, nextPoint.entry, true) ? true : false;

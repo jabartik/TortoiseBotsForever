@@ -475,7 +475,7 @@ The other 78 keys are omitted.
 | `AiPlayerbot.MaxRandomBotChangeStrategyTime` | `7200` | int | yes | `forever/src/host/pool/TbPoolScheduler.cpp` |
 | `AiPlayerbot.PinnedBots` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/pool/TbPoolValues.cpp` |
 | `AiPlayerbot.EnableMinimalMove` | `1` | bool | yes | `ai/playerbot/PlayerbotAIActivity.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` |
-| `AiPlayerbot.TransportTeleportType` | `2` | int | yes | `ai/playerbot/TravelNode.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` |
+| `AiPlayerbot.TransportTeleportType` | `2` | int | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.RandomBotsMaxLoginsPerInterval` | `30` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.MaxRandomBotsPriceChangeInterval` | `172800` | int | yes | `forever/src/host/pool/TbPoolValues.cpp` |
 | `AiPlayerbot.ShouldQueryAHListingsOutsideOfAH` | `1` | bool | yes | `ai/playerbot/strategy/values/ItemUsageValue.cpp` |

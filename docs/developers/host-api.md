@@ -148,6 +148,8 @@ Mail, trade, bank and auction paths use the hire kit guard for items registered 
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
 Hire restock uses the guarded equip path for bagged thrown weapons and logs an equip refusal once per hire.
 
+Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
+
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
 | Pool | `pool/TbPoolCreate`, `TbPoolRegistry`, `TbPoolReset`, `TbPoolScheduler`, `TbPoolDayRhythm` | Pool accounts/characters, the registry, reset, the login/logout scheduler, and the day rhythm: the world clock, the real-player snapshot, the busy fact, the walking departures and the stored logout points. |

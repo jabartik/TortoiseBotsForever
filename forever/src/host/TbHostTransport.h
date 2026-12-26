@@ -9,6 +9,7 @@ class Player;
 struct Position;
 class Unit;
 class WorldObject;
+class WorldLocation;
 
 namespace tbhost
 {
@@ -17,7 +18,8 @@ namespace ride
 
 // Starts a dock-to-dock transport ride for the given transport GameObject entry.
 // Refuses non-classic custom routes unless explicitly allowed.
-bool StartRide(Player* bot, uint32_t transportEntry, std::string* stateOut = nullptr, uint32_t orderSeq = 0);
+bool StartRide(Player* bot, uint32_t transportEntry, std::string* stateOut = nullptr, uint32_t orderSeq = 0,
+    WorldLocation const* destinationDock = nullptr);
 
 // Polls and cancels the multi-tick ride errand outcome for `.tb order`.
 bool PollOrderErrand(Player const* bot, uint32_t orderSeq, std::string& outResult);
