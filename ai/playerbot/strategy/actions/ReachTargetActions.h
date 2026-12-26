@@ -21,6 +21,7 @@
 #include "playerbot/policy/pull/PullReachPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/OwnSideReachPolicy.h"
+#include "playerbot/ReachChaseAngle.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "playerbot/policy/combat/TrainingDummyPolicy.h"   // ExemptOrderedTrainingDummyFromGiveUp (#18 bench)
 #include "playerbot/HunterSwitchPolicy.h"
@@ -798,7 +799,7 @@ namespace ai
             }
 
             if (chase && !check.refused)
-                return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
+                return ChaseTo(target, distance, ReachChaseAngle(bot, target, sPlayerbotAIConfig.chaseKeepsSide));
             if (check.refused)
             {
                 *retry = attempt;
@@ -2190,7 +2191,8 @@ namespace ai
                             break;
                     }
                 }
-                return ChaseTo(target, runTank ? 0.0f : distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
+                return ChaseTo(target, runTank ? 0.0f : distance,
+                    ReachChaseAngle(bot, target, sPlayerbotAIConfig.chaseKeepsSide));
             }
 
             bool const inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);

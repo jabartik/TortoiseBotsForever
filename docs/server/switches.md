@@ -82,6 +82,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
+| `AiPlayerbot.ChaseKeepsSide` | `0` | Bots starting a ranged chase aim for their current side. | Not compared live yet. | Set `1`. |
 | `AiPlayerbot.MovementReasonLog` | `0` | The log shows why grouped bots move out of combat. | For diagnosing movement. | Set `1`. |
 | `AiPlayerbot.ReactionMetrics` | `0` | The log records bot reaction times. | For measuring combat responses. | Set `1`. |
 | `AiPlayerbot.SharedEnemyScan` | `0` | Bots can reuse a nearby enemy search. | Performance option. | Set `1`. |

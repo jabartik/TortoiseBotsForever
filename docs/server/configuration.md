@@ -48,6 +48,8 @@ Use `.reload config` to refresh the module's live settings. The rest take effect
 
 [`AiPlayerbot.DungeonRunLooseTrash`](settings/combat.md#aiplayerbotdungeonrunloosetrash) defaults to `0` and applies on `.reload config`.
 
+[`AiPlayerbot.ChaseKeepsSide`](settings/combat.md#aiplayerbotchasekeepsside) defaults to `0` and applies on `.reload config`.
+
 `AiPlayerbot.TankFaceAway = 1` enables the generic tank-facing sidestep. Set it to `0` and restart to disable it without removing tank strategies. Dungeon-run holds/stands always suppress the sidestep.
 
 ## First start

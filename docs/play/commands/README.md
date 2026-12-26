@@ -187,6 +187,7 @@ The words a bot obeys by whisper or party chat, their tiers and their parameters
 The party action, commander and hiring pages describe the full design. Where a page describes a command you cannot find in this index, this page is the current list for the ForeverCore build.
 
 Servers can let ranged bots and healers hold their casting position when their target turns. See [Ranged chase settings](../../server/settings/combat.md#aiplayerbotrangedchaseownside).
+Servers can also set [where a ranged chase starts](../../server/settings/combat.md#aiplayerbotchasekeepsside).
 
 In dungeons, bots step over a checked ledge edge and then down to the checked landing.
 Only a step that starts moving counts toward the limit on ledge steps.

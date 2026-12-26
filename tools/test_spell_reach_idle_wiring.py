@@ -1,5 +1,6 @@
 """Pins for checking spell approaches in a player's dungeon party."""
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +15,15 @@ def section(source, start, end):
 
 
 class SpellReachIdleWiring(unittest.TestCase):
+    def test_both_reaches_pass_the_configured_chase_angle(self):
+        reach = section(REACH, "virtual bool MoveIntoRange(Unit* target, float distance)", "bool MoveIntoRangeAlongPath(")
+        pull = section(REACH, "class ReachPullAction", "class ReachPartyMemberToResurrectAction")
+        angle = "ReachChaseAngle(bot, target, sPlayerbotAIConfig.chaseKeepsSide)"
+        for source, distance in ((reach, "distance"), (pull, "runTank ? 0.0f : distance")):
+            with self.subTest(distance=distance):
+                call = rf"ChaseTo\(target, {re.escape(distance)},\s*{re.escape(angle)}\);"
+                self.assertIsNotNone(re.search(call, source), "ChaseTo must use the configured angle")
+
     def test_only_player_party_spell_reach_uses_the_guard(self):
         spell = section(REACH, "class ReachSpellAction", "class RangedSightWalkAction")
         guard = section(spell, "bool CheckSpellReachIdle(Unit* target)", "\n        }")
@@ -49,7 +59,7 @@ class SpellReachIdleWiring(unittest.TestCase):
         self.assertLess(move.index("MoveIntoRangeToLos("), move.index("SpellReachStopPoint("))
         self.assertLess(move.index("check.Clear(destination)"), move.index("MoveTo(destination.getMapId()"))
         self.assertIn("return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);", move)
-        self.assertIn("return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);", move)
+        self.assertIn("return ChaseTo(target, distance,", move)
 
     def test_hunter_without_a_refused_walk_keeps_the_melee_fallback(self):
         los = section(REACH, "bool MoveIntoRangeToLos(", "virtual bool RequiresAttackableTarget()")

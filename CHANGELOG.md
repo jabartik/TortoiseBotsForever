@@ -505,6 +505,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- An off-by-default setting lets a bot start a ranged chase toward its current side of the target.
 - Ammo battle calls name bullets for guns and arrows for bows and crossbows. Thrown weapons get no ammo call.
 - Refused party invites from the game client now show a player who leads the party a reason.
 - A melee bot walking up to an enemy on its own melee step now acts when it gets there, instead of waiting out the walk it first expected. This holds in every dungeon run, runs led by bots too. A walk ordered by another step (grinding, self-defence) is still waited out.
