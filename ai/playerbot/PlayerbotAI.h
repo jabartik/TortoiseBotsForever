@@ -1251,6 +1251,9 @@ public:
     // resurrect with the killer. The same hook also keeps the short self-defence
     // memory below, so a hit is answered even after the attacker scan drops it.
     void NoteDamager(Unit* damager);
+    void NotePlayerPull(Player* leader, Unit* target);
+    void NotePlayerPullHit(Unit* target);
+    Unit* PlayerPullTarget();
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
     Unit* SelfDefenceTarget();
@@ -1523,6 +1526,11 @@ protected:
     bool inCombat = false;
     bool isMoving = false;
     bool isWaiting = false;
+    ObjectGuid playerPullLeader_;
+    ObjectGuid playerPullTarget_;
+    uint32 playerPullStartedMs_ = 0;
+    bool playerPullChanged_ = false;
+    void UpdatePlayerPull();
     // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
     // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
     uint32 channelWaitSpellId = 0;

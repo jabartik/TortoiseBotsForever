@@ -17,6 +17,7 @@
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "playerbot/policy/combat/MealSleepPolicy.h"
 #include "playerbot/policy/combat/ReachArrivalPolicy.h"
+#include "playerbot/policy/combat/TankPlayerPullPolicy.h"
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
@@ -1355,6 +1356,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         }
     }
 
+    UpdatePlayerPull();
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
 
 #ifdef PLAYERBOT_ELUNA
@@ -2156,6 +2158,76 @@ void PlayerbotAI::ObserveMageFightClock()
     }
     if (fight)
         mageFightClock_.Touch(time(0));
+}
+
+void PlayerbotAI::NotePlayerPull(Player* leader, Unit* target)
+{
+    if (isWaiting || !bot->IsAlive() || !IsTank(bot) || !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance) ||
+        !bot->IsValidAttackTarget(target) || !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty() ||
+        PlayerPullTarget() || playerPullTarget_ == target->GetGUID())
+        return;
+
+    playerPullLeader_ = leader->GetGUID();
+    playerPullTarget_ = target->GetGUID();
+    playerPullStartedMs_ = WorldTimer::getMSTime();
+    playerPullChanged_ = true;
+}
+
+void PlayerbotAI::NotePlayerPullHit(Unit* target)
+{
+    if (playerPullTarget_ == target->GetGUID())
+    {
+        playerPullTarget_.Clear();
+        playerPullChanged_ = true;
+    }
+}
+
+Unit* PlayerbotAI::PlayerPullTarget()
+{
+    if (playerPullTarget_.IsEmpty())
+        return nullptr;
+
+    Group* const group = bot->GetGroup();
+    Unit* const unit = GetUnit(playerPullTarget_);
+    Creature* const target = unit ? unit->ToCreature() : nullptr;
+    if (!group || !group->IsLeader(playerPullLeader_) || !bot->IsAlive() || !target || !target->IsAlive() ||
+        !target->IsInCombat() || target->IsInEvadeMode() ||
+        !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance))
+    {
+        playerPullTarget_.Clear();
+        return nullptr;
+    }
+
+    // Keep the expired target so another hit on it cannot restart its priority.
+    if (!ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()))
+        return nullptr;
+
+    ai::TankWatchFacts watch;
+    watch.tank = IsTank(bot);
+    watch.stay = HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("stay", BotState::BOT_STATE_COMBAT);
+    watch.passive = HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
+        HasStrategy("passive", BotState::BOT_STATE_COMBAT) || HasStrategy("passive", BotState::BOT_STATE_REACTION);
+    watch.botLedRun = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
+    return !isWaiting && ai::TankWatchesPlayers(watch) ? target : nullptr;
+}
+
+void PlayerbotAI::UpdatePlayerPull()
+{
+    if (!playerPullChanged_)
+        return;
+
+    playerPullChanged_ = false;
+    aiObjectContext->GetValue<Unit*>("tank target")->Reset();
+    if (!PlayerPullTarget())
+        return;
+
+    aiObjectContext->GetValue<std::list<ObjectGuid>>("attackers")->Reset();
+    aiObjectContext->GetValue<std::list<ObjectGuid>>("attackers", 1)->Reset();
+    aiObjectContext->GetValue<bool>("has attackers")->Reset();
+    aiObjectContext->GetValue<std::list<ObjectGuid>>("possible attack targets")->Reset();
+    // The tank's core combat flag may stay off until it reaches the player's enemy.
+    if (!isWaiting && !bot->IsNonMeleeSpellCast(true))
+        ResetAIInternalUpdateDelay();
 }
 
 void PlayerbotAI::OnCombatStarted()
@@ -2971,6 +3043,7 @@ void PlayerbotAI::OnDeath()
 {
     if (!IsStateActive(BotState::BOT_STATE_DEAD) && !sServerFacade.IsAlive(bot))
     {
+        playerPullTarget_.Clear();
         // A bot that already has a corpse AND the ghost flag did not just die — it died
         // earlier and is corpse-running. The engine transiently leaves DEAD state during
         // the corpse run (e.g. on the graveyard teleport), so DeathTrigger

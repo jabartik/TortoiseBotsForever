@@ -3,11 +3,14 @@
 #include "host/TbHostBehaviourFeed.h"
 
 #include "GameTime.h"
+#include "Group.h"
 #include "Map.h"
 #include "Player.h"
 #include "Timer.h"
 #include "Unit.h"
+#include "WorldSession.h"
 
+#include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/combat/StaleCombatHitLog.h"
 #include "playerbot/strategy/values/AttackersValue.h"
@@ -24,6 +27,29 @@ namespace tbhost
 {
 namespace botai
 {
+
+void NoteDungeonPullHit(Unit* attacker, Unit* victim)
+{
+    Player* const player = attacker ? attacker->ToPlayer() : nullptr;
+    Map* const map = player ? player->FindMap() : nullptr;
+    if (!map || !map->IsNonRaidDungeon() || !victim || !victim->IsCreature() || !player->GetSession())
+        return;
+
+    if (player->GetSession()->IsBot())
+    {
+        if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(player))
+            botAI->NotePlayerPullHit(victim);
+        return;
+    }
+
+    Group* const group = player->GetGroup();
+    if (!group || !group->IsLeader(player->GetGUID()))
+        return;
+    for (Player* member : LiveGroupMembers(group))
+        if (member != player && member->FindMap() == map && member->IsInWorld() && !member->IsInCombat())
+            if (PlayerbotAI* tankAI = GET_PLAYERBOT_AI(member))
+                tankAI->NotePlayerPull(player, victim);
+}
 
 void NoteDamager(Unit* victim, Unit* attacker)
 {
