@@ -37550,20 +37550,19 @@ def test_stratholme_live_group26_stand_range_1312():
     return problems
 
 
-def _sql_engine_run(rows, units, text):
-    """`text` run on SQLite over the given plan rows, with every `SET @name := <expression>` evaluated: the replay reads only
-    the first count of a compound guard, the server reads all of it. Returns (rows changed, rows, units)."""
+def _sql_engine_run(rows, units, text, *, step_key=('leg', 'seq'), reports=None):
+    """Run SQL in SQLite with full guard expressions and optionally collect the printed fit results."""
     db = sqlite3.connect(':memory:')
-    step_cols = ['plan', 'leg', 'seq'] + [c for c in STEP_COLUMNS if c not in ('plan', 'leg', 'seq')] + sorted(OPTIONAL_STEP_COLUMNS)
+    step_cols = [*STEP_COLUMNS, *sorted(OPTIONAL_STEP_COLUMNS)]
     for table, cols, key, defaults in (('ai_dungeon_step', step_cols, 'plan, leg, seq', STEP_COLUMNS),
                                        ('ai_dungeon_step_unit', list(UNIT_COLUMNS), 'plan, leg, seq, idx', UNIT_COLUMNS)):
         spec = ['`%s`%s' % (c, '' if defaults.get(c) in (None, NO_DEFAULT) else ' DEFAULT %r' % defaults[c]) for c in cols]
         db.execute('CREATE TABLE %s (%s, PRIMARY KEY (%s))' % (table, ', '.join(spec), key))
     for table, items in (('ai_dungeon_step', rows.values()), ('ai_dungeon_step_unit', units)):
         for r in items:
-            r = dict(r, plan='stratholme_live')
-            db.execute('INSERT INTO %s (%s) VALUES (%s)' % (table, ', '.join('`%s`' % c for c in r), ', '.join('?' * len(r))),
-                       list(r.values()))
+            columns = ', '.join('`%s`' % c for c in r)
+            placeholders = ', '.join('?' * len(r))
+            db.execute(f'INSERT INTO {table} ({columns}) VALUES ({placeholders})', tuple(r.values()))
     held, changed = {}, 0
     for stmt in _split_sql_statements(text):
         if re.match(r'(START|COMMIT)\b', stmt, re.I):
@@ -37572,10 +37571,15 @@ def _sql_engine_run(rows, units, text):
         if (mset := re.match(r'SET\s+@(\w+)\s*:=\s*(.+)$', ready, re.S)):
             held[mset.group(1)] = db.execute('SELECT ' + mset.group(2)).fetchone()[0]
             continue
-        changed += max(db.execute(ready).rowcount, 0)
+        result = db.execute(ready)
+        changed += max(result.rowcount, 0)
+        if reports is not None and result.description and result.description[-1][0] == 'fits':
+            reports.extend(result.fetchall())
     db.row_factory = sqlite3.Row
-    out = {(r['leg'], r['seq']): dict(r) for r in db.execute('SELECT * FROM ai_dungeon_step')}
-    return changed, out, [dict(r) for r in db.execute('SELECT * FROM ai_dungeon_step_unit')]
+    out = {tuple(r[c] for c in step_key): dict(r) for r in db.execute('SELECT * FROM ai_dungeon_step')}
+    out_units = [dict(r) for r in db.execute('SELECT * FROM ai_dungeon_step_unit')]
+    db.close()
+    return changed, out, out_units
 
 
 def test_stratholme_live_core0143_rows_1265():
