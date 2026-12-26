@@ -153,7 +153,7 @@ The other 78 keys are omitted.
 | `AiPlayerbot.DungeonRunDryWalk` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunSwim` | `0` | bool | yes | `ai/playerbot/DungeonPlanMgr.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.RunTeleportReturnYd` | `0.0` | float | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.DungeonReviveHoldYd` | `0.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp`, `forever/src/host/cmd/TbCmdFeeds.cpp` |
+| `AiPlayerbot.DungeonReviveHoldYd` | `0.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/hunter/HunterActions.cpp`, `forever/src/host/cmd/TbCmdFeeds.cpp` |
 | `AiPlayerbot.DungeonRunFightForward` | `1` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunLightRest` | `1` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunAmmoRefill` | `1` | bool | yes | `forever/src/host/TbPartyAmmo.cpp`, `forever/src/host/run/TbRunAmmo.cpp` |
