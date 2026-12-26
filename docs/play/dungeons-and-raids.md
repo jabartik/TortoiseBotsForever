@@ -166,7 +166,8 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 <a id="run-leader"></a>
 ## The run leader
 
-At a marked boss door, members confirmed inside count within normal gathering distance.
+At a marked boss door, the lead bot gathers within 1.5 yd of the point and the other bots within 3.5 yd.
+Once the lead is in place, followers standing too far away for 3 seconds are sent to the point one at a time.
 If the boss is down, the door gather ends on the approach step or the boss step.
 
 The run leader walks a stored dungeon plan with your party. Players use it with `.bot run` in the game chat:
