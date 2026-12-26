@@ -511,6 +511,15 @@ How many residue pulls a pull step may send before it pauses for a human.
 
 Read on every pull step: the row's own 40 yd rule holds with [`AiPlayerbot.DungeonRunPackClearMarginYd`](#aiplayerbotdungeonrunpackclearmarginyd) at `0` too. The same budget covers a survivor of the step's own fight that the pull read no longer lists (one that leashed home): each re-pull goes to it where it stands, and at the cap the run pauses naming its entry, handle and health. A re-pull of it refused as unreachable is a residue pull refused: the unit is left for the step (named in the clear note), the pull is given back, and the row clears as it would without the hold.
 
+### `TortoiseBots.Run.LeaveFarPatroller`
+
+This setting defaults to `0`. When enabled, a run can advance after waiting for a lone patrol more than 20 yards beyond
+its waking range, leaving the pull uncleared. Before enabling it, run `python3 forever/tools/plan_far_walkers.py --all --core DIR`
+or use `--plan NAME` for one plan. The read-only report shows walking spawns, their farthest waypoint distances, and why
+each is kept or flagged. Review `script` rows for doors or events that may need the kill. Without `--core`, walkers without
+a known reason to keep them read `unknown`. Optional `--mysql COMMAND` supplies world spawn, loot and script data. Use
+`--faction alliance` for Alliance routes. The report uses plan and source data to estimate what stays alive during a pull.
+
 ### `AiPlayerbot.DungeonRunPlaceUnstick`
 Puts a bot whose path is cut off beside its master instead of leaving it stuck.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
