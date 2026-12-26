@@ -930,6 +930,7 @@ With that file, the report checks every rest and hold and looks for waves within
 The wave columns give its distance, creature entry, group, summoner and the planned encounter row if known, with upcoming waves shown first.
 Before the summoner's encounter, a wave under 25 yd blocks enabling `TortoiseBots.Run.RestWalksToPoint` at a rest or hold. The `wave near` verdict warns at 25 to 40 yd.
 After the summoner's encounter, `wave after` warns until a later pull, hold or boss names the wave's creature entry.
+For a map wave, `wave after` warns once a pull, hold or boss names the wave's creature entry.
 For each wave warning, the report suggests the closest earlier move, rest or stand that clears the wave by over 40 yd and passes the standing-spawn check, or shows `none`.
 Without `--summons`, the report keeps its usual rest-only output. The planner does all checks offline.
 

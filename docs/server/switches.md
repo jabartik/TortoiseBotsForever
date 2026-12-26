@@ -97,12 +97,12 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.DungeonRunAmmoRefill` | `1` | Hired and pool bots in your party get ammo. | Bots can keep shooting when they would otherwise run out of ammo. | Set `0`. |
 | `AiPlayerbot.HealerSightWalk` | `1` | Healers in a run walk into sight of hurt party members. | Healers move around obstacles so they can heal party members they cannot see. | Set `0`. |
 | `AiPlayerbot.HireBagsByLevel` | `1` | New hires get bags sized for their starting level. | New hires have enough bag space for supplies and loot at their level. | Set `0`. |
-| `AiPlayerbot.PartyHealthstones` | `1` | Warlock bots hand Healthstones to other bots. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
+| `AiPlayerbot.PartyHealthstones` | `1` | Warlock bots hand Healthstones to other bots. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `AiPlayerbot.TankTakesRaidElitesFromPet` | `1` | Tanks pull raid elites off friendly pets. | Tanks take over when raid elites attack a friendly pet. | Set `0`. |
-| `TortoiseBots.Player.BossPlans` | `1` | You can set how your bots fight a boss. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
-| `TortoiseBots.Player.DungeonTeleport` | `1` | You can take your bots to a dungeon entrance. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
-| `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
-| `TortoiseBots.Player.ReturnBotsMinutes` | `10` | Bots rejoin if you return after a disconnect. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
+| `TortoiseBots.Player.BossPlans` | `1` | You can set how your bots fight a boss. | Undecided. The default for 1.0 is under review. | Set `0`. |
+| `TortoiseBots.Player.DungeonTeleport` | `1` | You can take your bots to a dungeon entrance. | Undecided. The default for 1.0 is under review. | Set `0`. |
+| `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | Undecided. The default for 1.0 is under review. | Set `0`. |
+| `TortoiseBots.Player.ReturnBotsMinutes` | `10` | Bots rejoin if you return after a disconnect. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.Run.HazardWalkOutFirm` | `1` | Bots move promptly out of ground hazards. | Bots leave dangerous ground even when casting or resting would delay them. | Set `0`. |
 | `TortoiseBots.Run.MidBindResume` | `1` | A dungeon run can start at the first uncleared step. | The tested runs used this setting to resume without repeating cleared fights. | Set `0`. |
 | `TortoiseBots.Run.RogueShank` | `1` | Rogues add Shank to their attacks. | Rogues use their off-hand strike to recover energy in combat. | Set `0`. |
@@ -239,7 +239,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
 | `AiPlayerbot.CampGreetChancePct` | `15` | Resting bots sometimes greet players. | Players passing a camp hear occasional greetings without every resting bot speaking. | Set `0`. |
-| `TortoiseBots.Bg.MakeRoomForPlayers` | `1` | Free bots make room for players in full matches. | New since 0.4.1. The default for 1.0 is still being decided. | Set `0`. |
+| `TortoiseBots.Bg.MakeRoomForPlayers` | `1` | Free bots make room for players in full matches. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.LoginsPerPass` | `1` | At most one bot enters the world per tick. | Spreads out login work. | Set `0`. |
 | `TortoiseBots.Pool.RecoverMissingRegistry` | `1` | The pool can recover its bots if both registry tables are empty. | This avoids creating replacements. | Set `0`. |
 | `TortoiseBots.World.DuelPercent` | `25` | Some free bots duel one another. | Free bots can duel outside the capital cities wherever duels are allowed. | Set `0`. |
