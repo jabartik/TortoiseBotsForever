@@ -103,6 +103,7 @@ Rules the manager enforces:
 - **Hiring during shutdown.** A shutdown refusal goes to the player without a retry or an error log.
 - **Shutdown saves.** The world script gives pending character saves five seconds total before it saves and logs out bots.
 - **Startup travel graph.** `GenTileScope` holds each `TerrainInfo` until the startup path releases its direct navigation tile loads.
+- **Ship boarding.** A finished movement spline lets the ride start its approach even when a movement flag is still set.
 - **Travel workers.** The travel pass deducts slice overruns from later passes. Logout lets a cancelled search reach its next checkpoint so it releases the player before deletion.
 - **Module verbosity.** With the bot engine built, the world script applies `TortoiseBots.LogLevel` at startup and on
   config reload. The level gates `TB_LOG_BASIC`, `TB_LOG_DETAIL` and `TB_LOG_DEBUG` at their call sites.

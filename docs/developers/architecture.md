@@ -95,6 +95,7 @@ Sliced destination searches hold the destination read lock for each visit. They 
 reusing saved positions. A reload retires earlier searches and picks, and the picker skips missing points and unknown maps.
 
 Boat and zeppelin graph nodes sit on walkable docks at timed stops, with directed ride costs for one lap.
+The world-thread ride tick checks the bot's movement spline before starting the walk onto the deck.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
 During startup, the travel graph holds each terrain until it releases the navigation tiles it loaded directly.
 
