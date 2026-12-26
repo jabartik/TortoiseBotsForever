@@ -323,6 +323,18 @@ assert.ok(full.marks().some((m) => m.kind === "death"), "late joins never push a
 assert.equal(full.marks()[0].title, "Add 12 joined late", "the newest of them are kept");
 assert.match(full.marks()[0].reason, /may be a summon or the next pull/);
 
+const gaps = Debug.createWatcher(3);
+gaps.push({ units: [unit(), healer] }, 1000);
+gaps.push({ units: [unit(), { ...healer, dead: true }] }, 2000);
+gaps.push({ units: [unit(), healer] }, 3000);
+for (let i = 1; i <= 4; i++) {
+  const at = 3000 + i * 12000;
+  gaps.push({ units: [unit(), healer] }, at);
+  gaps.push({ units: [unit(), healer] }, at + 1000);
+}
+assert.deepEqual(kinds(gaps), ["death", "gap", "gap"], "reporting gaps never push a death out");
+assert.equal(gaps.marks()[1].at, 39000, "the newest two gaps are kept");
+
 const hidden = Debug.createWatcher(40);
 hidden.push({ units: [unit(), healer], run: running }, 1000);
 hidden.push({ units: [unit(), healer], run: running }, 61000);
