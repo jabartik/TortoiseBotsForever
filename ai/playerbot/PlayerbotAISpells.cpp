@@ -397,7 +397,10 @@ std::vector<Aura*> PlayerbotAI::GetAuras(Unit* unit, bool allAuras, bool positiv
             Aura* aura = effect->GetBase();
             if (aura)
             {
-                if (allAuras || (positive && aura->GetSpellInfo()->IsPositive()) || (!positive && !aura->GetSpellInfo()->IsPositive()))
+                SpellInfo const* auraInfo = aura->GetSpellInfo();
+                if (!auraInfo)
+                    continue;
+                if (allAuras || (positive && auraInfo->IsPositive()) || (!positive && !auraInfo->IsPositive()))
                 {
                     outAuras.push_back(aura);
                 }
@@ -1506,6 +1509,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     }
 
     SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!pSpellInfo)
+        return false;
     Spell *spell = new Spell(bot, pSpellInfo, TRIGGERED_NONE);
 
     SpellCastTargets targets;
@@ -1771,6 +1776,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
     }
 
     SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!pSpellInfo)
+        return false;
     Spell* spell = new Spell(bot, pSpellInfo, TRIGGERED_NONE);
 
     SpellCastTargets targets;
@@ -1936,6 +1943,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     }
 
     SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!pSpellInfo)
+        return false;
     Spell* spell = new Spell(bot, pSpellInfo, TRIGGERED_NONE);
 
     SpellCastTargets targets;

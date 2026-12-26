@@ -600,7 +600,10 @@ std::list<Item*> PlayerbotAI::InventoryParseItems(std::string text, IterateItems
     }
     else if (text.find("usage ") == 0)
     {
-        FindItemUsageVisitor visitor(bot, ItemUsage(stoi(text.substr(6))));
+        int32 usage = 0;
+        if (!ai::chatlink::ParseSigned(text.substr(6), usage))
+            return {};
+        FindItemUsageVisitor visitor(bot, ItemUsage(usage));
         VISIT_MASK(IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
     }
     else if (text == "tradeskill")
