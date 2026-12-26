@@ -30,7 +30,7 @@ def main():
     tick = run.find("DungeonRun::Tick(run, facts, dt);")
     window = run.find("DungeonRun::NoteOrderWindow(run, h3::LatestOrderSeq() + 1);")
     leg = run.find("TakeTooFarLeg(rec, lead, facts, order")
-    send = run.find("OrderAnswer const answer = Issue(rec, order, nowMs")
+    send = run.rfind("OrderAnswer const answer = Issue(rec, order, nowMs")
     if window < 0:
         bad.append("the tick opens no order window")
     elif not 0 <= tick < window < send < leg:

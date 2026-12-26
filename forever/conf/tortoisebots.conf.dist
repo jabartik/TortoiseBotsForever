@@ -1099,8 +1099,8 @@ TortoiseBots.Pool.PopulationHigh = 50
 #
 #    The day rhythm makes the online target follow the server's local time instead of holding TargetOnline all day, and has a
 #    bot leave on foot (into the inn or out of sight of real players) instead of blinking out of the world. Off by default:
-#    the schedule keeps a fixed target and bots log out where they are. The `AiPlayerbot.` keys for the rhythm are read from
-#    this file with the other bot-pool keys. Re-read on .reload config.
+#    every pass plans exactly what it planned before. The keys keep the issue's `AiPlayerbot.` names although they live in
+#    this file, so the rhythm is turned on where the other bot-pool keys are.
 #
 
 #

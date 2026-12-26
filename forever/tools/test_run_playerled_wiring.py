@@ -212,7 +212,7 @@ class GuideDeeds(unittest.TestCase):
     def test_objects_outside_the_rows_search_range_get_directions(self):
         read = func(MIDBIND, "guide::Progress ReadGuideInteraction(")
         self.assertIn("object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd", read)
-        self.assertRegex(read, r"if \(object && !near\)\s+return P::Approach;")
+        self.assertRegex(read, r"if \(object && !closeBy\)\s+return P::Approach;")
         self.assertIn("available ? P::Ready : P::Waiting", read)
         line = func(RUN_CPP, "std::string GuideLine(")
         self.assertLess(line.index("progress == guide::Progress::Approach"), line.index("GuideBotOpens("))

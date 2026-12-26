@@ -81,8 +81,6 @@ INERT_ON_FOREVER = {
     "AiPlayerbot.AmmoStacksNonHunter": "the module's own ammo refills do not use this stack count",
     "AiPlayerbot.AuctionPriceRefreshInterval": "the legacy price mirror is outside the ForeverCore build",
     "AiPlayerbot.BotInstantFlight": "the instant-arrival hook leaves the bot on its normal flight",
-    "AiPlayerbot.DungeonRunAggroRingYd": "the ForeverCore run does not pass this radius to the aggro estimate",
-    "AiPlayerbot.DungeonRunPackFocusSparesTacticUnits": "the ForeverCore run keeps this rule off",
 }
 
 # Keys whose default is a constant in PlayerbotAIConfig.cpp, so the census cannot read the value from the call.
