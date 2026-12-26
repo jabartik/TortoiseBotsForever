@@ -136,6 +136,10 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - In a five-player dungeon you lead, bots move a blocked formation or follow spot toward you, using your spot if needed.
 - If separated by a shut door, bots take a clear route around it or wait and tell you once. You can use `.bot summon`.
 - Bots resume following when the door opens.
+- A healer does not walk through a shut door to raise somebody. She takes a clear way if there is one.
+- If there is none, she says once for each death that a shut door is in between, and goes when the door opens.
+- Bots do not walk or chase through a shut door to reach an enemy. They take enemies they can reach instead.
+- An enemy that comes through is fought, and a caster who can see and reach it from where it stands may cast.
 - A shut door beside the route does not stop bots from keeping formation as you walk.
 - Bots check the route to you when they leave a formation spot on another floor.
 - Bots can swim along a clear route even when a nearby door is shut.
@@ -180,6 +184,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - If a safe path ends at least 30 yd closer to your body, the party walks it and the healer checks again from its end.
   A part that makes no headway for 30 seconds is read again. After three attempts without getting closer, the healer
   says she cannot reach you. Waiting for mana or for companions to catch up does not count against those attempts.
+  A fight or your order to stay does not count either: the 30 seconds then start anew.
 - The healer keeps using a place she found to cast from while the fallen party member's body stays within 1 yd of where
   she found it.
 - If the healer has been searching for more than 20 seconds, she tells you once that she is still looking.

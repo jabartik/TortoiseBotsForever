@@ -239,6 +239,7 @@ namespace partyraise
     {
         RaiseSpot body, player;
         std::vector<RaisePackSeen> packs;
+        std::uint32_t doors = 0; // which doors near her are shut; 0: none
     };
 
     inline bool RaiseSpotMoved(RaiseSpot const& then, RaiseSpot const& now)
@@ -250,7 +251,7 @@ namespace partyraise
     inline bool RaiseSceneChanged(RaiseScene const& then, RaiseScene const& now)
     {
         if (RaiseSpotMoved(then.body, now.body) || RaiseSpotMoved(then.player, now.player) ||
-            then.packs.size() != now.packs.size())
+            then.packs.size() != now.packs.size() || then.doors != now.doors)
             return true;
         for (std::size_t i = 0; i < then.packs.size(); ++i)
             if (then.packs[i].alive != now.packs[i].alive || then.packs[i].fighting != now.packs[i].fighting ||
@@ -369,6 +370,14 @@ namespace partyraise
 
     // A stalled or missing route has its own bit, so enemies found later can still be reported.
     inline constexpr std::uint8_t kRaiseNoWaySaid = 4;
+
+    // Its own bit too: an enemy or a missing way may be reported for the same death.
+    inline constexpr std::uint8_t kRaiseShutDoorSaid = 8;
+
+    inline std::string RaiseShutDoorLine(std::string const& bodyName)
+    {
+        return "I cannot reach " + bodyName + ", a shut door is in between.";
+    }
 
     inline constexpr char kRaiseReleaseAdvice[] = " You can wait, or release and come back in.";
     inline constexpr char kRaiseStallAdvice[] = " You can wait while I keep trying.";

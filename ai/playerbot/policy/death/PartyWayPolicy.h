@@ -130,6 +130,7 @@ namespace partyraise
     inline constexpr float kRaisePartProgressYd = 30.0f;
     inline constexpr unsigned kRaisePartsWithoutProgress = 3;
     inline constexpr std::uint32_t kRaisePartStallMs = 30000;
+    inline constexpr std::uint32_t kRaisePartAskGapMs = 2000;
     inline constexpr std::uint32_t kRaiseSearchingMs = 20000;
 
     struct RaisePartialProgress
@@ -167,10 +168,28 @@ namespace partyraise
         std::vector<WayPoint> part;
         float partLeft = 0.0f;
         std::optional<std::uint32_t> partProgressMs;
+        std::uint32_t partAskedMs = 0;
         std::optional<std::uint32_t> searchStartedMs;
         bool searchingSaid = false;
         bool noWayLogged = false;
     };
+
+    // One question for the part she walks, with `leftYd` of it to go. False: it is given up, asked for all along and
+    // not a yard gained for kRaisePartStallMs. Time in which nobody asks (a fight, an order) does not count: after a
+    // question more than 2 s later than a walk lets the bot sleep (`sleepMs`) the 30 s start anew, the way left stays.
+    inline bool AskRaisePart(RaiseWayRead& read, float leftYd, std::uint32_t nowMs, std::uint32_t sleepMs)
+    {
+        bool const paused = static_cast<std::uint32_t>(nowMs - read.partAskedMs) > sleepMs + kRaisePartAskGapMs;
+        read.partAskedMs = nowMs;
+        if (!read.partProgressMs || leftYd <= read.partLeft - 1.0f)
+        {
+            read.partLeft = leftYd;
+            read.partProgressMs = nowMs;
+        }
+        else if (paused)
+            read.partProgressMs = nowMs;
+        return static_cast<std::uint32_t>(nowMs - *read.partProgressMs) < kRaisePartStallMs;
+    }
 
     // The stands around one body, and where the next call goes on.
     struct StandSearch
@@ -183,7 +202,7 @@ namespace partyraise
         std::size_t tried = 0;   // in this call, which may run over more than one tick
         std::optional<WayPoint> from;
         bool found = false;
-        std::size_t noFloor = 0, noSight = 0, noPath = 0, shortPath = 0;
+        std::size_t noFloor = 0, noSight = 0, noPath = 0, shortPath = 0, shutDoor = 0;
         WayRoute best;
     };
 

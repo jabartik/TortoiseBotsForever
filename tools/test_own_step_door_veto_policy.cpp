@@ -184,8 +184,35 @@ void TestLogAndEventTable()
 }
 }
 
+// A player's dungeon group: the kept read of the way to one enemy.
+void TestEnemyWayTable()
+{
+    std::map<int, TortoiseBots::DoorVeto::EnemyWay> ways;
+    int reads = 0;
+    bool shut = true;
+    auto read = [&] { ++reads; return shut; };
+    auto ask = [&](int enemy, std::uint32_t ms, float botX, float enemyX)
+    {
+        ++cases;
+        return TortoiseBots::DoorVeto::EnemyWayShut(ways, enemy, {ms, botX, 0.0f, 0.0f, enemyX, 0.0f, 0.0f, false}, read);
+    };
+    CHECK(ask(1, 1000, 0.0f, 50.0f));
+    CHECK(ask(1, 1900, 1.0f, 51.0f) && reads == 1); // neither end moved, inside the second: the kept read
+    shut = false;
+    CHECK(!ask(1, 1950, 3.0f, 50.0f) && reads == 2); // the bot moved
+    CHECK(!ask(1, 2000, 3.0f, 45.0f) && reads == 3); // the enemy moved
+    shut = true;
+    CHECK(!ask(1, 2999, 3.0f, 45.0f) && reads == 3);
+    CHECK(ask(1, 3000, 3.0f, 45.0f) && reads == 4); // a second later
+    CHECK(ask(2, 3000, 3.0f, 45.0f) && reads == 5); // another enemy has its own read
+    for (int enemy = 3; enemy < 200; ++enemy)
+        ask(enemy, 3000, 0.0f, 50.0f);
+    CHECK(ways.size() <= 65);
+}
+
 int main()
 {
+    TestEnemyWayTable();
     TestRouteTable();
     TestFollowWalkTable();
     TestRefusalTable();

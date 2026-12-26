@@ -3614,8 +3614,10 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     bool fixedSpline, bool swimLeg)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    // The healer's walk to raise somebody is checked at launch like a follow walk, and stopped when a door shuts on it.
     bool const followWalk = getName() == "follow" || getName() == "formation station" ||
-        (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0);
+        (castCancelSite && (std::strcmp(castCancelSite, "move_follow") == 0 ||
+            std::strcmp(castCancelSite, "move_raise") == 0));
     auto const noteFollowSpline = [&] {
         if (followWalk && bot->movespline)
             lastMove.playerDungeonDoors.splineId = bot->movespline->GetId();

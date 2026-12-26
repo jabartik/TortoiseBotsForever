@@ -30,6 +30,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Raid hire entries can specify a class, role, spec, race, and gender.
 
 ### Dungeons
+- In a five-player dungeon you lead, a healer no longer walks through a shut door to raise somebody, and says so once.
+- In a five-player dungeon you lead, bots no longer walk or chase through a shut door to reach an enemy.
 - Bot-led dungeon runs open a gate the route needs when it shuts a bot out after its door wait has ended, holding for up to 60 seconds.
 - In five-player dungeons you lead, bots no longer stop and start where a corridor bends past a shut side door.
 - Added player-led routes for 17 dungeons, with boss order, doors, events and places to stop for mana.
@@ -49,6 +51,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - After a player-led wipe, the healer takes a safe path that ends at least 30 yd closer to the body and checks again there.
 - The healer stops after three partial paths without getting closer and says she cannot reach the player.
 - Waiting for mana or companions does not use up attempts to walk part of the way.
+- Neither does a fight or your order to stay: the healer's 30 seconds for a part of the way then start anew.
 - In dungeons you lead, healers keep using a place they found to cast from while the body stays within 1 yd.
 - After more than 20 seconds of searching, the healer tells the player once that she is still looking.
 - The server logs the best path endpoint and why the healer could not find a place to stand, once per death.

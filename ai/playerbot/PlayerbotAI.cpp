@@ -8317,6 +8317,8 @@ TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, 
             seen = { { unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() }, unit->IsAlive(), unit->IsInCombat() };
         scene.packs.push_back(seen);
     }
+    // A door that opens changes the scene, so a body behind it is read again soon.
+    ai::PlayerDungeonHasShutDoor(this, bot, &scene.doors);
     return scene;
 }
 
@@ -8344,7 +8346,12 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
             if (!way.deferred || partyWays_.Left() < searches)
                 raiseBlocks_.MarkRead(PartyRaiseDeathKey(target), WorldTimer::getMSTime());
             if (way.blocked && scope == TortoiseBots::partyraise::RaiseScope::Dungeon)
-                PartyRaiseSayEnemiesOnce(target, packs);
+            {
+                if (way.shutDoor)
+                    PartyRaiseSayNoWayOnce(target, false, true);
+                else
+                    PartyRaiseSayEnemiesOnce(target, packs);
+            }
             if (way.unreachable && scope == TortoiseBots::partyraise::RaiseScope::Dungeon)
                 PartyRaiseSayNoWayOnce(target);
             return way.blocked || way.unreachable || way.pending;
@@ -8480,12 +8487,13 @@ void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid>
     }
 }
 
-void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target, bool stalled)
+void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target, bool stalled, bool shutDoor)
 {
     if (!target)
         return;
     TortoiseBots::partyraise::RaiseTargetKey const key = PartyRaiseDeathKey(target);
-    if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, TortoiseBots::partyraise::kRaiseNoWaySaid))
+    if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key,
+            shutDoor ? TortoiseBots::partyraise::kRaiseShutDoorSaid : TortoiseBots::partyraise::kRaiseNoWaySaid))
         return;
     if (Player* master = GetLiveMaster())
     {
@@ -8495,7 +8503,9 @@ void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target, bool stalled)
             advice = TortoiseBots::partyraise::kRaiseReleaseAdvice;
         else if (reader && stalled)
             advice = TortoiseBots::partyraise::kRaiseStallAdvice;
-        TellPlayer(reader ? reader : master, TortoiseBots::partyraise::RaiseNoWayLine(target->GetName(), stalled),
+        TellPlayer(reader ? reader : master,
+            shutDoor ? TortoiseBots::partyraise::RaiseShutDoorLine(target->GetName())
+                     : TortoiseBots::partyraise::RaiseNoWayLine(target->GetName(), stalled),
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false, advice);
     }
 }

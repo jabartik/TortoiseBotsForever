@@ -276,6 +276,50 @@ static void TestPartialRaiseProgress()
     CHECK(!progress.CanStart(400.0f, 170.0f));
 }
 
+// The 30 s of a part count only while it is asked for. A walk lets the bot sleep 3 s between two questions.
+static void TestRaisePartClock()
+{
+    using namespace partyraise;
+    constexpr std::uint32_t kSleepMs = 3000;
+    auto const part = []
+    {
+        RaiseWayRead read;
+        read.partLeft = 200.0f;
+        read.partProgressMs = 1000;
+        read.partAskedMs = 1000;
+        return read;
+    };
+    // Asked every second and no headway: given up after 30 s.
+    RaiseWayRead read = part();
+    for (std::uint32_t now = 2000; now <= 30000; now += 1000)
+        CHECK(AskRaisePart(read, 200.0f, now, kSleepMs));
+    CHECK(!AskRaisePart(read, 200.0f, 31000, kSleepMs));
+    // 40 s of nothing: a new 30 s, the way left as it was.
+    read = part();
+    CHECK(AskRaisePart(read, 205.0f, 41000, kSleepMs));
+    CHECK(read.partLeft == 200.0f);
+    for (std::uint32_t now = 42000; now <= 70000; now += 1000)
+        CHECK(AskRaisePart(read, 200.0f, now, kSleepMs));
+    CHECK(!AskRaisePart(read, 200.0f, 71000, kSleepMs));
+    // Five gaps of 40 s: the part is never given up.
+    read = part();
+    for (std::uint32_t now = 41000; now <= 201000; now += 40000)
+        CHECK(AskRaisePart(read, 200.0f, now, kSleepMs));
+    // One yard of headway starts the 30 s anew; less does not.
+    read = part();
+    for (std::uint32_t now = 2000; now <= 21000; now += 1000)
+        CHECK(AskRaisePart(read, 199.5f, now, kSleepMs));
+    CHECK(AskRaisePart(read, 199.0f, 22000, kSleepMs));
+    for (std::uint32_t now = 23000; now <= 51000; now += 1000)
+        CHECK(AskRaisePart(read, 199.0f, now, kSleepMs));
+    CHECK(!AskRaisePart(read, 199.0f, 52000, kSleepMs));
+    // The sleep of a walk and 2 s more is no pause: the limit stays for a bot that walks and gains nothing.
+    read = part();
+    for (std::uint32_t now = 6000; now <= 26000; now += 5000)
+        CHECK(AskRaisePart(read, 200.0f, now, kSleepMs));
+    CHECK(!AskRaisePart(read, 200.0f, 31000, kSleepMs));
+}
+
 static void TestRaiseWayReaches()
 {
     using namespace partyraise;
@@ -479,6 +523,7 @@ int main()
     TestRaiseStall();
     TestRaiseBlockedWay();
     TestPartialRaiseProgress();
+    TestRaisePartClock();
     TestRaiseWayReaches();
     TestReturnPolicy();
     TestReturnWaitLine();

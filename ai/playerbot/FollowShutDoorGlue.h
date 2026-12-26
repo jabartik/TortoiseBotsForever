@@ -11,6 +11,7 @@
 
 class Player;
 class PlayerbotAI;
+class Unit;
 namespace G3D { class Vector3; }
 
 namespace ai
@@ -31,6 +32,11 @@ namespace ai
 
     bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to);
     bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr);
+    // A player's dungeon group: whether these points cross a shut door. False without a shut door near.
+    bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
+    // Whether the way to this enemy goes through a shut door: then it is not walked to. `notedOnly`, for the target list:
+    // only an enemy whose way was already found shut, and only while the bot cannot hit or cast on it from where it stands.
+    bool PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy, bool notedOnly = false);
     FormationSlotRead PlayerDungeonFollowSpot(PlayerbotAI* ai, Player* bot, WorldPosition& goal, bool station);
     bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
         WorldPosition const& goal);
