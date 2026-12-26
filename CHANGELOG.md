@@ -8,7 +8,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Added an offline report that shows when a pull has no enemy in reach, even as its patrols move.
 - Route tests replay a full run with 5, 20 and 40 bots and cover late arrivals, deaths and low healer mana.
-- Route tests check how long runs take and how much time they spend waiting, and repeat each case with shipped settings.
+- Route tests check the full group and report failed rows and missing timing bounds with policy defaults and shipped settings.
 - Hunters stepping back to shooting range in bot-led dungeons check up to three spots for a route that avoids shut doors.
 - Hunters check for shut doors before stepping into Freezing Trap range in bot-led dungeons.
 - Rogues skip Sap for 30 seconds when a shut door blocks their approach in a bot-led dungeon.

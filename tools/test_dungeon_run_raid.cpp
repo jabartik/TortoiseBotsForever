@@ -243,7 +243,7 @@ public:
         }
     }
 
-    bool Play(ReplayCase const& replay)
+    bool Play(ReplayCase const& replay) try
     {
         std::string const label = std::string(replay.label) + ", " + std::to_string(members.size()) +
             " members, " + (shipped ? "shipped settings" : "policy defaults");
@@ -257,6 +257,7 @@ public:
             std::size_t const step = run.step;
             std::string const order = Tick(run, f);
             ++ticks;
+            CHECK(f.total == members.size() && f.alive + f.dead == f.total && f.members.size() == f.alive);
             sawRegroup = sawRegroup || run.regroup;
             CHECK(run.autoRegroups == 0);
             if (step == Rest && run.step != step && test == Case::LowMana)
@@ -290,7 +291,7 @@ public:
         TickLimits const limits = shipped ? replay.shippedLimits : replay.policyLimits;
         if (limits.waitingLimit == kMeasure.waitingLimit || limits.elapsedLimit == kMeasure.elapsedLimit)
         {
-            std::cerr << label << ": measured waiting " << waiting << ", elapsed " << elapsed
+            std::cerr << label << ": timing bounds missing. Measured waiting " << waiting << ", elapsed " << elapsed
                       << " ticks. Set bounds to {" << LimitFrom(waiting) << ", " << LimitFrom(elapsed) << "}.\n";
             return false;
         }
@@ -301,6 +302,12 @@ public:
             return false;
         }
         return true;
+    }
+    catch (ReplayFailure const&)
+    {
+        std::cerr << "  Replay failed at tick " << run.tickNo << ", current row "
+                  << std::min(run.step + 1, plan.steps.size()) << ". " << run.note << '\n';
+        return false;
     }
 
 private:
@@ -481,7 +488,6 @@ private:
 
     void Dispatch(const std::string& order, std::size_t step, Facts const& f)
     {
-        // Tick has one order slot. A group order can reach each living member once.
         CHECK(run.ghostRescues.empty());
         if (order.empty())
             return;
@@ -625,27 +631,32 @@ private:
     unsigned restOrders = 0, bossAddOrders = 0, raiseTicks = 0;
     bool injected = false, sawRegroup = false, looted = false;
 };
+
+bool ReplayAll(ReplayConfig const* config)
+{
+    bool passed = true;
+    for (ReplayCase const& replay : kCases)
+    {
+        try
+        {
+            if (!World(replay.size, replay.scenario, config).Play(replay))
+                passed = false;
+        }
+        catch (ReplayFailure const&)
+        {
+            passed = false;
+        }
+    }
+    return passed;
+}
 } // namespace
 
 int main() try
 {
+    bool const policyPassed = ReplayAll(nullptr);
     ReplayConfig const shipped = ShippedConfig();
-    std::array<ReplayConfig const*, 2> const configs{nullptr, &shipped};
-    bool passed = true;
-    for (ReplayConfig const* config : configs)
-        for (ReplayCase const& replay : kCases)
-        {
-            try
-            {
-                if (!World(replay.size, replay.scenario, config).Play(replay))
-                    passed = false;
-            }
-            catch (ReplayFailure const&)
-            {
-                passed = false;
-            }
-        }
-    return passed ? 0 : 1;
+    bool const shippedPassed = ReplayAll(&shipped);
+    return policyPassed && shippedPassed ? 0 : 1;
 }
 catch (ReplayFailure const&)
 {
