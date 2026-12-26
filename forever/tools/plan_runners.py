@@ -19,9 +19,9 @@ FLOOR_YD = 8.0
 FLAG_FIGHT_BACK = 67108864
 # Keep the area of the observed wipe visible even when other pulls have longer estimated chains.
 WIPE_AREA_PAIRS = {
-    ('blackrock_depths', 3, 73, 20047757),
-    ('blackrock_depths', 3, 74, 20047749),
-    ('blackrock_depths', 3, 75, 20090623),
+    ('blackrock_depths', 20047745, 20047757),
+    ('blackrock_depths', 20047757, 20047749),
+    ('blackrock_depths', 20047749, 20090623),
 }
 RUNNERS = 'runners.tsv'
 OVERRIDES = 'runner-spawn-overrides.tsv'
@@ -161,6 +161,8 @@ def runner_findings(plan, steps, units, spawns, formations, faction, runners, ov
     findings = defaultdict(list)
     hits = defaultdict(set)
     excluded_by_pull = {}
+    pinned_pairs = {(pulled, fetched) for name, pulled, fetched in WIPE_AREA_PAIRS if name == plan}
+    matched_pairs = set()
 
     for key in pulls:
         dead = dead_before[key]
@@ -168,6 +170,7 @@ def runner_findings(plan, steps, units, spawns, formations, faction, runners, ov
         active = fleeing & own
         if not active:
             continue
+        pull_pins = {(pulled, fetched) for pulled, fetched in pinned_pairs if pulled in own}
         stand = fight_place(steps, order, step_index[key])
         fight_points = [stand] if stand is not None else [positions[g] for g in own]
         homes = [positions[g] for g in active]
@@ -184,6 +187,8 @@ def runner_findings(plan, steps, units, spawns, formations, faction, runners, ov
             else:
                 start = point
             if distance <= NEAR_FLEE_YD:
+                row_pins = {(pulled, fetched) for pulled, fetched in pull_pins if fetched in living}
+                matched_pairs.update(row_pins)
                 floor = '' if S._same_storey(start, positions[guid], FLOOR_YD) else 'other floor'
                 if severity == 'hit' and not floor:
                     hits[key].add(group)
@@ -195,8 +200,11 @@ def runner_findings(plan, steps, units, spawns, formations, faction, runners, ov
                            distance_yd=distance, group_step=step_index.get(group, 'none'),
                            group_spawn=group_spawns[group], enemies=enemies, elites=elites, casters=casters,
                            group_enemies=group_enemies, group_elites=group_elites, group_casters=group_casters,
-                           floor=floor)
+                           floor=floor, pinned=bool(row_pins))
                 findings[key].append((group, row))
+
+    for pulled, fetched in sorted(pinned_pairs - matched_pairs):
+        print(f'pinned place not found: {plan} {pulled} -> {fetched}', file=sys.stderr)
 
     for key, rows in findings.items():
         excluded = excluded_by_pull[key]
@@ -208,13 +216,12 @@ def runner_findings(plan, steps, units, spawns, formations, faction, runners, ov
 
 
 def finding_order(row):
-    pair = row['plan'], row['leg'], row['seq'], row['group_spawn']
-    return (bool(row['floor']), pair not in WIPE_AREA_PAIRS, -row['chain_length'], -row['chain_enemies'],
+    return (bool(row['floor']), not row['pinned'], -row['chain_length'], -row['chain_enemies'],
             row['distance_yd'], row['group_spawn'])
 
 
 def write_findings(out, rows):
-    writer = csv.DictWriter(out, COLUMNS, delimiter='\t', lineterminator='\n')
+    writer = csv.DictWriter(out, COLUMNS, delimiter='\t', lineterminator='\n', extrasaction='ignore')
     writer.writeheader()
     for row in rows:
         writer.writerow(dict(row, distance_yd=f"{row['distance_yd']:.2f}"))

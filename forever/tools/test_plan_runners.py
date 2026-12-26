@@ -122,13 +122,13 @@ class PlanRunners(unittest.TestCase):
         self.assertEqual((row['elites'], row['casters'], row['group_elites'], row['group_casters']),
                          ('0', '1', '0', '1'))
 
-    def run_report(self, *args):
+    def run_report(self, *args, stderr=None):
         output = io.StringIO()
         with (patch.object(S, 'DATA', self.directory),
               patch.object(S, 'load_plan_migrations', return_value=('fixture', 1, self.steps, self.units)),
               patch.object(S, 'read_spawns_tsv', return_value=self.spawns),
               patch.object(S, 'read_formations_tsv', return_value=[]),
-              contextlib.redirect_stdout(output), contextlib.redirect_stderr(output)):
+              contextlib.redirect_stdout(output), contextlib.redirect_stderr(stderr if stderr is not None else output)):
             result = R.main(['--plan', 'fixture', *args])
         return result, output.getvalue()
 
@@ -146,6 +146,35 @@ class PlanRunners(unittest.TestCase):
         self.assertIn('\t103\t25.00\t', output)
         self.assertNotIn('\t102\t29.90\t', output)
         self.assertEqual(len(report.read_text(encoding='utf-8').splitlines()), 3)
+
+    def test_pinned_spawns_keep_rank_after_a_row_is_inserted(self):
+        self.runner_export()
+        self.pull(3, -25, 0)
+        with patch.object(R, 'WIPE_AREA_PAIRS', {('fixture', 1, 2)}):
+            for seq in (1, 2):
+                with self.subTest(seq=seq):
+                    result, output = self.run_report('--write-known', '--accept-new', '--top', '1')
+                    self.assertEqual(result, 0)
+                    rows = list(csv.DictReader(output.splitlines()[:2], delimiter='\t'))
+                    self.assertEqual([(row['seq'], row['group_spawn']) for row in rows], [(str(seq), '2')])
+                    self.assertNotIn('pinned place not found', output)
+                if seq == 1:
+                    for old in (3, 2, 1):
+                        self.steps[0, old + 1] = self.steps.pop((0, old))
+                    for member in self.units:
+                        member['seq'] += 1
+                    self.steps[0, 1] = step('move', 0, 0)
+
+    def test_missing_pinned_spawn_warns_once(self):
+        self.runner_export()
+        with patch.object(R, 'WIPE_AREA_PAIRS', {('fixture', 1, 2), ('other_plan', 1, 2)}):
+            self.assertEqual(self.run_report('--write-known', '--accept-new')[0], 0)
+            self.spawns.pop()
+            errors = io.StringIO()
+            result, _ = self.run_report(stderr=errors)
+        self.assertEqual(result, 0)
+        self.assertEqual([line for line in errors.getvalue().splitlines() if line.startswith('pinned place')],
+                         ['pinned place not found: fixture 1 -> 2'])
 
     def test_known_moves_and_keeps_better_distance_until_accepted(self):
         self.runner_export()

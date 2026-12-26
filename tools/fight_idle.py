@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 import gzip
 from hashlib import sha256
+from itertools import pairwise
 import json
 import math
 from pathlib import Path
@@ -92,12 +93,16 @@ def read_trace(path, seen):
         raise ValueError("duplicate trace content")
     seen.add(digest.digest())
     counters = trace.end.get("counters", {})
+    if not isinstance(counters, dict) or type(counters.get("frames")) is not int:
+        raise ValueError("cut trace (end record requires integer counters.frames)")
     if (counters.get("truncated") or counters.get("dropped") or trace.end.get("reason") == "size_cap"
-            or counters.get("frames", len(trace.frames)) != len(trace.frames)
+            or counters["frames"] != len(trace.frames)
             or trace.end.get("t", -1) < (trace.frames[-1]["t"] if trace.frames else 0)):
         raise ValueError("cut trace (end record or counters show missing data)")
     if not trace.frames:
         raise ValueError("trace has no frames")
+    if not any(frame["bots"] for frame in trace.frames):
+        raise ValueError("trace has no member samples")
     return trace
 
 
@@ -272,7 +277,26 @@ def count_failures(trace, spans):
             i += 1
 
 
-def report_text(rows, roles):
+def count_coverage(trace, totals, roles):
+    max_interval = 2 * trace.interval_ms
+    for before, after in pairwise(trace.frames):
+        fighting = {b["g"] for b in before["bots"] if b["al"] and b["cb"]}
+        if not fighting:
+            continue
+        elapsed = after["t"] - before["t"]
+        totals["combat"] += elapsed
+        sampled = fighting.intersection(b["g"] for b in after["bots"])
+        if elapsed > max_interval or not sampled:
+            totals["gaps"] += 1
+            totals["gap_ms"] += elapsed
+            continue
+        totals["judged"] += elapsed
+        sampled_roles = {trace.party.get(guid, {}).get("role") for guid in sampled}
+        for role in {role if role in ROLES else "unknown" for role in sampled_roles}:
+            roles[role] += elapsed
+
+
+def report_text(rows, roles, coverage, incomplete):
     def value(v, suffix="", precision=None):
         if v is None:
             return "not recorded"
@@ -296,6 +320,12 @@ def report_text(rows, roles):
     for role, categories in roles.items():
         for status, total in categories.items():
             print(f"{role:<8} {status:<21} {total['count']:>5} {total['seconds']:>11.3f}")
+    by_role = ", ".join(f"{role} {seconds:.3f} s" for role, seconds in coverage["judged_seconds_by_role"].items())
+    percent = coverage["judged_pct"]
+    ratio = f"{percent:.1f}%" if percent is not None else "no sampled combat"
+    prefix = "NOT JUDGED ENOUGH " if incomplete else ""
+    print(f"{prefix}Combat judged {coverage['judged_seconds']:.3f}/{coverage['combat_seconds']:.3f} s ({ratio}) | "
+          f"{by_role} | combat gaps {coverage['combat_gap_count']} ({coverage['combat_gap_seconds']:.3f} s)")
 
 
 def main(argv=None):
@@ -309,9 +339,11 @@ def main(argv=None):
         parser.error("--min-seconds must be positive and finite, and --top must be nonnegative")
 
     seen, rows = set(), []
+    elapsed, judged_by_role = Counter(), Counter(dict.fromkeys(ROLES, 0))
     for number, path in enumerate(args.traces, 1):
         try:
             trace = read_trace(path, seen)
+            count_coverage(trace, elapsed, judged_by_role)
             spans = list(stretches(trace, args.min_seconds * 1000))
             count_failures(trace, spans)
             hits_seen = "hits" in trace.header.get("caps", [])
@@ -338,11 +370,20 @@ def main(argv=None):
         for total in categories.values():
             total["seconds"] /= 1000
     top = rows[:args.top]
+    incomplete = 2 * elapsed["judged"] < elapsed["combat"]
+    coverage = {
+        "combat_seconds": elapsed["combat"] / 1000,
+        "judged_seconds": elapsed["judged"] / 1000,
+        "judged_pct": 100 * elapsed["judged"] / elapsed["combat"] if elapsed["combat"] else None,
+        "judged_seconds_by_role": {role: ms / 1000 for role, ms in sorted(judged_by_role.items())},
+        "combat_gap_count": elapsed["gaps"],
+        "combat_gap_seconds": elapsed["gap_ms"] / 1000,
+    }
     if args.json:
-        print(json.dumps({"stretches": top, "roles": roles}))
+        print(json.dumps({"stretches": top, "roles": roles, "coverage": coverage}))
     else:
-        report_text(top, roles)
-    return 0
+        report_text(top, roles, coverage, incomplete)
+    return 3 if incomplete else 0
 
 
 if __name__ == "__main__":
