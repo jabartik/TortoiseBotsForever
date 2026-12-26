@@ -31,6 +31,12 @@ inline constexpr uint64_t kDuelCooldownMs = 120000;
 inline constexpr long long kBotDuelMaxSecs = 120;
 inline constexpr uint64_t kDuelScanIntervalMs = 5000;
 
+// Stormwind City, Ironforge and Darnassus; the other capitals are the Horde's.
+inline bool IsAllianceCapitalZoneId(uint32_t zoneId)
+{
+    return zoneId == 1519 || zoneId == 1537 || zoneId == 1657;
+}
+
 inline bool IsCapitalZoneId(uint32_t zoneId)
 {
     switch (zoneId)

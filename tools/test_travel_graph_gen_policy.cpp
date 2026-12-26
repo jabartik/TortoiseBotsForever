@@ -400,6 +400,60 @@ int main()
         CHECK(isolated == std::vector<int>{6});
     }
 
+    {
+        // Node 0 is the capital and node 3 the start. The walk from the capital's side to the start's side is one way
+        // (1 to 2), so the start can be entered and never left, though both sides count as one group.
+        using Pairs = std::vector<std::pair<std::size_t, std::size_t>>;
+        WalkLine line;
+        line.Add(0.0f, 2);
+        line.Add(100.0f, 2);
+        Pairs const oneWay{{0, 1}, {1, 0}, {1, 2}, {2, 3}, {3, 2}};
+        std::vector<std::size_t> const starts{3};
+        auto const capital = [](auto, auto node) { return node == 0; };
+        auto const noCapital = [](auto, auto) { return false; };
+        auto const distance = [&](auto from, auto to) { return line.DistanceSq(from, to); };
+        Pairs walks = oneWay, tried;
+        bool walkable = false;
+        auto const repair = [&](auto const& isCapital)
+        {
+            ai::TravelGenRepairStartExits(4, walks, starts, distance, isCapital,
+                [](auto, auto) { return true; },
+                [&](auto from, auto to)
+                {
+                    tried.emplace_back(from, to);
+                    if (!walkable)
+                        return false;
+                    walks.emplace_back(from, to);
+                    walks.emplace_back(to, from);
+                    return true;
+                },
+                [] { return false; });
+        };
+        CHECK(ai::TravelGenStuckStarts(4, walks, starts, capital) == std::vector<std::size_t>{0});
+
+        // A map without a capital for the start judges nothing.
+        CHECK(ai::TravelGenStuckStarts(4, walks, starts, noCapital).empty());
+        repair(noCapital);
+        CHECK(tried.empty());
+
+        // No pair is walkable: the nearest of each node that leads on is tried, and the start stays reported.
+        repair(capital);
+        CHECK(tried == (Pairs{{2, 1}, {2, 0}}));
+        CHECK(ai::TravelGenStuckStarts(4, walks, starts, capital) == std::vector<std::size_t>{0});
+
+        // One bridge gives the start its way out.
+        walkable = true;
+        tried.clear();
+        repair(capital);
+        CHECK(tried == (Pairs{{2, 1}}));
+        CHECK(ai::TravelGenStuckStarts(4, walks, starts, capital).empty());
+
+        // A map where the start can already leave is not changed.
+        tried.clear();
+        repair(capital);
+        CHECK(tried.empty());
+    }
+
     WalkPath const empty;
     WalkPath const failed{ { 0.0f, 0 } };
     WalkPath const forward{ { 0.0f, 0 }, { 10.0f, 0 } };

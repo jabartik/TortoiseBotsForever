@@ -29,11 +29,14 @@ STABILITY_ERRORS = re.compile(
 SQL_ERRORS = re.compile(
     r"Applying of file '[^']+' to database '[^']+' failed|Could not update the \w+ database|Could not prepare"
 )
-UPGRADE_ERROR = re.compile(r"TortoiseBots: could not upgrade the stored ship routes:")
 BUILD_ERRORS = re.compile(
     r"TortoiseBots: travel map build produced 0 nodes|"
     r"TortoiseBots: the travel-node tables are missing or incomplete; nothing saved|"
-    r"TortoiseBots: travel-node dataset is empty and AiPlayerbot\.GenerateTravelNodes=0"
+    r"TortoiseBots: travel-node dataset is empty and AiPlayerbot\.GenerateTravelNodes=0|"
+    r"TortoiseBots: .*; the travel graph stays empty and travel does nothing|"
+    r"TortoiseBots: travel-node IDs are exhausted; nothing saved|"
+    r"TortoiseBots: travel graph has unlinked nodes; generation is disabled|"
+    r"TortoiseBots: could not upgrade the stored ship routes"
 )
 
 
@@ -258,8 +261,6 @@ def check_start(args):
         result[rule] = ("FAIL", ", ".join(errors)) if errors else ("PASS" if complete else "NOT SEEN", clean)
 
     travel_errors = safe_errors(BUILD_ERRORS, lines, lambda match: match[0])
-    if args.mode == "update":
-        travel_errors += safe_errors(UPGRADE_ERROR, lines, lambda match: match[0].rstrip(":"))
     build_saves = saves or changes
     if travel_errors:
         result["Travel map"] = ("FAIL", ", ".join(travel_errors))

@@ -635,6 +635,8 @@ namespace ai
         std::vector<TravelNode*> m_nodes;
         // The node at every race start. Kept out of the small-cluster pruning and re-created when a saved graph predates it.
         std::vector<TravelNode*> m_startNodes;
+        // Which sides start at each of them; true is the Alliance. A node two races share can have both.
+        std::vector<std::pair<TravelNode*, bool>> m_startSides;
         std::unordered_map<uint32, std::vector<TravelNode*>> m_map_nodes;
         std::vector<TravelNode*> m_walkBridgeNodes;
         std::vector<TravelNode*> m_walkAnchorNodes;

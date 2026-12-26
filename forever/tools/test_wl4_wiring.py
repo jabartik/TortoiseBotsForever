@@ -410,6 +410,16 @@ class Generator(unittest.TestCase):
         self.assertIn("hasToSave = true;", repair_map)
 
 
+    def test_the_repair_gives_a_start_a_walk_back_to_a_capital_of_its_side(self):
+        repair = func(TRAVEL, "void TravelNodeMap::repairOutdoorWalkGroups(")
+        exits = repair.index("ai::TravelGenRepairStartExits(")
+        groups = repair.index("ai::TravelGenRepairWalkGroups(")
+        self.assertLess(exits, groups)
+        self.assertLess(groups, repair.index("ai::TravelGenStuckStarts("))
+        self.assertIn("IsAllianceCapitalZoneId(", repair)
+        self.assertIn("Player::TeamForRace(", func(TRAVEL, "void TravelNodeMap::generateStartNodes("))
+
+
 class StandIns(unittest.TestCase):
     def test_the_travel_stand_ins_are_gone(self):
         for gone in (

@@ -177,6 +177,107 @@ namespace ai
         }
     }
 
+    // The nodes the seeds reach along the walks, or with `backwards` the nodes that can walk to a seed.
+    inline std::vector<bool> TravelGenWalkReach(std::size_t count,
+        std::vector<std::pair<std::size_t, std::size_t>> const& walks, std::vector<std::size_t> pending, bool backwards)
+    {
+        std::vector<std::vector<std::size_t>> next(count);
+        for (auto const& [from, to] : walks)
+            next[backwards ? to : from].push_back(backwards ? from : to);
+        std::vector<bool> reached(count);
+        for (std::size_t node : pending)
+            reached[node] = true;
+        while (!pending.empty())
+        {
+            std::size_t const node = pending.back();
+            pending.pop_back();
+            for (std::size_t other : next[node])
+            {
+                if (reached[other])
+                    continue;
+                reached[other] = true;
+                pending.push_back(other);
+            }
+        }
+        return reached;
+    }
+
+    // The nodes with a walk to a capital that `isCapital(start, node)` accepts. Empty when the map has no such capital.
+    template <typename IsCapital>
+    std::vector<bool> TravelGenStartExits(std::size_t count,
+        std::vector<std::pair<std::size_t, std::size_t>> const& walks, std::size_t start, IsCapital isCapital)
+    {
+        std::vector<std::size_t> capitals;
+        for (std::size_t node = 0; node < count; ++node)
+            if (isCapital(start, node))
+                capitals.push_back(node);
+        if (capitals.empty())
+            return {};
+        return TravelGenWalkReach(count, walks, std::move(capitals), true);
+    }
+
+    // Walks are one way, and the group repair above counts either direction: a race start can then be entered and never
+    // left. Each start with no walk to its capital gets a bridge from a node it reaches to a node that has such a walk.
+    // `starts` holds node numbers. `link` walks both ways and adds both to `walks` when it succeeds.
+    template <typename DistanceSq, typename IsCapital, typename CanTry, typename Link, typename OverBudget>
+    void TravelGenRepairStartExits(std::size_t count, std::vector<std::pair<std::size_t, std::size_t>> const& walks,
+        std::vector<std::size_t> const& starts, DistanceSq distanceSq, IsCapital isCapital, CanTry canTry, Link link,
+        OverBudget overBudget)
+    {
+        using Candidate = std::tuple<float, std::size_t, std::size_t>;
+        for (std::size_t start = 0; start < starts.size() && !overBudget(); ++start)
+        {
+            std::vector<bool> const exits = TravelGenStartExits(count, walks, start, isCapital);
+            if (exits.empty() || exits[starts[start]])
+                continue;
+            std::vector<bool> const behind = TravelGenWalkReach(count, walks, {starts[start]}, false);
+
+            // Nearest first, at most one pair for each node with a way out.
+            std::vector<Candidate> nearest;
+            for (std::size_t to = 0; to < count && !overBudget(); ++to)
+            {
+                if (!exits[to])
+                    continue;
+                std::optional<Candidate> best;
+                for (std::size_t from = 0; from < count; ++from)
+                {
+                    if (!behind[from])
+                        continue;
+                    float const sq = distanceSq(from, to);
+                    Candidate const candidate{sq, from, to};
+                    if (sq > kTravelGenBridgeRadius * kTravelGenBridgeRadius || (best && candidate >= *best) ||
+                        !canTry(from, to))
+                        continue;
+                    best = candidate;
+                }
+                if (best)
+                    nearest.push_back(*best);
+            }
+            std::sort(nearest.begin(), nearest.end());
+            if (nearest.size() > kTravelGenBridgePairs)
+                nearest.resize(kTravelGenBridgePairs);
+            for (auto const& [sq, from, to] : nearest)
+                if (overBudget() || link(from, to))
+                    break;
+        }
+    }
+
+    // The positions in `starts` of the starts that still have no walk to their capital.
+    template <typename IsCapital>
+    std::vector<std::size_t> TravelGenStuckStarts(std::size_t count,
+        std::vector<std::pair<std::size_t, std::size_t>> const& walks, std::vector<std::size_t> const& starts,
+        IsCapital isCapital)
+    {
+        std::vector<std::size_t> stuck;
+        for (std::size_t start = 0; start < starts.size(); ++start)
+        {
+            std::vector<bool> const exits = TravelGenStartExits(count, walks, start, isCapital);
+            if (!exits.empty() && !exits[starts[start]])
+                stuck.push_back(start);
+        }
+        return stuck;
+    }
+
     // Detour nearest-poly snap ceiling: reject a snap more than 3 yd above the query point (a bridge or roof overhead).
     constexpr float kTravelGenMaxPolySnapAboveYd = 3.0f;
 

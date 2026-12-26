@@ -2784,6 +2784,7 @@ void TravelNodeMap::generateNpcNodes()
 void TravelNodeMap::generateStartNodes(bool countSkipped)
 {
     m_startNodes.clear();
+    m_startSides.clear();
 
     // Every race with a character-creation row: the core's own range (custom Tortoise races included) plus every race the
     // pool can roll. The Skyborne pair is playable at 95/96 but past MAX_RACES, so a count to MAX_RACES missed it.
@@ -2816,6 +2817,9 @@ void TravelNodeMap::generateStartNodes(bool countSkipped)
 
             if (node && !isStartNode(node))
                 m_startNodes.push_back(node);
+            std::pair<TravelNode*, bool> const side{node, Player::TeamForRace(uint8(race)) == ALLIANCE};
+            if (node && std::find(m_startSides.begin(), m_startSides.end(), side) == m_startSides.end())
+                m_startSides.push_back(side);
 
             break;
         }
@@ -4504,7 +4508,7 @@ void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
         auto const overBudget = [mapDeadline] { return std::chrono::steady_clock::now() >= mapDeadline; };
 
         std::vector<TravelNode*> nodes;
-        std::vector<bool> capitals;
+        std::vector<bool> capitals, allianceCapitals;
         std::unordered_map<TravelNode*, std::size_t> index;
         bool const checkExclusion = std::find(exclusionMaps.begin(), exclusionMaps.end(), mapId) != exclusionMaps.end();
         {
@@ -4516,8 +4520,9 @@ void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
                 AreaTableEntry const* area = node->getPosition()->GetArea();
                 index.emplace(node, nodes.size());
                 nodes.push_back(node);
-                capitals.push_back(area && TortoiseBots::world::IsCapitalZoneId(
-                    area->ParentAreaID ? area->ParentAreaID : area->ID));
+                uint32 const zoneId = !area ? 0 : area->ParentAreaID ? area->ParentAreaID : area->ID;
+                capitals.push_back(TortoiseBots::world::IsCapitalZoneId(zoneId));
+                allianceCapitals.push_back(TortoiseBots::world::IsAllianceCapitalZoneId(zoneId));
             }
         }
 
@@ -4539,25 +4544,51 @@ void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
         {
             return from->hasLinkTo(to) && from->getPathTo(to)->getPathType() != TravelNodePathType::walk;
         };
-        ai::TravelGenRepairWalkGroups(nodes.size(), walks,
-            [&](std::size_t from, std::size_t to)
+        std::set<std::pair<std::size_t, std::size_t>> failed;
+        auto const distanceSq = [&](std::size_t from, std::size_t to)
+        {
+            return nodes[from]->getPosition()->sqDistance(*nodes[to]->getPosition());
+        };
+        auto const canBridge = [&](std::size_t from, std::size_t to)
+        {
+            return !failed.count(std::minmax(from, to)) && !hasOtherLink(nodes[from], nodes[to]) &&
+                !hasOtherLink(nodes[to], nodes[from]);
+        };
+        auto const bridge = [&](std::size_t from, std::size_t to)
+        {
+            ++tried;
+            if (!LinkOutdoorWalkBridge(nodes[from], nodes[to], mapDeadline))
             {
-                return nodes[from]->getPosition()->sqDistance(*nodes[to]->getPosition());
-            },
-            [&](std::size_t node) { return bool(capitals[node]); },
-            [&](std::size_t from, std::size_t to)
-            {
-                return !hasOtherLink(nodes[from], nodes[to]) && !hasOtherLink(nodes[to], nodes[from]);
-            },
-            [&](std::size_t from, std::size_t to)
-            {
-                ++tried;
-                if (!LinkOutdoorWalkBridge(nodes[from], nodes[to], mapDeadline))
-                    return false;
-                ++joined;
-                hasToSave = true;
-                return true;
-            }, overBudget,
+                failed.emplace(std::minmax(from, to));
+                return false;
+            }
+            ++joined;
+            hasToSave = true;
+            walks.emplace_back(from, to);
+            walks.emplace_back(to, from);
+            return true;
+        };
+
+        // A start first: the group repair counts a walk in one direction as joined, a bot must also get out again.
+        std::vector<std::size_t> starts;
+        std::vector<bool> startAlliance;
+        for (auto const& [node, alliance] : m_startSides)
+        {
+            auto const found = index.find(node);
+            if (found == index.end() || !isStartNode(node))
+                continue;
+            starts.push_back(found->second);
+            startAlliance.push_back(alliance);
+        }
+        auto const ownCapital = [&](std::size_t which, std::size_t node)
+        {
+            return capitals[node] && allianceCapitals[node] == startAlliance[which];
+        };
+        ai::TravelGenRepairStartExits(nodes.size(), walks, starts, distanceSq, ownCapital, canBridge, bridge,
+            overBudget);
+
+        ai::TravelGenRepairWalkGroups(nodes.size(), walks, distanceSq,
+            [&](std::size_t node) { return bool(capitals[node]); }, canBridge, bridge, overBudget,
             [&](std::vector<std::size_t> const& group, float nearestSq)
             {
                 // A smaller group without a start node is left to removeLowNodes and is not logged.
@@ -4571,6 +4602,9 @@ void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
                 sLog.outString("TortoiseBots: separate outdoor walk group on map %u, nearest other group %.1f yd: %s",
                     mapId, std::sqrt(nearestSq), names.c_str());
             });
+        for (std::size_t which : ai::TravelGenStuckStarts(nodes.size(), walks, starts, ownCapital))
+            sLog.outString("TortoiseBots: no walk from %s on map %u to a capital of its side.",
+                nodes[starts[which]]->getName().c_str(), mapId);
         WorldPosition::unloadMapAndVMaps(mapId);
         tbhost::travel::GenCollectTerrain();
     }
