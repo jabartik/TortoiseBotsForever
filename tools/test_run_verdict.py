@@ -460,6 +460,27 @@ class RunVerdict(unittest.TestCase):
         output = self.assert_verdict(self.run_case(trace=[trace]), 0, "PASS")
         self.assertIn("5 PASS jumps\n", output)
 
+    def test_forty_five_degree_ramp_at_run_speed_is_walked(self):
+        trace = frames(lambda t: dict.fromkeys("xz", min(t, 1500) * 7 / (1000 * 2**0.5)))
+        output = self.assert_verdict(self.run_case(trace=[trace]), 0, "PASS")
+        self.assertIn("5 PASS jumps\n", output)
+
+    def test_boosted_steep_climb_is_a_jump_with_or_without_run_speed(self):
+        for extra in ({}, {"run_speed": 9}):
+            with self.subTest(extra=extra):
+                trace = frames(lambda t: {"x": 5 * min(t, 1500) / 1500, "z": 11 * min(t, 1500) / 1500,
+                                          "speed_boost": True, **extra}, times=(0, 500, 750, 1500, 2000, 2500, 3000))
+                output = self.assert_verdict(self.run_case(trace=[trace]), 1, "FAIL")
+                self.assertIn("jump 5.0 yd flat, +11.0 yd up in 1.5 s", output)
+
+    def test_walk_requires_a_gentle_slope_for_each_pair_and_the_whole_window(self):
+        for positions in ([(0, 0), (2, 3), (5, 5), (8, 8)], [(0, 0), (3, 3), (6, 6), (3, 9)]):
+            with self.subTest(positions=positions):
+                trace = frames(lambda t: {**dict(zip("xz", positions[min(t // 500, 3)])),
+                                          "speed_boost": True, "run_speed": 10})
+                output = self.assert_verdict(self.run_case(trace=[trace]), 1, "FAIL")
+                self.assertIn("5 FAIL jumps | t=1.5", output)
+
     def test_blinks_and_falls_keep_the_existing_jump_thresholds(self):
         for x, z, expected in ((20, 0, "FAIL"), (9, 0, "PASS"), (0, 9, "FAIL"),
                                (0, -20, "PASS"), (13, -20, "FAIL")):
@@ -476,6 +497,22 @@ class RunVerdict(unittest.TestCase):
                 trace = frames(lambda t: {"x": min(t, 1500) / 100, "speed_boost": boost}, times=times)
                 output = self.assert_verdict(self.run_case(trace=[trace]), int(expected == "FAIL"), expected)
                 self.assertIn(f"5 {expected} jumps", output)
+
+    def test_recorded_run_speed_overrides_the_old_boost_limit(self):
+        for run_speed, yards, expected in ((14, 21, "PASS"), (8, 15, "FAIL")):
+            with self.subTest(run_speed=run_speed):
+                trace = frames(lambda t: {"x": yards * min(t, 1500) / 1500,
+                                          "speed_boost": True, "run_speed": run_speed})
+                output = self.assert_verdict(self.run_case(trace=[trace]), int(expected == "FAIL"), expected)
+                self.assertIn(f"5 {expected} jumps", output)
+
+    def test_bad_run_speed_leaves_movement_unverified(self):
+        for speed in (0, -1, float("nan"), float("inf"), None, "bad", True):
+            with self.subTest(speed=speed):
+                trace = frames(lambda _: {"run_speed": speed, "speed_boost": True})
+                output = self.assert_verdict(self.run_case(trace=[trace]), 3, "INCOMPLETE")
+                self.assertIn("5 NOT SEEN jumps", output)
+                self.assertIn("reason=bad run speed", output)
 
     def test_jump_uses_the_known_plan_row_even_with_an_event_gap(self):
         trace = frames(lambda t: {"x": 20 if t >= 2000 else 0})

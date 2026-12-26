@@ -287,6 +287,7 @@ struct BotSample
     bool ghost = false;
     float ghostSpeed = 0;
     bool speedBoost = false;
+    float runSpeed = 7.0f;
     bool inCombat = false;
     char state = 'n';  // c combat engine, n non-combat, d dead, r reaction
     uint32_t hp = 0, maxHp = 0;
@@ -518,6 +519,8 @@ private:
             l.B("ghost", true).F("ghost_speed", b.ghostSpeed, 2);
         if (b.speedBoost)
             l.B("speed_boost", true);
+        if (b.alive && b.runSpeed != 7.0f)
+            l.F("run_speed", b.runSpeed, 2);
         if (b.target)
             l.Guid("tg", b.target);
         if (b.facing >= 0)
