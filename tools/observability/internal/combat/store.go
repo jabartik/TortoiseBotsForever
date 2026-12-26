@@ -8,6 +8,7 @@
 package combat
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -17,7 +18,13 @@ import (
 const (
 	maxRecentFightsPerCommander = 50
 	maxOlderBossesPerCommander  = 20
+	maxReplacedPerCommander     = 200
 )
+
+type replacedFights struct {
+	session uint64
+	ids     []string
+}
 
 // keptFight is one filed fight: provisional marks a filing made without the
 // fight's COMBAT_FIGHT (the replacement and expiry paths file the live row as
@@ -33,14 +40,15 @@ type keptFight struct {
 // the HTTP routes; Add from the UDP listener. One mutex: UDP ingestion never
 // blocks on a client.
 type Store struct {
-	mu      sync.Mutex
-	rules   []Rule
-	fights  map[string][]keptFight // commander -> newest first
-	seenIDs map[string]map[string]bool
-	live    map[string]*liveFight // commander -> the one open fight (live.go)
-	last    map[string]LiveTotals // commander -> the totals of the fight that last left the live row (live_totals.go)
-	engaged EngagedFunc           // whether a live row is a real fight now (nil: every row is listed)
-	now     func() time.Time      // tests inject a clock; nil is time.Now
+	mu       sync.Mutex
+	rules    []Rule
+	fights   map[string][]keptFight // commander -> newest first
+	seenIDs  map[string]map[string]bool
+	replaced map[string]replacedFights
+	live     map[string]*liveFight // commander -> the one open fight (live.go)
+	last     map[string]LiveTotals // commander -> the totals of the fight that last left the live row (live_totals.go)
+	engaged  EngagedFunc           // whether a live row is a real fight now (nil: every row is listed)
+	now      func() time.Time      // tests inject a clock; nil is time.Now
 }
 
 // EngagedFunc tells whether a commander's group has a hostile unit engaged right now (Engaged over the module's
@@ -51,11 +59,12 @@ type EngagedFunc func(commander string) bool
 // summary reads 0 warnings).
 func NewStore(rules []Rule) *Store {
 	return &Store{
-		rules:   rules,
-		fights:  make(map[string][]keptFight),
-		seenIDs: make(map[string]map[string]bool),
-		live:    make(map[string]*liveFight),
-		last:    make(map[string]LiveTotals),
+		rules:    rules,
+		fights:   make(map[string][]keptFight),
+		seenIDs:  make(map[string]map[string]bool),
+		replaced: make(map[string]replacedFights),
+		live:     make(map[string]*liveFight),
+		last:     make(map[string]LiveTotals),
 	}
 }
 
@@ -141,8 +150,11 @@ func (s *Store) addLocked(session uint64, f Fight, provisional bool) (keptFight,
 		s.seenIDs[f.Commander] = seen
 	}
 	key := strconv.FormatUint(session, 10) + "\x00" + f.ID
-	if seen[key] && !provisional {
-		return s.replaceLocked(f.Commander, session, f)
+	if !provisional {
+		s.advanceReplacementSessionLocked(f.Commander, session)
+		if s.seenLocked(f.Commander, session, f.ID) {
+			return s.replaceLocked(f.Commander, session, f)
+		}
 	}
 	seen[key] = true
 	if lf := s.live[f.Commander]; lf != nil && lf.session == session && lf.id == f.ID {
@@ -155,6 +167,17 @@ func (s *Store) addLocked(session uint64, f Fight, provisional bool) (keptFight,
 	s.fights[f.Commander] = append([]keptFight{stored}, s.fights[f.Commander]...)
 	s.trimLocked(f.Commander)
 	return stored, true
+}
+
+func (s *Store) advanceReplacementSessionLocked(commander string, session uint64) {
+	if session > s.replaced[commander].session {
+		s.replaced[commander] = replacedFights{session: session}
+	}
+}
+
+func (s *Store) replacedLocked(commander string, session uint64, id string) bool {
+	r := s.replaced[commander]
+	return r.session == session && slices.Contains(r.ids, id)
 }
 
 func (s *Store) trimLocked(commander string) {
@@ -189,6 +212,15 @@ func (s *Store) replaceLocked(commander string, session uint64, f Fight) (keptFi
 		}
 		stored := keptFight{session: session, fight: f}
 		s.fights[commander][i] = stored
+		// Losing a boss classification can trim the row before the module sends its second copy.
+		if r := s.replaced[commander]; r.session == session {
+			if len(r.ids) == maxReplacedPerCommander {
+				copy(r.ids, r.ids[1:])
+				r.ids = r.ids[:len(r.ids)-1]
+			}
+			r.ids = append(r.ids, f.ID)
+			s.replaced[commander] = r
+		}
 		s.trimLocked(commander)
 		if lf := s.live[commander]; lf != nil && lf.session == session && lf.id == f.ID {
 			s.dropLiveLocked(commander)

@@ -151,33 +151,56 @@
   function createWatcher(keep) {
     const max = keep || 40;
     let marks = [], version = 0, nextId = 1;
-    let prev = new Map(), lastAt = 0, runState = "", fightState = "", wiped = false;
+    let prev = new Map(), firstAt = 0, lastAt = 0, runState = "", fightState = "", wiped = false;
     let still = null, pull = null, switched = new Map();
     let heard = new Map(); // a member's death event -> when the page first saw it
     let pack = null; // the expected pack of the step the run stands on
     let gap = null; // the row of the hole the feed is still in
 
     function reset() {
-      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = pull = null; switched = new Map(); heard = new Map(); gap = null;
+      prev = new Map(); firstAt = lastAt = 0; runState = fightState = ""; wiped = false;
+      still = pull = null; switched = new Map(); heard = new Map(); gap = null;
       pack = null;
     }
     // The pack the plan expects on this step against the units in view, matched by spawn id only. A spawn that fought
     // the party stays joined while it lives. Keep a death after the corpse leaves the view.
-    function trackPack(run, units, engaged, nowMs) {
+    function trackPack(run, units, engaged, events, byId, priorAt, nowMs) {
       const expected = run && Array.isArray(run.expected) ? run.expected : [];
       if (!expected.length) { pack = null; return; }
       const key = run.plan + "|" + run.step;
-      if (!pack || pack.key !== key) pack = { key, joined: new Set(), dead: new Set(), since: nowMs };
+      if (!pack || pack.key !== key) {
+        pack = { key, joined: new Set(), dead: new Set(), sameReport: new Map(), since: nowMs };
+      }
       const bySpawn = new Map();
       for (const u of units) {
         if (!u.spawn) continue;
         if (!bySpawn.has(u.spawn) || !u.dead) bySpawn.set(u.spawn, u);
       }
-      for (const [spawn, u] of bySpawn) {
-        if (u.dead) pack.dead.add(spawn);
-        else pack.dead.delete(spawn);
-      }
       for (const [mob] of engaged) if (mob.spawn) pack.joined.add(mob.spawn);
+      for (const [spawn, u] of bySpawn) {
+        if (!u.dead) {
+          pack.dead.delete(spawn);
+          pack.sameReport.delete(spawn);
+          continue;
+        }
+        // A corpse alone does not tell us whether it fought this party.
+        if (priorAt && !pack.dead.has(spawn) && !pack.joined.has(spawn) && expected.some((e) => e.spawn === spawn)) {
+          const id = String(u.id);
+          const diedAt = events.filter((e) => e && e.kind === "death" && String(e.dst) === id && e.t > priorAt)
+            .reduce((first, e) => Math.min(first, e.t), Infinity);
+          const hit = events.filter((e) => {
+            if (!e || e.kind !== "damage" || (e.t > 0 && (e.t <= priorAt || e.t > diedAt))) return false;
+            return (String(e.dst) === id && isParty(byId.get(String(e.src)))) ||
+              (String(e.src) === id && isParty(byId.get(String(e.dst))));
+          });
+          if (hit.length || isParty(byId.get(String(u.target)))) {
+            const joinedAt = hit.reduce((first, e) => e.t > 0 ? Math.min(first, e.t) : first, Infinity);
+            pack.joined.add(spawn);
+            pack.sameReport.set(spawn, { joinedAt, diedAt });
+          }
+        }
+        pack.dead.add(spawn);
+      }
       pack.cut = !!run.expected_cut;
       pack.rows = expected.map((e) => {
         const u = bySpawn.get(e.spawn);
@@ -193,6 +216,8 @@
       return {
         expected: pack.rows.length, joined: count("joined"), dead: count("dead"), missing: count("missing"), cut: pack.cut,
         rows: pack.rows, deadUnseen,
+        sameReport: pack.rows.filter((r) => pack.sameReport.has(r.spawn))
+          .map((r) => ({ name: r.name, ...pack.sameReport.get(r.spawn) })),
         late: marks.filter((m) => m.kind === "late" && m.at >= pack.since).map((m) => m.title.replace(/ joined late$/, "")),
       };
     }
@@ -234,6 +259,8 @@
     }
 
     function push(frame, nowMs) {
+      const priorAt = lastAt;
+      if (!firstAt) firstAt = nowMs;
       const units = (frame && frame.units) || [];
       const events = (frame && frame.events) || [];
       const run = (frame && frame.run) || null;
@@ -247,28 +274,38 @@
       const party = units.filter(isParty);
       const fState = fight ? String(fight.state || "") : "";
 
-      for (const u of party) {
-        const was = prev.get(String(u.id));
-        if (was && !was.dead && u.dead) {
-          const m = add("death", nowMs, posOf(u), clean(u.name, 48) + " died", "");
-          m.unit = String(u.id);
-          m.noticed = afterGap; // the time is when the page saw it, not when it happened
-        }
-      }
-      // The killer's name arrives as a combat event, a report before or after the death itself. The feed repeats old
-      // events, so only one first seen around the death may explain it (the newest of them).
       const fresh = prev.size ? nowMs : -Infinity;
+      const reportedDeaths = new Set();
       for (const e of events) {
-        if (!e || e.kind !== "death" || !e.text) continue;
-        const key = e.t + "|" + e.dst + "|" + e.text;
-        if (!heard.has(key)) heard.set(key, { e, at: fresh });
+        if (!e || e.kind !== "death") continue;
+        const id = String(e.dst), key = e.t + "|" + id + "|" + (e.dst ? "" : e.text);
+        if (heard.has(key)) continue;
+        heard.set(key, { e, at: fresh });
+        const u = byId.get(id);
+        if (!isParty(u) || !prev.has(id) || !(e.t > firstAt)) continue;
+        const inferred = marks.find((m) => m.kind === "death" && m.unit === id && !m.reported &&
+          e.t > m.since && e.t <= m.at);
+        const title = clean(u.name, 48) + " died";
+        const m = inferred || add("death", e.t, posOf(u), title, "");
+        Object.assign(m, { unit: id, at: e.t, noticed: false, reason: clean(e.text, 180), reported: true });
+        reportedDeaths.add(id);
+        marks.sort((a, b) => b.at - a.at || b.id - a.id);
+        version++;
+      }
+      for (const u of party) {
+        const id = String(u.id), was = prev.get(id);
+        if (was && !was.dead && u.dead && !was.reportedDeath && !reportedDeaths.has(id)) {
+          const m = add("death", nowMs, posOf(u), clean(u.name, 48) + " died", "");
+          Object.assign(m, { unit: id, since: priorAt, noticed: afterGap });
+        }
       }
       if (heard.size > 300) heard = new Map([...heard].slice(-200));
       for (const m of marks) {
         if (m.kind !== "death" || m.reason || nowMs - m.at > DEATH_WHY_MS) continue;
         let why = null;
         for (const h of heard.values()) {
-          if (h.at >= m.at - DEATH_WHY_MS && (m.unit === String(h.e.dst) || String(h.e.text).startsWith(m.title))) why = h.e;
+          if (h.at < m.at - DEATH_WHY_MS) continue;
+          if (m.unit === String(h.e.dst) || String(h.e.text || "").startsWith(m.title)) why = h.e;
         }
         if (why) { m.reason = clean(why.text, 180); version++; }
       }
@@ -345,12 +382,13 @@
         add("switch", nowMs, posOf(victim), clean(mob.name, 48) + " left " + clean(old.name, 48), "Now on " + clean(victim.name, 48));
       }
 
-      trackPack(run, units, engaged, nowMs);
+      trackPack(run, units, engaged, events, byId, priorAt, nowMs);
 
       const next = new Map();
       for (const u of units) {
         const victim = u.target ? Core.resolveTarget(u, units, byId) : null;
-        next.set(String(u.id), { dead: !!u.dead, target: victim ? String(victim.id) : "" });
+        const id = String(u.id);
+        next.set(id, { dead: !!u.dead, target: victim ? String(victim.id) : "", reportedDeath: reportedDeaths.has(id) });
       }
       prev = next;
     }
@@ -398,6 +436,11 @@
       (pack.dead ? " · dead " + pack.dead + unseen : "") + (pack.cut ? " (the plan's list is cut short)" : "")];
     const missing = pack.rows.filter((r) => r.state === "missing");
     if (missing.length) out.push("missing: " + list(missing));
+    for (const { name, joinedAt, diedAt } of pack.sameReport.slice(0, 6)) {
+      out.push(Number.isFinite(joinedAt) && Number.isFinite(diedAt)
+        ? name + " joined at " + clock(joinedAt) + " and died at " + clock(diedAt)
+        : name + " joined and died");
+    }
     if (pack.late.length) out.push("joined late: " + pack.late.slice(0, 6).join(", ") +
       (pack.late.length > 6 ? " and " + (pack.late.length - 6) + " more" : ""));
     return out;
@@ -521,7 +564,7 @@
     };
   }
 
-  const api = { runLines, attackLine, pathLine, pathAge, unitFacts, createDecisionLog, createWatcher, missingNotes,
-    createPanels, clock, MARK_KINDS };
+  const api = { runLines, packLines, attackLine, pathLine, pathAge, unitFacts, createDecisionLog, createWatcher,
+    missingNotes, createPanels, clock, MARK_KINDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.View3DDebug = api;
 })(typeof self !== "undefined" ? self : this);

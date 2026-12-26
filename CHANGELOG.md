@@ -18,6 +18,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - An optional Blackrock Depths trial adds a full rest before the hardest hub pull.
 - Blackrock Depths uses the route that finished all 965 steps and defeated all 11 bosses without a death.
 - Followers keep walking around a shut dungeon door or retry the route before resuming ordinary follow or stay returns.
+- The dashboard avoids repeat fights, finds older fight results, clears disabled paths, and shows deaths between reports.
 - The dashboard keeps up to 20 older boss fights beyond the latest 50 and drops gap marks before deaths.
 - Outdoor ghosts check the leader's route for enemies that follow it and each independent enemy's own route.
 - Dungeon ghosts with no entrance from their current map can use the usual five-minute entrance revive.

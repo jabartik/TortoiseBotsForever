@@ -1120,9 +1120,9 @@ func main() {
 	// Combat fights ("a light Turtle Logs"): the module's per-fight numbers
 	// (COMBAT_FIGHT datagrams), judged here by rules.json. The list is per
 	// commander, newest first; each fight carries the v1 warnings with it.
-	// The optional combat.ListQuery params (limit, before, since, boss, deaths, outcome) page and filter the list; without
-	// them it answers as it always did. A page cut by limit answers the header X-More: 1. The run-totals route below sums one
-	// run's fights per bot for the debugger's "Total" view.
+	// The key, limit, before, since, boss, deaths and outcome parameters page and filter the list.
+	// A page cut by limit answers the header X-More: 1.
+	// The run-totals route below sums one run's fights per bot for the debugger's "Total" view.
 	mux.HandleFunc("/api/v1/combat/fights", requireAuth(combatFightsHandler(combatStore, historyStore)))
 	mux.HandleFunc("/api/v1/combat/run-totals", requireAuth(runTotalsHandler(combatStore, historyStore)))
 	// The live fight's catch-up: the held events at or after a cursor, bounded by the live row's own rings.
@@ -1784,7 +1784,7 @@ func combatLiveHandler(combatStore *combat.Store) http.HandlerFunc {
 }
 
 // combatFightsHandler serves GET /api/v1/combat/fights?commander=: the memory list, newest first, with the stored pack key and
-// non-tank seconds of each row the history knows. The optional combat.ListQuery params (limit, before, since, boss, deaths,
+// non-tank seconds of each row the history knows. The optional params (key, limit, before, since, boss, deaths,
 // outcome) page and filter it; without them it answers as it always did. A page cut by its limit answers X-More: 1, and a bad
 // param is a 400.
 func combatFightsHandler(combatStore *combat.Store, historyStore *history.Store) http.HandlerFunc {

@@ -766,8 +766,8 @@ func DaysHandler(s *Store) http.HandlerFunc {
 }
 
 // ListHandler serves GET /api/v1/combat/history?commander= with day= (one UTC day) or night= (one local night with tz),
-// newest first. The optional combat.ListQuery params (limit, before, since, boss, deaths, outcome) page and filter it;
-// with since or before the day may be left out, and the list then spans every stored day. A page cut by limit answers
+// newest first. The key, limit, before, since, boss, deaths and outcome parameters page and filter it.
+// With since or before the day may be left out, and the list then spans every stored day. A page cut by limit answers
 // the header X-More: 1.
 func ListHandler(s *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -42,6 +42,7 @@ void FillFeeds(std::vector<::TortoiseBots::CommanderTelemetry::BindingInfo>& out
 void FillRaidBotDetail(Player* bot, ::TortoiseBots::CommanderTelemetry::BotExtra& extra, uint32 nowMs);
 // Whether the feed is on (config, engine build) - the position clock's gate.
 bool FeedsActive();
+bool PathCaptureActive();
 // The unit a TBM:VIEW id names on `anchor`'s map and instance (the way back from the id the frame emits): a Creature, Pet, Vehicle or Player
 // whose type and counter the id carries. The unit need not be near the anchor; the order's own judge still checks it. False for an id no unit
 // wears or no unit of `anchor`'s map wears it.
