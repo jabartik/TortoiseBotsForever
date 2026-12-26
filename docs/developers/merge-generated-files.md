@@ -60,13 +60,17 @@ them with `python3 forever/tools/test_run_knobs.py --fix` and then validates the
 ## Before a merge
 
 Run `python3 tools/merge_symbol_check.py OURS THEIRS` to check whether either branch adds a C++ use of
-a name the other branch removed from `runtime/`, `ai/`, or `forever/src/`. The check reads committed
-revisions and uses their merge base unless you pass `--base REV`. It skips generated headers, third-party
-folders, comments, strings, and names shorter than four characters. `BROKEN` reports a removed name and
-its new use with file and line numbers, and exits 1. `CHANGED` warns when a new call uses a function whose
-required parameter count changed. Warnings and clean checks exit 0, and bad revisions exit 2. Every run
-reports elapsed time. Pass `--json` for structured results. The check compares names as text and cannot
-resolve scopes, macros, overloads, or template instantiations.
+a name the other branch removed from `runtime/`, `ai/`, or `forever/src/`. Both definitions and uses are
+checked in those roots. C++ tests in `tools/` and `forever/tools/` are outside the scan.
+The check reads committed revisions. An explicit `--base REV` must be an ancestor of both sides.
+The report counts eligible files and distinct names at the base and on each side. An empty source inventory at the base
+or an invalid revision produces `NOT CHECKED` and exits 2. Each report includes elapsed time, and `--json` gives structured results.
+Pure virtual methods, namespace-scope variables and `#define` names count as definitions.
+`BROKEN` reports a removed name and its new use with file and line numbers, and exits 1. A surviving definition
+keeps the name available to the checker even if a declaration was removed.
+`CHANGED` warns when a new call uses a function whose required parameter count changed. Warnings and clean checks exit 0.
+The scan skips generated headers, third-party folders, comments, strings, preprocessor uses and names shorter than four characters.
+The check compares names as text and cannot expand macros or resolve scopes, overloads or template instantiations.
 
 ## One-time setup
 

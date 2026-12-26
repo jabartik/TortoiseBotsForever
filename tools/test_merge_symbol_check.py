@@ -51,7 +51,7 @@ class MergeSymbolCheckTest(unittest.TestCase):
             capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
-        return result.stdout
+        return result.stdout or result.stderr
 
     def test_door_helpers_removed_and_called(self):
         door = "runtime/RunDoorWatchPolicy.h"
@@ -105,6 +105,39 @@ class MergeSymbolCheckTest(unittest.TestCase):
             {"ai/Use.cpp": "int UseDoor() { return ResolveDoor() + SharedDoor(); }\n"},
         )
         self.assertNotIn("BROKEN", self.check(0))
+
+    def test_removed_pure_virtual_method(self):
+        header = "runtime/Door.h"
+        self.branches(
+            {header: "struct Door { virtual int ResolveDoor(int entry) const = 0; };\n"},
+            {header: "struct Door {};\n"},
+            {"ai/Use.cpp": "int UseDoor(Door const& door) { return door.ResolveDoor(4); }\n"},
+        )
+        self.assertIn("BROKEN ResolveDoor", self.check(1))
+
+    def test_removed_non_const_globals(self):
+        source = "runtime/Door.cpp"
+        self.branches(
+            {source: "int DoorCount;\nnamespace Door { static int DoorLimit = 5; inline bool DoorReady{true}; }\n"},
+            {source: "extern int DoorCount;\n"},
+            {"ai/Use.cpp": "bool UseDoor() { return Door::DoorReady && DoorCount < Door::DoorLimit; }\n"},
+        )
+        output = self.check(1)
+        for name in ("DoorCount", "DoorLimit", "DoorReady"):
+            self.assertIn(f"BROKEN {name}  removed by ours", output)
+
+    def test_removed_macro_and_moved_macro(self):
+        header = "runtime/Door.h"
+        use = "ai/Use.cpp"
+        self.branches(
+            {header: "#define DoorReady(entry) \\\n    ((entry) > 0)\n# define DoorLimit 5\n#define DoorRetry 2\n"},
+            {header: "/*\n#define DoorLimit 5\n*/\n", "forever/src/Moved.h": "#define DoorRetry 2\n"},
+            {use: "bool UseDoor() { return DoorReady(DoorLimit + DoorRetry); }\n"},
+        )
+        output = self.check(1)
+        self.assertIn(f"BROKEN DoorReady  removed by ours ({header}:1)  used by theirs ({use}:1)", output)
+        self.assertIn(f"BROKEN DoorLimit  removed by ours ({header}:3)  used by theirs ({use}:1)", output)
+        self.assertNotIn("BROKEN DoorRetry", output)
 
     def test_comments_strings_and_partial_words(self):
         self.branches(
@@ -190,6 +223,37 @@ class MergeSymbolCheckTest(unittest.TestCase):
     def test_same_revision(self):
         revision = self.commit({"runtime/Old.h": "int ResolveDoor() { return 1; }\n"})
         self.assertEqual(json.loads(self.check(0, "--json", ours=revision, theirs=revision))["findings"], [])
+
+    def test_clean_report_counts_files_and_names(self):
+        self.branches(
+            {"runtime/Door.h": "inline int DoorLimit = 5;\n"},
+            {"runtime/Door.h": "inline int DoorLimit = 6;\n"},
+            {"ai/Use.cpp": "int UseDoor() { return DoorLimit; }\n"},
+        )
+        output = self.check(0)
+        self.assertIn("base: 1 file, 1 name", output)
+        self.assertIn("ours: 1 file, 1 name", output)
+        self.assertIn("theirs: 2 files, 2 names", output)
+        self.assertIn("OK", output)
+
+    def test_no_eligible_files_at_base(self):
+        self.branches(
+            {"README.md": "# Example\n", "ai/third-party/Old.h": "int VendorDoor;\n",
+             "runtime/Old.gen.h": "int GeneratedDoor;\n"},
+            {"runtime/Door.h": "int DoorLimit;\n"},
+            {},
+        )
+        self.assertIn("NOT CHECKED", self.check(2))
+        report = json.loads(self.check(2, "--json"))
+        self.assertEqual(report["status"], "NOT CHECKED")
+
+    def test_explicit_base_must_be_ancestor_of_both_sides(self):
+        header = "runtime/Door.h"
+        self.branches({header: "int DoorLimit;\n"}, {header: "int DoorLimit = 1;\n"}, {header: "int DoorLimit = 2;\n"})
+        for base in ("ours", "theirs"):
+            output = self.check(2, "--base", base)
+            self.assertIn("NOT CHECKED", output)
+            self.assertIn("ancestor of both sides", output)
 
     def test_defaults_in_header_and_multiline_call(self):
         header = "runtime/Joint Door.h"
