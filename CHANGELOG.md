@@ -10,6 +10,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - A dungeon run no longer stops at a lever beside a shut door when the bot has to step back to it after a fight.
 
+- The startup check now fails the travel map on every log line that says the map could not be loaded, built or upgraded.
+- The switches page again matches the shipped settings.
+- The outdoor walk repair now gives a race start a walk back to a capital of its side when its walks only lead into it, and names a start that still has none.
 - Updating a saved travel map now handles each boat and zeppelin link on its own: a stop without a walkable dock no longer blocks the new routes of every ship, and old links that have no new ride are kept.
 - Corrected the server and world guides to match the shipped settings, commands and bot behaviour.
 - `.tb gearup` gives your own bots bags for their empty bag slots and no longer picks retired items; the first hour guide is corrected.

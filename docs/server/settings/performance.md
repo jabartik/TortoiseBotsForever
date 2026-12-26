@@ -293,6 +293,9 @@ The repair follows walkable ground in steps when a path search reaches its limit
 one tenth of the ordinary walk-build time, and the continents share that time. A search already in progress can finish.
 The startup log lists each remaining group with at least five nodes or a start node, with its nodes and the distance to
 the nearest other group.
+A walk in one direction does not count for a start area. Each start needs a walk to a capital of its side on the same
+continent. Where one has none, the repair first tries up to eight walks in both directions to places that have one, and
+the log names a start that still has none.
 A race's start node survives pruning. The module tries to walk-link isolated start nodes to surviving clusters
 and retries on the next start if it finds no connection. It also adds missing start nodes to saved maps at startup.
 

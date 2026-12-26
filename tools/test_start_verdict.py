@@ -146,6 +146,24 @@ class StartVerdictTest(unittest.TestCase):
         ) + SAVED_CHANGES
         self.check(self.run_case(log + READY, mode="update", before=LINKS), "PASS", "PASS Travel map")
 
+    def test_every_failed_build_or_load_line_fails_after_a_good_load_line(self):
+        source = SCRIPT.parents[1].joinpath("ai/playerbot/TravelNode.cpp").read_text()
+        empty = "; the travel graph stays empty and travel does nothing"
+        for message, source_text in (
+            ("TortoiseBots: the travel links could not be read" + empty, "the travel links could not be read"),
+            ("TortoiseBots: the travel path points could not be read" + empty, "the travel path points could not be read"),
+            ("TortoiseBots: the travel-node link table is missing or incomplete" + empty, "link table is missing"),
+            ("TortoiseBots: travel-node IDs are exhausted; nothing saved.", "travel-node IDs are exhausted; nothing saved"),
+            ("TortoiseBots: travel graph has unlinked nodes; generation is disabled, using direct movement.",
+             "travel graph has unlinked nodes"),
+            ("TortoiseBots: could not upgrade the stored ship routes: no usable ship routes were found.",
+             "could not upgrade the stored ship routes"),
+        ):
+            with self.subTest(message=message):
+                self.assertIn(source_text, source)
+                log = AGAIN.removesuffix(READY) + message + "\n" + READY
+                self.check(self.run_case(log, mode="again"), "FAIL", "FAIL Travel map", "log 1:4")
+
     def test_skipped_points_include_maps_and_do_not_fail(self):
         self.check(self.run_case(AGAIN.removesuffix(READY) + SKIPS + READY, mode="again"), "PASS",
                    "PASS Skipped points", "7 travel points", "4 (2), 9 (5)", "log 1:4")
