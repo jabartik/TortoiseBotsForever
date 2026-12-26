@@ -44,6 +44,23 @@ Lower Blackrock Spire is a tall orc, troll and spider fortress inside Blackrock 
 - **Doors:** the route crosses no gate. No gate of map 229 lies within 36 yd of the way, so the plan needs no door row,
   no key and no player hand.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Stay back from the edge when you fight on the first bridge. Pull the lane patrol before the two adds near Highlord Omokk.
+  He can join the adds. Go back by the cleared lane, clear the Scarshield camp and take the two drops to the pit stairs.
+- Wait for the two pit patrols and pull them separately. Fight Shadow Hunter Vosh'gajin with her add, then War Master
+  Voone in the halls and Mother Smolderweb in the spider passages.
+- Wait for the two patrols near the stairs before Quartermaster Zigris. Pull them away from the stairs if you can.
+  A walking group can join Zigris.
+- Let the healer drink before pulling the pups near Halycon. Pull the pups first. Her death summons Gizrul the
+  Slavener, so stay together for his fight.
+- Pull the three enemies at the far end of the plank bridge before crossing. Their summoner can pull you to him.
+  Clear the last room packs separately and rest before Overlord Wyrmthalak. He can knock the tank down a floor,
+  then cast Blast Wave. Lead the crossings yourself. The bots won't take the route on their own.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's tank bot, which leads the party. `<Commander>` is your

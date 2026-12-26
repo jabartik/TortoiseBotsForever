@@ -48,6 +48,22 @@ Nobody died, the tank included (the Shade of Eranikus was killed without a death
 - **Watch:** the healer's mana. At step 2935 (Jammal'an room, groups 2 and 3 together) it fell to 16 %; nobody died. The
   lowest health of the whole run was the priest's 29 % at the last step.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Near the courtyard, pull each walking Spawn of Hakkar as it comes around. Then take the nearby courtyard packs
+  separately so a patrol doesn't join them.
+- Click the six statues around the lower ring yourself. Go south, north, southwest, southeast, northwest, then
+  northeast. Look for a green light at each statue before moving on. Fight Atal'alarion when he appears.
+- Take the east and west protector packs one at a time. Wait for the *Jammal'an barrier* to open after all six
+  protectors die. The bots won't work the statues for you.
+- Pull the Deathwalker and mummy packs separately. Let the healer drink between them and interrupt Fear if you can.
+  Then fight Jammal'an the Prophet with Ogom.
+- Fight Weaver, Dreamscythe and Morphaz in that order. Before the Shade of Eranikus, check for respawned Nightmare
+  dragonkin and clear them, or they can join the fight. Stop for full mana on the north side of the Shade's room.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Before you start
 
 Bring the party into the instance near the first step (-398.033 93.817 -172.932). The commands below are

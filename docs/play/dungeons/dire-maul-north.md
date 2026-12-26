@@ -39,6 +39,22 @@ Dire Maul North is a five-man wing of map 429. The shipped `dire_maul_north` pla
 - **Level** is 60.
 - **Party** is one tank, one healer and three damage dealers, all host bots.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Pull both Mastiff patrols separately before clearing the opening hall. Clear the ogres before Guard Mol'dar. His
+  Enrage calls nearby ogres. Take the Gordok Inner Door Key from him for later.
+- Pull Guard Fengus away from the camps where his patrol passes. His Enrage can call those ogres too. Take the
+  Gordok Courtyard Door Key from Fengus's Chest and use it at the *Gordok Courtyard Door*.
+- Walk past Guard Slip'kik. Let the healer drink before the two Warlocks and wait for the Wandering Eyes to pass.
+  Rest before the large pulls on the way up. Open the *Gordok Inner Door* with your key or Lockpicking 200.
+- Rest before Captain Kromcrush. Stay out of his Mortal Cleave if you aren't tanking and watch for his fear. Focus
+  on him when the Reavers join. King Gordok can join his fight.
+- Pull the wanderers in the inner court separately. Fight King Gordok with Cho'Rush the Observer and watch for
+  Cho'Rush's heals on the King. The bots won't fetch the keys or open the doors on their own.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## How to start the run
 
 Use a Game Master character (`<Commander>`) to bind the party to its tank (`<LeadBot>`) and start the plan.

@@ -38,6 +38,16 @@ in about 64 minutes.
   with a holy priest, a mage, a rogue and a hunter.
 - **Plan:** `kroldok_stronghold` (6 legs, 134 steps, 63 pulls).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Clear the first floors to Slavecrusher Grox and Twilight Commander Zarmok. Take the upper walk to Nar'gurk.
+- Fight War Handler Ashka and deal with Snarlfang and Terrorhowl first. Walk back up to Bossman Toof's floor.
+- Stop for mana before the last two packs. Kill the Centurions first, then fight Overlord Mugg.
+- Lead the climbs and pick where to fight. The bots won't take the route on their own.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Before you start
 
 Bring the party into the instance near the first step (-7554.730 -3772.080 132.580). The commands below are

@@ -29,6 +29,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 - Added player-led routes for 17 dungeons, with boss order, doors, events and places to stop for mana.
+- Added routes for players leading four bots through fourteen dungeons and wings.
 - Removed the cast-time dodge for the instant Smite Stomp in the Deadmines.
 - Removed the cast-time dodge for the instant Fire Nova in Uldaman.
 - Lua steps report lost hooks, tolerate a slow world update, and shorten errors without splitting UTF-8 characters.
