@@ -1517,7 +1517,8 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto c
     float y = target->GetPositionY();
     float z = target->GetPositionZ();
     float followAngle = GetFollowAngle();
-    for (float angle = followAngle; angle <= followAngle + 2 * M_PI; angle += M_PI_F / 4.0f)
+    unsigned doorChecks = 0;
+    for (float angle = followAngle; angle <= followAngle + 2 * M_PI && doorChecks < 3; angle += M_PI_F / 4.0f)
     {
 #ifdef CMANGOS
         float dist = distance + BoundingRadius(target);
@@ -1535,8 +1536,12 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto c
         // #947: the flee to a member lands only on a point that wakes no unpulled pack.
         if (veto && veto->Wakes(x, y))
             continue;
-        if (ownStep && ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, ownStep))
-            continue;
+        if (ownStep)
+        {
+            ++doorChecks;
+            if (ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, ownStep))
+                continue;
+        }
         bool moved = MoveTo(target->GetMapId(), x, y, z, false, false, false, false, nullptr, supportWalkRouteGuard);
         if (moved)
             return true;

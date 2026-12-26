@@ -35,7 +35,12 @@
 // every tick. Ranged first (#1018): a failed step is retried farther, never
 // answered with a melee trade for a mob that is not on the hunter.
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <tuple>
+#include <vector>
 
 #include "policy/combat/MoveOutCollisionPolicy.h"
 
@@ -427,5 +432,38 @@ namespace ai
     inline float ScoreShootingSpot(float minEnemyDist, float angleOffset)
     {
         return minEnemyDist - (angleOffset < 0.0f ? -angleOffset : angleOffset) * 0.5f;
+    }
+
+    struct ShootingSpotCandidate
+    {
+        float heading;
+        bool seesTarget;
+        float score;
+        bool refused = false;
+    };
+
+    inline std::size_t ChooseShootingSpot(std::vector<ShootingSpotCandidate> const& candidates)
+    {
+        constexpr float pi = 3.14159265358979323846f;
+        std::size_t best = candidates.size();
+        std::tuple<bool, bool, float> bestRank{};
+        for (std::size_t i = 0; i < candidates.size(); ++i)
+        {
+            ShootingSpotCandidate const& candidate = candidates[i];
+            if (candidate.refused)
+                continue;
+
+            bool const separated = std::none_of(candidates.begin(), candidates.end(), [&](ShootingSpotCandidate const& other)
+            {
+                return other.refused && std::abs(std::remainder(candidate.heading - other.heading, 2 * pi)) < pi / 3;
+            });
+            auto const rank = std::make_tuple(separated, candidate.seesTarget, candidate.score);
+            if (best == candidates.size() || rank > bestRank)
+            {
+                best = i;
+                bestRank = rank;
+            }
+        }
+        return best;
     }
 }
