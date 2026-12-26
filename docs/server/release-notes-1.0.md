@@ -25,7 +25,10 @@ Raid support is outside the scope of 1.0.
 - Stop the server and back up all four databases, configuration, server program folder and SQL folder before updating.
 - Compare both installed configuration files with the new templates using the read-only [`tools/conf_compare.py`](../../tools/conf_compare.py).
 - If you use the database updater, it applies new SQL on the first start. It can update dungeon routes and move saved plans for renumbered bosses.
+- Without the updater, [apply the new SQL by hand](install.md#applying-a-file-by-hand) in file-name order before starting the server.
 - Your configuration files keep their values. Missing settings use the built-in values in [Defaults that changed since the last release](install.md#defaults-that-changed-since-the-last-release).
+- Remove an old `AiPlayerbot.AvoidAoeKeepLanding = 0` line to let bots finish stepping out of fire and poison in five-man dungeon runs.
+- If you use the offline auction buyer, set `CharacterDatabase.WorkerThreads = 1`. The update renames its old table to `tortoise_bots_ahbot_buyout_old`.
 - If you edited dungeon routes, check [how to keep your changes](install.md#dungeon-routes-you-changed) before updating.
 
 ## New
@@ -33,7 +36,7 @@ Raid support is outside the scope of 1.0.
 ### Dungeons led by bots
 
 - Full runs passed on routes including The Deadmines, Blackfathom Deeps, all three Dire Maul wings, Lower Blackrock Spire and Scholomance.
-- Blackrock Depths still needs a full run that respects its locked doors. See [route status and exceptions](../play/dungeon-reference.md#shipped-plans).
+- Blackrock Depths still needs a full run that respects its locked doors. The undead side of Stratholme is still a draft. See [route status and exceptions](../play/dungeon-reference.md#shipped-plans).
 - Start with [`.bot run start`](../play/dungeon-run-leader.md#run-leader). Partway through a dungeon, the run can pick up at the first step that still needs doing.
 - Bot-only parties can open locked doors with a key or a rogue who can pick the lock. Followers can wait or look for a clear way around shut doors.
 - Tanks can fight nearby pull targets in melee, draw casters around corners and wait for approaching patrols before pulling.
@@ -81,7 +84,7 @@ Raid support is outside the scope of 1.0.
 - `.bot version` and `.tb version` show which module and core build is running when you report a fault.
 - Pool resets and purges stop if the database does not answer. A reset protects bots in a player's party, even while the player is offline.
 - You can run a group training-dummy test or check bot spell damage against reference data. Dummy reports count misses and critical hits.
-- The 3D fight view can show where a bot wants to walk, which enemies a pull expects and why a bot is holding back.
+- The 3D fight view shows which enemies a pull expects and why a bot is holding back. Bot paths are off by default. Set `TortoiseBots.Dashboard.PathCapture = 1` to show them.
 - Saved fight replays keep bot decisions across dashboard restarts, and `.tb trace` can record several runs at once.
 - The route checker points out pulls with enemies that may never come into reach and distinguishes patrols that may or may not spawn.
 - Startup skips travel points whose maps are missing from client data and reports the affected maps in the log.
