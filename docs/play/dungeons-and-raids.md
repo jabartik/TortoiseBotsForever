@@ -38,6 +38,8 @@ That priority ends when the tank hits it. An enemy attacking a healer goes first
 Attack orders and marks take precedence.
 In a player-led five-player dungeon, the bot tank can leave enemies it already holds to help the non-tank leader below 60% health or under attack by at least three enemies, giving a healer below 40% health first priority and taking a clear route of up to 40 yards while staying with any boss it already holds.
 When distance, sight or pathfinding rules out emergency help, the tank can still pick that enemy normally.
+While holding a boss in that emergency, the tank can use a ready taunt on an enemy attacking the healer or leader.
+The tank keeps attacking the boss and skips taunts that require moving or target an enemy already ruled out for rescue.
 
 | You want | Order | What happens |
 | :--- | :--- | :--- |

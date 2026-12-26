@@ -67,6 +67,7 @@ struct Unit
     Unit* GetVictim() const { return victim; }
     std::vector<Unit*> const& getAttackers() const { return attackers; }
     Player* ToPlayer();
+    bool IsWithinMeleeRange(Unit const*) const { return false; }
 };
 struct Player : Unit
 {
@@ -166,6 +167,8 @@ static bool SpellInCastReach(PlayerbotAI*, Player* bot, Unit* target, std::strin
 }
 static Unit* HeldKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 static bool HeldBossLetsTankTake(PlayerbotAI*, Player*, Unit*, Unit*) { return true; }
+static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
+static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit*, bool outsideScan) { return outsideScan; }
 Unit* BoundKillFirstBoss(PlayerbotAI* ai, Player* bot);
 bool BoundTankLeavesTaunt(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spell, float range,
     std::uint32_t spellId);

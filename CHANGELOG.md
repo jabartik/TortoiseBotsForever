@@ -16,6 +16,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - When distance, sight or pathfinding rules out emergency help, the tank can still pick that enemy normally.
 - Warriors try Intervene and Charge as they come into range and walk on in the same turn if neither spell can be used.
 - Emergency protection takes priority over the player's opening hit when the leader meets the health or attacker-count condition.
+- During a player-led dungeon emergency, a tank holding the boss can use a ready taunt to protect the healer or leader.
+- The tank keeps attacking the boss and skips taunts that require moving or target an enemy already ruled out for rescue.
 - In five-player dungeons you lead, living bots follow the healer 5 to 10 yd behind when she walks to raise you before you release.
 - The healer waits up to 60 seconds per death for the other bots to come within 30 yd.
 - Both the healer and the bots following her stop for sleeping enemies that can wake along their routes, with checks for waking range, floors, and walls.

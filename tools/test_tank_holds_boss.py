@@ -13,6 +13,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TANK = (ROOT / "ai/playerbot/strategy/values/TankTargetValue.cpp").read_text()
 TAUNT = (ROOT / "ai/playerbot/strategy/values/AttackerOfNonTankTargetValue.cpp").read_text()
+SPELL = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.h").read_text()
 
 
 def block(source, start):
@@ -38,6 +39,7 @@ STUBS = r"""
 #include <vector>
 #include "playerbot/DungeonPlanPolicy.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
+#include "playerbot/policy/combat/RangedApproachPolicy.h"
 
 using uint32 = std::uint32_t;
 struct ObjectGuid
@@ -45,13 +47,15 @@ struct ObjectGuid
     std::uint64_t v = 0;
     bool IsEmpty() const { return !v; }
     bool operator==(ObjectGuid const& o) const { return v == o.v; }
+    bool operator!=(ObjectGuid const& o) const { return !(*this == o); }
 };
 enum { SPELL_SCHOOL_MASK_ALL = 127, MEMBER_FLAG_MAINTANK = 2 };
 struct Map { bool five = true; bool IsNonRaidDungeon() const { return five; } };
-enum { CLASS_MAGE = 8, CLASS_PRIEST = 5, CLASS_WARLOCK = 9 };
+enum { CLASS_WARRIOR = 1, CLASS_PALADIN = 2, CLASS_MAGE = 8, CLASS_PRIEST = 5, CLASS_WARLOCK = 9, CLASS_DRUID = 11 };
 struct Spline { bool Finalized() const { return true; } };
 struct Group {};
 struct Player;
+struct SpellHistory;
 struct ThreatManagerStub { struct Unit* GetLastVictim() const { return nullptr; } };
 struct Unit
 {
@@ -88,11 +92,15 @@ struct Player : Unit
     Map mapObject;
     Group* group = nullptr;
     bool tank = false, healer = false;
+    bool furySeal = false;
+    int tankClass = CLASS_WARRIOR;
     Player() { player = true; }
     Map* GetMap() { return &mapObject; }
-    int GetClass() const { return 1; }
+    int GetClass() const { return tankClass; }
     Group* GetGroup() const { return group; }
+    SpellHistory* GetSpellHistory();
     bool HasAura(uint32) const { return false; }
+    bool HasSpell(uint32 id) const;
     bool IsBeingTeleported() const { return false; }
     float GetDistance(Unit const* u) const { return std::fabs(u->x - x); }
 };
@@ -115,6 +123,27 @@ static std::list<ObjectGuid> gPossible;
 static std::vector<Unit*> gUnits;
 static Unit* gCurrent = nullptr;
 static bool gKey = true;
+enum { DIFFICULTY_NONE, SPELL_RANGE_IDX_COMBAT, SPELL_RANGE_IDX_SELF_ONLY, SPELL_RANGE_IDX_ANYWHERE };
+constexpr float ATTACK_DISTANCE = 5.0f;
+struct SpellRangeEntry { uint32 ID = 4; };
+struct SpellInfo { SpellRangeEntry const* RangeEntry; };
+struct RescueSpell { uint32 id; float range; bool known; bool ready; };
+static std::map<std::string, RescueSpell> gSpells;
+static bool gGlobalCooldown = false;
+struct SpellMgr
+{
+    SpellInfo const* GetSpellInfo(uint32 id, int) const
+    {
+        static SpellRangeEntry const melee{ SPELL_RANGE_IDX_COMBAT }, ranged;
+        static SpellInfo const meleeSpell{ &melee }, rangedSpell{ &ranged };
+        for (auto const& spell : gSpells)
+            if (spell.second.id == id)
+                return spell.second.range == ATTACK_DISTANCE ? &meleeSpell : &rangedSpell;
+        return nullptr;
+    }
+};
+static SpellMgr const spellMgr;
+static SpellMgr const* const sSpellMgr = &spellMgr;
 struct TacticsStub
 {
     std::vector<ai::BossTacticRow> const* Rows(uint32 map, uint32 entry) const
@@ -128,10 +157,28 @@ struct TacticsStub
 static TacticsStub GetBossTactics() { return {}; }
 struct ListValue { std::list<ObjectGuid> Get() { return gPossible; } };
 struct UnitValue { Unit* Get() { return gCurrent; } };
+struct SpellIdValue
+{
+    std::string spell;
+    uint32 Get() const
+    {
+        auto const it = gSpells.find(spell);
+        return it == gSpells.end() ? 0 : it->second.id;
+    }
+};
 template <class T> struct ValueOf;
 template <> struct ValueOf<std::list<ObjectGuid>> { static ListValue* Get() { static ListValue v; return &v; } };
 template <> struct ValueOf<Unit*> { static UnitValue* Get() { static UnitValue v; return &v; } };
-struct AiObjectContext { template <class T> auto GetValue(char const*) { return ValueOf<T>::Get(); } };
+struct AiObjectContext
+{
+    template <class T> auto GetValue(char const*) { return ValueOf<T>::Get(); }
+    template <class T> auto GetValue(char const*, std::string const& spell)
+    {
+        spellId.spell = spell;
+        return &spellId;
+    }
+    SpellIdValue spellId;
+};
 #define AI_VALUE(type, name) ValueOf<type>::Get()->Get()
 enum class BotState { BOT_STATE_COMBAT };
 struct PlayerbotAI
@@ -143,6 +190,18 @@ struct PlayerbotAI
     bool HasStrategy(char const*, BotState) { return true; }
     bool IsTank(Player* p) { return p->tank; }
     static bool IsHeal(Player* p, bool = false) { return p->healer; }
+    bool IsRanged(Player*) { return false; }
+    bool HasAura(std::string const& name, Player* player) { return name == "seal of fury" && player->furySeal; }
+    bool GetSpellRange(std::string const& spell, float* maxRange, float* minRange = nullptr)
+    {
+        auto const it = gSpells.find(spell);
+        if (it == gSpells.end())
+            return false;
+        *maxRange = it->second.range;
+        if (minRange)
+            *minRange = 0.0f;
+        return true;
+    }
     float GetRange(char const*) { return 40.0f; }
     Player* GetMaster() { return nullptr; }
     Unit* GetUnit(ObjectGuid const& guid)
@@ -159,11 +218,41 @@ struct ServerFacade
     struct Threat { float GetThreat(Player*) const { return 0.0f; } };
     Threat GetThreatManager(Unit*) { return {}; }
     bool IsHostileTo(Unit*, Player*) { return true; }
+    bool IsSpellReady(Player*, uint32 id)
+    {
+        for (auto const& spell : gSpells)
+            if (spell.second.id == id)
+                return spell.second.ready;
+        return false;
+    }
 } sServerFacade;
+struct SpellHistory
+{
+    bool HasCooldown(uint32 id) { return !sServerFacade.IsSpellReady(nullptr, id); }
+    bool HasGlobalCooldown(SpellInfo const*) { return gGlobalCooldown; }
+};
+SpellHistory* Player::GetSpellHistory()
+{
+    static SpellHistory history;
+    return &history;
+}
+bool Player::HasSpell(uint32 id) const
+{
+    for (auto const& spell : gSpells)
+        if (spell.second.id == id)
+            return spell.second.known;
+    return false;
+}
 struct ConfigStub
 {
     bool dungeonRunAuraTactics = true, dungeonRunTauntGate = false, dungeonRunTankPostKeepsUnit = false;
+    float contactDistance = 0.5f;
 } sPlayerbotAIConfig;
+enum class SizeFactor { CombatReach, CombatReachWithMelee };
+namespace tbhost
+{
+static float Distance(Player* bot, Unit* target, SizeFactor) { return bot->GetDistance(target); }
+}
 struct ObjectAccessor { static Unit* GetUnit(Player&, ObjectGuid const&) { return nullptr; } };
 namespace TortoiseBots
 {
@@ -218,10 +307,10 @@ struct TankTargetValue
     PlayerbotAI* ai;
     Player* bot;
     bool rescueActive = false;
-    bool rescueKeepsBoss = false;
+    ObjectGuid rescueBossLeader;
     std::vector<ObjectGuid> refusedRescues;
     Unit* PickPlayerRescue(Player* leader, Unit* heldBoss);
-    bool PlayerRescueRefuses(Unit* unit);
+    bool PlayerRescueRefuses(Unit* unit, bool outsideScan = false);
     bool ReachWalkRefused(Unit* unit) { return unit->walkRefused; }
 };
 static TankTargetValue* gRescue = nullptr;
@@ -237,7 +326,10 @@ bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 static bool PlayerOpeningYieldsToHealer(PlayerbotAI*, Unit*, Unit*) { return false; }
 static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
-static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit* unit) { return gRescue && gRescue->PlayerRescueRefuses(unit); }
+static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit* unit, bool outsideScan)
+{
+    return gRescue ? gRescue->PlayerRescueRefuses(unit, outsideScan) : outsideScan;
+}
 }
 using namespace ai;
 @FUNCTIONS@
@@ -255,6 +347,8 @@ static Player gTank, gMage, gPriest, gRogue;
 static Group gGroup;
 static Unit gBoss, gAdd;
 static PlayerbotAI gAi;
+namespace targetchange { enum class TargetPick { TankBoss }; }
+static bool IsBossUnit(Unit* unit) { return unit == &gBoss; }
 static void Row(uint32 map, uint32 boss, uint32 target, int priority)
 {
     ai::BossTacticRow row;
@@ -272,6 +366,10 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
         p->group = &gGroup;
     gTank.tank = true;
     gTank.guid = { 1 };
+    gMage.guid = { 2 };
+    gPriest.guid = { 3 };
+    gRogue.guid = { 4 };
+    gTank.melee = false;
     gPriest.healer = true;
     gTank.mapObject.five = true;
     gBoss = Unit();
@@ -304,6 +402,19 @@ static Unit* Taunts()
 {
     AttackerOfNonTankTargetValue value{ &gAi, &gTank };
     return value.Calculate();
+}
+static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld)
+{
+    value.rescueActive = TankPlayerRescueWanted(true, true, false, false, 50.0f, 1);
+    Player* const leader = &gMage;
+    Player* const bot = &gTank;
+    if (bossHeld)
+    {
+        auto const pick = [](Unit* unit, targetchange::TargetPick) { return unit; };
+        for (Unit* attacker : bot->getAttackers())
+            @KEEP_BOSS@
+    }
+    return value.PickPlayerRescue(leader, nullptr);
 }
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failed; } } while (0)
 int main()
@@ -388,6 +499,79 @@ int main()
         CHECK(Taunts() == (test.wakesPack ? nullptr : normalTaunt));
         gRescue = nullptr;
     }
+
+    enum class TauntCondition { Ready, Cooldown, GlobalCooldown, Unknown, OutOfSight, Refused, NoSeal, NoBoss };
+    using Condition = TauntCondition;
+    struct TauntCase
+    {
+        char const* scene;
+        int tankClass;
+        char const* spell;
+        Player* victim;
+        float distance;
+        float range;
+        bool expected;
+        Condition condition = Condition::Ready;
+    };
+    for (auto const& test : {
+        TauntCase{"warrior can taunt the healer's attacker", CLASS_WARRIOR, "taunt", &gPriest, 12, 20, true},
+        TauntCase{"druid can taunt the leader's attacker", CLASS_DRUID, "growl", &gMage, 12, 20, true},
+        TauntCase{"paladin can taunt with Seal of Fury", CLASS_PALADIN, "judgement", &gPriest, 7, 10, true},
+        TauntCase{"paladin can use its second taunt", CLASS_PALADIN, "swift judgement", &gPriest, 7, 10, true},
+        TauntCase{"spell reaches beyond the usual scan", CLASS_DRUID, "growl", &gPriest, 41, 45, true},
+        TauntCase{"cooldown", CLASS_WARRIOR, "taunt", &gPriest, 12, 20, false, Condition::Cooldown},
+        TauntCase{"global cooldown", CLASS_WARRIOR, "taunt", &gPriest, 12, 20, false, Condition::GlobalCooldown},
+        TauntCase{"unknown", CLASS_WARRIOR, "taunt", &gPriest, 12, 20, false, Condition::Unknown},
+        TauntCase{"out of sight", CLASS_DRUID, "growl", &gPriest, 12, 20, false, Condition::OutOfSight},
+        TauntCase{"out of spell range", CLASS_DRUID, "growl", &gPriest, 21, 20, false},
+        TauntCase{"the reach action would walk", CLASS_DRUID, "growl", &gPriest, 18, 20, false},
+        TauntCase{"a melee taunt cannot reach", CLASS_WARRIOR, "taunt", &gPriest, 12, 5, false},
+        TauntCase{"a melee taunt still works up close", CLASS_WARRIOR, "taunt", &gPriest, 4, 5, true},
+        TauntCase{"the attacker is on another damage dealer", CLASS_WARRIOR, "taunt", &gRogue, 12, 20, false},
+        TauntCase{"the route was refused", CLASS_WARRIOR, "taunt", &gPriest, 12, 20, false, Condition::Refused},
+        TauntCase{"judgement without the seal", CLASS_PALADIN, "judgement", &gPriest, 7, 10, false, Condition::NoSeal},
+        TauntCase{"no boss, ordinary taunt choice", CLASS_WARRIOR, "taunt", &gPriest, 12, 5, true, Condition::NoBoss},
+    })
+    {
+        Scene(43, 3840, 3636, *test.victim);
+        gKey = false;
+        gTank.tankClass = test.tankClass;
+        gTank.furySeal = test.condition != Condition::NoSeal;
+        gTank.melee = test.distance < 5;
+        gAdd.x = test.distance;
+        gAdd.visible = test.condition != Condition::OutOfSight;
+        gGlobalCooldown = test.condition == Condition::GlobalCooldown;
+        gSpells.clear();
+        gSpells[test.spell] = {1, test.range, test.condition != Condition::Unknown, test.condition != Condition::Cooldown};
+        if (std::string(test.spell) == "swift judgement")
+            gSpells["judgement"] = {2, 10, true, false};
+        TankTargetValue value{ &gAi, &gTank };
+        gRescue = &value;
+        bool const bossHeld = test.condition != Condition::NoBoss;
+        if (bossHeld)
+            CHECK(EmergencyTankPick(value, true) == &gBoss);
+        else
+        {
+            gTank.attackers.clear();
+            CHECK(EmergencyTankPick(value, false) == nullptr);
+        }
+        if (test.condition == Condition::Refused)
+            value.refusedRescues.push_back(gAdd.guid);
+        Unit* const taunt = Taunts();
+        if ((taunt == &gAdd) != test.expected)
+        {
+            std::printf("FAIL: %s\n", test.scene);
+            ++failed;
+        }
+        if (taunt)
+        {
+            taunt->victim = &gTank;
+            CHECK(Taunts() == nullptr);
+            if (bossHeld)
+                CHECK(EmergencyTankPick(value, true) == &gBoss);
+        }
+        gRescue = nullptr;
+    }
     std::printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }
@@ -402,11 +586,14 @@ class TankHoldsBossTest(unittest.TestCase):
             block(TANK, "Unit* ai::HeldKillFirstBoss(PlayerbotAI* ai, Player* bot)"),
             block(TANK, "bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe)"),
             block(TANK, "class FindTankTargetSmartStrategy"),
-            block(TANK, "bool TankTargetValue::PlayerRescueRefuses(Unit* unit)"),
+            "namespace ai {\n" + block(SPELL, "inline bool SpellInCastReach(") + "\n}",
+            block(TANK, "bool TankTargetValue::PlayerRescueRefuses("),
             block(TANK, "Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)"),
         ])
         source = (STUBS.replace("@FUNCTIONS@", functions)
                   .replace("@TAUNT@", block(TAUNT, "Unit* AttackerOfNonTankTargetValue::Calculate()"))
+                  .replace("@KEEP_BOSS@", block(TANK,
+                      "if (attacker && attacker->IsAlive() && attacker->GetVictim() == bot && IsBossUnit(attacker))"))
                   .replace("@HELD@", ", ai::HeldKillFirstBoss(&gAi, &gTank), nullptr, refused"))
         with tempfile.TemporaryDirectory(prefix="tank-holds-boss-") as folder:
             cpp = pathlib.Path(folder) / "test.cpp"
