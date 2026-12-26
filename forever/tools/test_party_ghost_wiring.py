@@ -80,6 +80,14 @@ class PartyGhostWiring(unittest.TestCase):
         self.assertIn("followsLeader ? creature->GetExactDist(leader) : 0.0f", scan)
         self.assertIn("EnemyOnPath(", scan)
 
+    def test_assist_only_formation_member_keeps_its_own_movement(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        scan = between(src, "CreatureGroup* const group = creature->GetFormation();", "auto const [it, inserted]")
+        self.assertIn("sFormationMgr->GetFormationInfo(creature->GetSpawnId())", scan)
+        self.assertRegex(scan, r"bool const followsLeader = leader && leader != creature && leader->IsAlive\(\) &&"
+                               r"\s+formation && \(formation->GroupAI & FLAG_IDLE_IN_FORMATION\);")
+        self.assertIn("followsLeader ? leader : creature", scan)
+
     def test_the_hold_allows_a_raise_walk_and_stops_ordinary_movement(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         movement = between(ai, "bool PlayerbotAI::CanMove(", "bool PlayerbotAI::StopForObjectCast(")

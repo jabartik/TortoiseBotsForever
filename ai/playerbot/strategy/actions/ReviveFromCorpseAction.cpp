@@ -177,7 +177,9 @@ namespace
 
             CreatureGroup* const group = creature->GetFormation();
             Creature* const leader = group ? group->GetLeader() : nullptr;
-            bool const followsLeader = leader && leader != creature && leader->IsAlive();
+            FormationInfo const* const formation = group ? sFormationMgr->GetFormationInfo(creature->GetSpawnId()) : nullptr;
+            bool const followsLeader = leader && leader != creature && leader->IsAlive() &&
+                formation && (formation->GroupAI & FLAG_IDLE_IN_FORMATION);
             Creature* const source = followsLeader ? leader : creature;
             auto const [it, inserted] = paths.try_emplace(source);
             EnemyMovement& movement = it->second;
