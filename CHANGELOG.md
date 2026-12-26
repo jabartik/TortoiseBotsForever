@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.
+- Slow travel searches reduce the time available for searches in later server passes.
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.

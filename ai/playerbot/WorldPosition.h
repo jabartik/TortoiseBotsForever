@@ -408,6 +408,7 @@ namespace ai
         std::vector<G3D::Vector3> toPointsArray(const std::vector<WorldPosition>& path) const;
 
         //Pathfinding
+        bool CanSearchPathTo(const WorldPosition& end) const;
         // The core PathFinder's type for the last getPathStepFrom on this thread
         // (0 = none since the caller reset it): the action log's FAILED line reads it
         // for a failed move (MoveFailNotePolicy.h).

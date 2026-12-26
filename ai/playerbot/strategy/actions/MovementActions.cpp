@@ -54,6 +54,7 @@
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/TravelRouteCachePolicy.h"
+#include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h" // AggroWakeRangeYd: the pack guard of the step out of an effect
 #include "host/run/TbRunPlan.h"            // NoteCloudStep
@@ -1797,12 +1798,8 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
         return lastMove.lastPath;
     }
 
-    bool needsLongPath = false;
-
-    if (startPosition.GetMapId() != endPosition.GetMapId())
-        needsLongPath = true;
-    else if (totalDistance > sPlayerbotAIConfig.sightDistance)
-        needsLongPath = true;
+    bool const canSearchDirect = startPosition.CanSearchPathTo(endPosition);
+    bool const needsLongPath = !canSearchDirect || totalDistance > sPlayerbotAIConfig.sightDistance;
 
     TravelPath outMovePath;
 
@@ -1859,12 +1856,12 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
                 return TravelPath();
             case tbhost::travel::asyncpath::Ask::Inline:
                 outMovePath = sTravelNodeMap.GetFullPath(startPosition, endPosition, bot); //Pathfind using nodes.
-                NoteTravelSearch(startPosition, endPosition, outMovePath, true); // a worker's search holds nothing up
+                NoteTravelSearch(startPosition, endPosition, outMovePath, true);
                 break;
         }
         }
     }
-    else
+    else if (canSearchDirect)
     {
         std::vector<WorldPosition> path;
         ai::TravelSearchAnswer const* held = HeldTravelSearch(startPosition, endPosition, false);
@@ -1882,6 +1879,8 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
         if (!held)
             NoteTravelSearch(startPosition, endPosition, outMovePath, false);
     }
+    else if (startPosition.GetMapId() == endPosition.GetMapId())
+        TravelNodeMap::LastRouteFail() = ai::kTravelTooFarWithoutLink;
 
     // A route-cache hit returned above, so reaching this line means the route was planned.
     routeRebuildCount.fetch_add(1, std::memory_order_relaxed);
@@ -1910,7 +1909,7 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
     // below can tell it from a clipped real path and keep failing (retry/drop)
     // instead of walking toward an unreachable target forever. PORTAL with no
     // entry is not a real route node (portals/teleports always carry one).
-    if (outMovePath.empty())
+    if (outMovePath.empty() && (canSearchDirect || startPosition.GetMapId() != endPosition.GetMapId()))
         outMovePath.addPoint(PathNodePoint{ endPosition, PathNodeType::NODE_STATIC_PORTAL, 0 });
 
     return outMovePath;
@@ -3010,7 +3009,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     // Round 1: a 1-point route far away is not "no progress": its distance is its progress.
     f.routeEndFromBot = route.empty() ? 0.0f : route.back().distance(startPos);
     f.endFromBot = startPos.distance(endPos);
-    if (f.excluded || !(f.endFromBot > ai::kSwimNoProgressYd) || f.routeEndFromBot > ai::kSwimNoProgressYd)
+    if (f.excluded || !startPos.CanSearchPathTo(endPos) || !(f.endFromBot > ai::kSwimNoProgressYd) ||
+        f.routeEndFromBot > ai::kSwimNoProgressYd)
         return SwimHandoffResult::NotTaken;
 
     PathGenerator path(bot);

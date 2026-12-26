@@ -95,6 +95,9 @@ The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` an
 
 The one exception is the travel path workers (`host/travel/TbAsyncTravelPath.h`, `runtime/PathJobGate.h`, `AiPlayerbot.TravelPathWorkers`). A free bot's long travel route (`TravelNodeMap::getFullPath`, asked by `MovementAction::ResolveMovePath`) is queued instead of built in its turn. `BotMgr::Update` opens a slice before the pool turns, while the map threads are idle and the world thread waits, and only inside it do the workers read the bot, its map, the terrain and the travel graph. Nothing is unloaded or freed during a slice. A route longer than a slice parks its thread between two navmesh searches (`WorldPosition::getPathStepFrom` is the checkpoint) and resumes in a later slice; before each slice the world thread checks every parked search's bot (still in the world, same map and instance, not teleporting, not grouped) and ends the ones that fail. The navmesh searches of several workers run at once, each with its own Detour query and the core's read lock; the code between searches (the graph walk, the bot's values, the shared leg cache) runs under one token, one worker at a time. The route is handed back on a later turn on the world thread. Grouped bots and bots on transports build their route inline, as before.
 
+Travel searches use the saved graph beyond 300 yards and limit each navigation-mesh query to that distance.
+Workers check the slice deadline before starting a search, and overruns reduce the budgets of later travel slices.
+
 The offline auction-house service scans and changes listings under its own world-tick budget.
 Scans retain house and auction IDs and resolve the live listings on each step.
 The character database commits a sell batch and its remaining round count together.

@@ -25,6 +25,7 @@
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/policy/travel/TravelRouteDangerPolicy.h"
+#include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "playerbot/policy/rpg/WorkIdlePolicy.h"
 #include "playerbot/policy/rpg/RpgMixerPolicy.h"
 #include "../../policy/gear/VendorTripPolicy.h"
@@ -1410,14 +1411,14 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
     }
     else
          route = sTravelNodeMap.getRoute(start, *position, beginPath, endPath, bot);
-    if (route.isEmpty() && start.getMapId() != position->getMapId())
+    if (route.isEmpty() && !start.CanSearchPathTo(*position))
     {
-        blocker = "no route to that continent";
+        blocker = start.getMapId() == position->getMapId() ? ai::kTravelTooFarWithoutLink : "no route to that continent";
         return false;
     }
     // The plan's cost signal: the graph route the bot would follow, its walk
-    // legs to and from the nodes included. With no node route on one map, the
-    // direct leg is the journey. The taxi edges count their own leg distance,
+    // legs to and from the nodes included. A nearby goal can use a direct leg.
+    // The taxi edges count their own leg distance,
     // so a flight route is comparable to a walk over the same graph.
     auto pathYd = [](std::vector<WorldPosition> const& path)
     {

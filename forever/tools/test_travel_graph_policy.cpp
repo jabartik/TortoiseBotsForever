@@ -8,6 +8,7 @@
 // TravelLinkUsableCompat and TravelMgr::LoadMapTransfers call.
 #include "ai/playerbot/policy/travel/CreatureLevelPolicy.h"
 #include "ai/playerbot/policy/travel/TravelGraphPolicy.h"
+#include "ai/playerbot/policy/travel/TravelRoutePolicy.h"
 #include "ai/playerbot/GrindSpotPolicy.h"
 #include "ai/playerbot/policy/pull/PullRegenPolicy.h"
 
@@ -124,6 +125,39 @@ auto PruneFixture(Graph& graph, bool indexed)
 
 int main()
 {
+    {
+        Node first{"first", 0, true, {}}, middle{"middle", 0, true, {}}, last{"last", 0, true, {}};
+        Link(first, middle, tg::kWalk);
+        Link(middle, last, tg::kWalk);
+        std::vector<Node*> const nodes = Reach(first, tg::LinkUsableOnForever);
+        CHECK((nodes == std::vector<Node*>{ &first, &middle, &last }));
+
+        struct Leg
+        {
+            float from;
+            float to;
+            bool sameMap;
+            bool query;
+        };
+        Leg const legs[] = {
+            { 0, 1200, true, false },     // Direct trip
+            { 0, 100, true, true },       // Join the first node
+            { 100, 600, true, false },    // Saved link to the middle node
+            { 600, 1100, true, false },   // Saved link to the last node
+            { 1100, 1200, true, true },   // Finish at the goal
+            { 0, 300, true, true },       // The limit is inclusive
+            { 0, 301, true, false },
+            { 0, 100, false, false },
+        };
+        for (Leg const& leg : legs)
+        {
+            float const gap = leg.to - leg.from;
+            CHECK(ai::CanSearchTravelPath(leg.sameMap, gap * gap) == leg.query);
+        }
+        middle.links.clear();
+        CHECK(!Has(Reach(first, tg::LinkUsableOnForever), last));
+    }
+
     {
         Graph oldGraph{}, newGraph{};
         SeedGraph(oldGraph);

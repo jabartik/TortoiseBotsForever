@@ -218,6 +218,44 @@ static void TestStopReleasesParkedWorkers()
     CHECK(abandoned.load() <= 2);
 }
 
+static void TestSlowSearchUsesFollowingSliceBudgets()
+{
+    PathJobGate gate(1, 2);
+    std::atomic<bool> searchStarted{false};
+    std::thread worker([&]
+    {
+        std::uint64_t id = 0;
+        if (!gate.TakeJob(id))
+            return;
+        gate.Leave(true);
+        if (gate.Enter(false))
+        {
+            searchStarted = true;
+            std::this_thread::sleep_for(65ms);
+            gate.Leave(false);
+        }
+        gate.Abandon();
+    });
+    CHECK(gate.Submit(1));
+    for (int pass = 0; pass < 100 && !searchStarted.load(); ++pass)
+        gate.RunSlice(15ms);
+    CHECK(searchStarted.load());
+    worker.join();
+
+    Probe probe;
+    std::vector<std::thread> workers = StartWorkers(gate, probe, 1, 1);
+    CHECK(gate.Submit(2));
+    CHECK(!gate.RunSlice(8ms).opened);
+    CHECK(!gate.RunSlice(8ms).opened);
+    CHECK(probe.stepsDone.load() == 0);
+    DriveSlices(gate, probe, 8ms, 1000);
+    CHECK(probe.stepsDone.load() == 1);
+    CHECK(gate.Active() == 0);
+    gate.Stop();
+    for (std::thread& thread : workers)
+        thread.join();
+}
+
 int main()
 {
     TestNoJobNoSlice();
@@ -225,6 +263,7 @@ int main()
     TestSliceEndsEarlyWhenDone();
     TestCapAndUnqueue();
     TestStopReleasesParkedWorkers();
+    TestSlowSearchUsesFollowingSliceBudgets();
     std::printf("test_path_job_gate: %d checks passed\n", checks);
     return 0;
 }

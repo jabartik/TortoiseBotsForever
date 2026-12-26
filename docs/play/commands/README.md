@@ -163,6 +163,7 @@ Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party comman
 A bot-only party formed with `.tb party` stays together without `.tb master`: the orphaned-party sweep skips it until the group disbands or a real player joins or leaves, and a free bot leader keeps leading the party on its travels.
 
 When a travel route calls for a boat or zeppelin, bots walk to the boarding point and ride to the dock selected by the route.
+For a walk beyond 300 yards, bots need linked travel locations with a reachable walk at each end.
 
 Automatic gear upgrades, including `.tb gear <bot> upgrade`, do not replace a worn item with a broken copy. A healthy duplicate in the bags can still replace broken gear. Explicit item equip commands remain available.
 
