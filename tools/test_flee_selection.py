@@ -45,6 +45,7 @@ class FleeSelectionTest(unittest.TestCase):
 #include "ai/playerbot/CombatSpreadPolicy.h"
 #include <cassert>
 #include <cmath>
+#include <functional>
 #include <list>
 using uint32 = unsigned;
 using namespace ai;
@@ -57,10 +58,11 @@ struct WorldPosition {
 };
 struct FleePoint { float x, y, z, sumDistance; };
 struct FleeManager {
+    using DestinationVeto = std::function<bool(float, float, float)>;
     WorldPosition startPosition{0,0,0,0};
     bool isBetterThan(FleePoint* point, FleePoint* other);
     FleePoint* selectOptimalDestination(std::list<FleePoint*>& points,
-        FleeFailureMemory const* failures, uint32 nowMs);
+        FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& veto = {});
 };
 '''
         fixture += methods + r'''
