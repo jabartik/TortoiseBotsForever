@@ -85,14 +85,17 @@ CHARM_FIXTURE = r"""
 struct ObjectGuid
 {
     enum Kind { Empty, Creature, Player } kind = Empty;
+    int id = 0;
+    bool operator==(ObjectGuid const& other) const { return kind == other.kind && id == other.id; }
     bool IsEmpty() const { return kind == Empty; }
     bool IsPlayer() const { return kind == Player; }
     bool IsCreatureOrVehicle() const { return kind == Creature; }
 };
 struct Map
 {
-    bool IsNonRaidDungeon() const { return true; }
-    bool Instanceable() const { return true; }
+    bool instanceable = true;
+    bool IsNonRaidDungeon() const { return instanceable; }
+    bool Instanceable() const { return instanceable; }
 };
 struct Session
 {
@@ -106,7 +109,8 @@ using Player = Unit;
 struct Group
 {
     std::vector<Player*> members;
-    ObjectGuid GetLeaderGUID() const { return {ObjectGuid::Player}; }
+    ObjectGuid leader;
+    ObjectGuid GetLeaderGUID() const { return leader; }
 };
 struct Unit
 {
@@ -117,8 +121,10 @@ struct Unit
     std::uint32_t aura = 0;
     std::uint32_t health = 100;
     bool duel = false;
+    ObjectGuid guid{ObjectGuid::Player};
+    bool inWorld = true;
     bool IsAlive() const { return health != 0; }
-    bool IsInWorld() const { return true; }
+    bool IsInWorld() const { return inWorld; }
     bool InBattleground() const { return false; }
     bool IsPlayer() const { return true; }
     bool IsPet() const { return false; }
@@ -133,21 +139,36 @@ struct Unit
 };
 namespace ObjectAccessor
 {
-    Player* leader;
-    Player* FindPlayer(ObjectGuid guid) { return guid.IsPlayer() ? leader : nullptr; }
+    std::vector<Player*> players;
+    // As the core: a player on a loading screen is in no world and is not found.
+    Player* FindPlayer(ObjectGuid guid)
+    {
+        for (Player* player : players)
+            if (player->guid == guid && player->IsInWorld())
+                return player;
+        return nullptr;
+    }
 }
 namespace TortoiseBots
 {
 struct BotMgr
 {
+    Player const* exitHolder = nullptr;   // the member that holds the released leader's exit
+    ObjectGuid exitHeldFor;
+    Player const* bodyOf = nullptr;       // whose body's copy is known
+    Map const* bodyIn = nullptr;
     static BotMgr& Instance() { static BotMgr manager; return manager; }
-    static bool DungeonReleaseCopy(Player*, Map*) { return false; }
-    bool HoldsDungeonExit(Player const*, ObjectGuid) const { return false; }
+    static bool DungeonReleaseCopy(Player* leader, Map* source)
+    {
+        return leader == Instance().bodyOf && source == Instance().bodyIn;
+    }
+    bool HoldsDungeonExit(Player const* bot, ObjectGuid leader) const { return bot == exitHolder && leader == exitHeldFor; }
 };
 }
 namespace TortoiseBots::BotCommands
 {
-    ObjectGuid BotLedRunLeadOfParty(Player*) { return {}; }
+    ObjectGuid botLedRunLead;
+    ObjectGuid BotLedRunLeadOfParty(Player*) { return botLedRunLead; }
 }
 std::vector<Player*> const& LiveGroupMembers(Group* group) { return group->members; }
 struct PlayerbotAI
@@ -179,6 +200,72 @@ std::uint32_t CharmedAllyPendingDamagePct(Player*, Player*) { return 0; }
 """
 
 CHARM_CASES = r"""
+// Who leads and who stands in the copy. The exit hold, the known copy and the bot-led run are the host's answers.
+void LeaderCases()
+{
+    Map dungeon, outside{false};
+    Session playerSession, botSession{true};
+    Group group;
+    Player human{&group, &dungeon, &playerSession, {}};
+    Player lead{&group, &dungeon, &botSession, {}};
+    Player bot{&group, &dungeon, &botSession, {}};
+    Player second{&group, &dungeon, &playerSession, {}};
+    human.guid.id = 1;
+    lead.guid.id = 2;
+    bot.guid.id = 3;
+    second.guid.id = 4;
+    ObjectAccessor::players = {&human, &lead, &bot, &second};
+    PlayerbotAI brain{&bot};
+    PlayerbotAIStorage::Instance().brain = &brain;
+    auto& manager = TortoiseBots::BotMgr::Instance();
+    auto& runLead = TortoiseBots::BotCommands::botLedRunLead;
+
+    // A bot leads the group and a real player stands in the copy.
+    group.leader = lead.guid;
+    group.members = {&lead, &human, &bot};
+    assert(brain.PlayerLedCharmProtection());
+    // A bot leads and only bots are in the copy.
+    human.map = &outside;
+    assert(!brain.PlayerLedCharmProtection());
+    human.map = &dungeon;
+    // A bot-led run.
+    runLead = lead.guid;
+    assert(!brain.PlayerLedCharmProtection());
+    runLead = {};
+    // A member with a charm that ends by damage.
+    lead.charmer = {ObjectGuid::Creature};
+    lead.aura = 17244;
+    assert(!brain.PlayerLedCharmProtection());
+    lead.charmer = {};
+    lead.aura = 0;
+    assert(brain.PlayerLedCharmProtection());
+
+    // The player who leads released and stands outside; a member still holds the exit for him.
+    group.leader = human.guid;
+    group.members = {&human, &lead, &bot};
+    human.map = &outside;
+    manager.exitHolder = &lead;
+    manager.exitHeldFor = human.guid;
+    assert(brain.PlayerLedCharmProtection());
+    // Nobody holds it, but the copy with his body is known.
+    manager.exitHolder = nullptr;
+    manager.bodyOf = &human;
+    manager.bodyIn = &dungeon;
+    assert(brain.PlayerLedCharmProtection());
+    // He is outside and neither is true.
+    manager.bodyOf = nullptr;
+    assert(!brain.PlayerLedCharmProtection());
+
+    // Known and left as it is: on his loading screen the released leader is in no world, so for those seconds there is no
+    // protection unless a second player is inside. A later change of that shows here.
+    manager.exitHolder = &lead;
+    manager.bodyOf = &human;
+    human.inWorld = false;
+    assert(!brain.PlayerLedCharmProtection());
+    group.members = {&human, &lead, &second, &bot};
+    assert(brain.PlayerLedCharmProtection());
+}
+
 int main()
 {
     Map dungeon, otherInstance;
@@ -186,8 +273,11 @@ int main()
     Session playerSession, botSession{true};
     Player leader{&group, &dungeon, &playerSession, {ObjectGuid::Creature}};
     Player bot{&group, &dungeon, &botSession, {}};
+    leader.guid.id = 1;
+    bot.guid.id = 2;
+    group.leader = leader.guid;
     group.members = {&leader, &bot};
-    ObjectAccessor::leader = &leader;
+    ObjectAccessor::players = {&leader, &bot};
     PlayerbotAI brain{&bot};
     PlayerbotAIStorage::Instance().brain = &brain;
 
@@ -218,6 +308,8 @@ int main()
     leader.session = &playerSession;
     leader.map = &otherInstance;
     assert(!brain.PlayerLedCharmProtection());
+
+    LeaderCases();
 }
 """
 

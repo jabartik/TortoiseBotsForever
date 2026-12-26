@@ -323,8 +323,11 @@ class Wiring(unittest.TestCase):
     def test_uninvited_alt_leaves_when_its_adder_logs_out(self):
         mgr = read(SRC / "TbBotMgr.cpp")
         logout = function_body(mgr, r"void BotMgr::OnPlayerLogout\(Player\* player\)")
-        self.assertRegex(logout, r"bot.master.IsEmpty\(\) && bot.addedBy == leaving &&\s+"
-                                 r"leavingBnet && bot.characterBnet == leavingBnet")
+        # The rule itself is host/player/TbAddedAltPure.h, played by test_added_alt.cpp.
+        self.assertRegex(logout, r"player::LeavesWithAdder\(bot.master.IsEmpty\(\), bot.addedBy == leaving, leavingBnet,\s+"
+                                 r"bot.characterBnet, autonomous\)")
+        self.assertIn("return masterEmpty && addedByLeaving && leavingBnet && characterBnet == leavingBnet"
+                      " && !autonomous();", read(PLAYER / "TbAddedAltPure.h"))
         self.assertIn("(bot.master != leaving && !addedAlt)", logout)
         self.assertLess(logout.index("!addedAlt"), logout.index("bot.session->LogoutRequested() || bot.owned"))
         login = function_body(mgr, r"std::string BotMgr::Login\(")
@@ -336,7 +339,8 @@ class Wiring(unittest.TestCase):
     def test_another_players_binding_clears_the_previous_adder(self):
         mgr = read(SRC / "TbBotMgr.cpp")
         bind = function_body(mgr, r"void BotMgr::BindMaster\(")
-        self.assertRegex(bind, r"bot.addedBy = master;\s+else\s+bot.addedBy = ObjectGuid::Empty;")
+        self.assertRegex(bind, r"if \(remember == player::AddedBy::NewMaster\)\s+bot.addedBy = master;\s+"
+                               r"else if \(remember == player::AddedBy::Nobody\)\s+bot.addedBy = ObjectGuid::Empty;")
         group = function_body(mgr, r"std::string BotMgr::GroupWith\(")
         self.assertLess(group.index("return error;"), group.index("BindMaster("))
         pool = function_body(mgr, r"void BotMgr::ReturnToFreeKit\(")
@@ -345,9 +349,11 @@ class Wiring(unittest.TestCase):
     def test_inviting_an_owned_alt_back_restores_the_adder(self):
         mgr = read(SRC / "TbBotMgr.cpp")
         bind = function_body(mgr, r"void BotMgr::BindMaster\(")
-        self.assertIn("bot.owned && !master.IsEmpty() && !IsBot(master)", bind)
-        self.assertRegex(bind, r"if \(session && bot.characterBnet && "
-                               r"session->GetBattlenetAccountId\(\) == bot.characterBnet\)\s+bot.addedBy = master;")
+        self.assertRegex(bind, r"player::AddedByAfterBind\(bot.owned, master.IsEmpty\(\), IsBot\(master\),\s+"
+                               r"adderSession \? adderSession->GetBattlenetAccountId\(\) : 0, bot.characterBnet\)")
+        rule = read(PLAYER / "TbAddedAltPure.h")
+        self.assertIn("if (!owned || masterEmpty || masterIsBot)", rule)
+        self.assertIn("return characterBnet && playerBnet == characterBnet ? AddedBy::NewMaster : AddedBy::Nobody;", rule)
 
     def test_bot_session_uses_bnet_id(self):
         session = read(SRC / "TbBotSession.cpp")

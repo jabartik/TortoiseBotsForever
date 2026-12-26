@@ -66,6 +66,7 @@
 #include "DB2Stores.h"
 #include "Random.h"
 #include "host/TbBotAppearancePure.h"
+#include "host/player/TbAddedAltPure.h"
 #include "host/cmd/TbArena.h"      // arena::Holds
 #include "host/cmd/TbPlace.h"       // place::IsPlaced
 #include "behavior/PlayerConvenience.h"
@@ -809,15 +810,14 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
         bot.EndDungeonReleaseWait();
     }
     // A bot leading a run can take over while the same player still owns the session.
-    if (bot.owned && !master.IsEmpty() && !IsBot(master))
-    {
-        Player* const player = ObjectAccessor::FindPlayer(master);
-        WorldSession* const session = player ? player->GetSession() : nullptr;
-        if (session && bot.characterBnet && session->GetBattlenetAccountId() == bot.characterBnet)
-            bot.addedBy = master;
-        else
-            bot.addedBy = ObjectGuid::Empty;
-    }
+    Player* const adder = ObjectAccessor::FindPlayer(master);
+    WorldSession* const adderSession = adder ? adder->GetSession() : nullptr;
+    player::AddedBy const remember = player::AddedByAfterBind(bot.owned, master.IsEmpty(), IsBot(master),
+        adderSession ? adderSession->GetBattlenetAccountId() : 0, bot.characterBnet);
+    if (remember == player::AddedBy::NewMaster)
+        bot.addedBy = master;
+    else if (remember == player::AddedBy::Nobody)
+        bot.addedBy = ObjectGuid::Empty;
     bot.master = master;
     bot.masterAway = false;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -1113,11 +1113,13 @@ void BotMgr::OnPlayerLogout(Player* player)
     // Drop brains before the departing player is deleted, because they can still hold a pointer to it.
     for (auto& [guid, bot] : _bots)
     {
-        bool addedAlt = bot.master.IsEmpty() && bot.addedBy == leaving &&
-            leavingBnet && bot.characterBnet == leavingBnet;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        addedAlt = addedAlt && !tbhost::altbots::IsAutonomous(guid);
+        auto const autonomous = [id = guid] { return tbhost::altbots::IsAutonomous(id); };
+#else
+        auto const autonomous = [] { return false; };
 #endif
+        bool const addedAlt = player::LeavesWithAdder(bot.master.IsEmpty(), bot.addedBy == leaving, leavingBnet,
+            bot.characterBnet, autonomous);
         if (guid == leaving || (bot.master != leaving && !addedAlt))
             continue;
         bot.EndDungeonReleaseWait();
