@@ -62,6 +62,16 @@ class TraceClimbs(unittest.TestCase):
         self.assertEqual(places, [{"kind": "CLIMB", "map": 229, "start": [0, 0, 0], "end": [1, 0, 5],
                                    "height": 5, "slope": 5, "count": 1, "roles": ["tank"], "steps": [4]}])
 
+    def test_ledge_next_to_a_gentle_slope(self):
+        points = [(0, 0), (3.5, 0.1), (4, 5.1), (7.5, 5.1)]
+        places = self.report(frames(points), frames(points[::-1]))["places"]
+        self.assertEqual([(p["kind"], p["height"], p["slope"]) for p in places],
+                         [("CLIMB", 5, 10), ("DROP", 5, 10)])
+
+    def test_level_pair_inside_a_climb(self):
+        places = self.report(frames([(0, 0), (0.3, 2), (0.5, 2), (0.8, 4)]))["places"]
+        self.assertEqual([(p["height"], p["slope"]) for p in places], [(4, 5)])
+
     def test_three_bots_at_one_place(self):
         code, output, error = self.run_case(frames(LEDGE, roles=("tank", "heal", "dps")), json_output=False)
         self.assertEqual(code, 0, error)
@@ -87,7 +97,9 @@ class TraceClimbs(unittest.TestCase):
 
     def test_lift_with_and_without_events(self):
         trace = frames(LEDGE, times=[1000, 1500, 2000])
-        self.assertEqual(self.report(trace, events=[START, LIFT_END])["places"], [])
+        filtered = self.report(trace, events=[START, LIFT_END])
+        self.assertEqual(filtered["places"], [])
+        self.assertEqual(filtered["notes"], ["Steps excluded by events: 4"])
         report = self.report(trace)
         self.assertEqual(len(report["places"]), 1)
         self.assertIn("were not removed", report["notes"][0])
@@ -102,7 +114,15 @@ class TraceClimbs(unittest.TestCase):
                 self.assertEqual([p["steps"] for p in places], [[459]])
 
     def test_frame_gap(self):
-        self.assertEqual(self.report(frames(LEDGE, times=[0, 2000, 4000]))["places"], [])
+        trace = frames(LEDGE, times=[0, 2000, 4000])
+        report = self.report(trace)
+        self.assertEqual(report["places"], [])
+        for time in ("0.000–2.000 s", "2.000–4.000 s"):
+            with self.subTest(time=time):
+                self.assertTrue(any(time in note and "not judged" in note for note in report["notes"]))
+        code, _, error = self.run_case(trace, json_output=False)
+        self.assertEqual(code, 0, error)
+        self.assertIn("not judged", error)
 
     def test_dead_bot_breaks_a_climb(self):
         trace = frames([(0, 0), (0, 3), (0, 6)])

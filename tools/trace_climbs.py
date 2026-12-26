@@ -53,15 +53,17 @@ class Slope:
     end: tuple
     flat: float = 0.0
     steps: set = field(default_factory=set)
+    level_flat: float = 0.0
+    level_steps: set = field(default_factory=set)
 
     @property
     def rise(self):
         return self.end[2] - self.start[2]
 
 
-def slopes(frames, step_at, excluded):
+def slopes(frames, step_at, excluded, gaps):
     previous, active = {}, {}
-    previous_time, previous_step = 0, None
+    previous_time, previous_step = None, None
     for frame in frames:
         time = frame["t"]
         if type(time) is not int or time < 0:
@@ -76,24 +78,38 @@ def slopes(frames, step_at, excluded):
                 current[bot["g"]] = position
 
         continued = {}
-        gap = time - previous_time
+        gap = time - previous_time if previous_time is not None else 0
         steps = {previous_step, step} - {None}
+        if gap > WINDOW_MS:
+            gaps.append((previous_time, time))
         if 0 < gap <= WINDOW_MS and not (steps & excluded):
             for guid, end in current.items():
                 start = previous.get(guid)
-                if start is None or end[2] == start[2]:
+                if start is None:
                     continue
                 flat = math.hypot(end[0] - start[0], end[1] - start[1])
                 if flat * 1000 > 14 * gap:
                     continue
+                rise = end[2] - start[2]
                 run = active.get(guid)
-                if run is not None and (run.rise > 0) == (end[2] > start[2]):
+                if rise == 0:
+                    if run is not None and abs(run.rise) > 1.5 * (run.flat + run.level_flat + flat):
+                        run.level_flat += flat
+                        run.level_steps.update(steps)
+                        continued[guid] = active.pop(guid)
+                    continue
+                if abs(rise) <= 1.5 * flat:
+                    continue
+                if run is not None and (run.rise > 0) == (rise > 0):
                     del active[guid]
                 else:
                     run = Slope(start, end)
                 run.end = end
-                run.flat += flat
-                run.steps.update(steps)
+                # Level travel counts only when another steep pair follows in the same direction.
+                run.flat += run.level_flat + flat
+                run.steps.update(run.level_steps, steps)
+                run.level_flat = 0.0
+                run.level_steps.clear()
                 continued[guid] = run
         yield from active.items()
         previous, active = current, continued
@@ -130,9 +146,10 @@ def load_run(path, seen):
     return trace
 
 
-def collect_places(trace, step_at, excluded, groups):
+def collect_places(trace, step_at, excluded, groups, notes):
     map_id = trace.header["map"]
-    for guid, run in slopes(trace.frames, step_at, excluded):
+    gaps = []
+    for guid, run in slopes(trace.frames, step_at, excluded, gaps):
         height = abs(run.rise)
         climb = run.rise > 0
         if height < (2.5 if climb else 4) or height <= 1.5 * run.flat:
@@ -150,6 +167,8 @@ def collect_places(trace, step_at, excluded, groups):
         role = trace.party.get(guid, {}).get("role")
         place["roles"].add(role if role in ("tank", "heal", "dps") else "unknown")
         place["steps"].update(run.steps)
+    for start, end in gaps:
+        notes.append(f"map={map_id} {start / 1000:.3f}–{end / 1000:.3f} s not judged (frame gap exceeds 1.5 s)")
 
 
 def point_text(point):
@@ -172,10 +191,13 @@ def main(argv=None):
             return 2
     step_at, excluded = event_steps(events)
     seen, groups = set(), defaultdict(list)
+    notes = [NO_EVENTS] if args.events is None else []
+    if excluded:
+        notes.append("Steps excluded by events: " + ", ".join(map(str, sorted(excluded))))
     for path in args.traces:
         try:
             trace = load_run(path, seen)
-            collect_places(trace, step_at, excluded, groups)
+            collect_places(trace, step_at, excluded, groups, notes)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
             print(f"{path}: {error}", file=sys.stderr)
             return 2
@@ -184,7 +206,6 @@ def main(argv=None):
     for place in places:
         place["roles"] = sorted(place["roles"])
         place["steps"] = sorted(place["steps"])
-    notes = [NO_EVENTS] if args.events is None else []
     if args.json:
         print(json.dumps({"places": places, "notes": notes}))
     else:
