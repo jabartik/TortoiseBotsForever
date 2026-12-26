@@ -390,6 +390,10 @@ nodes:
     path: server/dashboard.md
     category: server
     summary: How the ForeverCore build feeds the optional web dashboard, the module settings behind it, and what its tabs and APIs show.
+  - id: server-run-events
+    path: server/run-events.md
+    category: server
+    summary: Read the dungeon run event ring and look up every kind, its fields, and any special help the run gave.
   - id: server-run-trace
     path: server/run-trace.md
     category: server
