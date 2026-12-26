@@ -1582,6 +1582,172 @@ static void ASoloOrBusyHealerKeepsTheClaim()
     CHECK(!far.a.ai.raiseCompanyRefused_);
 }
 
+// The way a claim measures from follows a new part or a new way: a bend away from the body is no stall while she walks.
+static void AClaimInANewPartThatShrinksIsNoStall()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    float way = 60.0f;
+    CHECK(!claim.Stalled(death, 30.0f, way, false, now));
+    while (way > 20.0f)
+    {
+        now += 1000;
+        way = std::max(20.0f, way - 7.0f);
+        CHECK(!claim.Stalled(death, 30.0f, way, false, now));
+    }
+    // A new part starts at 120 yd and shrinks 7 yd a second while the straight distance grows from 30 to 60 yd.
+    way = 120.0f;
+    for (int second = 0; second <= 10; ++second)
+    {
+        now += 1000;
+        if (second > 0)
+            way -= 7.0f;
+        float const straight = 30.0f + 3.0f * second;
+        CHECK(!claim.Stalled(death, straight, way, false, now));
+    }
+}
+
+// A new part sets a new way to measure from but does not start the clock again: standing still there still stalls.
+static void AClaimStandingStillInANewPartStallsAfterTheLastStep()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    float way = 60.0f;
+    CHECK(!claim.Stalled(death, 30.0f, way, false, now));
+    while (way > 20.0f)
+    {
+        now += 1000;
+        way = std::max(20.0f, way - 7.0f);
+        CHECK(!claim.Stalled(death, 30.0f, way, false, now));
+    }
+    way = 120.0f;
+    for (int second = 1; second <= 7; ++second)
+    {
+        now += 1000;
+        CHECK(!claim.Stalled(death, 30.0f, way, false, now));
+    }
+    now += 1000;
+    CHECK(claim.Stalled(death, 30.0f, way, false, now));
+}
+
+// A new way of another length every second without a step is still no step closer: the claim stalls after 8 s.
+static void AClaimWithANewWayEverySecondStillStalls()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    CHECK(!claim.Stalled(death, 30.0f, 120.0f, false, now));
+    for (int second = 1; second <= 7; ++second)
+    {
+        now += 1000;
+        CHECK(!claim.Stalled(death, 30.0f, 120.0f + 10.0f * second, false, now));
+    }
+    now += 1000;
+    CHECK(claim.Stalled(death, 30.0f, 120.0f + 10.0f * 8, false, now));
+}
+
+// A way left of 0 (not read) changes neither way baseline and never counts as a step closer.
+static void AReadWayOfZeroNeverCountsAsCloser()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+    for (int second = 1; second <= 7; ++second)
+    {
+        now += 1000;
+        CHECK(!claim.Stalled(death, 30.0f, 0.0f, false, now));
+    }
+    now += 1000;
+    CHECK(claim.Stalled(death, 30.0f, 0.0f, false, now));
+    now += 1000;
+    CHECK(claim.Stalled(death, 30.0f, 0.0f, false, now));
+
+    claim.Reset();
+    now = 200000;
+    CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+    for (int second = 1; second <= 4; ++second)
+    {
+        now += 1000;
+        CHECK(!claim.Stalled(death, 30.0f, 0.0f, false, now));
+    }
+    now += 1000;
+    CHECK(!claim.Stalled(death, 30.0f, 59.0f, false, now)); // one yard off 60 starts the clock again
+    now += 7000;
+    CHECK(!claim.Stalled(death, 30.0f, 59.0f, false, now));
+    now += 1000;
+    CHECK(claim.Stalled(death, 30.0f, 59.0f, false, now));
+}
+
+// A way that only shrinks keeps the claim; another body starts anew; a fight in between starts the clock again.
+static void RaiseClaimStallGuards()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    {
+        RaiseClaimStall claim;
+        std::uint32_t now = 100000;
+        for (int second = 0; second <= 20; ++second)
+        {
+            CHECK(!claim.Stalled(death, 30.0f, 200.0f - 3.0f * second, false, now));
+            now += 1000;
+        }
+    }
+    {
+        RaiseClaimStall claim;
+        RaiseTargetKey const nextDeath = RaiseKeyFor(7, 2000);
+        std::uint32_t now = 100000;
+        CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+        for (int second = 1; second <= 7; ++second)
+        {
+            now += 1000;
+            CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+        }
+        now += 1000;
+        CHECK(claim.Stalled(death, 30.0f, 60.0f, false, now));
+        now += 1000;
+        CHECK(!claim.Stalled(nextDeath, 30.0f, 60.0f, false, now));
+        for (int second = 1; second <= 7; ++second)
+        {
+            now += 1000;
+            CHECK(!claim.Stalled(nextDeath, 30.0f, 60.0f, false, now));
+        }
+        now += 1000;
+        CHECK(claim.Stalled(nextDeath, 30.0f, 60.0f, false, now));
+    }
+    {
+        RaiseClaimStall claim;
+        std::uint32_t now = 100000;
+        CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+        for (int second = 1; second <= 7; ++second)
+        {
+            now += 1000;
+            CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+        }
+        now += 1000;
+        CHECK(!claim.Stalled(death, 30.0f, 60.0f, true, now)); // a fight
+        for (int second = 1; second <= 7; ++second)
+        {
+            now += 1000;
+            CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+        }
+        now += 1000;
+        CHECK(claim.Stalled(death, 30.0f, 60.0f, false, now));
+    }
+    {
+        RaiseClaimStall claim;
+        claim.Stalled(death, 30.0f, 60.0f, false, 100000);
+        claim.Reset();
+        CHECK(claim.lastWayYd == 0.0f && claim.bestWayYd == 0.0f && claim.sinceMs == 0);
+    }
+}
+
 // A player's dungeon group: a body behind a shut door. No walk, the line once a death; the door opens and she goes.
 static void ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(bool player)
 {
@@ -1678,6 +1844,11 @@ int main()
     AStuckHealerHandsTheClaimOver();
     AStuckHealerStaysOffForAWhile();
     ASoloOrBusyHealerKeepsTheClaim();
+    AClaimInANewPartThatShrinksIsNoStall();
+    AClaimStandingStillInANewPartStallsAfterTheLastStep();
+    AClaimWithANewWayEverySecondStillStalls();
+    AReadWayOfZeroNeverCountsAsCloser();
+    RaiseClaimStallGuards();
     ABlockedPlayerDoesNotStopRaisesOnClearWays();
     AnOrderEndsCompanyButTheHealerResumesAfterFollowPause();
     BuffWalkCannotPullTheHealerBack();
