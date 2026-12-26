@@ -42948,6 +42948,13 @@ inline bool StandPullOwnSpawnsDead(const Run& r, const Facts& f, const PlanStep&
     return scanOk;
 }
 
+inline bool PatrolPullSpawnPending(const Run& r, const PackSpawnFact& spawn)
+{
+    return !spawn.poolInactive && (spawn.unread ||
+        (spawn.alive && spawn.hostile && !r.passed.count(spawn.guid) && !r.patrolGaveUp.count(spawn.guid) &&
+         !r.spawnPatrolGaveUp.count(spawn.guid)));
+}
+
 inline bool PatrolPullPending(const Run& r, const Facts& f, const PlanStep& s)
 {
     if (s.kind != PlanStepKind::Pull || !s.patrolWaitS.value_or(0) || (s.flags & ai::kPlanFlagStandPull))
@@ -42958,25 +42965,29 @@ inline bool PatrolPullPending(const Run& r, const Facts& f, const PlanStep& s)
         bool const singleTarget = s.entry ? s.entries.empty() : s.entries.size() == 1;
         return singleTarget && !StepFightRowDeath(r, f, s);
     }
-    bool pending = false;
     for (const PackSpawnFact& spawn : f.stepPackSpawns)
-    {
-        if (spawn.role != "patrol" && !spawn.walksPath)
-            return false;
-        pending = pending || spawn.unread || (spawn.alive && spawn.hostile);
-    }
-    return pending;
+        if (PatrolPullSpawnPending(r, spawn))
+            return true;
+    return false;
 }
 
-inline bool WaitForAbsentPatroller(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt)
+inline bool WaitForAbsentPatroller(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt,
+    const std::string& timedOut)
 {
-    if (f.anyInCombat || !PatrolPullPending(r, f, s) || StepFightUnitsHold(r, f))
+    if (f.anyInCombat || (f.stepPackSpawns.empty() && !timedOut.empty()) ||
+        !PatrolPullPending(r, f, s) || StepFightUnitsHold(r, f))
         return false;
     std::uint32_t const capMs = PatrolWaitCapMs(s);
     if (r.patrolWaitMs >= capMs)
     {
+        std::string missing;
+        for (const PackSpawnFact& spawn : f.stepPackSpawns)
+            if (PatrolPullSpawnPending(r, spawn))
+                missing += (missing.empty() ? "" : ", ") + std::to_string(spawn.entry) + " spawn " +
+                    std::to_string(spawn.spawnId) + (spawn.unread ? " (not read)" : "");
+        std::string const reason = missing.empty() ? "still out of reach after " : missing + " did not come within ";
         r.notCleared.insert(r.step);
-        NextStep(r, "patrol skipped: still out of reach after " + std::to_string(capMs / 1000) + " s");
+        NextStep(r, "patrol skipped: " + reason + std::to_string(capMs / 1000) + " s" + timedOut);
         return true;
     }
     r.patrolWaitMs += std::min(dt, capMs - r.patrolWaitMs);
@@ -45164,7 +45175,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         std::string timedOut;
         if (WaitForPatroller(r, f, s, dt, order, timedOut))
             return;
-        if (timedOut.empty() && WaitForAbsentPatroller(r, f, s, dt))
+        if (WaitForAbsentPatroller(r, f, s, dt, timedOut))
             return;
         // Not cleared on an empty read alone: the row's own fight record and its own spawns are positive evidence, and
         // the hold pulls a survivor the read lists nowhere again (bounded by the pack-clear repulls) before it pauses

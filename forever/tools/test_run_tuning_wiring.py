@@ -189,7 +189,8 @@ class RunTuningWiring(unittest.TestCase):
         self.assertLess(end.index(pending), end.index("return FightEnd::Friendly;"))
         self.assertLess(end.index(pending), end.index("return FightEnd::Cleared;"))
         fight = function_body(policy, r"inline void FightStep\(")
-        self.assertLess(fight.index("WaitForAbsentPatroller(r, f, s, dt)"), fight.index("CompletePullRowClear(r, f, s,"))
+        self.assertLess(fight.index("WaitForAbsentPatroller(r, f, s, dt, timedOut)"),
+                        fight.index("CompletePullRowClear(r, f, s,"))
         wait = function_body(policy, r"inline bool WaitForAbsentPatroller\(")
         self.assertLess(wait.index("r.patrolWaitMs >= capMs"), wait.index("NextStep(r,"))
         self.assertIn("PatrolWaitCapMs(s)", wait)
@@ -198,10 +199,10 @@ class RunTuningWiring(unittest.TestCase):
     def test_absent_patrol_wait_defers_to_visible_or_engaged_patrols(self):
         policy = POLICY.read_text()
         fight = function_body(policy, r"inline void FightStep\(")
-        absent = "WaitForAbsentPatroller(r, f, s, dt)"
+        absent = "WaitForAbsentPatroller(r, f, s, dt, timedOut)"
         self.assertLess(fight.index("WaitForPatroller(r, f, s, dt, order, timedOut)"), fight.index(absent))
-        self.assertIn("timedOut.empty() && " + absent, fight)
         wait = function_body(policy, r"inline bool WaitForAbsentPatroller\(")
+        self.assertIn("f.stepPackSpawns.empty() && !timedOut.empty()", wait)
         self.assertIn("|| StepFightUnitsHold(r, f))\n        return false;", wait)
 
     def test_absent_patrol_wait_is_outside_the_own_fight_exit(self):
@@ -213,8 +214,25 @@ class RunTuningWiring(unittest.TestCase):
         self.assertLess(wait.index("return false;"), wait.index("NextStep(r,"))
 
     def test_a_read_friendly_patrol_does_not_start_the_absent_wait(self):
-        pending = function_body(POLICY.read_text(), r"inline bool PatrolPullPending\(")
-        self.assertIn("spawn.unread || (spawn.alive && spawn.hostile)", pending)
+        policy = POLICY.read_text()
+        pending = function_body(policy, r"inline bool PatrolPullSpawnPending\(")
+        self.assertIn("spawn.unread ||", pending)
+        self.assertIn("spawn.alive && spawn.hostile && !r.passed.count(spawn.guid)", pending)
+
+    def test_a_listed_follower_does_not_need_a_waypoint_path_to_hold_the_wait(self):
+        policy = POLICY.read_text()
+        pending = function_body(policy, r"inline bool PatrolPullPending\(")
+        self.assertIn("!s.patrolWaitS.value_or(0)", pending)
+        self.assertIn("PatrolPullSpawnPending(r, spawn)", pending)
+        self.assertNotIn("walksPath", pending)
+
+    def test_the_absent_patrol_timeout_names_only_spawns_still_pending(self):
+        policy = POLICY.read_text()
+        wait = function_body(policy, r"inline bool WaitForAbsentPatroller\(")
+        self.assertIn("PatrolPullSpawnPending(r, spawn)", wait)
+        self.assertIn("std::to_string(spawn.spawnId)", wait)
+        self.assertIn('spawn.unread ? " (not read)"', wait)
+        self.assertIn("did not come", wait)
 
     def test_fight_back_ranged_follow_is_read_by_the_policy(self):
         policy = POLICY.read_text()
