@@ -41,7 +41,8 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_only_a_shut_door_crossing_replaces_native_target_motion(self):
         for name, point_walk, native in (("Follow", "MoveTo2", "->MoveFollow("),
-                                         ("Chase", "MoveTo", "MoveChaseCompat(")):
+                                         ("Chase", "MoveTo", "MoveChaseCompat("),
+                                         ("Chase", "MoveTo", "->MoveChase(")):
             with self.subTest(name=name):
                 body = function_body(read(MOVES), rf"MovementAction::Guarded{name}\(")
                 self.assertRegex(body, rf"if \(ai::RunTargetWalkCrossesShutDoor\([^;]+\)\)\s*return {point_walk}\(")
@@ -70,7 +71,7 @@ class RunWalkDoorWiring(unittest.TestCase):
     def test_inventory_of_direct_engine_launches(self):
         checked = {
             MOVES: {"Launch": 7, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
-                    "MoveJump": 1, "MoveChaseCompat": 1},
+                    "MoveJump": 1, "MoveChaseCompat": 1, "MoveChase": 1},
             REACH: {"Launch": 1},
             FOLLOW: {"MoveJump": 1},
             ORDERS: {"Launch": 1},
@@ -142,7 +143,7 @@ class RunWalkDoorWiring(unittest.TestCase):
             (MOVES, "MovementAction::LaunchLandWalk", "init.Launch("),
             (MOVES, "MovementAction::DispatchMovement", "init.Launch("),
             (MOVES, "MovementAction::SwimHandoff", "init.Launch("),
-            (MOVES, "MovementAction::ChaseTo", "init.Launch("),
+            (MOVES, "MovementAction::ChaseNearTarget", "init.Launch("),
             (MOVES, "MovementAction::StepDownOffLedge", "init.Launch("),
             (MOVES, "MovementAction::GuardedFollow", "->MoveFollow("),
             (MOVES, "MovementAction::GuardedChase", "MoveChaseCompat("),
@@ -183,7 +184,9 @@ class RunWalkDoorWiring(unittest.TestCase):
             with self.subTest(order=order):
                 self.assertIn(call, function_body(read(path), signature))
         self.assertIn("ChaseTo(", function_body(read(REACH_H), r"class ReachTargetAction :"))
-        self.assertIn("GuardedChase(", function_body(read(MOVES), r"bool MovementAction::ChaseTo\("))
+        moves = read(MOVES)
+        self.assertIn("ChaseNearTarget(", function_body(moves, r"bool MovementAction::ChaseTo\("))
+        self.assertIn("GuardedChase(", function_body(moves, r"bool MovementAction::ChaseNearTarget\("))
         follow = function_body(read(MOVES), r"MovementAction::Follow\(Unit\* target, float distance, float angle\)")
         self.assertIn("GuardedFollow(", follow)
 

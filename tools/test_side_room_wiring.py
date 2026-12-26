@@ -179,7 +179,7 @@ class CallSites(unittest.TestCase):
         self.assertLess(follow_at, follow.index("FOLLOW_MOTION_TYPE"))
         self.assertLess(follow_at, follow.index("HoldFollowOutOfMagma("))
         self.assertLess(follow_at, follow.index("GuardedFollow("))
-        chase = function_body(self.moves, "bool MovementAction::ChaseTo(")
+        chase = function_body(self.moves, "bool MovementAction::ChaseNearTarget(")
         target_hook = chase.index("ai::SideRoomWalkRefused(ai, bot, obj->getPositionX()") if "obj->getPositionX()" in chase else chase.index("ai::SideRoomWalkRefused(ai, bot, obj->GetPositionX()")
         order_if = chase.index("if (!playerOrdered)")
         # The target and slot tests stand outside the player-order block (no player exemption).

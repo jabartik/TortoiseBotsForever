@@ -9,6 +9,7 @@
 #include "playerbot/strategy/values/DpsTargetValue.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/OwnSideReachPolicy.h"
+#include "playerbot/ReachChaseAngle.h"
 #include "playerbot/CastCancelLog.h"
 #include "BossTacticsActions.h"
 #include "playerbot/BossStandPolicy.h"
@@ -4687,6 +4688,22 @@ float MovementAction::GetFollowAngle()
     return 0;
 }
 
+float MovementAction::GetBehindChaseAngle() const
+{
+    if (Group* group = bot->GetGroup())
+    {
+        auto const& slots = group->GetMemberSlots();
+        std::size_t index = 0;
+        for (Group::MemberSlot const& slot : slots)
+        {
+            if (slot.guid == bot->GetGUID())
+                return ai::BehindChaseAngle(index, slots.size());
+            ++index;
+        }
+    }
+    return ai::BehindChaseAngle(0, 1);
+}
+
 bool MovementAction::IsMovingAllowed(Unit* target)
 {
     if (!target)
@@ -4871,7 +4888,12 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
     return true;
 }
 
-bool MovementAction::GuardedChase(Unit* target, float distance, float angle)
+// The default 45-degree tolerance could overlap rear slots or accept a spot in front.
+static constexpr float kBehindChaseTolerance = M_PI_F / 60.0f;
+// The zero-offset chase discards the angle. This offset stays within melee reach.
+static constexpr float kBehindMeleeChaseDistance = 0.5f;
+
+bool MovementAction::GuardedChase(Unit* target, float distance, float angle, bool behind)
 {
     if (target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot))
     {
@@ -4885,7 +4907,16 @@ bool MovementAction::GuardedChase(Unit* target, float distance, float angle)
         }
         AI_VALUE(LastMovement&, "last movement").runDoorAction = getName();
     }
-    MoveChaseCompat(*bot->GetMotionMaster(), target, distance, angle);
+    if (behind)
+    {
+        bot->GetMotionMaster()->MoveChase(target, ChaseRange(distance), ChaseAngle(angle, kBehindChaseTolerance));
+        behindChaseTarget = target->GetGUID();
+    }
+    else
+    {
+        MoveChaseCompat(*bot->GetMotionMaster(), target, distance, angle);
+        behindChaseTarget.Clear();
+    }
     return true;
 }
 
@@ -5518,7 +5549,8 @@ bool MovementAction::MagmaRouteResting(std::vector<ai::MagmaPoint> const& route)
     return turnBacks.Bars(nowMs, bot->GetMapId(), ahead);
 }
 
-bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, float angle)
+MovementAction::ChaseMagmaResult MovementAction::HoldChaseOutOfMagma(
+    WorldObject* target, float distance, float angle, bool behind, bool rearSlot)
 {
     // Where the guard runs at all, as above. Outside it (the open world) a melee chase still reads its route for a bot that has just walked
     // out of magma: HoldMeleeChaseRoute decides.
@@ -5526,30 +5558,26 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
     {
         Unit* const chased = dynamic_cast<Unit*>(target);
         if (!chased)
-            return false;
-        if (!(distance > 0.0f))
-            return HoldMeleeChaseRoute(chased);
+            return ChaseMagmaResult::Allow;
+        if (rearSlot || !(distance > 0.0f))
+            return HoldMeleeChaseRoute(chased) ? ChaseMagmaResult::Handled : ChaseMagmaResult::Allow;
         // A ranged chase is stopped only by the retry cap's rest, and only where it would walk at all. The rest is asked first: this runs on every
         // chase tick, on every map, and the sight line and the route are read only while something rests.
         if (!AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Resting(WorldTimer::getMSTime()) ||
             (bot->IsWithinDistInMap(chased, distance) && bot->IsWithinLOSInMap(chased)) ||
             !MagmaRouteResting(MagmaMeshRoute(bot, chased->GetPositionX(), chased->GetPositionY(), chased->GetPositionZ())))
-            return false;
+            return ChaseMagmaResult::Allow;
         ai->StopMoving();
-        return true;
+        return ChaseMagmaResult::Handled;
     }
-    // A zero-offset (melee) chase has no angle: the core sends the bot to a
-    // random attack point on the melee ring, so the whole ring decides.
+    // A free melee chase has no fixed bearing, so the whole ring decides.
     if (!(distance > 0.0f))
-        return HoldMeleeChaseOutOfMagma(target);
+        return HoldMeleeChaseOutOfMagma(target) ? ChaseMagmaResult::Handled : ChaseMagmaResult::Allow;
     // Chase goal: the slot MoveChase aims for, `distance` from the target at
     // `angle` off the target's facing, with the final angle ChaseTo hands to
-    // MoveChase. MoveChase places the point `distance` plus both bounding
-    // radii out (TargetedMovementGenerator's GetNearPointAroundPosition).
-    // Planning against a point on the bot's side of the target instead cleared
-    // a dry radial goal while the behind slot the core actually walks to sat
-    // in the lava.
-    float const slotDistance = distance + BoundingRadius(target) + BoundingRadius(bot);
+    // MoveChase. The rear-slot chase uses the core's combat reaches for the offset point.
+    float const slotDistance = distance + (behind ? target->ToUnit()->GetCombatReach() + bot->GetCombatReach()
+                                                   : BoundingRadius(target) + BoundingRadius(bot));
     ai::MagmaPoint const goalPoint = ai::ChaseGoalPoint(target->GetPositionX(), target->GetPositionY(),
         target->GetOrientation(), slotDistance, angle);
     // Per-tick cost: the goal point and the memo come first (a chased target
@@ -5560,13 +5588,13 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
     bool const recheck = ai::MagmaRecheckDue(magmaChaseMemo.valid, goalPoint.x, goalPoint.y, magmaChaseMemo.x,
         magmaChaseMemo.y, nowMs, magmaChaseMemo.atMs);
     if (!recheck && !magmaChaseMemo.held)
-        return false;
+        return ChaseMagmaResult::Allow;
     // No tank pass: the keep-out's tank exemption is about picking up and
     // holding a mob, while lava kills a tank exactly as fast as anything else.
     // A bot already standing in magma walks out first: its own spot is no
     // reason to hold the chase.
     if (WorldPosition(bot).isInMagma())
-        return false;
+        return ChaseMagmaResult::Allow;
 
     WorldPosition magmaAt = magmaChaseMemo.hazard;
     bool held = magmaChaseMemo.held;
@@ -5602,20 +5630,22 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
         }
     }
     if (!held)
-        return false;
+        return ChaseMagmaResult::Allow;
     if (magmaChaseMemo.escape)
     {
         bool const walking = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE &&
             sServerFacade.isMoving(bot);
         WorldPosition const escape(target->GetMapId(), magmaChaseMemo.escapeX,
             magmaChaseMemo.escapeY, magmaChaseMemo.escapeZ);
-        if (!walking && !MoveTo(escape.GetMapId(), escape.getX(), escape.getY(), escape.getZ()))
-            ai->StopMoving();
-        return true;
+        if (walking || MoveTo(escape.GetMapId(), escape.getX(), escape.getY(), escape.getZ()))
+            return ChaseMagmaResult::Handled;
     }
+    if (rearSlot)
+        return ChaseMagmaResult::RearSlotRefused;
     ai->StopMoving();
-    LogMagmaRefusal(bot, AI_VALUE(LastMovement&, "last movement"), magmaAt, "chase goal");
-    return true;
+    if (!magmaChaseMemo.escape)
+        LogMagmaRefusal(bot, AI_VALUE(LastMovement&, "last movement"), magmaAt, "chase goal");
+    return ChaseMagmaResult::Handled;
 }
 
 // #1265 B2: the chase's route. One path to the target per memo window (a chased target barely moves in a second); the held verdict is
@@ -6387,8 +6417,9 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 {
     // Player control first: a chase of the bot's player-issued attack target carries that target identity into its moves and is
     // not the stand-pull leash's (the party's own chases keep it).
-    Unit* const orderedUnit = dynamic_cast<Unit*>(obj);
-    ObjectGuid const orderedTarget = orderedUnit && ai::StandPullPlayerOrdered(ai, orderedUnit->GetGUID()) ? orderedUnit->GetGUID() : ObjectGuid();
+    Unit* const orderedUnit = obj ? obj->ToUnit() : nullptr;
+    ObjectGuid const orderedTarget = orderedUnit && ai::StandPullPlayerOrdered(ai, orderedUnit->GetGUID()) ?
+        orderedUnit->GetGUID() : ObjectGuid();
     bool const playerOrdered = !orderedTarget.IsEmpty();
     LeashOrderScope const leashOrderScope(*this, orderedTarget);
 
@@ -6406,36 +6437,44 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
         return true;
 
-    if (!ai->IsSafe(obj))
+    if (!orderedUnit || !ai->IsSafe(obj))
     {
         sLog.outDetail("[BOT CHASE] %s: IsSafe() blocked", (bot->GetName().c_str()));
         return false;
     }
 
-    // The angle MoveChase is handed is final before the guards plan against
-    // the chase goal: the behind strategy replaces the caller's angle, and
-    // the core treats an angle above 20 (radians) as 0.
-    bool const behind = ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT);
-    if (behind)
-        angle = GetFollowAngle() / 3 + obj->GetOrientation() + M_PI;
-    if (angle > 20)
-        angle = 0;
+    Unit* const chased = orderedUnit;
+    bool const ownSide = UsesOwnSideReach(distance);
+    bool const melee = distance <= 0.0f;
+    bool behind = !ownSide && chased->GetVictim() != bot && ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT);
+    auto const stopRearChase = [&]()
+    {
+        if (behindChaseTarget != obj->GetGUID())
+            return;
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
+            sServerFacade.GetChaseTarget(bot) == chased)
+            ai->StopMoving();
+        behindChaseTarget.Clear();
+    };
+    if (!behind)
+        stopRearChase();
 
-    // Creature aura keep-out: never chase into a listed creature's pulse.
-    // Before every chase branch below (the far/out-of-sight walk, the hazard
-    // end-point shift and the core chase fallback, which ends in melee
-    // contact with the target whatever hazard it stands in).
+    // The keep-out sees melee reach before it becomes an offset for the core chase.
     if (sPlayerbotAIConfig.avoidCreatureAuras && HoldChaseOutsideKeepout(obj, distance))
         return true;
+
+    if (behind)
+        angle = GetBehindChaseAngle();
+    if (angle > 20)
+        angle = 0;
 
     // A live boss anchor (BossAnchorPolicy.h, Hakkar's platform): no chase to a hostile beyond its radius plus the melee
     // reach, and every chase destination stays on the circle. Without a live anchor row none of this runs.
     // The meet receiver's chase of its own meet Son inside the bounded allowance (DungeonRunSeekMeetTakeReach,
     // MeetSonChaseExempt) skips the gate and the clamps for that target only; every other chase stays anchored.
     BossAnchorCircle anchor;
-    Unit* const chased = dynamic_cast<Unit*>(obj);
-    const bool anchored = LiveBossAnchor(ai, bot, anchor) && !(chased && MeetSonChaseExempt(ai, bot, chased));
-    if (anchored && chased && bot->IsHostileTo(chased) &&
+    const bool anchored = LiveBossAnchor(ai, bot, anchor) && !MeetSonChaseExempt(ai, bot, chased);
+    if (anchored && bot->IsHostileTo(chased) &&
         !AnchorAllowsChase(anchor, obj->GetPositionX(), obj->GetPositionY(), kBossAnchorChaseReachYd))
     {
         sLog.outDetail("[BOT CHASE] %s -> %s: outside the boss anchor, held", (bot->GetName().c_str()), (obj->GetName().c_str()));
@@ -6453,18 +6492,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // Calculate the chase position
     const WorldPosition botPosition(bot);
     const WorldPosition targetPosition(obj);
-    const G3D::Vector3 botPoint = botPosition.GetVector3();
-    const G3D::Vector3 targetPoint = targetPosition.GetVector3();
 
     const float distanceToTarget = botPosition.distance(targetPosition);
 
-    bool const ownSide = UsesOwnSideReach(distance);
     if (ownSide && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
         sServerFacade.GetChaseTarget(bot) == obj)
         ai->StopMoving();
 
     // MoveTo checks the destination and route in instances. The chase's outdoor retry hold also applies to point walks.
-    if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))
+    if (ownSide && !bot->GetMap()->IsDungeon() &&
+        HoldChaseOutOfMagma(obj, distance, angle) == ChaseMagmaResult::Handled)
         return true;
 
     // A target out of line of sight is approached the way a far one is: by path to the
@@ -6480,20 +6517,68 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         if (anchored && !ClampMoveToBossAnchor(ai, bot, farX, farY, farZ))
             return false;
         // #1265: nor is a far or hidden melee target walked to through magma where its chase would wait (outdoors MoveTo reads no magma).
-        if (!(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased))
+        if (melee && HoldMeleeChaseRoute(chased))
             return true;
         return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);
     }
+
+    BossAnchorCircle const* const activeAnchor = anchored ? &anchor : nullptr;
+    if (behind && melee)
+    {
+        if (ChaseNearTarget(chased, kBehindMeleeChaseDistance, angle, ownSide, true, true, playerOrdered, activeAnchor))
+            return true;
+        // The running generator can otherwise path back to the refused spot on its next update.
+        stopRearChase();
+        distance = 0.0f;
+        angle = 0.0f;
+        behind = false;
+    }
+    return ChaseNearTarget(chased, distance, angle, ownSide, behind, false, playerOrdered, activeAnchor);
+}
+
+bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, bool ownSide, bool behind,
+    bool rearSlot, bool playerOrdered, BossAnchorCircle const* activeAnchor)
+{
+    WorldObject* const obj = chased;
+    bool const anchored = activeAnchor != nullptr;
+    BossAnchorCircle const anchor = anchored ? *activeAnchor : BossAnchorCircle{};
+    const WorldPosition botPosition(bot);
+    const WorldPosition targetPosition(obj);
+    const G3D::Vector3 botPoint = botPosition.GetVector3();
+    const G3D::Vector3 targetPoint = targetPosition.GetVector3();
+    const float distanceToTarget = botPosition.distance(targetPosition);
+
+    float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
+    if (rearSlot)
+    {
+        obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
+        if (ai::SideRoomWalkRefused(ai, bot, slotX, slotY, slotZ) ||
+            (!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)))
+            return false;
+    }
+    auto const getChaseSlot = [&](float& x, float& y, float& z)
+    {
+        if (rearSlot)
+        {
+            x = slotX;
+            y = slotY;
+            z = slotZ;
+        }
+        else
+            obj->GetNearPoint(bot, x, y, z, distance, obj->ToAbsoluteAngle(angle));
+    };
 
     auto const* clouds = CloudsForWalk();
     if (clouds && !ownSide)
     {
         float x = obj->GetPositionX(), y = obj->GetPositionY(), z = obj->GetPositionZ();
         if (distance > 0.0f)
-            obj->GetNearPoint(bot, x, y, z, distance, obj->ToAbsoluteAngle(angle));
+            getChaseSlot(x, y, z);
         CloudWalk const walk = CloudWalkVerdict(clouds, x, y, z, chased);
         if (walk != CloudWalk::Allow)
         {
+            if (rearSlot)
+                return false;
             if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
                 ai->StopMoving();
             return walk == CloudWalk::FindMeleePoint && MoveTo(obj->GetMapId(), x, y, z);
@@ -6523,9 +6608,9 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     {
         float chaseX = obj->GetPositionX(), chaseY = obj->GetPositionY(), chaseZ = obj->GetPositionZ();
         if (distance > 0.0f)
-            obj->GetNearPoint(bot, chaseX, chaseY, chaseZ, distance, obj->ToAbsoluteAngle(angle));
+            getChaseSlot(chaseX, chaseY, chaseZ);
         if (!playerOrdered && ai::StandLeashCoreChaseHeld(ai, bot, obj->GetGUID(), chaseX, chaseY, chaseZ))
-            return StandLeashGuardedChase(obj, distance);
+            return !rearSlot && StandLeashGuardedChase(obj, std::max(0.0f, distance));
     }
 
     // Magma hold (MagmaHazardPolicy.h, RFC first-bridge deaths 2026-11-13):
@@ -6534,10 +6619,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // hand-off above (a MoveTo to the target itself, guarded by MoveTo) and
     // before the point move and core chase below; `angle` is the final one
     // MoveChase gets, so the guard plans against the slot the core walks to.
-    if (!ownSide && HoldChaseOutOfMagma(obj, distance, angle))
-        return true;
+    if (!ownSide)
+    {
+        ChaseMagmaResult const magma = HoldChaseOutOfMagma(obj, distance, angle, behind, rearSlot);
+        if (magma == ChaseMagmaResult::RearSlotRefused)
+            return false;
+        if (magma == ChaseMagmaResult::Handled)
+            return true;
+    }
 
-    Unit const* targetUnit = obj->ToUnit();
+    Unit const* targetUnit = chased;
     bool const chaseFloorExempt = bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() ||
         bot->IsInWater() || bot->IsUnderWater() || bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) ||
         sServerFacade.IsUnderwater(bot) || obj->GetTransport() ||
@@ -6566,7 +6657,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             return false;
 
         if (!ownSide)
-            obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));
+            getChaseSlot(slot.x, slot.y, slot.z);
         auto const ringZ = [&](float bearing)
         {
             float x = target.x, y = target.y, z = target.z;
@@ -6588,7 +6679,9 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 
     const G3D::Vector3 directionToTarget = (targetPoint - botPoint).directionOrZero();
     G3D::Vector3 endPoint = botPoint + (directionToTarget * std::min(distance, distanceToTarget));
-    if (ownSide)
+    if (behind)
+        getChaseSlot(endPoint.x, endPoint.y, endPoint.z);
+    else if (ownSide)
     {
         // GetNearPoint can try other bearings for sight. A checked walk needs a point independent of the target's facing.
         ai::ApproachPoint const target{obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()};
@@ -6625,7 +6718,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         float endX = endPosition.getX();
         float endY = endPosition.getY();
         float endZ = endPosition.getZ();
-        if (anchored && !ClampMoveToBossAnchor(ai, bot, endX, endY, endZ))
+        if (!ClampMoveToBossAnchor(ai, bot, endX, endY, endZ))
             return false;
         endPosition = WorldPosition(obj->GetMapId(), endX, endY, endZ);
         endPoint = G3D::Vector3(endX, endY, endZ);
@@ -6633,7 +6726,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 
     // Check if the end position is inside a hazard
     HazardPosition hazardPosition;
-    if (endValid && endPosition.isValid() && IsHazardNearPosition(endPosition, &hazardPosition))
+    bool const endInHazard = endValid && endPosition.isValid() && IsHazardNearPosition(endPosition, &hazardPosition);
+    if (endInHazard)
     {
         // Try to generate a nearby position outside the hazard
         const G3D::Vector3 hazardPoint = hazardPosition.first.GetVector3();
@@ -6753,6 +6847,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
                 (bot->GetName().c_str()), (obj->GetName().c_str()));
             return false;
         }
+        if (rearSlot && path.empty())
+            return false;
         bool const hazardPath = GeneratePathAvoidingHazards(path);
         // The hazard-avoiding path inserts sideways points; under a live boss anchor every one must stay inside, or
         // the chase is held this tick.
@@ -6792,19 +6888,21 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     }
     else
     {
+        endValid = false;
         sLog.outDetail("[BOT CHASE] %s -> %s: dist=%.1f endPos invalid, falling back", (bot->GetName().c_str()), (obj->GetName().c_str()), distanceToTarget);
     }
 
-    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+    auto const keepChasing = [&]()
     {
-        if (!bot->IsStopped() &&
-            sServerFacade.GetChaseTarget(bot) == obj)
-        {
-            bot->SetSelection(obj->GetGUID()); //Needed to keep chase going in combat.
-            bot->Attack((Unit*)obj, false); //Needed to keep chase going in combat.
-            return true;
-        }
-    }
+        if (mm.GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE || bot->IsStopped() ||
+            (behind && behindChaseTarget != obj->GetGUID()) || sServerFacade.GetChaseTarget(bot) != obj)
+            return false;
+        bot->SetSelection(obj->GetGUID());
+        bot->Attack(chased, false);
+        return true;
+    };
+    if (!rearSlot && keepChasing())
+        return true;
 
     // charge
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE && !bot->IsStopped())
@@ -6815,14 +6913,15 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     if (!ai->IsSafe(obj)) return false;
 
     // Find jump shortcut
-    if (ai->HasStrategy("follow chase", BotState::BOT_STATE_NON_COMBAT) && ai->AllowActivity())
+    if (!rearSlot && ai->HasStrategy("follow chase", BotState::BOT_STATE_NON_COMBAT) && ai->AllowActivity())
     {
         bool tryJump = ai->DoSpecificAction("jump::chase", Event(), true);
         if (tryJump)
             return true;
     }
 
-    if (holdForHazard) return false;
+    if (holdForHazard)
+        return false;
 
     // The core chase follows its target wherever it goes: never toward one outside a live boss anchor.
     if (anchored && !InsideAnchor(anchor, obj->GetPositionX(), obj->GetPositionY()))
@@ -6839,7 +6938,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // SideRoomGates has no player exemption: a bot never chases through a shut side-room gate.
     if (ai::SideRoomWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
         return false;
-    if (distance > 0.0f)
+    if (!rearSlot && distance > 0.0f)
     {
         float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
         obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
@@ -6850,7 +6949,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     {
         if (ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
             return false;
-        if (distance > 0.0f)
+        if (!rearSlot && distance > 0.0f)
         {
             float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
             obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
@@ -6871,11 +6970,13 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             float destZ = obj->GetPositionZ();
             if (distance > 0.0f)
             {
-                obj->GetNearPoint(bot, destX, destY, destZ, distance, obj->ToAbsoluteAngle(angle));
+                getChaseSlot(destX, destY, destZ);
                 destZ = chaseFloorWalkGoal({destX, destY, destZ}, {destX, destY, obj->GetPositionZ()}).z;
             }
             if (MoveTo(obj->GetMapId(), destX, destY, destZ))
                 return true;
+            if (rearSlot)
+                return false;
             if (ai::SideRoomWalkRefused(ai, bot, destX, destY, destZ))
                 return false;
             // #1265: a MoveTo the ledge hold refused ends the chase here; it does not fall through to the core chase below.
@@ -6885,8 +6986,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         else
         {
             // TortoiseBots.Run.ChaseSlotFloor (RangedApproachPolicy.h): the target's own spot is fine, the slot the core would walk
-            // to may not be. Read once when a chase starts (a running chase returned above). A sinking read is a walk, and its
-            // answer is returned: a refused walk keeps the target and the order, and no chase is started or left behind.
+            // to may not be. A running rear chase must check its slot again when the target turns. A refused floor walk
+            // keeps the target and the order and ends any running chase.
             ai::ApproachPoint const target{obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()};
             ai::ApproachPoint slot = target;
             if (chaseSlotSinks(target, slot))
@@ -6912,7 +7013,12 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         }
     }
 
-    if (!GuardedChase((Unit*)obj, distance, angle))
+    if (rearSlot && (!endValid || endInHazard || (anchored && !InsideAnchor(anchor, slotX, slotY))))
+        return false;
+    if (rearSlot && keepChasing())
+        return true;
+
+    if (!GuardedChase(chased, distance, angle, behind))
         return false;
     float dist = sServerFacade.GetDistance2d(bot, obj);
     float distDiff = dist > distance ? dist - distance : 0.f;

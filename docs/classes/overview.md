@@ -54,6 +54,11 @@ Bots without a real player as master can use offensive cooldowns on world bosses
 health. These casts wait through tank pull delays, threat back-off, boss damage holds and a passive order.
 This also applies to *Berserking* and *Blood Fury*. Each ability still has its usual opportunities in other fights.
 
+With the `behind` strategy, a solo bot chases straight behind the enemy. Group spots are evenly spaced within 50 degrees of straight behind and turn with the enemy.
+The bot the enemy is attacking uses its normal chase.
+Melee bots immediately try their normal approach when their rear spot or the route to it is blocked.
+Bots adjust their rear spot once the enemy turns far enough to move them outside the spot's three-degree tolerance.
+
 | Subsystem | Trigger | Bot Behavior |
 | :--- | :--- | :--- |
 | **Resting & Recovery** | Out of combat, health or mana low. | Sits and eats or drinks to recover. A low-mana healer finishes its drink to the stop line before medium/almost-full top-ups; critical and low health still heal at once. See [Combat settings](../server/settings/combat.md). |

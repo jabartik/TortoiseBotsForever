@@ -539,6 +539,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - Blizzard and Frost's Flamestrike keep the first 10 seconds of a fight for the tank.
 - Parties without a living tank present can still use area spells under the usual rules.
 - Fights where enemies must die together keep their usual area spell rules.
+- Bots using the `behind` strategy chase to evenly spaced group spots within 50 degrees of straight behind, even when the enemy turns.
+- The bot the enemy is attacking uses its normal chase.
+- Melee bots immediately try their normal approach when their rear spot or the route to it is blocked.
+- Melee bots tolerate small turns by the enemy before adjusting their rear spot.
 - After a boss resets threat, bots leave it with a tank who already holds it.
 - Bots with older saved settings keep using mana potions and runes when potions are enabled.
 - Mage bots grouped with a player in a dungeon or raid skip Blink when the landing has no readable floor or is more than 5 yards above or below them. Floating, falling and swimming skip the check.

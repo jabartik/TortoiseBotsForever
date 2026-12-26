@@ -25,7 +25,7 @@ class RawSplineWiring(unittest.TestCase):
                          r"ledgeStepDown\.Probed\(nowMs, LedgeProbeResult::NotStuck\);\s*return false;")
 
     def test_hazard_detour_starts_idle_before_launch(self):
-        chase = MOVES.split("bool MovementAction::ChaseTo(", 1)[1].split("\n}\n", 1)[0]
+        chase = MOVES.split("bool MovementAction::ChaseNearTarget(", 1)[1].split("\n}\n", 1)[0]
         hazard = chase.split("if (hazardPath)\n", 1)[1].split("return true;", 1)[0]
         self.assertRegex(hazard, r"mm\.MoveIdle\(\);[^\n]*\n\s*mm\.Update\(0\);")
         self.assertLess(hazard.index("mm.Update(0);"), hazard.index("init.Launch()"))

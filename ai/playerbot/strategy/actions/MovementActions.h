@@ -32,6 +32,7 @@ class Pet;
 namespace ai
 {
     class MovementAction;
+    struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
     class IdleMobVeto;
 
@@ -455,9 +456,13 @@ namespace ai
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
-        bool GuardedChase(Unit* target, float distance, float angle);
+        bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
+        bool ChaseNearTarget(Unit* chased, float distance, float angle, bool ownSide, bool behind, bool rearSlot,
+            bool playerOrdered, BossAnchorCircle const* activeAnchor);
+        ObjectGuid behindChaseTarget;
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true);
         float GetFollowAngle();
+        float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);
         bool Follow(Unit* target, float distance, float angle);
         bool FollowOutsideCloud(Unit* target, float x, float y, float z);
@@ -504,9 +509,10 @@ namespace ai
         // `angle` must be the final one given to MoveChase, so the guard plans
         // against the same point the core chase walks to. A zero distance is a
         // melee chase: the core picks a random attack point on a ring around
-        // the target, so HoldMeleeChaseOutOfMagma decides. True when it
-        // handled the chase this tick; false to chase normally.
-        bool HoldChaseOutOfMagma(WorldObject* target, float distance, float angle);
+        // the target, so HoldMeleeChaseOutOfMagma decides.
+        enum class ChaseMagmaResult { Allow, Handled, RearSlotRefused };
+        ChaseMagmaResult HoldChaseOutOfMagma(WorldObject* target, float distance, float angle,
+            bool behind = false, bool rearSlot = false);
         // The zero-offset chase: the core paths to a random attack point on
         // the melee ring around the target, so the ring is sampled at eight
         // bearings (MagmaHazardPolicy.h: ai::PlanMeleeRing). All dry: the
