@@ -589,6 +589,7 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
     bot.pool = pool;
     bot.owned = owned;
     bot.ownerBnet = ownerBnet;
+    bot.addedBy = owned ? master : ObjectGuid::Empty;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // An owned alt's guild offers are captured behind its switch; every other bot answers a charter offer through
     // the host's pool/free service while guilds are on. A pool bot's invites are captured too: the core keeps only
@@ -806,6 +807,16 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
         bot.move = MovementOrder();     // the old master's word
         bot.returnInstance = 0;
         bot.EndDungeonReleaseWait();
+    }
+    // A bot leading a run can take over while the same player still owns the session.
+    if (bot.owned && !master.IsEmpty() && !IsBot(master))
+    {
+        Player* const player = ObjectAccessor::FindPlayer(master);
+        WorldSession* const session = player ? player->GetSession() : nullptr;
+        if (session && bot.characterBnet && session->GetBattlenetAccountId() == bot.characterBnet)
+            bot.addedBy = master;
+        else
+            bot.addedBy = ObjectGuid::Empty;
     }
     bot.master = master;
     bot.masterAway = false;
@@ -1089,22 +1100,25 @@ void BotMgr::OnPlayerLogout(Player* player)
     // which the engine can still be taken down in the order the legacy code requires. Covers the logouts the core
     // starts by itself as well as ours.
     ObjectGuid const leaving = player->GetGUID();
+    WorldSession* const session = player->GetSession();
+    uint32 const leavingBnet = session ? session->GetBattlenetAccountId() : 0;
     kb::Forget(leaving);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     _portalOutside.erase(leaving);
     // The owning player is leaving: no window it opened outlives it.
-    if (WorldSession* session = player->GetSession())
-        tbhost::downtime::OnOwnerLogout(session->GetBattlenetAccountId());
+    if (session)
+        tbhost::downtime::OnOwnerLogout(leavingBnet);
 #endif
 
-    // The bots whose MASTER is the player logging out (R9, findings R1'): their engines hold a pointer to it (the engine re-checks it by guid
-    // every tick, so it is safe today; this is the defence). R10 (S2): the original keeps hired bots through the master's disconnect and reunites them
-    // (HireLifecycle, the disconnect grace), so the bot is DETACHED, not logged out: the brain goes (its master pointer with it), the bot stays in the
-    // world and in its party, keeps the master's guid, and DetachFromMaster starts the grace. A bot that is already on its way out (server shutdown,
-    // the account owner logging in) is not detached: its brain goes and its master is cleared, as in R9.
+    // Drop brains before the departing player is deleted, because they can still hold a pointer to it.
     for (auto& [guid, bot] : _bots)
     {
-        if (guid == leaving || bot.master != leaving)
+        bool addedAlt = bot.master.IsEmpty() && bot.addedBy == leaving &&
+            leavingBnet && bot.characterBnet == leavingBnet;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        addedAlt = addedAlt && !tbhost::altbots::IsAutonomous(guid);
+#endif
+        if (guid == leaving || (bot.master != leaving && !addedAlt))
             continue;
         bot.EndDungeonReleaseWait();
         // #42: a quest buddy exists only while its player is there. The offer tick leaves the party and hands the bot back
@@ -1115,8 +1129,7 @@ void BotMgr::OnPlayerLogout(Player* player)
             bot.wantParty = false;
             continue;
         }
-        // D-3: an owned bot is in the world only while its owner is: no grace, it leaves with the owner (a pending login too: the
-        // session logs the Player out as soon as its load finishes).
+        // Owned companions leave without grace, even on a pending login.
         if (bot.session->LogoutRequested() || bot.owned)
         {
             DropBrain(bot);
@@ -1656,6 +1669,7 @@ void BotMgr::ReturnToFreeKit(ObjectGuid botGuid)
     if (bot.brain)
         engine::BindMaster(bot.brain.get(), nullptr);
     bot.master = ObjectGuid::Empty;
+    bot.addedBy = ObjectGuid::Empty;
     bot.returnInstance = 0;
     bot.EndDungeonReleaseWait();
     bot.masterAway = false;

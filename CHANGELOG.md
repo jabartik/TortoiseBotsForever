@@ -145,6 +145,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - The shared creator test can find the bot turn timing header.
 - Boats and zeppelins on older saved travel maps drop bots off at the intended stop with the startup upgrade off.
 - A bot removed with `.bot uninvite` stays online and stops following its former master.
+- Your own character logs out with you after you add it as a companion, even if you remove it from the party.
+- If another player takes the bot into their party, it stays online when you log out.
+- Inviting your own alt back makes it leave with you again after a later uninvite.
+- Alts that play on their own follow the server's logout setting.
 - A bot sent by the player-tank guide waits to open a door if the tank or a party bot dies.
 - When a patrol wait ends, the run still tries to pull a living enemy whose loot the route needs.
 - The shut-door test checks that a blocked detour waits without sending a walk.
