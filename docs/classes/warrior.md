@@ -76,6 +76,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 
 - **Interrupts:**
   - *Protection:* Relies strictly on *Shield Bash* to remain in Defensive Stance.
+  - Warrior tanks delay *Demoralizing Shout* and *Sunder Armor* if spending the rage would leave too little for a learned, ready *Shield Bash* with a shield equipped and an interrupt assigned to them in melee range.
   - *Fury:* Uses *Pummel* (in Berserker Stance).
   - *Arms:* Uses *Pummel* first (stepping into Berserker Stance and back to Battle), falling back to *Shield Bash* without stance dancing.
   - Interrupts only fire on active cast bars or channels; delayed instants never trigger interrupts.
