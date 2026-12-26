@@ -66,6 +66,17 @@ class Wiring(unittest.TestCase):
         self.assertRegex(HOOKS_PATH.name, r"^TbHost")
         self.assertIn("void RegisterScripts();", self.header)
 
+    def test_the_start_question_waits_for_every_world_initialized(self):
+        # The main script reads the engine's settings in its OnWorldInitialized; asked in ours, a good start
+        # logged the error.
+        world = strip_comments(self.hooks[self.hooks.index("class GroupFinderWorldScript"):
+                                          self.hooks.index("class GroupFinderPlayerScript")])
+        self.assertNotIn("OnWorldInitialized", world)
+        start = world[world.index("void OnStartup() override"):world.index("void OnUpdate(")]
+        self.assertIn("if (!engine::ConfigReady())", start)
+        self.assertIn("TortoiseBots: Group Finder: the engine configuration is not loaded;", start)
+        self.assertIn("else\n            LoadConfig();", start)
+
     def test_player_hooks_are_the_core_hooks(self):
         self.assertIn("class GroupFinderPlayerScript final : public PlayerScript", self.hooks)
         self.assertIn(

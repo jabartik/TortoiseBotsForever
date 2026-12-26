@@ -18,6 +18,9 @@ standalone by forever/tools/test_lfg_fill_policy.cpp. Each assertion fails on th
 """
 import pathlib
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -41,6 +44,93 @@ def strip_comments(source):
     return re.sub(r"//[^\n]*", "", source)
 
 
+# The three world scripts that complain at a start when the engine's settings are not loaded.
+START_SCRIPTS = (("GroupFinderWorldScript", SRC / "host/TbHostGroupFinder.cpp"), ("LfgFillWorldScript", SERVICE_PATH),
+                 ("BotLfgWorldScript", SRC / "host/TbHostBotLfg.cpp"))
+
+
+def start_hooks(cls, path):
+    """The script's real start hooks, whichever of the two it overrides."""
+    source = read(path)
+    body = source[source.index("class %s" % cls):]
+    body = body[:body.index("\n};")]
+    found = re.findall(r"\n    void On(?:WorldInitialized|Startup)\(\) override\n    \{\n.*?\n    \}(?=\n)", body, re.S)
+    assert found, "%s overrides no start hook" % cls
+    return "".join(found)
+
+
+def start_harness():
+    scripts = "".join("namespace s%d {\nint loads = 0;\nvoid LoadConfig() { ++loads; }\n"
+                      "struct Script : WorldScript {%s\n};\n}\n" % (index, start_hooks(cls, path))
+                      for index, (cls, path) in enumerate(START_SCRIPTS))
+    return r"""
+#include <cstdio>
+#include <string>
+#include <vector>
+
+std::vector<std::string> g_errors;
+struct LogStub {
+    void outError(char const*, char const* text) const { g_errors.push_back(text); }
+};
+LogStub sLog;
+
+bool g_ready = false;
+bool g_moduleEnabled = true;
+namespace engine {
+bool Built() { return true; }
+bool ConfigReady() { return g_ready; }
+}
+struct BotMgr {
+    static BotMgr& Instance() { static BotMgr mgr; return mgr; }
+    bool Enabled() const { return g_moduleEnabled; }
+};
+struct WorldScript {
+    virtual ~WorldScript() = default;
+    virtual void OnWorldInitialized() { }
+    virtual void OnStartup() { }
+};
+
+__SCRIPTS__
+// The main script (TbScripts.cpp): it reads the engine's settings in its OnWorldInitialized.
+struct MainScript : WorldScript {
+    bool readable = true;
+    void OnWorldInitialized() override { g_ready = readable; }
+};
+
+// One start in the core's order: every OnWorldInitialized, then every OnStartup. No order between scripts is assumed.
+void Start(char const* name, bool moduleEnabled, bool readable, bool mainFirst)
+{
+    g_errors.clear();
+    g_ready = false;
+    g_moduleEnabled = moduleEnabled;
+    s0::loads = s1::loads = s2::loads = 0;
+    s0::Script finder;
+    s1::Script fill;
+    s2::Script crews;
+    MainScript world;
+    world.readable = readable;
+    std::vector<WorldScript*> order = { &finder, &fill, &crews };
+    order.insert(mainFirst ? order.begin() : order.end(), &world);
+    for (WorldScript* script : order)
+        script->OnWorldInitialized();
+    for (WorldScript* script : order)
+        script->OnStartup();
+    std::printf("%s|%d|%d,%d,%d\n", name, int(g_errors.size()), s0::loads, s1::loads, s2::loads);
+    for (std::string const& error : g_errors)
+        std::printf("error|%s\n", error.c_str());
+}
+
+int main()
+{
+    Start("good-main-last", true, true, false);
+    Start("good-main-first", true, true, true);
+    Start("never-read", true, false, false);
+    Start("module-off", false, false, false);
+    return 0;
+}
+""".replace("__SCRIPTS__", scripts)
+
+
 class Wiring(unittest.TestCase):
     def setUp(self):
         self.service = read(SERVICE_PATH)
@@ -58,6 +148,37 @@ class Wiring(unittest.TestCase):
         self.assertIn('WorldScript("tortoisebots_lfg_fill")', self.service)
         self.assertIn("void RegisterScripts()", self.service)
         self.assertIn("new LfgFillWorldScript();", self.service)
+
+    def test_the_start_question_waits_for_every_world_initialized(self):
+        # The main script reads the engine's settings in its OnWorldInitialized; asked in ours, a good start
+        # logged the error.
+        world = strip_comments(self.service[self.service.index("class LfgFillWorldScript"):
+                                            self.service.index("lfgfill::CandidateFacts BotFacts(")])
+        self.assertNotIn("OnWorldInitialized", world)
+        start = world[world.index("void OnStartup() override"):world.index("void OnUpdate(")]
+        self.assertIn("if (!engine::ConfigReady())", start)
+        self.assertIn("TortoiseBots: Group Finder fill: the engine configuration is not loaded;", start)
+        self.assertIn("else\n            LoadConfig();", start)
+
+    def test_played_start_complains_only_when_the_settings_were_never_read(self):
+        if shutil.which("g++") is None:
+            raise unittest.SkipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="tb-start-") as build:
+            source = pathlib.Path(build) / "start.cpp"
+            source.write_text(start_harness())
+            binary = pathlib.Path(build) / "start"
+            compiled = subprocess.run(["g++", "-std=c++17", "-Wall", "-Werror", str(source), "-o", str(binary)],
+                                      capture_output=True, text=True)
+            self.assertEqual(0, compiled.returncode, compiled.stderr)
+            played = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.splitlines()
+        starts = [line for line in played if not line.startswith("error|")]
+        # name | error lines | LoadConfig calls of finder, fill, crews
+        self.assertEqual(["good-main-last|0|1,1,1", "good-main-first|0|1,1,1", "never-read|3|0,0,0", "module-off|0|0,0,0"],
+                         starts)
+        errors = [line[len("error|"):] for line in played if line.startswith("error|")]
+        row = next(line for line in read(ROOT / "docs/server/log-messages.md").splitlines()
+                   if "no bot lists a group until it is" in line)
+        self.assertEqual(sorted(re.findall(r"`(TortoiseBots: [^`]*is not loaded[^`]*)`", row)), sorted(errors))
 
     def test_off_build_answers_and_registers_nothing(self):
         self.assertIn("bool HandleLfg(ChatHandler* handler, Trinity::ChatCommands::Tail args)", self.off)
