@@ -16,8 +16,10 @@
 #include "host/run/TbRun.h"
 #include "runtime/DungeonRunPolicy.h"
 
+#include "Chat.h"
 #include "Config.h"
 #include "Group.h"
+#include "Log.h"
 #include "Player.h"
 #include <algorithm>
 #include <iterator>
@@ -249,8 +251,19 @@ void HandleRunList(Player* requester)
         }
     }
 #endif
-    addon::Send(requester, RunListLine(plans));
-    addon::Ack(requester, "run list", "plans", std::uint32_t(plans.size()), "");
+    RunListReply const reply = BuildRunList(plans);
+    static bool omissionLogged = false;
+    if (reply.count < plans.size() && !omissionLogged)
+    {
+        omissionLogged = true;
+        TC_LOG_WARN("tortoisebots", "Dungeon plan list sent {} of {} plans within {} bytes",
+            reply.count, plans.size(), kRunListMaxBytes);
+    }
+    if (reply.useSystemChat)
+        ChatHandler(requester->GetSession()).SendSysMessage(reply.text);
+    else
+        addon::Send(requester, reply.text);
+    addon::Ack(requester, "run list", "plans", std::uint32_t(reply.count), "");
 }
 
 // The mutations are the player commander's run surface, so the addon and chat answer one way: the handler's human lines and its
