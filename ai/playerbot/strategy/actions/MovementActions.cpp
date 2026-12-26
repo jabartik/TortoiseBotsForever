@@ -3661,10 +3661,12 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         if ((lastMove.movePathType & ai::kPathTypeNoPath) ||
             previous.distance(endPos) > sPlayerbotAIConfig.targetPosRecalcDistance)
             length = 0.0f;
+        if (TortoiseBots::BotCommands::RunNearGates(bot) &&
+            ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath()), getName().c_str(), false))
+            length = 0.0f;
         std::vector<WorldPosition> track;
         if (ai::RunLeadTrackWalk(ai, bot, length, track))
         {
-            ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath()), getName().c_str(), false);
             movePath = TravelPath();
             movePath.addPath(track);
             leadTrackPath = true;

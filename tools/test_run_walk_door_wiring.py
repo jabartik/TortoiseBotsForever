@@ -144,6 +144,9 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertLess(move.index("RunLeadTrackWalk("), move.index("DispatchMovement("))
         self.assertIn('getName() == "reach leader"', move)
         self.assertIn('getName() == "follow"', move)
+        self.assertRegex(move, r"if \(TortoiseBots::BotCommands::RunNearGates\(bot\) &&\s*"
+                               r"ai::RunWalkDoorVetoed\([^;]+, false\)\)\s*length = 0\.0f;")
+        self.assertLess(move.index("RunWalkDoorVetoed("), move.index("RunLeadTrackWalk("))
         self.assertIn("leadTrackPath = true;", move)
         self.assertIn("!leadTrackPath && !hazardRewrote",
                       function_body(moves, r"MovementAction::DispatchMovement\("))

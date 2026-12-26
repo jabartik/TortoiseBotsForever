@@ -1532,16 +1532,17 @@ void TestCourtyardTrack()
     struct Row { bool shut, walkable; float candidateYd; bool vetoed, useTrack; };
     for (Row const row : {Row{true, true, total, true, true}, Row{false, true, total, false, true},
             Row{true, true, 0.0f, true, true}, Row{true, false, total, true, false},
-            Row{true, true, 80.0f, true, false}})
+            Row{true, true, 80.0f, true, true}, Row{false, true, 80.0f, false, false}})
     {
         ++cases;
         world.shut = row.shut;
         world.walkable = row.walkable;
-        CHECK(RouteVetoed({true, true}, {{world.shut, crosses, crosses}}) == row.vetoed);
+        bool const vetoed = RouteVetoed({true, true}, {{world.shut, crosses, crosses}});
+        CHECK(vetoed == row.vetoed);
         CHECK(!RouteVetoed({true, false}, {{world.shut, crosses, crosses}}));
         Memory memory;
         auto const track = WayRound(memory, "member", world, 1000, nullptr, false, true);
-        CHECK(bool(track && PreferLeadTrack(row.candidateYd, track->length)) == row.useTrack);
+        CHECK(bool(track && PreferLeadTrack(vetoed ? 0.0f : row.candidateYd, track->length)) == row.useTrack);
         if (track && row.useTrack)
         {
             CHECK(track->points.size() > 2);
