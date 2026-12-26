@@ -326,6 +326,27 @@ static void TestOpeningCastHoldsTheStayWalk()
     CHECK(c.fails == 2 && !StayWalkBackingOff(c, t + 1));
 }
 
+static void TestOnlyAWalkAfterArrivalIsAReturn()
+{
+    StayWalkBackoff walk;
+    StayWalkSetRange(walk, 10.0f, 20.0f, 30.0f, 33, 1.0f);
+    CHECK(StayWalkDue(walk, false, 8.0f, false, false, false, 1000));
+    StayWalkDispatched(walk, true, 8.0f, false, false, 1000);
+    CHECK(StayWalkDue(walk, false, 4.0f, true, false, false, 2000));
+    CHECK(!walk.reached);
+    CHECK(!StayWalkDue(walk, true, 1.0f, false, false, false, 3000));
+    CHECK(StayWalkDue(walk, false, 8.0f, false, false, false, 4000) && walk.reached);
+
+    walk.doorRound = true;
+    StayWalkOrdered(walk);
+    CHECK(!walk.doorRound);
+    StayWalkSetRange(walk, 10.0f, 20.0f, 30.0f, 33, 1.0f);
+    CHECK(StayWalkDue(walk, false, 8.0f, false, false, false, 5000) && !walk.reached);
+    CHECK(!StayWalkDue(walk, true, 1.0f, false, false, false, 6000) && walk.reached);
+    StayWalkTrack(walk, 12.0f, 20.0f, 30.0f, 33);
+    CHECK(!walk.reached);
+}
+
 int main()
 {
     // Crescent Grove r26 step 272: a tauren lead bot (radius about 0.97 yd) 5.67 yd
@@ -367,6 +388,7 @@ int main()
     TestProgressOrArrivalResets();
     TestCombatFailuresDoNotCount();
     TestNewPointOrOrderResets();
+    TestOnlyAWalkAfterArrivalIsAReturn();
     TestOrderStayRangeMakesTheShortWalkDue();
     TestPassengerAccruesNothing();
     TestShortPauseIsNotAStop();

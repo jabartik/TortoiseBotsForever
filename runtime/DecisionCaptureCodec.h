@@ -196,6 +196,7 @@ inline std::string TuningJson(const DungeonRun::RunTuning& tuning)
     out += ",\"stealthPassedDeadClear\":" + std::string(tuning.stealthPassedDeadClear ? "true" : "false");
     out += ",\"bossDeadNeedsRecord\":" + std::string(tuning.bossDeadNeedsRecord ? "true" : "false");
     out += ",\"patrollerShotGate\":" + std::string(tuning.patrollerShotGate ? "true" : "false");
+    out += ",\"leaveFarPatroller\":" + std::string(tuning.leaveFarPatroller ? "true" : "false");
     out += ",\"stallShortStepOff\":" + std::string(tuning.stallShortStepOff ? "true" : "false");
     out += ",\"ignoreUnattackable\":";
     out += tuning.ignoreUnattackable ? "true" : "false";

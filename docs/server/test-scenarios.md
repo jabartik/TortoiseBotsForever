@@ -25,6 +25,8 @@ python3 tools/server_scenarios.py --scenarios forever/data/scenarios-example.jso
 - For dummy results, give `--log` the file receiving the bench records. The script starts at the file's end before sending the bench command. Without `--log`, the command program must return the queue reply and the complete bench records on stdout.
 - For `run`, set `leader`, `plan`, `from` (`step N` or `leg NAME`), and `until` (`boss`, `step N`, or `leg NAME`). The run ends before the `until` step. Set the upper limits for `wipes`, `pauses`, and `deaths` in `checks`. The final status must be `done` with no `why` field.
 - The script polls run status every 15 seconds and makes a final check at the time limit if the run is still active. It sends stop for the run it confirmed starting, including on Ctrl-C. The server's confirmation that an observed finished run has already ended satisfies cleanup. The script reads events after cleanup on an uninterrupted run.
+- After a lost or damaged start reply, the scenario is invalid and reports whether it stopped a recent active run for the same leader and plan,
+  and after a lost or damaged status reply, the script retries once after 15 seconds if time remains.
 - The arena returns the bots when the bench ends. If the bench exceeds `max_seconds`, the script waits for its end within the allotted bench and staging time and fails the time check. Missing completion evidence makes the scenario invalid.
 - The script prints one line per check and `SCENARIO <name> PASS|FAIL|INVALID`. It writes `summary.json` to `--out`, which defaults to the current directory. Exit codes are `0` for all passed, `1` for a failed check, and `3` for an invalid scenario, including refusals, unknown replies, a failed command program, or interruption.
 

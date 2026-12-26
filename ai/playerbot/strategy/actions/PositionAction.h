@@ -3,6 +3,7 @@
 #include "MovementActions.h"
 #include "GenericActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "runtime/OwnStepDoorVetoPolicy.h"
 
 namespace ai
 {
@@ -68,6 +69,11 @@ namespace ai
         // The shared stay arrival rule and back-off (runtime/StayArrivalPolicy.h), the ones its trigger uses.
         virtual bool isUseful() override;
         virtual bool Execute(Event& event) override;
+
+    private:
+        bool MoveBackToStay(PositionEntry const& pos, bool& doorHeld);
+        TortoiseBots::DoorVeto::Ask doorRefusal;
+        uint32 doorRefusalInstance = 0;
     };
 
     class ReturnToPullPositionAction : public MoveToPositionAction

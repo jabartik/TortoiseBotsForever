@@ -602,6 +602,17 @@ void InitGearSourceIndex()
     BuildIndex();
 }
 
+std::vector<uint32> CreatureLootItems(uint32 lootId)
+{
+    std::vector<uint32> items;
+    if (!lootId || !Index().initialized)
+        return items;
+    std::unordered_set<uint32> visited;
+    CollectLootTemplateItems(tbs9::LootTableOf("creature_loot_template"), tbs9::LootTableOf("reference_loot_template"),
+        lootId, 0, visited, items);
+    return items;
+}
+
 bool SourceGateAllows(uint32 itemId)
 {
     if (!itemId)

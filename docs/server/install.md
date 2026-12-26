@@ -341,9 +341,9 @@ The database commands read the user, password and host from your MySQL option fi
    ```
    Add `--old` with the matching template from your previous release to see which settings missing from your file have
    new defaults and which of your lines still match the old defaults. The report also shows removed and repeated keys.
-   The report shows `changed` in place of account, login, password, database, host and token values.
+   Private settings (account, login, password, database, host and token) show `changed` for differing values in the lists and Markdown table, and `(value not shown)` in the missing, removed and repeated lists.
    Without `--old`, the missing settings list includes only active defaults in the new template.
-   The tool prints a warning with the file name if it finds no active settings in that file.
+   With no readable settings, the tool names the file, asks for plain text (UTF-8), and exits with code 2 without a report. Commented settings count in templates. Your installed file needs an active setting.
    The report is read-only. A setting without a line uses its built-in default.
    See [How configuration works](configuration.md#install-and-update).
 

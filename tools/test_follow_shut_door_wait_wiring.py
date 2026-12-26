@@ -4,7 +4,7 @@
 Pure rules: tools/test_follow_shut_door_wait_policy.cpp; the follow path with the run, executed:
 tools/test_follow_shut_door_wait_tick.cpp. Pinned here: what only the host can do. The key is read first, only a
 bot-led five-man run asks and the lead bot never does; the follow, the leader-follow and the formation station walk
-ask before they move; the periodic check never queries a path itself; the run reads the wait into its facts and writes
+ask before they move; the policy controls when to search; the run reads the wait into its facts and writes
 one `gate-wait` event per wait.
 """
 import re
@@ -91,6 +91,15 @@ class PureAndTests(unittest.TestCase):
 
 
 class Glue(unittest.TestCase):
+    def test_round_search_requires_a_complete_path_to_the_point(self):
+        reach = read(REACH)
+        path = function_body(reach, r"std::vector<FollowDoorWait::Point> RoundPathTo\(")
+        for flag in ("NORMAL", "NOPATH", "INCOMPLETE", "SHORTCUT", "NOT_USING_PATH", "FARFROMPOLY_END"):
+            self.assertIn("PATHFIND_" + flag, path)
+        for check in ("PathGenerator path(bot)", "PathCalculateCompat(", "PathActualEndCompat(", "1.5f"):
+            self.assertIn(check, path)
+        self.assertNotIn("GetPathTo(", path)
+
     def test_a_target_turn_leaves_a_running_round_outside_combat(self):
         facing = function_body(read(FACADE), r"void ServerFacade::SetFacingTo\(Unit\* unit, float angle, bool force\)")
         self.assertRegex(facing, r"if \(ai::FollowShutDoorKeepsFacing\(unit->ToPlayer\(\)\)\)\s*return;")
@@ -185,7 +194,7 @@ class Glue(unittest.TestCase):
         """TortoiseBots.Run.OwnStepsShutDoors: the refusal runs on the wait's clock; the net keeps it for the lead bot."""
         reach = read(REACH)
         veto = reach[reach.index("bool ai::OwnStepShutDoorVetoed("):reach.index("bool ai::OwnStepShutDoorPathVetoed(")]
-        self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteDoorVeto("))
+        self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteOwnStepDoorVeto("))
         self.assertIn("run::NoteDoorWait(bot, e.door,", veto)
         self.assertIn("FollowDoorWait::DistanceToDoor({bx, by, bz}, hit.spot)", veto)
         # A refused reach (not the Blink read) sends a fighting member round on the lead's track.
@@ -302,7 +311,7 @@ class Glue(unittest.TestCase):
         clock = function_body(policy, r"inline void PauseRoundClock\(")
         self.assertIn("waitMs", clock)
         self.assertIn("e.fightPauseMs", clock)
-        reconcile = function_body(policy, r"void Reconcile\(")
+        reconcile = function_body(policy, r"bool Reconcile\(")
         self.assertIn("PauseRoundClock(e, nowMs, gate.waitMs", reconcile)
         self.assertIn("Why::TimeUp", reconcile)
 

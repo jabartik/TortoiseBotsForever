@@ -8,6 +8,8 @@
 // (GameObjectModel::IntersectRay) and keeps the pure decision here:
 //   - key 0: exactly the base (no veto)
 //   - a raid map also requires OwnStepsShutDoorsRaid (default 0)
+//   - an autonomous return to a reached stay point also uses the veto timing and logging when FollowShutDoorWaitSec
+//     is positive. Fresh run orders skip these checks.
 //   - a vetoed step is not asked again for 2 s for the same destination (within 2 yd) and the same action; another
 //     destination or another action is asked anew; one log line per member and door in 10 s; one `door-veto` run
 //     event per member, door and step

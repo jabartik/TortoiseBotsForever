@@ -232,6 +232,8 @@ The provider reads no database and keeps no `Player` pointer across ticks; `snap
 
 ## 8. Data helpers
 
+The run's patrol timeout reads waking range and boss flags from the core and checks route items against cached loot tables.
+
 The module reads item and spell data through ForeverCore's own `ItemTemplate` and `SpellInfo`. Three headers keep
 the classic values and rank links the core does not expose directly:
 

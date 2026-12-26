@@ -94,27 +94,49 @@ class ConfCompareTest(unittest.TestCase):
         )
 
     def test_both_reports_hide_sensitive_values_in_every_list(self):
-        self.mine.write_text(
-            "Password = redacted-a\nSomePass = redacted-b\nSomePass = redacted-c\n"
-            "RemovedSecret = redacted-d\nRemovedAccount = redacted-j\nPassword = redacted-a\n",
-            encoding="utf-8",
-        )
-        self.old.write_text("Password = redacted-a\nSomePass = redacted-e\n", encoding="utf-8")
-        self.new.write_text(
-            "Password = redacted-f\nSomePass = redacted-g\napiTOKEN = redacted-h\nExample.Info = redacted-i\n",
-            encoding="utf-8",
-        )
-        owner = self.report("--mine", self.mine, "--old", self.old)
-        release = self.report("--old", self.old, "--markdown")
-        self.assertNotIn("redacted-", owner + release)
-        self.assertIn("  Password = changed\n", owner)
-        self.assertIn("Password uses line 6 = changed", owner)
-        self.assertIn("SomePass uses line 3 = (hidden)", owner)
-        self.assertIn("RemovedAccount = changed", owner)
-        self.assertIn("RemovedSecret = (hidden)", owner)
-        self.assertIn("apiTOKEN = changed", owner)
-        self.assertIn("Example.Info = (hidden)", owner)
-        self.assertIn("| Password |  | changed |", release)
+        for header in ("", "[AiPlayerbotConf]\n"):
+            with self.subTest(header=header):
+                self.mine.write_text(
+                    header + "Password = redacted-a\nSomePass = redacted-b\nSomePass = redacted-c\n"
+                    "RemovedSecret = redacted-d\nRemovedAccount = redacted-e\nPassword = redacted-a\n"
+                    "CustomLogin = redacted-f\nSameHost = redacted-g\n",
+                    encoding="utf-8",
+                )
+                self.old.write_text(
+                    header + "Password = redacted-a\nSomePass = redacted-h\nCustomLogin = redacted-i\n"
+                    "SameHost = redacted-g\n",
+                    encoding="utf-8",
+                )
+                self.new.write_text(
+                    header + "Password = redacted-j\nSomePass = redacted-k\nApiTOKEN = redacted-l\n"
+                    "Example.Info = redacted-m\nCustomLogin =\nSameHost = redacted-g\n",
+                    encoding="utf-8",
+                )
+                owner = self.report("--mine", self.mine, "--old", self.old)
+                without_old = self.report("--mine", self.mine)
+                release = self.report("--old", self.old, "--markdown")
+                self.assertNotIn("redacted-", owner + without_old + release)
+                hidden_line = 4 if header else 3
+                self.assertEqual(owner.splitlines(), [
+                    "old default, probably never chosen by you",
+                    "  Password = changed",
+                    "Your other values that differ from the new template",
+                    "  CustomLogin = changed",
+                    "  SomePass = (hidden) (new default: (hidden))",
+                    "Missing settings with new defaults",
+                    "  ApiTOKEN (value not shown)",
+                    "  Example.Info = (hidden)",
+                    "Settings absent from the new template",
+                    "  RemovedAccount (value not shown)",
+                    "  RemovedSecret = (hidden)",
+                    "Repeated settings (last line used)",
+                    "  Password (value not shown)",
+                    f"  SomePass uses line {hidden_line} = (hidden)",
+                ])
+                self.assertIn("Settings missing from your file\n  ApiTOKEN (value not shown)\n", without_old)
+                self.assertIn("| Password |  | changed |", release)
+                self.assertIn("| CustomLogin |  | changed |", release)
+                self.assertNotIn("SameHost", release)
 
     def test_both_reports_hide_every_shipped_sensitive_key(self):
         keys = {"Example.Database", "Example.Password", "Example.Token"}
@@ -134,14 +156,34 @@ class ConfCompareTest(unittest.TestCase):
             self.assertIn(f"  {key} = changed\n", owner)
             self.assertIn(f"| {key} |  | changed |", release)
 
-    def test_readable_file_with_no_settings_warns_and_returns_zero(self):
-        self.new.write_text("Number = 1\n", encoding="utf-8")
-        for text, encoding in (("ordinary text\n", "utf-8"), ("Number = 1\n", "utf-16")):
-            with self.subTest(encoding=encoding):
-                self.mine.write_text(text, encoding=encoding)
-                result = self.run_compare("--mine", self.mine)
-                self.assertEqual(result.returncode, 0)
-                self.assertEqual(result.stderr, f"no settings found in {self.mine}\n")
+    def test_file_with_no_readable_settings_returns_two_without_a_report(self):
+        for header in ("", "[AiPlayerbotConf]\n"):
+            valid = header + "Number = 1\n"
+            invalid = ((header + "ordinary text\n", "utf-8"), ("", "utf-8"),
+                       (valid, "utf-16"), (valid, "utf-16-le"), (valid, "utf-16-be"))
+            for path in (self.mine, self.new, self.old):
+                cases = invalid + ((header + "# Run.Commented = 8\n", "utf-8"),) if path == self.mine else invalid
+                for contents, encoding in cases:
+                    with self.subTest(header=header, path=path.name, contents=contents, encoding=encoding):
+                        for fixture in (self.mine, self.new, self.old):
+                            fixture.write_text(valid, encoding="utf-8")
+                        path.write_text(contents, encoding=encoding)
+                        result = self.run_compare("--mine", self.mine, "--old", self.old)
+                        self.assertEqual(result.returncode, 2)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(f"no settings found in {path}", result.stderr)
+                        self.assertIn("plain text (UTF-8)", result.stderr)
+
+    def test_templates_with_only_commented_keys_are_readable(self):
+        for header in ("", "[AiPlayerbotConf]\n"):
+            with self.subTest(header=header):
+                self.mine.write_text(header + "Number = 1\n", encoding="utf-8")
+                self.old.write_text(header + "; Run.Commented = 7\n", encoding="utf-8")
+                self.new.write_text(header + "# Run.Commented = 8\n", encoding="utf-8")
+                owner = self.report("--mine", self.mine, "--old", self.old)
+                self.assertIn("Settings absent from the new template\n  Number = 1\n", owner)
+                release = self.report("--old", self.old, "--markdown")
+                self.assertEqual(release.splitlines(), ["| Key | Old | New |", "| --- | --- | --- |"])
 
     def test_unreadable_file_returns_two(self):
         self.new.write_text("Number = 1\n", encoding="utf-8")

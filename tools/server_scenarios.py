@@ -36,6 +36,10 @@ class Refused(Invalid):
         super().__init__(f"server refused the command ({fields['code']})")
 
 
+class WrongRun(Invalid):
+    pass
+
+
 def require(condition, message):
     if not condition:
         raise Invalid(message)
@@ -183,9 +187,45 @@ def run_reply(argv, case, verb, arguments="", timeout=SEND_TIMEOUT):
         return
     require(len(rows) == 1, f"expected one run record from {verb}")
     row = rows[0][1]
-    require(unquote(row.get("lead", "")).casefold() == case["leader"].casefold()
-            and unquote(row.get("plan", "")).casefold() == case["plan"].casefold(), f"wrong run in {verb} reply")
+    require(row.get("lead") and row.get("plan"), f"missing leader or plan in {verb} reply")
+    if (unquote(row["lead"]).casefold() != case["leader"].casefold()
+            or unquote(row["plan"]).casefold() != case["plan"].casefold()):
+        raise WrongRun(f"wrong run in {verb} reply")
     return row
+
+
+def validate_run_progress(row):
+    require(row.get("state") in RUN_STATES, "unknown run state")
+    for key in ("wipes", "pauses", "deaths"):
+        number(row, key)
+    if row["state"] == "done":
+        number(row, "elapsed")
+
+
+def poll_run_status(argv, case, timeout, deadline, run_id=None):
+    def read(timeout):
+        polled_at = monotonic()
+        row = run_reply(argv, case, "status", timeout=timeout)
+        found_id = number(row, "run")
+        if run_id is None:
+            require(row.get("state") in RUN_STATES, "unknown run state")
+            number(row, "elapsed")
+        elif found_id == run_id:
+            validate_run_progress(row)
+        return row, polled_at
+
+    try:
+        return read(timeout)
+    except (Refused, WrongRun):
+        raise
+    except Invalid:
+        if monotonic() + POLL_SECONDS >= deadline:
+            raise
+        sleep(POLL_SECONDS)
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise
+        return read(min(SEND_TIMEOUT, remaining))
 
 
 def check(checks, name, passed, detail):
@@ -207,6 +247,15 @@ def stop_run(argv, case, latest):
             "stop did not confirm the scenario run")
 
 
+def cleanup_run(argv, case, latest, checks):
+    try:
+        stop_run(argv, case, latest)
+    except Invalid as error:
+        checks.append({"name": "cleanup", "status": "INVALID", "detail": str(error)})
+        return False
+    return True
+
+
 def run_scenario(argv, case, checks):
     latest = None
     owns_run = False
@@ -214,28 +263,41 @@ def run_scenario(argv, case, checks):
     deadline = started + case["max_seconds"]
     try:
         with defer_interrupt():
-            latest = run_reply(argv, case, "start", f" {case['plan']} from {case['from']} until {case['until']}")
+            try:
+                latest = run_reply(argv, case, "start", f" {case['plan']} from {case['from']} until {case['until']}")
+                run_id = number(latest, "run")
+                validate_run_progress(latest)
+            except Refused:
+                raise
+            except Invalid as error:
+                stopped = False
+                try:
+                    candidate, _ = poll_run_status(argv, case, SEND_TIMEOUT, deadline)
+                except Invalid:
+                    pass
+                else:
+                    if (candidate["state"] in {"running", "paused"}
+                            and number(candidate, "elapsed") <= monotonic() - started + 2):
+                        stopped = cleanup_run(argv, case, candidate, checks)
+                detail = "the run was stopped" if stopped else "no run was stopped"
+                raise Invalid(f"{error}. {detail}") from None
             owns_run = True
-        run_id = number(latest, "run")
         next_poll = started + POLL_SECONDS
         final_poll = False
         while True:
-            state = latest.get("state")
-            require(state in RUN_STATES, "unknown run state")
-            for key in ("wipes", "pauses", "deaths"):
-                number(latest, key)
+            state = latest["state"]
             if state in {"done", "stopped"} or final_poll:
                 break
             sleep(max(0, min(next_poll, deadline) - monotonic()))
             remaining = deadline - monotonic()
             final_poll = next_poll >= deadline or remaining <= 0
             timeout = SEND_TIMEOUT if final_poll else min(SEND_TIMEOUT, remaining)
-            current = run_reply(argv, case, "status", timeout=timeout)
+            current, polled_at = poll_run_status(argv, case, timeout, deadline, run_id)
             if number(current, "run") != run_id:
                 owns_run = False
                 raise Invalid("another run replaced the scenario run")
             latest = current
-            next_poll += POLL_SECONDS
+            next_poll = polled_at + POLL_SECONDS
         detail = f"observed {state}, expected done"
         if state in {"running", "paused"}:
             detail += " before the time limit"
@@ -251,10 +313,7 @@ def run_scenario(argv, case, checks):
     finally:
         if owns_run:
             with defer_interrupt():
-                try:
-                    stop_run(argv, case, latest)
-                except Invalid as error:
-                    checks.append({"name": "cleanup", "status": "INVALID", "detail": str(error)})
+                cleanup_run(argv, case, latest, checks)
     run_reply(argv, case, "events")
 
 
