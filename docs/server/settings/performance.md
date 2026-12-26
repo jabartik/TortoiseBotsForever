@@ -317,8 +317,9 @@ Set to `1` to try updating saved boat and zeppelin routes and adding missing out
 This requires `AiPlayerbot.GenerateTravelNodes = 1`. The default is `0`. The walking repair stops starting new searches
 after 30 seconds during a saved-map upgrade. If the ship update fails, the startup log gives the reason and the bots use
 the old ship links.
-The upgrade keeps the saved routes if any stop on a saved ship has no walkable dock.
-It tries another connection to the walking graph if the first would use the same link as a ship ride.
+The upgrade decides each ship link on its own. An old link is replaced only when the new map has a ride of the same
+ship between the same two stops in the same direction; other old links are kept. A stop without a walkable dock, or a new
+dock that no walking route reaches, gets no new ride, and the other stops and ships are still upgraded.
 Bots using old links stay aboard until the route's destination stop.
 If startup cannot read a travel table or confirm it is empty, it leaves the saved travel data in place.
 

@@ -405,6 +405,9 @@ The database commands read the user, password and host from your MySQL option fi
      python3 tools/conf_compare.py --old <(git show "v0.4.1:$template") --new "$template" --markdown
    done
    ```
+   A file from 0.4.1 has no line for `AiPlayerbot.UpgradeStoredShipRoutes`. To get the new boat and zeppelin routes and
+   the missing walking routes on your saved travel map, add `AiPlayerbot.UpgradeStoredShipRoutes = 1` to
+   `aiplayerbot.conf` now. After the first good start, set it back to `0`. Step 10 has the details.
 9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. If it cannot read the databases, it says `NOT CHECKED` and exits with code 3.
    ```bash
    python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \
@@ -426,6 +429,12 @@ The database commands read the user, password and host from your MySQL option fi
     with `AiPlayerbot.GenerateTravelNodes = 1` and restart. The same setting updates old or missing boat and zeppelin routes.
     The server saves the new links in the existing tables. After checking the startup log, set the upgrade option back to `0`.
 
+    The ship upgrade decides each link on its own. An old link of a ship is replaced only when the new map has a ride of
+    the same ship between the same two stops in the same direction. A boarding link between a stop and its dock goes when
+    no kept link uses it any more. All other old links are kept. A stop without a walkable dock, or a new dock that no
+    walking route reaches, gets no new ride, and the other stops and ships are still upgraded. A later start with the
+    setting still at `1` finds the rides already saved and changes nothing.
+
     The ship route count includes any old links kept. The dock count shows how many of the stops checked had walkable
     docks. When checking a new build, look for an incoming and an outgoing walk link at each dock.
     The first build still saves the map with zero ship links. Check the extracted `mmaps` and restart with
@@ -444,6 +453,9 @@ The database commands read the user, password and host from your MySQL option fi
     | `TortoiseBots: building the bot travel map; it can take several minutes.` | The server is building a travel map from scratch. |
     | `TortoiseBots: removing useless travel paths on map <map>, pass <pass>: <done>/<total> nodes done.` | The bot travel map is still building. |
     | `TortoiseBots: outdoor walk repair added ...` | The server reports bridges added, separate groups and time spent. Each of those groups (five or more nodes, or a start node) has a log line with its nodes and nearest distance. |
+    | `TortoiseBots: stored ship routes: N new links, M old links kept.` | The ship upgrade is done. It can name stops without a walkable dock: there is nothing to do, bots use the other stops, and trying again does not help. `Nothing to change.` means the routes were already saved. |
+    | `TortoiseBots: could not upgrade the stored ship routes: ...` | The old ship links are kept. Fix the reason in the line, then start again with the setting at `1`. Unknown maps: extract the client data again. Missing travel tables: apply the module SQL. No usable ship routes: check the extracted `mmaps`. The database did not confirm: look for database errors earlier in the log. No free travel node IDs: empty the three travel tables, as above, so the map is built again. |
+    | `>> Dropped N walk links ...` | Normal on the first start after an update: these saved links cannot be walked, because their path stays at one point, or starts or ends more than 20 yards from the place it should join. |
     | `TortoiseBots: ship routes: N links, D of P docks` | A build or update report. Shows any old links kept. |
     | `TortoiseBots: bots will not use boats in their travel routes.` | Paths exist and there are zero ship links. |
     | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |

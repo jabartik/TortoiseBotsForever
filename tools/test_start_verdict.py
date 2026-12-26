@@ -139,6 +139,13 @@ class StartVerdictTest(unittest.TestCase):
         self.check(self.run_case(log + READY, mode="update", before=LINKS), "FAIL", "FAIL Travel map",
                    "could not upgrade the stored ship routes", "log 1:4")
 
+    def test_ship_upgrade_summary_passes_travel_check(self):
+        log = AGAIN.removesuffix(READY) + (
+            "TortoiseBots: stored ship routes: 30 new links, 4 old links kept. "
+            "Stops without a walkable dock: Test Boat map 0 (10, -20).\n"
+        ) + SAVED_CHANGES
+        self.check(self.run_case(log + READY, mode="update", before=LINKS), "PASS", "PASS Travel map")
+
     def test_skipped_points_include_maps_and_do_not_fail(self):
         self.check(self.run_case(AGAIN.removesuffix(READY) + SKIPS + READY, mode="again"), "PASS",
                    "PASS Skipped points", "7 travel points", "4 (2), 9 (5)", "log 1:4")

@@ -99,4 +99,150 @@ namespace ai
             }
         }
     }
+
+    // Saved ship links of an older map, and which of them a rebuild of the ship routes may replace.
+    constexpr float kShipStopReach = 100.0f;
+
+    // A stop of one ship, at the ship's own path point.
+    struct ShipStop
+    {
+        std::uint32_t mapId = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+        bool hasDock = false;
+    };
+
+    // The stop an end of a saved link belongs to: the nearest one on its map, or none beyond kShipStopReach.
+    inline std::optional<std::size_t> FindShipStop(std::vector<ShipStop> const& stops, std::uint32_t mapId,
+        float x, float y, float z)
+    {
+        std::optional<std::size_t> found;
+        float best = kShipStopReach * kShipStopReach;
+        for (std::size_t i = 0; i < stops.size(); ++i)
+        {
+            if (stops[i].mapId != mapId)
+                continue;
+            float const dx = stops[i].x - x, dy = stops[i].y - y, dz = stops[i].z - z;
+            float const distance = dx * dx + dy * dy + dz * dz;
+            if (distance <= best)
+            {
+                best = distance;
+                found = i;
+            }
+        }
+        return found;
+    }
+
+    struct SavedShipLink
+    {
+        std::uint32_t from = 0;     // node numbers
+        std::uint32_t to = 0;
+        std::uint64_t ship = 0;
+        std::optional<std::size_t> fromStop = std::nullopt;
+        std::optional<std::size_t> toStop = std::nullopt;
+        bool dockRide = false;      // a ride from dock to dock; false for a link of an older map
+    };
+
+    struct NewShipRide
+    {
+        std::uint32_t from = 0;
+        std::uint32_t to = 0;
+        std::uint64_t ship = 0;
+        std::size_t fromStop = 0;
+        std::size_t toStop = 0;
+        bool usable = true;         // false: a dock has no walking link, or another kind of link is in its place
+    };
+
+    struct ShipUpgradePlan
+    {
+        std::vector<bool> replace;  // per saved link
+        std::vector<bool> write;    // per new ride
+        bool rideSaved = false;     // at least one ride of the new map is saved already
+        std::size_t kept = 0;       // old links that stay
+    };
+
+    inline ShipUpgradePlan PlanShipUpgrade(std::vector<SavedShipLink> const& saved, std::vector<NewShipRide> const& rides)
+    {
+        ShipUpgradePlan plan;
+        plan.replace.assign(saved.size(), false);
+        plan.write.assign(rides.size(), false);
+        std::vector<bool> isRide(saved.size(), false);
+        std::vector<bool> present(rides.size(), false);
+        for (std::size_t r = 0; r < rides.size(); ++r)
+        {
+            for (std::size_t k = 0; k < saved.size(); ++k)
+            {
+                if (saved[k].dockRide && saved[k].ship == rides[r].ship && saved[k].from == rides[r].from &&
+                    saved[k].to == rides[r].to)
+                    isRide[k] = present[r] = plan.rideSaved = true;
+            }
+            plan.write[r] = rides[r].usable && !present[r];
+        }
+
+        auto const hasRide = [&](auto const& match)
+        {
+            for (std::size_t r = 0; r < rides.size(); ++r)
+                if ((present[r] || plan.write[r]) && match(rides[r]))
+                    return true;
+            return false;
+        };
+        // A link between a ship and the shore of one stop, not a ride between two stops.
+        auto const boards = [](SavedShipLink const& link)
+        {
+            return !link.dockRide && link.fromStop && link.toStop && *link.fromStop == *link.toStop;
+        };
+
+        // Leaving out a ride can keep an old link, which can keep more. Each pass only takes rides away.
+        for (bool again = true; again;)
+        {
+            again = false;
+            for (std::size_t k = 0; k < saved.size(); ++k)
+            {
+                SavedShipLink const& link = saved[k];
+                plan.replace[k] = !isRide[k] && link.fromStop && link.toStop && *link.fromStop != *link.toStop &&
+                    hasRide([&](NewShipRide const& ride)
+                    {
+                        return ride.ship == link.ship && ride.fromStop == *link.fromStop && ride.toStop == *link.toStop;
+                    });
+            }
+            // A boarding link goes with the last old ride that used it.
+            for (std::size_t k = 0; k < saved.size(); ++k)
+            {
+                SavedShipLink const& link = saved[k];
+                if (isRide[k] || !boards(link))
+                    continue;
+                std::size_t const stop = *link.fromStop;
+                bool used = false;
+                for (std::size_t j = 0; j < saved.size() && !used; ++j)
+                    used = !saved[j].dockRide && saved[j].ship == link.ship && !boards(saved[j]) && !plan.replace[j] &&
+                        ((saved[j].fromStop && *saved[j].fromStop == stop) ||
+                            (saved[j].toStop && *saved[j].toStop == stop));
+                plan.replace[k] = !used && hasRide([&](NewShipRide const& ride)
+                {
+                    return ride.ship == link.ship && (ride.fromStop == stop || ride.toStop == stop);
+                });
+            }
+            // A new ride never takes the place of a link that stays.
+            for (std::size_t r = 0; r < rides.size(); ++r)
+            {
+                if (!plan.write[r])
+                    continue;
+                for (std::size_t k = 0; k < saved.size(); ++k)
+                {
+                    if (!plan.replace[k] && saved[k].from == rides[r].from && saved[k].to == rides[r].to)
+                    {
+                        plan.write[r] = false;
+                        again = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        for (std::size_t k = 0; k < saved.size(); ++k)
+            if (!plan.replace[k] && !isRide[k])
+                ++plan.kept;
+        return plan;
+    }
 }
