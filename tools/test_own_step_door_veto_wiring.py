@@ -255,14 +255,28 @@ class OwnStepsAsk(unittest.TestCase):
         trap = function_body(read(HUNTER), r"bool HunterFreezeTrapStepAction::Execute\(")
         self.assertIn('MoveNear(target, sPlayerbotAIConfig.contactDistance, nullptr, false, "trap step")', trap)
         near = function_body(self.moves, r"bool MovementAction::MoveNear\(WorldObject\* target")
-        self.assertIn("unsigned doorChecks = 0;", near)
-        loop = function_body(near, r"for \(float angle = followAngle; angle <= followAngle \+ 2 \* M_PI "
-                                   r"&& doorChecks < 3; angle \+= M_PI_F / 4.0f\)")
         self.assertEqual(near.count("OwnStepShutDoorPathVetoed("), 1)
-        self.assertRegex(loop, r"if \(ownStep\)\s*\{\s*\+\+doorChecks;"
-                               r"\s*if \(ai::OwnStepShutDoorPathVetoed\(ai, bot, x, y, z, ownStep\)\)"
-                               r"\s*continue;\s*\}\s*bool moved = MoveTo\(")
         self.assertIn("char const* ownStep = nullptr", read(MOVES_H))
+
+    def test_hunter_trap_step_ring_stops_after_three_door_refusals(self):
+        near = function_body(self.moves, r"bool MovementAction::MoveNear\(WorldObject\* target")
+        loop = function_body(near, r"for \(float angle = followAngle;")
+        path = function_body(read(REACH), r"bool ai::OwnStepShutDoorPathVetoed\(")
+        full_ring = r"for \(float angle = followAngle; angle <= followAngle \+ 2 \* M_PI; angle \+= M_PI_F / 4.0f\)"
+        for case, source, rule in (
+            ("three shut-door refusals stop the search", loop,
+             r"if \(ownStep && ai::OwnStepShutDoorPathVetoed\(ai, bot, x, y, z, ownStep\)\)\s*\{"
+             r"\s*if \(\+\+doorRefusals >= 3\)\s*return false;\s*continue;\s*\}\s*bool moved = MoveTo\([^;]+;"
+             r"\s*if \(moved\)\s*return true;"),
+            ("no shut door in a run", path, r"if \(!nearDoors \|\| nearDoors->empty\(\)\)\s*return false;"),
+            ("outside a bot-led run", path,
+             r"if \(TortoiseBots::run::RunRoleOf\(bot\) != ai::OwnerRunRole::BotLed\)\s*return false;"),
+        ):
+            with self.subTest(case=case):
+                self.assertRegex(source, rule)
+                self.assertRegex(near, full_ring)
+        self.assertIn("unsigned doorRefusals = 0;", near)
+        self.assertEqual(near.count("doorRefusals"), 2)
 
     def test_sap_door_refusals_use_the_no_approach_skip(self):
         rogue = read(ROGUE)

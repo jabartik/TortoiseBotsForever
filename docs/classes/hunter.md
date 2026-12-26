@@ -96,8 +96,8 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - **Enrage Dispel:** Dispels enrage with *Tranquilizing Shot* via the dispel-enrage trigger.
 - **Crowd Control:**
   - Deploys *Freezing Trap* on assigned crowd control marks; with `auto cc` on (the default for a real player's party) it also traps a loose extra attacker on its own — a non-tank attacker the tank is not on, above 80% health, not dotted and not already held by another crowd control — and walks into reach to lay the trap. The damage dealers leave a frozen mob for the tank's target or the next valid one. The trap freezes only a mob that walks over it.
-  - In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, hunters check at most three routes for shut doors
-    per attempt to walk into Freezing Trap range.
+  - In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, hunters stop a Freezing Trap step after three routes
+    are blocked by shut doors. If no shut door blocks a route, they can try every spot around the target.
   - Casts *Scare Beast* on assigned CC marks only; it sends the beast running, so the automatic pick does not use it.
 - **Combat Traps:**
   - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* straight in combat, without *Feign Death*, from the level it knows the trap. It lays one only where an enemy sets it off (about 2.5 yards, plus the enemy's size) or walks over it on its way to the hunter; it does not walk up to the tank's mob for it. The traps share one 30 second cooldown: *Freezing* wins, then *Explosive*, *Frost* and *Immolation*.
