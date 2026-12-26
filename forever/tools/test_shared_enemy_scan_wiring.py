@@ -27,10 +27,10 @@ class SharedEnemyScanWiringTest(unittest.TestCase):
         self.assertIn("SharedUnits(rangeCheck, targets);", on)
         self.assertNotIn("ShouldReuseSpatialScan", on)
         self.assertNotIn("FindPossibleTargets", on)
-        self.assertIn("if (ai->ShouldReuseSpatialScan())", off)
+        self.assertIn("if (!raiseRoute && ai->ShouldReuseSpatialScan())", off)
         self.assertIn("FindPossibleTargets(bot, targets, rangeCheck);", off)
-        # The clock of the key-off path is not set by a shared read.
-        self.assertRegex(calculate, r"if \(!sPlayerbotAIConfig\.sharedEnemyScan\)\s+ai->NoteSpatialScan\(\);")
+        # A shared read and the raise route leave the ordinary attack-list clock alone.
+        self.assertRegex(calculate, r"if \(!sPlayerbotAIConfig\.sharedEnemyScan && !raiseRoute\)\s+ai->NoteSpatialScan\(\);")
         shared = body(TARGETS, "void PossibleTargetsValue::SharedUnits(")
         self.assertIn("PlanEnemyScan(store.stamp, read, sharedRange)", shared)
         self.assertIn("FilterStoredEnemies(store.guids,", shared)

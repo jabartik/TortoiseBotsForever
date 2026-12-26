@@ -894,6 +894,8 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            if (Player* const healer = ai->PartyRaiseCompanyHealer())
+                return ai->PartyRaiseCompanyFollowNeeded(healer);
             if (ai->IsFollowDrinkHold())
                 return false;
             return !AI_VALUE(bool, "can free move");

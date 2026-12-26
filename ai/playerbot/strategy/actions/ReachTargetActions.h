@@ -121,10 +121,12 @@ namespace ai
         bool pending = false;
         bool deferred = false;
         float wayYd = 0.0f;
+        std::vector<WorldPosition> route;
     };
     // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
     RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr,
         std::size_t keepSearches = 0);
+    std::vector<WorldPosition> RaiseCompanyLegFor(PlayerbotAI* ai, Player* bot, Player* healer);
 
     inline bool ReachTargetInRange(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spellName,
         float range, bool meleeFallback = false, bool* belowMinRange = nullptr)
@@ -2467,12 +2469,14 @@ namespace ai
                 ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
                     target->GetPositionZ(), "raise walk"))
                 return false;
+            if (ai->UsesPartyRaiseRoute(target))
+                return MoveIntoRange(target, range);
             return ReachTargetAction::ExecuteReach(event);
         }
 
         // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
         // never steps into an idle pack; a blocked way, or none at all, keeps her beside the player until the body, the player
-        // or that pack moves, or 20 s pass, and it reads free (a read, without walking); a raiser short of mana does not walk.
+        // or that pack moves, or the retry is due; a raiser short of mana does not walk.
         virtual bool isUseful() override
         {
             Unit* const target = GetTarget();
@@ -2498,6 +2502,8 @@ namespace ai
                 RaiseWalkLeg leg;
                 if (!seen || bot->GetDistance(target) > stopYd)
                 {
+                    if (!ai->StartPartyRaiseCompany(target))
+                        return false;
                     // A leg for this body a moment ago: a refusal now stops a walk already begun.
                     bool const walking = raiseLegTarget_ == target->GetGUID() &&
                         static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
@@ -2510,7 +2516,7 @@ namespace ai
                         raiseStall_.Reset();
                         ai->PartyRaiseClearUnreachable(target);
                         ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
-                        ai->PartyRaiseSayEnemiesOnce(target);
+                        ai->PartyRaiseSayEnemiesOnce(target, packs);
                         if (sServerFacade.isMoving(bot))
                             ai->StopMoving();
                         return false;
@@ -2537,10 +2543,15 @@ namespace ai
                 ai->PartyRaiseManaHoldReset();
                 if (leg.hasLeg)
                 {
+                    if (ai->PartyRaiseCompanyWait(target))
+                    {
+                        raiseStall_.Reset();
+                        return false;
+                    }
                     uint32 const now = WorldTimer::getMSTime();
                     if (raiseStall_.Watch(ai->PartyRaiseDeathKey(target), leg.wayYd, now))
                         ai->PartyRaiseSayNoWayOnce(target, true);
-                    raiseLeg_ = leg;
+                    raiseLeg_ = std::move(leg);
                     raiseLegTarget_ = target->GetGUID();
                     raiseLegMs_ = now;
                 }
@@ -2561,9 +2572,27 @@ namespace ai
 
         virtual bool MoveIntoRange(Unit* target, float distance) override
         {
-            if (target && raiseLeg_.hasLeg && raiseLegTarget_ == target->GetGUID() &&
-                static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000)
-                return MoveTo(bot->GetMapId(), raiseLeg_.x, raiseLeg_.y, raiseLeg_.z, false, false, false, false, "move_raise");
+            bool const checked = target && raiseLeg_.hasLeg && raiseLegTarget_ == target->GetGUID() &&
+                static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
+            if (ai->UsesPartyRaiseRoute(target))
+            {
+                if (!checked || ai->PartyRaiseWalkPaused(target) || !ai->StartPartyRaiseCompany(target) ||
+                    ai->PartyRaiseCompanyWait(target))
+                    return false;
+                std::vector<ObjectGuid> blockers;
+                bool const moved = WalkPartyRaiseLeg(raiseLeg_.route, &blockers);
+                if (!blockers.empty())
+                {
+                    float const rangeYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance,
+                        0.0f);
+                    ai->PartyRaiseNoteBlocked(target, rangeYd, blockers, false);
+                    ai->PartyRaiseSayEnemiesOnce(target, blockers);
+                }
+                return moved;
+            }
+            if (checked)
+                return MoveTo(bot->GetMapId(), raiseLeg_.x, raiseLeg_.y, raiseLeg_.z,
+                    false, false, false, false, "move_raise");
             return ReachTargetAction::MoveIntoRange(target, distance);
         }
 

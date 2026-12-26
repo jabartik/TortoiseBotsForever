@@ -15,6 +15,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - When distance, sight or pathfinding rules out emergency help, the tank can still pick that enemy normally.
 - Warriors try Intervene and Charge as they come into range and walk on in the same turn if neither spell can be used.
 - Emergency protection takes priority over the player's opening hit when the leader meets the health or attacker-count condition.
+- In five-player dungeons you lead, living bots follow the healer 5 to 10 yd behind when she walks to raise you before you release.
+- The healer waits up to 60 seconds per death for the other bots to come within 30 yd.
+- Both the healer and the bots following her stop for sleeping enemies that can wake along their routes, with checks for waking range, floors, and walls.
+- When an enemy blocks the healer, the bots gather beside her. She checks again within 15 seconds and names the nearest blocker and its distance once per place.
+- If your way is blocked, the healer can walk to raise another fallen party member while the others follow her.
+- Your order ends the group walk for that death. After a follow order, the healer can resume raising alone after one minute.
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
 - With `TortoiseBots.Run.HunterStepOutRealRange` enabled, hunter movement logs show when a search went around the target and why a hunter could not move. The setting is off by default.
 - Bots keep moving around dangerous ground when they detour during a chase.

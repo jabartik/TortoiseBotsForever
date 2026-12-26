@@ -133,7 +133,7 @@ bool PointSeesPoint(Player* bot, float x, float y, float z, float px, float py, 
 // dmn-r9c: one idle unit of the support walk's read: a live hostile nobody has pulled (no victim), with the range it wakes on the
 // member; 0 when the unit is not one. Same read as the path walk's own idle-pack step-back (possible targets no los: around a
 // corner the next pack has no sight line to the member yet).
-static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid const& guid)
+static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid const& guid, bool knownBlocker = false)
 {
     Unit* const unit = ai->GetUnit(guid);
     // Only a creature that can start this fight by proximity has a waking range for the member: it must be hostile to it (the
@@ -148,7 +148,8 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
         return 0.0f;
     // dmn-r11 (Opus F1): idle is no victim, not in combat, not crowd-controlled by us (the pull's sheep / sap beside the stand), not
     // evading. The cheap reads come first; the aura lookups of the crowd-control read only for a unit that passed them.
-    if (!ai::StandLeashUnitIsIdle(unit->GetVictim() != nullptr, unit->IsInCombat(), false, creature->IsInEvadeMode()) ||
+    if (!ai::StandLeashUnitIsIdle(!knownBlocker && unit->GetVictim() != nullptr, !knownBlocker && unit->IsInCombat(),
+            false, creature->IsInEvadeMode()) ||
         !ai::StandLeashUnitIsIdle(false, false, ai::FindNonCcTargetStrategy::IsCrowdControlled(ai, unit), false))
         return 0.0f;
     // What a fighting enemy summoned is part of this fight, not a pack that a walk would wake.
@@ -2068,6 +2069,107 @@ TortoiseBots::partyraise::StandAnswer RaiseStand(PlayerbotAI* ai, Player* bot, U
 }
 }
 
+// A movement hazard can be outside the bot's attack leash, even on the route it is about to walk.
+static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
+    std::vector<ObjectGuid> const* known = nullptr)
+{
+    std::vector<ai::StandPullWalkPoint> points;
+    for (WorldPosition const& point : route)
+        points.push_back({point.getX(), point.getY(), point.getZ()});
+    std::vector<ObjectGuid> found;
+    auto read = [&](ObjectGuid const& guid, bool knownBlocker)
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        if (!unit || unit->FindMap() != bot->FindMap() || !unit->InSamePhase(bot))
+            return;
+        float const radius = StandPullIdlePackRadius(ai, bot, guid, knownBlocker);
+        ai::StandPullIdlePack const pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
+            0, StandPullIdlePackFloorYd(bot, unit, true)};
+        if (TortoiseBots::partyraise::RaiseRouteWakes(points, pack, [&](ai::StandPullWalkPoint const& at)
+            {
+                return bot->GetMap()->isInLineOfSight(bot->GetPhaseShift(), unit->GetPositionX(), unit->GetPositionY(),
+                    unit->GetPositionZ() + unit->GetCollisionHeight(), at.x, at.y, at.z + bot->GetCollisionHeight(),
+                    LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            }))
+            found.push_back(guid);
+    };
+    auto const candidates = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>(
+        "possible targets no los", "raise route")->Get();
+    for (ObjectGuid const& guid : candidates)
+        read(guid, false);
+    if (known)
+        for (ObjectGuid const& guid : *known)
+            if (std::find(found.begin(), found.end(), guid) == found.end())
+                read(guid, true);
+    return found;
+}
+
+// Shorten a path to a given length along the actual route, including its last partial segment.
+static void TrimRaisePath(std::vector<WorldPosition>& route, float length)
+{
+    for (std::size_t i = 1; i < route.size(); ++i)
+    {
+        WorldPosition const& from = route[i - 1];
+        WorldPosition const& to = route[i];
+        float const segment = from.distance(to);
+        if (segment > length)
+        {
+            float const t = length / segment;
+            route[i] = WorldPosition(from.GetMapId(), from.getX() + (to.getX() - from.getX()) * t,
+                from.getY() + (to.getY() - from.getY()) * t, from.getZ() + (to.getZ() - from.getZ()) * t);
+            route.resize(i + 1);
+            return;
+        }
+        length -= segment;
+    }
+}
+
+std::vector<WorldPosition> ai::RaiseCompanyLegFor(PlayerbotAI* ai, Player* bot, Player* healer)
+{
+    WorldPosition const from(bot), to(healer);
+    bool dry = false;
+    auto route = PartyWayPath(ai, bot, healer->GetGUID().GetCounter(), to, &dry);
+    if (route.size() < 2 || !to.isPathTo(route, 1.5f))
+        return {};
+    route.front() = from;
+    using namespace TortoiseBots;
+    float const followYd = from.getPathLength(route) - partyreturn::kRaiseCompanyStopYd;
+    if (followYd < 0.5f)
+        return {};
+    TrimRaisePath(route, followYd);
+    if (!RaiseRoutePacks(ai, bot, route, nullptr).empty())
+        return {};
+    TrimRaisePath(route, partyraise::RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance));
+    return route;
+}
+
+bool MovementAction::WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, std::vector<ObjectGuid>* blockers)
+{
+    if (route.size() < 2)
+        return false;
+    bool blockedByPack = false;
+    launchGuard = [&](std::vector<G3D::Vector3> const& points)
+    {
+        std::vector<WorldPosition> walked{WorldPosition(bot)};
+        for (std::size_t i = 1; i < points.size(); ++i)
+            walked.emplace_back(bot->GetMapId(), points[i].x, points[i].y, points[i].z);
+        auto packs = RaiseRoutePacks(ai, bot, walked);
+        blockedByPack = !packs.empty();
+        if (blockers)
+            *blockers = std::move(packs);
+        return walked.size() > 1 && !blockedByPack;
+    };
+    uint32 const before = bot->movespline->GetId();
+    bool const moved = MoveTo2(route.back(), false, false, false, false, nullptr, "move_raise", &route,
+        false, false, nullptr, true);
+    launchGuard = {};
+    if (moved && bot->movespline->GetId() != before)
+        ai->NotePartyRaiseMove(bot->movespline->GetId());
+    if (!moved && blockedByPack)
+        ai->StopPartyRaiseMove();
+    return moved;
+}
+
 // R1: one leg of the walk to a dead party member. The whole way up to the reach's stopping point (not the body) is checked
 // against the idle packs first; the leg is short so every pack it could wake is already in the read.
 ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs,
@@ -2085,13 +2187,17 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         out.pending = out.deferred = true;
         return out;
     }
+    bool const companyWay = ai->UsesPartyRaiseRoute(target);
     bool reaches = !route.empty() && to.isPathTo(route, std::max(5.0f, stopYd + 2.0f));
     if (reaches)
     {
         bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
         bool const arrives = to.isPathTo(route, 1.5f);
-        reaches = TortoiseBots::partyraise::RaiseWayReaches(seen, arrives, !arrives && RaiseSees(bot, target, route.back()),
+        bool const endSees = !arrives && RaiseSees(bot, target, route.back());
+        reaches = TortoiseBots::partyraise::RaiseWayReaches(seen, arrives, endSees,
             from.distance(to), from.distance(route.front()) + to.getPathLength(route));
+        if (companyWay && !arrives)
+            reaches = reaches && endSees && route.back().distance(to) <= stopYd;
     }
     if (!reaches)
     {
@@ -2112,7 +2218,9 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     }
     if (route.front().distance(from) > 2.0f)
         route.insert(route.begin(), from);
-    if (route.back().distance(to) > 0.5f)
+    if (companyWay)
+        stopYd = std::max(0.0f, stopYd - route.back().distance(to));
+    else if (route.back().distance(to) > 0.5f)
         route.push_back(to);
 
     // Cut the path stopYd before the target: the reach walks no closer than that.
@@ -2155,15 +2263,20 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
 
     bool anyIdle = false, crosses = false;
     std::vector<ObjectGuid> found;
-    StandLeashScanIdlePacks(ai, bot, &prefix, anyIdle, crosses, 0.0f, false, &found);
+    if (companyWay)
+        found = RaiseRoutePacks(ai, bot, prefix, packs);
+    else
+    {
+        StandLeashScanIdlePacks(ai, bot, &prefix, anyIdle, crosses, 0.0f, false, &found);
+        if (packs)
+            for (ObjectGuid const& guid : *packs)
+                if (std::find(found.begin(), found.end(), guid) == found.end() && RaisePackStillOnWay(ai, bot, guid, prefix))
+                    found.push_back(guid);
+    }
     if (packs)
-        for (ObjectGuid const& guid : *packs)
-            if (std::find(found.begin(), found.end(), guid) == found.end() && RaisePackStillOnWay(ai, bot, guid, prefix))
-                found.push_back(guid);
+        *packs = found;
     if (!found.empty())
     {
-        if (packs)
-            *packs = found;
         out.blocked = true;
         return out;
     }
@@ -2205,6 +2318,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     out.x = legEnd.getX();
     out.y = legEnd.getY();
     out.z = legEnd.getZ();
+    out.route = std::move(legRoute);
     return out;
 }
 

@@ -41,6 +41,10 @@ namespace partyraise
     // A refused way (a pack on it, or no way at all) is read again when the body, the player or one of those creatures
     // has moved, and after kBlockedMs when nothing has; never sooner than kBlockedReadMs after the last read.
     inline constexpr std::uint32_t kBlockedMs = 20000;
+    inline constexpr std::uint32_t RaiseRetryMs(RaiseScope scope)
+    {
+        return scope == RaiseScope::Dungeon ? 15000 : kBlockedMs;
+    }
     inline constexpr std::uint32_t kBlockedReadMs = 1000;
     // A refusal that stopped a walk already begun holds this long, so a wandering creature does not send her out,
     // stop her and send her out again; only the death of a creature on the way (or the player's order) ends it sooner.
@@ -283,7 +287,7 @@ namespace partyraise
         // stillBlocked(rangeYd, packs): the whole way, read now.
         template <class InReach, class SceneNow, class StillBlocked>
         bool Blocked(RaiseTargetKey const& key, std::uint32_t nowMs, InReach inReach, SceneNow sceneNow,
-            StillBlocked stillBlocked)
+            StillBlocked stillBlocked, std::uint32_t retryMs = kBlockedMs)
         {
             auto const itr = blocks_.find(key.first);
             if (itr == blocks_.end())
@@ -295,7 +299,7 @@ namespace partyraise
                 if (block.stoppedWalk && static_cast<std::uint32_t>(nowMs - block.refusedMs) < kStoppedWalkHoldMs &&
                     !RaiseBlockerDied(block.scene, sceneNow(block.packs)))
                     return true;
-                if (age < kBlockedReadMs || (age < kBlockedMs && !RaiseSceneChanged(block.scene, sceneNow(block.packs))))
+                if (age < kBlockedReadMs || (age < retryMs && !RaiseSceneChanged(block.scene, sceneNow(block.packs))))
                     return true;
                 block.judgedMs = nowMs;
                 if (stillBlocked(block.rangeYd, block.packs))
@@ -310,12 +314,13 @@ namespace partyraise
 
         // The read just made is not done: read again after inMs, not after kBlockedMs. 0: the tick had no search left
         // for it, so the next one goes on, past a broken-off walk's hold that had already ended.
-        void ReadAgainSoon(RaiseTargetKey const& key, std::uint32_t nowMs, std::uint32_t inMs = kPendingReadMs)
+        void ReadAgainSoon(RaiseTargetKey const& key, std::uint32_t nowMs, std::uint32_t inMs = kPendingReadMs,
+            std::uint32_t retryMs = kBlockedMs)
         {
             auto const itr = blocks_.find(key.first);
             if (itr == blocks_.end())
                 return;
-            itr->second.judgedMs = nowMs - (kBlockedMs - inMs);
+            itr->second.judgedMs = nowMs - (retryMs - inMs);
             if (!inMs)
                 itr->second.stoppedWalk = false;
         }
@@ -471,6 +476,11 @@ namespace partyraise
     inline std::string RaiseEnemiesLine(std::string const& bodyName)
     {
         return "I cannot reach " + bodyName + ", there are enemies in between.";
+    }
+
+    inline std::string RaiseBlockerLine(std::string const& bodyName, std::string const& enemy, unsigned distanceYd)
+    {
+        return RaiseEnemiesLine(bodyName) + " " + enemy + " is " + std::to_string(distanceYd) + " yd away.";
     }
 }
 }

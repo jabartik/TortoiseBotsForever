@@ -3,6 +3,7 @@
 // forever/tools/test_party_res_wiring.py.
 #include "../../ai/playerbot/policy/death/PartyRaisePolicy.h"
 #include "../../ai/playerbot/policy/death/PartyReturnPolicy.h"
+#include "../../ai/playerbot/policy/death/PartyWayPolicy.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -404,6 +405,51 @@ static void TestReturnWaitLine()
         "I stopped on the way, enemies are between us. Come here or use .bot summon.");
 }
 
+static void TestRaiseCompany()
+{
+    using namespace partyreturn;
+    using partyraise::RaiseScope;
+    CHECK(RaiseCompanyApplies(RaiseScope::Dungeon, true, true, false, true));
+    CHECK(!RaiseCompanyApplies(RaiseScope::Dungeon, true, true, true, true)); // player ordered
+    CHECK(!RaiseCompanyApplies(RaiseScope::Dungeon, false, true, false, true)); // released
+    CHECK(!RaiseCompanyApplies(RaiseScope::Dungeon, true, true, false, false)); // no healer
+    CHECK(!RaiseCompanyApplies(RaiseScope::Dungeon, true, false, false, true)); // other instance
+    CHECK(!RaiseCompanyApplies(RaiseScope::Outdoors, true, true, false, true));
+    CHECK(!RaiseCompanyApplies(RaiseScope::None, true, true, false, true)); // bot-led or raid
+    CHECK(Hold(true, false, false));
+    CHECK(!Hold(true, false, false, true)); // only the checked walk to the healer can bypass the entrance hold
+
+    RaiseCompanyWait wait;
+    CHECK(wait.Waiting({ 7, 1 }, 1000, 31.0f));
+    CHECK(wait.Waiting({ 7, 1 }, 60999, 31.0f));
+    CHECK(!wait.Waiting({ 7, 1 }, 61000, 31.0f));
+    CHECK(!wait.Waiting({ 7, 1 }, 62000, 31.0f));
+    CHECK(wait.Waiting({ 7, 2 }, 63000, 31.0f));
+    CHECK(!wait.Waiting({ 7, 2 }, 64000, 30.0f));
+    wait.Start({ 7, 2 }, 95000); // another healer takes over the same death
+    CHECK(!wait.Waiting({ 7, 2 }, 123000, 31.0f));
+}
+
+static void TestRaiseRouteWake()
+{
+    using namespace partyraise;
+    std::vector<ai::StandPullWalkPoint> const route{{0, 0, 0}, {20, 0, 0}};
+    auto const sees = [](ai::StandPullWalkPoint const&) { return true; };
+    auto const wall = [](ai::StandPullWalkPoint const&) { return false; };
+    CHECK(RaiseRouteWakes(route, {10, 3, 4, 0}, sees));
+    CHECK(!RaiseRouteWakes(route, {10, 5, 4, 0}, sees));
+    CHECK(!RaiseRouteWakes(route, {10, 40, 4, 0}, sees));
+    CHECK(!RaiseRouteWakes(route, {10, 0, 20, 8, 0, 5}, sees));
+    CHECK(!RaiseRouteWakes(route, {10, 3, 4, 0}, wall));
+    CHECK(RaiseRouteWakes(route, {10, 3, 4, 0}, [](auto const& p) { return p.x >= 11.0f; }));
+    CHECK(RaiseRouteWakes(route, {0, 1, 4, 0}, [](auto const& p) { return p.x >= 1.0f; }));
+    CHECK(!RaiseRouteWakes(route, {0, 1, 4, 0}, sees)); // walking away from a pack that already sees the bot
+    std::vector<ai::StandPullWalkPoint> const ramp{{0, 0, 0}, {20, 0, 8}};
+    CHECK(RaiseRouteWakes(ramp, {18, 0, 5, 8, 0, 2}, sees));
+    CHECK(RaiseRetryMs(RaiseScope::Dungeon) == 15000);
+    CHECK(RaiseRetryMs(RaiseScope::Outdoors) == 20000);
+}
+
 int main()
 {
     TestRaiseScope();
@@ -414,6 +460,8 @@ int main()
     TestRaiseWayReaches();
     TestReturnPolicy();
     TestReturnWaitLine();
+    TestRaiseCompany();
+    TestRaiseRouteWake();
     std::cout << "party res policy: ok\n";
     return 0;
 }
