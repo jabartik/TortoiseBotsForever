@@ -60,26 +60,43 @@ class LiveBenchTest(unittest.TestCase):
                 self.group(folder, f"damage-{trial}", DAMAGE, dps)
                 self.snapshot(folder / f"damage-{trial}.snapshot")
             self.group(self.current, f"rotation-{trial}", ROTATION, 100.0)
+            for entry, prefix in enumerate(("mana-tide-auto", "mana-tide-none", "shield-block-hurt",
+                                            "shield-block-two", "utility"), 1):
+                self.arena_log(f"{prefix}-{trial}", entry)
+            self.dummy_log(f"hired-shaman-{trial}", 180)
             self.potion_log(trial)
             self.events(trial)
             with (self.current / f"damage-{trial}.csv").open("w", newline="", encoding="utf-8") as handle:
                 csv.writer(handle).writerow(
-                    ["time", "SUB", "Cast", "POINT(...)", 1, 4, 60, "Backstab", 53,
+                    [f"time-{trial}", "SUB", "Cast", "POINT(...)", 1, 4, 60, "Backstab", 53,
                      "rank=8 target=enemy combat=1", "role=dps spec=subtlety", "count=8"])
 
     def group(self, folder, name, roster, dps):
-        log = [f"INFO [BENCH] group start bots={len(roster)} slot=3 secs=180"]
+        revision = "a123456789" if folder == self.current else "b123456789"
+        log = [f"TortoiseBots: version: 1.0 (commit {revision}, core c123456789)",
+               f"INFO [BENCH] group start bots={len(roster)} slot=3 secs=180"]
         for bot in roster:
             log.append(f"INFO [BENCH] result bot={bot} outcome=done resets=0 secs=180.0 "
                        f"level=60 moblevel=63 armor=3700 entry=1 fightback=0 slot=3 dps={dps} spells={int(bot == 'RET')}")
             if bot == "RET":
                 log.append("INFO [BENCH] spell bot=RET name=Judgement_of_Command dmg=123")
         log.append("INFO [BENCH] group end slot=3 reason=done")
-        (folder / f"{name}.log").write_text("\n".join(log), encoding="utf-8")
+        timestamp = f"2026-01-0{1 if folder == self.current else 2} 12:0{name[-1]}:00"
+        (folder / f"{name}.log").write_text(
+            "\n".join(f"{timestamp} {row}" for row in log), encoding="utf-8")
+
+    def arena_log(self, name, entry, seconds=60, outcome="won"):
+        (self.current / f"{name}.log").write_text(
+            f"2026-01-01 12:0{name[-1]}:00 [ARENA] result bot=TANK level=60 entry={entry} "
+            f"outcome={outcome} secs={seconds}\n", encoding="utf-8")
+
+    def dummy_log(self, name, seconds):
+        (self.current / f"{name}.log").write_text(
+            f"2026-01-01 12:0{name[-1]}:00 [BENCH] result bot=HEAL outcome=done secs={seconds}.0 "
+            "level=60 resets=0 fightback=1\n", encoding="utf-8")
 
     def potion_log(self, trial):
-        (self.current / f"mana-potion-{trial}.log").write_text(
-            "[BENCH] result bot=HEAL outcome=done secs=210.0 level=60 resets=0 fightback=1\n", encoding="utf-8")
+        self.dummy_log(f"mana-potion-{trial}", 210)
 
     def snapshot(self, path, rogue_spec="subtlety"):
         lines = []
@@ -98,23 +115,25 @@ class LiveBenchTest(unittest.TestCase):
                 continue
             lines = logs.setdefault(prefix, [])
             values = failure if kind == change else good
-            lines.append(f"event seq={len(lines) + 1} t=0 kind={kind} why={values.replace(' ', '%20')}")
+            lines.append(f"2026-01-01 12:0{trial}:00 event seq={len(lines) + 1} t=0 "
+                         f"kind={kind} why={values.replace(' ', '%20')}")
         for prefix in {values[0] for values in CASES.values()}:
             (self.current / f"{prefix}-{trial}.ev").write_text("\n".join(logs.get(prefix, [])), encoding="utf-8")
 
-    def run_judge(self, old=True):
+    def run_judge(self, old=True, extra=()):
         output = io.StringIO()
         args = [str(self.current), "--scenarios", str(self.scenarios)]
         if old:
             args += ["--old", str(self.old)]
         with redirect_stdout(output):
-            status = bench.main(args)
+            status = bench.main(args + list(extra))
         return status, output.getvalue()
 
     def test_all_boxes_pass_and_rogue_lists_casts_and_kit(self):
         status, output = self.run_judge()
         self.assertEqual(status, 0, output)
         self.assertEqual(output.count(" PASS "), 9)
+        self.assertEqual(output.count("(by hand)"), 7)
         for text in ("Backstab [53] x24", "Test Talent", "slot 15=200", "old=260", "old=157", "old=184"):
             self.assertIn(text, output)
         self.assertNotIn("bot=", output)
@@ -176,6 +195,91 @@ class LiveBenchTest(unittest.TestCase):
         self.assertEqual(status, 3)
         self.assertIn("BOX damage NOT SEEN fury new=200.0 (2/3)", output)
         self.assertIn("BOX rogue-subtlety NOT SEEN ", output)
+
+    def test_copied_fight_rows_do_not_count_twice(self):
+        for first, second, box in (
+            (self.current / "rotation-1.log", self.current / "rotation-2.log", "retribution"),
+            (self.current / "utility-1.ev", self.current / "utility-2.ev", "utility"),
+            (self.current / "damage-1.csv", self.current / "damage-2.csv", "rogue-subtlety"),
+            (self.current / "damage-1.log", self.old / "damage-2.log", "damage"),
+        ):
+            with self.subTest(file=second.name):
+                original = second.read_text(encoding="utf-8")
+                copied = first.read_text(encoding="utf-8")
+                if box == "damage":
+                    copied = copied.replace("a123456789", "b123456789")
+                second.write_text(copied + "\n\n", encoding="utf-8")
+                try:
+                    status, output = self.run_judge()
+                    self.assertEqual(status, 3, output)
+                    self.assertIn(f"BOX {box} NOT SEEN ", output)
+                    self.assertIn("same file twice", output)
+                finally:
+                    second.write_text(original, encoding="utf-8")
+
+    def test_damage_requires_distinct_build_labels(self):
+        for replacement in ("", "a123456789"):
+            with self.subTest(old_build=replacement):
+                for trial in range(1, 4):
+                    path = self.old / f"damage-{trial}.log"
+                    rows = path.read_text(encoding="utf-8").splitlines()
+                    rows = [row for row in rows if "TortoiseBots: version:" not in row]
+                    if replacement:
+                        rows.insert(0, f"TortoiseBots: version: 1.0 (commit {replacement}, core c123456789)")
+                    path.write_text("\n".join(rows), encoding="utf-8")
+                status, output = self.run_judge()
+                self.assertEqual(status, 3, output)
+                self.assertIn("BOX damage NOT SEEN ", output)
+                if not replacement:
+                    status, output = self.run_judge(extra=("--old-build", "b123456789"))
+                    self.assertEqual(status, 0, output)
+                    self.assertRegex(output, r"BOX damage PASS .*a123456789.*b123456789")
+        self.old = self.current
+        status, output = self.run_judge()
+        self.assertEqual(status, 3, output)
+        self.assertIn("BOX damage NOT SEEN ", output)
+        self.assertIn("BOX retribution PASS ", output)
+
+    def test_events_need_three_finished_logs_of_at_least_sixty_seconds(self):
+        for prefix, box in (("mana-tide-auto", "mana-tide"), ("shield-block-two", "shield-block"),
+                            ("hired-shaman", "hired-shaman"), ("utility", "utility")):
+            name = f"{prefix}-1.log"
+            path = self.current / name
+            original = path.read_text(encoding="utf-8")
+            for invalid in (None, original.replace("secs=60", "secs=59.9").replace("secs=180.0", "secs=59.9"),
+                            original.replace(" result ", " start ")):
+                with self.subTest(log=name, invalid=invalid):
+                    if invalid is None:
+                        path.unlink()
+                    else:
+                        path.write_text(invalid, encoding="utf-8")
+                    status, output = self.run_judge()
+                    self.assertEqual(status, 3, output)
+                    self.assertRegex(output, rf"BOX {box} NOT SEEN .*{name}")
+            path.write_text(original, encoding="utf-8")
+
+    def test_observation_windows_need_enough_time(self):
+        for prefix, box, windows in (
+            ("rotation", "retribution", (("90000", "1"), ("65000", "1"))),
+            ("rotation", "retribution", (("10000", "1"),)),
+            ("rotation", "enhancement", (("170000", "1"), ("20000", "0"))),
+            ("mana-tide-auto", "mana-tide", (("10000", "1"), ("tide_ms=4000", "tide_ms=1"))),
+            ("mana-tide-none", "mana-tide", (("10000", "1"),)),
+            ("mana-potion", "mana-potion", (("16000", "1"),)),
+        ):
+            with self.subTest(prefix=prefix, box=box):
+                path = self.current / f"{prefix}-1.ev"
+                original = path.read_text(encoding="utf-8")
+                updated = original
+                for old, new in windows:
+                    updated = updated.replace(old, new)
+                path.write_text(updated, encoding="utf-8")
+                try:
+                    status, output = self.run_judge()
+                    self.assertEqual(status, 3, output)
+                    self.assertRegex(output, rf"BOX {box} NOT SEEN .*1 ms")
+                finally:
+                    path.write_text(original, encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -7,12 +7,15 @@ server log slice of one fight and N = 1, 2, 3. Damage trials also take
 damage-N.csv (Cast rows) and damage-N.snapshot (concatenated .tb snapshot
 replies for all damage specs). Keep one kit per spec for all trials and arms.
 The judge prints the three-fight mean DPS and compares it with the matched
-old build. The ticket's old numbers are printed for reference.
+old build. The ticket's old numbers are printed for reference. Include the
+.tb version reply in a damage log for each arm, or give its revision with
+--current-build and --old-build. The two revisions must differ.
 
 Some observations have no server record. Use NAME-N.ev for transcriptions
 from synchronized combat, state, inventory and action captures. Give each
 observation a separate line, using the normal event format:
     event seq=1 t=0 kind=dispel why=eligible=2%20walks=0
+Prefix each event line with the actual fight start timestamp from the log.
 Use distinct positive seq values, milliseconds for t, and %20 between fields
 inside why. Use the fields below. Omit an event if the source or the qualifying
 condition is missing. Enter zero only when a complete observation found zero.
@@ -60,26 +63,44 @@ Files and kinds:
   no critical health or current heal, and an enemy above critical health)
   and potions actually used. Include the 210-second fightback dummy log.
 
-Keep each server slice unedited, from fight start to end. A positive reset
-discards the whole try. Missing, short or unqualified tries yield NOT SEEN.
+Keep the timestamped server and CSV rows from fight start to end. The judge
+checks logs, event rows and cast rows for copies across both arms. Equal gear
+and talent snapshots are expected. Each arm needs three distinct finished
+fights of at least 60 seconds. A positive reset discards the whole try.
+Missing, short or unqualified tries yield NOT SEEN. Retribution needs 10
+seconds each at full mana and in the Wisdom window. Enhancement needs 150
+seconds active. Mana Tide with water set to none needs 10 seconds eligible.
+Automatic Mana Tide and mana potions each need one second eligible. For the
+successful cast, count qualifying time after the cast while all conditions
+other than the cooldown or potion just spent still hold.
 Exit 0 when all nine boxes pass, 1 for any FAIL, or 3 for NOT SEEN.
 """
 
 import argparse
 from collections import Counter, defaultdict
+import csv
 from dataclasses import dataclass
+from hashlib import sha256
+import json
 import math
 from pathlib import Path
+import re
 from statistics import mean
 import sys
 from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cast_coverage import parse_rows
+from cast_coverage import COL_EVENT, parse_rows
 from run_verdict import fields, parse_event
 from server_scenarios import Invalid, frame, load_cases, validate
 
 TRIALS = range(1, 4)
+MIN_FIGHT_SECONDS = 60
+MANA_WINDOW_MS = 10000
+ACTIVE_WINDOW_MS = 150000
+ACTION_WINDOW_MS = 1000
+ARENA_PREFIXES = ("mana-tide-auto", "mana-tide-none", "shield-block-hurt", "shield-block-two", "utility")
+VERSION_LINE = re.compile(r"TortoiseBots: version: \S+ \(commit ([\w.-]+), core [\w.-]+\)")
 HISTORICAL_DPS = {"fury": 260, "demonology": 157, "destruction": 184}
 ROSTERS = {
     "damage": {*HISTORICAL_DPS, "rogue-subtlety"},
@@ -95,7 +116,7 @@ class Fight:
 
 @dataclass
 class Check:
-    passed: bool
+    passed: bool | None
     value: str
 
 
@@ -113,11 +134,88 @@ def lines(path):
         return []
 
 
-def bench_fight(path, bots=None, seconds=180):
+def fight_rows(rows, suffix):
+    if suffix == ".log":
+        return [line.strip() for line in rows if "[BENCH] " in line or "[ARENA] result " in line
+                or "[ARENA] start " in line]
+    if suffix == ".ev":
+        return [line.strip() for line in rows if parse_event(line)]
+    return [row for row in csv.reader(rows) if len(row) > COL_EVENT and row[COL_EVENT] == "Cast"]
+
+
+class Evidence:
+    def __init__(self, current, old):
+        self.rows = {}
+        self.issues = {}
+        fingerprints = defaultdict(list)
+        current_prefixes = (*ROSTERS, *ARENA_PREFIXES, "hired-shaman", "mana-potion")
+        for folder, prefixes in ((current, current_prefixes), (old, ("damage",))):
+            if folder is None:
+                continue
+            for prefix in prefixes:
+                suffixes = (".log", ".csv") if prefix == "damage" else (".log", ".ev")
+                for trial in TRIALS:
+                    for suffix in suffixes:
+                        path = folder / f"{prefix}-{trial}{suffix}"
+                        self.rows[path] = lines(path)
+                        rows = fight_rows(self.rows[path], suffix)
+                        if rows:
+                            digest = sha256(json.dumps(sorted(rows)).encode()).digest()
+                            fingerprints[suffix, digest].append(path)
+        for paths in fingerprints.values():
+            if len(paths) > 1:
+                self.issues.update((path, "same file twice") for path in paths)
+
+    def fight(self, path, bots=None, seconds=180, arena=False):
+        if path in self.issues:
+            return None
+        rows = self.rows[path]
+        fight = arena_fight(rows) if arena else bench_fight(rows, bots, seconds)
+        if fight is None:
+            self.issues[path] = "no qualifying finished fight" if rows else "missing or empty log"
+        return fight
+
+    def notes(self, folder, prefix, *suffixes):
+        paths = (folder / f"{prefix}-{trial}{suffix}" for trial in TRIALS for suffix in suffixes)
+        return [f"{path.name}: {self.issues[path]}" for path in paths if path in self.issues]
+
+    def build(self, folder, supplied):
+        revisions = {match[1] for trial in TRIALS for line in self.rows[folder / f"damage-{trial}.log"]
+                     if (match := VERSION_LINE.search(line)) and match[1] != "unknown"}
+        if supplied and supplied != "unknown":
+            revisions.add(supplied)
+        if len(revisions) == 1:
+            return revisions.pop()
+        return "conflicting" if revisions else "missing"
+
+
+def completed_result(row, outcomes, seconds=None):
+    try:
+        elapsed = float(row["secs"])
+        return (bool(row["bot"]) and int(row["level"]) == 60 and row["outcome"] in outcomes
+                and int(row.get("resets", "0")) == 0
+                and math.isfinite(elapsed) and elapsed >= MIN_FIGHT_SECONDS
+                and (seconds is None or seconds <= elapsed <= seconds + 1))
+    except (ValueError, KeyError):
+        return False
+
+
+def arena_fight(lines):
+    results = [fields(result) for line in lines if (result := line.partition("[ARENA] result ")[2])]
+    if (len(results) == 1 and completed_result(results[0], ("won", "timeout"))
+            and not any("[BENCH] " in line for line in lines)):
+        row = results[0]
+        return Fight({row["bot"].casefold(): row}, {})
+    return None
+
+
+def bench_fight(lines, bots=None, seconds=180):
     results = {}
     spells = defaultdict(list)
     starts, ends = [], []
-    for line in lines(path):
+    for line in lines:
+        if "[ARENA] result " in line:
+            return None
         _, marker, record = line.partition("[BENCH] ")
         if not marker:
             continue
@@ -130,18 +228,13 @@ def bench_fight(path, bots=None, seconds=180):
             return None
         elif record.startswith("result "):
             bot = row.get("bot", "").casefold()
-            try:
-                valid = (bot and bot not in results and int(row["resets"]) == 0 and int(row["level"]) == 60
-                         and row["outcome"] == "done" and seconds <= float(row["secs"]) <= seconds + 1)
-            except (ValueError, KeyError):
-                return None
-            if not valid:
+            if bot in results or "resets" not in row or not completed_result(row, ("done",), seconds):
                 return None
             results[bot] = row
         elif record.startswith("spell "):
             spells[row.get("bot", "").casefold()].append(row)
     if bots is None:
-        if len(results) != 1 or next(iter(results.values())).get("fightback") != "1":
+        if starts or ends or len(results) != 1 or next(iter(results.values())).get("fightback") != "1":
             return None
     else:
         if len(starts) != 1 or len(ends) != 1 or results.keys() != set(bots):
@@ -210,10 +303,10 @@ def same_kit(kits, spec):
     return all(kit and kit.spec == spec and kit == kits[0] for kit in kits)
 
 
-def damage_data(folder, roster):
+def damage_data(folder, roster, evidence):
     fights, kits = [], []
     for trial in TRIALS:
-        fights.append(bench_fight(folder / f"damage-{trial}.log", roster[trial].values()))
+        fights.append(evidence.fight(folder / f"damage-{trial}.log", roster[trial].values()))
         kits.append(read_kits(folder / f"damage-{trial}.snapshot"))
     return fights, kits
 
@@ -232,7 +325,7 @@ def dps_values(rows):
     return values if all(math.isfinite(value) and value >= 0 for value in values) else []
 
 
-def subtlety(folder, roster, fights, kits):
+def subtlety(folder, roster, fights, kits, evidence):
     rows, gear = dps_rows("rogue-subtlety", roster, fights, kits)
     if not all(rows):
         return None
@@ -244,7 +337,10 @@ def subtlety(folder, roster, fights, kits):
         return Check(False, "gear or talents changed between tries")
     spells = Counter()
     for trial in TRIALS:
-        casts = cast_list(folder / f"damage-{trial}.csv", roster[trial]["rogue-subtlety"])
+        path = folder / f"damage-{trial}.csv"
+        if path in evidence.issues:
+            return None
+        casts = cast_list(path, roster[trial]["rogue-subtlety"])
         if not casts:
             return None
         spells.update(casts)
@@ -256,8 +352,12 @@ def subtlety(folder, roster, fights, kits):
     return Check(True, f"new={mean(values):.1f} old=160 DPS") if values else None
 
 
-def damage(folder, old, roster, fights, kits):
-    old_fights, old_kits = damage_data(old, roster) if old else ([None] * 3, [{}] * 3)
+def damage(folder, old, roster, fights, kits, evidence, current_build, old_build):
+    old_fights, old_kits = damage_data(old, roster, evidence) if old else ([None] * len(TRIALS), [{}] * len(TRIALS))
+    current_label = evidence.build(folder, current_build)
+    old_label = evidence.build(old, old_build) if old else "not supplied"
+    invalid_labels = {"missing", "conflicting", "not supplied"}
+    distinct = current_label != old_label and not invalid_labels.intersection((current_label, old_label))
     comparisons, measurements = [], []
     for role, historic in HISTORICAL_DPS.items():
         rows, gear = dps_rows(role, roster, fights, kits)
@@ -269,7 +369,7 @@ def damage(folder, old, roster, fights, kits):
         measurement = f"{role} new={current_text} old={historic}"
         keys = ("entry", "moblevel", "armor", "fightback")
         targets = [tuple(row.get(key) for key in keys) for row in rows + prior]
-        comparable = (len(current_dps) == len(old_dps) == len(TRIALS)
+        comparable = (distinct and len(current_dps) == len(old_dps) == len(TRIALS)
                       and all(targets[0]) and len(set(targets)) == 1
                       and same_kit(gear + prior_gear, role))
         if comparable:
@@ -280,11 +380,17 @@ def damage(folder, old, roster, fights, kits):
             measurement += " better=NOT SEEN"
         measurements.append(measurement)
     status = "FAIL" if False in comparisons else "PASS" if len(comparisons) == len(HISTORICAL_DPS) else "NOT SEEN"
-    return status, " / ".join(measurements)
+    labels = f"build current={current_label} old={old_label}"
+    if current_label == old_label and current_label not in invalid_labels:
+        labels += " (same build)"
+    notes = evidence.notes(folder, "damage", ".log")
+    if old:
+        notes.extend(f"old {note}" for note in evidence.notes(old, "damage", ".log"))
+    return with_notes((status, " / ".join(measurements) + f" [{labels}]"), notes)
 
 
-def observation(path, kind):
-    selected = [event for line in lines(path) if (event := parse_event(line)) and event.kind == kind]
+def observation(lines, kind):
+    selected = [event for line in lines if (event := parse_event(line)) and event.kind == kind]
     return fields(selected[0].why) if len(selected) == 1 else {}
 
 
@@ -300,41 +406,53 @@ def retribution(row, fight, bot):
         row, ("full_ms", "command_ms", "low_ms", "wisdom_low", "wisdom_outside"), ())
     spells = fight.spells[bot]
     result = fight.results[bot]
+    window = f"full={full} ms low={low} ms (each >= {MANA_WINDOW_MS} ms)"
     if outside:
-        return Check(False, f"Wisdom outside demand={outside}")
+        return Check(False, f"Wisdom outside demand={outside} {window}")
     if command > full or len(spells) != int(result["spells"]):
         return None
+    if min(full, low) < MANA_WINDOW_MS:
+        return Check(None, window)
     dealt = sum(int(spell["dmg"]) for spell in spells
                 if spell["name"].lower().replace("judgment", "judgement").startswith("judgement")
                 and not any(seal in spell["name"].lower() for seal in ("wisdom", "light", "justice")))
     if dealt == 0:
-        return Check(False, "Judgement damage=0")
-    if not full or not low:
-        return None
+        return Check(False, f"Judgement damage=0 {window}")
     share = 100 * command / full
-    return Check(share > 50 and wisdom > 0, f"Command={share:.1f}% Judgement damage={dealt} Wisdom on demand={wisdom}")
+    return Check(share > 50 and wisdom > 0,
+                 f"Command={share:.1f}% Judgement damage={dealt} Wisdom on demand={wisdom} {window}")
 
 
 def enhancement(row):
     active, idle, ready, bolts, mana = integers(row, ("active_ms", "idle_ms", "ready", "bolts", "min_mana_pct"), ())
-    if not active or not ready or idle > active or bolts > ready or mana > 100:
+    window = f"active={active} ms (>= {ACTIVE_WINDOW_MS} ms)"
+    if active < ACTIVE_WINDOW_MS:
+        return Check(None, window)
+    if not ready or idle > active or bolts > ready or mana > 100:
         return None
     share = 100 * idle / active
-    return Check(share < 15 and bolts == ready, f"idle={share:.1f}% Lightning Bolt={bolts}/{ready} lowest mana={mana}%")
+    return Check(share < 15 and bolts == ready,
+                 f"idle={share:.1f}% Lightning Bolt={bolts}/{ready} lowest mana={mana}% {window}")
 
 
 def mana_tide_auto(row):
     eligible, tide, avg, lowest, low = integers(
         row, ("eligible_ms", "tide_ms", "average_pct", "lowest_pct", "low_pct"), ("tide_ms",))
-    if not eligible or avg > 100 or lowest > avg or low > 100:
+    window = f"eligible={eligible} ms (>= {ACTION_WINDOW_MS} ms)"
+    if eligible < ACTION_WINDOW_MS:
+        return Check(None, window)
+    if avg > 100 or lowest > avg or low > 100:
         return None
     return Check(tide >= 0 and avg < 60 and lowest >= low,
-                 f"Mana Tide={delay(tide)} healer mean={avg}% lowest={lowest}% ordinary low={low}%")
+                 f"Mana Tide={delay(tide)} healer mean={avg}% lowest={lowest}% ordinary low={low}% {window}")
 
 
 def mana_tide_none(row):
     eligible, casts = integers(row, ("eligible_ms", "all_water_casts"), ())
-    return Check(casts == 0, f"water casts={casts}") if eligible else None
+    window = f"eligible={eligible} ms (>= {MANA_WINDOW_MS} ms)"
+    if eligible < MANA_WINDOW_MS:
+        return Check(None, window)
+    return Check(casts == 0, f"water casts={casts} {window}")
 
 
 def delay(value):
@@ -376,46 +494,49 @@ def dispel(row):
 
 def mana_potion(row):
     combat, eligible, potions = integers(row, ("combat_ms", "eligible_ms", "potions"), ())
-    if combat <= 180000 or not eligible or eligible > combat:
+    window = f"eligible={eligible} ms (>= {ACTION_WINDOW_MS} ms)"
+    if eligible < ACTION_WINDOW_MS:
+        return Check(None, window)
+    if combat <= 180000 or eligible > combat:
         return None
-    return Check(potions > 0, f"mana potions={potions} combat={combat / 1000:.1f} s")
+    return Check(potions > 0, f"mana potions={potions} combat={combat / 1000:.1f} s {window}")
 
 
-def has_reset(path):
-    for line in lines(path):
-        if "[BENCH] result " in line:
-            resets = fields(line).get("resets", "")
-            if resets.isascii() and resets.isdecimal() and resets.lstrip("0"):
-                return True
-    return False
-
-
-def check_trials(folder, prefix, kind, measure):
+def check_trials(folder, prefix, kind, measure, evidence, fights):
     checks = []
     for trial in TRIALS:
-        path = folder / f"{prefix}-{trial}"
-        if has_reset(path.with_suffix(".log")):
+        path = folder / f"{prefix}-{trial}.ev"
+        fight = fights[prefix][trial]
+        if fight is None or path in evidence.issues:
             checks.append(None)
             continue
         try:
-            checks.append(measure(observation(path.with_suffix(".ev"), kind), trial))
+            checks.append(measure(observation(evidence.rows[path], kind), fight, trial))
         except (KeyError, ValueError):
             checks.append(None)
     return checks
 
 
-def event_box(folder, *checks):
+def event_box(folder, evidence, fights, *checks):
     observations = []
     for prefix, kind, measure in checks:
-        trials = check_trials(folder, prefix, kind, measure)
+        trials = check_trials(folder, prefix, kind, measure, evidence, fights)
         observations.extend(trials)
-    return verdict(observations)
+    notes = [note for prefix in dict.fromkeys(prefix for prefix, _, _ in checks)
+             for note in evidence.notes(folder, prefix, ".log", ".ev")]
+    status, measured = with_notes(verdict(observations), notes)
+    return status, measured + " (by hand)"
+
+
+def with_notes(result, notes):
+    status, measured = result
+    return ("NOT SEEN", f"{measured} [{' / '.join(notes)}]") if notes else (status, measured)
 
 
 def verdict(checks):
-    seen = [check for check in checks if check is not None]
+    seen = [check for check in checks if check is not None and check.passed is not None]
     status = "FAIL" if any(not check.passed for check in seen) else "PASS" if len(seen) == len(checks) else "NOT SEEN"
-    measured = " / ".join(check.value for check in seen)
+    measured = " / ".join(check.value for check in checks if check is not None)
     return status, f"{len(seen)}/{len(checks)} seen" + (f" [{measured}]" if measured else "")
 
 
@@ -435,42 +556,49 @@ def read_roster(path):
     return roster
 
 
-def judge(folder, roster, old):
-    rotation = {trial: bench_fight(folder / f"rotation-{trial}.log", roster["rotation"][trial].values()) for trial in TRIALS}
+def judge(folder, roster, old, current_build, old_build):
+    evidence = Evidence(folder, old)
+    event_fights = {
+        "rotation": {trial: evidence.fight(folder / f"rotation-{trial}.log", roster["rotation"][trial].values())
+                     for trial in TRIALS},
+        "mana-potion": {trial: evidence.fight(folder / f"mana-potion-{trial}.log", seconds=210) for trial in TRIALS},
+        "hired-shaman": {trial: evidence.fight(folder / f"hired-shaman-{trial}.log", seconds=None) for trial in TRIALS},
+    }
+    for prefix in ARENA_PREFIXES:
+        event_fights[prefix] = {trial: evidence.fight(folder / f"{prefix}-{trial}.log", arena=True) for trial in TRIALS}
 
-    def ret(row, trial):
-        fight = rotation[trial]
-        return retribution(row, fight, roster["rotation"][trial]["retribution"]) if fight else None
+    def ret(row, fight, trial):
+        return retribution(row, fight, roster["rotation"][trial]["retribution"])
 
-    def enh(row, trial):
-        return enhancement(row) if rotation[trial] else None
+    def events(*checks):
+        return event_box(folder, evidence, event_fights, *checks)
 
-    def potion(row, trial):
-        return mana_potion(row) if bench_fight(folder / f"mana-potion-{trial}.log", seconds=210) else None
-
-    fights, kits = damage_data(folder, roster["damage"])
-    rogue = subtlety(folder, roster["damage"], fights, kits)
-    yield "retribution", event_box(folder, ("rotation", "retribution", ret)), (
-        "Command >50%, damage >0, Wisdom only on demand")
-    yield "enhancement", event_box(folder, ("rotation", "enhancement", enh)), "idle <15%, Lightning Bolt at five charges"
-    yield "rogue-subtlety", verdict([rogue]), "cast list, matching gear and talents"
-    yield "damage", damage(folder, old, roster["damage"], fights, kits), "better than the matched old build"
-    yield "mana-tide", event_box(
-        folder, ("mana-tide-auto", "mana-tide-auto", lambda row, _: mana_tide_auto(row)),
-        ("mana-tide-none", "mana-tide-none", lambda row, _: mana_tide_none(row))), "early cast and no water casts on none"
-    yield "shield-block", event_box(
-        folder, ("shield-block-hurt", "shield-block-hurt", lambda row, _: shield_block(row, True)),
-        ("shield-block-two", "shield-block-two", lambda row, _: shield_block(row, False))), (
+    fights, kits = damage_data(folder, roster["damage"], evidence)
+    rogue = subtlety(folder, roster["damage"], fights, kits, evidence)
+    yield "retribution", events(("rotation", "retribution", ret)), "Command >50%, damage >0, Wisdom only on demand"
+    yield "enhancement", events(("rotation", "enhancement", lambda row, *_: enhancement(row))), (
+        "idle <15%, Lightning Bolt at five charges")
+    yield "rogue-subtlety", with_notes(verdict([rogue]), evidence.notes(folder, "damage", ".log", ".csv")), (
+        "cast list, matching gear and talents")
+    yield "damage", damage(folder, old, roster["damage"], fights, kits, evidence, current_build, old_build), (
+        "better than the matched old build")
+    yield "mana-tide", events(
+        ("mana-tide-auto", "mana-tide-auto", lambda row, *_: mana_tide_auto(row)),
+        ("mana-tide-none", "mana-tide-none", lambda row, *_: mana_tide_none(row))), "early cast and no water casts on none"
+    yield "shield-block", events(
+        ("shield-block-hurt", "shield-block-hurt", lambda row, *_: shield_block(row, True)),
+        ("shield-block-two", "shield-block-two", lambda row, *_: shield_block(row, False))), (
         "Shield Block before Sunder Armor")
-    yield "hired-shaman", event_box(folder, ("hired-shaman", "hired-shaman", lambda row, _: hired_shaman(row))), (
+    yield "hired-shaman", events(("hired-shaman", "hired-shaman", lambda row, *_: hired_shaman(row))), (
         "four starter items and a totem before relog")
-    yield "utility", event_box(
-        folder, ("utility", "fortitude", lambda row, _: order(row, "fortitude_ms", "other_ms", "Fortitude", "other buff")),
-        ("utility", "shield-bash", lambda row, _: shield_bash(row)),
-        ("utility", "dispel", lambda row, _: dispel(row)),
-        ("utility", "first-heal", lambda row, _: order(row, "heal_ms", "other_ms", "first heal", "other action"))), (
+    yield "utility", events(
+        ("utility", "fortitude", lambda row, *_: order(row, "fortitude_ms", "other_ms", "Fortitude", "other buff")),
+        ("utility", "shield-bash", lambda row, *_: shield_bash(row)),
+        ("utility", "dispel", lambda row, *_: dispel(row)),
+        ("utility", "first-heal", lambda row, *_: order(row, "heal_ms", "other_ms", "first heal", "other action"))), (
         "Fortitude and heal first, Shield Bash interrupts, zero unaffordable dispel walks")
-    yield "mana-potion", event_box(folder, ("mana-potion", "mana-potion", potion)), "at least one in combat >180 s"
+    yield "mana-potion", events(("mana-potion", "mana-potion", lambda row, *_: mana_potion(row))), (
+        "at least one in combat >180 s")
 
 
 def main(argv=None):
@@ -478,14 +606,18 @@ def main(argv=None):
     parser.add_argument("current", type=Path)
     parser.add_argument("--scenarios", type=Path, required=True)
     parser.add_argument("--old", type=Path)
+    parser.add_argument("--current-build", help="current build revision if absent from the log")
+    parser.add_argument("--old-build", help="old build revision if absent from the log")
     args = parser.parse_args(argv)
+    if any(label and not re.fullmatch(r"[\w.-]+", label) for label in (args.current_build, args.old_build)):
+        parser.error("build revisions use letters, digits, dots, hyphens or underscores")
     try:
         roster = read_roster(args.scenarios)
     except (Invalid, OSError, KeyError, TypeError, ValueError):
         print("Cannot read the six dummy scenarios and their role assignments.")
         return 3
     statuses = []
-    for name, (status, measured), limit in judge(args.current, roster, args.old):
+    for name, (status, measured), limit in judge(args.current, roster, args.old, args.current_build, args.old_build):
         print(f"BOX {name} {status} {measured} | {limit}")
         statuses.append(status)
     return 1 if "FAIL" in statuses else 3 if "NOT SEEN" in statuses else 0

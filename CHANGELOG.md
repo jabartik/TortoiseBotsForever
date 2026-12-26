@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
-- Added a dummy and arena evidence check for nine level 60 combat and hiring measurements.
+- Added a dummy and arena check for nine level 60 measurements with distinct finished fights, build revisions for damage comparisons, and minimum windows for observations marked by hand.
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
 - The test selector reports every skipped file after the test list or results and shows how to run the full check.
