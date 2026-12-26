@@ -272,7 +272,10 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn("spellcheck::OnDamage(", engine[engine.index("void OnDamageSpell("):])
         for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
             self.assertIn(".tb spellcheck <bot>", read(rel), rel)
-            self.assertIn(".tb spellcheck all [casts=5]", read(rel), rel)
+        self.assertIn("\n| `.tb spellcheck <bot> [spell] [casts=<1-60>]`, `.tb spellcheck all [casts=<1-60>]`, "
+                      "`.tb spellcheck <bot> export [spell]` | Defaults to 5 casts. ",
+                      read("docs/server/admin-commands.md"))
+        self.assertIn(".tb spellcheck all [casts=5]", read("forever/docs/TB-COMMANDS.md"))
 
     def test_spell_check_takes_only_free_pool_bots_and_ends_when_a_player_takes_one(self):
         engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]

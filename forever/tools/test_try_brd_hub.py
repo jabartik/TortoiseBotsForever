@@ -3,7 +3,10 @@
 
 from collections import Counter
 from pathlib import Path
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import plan_blind_stands as blind
 import plan_clearance as clearance
