@@ -36,6 +36,7 @@
 
 #include <chrono>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <list>
@@ -106,6 +107,7 @@
 #include "runtime/RemoteCommanderPolicy.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/DungeonRunPolicy.h"
+#include "runtime/NoPathStepBackPolicy.h"
 
 namespace TortoiseBots
 {
@@ -5517,6 +5519,36 @@ void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 n
         f.doorReach.push_back(reach);
     }
     f.doorReachRead = true;
+}
+
+bool DoorApproachPacksClear(Player* lead, std::vector<ai::ApproachPoint> const& path)
+{
+    auto const& end = path.back();
+    std::vector<NoPathBack::Spot> way;
+    float span = 0.0f;
+    for (ai::ApproachPoint const& p : path)
+    {
+        way.push_back({p.x, p.y, p.z});
+        span = std::max(span, ai::PlanDistance(p.x, p.y, p.z, end.x, end.y, end.z));
+    }
+    std::vector<RunnerPackObs> read;
+    if (!ReadRunnerPacksImpl(lead, ObjectGuid(), end.x, end.y, end.z, DungeonRun::kRescueScanYd + span, read))
+        return false;
+    std::vector<NoPathBack::Pack> packs;
+    for (RunnerPackObs const& p : read)
+        if (!p.inert && !p.evading)
+            packs.push_back({GuidKeyCompat(p.guid), p.x, p.y, p.z, p.reachYd});
+    auto const visible = [lead](NoPathBack::Pack const& p, NoPathBack::Spot const& at)
+    {
+        return IsInLineOfSightCompat(lead->GetMap(), at.x, at.y, at.z + 2.0f, p.x, p.y, p.z + 2.0f);
+    };
+    auto const unpulled = [](std::uint64_t) { return false; };
+    float const margin = DungeonRun::kLiveHostileMarginYd;
+    for (auto const& pack : packs)
+        if (ai::RunnerBesidePack(0, end.x, end.y, end.z, std::array{pack}, unpulled, margin) &&
+            visible(pack, way.back()))
+            return false;
+    return !NoPathBack::WayEntersPack(way, packs, margin, visible);
 }
 
 // TortoiseBots.Run.FollowShutDoorWaitSec: the gate hold's facts. The key on for a bot-led run outside a raid, and, only

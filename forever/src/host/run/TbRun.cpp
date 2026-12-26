@@ -83,6 +83,7 @@
 #include "Creature.h"
 #include "CreatureGroups.h"
 #include "DB2Stores.h"
+#include "GameObject.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "InstanceScript.h"
@@ -6499,6 +6500,41 @@ bool BotInRunningRun(Player* bot)
 {
     RunRec* rec = RunOfBot(bot);
     return rec && rec->run.state == State::Running;
+}
+
+float BotRunDoorOpeningYd(Player* lead, uint32 door)
+{
+    RunRec const* const rec = RunOfBot(lead);
+    return rec ? DungeonRun::LeadDoorOpeningYd(rec->run, door) : DungeonRun::kDoorNearYd;
+}
+
+bool BotRunDoorApproachClear(Player* lead, GameObject* door, std::vector<ai::ApproachPoint> const& path)
+{
+    RunRec const* const rec = RunOfBot(lead);
+    if (!door || !rec || !rec->run.plan || lead->GetGUID() != rec->leader || !lead->GetGroup() ||
+        rec->run.phase != DungeonRun::Phase::Walk || IsPlayerLed(*rec) ||
+        !ai::InRunInstance(lead->GetMapId(), lead->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+        return false;
+    if (!DungeonRun::LegDoorNeed(rec->run, door->GetEntry()))
+        return false;
+    DungeonRun::Facts f;
+    f.leadX = lead->GetPositionX();
+    f.leadY = lead->GetPositionY();
+    f.leadZ = lead->GetPositionZ();
+    f.team = lead->GetTeam() == ALLIANCE ? ai::kPlanFlagAlliance : ai::kPlanFlagHorde;
+    for (Group::MemberSlot const& slot : lead->GetGroup()->GetMemberSlots())
+    {
+        if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+        {
+            if (member->IsInCombat())
+                return false;
+            f.dead += !member->IsAlive();
+        }
+        if (!BotMgr::Instance().IsBot(slot.guid))
+            f.players.emplace_back().name = slot.name;
+    }
+    ReadNeedFacts(*rec, lead, f, door);
+    return DungeonRun::LeadDoorCanApproach(rec->run, f, door->GetEntry()) && DoorApproachPacksClear(lead, path);
 }
 
 bool BotInLiveRun(Player* bot)

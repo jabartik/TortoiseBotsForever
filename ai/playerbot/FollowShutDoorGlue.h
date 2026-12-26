@@ -20,7 +20,7 @@ namespace ai
 
     bool RunWalkDoorGate(PlayerbotAI* ai, Player* bot);
     bool RunWalkDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
-        char const* action, bool recover = true);
+        char const* action, bool recover = true, std::vector<G3D::Vector3>* approach = nullptr);
     bool RunTargetWalkCrossesShutDoor(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action);
     void RunWalkDoorNet(Player* bot);
     bool RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32_t id, float x, float y, float z, bool generatePath,

@@ -68,7 +68,7 @@ class PositionReturnDoors(unittest.TestCase):
         shared = function_body(reach, r"bool ai::RunWalkDoorVetoed\(")
         self.assertIn("WorldPosition(bot)", shared)
         self.assertIn("i = 1", shared)
-        self.assertIn("RunRouteDoorVetoed(ai, bot, route, action, recover)", shared)
+        self.assertIn("RunRouteDoorVetoed(ai, bot, route, action, recover, approach)", shared)
         collision = function_body(reach, r"bool WalkCrossesShutDoor\(")
         with self.subTest("open door"):
             self.assertRegex(collision, r"if \(!FollowDoorShut\(door\) \|\| route.empty\(\)\)\s+return false;")

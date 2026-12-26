@@ -32,6 +32,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Added routes for players leading four bots through fourteen dungeons and wings.
 - Removed the cast-time dodge for the instant Smite Stomp in the Deadmines.
 - Removed the cast-time dodge for the instant Fire Nova in Uldaman.
+- A dungeon run leader can walk into opening range on the near side of a shut key door when the way is clear.
+- The walk made to open a door stops in front of it from either side, so a slanted approach is no longer refused.
+- The offline door check lists walks that start outside a shut door's opening range.
 - Lua steps report lost hooks, tolerate a slow world update, and shorten errors without splitting UTF-8 characters.
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 

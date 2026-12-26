@@ -14743,18 +14743,26 @@ inline bool DoorNeedOwnRowHandles(const ai::DungeonPlan& plan, const ai::PlanLeg
 
 // The current leg's present Door need row: the one of the focused door (WatchLegDoors), else the first not handled
 // yet (nullptr none).
-TB_RUN_FN const ai::PlanLegNeed* LegDoorNeed(const Run& r)
+TB_RUN_FN const ai::PlanLegNeed* LegDoorNeed(const Run& r, std::uint32_t object = 0)
 {
-    // TortoiseBots.Run.FollowShutDoorWaitSec: while the run holds for a member at a shut gate, that gate is the present
-    // door when a need of this leg names it, passed or not and whatever else the leg has (the host reads its facts).
-    if (r.gateDoor && r.plan && Current(r))
-        for (const ai::PlanLegNeed& held : r.plan->needs)
-            if (held.leg == Current(r)->leg && held.mode == ai::LegNeedMode::Door && held.object == r.gateDoor &&
-                !DoorNeedOwnRowHandles(*r.plan, held))
-                return &held;
     const PlanStep* s = Current(r);
     if (!s || !r.plan)
         return nullptr;
+    if (object)
+    {
+        for (const ai::PlanLegNeed& need : r.plan->needs)
+            if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && need.object == object &&
+                !r.doorsPassed.count(object) && !DoorNeedOwnRowHandles(*r.plan, need))
+                return &need;
+        return nullptr;
+    }
+    // TortoiseBots.Run.FollowShutDoorWaitSec: while the run holds for a member at a shut gate, that gate is the present
+    // door when a need of this leg names it, passed or not and whatever else the leg has (the host reads its facts).
+    if (r.gateDoor)
+        for (const ai::PlanLegNeed& held : r.plan->needs)
+            if (held.leg == s->leg && held.mode == ai::LegNeedMode::Door && held.object == r.gateDoor &&
+                !DoorNeedOwnRowHandles(*r.plan, held))
+                return &held;
     const ai::PlanLegNeed* first = nullptr;
     for (const ai::PlanLegNeed& need : r.plan->needs)
         if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && !DoorNeedOwnRowHandles(*r.plan, need))
@@ -15258,6 +15266,25 @@ inline std::string DoorBot(const Facts& f, const ai::PlanLegNeed& door)
     if (!botsOnly && DoorPlayerQualified(f, door))
         return std::string();
     return f.doorNeedPicker;
+}
+
+// How near the lead must be for DoorKeyOpen to order this door open: for a door that read open before, kDoorReopenYd
+// ahead of him along the walk.
+TB_RUN_FN float LeadDoorOpeningYd(const Run& r, std::uint32_t object)
+{
+    return r.doorsReadOpen.count(object) ? kDoorReopenYd : kDoorNearYd;
+}
+
+TB_RUN_FN bool LeadDoorCanApproach(const Run& r, const Facts& f, std::uint32_t object)
+{
+    const PlanStep* const step = Current(r);
+    float const openingYd = LeadDoorOpeningYd(r, object);
+    const ai::PlanLegNeed* const door = LegDoorNeed(r, object);
+    return step && door && r.state == State::Running && r.phase == Phase::Walk &&
+        !f.dead && !r.regroup && !WipeReturnInFlight(r) && !r.legNeedDecided.count(step->leg) &&
+        r.doorLetGo.object != object &&
+        f.doorNeedRead && f.doorNeedState == 0 && DoorDueWalkCrosses(r, f, *step) && !DoorBot(f, *door).empty() &&
+        (!DoorNear(r, f) || (openingYd < kDoorNearYd && DoorAheadYd(r, f, *step) > openingYd));
 }
 
 // The hold's pause: only the door read open ends it (DoorOpenWhilePaused).

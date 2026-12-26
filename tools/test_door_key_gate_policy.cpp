@@ -333,6 +333,38 @@ void TestSecondDoorShutsWhileWalking()
     CHECK(!Sent(w.Ticks(r, 146.0f), "open "));
 }
 
+// A door that shut again is opened from kDoorReopenYd only. A leader whose walk is refused farther out (18 yd) walks up
+// to it first; a door never read open keeps the 25 yd.
+void TestDoorShutAgainLeaderWalksUp()
+{
+    TwoDoors w({80.0f, 200.0f}, false);
+    w.openA = w.openB = true;
+    Run r = Start(&w.plan);
+    w.Ticks(r, 80.0f);
+    w.Ticks(r, 110.0f);
+    w.Ticks(r, 127.0f);
+    w.openB = false;
+    CHECK(!Sent(w.Ticks(r, 132.0f), "open "));
+    CHECK(r.phase == Phase::Walk);
+    CHECK(LeadDoorOpeningYd(r, TwoDoors::B) == kDoorReopenYd);
+    CHECK(LeadDoorOpeningYd(r, 999999) == kDoorNearYd);
+    Facts f = DoorFacts(PartyMode::BotsOnly, Holder::BotKey);
+    f.doorNeedX = w.doorB;
+    for (float const yd : {34.0f, 20.0f, 18.0f, 16.0f})
+    {
+        f.leadX = w.doorB - yd;
+        CHECK(LeadDoorCanApproach(r, f, TwoDoors::B));
+    }
+    f.leadX = w.doorB - 9.0f;
+    CHECK(!LeadDoorCanApproach(r, f, TwoDoors::B));
+    std::vector<std::string> const orders = w.Ticks(r, w.doorB - 9.0f);
+    CHECK(Sent(orders, "stay"));
+    CHECK(Sent(orders, "open entry:170570@150.0,0.0,0.0 Tanky"));
+    // Open: the step goes on.
+    w.openB = true;
+    CHECK(Sent(w.Ticks(r, w.doorB - 9.0f), "move 200.0"));
+}
+
 // A door that shuts every 4 s (a tick is 1 s), the lead standing in front of it: three times again, then it is given up as
 // a door nobody can open is, and the run goes on.
 void TestDoorThatKeepsShutting()
@@ -640,6 +672,33 @@ int main()
         CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
         ++cases;
     }
+    for (bool opensWhileWalking : {false, true})
+    {
+        DungeonPlan plan = DoorPlan(false);
+        plan.steps[0].x = 80.0f;
+        Run r = Start(&plan);
+        Facts f = DoorFacts(PartyMode::BotsOnly, Holder::BotKey);
+        f.leadX = 21.0f;
+        CHECK(Tick(r, f) == "move 80.0 0.0 0.0");
+        CHECK(LeadDoorCanApproach(r, f, 170560));
+        CHECK(!LeadDoorCanApproach(r, f, 170561));
+        f.doorNeedCarrier.clear();
+        CHECK(!LeadDoorCanApproach(r, f, 170560));
+        f.doorNeedCarrier = f.carrier;
+        f.leadX = 31.0f;
+        f.leadMoving = true;
+        CHECK(!LeadDoorCanApproach(r, f, 170560));
+        if (!opensWhileWalking)
+        {
+            CHECK(Tick(r, f) == "stay");
+            CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 " + f.carrier);
+        }
+        f.doorNeedState = 1;
+        CHECK(Tick(r, f) == (opensWhileWalking ? "" : "move 80.0 0.0 0.0"));
+        CHECK(r.step == 0 && r.phase == Phase::Walk);
+        CHECK(!LeadDoorCanApproach(r, f, 170560));
+        ++cases;
+    }
     // The same door crossed twice in one leg: shut again, it is opened again.
     {
         DungeonPlan plan = DoorPlan(false);
@@ -667,8 +726,9 @@ int main()
     TestWaitedGateBeforeFocus();
     TestDoorThatKeepsShutting();
     TestDoorShutsAfterTenSeconds();
+    TestDoorShutAgainLeaderWalksUp();
     TestDoorShutAgainAtWalkingPace();
-    cases += 9;
+    cases += 10;
     CHECK(failures == 0);
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;

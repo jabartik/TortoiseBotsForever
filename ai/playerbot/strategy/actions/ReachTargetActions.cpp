@@ -2611,6 +2611,44 @@ DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player* bot, std::vector<WorldPo
     return FirstShutDoorOnRoute(bot, TortoiseBots::BotCommands::RunNearGates(bot), route);
 }
 
+bool LeadDoorWalkPrefix(Player* bot, DoorWatch::NearDoor const& door, std::vector<WorldPosition> const& route,
+    std::vector<G3D::Vector3>& approach)
+{
+    float const range = TortoiseBots::run::BotRunDoorOpeningYd(bot, door.entry);
+    if (bot->GetExactDist(door.x, door.y, door.z) <= range ||
+        bot->GetGUID() != TortoiseBots::run::BotLedRunLeadOfParty(bot))
+        return false;
+    auto const spot = [](WorldPosition const& p)
+    {
+        DoorWatch::Spot out;
+        out.x = p.getX();
+        out.y = p.getY();
+        out.z = p.getZ();
+        return out;
+    };
+    DoorWatch::Spot const start = spot(route.front());
+    for (std::size_t i = 1; i < route.size(); ++i)
+    {
+        DoorWatch::Spot point;
+        if (!DoorWatch::LeadDoorApproachPoint(door.box, start, spot(route[i - 1]), spot(route[i]), range, point))
+            continue;
+        std::vector<WorldPosition> way(route.begin(), route.begin() + i);
+        way.emplace_back(bot->GetMapId(), point.x, point.y, point.z);
+        if (FirstShutDoorOnRoute(bot, way))
+            return false;
+        std::vector<ai::ApproachPoint> prefix;
+        prefix.reserve(way.size());
+        for (WorldPosition const& p : way)
+            prefix.push_back({p.getX(), p.getY(), p.getZ()});
+        if (!TortoiseBots::run::BotRunDoorApproachClear(bot, FollowDoorObject(bot, door), prefix))
+            return false;
+        for (WorldPosition const& p : way)
+            approach.push_back(p.getVector3());
+        return true;
+    }
+    return false;
+}
+
 void NoteRunRouteDoorVeto(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor const& spot, char const* action, bool recover)
 {
     action = action && *action ? action : "move";
@@ -2625,13 +2663,18 @@ void NoteRunRouteDoorVeto(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor cons
 }
 
 static bool RunRouteDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
-    char const* action, bool recover)
+    char const* action, bool recover, std::vector<G3D::Vector3>* approach = nullptr)
 {
     if (route.size() < 2 || !ai::RunWalkDoorGate(ai, bot))
         return false;
     auto const* spot = FirstShutDoorOnRoute(bot, route);
     if (!spot)
         return false;
+    if (approach && LeadDoorWalkPrefix(bot, *spot, route, *approach))
+    {
+        NoteRunRouteDoorVeto(ai, bot, *spot, action, false);
+        return false;
+    }
     NoteRunRouteDoorVeto(ai, bot, *spot, action, recover);
     return true;
 }
@@ -2643,7 +2686,7 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
 }
 
 bool ai::RunWalkDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
-    char const* action, bool recover)
+    char const* action, bool recover, std::vector<G3D::Vector3>* approach)
 {
     if (points.size() < 2 || !RunWalkDoorGate(ai, bot))
         return false;
@@ -2652,7 +2695,7 @@ bool ai::RunWalkDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector
     route.reserve(points.size());
     for (std::size_t i = 1; i < points.size(); ++i)
         route.emplace_back(bot->GetMapId(), points[i].x, points[i].y, points[i].z);
-    if (RunRouteDoorVetoed(ai, bot, route, action, recover))
+    if (RunRouteDoorVetoed(ai, bot, route, action, recover, approach))
         return true;
     if (recover)
     {

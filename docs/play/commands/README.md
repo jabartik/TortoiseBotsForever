@@ -169,6 +169,8 @@ rescue step, walking to the edge of their stand area, escaping after revival, or
 shut doors; after a blocked route it prefers a direction at least 60 degrees from every blocked direction. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 Follow and melee chase keep tracking their targets when the route is clear.
+A run leader outside opening range can walk closer to a shut key door on a clear route, then wait for it to open.
+The bot that opens a shut door stops in front of it on its own side, also when it comes from a slant.
 In player-led five-player dungeons, the tank can respond to [emergencies during a pull](../dungeons-and-raids.md#pulling).
 
 With shut-door checks on, bots returning to a stay place they have reached can wait until a shut door opens or
