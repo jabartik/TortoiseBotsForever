@@ -178,7 +178,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Razorfen Downs](dungeons/razorfen-downs.md): the three legs, the 59 pulls and the three bosses, proven at level 40.
 - [Razorfen Kraul](dungeons/razorfen-kraul.md): the nine legs, 108 pulls and six bosses, proven at level 30.
 - [Zul'Farrak](dungeons/zulfarrak.md): the ten areas, seven bosses and the pyramid event, proven at level 48.
-- [Dire Maul East](dungeons/dire-maul-east.md): the four legs, 94 pulls, four bosses and the Conservatory Door, proven at level 60.
+- [Dire Maul East](dungeons/dire-maul-east.md): the four legs, 95 pulls, four bosses and the Conservatory Door, with full-run and trial results.
 - [Krol'dok Stronghold](dungeons/kroldok-stronghold.md): the six legs, 63 pulls and six bosses, proven at level 45.
 - [Maraudon Orange](dungeons/maraudon-orange.md): the seven legs, 139 pulls and six bosses, proven at level 52.
 - [Hall of Thanes](dungeons/hall-of-thanes.md): the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, run to the end at level 16.

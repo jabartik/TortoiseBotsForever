@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Dire Maul East pulls a Phase Lasher and a nearby three-enemy patrol separately.
+- Ruins of Lordaeron adjusts two pulls so the party can fight a wandering enemy without a second wait.
 - Blackrock Depths uses the route that finished all 965 steps and defeated all 11 bosses without a death.
 - Followers keep walking around a shut dungeon door or retry the route before resuming ordinary follow or stay returns.
 - The dashboard keeps up to 20 older boss fights beyond the latest 50 and drops gap marks before deaths.
