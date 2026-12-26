@@ -760,6 +760,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Newly created pool bots start with gold based on their level (`AiPlayerbot.PoolStartingPurseCurve` and
   `AiPlayerbot.PoolStartingPurseSpreadPercent`).
 - Bot travel maps stop joining failed walks and skip one-point walk links when loading saved maps.
+- New travel maps try to join separate outdoor areas by walking and log the groups that stay separate with their nearest distance.
+- Server owners can use the saved ship route upgrade setting to add missing outdoor walking routes to an existing map.
 - Temporary weapons stay out of mail, trades, banks and auctions, even when replaced with full bags.
 - Hire: thrown weapons from the starting kit or hourly restock are temporary and cannot be sold, traded or mailed.
 - Hired rogues and warriors equip a bagged thrown weapon when restocking with an empty ranged slot, and can equip a starter weapon even with full bags.
@@ -899,6 +901,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - An offline startup check reports readiness, crashes, SQL failures, travel map results, and saved boat and zeppelin links.
 - The startup check uses the server's final ready message and reads travel map results logged after core initialization.
 - The startup check lists skipped travel points by map and checks for a drop in saved ship links after an update.
+- The startup check can list separate outdoor walking groups and verify that all six original start areas can walk to a friendly capital.
 
 - Pool checks share a simulated shutdown refusal for character creation.
 - The spell audit checks rescue leaps against warrior spells.

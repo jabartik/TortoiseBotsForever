@@ -10,8 +10,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
+#include <numeric>
 #include <optional>
+#include <set>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace ai
@@ -37,6 +42,102 @@ namespace ai
     constexpr std::uint32_t kTravelGenMaxLinksPerNode = 8;
     constexpr float kTravelGenLinkRadius = 400.0f;
     constexpr float kTravelGenExistingRouteMaxRatio = 1.5f;
+
+    constexpr std::size_t kTravelGenBridgePairs = 8;
+    constexpr float kTravelGenBridgeRadius = 1000.0f;
+
+    template <typename DistanceSq, typename CanTry, typename Link, typename OverBudget, typename Report>
+    void TravelGenRepairWalkGroups(std::size_t count, std::vector<std::pair<std::size_t, std::size_t>> const& walks,
+        DistanceSq distanceSq, CanTry canTry, Link link, OverBudget overBudget, Report report)
+    {
+        if (!count)
+            return;
+
+        std::vector<std::size_t> parent(count);
+        std::iota(parent.begin(), parent.end(), std::size_t{0});
+        auto const root = [&parent](std::size_t node)
+        {
+            while (node != parent[node])
+            {
+                parent[node] = parent[parent[node]];
+                node = parent[node];
+            }
+            return node;
+        };
+        for (auto const& [from, to] : walks)
+            parent[root(to)] = root(from);
+
+        auto const collectGroups = [&]
+        {
+            std::vector<std::vector<std::size_t>> groups(count);
+            for (std::size_t node = 0; node < count; ++node)
+                groups[root(node)].push_back(node);
+            return groups;
+        };
+        auto const groups = collectGroups();
+        std::size_t const main = std::max_element(groups.begin(), groups.end(), [](auto const& a, auto const& b)
+            { return a.size() < b.size(); })->front();
+        if (groups[root(main)].size() == count)
+            return;
+
+        using Candidate = std::tuple<float, std::size_t, std::size_t>;
+        std::set<std::pair<std::size_t, std::size_t>> tried;
+        for (auto const& group : groups)
+        {
+            if (overBudget())
+                break;
+            if (group.empty() || root(group.front()) == root(main))
+                continue;
+
+            std::vector<Candidate> nearest;
+            for (std::size_t from : group)
+            {
+                if (overBudget())
+                    break;
+                for (std::size_t to = 0; to < count; ++to)
+                {
+                    if (root(from) == root(to))
+                        continue;
+                    float const sq = distanceSq(from, to);
+                    Candidate const candidate{sq, from, to};
+                    if (sq > kTravelGenBridgeRadius * kTravelGenBridgeRadius ||
+                        (nearest.size() == kTravelGenBridgePairs && candidate >= nearest.back()) ||
+                        tried.count(std::minmax(from, to)) || !canTry(from, to))
+                        continue;
+                    nearest.insert(std::lower_bound(nearest.begin(), nearest.end(), candidate), candidate);
+                    if (nearest.size() > kTravelGenBridgePairs)
+                        nearest.pop_back();
+                }
+            }
+
+            for (auto const& [sq, from, to] : nearest)
+            {
+                if (overBudget() || root(from) == root(main))
+                    break;
+                if (root(from) == root(to))
+                    continue;
+                tried.emplace(std::minmax(from, to));
+                if (link(from, to))
+                    parent[root(from)] = root(to);
+            }
+        }
+
+        auto const finalGroups = collectGroups();
+        std::vector<std::size_t> memberships(count);
+        for (std::size_t node = 0; node < count; ++node)
+            memberships[node] = root(node);
+        for (auto const& group : finalGroups)
+        {
+            if (group.empty() || memberships[group.front()] == memberships[main])
+                continue;
+            float nearestSq = std::numeric_limits<float>::infinity();
+            for (std::size_t from : group)
+                for (std::size_t to = 0; to < count; ++to)
+                    if (memberships[from] != memberships[to])
+                        nearestSq = std::min(nearestSq, distanceSq(from, to));
+            report(group, nearestSq);
+        }
+    }
 
     // Detour nearest-poly snap ceiling: reject a snap more than 3 yd above the query point (a bridge or roof overhead).
     constexpr float kTravelGenMaxPolySnapAboveYd = 3.0f;

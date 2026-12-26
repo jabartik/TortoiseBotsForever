@@ -41,7 +41,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.TravelPathWorkers`](#aiplayerbottravelpathworkers) | `-1` | Threads that search long travel routes while the world is still (`-1` = from the CPU count, `0` = in the bot's own turn). |
 | [`AiPlayerbot.TravelPathSliceUs`](#aiplayerbottravelpathsliceus) | `8000` | Time budget per pool pass for those searches, in microseconds. |
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
-| [`AiPlayerbot.UpgradeStoredShipRoutes`](#aiplayerbotupgradestoredshiproutes) | `0` | Tries to update saved boat and zeppelin routes at startup. |
+| [`AiPlayerbot.UpgradeStoredShipRoutes`](#aiplayerbotupgradestoredshiproutes) | `0` | Repairs saved boat, zeppelin and outdoor walking routes at startup. |
 | [`AiPlayerbot.TravelGraphBuildPause`](#aiplayerbottravelgraphbuildpause) | `5` | Milliseconds slept every 50 nodes of that one-time build. |
 | [`AiPlayerbot.IterationsPerTick`](#aiplayerbotiterationspertick) | `100` | Action evaluations a bot may do per tick, per queued action. |
 | [`AiPlayerbot.MaxWaitForMove`](#aiplayerbotmaxwaitformove) | `3000` | Longest wait before the AI checks again during a move, in milliseconds. |
@@ -281,7 +281,15 @@ Builds the bot travel network once, when the travel tables are empty.
 On a fresh database the travel-node tables are empty. With this on, the module builds the network during server startup,
 before bots log in. It places nodes at start areas, flight masters, innkeepers, spirit healers, instance entrances, boats,
 zeppelins, zone centres and portals. It links them by pathfinding over the extracted navigation mesh and prunes unreachable
-clusters. A race's start node survives pruning. The module tries to walk-link isolated start nodes to surviving clusters
+clusters. The ordinary pass looks within 400 yards on the same map and stops after eight new links from a node. It skips
+nodes already processed as starting points, already linked transport destinations, pairs with a direct link or complete path,
+and pairs with an existing route shorter than 1.5 times the direct distance.
+
+Before removing small groups, the build tries up to eight nearby pairs for each separate outdoor group,
+with a maximum gap of 1,000 yards. It follows walkable ground in steps when a path search reaches its limit.
+The repair starts no new searches after spending one tenth of the ordinary walk-build time. A search already in progress
+can finish. The startup log lists the nodes in each remaining group and the distance to the nearest other group.
+A race's start node survives pruning. The module tries to walk-link isolated start nodes to surviving clusters
 and retries on the next start if it finds no connection. It also adds missing start nodes to saved maps at startup.
 
 The build takes minutes. The server warns against stopping it mid-build and logs the nodes finished, the pairs tried and
@@ -301,8 +309,10 @@ The map builder checks the same limits before adding walk links in either direct
 
 ### `AiPlayerbot.UpgradeStoredShipRoutes`
 
-Set to `1` to try updating saved boat and zeppelin routes at startup. This requires `AiPlayerbot.GenerateTravelNodes = 1`.
-The default is `0`. If the update fails, the startup log gives the reason and the bots use the old links.
+Set to `1` to try updating saved boat and zeppelin routes and adding missing outdoor walking routes at startup.
+This requires `AiPlayerbot.GenerateTravelNodes = 1`. The default is `0`. The walking repair stops starting new searches
+after 30 seconds during a saved-map upgrade. If the ship update fails, the startup log gives the reason and the bots use
+the old ship links.
 The upgrade keeps the saved routes if any stop on a saved ship has no walkable dock.
 It tries another connection to the walking graph if the first would use the same link as a ship ride.
 Bots using old links stay aboard until the route's destination stop.

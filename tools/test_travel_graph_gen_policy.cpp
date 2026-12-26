@@ -234,6 +234,48 @@ int main()
     CHECK(!ai::TravelGenIsTwoPointJump(3, 50.0f));
 
     using WalkPath = std::vector<WalkPoint>;
+    {
+        using Edge = std::pair<std::size_t, std::size_t>;
+        std::vector<WalkPoint> const points{
+            {0, 1}, {10, 1}, {20, 1}, {459, 1}, {470, 1}, {10, 1, 600},
+            {10, 1, -700}, {20, 1, -700}, {2500, 1}
+        };
+        std::vector<Edge> const links{{0, 1}, {1, 2}, {3, 4}, {6, 7}};
+        std::vector<Edge> tried;
+        std::map<std::size_t, float> isolated;
+        ai::TravelGenRepairWalkGroups(points.size(), links,
+            [&](auto from, auto to) { return points[from].sqDistance(points[to]); },
+            [](auto, auto) { return true; },
+            [&](auto from, auto to)
+            {
+                tried.emplace_back(from, to);
+                return from == 3 && to == 2;
+            },
+            [] { return false; },
+            [&](auto const& group, float nearestSq) { isolated.emplace(group.front(), nearestSq); });
+        CHECK(!tried.empty() && tried.front() == Edge(3, 2));
+        CHECK(points[3].distance(points[2]) == 439.0f);
+        CHECK(isolated.size() == 3);
+        CHECK(isolated.at(5) == 600.0f * 600.0f);
+        CHECK(isolated.at(6) == 700.0f * 700.0f);
+        CHECK(isolated.at(8) > 1000.0f * 1000.0f);
+        CHECK(std::none_of(tried.begin(), tried.end(), [](auto edge) { return edge.first == 8 || edge.second == 8; }));
+    }
+
+    {
+        std::vector<std::pair<std::size_t, std::size_t>> links;
+        for (std::size_t node = 1; node < 10; ++node)
+            links.emplace_back(0, node);
+        std::vector<std::size_t> tried;
+        ai::TravelGenRepairWalkGroups(11, links,
+            [](auto, auto to) { return 100.0f - float(to); },
+            [](auto, auto) { return true; },
+            [&](auto, auto to) { tried.push_back(to); return false; },
+            [] { return false; },
+            [](auto const&, float) {});
+        CHECK(tried == (std::vector<std::size_t>{9, 8, 7, 6, 5, 4, 3, 2}));
+    }
+
     WalkPath const empty;
     WalkPath const failed{ { 0.0f, 0 } };
     WalkPath const forward{ { 0.0f, 0 }, { 10.0f, 0 } };
