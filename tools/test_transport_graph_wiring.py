@@ -131,10 +131,27 @@ class TransportGraphWiring(unittest.TestCase):
 
     def test_the_upgrade_stages_rides_and_only_replaces_them_after_commit(self):
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
-        self.assertIn("staged.generateTransportNodes();", upgrade)
+        self.assertIn("staged.generateTransportNodes(false, &incompleteShips);", upgrade)
         self.assertLess(upgrade.index("if (rides.empty())"), upgrade.index("tbhost::travel::DbBegin();"))
         self.assertLess(upgrade.index("tbhost::travel::DbCommit();"), upgrade.index("removeLinkTo("))
         self.assertIn("keep the old ship links", NODES)
+
+    def test_the_upgrade_keeps_old_routes_when_a_stop_cannot_be_built(self):
+        generation = body(NODES, "void TravelNodeMap::generateTransportNodes(")
+        upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        self.assertRegex(generation,
+                         r"if \(incompleteShips && dockCount != stopCount\)\s+incompleteShips->insert\(entry\);")
+        self.assertLess(upgrade.index("incompleteShips.count(path->getPathObject())"),
+                        upgrade.index("tbhost::travel::DbBegin();"))
+
+    def test_a_new_dock_walk_avoids_both_directions_of_a_ship_link(self):
+        upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        self.assertIn("rideKeys.emplace(", upgrade)
+        start = upgrade.index("rideKeys.emplace(")
+        end = upgrade.index("LinkTravelNodesDetour(")
+        anchor = upgrade[start:end]
+        self.assertIn("rideKeys.count({dockId, candidateId, 0})", anchor)
+        self.assertIn("rideKeys.count({candidateId, dockId, 0})", anchor)
 
     def test_the_upgrade_updates_the_incremental_save_baseline(self):
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")

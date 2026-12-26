@@ -2989,7 +2989,7 @@ void TravelNodeMap::generatePortalNodes()
     });
 }
 
-void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
+void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly, std::unordered_set<uint64>* incompleteShips)
 {
     for (auto const& [entry, data] : sObjectMgr->GetGameObjectTemplates())
     {
@@ -3052,7 +3052,7 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
 
         sLog.outDebug("TortoiseBots: transport %u path %u has %u delayed points", entry, pathId, delayPointCount);
         docks.resize(points.size());
-        std::size_t dockCount = 0;
+        std::size_t dockCount = 0, stopCount = 0;
         for (std::size_t i = 0; i < points.size(); ++i)
         {
             std::size_t const prev = (i + points.size() - 1) % points.size();
@@ -3062,6 +3062,7 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
 
             if (!points[i].delaySeconds)
                 continue;
+            ++stopCount;
 
             WorldPosition dock = pos;
             if (data.displayId == 3015)
@@ -3090,6 +3091,8 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
         if (delayPointCount > 2)
             sLog.outDebug("TortoiseBots: transport %u path %u has %u delayed points and " SIZEFMTD " walkable docks",
                 entry, pathId, delayPointCount, dockCount);
+        if (incompleteShips && dockCount != stopCount)
+            incompleteShips->insert(entry);
         if (dockCount < 2)
             continue;
 
@@ -4656,7 +4659,8 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         return fail("the travel tables are missing or incomplete");
 
     TravelNodeMap staged;
-    staged.generateTransportNodes();
+    std::unordered_set<uint64> incompleteShips;
+    staged.generateTransportNodes(false, &incompleteShips);
     std::vector<std::unique_ptr<TravelNode>> stagedNodes;
     for (TravelNode* node : staged.m_nodes)
         stagedNodes.emplace_back(node);
@@ -4682,6 +4686,8 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         {
             if (path->getPathType() != TravelNodePathType::transport)
                 continue;
+            if (incompleteShips.count(path->getPathObject()))
+                return fail("a saved ship has a stop without a walkable dock");
             oldRides.emplace_back(node, to);
             remainingShips.insert(path->getPathObject());
         }
@@ -4710,14 +4716,46 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         if (existing)
             continue;
 
-        // The stored walk graph needs an edge to a new boarding point even when all its old nodes are linked.
         if (nextId > 0xffffff)
             return fail("there are no free travel node IDs");
         ids.emplace(dock, nextId++);
+    }
+
+    std::unordered_set<TravelStoreKey, ai::TravelStoreKeyHash> rideKeys;
+    for (TravelNode* dock : staged.m_nodes)
+    {
+        TravelNode* from = dockNodes.at(dock);
+        for (auto const& [target, path] : *dock->GetLinks())
+        {
+            TravelNode* to = dockNodes.at(target);
+            if (from != dock && to != target && from->hasPathTo(to) &&
+                from->getPathTo(to)->getPathType() != TravelNodePathType::transport)
+                return fail("a new ship link would replace a non-ship link");
+
+            rideKeys.emplace(TravelStoreKey{ids.at(from), ids.at(to), 0});
+            TravelNodePath ride = *path;
+            ride.setPath({*from->getPosition(), path->GetPath().back()});
+            rides.push_back({from, to, std::move(ride)});
+            remainingShips.erase(path->getPathObject());
+        }
+    }
+    if (rides.empty())
+        return fail("no usable ship routes were found");
+    if (!remainingShips.empty())
+        return fail("at least one saved ship has no replacement route");
+
+    for (TravelNode* dock : staged.m_nodes)
+    {
+        if (dockNodes.at(dock) != dock)
+            continue;
+        uint32 const dockId = ids.at(dock);
         uint32 attempts = 0;
         for (TravelNode* candidate : getNodes(*dock->getPosition(), 4000.0f))
         {
             if (!hasWalkLink(candidate))
+                continue;
+            uint32 const candidateId = ids.at(candidate);
+            if (rideKeys.count({dockId, candidateId, 0}) || rideKeys.count({candidateId, dockId, 0}))
                 continue;
             if (++attempts > 8)
                 break;
@@ -4734,27 +4772,6 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         if (dockWalks.empty() || dockWalks.back().to != dock)
             return fail("a new dock could not be joined to the saved walking routes");
     }
-
-    for (TravelNode* dock : staged.m_nodes)
-    {
-        TravelNode* from = dockNodes.at(dock);
-        for (auto const& [target, path] : *dock->GetLinks())
-        {
-            TravelNode* to = dockNodes.at(target);
-            if (from != dock && to != target && from->hasPathTo(to) &&
-                from->getPathTo(to)->getPathType() != TravelNodePathType::transport)
-                return fail("a new ship link would replace a non-ship link");
-
-            TravelNodePath ride = *path;
-            ride.setPath({*from->getPosition(), path->GetPath().back()});
-            rides.push_back({from, to, std::move(ride)});
-            remainingShips.erase(path->getPathObject());
-        }
-    }
-    if (rides.empty())
-        return fail("no usable ship routes were found");
-    if (!remainingShips.empty())
-        return fail("at least one saved ship has no replacement route");
 
     TravelStoreRows upgradedRows;
     tbhost::travel::DbBegin();
@@ -5028,6 +5045,12 @@ void TravelNodeMap::loadNodeStore()
         clearGraph();
         sLog.outInfo("TortoiseBots: %s; the travel graph stays empty and travel does nothing", why);
     };
+    // A failed SELECT and an empty result both return null.
+    auto const confirmedEmpty = [](char const* sql)
+    {
+        auto const count = tbhost::travel::NodeQuery(sql);
+        return count && count->Fetch()[0].GetUInt64() == 0;
+    };
 
     std::string query = "SELECT `id`, `name`, `map_id`, `x`, `y`, `z`, `linked` "
         "FROM `ai_playerbot_travelnode` ORDER BY `id`";
@@ -5078,6 +5101,11 @@ void TravelNodeMap::loadNodeStore()
             } while (result->NextRow());
 
             sLog.outString(">> Loaded " SIZEFMTD " travelNodes.", saveNodes.size());
+        }
+        else if (!confirmedEmpty("SELECT COUNT(*) FROM `ai_playerbot_travelnode`"))
+        {
+            emptyGraph("the travel nodes could not be read");
+            return;
         }
         else
         {
@@ -5158,10 +5186,10 @@ void TravelNodeMap::loadNodeStore()
                 sLog.outString(">> Skipped %u travelNode links to an unknown node and %u walk links between two maps.",
                     skippedUnknownNode, skippedCrossMapWalk);
         }
-        else
+        else if (!confirmedEmpty("SELECT COUNT(*) FROM `ai_playerbot_travelnode_link`"))
         {
-            sLog.outString();
-            sLog.outErrorDb(">> Error loading travelNode links.");
+            emptyGraph("the travel links could not be read");
+            return;
         }
     }
 
@@ -5231,10 +5259,10 @@ void TravelNodeMap::loadNodeStore()
             if (droppedCrossMapPath)
                 sLog.outString(">> Dropped %u walk links whose path runs through another map.", droppedCrossMapPath);
         }
-        else
+        else if (!confirmedEmpty("SELECT COUNT(*) FROM `ai_playerbot_travelnode_path`"))
         {
-            sLog.outString();
-            sLog.outErrorDb(">> Error loading travelNode paths.");
+            emptyGraph("the travel path points could not be read");
+            return;
         }
 
         uint32 droppedSinglePointWalk = 0, droppedWalkEndpointGap = 0;

@@ -739,7 +739,7 @@ bool LeaveMagmaAction::Execute(Event& event)
         };
         auto const wayYd = [this](float x, float y, float z)
         {
-            if (ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma"))
+            if (ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma", false))
                 return -1.0f;
             return LeaveExitWayYd(bot, x, y, z);
         };
@@ -747,7 +747,7 @@ bool LeaveMagmaAction::Execute(Event& event)
         IdleMobVeto const idleMobs(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), nullptr, ai::kLeaveIdlePackYd);
         auto const quietWayYd = [this, &idleMobs](float x, float y, float z)
         {
-            if (idleMobs.Wakes(x, y) || ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma"))
+            if (idleMobs.Wakes(x, y) || ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma", false))
                 return -1.0f;
             return LeaveExitWayYd(bot, x, y, z);
         };
@@ -788,7 +788,7 @@ bool LeaveMagmaAction::Execute(Event& event)
         TB_LOG_BASIC("TortoiseBots: %s: stands in magma at %.1f %.1f %.1f: walks out to %.1f %.1f %.1f", bot->GetName().c_str(),
             bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), exitX, exitY, exitZ);
     }
-    if (ai::OwnStepShutDoorPathVetoed(ai, bot, exitX, exitY, exitZ, "leave magma"))
+    if (ai::OwnStepShutDoorPathVetoed(ai, bot, exitX, exitY, exitZ, "leave magma", false))
     {
         leaveRejects.Add(exitX, exitY);
         ai::DryExitCacheDrop(dryExit);
@@ -7549,7 +7549,7 @@ bool MovementAction::Flee(Unit *target, bool ordered)
     if (fleeTarget && FleeCrossesCloud(ai, bot, fleeTarget->GetPositionX(), fleeTarget->GetPositionY()))
         fleeTarget = nullptr;
     if (fleeTarget && ai::OwnStepShutDoorPathVetoed(ai, bot, fleeTarget->GetPositionX(), fleeTarget->GetPositionY(),
-            fleeTarget->GetPositionZ(), "flee"))
+        fleeTarget->GetPositionZ(), "flee", false))
         fleeTarget = nullptr;
 
     bool succeeded = false;
@@ -7648,7 +7648,7 @@ bool MovementAction::Flee(Unit *target, bool ordered)
         }
         if (FleeCrossesCloud(ai, bot, rx, ry))
             return fleeStop();
-        if (ai::OwnStepShutDoorPathVetoed(ai, bot, rx, ry, rz, "flee"))
+        if (ai::OwnStepShutDoorPathVetoed(ai, bot, rx, ry, rz, "flee", false))
             return fleeStop();
         float const fleeHeading = WorldPosition(bot).GetAngleTo(
             WorldPosition(target->GetMapId(), rx, ry, rz));
@@ -7719,7 +7719,7 @@ bool MovementAction::FleeAlongLeadTrail(Unit* target, float distance, IdleMobVet
             ai::IdleStepRefusedLog(bot, "flee");
             continue;
         }
-        if (ai::OwnStepShutDoorPathVetoed(ai, bot, point.x, point.y, point.z, "flee"))
+        if (ai::OwnStepShutDoorPathVetoed(ai, bot, point.x, point.y, point.z, "flee", false))
             continue;
         if (!MoveTo(bot->GetMapId(), point.x, point.y, point.z))
             continue;
@@ -7835,7 +7835,7 @@ bool MovementAction::FleeStepAway(Unit* target, float distance)
         // #1049: a flee lands inside the fight tether's bound of the tank, like the lead-trail flee's leash.
         if (!ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ()))
             continue;
-        if (ai::OwnStepShutDoorPathVetoed(ai, bot, cand.getX(), cand.getY(), cand.getZ(), "flee"))
+        if (ai::OwnStepShutDoorPathVetoed(ai, bot, cand.getX(), cand.getY(), cand.getZ(), "flee", false))
             continue;
         if (!MoveTo(bot->GetMapId(), cand.getX(), cand.getY(), cand.getZ()))
             continue;
@@ -7890,7 +7890,7 @@ bool MovementAction::IsHazardNearPosition(const WorldPosition& position, HazardP
     return false;
 }
 
-bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
+bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool clearSpellReach)
 {
     // Dungeon navmeshes have islands: raised daises and ledges the mesh does
     // not link to the floor (Uldaman's Hall of the Keepers has 17, about 4 yd
@@ -8009,9 +8009,14 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
         return result;
     };
 
-    // A run's healer: a landing whose legs or spot wake a sleeper is passed over for the next one.
-    auto const wakes = [this, clearOfSleepers, &from](LedgePoint const& edge, LedgePoint const& point)
+    std::vector<StandPullIdlePack> packs;
+    if (clearSpellReach)
+        ai::CollisionIdlePacksRead(ai, bot, packs);
+    auto const wakes = [this, clearOfSleepers, &from, &packs](LedgePoint const& edge, LedgePoint const& point)
     {
+        if (!packs.empty() && ai::WalkWakesIdlePack(bot, {{from.x, from.y, from.z}, {edge.x, edge.y, edge.z},
+            {point.x, point.y, point.z}}, packs))
+            return true;
         if (!clearOfSleepers)
             return false;
         std::vector<G3D::Vector3> const legs{ G3D::Vector3(from.x, from.y, from.z), G3D::Vector3(edge.x, edge.y, edge.z),
@@ -8995,7 +9000,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     // cross a shut door.
     auto doorVetoed = [&](float x, float y, float z)
     {
-        return ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "avoid aoe");
+        return ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "avoid aoe", false);
     };
     // #1265 ledge hold: a landing or a mine's route over the row's line is no candidate (ai::LedgeHoldStepOutCrosses), so the
     // search finds an allowed step instead of being refused at the dispatch.

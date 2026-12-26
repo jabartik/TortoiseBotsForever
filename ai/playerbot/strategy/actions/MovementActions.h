@@ -108,6 +108,8 @@ namespace ai
     // Whether the walk from `from` to `to` (the navmesh route, straight where none) enters an idle pack's waking range plus 2 yd.
     bool WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,
         std::vector<StandPullIdlePack> const& packs);
+    bool WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,
+        std::vector<StandPullIdlePack> const& packs);
     // The hold-clear-of-idle refusal line: one per bot per 5 s.
     void IdleStepRefusedLog(Player* bot, char const* action);
     // TortoiseBots.Run.HoldClearOfIdle: a formation-place walk in a fight asks WalkWakesIdlePack first; a waking place
@@ -134,10 +136,11 @@ namespace ai
     // a refused step logs once per member and door in 10 s with the action's name and queues one `door-veto` event per
     // member, door and step. The destination memory is read before any path query.
     bool OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
-        char const* action);
+        char const* action, bool recover = true);
     // The path form: the route from the bot to (x, y, z) is read only when the key is on, the bot is in a bot-led run and a
     // shut door with a model stands within kNearYd of it.
-    bool OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action);
+    bool OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z,
+        char const* action, bool recover = true);
     // A move that cannot state its route (the core chase) with an idle unit in the read: no walk.
     bool StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource source);
     // A friendly reach's chase under the leash: Free (no leash: the core chase as before), Held, or Point (a point move to x y z, the
@@ -551,7 +554,7 @@ namespace ai
         // target. Paced per action (LedgeStepDownClock); true only when that
         // move was launched. See LedgeStepDownPolicy.h.
         // clearOfSleepers: no step whose legs or landing pass an idle pack, with or without a stand leash.
-        virtual bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false);
+        virtual bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false, bool clearSpellReach = false);
         void ClearIdleState();
         void UpdateMovementState();
 

@@ -24,12 +24,21 @@ def read(rel):
 
 
 class BenchWiringTest(unittest.TestCase):
+    def test_group_bench_keeps_bots_that_were_claimed_during_the_test(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        for name, end in (("ReturnCancelledMembers", "bool AtBench"), ("FinishGroupBench", "void TickGroupBench")):
+            with self.subTest(name=name):
+                cleanup = engine.split(f"void {name}(", 1)[1].split(end, 1)[0]
+                self.assertIn("claimed", cleanup)
+                self.assertIn("TakenByOtherPlayer(bot, ObjectGuid::Empty)", cleanup)
+                self.assertRegex(cleanup, r"fight\.movedAway = (?:claimed \|\||[^;]+\bclaimed\b)")
+
     def test_group_cancellation_leaves_bots_moved_away_from_the_slot(self):
         engine = read("forever/src/host/cmd/TbArena.cpp")
         cancel = engine.split("void ReturnCancelledMembers(", 1)[1].split("\n}", 1)[0]
         self.assertIn("AtSlot(bot, fight, kDummyLeashYd)", cancel)
         self.assertIn("bot->GetMapId() == fight.home.mapId", cancel)
-        self.assertIn("fight.movedAway = !bench::CanReturnCancelledMember(", cancel)
+        self.assertIn("fight.movedAway = claimed || !bench::CanReturnCancelledMember(", cancel)
 
     def test_group_cancellation_uses_the_return_that_revives_dead_bots(self):
         engine = read("forever/src/host/cmd/TbArena.cpp")
@@ -74,8 +83,7 @@ class BenchWiringTest(unittest.TestCase):
         distant = finish[finish.index("fight.movedAway ="):finish.index("CloseBenchParty(group)")]
         self.assertIn("if (bot && !nearArena && !group.dummy.IsEmpty())", distant)
         self.assertIn('"[BENCH] group bot={} was left where it is", fight.botName', distant)
-        self.assertRegex(distant, r"if \(!TakenByOtherPlayer\(bot, ObjectGuid::Empty\).*\)\s+"
-                                  r"ClearDummyOrder\(bot, group.dummy\)")
+        self.assertRegex(distant, r"if \(!claimed && !inRun\)\s+ClearDummyOrder\(bot, group.dummy\)")
         clear = engine[engine.index("void ClearDummyOrder("):engine.index("std::vector<Slot>& Slots(")]
         self.assertIn('ctx->GetValue<ObjectGuid>("explicit attack target")->Get() != target', clear)
         self.assertLess(clear.index("!= target"), clear.index("CombatStopWithPets("))

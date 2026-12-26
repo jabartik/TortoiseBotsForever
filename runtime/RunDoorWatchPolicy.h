@@ -190,7 +190,7 @@ inline bool PlaneUsable(DoorBox const& box)
 // True when the step changes the side of the door's plane and meets it inside the door's width and height. The plane
 // goes through the door's position when that lies inside the box on the thin axis, else through the box's middle. No
 // tolerance at the plane: 0.1 yd before it is not crossed, 0.1 yd beyond it is.
-inline bool PlaneCrossed(DoorBox const& box, Spot const& from, Spot const& to)
+inline bool PlaneCrossed(DoorBox const& box, Spot const& from, Spot const& to, int& sideBeforeContact)
 {
     float a[3], b[3];
     ToDoorLocal(box, from.x, from.y, from.z, a);
@@ -198,13 +198,33 @@ inline bool PlaneCrossed(DoorBox const& box, Spot const& from, Spot const& to)
     int const thin = ThinAxis(box), wide = 1 - thin;
     float const plane = box.low[thin] <= 0.0f && box.high[thin] >= 0.0f ? 0.0f : (box.low[thin] + box.high[thin]) * 0.5f;
     float const before = a[thin] - plane, after = b[thin] - plane;
+    auto const withinLeaf = [&](float side, float height)
+    {
+        return side >= box.low[wide] - kPlaneSideYd && side <= box.high[wide] + kPlaneSideYd &&
+            height >= box.low[2] - kPlaneHeightYd && height <= box.high[2] + kPlaneHeightYd;
+    };
+    if (after == 0.0f)
+    {
+        if (!withinLeaf(b[wide], b[2]))
+            sideBeforeContact = 0;
+        else if (before != 0.0f)
+            sideBeforeContact = before > 0.0f ? 1 : -1;
+        return false;
+    }
+    int const entrySide = sideBeforeContact;
+    sideBeforeContact = 0;
+    if (before == 0.0f)
+        return entrySide * after < 0.0f && withinLeaf(a[wide], a[2]);
     if ((before > 0.0f) == (after > 0.0f))
         return false;
     float const t = before / (before - after);
-    float const side = a[wide] + (b[wide] - a[wide]) * t;
-    float const height = a[2] + (b[2] - a[2]) * t;
-    return side >= box.low[wide] - kPlaneSideYd && side <= box.high[wide] + kPlaneSideYd &&
-        height >= box.low[2] - kPlaneHeightYd && height <= box.high[2] + kPlaneHeightYd;
+    return withinLeaf(a[wide] + (b[wide] - a[wide]) * t, a[2] + (b[2] - a[2]) * t);
+}
+
+inline bool PlaneCrossed(DoorBox const& box, Spot const& from, Spot const& to)
+{
+    int sideBeforeContact = 0;
+    return PlaneCrossed(box, from, to, sideBeforeContact);
 }
 
 struct DoorSeen
@@ -215,6 +235,13 @@ struct DoorSeen
     std::set<MemberId> members;
 };
 
+struct DoorKey
+{
+    std::uint64_t hi = 0, lo = 0;
+    bool operator<(DoorKey const& other) const { return hi != other.hi ? hi < other.hi : lo < other.lo; }
+    bool operator==(DoorKey const& other) const { return hi == other.hi && lo == other.lo; }
+};
+
 // One member's position tracker: a small step keeps the old spot until the sum is over kMinMoveYd.
 struct Track
 {
@@ -223,6 +250,7 @@ struct Track
     std::uint32_t lastSampleMs = 0;
     std::uint32_t lastTakenMs = 0; // when `last` was first taken
     bool has = false;
+    std::map<DoorKey, int> planeTouches;
 };
 
 // A shut DOOR with a collision model near the run (the door watch caches these once a second).
@@ -233,13 +261,6 @@ struct NearDoor
     std::uint32_t map = 0, instance = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     DoorBox box;
-};
-
-struct DoorKey
-{
-    std::uint64_t hi = 0, lo = 0;
-    bool operator<(DoorKey const& other) const { return hi != other.hi ? hi < other.hi : lo < other.lo; }
-    bool operator==(DoorKey const& other) const { return hi == other.hi && lo == other.lo; }
 };
 
 struct State
@@ -334,18 +355,21 @@ inline Steps TakeSample(Track& track, Spot const& now, std::uint32_t nowMs)
 // and is used only when the door's plane cannot be judged.
 template <class Rays>
 inline bool CrossedShutDoor(DoorBox const& box, bool shutNow, bool shutPrevious, std::uint32_t shutSinceMs,
-    Steps const& steps, Rays const& rays, Spot& from)
+    Steps const& steps, Rays const& rays, Spot& from, int& touchSide)
 {
-    if (!SteadyShut(shutNow, shutPrevious))
-        return false;
+    bool const shut = SteadyShut(shutNow, shutPrevious);
     if (PlaneUsable(box))
     {
         from = steps.previous;
-        return steps.raw && PlaneCrossed(box, steps.previous, steps.now);
+        if (shut && steps.raw)
+            return PlaneCrossed(box, steps.previous, steps.now, touchSide);
+        touchSide = 0;
+        return false;
     }
+    touchSide = 0;
     // A kept spot from before the shut could have crossed while the door was open.
     from = steps.kept;
-    return steps.walked && SpotTakenSinceShut(steps.keptTakenMs, shutSinceMs) && rays(steps.kept, steps.now);
+    return shut && steps.walked && SpotTakenSinceShut(steps.keptTakenMs, shutSinceMs) && rays(steps.kept, steps.now);
 }
 
 // The watch notes a walked-through door in its own set only (ReopenCrossedDoors reads doorsWalkedThrough). True when

@@ -1471,23 +1471,22 @@ bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition
     for (WorldPosition const& point : path)
         route.push_back(StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
     route.push_back(StandPullWalkPoint{to.getX(), to.getY(), to.getZ()});
+    return WalkWakesIdlePack(bot, route, allPacks);
+}
+
+bool ai::WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,
+    std::vector<StandPullIdlePack> const& packs)
+{
     // Only a pack that can see the walk (somewhere on its route) can wake; a wall hides it.
-    std::vector<StandPullIdlePack> packs;
-    packs.reserve(allPacks.size());
-    for (StandPullIdlePack const& pack : allPacks)
-    {
-        for (StandPullWalkPoint const& point : route)
-            if (ai::FormationPackSeen(bot, point.x, point.y, point.z, pack))
-            {
-                packs.push_back(pack);
-                break;
-            }
-    }
-    if (packs.empty())
-        return false;
     for (StandPullIdlePack const& pack : packs)
-        if (!ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack))
+    {
+        bool const seen = std::any_of(route.begin(), route.end(), [&](StandPullWalkPoint const& point)
+        {
+            return ai::FormationPackSeen(bot, point.x, point.y, point.z, pack);
+        });
+        if (seen && !ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack))
             return true;
+    }
     return false;
 }
 
@@ -2480,9 +2479,9 @@ static bool RunRouteDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
 }
 
 bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
-    char const* action)
+    char const* action, bool recover)
 {
-    return RunRouteDoorVetoed(ai, bot, route, action, true);
+    return RunRouteDoorVetoed(ai, bot, route, action, recover);
 }
 
 bool ai::RunWalkDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
@@ -2514,7 +2513,8 @@ bool ai::RunTargetWalkCrossesShutDoor(PlayerbotAI* ai, Player* bot, float x, flo
         RunWalkDoorVetoed(ai, bot, path.GetPath(), action, false);
 }
 
-bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action)
+bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z,
+    char const* action, bool recover)
 {
     if (!RunWalkDoorGate(ai, bot) || !HasNearbyShutDoor(bot))
         return false;
@@ -2531,7 +2531,7 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
     std::vector<WorldPosition> route = from.GetPathTo(to, bot);
     if (route.size() < 2)
         route = {from, to};
-    bool const vetoed = OwnStepShutDoorVetoed(ai, bot, route, actionName.c_str());
+    bool const vetoed = RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover);
     if (vetoed)
         DoorVeto::NoteRefused(ask, mapId, x, y, z, actionName, nowMs);
     return vetoed;
@@ -3469,7 +3469,7 @@ bool ai::BlinkLandingPickHeading(PlayerbotAI* ai, Player* bot, uint32 spellId, f
             float const floorZ = GetHeightCompat(bot->GetMap(), x, y, z);
             facts.noFloor = ai::BlinkLandingNoFloor(floorZ > INVALID_HEIGHT, bot->GetPositionZ(), floorZ);
             std::vector<WorldPosition> const way{ WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z) };
-            facts.behindDoor = ai::OwnStepShutDoorVetoed(ai, bot, way, action) ||
+            facts.behindDoor = ai::OwnStepShutDoorVetoed(ai, bot, way, action, false) ||
                 ai::SideRoomRouteRefused(ai, bot, { G3D::Vector3(x, y, z) });
         }
         return ai::BlinkLandingAllowed(facts, desperate);

@@ -5122,6 +5122,7 @@ struct Run
         std::uint32_t ms = 0;
         bool shot = false;
         bool returning = false;
+        bool interrupted = false;
         bool plain = false;
     };
     TankFetch tankFetch;
@@ -24608,12 +24609,19 @@ TB_RUN_FN const PlanStep* StandPullRowStand(const Run& r)
     return s && s->kind == PlanStepKind::Pull ? StandPullStand(r, *s) : nullptr;
 }
 
+inline bool TankFetchPartyDead(const Facts& f)
+{
+    return f.dead > 0 || std::any_of(f.players.begin(), f.players.end(),
+        [](const PlayerFact& p) { return p.online && !p.alive; });
+}
+
 TB_RUN_FN bool TankFetchCanRead(const Run& r, const Facts& f)
 {
-    if (!Tuning().tankFetchPath || r.state != State::Running || r.tankFetch.route.target || r.standPullNoWalkAsked ||
+    if (!Tuning().tankFetchPath || r.state != State::Running || r.tankFetch.route.target ||
+        r.tankFetch.plain || r.standPullNoWalkAsked ||
         r.bodyScanGuid || r.bodyWalkGuid || r.bodyPendingGuid || r.bodyLapArmed || r.pullGuid ||
         r.pulls >= kMaxPullsPerStep || f.anyInCombat || !f.leadAlive ||
-        !f.leadIsTank || f.dead > 0 || f.leadMoving || f.leadFalling || f.leadInWater || f.leadOnTransport)
+        !f.leadIsTank || TankFetchPartyDead(f) || f.leadMoving || f.leadFalling || f.leadInWater || f.leadOnTransport)
         return false;
     const PlanStep* const s = Current(r);
     const PlanStep* const stand = s ? StandPullStand(r, *s) : nullptr;
@@ -44481,7 +44489,6 @@ inline std::vector<ai::ApproachPoint> ReverseTankFetchPath(const TankFetchRoute&
 
 inline void TankFetchPlain(Run& r, std::uint64_t target)
 {
-    MarkStandPullSpent(r);
     r.tankFetch.plain = true;
     r.bodyPullStep = r.step;
     r.bodyPullGuid = target;
@@ -44547,7 +44554,10 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
     bool const shotReleased = fetch.shot && !f.leadCasting && !f.tankFetchAutoRepeat;
     bool const noticed = f.leadHasAttacker || std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(),
         [](const UnitFact& u) { return u.hostile && u.victimLead; });
-    if (!fetch.returning && (shotReleased || noticed || !Tuning().tankFetchPath || fetch.ms >= kBodyPullWalkMs))
+    fetch.interrupted |= TankFetchPartyDead(f) ||
+        (!shotReleased && ((f.anyInCombat && !noticed) || !f.partyAttackers.empty()));
+    if (!fetch.returning &&
+        (fetch.interrupted || shotReleased || noticed || !Tuning().tankFetchPath || fetch.ms >= kBodyPullWalkMs))
     {
         fetch.walk = ReverseTankFetchPath(fetch.route, here);
         if (fetch.walk.empty())
@@ -44562,6 +44572,11 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
     }
     if (fetch.returning && !f.leadMoving && at(fetch.route.home.back()))
     {
+        if (fetch.interrupted)
+        {
+            fetch = {};
+            return false;
+        }
         if (!f.anyInCombat)
         {
             if (fetch.shot && fetch.ms < kBodyPullWalkMs)
