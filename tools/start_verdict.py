@@ -20,7 +20,8 @@ SAVE = re.compile(r"TortoiseBots: travel map saved \(([0-9]+) nodes\)\. Later st
 SAVED_CHANGES = re.compile(r">> Saved changes to ([0-9]+) travel nodes, [0-9]+ links and [0-9]+ points\.")
 LOAD = re.compile(r">> Loaded ([0-9]+) travelNodes\.")
 SHIP_UPGRADE = re.compile(
-    r"TortoiseBots: stored ship routes: ([0-9]+) new links, ([0-9]+) old links kept\.( Nothing to change\.)?")
+    r"TortoiseBots: stored ship routes: ([0-9]+) new links, ([0-9]+) old links kept\."
+    r"(?: ([0-9]+) full rides replaced\.)?( Nothing to change\.)?")
 SKIP = re.compile(r"TortoiseBots: skipped ([0-9]+) travel points\. Maps missing from loaded client data: "
                   r"([0-9]+ \([0-9]+\)(?:, [0-9]+ \([0-9]+\))*)\.")
 STABILITY_ERRORS = re.compile(
@@ -119,27 +120,32 @@ def check_ships(args, upgrades):
                 raise MissingEvidence(f"{evidence}. Update mode needs --before for comparison")
             before, location, before_rides = ship_count(args.before, "before")
             evidence += f", {before} before at {location}"
-            new, kept, unchanged = 0, 0, False
+            new, kept, replaced, unchanged = 0, 0, 0, False
             if upgrades:
                 upgrade = upgrades[-1][1]
-                new, kept, unchanged = int(upgrade[1]), int(upgrade[2]), upgrade[3] is not None
-            # Saved full rides stay. When old links were upgraded, the new rides come on top of them.
-            upgraded = new if count - dock_rides < before - before_rides else 0
-            rides_kept = dock_rides >= before_rides + upgraded
+                new, kept, replaced = int(upgrade[1]), int(upgrade[2]), int(upgrade[3] or 0)
+                unchanged = upgrade[4] is not None
+            # Each part on its own: the old links the server kept stay, and no full ride is lost. A replaced ride is
+            # one of the new links, so only the others come on top of the saved ones.
+            old = count - dock_rides
+            old_kept = old >= kept
+            rides_kept = dock_rides >= before_rides + new - replaced
+            parts = f"{old} rows of type 3, {kept} kept by the server; {dock_rides} rows of type 7, {before_rides} before"
             if count < before:
                 # The ship upgrade replaces old rows, so a complete one can end with fewer.
                 if not upgrades:
                     return "FAIL", evidence
                 line_location, upgrade = upgrades[-1]
-                if not unchanged and rides_kept and count >= new + kept and dock_rides > 0:
+                if not unchanged and old_kept and rides_kept and dock_rides > 0:
                     if new:
                         return "PASS", f"{evidence}, the ship upgrade replaced old links ({new} new, {kept} kept)"
                     return "PASS", f"{evidence}, the ship upgrade removed old links ({new} new, {kept} kept)"
                 return "FAIL", (f"{evidence}, the ship upgrade does not explain the drop at {line_location} {upgrade[0]} "
-                                f"({dock_rides} rows of type 7, {before_rides} before)")
+                                f"({parts})")
+            if not old_kept:
+                return "FAIL", f"{evidence}, old links the server kept are missing ({parts})"
             if not rides_kept:
-                rows = f"{dock_rides} rows of type 7, {before_rides} before"
-                return "FAIL", f"{evidence}, saved full rides are missing ({rows})"
+                return "FAIL", f"{evidence}, saved full rides are missing ({parts})"
     except MissingEvidence as error:
         return "NOT SEEN", str(error)
     return "PASS", evidence

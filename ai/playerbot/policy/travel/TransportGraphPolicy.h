@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace ai
@@ -100,6 +102,69 @@ namespace ai
         }
     }
 
+    struct MapPoint
+    {
+        std::uint32_t mapId = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+    };
+
+    // A ride order ends when the stopped ship is closer than this to the point where the rider gets off (3D).
+    constexpr float kShipArriveReach = 5.0f;
+
+    inline bool IsShipAtArrival(MapPoint const& ship, MapPoint const& arrival)
+    {
+        float const dx = ship.x - arrival.x, dy = ship.y - arrival.y, dz = ship.z - arrival.z;
+        return ship.mapId == arrival.mapId && dx * dx + dy * dy + dz * dz < kShipArriveReach * kShipArriveReach;
+    }
+
+    // A rider boards at the first point of a saved ride and gets off where the second one says. No other point is read.
+    template <class Route, class At>
+    bool RideReachesShipStop(Route const& route, MapPoint const& shipStop, At at)
+    {
+        return route.size() > 1 && IsShipAtArrival(shipStop, at(route[1]));
+    }
+
+    // Walk links in one direction: the nodes one link away from each node.
+    template <class Node>
+    using WalkMap = std::unordered_map<Node, std::vector<Node>>;
+
+    // Whether walk links lead from this dock to land, in the direction of the map. Land is any node that is no ship
+    // dock. The way may lead over other docks, but docks that are joined only to each other are an island.
+    template <class Node, class IsDock>
+    bool WalkReachesLand(WalkMap<Node> const& walks, Node dock, IsDock isDock)
+    {
+        std::vector<Node> seen{dock};
+        for (std::size_t i = 0; i < seen.size(); ++i)
+        {
+            auto const links = walks.find(seen[i]);
+            if (links == walks.end())
+                continue;
+            for (Node const& next : links->second)
+            {
+                if (!isDock(next))
+                    return true;
+                if (std::find(seen.begin(), seen.end(), next) == seen.end())
+                    seen.push_back(next);
+            }
+        }
+        return false;
+    }
+
+    // The walks of one dock: in from land, and out to land.
+    struct DockWays
+    {
+        bool in = false;
+        bool out = false;
+    };
+
+    // A rider walks to the dock where they board, and walks away from the dock where they land.
+    inline bool CanRide(DockWays const& boarding, DockWays const& landing)
+    {
+        return boarding.in && landing.out;
+    }
+
     // Saved ship links of an older map, and which of them a rebuild of the ship routes may replace.
     constexpr float kShipStopReach = 100.0f;
 
@@ -142,7 +207,7 @@ namespace ai
         std::optional<std::size_t> fromStop = std::nullopt;
         std::optional<std::size_t> toStop = std::nullopt;
         bool dockRide = false;      // a ride from dock to dock; false for a link of an older map
-        bool whole = true;          // a dock ride: its route points are saved and lead from the one dock to the other
+        bool whole = true;          // a dock ride: a rider who follows its saved route gets from the one dock to the other
     };
 
     struct NewShipRide
@@ -152,7 +217,7 @@ namespace ai
         std::uint64_t ship = 0;
         std::size_t fromStop = 0;
         std::size_t toStop = 0;
-        bool usable = true;         // false: a dock has no walking link, or another kind of link is in its place
+        bool usable = true;         // false: a dock misses a needed walk, or another kind of link is in its place
     };
 
     struct ShipUpgradePlan
@@ -160,7 +225,9 @@ namespace ai
         std::vector<bool> replace;  // per saved link
         std::vector<bool> write;    // per new ride
         bool rideSaved = false;     // at least one ride of the new map is saved already
-        std::size_t kept = 0;       // old links that stay
+        std::size_t kept = 0;       // saved links that stay as they are and are no ride of the new map
+        std::size_t keptOld = 0;    // the links of an older map among them
+        std::size_t replacedRides = 0;  // saved dock rides that are taken out, to be written again
     };
 
     inline ShipUpgradePlan PlanShipUpgrade(std::vector<SavedShipLink> const& saved, std::vector<NewShipRide> const& rides)
@@ -243,8 +310,15 @@ namespace ai
         }
 
         for (std::size_t k = 0; k < saved.size(); ++k)
-            if (!plan.replace[k] && !isRide[k])
+        {
+            if (plan.replace[k])
+                plan.replacedRides += saved[k].dockRide;
+            else if (!isRide[k])
+            {
                 ++plan.kept;
+                plan.keptOld += !saved[k].dockRide;
+            }
+        }
         return plan;
     }
 }

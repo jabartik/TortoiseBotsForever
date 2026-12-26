@@ -179,6 +179,31 @@ class StartVerdictTest(unittest.TestCase):
         self.check(self.run_case(log, links="3\t0\n7\t38\n", mode="update", before="3\t6\n7\t36\n"), "PASS",
                    "PASS Ship links", "38 ship links", "42 before", "(2 new, 0 kept)")
 
+    def test_lost_old_links_fail_when_full_rides_make_up_the_sum(self):
+        line = "TortoiseBots: stored ship routes: 0 new links, 4 old links kept.\n"
+        log = AGAIN.removesuffix(READY) + line + READY
+        for links in ("3\t2\n7\t30\n", "3\t2\n7\t40\n"):
+            with self.subTest(links=links):
+                self.check(self.run_case(log, links=links, mode="update", before="3\t6\n7\t30\n"), "FAIL",
+                           "FAIL Ship links", "2 rows of type 3, 4 kept")
+
+    def test_replaced_full_rides_do_not_come_on_top(self):
+        for name, line, before, after in (
+                ("one repaired ride", "1 new links, 0 old links kept. 1 full rides replaced.", "7\t30\n", "7\t30\n"),
+                ("repaired and new, old links gone", "3 new links, 0 old links kept. 1 full rides replaced.",
+                 "3\t4\n7\t30\n", "7\t32\n")):
+            with self.subTest(name=name):
+                log = AGAIN.removesuffix(READY) + f"TortoiseBots: stored ship routes: {line}\n" + READY
+                self.check(self.run_case(log, links=after, mode="update", before=before), "PASS", "PASS Ship links")
+
+    def test_a_replaced_ride_that_was_not_written_fails(self):
+        line = "TortoiseBots: stored ship routes: 3 new links, 0 old links kept. 1 full rides replaced.\n"
+        log = AGAIN.removesuffix(READY) + line + READY
+        for before, after in (("3\t4\n7\t30\n", "7\t31\n"), ("7\t30\n", "7\t31\n")):
+            with self.subTest(before=before):
+                self.check(self.run_case(log, links=after, mode="update", before=before), "FAIL", "FAIL Ship links",
+                           "31 rows of type 7, 30 before")
+
     def test_old_links_removed_with_no_new_links_pass(self):
         for name, before, after, kept in (("no kept", "3\t4\n7\t30\n", "7\t30\n", 0),
                                           ("two kept", "3\t6\n7\t30\n", "3\t2\n7\t30\n", 2)):
@@ -215,15 +240,19 @@ class StartVerdictTest(unittest.TestCase):
 
     def test_ship_upgrade_pattern_fits_the_server_line(self):
         source = SCRIPT.parents[1].joinpath("ai/playerbot/TravelNode.cpp").read_text()
-        written = re.search(r'"(TortoiseBots: stored ship routes: )" SIZEFMTD "([^"%]*)" SIZEFMTD "([^"%]*)%s%s"', source)
+        written = re.search(r'"(TortoiseBots: stored ship routes: )" SIZEFMTD "([^"%]*)" SIZEFMTD "([^"%]*)%s%s%s"',
+                            source)
         self.assertIsNotNone(written)
         unchanged = re.search(r'changed \? "" : "( Nothing to change\.)"', source)
         self.assertIsNotNone(unchanged)
         self.assertIn(" Stops without a walkable dock: ", source)
+        replaced = re.search(r'" " \+ std::to_string\(replacedRides\) \+ "( full rides replaced\.)"', source)
+        self.assertIsNotNone(replaced)
         base = f"{written[1]}30{written[2]}4{written[3]}"
         stops = " Stops without a walkable dock: Test Boat map 0 (10, -20)."
         self.check(self.update_case(base + "\n"), "PASS", "(30 new, 4 kept)")
         self.check(self.update_case(base + stops + "\n"), "PASS", "(30 new, 4 kept)")
+        self.check(self.update_case(base + " 2" + replaced[1] + stops + "\n"), "PASS", "(30 new, 4 kept)")
         for suffix in (unchanged[1], unchanged[1] + stops):
             with self.subTest(suffix=suffix):
                 result = self.update_case(base + suffix + "\n")
@@ -241,7 +270,8 @@ class StartVerdictTest(unittest.TestCase):
             "TortoiseBots: stored ship routes: 30 new links, 4 old links kept. "
             "Stops without a walkable dock: Test Boat map 0 (10, -20).\n"
         ) + SAVED_CHANGES
-        self.check(self.run_case(log + READY, mode="update", before=LINKS), "PASS", "PASS Travel map")
+        result = self.run_case(log + READY, links="type\tcount\n3\t4\n7\t34\n", mode="update", before=LINKS)
+        self.check(result, "PASS", "PASS Travel map")
 
     def test_every_failed_build_or_load_line_fails_after_a_good_load_line(self):
         source = SCRIPT.parents[1].joinpath("ai/playerbot/TravelNode.cpp").read_text()
