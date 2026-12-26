@@ -113,6 +113,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - If you are dead or a ghost, the bot waits where it revived and defends itself. The wait ends when it catches up, you are alive within 100 yards, you give an order, or 60 seconds pass.
 - A healer can still walk to a dead party member along a route it has checked for enemies. It only reports a stall when it
   can move.
+- During that wait, bots can also step out of harmful ground effects. Automatic walks to loot wait until the hold ends.
 - A bot that uses its soulstone or ankh on its own outdoors waits under the same rules.
 - A waiting bot near the dungeon portal you used can still follow you through it when the entry checks pass.
 - A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` on a dead bot says what helps; a released ghost farther than 60 yd (or a map) from you, with no enemy within 60 yd of you and not in a dungeon or raid, is brought to you and raised there by the same rules and wait as `.bot revive`.

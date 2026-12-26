@@ -373,6 +373,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A party bot that reclaims while you are dead or a ghost stays where it revived and defends itself for up to 60 seconds.
 - A healer waiting after reviving outdoors can still take a checked route to raise a party member and only reports a stall
   when it can move.
+- Bots waiting after reclaiming can leave harmful ground effects. Automatic loot walks resume when the wait ends.
 - Party bots that use a soulstone or ankh on their own outdoors wait under the same rules as bots that reclaim their bodies.
 - Waiting party bots can still follow you through a nearby dungeon portal when the entry checks pass.
 - In player-led dungeons, hunter bots step back within 27 yards of the living tank or move closer if already farther away.

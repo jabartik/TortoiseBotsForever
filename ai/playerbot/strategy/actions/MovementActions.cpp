@@ -1372,9 +1372,16 @@ void SmoothGroundPathTurns(Player* bot, std::vector<G3D::Vector3>& points)
     points.swap(smoothed);
 }
 
+PlayerbotAI::MovePurpose MovementAction::WalkPurpose() const
+{
+    if (leashSource == ai::StandLeashSource::Hazard)
+        return PlayerbotAI::MovePurpose::Hazard;
+    return IsPartyRaiseWalk() ? PlayerbotAI::MovePurpose::PartyRaise : PlayerbotAI::MovePurpose::Ordinary;
+}
+
 bool MovementAction::isPossible()
 {
-    return ai->CanMove();
+    return ai->CanMove(false, WalkPurpose());
 }
 
 bool MovementAction::isUseful()
@@ -1509,7 +1516,7 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bo
 // Water, transports, flight and ghosts keep their own movement.
 bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool checkCloud)
 {
-    if (!ai->CanMove() || !endPos.isValid() || endPos.GetMapId() != bot->GetMapId() ||
+    if (!ai->CanMove(false, WalkPurpose()) || !endPos.isValid() || endPos.GetMapId() != bot->GetMapId() ||
         bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || !bot->IsAlive() ||
         bot->IsInWater() || bot->IsUnderWater() || bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) ||
         sServerFacade.IsUnderwater(bot))
@@ -3633,7 +3640,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     bool const ledgeStep = castGate == ai::LedgeHoldGate::StepOut &&
         ai::LedgeHoldDefersCastCut(castGate, ai::LedgeHoldStepOutArmed(ai, bot));
     // The exit's own move ignores the run's return hold: a bot held for a revive or a summon may still leave magma (#1265).
-    if (!ai->CanMove(lastMove.exitLatch.own))
+    if (!ai->CanMove(lastMove.exitLatch.own, WalkPurpose()))
     {
         lastMove.moveFailReason = MOVE_FAIL_CANT_MOVE;
         return false;
@@ -8273,9 +8280,15 @@ void AvoidAoeAction::PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector
     }
 }
 
+bool AvoidAoeAction::OwnsHazardWalk() const
+{
+    return keptStep.splineId && bot->movespline->Initialized() && !bot->movespline->Finalized() &&
+        bot->movespline->GetId() == keptStep.splineId;
+}
+
 bool AvoidAoeAction::ReactionEndsEarly() const
 {
-    if (!keptStep.splineId) // only Execute sets it, under the key
+    if (!keptStep.splineId)
         return false;
     // Still our walk: not arrived, no other movement (a player's order, a run hold, a teleport).
     bool const walking = bot->IsInWorld() && sServerFacade.IsAlive(bot) && !bot->IsBeingTeleported() &&
@@ -8330,22 +8343,27 @@ bool AvoidAoeAction::Execute(Event& event)
     AoeStepOutcome outcome = AoeStepOutcome::None;
     keptStep = AoeKeptStep{};
     ledgeStepExempt = false;
+    uint32 const splineBefore = bot->movespline->GetId();
     bool const moved = StrafeToSafety(center, radius, &outcome);
     // #1281: ordered out of this cloud. A step from a trap or a trigger NPC is no order out of a cloud.
     if (moved && stepFromCloud && sPlayerbotAIConfig.reactionMetrics)
         ai->NoteReactionHazardOrder(center.getX(), center.getY());
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
-    if (moved && TortoiseBots::aoe::KeepLandingOn(bot))
+    if (moved)
     {
-        SetDuration(sPlayerbotAIConfig.reactDelay);
-        if (fromEffect && bot->movespline->Initialized() && !bot->movespline->Finalized())
+        bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot);
+        if (keepLanding)
+            SetDuration(sPlayerbotAIConfig.reactDelay);
+        if (((keepLanding && fromEffect) || ai->PartyReclaimHeld()) && bot->movespline->Initialized() &&
+            !bot->movespline->Finalized() && bot->movespline->GetId() != splineBefore)
         {
             G3D::Vector3 const to = bot->movespline->FinalDestination();
             keptStep.splineId = bot->movespline->GetId();
             keptStep.landing = { to.x, to.y, to.z };
             keptStep.last = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
             keptStep.movedMs = WorldTimer::getMSTime();
-            SetDuration(bot->movespline->Duration() + sPlayerbotAIConfig.reactDelay);
+            if (keepLanding && fromEffect)
+                SetDuration(bot->movespline->Duration() + sPlayerbotAIConfig.reactDelay);
         }
     }
     if (!moved && !keepoutSource.IsEmpty() && keepoutRow)
@@ -9010,7 +9028,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 bool launched = false;
                 if (!overLine)
                     launched = guardedMove(out.x, out.y, out.z, way);
-                else if (ai->CanMove() && !HealsOtherInNeed(ai, bot))
+                else if (isPossible() && !HealsOtherInNeed(ai, bot))
                 {
                     bot->InterruptNonMeleeSpells(false);
                     if (bot->IsSitState())
@@ -9520,7 +9538,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         bool const healing = pick >= 0 && HealsOtherInNeed(ai, bot);
         if (healing && (!ledgeHealMs || nowMs - ledgeHealMs > 10000))
             ledgeHealMs = nowMs ? nowMs : 1u;
-        if (pick >= 0 && ai->CanMove() && !(healing && nowMs - ledgeHealMs < 3000))
+        if (pick >= 0 && isPossible() && !(healing && nowMs - ledgeHealMs < 3000))
         {
             AoeLineExit const& out = spots[static_cast<std::size_t>(pick)];
             bot->InterruptNonMeleeSpells(false);

@@ -1072,7 +1072,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // force stop if moving but should not
     // #1265: the way out of a damaging liquid is not stopped by the run's revive hold either (the same override as the leave-magma action's).
-    if (!bot->IsStopped() && !IsJumping() && !CanMove() && !ai::ExitLatchBlocks(this, bot) && !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) && !bot->HasUnitFlag(UNIT_FLAG_CONFUSED))
+    if (!bot->IsStopped() && !IsJumping() && !CanMove(false, CurrentReclaimWalkPurpose()) &&
+        !ai::ExitLatchBlocks(this, bot) && !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) &&
+        !bot->HasUnitFlag(UNIT_FLAG_CONFUSED))
     {
         StopMoving();
     }
@@ -3560,7 +3562,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
             charmer.IsPlayer(), damageBreakCharm))
         return;
 
-    if (raiseCompanyOrder_.first || raiseCompanyWait_.Started() || raiseCompanySpline_)
+    if (raiseCompanyOrder_.first || raiseCompanyWait_.Started() || partyRaiseSpline_)
     {
         if (Player* const player = GetLiveMaster(); player && player->IsAlive())
         {
@@ -3568,11 +3570,12 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
             raiseCompanyBody_ = raiseCompanyOrder_ = {};
             raiseCompanyWait_.Reset();
         }
-        if (raiseCompanySpline_)
+        if (partyRaiseSpline_)
         {
             Player* const player = PartyRaiseCompanyPlayer();
             bool const solo = player && raiseCompanyOrder_ == PartyRaiseDeathKey(player);
-            if (bot->movespline->Finalized() || bot->IsInCombat() || (!solo && !PartyRaiseCompanyHealer()))
+            if (bot->movespline->GetId() != partyRaiseSpline_ || bot->movespline->Finalized() || bot->IsInCombat() ||
+                (!InPlayerLedOutdoors() && !solo && !PartyRaiseCompanyHealer()))
                 StopPartyRaiseMove();
         }
     }
@@ -7923,9 +7926,20 @@ bool PlayerbotAI::ReturnHeld()
         WorldTimer::getMSTime());
 }
 
-bool PlayerbotAI::CanMove(bool ignoreReturnHold)
+PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()
 {
-    if (!ignoreReturnHold && PartyReclaimHeld() && !PartyRaiseOwnsWalk())
+    if (!partyReclaimHold_.Started() || bot->movespline->Finalized())
+        return MovePurpose::Ordinary;
+    if (partyRaiseSpline_ && bot->movespline->GetId() == partyRaiseSpline_)
+        return MovePurpose::PartyRaise;
+    auto const* avoid = dynamic_cast<AvoidAoeAction*>(aiObjectContext->GetAction("avoid aoe"));
+    return avoid && avoid->OwnsHazardWalk() ? MovePurpose::Hazard : MovePurpose::Ordinary;
+}
+
+bool PlayerbotAI::CanMove(bool ignoreReturnHold, MovePurpose purpose)
+{
+    if (!ignoreReturnHold && PartyReclaimHeld() && purpose != MovePurpose::Hazard &&
+        !(purpose == MovePurpose::PartyRaise && PartyRaiseOwnsWalk()))
         return false;
 
     // No follow, walk, chase or pull while the run brings the bot back: it fights from where it stands. The mark is
@@ -8573,9 +8587,9 @@ bool PlayerbotAI::PartyRaiseCompanyWait(Unit* target)
 
 void PlayerbotAI::StopPartyRaiseMove()
 {
-    if (raiseCompanySpline_ && bot->movespline->GetId() == raiseCompanySpline_ && !bot->movespline->Finalized())
+    if (partyRaiseSpline_ && bot->movespline->GetId() == partyRaiseSpline_ && !bot->movespline->Finalized())
         StopMoving();
-    raiseCompanySpline_ = 0;
+    partyRaiseSpline_ = 0;
 }
 
 void PlayerbotAI::NotePartyRaiseCompanyOrder()

@@ -934,7 +934,7 @@ public:
     bool UsesPartyRaiseRoute(Unit* target);
     bool StartPartyRaiseCompany(Unit* target);
     bool PartyRaiseCompanyWait(Unit* target);
-    void NotePartyRaiseMove(uint32 splineId) { raiseCompanySpline_ = splineId; }
+    void NotePartyRaiseMove(uint32 splineId) { partyRaiseSpline_ = splineId; }
     void StopPartyRaiseMove();
     void NotePartyRaiseCompanyOrder();
     bool PartyReturnWayWakes(Unit* target);
@@ -1057,8 +1057,9 @@ public:
         keptJumpAsked = asked;
         keptJumpOwner = owner;
     }
+    enum class MovePurpose { Ordinary, PartyRaise, Hazard };
     // ignoreReturnHold: the body's own state only (facing an attacker is no move).
-    bool CanMove(bool ignoreReturnHold = false);
+    bool CanMove(bool ignoreReturnHold = false, MovePurpose purpose = MovePurpose::Ordinary);
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
     uint32 UpdateTick() const { return aiUpdateTick; }
     // Per-tick hazard standing answer at one spot (HazardScanCachePolicy.h).
@@ -1326,7 +1327,8 @@ public:
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{}, raiseEnemyLineDeath_{};
     std::vector<TortoiseBots::partyraise::RaiseSpot> raiseEnemyLinePlaces_;
     TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
-    uint32 raiseCompanySpline_ = 0;
+    MovePurpose CurrentReclaimWalkPurpose();
+    uint32 partyRaiseSpline_ = 0;
     std::map<uint64, float> raiserApproachYd_;
     bool partyPlayerComingToRaise_ = false;
     bool followWalkRefused_ = false;

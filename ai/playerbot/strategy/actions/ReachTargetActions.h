@@ -2489,7 +2489,7 @@ namespace ai
                     ai->PartyRaiseClearUnreachable(target);
                     return false;
                 }
-                if (ai->PartyRaiseWalkPaused(target) || !ai->CanMove())
+                if (ai->PartyRaiseWalkPaused(target) || !MovementAction::isPossible())
                 {
                     raiseStall_.Reset();
                     return false;
@@ -2591,12 +2591,20 @@ namespace ai
                 return moved;
             }
             if (checked)
-                return MoveTo(bot->GetMapId(), raiseLeg_.x, raiseLeg_.y, raiseLeg_.z,
+            {
+                uint32 const splineBefore = bot->movespline->GetId();
+                bool const moved = MoveTo(bot->GetMapId(), raiseLeg_.x, raiseLeg_.y, raiseLeg_.z,
                     false, false, false, false, "move_raise");
+                if (moved && ai->PartyReclaimHeld() && bot->movespline->GetId() != splineBefore)
+                    ai->NotePartyRaiseMove(bot->movespline->GetId());
+                return moved;
+            }
             return ReachTargetAction::MoveIntoRange(target, distance);
         }
 
     private:
+        bool IsPartyRaiseWalk() const override { return true; }
+
         bool RaiseTargetInScope(Unit* target) const
         {
             if (!target || !target->IsPlayer() || target->IsAlive())

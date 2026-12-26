@@ -131,7 +131,7 @@ class RoundTwoPins(unittest.TestCase):
 
     def test_a_revive_held_bot_may_leave(self):
         self.assertIn("virtual bool isPossible() override { return ai->CanMove(true); }", self.header)
-        self.assertIn("ai->CanMove(lastMove.exitLatch.own)", self.body("bool MovementAction::MoveTo2("))
+        self.assertIn("ai->CanMove(lastMove.exitLatch.own, WalkPurpose())", self.body("bool MovementAction::MoveTo2("))
 
     def test_an_unknown_map_is_noted_before_the_move(self):
         execute = self.body("bool LeaveMagmaAction::Execute")
@@ -276,7 +276,8 @@ class RoundThreePins(unittest.TestCase):
 
     def test_the_revive_hold_does_not_stop_the_walk(self):
         ai_cpp = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
-        self.assertIn("!IsJumping() && !CanMove() && !ai::ExitLatchBlocks(this, bot)", ai_cpp)
+        self.assertRegex(ai_cpp, r"!IsJumping\(\) && !CanMove\(false, CurrentReclaimWalkPurpose\(\)\) &&"
+                                 r"\s+!ai::ExitLatchBlocks\(this, bot\)")
 
     def test_a_death_by_a_unit_is_known_on_the_tick_that_counts_it(self):
         peek = self.run.index("Peek(GuidKeyCompat(fallen->GetGUID()), nowMs, cause)")

@@ -390,6 +390,8 @@ namespace ai
         Unit* CloudWalkMeleeTarget();
         // Whether this action's walks are the way out of a damaging liquid: the ledge hold never refuses them.
         virtual bool LeavesDamagingLiquid() const { return false; }
+        virtual bool IsPartyRaiseWalk() const { return false; }
+        PlayerbotAI::MovePurpose WalkPurpose() const;
         // Set by DispatchMovement when the ledge hold refused a step out of a ground effect or a mine.
         bool ledgeStepRefused = false;
         // Set by DispatchMovement: false when the core dropped the walk it was to launch (Launch() returned 0).
@@ -684,7 +686,8 @@ namespace ai
         AvoidAoeAction(PlayerbotAI* ai) : MovementAction(ai, "avoid aoe") {}
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
-        virtual bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+        bool isPossible() override { return ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard); }
+        bool OwnsHazardWalk() const;
         // With a ledge line, or AiPlayerbot.AvoidAoePackGuard, the step may be refused: the cast is broken by the launched
         // step, not by the pick.
         virtual bool ReactionDefersCastBreak() const override;

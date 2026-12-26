@@ -165,7 +165,7 @@ preserves exit permission. The corpse walk uses the stored copy to find a bot's 
 
 An outdoor corpse reclaim or automatic self-resurrection in a player's party starts a movement hold of up to 60 seconds.
 The bot manager keeps the engine running for defense and skips the sight wait for catch-up. A successful catch-up, an
-order or a living player within 100 yards clears the hold. Raise walks and checked portal entry can proceed during the hold.
+order or a living player within 100 yards clears the hold. Raise walks, hazard escapes and checked portal entry can proceed during the hold.
 
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
