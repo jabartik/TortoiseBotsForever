@@ -1,5 +1,6 @@
 #include "../ai/playerbot/policy/travel/TransportGraphPolicy.h"
 
+#include <algorithm>
 #include <cassert>
 #include <vector>
 
@@ -47,9 +48,149 @@ static void TestDevShipRowsEndAtTheFarStop()
     }
 }
 
+// A saved map of 0.4.1: one link from each stop to the next, and two boarding links between a stop (node 10 + n) and
+// its shore (node 20 + n).
+static std::vector<ai::SavedShipLink> OldShip(std::uint64_t ship, std::uint32_t base, std::size_t stops)
+{
+    std::vector<ai::SavedShipLink> links;
+    for (std::size_t stop = 0; stop < stops; ++stop)
+    {
+        std::size_t const next = (stop + 1) % stops;
+        std::uint32_t const node = base + 10 + std::uint32_t(stop), shore = base + 20 + std::uint32_t(stop);
+        links.push_back({node, base + 10 + std::uint32_t(next), ship, stop, next});
+        links.push_back({shore, node, ship, stop, stop});
+        links.push_back({node, shore, ship, stop, stop});
+    }
+    return links;
+}
+
+// The new map's rides between the shores of the stops that have a dock.
+static std::vector<ai::NewShipRide> NewShip(std::uint64_t ship, std::uint32_t base, std::vector<std::size_t> const& stops)
+{
+    std::vector<ai::NewShipRide> rides;
+    for (std::size_t from : stops)
+        for (std::size_t to : stops)
+            if (from != to)
+                rides.push_back({base + 20 + std::uint32_t(from), base + 20 + std::uint32_t(to), ship, from, to});
+    return rides;
+}
+
+// The saved links after the plan was written.
+static std::vector<ai::SavedShipLink> Applied(std::vector<ai::SavedShipLink> const& saved,
+    std::vector<ai::NewShipRide> const& rides, ai::ShipUpgradePlan const& plan)
+{
+    std::vector<ai::SavedShipLink> links;
+    for (std::size_t i = 0; i < saved.size(); ++i)
+        if (!plan.replace[i])
+            links.push_back(saved[i]);
+    for (std::size_t i = 0; i < rides.size(); ++i)
+        if (plan.write[i])
+            links.push_back({rides[i].from, rides[i].to, rides[i].ship, rides[i].fromStop, rides[i].toStop, true});
+    return links;
+}
+
+static std::size_t Count(std::vector<bool> const& flags)
+{
+    return std::size_t(std::count(flags.begin(), flags.end(), true));
+}
+
+static void TestASecondRunChangesNothing(std::vector<ai::SavedShipLink> const& saved,
+    std::vector<ai::NewShipRide> const& rides)
+{
+    auto const first = ai::PlanShipUpgrade(saved, rides);
+    auto const second = ai::PlanShipUpgrade(Applied(saved, rides, first), rides);
+    assert(!Count(second.replace) && !Count(second.write));
+    assert(second.rideSaved && second.kept == first.kept);
+}
+
+static void TestAStopWithoutADockKeepsItsOldLinks()
+{
+    auto const saved = OldShip(41, 0, 3);
+    auto const rides = NewShip(41, 0, {0, 1});
+    auto const plan = ai::PlanShipUpgrade(saved, rides);
+    assert(Count(plan.write) == 2);
+    // Only the first stop's ride to the second has a new ride. The links to the third stay, and so do the boarding
+    // links of the other two stops, which those old rides still use.
+    assert(plan.replace[0] && Count(plan.replace) == 1);
+    assert(plan.kept == saved.size() - 1);
+    TestASecondRunChangesNothing(saved, rides);
+}
+
+static void TestAShipWithoutADockDoesNotHoldBackTheOthers()
+{
+    auto saved = OldShip(41, 0, 2);
+    std::size_t const upgraded = saved.size();
+    for (ai::SavedShipLink const& link : OldShip(42, 100, 2))
+        saved.push_back(link);
+    auto const rides = NewShip(41, 0, {0, 1});
+    auto const plan = ai::PlanShipUpgrade(saved, rides);
+    for (std::size_t i = 0; i < saved.size(); ++i)
+        assert(plan.replace[i] == (i < upgraded));
+    assert(Count(plan.write) == 2 && plan.kept == saved.size() - upgraded);
+    TestASecondRunChangesNothing(saved, rides);
+}
+
+static void TestAllDocksReplaceEveryOldLink()
+{
+    auto const saved = OldShip(41, 0, 3);
+    auto const rides = NewShip(41, 0, {0, 1, 2});
+    auto const plan = ai::PlanShipUpgrade(saved, rides);
+    assert(Count(plan.replace) == saved.size() && Count(plan.write) == rides.size() && !plan.kept);
+    TestASecondRunChangesNothing(saved, rides);
+}
+
+static void TestADockWithoutAWalkLinkLeavesOutItsRides()
+{
+    auto const saved = OldShip(41, 0, 3);
+    auto rides = NewShip(41, 0, {0, 1, 2});
+    for (ai::NewShipRide& ride : rides)
+        ride.usable = ride.fromStop != 2 && ride.toStop != 2;
+    auto const plan = ai::PlanShipUpgrade(saved, rides);
+    for (std::size_t i = 0; i < rides.size(); ++i)
+        assert(plan.write[i] == rides[i].usable);
+    assert(plan.replace[0] && Count(plan.replace) == 1);
+    TestASecondRunChangesNothing(saved, rides);
+}
+
+static void TestARideNeverTakesThePlaceOfAKeptLink()
+{
+    // Ship 42 has no ride in the new map, and its old link holds the node pair of one ride of ship 41.
+    auto saved = OldShip(41, 0, 2);
+    saved.push_back({20, 21, 42, std::nullopt, std::nullopt});
+    auto const rides = NewShip(41, 0, {0, 1});
+    auto const plan = ai::PlanShipUpgrade(saved, rides);
+    assert(!plan.write[0] && plan.write[1]);
+    // So the old ride from the first stop has no replacement and stays, with the boarding links both stops need
+    // for it. The old ride back is replaced.
+    assert(plan.replace[3] && Count(plan.replace) == 1 && plan.kept == saved.size() - 1);
+}
+
+static void TestAnOldEndFarFromEveryStopIsKept()
+{
+    std::vector<ai::ShipStop> const stops = {{0, 0.0f, 0.0f, 0.0f, true}, {0, 1000.0f, 0.0f, 0.0f, false},
+        {1, 0.0f, 0.0f, 0.0f, true}};
+    assert(ai::FindShipStop(stops, 0, 90.0f, 0.0f, 0.0f) == std::size_t(0));
+    assert(ai::FindShipStop(stops, 0, 920.0f, 0.0f, 0.0f) == std::size_t(1));
+    assert(ai::FindShipStop(stops, 1, 0.0f, 30.0f, -17.0f) == std::size_t(2));
+    assert(!ai::FindShipStop(stops, 0, 150.0f, 0.0f, 0.0f));
+    assert(!ai::FindShipStop(stops, 0, 60.0f, 60.0f, 60.0f));
+    assert(!ai::FindShipStop(stops, 2, 0.0f, 0.0f, 0.0f));
+
+    auto const rides = NewShip(41, 0, {0, 1});
+    std::vector<ai::SavedShipLink> const saved = {{10, 99, 41, 0, ai::FindShipStop(stops, 0, 150.0f, 0.0f, 0.0f)}};
+    auto const plan = ai::PlanShipUpgrade(saved, rides);
+    assert(!plan.replace[0] && plan.kept == 1 && Count(plan.write) == 2);
+}
+
 int main()
 {
     TestDevShipRowsEndAtTheFarStop();
+    TestAStopWithoutADockKeepsItsOldLinks();
+    TestAShipWithoutADockDoesNotHoldBackTheOthers();
+    TestAllDocksReplaceEveryOldLink();
+    TestADockWithoutAWalkLinkLeavesOutItsRides();
+    TestARideNeverTakesThePlaceOfAKeptLink();
+    TestAnOldEndFarFromEveryStopIsKept();
 
     struct StopCase
     {

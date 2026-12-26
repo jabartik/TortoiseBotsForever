@@ -16,6 +16,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Updating a saved travel map now handles each boat and zeppelin link on its own: a stop without a walkable dock no longer blocks the new routes of every ship, and old links that have no new ride are kept.
 - Corrected the server and world guides to match the shipped settings, commands and bot behaviour.
 
 - Arena and spell check distinguish unknown names, offline characters, and players, and show how to start a bot's engine when it is off.

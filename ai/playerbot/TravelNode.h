@@ -2,6 +2,7 @@
 
 #include <ctime>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
@@ -10,6 +11,7 @@
 #include "WorldPosition.h"
 #include "PathGenerator.h"
 #include "playerbot/policy/travel/TravelNodeStorePolicy.h"
+#include "playerbot/policy/travel/TransportGraphPolicy.h"
 
 // The Deeprun Tram map: crossed only by riding the train, which bots cannot board.
 static constexpr uint32 MAP_DEEPRUN_TRAM = 369;
@@ -496,6 +498,15 @@ namespace ai
         float destX = 0.0f, destY = 0.0f, destZ = 0.0f, destO = 0.0f;
     };
 
+    // One ship of a full scan: its stops by the ship's own path points and the dock node built for each (null: none).
+    struct TransportShip
+    {
+        std::string name;
+        std::vector<ShipStop> stops;
+        std::vector<TravelNode*> docks;
+    };
+    using TransportShips = std::map<uint64, TransportShip>;
+
     //The container of all nodes.
     class TravelNodeMap
     {
@@ -561,7 +572,7 @@ namespace ai
         void generateStartNodes(bool countSkipped = true);
         void ensureStartNodes();                  //Create a node every race start lacks and join an isolated start node to the walk graph.
         void generateAreaTriggerNodes();          //Create node at area trigger (dungeon portals/teleports) and also link the entry and exit.
-        void generateTransportNodes(bool allowedCustomOnly = false, std::unordered_set<uint64>* incompleteShips = nullptr);
+        void generateTransportNodes(bool allowedCustomOnly = false, TransportShips* ships = nullptr);
         void refreshAllowedCustomTransportNodes(); //Add stops for allowed custom transports a saved graph predates.
         void classifyTravelZoneNodes();            //Mark nodes on the shared exclusion list; collect walk-bridge zones.
         void bridgeWalkZoneNodes();                //Join configured zone nodes to the walk component via Detour.

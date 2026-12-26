@@ -186,38 +186,55 @@ class TransportGraphWiring(unittest.TestCase):
 
     def test_the_upgrade_stages_rides_and_only_replaces_them_after_commit(self):
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
-        self.assertIn("staged.generateTransportNodes(false, &incompleteShips);", upgrade)
+        self.assertIn("staged.generateTransportNodes(false, &ships);", upgrade)
         self.assertLess(upgrade.index("if (rides.empty())"), upgrade.index("tbhost::travel::DbBegin();"))
         self.assertLess(upgrade.index("tbhost::travel::DbCommit();"), upgrade.index("removeLinkTo("))
         self.assertIn("The travel map will keep any existing ship links.", upgrade)
 
-    def test_the_upgrade_keeps_old_routes_when_a_stop_cannot_be_built(self):
+    def test_a_stop_without_a_dock_no_longer_refuses_the_whole_upgrade(self):
+        # Changed rule: one stop without a dock used to stop the upgrade of every ship. Each link is decided now.
         generation = body(NODES, "void TravelNodeMap::generateTransportNodes(")
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
-        self.assertRegex(generation,
-                         r"if \(incompleteShips && dockCount != stopCount\)\s+incompleteShips->insert\(entry\);")
-        self.assertLess(upgrade.index("incompleteShips.count(path->getPathObject())"),
-                        upgrade.index("tbhost::travel::DbBegin();"))
+        self.assertLess(generation.index("ship->stops.push_back("), generation.index("if (dockCount < 2)"))
+        self.assertIn("docks[i].has_value()", generation)
+        for refusal in ("without a walkable dock", "no replacement route", "could not be joined", "would replace"):
+            self.assertNotIn(refusal, upgrade)
+        self.assertIn("ai::FindShipStop(", upgrade)
+        self.assertLess(upgrade.index("ai::PlanShipUpgrade(saved, newRides)"), upgrade.index("tbhost::travel::DbBegin();"))
+        self.assertLess(upgrade.index("if (writes.empty() && !plan.rideSaved)"), upgrade.index("tbhost::travel::DbBegin();"))
+        self.assertRegex(upgrade, r"if \(plan\.replace\[i\]\)\s+oldLinks\[i\]\.first->removeLinkTo\(")
 
-    def test_a_new_dock_walk_avoids_both_directions_of_a_ship_link(self):
+    def test_a_rerun_returns_before_the_first_write(self):
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
-        self.assertIn("rideKeys.emplace(", upgrade)
-        start = upgrade.index("rideKeys.emplace(")
+        unchanged = upgrade.index("if (writes.empty() && removed.empty())")
+        self.assertLess(unchanged, upgrade.index("tbhost::travel::DbBegin();"))
+        self.assertLess(upgrade.index("carriesDockRide(node, entry)"), upgrade.index("hasWalkLink(node)"))
+        self.assertNotIn("DELETE FROM ai_playerbot_travelnode_link WHERE type", upgrade)
+
+    def test_a_new_dock_walk_never_ends_at_another_dock(self):
+        # Both ends of every ride are dock nodes, so no anchor can share a node pair with a ship link.
+        upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        start = upgrade.index("docks.insert(")
         end = upgrade.index("LinkTravelNodesDetour(")
-        anchor = upgrade[start:end]
-        self.assertIn("rideKeys.count({dockId, candidateId, 0})", anchor)
-        self.assertIn("rideKeys.count({candidateId, dockId, 0})", anchor)
+        self.assertIn("if (!hasWalkLink(candidate) || docks.count(candidate))", upgrade[start:end])
 
     def test_the_upgrade_updates_the_incremental_save_baseline(self):
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
         save = body(NODES, "void TravelNodeMap::saveNodeStore(")
-        checked = upgrade.index("stored->Fetch()[0].GetUInt8() != kStoredDockRide")
+        checked = upgrade.index("row->second != kStoredDockRide")
         for table in ("nodes", "links", "points"):
             self.assertLess(checked, upgrade.index(f"storedRows.{table}.merge(upgradedRows.{table})"))
         self.assertLess(checked, upgrade.index("storedNodeIds = std::move(ids)"))
         self.assertIn("filteredSavedMaps || transportWriteUnconfirmed", save)
         self.assertIn("TravelNodeLinkRow(*path)", save)
         self.assertIn("TravelNodeLinkRow(path)", body(NODES, "void SaveTravelNodeLink("))
+
+    def test_the_upgrade_ends_with_one_summary_line(self):
+        summary = body(NODES, "void LogShipUpgrade(")
+        self.assertIn('TortoiseBots: stored ship routes: " SIZEFMTD " new links, " SIZEFMTD " old links kept.', summary)
+        self.assertIn("sLog.outString(", summary)
+        self.assertNotIn("sLog.outError(", summary)
+        self.assertIn("++count > 10", summary)
 
     def test_graph_rides_have_no_unused_movement_state(self):
         self.assertNotIn("WaitForTransport", MOVE)
@@ -259,36 +276,35 @@ class TransportStoreSql(unittest.TestCase):
         return [self.db.execute("SELECT * FROM ai_playerbot_travelnode" + suffix + " ORDER BY 1,2").fetchall()
                 for suffix in ("", "_link", "_path")]
 
-    def refresh(self, conflict=False):
-        types = {row[0] for row in self.db.execute("SELECT type FROM ai_playerbot_travelnode_link")}
-        if 3 not in types and 7 in types:
-            return False
+    def refresh(self, replaced, rides):
         with self.db:
-            for table in ("path", "link"):
-                delete = self.statement(self.upgrade, "DELETE FROM ai_playerbot_travelnode_" + table + " ")
-                self.db.execute(delete % (3, 7))
-            self.store_link(10 if conflict else 20, 20 if conflict else 30, 7)
-            self.store_link(30, 20, 7)
-        return True
+            for pair in replaced:
+                for table in ("path", "link"):
+                    delete = self.statement(self.upgrade, "DELETE FROM ai_playerbot_travelnode_" + table + " ")
+                    self.db.execute(delete % pair)
+            for start, end in rides:
+                self.store_link(start, end, 7)
 
-    def test_replaces_only_ship_rows_once(self):
+    def test_removes_only_the_replaced_rows_and_keeps_an_old_link_as_it_was(self):
         nodes, links, points = self.snapshot()
-        old_pairs = {(row[0], row[1]) for row in links if row[2] == 3}
-        self.assertTrue(self.refresh())
+        replaced = {(20, 50), (30, 20)}
+        self.refresh(replaced, [(20, 30), (30, 20)])
         new_nodes, new_links, new_points = self.snapshot()
         self.assertEqual(new_nodes, nodes)
-        self.assertEqual([row for row in new_links if row[2] != 7], [row for row in links if row[2] != 3])
-        self.assertEqual({(row[0], row[1]) for row in new_links if row[2] == 7}, {(20, 30), (30, 20)})
-        self.assertEqual([row for row in new_points if row[:2] not in {(20, 30), (30, 20)}],
-                         [row for row in points if row[:2] not in old_pairs])
+        self.assertEqual([row for row in new_links if row[2] != 7], [row for row in links if row[:2] not in replaced])
+        self.assertIn((50, 30), {row[:2] for row in new_links if row[2] == 3})
+        self.assertEqual({row[:2] for row in new_links if row[2] == 7}, {(20, 30), (30, 20)})
+        written = {(20, 30), (30, 20)}
+        self.assertEqual([row for row in new_points if row[:2] not in written],
+                         [row for row in points if row[:2] not in replaced])
         upgraded = self.snapshot()
-        self.assertFalse(self.refresh())
+        self.refresh([], [])
         self.assertEqual(self.snapshot(), upgraded)
 
     def test_a_failed_write_keeps_the_old_rows(self):
         old = self.snapshot()
         with self.assertRaises(sqlite3.IntegrityError):
-            self.refresh(conflict=True)
+            self.refresh({(20, 50)}, [(20, 30), (20, 30)])
         self.assertEqual(self.snapshot(), old)
 
     def test_first_save_stores_ship_arrivals_as_dock_rides(self):
