@@ -1441,7 +1441,6 @@ static void TwoHealersBothReachOneBody()
     CHECK(two.a.worstTick <= 3 && two.b.worstTick <= 3);
 }
 
-// A player's dungeon group: a body behind a shut door. No walk, the line once a death; the door opens and she goes.
 // A refused way releases her claim at once: the second healer, whose way is free, goes. Never both.
 static void ARefusedHealerLetsTheSecondOneRaiseThePlayer()
 {
@@ -1481,6 +1480,7 @@ static void ARefusedHealerLetsTheSecondOneRaiseThePlayer()
     CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
 }
 
+// A player's dungeon group: a body behind a shut door. No walk, the line once a death; the door opens and she goes.
 static void ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(bool player)
 {
     Stage s(100.0f);

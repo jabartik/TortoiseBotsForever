@@ -90,7 +90,9 @@ class PlayerDoorWalkWiringTest(unittest.TestCase):
         self.assertIn("PlayerDungeonLeapShut(ai, bot, landing)", closer)
         self.assertIn("PlayerDungeonLeapShut(ai, bot, unit)", closer)
         actions = read("ai/playerbot/strategy/warrior/WarriorActions.h")
-        self.assertEqual(actions.count("PlayerDungeonLeapShut(ai, bot, GetTarget())"), 2)
+        self.assertEqual(actions.count("PlayerDungeonLeapShut(ai, bot, GetTarget())"), 3)
+        intervene = body(actions, "class CastInterveneAction : public CastProtectSpellAction", "\n    };\n")
+        self.assertIn("!PlayerDungeonLeapShut(ai, bot, GetTarget())", intervene)
 
     def test_a_walk_up_to_an_enemy_is_checked_at_its_start_and_while_it_runs(self):
         walk = body(MOVEMENT, "bool MovementAction::MoveTo2(")
