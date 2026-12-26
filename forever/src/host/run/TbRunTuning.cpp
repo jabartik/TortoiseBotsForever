@@ -272,6 +272,7 @@ void LoadConfig()
     tuning.moveHealerGather = sConfigMgr->GetBoolDefault("TortoiseBots.Run.MoveHealerGather", defaults.moveHealerGather);
     tuning.holdUnreachableLead = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldUnreachableLead", defaults.holdUnreachableLead);
     tuning.runnerGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RunnerGuard", defaults.runnerGuard);
+    tuning.playerRunnerGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Player.RunnerGuard", defaults.playerRunnerGuard);
     tuning.fightBackPassIdle = sConfigMgr->GetBoolDefault("TortoiseBots.Run.FightBackPassIdle", defaults.fightBackPassIdle);
     tuning.postClearTetherYd = BoundedFloat("TortoiseBots.Run.PostClearTetherYd",
         sConfigMgr->GetFloatDefault("TortoiseBots.Run.PostClearTetherYd", defaults.postClearTetherYd), 0.0f, 30.0f,
