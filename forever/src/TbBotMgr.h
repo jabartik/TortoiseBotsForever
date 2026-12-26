@@ -349,6 +349,7 @@ private:
         float sourceO = 0.0f;
         bool direct = false;
         bool portal = false;           // the player's walk through a portal took it along (FollowThroughPortal): he reads a failure
+        bool portalRangeBypassed = false;
         uint32 loadingMs = 0;          // a portal walk: time waited for its player to finish loading
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;
@@ -402,6 +403,7 @@ private:
         // master is in an instance again, or when the master binding changes.
         bool instanceExit = false;
         ObjectGuid instanceExitMaster;
+        uint32 returnInstance = 0;
         // Slice 4 (H4)
         Entry entry;
         Landing landing;
@@ -513,6 +515,7 @@ private:
     float _followDistance = 3.0f;
     bool _engineByDefault = false;
     bool _raidsEnabled = false;
+    bool _returnThroughPortal = false;
     bool _capitalErrandsEnabled = false;
     uint32 _duelPercent = 25;   // TortoiseBots.World.DuelPercent
     bool _guildMailEnabled = false;
