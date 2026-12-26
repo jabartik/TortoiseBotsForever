@@ -3458,6 +3458,15 @@ void GuideActStop(RunRec& rec)
     }
 }
 
+bool GuideFightInInstance(Player* player, Group* group)
+{
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (Player* const member = InWorld(slot.guid); member && member->IsInMap(player) &&
+            combat::InFight(FightReadOf(member)))
+            return true;
+    return false;
+}
+
 void GuideStepAct(RunRec& rec, Player* player, Group* group, ai::PlanStepKind next, uint32 nowMs)
 {
     guide::State& g = rec.tankGuide;
@@ -3478,7 +3487,7 @@ void GuideStepAct(RunRec& rec, Player* player, Group* group, ai::PlanStepKind ne
         std::fabs(player->GetPositionZ() - step.z) < PlayerLed::kFloorWordDz &&
         player->GetDistance2d(step.x, step.y) <= guide::kWalkedPastYd;
     o.left = player->GetDistance(step.x, step.y, step.z) > guide::kActStopYd;
-    o.fight = GuideFightInInstance(player);
+    o.fight = GuideFightInInstance(player, group);
     tasks::TaskState task;
     if (a.running)
     {
@@ -4439,12 +4448,8 @@ void TickRun(RunRec& rec, uint32 nowMs)
 
 bool GuideFightInInstance(Player* player)
 {
-    if (Group* const group = player ? player->GetGroup() : nullptr)
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (Player* const member = InWorld(slot.guid); member && member->IsInMap(player) &&
-                combat::InFight(FightReadOf(member)))
-                return true;
-    return false;
+    Group* const group = player ? player->GetGroup() : nullptr;
+    return group && GuideFightInInstance(player, group);
 }
 
 // A run member whose run let its whole fight go (DungeonRun::CombatLetGo): a setup teleport reads its combat flag as

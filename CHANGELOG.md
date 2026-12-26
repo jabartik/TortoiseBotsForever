@@ -6,7 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - A player order given before a guide's door-opening walk takes priority over the walk.
-- A bot opening a door for the player-tank guide waits if a party member starts fighting.
+- A bot opening a door for the player-tank guide waits if a party member starts fighting in the same instance.
 - After a boss resets threat, bots leave it with a tank who already holds it.
 - The install guide explains which dungeon route skips the server reports.
 - A follower beside the leader keeps waiting if its formation spot is across a shut door. A stalled detour can still time out.

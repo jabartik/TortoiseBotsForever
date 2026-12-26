@@ -257,7 +257,8 @@ never writes encounter state. `TbRunRitualPure.h` holds bounded transition rules
 The player-tank guide reads encounter and object progress from the player's instance. It uses the player's distance to
 the plan step's point to distinguish an object beyond the 60-yard search range from one the player needs to wait for.
 Its bot task is an ordinary open, and the task releases its own walk back to the player.
-The task records the opener's order sequence when issued and checks the party for combat before using the object.
+The task records the opener's order sequence when issued.
+The guide checks its party for combat in the same instance, and the task checks the current party again before use.
 Run control accepts the player tank and retains the usual access for the server console and scripts.
 
 | Responsibility | Owner |
