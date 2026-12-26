@@ -144,6 +144,7 @@ creatures stay in the world when their spawn records are removed.
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
+Travel search stage timings appear in the [slow path log](../server/settings/performance.md#naming-the-step-behind-a-stall).
 
 The shut-door check runs at movement launch and on active run splines before the maps update. A walk round deferred by that check can retry after ordinary actions
 have run, so an order they send takes priority. The run drains round endings through the same `gate-wait` event queue

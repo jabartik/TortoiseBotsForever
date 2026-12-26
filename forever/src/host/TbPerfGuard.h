@@ -120,10 +120,14 @@ class PathSearchClock
 {
 public:
     PathSearchClock();
+    void TilesLoaded();
+    void QueryStarted();
     void Done(PathGenerator const& path, std::uint32_t mapId) const;
 
 private:
     std::int64_t _startMs = 0;
+    std::int64_t _tilesLoadedMs = 0;
+    std::int64_t _queryStartedMs = 0;
 };
 
 // One bot's update step. The caller keeps the bot's last BOTSLOW time in its own record; a piece of

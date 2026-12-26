@@ -678,6 +678,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server and settings
 
+- Slow travel path logs show how much time went into loading tiles, preparing the search, and calculating the path.
 - The 3D fight view uses the server's clock for marks, gaps, and pull times.
 - Fight events newer than the current report wait for the next report that covers them.
 - Death reports within five seconds can update the same mark, and another death after a revive gets a new mark.

@@ -105,6 +105,7 @@ The one exception is the travel path workers (`host/travel/TbAsyncTravelPath.h`,
 
 Travel searches use the saved graph beyond 300 yards and limit each navigation-mesh query to that distance.
 Workers check the slice deadline before starting a search, and overruns reduce the budgets of later travel slices.
+The slow travel path log times tile loading, query setup and lock wait, and the core calculation and result copy separately.
 
 The offline auction-house service scans and changes listings under its own world-tick budget.
 Scans retain house and auction IDs and resolve the live listings on each step.

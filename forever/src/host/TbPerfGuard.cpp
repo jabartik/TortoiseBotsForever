@@ -231,6 +231,18 @@ PathSearchClock::PathSearchClock()
         _startMs = NowMs();
 }
 
+void PathSearchClock::TilesLoaded()
+{
+    if (_startMs)
+        _tilesLoadedMs = NowMs();
+}
+
+void PathSearchClock::QueryStarted()
+{
+    if (_tilesLoadedMs)
+        _queryStartedMs = NowMs();
+}
+
 void PathSearchClock::Done(PathGenerator const& path, std::uint32_t mapId) const
 {
     if (!_startMs)
@@ -251,8 +263,13 @@ void PathSearchClock::Done(PathGenerator const& path, std::uint32_t mapId) const
     G3D::Vector3 const& end = path.GetEndPosition();
     float const from[3] = { start.x, start.y, start.z };
     float const to[3] = { end.x, end.y, end.z };
-    TC_LOG_INFO("tortoisebots", "{}", PathLine(t_inPass ? g_mark : Mark(), mapId, from, to,
-        static_cast<std::uint32_t>(path.GetPathType()), ms));
+    std::string line = PathLine(t_inPass ? g_mark : Mark(), mapId, from, to,
+        static_cast<std::uint32_t>(path.GetPathType()), ms);
+    if (_queryStartedMs)
+        line += " tiles_ms=" + std::to_string(_tilesLoadedMs - _startMs)
+            + " setup_ms=" + std::to_string(_queryStartedMs - _tilesLoadedMs)
+            + " query_ms=" + std::to_string(now - _queryStartedMs);
+    TC_LOG_INFO("tortoisebots", "{}", line);
 }
 
 void LoadConfig()

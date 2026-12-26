@@ -1776,7 +1776,6 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
     TortoiseBots::perfguard::ScopedStep perfWork("pathfind");
-    TortoiseBots::perfguard::PathSearchClock const searchClock; // tile loads and the search, for the slow line
     std::hash<std::thread::id> hasher;
     uint32 instanceId;
     if (sTravelNodeMap.gethasToGen())
@@ -1785,9 +1784,9 @@ std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& star
         instanceId = hasher(std::this_thread::get_id());
     else
         instanceId = bot->GetInstanceId();
-    //Load mmaps and vmaps between the two points.
-
+    TortoiseBots::perfguard::PathSearchClock searchClock;
     loadMapAndVMaps(startPos, instanceId);
+    searchClock.TilesLoaded();
 
     Movement::PointsArray points;
     PathType type;
@@ -1809,6 +1808,7 @@ std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& star
         std::optional<MMAP::NavMeshReadLock> navLock;
         if (tbhost::travel::asyncpath::OnWorkerThread())
             navLock.emplace();
+        searchClock.QueryStarted();
         pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
         points = pathfinder->GetPath();
     }
