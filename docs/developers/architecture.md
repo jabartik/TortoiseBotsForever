@@ -130,6 +130,8 @@ Player-facing entry points:
 
 The `.bot dungeon` trip checks pending summons on the world thread. Automatic portal following runs independently.
 
+`.bot uninvite` uses the core's group hooks for commander bindings and leaves instance eviction to the core.
+
 ## Lifecycle and shutdown
 
 At shutdown, ready character saves are confirmed and each remaining creation is logged and released before maps unload.

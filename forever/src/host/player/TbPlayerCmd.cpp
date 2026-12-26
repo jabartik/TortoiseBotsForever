@@ -316,6 +316,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot raidchat off|on|status - stop or restore the bots' party/raid mechanic calls for you (until the server restarts)");
     Say(player, "TortoiseBots: help: .bot summon <bot> - bring your own bot or your hire to your side (a short per-bot wait; not in a battleground)");
     Say(player, "TortoiseBots: help: .bot invite <bot> - your own bot or a guild bot you control joins your party");
+    Say(player, "TortoiseBots: help: .bot uninvite <bot> - remove a bot you control from your party and keep it online");
     Say(player, "TortoiseBots: help: .bot revive <bot|all> [here] - raise a dead bot of yours with full health and mana (out of combat; a short per-bot wait)");
     Say(player, "TortoiseBots: help: .bot goto <bot> - travel to one of your own bots (the server's switch, wait and fee apply)");
     Say(player, "TortoiseBots: help: .bot campfire [bot ...] - a bot lights a campfire next to you and your bots add their camp features; bot=Rock Garden; bot2 chooses the feature (bot camps must be on)");
@@ -1067,6 +1068,46 @@ bool HandleInvite(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
     Say(player, "TortoiseBots: invite " + bot->GetName() + ": ok joined your party");
+    return true;
+}
+
+bool HandleUninvite(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    std::string_view const name = FirstWord(tail);
+    if (name.empty())
+    {
+        Refuse(player, "uninvite", "usage", ".bot uninvite <bot>");
+        return true;
+    }
+    Player* bot = nullptr;
+    std::string code;
+    if (!ResolveBot(name, bot, code))
+    {
+        char const* text = code == "not-found" ? "no such online bot" : "that character is not a bot";
+        Refuse(player, "uninvite", code.c_str(), text);
+        return true;
+    }
+    Group const* const group = player->GetGroup();
+    bool const sameParty = group && bot->GetGroup() == group;
+    ObjectGuid const guid = bot->GetGUID();
+    bool const hired = HireLifecycle::Instance().IsHired(guid);
+    UninviteRefusal const refusal = CheckUninvite(caller, FactsOf(player, bot, scope), sameParty, hired);
+    if (*refusal.code)
+    {
+        Refuse(player, "uninvite", refusal.code, refusal.text);
+        return true;
+    }
+    std::string const error = BotMgr::Instance().Ungroup(guid);
+    if (!error.empty())
+    {
+        Refuse(player, "uninvite", "refused", error);
+        return true;
+    }
+    std::string reply = "TortoiseBots: uninvite " + bot->GetName() + ": ok left your party";
+    // Group removal marks the instance invalid when the core needs to start the homebind timer.
+    if (bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->IsGameMaster() && !bot->m_InstanceValid)
+        reply += ". The game will send the bot out in about a minute";
+    Say(player, reply);
     return true;
 }
 
@@ -2448,9 +2489,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return true;
     }
 
-    // Revive and summon judge only logged-in bots, whose Battle.net account their own sessions carry: they take the caller's
-    // session id as is, so no blocking login-DB read runs on the world thread for them (a sweep can meet a crowd of strangers).
-    bool const cachedOwnership = verb == "revive" || verb == "summon" || verb == "invite";
+    // These verbs use cached ownership for logged-in bots to avoid blocking login-DB reads on the world thread.
+    bool const cachedOwnership = verb == "revive" || verb == "summon" || verb == "invite" || verb == "uninvite";
     OwnerScope const scope = ScopeOf(player, !cachedOwnership);
     caller.account = scope.bnet;   // 0 when the caller has no Battle.net account (or, for other verbs, when its link is gone)
 
@@ -2509,6 +2549,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleSummon(player, caller, scope, AfterFirstWord(rest));
     if (verb == "invite")
         return HandleInvite(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "uninvite")
+        return HandleUninvite(player, caller, scope, AfterFirstWord(rest));
     if (verb == "revive")
         return HandleRevive(player, caller, scope, AfterFirstWord(rest));
     if (verb == "goto")

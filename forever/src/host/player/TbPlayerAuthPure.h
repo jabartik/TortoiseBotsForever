@@ -272,6 +272,26 @@ inline char const* CodeOf(Verdict verdict)
     return "";
 }
 
+struct UninviteRefusal
+{
+    char const* code = "";
+    char const* text = "";
+};
+
+inline UninviteRefusal CheckUninvite(Caller const& caller, BotFacts const& bot, bool sameParty, bool hired)
+{
+    if (!sameParty)
+        return {"not-in-your-party", "that bot is not in your party"};
+    Verdict const verdict = DecideOwnerOrHirer(caller, bot);
+    if (verdict == Verdict::InRun)
+        return {CodeOf(verdict), "stop the run first with .bot run stop"};
+    if (verdict != Verdict::Allowed)
+        return {CodeOf(verdict), "you may not remove that bot from your party"};
+    if (hired)
+        return {"would-dismiss-hire", "leaving the party would dismiss this companion. Use .bot logout to dismiss it"};
+    return {};
+}
+
 // What a refused order says. A run's refusal names what works instead: the run walks the bot until it is paused or stopped.
 inline std::string OrderRefusalText(Verdict verdict, std::string const& bot)
 {
