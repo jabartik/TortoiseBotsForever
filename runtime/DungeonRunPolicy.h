@@ -42963,17 +42963,15 @@ inline bool PatrolPullPending(const Run& r, const Facts& f, const PlanStep& s)
     {
         if (spawn.role != "patrol" && !spawn.walksPath)
             return false;
-        pending = pending || spawn.alive || spawn.unread;
+        pending = pending || spawn.unread || (spawn.alive && spawn.hostile);
     }
     return pending;
 }
 
 inline bool WaitForAbsentPatroller(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt)
 {
-    if (!PatrolPullPending(r, f, s))
+    if (f.anyInCombat || !PatrolPullPending(r, f, s) || StepFightUnitsHold(r, f))
         return false;
-    if (f.anyInCombat)
-        return true;
     std::uint32_t const capMs = PatrolWaitCapMs(s);
     if (r.patrolWaitMs >= capMs)
     {
@@ -43001,7 +42999,7 @@ inline FightEnd FightStepEnd(const Run& r, const Facts& f, const PlanStep& s, bo
         return FightEnd::NotYet;
     if (s.kind == PlanStepKind::Boss && BossDownEvidence(r, f))
         return FightEnd::BossDown;
-    if (PatrolPullPending(r, f, s))
+    if (spawnHold && PatrolPullPending(r, f, s))
         return FightEnd::NotYet;
     if (UnitsOutOfReach(r, f))
         return FightEnd::OutOfReach;
@@ -45163,10 +45161,10 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
             StandPullHoldMembersTick(r, f, order); // #945: the wait is at the stand, the party with it
             return;
         }
-        if (WaitForAbsentPatroller(r, f, s, dt))
-            return;
         std::string timedOut;
         if (WaitForPatroller(r, f, s, dt, order, timedOut))
+            return;
+        if (timedOut.empty() && WaitForAbsentPatroller(r, f, s, dt))
             return;
         // Not cleared on an empty read alone: the row's own fight record and its own spawns are positive evidence, and
         // the hold pulls a survivor the read lists nowhere again (bounded by the pack-clear repulls) before it pauses

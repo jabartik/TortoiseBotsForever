@@ -133,6 +133,9 @@ One row is one thing to do, run in `(leg, seq)` order with primary key `(plan, l
 
 Defaults by kind: pull radius `0` means 15, boss radius `0` means 30, hold radius `0` means 30, and `ritual` `param` `0` means 3 bots.
 A plain pull with a positive `patrol_wait_s` waits for its absent patrol and reports a skip when the wait expires.
+The tank can still fetch a visible patroller after the wait or pull a patrol it already fought.
+An absent patrol the party never engaged does not hold the step's fight open during unrelated combat.
+A confirmed friendly creature in the pull is left alone immediately.
 The nullable override columns (`stand_leash_yd`, `step_off_yd`, `patrol_wait_s`, `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`) are carried by `.tb plan reload` and `.tb run replan`; a full plan re-export that deletes and re-inserts a plan's rows writes NULL overrides unless the exporter carries them. A bad value or an override on a row kind or flag that does not allow it refuses the row (`BadOverride`, naming the column in the loader's note).
 `wait_object` states are `0` ready/closed, `1` active/open, and `2` active_alt.
 `move_hop_exact` is its own kind for a direct hop after an exact move.
