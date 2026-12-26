@@ -180,7 +180,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | `talents` | `[reset]` | Owner or GM | Spends the bot's free talent points along the build of the spec it plays; `reset` wipes the points spent in the active combat configuration and re-spends the whole build (a respec). |
 | `spells` | `[filter]` | Group member | Lists up to 150 active spells with a link first on each row. Class and racial spells come first, then secondary skills and other spells, then profession recipes. When more spells are available, `<n> more...` appears last. |
 | `spell` | `<spell link or name>` | Owner or GM | Describes one spell. |
-| `cast` | `<spell id, link or name>` | Owner or GM | Attempts to cast a known spell on your selected target. The bot names a missing reagent or explains why it is holding Summon Hawk or Explosive Trap. |
+| `cast` | `<spell id, link or name>` | Owner or GM | Attempts to cast a known spell on your selected target. |
 | `ss` | `[?\|reset\|<spell link or name>]` | Owner or GM | Lists, clears or edits the spells the bot may not cast; `-spell` takes one off the list. |
 | `save ai` | `<name>` | GM only | Saves the bot's current strategy setup under that name. |
 | `load ai` | `<name>` | GM only | Loads a saved strategy setup. |
@@ -191,6 +191,9 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | `reset values` | none | GM only | Resets the bot's AI values. |
 | `reset` | none | Owner or GM | Flushes queues and resets the AI. |
 | `cs` | see the bot's `help` | GM only | Edits custom strategies. |
+
+On a `cast` order, the bot whispers which reagent it lacks and how many it needs. It explains why it is holding Summon Hawk
+or Explosive Trap, and any other refusal stays silent.
 
 Use `spells tailoring` to list tailoring spells. For crafted items, `spells 5-` filters for items that require level 5 or higher, `spells -20` filters for items that require level 20 or lower, and `spells -` leaves the level range open.
 

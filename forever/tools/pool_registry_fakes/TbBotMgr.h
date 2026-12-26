@@ -68,8 +68,6 @@ public:
         return manager;
     }
 
-    char const* CharacterCreationRefusal() const { return nullptr; }
-
     bool CreationInFlight(std::string const& name) const
     {
         for (std::string const& held : fakeLoginHeld)

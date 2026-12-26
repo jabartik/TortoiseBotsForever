@@ -34,9 +34,16 @@ class TankPlayerRescueWiringTest(unittest.TestCase):
         source = (STRATEGY / "actions/ChooseTargetActions.cpp").read_text()
         action = source.split("bool TankAssistAction::Execute(Event& event)", 1)[1].split("\nbool ", 1)[0]
         self.assertIn("TankPlayerRescueTarget(ai)", action)
-        self.assertLess(action.index('"intervene"'), action.index('"charge"'))
-        self.assertLess(action.index('"charge"'), action.index("MoveTo("))
+        leap = "TryWarriorRescueGapCloser(ai, target, event)"
+        self.assertIn(f"if (bot->GetClass() == CLASS_WARRIOR && {leap})\n        return true;", action)
+        self.assertLess(action.index(leap), action.index("MoveTo("))
         self.assertIn("return !HealSightWalkWakes(ai, bot, end, &path)", action)
+        warrior = (STRATEGY / "warrior/WarriorGapCloser.cpp").read_text()
+        closer = warrior.split("bool ai::TryWarriorRescueGapCloser(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(closer.index('ai->CastSpell("intervene", victim)'), closer.index('ai->DoSpecificAction("charge",'))
+        self.assertIn('clearLeap(victim) && ai->CastSpell("intervene", victim)', closer)
+        self.assertIn('clearLeap(target) && ai->DoSpecificAction("charge", event, true)', closer)
+        self.assertIn("!HealSightWalkWakes(ai, bot, WorldPosition(landing), &line)", closer)
 
     def test_both_warrior_gap_closers_guard_the_shared_taunt_pick(self):
         source = (STRATEGY / "warrior/WarriorGapCloser.cpp").read_text()

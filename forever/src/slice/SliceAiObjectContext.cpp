@@ -1229,7 +1229,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (300 of its keys)
+    // the registry of ValueContext (302 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1271,6 +1271,7 @@ namespace slice
             creators["enemy healer target"] = [](PlayerbotAI* ai) { return new EnemyHealerTargetValue(ai); };
             creators["energy"] = [](PlayerbotAI* ai) { return new EnergyValue(ai); };
             creators["estimated group dps"] = [](PlayerbotAI* ai) { return new EstimatedGroupDpsValue(ai); };
+            creators["estimated lifetime"] = [](PlayerbotAI* ai) { return new EstimatedLifetimeValue(ai); };
             creators["explicit attack target"] = [](PlayerbotAI* ai) { return new ExplicitAttackTargetValue(ai); };
             creators["facing"] = [](PlayerbotAI* ai) { return new IsFacingValue(ai); };
             creators["focus heal targets"] = [](PlayerbotAI* ai) { return new FocusHealTargetValue(ai); };
@@ -1369,6 +1370,7 @@ namespace slice
             creators["stored hazards"] = [](PlayerbotAI* ai) { return new StoredHazardsValue(ai); };
             creators["swimming"] = [](PlayerbotAI* ai) { return new IsSwimmingValue(ai); };
             creators["talent spec"] = [](PlayerbotAI* ai) { return new TalentSpecValue(ai); };
+            creators["tank area pack"] = [](PlayerbotAI* ai) { return new TankAreaPackValue(ai); };
             creators["tank target"] = [](PlayerbotAI* ai) { return new TankTargetValue(ai); };
             creators["tank threat"] = [](PlayerbotAI* ai) { return new TankThreatValue(ai); };
             creators["tank to remove roots"] = [](PlayerbotAI* ai) { return new TankToRemoveRoots(ai); };
@@ -1539,7 +1541,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 113, kActions = 336, kTriggers = 377, kValues = 300;
+    constexpr unsigned kStrategies = 113, kActions = 336, kTriggers = 377, kValues = 302;
 }
 }
 
