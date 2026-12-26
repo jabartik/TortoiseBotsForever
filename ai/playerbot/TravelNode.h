@@ -105,6 +105,7 @@ namespace ai
         };
 
         TravelNodePath(TravelNodePath* basePath) {
+            legacyTransport = basePath->legacyTransport;
             complete = basePath->complete; path = basePath->path; extraCost = basePath->extraCost; calculated = basePath->calculated; distance = basePath->distance; maxLevelCreature = basePath->maxLevelCreature; swimDistance = basePath->swimDistance; pathType = basePath->pathType; pathObject = basePath->pathObject;
         };
 
@@ -119,6 +120,8 @@ namespace ai
         TravelNodePathType GetPathType() { return getPathType(); }
         uint64 getPathObject() { return pathObject; }
         uint64 GetPathObject() { return getPathObject(); }
+        bool isLegacyTransport() const { return legacyTransport; }
+        void setLegacyTransport(bool legacy) { legacyTransport = legacy; }
 
         float getDistance() { return distance; }
         float GetDistance() { return getDistance(); }
@@ -175,6 +178,7 @@ namespace ai
 
         TravelNodePathType pathType = TravelNodePathType::walk;
         uint64 pathObject = 0;
+        bool legacyTransport = false;
 
         /*
         //Is the path a portal/teleport to the destination?
@@ -601,6 +605,7 @@ namespace ai
 
         std::shared_timed_mutex m_nMapMtx;
     private:
+        bool upgradeStoredTransportLinks(std::unordered_map<uint32, TravelNode*> const& savedNodes);
         bool acceptTravelMap(uint32 mapId, bool countSkipped = true);
         void reportSkippedMaps();
         void buildPortalExits();
@@ -622,6 +627,7 @@ namespace ai
         std::vector<std::pair<uint32, WorldPosition>> mapOffsets;
         std::map<uint32, uint32> skippedMaps;
         bool filteredSavedMaps = false;
+        bool transportUpgradeFailed = false;
 
         bool hasToSave = false;
         bool hasToGen = false;

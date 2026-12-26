@@ -149,6 +149,7 @@ direct mail when the bags are full, so that path checks the temporary item regis
 Hire restock uses the guarded equip path for bagged thrown weapons and logs an equip refusal once per hire.
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
+Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |

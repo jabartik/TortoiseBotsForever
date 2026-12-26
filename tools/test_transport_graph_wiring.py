@@ -1,6 +1,8 @@
 """Check the transport policy is used by generation, storage and movement."""
 
 from pathlib import Path
+import re
+import sqlite3
 import unittest
 
 
@@ -8,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NODES = (ROOT / "ai/playerbot/TravelNode.cpp").read_text()
 MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
 RIDE = (ROOT / "forever/src/host/TbHostTransport.cpp").read_text()
+SCHEMA = (ROOT / "forever/sql/world/2026_11_23_00_tortoisebots_travelnodes.sql").read_text()
 
 
 def body(source, name):
@@ -42,12 +45,89 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertIn("StartGraphRide(ai, *nextStep, *exitStep, lastMove)", minimal)
         self.assertIn("it->type == PathNodeType::NODE_TRANSPORT && nextStep != walkStart", minimal)
 
-    def test_old_links_are_skipped_and_reported(self):
+    def test_a_stored_graph_upgrades_after_loading_all_path_points(self):
         load = body(NODES, "void TravelNodeMap::loadNodeStore(")
-        save = body(NODES, "void TravelNodeMap::saveNodeStore(")
-        self.assertIn("kStoredDockRide", load)
-        self.assertIn("kStoredDockRide", save)
-        self.assertIn("stale transport links", load)
+        self.assertIn("if (!saveNodes.empty() && (hasLegacyRides || !hasDockRides))", load)
+        self.assertLess(load.index("path->appendPathPoint("), load.index("upgradeStoredTransportLinks("))
+
+    def test_the_upgrade_stages_rides_and_only_replaces_them_after_commit(self):
+        upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        self.assertIn("staged.generateTransportNodes();", upgrade)
+        self.assertLess(upgrade.index("if (rides.empty())"), upgrade.index("tbhost::travel::DbBegin();"))
+        self.assertLess(upgrade.index("tbhost::travel::DbCommit();"), upgrade.index("removeLinkTo("))
+        self.assertIn("keep the old ship links", NODES)
+
+    def test_graph_rides_have_no_unused_movement_state(self):
+        self.assertNotIn("WaitForTransport", MOVE)
+        self.assertNotIn("lastTransportEntry", MOVE)
+
+
+class TransportStoreSql(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.executescript(re.sub(r" ENGINE=InnoDB DEFAULT CHARSET=utf8mb3", "", SCHEMA.replace("`world`.", "")))
+        self.upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        self.save_link = body(NODES, "uint32 SaveTravelNodeLink(")
+        self.insert_node = self.statement(self.upgrade, "INSERT INTO ai_playerbot_travelnode ")
+        self.insert_link = self.statement(self.save_link, "INSERT INTO ai_playerbot_travelnode_link ")
+        self.insert_point = self.statement(self.save_link, "INSERT INTO ai_playerbot_travelnode_path ")
+
+        with self.db:
+            for node_id in (10, 20, 30, 40, 50):
+                self.db.execute(self.insert_node % (node_id, "stored node", 0, node_id, 0, 0))
+            self.store_link(10, 20, 1)
+            self.store_link(30, 40, 1)
+            self.store_link(10, 40, 4)
+            self.store_link(20, 50, 3)
+            self.store_link(50, 30, 3)
+            self.store_link(30, 20, 3)
+
+    @staticmethod
+    def statement(source, prefix):
+        match = re.search(r'("' + re.escape(prefix) + r'[^"]*"(?:\s*"[^"]*")*)', source)
+        return "".join(re.findall(r'"([^"]*)"', match[1])).replace("%llu", "%u")
+
+    def store_link(self, start, end, kind):
+        self.db.execute(self.insert_link % (start, end, kind, 176310 if kind in (3, 7) else 0, 12, 0, 8, 1, 0, 0, 0))
+        for index, x in enumerate((start, end)):
+            self.db.execute(self.insert_point % (start, end, index, 0, x, 0, 0))
+
+    def snapshot(self):
+        return [self.db.execute("SELECT * FROM ai_playerbot_travelnode" + suffix + " ORDER BY 1,2").fetchall()
+                for suffix in ("", "_link", "_path")]
+
+    def refresh(self, conflict=False):
+        types = {row[0] for row in self.db.execute("SELECT type FROM ai_playerbot_travelnode_link")}
+        if 3 not in types and 7 in types:
+            return False
+        with self.db:
+            for table in ("path", "link"):
+                delete = self.statement(self.upgrade, "DELETE FROM ai_playerbot_travelnode_" + table + " ")
+                self.db.execute(delete % (3, 7))
+            self.store_link(10 if conflict else 20, 20 if conflict else 30, 7)
+            self.store_link(30, 20, 7)
+        return True
+
+    def test_replaces_only_ship_rows_once(self):
+        nodes, links, points = self.snapshot()
+        old_pairs = {(row[0], row[1]) for row in links if row[2] == 3}
+        self.assertTrue(self.refresh())
+        new_nodes, new_links, new_points = self.snapshot()
+        self.assertEqual(new_nodes, nodes)
+        self.assertEqual([row for row in new_links if row[2] != 7], [row for row in links if row[2] != 3])
+        self.assertEqual({(row[0], row[1]) for row in new_links if row[2] == 7}, {(20, 30), (30, 20)})
+        self.assertEqual([row for row in new_points if row[:2] not in {(20, 30), (30, 20)}],
+                         [row for row in points if row[:2] not in old_pairs])
+        upgraded = self.snapshot()
+        self.assertFalse(self.refresh())
+        self.assertEqual(self.snapshot(), upgraded)
+
+    def test_a_failed_write_keeps_the_old_rows(self):
+        old = self.snapshot()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.refresh(conflict=True)
+        self.assertEqual(self.snapshot(), old)
 
 
 if __name__ == "__main__":

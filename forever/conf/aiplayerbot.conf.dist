@@ -3,7 +3,7 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 695 keys, 683 with a literal default, 12 computed.
+# 694 keys, 682 with a literal default, 12 computed.
 # 18 reads with a non-literal key are skipped except for the generated gear progression table.
 # 78 key(s) the loader reads are consumed by no compiled file and are omitted.
 # See docs/server/config-keys.md for details.
@@ -1193,10 +1193,7 @@ AiPlayerbot.PinnedBots =
 # AiPlayerbot.EnableMinimalMove  (bool, PlayerbotAIConfig.cpp:940)
 AiPlayerbot.EnableMinimalMove = 1
 
-# AiPlayerbot.TransportTeleportType  (int, PlayerbotAIConfig.cpp:942)
-AiPlayerbot.TransportTeleportType = 2
-
-# AiPlayerbot.MaxRandomBotsPriceChangeInterval  (int, PlayerbotAIConfig.cpp:944)
+# AiPlayerbot.MaxRandomBotsPriceChangeInterval  (int, PlayerbotAIConfig.cpp:943)
 AiPlayerbot.MaxRandomBotsPriceChangeInterval = 172800
 
 # AiPlayerbot.ShouldQueryAHListingsOutsideOfAH  (bool, PlayerbotAIConfig.cpp:946)

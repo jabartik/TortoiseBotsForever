@@ -136,7 +136,6 @@ public:
     std::list<std::string> toggleAlwaysOnlineAccounts;
     std::list<std::string> toggleAlwaysOnlineChars;
     bool enableMinimalMove;
-    uint32 transportTeleportType;
     uint32 randomGearMaxLevel;
     uint32 randomGearMaxDiff;
     // Owner rule (Oct 2026): generated gear is bounded by the bot's own level,

@@ -110,6 +110,12 @@ inline void DbCommit()
     transaction.reset();
 }
 
+inline std::string EscapeNodeName(std::string name)
+{
+    WorldDatabase.EscapeString(name);
+    return name;
+}
+
 // One write of the saver (after NodeStoreWritable): printf formats sent as text, because ForeverCore's PExecute takes `{}`
 // formats and would silently drop the arguments. Inside the saver's transaction it is appended to it; outside one it is a
 // DirectExecute on the calling thread.

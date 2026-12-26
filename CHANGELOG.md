@@ -5,6 +5,8 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased (1.0)
 
 - Bots walk to the boarding point and can stay aboard boats and zeppelins until the dock their route calls for.
+- Saved boat and zeppelin routes update at startup and keep their old links if the update fails.
+- Removed the unused boat and zeppelin teleport setting.
 - Performance: the bots look up their values by name without building a string on every lookup (the same values, the same answers)
 - Performance: the bots' action queue copies fewer arrays and names (the same actions in the same order)
 - Performance: the bots' value triggers copy their qualifier less (the same triggers and the same event names)

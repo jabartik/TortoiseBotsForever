@@ -125,7 +125,6 @@ namespace ai
             taxiMaster = other.taxiMaster;
             lastFollow = other.lastFollow;
             lastAreaTrigger = other.lastAreaTrigger;
-            lastTransportEntry = other.lastTransportEntry;
             lastPath = other.lastPath;
             plannedRouteEnd = other.plannedRouteEnd;
             plannedRouteEndSet = other.plannedRouteEndSet;
@@ -226,7 +225,6 @@ namespace ai
             routeCache = TravelRouteCacheEntry();
             lastFollow = NULL;
             lastAreaTrigger = 0;
-            lastTransportEntry = 0;
             lastFlee = 0;
             fleeCount = 0;
             lastFleeAttempt = 0;
@@ -288,7 +286,6 @@ namespace ai
         ObjectGuid taxiMaster;
         Unit* lastFollow;
         uint32 lastAreaTrigger;
-        uint32 lastTransportEntry;
         time_t lastFlee;
         // Number of flee actions dispatched in quick succession (within returnDelay of each
         // other). Used to detect a "subsequent" flee loop so spellcasting can take priority.

@@ -1566,14 +1566,6 @@ bool MovementAction::UseTaxi(PlayerbotAI* ai, uint32 entry, bool /*needNpc*/)
     return tbhost::travel::TaxiFly(ai, entry, nullptr);
 }
 
-bool MovementAction::UseTransport(PlayerbotAI* ai, uint32 entry, WorldPosition /*dockPosition*/, WorldPosition /*exitPosition*/, bool /*doTeleport*/)
-{
-    // A graph transport leg arms the W5 ride (the engine tick boards, rides and leaves); the bot waits at the dock while
-    // TickRide works, so this is never a boarded answer.
-    tbhost::travel::RideBoard(ai, entry, nullptr);
-    return false;
-}
-
 static bool StartGraphRide(PlayerbotAI* ai, PathNodePoint const& boarding, PathNodePoint const& arrival,
     LastMovement& lastMove)
 {
@@ -1726,37 +1718,6 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
     lastMove.lastPath.cutTo(*nextStep, false);
 
     return true;
-}
-
-bool MovementAction::WaitForTransport()
-{
-    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
-
-    // Check if we need to resume transport journey
-    if (!lastMove.lastTransportEntry)
-        return false;
-
-    Transport* transport = dynamic_cast<Transport*>(bot->GetTransport());
-
-    if (!transport || transport->GetEntry() != lastMove.lastTransportEntry || lastMove.lastPath.GetPath().front().type != PathNodeType::NODE_TRANSPORT || lastMove.lastPath.GetPath().front().entry != lastMove.lastTransportEntry)
-    {
-        lastMove.lastTransportEntry = 0;
-        return false;
-    }
-
-    TravelPath path = lastMove.lastPath;
-
-    if(!path.UpcommingSpecialMovement(bot, 0.0f, dynamic_cast<Transport*>(bot->GetTransport())))
-        return false;
-
-    PathNodePoint dockPoint = path.GetPath().front();
-    PathNodePoint telePoint = *std::next(path.GetPath().begin());
-
-    if (!UseTransport(ai, dockPoint.entry, dockPoint.point, telePoint.point, sPlayerbotAIConfig.transportTeleportType > 0))
-        return true;
-
-    lastMove.lastTransportEntry = 0;
-    return false;
 }
 
 void MovementAction::BeforeExecute()
@@ -3548,9 +3509,6 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
     else
         lastMove.nextTeleport = 0;
-
-    if (WaitForTransport())
-        return true;
 
     WorldPosition startPos(bot);
     float totalDistance = startPos.distance(endPos);
