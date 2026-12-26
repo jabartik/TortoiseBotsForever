@@ -26,12 +26,15 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 
 ## Rules
 
-1. **No wipe.** The player and every bot are never dead in the same client sample.
+1. **No wipe.** Every wipe fails the check. A wipe starts when a sample shows the player and all bots dead. Each example gives the first recorded attacker and target, who else joined, and the healer's mana at the wipe when recorded. The report uses party roles and enemy numbers so a reader can judge the cause.
 2. **All bosses.** The trace records a kill for every boss in the shipped plan. An unrecorded kill is `NOT SEEN` if there is a trace gap.
-3. **Tank.** The tool uses the tank role from the trace and matches the combat source by name. A player hit starts a measurement after four seconds with no party damage to that enemy. It takes at least ten measured openers and a median of at most four seconds to pass. Enemies that die within five seconds are counted separately. An enemy the tank never hits counts as an unlimited delay in the median.
-4. **Nobody left.** A living bot more than 40 yards from the living player, out of combat, and moving less than one yard per second fails after more than 20 seconds in that state.
-5. **Raise.** A player who dies and stays unreleased must be alive again within six minutes. With no death that needs a raise, the rule is `NOT NEEDED`.
+3. **Tank.** The tool matches the trace's tank by name. A player hit starts a measurement after four seconds with no party damage to that enemy. Passing requires at least ten measured openers, a median of at most four seconds, and a tank hit on every measured enemy. Enemies that die within five seconds are counted separately.
+4. **Nobody left.** A living bot more than 40 yards from the living player and moving less than one yard per second fails after more than 20 seconds, including in combat.
+   A living bot at any distance also fails if it neither moves nor acts for over 20 seconds while the living player walks more than 15 yards in that time or fights for over 20 seconds. The report counts these cases as `idle`.
+5. **Raise.** A player who dies and stays unreleased must return to life within six minutes after a bot casts a raise on them. A recorded release followed by a return to life is counted separately as a `runback` when no bot raise followed the release. With no death that needs a raise, the rule is `NOT NEEDED`.
 
 Each rule gives up to three examples with a time, role or boss entry, and reason. The final verdict is `PASS` (exit 0), `FAIL` (exit 1), or `INCOMPLETE` (exit 3). A proved failure takes precedence over missing evidence.
 
-The check uses one-second client samples for life and movement. Keep recording through releases and raises so the report can tell them apart. A release can be recorded as a combat event or a client ghost or release flag. Count quick enemy deaths from combat death events or matched server boss kills. The server trace follows visible living enemies between boss kills.
+The check uses one-second client samples for life and movement, and successful trace actions, casts, and direct combat actions for bot activity.
+Keep recording through releases and raises. Record a release as a combat event or a client `ghost` or `released` flag, and a bot raise as a `spell_resurrect` or `resurrect` combat event with its caster and target. A death with no verified outcome and missing release information is `NOT SEEN`.
+Quick enemy deaths come from combat death events or matched server boss kills. The server trace follows visible living enemies between boss kills.
