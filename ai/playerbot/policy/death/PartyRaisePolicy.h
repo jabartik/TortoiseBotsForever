@@ -217,22 +217,43 @@ namespace partyraise
         RaiseTargetKey key{};
         float bestYd = 0.0f;
         float bestWayYd = 0.0f;
+        float lastWayYd = 0.0f;
         std::uint32_t sinceMs = 0;
         std::uint32_t lastMs = 0;
 
         // yd: the straight distance to the body; wayYd: the way left as last read (a way may lead away from the body
-        // first), 0 when not read. A yard off either is a step closer. A long gap between checks starts anew.
+        // first), 0 when not read. A yard off either is a step closer; a way more than 5 yd longer than the last
+        // check starts a new part and a fresh way to measure from, without restarting the clock. A long gap between
+        // checks starts anew.
         bool Stalled(RaiseTargetKey const& body, float yd, float wayYd, bool stands, std::uint32_t nowMs)
         {
-            if (bestWayYd <= 0.0f)
-                bestWayYd = wayYd;
-            if (key != body || stands || yd <= bestYd - 1.0f || wayYd <= bestWayYd - 1.0f ||
-                nowMs - lastMs > RaiseStallWatch::kMaxCheckGapMs)
+            if (key != body || stands || nowMs - lastMs > RaiseStallWatch::kMaxCheckGapMs)
             {
                 key = body;
                 bestYd = yd;
                 bestWayYd = wayYd;
+                lastWayYd = wayYd;
                 sinceMs = nowMs;
+            }
+            else
+            {
+                bool closer = yd <= bestYd - 1.0f;
+                if (wayYd > 0.0f)
+                {
+                    if (bestWayYd <= 0.0f || wayYd > lastWayYd + 5.0f)
+                        bestWayYd = wayYd;
+                    else if (wayYd <= bestWayYd - 1.0f)
+                    {
+                        bestWayYd = wayYd;
+                        closer = true;
+                    }
+                    lastWayYd = wayYd;
+                }
+                if (closer)
+                {
+                    bestYd = yd;
+                    sinceMs = nowMs;
+                }
             }
             lastMs = nowMs;
             return nowMs - sinceMs >= kClaimStallMs;
