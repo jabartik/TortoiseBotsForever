@@ -116,18 +116,24 @@ def check_ships(args, upgrades):
         if args.mode == "update":
             if args.before is None:
                 raise MissingEvidence(f"{evidence}. Update mode needs --before for comparison")
-            before, location, _ = ship_count(args.before, "before")
+            before, location, before_rides = ship_count(args.before, "before")
             evidence += f", {before} before at {location}"
+            new, kept = map(int, upgrades[-1][1].groups()) if upgrades else (0, 0)
+            # Saved full rides stay. When old links were upgraded, the new rides come on top of them.
+            upgraded = new if count - dock_rides < before - before_rides else 0
+            rides_kept = dock_rides >= before_rides + upgraded
             if count < before:
                 # The ship upgrade replaces old rows, so a complete one can end with fewer.
                 if not upgrades:
                     return "FAIL", evidence
                 line_location, upgrade = upgrades[-1]
-                new, kept = map(int, upgrade.groups())
-                if new and dock_rides >= new and count >= new + kept:
+                if new and rides_kept and count >= new + kept:
                     return "PASS", f"{evidence}, the ship upgrade replaced old links ({new} new, {kept} kept)"
                 return "FAIL", (f"{evidence}, the ship upgrade does not explain the drop at {line_location} {upgrade[0]} "
-                                f"({dock_rides} rows of type 7)")
+                                f"({dock_rides} rows of type 7, {before_rides} before)")
+            if not rides_kept:
+                rows = f"{dock_rides} rows of type 7, {before_rides} before"
+                return "FAIL", f"{evidence}, saved full rides are missing ({rows})"
     except MissingEvidence as error:
         return "NOT SEEN", str(error)
     return "PASS", evidence

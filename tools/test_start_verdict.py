@@ -163,6 +163,22 @@ class StartVerdictTest(unittest.TestCase):
         self.check(self.run_case(log, links="3\t0\n7\t2\n", mode="update", before="3\t6\n"), "PASS",
                    "PASS Ship links", "2 ship links", "6 before", "(2 new, 0 kept)")
 
+    def test_saved_full_rides_that_are_gone_fail(self):
+        upgraded = "TortoiseBots: stored ship routes: 4 new links, 2 old links kept.\n"
+        for name, lines, before, after in (
+                ("36 to 4", (upgraded,), "3\t4\n7\t36\n", "3\t2\n7\t4\n"),
+                ("new rides not on top", (upgraded,), "3\t4\n7\t36\n", "3\t2\n7\t38\n"),
+                ("no drop in total", (), "7\t36\n", "3\t40\n7\t4\n")):
+            with self.subTest(name=name):
+                log = AGAIN.removesuffix(READY) + "".join(lines) + READY
+                self.check(self.run_case(log, links=after, mode="update", before=before), "FAIL", "FAIL Ship links",
+                           "rows of type 7, 36 before")
+
+    def test_saved_full_rides_plus_the_upgraded_ones_pass(self):
+        log = AGAIN.removesuffix(READY) + "TortoiseBots: stored ship routes: 2 new links, 0 old links kept.\n" + READY
+        self.check(self.run_case(log, links="3\t0\n7\t38\n", mode="update", before="3\t6\n7\t36\n"), "PASS",
+                   "PASS Ship links", "38 ship links", "42 before", "(2 new, 0 kept)")
+
     def test_last_ship_upgrade_line_of_the_start_counts(self):
         self.check(self.update_case(UNCHANGED, UPGRADE), "PASS", "PASS Ship links", "(30 new, 4 kept)")
         self.check(self.update_case(UPGRADE, UNCHANGED), "FAIL", "FAIL Ship links", "at log 1:5")

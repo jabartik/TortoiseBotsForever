@@ -435,7 +435,8 @@ The database commands read the user, password and host from your MySQL option fi
     walking route reaches, gets no new ride, and the other stops and ships are still upgraded. A saved ride counts only with
     its route points and a walk at both docks; otherwise the old links stay. A later start with the setting still at `1`
     checks each ride again. It adds the rides of a dock that has got its walk since, and changes nothing when all are saved.
-    This check builds the ship docks in memory, so switch the setting off when you are done.
+    This check builds the ship docks in memory and searches again for a walk to each new dock that had none,
+    so switch the setting off when you are done.
 
     The ship route count includes any old links kept. The dock count shows how many of the stops checked had walkable
     docks. When checking a new build, look for an incoming and an outgoing walk link at each dock.
@@ -486,6 +487,7 @@ python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first
 - Use `first` for a new travel map that must build and save, and `again` for a start that must load a saved map.
 - For `update`, save the same query output before the update and add `--before before.tsv`. The map can load or rebuild.
   A smaller total passes only when the log says that the upgrade replaced old links.
+  The full ship rides saved before the update must still be there, with the new ones on top.
 - Repeat `--log` for consecutive parts of a capture, in order. If it contains several starts, select one with `--start N`
   and use the link counts from that start.
 - The tool reads only the supplied files. It reports readiness, crashes, SQL failures, travel map evidence, and ship counts.
