@@ -2246,13 +2246,7 @@ static std::vector<WorldPosition> ContinueRaisePart(TortoiseBots::partyraise::Ra
     auto route = RaiseWorldPath(from.GetMapId(), read.part);
     if (from.distance(route.back()) <= 1.5f)
         return {};
-    float const left = from.getPathLength(route);
-    if (!read.partProgressMs || left <= read.partLeft - 1.0f)
-    {
-        read.partLeft = left;
-        read.partProgressMs = now;
-    }
-    if (now - *read.partProgressMs >= kRaisePartStallMs)
+    if (!AskRaisePart(read, from.getPathLength(route), now, sPlayerbotAIConfig.maxWaitForMove))
         return {};
     return route;
 }
@@ -2394,6 +2388,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
                     read->part.push_back(RaiseWayPoint(point));
                 read->partLeft = from.getPathLength(route);
                 read->partProgressMs = now;
+                read->partAskedMs = now;
             }
             stopYd = 0.0f;
         }

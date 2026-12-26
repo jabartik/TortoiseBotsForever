@@ -342,7 +342,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.Enabled` | `1` | bool | yes | `ai/playerbot/BotInstantFlightPolicy.h`, `ai/playerbot/DungeonFollowHoldPolicy.h`, `ai/playerbot/HunterHawkPolicy.h` +91 more |
 | `AiPlayerbot.ShowProgressBars` | `1` | bool | yes | `PlayerbotAIConfig.cpp:737` |
 | `AiPlayerbot.GlobalCooldown` | `1500` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +9 more |
-| `AiPlayerbot.MaxWaitForMove` | `3000` | int | yes | `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/TravelMgr.cpp`, `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` +1 more |
+| `AiPlayerbot.MaxWaitForMove` | `3000` | int | yes | `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/TravelMgr.cpp`, `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` +2 more |
 | `AiPlayerbot.ExpireActionTime` | `5000` | int | yes | `ai/playerbot/strategy/Queue.cpp` |
 | `AiPlayerbot.DispelAuraDuration` | `2000` | int | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
 | `AiPlayerbot.DispelMinMana` | `25` | int | yes | `ai/playerbot/PlayerbotAISpells.cpp` |

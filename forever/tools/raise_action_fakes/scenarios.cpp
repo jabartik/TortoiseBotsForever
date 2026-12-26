@@ -165,7 +165,8 @@ struct Player : Unit
     Map* GetMap() { return &map; }
     Map* FindMap() { return &g_map; }
     int GetPhaseShift() const { return 0; }
-    bool IsInCombat() const { return false; }
+    bool inCombat = false;
+    bool IsInCombat() const { return inCombat; }
     bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
     PlayerbotAI* ai = nullptr;
     inline static Map g_map;
@@ -222,7 +223,8 @@ std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit cons
     return path;
 }
 
-struct Config { float sightDistance = 60.0f; float contactDistance = 0.5f; float reactDistance = 150.0f; } sPlayerbotAIConfig;
+struct Config { float sightDistance = 60.0f; float contactDistance = 0.5f; float reactDistance = 150.0f;
+    uint32 maxWaitForMove = 3000; } sPlayerbotAIConfig;
 struct Facade
 {
     bool isMoving(Player*) const { return false; }
@@ -1126,7 +1128,7 @@ static void WaitingDoesNotCostAPart(bool mana)
         s.group.members.push_back(&companion);
     }
     s.StandsStill(20);
-    g_now += 31000;
+    s.StandsStill(62); // 31 s asked for all along: a pause nobody asks in would start the part's 30 s anew by itself
     s.StandsStill(mana ? 130 : 28);
     CHECK(g_world.bodyReads.size() == 1);
     CHECK(s.ai.saidNoWay == 0);
@@ -1134,6 +1136,54 @@ static void WaitingDoesNotCostAPart(bool mana)
     companion.x = 0.0f;
     s.Tick();
     CHECK(g_walk.checked);
+}
+
+// A fight or a player's "stay" of 45 s in the middle of a part of 200 yd, three times: nobody asks for the part
+// meanwhile, so it costs no attempt. She arrives and raises.
+static void APauseDoesNotCostAPart(bool fight)
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    CHECK(s.WalksWithin(20));
+    std::size_t const bodyReads = g_world.bodyReads.size();
+    for (int pause = 0; pause < 3; ++pause)
+    {
+        g_now += 500;
+        s.Act(0.0f); // the last question finds her where the pause stops her
+        if (fight)
+        {
+            s.bot.inCombat = true;
+            for (int i = 0; i < 90; ++i)
+            {
+                g_now += 500;
+                s.action->isUseful();
+            }
+            s.bot.inCombat = false;
+        }
+        else
+        {
+            s.ai.walkPaused = true;
+            s.StandsStill(90);
+            s.ai.walkPaused = false;
+        }
+        if (pause == 2) // the enemies on the way are read anew before she goes on
+        {
+            g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
+            s.StandsStill(1);
+            CHECK(s.ai.saidEnemies == 1);
+            g_world.packs.clear();
+        }
+        CHECK(s.WalksWithin(20));
+    }
+    CHECK(g_world.bodyReads.size() == bodyReads); // the same part all along: no new way was read
+    for (int i = 0; i < 200 && s.bot.GetDistance(&s.player) > 29.5f; ++i)
+        s.Tick();
+    CHECK(s.bot.GetDistance(&s.player) <= 29.5f);
+    CHECK(s.action->isUseful()); // there: the raise is cast next
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.noWayLogs == 0);
 }
 
 static void ABlockedPlayerDoesNotStopRaisesOnClearWays()
@@ -1458,6 +1508,8 @@ int main()
     ThreePartsCanStallWithoutProgress();
     WaitingDoesNotCostAPart(true);
     WaitingDoesNotCostAPart(false);
+    APauseDoesNotCostAPart(true);
+    APauseDoesNotCostAPart(false);
     ABlockedPlayerDoesNotStopRaisesOnClearWays();
     AnOrderEndsCompanyButTheHealerResumesAfterFollowPause();
     BuffWalkCannotPullTheHealerBack();
