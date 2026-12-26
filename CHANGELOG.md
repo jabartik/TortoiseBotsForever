@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- The dungeon picker receives long plan lists in one system message.
+- Lists over 4,000 bytes omit whole entries from the end, report the count sent, and warn once in the server log.
 - The player-led check counts a fully dead party even if a member died in an earlier fight, and fails after six sampled minutes dead without release.
 - Before a straight crossing, nearby companions walk to the lead bot when they cannot join it, and the pause explains which check failed.
 - A regroup pauses and names the companion when an incomplete path stops it from getting closer to the lead bot.
