@@ -16714,6 +16714,21 @@ inline bool OpenHasStandBefore(const Run& r, std::size_t idx)
     return prev.leg == open.leg && (prev.kind == PlanStepKind::Move || prev.kind == PlanStepKind::MoveDirect);
 }
 
+// The plan's own stand for the open row the run is on, for an object whose computed stand cannot be walked to (a lever
+// beside a shut cell door): the move row directly before the row. Null unless the current row opens `entry` with such a row
+// before it, the bot is on the plan's map and that point is within `reachYd` of the object. The host asks about the doors.
+TB_RUN_FN const PlanStep* OpenPlanStand(const Run& r, std::uint32_t entry, std::uint32_t mapId, float x, float y, float z,
+    float reachYd)
+{
+    const PlanStep* open = Current(r);
+    if (!open || open->kind != PlanStepKind::Open || open->entry != entry || r.plan->map != mapId ||
+        !OpenHasStandBefore(r, r.step))
+        return nullptr;
+    const PlanStep& stand = r.plan->steps[r.step - 1];
+    float const dx = stand.x - x, dy = stand.y - y, dz = stand.z - z;
+    return dx * dx + dy * dy + dz * dz <= reachYd * reachYd ? &stand : nullptr;
+}
+
 // An open row that needs `item` and is followed, before the next consumer of the item, by an eligible loot row of the
 // same leg for it: the stand + open pair can be deferred until a later keeper supplies the item.
 inline bool DeferrableOpenLaterLoot(const Run& r, std::size_t openIdx, std::uint32_t item, std::size_t* laterOut = nullptr)

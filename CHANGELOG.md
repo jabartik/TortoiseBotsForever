@@ -8,6 +8,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - A good server start no longer logs errors that Group Finder, its fill and bot LFG wait for the engine configuration; those lines now come only when it is still not loaded at the end of the start.
 
+- A dungeon run no longer stops at a lever beside a shut door when the bot has to step back to it after a fight.
+
 - Corrected the server and world guides to match the shipped settings, commands and bot behaviour.
 - `.tb gearup` gives your own bots bags for their empty bag slots and no longer picks retired items; the first hour guide is corrected.
 

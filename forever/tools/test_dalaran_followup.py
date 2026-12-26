@@ -152,7 +152,28 @@ struct { int leader; } rec;
 struct RunTasks { std::vector<Task> portalWalks; uint32 queuedOrders = 0; };
 auto& Table() { static std::map<int, RunTasks> table; return table; }
 int guid = 1;
-struct WorldObject {} object, *portal = &object;
+// What OrderWalk asks for a lever beside a shut door. These walks pass no run record and end at no game object.
+constexpr int GAMEOBJECT_TYPE_DOOR = 0;
+constexpr float INTERACTION_DISTANCE = 5.0f;
+namespace RC { constexpr float kInteractMargin = 0.5f; }
+struct GameObject {
+    int GetGoType() { return 0; }
+    uint32 GetEntry() { return 0; }
+    float GetPositionX() { return 0; }
+    float GetPositionY() { return 0; }
+    float GetPositionZ() { return 0; }
+};
+struct PlayerbotAI;
+PlayerbotAI* AiOf(Player*) { return nullptr; }
+namespace ai {
+struct PlanStep { float x, y, z; };
+bool RunTargetWalkCrossesShutDoor(PlayerbotAI*, Player*, float, float, float, char const*) { return false; }
+}
+struct RunRec { int run; };
+namespace DungeonRun {
+ai::PlanStep const* OpenPlanStand(int, uint32, uint32, float, float, float, float) { return nullptr; }
+}
+struct WorldObject { GameObject* ToGameObject() { return nullptr; } } object, *portal = &object;
 WorldObject* Player::GetGameObjectIfCanInteractWith(int) { return id == 3 ? portal : nullptr; }
 int Accepted(const char*, uint32 n) { return n; }
 int Refuse(std::string code, std::string) { return code == "queue-full" ? -1 : -2; }

@@ -195,6 +195,9 @@ void StoreMoveProbe(MoveProbeCache& c, std::size_t step, float lx, float ly, flo
 
 bool StepNeedsItem(const PlanStep& s, std::uint32_t item);
 
+const PlanStep* OpenPlanStand(const Run& r, std::uint32_t entry, std::uint32_t mapId, float x, float y, float z,
+    float reachYd);
+
 bool WipeSkip(const Run& r);
 
 bool WipeSkip(const Run& r);
