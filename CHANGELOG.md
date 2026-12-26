@@ -16,10 +16,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - The dungeon teleport service clears completed orders when pending trips no longer need them.
 - The addon shows the current free bag slot count when it refreshes a bot's status.
 
-- Patrol steps with a set wait give an absent enemy time to return and report a skip if the wait expires.
+- Plain patrol pulls with a set wait keep waiting for listed enemies that are alive or whose spawn could not be read.
+- A listed follower counts even when it walks outside the pull radius with another enemy.
+- The wait can finish early once all listed enemies are dead, friendly, or already passed.
+- When a set patrol wait expires, the skip names the listed enemies that did not come.
 - The tank can still fetch a visible patroller after the wait or pull a patrol it already fought.
 - A patrol the party never engaged no longer holds the pull step open after its fight ends during unrelated combat.
-- Patrol steps leave confirmed friendly creatures alone without waiting.
 - When one bot cannot take an item from a remembered corpse, the run asks the other bots in loot order and names those it tried if it pauses.
 - An early loot order stopped by combat is tried once after the fight if the corpse has at least 20 seconds left.
 - Bot character creation pauses during shutdown, and pending saves get up to five seconds before bots are logged out.

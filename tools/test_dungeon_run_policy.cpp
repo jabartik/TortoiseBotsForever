@@ -51946,15 +51946,106 @@ static void TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut()
     CHECK(waiting.step == 1 && waiting.notCleared.count(0));
     CHECK(Has(waiting.note, "patrol skipped") && Has(waiting.note, "3 s"));
 
+    pull.patrolWaitS.reset();
     f.stepPackSpawns[0].role = "pack";
     Run pack = Start(&plan);
     CHECK(FightStepEnd(pack, f, pull) == FightEnd::Cleared);
     f.units = {Unit(9, 4860, 28.0f)};
     f.units[0].hostile = false;
     CHECK(FightStepEnd(pack, f, pull) == FightEnd::Friendly);
-    pull.patrolWaitS.reset();
     f = Party();
     CHECK(FightStepEnd(pack, f, pull) == FightEnd::Cleared);
+}
+
+static void TestListedPatrolPairWaitsForEachSpawn()
+{
+    DungeonPlan plan = StewardPlan(0);
+    PlanStep& pull = plan.steps[0];
+    pull.entries = {634, 1729};
+    pull.radius = 22.0f;
+    pull.patrolWaitS = 89;
+    PackSpawnFact leader = Spawn(9, 1729);
+    leader.spawnId = 20079188;
+    leader.walksPath = true;
+    leader.hostile = false;
+    PackSpawnFact follower = Spawn(10, 634);
+    follower.spawnId = 20079189;
+    follower.readLeft = true;
+
+    Facts f = Party();
+    f.stepPackSpawns = {leader, follower};
+    Run waiting = Start(&plan);
+    CHECK(FightStepEnd(waiting, f, pull) == FightEnd::NotYet);
+    for (int i = 0; i < 60; ++i)
+        CHECK(Tick(waiting, f).empty() && waiting.step == 0);
+    CHECK(waiting.patrolWaitMs == 60000);
+
+    Facts arrived = f;
+    arrived.stepPackSpawns[1].readLeft = false;
+    arrived.units = {Unit(follower.guid, follower.entry, 20.0f)};
+    arrived.units[0].spawnId = follower.spawnId;
+    CHECK(Tick(waiting, arrived) == "pullback 10");
+    arrived.units.clear();
+    arrived.stepPackSpawns[1].alive = false;
+    waiting.phase = Phase::Begin;
+
+    Run friendly = waiting;
+    Tick(friendly, arrived);
+    CHECK(friendly.step == 1 && !friendly.notCleared.count(0));
+
+    Facts dead = arrived;
+    dead.stepPackSpawns[0].alive = false;
+    Run cleared = waiting;
+    Tick(cleared, dead);
+    CHECK(cleared.step == 1 && !cleared.notCleared.count(0));
+
+    Run passed = Start(&plan);
+    passed.passed.insert(follower.guid);
+    Tick(passed, f);
+    CHECK(passed.step == 1 && !passed.notCleared.count(0));
+
+    PackSpawnFact unread = leader;
+    unread.guid = 0;
+    unread.alive = false;
+    unread.hostile = false;
+    unread.attackable = false;
+    unread.unread = true;
+    arrived.stepPackSpawns[0] = unread;
+    Run oneReturned = waiting;
+    for (int i = 60; i < 89; ++i)
+        CHECK(Tick(oneReturned, arrived).empty() && oneReturned.step == 0);
+    Tick(oneReturned, arrived);
+    CHECK(oneReturned.step == 1 && oneReturned.notCleared.count(0));
+    CHECK(Has(oneReturned.note, "1729 spawn 20079188 (not read)") && Has(oneReturned.note, "89 s"));
+    CHECK(!Has(oneReturned.note, "20079189"));
+
+    f.stepPackSpawns = {unread, unread};
+    f.stepPackSpawns[1].entry = follower.entry;
+    f.stepPackSpawns[1].spawnId = follower.spawnId;
+    f.stepPackSpawns[1].walksPath = false;
+    Run neitherReturned = Start(&plan);
+    for (int i = 0; i < 89; ++i)
+        CHECK(Tick(neitherReturned, f).empty() && neitherReturned.step == 0);
+    Tick(neitherReturned, f);
+    CHECK(neitherReturned.step == 1 && neitherReturned.notCleared.count(0));
+    CHECK(Has(neitherReturned.note, "1729 spawn 20079188 (not read)"));
+    CHECK(Has(neitherReturned.note, "634 spawn 20079189 (not read)"));
+    CHECK(Has(neitherReturned.note, "did not come") && Has(neitherReturned.note, "89 s"));
+
+    Facts oneInSight = f;
+    oneInSight.stepPackSpawns[1] = follower;
+    oneInSight.patrollers = {Unit(follower.guid, follower.entry, 48.0f)};
+    Run bothTimedOut = Start(&plan);
+    bothTimedOut.patrolWaitMs = 89000;
+    Tick(bothTimedOut, oneInSight);
+    CHECK(bothTimedOut.step == 1 && bothTimedOut.notCleared.count(0));
+    CHECK(Has(bothTimedOut.note, "1729 spawn 20079188 (not read)"));
+    CHECK(Has(bothTimedOut.note, "the patroller 634") && Has(bothTimedOut.note, "89 s"));
+
+    pull.patrolWaitS.reset();
+    Run ordinary = Start(&plan);
+    Tick(ordinary, f);
+    CHECK(ordinary.step == 1 && !ordinary.notCleared.count(0));
 }
 
 // A hostile unit that joins a pull step's fight is the step's fight even when the step's own reads never listed it
@@ -129986,6 +130077,7 @@ int main()
     TestRunArmsAMoveTriggerUntilItFired();
     TestPatrollerOutsideTheRadiusIsWaitedForThenPulled();
     TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut();
+    TestListedPatrolPairWaitsForEachSpawn();
     TestPatrollerWaitIsBounded();
     TestPatrollerGiveUpIsRunWide();
     TestPatrollerOwnedByALaterStepIsLeftToIt();
