@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The offline boss door report checks more fight-start closures, recognizes reviewed dungeon doors outside the route, and names plans where it found no boss door.
 - The player-led check judges bots again when both recordings show them alive after a combat log death and ignores cut client lines after the selected time range.
 - The player-led check reports server silences, handles missing bot positions and chat, excludes dead bots from idle checks, and excuses parties without a class that can raise.
+- Mage bots grouped with a player in a dungeon or raid skip Blink when the landing has no readable floor or is more than 5 yards above or below them. Floating, falling and swimming skip the check.
 - Gnomeregan gives three patrolling enemies two separate pulls after their standing packs.
 - The combat idle report rejects recordings without member samples or a frame count and flags low combat coverage. The runner report keeps pinned places ranked after route rows move and warns when a pin cannot be found.
 - A summon without a bot name lists up to eight of your online bots or hires that are away.

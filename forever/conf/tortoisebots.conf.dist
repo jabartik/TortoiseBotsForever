@@ -2135,7 +2135,9 @@ TortoiseBots.Run.BlinkIdleGuard = 0
 #                     the spell's range, stopped by walls) is on the near side of the step's ledge line, outside the walk's
 #                     clearance of every pack nobody has pulled, not behind a shut door and over a floor within 5 yd of her
 #                     height. She may turn a quarter either way or around first; else she does not Blink. Rooted or stunned
-#                     under 35 % health only the ledge and the packs refuse it. Players' bots are not touched.
+#                     under 35 % health only the ledge and the packs refuse it. Outside bot-led runs, mages grouped with
+#                     a player in a dungeon or raid check the landing floor in their intended direction and skip unsafe
+#                     Blinks regardless of this setting. The floor check is skipped while floating, falling or swimming.
 #        Default:     1
 #
 
