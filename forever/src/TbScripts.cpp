@@ -777,17 +777,20 @@ public:
 
     void OnShutdownInitiate(ShutdownExitCode /*code*/, ShutdownMask /*mask*/) override
     {
+        BotMgr::Instance().PauseCharacterCreation(true);
         // The countdown is the pool's last chance to log out at the ordinary rate; the teardown below cannot wait.
         TortoiseBots::pool::PoolScheduler::ShutdownInitiated();
     }
 
     void OnShutdownCancel() override
     {
+        BotMgr::Instance().PauseCharacterCreation(false);
         TortoiseBots::pool::PoolScheduler::ShutdownCancelled();
     }
 
     void OnShutdown() override
     {
+        BotMgr::Instance().PauseCharacterCreation(true);
         TortoiseBots::perfguard::Stop();   // the watchdog thread is joined before the world comes down
 #ifdef TORTOISEBOTS_SLICE1
         tbhost::travel::DrainGatherProbes();   // #302: no gather probe search outlives the travel data
@@ -805,6 +808,7 @@ public:
         // or the process exit.
         ai::botdiag::BotActionLog::BeginShutdown();
 #endif
+        BotMgr::Instance().DrainCharacterCreations();
         BotMgr::Instance().LogoutAll("server shutdown");
         BotMgr::Instance().Update(0);
 #ifdef TORTOISEBOTS_SLICE1

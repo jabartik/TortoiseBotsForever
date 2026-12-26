@@ -132,6 +132,8 @@ The `.bot dungeon` trip checks pending summons on the world thread. Automatic po
 
 ## Lifecycle and shutdown
 
+At shutdown, ready character saves are confirmed and each remaining creation is logged and released before maps unload.
+
 In builds with the bot engine, the world script loads the module's log level at startup and on config reload.
 Log call sites read the cached level, so logging during a bot tick needs no config lookup.
 The world script also refreshes the live settings before the other loaders. Map and world updates read those values from memory.

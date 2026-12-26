@@ -750,6 +750,12 @@ std::string AttunementRefusal(Player* hirer, uint32_t mapId)
 Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
 {
     Outcome outcome;
+    if (char const* refusal = BotMgr::Instance().CharacterCreationRefusal())
+    {
+        outcome.status = Status::Failed;
+        outcome.message = refusal;
+        return outcome;
+    }
     if (!hirer || !hirer->GetSession() || !hirer->IsInWorld())
     {
         outcome.status = Status::Failed;

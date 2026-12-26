@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - When one bot cannot take an item from a remembered corpse, the run asks the other bots in loot order and names those it tried if it pauses.
 - An early loot order stopped by combat is tried once after the fight if the corpse has at least 20 seconds left.
+- Bot character creation pauses during shutdown, and pending saves get up to five seconds before bots are logged out.
 - The three Blackrock Depths trials can be loaded and undone in any order, with step ranges for solo or combined runs.
 - Dungeon runs can use free-for-all loot and return to a postponed door while someone is offline or loading. Pack notes clarify counts, pause chat omits internal IDs and coordinates, and the event log records when the tank may still be moving at rest.
 - The offline boss door report checks more fight-start closures, recognizes reviewed dungeon doors outside the route, and names plans where it found no boss door.
