@@ -469,6 +469,8 @@ ai::HoldTankLeash HoldTankLeashFor(const Run& r);
 
 bool ReachAggroCounts(float ydFromPullTarget);
 
+bool HealerReachHeld(bool botLedRunHealer, bool hostileTarget, bool separated);
+
 void RevivePartySent(Run& r, const Facts& f);
 
 void DeadLeadRaiseRefused(Run& r, std::string const& why);

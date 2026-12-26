@@ -895,9 +895,10 @@ unmatched units and entries with no fixed spawn, which may be summoned.
 the point for a plain pull, using the run's `kSeeYd` read limit. `sometimes` means only a moving enemy comes within
 reach. Each recorded path shows its closest point and the intervals in reach. The wait is the shortest of the
 available worst waits for individual rounds. `far` means every found enemy stays beyond the limit in the recorded
-data. `nobody` means no named spawn matched. These are straight-line estimates. Walls, scripted movement, and
-earlier fights can change what the party can pull. Pass the scout's `--movement FILE` to include its speeds, path
-types and delays. Random movement has no fixed round to time.
+data. `check` means the pull appears too far and a wandering enemy's travel distance is missing. The summary counts
+those pulls separately. `nobody` means no named spawn matched. These are straight-line estimates. Walls, scripted
+movement, and earlier fights can change what the party can pull. Pass the scout's `--movement FILE` to include its
+speeds, path types and delays. Random movement has no fixed round to time.
 
 Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
 or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd
