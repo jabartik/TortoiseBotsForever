@@ -643,7 +643,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Shutdown refusals leave genuine seller creation errors visible and tell players why a hire could not start.
 - Saved boat and zeppelin route updates load dock navigation tiles and keep the old links if the update fails.
 - The release notes state that saved boat and zeppelin route updates ship off and must be enabled in the configuration.
-- Startup releases the navigation tiles used to prepare bot travel before unloading their maps.
+- Startup releases navigation tiles opened during saved ship route upgrades before unloading their maps.
 - Removed the unused boat and zeppelin teleport setting.
 - Performance: the bots look up their values by name without building a string on every lookup (the same values, the same answers)
 - Performance: the bots' action queue copies fewer arrays and names (the same actions in the same order)

@@ -44,15 +44,17 @@ class TransportGraphWiring(unittest.TestCase):
         correct = body(POSITION, "bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, dtNavMeshQuery")
         self.assertIn("query.findNearestPoly(", correct)
 
-    def test_saved_graph_upgrade_tile_loads_stay_out_of_the_rebuild_cache(self):
+    def test_saved_graph_upgrade_tracks_tiles_from_scope_construction(self):
         startup = body(TRAVEL_CORE, "void LoadGraph()")
-        self.assertIn("tileScope.BeginTracking();", startup)
-        track = startup.index("tileScope.BeginTracking();")
-        self.assertLess(startup.index("sTravelNodeMap.loadNodeStore();"), track)
-        self.assertLess(track, startup.index("sTravelNodeMap.generateAll();"))
-        self.assertIn("bool _tracking = false;", TILE_CORE)
+        self.assertLess(startup.index("GenTileScope tileScope;"), startup.index("sTravelNodeMap.loadNodeStore();"))
+        self.assertIn("GenTileScope() { Active() = this; }", TILE_CORE)
         opened = body(TILE_CORE, "inline void GenTileOpened(")
-        self.assertLess(opened.index("!scope->TracksTiles()"), opened.index("GenTileCache().Insert("))
+        self.assertRegex(opened, r"if \(!GenTileScope::Active\(\)\)\s+return;\s+"
+                                  r"if \(std::optional<std::uint64_t> evicted = GenTileCache\(\)\.Insert\(")
+        tile_load = body(POSITION, "bool NavMeshLoadTile(")
+        self.assertRegex(tile_load, r"if \(result == MMAP::LoadResult::Success\)\s+"
+                                    r"tbhost::travel::GenTileOpened\(mapId, x, y\);\s+"
+                                    r"else\s+tbhost::travel::GenTileTouched\(mapId, x, y\);")
 
     def test_generation_links_one_lap_with_ride_cost(self):
         generation = body(NODES, "void TravelNodeMap::generateTransportNodes(")

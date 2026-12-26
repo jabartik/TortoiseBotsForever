@@ -487,9 +487,7 @@ void LoadGraph()
     GenBuildPriorityScope buildPriority;
     GenTileScope tileScope;
 
-    // A saved ship upgrade may load tiles that the core uses during startup.
     sTravelNodeMap.loadNodeStore();
-    tileScope.BeginTracking();
     sTravelNodeMap.generateAll();
 
     // A small graph (the boot check's) names what each node reaches over the links the A* may take, so the check can see that a

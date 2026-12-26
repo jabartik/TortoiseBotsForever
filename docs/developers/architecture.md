@@ -96,8 +96,8 @@ reusing saved positions. A reload retires earlier searches and picks, and the pi
 
 Boat and zeppelin graph nodes sit on walkable docks at timed stops, with directed ride costs for one lap.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
-During startup, the travel graph holds terrain while building routes. The rebuild tracks and releases only the navigation
-tiles it loads after the saved ship upgrade.
+During startup, the travel graph tracks the navigation tiles it opens, including during the saved ship upgrade.
+It releases those tiles before dropping its terrain references.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
