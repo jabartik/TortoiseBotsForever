@@ -22,12 +22,11 @@ void SetEnabled(bool enabled);
 void Shutdown();
 // A level or talent change: the bot's cached role/spec words are recomputed on the next snapshot (host/TbLuaBots.cpp).
 void Invalidate(ObjectGuid const& bot);
-// Whether a plan `lua` row can raise its named hook now: the provider registered with a hook-capable engine, the module
-// is enabled, the engine is pumping the provider and the last pump is fresh. False when the module or engine is not
-// built in (TbRun.cpp asks each tick).
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
+void AdvanceWorldTick(std::uint32_t diff);
+// Whether the enabled provider has registered with a hook-capable engine that has asked for events recently.
 bool RunHooksAvailable();
-// Takes any Lua error reported by Tortulua for the active `lua` row so the run ends the row with a clear note.
+// Takes any delivery or script error for the active `lua` row so the run ends the row with a clear note.
 bool TakeRunHookError(ObjectGuid const& leader, std::string const& plan, std::uint32_t step, std::uint8_t leg,
     std::string const& hook, std::string& errorOut);
 #else

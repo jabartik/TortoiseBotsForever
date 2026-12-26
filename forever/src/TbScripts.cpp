@@ -745,6 +745,9 @@ public:
         else
             BotPerf() = TortoiseBots::perf::Window();
 #ifdef TORTOISEBOTS_SLICE1
+#if TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
+        TortoiseBots::luabots::AdvanceWorldTick(diff);
+#endif
         TortoiseBots::perfguard::Work("pass", "run", "");
         TortoiseBots::run::Update(diff);      // S6 (C6): the dungeon runs, once a second each; its cost is its own (`.tb run status all`: tick_avg_us, tick_max_us), not in the share above
         TortoiseBots::perfguard::Work("pass", "hire-companions", "");

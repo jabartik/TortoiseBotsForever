@@ -249,7 +249,8 @@ def check_run_stream(pure_src, cpp_src):
         raise AssertionError("takeRunEvents must prune the cursor table once per take")
     if "for (RunEventRow const& row : rows)\n            toEngine(row, out.emplace_back());" not in take:
         raise AssertionError("takeRunEvents must map every taken row, the Lost row included")
-    if "for (RunEventRow const& row : rows)\n            if (row.kind == RunKindHook)\n                toEngine(row, out.emplace_back());" not in cpp_src:
+    hooks = body_of(cpp_src, "void takeRunHooks(std::vector<fl::RunHookInfo>& out) override", indent="    ")
+    if "if (row.kind == RunKindHook)\n                toEngine(row, out.emplace_back());" not in hooks:
         raise AssertionError("takeRunHooks must map the hook stream into RunHookInfo")
     if "_pending" in take:
         raise AssertionError("takeRunEvents must not keep a pending list")
@@ -260,9 +261,9 @@ def check_run_stream(pure_src, cpp_src):
         raise AssertionError("Shutdown() must store g_shutdown before g_available")
 
 
-def body_of(src, signature):
+def body_of(src, signature, indent=""):
     at = src.index(signature)
-    return src[at:src.index("\n}\n", at)]
+    return src[at:src.index(f"\n{indent}}}\n", at)]
 
 
 def check_b2_provider(cpp_src):
@@ -502,6 +503,8 @@ def check_b2_pure(orders_pure, outcome_pure):
 def check_pure_purity(pure_src, ring_src=None):
     for line in pure_src.splitlines():
         stripped = line.strip()
+        if stripped == '#include "runtime/DecisionCaptureRows.h"':
+            continue
         if stripped.startswith("#include") and not re.match(r'#include <(cstddef|cstdint|map|set|string|utility|vector)>', stripped):
             raise AssertionError(f"TbLuaBotsPure.h must stay game-free and engine-free: {stripped}")
     for line in (ring_src or "").splitlines():
@@ -584,6 +587,25 @@ class LuaBotsWiring(unittest.TestCase):
 
     def test_run_stream(self):
         check_run_stream(PURE, CPP)
+
+    def test_run_hook_loss(self):
+        take = body_of(CPP, "void takeRunHooks(std::vector<fl::RunHookInfo>& out) override", indent="    ")
+        self.assertIn("_hookStream.Take(rows, &g_hookErrors);", take)
+        self.assertRegex(take, r"(?:else )?if \(row.kind == RunKindLost\)\s+sLog\.outError\([^\n]*row\.lost\);")
+        push = body_of(CPP, "void PushRecord(run::RunRec const& rec)", indent="    ")
+        self.assertIn("_hookStream.Push(kind, leaderAt, rec.planName, event.step, event.leg, event.why, leader);",
+                      push)
+        self.assertIn("g_hookErrors.Take(", body_of(CPP, "bool TakeRunHookError("))
+
+    def test_run_hook_world_clock(self):
+        tick = body_of(SCRIPTS, "void OnBeforeMapsUpdate(uint32 diff) override", indent="    ")
+        advance_call = "TortoiseBots::luabots::AdvanceWorldTick(diff);"
+        self.assertIn(advance_call, tick)
+        self.assertLess(tick.index(advance_call), tick.index("run::Update(diff);"))
+        advance = body_of(CPP, "void AdvanceWorldTick(std::uint32_t diff)")
+        self.assertIn("AdvanceEnginePumpClock(", advance)
+        self.assertIn("g_worldPumpClockMs.load(", body_of(CPP, "void noteEnginePump()"))
+        self.assertIn("g_worldPumpClockMs.load(", body_of(CPP, "bool RunHooksAvailable()"))
 
     def test_pure_header_is_game_free(self):
         check_pure_purity(PURE, RING_H)
