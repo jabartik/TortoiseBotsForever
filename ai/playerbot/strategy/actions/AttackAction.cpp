@@ -733,16 +733,18 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
                 pet->SetReactState(REACT_DEFENSIVE);
             }
 
+            // A pet parked by the bystander guard is passive: it ignores AttackStart and takes its owner's order.
+            bool const byOrder = bot->GetSession() && ai->CanDirectHeldGuardPet(pet->GetGUID()) &&
+                pet->GetVictim() != target;
             UnitAI* creatureAI = ((Creature*)pet)->AI();
             if (creatureAI && CanPetAttack(ai, pet, target))
             {
-                if (ai->CanDirectHeldGuardPet(pet->GetGUID()) && bot->GetSession() && pet->GetVictim() != target)
+                creatureAI->AttackStart(target);
+                if (byOrder)
                 {
                     uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_ATTACK);
                     tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, target->GetGUID());
                 }
-                else
-                    creatureAI->AttackStart(target);
             }
         }
 
