@@ -161,22 +161,57 @@ class PlayerLedVerdict(unittest.TestCase):
         for walks in (True, False):
             with self.subTest(walks=walks):
                 def sample(t, row):
-                    row['me'].update(x=min(t, 16) if walks else 0, c=not walks)
-                    row['bots'][HEAL]['x'] = 39
+                    row['me'].update(x=min(t, 20) * 1.9 if walks else 0, c=not walks)
+                    row['bots'][HEAL]['x'] = 0 if walks else 39
 
                 report = self.check(self.recording(sample=sample), 1, 4)
                 self.assertEqual(report['rules'][3]['left'], 0)
                 self.assertEqual(report['rules'][3]['idle'], 1 if walks else 2)
                 self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
 
+    def test_bots_follow_three_seconds_after_a_sixty_second_break(self):
+        def sample(t, row):
+            row['me']['x'] = 7 * (min(t, 2) + max(0, min(t, 67) - 62))
+            for bot in row['bots'].values():
+                bot['x'] = 7 * max(0, min(t, 70) - 64)
+
+        self.check(self.recording(sample=sample), 0, 4, 'PASS')
+
     def test_successful_item_use_keeps_stationary_bot_active(self):
         def sample(t, row):
             row['me']['c'] = True
 
-        actions = [(t, 'server-b', 'use trinket', 'OK') for t in range(10, 100, 10)]
-        actions += [(t, 'server-a', 'healing potion', 'OK') for t in range(10, 100, 10)]
-        report = self.check(self.recording(sample=sample, actions=actions), 0, 4, 'PASS')
-        self.assertEqual(report['rules'][3]['idle'], 0)
+        for action in ('use trinket', 'drink', 'food'):
+            with self.subTest(action=action):
+                actions = [(t, 'server-b', action, 'OK') for t in range(10, 100, 10)]
+                actions += [(t, 'server-a', 'healing potion', 'OK') for t in range(10, 100, 10)]
+                report = self.check(self.recording(sample=sample, actions=actions), 0, 4, 'PASS')
+                self.assertEqual(report['rules'][3]['idle'], 0)
+
+    def test_seated_recovery_counts_as_activity(self):
+        for bar, sitting in (('mp', True), ('hp', True), (None, True), ('mp', None)):
+            with self.subTest(bar=bar, sitting=sitting):
+                def sample(t, row):
+                    row['me']['x'] = 7 * max(0, min(t, 30) - 25)
+                    healer = row['bots'][HEAL]
+                    healer.update(x=7 * max(0, min(t, 35) - 30), mp=100, hp=100)
+                    if sitting is not None:
+                        healer['sit'] = sitting and t <= 30
+                    if bar:
+                        healer[bar] = min(t, 30) // 3 * 10
+
+                idle = int(not (bar and sitting))
+                report = self.check(self.recording(sample=sample), idle, 4, 'FAIL' if idle else 'PASS')
+                self.assertEqual(report['rules'][3]['idle'], idle)
+
+    def test_seated_recovery_expires_after_five_seconds(self):
+        def sample(t, row):
+            row['me']['c'] = t <= 85
+            row['bots'][HEAL].update(sit=True, mp=100 if t else 99)
+
+        report = self.check(self.recording(sample=sample), 1, 4)
+        self.assertEqual(report['rules'][3]['places'][0]['time'],
+                         (START + timedelta(seconds=27)).isoformat(timespec='milliseconds'))
 
     def test_checks_waits_and_failed_item_use_leave_stationary_bot_idle(self):
         def sample(t, row):
@@ -205,7 +240,7 @@ class PlayerLedVerdict(unittest.TestCase):
         def sample(t, row):
             row['me']['c'] = t <= 85
 
-        for kind, fields in [('melee', {'data': {'reason': 'miss'}}), ('periodic', {'amount': 5})]:
+        for kind, fields in [('melee', {'data': {'reason': 'miss'}}), ('spell_periodic_damage', {'amount': 5})]:
             with self.subTest(kind=kind):
                 events = [combat(t, kind, HEAL, **fields) for t in range(10, 90, 10)]
                 report = self.check(self.recording(sample=sample, extra_events=events), 1, 4)
@@ -266,7 +301,7 @@ class PlayerLedVerdict(unittest.TestCase):
         self.assertEqual(report['rules'][2]['never'], 5)
 
     def test_recent_party_damage_and_client_death_exclude_two_openers(self):
-        earlier_hit = combat(3, 'periodic', HEAL, 'client-0', amount=1)
+        earlier_hit = combat(3, 'spell_periodic_damage', HEAL, 'client-0', amount=1)
         death = combat(18, 'unit_died', target_guid='client-1')
         report = self.check(self.recording(extra_events=[earlier_hit, death]), 3, 3, 'NOT SEEN')
         self.assertEqual(report['rules'][2]['count'], 9)

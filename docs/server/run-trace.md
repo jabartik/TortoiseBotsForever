@@ -163,7 +163,8 @@ It is also `NOT SEEN` if the trace extends beyond the run by more than the large
 3. Bring, wipe return, shut door crossing, move skip, rescue teleport, unstuck placement, ride placement,
    catch-up, floor rescue, self-recovery, and help all fail. A portal bring needs a crossing on that plan step.
    A revive teleport fails when it moves the bot, including when the run teleports a dead bot before raising it.
-   A combat drop fails unless its reason says `cannot be attacked`, in which case the unit is listed.
+   A combat drop fails unless its reason says `cannot be attacked` and names no enemy `held at low health`.
+   An allowed combat drop lists the unit.
    Dropping combat with far enemies for a wipe return fails.
    Status skips fail. An unclassified event makes this rule `NOT SEEN` and is named.
 4. Each required boss row needs a death in the final status. A waived boss fails unless its plan row allows the waiver. Allowed exceptions are listed by entry. A plan without boss rows gives `NOT SEEN`.

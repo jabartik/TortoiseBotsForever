@@ -16,11 +16,12 @@ import sys
 
 
 CLIENT_STEP = 1500
+IDLE_WINDOW = 20_000
 RAISE_LIMIT = 360_000
 DEATH_EVENTS = {'death', 'unit_died', 'unit_death', 'party_kill'}
 RELEASE_EVENTS = {'release', 'release_spirit', 'spirit_release'}
 ITEM_ACTIONS = {
-    'anti-venom', 'boss protection potion', 'dark rune', 'free action potion', 'goblin sapper',
+    'anti-venom', 'boss protection potion', 'dark rune', 'drink', 'food', 'free action potion', 'goblin sapper',
     'healing potion', 'healthstone', 'hearthstone', 'mana potion', 'oil of immolation', 'rocket boots',
     'stoneshield potion', 'thistle tea', 'use bandage', 'use consumable', 'use trinket', 'whipper root tuber',
 }
@@ -231,7 +232,7 @@ def score_bosses(expected, traces, gap, low, high):
 def is_damage(row):
     kind = name(row.get('kind'))
     return (row.get('party') is True and row.get('amount', 0) > 0
-            and (kind in ('melee', 'damage', 'periodic') or kind.endswith('_damage')))
+            and (kind == 'melee' or kind.endswith('_damage')))
 
 
 def is_attack(kind):
@@ -530,7 +531,7 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
     previous = None
     wiping = False
     living_seconds = False
-    walked = 0.0
+    walk_samples = deque()
     fight_start = None
     for row in rows(path):
         if row is None:
@@ -540,6 +541,7 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
                 previous = None
                 still.clear()
                 inactive.clear()
+                walk_samples.clear()
             continue
         at = ms(row['t'])
         if at < low:
@@ -555,6 +557,7 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
             previous = None
             still.clear()
             inactive.clear()
+            walk_samples.clear()
         before, before_me, before_bots = previous or (at, me, {})
         bots = {name(bot): unit for bot, unit in row['bots'].items()}
         anyone_alive = not me['dead'] or any(not bot['dead'] for bot in bots.values())
@@ -605,8 +608,13 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
             action_gaps.add(at, 'party', 'gap in bot activity records')
         if me['dead'] or before_me['dead'] or me.get('map') != before_me.get('map') or trace_missing or recovery.gap:
             inactive.clear()
+            walk_samples.clear()
         else:
-            walked += math.dist(xyz(me), xyz(before_me))
+            walked = (walk_samples[-1][1] if walk_samples else 0.0) + math.dist(xyz(me), xyz(before_me))
+            walk_samples.append((at, walked))
+            while walk_samples[0][0] < at - IDLE_WINDOW:
+                walk_samples.popleft()
+            walked_far_enough = walked - walk_samples[0][1] > 15
             for bot in inactive.keys() - bots.keys():
                 del inactive[bot]
             for bot, unit in bots.items():
@@ -616,14 +624,21 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
                 times = activity.get(bot, ())
                 acted_in_trace = bisect_right(times, at) > bisect_right(times, before)
                 pos = xyz(unit)
-                start, distance, origin, flagged = inactive.get(bot, (at, walked, pos, False))
-                if bot not in before_bots or bot in acted or acted_in_trace or math.dist(pos, origin) > 3:
-                    start, distance, origin, flagged = at, walked, pos, False
-                fighting_long_enough = fight_start is not None and at - max(start, fight_start) > 20_000
-                if not flagged and at - start > 20_000 and (walked - distance > 15 or fighting_long_enough):
+                start, origin, flagged, last_gain = inactive.get(bot, (at, pos, False, -math.inf))
+                prior = before_bots.get(bot, {})
+                if not prior.get('dead') and any(
+                    prior.get(bar) is not None and unit.get(bar) is not None and unit[bar] > prior[bar]
+                    for bar in ('mp', 'hp')
+                ):
+                    last_gain = at
+                recovering = unit.get('sit') and at - last_gain <= 5_000
+                if bot not in before_bots or bot in acted or acted_in_trace or recovering or math.dist(pos, origin) > 3:
+                    start, origin, flagged = at, pos, False
+                fighting_long_enough = fight_start is not None and at - max(start, fight_start) > IDLE_WINDOW
+                if not flagged and at - start > IDLE_WINDOW and (walked_far_enough or fighting_long_enough):
                     stalled.add(at, combat.party.get(bot, 'bot'), 'idle for over 20 s while the player walked or fought')
                     flagged = True
-                inactive[bot] = start, distance, origin, flagged
+                inactive[bot] = start, origin, flagged, last_gain
 
         if previous and not me['dead'] and not before_me['dead'] and before_bots.keys() & bots.keys():
             living_seconds = True
