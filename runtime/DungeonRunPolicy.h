@@ -2772,6 +2772,9 @@ struct PackSpawnFact
     // The spawn's respawn delay in seconds (Creature::GetRespawnDelay of its living creature; 0: no creature or not read).
     // TortoiseBots.Run.RespawnedPackClears reads it: a spawn the step saw dead that is back within 60 s does not hold the row.
     std::uint32_t respawnSec = 0;
+    // What the core read when this living spawn counted as friendly to the lead bot (the glue's FriendlyWhy; "" otherwise).
+    // Only the row's notes show it: no rule of a run reads it.
+    std::string friendlyWhy;
 };
 
 // One plan unit row (ai_dungeon_step_unit) the loot-ahead pack veto reads: where the row stands and whether its
@@ -20526,9 +20529,22 @@ inline std::string WaitSpawnDropNotes(const Run& r, const std::vector<PackSpawnF
         if (why.empty())
             continue;
         note += "; " + std::to_string(w.entry) + " spawn " + std::to_string(w.spawnId) + " did not hold: " + why;
+        if (why == "not hostile" && !w.friendlyWhy.empty())
+            note += " (" + w.friendlyWhy + ")";
         if (named)
             named->insert(w.spawnId);
     }
+    return note;
+}
+
+// The tail of a friendly row end's note: each living listed spawn of the row that the glue read as friendly, with what it
+// read. Notes only: nothing in the decision reads it.
+inline std::string FriendlySpawnNotes(const std::vector<PackSpawnFact>& facts)
+{
+    std::string note;
+    for (const PackSpawnFact& p : facts)
+        if (p.alive && !p.friendlyWhy.empty())
+            note += " (" + std::to_string(p.entry) + " spawn " + std::to_string(p.spawnId) + ": " + p.friendlyWhy + ")";
     return note;
 }
 
@@ -45726,7 +45742,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         NextStep(r, what + " skipped, not cleared: " + std::to_string(UnitsOutOfReach(r, f)) + " units out of reach");
     }
     else if (end == FightEnd::Friendly)
-        NextStep(r, what + " is friendly to this party: left alone");
+        NextStep(r, what + " is friendly to this party: left alone" + FriendlySpawnNotes(f.stepPackSpawns));
     else if (s.kind != PlanStepKind::Boss)
     {
         // Cleared, or a patroller to wait for (NotYet): WaitForPatroller decides. Residue is pulled first.
