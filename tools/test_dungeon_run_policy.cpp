@@ -130078,11 +130078,45 @@ static void TestBossDoorGatherNamesMissingMembersAtItsLimit()
     CHECK(Has(dead.note, "5.0 yd") && Has(dead.note, "4.0 yd below"));
 }
 
+static void TestBossDeathDuringDoorGatherRestoresIdleCeiling()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    PlanStep& boss = plan.steps[1];
+    boss.door = 300;
+    Facts f = Party(10.0f);
+    f.total = f.alive = 2;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt(f.carrier, 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Follower", 4.0f, 0.0f, 0.0f, 6.0f)};
+    f.maxMemberYd = 6.0f;
+
+    Run r = Start(&plan, 1);
+    std::string order;
+    CHECK(BossDoorGatherTick(r, f, boss, order) && r.bossDoorGatherMs == kTickMs);
+
+    f.bossEncounterKnown = f.bossReadAlive = f.anyInCombat = true;
+    f.units = {Unit(1, 200, 5.0f)};
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1 && r.bossDoorGatherMs == kTickMs);
+
+    f.bossReadAlive = f.anyInCombat = false;
+    f.bossEncounterDone = true;
+    f.units = {Unit(2, 201, 5.0f)};
+    f.units.front().attackable = false;
+    CHECK(FightStepEnd(r, f, boss) == FightEnd::NotYet);
+    r.stepIdleMs = StepIdleCapMs(boss);
+    Tick(r, f);
+    CHECK(r.state == State::Paused && r.step == 1 && r.bossDoorGatherMs == 0);
+    CHECK(Has(r.note, "out of combat"));
+}
+
 int main()
 {
     SetTuning(BeforeOnePointOh());
     TestClosingBossDoorGather();
     TestBossDoorGatherNamesMissingMembersAtItsLimit();
+    TestBossDeathDuringDoorGatherRestoresIdleCeiling();
     TestNoPathStepBackPlaysOneStepAndReaches();
     TestNoPathStepBackPausesAsBefore();
     TestNoPathStepBackIsBounded();

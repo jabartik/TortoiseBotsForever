@@ -35,6 +35,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The tank gives an enemy attacking a healer priority over a different opening target that threatens no healer.
 - Bot-led dungeon parties gather inside the marked boss door before pulling and wait while the door is shut.
 - A boss-door gather pauses after 90 seconds and lists each missing member with their state, distance and height difference when known.
+- The normal idle limit applies again if the boss dies while the party is still gathering at the door.
 - An absent patrol stops holding a pull when the run cannot reach it, gave up on reaching it, or has proof it respawned with respawn clearing enabled.
 - The boss-door gather and absent patrol wait show who is missing and how many seconds are left.
 - During dungeon runs, damage from an idle boss's aura no longer starts a self-defense attack.

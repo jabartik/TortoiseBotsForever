@@ -62185,9 +62185,11 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         ClearLootAheadRespawnedGuids(r, raw);
     const Facts& base = *facts;
     BossFallTick(r, base, dt);
+    PlanStep const* pointUse = Current(r);
+    if (r.bossDoorGatherMs && pointUse && pointUse->kind == PlanStepKind::Boss && BossDownEvidence(r, base))
+        r.bossDoorGatherMs = 0;
     // A summoned creature can appear and die entirely during combat.
     // Capture proof before any combat, task-busy or regroup early return.
-    PlanStep const* pointUse = Current(r);
     if (raw.proofRead && raw.proofUp && pointUse && pointUse == FactStep(r) &&
         pointUse->kind == PlanStepKind::UseItem && pointUse->openProof)
         r.itemProofStep = r.step;
