@@ -61,7 +61,7 @@ class KeyAndDocs(unittest.TestCase):
         self.assertIn(f"'{KEY}': '30'", defaults)
         self.assertNotIn(f"'{KEY}'", defaults[defaults.index("UNPROVEN = ("):defaults.index("NEEDED_OFF = {")])
         changelog = read("CHANGELOG.md")
-        section = changelog[changelog.index("### Dungeons"):changelog.index("### Playing with bots")]
+        section = changelog.split("\n### Dungeons\n", 1)[1].split("\n### ", 1)[0]
         line = next((l for l in section.splitlines() if KEY in l), None)
         self.assertIsNotNone(line)
         self.assertLessEqual(len(line), 250)
