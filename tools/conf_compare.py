@@ -9,8 +9,9 @@ import sys
 from typing import NamedTuple, Optional
 
 
-COMMENTED_KEY = re.compile(r"[A-Za-z0-9_.-]+")
-HIDDEN_KEY = re.compile(r"password|pass|token|secret|info", re.IGNORECASE)
+COMMENTED_KEY = re.compile(r"[A-Za-z0-9_.-]+\.[A-Za-z0-9_.-]+")
+PRIVATE_KEY = re.compile(r"account|login|password|database|host|token", re.IGNORECASE)
+HIDDEN_KEY = re.compile(r"pass|secret|info", re.IGNORECASE)
 
 
 class Setting(NamedTuple):
@@ -23,7 +24,7 @@ def parse_config(text, legacy):
     settings = {}
     duplicates = set()
     for number, line in enumerate(text.splitlines(), 1):
-        line = line.strip()
+        line = line.partition("\0")[0].strip()
         if not line or line.startswith("["):
             continue
         commented = line.startswith(("#", ";"))
@@ -64,6 +65,8 @@ def same_value(left, right):
 
 
 def show_value(name, value):
+    if PRIVATE_KEY.search(name):
+        return "changed"
     if value is None:
         return "no line"
     if HIDDEN_KEY.search(name):
@@ -81,20 +84,24 @@ def print_owner_report(mine, new, old, duplicates):
     mine = {key: setting for key, setting in mine.items() if setting.value is not None}
     old_defaults, changed, missing, removed, repeated = [], [], [], [], []
     for key, (name, value, line) in sorted(mine.items()):
-        shown = f"{name} = {show_value(name, value)}"
+        shown_value = show_value(name, value)
+        shown = f"{name} = {shown_value}"
         if key in duplicates:
-            repeated.append(f"{name} uses line {line} = {show_value(name, value)}")
+            repeated.append(f"{name} uses line {line} = {shown_value}")
         if key not in new:
             removed.append(shown)
         elif not same_value(value, new[key].value):
-            row = f"{shown} (new default: {show_value(name, new[key].value)})"
+            row = shown
+            if not PRIVATE_KEY.search(name):
+                row += f" (new default: {show_value(name, new[key].value)})"
             if old is not None and key in old and same_value(value, old[key].value):
                 old_defaults.append(row)
             else:
                 changed.append(row)
 
     for key, (name, value, _) in sorted(new.items()):
-        if key not in mine and (old is None or key not in old or not same_value(value, old[key].value)):
+        previous = old.get(key) if old is not None else None
+        if key not in mine and not same_value(value, previous.value if previous is not None else None):
             missing.append(f"{name} = {show_value(name, value)}")
 
     if old is not None:
@@ -114,7 +121,8 @@ def print_markdown(old, new):
         before = old[key].value if key in old else None
         after = new[key].value if key in new else None
         if not same_value(before, after):
-            cells = (name, show_value(name, before), show_value(name, after))
+            before_cell = "" if PRIVATE_KEY.search(name) else show_value(name, before)
+            cells = (name, before_cell, show_value(name, after))
             escaped = [escape(cell, quote=False).replace("|", "&#124;") for cell in cells]
             print("| " + " | ".join(escaped) + " |")
 
@@ -145,10 +153,13 @@ def main(argv=None):
     legacy = any(line.lstrip().lower().startswith("[aiplayerbotconf]") for line in new_text.splitlines())
     new, _ = parse_config(new_text, legacy)
     old = parse_config(old_text, legacy)[0] if old_text is not None else None
+    mine, duplicates = parse_config(mine_text, legacy) if mine_text is not None else (None, None)
+    for path, settings in ((args.new, new), (args.old, old), (args.mine, mine)):
+        if settings is not None and all(setting.value is None for setting in settings.values()):
+            print(f"no settings found in {path}", file=sys.stderr)
     if args.markdown:
         print_markdown(old, new)
     else:
-        mine, duplicates = parse_config(mine_text, legacy)
         print_owner_report(mine, new, old, duplicates)
     return 0
 
