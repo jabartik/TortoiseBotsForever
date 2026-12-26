@@ -1104,13 +1104,10 @@ gnomeregan	0	12	C6	spawn:20033449	1	5.28
 gnomeregan	0	20	C2	spawn:20030235	1	6.59
 gnomeregan	0	21	C2	spawn:20030235	1	6.52
 gnomeregan	0	22	C2	spawn:20030235	1	7.17
-gnomeregan	1	7	C10	spawn:20030239	1	166.69
-gnomeregan	1	7	C10	spawn:20030245	1	173.88
-gnomeregan	1	11	C10	spawn:20030330	1	142.16
-gnomeregan	1	16	C2	spawn:20019225	1	7.89
-gnomeregan	1	40	C6	spawn:20030180	1	10.27
-gnomeregan	1	40	C6	spawn:20030181	1	6.08
-gnomeregan	1	40	C6	spawn:20030182	1	8.50
+gnomeregan	1	18	C2	spawn:20019225	1	7.89
+gnomeregan	1	42	C6	spawn:20030180	1	10.27
+gnomeregan	1	42	C6	spawn:20030181	1	6.08
+gnomeregan	1	42	C6	spawn:20030182	1	8.50
 gnomeregan	2	14	C2	spawn:20030329	1	7.39
 gnomeregan	3	19	C2	spawn:20033481	1	7.72
 gnomeregan	3	19	C2	spawn:20033482	1	8.51

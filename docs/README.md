@@ -99,9 +99,9 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Line of sight query](play/commands/los-query.md) | Ask the server whether two units can see each other, with the distance: `.tb los`. |
 | [Bot snapshot](play/commands/bot-snapshot.md) | What a bot has, as data: talents with their ranks, and worn items with their level, stats, enchant and source. |
 | [Guild orders](play/guild-orders.md) | Farm and craft orders, states and delivery. Buy orders are off by default. |
-| [Dungeons and raids](play/dungeons-and-raids.md) | Pulling, crowd control, wipes, loot and how to start a bot-led run. |
+| [Dungeons and raids](play/dungeons-and-raids.md) | Pulling, crowd control, interrupts, hazards, wipes, loot and how to start a bot-led run. |
 | [Dungeon reference](play/dungeon-reference.md) | Shipped plans, Forever creature IDs, boss order and run status. |
-| [Gnomeregan guide](play/dungeons/gnomeregan.md) | The proven route, 79 pulls, four bosses and the level-34 proof's limits. |
+| [Gnomeregan guide](play/dungeons/gnomeregan.md) | The 81-pull route, its four bosses and what the earlier level-34 run proved. |
 | [Uldaman guide](play/dungeons/uldaman.md) | The proven route, its fourteen legs, the bosses' rows and the level-47 proof's limits. |
 | [Sunken Temple guide](play/dungeons/sunken-temple.md) | The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits. |
 | [Razorfen Downs guide](play/dungeons/razorfen-downs.md) | The proven route, the three bosses and the level-40 proof's limits. |

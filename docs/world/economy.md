@@ -80,9 +80,9 @@ Cheap grey junk goes before profession supplies and consumables.
 
 The market runs with online bots. The [market pass](../server/settings/economy.md#aiplayerbotahmarketinterval)
 runs every 60 seconds by default. A free bot with stock can post when it is at a faction auctioneer.
-The seller pass can move it to a same-map auctioneer on its current trip or to one within 300 yards
-in its zone. It can walk to one within 500 yards in its zone.
-After a move, it waits at the house for a chance to post.
+The seller pass can move it to a same-map auctioneer on its current trip. It can also move the bot
+to the nearest faction auctioneer within 300 yards in its zone. The bot can walk to one within 500 yards in its zone.
+After a move, it waits at the house for a later seller pass to post.
 
 Bots can also plan their own trips to a same-map faction house.
 After choosing a trip, a bot waits 10 minutes before requesting another.

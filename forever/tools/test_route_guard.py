@@ -742,8 +742,9 @@ class Rule(unittest.TestCase):
 
     def test_a_content_guard_records_its_skip(self):
         record = STEP_GUARD[STEP_GUARD.index('INSERT INTO `ai_route_skip`'):STEP_GUARD.index('SELECT @g AS')]
-        wrapped = record.replace(' SELECT ', '\n  SELECT ').replace(' FROM DUAL ', '\n  FROM DUAL ')
-        self.assertAccepted(STEP_GUARD.replace(record, wrapped) + REPLACE)
+        for wrapped in (record.replace(' FROM DUAL ', '\n  FROM DUAL\n  '),
+                        record.replace(' SELECT ', '\n  SELECT ').replace(' FROM DUAL ', '\n  FROM DUAL ')):
+            self.assertAccepted(STEP_GUARD.replace(record, wrapped) + REPLACE)
         self.assertRefused(STEP_GUARD.replace(record, '') + REPLACE, 'ai_route_skip')
         self.assertRefused(STEP_GUARD.replace(NAME, 'another_file.sql') + REPLACE, 'ai_route_skip')
         self.assertRefused(STEP_GUARD + "SET @g := @g = 1 AND 0;\n" + REPLACE, 'ai_route_skip')
