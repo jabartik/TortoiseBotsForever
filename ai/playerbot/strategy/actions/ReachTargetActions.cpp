@@ -2314,6 +2314,28 @@ bool WalkCrossesShutDoor(GameObject* door, PhaseShift const& phase, std::vector<
 }
 
 void NoteRunWalkWait(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor const& spot, char const* action, uint32 nowMs);
+
+DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player* bot, std::vector<WorldPosition> const& route)
+{
+    auto const* gates = TortoiseBots::BotCommands::RunNearGates(bot);
+    if (gates)
+        for (DoorWatch::NearDoor const& spot : *gates)
+            if (WalkCrossesShutDoor(FollowDoorObject(bot, spot), bot->GetPhaseShift(), route))
+                return &spot;
+    return nullptr;
+}
+
+void NoteRunRouteDoorVeto(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor const& spot, char const* action, bool recover)
+{
+    action = action && *action ? action : "move";
+    LastMovement& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    uint32 const nowMs = WorldTimer::getMSTime();
+    float const yd = TortoiseBots::FollowDoorWait::DistanceToDoor(
+        {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, spot);
+    NoteOwnStepDoorVeto(bot, movement, spot.entry, action, yd, nowMs);
+    if (recover)
+        NoteRunWalkWait(ai, bot, spot, action, nowMs);
+}
 }
 
 static bool RunRouteDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
@@ -2321,27 +2343,11 @@ static bool RunRouteDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
 {
     if (route.size() < 2 || !ai::RunWalkDoorGate(ai, bot))
         return false;
-    action = action && *action ? action : "move";
-    auto const* gates = TortoiseBots::BotCommands::RunNearGates(bot);
-    if (!gates)
+    auto const* spot = FirstShutDoorOnRoute(bot, route);
+    if (!spot)
         return false;
-
-    for (DoorWatch::NearDoor const& spot : *gates)
-    {
-        GameObject* const door = FollowDoorObject(bot, spot);
-        if (!WalkCrossesShutDoor(door, bot->GetPhaseShift(), route))
-            continue;
-
-        LastMovement& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-        uint32 const nowMs = WorldTimer::getMSTime();
-        float const yd = TortoiseBots::FollowDoorWait::DistanceToDoor(
-            {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, spot);
-        NoteOwnStepDoorVeto(bot, movement, spot.entry, action, yd, nowMs);
-        if (recover)
-            NoteRunWalkWait(ai, bot, spot, action, nowMs);
-        return true;
-    }
-    return false;
+    NoteRunRouteDoorVeto(ai, bot, *spot, action, recover);
+    return true;
 }
 
 bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
@@ -2846,22 +2852,35 @@ void NoteRunWalkWait(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor const& sp
 }
 }
 
-bool ai::RunLeadTrackWalk(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition>& route)
+static std::vector<WorldPosition> RunLeadTrackWalk(PlayerbotAI* ai, Player* bot)
 {
-    if (!RunWalkDoorGate(ai, bot))
-        return false;
     LastMovement& memory = *FollowDoorMemoryOf(ai);
     FollowDoorWorld world{bot, memory, nullptr, nullptr};
     auto const track = world.LeadTrack();
     if (track.size() < 2 || FollowDoorWait::Yd(world.Self(), track.back()) <= 0.0f)
-        return false;
+        return {};
     auto const way = FollowDoorWait::WayRound(memory.followShutDoor, bot->GetName(), world,
         WorldTimer::getMSTime(), nullptr, false, true, {bot->GetMapId(), bot->GetInstanceId()});
     if (!way || way->points.size() < 2 || world.SafePoints(way->points) != way->points.size())
-        return false;
+        return {};
+    std::vector<WorldPosition> route;
     for (auto const& point : way->points)
         route.emplace_back(bot->GetMapId(), point.x, point.y, point.z);
-    return true;
+    return route;
+}
+
+DoorVeto::FollowWalk ai::RunFollowDoorWalk(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> path,
+    char const* action, std::vector<WorldPosition>& track)
+{
+    WorldPosition const self(bot);
+    auto const* spot = DoorVeto::FindFollowWalkDoor(std::move(path), self,
+        [&](auto const& route) { return FirstShutDoorOnRoute(bot, route); });
+    if (spot)
+        track = RunLeadTrackWalk(ai, bot);
+    auto const choice = DoorVeto::ChooseFollowWalk(spot != nullptr, track.size());
+    if (spot)
+        NoteRunRouteDoorVeto(ai, bot, *spot, action, choice == DoorVeto::FollowWalk::Refuse);
+    return choice;
 }
 
 bool ai::RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to)

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -61,6 +62,26 @@ inline bool RouteVetoed(Gate const& gate, std::vector<Sighting> const& sightings
         if (SightCrossesShutDoor(sighting))
             return true;
     return false;
+}
+
+enum class FollowWalk { Keep, TakeTrack, Refuse };
+
+// The path has already been shortened. The spline starts at the bot, and ends at the last path point,
+// even when the cached or partial path ends short of the requested destination.
+template <class Point, class FindDoor>
+auto FindFollowWalkDoor(std::vector<Point> path, Point const& self, FindDoor findDoor) -> decltype(findDoor(path))
+{
+    if (path.size() < 2)
+        return {};
+    path.front() = self;
+    return findDoor(path);
+}
+
+inline FollowWalk ChooseFollowWalk(bool blocked, std::size_t trackPoints)
+{
+    if (!blocked)
+        return FollowWalk::Keep;
+    return trackPoints >= 2 ? FollowWalk::TakeTrack : FollowWalk::Refuse;
 }
 
 struct Ask

@@ -470,8 +470,7 @@ void TestNextCrossingOpensFirst()
     CHECK(Sent(w.Ticks(r, 130.0f), "open entry:170570@150.0,0.0,0.0 Tanky"));
 }
 
-// Two needs in one leg, the next door one nobody can open: as before the party walks on (one event), and the other door
-// is opened once the lead is past the first.
+// If the lead gets past a door nobody can open, the next door can still open.
 void TestDoorNobodyOpensThenNext()
 {
     TwoDoors w({80.0f, 200.0f}, true, 11000);
@@ -480,7 +479,8 @@ void TestDoorNobodyOpensThenNext()
     w.Ticks(r, 80.0f);
     std::vector<std::string> orders = w.Ticks(r, 110.0f);
     CHECK(!Sent(orders, "open "));
-    CHECK(TakeRunEvents(r).empty());
+    auto const gaveUp = TakeRunEvents(r);
+    CHECK(gaveUp.size() == 1 && gaveUp.front().name == "door-open-given-up");
     orders = w.Ticks(r, 130.0f);
     CHECK(Sent(orders, "open entry:170570@150.0,0.0,0.0 Tanky"));
     CHECK(!Sent(orders, "open entry:170560"));
@@ -588,14 +588,16 @@ int main()
         CHECK(r.legNeedDecided.count(1) == 1 && !(r.state == State::Paused && r.doorPaused));
         ++cases;
     }
-    // Bots only, no opener: the door is let go without an event; once the lead stands behind the shut door comes the
-    // door-walked-through event, the counter in status and end line. A second tick adds nothing.
+    // Giving up on opening the door and observing a crossing are separate events.
     {
         DungeonPlan plan = DoorPlan(false);
         Run r = Start(&plan);
         Facts f = DoorFacts(PartyMode::BotsOnly, Holder::Nobody);
         Tick(r, f);
-        CHECK(TakeRunEvents(r).empty() && r.doorWalkedThrough == 0);
+        auto const gaveUp = TakeRunEvents(r);
+        CHECK(gaveUp.size() == 1 && gaveUp.front().name == "door-open-given-up");
+        CHECK(!gaveUp.empty() && gaveUp.front().why.find("after retries without progress") != std::string::npos);
+        CHECK(r.doorWalkedThrough == 0);
         f.leadX = 57.0f;
         Tick(r, f);
         std::vector<Run::EventNote> const events = TakeRunEvents(r);
@@ -605,6 +607,21 @@ int main()
         CHECK(r.doorWalkedThrough == 1);
         CHECK(DoneNote(r) == "plan done (1 door walked through)");
         CHECK(StatusLine(r).find("|door-walked-through 1") != std::string::npos);
+        ++cases;
+    }
+    // A refused walk with no progress reaches the ordinary stuck pause.
+    {
+        DungeonPlan plan = DoorPlan(false);
+        plan.steps[0].x = 80.0f;
+        Run r = Start(&plan);
+        Facts f = DoorFacts(PartyMode::BotsOnly, Holder::Nobody);
+        CHECK(Tick(r, f) == "move 80.0 0.0 0.0");
+        f.leadMoveFailed = true;
+        f.leadMoveFailReason = "held-shut-door";
+        for (unsigned ms = 0; ms <= kWalkTries * kWalkRetryMs && r.state == State::Running; ms += kTickMs)
+            Tick(r, f);
+        CHECK(r.state == State::Paused && r.note.find("the lead bot is stuck") != std::string::npos);
+        CHECK(r.doorWalkedThrough == 0);
         ++cases;
     }
     // A crossing walk under way at 40 yd is stopped before the open order once the lead is inside 25 yd.

@@ -6,6 +6,7 @@
 //   - one log line per member and door in 10 s; one event per member every 5 s
 #include "../runtime/OwnStepDoorVetoPolicy.h"
 
+#include <algorithm>
 #include <iostream>
 #include <map>
 #include <string>
@@ -114,6 +115,49 @@ void TestRefusalTable()
     CHECK(!RefusedBefore(ask, 33, 21.0f, 20.0f, 0.0f, "leave magma", 4500));
 }
 
+void TestFollowWalkTable()
+{
+    struct Row
+    {
+        char const* name;
+        std::vector<float> remaining;
+        float self;
+        std::vector<float> shutDoors;
+        std::vector<float> track;
+        FollowWalk want;
+    };
+    // One-dimensional segments model the two collision rays hitting the same door.
+    Row const rows[] = {
+        {"cached path with a door behind the bot", {6, 9, 10}, 7, {6.5f}, {7, 11}, FollowWalk::Keep},
+        {"door in front", {6, 9, 12}, 7, {8}, {7, 11}, FollowWalk::TakeTrack},
+        {"door at the bot's position", {6, 9, 12}, 7, {7}, {}, FollowWalk::Refuse},
+        {"cached path ends two yards short of the goal at 12", {6, 9, 10}, 7, {11}, {7, 12}, FollowWalk::Keep},
+        {"partial path stops short of the door", {6, 8}, 7, {9}, {7, 12}, FollowWalk::Keep},
+        {"partial path reaches a shut door", {6, 8}, 7, {8}, {7, 12}, FollowWalk::TakeTrack},
+        {"blocked with no track", {7, 9, 12}, 7, {8}, {}, FollowWalk::Refuse},
+        {"blocked with only one track point", {7, 9, 12}, 7, {8}, {7}, FollowWalk::Refuse},
+        {"empty after shortening", {}, 7, {7}, {7, 12}, FollowWalk::Keep},
+    };
+    for (Row const& row : rows)
+    {
+        ++cases;
+        auto const crosses = [&](std::vector<float> const& path)
+        {
+            for (std::size_t i = 1; i < path.size(); ++i)
+                for (float door : row.shutDoors)
+                    if (std::min(path[i - 1], path[i]) <= door && door <= std::max(path[i - 1], path[i]))
+                        return true;
+            return false;
+        };
+        bool const blocked = FindFollowWalkDoor(row.remaining, row.self, crosses);
+        if (ChooseFollowWalk(blocked, row.track.size()) != row.want)
+        {
+            std::cerr << "FAIL follow walk " << row.name << '\n';
+            ++failures;
+        }
+    }
+}
+
 void TestLogAndEventTable()
 {
     std::map<std::uint64_t, std::uint32_t> log;
@@ -143,6 +187,7 @@ void TestLogAndEventTable()
 int main()
 {
     TestRouteTable();
+    TestFollowWalkTable();
     TestRefusalTable();
     TestLogAndEventTable();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);

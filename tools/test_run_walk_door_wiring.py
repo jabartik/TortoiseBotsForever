@@ -168,27 +168,18 @@ class RunWalkDoorWiring(unittest.TestCase):
         follow = function_body(read(MOVES), r"MovementAction::Follow\(Unit\* target, float distance, float angle\)")
         self.assertIn("GuardedFollow(", follow)
 
-    def test_only_blocked_follow_and_reach_leader_use_the_recent_track(self):
+    def test_follow_door_policy_receives_the_shortened_path(self):
         moves = read(MOVES)
         move = function_body(moves, r"MovementAction::MoveTo2\(")
-        replacement = move[move.index("bool leadTrackPath = false;"):move.index("if (heldBy && RouteLeadsAwayFrom")]
-        # A cached path ending two yards short, or a partial path, must reach the same dispatch on a clear route.
-        self.assertRegex(replacement, r'^bool leadTrackPath = false;\s*'
-                                      r'if \(!exactPath && !noPath && startPos.GetMapId\(\) == endPos.GetMapId\(\) &&\s*'
-                                      r'\(getName\(\) == "follow" \|\| getName\(\) == "reach leader"\) && [^{]+&&\s*'
-                                      r'ai::RunWalkDoorVetoed\(ai, bot, startPos.toPointsArray\('
-                                      r'movePath.GetPointPath\(\)\), getName\(\).c_str\(\), false\)\)\s*\{')
-        guarded = function_body(replacement, r"ai::RunWalkDoorVetoed\(")
-        self.assertIn("RunLeadTrackWalk(ai, bot, track)", guarded)
-        self.assertIn("leadTrackPath = true;", guarded)
-        self.assertEqual(move.count("RunLeadTrackWalk("), 1)
+        self.assertTrue("RunFollowDoorWalk(" in move)
+        self.assertLess(move.index("makeShortCut("), move.index("RunFollowDoorWalk("))
         self.assertIn("!leadTrackPath && !hazardRewrote",
                       function_body(moves, r"MovementAction::DispatchMovement\("))
 
     def test_failed_land_walk_keeps_its_refusal(self):
         walk = function_body(read(MOVES), r"MovementAction::LaunchLandWalk\(")
         self.assertRegex(walk, r"ai::LandWalkVerdict::Walk\)\s*return false;")
-        self.assertNotIn("RunLeadTrackWalk(", walk)
+        self.assertNotIn("RunFollowDoorWalk(", walk)
 
     def test_unseen_hop_checks_the_route_for_shut_doors(self):
         move = function_body(read(MOVES), r"MovementAction::MoveTo2\(")
@@ -210,9 +201,8 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertIn("FollowDoorStop(", live)
         self.assertIn("RunWalkDoorNet(bot)", function_body(read(RUN), r"void Update\(uint32 diffMs\)"))
         refuse = function_body(reach, r"static bool RunRouteDoorVetoed\(")
-        self.assertIn("RunNearGates(", refuse)
-        self.assertIn("NoteOwnStepDoorVeto(", refuse)
-        self.assertIn("return true;", refuse[refuse.index("NoteOwnStepDoorVeto("):])
+        self.assertIn("FirstShutDoorOnRoute(", refuse)
+        self.assertIn("return true;", refuse[refuse.index("NoteRunRouteDoorVeto("):])
 
     def test_refusal_event_has_distance_and_member_limit(self):
         run = function_body(read(RUN), r"void DrainDoorVetoNotes\(")
