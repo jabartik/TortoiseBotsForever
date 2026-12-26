@@ -257,7 +257,9 @@ def check_action_keeps_the_base_gates(s):
                               ("isPossible", 'if (spellName == "mount")'),
                               ("Execute", "if (bot->GetMapId() == 533")):
         fn = function_body(s["spells_cpp"], "bool CastSpellAction::%s(" % method)
-        head = "{\n    if (!RefreshSchoolSwitch())\n        return false;\n    " + following
+        # isUseful first drops the area pack of the last check, so that a refused slot leaves no old point behind
+        reset = "    tankAreaPack = {};\n" if method == "isUseful" else ""
+        head = "{\n" + reset + "    if (!RefreshSchoolSwitch())\n        return false;\n    " + following
         assert head in fn, "CastSpellAction::%s must settle the slot first and then run on the spell it picked" % method
 
 
