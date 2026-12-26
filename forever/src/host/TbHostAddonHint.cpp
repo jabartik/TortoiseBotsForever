@@ -55,8 +55,9 @@ char const* const kCreate =
 
 struct State
 {
-    std::mutex seenMutex;                  // guards `seen` (the addon hook thread writes it)
-    std::unordered_set<uint64_t> seen;     // TBM messages this server run
+    std::mutex seenMutex;                  // guards both sets written by the addon hook
+    std::unordered_set<uint64_t> seen;     // observations awaiting hint processing
+    std::unordered_set<uint64_t> seenThisRun;
     std::unordered_set<uint64_t> flagged;  // the store's addon-hint rows (world thread)
     std::unordered_map<uint64_t, uint32_t> pending;   // guid -> login ms (world thread)
     bool available = false;
@@ -205,8 +206,6 @@ void NoteLogin(Player* player)
 
 void NoteAddonSeen(uint64_t lo, uint64_t hi)
 {
-    if (!g_enabled)
-        return;
     ObjectGuid guid;
     guid.SetRawValue(hi, lo);
     uint64_t const key = guid.GetCounter();
@@ -214,7 +213,16 @@ void NoteAddonSeen(uint64_t lo, uint64_t hi)
         return;
     State& s = Store();
     std::lock_guard<std::mutex> lock(s.seenMutex);
-    s.seen.insert(key);
+    s.seenThisRun.insert(key);
+    if (g_enabled)
+        s.seen.insert(key);
+}
+
+bool HasSeenAddon(ObjectGuid guid)
+{
+    State& s = Store();
+    std::lock_guard<std::mutex> lock(s.seenMutex);
+    return s.seenThisRun.count(guid.GetCounter()) != 0;
 }
 
 void Tick(uint32_t nowMs)

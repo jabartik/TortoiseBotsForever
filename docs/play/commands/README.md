@@ -53,7 +53,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot offers on\|off\|status` | Stops or restores the pool bots' quest-group offers for your Battle.net account (RAM, until the server restarts). | [Bot Panel](bot-panel.md) |
 | `.bot language auto\|en\|status` | Switches module bot whispers for your Battle.net account between your client's language (`auto`) and English (`en`) until restart. | `forever/docs/TB-COMMANDS.md` |
 | `.bot raidchat off\|on\|status` | Stops or restores the bots' party and raid mechanic calls (bomb, charm, crowd control, boss, wipe) for your Battle.net account, until restart. | [Bot Panel](bot-panel.md) |
-| `.bot who [all]` (also `roster`, `list`) | Lists the bots you may order, one line each; a GM may add `all`. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot who [all]` (also `list`) | Lists the bots you may order, one line each. A GameMaster may add `all`. `.bot roster` gives the same chat list until your character sends TBM during this server run. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot add <name>` | Logs in one of your own characters as a bot; it joins your party. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot logout <bot>` (also `remove`) | Logs your bot out; on a hired companion it dismisses the hire and deletes its character. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot alts` | What your alts did while they played on their own (`AiPlayerbot.AltBots`). | [Roster and Hiring](roster-and-hiring.md) |
@@ -189,6 +189,8 @@ Administrators can use `.tb gearup` on player-owned bots they control. The order
 `.tb equip` wears the copy the bot already owns — the piece it wears, or the copy in its bags — and creates the item only when the bot owns none. A ring or trinket already on still takes a second copy while the other slot of its pair is empty (a unique item does not). `.tb additem` followed by `.tb equip` therefore leaves no second copy in the bags.
 
 ## Addon channel (TBM)
+
+After your character has sent TBM during this server run, the addon can retry through chat with `.bot roster`, `.bot inv`, `.bot inventory`, `.bot item`, `.bot professions`, `.bot lootlog`, `.bot bossplan` and `.bot order`. Replies still go to the addon. [Chat fallback](addon.md#transport)
 
 The addon talks to the server as addon messages prefixed `TBM`, and the server answers on the TBM lines listed in the [Addon](addon.md) page. The verbs the server registers are `action`, `add`, `ai`, `alts`, `armory`, `autogear`, `behavior`, `blessing`, `bossplan`, `cc`, `choice`, `command`, `corpse`, `corpserun`, `downtime`, `dungeon`, `features`, `focus`, `formation`, `free`, `hire`, `inv`, `inventory`, `invite`, `item`, `learn`, `lease`, `list`, `logout`, `loot`, `lootlog`, `maintenance`, `order`, `professions`, `ready`, `release`, `remove`, `revive`, `role`, `roster`, `run`, `service`, `stats`, `status`, `strategy`, `summon`, `talents`, `totem`, `trade` and `who`. With commander commands available, they also include `commander` and `cmd`. Anything else answers `TBM:ACTION_ERR|<verb>|unsupported|not available on this server yet`.
 

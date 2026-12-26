@@ -374,6 +374,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with your bots
 
+- The addon can use chat to retry roster, inventory, item, profession, loot history, boss plan and guild order requests after losing its channel.
+- Without the addon, roster still lists bots in chat, and the other fallback commands explain that they need the addon.
 - In five-player dungeons you lead outside a run, ranged bots and healers can flee clear of sleeping groups with `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default).
 - With the same setting, a mage skips a Blink that would wake a sleeping group on its path or at its landing.
 - With the same setting, a hunter steps clear of sleeping groups and prefers a spot closer to you or the healer.

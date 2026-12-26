@@ -48,7 +48,7 @@ The window groups the work the way a party does it. Fight, Camp, Party, Guild, R
 
 ## What the server answers
 
-The addon sends short verbs over the addon channel, not chat text. The Forever server registers these verbs:
+The addon normally sends short verbs over the addon channel. The Forever server registers these verbs:
 
 | Verb | What it does |
 | :--- | :--- |
@@ -93,7 +93,10 @@ The handshake sends `TBM:CAPS` with the features this server really has. What do
 - The client sends addon messages on the prefix `TBM`. The server accepts them when they arrive as your own self-whisper or on the group addon channel.
 - On the roster reply the server names the channel it accepts in `TBM:TRANSPORT|<party|whisper|none>`: `party` while you are in a non-battleground group (or have a pre-battleground group) and the server's addon channel is on; `whisper` when the server's addon channel is on and you are solo or in a battleground group without a pre-battleground group (the addon sends self-whispered `TBM` addon messages and receives self-whispered replies); `none` when the addon channel is off. Older addons that only treat `party` as an addon channel treat `whisper` the same as `none` and fall back to plain `.bot` chat, so this is backward compatible.
 - Commands are queued per requester and drained on the world thread; the cap is 128 pending commands per player. Past the cap, the excess is dropped and one error line says how many.
-- A line is at most 255 bytes each way. A longer reply part is cut at 255 bytes (the server logs that once); structured lists are sent as counted `BEGIN`/`END` chunks so each row fits.
+- After the server has received TBM from your character during this server run, the addon can send `.bot inv`, `.bot inventory`, `.bot item`, `.bot professions`, `.bot lootlog`, `.bot bossplan`, `.bot order` and `.bot roster` through chat if it loses its command channel. The chat commands share the addon queue, order and limit, and replies still arrive as TBM addon messages. The player chat checks and the usual addon command permissions both apply.
+- Without a TBM message from your character, `.bot roster` lists bots in chat and the other seven commands say they need the game addon, with chat alternatives where available. `.bot who`, `.bot list`, `.bot run ...` and `.bot features` still reply in chat.
+- Addon messages hold up to 255 bytes each way. A longer addon reply line is cut at 255 bytes (the server logs that once). Structured lists can use counted `BEGIN`/`END` messages so each row fits.
+- The addon's `run list` reply sends `Dungeon plans: ...` as one system chat message if the list exceeds 255 bytes. It fits up to 4,000 bytes by omitting whole entries from the end and logs the omission once. The reply includes a TBM acknowledgement with the number of plans sent, including for shorter lists sent on the addon channel.
 - Addon-language chat never commands a bot: a `TBM` message is a request to the addon channel, not an order to a bot's AI.
 
 ## Message streams
