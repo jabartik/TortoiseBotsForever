@@ -30,9 +30,9 @@ relates_to:
 
 # 1.0 Behaviour Switches
 
-These settings belong to the upcoming 1.0 release. The tables show the shipped
-values, with nonzero limits under On. The Off tables describe what enabling
-each switch would do.
+These tables cover a selection of behaviour switches for the upcoming 1.0 release.
+They show the shipped values, with nonzero limits under On. The Off tables describe
+what enabling each switch would do.
 
 Edit `TortoiseBots.*` keys in `worldserver.conf.d/tortoisebots.conf` and
 `AiPlayerbot.*` keys in `aiplayerbot.conf` beside `worldserver.conf`.
@@ -93,6 +93,8 @@ def render(reasons, values):
         change = "Set `0`." if enabled else "Set `1`."
         if key == "AiPlayerbot.DungeonRunMaxMinutes":
             change = "Set `180` for the previous three-hour limit."
+        elif key == "AiPlayerbot.HunterSummonHawk":
+            change = "Leave at `0` until the fix is tested."
         cells = (f"`{key}`", f"`{value}`", notice, why, change)
         row = " | ".join(cell.replace("|", r"\|") for cell in cells)
         tables[group, enabled].append(f"| {row} |")
@@ -103,7 +105,7 @@ def render(reasons, values):
         for enabled, label in ((True, "On"), (False, "Off")):
             lines.extend((
                 "", f"### {label}", "",
-                "| Key | Shipped value | What you notice | Why | How to turn it back |",
+                "| Key | Shipped value | What you notice | Why | How to change it |",
                 "| :--- | :---: | :--- | :--- | :--- |",
             ))
             lines.extend(tables[group, enabled])

@@ -1,30 +1,30 @@
 key	group	notice	why
 TortoiseBots.Run.LedgeHold	dungeon	Bots stay on their side of marked ledges when stepping out of danger.	This keeps the party together, though a bot may stay in danger if it cannot find a safe spot on its side.
 TortoiseBots.Run.HazardRest	dungeon	Bots move away from ground hazards while resting or waiting.	Getting clear of hazards helps bots survive between fights.
-TortoiseBots.Run.StandHoldRecallSec	dungeon	Bots that drift away before a pull get a few seconds to return.	The delay gives the party time to regroup before the tank starts the fight.
+TortoiseBots.Run.StandHoldRecallSec	dungeon	In a bot-only fight, a bot under attack away from the planned fighting spot can be called back for up to this many seconds.	This gives the bot time to return before the tank leaves the spot to help.
 TortoiseBots.Run.StandPullWanderWaitSec	dungeon	The tank waits a short time for a wandering enemy to come into range.	Waiting gives the enemy a chance to return before the run pauses.
 TortoiseBots.Run.StandPullBodyAfterLap	dungeon	The tank can approach an enemy that stays out of sight after a full patrol lap.	No effect seen in our test runs, no harm either.
 TortoiseBots.Run.RepullSharedSpawns	dungeon	The party can pull enemies that have respawned where the route calls for another fight.	The party can clear enemies that would otherwise be left alive on the route.
-TortoiseBots.Run.TetherIdleGuard	dungeon	Bots that stray from the waiting spot are called back.	Calling stragglers back helps the party stay together before the next fight.
+TortoiseBots.Run.TetherIdleGuard	dungeon	During a fight, a bot called back to the party can be sent to a safer spot or held back if its route would draw in another group.	This keeps a bot from starting another fight on its way back.
 TortoiseBots.Run.StandPullAdoptArrival	dungeon	The party can start fighting at its waiting spot if enemies reach it before the tank pulls.	The party has a place to fight if a patrol arrives early, though that spot can be risky.
 TortoiseBots.Run.PostClearTetherYd	dungeon	Bots stay closer to the waiting spot if another fight starts during the rest.	Keeping the next fight close limits how far the party scatters while it waits.
 TortoiseBots.Run.BodyPullFloorFilter	dungeon	The tank can walk past unreachable enemies on another floor when pulling.	Enemies that cannot reach the tank along that route should not stop the pull.
-TortoiseBots.Run.FightBackRangedFollow	dungeon	Ranged bots and healers can move with the tank when the party falls back to fight.	Moving back together keeps ranged support near the fight.
-TortoiseBots.Run.PatrolGateDirection	dungeon	A nearby patrol walking away can let the tank pull sooner.	The tank can use the opening while the patrol moves away.
+TortoiseBots.Run.FightBackRangedFollow	dungeon	Ranged bots and healers can still move to the party's fighting spot after the tank is free to move.	This brings ranged support closer while the tank is still fighting nearby.
+TortoiseBots.Run.PatrolGateDirection	dungeon	The tank can wait for a patrol that is outside the usual clearance but could be heading toward the party.	Waiting can keep an approaching patrol from joining the fight.
 TortoiseBots.Run.DeferredOpenAnyStep	dungeon	Bots can return to a skipped object once they have the item they need to use it.	The group can finish the skipped step even if it finds the item later in the run.
 TortoiseBots.Run.LootAheadOnDeath	dungeon	Bots can pick up items needed later as soon as the fight ends.	Collecting the item early helps keep it from disappearing with the corpse.
 TortoiseBots.Run.LootAheadInCombat	dungeon	One damage dealer can collect a needed item during a fight if the corpse is about to disappear.	No effect seen in our test runs, no harm either.
-TortoiseBots.Run.StockPotions	dungeon	Bots get free potions to use during the run and return any they have left over.	Bots used the supplied potions in every test run.
+TortoiseBots.Run.StockPotions	dungeon	The run lends potions to free server bots in parties without real players, excludes hired companions and player-owned bots, and takes back unused potions.	Bots used the supplied potions in every test run.
 AiPlayerbot.DungeonRunMaxMinutes	dungeon	The run can go on longer before its time limit ends it.	The longer limit gives slow clears time to finish.
-AiPlayerbot.DungeonRunLosPull	dungeon	The tank can use a corner to draw enemy casters closer.	A corner can bring casters to the party, though the attempt can delay the pull.
-AiPlayerbot.DungeonRunStallGuards	dungeon	A run that pauses after a stuck walk can say where it got stuck.	A clear reason for the pause helps players decide where to look.
+AiPlayerbot.DungeonRunLosPull	dungeon	During a fight, the tank can lead the party behind a corner to draw enemies that attack from a distance.	This can bring distant enemies into melee range, though the attempt takes extra time.
+AiPlayerbot.DungeonRunStallGuards	dungeon	A run can pause and say where it got stuck after repeated failed attempts to move.	This limits wasted retries and shows players where to look.
 AiPlayerbot.DungeonRunLowKillFirstPct	dungeon	Bots can finish a nearly dead enemy the plan already marks as a priority.	Finishing priority enemies sooner gives those that can flee less time to bring help.
 AiPlayerbot.DungeonRunInterruptOrder	dungeon	Bots take turns interrupting dangerous casts.	Sharing interrupts helps keep more enemy spells from going off.
 AiPlayerbot.DungeonRunAuraTactics	dungeon	Bots respond to certain boss effects by moving, dispelling or changing tanks.	These responses help the party handle dangerous effects.
 AiPlayerbot.DungeonRunGiveItems	dungeon	Bots running without players get the keys and items the run requires.	Lending required items lets the bots start without collecting everything in advance.
 TortoiseBots.Run.ChasePathCache	dungeon	Players will usually see the same behaviour while bots chase enemies.	Reusing a recent route for a short time saves repeated path searches.
-AiPlayerbot.HunterSummonHawk	combat	Hunter bots can summon a hawk to help in combat.	A fault in the server core can stop the server, so wait for a tested fix.
+AiPlayerbot.HunterSummonHawk	combat	Hunter bots can summon a hawk to help in combat.	A fault in the server core can stop the server.
 TortoiseBots.Run.StandPullShotLosAhead	dungeon	The tank waits to shoot if a moving enemy is about to go out of sight.	The tests behind these defaults ran with this extra check off.
-TortoiseBots.Run.PatrollerShotGate	dungeon	The tank waits for a patrol to get closer before shooting at it.	The tests behind these defaults ran without the extra wait.
-TortoiseBots.Run.StandHoldRangedHitKeep	dungeon	The tank can hold its position when a distant enemy attacks another party member.	The tests behind these defaults ran without this extra hold.
-TortoiseBots.Run.PullShotStop	dungeon	The tank stops moving before starting a pull with a weapon shot.	Dungeon plans already ask the tank to stop for specific pulls.
+TortoiseBots.Run.PatrollerShotGate	dungeon	The tank can wait for a patrol to enter the planned pull area before shooting at it.	The tests behind these defaults ran without the extra wait.
+TortoiseBots.Run.StandHoldRangedHitKeep	dungeon	The tank can hold its position when an enemy shoots or casts at another party member from beyond the fighting spot.	The tests behind these defaults ran without this extra hold.
+TortoiseBots.Run.PullShotStop	dungeon	A bot can stop moving to fire a weapon shot when it starts a pull on its own.	Dungeon plans can already ask the bot to stop for specific pulls.

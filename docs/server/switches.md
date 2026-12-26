@@ -14,9 +14,9 @@ relates_to:
 
 # 1.0 Behaviour Switches
 
-These settings belong to the upcoming 1.0 release. The tables show the shipped
-values, with nonzero limits under On. The Off tables describe what enabling
-each switch would do.
+These tables cover a selection of behaviour switches for the upcoming 1.0 release.
+They show the shipped values, with nonzero limits under On. The Off tables describe
+what enabling each switch would do.
 
 Edit `TortoiseBots.*` keys in `worldserver.conf.d/tortoisebots.conf` and
 `AiPlayerbot.*` keys in `aiplayerbot.conf` beside `worldserver.conf`.
@@ -30,75 +30,75 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 
 ### On
 
-| Key | Shipped value | What you notice | Why | How to turn it back |
+| Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
 | `AiPlayerbot.DungeonRunAuraTactics` | `1` | Bots respond to certain boss effects by moving, dispelling or changing tanks. | These responses help the party handle dangerous effects. | Set `0`. |
 | `AiPlayerbot.DungeonRunGiveItems` | `1` | Bots running without players get the keys and items the run requires. | Lending required items lets the bots start without collecting everything in advance. | Set `0`. |
 | `AiPlayerbot.DungeonRunInterruptOrder` | `1` | Bots take turns interrupting dangerous casts. | Sharing interrupts helps keep more enemy spells from going off. | Set `0`. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | The tank can use a corner to draw enemy casters closer. | A corner can bring casters to the party, though the attempt can delay the pull. | Set `0`. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | During a fight, the tank can lead the party behind a corner to draw enemies that attack from a distance. | This can bring distant enemies into melee range, though the attempt takes extra time. | Set `0`. |
 | `AiPlayerbot.DungeonRunLowKillFirstPct` | `35` | Bots can finish a nearly dead enemy the plan already marks as a priority. | Finishing priority enemies sooner gives those that can flee less time to bring help. | Set `0`. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `720` | The run can go on longer before its time limit ends it. | The longer limit gives slow clears time to finish. | Set `180` for the previous three-hour limit. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | A run that pauses after a stuck walk can say where it got stuck. | A clear reason for the pause helps players decide where to look. | Set `0`. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | A run can pause and say where it got stuck after repeated failed attempts to move. | This limits wasted retries and shows players where to look. | Set `0`. |
 | `TortoiseBots.Run.BodyPullFloorFilter` | `1` | The tank can walk past unreachable enemies on another floor when pulling. | Enemies that cannot reach the tank along that route should not stop the pull. | Set `0`. |
 | `TortoiseBots.Run.ChasePathCache` | `1` | Players will usually see the same behaviour while bots chase enemies. | Reusing a recent route for a short time saves repeated path searches. | Set `0`. |
 | `TortoiseBots.Run.DeferredOpenAnyStep` | `1` | Bots can return to a skipped object once they have the item they need to use it. | The group can finish the skipped step even if it finds the item later in the run. | Set `0`. |
-| `TortoiseBots.Run.FightBackRangedFollow` | `1` | Ranged bots and healers can move with the tank when the party falls back to fight. | Moving back together keeps ranged support near the fight. | Set `0`. |
+| `TortoiseBots.Run.FightBackRangedFollow` | `1` | Ranged bots and healers can still move to the party's fighting spot after the tank is free to move. | This brings ranged support closer while the tank is still fighting nearby. | Set `0`. |
 | `TortoiseBots.Run.HazardRest` | `1` | Bots move away from ground hazards while resting or waiting. | Getting clear of hazards helps bots survive between fights. | Set `0`. |
 | `TortoiseBots.Run.LedgeHold` | `1` | Bots stay on their side of marked ledges when stepping out of danger. | This keeps the party together, though a bot may stay in danger if it cannot find a safe spot on its side. | Set `0`. |
 | `TortoiseBots.Run.LootAheadInCombat` | `1` | One damage dealer can collect a needed item during a fight if the corpse is about to disappear. | No effect seen in our test runs, no harm either. | Set `0`. |
 | `TortoiseBots.Run.LootAheadOnDeath` | `1` | Bots can pick up items needed later as soon as the fight ends. | Collecting the item early helps keep it from disappearing with the corpse. | Set `0`. |
-| `TortoiseBots.Run.PatrolGateDirection` | `1` | A nearby patrol walking away can let the tank pull sooner. | The tank can use the opening while the patrol moves away. | Set `0`. |
+| `TortoiseBots.Run.PatrolGateDirection` | `1` | The tank can wait for a patrol that is outside the usual clearance but could be heading toward the party. | Waiting can keep an approaching patrol from joining the fight. | Set `0`. |
 | `TortoiseBots.Run.PostClearTetherYd` | `12` | Bots stay closer to the waiting spot if another fight starts during the rest. | Keeping the next fight close limits how far the party scatters while it waits. | Set `0`. |
 | `TortoiseBots.Run.RepullSharedSpawns` | `1` | The party can pull enemies that have respawned where the route calls for another fight. | The party can clear enemies that would otherwise be left alive on the route. | Set `0`. |
-| `TortoiseBots.Run.StandHoldRecallSec` | `6` | Bots that drift away before a pull get a few seconds to return. | The delay gives the party time to regroup before the tank starts the fight. | Set `0`. |
+| `TortoiseBots.Run.StandHoldRecallSec` | `6` | In a bot-only fight, a bot under attack away from the planned fighting spot can be called back for up to this many seconds. | This gives the bot time to return before the tank leaves the spot to help. | Set `0`. |
 | `TortoiseBots.Run.StandPullAdoptArrival` | `1` | The party can start fighting at its waiting spot if enemies reach it before the tank pulls. | The party has a place to fight if a patrol arrives early, though that spot can be risky. | Set `0`. |
 | `TortoiseBots.Run.StandPullBodyAfterLap` | `1` | The tank can approach an enemy that stays out of sight after a full patrol lap. | No effect seen in our test runs, no harm either. | Set `0`. |
 | `TortoiseBots.Run.StandPullWanderWaitSec` | `20` | The tank waits a short time for a wandering enemy to come into range. | Waiting gives the enemy a chance to return before the run pauses. | Set `0`. |
-| `TortoiseBots.Run.StockPotions` | `1` | Bots get free potions to use during the run and return any they have left over. | Bots used the supplied potions in every test run. | Set `0`. |
-| `TortoiseBots.Run.TetherIdleGuard` | `1` | Bots that stray from the waiting spot are called back. | Calling stragglers back helps the party stay together before the next fight. | Set `0`. |
+| `TortoiseBots.Run.StockPotions` | `1` | The run lends potions to free server bots in parties without real players, excludes hired companions and player-owned bots, and takes back unused potions. | Bots used the supplied potions in every test run. | Set `0`. |
+| `TortoiseBots.Run.TetherIdleGuard` | `1` | During a fight, a bot called back to the party can be sent to a safer spot or held back if its route would draw in another group. | This keeps a bot from starting another fight on its way back. | Set `0`. |
 
 ### Off
 
-| Key | Shipped value | What you notice | Why | How to turn it back |
+| Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
-| `TortoiseBots.Run.PatrollerShotGate` | `0` | The tank waits for a patrol to get closer before shooting at it. | The tests behind these defaults ran without the extra wait. | Set `1`. |
-| `TortoiseBots.Run.PullShotStop` | `0` | The tank stops moving before starting a pull with a weapon shot. | Dungeon plans already ask the tank to stop for specific pulls. | Set `1`. |
-| `TortoiseBots.Run.StandHoldRangedHitKeep` | `0` | The tank can hold its position when a distant enemy attacks another party member. | The tests behind these defaults ran without this extra hold. | Set `1`. |
+| `TortoiseBots.Run.PatrollerShotGate` | `0` | The tank can wait for a patrol to enter the planned pull area before shooting at it. | The tests behind these defaults ran without the extra wait. | Set `1`. |
+| `TortoiseBots.Run.PullShotStop` | `0` | A bot can stop moving to fire a weapon shot when it starts a pull on its own. | Dungeon plans can already ask the bot to stop for specific pulls. | Set `1`. |
+| `TortoiseBots.Run.StandHoldRangedHitKeep` | `0` | The tank can hold its position when an enemy shoots or casts at another party member from beyond the fighting spot. | The tests behind these defaults ran without this extra hold. | Set `1`. |
 | `TortoiseBots.Run.StandPullShotLosAhead` | `0` | The tank waits to shoot if a moving enemy is about to go out of sight. | The tests behind these defaults ran with this extra check off. | Set `1`. |
 
 ## Combat
 
 ### On
 
-| Key | Shipped value | What you notice | Why | How to turn it back |
+| Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
 
 ### Off
 
-| Key | Shipped value | What you notice | Why | How to turn it back |
+| Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
-| `AiPlayerbot.HunterSummonHawk` | `0` | Hunter bots can summon a hawk to help in combat. | A fault in the server core can stop the server, so wait for a tested fix. | Set `1`. |
+| `AiPlayerbot.HunterSummonHawk` | `0` | Hunter bots can summon a hawk to help in combat. | A fault in the server core can stop the server. | Leave at `0` until the fix is tested. |
 
 ## Group
 
 ### On
 
-| Key | Shipped value | What you notice | Why | How to turn it back |
+| Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
 
 ### Off
 
-| Key | Shipped value | What you notice | Why | How to turn it back |
+| Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
 
 ## World
 
 ### On
 
-| Key | Shipped value | What you notice | Why | How to turn it back |
+| Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |
 
 ### Off
 
-| Key | Shipped value | What you notice | Why | How to turn it back |
+| Key | Shipped value | What you notice | Why | How to change it |
 | :--- | :---: | :--- | :--- | :--- |

@@ -53,6 +53,12 @@ class SwitchesPageTest(unittest.TestCase):
         result = run_tool(REPO, "--check")
         self.assertEqual(result.returncode, 0, result.stdout)
 
+    def test_hawk_change_guidance_keeps_it_off(self):
+        page = (REPO / "docs/server/switches.md").read_text(encoding="utf-8")
+        hawk = next(line for line in page.splitlines() if line.startswith("| `AiPlayerbot.HunterSummonHawk` |"))
+        self.assertEqual(hawk.split("|")[-2].strip(), "Leave at `0` until the fix is tested.")
+        self.assertIn("| How to change it |", page)
+
     def test_unknown_key_is_refused(self):
         root = self.make_fixture()
         with (root / "forever/data/switch-reasons.tsv").open("a", encoding="utf-8") as reasons:
