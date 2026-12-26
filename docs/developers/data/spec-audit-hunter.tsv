@@ -197,9 +197,9 @@ survival	build	105005 Rapid Killing	forever-only	aotc 60: 20.4% (usual 2/2); tra
 beastmastery	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/hunter/HunterActions.cpp:225
 beastmastery	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterActions.cpp:242
 beastmastery	condition	HasSpell(GetTrapSpellName())	unread	the regex cannot read GetTrapSpellName()	ai/playerbot/strategy/hunter/HunterActions.cpp:878
-beastmastery	condition	HasSpell(want)	unread	the regex cannot read want	ai/playerbot/strategy/hunter/HunterActions.cpp:923
-beastmastery	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:934
-beastmastery	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:942
+beastmastery	condition	HasSpell(want)	unread	the regex cannot read want	ai/playerbot/strategy/hunter/HunterActions.cpp:971
+beastmastery	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:982
+beastmastery	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:990
 beastmastery	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterActions.h:121
 beastmastery	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:416
 beastmastery	condition	HasSpell(TortoiseBots::kHunterLoneWolfSpellId)	unread	the regex cannot read TortoiseBots::kHunterLoneWolfSpellId	ai/playerbot/strategy/hunter/HunterTriggers.cpp:47
@@ -217,9 +217,9 @@ beastmastery	condition	HasSpell(1543)	live	spell id 1543 is in a known row	ai/pl
 marksmanship	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/hunter/HunterActions.cpp:225
 marksmanship	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterActions.cpp:242
 marksmanship	condition	HasSpell(GetTrapSpellName())	unread	the regex cannot read GetTrapSpellName()	ai/playerbot/strategy/hunter/HunterActions.cpp:878
-marksmanship	condition	HasSpell(want)	unread	the regex cannot read want	ai/playerbot/strategy/hunter/HunterActions.cpp:923
-marksmanship	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:934
-marksmanship	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:942
+marksmanship	condition	HasSpell(want)	unread	the regex cannot read want	ai/playerbot/strategy/hunter/HunterActions.cpp:971
+marksmanship	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:982
+marksmanship	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:990
 marksmanship	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterActions.h:121
 marksmanship	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:416
 marksmanship	condition	HasSpell(TortoiseBots::kHunterLoneWolfSpellId)	unread	the regex cannot read TortoiseBots::kHunterLoneWolfSpellId	ai/playerbot/strategy/hunter/HunterTriggers.cpp:47
@@ -237,9 +237,9 @@ marksmanship	condition	HasSpell(1543)	live	spell id 1543 is in a known row	ai/pl
 survival	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/hunter/HunterActions.cpp:225
 survival	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterActions.cpp:242
 survival	condition	HasSpell(GetTrapSpellName())	unread	the regex cannot read GetTrapSpellName()	ai/playerbot/strategy/hunter/HunterActions.cpp:878
-survival	condition	HasSpell(want)	unread	the regex cannot read want	ai/playerbot/strategy/hunter/HunterActions.cpp:923
-survival	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:934
-survival	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:942
+survival	condition	HasSpell(want)	unread	the regex cannot read want	ai/playerbot/strategy/hunter/HunterActions.cpp:971
+survival	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:982
+survival	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/hunter/HunterActions.cpp:990
 survival	condition	HasSpell(19434)	live	spell id 19434 is in a known row	ai/playerbot/strategy/hunter/HunterActions.h:121
 survival	condition	HasSpell("wing clip")	live	trainer level 12	ai/playerbot/strategy/hunter/HunterActions.h:416
 survival	condition	HasSpell(TortoiseBots::kHunterLoneWolfSpellId)	unread	the regex cannot read TortoiseBots::kHunterLoneWolfSpellId	ai/playerbot/strategy/hunter/HunterTriggers.cpp:47
