@@ -639,8 +639,10 @@ namespace ai
                 return;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
+            Player* const master = ai->GetMaster();
 
-            if (!ai->IsSafe(followTarget) || sServerFacade.GetDistance2d(bot, followTarget) > sPlayerbotAIConfig.reactDistance)
+            if (!master || !ai->IsSafe(followTarget) ||
+                sServerFacade.GetDistance2d(bot, followTarget) > sPlayerbotAIConfig.reactDistance)
             {
                 WorldPosition pos(bot->GetMapId(), cos(GetFollowAngle()) * ai->GetRange("follow"), sin(GetFollowAngle()) * ai->GetRange("follow"), 0);
                 followPosition.Set(pos);
@@ -648,8 +650,8 @@ namespace ai
             else
             {
                 WorldPosition relPos(bot);
-                relPos -= WorldPosition(ai->GetMaster());
-                relPos.rotateXY(-1 * ai->GetMaster()->GetOrientation());
+                relPos -= WorldPosition(master);
+                relPos.rotateXY(-1 * master->GetOrientation());
 
                 followPosition.Set(relPos.getX(), relPos.getY(), relPos.getZ(), relPos.GetMapId());
             }
