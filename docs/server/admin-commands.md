@@ -148,6 +148,7 @@ around the usual `[BENCH] result` and per-spell lines for each bot. If a bot can
 gives the reason. The fight starts only after everyone arrives.
 If a bot ends the test more than 60 yards from the dummy, the log names it and says it was left in place. The test
 clears a remaining attack order on the dummy unless a player or dungeon run has taken over the bot.
+A bot taken over during setup or the fight stays where it is when the test ends.
 
 | Command | What it does |
 | :--- | :--- |

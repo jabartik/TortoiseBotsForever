@@ -289,12 +289,13 @@ int Replay(DoorBox const& judged, DoorBox const& model, std::vector<Sample> cons
     std::uint32_t shutSince = 0, nowMs = 1000;
     int reports = 0;
     auto const rays = [&model](Spot const& a, Spot const& b) { return RayTouches(model, a, b); };
+    int touchSide = 0;
     for (Sample const& sample : samples)
     {
         Steps const steps = TakeSample(track, sample.at, nowMs);
         std::uint32_t const since = sample.shut ? (shutPrevious ? shutSince : nowMs) : 0;
         Spot from;
-        if (CrossedShutDoor(judged, sample.shut, shutPrevious, since, steps, rays, from))
+        if (CrossedShutDoor(judged, sample.shut, shutPrevious, since, steps, rays, from, touchSide))
             ++reports;
         shutPrevious = sample.shut;
         shutSince = since;
@@ -399,6 +400,19 @@ void TestPlaneSampleTable()
     CHECK(Replay(gate, {{off(0.2f), true}, {off(0.1f), true}, {off(-0.1f), true}}) == 1);
     ++cases;
     CHECK(Replay(gate, {{off(0.3f), true}, {off(0.1f), true}, {off(0.1f), true}}) == 0);
+
+    DoorBox const leaf = Gate(0.0f, 0.0f, 0.0f, 0.0f);
+    Spot const contact = At(0.0f, 0.0f, 0.0f);
+    for (float x : {-1.0f, 1.0f})
+    {
+        Spot const approach = At(x, 0.0f, 0.0f), opposite = At(-x, 0.0f, 0.0f);
+        ++cases;
+        CHECK(Replay(leaf, {{approach, true}, {contact, true}, {contact, true}, {approach, true}}) == 0);
+        ++cases;
+        CHECK(Replay(leaf, {{approach, true}, {contact, true}, {contact, true}, {opposite, true}}) == 1);
+        ++cases;
+        CHECK(Replay(leaf, {{approach, true}, {contact, true}, {contact, false}, {opposite, true}}) == 0);
+    }
 
     // Not on foot: 12 yd or more over the door, another instance, a gap of 3 s.
     ++cases;

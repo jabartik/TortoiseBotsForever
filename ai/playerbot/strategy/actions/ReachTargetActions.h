@@ -657,7 +657,8 @@ namespace ai
                 // reach (melee, spell, heal, pull); see StepDownOffLedge.
                 // A run's healer (HealSightWalkPolicy.h): no step while a pull is on its way, and never one that wakes a sleeper.
                 HealSightFacts const ledge = HealSightFactsOf(ai, bot, target, range);
-                if (!HealSightNoLedgeStep(ledge) && StepDownOffLedge(target, ledge.keyOn && ledge.inRun && ledge.healer))
+                if (!HealSightNoLedgeStep(ledge) &&
+                    StepDownOffLedge(target, ledge.keyOn && ledge.inRun && ledge.healer, CheckSpellReachIdle(target)))
                     return true;
 
                 if (inLos && isFriend && (range <= ai->GetRange("follow")))
@@ -2565,11 +2566,11 @@ namespace ai
             return ReachTargetAction::isUseful();
         }
 
-        virtual bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false) override
+        bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false, bool clearSpellReach = false) override
         {
             if (RaiseTargetInScope(target))
                 return false;
-            return ReachTargetAction::StepDownOffLedge(target, clearOfSleepers);
+            return ReachTargetAction::StepDownOffLedge(target, clearOfSleepers, clearSpellReach);
         }
 
         virtual bool MoveIntoRange(Unit* target, float distance) override

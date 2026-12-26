@@ -730,11 +730,12 @@ range of an enemy in the row within 45 yd of walking. The route must stay outsid
 The run records the chosen point and walking distance.
 
 The party waits at the fight point. The healer can move to reach the tank if the whole walk stays within 10 yd of that
-point. The tank retraces the path after firing a shot or when an enemy notices him. The party starts attacking
-when the tank is back and the first enemy comes within 12 yd of the fight point. The run pauses if the tank
-cannot walk back, is off the path when starting back, or the fight has not reached the fight point 20 s after
-the return began. Any pause or stop releases the party to fight as usual. If there is no sight point, the row
-uses a plain pull without a pause, including on a no-walk row.
+point. The tank retraces the path after firing a shot or when an enemy notices him.
+The tank also returns if the party is attacked before the shot or if a party member dies.
+After a normal pull the party starts attacking when the tank is back and an enemy comes within 12 yd of the fight point.
+The run pauses if the tank cannot walk back, is off the path when starting back, or the fight has not reached the point
+20 s after the return began. Any pause or stop releases the party to fight as usual. If there is no sight point, the row
+uses a plain pull, including on a no-walk row, after checking the way for other patrols.
 
 A stand-pull row's body pull arms after one lap of the no-sight wait has passed, with the step-off point cached from the last out-of-sight read, when `TortoiseBots.Run.StandPullBodyAfterLap` is on (default `1`); with `TortoiseBots.Run.StandPullShotLosAhead` also on, a walking unit the stand sees now but not at its stand-side ahead sample (the step-off point must see both the unit now and the blocked sample) caches the same way and starts the same lap; `0` keeps today's rule that it arms only while the unit is in the no-LOS band and outside the row radius.
 
@@ -793,6 +794,8 @@ A locked leg door is opened, when the party is bots only or `AiPlayerbot.Dungeon
 Follow and melee chase keep tracking their targets on clear routes. Clear point walks keep their usual path, resume after interruptions and adjust when speed changes. A follow walk or reach-leader walk blocked by a shut door tries the leader's recent route even if the blocked path was short. Step checks look for shut doors within 60 yards and reuse refusals for the same destination and order for two seconds.
 
 Any shut door a bot of a bot-led run walks through is reported, whether the plan names it or not: the run event `door-walked-through` reads `door <entry> <member> step <n>: seen (shut, <distance> yd)` (the distance from the door's position to the judged step). A door counts as crossed when the bot changes the side of the door's own middle plane, inside the width of the door's collision box (0.5 yd to spare at each side) and its height (2 yd to spare), with the door shut at both samples: a bot that stops before the plane, however near, is not reported, and one standing in the gate as it shuts is reported when it goes through. A solid object (more than 4 yd thick), one with no clear thin side, a tilted or lying one and one with no readable box is judged by rays instead: the door's own collision model must block the walk at 0.5 and 1.5 yd above the feet, and a walk that only reaches into it counts. A step of 12 yd or more is not judged, and a crossing in about the first second after a door shuts can be missed (the near doors are listed once a second). The event is written once for each member and door until the door has been open or 60 seconds pass; the status and end line count each door once (`door-walked-through N`), together with the leg-door report. No event in player-led runs.
+
+A bot that stops at the middle of a shut door must leave on the opposite side for the crossing to count.
 
 ### Players in a bot-led run
 

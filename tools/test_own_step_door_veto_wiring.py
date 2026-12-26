@@ -127,6 +127,29 @@ class KeyAndTable(unittest.TestCase):
 
 
 class QuestionAndHost(unittest.TestCase):
+    def test_escape_candidate_rejections_do_not_queue_recovery(self):
+        reach = read(REACH)
+        path = function_body(reach, r"bool ai::OwnStepShutDoorPathVetoed\(")
+        self.assertIn("RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover)", path)
+        note = function_body(reach, r"void NoteRunRouteDoorVeto\(")
+        self.assertRegex(note, r"if \(recover\)\s+NoteRunWalkWait\(")
+        blink = function_body(reach, r"bool ai::BlinkLandingPickHeading\(")
+        self.assertIn("OwnStepShutDoorVetoed(ai, bot, way, action, false)", blink)
+        movement = read("ai/playerbot/strategy/actions/MovementActions.cpp")
+        for action in ("flee", "avoid aoe", "leave magma"):
+            with self.subTest(action=action):
+                self.assertNotRegex(movement, rf'OwnStepShutDoorPathVetoed\([^;]+?, "{action}"\)')
+                self.assertRegex(movement, rf'OwnStepShutDoorPathVetoed\([^;]+?, "{action}", false\)')
+
+    def test_door_watch_keeps_the_entry_side_only_during_plane_contact(self):
+        policy = read("runtime/RunDoorWatchPolicy.h")
+        crossing = function_body(policy, r"inline bool PlaneCrossed\(")
+        self.assertIn("if (after == 0.0f)", crossing)
+        self.assertIn("sideBeforeContact", crossing)
+        watch = read(DOOR)
+        self.assertIn("previousTouches.swap(track.planeTouches)", watch)
+        self.assertIn("track.planeTouches.emplace(key, touchSide)", watch)
+
     def test_raid_door_read_is_shared_by_instance(self):
         door = read(DOOR)
         refresh = function_body(door, r"void RefreshNearDoors\(")
@@ -163,7 +186,7 @@ class QuestionAndHost(unittest.TestCase):
         self.assertIn("bot->GetName().c_str(), action.c_str(), door, yd", note)
         self.assertIn("LogDue(movement.ownStepDoorLog, door, nowMs)", note)
         self.assertLess(path.index("HasNearbyShutDoor("), path.index("GetPathTo"))
-        self.assertIn("OwnStepShutDoorVetoed(ai, bot, route, actionName.c_str())", path)
+        self.assertIn("RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover)", path)
 
     def test_host_cache_event_and_only_door(self):
         self.assertIn("DoorWatch::NearDoor", read("runtime/CommandedGroupQuery.h"))
@@ -229,31 +252,31 @@ class OwnStepsAsk(unittest.TestCase):
         self.assertIn('"raid spread"))\n                continue;', spread)
 
     def test_flee_and_blink_back(self):
-        flee = function_body(self.moves, r"bool MovementAction::Flee\(Unit \*target\)")
+        flee = function_body(self.moves, r"bool MovementAction::Flee\(Unit \*target, bool ordered\)")
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, fleeTarget->GetPositionX()', flee)
-        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, rx, ry, rz, "flee")', flee)
-        self.assertIn('"flee"))\n            return fleeStop();', flee)
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, rx, ry, rz, "flee", false)', flee)
+        self.assertIn('"flee", false))\n            return fleeStop();', flee)
         trail = function_body(self.moves, r"bool MovementAction::FleeAlongLeadTrail\(")
-        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, point.x, point.y, point.z, "flee")', trail)
-        self.assertIn('"flee"))\n            continue;', trail)
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, point.x, point.y, point.z, "flee", false)', trail)
+        self.assertIn('"flee", false))\n            continue;', trail)
         step = function_body(self.moves, r"bool MovementAction::FleeStepAway\(")
-        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, cand.getX(), cand.getY(), cand.getZ(), "flee")', step)
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, cand.getX(), cand.getY(), cand.getZ(), "flee", false)', step)
         blink = function_body(read(MAGE), r"bool CastBlinkAction::isUseful\(\)")
         self.assertIn("OwnStepShutDoorVetoed(ai, bot, route, getName().c_str())", blink)
         self.assertIn('getName().c_str()))\n            return false;', blink)
 
     def test_cloud_and_hazard_exits_try_next_candidate(self):
         strafe = function_body(self.moves, r"bool AvoidAoeAction::StrafeToSafety\(")
-        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "avoid aoe")', strafe)
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "avoid aoe", false)', strafe)
         self.assertIn('"avoid aoe"', strafe)
         self.assertIn('if (doorVetoed(out.x, out.y, out.z))\n                {\n                    spots[static_cast<std::size_t>(pick)].free = false;\n                    continue;\n                }', strafe)
         self.assertIn('if (doorVetoed(out.getX(), out.getY(), out.getZ()))\n                continue;', strafe)
         self.assertIn('if (doorVetoed(out.x, out.y, out.z))\n                return ai::AoeDispatch::NotLaunched;', strafe)
         self.assertIn('if (doorVetoed(x, y, z))\n                    return false;', strafe)
         magma = function_body(self.moves, r"bool LeaveMagmaAction::Execute\(Event& event\)")
-        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma")', magma)
-        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, exitX, exitY, exitZ, "leave magma")', magma)
-        self.assertIn('"leave magma"))\n    {\n        leaveRejects.Add(exitX, exitY);', magma)
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma", false)', magma)
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, exitX, exitY, exitZ, "leave magma", false)', magma)
+        self.assertIn('"leave magma", false))\n    {\n        leaveRejects.Add(exitX, exitY);', magma)
 
     def test_hunter_step_out_keeps_the_legacy_limit_and_can_exhaust_the_fan(self):
         step = function_body(read(HUNTER), r"bool HunterStepOutAction::Execute\(")

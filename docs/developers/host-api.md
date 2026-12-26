@@ -156,6 +156,7 @@ The detour timer renews when the follower makes progress along a safe route or r
 The run caches loaded gates once per active instance on each refresh, including gates that are open.
 Hazard rest checks their live state in dungeons and raids even when the follow wait and raid movement checks are off.
 It records door refusals per candidate walk so the scan can check nearer exits when the normal search finds no clean one.
+Checking an escape candidate can report a shut door without queuing a recovery walk.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 
@@ -331,6 +332,7 @@ The run uses the lead bot's movement and stay position to confirm a stop before 
 The host reads the navmesh, enemy waking ranges and sight lines. The run policy owns the choice and return.
 The host launches the checked points through the core's movement spline API. A refused return pauses the run
 and releases the party's attack hold.
+During an emergency return, the host stops the tank's pending pull shot before launching the return spline.
 
 For a boss row with a closing door, the host reads that door during the gathering move and the boss step. The run uses
 the door state, existing aggro range read, and current party positions to decide when it can send the pull.

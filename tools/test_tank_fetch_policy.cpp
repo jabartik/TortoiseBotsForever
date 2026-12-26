@@ -98,7 +98,8 @@ static void FightPointCases()
     f.tankFetchPlain = 1;
     Run fallback = run;
     CHECK(!TankFetchTick(fallback, f, 1000, order));
-    CHECK(fallback.state == State::Running && fallback.standPullNoWalkAsked && fallback.bodyPullGuid == 1);
+    CHECK(fallback.state == State::Running && !fallback.standPullNoWalkAsked && fallback.bodyPullGuid == 1);
+    CHECK(fallback.tankFetch.plain && !TankFetchCanRead(fallback, f));
 
     f.tankFetchPlain = 0;
     f.tankFetchRoute = {1, {stand, corner, upper}, {stand, {fight.x + 0.5f, fight.y, fight.z}}, 32.0f, fight};
@@ -118,12 +119,39 @@ static void FightPointCases()
     shot.tankFetchAutoRepeat = false;
     CHECK(TankFetchTick(shooting, shot, 1000, order) && order == "tank-fetch-walk" && shooting.tankFetch.returning);
 
+    for (int emergency = 0; emergency < 3; ++emergency)
+    {
+        Run recalled = run;
+        Facts trouble = shot;
+        trouble.anyInCombat = emergency == 0;
+        trouble.dead = emergency == 1 ? 1 : 0;
+        if (emergency == 0)
+            trouble.partyAttackers.emplace_back().guid = 2;
+        if (emergency == 2)
+            trouble.players.emplace_back().alive = false;
+        order.clear();
+        CHECK(TankFetchTick(recalled, trouble, 1000, order) && order == "tank-fetch-walk");
+        CHECK(recalled.tankFetch.returning && !recalled.tankFetch.shot);
+        trouble.leadX = fight.x;
+        trouble.leadY = fight.y;
+        trouble.leadZ = fight.z;
+        order.clear();
+        CHECK(!TankFetchTick(recalled, trouble, 1000, order) && order.empty());
+        CHECK(!TankFetchActive(recalled) && !recalled.bodyPullGuid);
+    }
+
+    Run interruptedShot = run;
+    Facts casting = shot;
+    casting.leadCasting = casting.anyInCombat = true;
+    interruptedShot.tankFetch.shot = true;
+    CHECK(TankFetchTick(interruptedShot, casting, 1000, order) && order == "tank-fetch-walk");
+    CHECK(interruptedShot.tankFetch.interrupted && interruptedShot.tankFetch.returning);
+
     f.anyInCombat = true;
     f.leadX = corner.x;
     f.leadY = corner.y;
     f.leadZ = corner.z;
     order.clear();
-    CHECK(TankFetchTick(run, f, 1000, order) && order.empty() && !run.tankFetch.returning);
     auto& enemy = f.engagedUnits.emplace_back();
     enemy.guid = 1;
     enemy.hostile = enemy.attackable = enemy.victimLead = true;

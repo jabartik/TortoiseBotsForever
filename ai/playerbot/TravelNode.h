@@ -5,6 +5,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include "WorldPosition.h"
 #include "PathGenerator.h"
 #include "playerbot/policy/travel/TravelNodeStorePolicy.h"
@@ -554,7 +555,7 @@ namespace ai
         void generateStartNodes(bool countSkipped = true);
         void ensureStartNodes();                  //Create a node every race start lacks and join an isolated start node to the walk graph.
         void generateAreaTriggerNodes();          //Create node at area trigger (dungeon portals/teleports) and also link the entry and exit.
-        void generateTransportNodes(bool allowedCustomOnly = false); //Create walkable stops and link them by vehicle entry.
+        void generateTransportNodes(bool allowedCustomOnly = false, std::unordered_set<uint64>* incompleteShips = nullptr);
         void refreshAllowedCustomTransportNodes(); //Add stops for allowed custom transports a saved graph predates.
         void classifyTravelZoneNodes();            //Mark nodes on the shared exclusion list; collect walk-bridge zones.
         void bridgeWalkZoneNodes();                //Join configured zone nodes to the walk component via Detour.

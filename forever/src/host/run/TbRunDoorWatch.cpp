@@ -403,7 +403,10 @@ void DoorWatchTick(RunRec& rec, uint32 nowMs)
         now.y = bot->GetPositionY();
         now.z = bot->GetPositionZ();
         now.valid = true;
-        DoorWatch::Steps const steps = DoorWatch::TakeSample(state.last[id], now, nowMs);
+        DoorWatch::Track& track = state.last[id];
+        DoorWatch::Steps const steps = DoorWatch::TakeSample(track, now, nowMs);
+        std::map<DoorWatch::DoorKey, int> previousTouches;
+        previousTouches.swap(track.planeTouches);
         if (!steps.raw && !steps.walked)
             continue;
         PhaseShift const phase = bot->GetPhaseShift();
@@ -421,8 +424,14 @@ void DoorWatchTick(RunRec& rec, uint32 nowMs)
             {
                 return DoorCrossedBySegment(candidate.go, phase, a, b);
             };
-            if (!DoorWatch::CrossedShutDoor(spot.box, candidate.shutNow, candidate.shutPrev, candidate.shutSinceMs,
-                steps, rays, from))
+            DoorWatch::DoorKey const key{spot.guidHi, spot.guidLo};
+            auto const touch = previousTouches.find(key);
+            int touchSide = touch == previousTouches.end() ? 0 : touch->second;
+            bool const crossed = DoorWatch::CrossedShutDoor(spot.box, candidate.shutNow, candidate.shutPrev,
+                candidate.shutSinceMs, steps, rays, from, touchSide);
+            if (touchSide)
+                track.planeTouches.emplace(key, touchSide);
+            if (!crossed)
                 continue;
             DoorWatch::Spot const& to = steps.now;
             float const doorYd = DoorWatch::PointSegmentDistance(spot.x, spot.y, spot.z, from.x, from.y, from.z,

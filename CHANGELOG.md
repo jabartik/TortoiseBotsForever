@@ -15,6 +15,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- With tank fetch enabled, the tank returns if the waiting party is attacked or a member dies.
+- With tank fetch enabled, a fallback pull still checks for another patrol on the way.
+- Ranged bots in player-led dungeons check for sleeping enemies before stepping off a ledge.
+- Refusing an escape route through a shut door lets the bot try another route without queuing a walk back to the leader.
+- A bot that touches a shut door and leaves on the same side no longer counts as crossing it.
 - The player-led check counts completed resurrection casts from living party bots when the player returns to life in time.
 - The dungeon picker receives long plan lists in one system message.
 - Lists over 4,000 bytes omit whole entries from the end, report the count sent, and warn once in the server log.
@@ -712,6 +717,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - Saved boat and zeppelin route updates load dock navigation tiles and keep the old links if the update fails.
 - The release notes state that saved boat and zeppelin route updates ship off and must be enabled in the configuration.
 - Startup releases navigation tiles opened during saved ship route upgrades before unloading their maps.
+- The optional ship route upgrade keeps the saved routes if a saved ship has a stop without a walkable dock.
+- The optional ship route upgrade looks for another walking connection when the first shares a link with a ship ride.
+- Startup leaves saved travel data in place if any travel table cannot be read.
+- Ending or cancelling a group training test leaves bots now under player or dungeon run control in place.
 - Removed the unused boat and zeppelin teleport setting.
 - Performance: the bots look up their values by name without building a string on every lookup (the same values, the same answers)
 - Performance: the bots' action queue copies fewer arrays and names (the same actions in the same order)

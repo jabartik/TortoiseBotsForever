@@ -10,6 +10,14 @@ STORE = (ROOT / "ai/playerbot/policy/travel/TravelNodeStorePolicy.h").read_text(
 
 
 class TravelStoreWiring(unittest.TestCase):
+    def test_a_null_read_must_be_confirmed_empty_before_saving(self):
+        load = SOURCE.split("void TravelNodeMap::loadNodeStore()", 1)[1].split("void TravelNodeMap::calcMapOffset()", 1)[0]
+        for table in ("ai_playerbot_travelnode", "ai_playerbot_travelnode_link", "ai_playerbot_travelnode_path"):
+            with self.subTest(table=table):
+                self.assertRegex(load, rf'!confirmedEmpty\("SELECT COUNT\(\*\) FROM `{table}`"\)\)\s+'
+                                       r'\{\s+emptyGraph\([^;]+;\s+return;')
+        self.assertIn("return count && count->Fetch()[0].GetUInt64() == 0;", load)
+
     def test_load_keeps_each_saved_node_and_does_not_prune_for_costs(self):
         load = SOURCE.split("void TravelNodeMap::loadNodeStore()", 1)[1]
         self.assertRegex(load, r"addNode\(pos, .*?, true, false\)")
