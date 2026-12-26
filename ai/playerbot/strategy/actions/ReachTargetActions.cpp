@@ -17,6 +17,7 @@
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/SideRoomGlue.h"
 #include "playerbot/policy/combat/SideRoomPolicy.h"
+#include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "runtime/PlayerbotAIStorage.h"
@@ -29,6 +30,7 @@
 #include "ModelIgnoreFlags.h"
 #include "ClosedDoorShape.h"
 #include "runtime/OwnStepDoorVetoPolicy.h"
+#include "runtime/DungeonRunPolicy.h"
 #include "TbBotMgr.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -3362,6 +3364,17 @@ bool ai::SightCastSees(Player* bot, Unit* target)
 {
     return bot && target && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) &&
         target->IsWithinLOSInMap(bot, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2);
+}
+
+bool ai::RunHealerReachHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    bool const hostile = target && !sServerFacade.IsFriendlyTo(bot, target);
+    Map const* const map = bot->GetMap();
+    bool const runHealer = hostile && map && (map->IsDungeon() || map->IsRaid()) &&
+        !TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty() && PlayerbotAI::IsHeal(bot) &&
+        TortoiseBots::BotCommands::BoundRunPlanMap(bot) == bot->GetMapId();
+    bool const separated = runHealer && (NoGroupMemberNear(bot) || SideRoomCutOff(ai, bot));
+    return TortoiseBots::DungeonRun::HealerReachHeld(runHealer, hostile, separated);
 }
 
 ai::SightWalkFence ai::SightWalkFenceOf(PlayerbotAI* ai, Player* bot)

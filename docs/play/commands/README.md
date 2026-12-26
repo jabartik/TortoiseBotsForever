@@ -148,6 +148,9 @@ range or Freezing Trap range and rogue walks to Sap. Bots also check for shut do
 rescue step, walking to the edge of their stand area, escaping after revival, or walking to raise a party member. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 
+Healers in bot-led dungeon and raid runs attack from their current position.
+See [healer combat behavior](../../classes/overview.md#healer-off-dps-offdps).
+
 Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`) and `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.
 
 A bot-only party formed with `.tb party` stays together without `.tb master`: the orphaned-party sweep skips it until the group disbands or a real player joins or leaves, and a free bot leader keeps leading the party on its travels.

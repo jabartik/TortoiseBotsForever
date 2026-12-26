@@ -53914,6 +53914,11 @@ inline bool HealerKeptToHeals(bool runRunning, bool inRunParty, bool isLead, boo
     return runRunning && inRunParty && !isLead && isHealer;
 }
 
+TB_RUN_FN bool HealerReachHeld(bool botLedRunHealer, bool hostileTarget, bool separated)
+{
+    return botLedRunHealer && hostileTarget && !separated;
+}
+
 // Whether the glue puts the lead bot back on "stay" now (RFC r3-19z20, step
 // 22): an attack or pull order ends the lead's stay (RelaxTacticalMovement)
 // and nothing gave it back after the fight, so while the party rested the
