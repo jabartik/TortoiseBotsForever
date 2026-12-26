@@ -38,7 +38,6 @@ With the updater, check for the copied files under `<SourceDirectory>/sql/tortoi
 Start `worldserver` and watch its console. With the updater on, it shows which new SQL files it applies.
 Look for `Bot configuration read from` with the path you set up, and `TortoiseBots: engine configuration loaded in`.
 The `loaded in` line comes only after the travel map is built, which takes minutes on a first start.
-Until then up to three lines can say that the engine configuration `is not loaded`. That is normal while the map is building.
 If the world is ready and there is no `loaded in` line, check the path, file access and `AiPlayerbot.Enabled = 1`.
 
 An empty travel map logs `TortoiseBots: building the bot travel map; it can take several minutes.`
