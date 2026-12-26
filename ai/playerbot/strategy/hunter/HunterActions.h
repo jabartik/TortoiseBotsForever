@@ -572,12 +572,19 @@ public:
         }
     };
 
+    // The one question of the walk onto a freezing trap's CC target (HunterTrapCcChoice), asked by the trap row, its
+    // step and the walk's supervision. A walk it grants to the bot's own pick is noted, so the supervision can end it.
+    HunterTrapChoice HunterTrapWalkChoice(PlayerbotAI* ai, Player* bot, Unit* target, bool catchesNow);
+
     class TrapOnTargetAction : public CastSpellAction
     {
     public:
         // The trap itself is cast, in combat too: no Feign Death first. All four
         // traps share one cooldown; the rows' relevance says which one wins.
         TrapOnTargetAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
+
+        // A trap laid where the hunter stands catches this enemy.
+        static bool Catches(Player* bot, Unit* enemy);
 
     protected:
         // Traps don't really have target for the spell
@@ -612,6 +619,11 @@ public:
             const std::string spellName = GetSpellName();
             const std::string targetName = GetTrapTargetName();
 
+            // The bot's own pick that a trap catches from here is laid without a walk (player-led dungeon).
+            Unit* const target = AI_VALUE2(Unit*, targetName, GetTrapSpellName());
+            if (target && HasCatch() && HunterTrapWalkChoice(ai, bot, target, true) == HunterTrapChoice::LayHere)
+                return Action::getPrerequisites();
+
             // Generate the reach action with qualifiers
             std::vector<std::string> qualifiers = { spellName, targetName, GetTrapSpellName() };
             const std::string qualifiersStr = Qualified::MultiQualify(qualifiers, "::");
@@ -621,8 +633,6 @@ public:
         }
 
     private:
-        // A trap laid where the hunter stands catches this enemy.
-        bool Catches(Unit* enemy);
         // The party is hitting it (or it is bleeding): a freeze would break at once.
         bool PartyHits(Unit* enemy);
         // A trap laid now catches its target, and a freezing one nothing the party hits.

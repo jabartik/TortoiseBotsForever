@@ -2971,6 +2971,8 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     ai::StandLeashRouteSupervise(ai, bot);
     // A ranged bot stops where it first sees its target in reach (not a dungeon run's member).
     ai::RangedReachWalkSupervise(ai, bot);
+    // A hunter's walk onto its own freezing trap target in a player-led dungeon ends when it grows long or would wake.
+    ai::HunterTrapWalkSupervise(ai, bot);
     // A bot-led run's ranged damage dealer out of sight of his target walks until he sees it.
     ai::RangedSightSupervise(ai, bot);
     // TortoiseBots.Run.TetherIdleGuard: the tether's guarded walk is read on the spline it runs now (a patrol that moved onto it, a

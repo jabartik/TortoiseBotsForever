@@ -169,6 +169,8 @@ namespace ai
     void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
     // A ranged reach's walk ends once its target is in sight and in reach.
     void RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot);
+    // HunterActions.cpp: a hunter's walk onto its freezing trap target ends once the walk rule no longer grants it.
+    void HunterTrapWalkSupervise(PlayerbotAI* ai, Player* bot);
     // A bot-led run's ranged damage dealer out of sight of his target walks until he sees it.
     void RangedSightSupervise(PlayerbotAI* ai, Player* bot);
     // The host's walk-backs (TbOrders.cpp): refused when the route to the point passes an idle pack; the move they start is recorded.

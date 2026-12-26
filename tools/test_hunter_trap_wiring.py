@@ -59,6 +59,36 @@ class HunterTrapWiringTest(unittest.TestCase):
         self.assertIn("getAttackers()", hits)
         self.assertIn("SPELL_AURA_PERIODIC_DAMAGE", hits)
 
+    def test_the_row_and_the_step_ask_the_same_walk_rule(self):
+        code = read("HunterActions.cpp")
+        useful = between(code, "bool TrapOnTargetAction::isUseful", "\n}\n")
+        self.assertIn("HunterTrapWalkChoice(ai, bot, target, HasCatch()) != HunterTrapChoice::Hold", useful)
+        step = between(code, "bool HunterFreezeTrapStepAction::isUseful", "\n}\n")
+        self.assertIn("HunterTrapWalkChoice(ai, bot, target, TrapOnTargetAction::Catches(bot, target))", step)
+        self.assertIn("== HunterTrapChoice::Walk", step)
+        self.assertLess(step.index("MovementAction::isUseful()"), step.index("HunterTrapWalkChoice("))
+        prerequisites = between(read("HunterActions.h"), "NextAction** getPrerequisites()", "private:")
+        self.assertIn("HunterTrapWalkChoice(ai, bot, target, true) == HunterTrapChoice::LayHere", prerequisites)
+        self.assertLess(prerequisites.index("HunterTrapChoice::LayHere"), prerequisites.index('"freeze trap step"'))
+
+    def test_the_path_query_comes_after_the_cheap_facts(self):
+        rule = between(read("HunterActions.cpp"), "HunterTrapChoice ai::HunterTrapWalkChoice", "\n}\n")
+        for fact in ("InPlayerLedDungeon()", '"rti cc target"', "StandPullPlayerOrdered(ai, target)",
+                     "bot->GetDistance(target)"):
+            self.assertLess(rule.index(fact), rule.index("CollisionIdlePacksRead("), fact)
+        gate = rule.index("if (!ownPick || choice != HunterTrapChoice::Walk)")
+        self.assertLess(rule.index("HunterTrapCcChoice("), gate)
+        self.assertLess(gate, rule.index("CollisionIdlePacksRead("))
+        self.assertLess(rule.index("CollisionIdlePacksRead("), rule.index("WalkWakesIdlePack("))
+
+    def test_a_walk_under_way_ends_with_the_rule(self):
+        supervise = between(read("HunterActions.cpp"), "void ai::HunterTrapWalkSupervise", "\n}\n")
+        self.assertIn("CHASE_MOTION_TYPE", supervise)
+        self.assertIn("HunterTrapWalkChoice(ai, bot, target, TrapOnTargetAction::Catches(bot, target))", supervise)
+        self.assertLess(supervise.index("HunterTrapWalkChoice("), supervise.index("ai->StopMoving()"))
+        tick = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
+        self.assertIn("\n    ai::HunterTrapWalkSupervise(ai, bot);\n", tick)
+
     def test_live_cast_uses_the_pure_trap_rule(self):
         code = (ROOT / "ai/playerbot/HunterTrapPolicy.h").read_text()
         rule = between(code, "bool ExplosiveTrapHeld(Player", "\n    }")
