@@ -68,7 +68,7 @@ def load_shipped_metadata(directory):
 
 
 def script_references(core, map_id, entries):
-    """Map walker entries to source files and identify entries in the core boss tables."""
+    """Find walker references, boss entries and whether any map sources were available."""
     sources, bosses, constants = {}, set(), {}
     texts = {}
     for file in core.files_for_map(map_id):
@@ -87,7 +87,7 @@ def script_references(core, map_id, entries):
             named.update(entry for entry, _, kind in core.script_entries[name] if kind == 'creature')
         for entry in named & entries:
             sources.setdefault(entry, path)
-    return sources, bosses
+    return sources, bosses, bool(texts)
 
 
 def row_spawns(steps, units, by_entry, walks):
@@ -143,7 +143,7 @@ def needed_items(later, needs, leg):
         *(step_items(row) for _, row in later))
 
 
-def kept_reason(key, row, entry, later, bosses, boss_rows, kill_first, items, loot, others):
+def kept_reason(key, row, entry, later, bosses, boss_rows, kill_first, items, loot):
     if entry in boss_rows:
         return 'boss row'
     if entry in bosses:
@@ -168,8 +168,6 @@ def kept_reason(key, row, entry, later, bosses, boss_rows, kill_first, items, lo
             reach = row_radius(row) + row_radius(next_row)
             if math.dist(_spawn_xyz(row), _spawn_xyz(next_row)) <= reach:
                 return f'nearby {kind} row {nkey[0]}/{nkey[1]}'
-    if others:
-        return f'second living unit in row (spawn {min(others)})'
     return ''
 
 
@@ -197,18 +195,20 @@ def audit(plan, map_id, steps, units, spawns, paths, formations, *, core=None, b
                 far = max(math.dist(_spawn_xyz(row), node[1:4]) for node in paths[walker['path']])
                 candidates.append((index, key, spawn['entry'], guid, far))
 
-    sources, core_bosses = script_references(core, map_id, {c[2] for c in candidates}) if core else ({}, set())
+    entries = {candidate[2] for candidate in candidates}
+    sources, core_bosses, has_map_sources = script_references(core, map_id, entries) if core else ({}, set(), False)
     bosses = core_bosses.union(boss_entries)
     findings = []
     for index, key, entry, guid, far in candidates:
         later = [(k, active[k]) for k in order[index + 1:] if k in active]
-        others = {g for g in owned[key] - {guid} if not walks.by_guid[g].get('pooled') and is_hostile(walks.by_guid[g], ())}
         reason = kept_reason(key, active[key], entry, later, bosses, boss_rows, kill_first,
-                             needed_items(later, needs, key[0]), loot or {}, others)
+                             needed_items(later, needs, key[0]), loot or {})
         if reason:
             verdict = 'kept'
         elif core is None:
             verdict, reason = 'unknown', 'core sources not supplied'
+        elif not has_map_sources:
+            verdict, reason = 'unknown', f'no core sources found for map {map_id}'
         elif entry in sources:
             verdict, reason = 'script', sources[entry]
         else:
@@ -248,8 +248,11 @@ def main(argv=None):
         for row in findings:
             print('\t'.join(f'{row[col]:.1f}' if col == 'far_yd' else str(row[col]) for col in COLUMNS))
         counts = Counter(row['verdict'] for row in findings)
-        result = (f"script {counts['script']}, unknown {counts['unknown']}" if counts['script'] or counts['unknown']
-                  else 'safe to switch on')
+        unresolved = {row['entry'] for row in findings if row['verdict'] in ('script', 'unknown')}
+        result = 'safe to switch on'
+        if unresolved:
+            entries = ', '.join(map(str, sorted(unresolved)))
+            result = f"not proven: script {counts['script']}, unknown {counts['unknown']}; entries {entries}"
         print(f'# {plan}\t{len(findings)} walkers\t{result}')
     return 0
 

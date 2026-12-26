@@ -516,9 +516,12 @@ Read on every pull step: the row's own 40 yd rule holds with [`AiPlayerbot.Dunge
 This setting defaults to `0`. When enabled, a run can advance after waiting for a lone patrol more than 20 yards beyond
 its waking range, leaving the pull uncleared. Before enabling it, run `python3 forever/tools/plan_far_walkers.py --all --core DIR`
 or use `--plan NAME` for one plan. The read-only report shows walking spawns, their farthest waypoint distances, and why
-each is kept or flagged. Review `script` rows for doors or events that may need the kill. Without `--core`, walkers without
-a known reason to keep them read `unknown`. Optional `--mysql COMMAND` supplies world spawn, loot and script data. Use
-`--faction alliance` for Alliance routes. The report uses plan and source data to estimate what stays alive during a pull.
+each is kept or flagged. Another spawn in the row gives no evidence that it will still be alive when the wait ends.
+The summary lists `not proven` and the entries marked `script` or `unknown`. Review those entries for doors or events
+that may need the kill. Walkers with no known reason to keep them read `unknown` when map sources are unavailable.
+Use `--faction alliance` for Alliance routes. Optional `--mysql COMMAND` supplies world spawns, loot and C++ script bindings.
+Without it, needed loot is recognized only from plan loot rows. The script scan covers C++ sources only. Check database
+death events separately, including those in `smart_scripts`, before enabling the setting.
 
 ### `AiPlayerbot.DungeonRunPlaceUnstick`
 Puts a bot whose path is cut off beside its master instead of leaving it stuck.

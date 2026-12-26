@@ -96,12 +96,16 @@ class FarWalkers(unittest.TestCase):
         self.rows[(1, 0)] = step('gossip', 150, 0, entry=700)
         self.assertIn('named by later gossip', self.audit()[0]['reason'])
 
-    def test_second_unit_keeps_walker_and_standing_unit_is_omitted(self):
+    def test_standing_partner_does_not_hide_scripted_walker(self):
         self.rows[(0, 0)]['entries'] = '701'
         self.spawns.append(spawn(11, 701, 3, 0, 0))
-        [row] = self.audit()
-        self.assertEqual((row['entry'], row['verdict']), (700, 'kept'))
-        self.assertIn('second living unit', row['reason'])
+        [row] = self.audit(core=CoreScripts(self.core))
+        self.assertEqual((row['entry'], row['verdict']), (700, 'script'))
+        self.assertEqual(self.audit()[0]['verdict'], 'unknown')
+
+    def test_core_without_map_sources_is_unknown(self):
+        [row] = F.audit('fixture', 1001, self.rows, (), self.spawns, self.paths, (), core=CoreScripts(self.core))
+        self.assertEqual((row['verdict'], row['reason']), ('unknown', 'no core sources found for map 1001'))
 
     def test_later_row_owns_its_walker_once(self):
         self.rows[(0, 1)] = step('pull', 40, 0, entry=700, radius=10)
@@ -118,6 +122,8 @@ class FarWalkers(unittest.TestCase):
         self.assertEqual((row['entry'], row['spawn'], row['far_yd']), (700, 10, 60))
 
     def test_cli_summary_counts_unresolved_walkers(self):
+        self.rows[(0, 0)]['entries'] = '702'
+        self.spawns.append(spawn(11, 702, 3, 0, 0, move=2, path=10))
         summary = io.StringIO()
         with patch.object(F, 'load_plan_migrations', return_value=('fixture', 999, self.rows, [])), \
                 patch.object(F, 'load_shipped_metadata', return_value=({}, {})), \
@@ -128,11 +134,12 @@ class FarWalkers(unittest.TestCase):
             F.main(['--plan', 'fixture'])
             F.main(['--plan', 'fixture', '--core', str(self.core)])
             self.spawns[0]['entry'] = self.rows[(0, 0)]['entry'] = 702
+            self.rows[(0, 0)]['entries'] = ''
             F.main(['--plan', 'fixture', '--core', str(self.core)])
-        lines = summary.getvalue().splitlines()
-        self.assertIn('unknown 1', lines[2])
-        self.assertIn('script 1', lines[5])
-        self.assertIn('safe to switch on', lines[8])
+        unknown, scripted, safe = [line for line in summary.getvalue().splitlines() if line.startswith('# ')]
+        self.assertTrue(unknown.endswith('not proven: script 0, unknown 2; entries 700, 702'), unknown)
+        self.assertTrue(scripted.endswith('not proven: script 1, unknown 0; entries 700'), scripted)
+        self.assertTrue(safe.endswith('safe to switch on'), safe)
 
 
 if __name__ == '__main__':
