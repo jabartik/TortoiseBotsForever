@@ -387,8 +387,8 @@ void PlayerbotAIConfig::LoadAhBotServiceKeys()
     ahBotTickBudgetUs = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.TickBudgetUs", 2000);
     if (ahBotTickBudgetUs < 100)
         ahBotTickBudgetUs = 100;
-    if (ahBotTickBudgetUs > 50000)
-        ahBotTickBudgetUs = 50000;
+    if (ahBotTickBudgetUs > 20000)
+        ahBotTickBudgetUs = 20000;
     ahBotMaxListingsPerTick = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.MaxListingsPerTick", 10);
     if (ahBotMaxListingsPerTick < 1)
         ahBotMaxListingsPerTick = 1;
