@@ -23,6 +23,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Raid hire entries can specify a class, role, spec, race, and gender.
 
 ### Dungeons
+- Removed the cast-time dodge for the instant Smite Stomp in the Deadmines.
+- Removed the cast-time dodge for the instant Fire Nova in Uldaman.
 - Lua steps report lost hooks, tolerate a slow world update, and shorten errors without splitting UTF-8 characters.
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 
