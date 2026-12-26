@@ -1132,14 +1132,13 @@ float HazardSlackAt(HazardIdle const& mob, float reach, float x, float y, float 
     return DungeonRun::HazardRestHostileSlack(reach, flat, dz, IsWithinLOSCompat(mob.unit, x, y, z + 2.0f, false));
 }
 
-// The walk of one point is read (a navmesh path, its length, and the slack of every point of it past the idle hostiles). A walk that
-// crosses the ledge line is no path.
+// A walk that crosses a shut door or the ledge line is no path.
 void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRestCandidate& c,
     std::vector<HazardIdle> const& idle, ai::LedgeHold const& line, std::vector<ai::AoeHazardCircle> const& circles)
 {
     WorldPosition const to(bot->GetMapId(), c.x, c.y, c.z);
     std::vector<WorldPosition> const route = from.getPathTo(to, bot);
-    c.pathOk = to.isPathTo(route);
+    c.pathOk = to.isPathTo(route) && !ai::RouteCrossesShutDoor(bot, route, to);
     if (c.pathOk && line.on)
     {
         std::vector<ai::LedgeHoldXY> way;

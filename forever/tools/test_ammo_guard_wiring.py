@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 RUN_AMMO = ROOT / "forever" / "src" / "host" / "run" / "TbRunAmmo.cpp"
 FREE_AMMO = ROOT / "forever" / "src" / "host" / "TbFreeAmmo.cpp"
 FREE_AMMO_H = ROOT / "forever" / "src" / "host" / "TbFreeAmmo.h"
+FIELD_KIT = ROOT / "forever" / "src" / "host" / "TbFieldKit.cpp"
 GIVE_H = ROOT / "forever" / "src" / "host" / "run" / "TbRunGiveItems.h"
 GIVE_CPP = ROOT / "forever" / "src" / "host" / "run" / "TbRunGiveItems.cpp"
 REGISTRY = ROOT / "runtime" / "RunGivenItemRegistry.h"
@@ -99,6 +100,19 @@ class AmmoGuardWiring(unittest.TestCase):
         for fn in ("RefillCheatAmmo", "EnsureCheatThrown", "GiveMaintenanceAmmo", "GiveMaintenanceThrown",
                    "IsOwnCharacter", "MayHoldGuardedAmmo", "GiveGuardedAmmo", "NoteNoAmmoRoom"):
             self.assertIn(fn, header)
+
+    def test_the_hire_checks_bagged_thrown_before_the_item_count(self):
+        grant = block(code(FIELD_KIT), "std::uint32_t Grant(", "template <typename Filter>")
+        self.assertIn("freeammo::EquipHireThrown(", grant)
+        self.assertLess(grant.index("freeammo::EquipHireThrown("), grant.index("bot->GetItemCount("))
+
+    def test_the_hire_can_equip_the_guard_created_item_without_a_bag_slot(self):
+        starter = block(code(FREE_AMMO), "bool GiveStarterThrown(", "bool GiveMaintenanceThrown(")
+        self.assertIn("run::GiveRunItem(", starter)
+        grant = block(code(GIVE_CPP), "uint64 GiveRunItem(", "#if defined(TORTOISEBOTS_SLICE1)")
+        self.assertIn("!equipRanged && !EmptySlotFor(", grant)
+        self.assertIn("bot->CanEquipItem(EQUIPMENT_SLOT_RANGED, equipDest, given,", grant)
+        self.assertIn("bot->EquipItem(equipDest, given, true)", grant)
 
     def test_registry_kinds_index_and_no_overwrite(self):
         registry = code(REGISTRY)

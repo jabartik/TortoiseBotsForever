@@ -81,12 +81,30 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     if ((kind == RunGivenItems::Kind::StarterAmmo || kind == RunGivenItems::Kind::CheatAmmo) &&
         bot->GetClass() == CLASS_HUNTER && proto->GetClass() == ITEM_CLASS_PROJECTILE)
         ammoBagSubclass = proto->GetSubClass() == ITEM_SUBCLASS_BULLET ? ITEM_SUBCLASS_AMMO_POUCH : ITEM_SUBCLASS_QUIVER;
+    bool const equipRanged = wantedPos == uint16((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED);
+    if (equipRanged && (count != 1 || bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED)))
+        return 0;
     ItemPosCountVec dest;
-    if (!EmptySlotFor(bot, item, count, dest, wantedPos, ammoBagSubclass, storeResult))
+    if (!equipRanged && !EmptySlotFor(bot, item, count, dest, wantedPos, ammoBagSubclass, storeResult))
         return 0;
     Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
     if (!given)
         return 0;
+    uint16 equipDest = 0;
+    if (equipRanged)
+    {
+        // CanEquipNewItem creates a separate item for the check.
+        InventoryResult result = bot->CanEquipItem(EQUIPMENT_SLOT_RANGED, equipDest, given, false);
+        if (result == EQUIP_ERR_OK && equipDest != wantedPos)
+            result = EQUIP_ERR_WRONG_SLOT;
+        if (storeResult)
+            *storeResult = result;
+        if (result != EQUIP_ERR_OK)
+        {
+            delete given;
+            return 0;
+        }
+    }
     given->SetBinding(true);
     // The item is never saved: only an ITEM_NEW item inserts its row (Item::SaveToDB; a later ITEM_CHANGED is an UPDATE by
     // guid, which finds none), and after the store it leaves the save queue. The loot mark keeps every stack out of it
@@ -96,11 +114,13 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     // login joins item_instance); the start deletes it when its guid is at or above the next item guid, else it stays,
     // unused.
     given->FSetState(ITEM_UNCHANGED);
-    if (withLootMark)
+    if (withLootMark && !equipRanged)
         given->m_lootGenerated = true;
-    Item* stored = bot->StoreItem(dest, given, true);
+    Item* stored = equipRanged ? bot->EquipItem(equipDest, given, true) : bot->StoreItem(dest, given, true);
     if (!stored)
         return 0;
+    if (withLootMark && equipRanged)
+        stored->m_lootGenerated = true;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     RunGivenItems::LoanLive() = &LoanIsLive;
 #endif

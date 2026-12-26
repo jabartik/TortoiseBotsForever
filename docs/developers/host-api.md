@@ -135,6 +135,8 @@ have run, so an order they send takes priority. The run drains round endings thr
 as wait endings. Each round ending includes the spline ID, start time and position, and the replacement spline ID if
 another movement took over.
 
+The hazard rest reads current door states from the run's cached list of nearby doors, including when the follow wait is off.
+
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 
 The scan that classifies every bot also pushes the core's 4 s login pet resummon out while the bot is in combat or badly hurt (`runtime/policy/pet/PetResummonGuardPolicy.h`; host entry `tbhost::pet::DeferPetResummonInDanger`). The core fires that resummon from `Player::Update` without a combat check, and a pet load started in the tick a bot dies is an abort: `Player::setDeathState` clears the stable's current-pet row while the pet is still loading, and the death's `RemoveAllControlled` then UnSummons it into `Player::RemovePet`'s assert. The push lands before the maps update, so the timer is moved before the tick reads it; the pet comes back when the fight is over.
@@ -164,6 +166,7 @@ It reads the caller's destination during a teleport and rechecks party membershi
 
 Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
+Hire restock uses the guarded equip path for bagged thrown weapons and logs an equip refusal once per hire.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |

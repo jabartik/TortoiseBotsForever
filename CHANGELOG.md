@@ -14,6 +14,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Decision recording tests replay 240 turns with changing unit lists, member lists and run state.
 - Decision recording tests check state around keyframes, after size limits and when replay restarts after a cut line.
 - Debug builds flag misordered input to the fast decision comparison. Release builds compare that input by field name.
+- Bots avoid shut doors when choosing a way out of a harmful ground effect between fights.
+- If every way out is blocked, a bot inside the effect stays put and waits for it to clear or the run to pause.
 - The plan scout excludes the default pack-clear band from estimated patrol waits.
 - The plan scout explains that a run can try a pull before it pauses for a patrol.
 - The plan scout still flags missing pull targets after a door or event that does not name those targets.
@@ -35,6 +37,10 @@ All notable changes to TortoiseBotsForever are documented here.
   route if a patrol cuts off the walk.
 - Dungeon runs around shut doors can retry a walk stopped at its start. The lead bot comes back for a waiting member
   only when its own trail crossed that door.
+- In bot-led runs, stalled followers check for shut doors before taking a straight rescue step.
+- In bot-led runs, followers check for shut doors before walking to the edge of their stand area.
+- In bot-led runs, a freshly revived bot looks for another escape route if a shut door blocks its first choice.
+- In bot-led runs, healers check for shut doors before walking to raise a fallen party member.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
 - With `TortoiseBots.Run.PlayerTankGuide` (off by default), bots open ordinary doors, levers and chests. You start fights
   and events, and the guide tells you what to use and what follows (#1318).
@@ -294,6 +300,7 @@ All notable changes to TortoiseBotsForever are documented here.
   table exists and the new name is free.
   Startup checks unfinished rows even with the buyer off. Rows still unsettled can be retried at the next start.
   Rows left for a game master have `tb_settled = 3`.
+- Added a page showing which behaviour switches ship on or off in 1.0, why, and how to change them.
 - Administrators can run a timed test with up to ten free test or pool bots fighting one training dummy together.
 - The bot engine build option names the source list it uses.
 - On Windows, the dashboard and its map art install beside the server in the folder chosen when you configure the build.
@@ -354,6 +361,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - If you hearth or leave during a dungeon summon, late bots stay where they are and you get one report.
 - Temporary weapons stay out of mail, trades, banks and auctions, even when replaced with full bags.
 - Hire: thrown weapons from the starting kit or hourly restock are temporary and cannot be sold, traded or mailed.
+- Hired rogues and warriors equip a bagged thrown weapon when restocking with an empty ranged slot, and can equip a starter weapon even with full bags.
 - `.bot dungeon` now brings your bots also after a teleport to another continent and a bot that was still loading; one line names any that did not come, and why.
 - A travel search that gives no walk at all is not run again for 60 s while that bot stands where it was (within 2 yd) and has not hopped or teleported; the move fails and the bot recovers as before. Bots following a real player, ordered trips, dungeons and swimming bots always search.
 - A bot path search over 100 ms now writes a `BOTSLOW` line with from, to, straight distance, result and time, at most 10 a minute (off with `AiPlayerbot.PerfSlowStepMs = 0`).

@@ -339,6 +339,10 @@ struct Walk
 
 namespace ai
 {
+    struct Event {};
+
+    static bool OwnStepShutDoorPathVetoed(PlayerbotAI*, Player*, float, float, float, char const*) { return false; }
+
     struct Qualified
     {
         static std::string const& getMultiQualifierStr(std::string const& qualifier, int, char const*) { return qualifier; }
@@ -360,6 +364,7 @@ namespace ai
         ReachTargetAction(PlayerbotAI* ai, std::string const&, float range) : ai(ai), bot(ai->bot), range(range) {}
         virtual ~ReachTargetAction() = default;
         virtual std::string GetTargetName() { return ""; }
+        virtual bool Execute(Event&) { return false; }
         virtual bool isUseful() { return true; }
         virtual bool StepDownOffLedge(Unit*, bool = false) { return false; }
         virtual bool MoveIntoRange(Unit*, float) { g_walk.unchecked = true; return true; }

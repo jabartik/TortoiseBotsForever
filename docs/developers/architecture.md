@@ -87,6 +87,7 @@ account's real session begins loading, so an owner reclaiming the character keep
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shut-door check samples the remainder of a running round before those actions. A stopped round can retry once the
 bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
+The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
@@ -96,6 +97,8 @@ The dashboard run feed takes step coordinates from the run’s in-memory dungeon
 
 When turn cost logging is enabled, engine turns write to per-thread counters. The host tick switches those counters to a new
 interval and collects the previous interval once its last turn has finished.
+
+A hire's starter thrown weapon uses the shared temporary-item guard even when equipped directly into an empty ranged slot.
 
 Player-facing entry points:
 

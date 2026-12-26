@@ -156,10 +156,12 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | :--- | :--- |
 | [Installation](server/install.md) | CMake build for ForeverCore, config and SQL delivery, version checks. |
 | [Configuration](server/configuration.md) | Config files, templates, restart and reload rules, presets. |
+| [1.0 behaviour switches](server/switches.md) | Which switches ship on or off, why, and how to change them. |
 | [Server log messages](server/log-messages.md) | Common module messages, what they mean, and what to do. |
 | [Admin commands](server/admin-commands.md) | `.tb` commands for the pool, fill, battlegrounds, guild orders, runs and diagnostics. |
 | [Bot pool](server/bot-pool.md) | Registry, scheduler, pruning and the startup reset. |
 | [Observability dashboard](server/dashboard.md) | UDP telemetry, the web dashboard, metrics and APIs. |
+| [Dungeon run events](server/run-events.md) | Event kinds, fields, and special help in `.tb run events`. |
 | [Run trace](server/run-trace.md) | The `.tb trace` recorder, the `bt-trace` schema and the offline scorer. |
 | [Decision capture](server/decision-capture.md) | The run-leader decision recorder and the replay fixture workflow. |
 | [Party settings](server/settings/party.md) | Follow distances, summoning, formations and loot. |

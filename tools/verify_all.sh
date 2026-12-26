@@ -9,6 +9,7 @@ echo "=== 1. Verifying Open Knowledge Format (OKF) Docs ==="
 python3 tools/verify_okf.py
 python3 tools/verify_manual_value_types.py
 python3 tools/gen_docs_lists.py --check
+python3 tools/gen_switches_page.py --check
 echo "✓ OKF docs verified."
 
 echo ""
