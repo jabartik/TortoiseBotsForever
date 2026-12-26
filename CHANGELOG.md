@@ -4,6 +4,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- Removed the sample settings and two old integration reports from the repository root.
+- Git ignores local bot settings and report files in the repository root.
+- The repository test checks for settings and reports in the root.
+- The dungeon time limit test writes its settings in a temporary directory.
+
 - Bot-led dungeon runs can leave distant fights to the whole party until an enemy reaches the pull stand. Off by default.
 
 ## Unreleased (1.0)
