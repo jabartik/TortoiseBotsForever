@@ -13,7 +13,7 @@ AiPlayerbot.AirborneWandYieldsToNukes	group	0.4.1	0	Bots use spells before wands
 AiPlayerbot.AllowIsolatedCustomStartingZones	world	0.4.1	0	Pool bots use configured isolated areas.	Opt-in.
 AiPlayerbot.AllowRepairedTaxiPaths	world	0.4.1	0	Bots can take taxi routes that need repair.	Requires repaired routes.
 AiPlayerbot.AltBots	group	0.4.1	0	Your alt can play alone after leaving your party.	Opt-in.
-AiPlayerbot.AltBotsLogoutWithOwner	group	0.4.1	0	Characters a GameMaster added from another account also leave when the GameMaster logs out.	Your own ungrouped alts already leave when you log out.
+AiPlayerbot.AltBotsLogoutWithOwner	group	0.4.1	0	Your alts stop playing when you log out.	They can keep playing by default.
 AiPlayerbot.AnnounceSunderStacks	group	0.4.1	0	Warriors call out Sunder Armor stacks in chat.	Keeps chat quiet.
 AiPlayerbot.AoeIgnoresLooseTrash	group	1.0	0	Loose non-elites need not hold back area spells.	Opt-in.
 AiPlayerbot.AutoLearnDroppedSpells	world	0.4.1	0	Pool bots relearn lost class book spells at login.	Opt-in.

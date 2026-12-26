@@ -728,7 +728,7 @@ std::string TakeBack(Player* requester, Player* bot, bool gm)
     if (!CanTakeBack(requester, bot, gm))
         return "that alt is not yours";
     // The party join binds the master, and the binding ends the session (OnMasterBound).
-    std::string const error = TortoiseBots::BotMgr::Instance().GroupWith(botGuid, requester->GetGUID(), false, true);
+    std::string const error = TortoiseBots::BotMgr::Instance().GroupWith(botGuid, requester->GetGUID());
     if (!error.empty())
         return error;
     return {};
@@ -809,9 +809,7 @@ void OnOwnerLogout(Player* owner)
     {
         ObjectGuid const guid = PlayerGuid(guidLow);
         ObjectGuid const master = manager.MasterOf(guid);
-        // The manager drops the brain before requesting logout for an owned bot it handles directly.
-        if (manager.AddedBy(guid) == owner->GetGUID() && master != owner->GetGUID() &&
-            (!master.IsEmpty() || manager.OwnerBnetOf(guid) != ownerBnet))
+        if (master.IsEmpty() || manager.IsBot(master))
             manager.Logout(guid, "its owner logged out");
     }
 }

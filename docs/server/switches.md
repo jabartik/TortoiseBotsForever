@@ -116,7 +116,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | :--- | :---: | :--- | :--- | :--- |
 | `AiPlayerbot.AirborneWandYieldsToNukes` | `0` | Bots use spells before wands on airborne targets. | Opt-in. | Set `1`. |
 | `AiPlayerbot.AltBots` | `0` | Your alt can play alone after leaving your party. | Opt-in. | Set `1`. |
-| `AiPlayerbot.AltBotsLogoutWithOwner` | `0` | Characters a GameMaster added from another account also leave when the GameMaster logs out. | Your own ungrouped alts already leave when you log out. | Set `1`. |
+| `AiPlayerbot.AltBotsLogoutWithOwner` | `0` | Your alts stop playing when you log out. | They can keep playing by default. | Set `1`. |
 | `AiPlayerbot.AnnounceSunderStacks` | `0` | Warriors call out Sunder Armor stacks in chat. | Keeps chat quiet. | Set `1`. |
 | `AiPlayerbot.AoeIgnoresLooseTrash` | `0` | Loose non-elites need not hold back area spells. | Opt-in. | Set `1`. |
 | `AiPlayerbot.AvoidAoePackGuard` | `0` | Bots avoid waking packs when stepping out of hazards. | Opt-in. | Set `1`. |

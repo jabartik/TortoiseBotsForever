@@ -99,7 +99,7 @@ public:
     // HandlePartyInviteOpcode / HandlePartyInviteResponseOpcode, without the packets). The bot's host master becomes `master`.
     // Empty string = done, else the reason it was refused. A party holds MAX_GROUP_SIZE (5) members, the master among them; with
     // TortoiseBots.Raid.Enable a sixth member turns it into a raid, which holds MAX_RAID_SIZE (40).
-    std::string GroupWith(ObjectGuid botGuid, ObjectGuid masterGuid, bool allowRaid = false, bool rememberAdder = false);
+    std::string GroupWith(ObjectGuid botGuid, ObjectGuid masterGuid, bool allowRaid = false);
     // `.tb ungroup <bot>`: the bot leaves its party and has no master afterwards. Empty string = done, else the reason.
     std::string Ungroup(ObjectGuid botGuid);
 
@@ -131,11 +131,6 @@ public:
     // D-3: the Battle.net account that logged the bot in as its alt (0 when it was not an owned login). The alt-bot session's
     // owner for `.bot alts` and taking the alt back.
     uint32 AddingOwnerBnetOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? 0 : itr->second.ownerBnet; }
-    ObjectGuid AddedBy(ObjectGuid characterGuid) const
-    {
-        auto const itr = _bots.find(characterGuid);
-        return itr == _bots.end() ? ObjectGuid::Empty : itr->second.addedBy;
-    }
     // The game account the bot's session logs in on (0 when the guid is not a bot). The legacy record view
     // (host/TbHostBotManager.cpp FindBot) reports it as the character's account, which is what a legacy ownership check
     // compares a whisperer's account against.

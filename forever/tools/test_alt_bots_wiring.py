@@ -101,7 +101,7 @@ class StartRules(unittest.TestCase):
 
     def test_take_back_and_player_login_end_the_session(self):
         take = body(ALT, "std::string TakeBack(Player* requester, Player* bot, bool gm)")
-        self.assertIn("GroupWith(botGuid, requester->GetGUID(), false, true)", take)
+        self.assertIn("GroupWith(botGuid, requester->GetGUID())", take)
         self.assertIn("AltBotEnd::PlayerLogin", ALT)
         self.assertIn("AltBotEnd::TakenBack", ALT)
         add = body(PLAYER, "bool HandleAdd(")
@@ -111,11 +111,23 @@ class StartRules(unittest.TestCase):
         out = body(ALT, "void OnOwnerLogout(Player* owner)")
         self.assertIn("awayBaseline = SnapshotAway", out)
         self.assertIn("altBotsLogoutWithOwner", out)
-        self.assertIn("manager.AddedBy(guid) == owner->GetGUID()", out)
-        self.assertLess(out.index("manager.AddedBy(guid) == owner->GetGUID()"), out.index("manager.Logout(guid,"))
-        self.assertIn("!master.IsEmpty() || manager.OwnerBnetOf(guid) != ownerBnet", out)
         self.assertIn("FormatAltBotAwayLine(", ALT)
         self.assertIn("AltBotEnd::PlayerLogin", ALT)
+
+    def test_autonomous_alts_stay_online_with_logout_setting_off(self):
+        logout = body(MGR, "void BotMgr::OnPlayerLogout(Player* player)")
+        added_alt = re.search(r"bool addedAlt = .*?if \(guid == leaving", logout, re.S)
+        self.assertIsNotNone(added_alt)
+        self.assertIn("!tbhost::altbots::IsAutonomous(guid)", added_alt.group())
+        out = body(ALT, "void OnOwnerLogout(Player* owner)")
+        self.assertRegex(out, r"if \(!sPlayerbotAIConfig.altBotsLogoutWithOwner\)\s+return;")
+        self.assertLess(out.index("awayBaseline = SnapshotAway"), out.index("altBotsLogoutWithOwner"))
+
+    def test_autonomous_own_alts_leave_with_logout_setting_on(self):
+        out = body(ALT, "void OnOwnerLogout(Player* owner)")
+        self.assertRegex(out, r"if \(kv.second.ownerBnet != ownerBnet\)\s+continue;")
+        self.assertRegex(out, r"if \(!sPlayerbotAIConfig.altBotsLogoutWithOwner\)\s+return;\s+for")
+        self.assertRegex(out, r"if \(master.IsEmpty\(\) \|\| manager.IsBot\(master\)\)\s+manager.Logout\(guid,")
 
     def test_player_commands(self):
         self.assertIn('if (verb == "alts")', PLAYER)

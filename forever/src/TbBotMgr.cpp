@@ -808,8 +808,15 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
         bot.EndDungeonReleaseWait();
     }
     // A bot leading a run can take over while the same player still owns the session.
-    if (!bot.addedBy.IsEmpty() && !master.IsEmpty() && bot.addedBy != master && !IsBot(master))
-        bot.addedBy = ObjectGuid::Empty;
+    if (bot.owned && !master.IsEmpty() && !IsBot(master))
+    {
+        Player* const player = ObjectAccessor::FindPlayer(master);
+        WorldSession* const session = player ? player->GetSession() : nullptr;
+        if (session && bot.characterBnet && session->GetBattlenetAccountId() == bot.characterBnet)
+            bot.addedBy = master;
+        else
+            bot.addedBy = ObjectGuid::Empty;
+    }
     bot.master = master;
     bot.masterAway = false;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -820,7 +827,7 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
 #endif
 }
 
-std::string BotMgr::GroupWith(ObjectGuid botGuid, ObjectGuid masterGuid, bool allowRaid, bool rememberAdder)
+std::string BotMgr::GroupWith(ObjectGuid botGuid, ObjectGuid masterGuid, bool allowRaid)
 {
     auto itr = _bots.find(botGuid);
     if (itr == _bots.end())
@@ -835,8 +842,6 @@ std::string BotMgr::GroupWith(ObjectGuid botGuid, ObjectGuid masterGuid, bool al
     if (!error.empty())
         return error;
     BindMaster(itr->second, masterGuid);
-    if (rememberAdder && itr->second.owned)
-        itr->second.addedBy = masterGuid;
     itr->second.wantParty = false;
     return {};
 }
@@ -1105,8 +1110,11 @@ void BotMgr::OnPlayerLogout(Player* player)
     // Drop brains before the departing player is deleted, because they can still hold a pointer to it.
     for (auto& [guid, bot] : _bots)
     {
-        bool const addedAlt = bot.master.IsEmpty() && bot.addedBy == leaving &&
+        bool addedAlt = bot.master.IsEmpty() && bot.addedBy == leaving &&
             leavingBnet && bot.characterBnet == leavingBnet;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        addedAlt = addedAlt && !tbhost::altbots::IsAutonomous(guid);
+#endif
         if (guid == leaving || (bot.master != leaving && !addedAlt))
             continue;
         bot.EndDungeonReleaseWait();
@@ -1118,8 +1126,7 @@ void BotMgr::OnPlayerLogout(Player* player)
             bot.wantParty = false;
             continue;
         }
-        // D-3: an owned bot is in the world only while its owner is: no grace, it leaves with the owner (a pending login too: the
-        // session logs the Player out as soon as its load finishes).
+        // Owned companions leave without grace, even on a pending login.
         if (bot.session->LogoutRequested() || bot.owned)
         {
             DropBrain(bot);

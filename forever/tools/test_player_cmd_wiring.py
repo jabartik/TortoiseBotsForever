@@ -308,7 +308,7 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("OwnedBotsOf(player->GetGUID())", cmd)
 
     def test_owned_bots_leave_with_their_owner(self):
-        # D-3 amended: owned bots stay only while the owner is in the world: no master grace for them.
+        # Owned companions leave without master grace.
         mgr = read(SRC / "TbBotMgr.cpp")
         logout = function_body(mgr, r"void BotMgr::OnPlayerLogout\(Player\* player\)")
         self.assertIn("bot.master != leaving", logout)
@@ -336,14 +336,18 @@ class Wiring(unittest.TestCase):
     def test_another_players_binding_clears_the_previous_adder(self):
         mgr = read(SRC / "TbBotMgr.cpp")
         bind = function_body(mgr, r"void BotMgr::BindMaster\(")
-        self.assertRegex(bind, r"!bot.addedBy.IsEmpty\(\) && !master.IsEmpty\(\) && "
-                               r"bot.addedBy != master && !IsBot\(master\)\)\s+bot.addedBy = ObjectGuid::Empty;")
+        self.assertRegex(bind, r"bot.addedBy = master;\s+else\s+bot.addedBy = ObjectGuid::Empty;")
         group = function_body(mgr, r"std::string BotMgr::GroupWith\(")
         self.assertLess(group.index("return error;"), group.index("BindMaster("))
-        self.assertRegex(group, r"BindMaster\(itr->second, masterGuid\);\s+if \(rememberAdder && itr->second.owned\)\s+"
-                                r"itr->second.addedBy = masterGuid;")
         pool = function_body(mgr, r"void BotMgr::ReturnToFreeKit\(")
         self.assertIn("bot.addedBy = ObjectGuid::Empty;", pool)
+
+    def test_inviting_an_owned_alt_back_restores_the_adder(self):
+        mgr = read(SRC / "TbBotMgr.cpp")
+        bind = function_body(mgr, r"void BotMgr::BindMaster\(")
+        self.assertIn("bot.owned && !master.IsEmpty() && !IsBot(master)", bind)
+        self.assertRegex(bind, r"if \(session && bot.characterBnet && "
+                               r"session->GetBattlenetAccountId\(\) == bot.characterBnet\)\s+bot.addedBy = master;")
 
     def test_bot_session_uses_bnet_id(self):
         session = read(SRC / "TbBotSession.cpp")
