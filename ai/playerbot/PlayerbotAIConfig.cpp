@@ -1620,6 +1620,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     autoShareConjuredOnTrade = config.GetBoolDefault("AiPlayerbot.AutoShareConjuredOnTrade", true);
     partyHealthstones = config.GetBoolDefault("AiPlayerbot.PartyHealthstones", true);
     generateTravelNodes = config.GetBoolDefault("AiPlayerbot.GenerateTravelNodes", true);
+    upgradeStoredShipRoutes = config.GetBoolDefault("AiPlayerbot.UpgradeStoredShipRoutes", false);
     travelGraphBuildPause = static_cast<uint32>(std::min(1000, std::max(0, config.GetIntDefault("AiPlayerbot.TravelGraphBuildPause", 5))));
     asyncTravelPartitions = config.GetBoolDefault("AiPlayerbot.AsyncTravelPartitions", false); // false = travel/terrain lookups on main thread only (crash-safe on cores without concurrent terrain load)
     travelPathWorkers = std::min(16, std::max(-1, config.GetIntDefault("AiPlayerbot.TravelPathWorkers", -1)));

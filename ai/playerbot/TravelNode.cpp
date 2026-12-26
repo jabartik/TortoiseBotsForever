@@ -4626,8 +4626,16 @@ void SaveTravelNodeLink(TravelStoreRows& rows, uint32 from, uint32 to, TravelNod
 
 bool TravelNodeMap::upgradeStoredTransportLinks()
 {
-    if (filteredSavedMaps || !tbhost::travel::NodeStoreWritable())
+    auto const fail = [](char const* reason)
+    {
+        sLog.outError("TortoiseBots: could not upgrade the stored ship routes: %s. "
+            "The travel map will keep the old ship links.", reason);
         return false;
+    };
+    if (filteredSavedMaps)
+        return fail("the saved travel map contains unknown maps");
+    if (!tbhost::travel::NodeStoreWritable())
+        return fail("the travel tables are missing or incomplete");
 
     TravelNodeMap staged;
     staged.generateTransportNodes();
@@ -4686,7 +4694,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
 
         // The stored walk graph needs an edge to a new boarding point even when all its old nodes are linked.
         if (nextId > 0xffffff)
-            return false;
+            return fail("there are no free travel node IDs");
         ids.emplace(dock, nextId++);
         uint32 attempts = 0;
         for (TravelNode* candidate : getNodes(*dock->getPosition(), 4000.0f))
@@ -4706,7 +4714,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
             break;
         }
         if (dockWalks.empty() || dockWalks.back().to != dock)
-            return false;
+            return fail("a new dock could not be joined to the saved walking routes");
     }
 
     for (TravelNode* dock : staged.m_nodes)
@@ -4717,7 +4725,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
             TravelNode* to = dockNodes.at(target);
             if (from != dock && to != target && from->hasPathTo(to) &&
                 from->getPathTo(to)->getPathType() != TravelNodePathType::transport)
-                return false;
+                return fail("a new ship link would replace a non-ship link");
 
             TravelNodePath ride = *path;
             ride.setPath({*from->getPosition(), path->GetPath().back()});
@@ -4726,9 +4734,9 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         }
     }
     if (rides.empty())
-        return false;
+        return fail("no usable ship routes were found");
     if (!remainingShips.empty())
-        return false;
+        return fail("at least one saved ship has no replacement route");
 
     TravelStoreRows upgradedRows;
     tbhost::travel::DbBegin();
@@ -4762,11 +4770,11 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
     auto stored = tbhost::travel::NodeQuery(
         "SELECT `type` FROM `ai_playerbot_travelnode_link` WHERE `type` IN (3,7)");
     if (!stored || stored->GetRowCount() != rides.size())
-        return false;
+        return fail("the database did not confirm the expected number of ship links");
     do
     {
         if (stored->Fetch()[0].GetUInt8() != kStoredDockRide)
-            return false;
+            return fail("the database still reports old ship links after the write");
     } while (stored->NextRow());
 
     auto const isShipRow = [](TravelStoreRows::Link const& row)
@@ -5268,13 +5276,9 @@ void TravelNodeMap::loadNodeStore()
             }
         }
     }
-    if (!saveNodes.empty() && (hasLegacyRides || !hasDockRides))
-    {
+    if (sPlayerbotAIConfig.upgradeStoredShipRoutes && sPlayerbotAIConfig.generateTravelNodes &&
+        !saveNodes.empty() && (hasLegacyRides || !hasDockRides))
         transportUpgradeFailed = !upgradeStoredTransportLinks();
-        if (transportUpgradeFailed)
-            sLog.outError("TortoiseBots: could not upgrade the stored ship routes. "
-                "The travel map will keep the old ship links.");
-    }
 }
 
 void TravelNodeMap::calcMapOffset()

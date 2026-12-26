@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #if defined(__linux__)
@@ -261,13 +262,6 @@ inline bool NavMeshTileLoaded(uint32 mapId, uint32 instanceId, int gridX, int gr
 // entry ever refers to them and the collector would never free them at all. Without the helpers below the pass ends up
 // holding every tile of every map it touched, on the world thread, for the whole build.
 
-// The tile keys the build loaded itself, oldest first (ai::TravelGenTileCache). Active only inside GenTileScope.
-inline bool& GenTileTracking()
-{
-    static bool active = false;
-    return active;
-}
-
 inline ai::TravelGenTileCache& GenTileCache()
 {
     static ai::TravelGenTileCache cache;
@@ -293,11 +287,43 @@ inline void GenTileUnload(std::uint64_t key)
         mmap->unloadMap(tile.mapId, tile.gridX, tile.gridY);
 }
 
+class GenTileScope
+{
+public:
+    GenTileScope() { Active() = this; }
+    ~GenTileScope()
+    {
+        Active() = nullptr;
+        for (std::uint64_t key : GenTileCache().TakeAll())
+            GenTileUnload(key);
+    }
+    GenTileScope(GenTileScope const&) = delete;
+    GenTileScope& operator=(GenTileScope const&) = delete;
+
+    static GenTileScope*& Active()
+    {
+        static GenTileScope* scope = nullptr;
+        return scope;
+    }
+
+    bool HoldTerrain(uint32 mapId)
+    {
+        // Terrain teardown unloads the whole mesh. Keep it alive until the direct tile loads are released.
+        auto [terrain, inserted] = _terrains.try_emplace(mapId);
+        if (inserted)
+            terrain->second = TerrainMgr::Instance().LoadTerrain(mapId);
+        return bool(terrain->second);
+    }
+
+private:
+    std::unordered_map<uint32, std::shared_ptr<TerrainInfo>> _terrains;
+};
+
 // The core loader answered Success: the build asked for this tile and now holds it. Over the cache limit the oldest tile
 // the build holds is unloaded, so a pass over a whole continent never keeps more than kTravelGenTileCacheLimit tiles.
 inline void GenTileOpened(uint32 mapId, int gridX, int gridY)
 {
-    if (!GenTileTracking())
+    if (!GenTileScope::Active())
         return;
     if (std::optional<std::uint64_t> evicted = GenTileCache().Insert(ai::TravelGenTileKey(mapId, gridX, gridY)))
         GenTileUnload(*evicted);
@@ -307,7 +333,7 @@ inline void GenTileOpened(uint32 mapId, int gridX, int gridY)
 // held is left alone (it is not ours to unload).
 inline void GenTileTouched(uint32 mapId, int gridX, int gridY)
 {
-    if (!GenTileTracking())
+    if (!GenTileScope::Active())
         return;
     GenTileCache().Touch(ai::TravelGenTileKey(mapId, gridX, gridY));
 }
@@ -342,23 +368,6 @@ public:
 
 private:
     std::vector<std::shared_ptr<TerrainInfo>> _held;
-};
-
-// Bounds the held tiles for the length of the graph load and drops what is left when it ends. Only tiles whose load the
-// build itself performed are unloaded, and the build runs at startup, before any map grid is active and before bots log
-// in, on one thread, so no search can be running while a tile goes away.
-class GenTileScope
-{
-public:
-    GenTileScope() { GenTileTracking() = true; }
-    ~GenTileScope()
-    {
-        GenTileTracking() = false;
-        for (std::uint64_t key : GenTileCache().TakeAll())
-            GenTileUnload(key);
-    }
-    GenTileScope(GenTileScope const&) = delete;
-    GenTileScope& operator=(GenTileScope const&) = delete;
 };
 
 // The build yields the CPU and the disks to everything else on the box while it runs: the world thread is put in the idle

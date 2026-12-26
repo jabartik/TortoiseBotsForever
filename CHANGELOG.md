@@ -128,7 +128,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Auction house: resumed sell rounds count restored listings toward each item's limit.
 - Auction house: tests cover when seller listings are restored or removed, when bids are refunded and when totals change.
 - Bots walk to the boarding point and can stay aboard boats and zeppelins until the dock their route calls for.
-- Saved boat and zeppelin routes update at startup and keep their old links if the update fails.
+- Saved boat and zeppelin routes update at startup only when enabled. A failed update reports why and uses the old links.
+- Startup releases the navigation tiles used to prepare bot travel before unloading their maps.
 - Removed the unused boat and zeppelin teleport setting.
 - Performance: the bots look up their values by name without building a string on every lookup (the same values, the same answers)
 - Performance: the bots' action queue copies fewer arrays and names (the same actions in the same order)
