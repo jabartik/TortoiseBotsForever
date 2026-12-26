@@ -13,6 +13,13 @@ All notable changes to TortoiseBotsForever are documented here.
 - With that setting on, hunter movement logs show when a search went around the target and why a hunter could not move.
 - In bot-led dungeon runs using ledge hold, ranged damage dealers and healers try safe firing positions after three seconds, and melee damage dealers can approach enemies on their side.
 - Bots taking a pack-guarded walk out of a ground effect can resume after a root expires, even with ledge hold off.
+- In five-player dungeons you lead, bots stay in your copy while you are a ghost and for 60 seconds after you revive outside.
+- When you return to the same copy, your bots follow you again without a command.
+- Entering another instance, logging out, or ordering `.bot summon` or `.bot follow` ends the wait early.
+- Passing the lead or converting the party to a raid ends the wait and lets the bots catch up outside.
+- If you walk out alive, your bots can follow you out as usual.
+- A bot that releases outside walks back to the dungeon door and revives inside while you are a ghost or in the same copy.
+- If the bot cannot reach a known door within five minutes, it uses that door to revive inside.
 - Gnomeregan gives three patrolling enemies two separate pulls after their standing packs.
 - The combat idle report rejects recordings without member samples or a frame count and flags low combat coverage. The runner report keeps pinned places ranked after route rows move and warns when a pin cannot be found.
 - A summon without a bot name lists up to eight of your online bots or hires that are away.

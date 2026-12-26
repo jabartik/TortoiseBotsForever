@@ -929,6 +929,7 @@ public:
     bool PartyReturnHoldsMovement();
     bool PartyReturnWayWakes(Unit* target);
     void SetPartyReturnWait();
+    void SetPartyReturnWaitFor(uint32 mapId, uint32 instanceId);
     bool PartyReturnWaitMarked() const { return partyReturnWait_; }
     void NotePartyReturnOrder();
     void ClearPartyReturnWait();

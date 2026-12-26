@@ -110,7 +110,7 @@ class RunLeadFollow(unittest.TestCase):
         self.assertLess(gate, summon)
         self.assertLess(gate, portal)
         self.assertLess(gate, flight)
-        self.assertIn("if (!runLeadHeld)", update)
+        self.assertIn("if (!runLeadHeld && !(bot->GetMap()->IsDungeon()", update)
         self.assertIn("if (!runLeadHeld && group", update)
 
     def test_no_master_move_for_the_run_party(self):

@@ -1213,7 +1213,9 @@ bool FindCorpseAction::Execute(Event& event)
     if (bot->InBattleground())
         return false;
 
-    Corpse* corpse = bot->GetCorpse();
+    Player* master = ai->GetGroupMaster();
+    Corpse* const returnCorpse = TortoiseBots::BotMgr::Instance().DungeonCorpseForReturn(bot, master);
+    Corpse* corpse = returnCorpse ? returnCorpse : bot->GetCorpse();
     if (!corpse)
     {
         sLog.outDetail("[BOT CORPSE] %s: find corpse - no corpse, abort", (bot->GetName().c_str()));
@@ -1225,7 +1227,6 @@ bool FindCorpseAction::Execute(Event& event)
     // resurrect the bot (no res spell / too low level) and would otherwise leave it waiting.
     bool manualCorpseRun = AI_VALUE(bool, "corpse run");
 
-    Player* master = ai->GetGroupMaster();
     WorldPosition botPos(bot), corpsePos(corpse), moveToPos = corpsePos, masterPos(master);
     float reclaimDist = CORPSE_RECLAIM_RADIUS - 5.0f;
     int64 deadTime = time(nullptr) - corpse->GetGhostTime();
@@ -1233,6 +1234,7 @@ bool FindCorpseAction::Execute(Event& event)
     MapEntry const* corpseMapEntry = sMapStore.LookupEntry(corpsePos.getMapId());
     bool corpseInDungeon = corpseMapEntry && corpseMapEntry->IsDungeon();
     uint32 dungeonMapId = corpseInDungeon ? corpsePos.getMapId() : 0;
+    uint32 const returnCopy = returnCorpse ? returnCorpse->GetInstanceId() : 0;
 
     if (TortoiseBots::partyghost::Applies(ai->PlayerPartyRaiseScope()) && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
         botPos.GetMapId() == corpsePos.GetMapId() && !corpseInDungeon)
@@ -1281,7 +1283,7 @@ bool FindCorpseAction::Execute(Event& event)
     // bot there. The walk takes the doors on the ghost's own map; this timeout
     // teleports, so it may also take a door on the map the instance is entered
     // from (CorpseEntrancePolicy.h), with the core's own trigger as the fallback.
-    if (corpseInDungeon && deadTime >= 5 * MINUTE)
+    if (corpseInDungeon && !returnCopy && deadTime >= 5 * MINUTE)
     {
         AreaTriggerEntry const* entranceTrigger = nullptr;
         AreaTriggerTeleport const* entranceTeleport = nullptr;
@@ -1315,18 +1317,18 @@ bool FindCorpseAction::Execute(Event& event)
         AreaTriggerTeleport const* entranceTeleport = nullptr;
         if (FindInstanceEntranceTrigger(corpsePos.GetMapId(), botPos.GetMapId(), botPos, corpsePos, false, entranceTrigger, entranceTeleport))
         {
-            // Near the door: step into the instance. Otherwise walk to it on this map.
+            // A stalled return uses the same door so the bot still revives inside the dungeon.
             float const triggerRadius = std::max(5.0f, entranceTrigger->Radius);
             WorldPosition const portalPos(entranceTrigger->ContinentID, entranceTrigger->Pos.X, entranceTrigger->Pos.Y, entranceTrigger->Pos.Z);
             float const distToPortal = botPos.fDist(portalPos);
-            if (distToPortal <= triggerRadius + 2.0f)
+            if (distToPortal <= triggerRadius + 2.0f || (returnCopy && deadTime >= 5 * MINUTE))
             {
-                sLog.outBasic("[BOT CORPSE] %s: reached instance entrance portal %u (dist=%.1f <= %.1f), entering instance %u",
+                sLog.outBasic("[BOT CORPSE] %s: using instance entrance portal %u (dist=%.1f, range=%.1f), entering map %u",
                     (bot->GetName().c_str()), entranceTrigger->ID, distToPortal, triggerRadius + 2.0f, corpsePos.GetMapId());
                 bot->GetMotionMaster()->Clear();
-                bot->TeleportTo(entranceTeleport->Loc.GetMapId(), entranceTeleport->Loc.GetPositionX(),
-                    entranceTeleport->Loc.GetPositionY(), entranceTeleport->Loc.GetPositionZ(),
-                    entranceTeleport->Loc.GetOrientation());
+                TeleportToOptions const options = returnCopy ? TELE_REVIVE_AT_TELEPORT : TELE_TO_NONE;
+                if (bot->TeleportTo(entranceTeleport->Loc, options) && returnCopy)
+                    ai->SetPartyReturnWaitFor(dungeonMapId, returnCopy);
                 return true;
             }
 
@@ -1639,7 +1641,7 @@ bool FindCorpseAction::isUseful()
     if (bot->InBattleground())
         return false;
 
-    return bot->GetCorpse();
+    return bot->GetCorpse() || TortoiseBots::BotMgr::Instance().DungeonCorpseForReturn(bot, ai->GetGroupMaster());
 }
 
 // Resurrection sickness only for bots a real player answers for. A pool bot
