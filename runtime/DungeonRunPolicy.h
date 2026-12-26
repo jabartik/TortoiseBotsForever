@@ -62792,7 +62792,7 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
             if (pick < 0)
                 return -1;
         }
-        else if (inside && !lineHereClearYd && addDoorEdge &&
+        else if (inside && !lineHereClearYd && addDoorEdge && (allRead || insideMs < kHazardRestFallbackWaitMs) &&
             (pick < 0 || !HazardRestIsClean(points[static_cast<std::size_t>(pick)])) &&
             std::any_of(points.begin(), points.end(), [](const HazardRestCandidate& c) { return c.doorBlocked; }))
         {
@@ -62809,9 +62809,11 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
                 recheck(at);
                 return read(at);
             };
-            pick = HazardRestNearEdge(points, readMs, nowMs, hereClearYd, readEdge, pending, true);
-            if (pick < 0)
+            int const edgePick = HazardRestNearEdge(points, readMs, nowMs, hereClearYd, readEdge, pending, true);
+            if (pending)
                 return -1;
+            if (edgePick >= 0)
+                pick = edgePick;
         }
         if (pick < 0 || readMs[static_cast<std::size_t>(pick)] == nowMs)
         {

@@ -46,6 +46,13 @@ class HazardRestDoors(unittest.TestCase):
         self.assertIn("readMs.resize(points.size());", scan)
         self.assertNotIn("readMs.assign(", scan)
 
+    def test_door_edge_search_preserves_the_normal_exit_and_its_last_check(self):
+        scan = function_body(read("runtime/DungeonRunPolicy.h"), r"int HazardRestScanTick\(")
+        self.assertIn("(allRead || insideMs < kHazardRestFallbackWaitMs)", scan)
+        edge = scan[scan.index("addDoorEdge();"):]
+        self.assertRegex(edge, r"if \(pending\)\s+return -1;\s+if \(edgePick >= 0\)\s+pick = edgePick;")
+        self.assertLess(edge.index("pick = edgePick;"), edge.index("if (!read(at))"))
+
     def test_walk_uses_the_shared_collision_test_and_current_door_state(self):
         walk = function_body(read(REACH), r"bool ai::RouteCrossesShutDoor\(")
         self.assertIn("RunNearGates(bot)", walk)
