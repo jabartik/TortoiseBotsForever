@@ -10,7 +10,6 @@ from test_plan_rows_forever import apply_migration
 PLAN = 'blackrock_depths'
 TRIAL = Path(scout.DATA) / 'tries' / 'brd-group11.sql'
 UNDO = TRIAL.with_name('brd-group11-undo.sql')
-OTHER_TRIAL = TRIAL.with_name('route-blackrock_depths.sql')
 EARLY_PULLS = {75: 27, 74: 28, 30: 30, 28: 32, 29: 33, 27: 34, 26: 36}
 RESTS = {26: 25, 29: 75, 31: 30, 35: 27}
 RETURNS = {37: 27, 38: 28, 39: 30, 83: 74, 84: 75}
@@ -80,13 +79,6 @@ class BlackrockDepthsGroup11Trial(unittest.TestCase):
                     row = next(u for u in units if unit_key(u)[:2] == (0, seq)) if edit_unit else rows[0, seq]
                     row['x'] += 0.25
                     self.assertEqual(self.replay(script, (rows, units)), (rows, units))
-
-    def test_trials_cannot_be_combined_in_either_order(self):
-        for first, second in ((TRIAL, OTHER_TRIAL), (OTHER_TRIAL, TRIAL)):
-            with self.subTest(first=first.name):
-                applied = self.replay(first)
-                self.assertNotEqual(applied, self.before)
-                self.assertEqual(self.replay(second, applied), applied)
 
 
 if __name__ == '__main__':

@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The three Blackrock Depths trials can be loaded and undone in any order, with step ranges for solo or combined runs.
 - The offline boss door report checks more fight-start closures, recognizes reviewed dungeon doors outside the route, and names plans where it found no boss door.
 - The player-led check judges bots again when both recordings show them alive after a combat log death and ignores cut client lines after the selected time range.
 - The player-led check reports server silences, handles missing bot positions and chat, excludes dead bots from idle checks, and excuses parties without a class that can raise.

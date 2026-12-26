@@ -1,12 +1,16 @@
 -- Blackrock Depths route trial, map 230. Use a fresh instance for each segment.
+-- Can run alone or with brd-group11.sql and brd-throne.sql. Apply and undo in any order.
+-- This trial checks steps and units in legs 1 and 3.
 -- Back up the route rows, apply this file and reload the plan only when fits is 1.
 -- Use the trial plan's numbered steps. Start counts from 0. Until counts from 1 and stops before its row.
--- For the rest and descent, use from step 263 until step 270. Gather at step 263 (589.9, -117.9, -39.7).
+-- Rest and descent: from step 263 until step 270 alone, or from step 272 until step 279 with all three.
+-- Gather at (589.9, -117.9, -39.7).
 -- Watch the full rest, then record first contact, each joining group and lowest health on the descent.
--- For groups 18 and 19, use from step 590 until step 595. Gather at cleared group 17 (774.72, -310.71, -43.24).
+-- Groups 18 and 19: from step 590 until step 595 alone, or from step 599 until step 604 with all three.
+-- Gather at cleared group 17 (774.72, -310.71, -43.24).
 -- Use the earlier rows for test setup. Keep groups 18, 19 and 21 alive at the start.
 -- Watch shots from the two stands and where the party fights. Check that no runner brings the next group.
--- Use the undo file and reload after both trials.
+-- Use route-blackrock_depths-undo.sql and reload after both segments.
 
 START TRANSACTION;
 SET @fit := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`, `seq`,
@@ -16,12 +20,12 @@ SET @fit := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
     1000 + 0.5) AS SIGNED), 'N'), IFNULL(CAST(FLOOR(`step_off_yd` * 1000 + 0.5) AS SIGNED), 'N'),
     IFNULL(`patrol_wait_s`, 'N'), IFNULL(CAST(FLOOR(`patrol_clear_yd` * 1000 + 0.5) AS SIGNED), 'N'),
     IFNULL(`pull_no_healer`, 'N'), IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`),
-    `flags`, `timeout_s`, QUOTE(`entries`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step` WHERE `plan` =
-    'blackrock_depths') = '965:2138090751362';
+    `flags`, `timeout_s`, QUOTE(`entries`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step`
+    WHERE `plan` = 'blackrock_depths' AND `leg` IN (1,3)) = '495:1089688475024';
 SET @fit := @fit = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`,
     `seq`, `idx`, `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED),
-    CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM
-    `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths') = '928:2017185252964';
+    CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step_unit`
+    WHERE `plan` = 'blackrock_depths' AND `leg` IN (1,3)) = '386:828720654744';
 SELECT @fit AS `fits`;
 
 UPDATE `ai_dungeon_step` SET `kind` = 'rest', `flags` = 1048640, `comment` = 'full rest before the descent'

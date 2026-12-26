@@ -1,18 +1,22 @@
 -- Blackrock Depths throne approach trial, map 230. Back up the plan rows and use a fresh instance per segment.
 -- Apply and reload with .tb plan reload when fits is 1. A fit of 0 leaves the rows as found.
--- Can load with route-blackrock_depths.sql. Apply that file first, then undo this file first.
--- Use this trial separately from brd-group11.sql. That file is absent here and joint loading is unverified.
+-- Can run alone or with route-blackrock_depths.sql and brd-group11.sql. Apply and undo in any order.
+-- This trial checks steps and units in legs 8 and 9.
 -- Use .tb run start <leader> blackrock_depths from step A until step B. From counts from 0.
--- Until counts from 1 and stops before its row. Add 2 to each number if the route trial is also loaded.
+-- Until counts from 1 and stops before its row.
 -- Use earlier rows for setup so the prior groups are cleared and the door is open before the new stand.
 -- Record lowest party health, healer mana at first contact, and the spawn IDs of any extra kills.
--- 8/36: from 829 until 832. Gather at (1171.293, -410.462, -99.006). Watch all three 8911 and incoming damage.
--- 8/136: from 928 until 933. Gather at (1386.667, -704, -92.065). Keep both groups alive at the start.
+-- 8/36: from step 829 until step 832 alone, or from step 840 until step 843 with all three.
+--   Gather at (1171.293, -410.462, -99.006). Watch all three 8911 and incoming damage.
+-- 8/136: from step 928 until step 933 alone, or from step 939 until step 944 with all three.
+--   Gather at (1386.667, -704, -92.065). Keep both groups alive at the start.
 --   Watch the door, the shot and where group 60 fights. Count six from group 60 and five from group 61.
 --   Check that group 61 stays out until its own pull. Record blocked shots or any tank step off the stand.
--- 9/8: from 955 until 958. Gather at (1395, -772, -92.6). Watch the shot uphill and all five units returning.
--- 9/10: from 957 until 960. Gather at (1398, -788, -91.8). Watch for a fleeing unit and keep 9019 and 8929 idle.
--- Use the undo file and reload after the trial.
+-- 9/8: from step 955 until step 958 alone, or from step 966 until step 969 with all three.
+--   Gather at (1395, -772, -92.6). Watch the shot uphill and all five units returning.
+-- 9/10: from step 957 until step 960 alone, or from step 968 until step 971 with all three.
+--   Gather at (1398, -788, -91.8). Watch for a fleeing unit and keep 9019 and 8929 idle.
+-- Use brd-throne-undo.sql and reload after the trial.
 
 -- Step  | Finding             | Real or not      | Why                              | Cure
 -- 8/36  | Three 8911          | Isolated fight   | Other homes are 75.9+ yd away    | Keep the row
@@ -40,11 +44,11 @@ SET @fit := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
     IFNULL(`patrol_wait_s`, 'N'), IFNULL(CAST(FLOOR(`patrol_clear_yd` * 1000 + 0.5) AS SIGNED), 'N'),
     IFNULL(`pull_no_healer`, 'N'), IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`),
     `flags`, `timeout_s`, QUOTE(`entries`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step`
-    WHERE `plan` = 'blackrock_depths' AND `leg` = 8) = '153:333459069075';
+    WHERE `plan` = 'blackrock_depths' AND `leg` IN (8,9)) = '171:374670101363';
 SET @fit := @fit = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`,
     `seq`, `idx`, `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED),
-    CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM
-    `ai_dungeon_step_unit` WHERE `plan` = 'blackrock_depths' AND `leg` = 8) = '226:512945790476';
+    CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step_unit`
+    WHERE `plan` = 'blackrock_depths' AND `leg` IN (8,9)) = '259:580876089946';
 SELECT @fit AS `fits`;
 
 UPDATE `ai_dungeon_step` SET `seq` = `seq` + 10000
