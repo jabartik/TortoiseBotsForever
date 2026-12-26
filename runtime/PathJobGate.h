@@ -140,8 +140,10 @@ public:
         std::unique_lock<std::mutex> lock(_mutex);
         if (_stop || budget.count() <= 0)
             return stats;
+        auto const debtLimit = budget <= budget.max() / 10 ? budget * 10 : budget.max();
         if (accountOverrun)
         {
+            _sliceDebt = std::min(_sliceDebt, debtLimit);
             auto const repaid = std::min(_sliceDebt, budget);
             _sliceDebt -= repaid;
             budget -= repaid;
@@ -160,7 +162,7 @@ public:
         Clock::time_point const end = Clock::now();
         auto const elapsed = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
         if (accountOverrun && elapsed > budget)
-            _sliceDebt += elapsed - budget;
+            _sliceDebt = std::min(_sliceDebt + (elapsed - budget), debtLimit);
         stats.closeWaitUs = std::uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(end - closing).count());
         stats.waitedUs = std::uint64_t(elapsed.count());
         return stats;
