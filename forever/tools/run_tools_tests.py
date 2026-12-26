@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every forever/tools/test_*.py the way that file is meant to run, and fail on a file that ran nothing.
+"""Run each Python test file in its own process and fail on a file that ran nothing.
 
 The files under forever/tools come in two shapes:
 
@@ -17,15 +17,18 @@ runs it from the repo root, and counts what the file actually ran:
   * script mode: the non-empty lines the script printed on stdout (each such file prints its
     result line; a script that prints nothing checked nothing).
 
-A file that fails once is run once more (the fake-ssh census tests use flock and are timing
-sensitive on a loaded box), and only the second result counts.
+An unfiltered run with --dir tools loads the unittest discovery suite once to check its count against
+the sum from the isolated files. Script checks are also run and reported.
+
+A file that fails once is run once more, alone after every first attempt. Only the second result counts.
 
 A file in KNOWN_FAILING is run, reported as KNOWN, and does not fail the run: those are the
 real bugs in dev that a test catches; each entry names its issue. Never put a file there to
 get green without an issue number and a file:line in the issue.
 
 Usage (from anywhere; the repo root is found from this file):
-    python3 forever/tools/run_tools_tests.py              # run everything
+    python3 forever/tools/run_tools_tests.py              # run forever/tools with JOBS workers (default 4)
+    python3 forever/tools/run_tools_tests.py --dir tools --jobs 8   # run engine tests and check the discovery count
     python3 forever/tools/run_tools_tests.py --list       # only print file and mode
     python3 forever/tools/run_tools_tests.py test_w1 test_wl0   # only files whose name contains one of the words
     python3 forever/tools/run_tools_tests.py --no-rerun   # a failure counts on the first run
@@ -34,14 +37,18 @@ Exit codes: 0 all passed (known-failing skipped), 1 a file failed or ran zero ch
 2 no file matched the name filter.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import os
 import re
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TESTS_GLOB_DIR = os.path.join("forever", "tools")
+TESTS_GLOB_DIR = "forever/tools"
 
 # Real bugs in dev that a test catches. Each one is run, reported KNOWN (so the workflow is green) and
 # stays visible here; the issue says what the test proves and where the faulty code is. A stale test is
@@ -57,17 +64,17 @@ RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 
 
 class TestFile:
-    """One forever/tools/test_*.py: how it runs and what its last run reported."""
+    """One test file, with its final result and time across all attempts."""
 
     def __init__(self, path):
         self.path = path                                  # repo-relative, e.g. forever/tools/test_w1_wiring.py
-        self.text = read_text(os.path.join(ROOT, path))
-        self.kind = classify(self.text)
+        self.kind = classify(read_text(os.path.join(ROOT, path)))
         self.checked = 0                                  # tests run (unittest) or result lines printed (script)
         self.ok = False
         self.retried = False
         self.output = ""
         self.seconds = 0.0
+        self.code = 0
 
     def __str__(self):
         return self.path
@@ -102,37 +109,88 @@ def count_checks(kind, stdout_lines, output):
 # on a loaded build VM on 2026-12-17 (it was cut at 600 s twice in a final gate).
 SLOW_FILES = {"test_plan_rows_forever.py": 1800}
 
+# Rough seconds used only to choose the order in which files start.
+ESTIMATED_SECONDS = {
+    "test_plan_rows_forever.py": 960,
+    "test_route_guard.py": 220,
+    "test_dungeon_plan_sql.py": 180,
+    "test_docs_lists.py": 130,
+    "test_route_update.py": 120,
+    "test_forever_instances.py": 90,
+    "test_plan_clearance.py": 80,
+    "test_git_merge_regen.py": 70,
+    "test_fight_back_rows.py": 40,
+    "test_cpp_brackets.py": 30,
+}
 
-def run_one(test_file, rerun=True, timeout=600):
-    """Run one file from the repo root; a first failure is retried once."""
-    timeout = max(timeout, SLOW_FILES.get(os.path.basename(test_file.path), 0))
-    argv = [sys.executable, "-m", "unittest", test_file.path] if test_file.kind == "unittest" \
-        else [sys.executable, test_file.path]
-    for attempt in (1, 2):
-        start = time.monotonic()
+# Repo-relative paths that need exclusive access to a shared resource. Give the reason beside each entry.
+ALONE = set()
+
+DISCOVERY_COUNT = r"""
+import sys
+import unittest
+
+loader = unittest.TestLoader()
+tests = loader.discover(sys.argv[1], pattern='test_*.py')
+if loader.errors:
+    sys.exit('\n'.join(loader.errors))
+print('Discovery count:', tests.countTestCases())
+"""
+
+
+def run_child(argv, timeout):
+    """Capture output without waiting for descendants to close inherited pipes."""
+    posix = os.name == "posix"
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
-            completed = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
-            code, stdout, stderr = completed.returncode, completed.stdout, completed.stderr
-        except subprocess.TimeoutExpired as expired:
-            code = 124
-            stdout = (expired.stdout or b"").decode("utf-8", "replace") if isinstance(expired.stdout, bytes) else (expired.stdout or "")
-            stderr = "timed out after %s s" % timeout
-        test_file.seconds = time.monotonic() - start
-        test_file.output = (stdout + stderr).strip()
-        test_file.checked = count_checks(test_file.kind, stdout.splitlines(), test_file.output)
-        test_file.ok = code == 0 and test_file.checked > 0
-        if test_file.ok or not rerun or attempt == 2:
-            return test_file
-        test_file.retried = True
+            child = subprocess.Popen(argv, cwd=ROOT, stdout=out, stderr=err, start_new_session=posix)
+        except OSError as error:
+            return 1, "", str(error)
+        timeout_message = ""
+        with child:
+            try:
+                code = child.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                code = 124
+                timeout_message = f"\ntimed out after {timeout} s"
+            finally:
+                # Compilers and other descendants must release the worker slot with their test file.
+                if posix:
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                elif child.poll() is None:
+                    child.kill()
+        out.seek(0)
+        err.seek(0)
+        return code, out.read().decode("utf-8", "replace"), err.read().decode("utf-8", "replace") + timeout_message
+
+
+def run_one(test_file, timeout=600):
+    """Run one attempt in a subprocess, keeping this worker until the child exits."""
+    directory, name = os.path.split(test_file.path)
+    argv = [sys.executable, test_file.path]
+    if test_file.kind == "unittest":
+        argv = [sys.executable, "-m", "unittest", test_file.path]
+        if directory != TESTS_GLOB_DIR:
+            argv = [sys.executable, "-m", "unittest", "discover", "-s", directory, "-p", name]
+    timeout = max(timeout, SLOW_FILES.get(os.path.basename(test_file.path), 0))
+    start = time.monotonic()
+    test_file.code, stdout, stderr = run_child(argv, timeout)
+    test_file.seconds += time.monotonic() - start
+    test_file.output = (stdout + stderr).strip()
+    test_file.checked = count_checks(test_file.kind, stdout.splitlines(), test_file.output)
+    test_file.ok = test_file.code == 0 and test_file.checked > 0
     return test_file
 
 
-def find_tests(words=None):
-    directory = os.path.join(ROOT, TESTS_GLOB_DIR)
+def find_tests(words=None, test_dir=TESTS_GLOB_DIR):
+    directory = os.path.join(ROOT, test_dir)
     if not os.path.isdir(directory):
         return []
     files = sorted(
-        os.path.join(TESTS_GLOB_DIR, name).replace(os.sep, "/")
+        os.path.join(test_dir, name).replace(os.sep, "/")
         for name in os.listdir(directory)
         if name.startswith("test_") and name.endswith(".py")
     )
@@ -141,17 +199,29 @@ def find_tests(words=None):
     return files
 
 
+def positive_int(value):
+    jobs = int(value)
+    if jobs < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return jobs
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Run the forever/tools tests the way each file is meant to run.")
+    parser = argparse.ArgumentParser(description="Run Python test files in separate processes.")
     parser.add_argument("words", nargs="*", help="only files whose name contains one of these words")
     parser.add_argument("--list", action="store_true", help="print file and mode, run nothing")
     parser.add_argument("--no-rerun", action="store_true", help="a first failure counts")
     parser.add_argument("--timeout", type=int, default=600, help="seconds per file (default 600)")
+    parser.add_argument("--dir", default=TESTS_GLOB_DIR, help="test directory relative to the repo root")
+    parser.add_argument("--jobs", type=positive_int, default=os.environ.get("JOBS") or "4",
+                        help="maximum files running at once (default JOBS or 4)")
     args = parser.parse_args(argv)
 
-    tests = [TestFile(path) for path in find_tests(args.words)]
+    start = time.monotonic()
+    directory = os.path.relpath(os.path.join(ROOT, args.dir), ROOT).replace(os.sep, "/")
+    tests = [TestFile(path) for path in find_tests(args.words, directory)]
     if not tests:
-        print("no forever/tools/test_*.py files matched")
+        print(f"no {directory}/test_*.py files matched")
         return 2
 
     if args.list:
@@ -159,29 +229,68 @@ def main(argv=None):
             print("%-8s %s" % (test_file.kind, test_file.path))
         return 0
 
-    failed, known, passed = [], [], []
-    print("run_tools_tests: %d files under %s/" % (len(tests), TESTS_GLOB_DIR))
+    print(f"run_tools_tests: {len(tests)} files under {directory}/ with up to {args.jobs} jobs", flush=True)
+    expected = None
+    discovery_ok = True
+    if directory != TESTS_GLOB_DIR and not args.words:
+        code, stdout, stderr = run_child([sys.executable, "-c", DISCOVERY_COUNT, directory], args.timeout)
+        count = re.search(r"^Discovery count: (\d+)$", stdout, re.MULTILINE)
+        if code == 0 and count:
+            expected = int(count[1])
+        else:
+            discovery_ok = False
+            print(f"FAILED unittest discovery for {directory}/ (exit {code})\n{stdout}{stderr}")
+
+    run = partial(run_one, timeout=args.timeout)
+    parallel = sorted((test for test in tests if test.path not in ALONE),
+                      key=lambda test: -ESTIMATED_SECONDS.get(os.path.basename(test.path), 0))
+    if parallel:
+        with ThreadPoolExecutor(max_workers=args.jobs) as workers:
+            list(workers.map(run, parallel))
     for test_file in tests:
-        run_one(test_file, rerun=not args.no_rerun, timeout=args.timeout)
+        if test_file.path in ALONE:
+            run(test_file)
+    if not args.no_rerun:
+        for test_file in tests:
+            if not test_file.ok:
+                test_file.retried = True
+                run(test_file)
+
+    failed, known, passed = [], [], []
+    for test_file in tests:
+        line = f"{test_file.kind:8} {test_file.checked:<4} {test_file.seconds:6.1f}s  {test_file.path}"
         if test_file.ok:
             passed.append(test_file)
-            print("PASS     %-8s %-4d %6.1fs  %s%s" % (test_file.kind, test_file.checked, test_file.seconds,
-                                                        test_file.path, "  (passed on the retry)" if test_file.retried else ""))
+            retry = "  (passed on the retry)" if test_file.retried else ""
+            print(f"PASS     {line}{retry}")
         elif test_file.path in KNOWN_FAILING:
             known.append(test_file)
-            print("KNOWN    %-8s %-4d %6.1fs  %s  (%s)" % (test_file.kind, test_file.checked, test_file.seconds,
-                                                          test_file.path, KNOWN_FAILING[test_file.path]))
+            print(f"KNOWN    {line}  ({KNOWN_FAILING[test_file.path]})")
         else:
             failed.append(test_file)
-            print("FAILED   %-8s %-4d %6.1fs  %s" % (test_file.kind, test_file.checked, test_file.seconds, test_file.path))
-            if test_file.checked == 0:
-                print("         ran zero checks (unittest exit 5 is not a pass)")
+            status = f"signal {-test_file.code}" if test_file.code < 0 else f"exit {test_file.code}"
+            zero = ", ran zero checks" if test_file.checked == 0 else ""
+            print(f"FAILED   {line}  ({status}{zero})")
+
+    for test_file in failed:
+        if test_file.output:
+            print(f"Output from {test_file.path}:")
             for line in test_file.output.splitlines()[-40:]:
                 print("         | " + line)
 
+    if expected is not None:
+        ran = sum(test_file.checked for test_file in tests if test_file.kind == "unittest")
+        discovery_ok = ran == expected
+        status = "" if discovery_ok else "FAILED discovery count: "
+        print(f"{status}{ran} unittest tests ran and {expected} were found by discovery")
+
     print("%d files: %d passed, %d known-failing (issue listed), %d failed"
           % (len(tests), len(passed), len(known), len(failed)))
-    return 1 if failed else 0
+    print("Slowest files (up to 10):")
+    for test_file in sorted(tests, key=lambda test: -test.seconds)[:10]:
+        print(f"  {test_file.seconds:6.1f}s  {test_file.path}")
+    print(f"Total time: {time.monotonic() - start:.1f}s")
+    return 1 if failed or not discovery_ok else 0
 
 
 if __name__ == "__main__":

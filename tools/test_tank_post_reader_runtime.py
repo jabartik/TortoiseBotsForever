@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile the actual post reader with controlled core queries. Run under build.lock."""
+"""Compile the actual post reader with controlled core queries."""
 import pathlib, subprocess, tempfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 src=(ROOT/'forever/src/slice/SliceBossTactics.cpp').read_text()
@@ -90,9 +90,14 @@ int main(){
  tanks[1].x=0;++now;assert(read(ai1).step==TankPostDecision::Engage);
 }
 '''
-with tempfile.TemporaryDirectory(prefix='tank-reader-') as temp:
-    cpp=pathlib.Path(temp)/'test.cpp'; exe=pathlib.Path(temp)/'test'
-    cpp.write_text(pre+record+'\nstd::mutex g_tankPostMutex;std::map<std::uint64_t,TankPostRecord> g_tankPosts;\n'+body+main)
-    subprocess.run(['g++','-std=c++17','-O0','-Wall','-Wextra','-I',str(ROOT),str(cpp),'-o',str(exe)],check=True)
-    subprocess.run([str(exe)],check=True)
-print('PASS actual post reader: live latch/closest selection/deadline/death/waves/swap-back/identity/staleness')
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='tank-reader-') as temp:
+        cpp = pathlib.Path(temp) / 'test.cpp'
+        exe = pathlib.Path(temp) / 'test'
+        state = '\nstd::mutex g_tankPostMutex;std::map<std::uint64_t,TankPostRecord> g_tankPosts;\n'
+        cpp.write_text(pre + record + state + body + main)
+        subprocess.run(['g++', '-std=c++17', '-O0', '-Wall', '-Wextra', '-I', str(ROOT), str(cpp), '-o', str(exe)],
+                       check=True)
+        subprocess.run([str(exe)], check=True)
+    print('PASS actual post reader: live latch/closest selection/deadline/death/waves/swap-back/identity/staleness')

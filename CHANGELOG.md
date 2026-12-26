@@ -874,6 +874,12 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
+- Python test files run in parallel with `--jobs` or `JOBS` (default four), report in file order, and retry failures alone.
+- Engine checks use the same runner and compare the number of tests run with the count from unittest discovery.
+- Compiler fixtures use private temporary paths for binaries and results.
+- The runner starts estimated slow files first and reports the ten slowest files and total time.
+- A test file holds its worker slot through its subprocess work.
+
 - An offline startup check reports readiness, crashes, SQL failures, travel map results, and saved boat and zeppelin links.
 - The startup check uses the server's final ready message and reads travel map results logged after core initialization.
 - The startup check lists skipped travel points by map and checks for a drop in saved ship links after an update.

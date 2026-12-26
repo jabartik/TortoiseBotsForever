@@ -2,22 +2,23 @@
 """Unit tests for forever/tools/run_tools_tests.py.
 
 Each test builds a throwaway repo root (forever/tools/ with fake test files), points the runner at
-it, and checks what the runner decides: the mode it picks per file, the zero-check rule, the one
-retry, the known-failing list and the exit code. No real test file is run.
+it, and checks discovery, scheduling, retries, and the results reported for each file.
 """
 import contextlib
 import io
 import os
 import sys
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run_tools_tests as runner
 
 
-def write_file(root, name, body):
-    directory = os.path.join(root, "forever", "tools")
+def write_file(root, name, body, directory="forever/tools"):
+    directory = os.path.join(root, directory)
     os.makedirs(directory, exist_ok=True)
     path = os.path.join(directory, name)
     with open(path, "w", encoding="utf-8") as f:
@@ -102,6 +103,89 @@ class RunnerTest(unittest.TestCase):
         code, out = self.run_main()
         self.assertEqual(code, 0, out)
         self.assertIn("(passed on the retry)", out)
+
+    def test_two_one_second_files_finish_in_under_two_seconds(self):
+        for name in ("test_a.py", "test_b.py"):
+            write_file(self.root, name, "import time\ntime.sleep(1)\nprint('PASS')\n")
+        start = time.monotonic()
+        code, out = self.run_main(["--jobs", "2"])
+        self.assertEqual(code, 0, out)
+        self.assertLess(time.monotonic() - start, 2, out)
+
+    def test_retry_waits_for_the_other_file_to_finish(self):
+        write_file(self.root, "test_a.py",
+                   "from pathlib import Path\nimport time\n"
+                   "attempted = Path('attempted')\n"
+                   "if not attempted.exists():\n"
+                   "    deadline = time.monotonic() + 2\n"
+                   "    while not Path('active').exists() and time.monotonic() < deadline:\n"
+                   "        time.sleep(0.01)\n"
+                   "    assert Path('active').exists()\n"
+                   "    attempted.touch()\n"
+                   "    raise SystemExit(1)\n"
+                   "assert Path('done').exists()\n"
+                   "print('PASS')\n")
+        write_file(self.root, "test_b.py",
+                   "from pathlib import Path\nimport time\n"
+                   "Path('active').touch()\n"
+                   "deadline = time.monotonic() + 2\n"
+                   "while not Path('attempted').exists() and time.monotonic() < deadline:\n"
+                   "    time.sleep(0.01)\n"
+                   "assert Path('attempted').exists()\n"
+                   "time.sleep(0.25)\n"
+                   "Path('done').touch()\n"
+                   "print('PASS')\n")
+        with patch.dict(os.environ, {"JOBS": "2"}):
+            code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertIn("test_a.py  (passed on the retry)", out)
+
+    def test_status_lines_keep_file_order(self):
+        write_file(self.root, "test_a.py", "import time\ntime.sleep(0.3)\nprint('PASS')\n")
+        write_file(self.root, "test_b.py", "print('PASS')\n")
+        code, out = self.run_main(["--jobs", "2"])
+        self.assertEqual(code, 0, out)
+        lines = [line.split()[-1] for line in out.splitlines() if line.startswith("PASS ")]
+        self.assertEqual(lines, ["forever/tools/test_a.py", "forever/tools/test_b.py"])
+
+    def test_exclusive_files_run_after_parallel_files(self):
+        write_file(self.root, "test_a_alone.py",
+                   "from pathlib import Path\nassert Path('finished').exists()\nprint('PASS')\n")
+        write_file(self.root, "test_b_parallel.py",
+                   "from pathlib import Path\nimport time\ntime.sleep(0.25)\nPath('finished').touch()\nprint('PASS')\n")
+        with patch.object(runner, "ALONE", {"forever/tools/test_a_alone.py"}):
+            code, out = self.run_main(["--jobs", "2", "--no-rerun"])
+        self.assertEqual(code, 0, out)
+
+    @unittest.skipUnless(os.name == "posix", "requires process signals")
+    def test_crash_reports_the_file_and_signal(self):
+        write_file(self.root, "test_crash.py", "import os, signal\nos.kill(os.getpid(), signal.SIGTERM)\n")
+        code, out = self.run_main(["--no-rerun"])
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"(?m)^FAILED .*test_crash\.py.*signal 15")
+
+    def test_tools_fails_when_a_file_loads_no_tests(self):
+        write_file(self.root, "test_empty.py", "import unittest\nclass Empty(unittest.TestCase):\n    pass\n", "tools")
+        code, out = self.run_main(["--dir", "tools", "--no-rerun"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("ran zero checks", out)
+
+    def test_tools_compares_loaded_discovery_count(self):
+        check = "import unittest\nclass Check(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
+        write_file(self.root, "helper.py", "VALUE = 42\n", "tools")
+        write_file(self.root, "test_a.py", "from helper import VALUE\n" + check.replace("pass", "assert VALUE == 42"),
+                   "tools")
+        write_file(self.root, "test_b.py", check, "tools")
+        code, out = self.run_main(["--dir", "tools"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 unittest tests ran and 2 were found by discovery", out)
+
+        order_dependent = "\nimport sys\nif 'test_a' in sys.modules:\n" + "\n".join(
+            "    " + line for line in check.replace("Check", "Extra").splitlines())
+        write_file(self.root, "test_b.py", check + order_dependent, "tools")
+        code, out = self.run_main(["--dir", "tools"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("2 unittest tests ran and 3 were found by discovery", out)
 
     def test_no_rerun_counts_the_first_failure(self):
         write_file(self.root, "test_bad.py", "print('FAIL: one')\nraise SystemExit(1)\n")

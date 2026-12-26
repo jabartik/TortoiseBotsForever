@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run under build.lock: production post Execute body + production lifetime state machine.
+"""Check the production post Execute body and lifetime state machine.
 World queries and movement launch are controlled stubs; no server/pathfinding claim.
 """
 import pathlib, subprocess, tempfile
@@ -108,9 +108,13 @@ int main(){
  assert(!BeginTankPostRead(wrap,20,5000,531,15510,15630,99)); // unsigned clock wrap
 }
 '''
-with tempfile.TemporaryDirectory(prefix='tank-post-') as temp:
-    cpp=pathlib.Path(temp)/'test.cpp'; exe=pathlib.Path(temp)/'test'
-    cpp.write_text(pre+body+healer_body+main)
-    subprocess.run(['g++','-std=c++17','-O0','-Wall','-Wextra','-I',str(ROOT),str(cpp),'-o',str(exe)],check=True)
-    subprocess.run([str(exe)],check=True)
-print('PASS post Execute retry/settled/displacement; lifetime waves/deadline/restart/identity/clock wrap')
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='tank-post-') as temp:
+        cpp = pathlib.Path(temp) / 'test.cpp'
+        exe = pathlib.Path(temp) / 'test'
+        cpp.write_text(pre + body + healer_body + main)
+        subprocess.run(['g++', '-std=c++17', '-O0', '-Wall', '-Wextra', '-I', str(ROOT), str(cpp), '-o', str(exe)],
+                       check=True)
+        subprocess.run([str(exe)], check=True)
+    print('PASS post Execute retry/settled/displacement; lifetime waves/deadline/restart/identity/clock wrap')
