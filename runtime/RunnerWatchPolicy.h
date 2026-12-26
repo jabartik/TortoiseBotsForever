@@ -70,8 +70,11 @@ struct TrackedRunner
     std::uint32_t startMs = 0;
     std::uint32_t lastSeenMs = 0;
     std::optional<std::uint32_t> backSinceMs;
+    std::optional<std::uint32_t> firstJoinMs;
+    std::uint32_t lastJoinMs = 0;
     bool wasFleeing = false;
     bool reported = false;
+    bool dead = false;
     std::set<Id> seenEnemies;
     std::set<Id> heldMembers;
     std::map<std::string, std::size_t> refusals;
@@ -184,7 +187,7 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
         if (seen)
             runner.lastSeenMs = nowMs;
         bool const lost = nowMs - runner.lastSeenMs >= 10000;
-        if (seen || dead)
+        if (!runner.dead && (seen || dead))
         {
             Point const pos = dead ? death->second : sample->pos;
             if (runner.wasFleeing)
@@ -192,8 +195,11 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
             runner.pos = pos;
         }
         runner.wasFleeing = fleeing;
+        runner.dead = runner.dead || dead;
 
         std::uint32_t const elapsed = nowMs - runner.startMs;
+        bool const fetchComplete = runner.firstJoinMs &&
+            (nowMs - runner.lastJoinMs >= 1000 || nowMs - *runner.firstJoinMs >= 3000);
         bool joined = false;
         std::size_t fetched = 0;
         for (Enemy const& enemy : engaged)
@@ -201,8 +207,16 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
             if (!runner.seenEnemies.insert(enemy.id).second)
                 continue;
             joined = true;
-            if ((seen || dead) && elapsed <= 5000 && Distance(runner.pos, enemy.pos) <= 30)
+            if (!runner.reported && !fetchComplete && (seen || runner.dead) && elapsed <= 5000 &&
+                Distance(runner.pos, enemy.pos) <= 30)
                 ++fetched;
+        }
+        if (fetched)
+        {
+            if (!runner.firstJoinMs)
+                runner.firstJoinMs = nowMs;
+            runner.lastJoinMs = nowMs;
+            runner.report.fetched += fetched;
         }
         if (!seen || fleeing)
             runner.backSinceMs.reset();
@@ -211,19 +225,19 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
         bool const back = runner.backSinceMs && nowMs - *runner.backSinceMs >= 3000;
         if (runner.reported)
         {
-            it = dead || lost || back ? watch.runners.erase(it) : std::next(it);
+            it = runner.dead || lost || back ? watch.runners.erase(it) : std::next(it);
             continue;
         }
 
-        if (!(fetched || dead || back || lost))
+        bool const finished = runner.firstJoinMs ? fetchComplete : runner.dead || back || lost;
+        if (!finished)
         {
             ++it;
             continue;
         }
         Report& report = runner.report;
         report.elapsedMs = elapsed;
-        report.fetched = fetched;
-        report.end = fetched ? End::Fetched : dead ? End::Dead : back ? End::Back : End::Lost;
+        report.end = fetchComplete ? End::Fetched : runner.dead ? End::Dead : back ? End::Back : End::Lost;
         std::size_t most = 0;
         for (auto const& [reason, count] : runner.refusals)
             if (count > most)
@@ -232,7 +246,7 @@ inline std::vector<Report> Tick(Watch& watch, std::uint32_t nowMs, std::vector<E
                 report.mainRefusal = reason;
             }
         reports.push_back(report);
-        if (fetched && !dead)
+        if (fetchComplete && !runner.dead && !lost && !back)
         {
             runner.reported = true;
             ++it;

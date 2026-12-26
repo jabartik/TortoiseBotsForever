@@ -18,6 +18,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - An offline trace report counts steep climbs and drops by place, shows recording gaps, and lists steps excluded by run events.
 - Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.
 - Slow travel searches reduce the time available for searches in later server passes.
+- Slow travel searches can delay new searches by at most 10 passes at the current time limit. Runner events count enemies that arrive in stages, even if the runner dies during those arrivals.
 - The offline raid report compares boss attempts and shows deaths, mana, boss targets, and ground effects.
 - The dungeon runner check puts the same-floor pairs near the Blackrock Depths runner wipe first, ranks other pairs by chain length and enemy count, marks other floors, and reports changes against saved findings.
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.

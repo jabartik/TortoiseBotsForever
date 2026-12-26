@@ -256,6 +256,59 @@ static void TestSlowSearchUsesFollowingSliceBudgets()
         thread.join();
 }
 
+static std::chrono::microseconds RunSlowJob(PathJobGate& gate, std::chrono::microseconds budget,
+    std::chrono::microseconds work)
+{
+    CHECK(gate.Submit(1));
+    std::thread worker([&]
+    {
+        std::uint64_t id = 0;
+        if (gate.TakeJob(id))
+        {
+            std::this_thread::sleep_for(work);
+            gate.Finish();
+        }
+    });
+    auto const stats = gate.RunSlice(budget);
+    CHECK(gate.Active() == 0);
+    CHECK(stats.opened);
+    CHECK(stats.waitedUs >= static_cast<std::uint64_t>(work.count()));
+    worker.join();
+    return std::chrono::microseconds(stats.waitedUs);
+}
+
+static void TestLongOverrunClosesTenPasses()
+{
+    PathJobGate gate(1, 1);
+    RunSlowJob(gate, 8ms, 1508ms);
+    CHECK(gate.Submit(2));
+    for (int pass = 0; pass < 10; ++pass)
+        CHECK(!gate.RunSlice(8ms).opened);
+    CHECK(gate.RunSlice(8ms).opened);
+}
+
+static void TestSeveralSmallOverruns()
+{
+    PathJobGate gate(1, 1);
+    auto debt = 0us;
+    for (int pass = 0; pass < 3; ++pass)
+        debt += RunSlowJob(gate, 100ms, 115ms) - 100ms;
+    CHECK(gate.Submit(2));
+    CHECK(!gate.RunSlice(debt).opened);
+    CHECK(gate.RunSlice(8ms).opened);
+}
+
+static void TestChangedBudgetRepaysWhileIdle()
+{
+    PathJobGate gate(1, 1);
+    RunSlowJob(gate, 20ms, 150ms);
+    for (int pass = 0; pass < 9; ++pass)
+        CHECK(!gate.RunSlice(8ms).opened);
+    CHECK(gate.Submit(2));
+    CHECK(!gate.RunSlice(8ms).opened);
+    CHECK(gate.RunSlice(8ms).opened);
+}
+
 int main()
 {
     TestNoJobNoSlice();
@@ -264,6 +317,9 @@ int main()
     TestCapAndUnqueue();
     TestStopReleasesParkedWorkers();
     TestSlowSearchUsesFollowingSliceBudgets();
+    TestLongOverrunClosesTenPasses();
+    TestSeveralSmallOverruns();
+    TestChangedBudgetRepaysWhileIdle();
     std::printf("test_path_job_gate: %d checks passed\n", checks);
     return 0;
 }
