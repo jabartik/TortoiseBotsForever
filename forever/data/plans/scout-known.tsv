@@ -140,6 +140,7 @@ blackmaw_hold	2	7	C12	spawn:48142296	1	19.89
 blackmaw_hold	2	7	C6	spawn:48142294	1	7.01
 blackmaw_hold	2	7	C6	spawn:48142295	1	1.30
 blackmaw_hold	2	7	C6	spawn:48142297	1	7.03
+blackmaw_hold	4	75	C13	spawn:48142204	1	41.81
 blackmaw_hold	4	97	C2	spawn:48142079	1	5.32
 blackmaw_hold	4	98	C2	spawn:48142079	1	0.61
 blackmaw_hold	4	99	C2	spawn:48142079	1	0.61
@@ -784,6 +785,7 @@ dire_maul_east	0	3	C8	entry:13022	3	43.53
 dire_maul_east	0	5	C8	entry:13022	2	42.14
 dire_maul_east	0	7	C8	entry:13022	2	46.92
 dire_maul_east	0	9	C8	entry:13196	1	41.88
+dire_maul_east	0	13	C13	spawn:20300946	1	92.29
 dire_maul_east	0	13	C8	entry:11462	2	83.58
 dire_maul_east	0	21	C2	spawn:20300935	1	1.37
 dire_maul_east	0	28	C13	spawn:20300943	1	48.87
@@ -1700,6 +1702,7 @@ maraudon_purple	0	165	C3	spawn:20054662	1	23.14
 maraudon_purple	0	171	C8	entry:12222	2	36.17
 maraudon_purple	0	184	C8	entry:12223	1	31.76
 maraudon_purple	0	193	C8	entry:12222	3	38.80
+maraudon_purple	0	199	C13	spawn:20054573	1	33.01
 maraudon_purple	0	199	C8	entry:12221	1	41.73
 maraudon_purple	0	208	C8	entry:12221	3	34.43
 maraudon_purple	0	216	C8	entry:12221	2	35.92
@@ -1777,6 +1780,7 @@ maraudon_purple	3	24	C2	spawn:20056471	1	8.86
 maraudon_purple	3	26	C6	spawn:20056475	1	3.83
 maraudon_purple	3	46	C6	spawn:20056535	1	6.09
 maraudon_purple	3	54	C10	spawn:20056501	1	78.12
+maraudon_purple	3	54	C13	spawn:20056495	1	15.44
 maraudon_purple	3	63	C2	spawn:20056537	1	5.95
 maraudon_purple	3	89	C3	spawn:20056480	1	13.60
 maraudon_purple	3	89	C8	entry:13323	1	33.85
@@ -2142,6 +2146,7 @@ naxxramas	12	80	C6	spawn:20088946	1	3.14
 naxxramas	15	7	C2	spawn:20088813	1	0.00
 naxxramas	15	8	C12	spawn:20139980	1	16.28
 onyxias_lair	0	30	C8	entry:12129	1	33.22
+ragefire_chasm	2	5	C13	spawn:20048672	1	23.31
 ragefire_chasm	2	7	C6	spawn:20048652	1	9.72
 ragefire_chasm	3	3	C12	spawn:20048641	1	15.15
 ragefire_chasm	3	3	C12	spawn:20048643	2	11.53

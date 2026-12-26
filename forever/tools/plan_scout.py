@@ -2051,7 +2051,8 @@ def group_c11_findings(findings):
 
 def check_c13(plan, steps, match_units, spawns, paths, formations, dead_before, step_index, t):
     bands = {key: (*_spawn_xyz(row), float(row.get('radius') or 0) + PACK_CLEAR_MARGIN_YD)
-             for key, row in sorted(steps.items()) if row_allowed(row, t['faction'])}
+             for key, row in sorted(steps.items())
+             if row.get('kind') in ('pull', 'boss') and row_allowed(row, t['faction'])}
     movement = t.get('movement') or read_movement_tsv('')
     formations = sorted(set(formations) | set(movement['formations']))
     walks = Walks(spawns, paths, formations, movement)
@@ -2087,7 +2088,8 @@ def check_c13(plan, steps, match_units, spawns, paths, formations, dead_before, 
                           if other != key and inside(u, other_band)), None)
             reason = ''
             if cover is not None:
-                reason = f'covered by leg {cover[0]} seq {cover[1]}'
+                order = 'earlier' if cover < key else 'later'
+                reason = f'covered by {order} row at leg {cover[0]} seq {cover[1]}'
                 if name := steps[cover].get('comment'):
                     reason += f' ({name})'
             elif guid in dead:

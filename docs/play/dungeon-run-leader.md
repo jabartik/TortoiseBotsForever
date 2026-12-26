@@ -903,6 +903,7 @@ C13 lists pack units beyond the pull row's radius plus 10 yd horizontally or mor
 It uses the row point for stand pulls and runs on faction-allowed pulls in dungeon and raid plans.
 A row is a hit if any of those units is still alive in the simulation, has no covering row or formation link to a unit
 inside the band, and has no movement that C10 can read. Other findings are info and name the covering row when available.
+Only faction-allowed pull and boss rows provide cover. The finding says whether the covering row comes earlier or later.
 
 C11 reports pull unit rows with no fixed spawn as hints. It also lists targets with neither a fixed spawn nor a
 unit row, including on pulls with other targets that have fixed spawns. Loot immediately before the pull can

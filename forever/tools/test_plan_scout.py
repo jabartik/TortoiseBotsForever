@@ -174,7 +174,24 @@ class C13Tests(unittest.TestCase):
         findings, _ = self.c13(25)
         f, = findings
         self.assertEqual(f.severity, 'info')
-        self.assertIn('leg 0 seq 2 (second group)', f.detail)
+        self.assertIn('covered by later row at leg 0 seq 2 (second group)', f.detail)
+
+    def test_earlier_boss_row_covers_far_unit(self):
+        self.steps[(0, 0)] = dict(step('boss', 25, 0, radius=5), comment='boss fight')
+        findings, _ = self.c13(25)
+        f, = findings
+        self.assertEqual(f.severity, 'info')
+        self.assertIn('covered by earlier row at leg 0 seq 0 (boss fight)', f.detail)
+
+    def test_dire_maul_east_approach_move_does_not_cover_far_units(self):
+        plan, map_id, steps, units = S.load_plan_migrations('dire_maul_east')
+        spawns = S.read_spawns_tsv(S.DATA, map_id)
+        paths = S.read_paths_tsv(S.DATA, map_id)
+        formations = S.read_formations_tsv(S.DATA, map_id)
+        t = dict(S.DEFAULTS, assist_radius=S.read_conf_assist_radius(''))
+        findings, _ = S.scout(plan, map_id, steps, units, spawns, paths, formations, t)
+        f, = [f for f in by_check(findings, 'C13') if (f.leg, f.seq) == (0, 13)]
+        self.assertEqual(f.severity, 'hit')
 
     def test_formation_partner_is_info(self):
         findings, _ = self.c13(35, formations=[(1, 2, 3)])
