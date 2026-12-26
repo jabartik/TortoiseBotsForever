@@ -119,40 +119,45 @@ bool MoveToPositionAction::Execute(Event& event)
         return false;
     }
 
-    bool doorHeld = false;
-    bool const moved = MoveToAnchor(pos, doorHeld);
-    if (doorHeld)
-        return false;
+    bool const moved = MoveTo(bot->GetMapId(), pos.x, pos.y, pos.z, idle);
     // The run leader reads a lead bot whose anchor walk keeps failing (MoveFailNotePolicy.h PositionMoveFailing);
     // the low bit keeps a failure at ms 0 apart from "none".
     AI_VALUE(LastMovement&, "last movement").positionMoveFailMs = moved ? 0 : (WorldTimer::getMSTime() | 1u);
     return moved;
 }
 
-bool MoveToPositionAction::MoveToAnchor(PositionEntry const& pos, bool& doorHeld)
+bool ReturnToStayPositionAction::MoveBackToStay(PositionEntry const& pos, bool& doorHeld)
 {
+    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     uint32 const map = bot->GetMapId();
-    if (!TortoiseBots::run::tuning::OwnStepsShutDoorsOn() || !bot->IsAlive() || !bot->GetMap()->IsDungeon() ||
+    int32 const waitSec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
+    if (!lastMove.stayWalk.reached || waitSec <= 0 || !TortoiseBots::run::tuning::OwnStepsShutDoorsOn() ||
+        !bot->IsAlive() || !bot->GetMap()->IsDungeon() || bot->IsBeingTeleported() ||
         bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || bot->IsInWater() || bot->IsUnderWater() ||
         bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) || sServerFacade.IsUnderwater(bot) ||
         !TortoiseBots::BotCommands::RunNearShutDoors(bot))
         return MoveTo(map, pos.x, pos.y, pos.z, idle);
 
-    ai::LastMovement const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    bool const walking = bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized();
+    if (walking && lastMove.stayWalk.doorCheckedSplineId &&
+        bot->movespline->GetId() == lastMove.stayWalk.doorCheckedSplineId)
+        return true;
+
     uint32 const round = lastMove.followShutDoor.roundSplineId;
     uint32 const nowMs = WorldTimer::getMSTime();
     uint32 const instance = bot->GetInstanceId();
-    doorHeld = (round && bot->movespline && !bot->movespline->Finalized() && bot->movespline->GetId() == round) ||
+    doorHeld = (round && walking && bot->movespline->GetId() == round) ||
         (doorRefusalInstance == instance &&
             TortoiseBots::DoorVeto::RefusedBefore(doorRefusal, map, pos.x, pos.y, pos.z, getName(), nowMs));
     if (doorHeld)
         return false;
 
+    bool doorChecked = false;
     launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
     {
-        bool const allowed = !ai::FollowShutDoorHoldsPositionReturn(ai, bot, vertices);
-        doorHeld = !allowed;
-        return allowed;
+        doorHeld = ai::FollowShutDoorHoldsPositionReturn(ai, bot, vertices, getName(), waitSec);
+        doorChecked = !doorHeld;
+        return doorChecked;
     };
     bool const moved = MoveTo(map, pos.x, pos.y, pos.z, idle);
     launchGuard = nullptr;
@@ -161,6 +166,8 @@ bool MoveToPositionAction::MoveToAnchor(PositionEntry const& pos, bool& doorHeld
         doorRefusalInstance = instance;
         TortoiseBots::DoorVeto::NoteRefused(doorRefusal, map, pos.x, pos.y, pos.z, getName(), nowMs);
     }
+    if (moved && doorChecked)
+        lastMove.stayWalk.doorCheckedSplineId = lastMove.splineId;
     return moved;
 }
 
@@ -408,11 +415,16 @@ bool ReturnToStayPositionAction::Execute(Event& event)
     PositionEntry point = stayPosition;
     bool const pointOk = StayWalkPoint(ai, bot, point);
     bool doorHeld = false;
-    bool const moved = pointOk && MoveToAnchor(point, doorHeld);
+    bool const moved = pointOk && MoveBackToStay(point, doorHeld);
+    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    lastMove.positionMoveFailMs = moved ? 0 : (WorldTimer::getMSTime() | 1u);
+    TortoiseBots::StayWalkBackoff& backoff = lastMove.stayWalk;
     if (doorHeld)
+    {
+        lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
+        backoff.attemptOn = false;
         return false;
-    AI_VALUE(LastMovement&, "last movement").positionMoveFailMs = moved ? 0 : (WorldTimer::getMSTime() | 1u);
-    TortoiseBots::StayWalkBackoff& backoff = AI_VALUE(LastMovement&, "last movement").stayWalk;
+    }
     TortoiseBots::StayWalkTrack(backoff, point.x, point.y, point.z, point.mapId);
     TortoiseBots::StayWalkDispatched(backoff, moved, TortoiseBots::StayPointDistance(bot->GetPositionX() - point.x,
         bot->GetPositionY() - point.y, bot->GetPositionZ() - point.z), bot->IsInCombat(),

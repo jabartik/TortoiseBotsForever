@@ -18,7 +18,8 @@ namespace ai
 
     bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to);
 
-    bool FollowShutDoorHoldsPositionReturn(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& vertices);
+    bool FollowShutDoorHoldsPositionReturn(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& vertices,
+        std::string const& action, std::int32_t waitSec);
 
     // Before a follow or a formation station walk toward this point: true when the caller sends nothing (the member waits
     // at a shut door, or was sent to the point short of it). Key 0 returns false first.

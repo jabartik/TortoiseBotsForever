@@ -7,7 +7,8 @@
 // heights of door-seen. The host asks each near shut door's own model (GameObjectModel::IntersectRay) and keeps the
 // pure decision here:
 //   - key 0: exactly the base (no veto)
-//   - a bot-led run only, never on a raid map; every run order and way back to the party is not on the list and never asks
+//   - the steps listed above are checked in bot-led dungeons; a bot's own return to a reached stay point also uses
+//     this refusal timing and logging in bot-led dungeons and raids. Run orders skip these checks.
 //   - a vetoed step is not asked again for 2 s for the same destination (within 2 yd) and the same action; another
 //     destination or another action is asked anew; one log line per member and door in 10 s; one `door-veto` run
 //     event per member, door and step
@@ -36,7 +37,7 @@ struct Gate
 {
     bool keyOn = false;
     bool botLedRun = false;
-    bool raid = false; // raids are not prepared: nothing is vetoed on a raid map
+    bool raid = false; // the ordinary own-step list applies in dungeons
 };
 
 inline bool GateOpen(Gate const& gate)

@@ -2176,8 +2176,9 @@ TortoiseBots.Run.ChaseSlotFloor = 0
 #                     is seen open. A clock the member has not asked about for 6 s (and is not waiting
 #                     on) starts anew; a door already free for him lapses only when he then asks from more
 #                     than 10 yd away.
-#                     Returns to saved places check their route in bot-led dungeons and raids and wait until the
-#                     door opens when no route around it is available. 0 disables these checks.
+#                     With a positive FollowShutDoorWaitSec, bots check their own return to a reached stay place in
+#                     bot-led dungeons and raids. They can go around a shut door or wait until it opens or the timer
+#                     runs out. Run orders can move right away. 0 disables the OwnStepsShutDoors checks.
 #        Default:     1
 #
 

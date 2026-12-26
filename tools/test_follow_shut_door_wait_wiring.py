@@ -185,7 +185,7 @@ class Glue(unittest.TestCase):
         """TortoiseBots.Run.OwnStepsShutDoors: the refusal runs on the wait's clock; the net keeps it for the lead bot."""
         reach = read(REACH)
         veto = reach[reach.index("bool ai::OwnStepShutDoorVetoed("):reach.index("bool ai::OwnStepShutDoorPathVetoed(")]
-        self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteDoorVeto("))
+        self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteOwnStepDoorVeto("))
         self.assertIn("run::NoteDoorWait(bot, e.door,", veto)
         self.assertIn("FollowDoorWait::DistanceToDoor({bx, by, bz}, hit.spot)", veto)
         # A refused reach (not the Blink read) sends a fighting member round on the lead's track.

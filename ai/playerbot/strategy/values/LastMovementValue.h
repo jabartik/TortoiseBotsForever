@@ -55,6 +55,7 @@ namespace ai
         MOVE_FAIL_HELD_LEDGE = 23,    // Reach: a reach held by the ledge hold policy
         MOVE_FAIL_HELD_CLEAR_IDLE = 24, // ReachTargetAction: a chase held clear of an idle pack
         MOVE_FAIL_HELD_BOSS_OWNER = 25, // ReachMelee/ReachSpell: a reach held by the boss movement owner
+        MOVE_FAIL_HELD_SHUT_DOOR = 26,
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -86,6 +87,7 @@ namespace ai
             case MOVE_FAIL_HELD_LEDGE: return "held-ledge";
             case MOVE_FAIL_HELD_CLEAR_IDLE: return "held-clear-idle";
             case MOVE_FAIL_HELD_BOSS_OWNER: return "held-boss-owner";
+            case MOVE_FAIL_HELD_SHUT_DOOR: return "held-shut-door";
             default: return "none";
         }
     }

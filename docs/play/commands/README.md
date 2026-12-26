@@ -146,8 +146,9 @@ In bot-led dungeons, followers can retry an interrupted route round a shut door.
 target behind the door and give enemies on their side priority. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 
-In bot-led dungeons and raids, bots returning to a stay, guard, or pull position check the route for shut doors and use the
-lead bot's route around the door when available. With no route around, they wait for the door to open.
+In bot-led dungeons and raids, bots check for shut doors on their own walk back to a stay place they have reached.
+A member can use the lead bot's route around the door when available, or wait until it opens or the wait time runs out.
+Run orders can send bots to a new point right away, including when a bot was waiting to start a detour.
 
 Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`) and `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.
 

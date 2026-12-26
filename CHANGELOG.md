@@ -6,7 +6,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
-- In bot-led dungeons and raids, bots returning to a saved place walk around shut doors when possible or wait for them to open.
+- In bot-led dungeons and raids, bots returning to a stay place they reached can go around a shut door or wait up to the shut-door wait time. Fresh orders can move right away.
+- A stay return held by a shut door records a door veto and shows up as a failed walk for the run leader.
+- A bot already walking a checked route back to its stay place keeps walking along it.
 - Bots avoid shut doors when choosing a way out of a harmful ground effect between fights.
 - If every way out is blocked, a bot inside the effect stays put and waits for it to clear or the run to pause.
 - The plan scout excludes the default pack-clear band from estimated patrol waits.
