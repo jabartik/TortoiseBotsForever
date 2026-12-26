@@ -48,6 +48,7 @@ relates_to:
 
 - A pack clear note counts listed spawns still alive, unread or out of the pool alongside the dead, and names up to three living ones with their flat distances from the row when known. It says “others listed” when it leaves out spawns already named in the note or owned by a later row.
 - When three pulls kill nothing, the skip or pause note names up to three open units with their entry, guid, position, and distances from the lead bot and from their spawn point when known.
+- When a living listed spawn reads as friendly to the lead bot, the note adds in brackets what the server read about factions, reactions and unit flags.
 - Pack clear and skip reasons keep full details in events. Player pause chat omits GUIDs, spawn IDs, and coordinates.
 
 | Kind | What happened | `why` | `step` | `unit` | How to read it |

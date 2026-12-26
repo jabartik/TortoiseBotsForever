@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- A dungeon run that leaves a living enemy alone as friendly now records why in its run events: factions, reactions and unit flags.
+
 - A good server start no longer logs errors that Group Finder, its fill and bot LFG wait for the engine configuration; those lines now come only when it is still not loaded at the end of the start.
 
 - A dungeon run no longer stops at a lever beside a shut door when the bot has to step back to it after a fight.

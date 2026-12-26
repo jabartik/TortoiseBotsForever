@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <list>
 #include <map>
@@ -70,6 +71,7 @@
 #include "Player.h"
 #include "WorldSession.h"
 #include "PathGenerator.h"
+#include "ReputationMgr.h"
 #include "SmartScriptMgr.h"
 #include "Unit.h"
 #include "WaypointManager.h"
@@ -3454,6 +3456,35 @@ std::vector<StepPackSpawn> BoundSpawnsOfStep(PlanCheck const& check, std::vector
     return BoundSpawnsFrom(check, binding, leg, seq);
 }
 
+// What GetReactionTo works from, for a living spawn that reads friendly to the lead bot (PackSpawnFact::friendlyWhy,
+// shown in the row's notes). Numbers and yes/no only, no names, and short: an event's text is cut at 400 bytes.
+// `reaction a/b` is the creature towards the lead bot, then the lead bot towards the creature.
+std::string FriendlyWhy(Creature* creature, Player* lead)
+{
+    FactionTemplateEntry const* const faction = creature->GetFactionTemplateEntry();
+    ReputationRank const* const forced = faction ? lead->GetReputationMgr().GetForcedRankIfAny(faction) : nullptr;
+    char flags[16];
+    std::snprintf(flags, sizeof(flags), "0x%08x", static_cast<unsigned>(*creature->m_unitData->Flags));
+
+    std::string why = "faction " + std::to_string(creature->GetFaction()) + " template " +
+        std::to_string(creature->GetCreatureTemplate()->faction);
+    why += ", lead faction " + std::to_string(lead->GetFaction());
+    why += ", forced " + (forced ? std::to_string(static_cast<int>(*forced)) : std::string("none"));
+    why += std::string(", owner ") + (creature->GetCharmerOrOwnerGUID().IsEmpty() ? "no" : "yes");
+    why += std::string(", evading ") + (creature->IsInEvadeMode() ? "yes" : "no");
+    why += ", reaction " + std::to_string(static_cast<int>(creature->GetReactionTo(lead))) + "/" +
+        std::to_string(static_cast<int>(lead->GetReactionTo(creature)));
+    why += std::string(", flags ") + flags;
+    std::string auras;
+    for (AuraEffect const* effect : creature->GetAuraEffectsByType(SPELL_AURA_MOD_FACTION))
+        auras += " creature " + std::to_string(effect->GetId());
+    for (AuraEffect const* effect : lead->GetAuraEffectsByType(SPELL_AURA_MOD_FACTION))
+        auras += " lead " + std::to_string(effect->GetId());
+    why += ", faction aura" + (auras.empty() ? std::string(" none") : auras);
+    why += std::string(", lead gm ") + (lead->IsGameMaster() ? "yes" : "no");
+    return why;
+}
+
 // The map's read of one spawn and its pool slot: the run's reader of a row's spawn, also the player-tank guide's.
 fx::SpawnSlotRead SpawnSlotOnMap(Map* map, std::uint32_t spawnId, Creature*& creature)
 {
@@ -3558,6 +3589,9 @@ public:
             fact.guid = _c.H(creature->GetGUID());
             fact.alive = read.alive;
             fact.hostile = !sServerFacade.IsFriendlyTo(creature, _c.lead);
+            // Exact spawns only (a wait's radius scan lists spawns with no role).
+            if (fact.alive && !fact.hostile && !row.role.empty())
+                fact.friendlyWhy = FriendlyWhy(creature, _c.lead);
             fact.attackable = !_c.judge || _c.judge->IsValidAttackTarget(creature);
             fact.evading = creature->IsInEvadeMode();
             fact.respawnSec = DungeonRun::Tuning().respawnedPackClears ? creature->GetRespawnDelay() : 0;

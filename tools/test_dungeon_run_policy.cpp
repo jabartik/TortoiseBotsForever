@@ -52184,6 +52184,59 @@ static void TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut()
     CHECK(FightStepEnd(pack, f, pull) == FightEnd::Cleared);
 }
 
+// A living spawn read as friendly carries what the glue read: the row's notes show it in brackets, no decision reads it.
+static void TestFriendlySpawnNotesSayWhy()
+{
+    std::string const why = "faction 35 of template 17, lead faction 1";
+    PackSpawnFact walker = Spawn(9, 1729);
+    walker.spawnId = 20079188;
+    walker.walksPath = true;
+    walker.hostile = false;
+    std::string const plain = "; 1729 spawn 20079188 did not hold: not hostile";
+    Run const none{};
+    CHECK(WaitSpawnDropNotes(none, {walker}) == plain);
+    PackSpawnFact told = walker;
+    told.friendlyWhy = why;
+    CHECK(WaitSpawnDropNotes(none, {told}) == plain + " (" + why + ")");
+    told.hostile = true;
+    told.friendlyWhy.clear();
+    CHECK(WaitSpawnDropNotes(none, {told}).empty());
+
+    // The cleared row and the friendly row end alike with and without the text; only the note grows.
+    DungeonPlan plan;
+    PlanStep pull = Step(PlanStepKind::Pull, 0.0f, 0.0f, 0.0f);
+    pull.entries = {1729};
+    plan.steps = {pull, Step(PlanStepKind::Move, 90.0f)};
+    for (bool const listedUnit : {false, true})
+    {
+        Facts bare = Party(0);
+        bare.stepPackSpawns = {walker};
+        if (listedUnit)
+        {
+            bare.units = {Unit(walker.guid, walker.entry, 28.0f)};
+            bare.units[0].hostile = false;
+        }
+        Facts said = bare;
+        said.stepPackSpawns[0].friendlyWhy = why;
+        Run a = Start(&plan);
+        Run b = Start(&plan);
+        std::string const orderA = Tick(a, bare);
+        std::string const orderB = Tick(b, said);
+        CHECK(orderA == orderB && a.step == 1 && b.step == a.step && a.state == b.state && a.phase == b.phase);
+        CHECK(a.notCleared == b.notCleared);
+        if (listedUnit)
+        {
+            CHECK(Has(a.note, "pack is friendly to this party: left alone"));
+            CHECK(b.note == a.note + " (1729 spawn 20079188: " + why + ")");
+        }
+        else
+        {
+            CHECK(a.note == "pack cleared" + plain);
+            CHECK(b.note == a.note + " (" + why + ")");
+        }
+    }
+}
+
 static void TestListedPatrolPairWaitsForEachSpawn()
 {
     DungeonPlan plan = StewardPlan(0);
@@ -131148,6 +131201,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut)
     RUN_CASE(TestAbsentPatrollerUsesKnownReleaseReasons)
     RUN_CASE(TestListedPatrolPairWaitsForEachSpawn)
+    RUN_CASE(TestFriendlySpawnNotesSayWhy)
     RUN_CASE(TestPatrollerWaitIsBounded)
     RUN_CASE(TestPatrollerGiveUpIsRunWide)
     RUN_CASE(TestPatrollerOwnedByALaterStepIsLeftToIt)
