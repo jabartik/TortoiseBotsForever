@@ -2481,6 +2481,10 @@ Outcome BindOwnParty(Player* player, std::string const& lead)
 
 bool Dispatch(Player* player, std::string_view rest)
 {
+    // The `.bot` words run outside the engine's tick, so the whole function is one try block (its body is not indented
+    // again): a std::exception ends the order here, and the line stays claimed.
+    try
+    {
     if (!player)
         return false;
     // The module off, or built without the engine: the core answers the command as it does for any other.
@@ -2664,6 +2668,12 @@ bool Dispatch(Player* player, std::string_view rest)
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
     return true;
+    }
+    catch (std::exception const& e)
+    {
+        engine::NoteDroppedOrder(player, rest, e.what());
+        return true;
+    }
 }
 
 namespace

@@ -76,6 +76,7 @@
 #include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBotIdentityPolicy.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "TbBotMgr.h"
 
 namespace ai { void PetIdleHoldOnHarmfulCast(PlayerbotAI* ai, Player* bot, Unit* target); }
@@ -102,6 +103,7 @@ struct Brain
     uint32 pendingMs = 0;        // R4: world time the engine has not been given yet (Tick hands it over in steps of kMinEngineStepMs)
     ObjectGuid autoCcGroupGuid;  // last group/master facts ApplyAutoCcDefault saw; a change re-applies the auto CC default
     ObjectGuid autoCcMasterGuid;
+    std::string lastOrderWord;   // first word of the last chat order handed to the engine, for the dropped-order log line
 };
 
 namespace
@@ -369,6 +371,7 @@ void DeliverChat(Brain* brain)
             chatin::Drop(brain->guidLow);
             continue;
         }
+        brain->lastOrderWord = orderguard::FirstWord(line.text);
         // The owner's guild management words (guild invite/join/leave/promote/demote/remove/leader) are
         // answered by the guild host driver; every other line keeps going to the legacy chat commands.
         if (tbhost::guildjoin::HandleWhisper(brain->bot, sender, line.text))
@@ -435,6 +438,15 @@ void Dispose(Brain* brain)
 bool Built()
 {
     return true;
+}
+
+void NoteDroppedOrder(Player const* who, std::string_view order, char const* what)
+{
+    static orderguard::LogLimit limit;
+    if (!limit.Due(who ? who->GetGUID().GetCounter() : 0, WorldTimer::getMSTime()))
+        return;
+    sLog.outError("TortoiseBots: dropped an order for %s (first word '%s'): %s", who ? who->GetName().c_str() : "a player who left",
+        orderguard::FirstWord(order).c_str(), what);
 }
 
 void LoadConfig()
@@ -1066,6 +1078,12 @@ void Tick(Brain* brain, uint32 diff)
         // update (the Turtle adapter does the same, runtime/PlayerbotAIAdapter.cpp:68-76).
         sLog.outError("TortoiseBots engine: dropped a malformed packet while updating bot %s", brain->bot->GetName().c_str());
     }
+    catch (std::exception const& e)
+    {
+        // An order, or a step of the engine, that cannot be read or carried out ends this tick. Every queue hands an
+        // order over before it runs, so it does not come again; the world update goes on.
+        NoteDroppedOrder(brain->bot, brain->lastOrderWord, e.what());
+    }
 }
 
 void NoteThrown(Brain* brain, uint32 jumpUntilMs, bool start)
@@ -1222,7 +1240,8 @@ void FollowMaster(Player* bot, Player* master)
     if (!pai || !master || !master->IsInWorld())
         return;
     ai::Event event("host summon", std::string(), master);
-    pai->DoSpecificAction("follow chat shortcut", event, true);
+    orderguard::Run([&] { pai->DoSpecificAction("follow chat shortcut", event, true); },
+        [&](char const* what) { NoteDroppedOrder(bot, "follow", what); });
 }
 
 void AnchorBotAt(Player* bot, uint32 mapId, float x, float y, float z)
@@ -1262,6 +1281,10 @@ void HandleTeleportAck(Brain* brain)
     catch (ByteBufferException const&)
     {
         sLog.outError("TortoiseBots engine: dropped a malformed packet in the teleport acknowledgement of bot %s", brain->bot->GetName().c_str());
+    }
+    catch (std::exception const& e)
+    {
+        NoteDroppedOrder(brain->bot, "teleport", e.what());
     }
 }
 
@@ -1450,7 +1473,10 @@ bool RunAction(Player* bot, char const* action, char const* param)
     PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot->GetGUID());
     if (!pai)
         return false;
-    return pai->DoSpecificAction(action, ai::Event("host", param ? std::string(param) : std::string(), bot), true);
+    bool done = false;
+    orderguard::Run([&] { done = pai->DoSpecificAction(action, ai::Event("host", param ? std::string(param) : std::string(), bot), true); },
+        [&](char const* what) { NoteDroppedOrder(bot, action, what); });
+    return done;
 }
 
 bool RaiseTrigger(Player* bot, char const* trigger, WorldPacket const& packet)
@@ -1599,6 +1625,7 @@ namespace engine
 bool Built() { return false; }
 void LoadConfig() {}
 TickBudgetConfig ReadTickBudgetConfig() { return TickBudgetConfig(); }
+void NoteDroppedOrder(Player const*, std::string_view, char const*) { }
 std::string EnsureConfig(void (*)()) { return "the engine is not built in (TORTOISEBOTS_SLICE1 is off)"; }
 Brain* Create(Player*, Player*, std::string& error, bool /*free*/)
 {

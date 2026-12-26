@@ -18,6 +18,7 @@
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
 #include "playerbot/strategy/values/AoeValues.h"
 #include "playerbot/ForceRebuffPolicy.h"
@@ -402,6 +403,15 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
 
     bool const wasInDoNextAction = inDoNextAction;
     inDoNextAction = true;
+    // A step that throws leaves through here (TbEngineBrain.cpp catches it): the tick's own marks do not outlive it, or
+    // every later strategy change would stay deferred.
+    TortoiseBots::orderguard::AtExit const tickMarks([this, wasInDoNextAction]
+    {
+        inDoNextAction = wasInDoNextAction;
+        pushedEntries = nullptr;
+        pushedFallbackEvent = nullptr;
+        pushedKeepsRelevance = false;
+    });
 
     // A stall inside this tick is a stall in one of the engine's own phases: name the phase the action follows below belongs to.
     triggerCheckCount = 0;
@@ -1040,6 +1050,7 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
     ActionNode* actionNode = CreateActionNode(name);
     if (actionNode)
     {
+        std::unique_ptr<ActionNode> const owned(actionNode);
         // An explicit action runs inside whatever step asked for it: its own name is the mark for the
         // length of the call, and the caller's mark comes back when it returns.
         TortoiseBots::perfguard::ScopedWork perfWork("engine", "check", name.c_str());
@@ -1055,8 +1066,11 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             // A player's own order (`do blizzard`) is carried out: isUseful knows it is one.
             bool const ordered = PlayerOrderedEvent(ai, event);
             action->SetPlayerOrder(ordered);
-            bool isUseful = TankFetchAllowsAction(ai->GetBot(), action, event) && action->isUseful();
-            action->SetPlayerOrder(false);
+            bool isUseful = false;
+            {
+                TortoiseBots::orderguard::AtExit const unmark([action] { action->SetPlayerOrder(false); });
+                isUseful = TankFetchAllowsAction(ai->GetBot(), action, event) && action->isUseful();
+            }
             if (isUseful && action->HoldsForOwnAreaChannel(ordered))
             {
                 NoteSlowRunnerVeto(ai, action, "own area channel", event);
@@ -1095,7 +1109,6 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
                 actionResult = ACTION_RESULT_USELESS;
             }
         }
-        delete actionNode;
     }
 
     return actionResult;
@@ -1254,6 +1267,15 @@ void Engine::ProcessTriggers(bool minimal)
     auto* const turnCost = aiObjectContext->TurnCost();
     bool const sampleTriggers = turnCost && turnCost->sampleTriggers;
     triggerCheckCount = 0;
+    // Every trigger is reset on the way out, a throw included: an order a trigger holds is taken once.
+    TortoiseBots::orderguard::AtExit const resetTriggers([this]
+    {
+        for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
+        {
+            Trigger* trigger = (*i)->getTrigger();
+            if (trigger) trigger->Reset();
+        }
+    });
     for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
     {
         TriggerNode* node = *i;
@@ -1322,12 +1344,6 @@ void Engine::ProcessTriggers(bool minimal)
                 trigger->IsExternalEvent() ? "command" : "trigger", trigger);
             LogAction("T:%s src=%s", trigger->getName().c_str(), event.getSource().c_str());
         }
-    }
-
-    for (std::list<TriggerNode*>::iterator i = triggers.begin(); i != triggers.end(); i++)
-    {
-        Trigger* trigger = (*i)->getTrigger();
-        if (trigger) trigger->Reset();
     }
 }
 
@@ -1606,6 +1622,8 @@ void Engine::ChangeStrategy(const std::string& names)
 
     bool const wasInitMode = initMode;
     initMode = true;
+    // Also when a strategy's name cannot be read: an engine left in init mode never rebuilds again.
+    TortoiseBots::orderguard::AtExit restoreInitMode([this, wasInitMode] { initMode = wasInitMode; });
 
     for (std::vector<std::string>::iterator i = splitted.begin(); i != splitted.end(); i++)
     {

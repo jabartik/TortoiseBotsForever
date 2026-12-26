@@ -12,6 +12,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - After a fight a bot no longer stands still in the combat state because a healer of its own party had walked to it; it follows you again at once.
 
+- Bots: an order with an unusable number is ignored and logged (#1319).
+
 - In a five-player dungeon you lead, after a wipe the healer also finds the way back to you when you lie more than 300 yards from the entrance.
 
 - A bot doing the roleplay enchant action for a player without a bot AI no longer stops the server; it does nothing instead.

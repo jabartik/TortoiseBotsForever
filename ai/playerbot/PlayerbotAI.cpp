@@ -12,6 +12,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/TransportSnapPolicy.h"
 #include "playerbot/CharmYieldPolicy.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/ReactionCastGuardPolicy.h"
 #include "playerbot/policy/combat/AutoCcPolicy.h"
@@ -235,21 +236,22 @@ void PacketHandlingHelper::Handle(ExternalEventHelper &helper)
 {
     if (!m_botPacketMutex.try_lock()) //Packets do not have to be handled now. Handle them later.
         return;
+    std::lock_guard<std::mutex> const unlock(m_botPacketMutex, std::adopt_lock);
 
     // queue holds unique_ptr<WorldPacket> due to Penqle's move-only WorldPacket.
     std::stack<std::unique_ptr<WorldPacket>> delayed;
 
     while (!queue.empty())
     {
-        if (!helper.HandlePacket(handlers, *queue.top()))
-            if (delay[queue.top()->GetOpcode()])
-                delayed.push(std::move(queue.top()));
+        // Taken off the queue before it is handled: a packet that throws is not handled again.
+        std::unique_ptr<WorldPacket> packet = std::move(queue.top());
         queue.pop();
+        if (!helper.HandlePacket(handlers, *packet))
+            if (delay[packet->GetOpcode()])
+                delayed.push(std::move(packet));
     }
 
     queue = std::move(delayed);
-
-    m_botPacketMutex.unlock();
 }
 
 bool PlayerbotAI::HandlesBotOutgoingOpcode(uint16 opcode)
@@ -673,7 +675,13 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         if (!owner)
             keptJumpOrder.armed = false;
         else if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight())
+        {
+            // A jump that throws is not tried again.
+            bool returned = false;
+            TortoiseBots::orderguard::AtExit const drop([this, &returned] { if (!returned) keptJumpOrder.armed = false; });
             DoSpecificAction("jump", ai::Event("jump order", keptJumpAsked, owner), true);
+            returned = true;
+        }
     }
 
     // The next jump of a series of random running jumps (JumpAction::Execute), once the previous one has landed. A bot that
@@ -3563,14 +3571,26 @@ void PlayerbotAI::HandleCommands()
 {
     ExternalEventHelper helper(aiObjectContext);
     std::list<ChatCommandHolder> delayed;
+    // The delayed orders go back on every way out, a throw included.
+    struct Requeue
+    {
+        decltype(chatCommands)& to;
+        std::list<ChatCommandHolder>& held;
+        ~Requeue()
+        {
+            for (ChatCommandHolder const& order : held)
+                to.push(order);
+        }
+    } const requeue{ chatCommands, delayed };
     while (!chatCommands.empty())
     {
+        // Taken off the queue before it runs: an order that throws does not come again.
         ChatCommandHolder holder = chatCommands.front();
+        chatCommands.pop();
         time_t checkTime = holder.GetTime();
         if (checkTime && time(0) < checkTime)
         {
             delayed.push_back(holder);
-            chatCommands.pop();
             continue;
         }
 
@@ -3579,10 +3599,7 @@ void PlayerbotAI::HandleCommands()
         ObjectGuid const ownerGuid = holder.GetOwnerGuid();
         Player* owner = ownerGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(ownerGuid);
         if (!ownerGuid.IsEmpty() && !owner)
-        {
-            chatCommands.pop();
             continue;
-        }
 
         bool const realSender = owner && owner != bot && IsRealPlayer(owner);
         if (helper.ParseChatCommand(command, owner))
@@ -3597,13 +3614,6 @@ void PlayerbotAI::HandleCommands()
             if (realSender)
                 TellPlayer(owner, "I do not understand that command.");
         }
-
-        chatCommands.pop();
-    }
-
-    for (std::list<ChatCommandHolder>::iterator i = delayed.begin(); i != delayed.end(); ++i)
-    {
-        chatCommands.push(*i);
     }
 }
 
@@ -4590,6 +4600,10 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     TortoiseBots::WhyTraceService::TickScope whyScope(this);
     const bool previousActivityOverride = explicitActivityOverride;
     explicitActivityOverride = previousActivityOverride || forceActivity;
+    TortoiseBots::orderguard::AtExit const restoreActivity([this, previousActivityOverride]
+    {
+        explicitActivityOverride = previousActivityOverride;
+    });
 
     if (!bot->IsInWorld() || bot->IsBeingTeleported() || (GetMaster() && GetMaster()->IsBeingTeleported()))
     {
@@ -5856,6 +5870,12 @@ void PlayerbotAI::ResetStrategies(bool autoLoad)
         engines[i]->initMode = true;
         engines[i]->removeAllStrategies();
     }
+    // A stored strategy that cannot be read must not leave the engines closed to every later rebuild.
+    TortoiseBots::orderguard::AtExit const openEngines([this]
+    {
+        for (uint8 i = 0; i < (uint8)BotState::BOT_STATE_ALL; i++)
+            engines[i]->initMode = false;
+    });
 
     AiFactory::AddDefaultCombatStrategies(bot, this, engines[(uint8)BotState::BOT_STATE_COMBAT]);
     AiFactory::AddDefaultNonCombatStrategies(bot, this, engines[(uint8)BotState::BOT_STATE_NON_COMBAT]);
