@@ -378,6 +378,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - With the same setting, a mage skips a Blink that would wake a sleeping group on its path or at its landing.
 - With the same setting, a hunter steps clear of sleeping groups and prefers a spot closer to you or the healer.
 - With the same setting, a bot held by sleeping groups tells you once at that spot and stays there.
+- The spell list shows class and racial spells first, then secondary skills and other spells, then profession recipes.
+- The spell list still shows up to 150 rows, and you can ask for one profession with `spells tailoring`.
+- Incomplete spell filters work without crashing, and craftable counts skip reagents with no required quantity.
+- The spell list looks up each spell's sorting information once before ordering the rows.
 - The addon shows the current free bag slot count when it refreshes a bot's status.
 - Use `.bot uninvite <bot>` or **Kick from group** to remove a bot you control from your party and keep it online.
 - Followers on land keep their usual waits when the party leader is in water.
