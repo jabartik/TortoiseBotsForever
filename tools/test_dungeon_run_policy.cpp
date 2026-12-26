@@ -988,7 +988,7 @@ static void TestAddFightInterruptsLowerBlackrockSpirePull()
     CHECK(r.fruitlessPulls == 0);
 }
 
-static void TestRefusedRowPullsSpendOnlyTheStepOrderLimit()
+static void TestRefusedRowPullsStillSpendTheStepOrderLimit()
 {
     DungeonPlan plan;
     plan.steps = {PullStep(10, {9097})};
@@ -1002,7 +1002,7 @@ static void TestRefusedRowPullsSpendOnlyTheStepOrderLimit()
         CHECK(Has(order, "pullback "));
         std::uint64_t const guid = r.pullGuid;
         OrderRefused(r, order, "invalid-target: cannot attack");
-        CHECK(r.pulls == 0 && r.pullTries[guid] == 0 && r.fruitlessPulls == 0);
+        CHECK(r.pulls == i + 1 && r.pullTries[guid] == 1 && r.fruitlessPulls == 0);
         CHECK(r.pullOrders == i + 1);
     }
     CHECK(Tick(r, f).empty());
@@ -1010,7 +1010,7 @@ static void TestRefusedRowPullsSpendOnlyTheStepOrderLimit()
     CHECK(Has(r.note, "step pull order limit reached after " + std::to_string(kMaxPullsPerStep) + " orders sent"));
 }
 
-static void TestRestAndRegroupRefundAnOutstandingRowPull()
+static void TestRestAndRegroupKeepAnOutstandingRowPullCounted()
 {
     DungeonPlan plan;
     plan.steps = {PullStep(10, {9097})};
@@ -1024,8 +1024,8 @@ static void TestRestAndRegroupRefundAnOutstandingRowPull()
             BeginRegroup(r);
         else
             EnterPhase(r, Phase::Rest);
-        CHECK(r.pullGuid == 0 && r.pullTries[1] == 0);
-        CHECK(r.pulls == 0 && r.fruitlessPulls == 0 && r.pullOrders == 1);
+        CHECK(r.pullGuid == 0 && r.pullTries[1] == 1);
+        CHECK(r.pulls == 1 && r.fruitlessPulls == 1 && r.pullOrders == 1);
     }
 }
 
@@ -130870,8 +130870,8 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestPullLoopOnOneTargetPauses)
     RUN_CASE(TestOutOfReachPackIsSkippedNotCleared)
     RUN_CASE(TestAddFightInterruptsLowerBlackrockSpirePull)
-    RUN_CASE(TestRefusedRowPullsSpendOnlyTheStepOrderLimit)
-    RUN_CASE(TestRestAndRegroupRefundAnOutstandingRowPull)
+    RUN_CASE(TestRefusedRowPullsStillSpendTheStepOrderLimit)
+    RUN_CASE(TestRestAndRegroupKeepAnOutstandingRowPullCounted)
     RUN_CASE(TestMissingItemPausesOnce)
     RUN_CASE(TestResumeRegroups)
     RUN_CASE(TestResumeWithLeadDead)
