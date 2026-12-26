@@ -81,6 +81,7 @@
 #include "strategy/values/TargetValue.h"
 #include "LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "strategy/generic/ThreatStrategy.h"
 #include "PlayerbotAI.h"
 #include "BotAreaTriggers.h"
 #include "playerbot/InterruptCastingPolicy.h"
@@ -630,6 +631,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     SettlePetStance();
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
+    ai::UpdateThreatWipeHold(this);
     ai::GuideStopHeld(this);
 
     // One line when a creature takes this bot (Possess 17244, any creature charm) and one when it lets it go. Logging only.

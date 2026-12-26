@@ -1519,6 +1519,7 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto c
     float y = target->GetPositionY();
     float z = target->GetPositionZ();
     float followAngle = GetFollowAngle();
+    unsigned doorRefusals = 0;
     for (float angle = followAngle; angle <= followAngle + 2 * M_PI; angle += M_PI_F / 4.0f)
     {
 #ifdef CMANGOS
@@ -1538,7 +1539,11 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto c
         if (veto && veto->Wakes(x, y))
             continue;
         if (ownStep && ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, ownStep))
+        {
+            if (++doorRefusals >= 3)
+                return false;
             continue;
+        }
         bool moved = MoveTo(target->GetMapId(), x, y, z, false, false, false, false, nullptr, supportWalkRouteGuard);
         if (moved)
             return true;

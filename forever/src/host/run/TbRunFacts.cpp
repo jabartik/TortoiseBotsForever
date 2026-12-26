@@ -1051,9 +1051,7 @@ void CollectHazardRestCircles(PlayerbotAI* memberAi, Player* bot, std::vector<ai
     }
 }
 
-// TortoiseBots.Run.HazardRest, one member's walk-out read, kept between ticks: the points round the effect (read once per cloud, in the
-// order of their distance from the member) and how far their walks are read (ONE navmesh query per member per tick, so a cloud that
-// takes a few ticks to settle costs a few ticks of reading, not one big one). Dropped when the effect moves or ends, or after 20 s.
+// A member's walk-out scan keeps its points and path reads until the effects or ledge line change, or for up to 8 s.
 struct HazardScan
 {
     uint64 clouds = 0;        // DungeonRun::HazardRestCloudsKey of the effects the points were built against
@@ -1062,6 +1060,7 @@ struct HazardScan
     std::vector<DungeonRun::HazardRestCandidate> points;
     std::vector<uint32> readMs; // when each point's walk was read (0: not yet)
     ai::LedgeHold line;         // the ledge line the points were built against (off: none)
+    bool doorEdgeAdded = false;
 };
 std::unordered_map<ObjectGuid, HazardScan> sHazardScans;
 // Since when each member has been inside an effect (DungeonRun::HazardRestInsideMs).
@@ -1139,7 +1138,9 @@ void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRe
 {
     WorldPosition const to(bot->GetMapId(), c.x, c.y, c.z);
     std::vector<WorldPosition> const route = from.getPathTo(to, bot);
-    c.pathOk = to.isPathTo(route) && !ai::RouteCrossesShutDoor(bot, route, to);
+    c.pathOk = to.isPathTo(route);
+    c.doorBlocked = c.pathOk && ai::RouteCrossesShutDoor(bot, route, to);
+    c.pathOk = c.pathOk && !c.doorBlocked;
     if (c.pathOk && line.on)
     {
         std::vector<ai::LedgeHoldXY> way;
@@ -1287,41 +1288,41 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     if (fresh)
         sHazardIdle.stampMs = 0; // a new scan reads the idle hostiles anew, never from an earlier tick's read
     std::vector<HazardIdle> const& idle = ReadHazardIdle(memberAi, bot, closest->x, closest->y);
+    auto const addRing = [&](float ringYd, bool doorEdge = false)
+    {
+        float bearing = std::atan2(bot->GetPositionY() - closest->y, bot->GetPositionX() - closest->x);
+        if (nearDist < 0.5f)
+            bearing = bot->GetOrientation(); // on the centre: no bearing from it, any heading is away
+        constexpr float kFanRad = 20.0f * 3.14159265f / 180.0f;
+        for (int k = 0; k < 19; ++k)
+        {
+            int const step = (k + 1) / 2;
+            float const heading = bearing + (k % 2 == 0 ? 1.0f : -1.0f) * float(step) * kFanRad;
+            DungeonRun::HazardRestCandidate c;
+            c.x = closest->x + ringYd * std::cos(heading);
+            c.y = closest->y + ringYd * std::sin(heading);
+            c.floorOk = WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), c.x, c.y, bot->GetPositionZ(), c.z);
+            if (!c.floorOk || !ai::LedgeHoldExitAllowed(line, {bot->GetPositionX(), bot->GetPositionY()}, {{c.x, c.y}}))
+                continue;
+            c.doorEdge = doorEdge;
+            c.cloudClearYd = 1000.0f;
+            for (ai::AoeHazardCircle const& circle : circles)
+                c.cloudClearYd = std::min(c.cloudClearYd, ai::AoeHazardDistance(circle, c.x, c.y, c.z) - circle.radius);
+            for (HazardIdle const& mob : idle)
+                c.hostileSlackYd = std::min(c.hostileSlackYd, HazardSlackAt(mob, HazardReach(mob.unit, bot), c.x, c.y, c.z));
+            scan.points.push_back(c);
+        }
+    };
     if (fresh)
     {
         scan = HazardScan();
         scan.clouds = cloudsKey;
         scan.builtMs = now;
         scan.line = line;
-        float bearing = std::atan2(bot->GetPositionY() - closest->y, bot->GetPositionX() - closest->x);
-        if (nearDist < 0.5f)
-            bearing = bot->GetOrientation(); // on the centre: no bearing from it, any heading is away
-        constexpr float kFanRad = 20.0f * 3.14159265f / 180.0f;
-        // With a line, a third ring just outside the edge: what is left when every clear exit lies past it.
-        std::vector<float> rings = {closest->radius + DungeonRun::kHazardRestClearYd + 0.5f,
-            closest->radius + DungeonRun::kHazardRestClearYd + 4.5f};
+        addRing(closest->radius + DungeonRun::kHazardRestClearYd + 0.5f);
+        addRing(closest->radius + DungeonRun::kHazardRestClearYd + 4.5f);
         if (line.on)
-            rings.push_back(closest->radius + 1.0f);
-        for (float const ringYd : rings)
-            for (int k = 0; k < 19; ++k)
-            {
-                int const step = (k + 1) / 2;
-                float const heading = bearing + (k % 2 == 0 ? 1.0f : -1.0f) * float(step) * kFanRad;
-                DungeonRun::HazardRestCandidate c;
-                c.x = closest->x + ringYd * std::cos(heading);
-                c.y = closest->y + ringYd * std::sin(heading);
-                c.floorOk = WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), c.x, c.y, bot->GetPositionZ(), c.z);
-                if (!c.floorOk)
-                    continue; // no floor: never a point
-                if (!ai::LedgeHoldExitAllowed(line, {bot->GetPositionX(), bot->GetPositionY()}, {{c.x, c.y}}))
-                    continue; // past the ledge line: never a point
-                c.cloudClearYd = 1000.0f;
-                for (ai::AoeHazardCircle const& circle : circles)
-                    c.cloudClearYd = std::min(c.cloudClearYd, ai::AoeHazardDistance(circle, c.x, c.y, c.z) - circle.radius);
-                for (HazardIdle const& mob : idle)
-                    c.hostileSlackYd = std::min(c.hostileSlackYd, HazardSlackAt(mob, HazardReach(mob.unit, bot), c.x, c.y, c.z));
-                scan.points.push_back(c);
-            }
+            addRing(closest->radius + 1.0f);
         float const bx = bot->GetPositionX();
         float const by = bot->GetPositionY();
         std::stable_sort(scan.points.begin(), scan.points.end(),
@@ -1356,12 +1357,18 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     };
     bool pending = false;
     bool checkOwed = false;
-    // With a ledge line and no clear point on this side, the scan goes on to the points near the edge and takes the farthest out.
     float const hereClearYd = nearDist - closest->radius;
+    auto const addDoorEdge = [&]
+    {
+        if (scan.doorEdgeAdded)
+            return;
+        scan.doorEdgeAdded = true;
+        addRing(closest->radius + 1.0f, true);
+    };
     auto const search = [&]
     {
         return DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck,
-            pending, checkOwed, line.on ? &hereClearYd : nullptr);
+            pending, checkOwed, line.on ? &hereClearYd : nullptr, hereClearYd, addDoorEdge);
     };
     // TortoiseBots.Run.HazardWalkOutFirm: about to be ordered again after standing still, he gets the next landing, not the same one,
     // if that one is clean; else he keeps it (never traded for a spot beside a sleeping pack).
@@ -4024,16 +4031,14 @@ public:
         return true;
     }
 
-    // TortoiseBots.Run.RestWalksToPoint: the way from the lead bot to a rest row's point. A complete navmesh path must
-    // reach it, and no living hostile's waking reach plus kLiveHostileMarginYd may meet the route (a sleeping pack on
-    // the walk line). A scan the grids cannot read clear answers blocked with no entry: rest where the party stands.
-    bool RestWalkRoute(float x, float y, float z, fx::RestWalkRouteObs& out) override
+    // Long rest walks need a complete navmesh path. A scan that cannot clear the route answers blocked with no entry.
+    bool RestWalkRoute(float x, float y, float z, fx::RestWalkRouteObs& out, bool requireComplete) override
     {
         out = fx::RestWalkRouteObs();
         if (!_c.map || !_c.lead || !_c.lead->IsAlive() || !_c.state)
             return false;
         fx::PathObs const path = QueryPath(_c, _c.lead, x, y, z);
-        if (!fx::RestWalkPathOk(path, x, y, z))
+        if (!fx::RestWalkPathOk(path, x, y, z, requireComplete))
             return true;
         out.pathOk = true;
         out.points = path.points;
@@ -4046,8 +4051,10 @@ public:
         constexpr float kRestWalkSampleStepYd = 10.0f;
         constexpr float kRestWalkScanMaxYd = 240.0f;
         float const aggroRate = sWorld ? std::max(0.0f, sWorld->getRate(RATE_CREATURE_AGGRO)) : 1.0f;
+        // A skipped sample can be a full step from the last scan, on top of the half-gap between samples.
+        float const samplePaddingYd = kRestWalkSampleStepYd * (requireComplete ? 1.5f : 0.5f);
         float const scanYd = kRestWalkAggroCapYd * aggroRate * aggroRate + kRestWalkCombatOtherYd +
-            DungeonRun::kLiveHostileMarginYd + kRestWalkSampleStepYd * 0.5f;
+            DungeonRun::kLiveHostileMarginYd + samplePaddingYd;
         if (scanYd > kRestWalkScanMaxYd)
         {
             out.blocked = true;

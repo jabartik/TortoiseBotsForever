@@ -48,6 +48,7 @@ namespace ai
     bool RunnerGuardStopsWalk(PlayerbotAI* ai, Player* bot, Unit* target);
 
     bool PatchwerkDpsOpeningHold(PlayerbotAI* ai);
+    bool RunHealerReachHeld(PlayerbotAI* ai, Player* bot, Unit* target);
     // #945: the stand-pull leash (StandPullLeashPolicy.h) on this member's reach toward a hostile, in the fight a
     // stand-pull row's pullback from the stand opened (the tank is never leashed). 0: the reach moves as before; 1: it
     // issues no walk this tick (only its own chase of this target is ended); 2: a point move to (wx, wy, wz) on the
@@ -1710,6 +1711,9 @@ namespace ai
         bool Execute(Event& event) override
         {
             arrivalTarget.Clear();   // the leash's own edge walk below is no walk-up
+            Unit* const target = GetTarget();
+            if (RunHealerReachHeld(ai, bot, target))
+                return false;
             LeashReachScope const leashReachScope(*this, sPlayerbotAIConfig.meleeDistance);
             if (BossOwnerHoldsMeleeReach(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_BOSS_OWNER);
@@ -1753,6 +1757,8 @@ namespace ai
         bool isUseful() override
         {
             Unit* target = GetTarget();
+            if (RunHealerReachHeld(ai, bot, target))
+                return false;
             if (BossOwnerHoldsMeleeReach(ai, bot, target))
                 return false;
             if (LedgeHoldReachBlocked(ai, bot, target))
@@ -1773,15 +1779,21 @@ namespace ai
         // base Execute can stop the current spline, step off a ledge or walk to a friend before MoveIntoRange.
         bool isUseful() override
         {
-            if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
+            Unit* const target = GetTarget();
+            if (RunHealerReachHeld(ai, bot, target))
                 return false;
-            if (LedgeHoldReachBlocked(ai, bot, GetTarget()))
+            if (BossOwnerHoldsCasterReach(ai, bot, target))
+                return false;
+            if (LedgeHoldReachBlocked(ai, bot, target))
                 return false;
             return ReachTargetAction::isUseful();
         }
 
         bool Execute(Event& event) override
         {
+            Unit* const target = GetTarget();
+            if (RunHealerReachHeld(ai, bot, target))
+                return false;
             LeashReachScope const leashReachScope(*this, range);
             if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_BOSS_OWNER);

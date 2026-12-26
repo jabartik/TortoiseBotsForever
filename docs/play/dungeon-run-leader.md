@@ -190,11 +190,15 @@ not a `pull` with 8192, and flag 268435456 on a row that is not a `pull` with 81
 | `33554432` | `hold` | Crew guard (needs `item`, the key NPC's creature entry, the data done condition `8` and unit `entries`): the event has friendly NPCs the party defends (Zul'Farrak's pyramid: Sergeant Bly's freed crew). A hostile unit on a friendly NPC of the event, within 10 yd of it, while that NPC stands within the radius + 4 yd of the spot, is fought at once even outside the radius (not left for the 120 s sweep); the tank's fight leash lets it stand within 15 yd of such a fight (never more than the radius + 10 yd from the spot, and for 6 s after the last unit on the crew, when the tank took its aggro). A unit attacking the key NPC counts whatever its entry. The row's unit read and its sweep tiers (120 s / 240 s) stay within radius + 10 yd of the spot (the other data holds read out to 50 yd), and its sweep fights keep the fight leash on. The key NPC (`item`, Weegli Blastfuse 7607 on the pyramid) is read from this hold to the plan's gossip row for the same entry, and only while the lead bot is alive on the plan's map within 300 yd of the spot (a wiped party's ghost or a lead revived at the entrance reads nobody and counts nothing): once he was seen alive, the corpse of that creature pauses the run at once with "Weegli Blastfuse is dead: the End Door cannot be opened (respawn in about 5 h)", and 30 s of reads that find nobody pause it with a "gone from the world" note (each once; `resume` goes on). A unit on the key NPC is the tank's first pick, in a fight too. |
 | `262144` | `boss` | Never waive this boss: he pauses the run when still alive or not found, as before (his death gates a door or an event). The loader sets it by itself on a boss whose own leg reaches an `open`, `open_proof`, `wait_object` or `use_on` step before the leg's next `pull` or `boss` (the plan's order says the door opens on his death). A gate in a later leg is kept by the loader's required-boss list, keyed by plan and boss entry so a plan re-export cannot drop it: Molten Core's Baron Geddon (his rune stands after Golemagg) and Wailing Caverns' Mutanus (a summoned final boss). |
 
-With `RestWalksToPoint` enabled or flag `64` on the row, the tank walks to a rest point over 5 yd and at most 45 yd
-away, with the party following. The usual move arrival rule applies (3 yd, or 6 yd if stalled). A missing path,
-a sleeping pack whose waking reach plus 8 yd meets the path, a point over 45 yd away, or a walk that times out
-starts the rest in place and records `rest-walk-skipped`. A missing point, a point within 5 yd, a scripted event,
-a dead member, or a player-led run also starts the rest in place.
+With `RestWalksToPoint` enabled or flag `64` on the row, the tank walks to a rest point over 5 yd and up to 45 yd away.
+For a point over 45 yd and up to 120 yd, the nearest earlier step with a point must be within 45 yd of the rest point.
+The route is checked before the first move and again after every 40 yd the tank gets closer on a longer walk.
+The tank waits for each check before getting another move order. A fight takes priority.
+A longer walk needs a complete path. If the walk is abandoned, the party waits for the tank to stop before resting.
+The party follows the tank, and the usual move arrival rule applies (3 yd, or 6 yd if stalled).
+The party rests in place and records `rest-walk-skipped` if the point fails the distance rules, the path is missing,
+the scan cannot clear the path, a sleeping pack's waking reach plus 8 yd meets the path, or the walk times out.
+The party also rests in place for a missing point, a point within 5 yd, a scripted event, a dead member, or a player-led run.
 
 ### Step kinds
 
@@ -790,6 +794,12 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   the guide, except after a guide run: then a plain `.bot run start` is the guide again,
   also with a bot that could tank. Your class must be a warrior,
   paladin or druid. No `from`, no `until`.
+- **Other players can come along:** they may be anywhere at the start, including offline. You get one line naming them.
+- **Their roles and movement stay theirs:** the guide never gives them orders, moves them or counts them as bots of the run.
+- **Their bots:** if another player commands a bot in the party at the start, the guide refuses and names its commander.
+- **Party changes:** when another player joins, leaves or logs out, the guide continues and sends you at most one line per change.
+- **Guide chat and controls:** the player tank gets the guide's messages and can skip, pause, resume or stop it.
+  Other players have no guide controls. The server console and scripts keep their usual controls.
 - **What changes:** for the run you count as the party's tank and bot tanks as damage dealers, and every end puts both back.
   The bots follow, assist and heal you as they do without a run, and your `.bot` orders reach them. The run never pulls,
   never moves you and never targets for you.
@@ -797,6 +807,7 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   once when it turns to you and you have more threat on it. Area spells go out only when every enemy in their area is yours in
   that way. An enemy that stays on the healer or on a member under half health for more than 3 s may be taken by single targets
   (in melee by the nearest bot). Your own `.bot` attack and crowd-control orders always go through. Healing is never held.
+  Another player's hit does not release the bots. The same healer and low-health rules apply when an enemy attacks them.
   With you dead or more than 40 yd away they fight as usual. A wipe, or 5 s out of combat, starts your hits over.
 - **While you are away:** when you are dead or outside the dungeon, a bot that comes back in waits where it came in and follows
   you again when you are in.
@@ -804,11 +815,14 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   and which way (`.bot run status` reads from where you stand). A step is done when its units are dead, whoever pulled them.
   An unspawned pack closes by itself. Kill a later pack and the steps you walked past (within 30 yd, same floor)
   count as passed. Doors and keys are required steps. The guide names passed bosses and objects in chat.
-  A pack you never came near stays the next one. `.bot run skip` goes on by hand. The guide pauses while anyone in the
-  party is dead. Once everyone is alive again, chat can show each instruction for the current step once more.
+  A pack you never came near stays the next one. `.bot run skip` goes on by hand. The guide waits while you or a bot in the
+  party is dead. Once everyone in that wait is alive again, chat can show
+  each instruction for the current step once more.
   Only steps that ask something of you are named; a room that must be
   clear is named by the nearest enemy left in it and closes by itself. You walk the route at your own pace.
-- **Doors, levers and chests:** a nearby free bot can open ordinary ones while the party is out of combat and the spot
+- **Fallen players:** the guide names fallen companions in your instance once and carries on with the living party.
+  Bot healers can heal and raise them as usual.
+- **Doors, levers and chests:** a nearby free bot can open ordinary ones while nobody in your instance is fighting and the spot
   is safe. The guide gives directions to an object farther than 60 yards away. Within reach it tells you if the object
   still has to appear. You can open it yourself, and the bot turns back when the guide sees it open.
   With `AiPlayerbot.DungeonRunBotKeysForPlayers = 0` (the default), you open locks yourself.
@@ -909,9 +923,10 @@ unmatched units and entries with no fixed spawn, which may be summoned.
 the point for a plain pull, using the run's `kSeeYd` read limit. `sometimes` means only a moving enemy comes within
 reach. Each recorded path shows its closest point and the intervals in reach. The wait is the shortest of the
 available worst waits for individual rounds. `far` means every found enemy stays beyond the limit in the recorded
-data. `nobody` means no named spawn matched. These are straight-line estimates. Walls, scripted movement, and
-earlier fights can change what the party can pull. Pass the scout's `--movement FILE` to include its speeds, path
-types and delays. Random movement has no fixed round to time.
+data. `check` means the pull appears too far and a wandering enemy's travel distance is missing. The summary counts
+those pulls separately. `nobody` means no named spawn matched. These are straight-line estimates. Walls, scripted
+movement, and earlier fights can change what the party can pull. Pass the scout's `--movement FILE` to include its
+speeds, path types and delays. Random movement has no fixed round to time.
 
 Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
 or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd

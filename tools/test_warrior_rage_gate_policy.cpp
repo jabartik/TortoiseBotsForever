@@ -16,6 +16,17 @@ int main()
 {
     std::cout << "Starting TortoiseBots warrior rage gate policy tests...\n";
 
+    // Use tenths of a rage point, as the core does. Shield Bash costs 100 in these examples.
+    CHECK(CanSpendRageWithShieldBash(false, 90, 90, 100));
+    CHECK(!CanSpendRageWithShieldBash(true, 90, 90, 100));
+    CHECK(!CanSpendRageWithShieldBash(true, 100, 100, 100));
+    CHECK(CanSpendRageWithShieldBash(true, 200, 100, 100));
+    CHECK(!CanSpendRageWithShieldBash(true, 199, 100, 100));
+    CHECK(!CanSpendRageWithShieldBash(true, 90, 100, 100));
+    CHECK(!CanSpendRageWithShieldBash(true, 200, 150, 100));
+    CHECK(CanSpendRageWithShieldBash(true, 250, 150, 100));
+    std::cout << "  [PASS] rage spenders leave enough for Shield Bash while it can stop a cast\n";
+
     // Disarm: 20 rage and a target that carries a weapon.
     CHECK(ShouldDisarm(true, 20));
     CHECK(ShouldDisarm(true, 100));

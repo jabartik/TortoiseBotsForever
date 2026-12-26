@@ -21,6 +21,7 @@
 #include <string>
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 
 using namespace ai;
@@ -432,13 +433,8 @@ bool HunterStepOutAction::Execute(Event& event)
     static float const offsets[] = { 0.0f, M_PI_F / 8, -M_PI_F / 8, M_PI_F / 4, -M_PI_F / 4,
         3 * M_PI_F / 8, -3 * M_PI_F / 8, M_PI_F / 2, -M_PI_F / 2 };
 
-    struct ShootingSpot
-    {
-        WorldPosition position;
-        float score;
-        bool seesTarget;
-    };
-    std::vector<ShootingSpot> candidates;
+    std::array<WorldPosition, std::size(offsets)> positions;
+    std::vector<ShootingSpotCandidate> candidates;
     candidates.reserve(std::size(offsets));
 
     for (float const offset : offsets)
@@ -523,22 +519,21 @@ bool HunterStepOutAction::Execute(Event& event)
         float const score = ScoreShootingSpot(minEnemyDist, offset);
         bool const seesTarget = target->IsWithinLOS(cand.getX(), cand.getY(),
             cand.getZ() + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
-        candidates.push_back({cand, score, seesTarget});
+        positions[candidates.size()] = cand;
+        candidates.push_back({heading, seesTarget, score});
     }
 
-    std::stable_sort(candidates.begin(), candidates.end(), [](ShootingSpot const& left, ShootingSpot const& right)
-    {
-        if (left.seesTarget != right.seesTarget)
-            return left.seesTarget > right.seesTarget;
-        return left.score > right.score;
-    });
     bool moved = false;
     std::size_t const checks = std::min<std::size_t>(candidates.size(), 3);
     for (std::size_t i = 0; i < checks; ++i)
     {
-        WorldPosition const& chosen = candidates[i].position;
+        std::size_t const pick = ChooseShootingSpot(candidates);
+        WorldPosition const& chosen = positions[pick];
         if (ai::OwnStepShutDoorPathVetoed(ai, bot, chosen.getX(), chosen.getY(), chosen.getZ(), "step out"))
+        {
+            candidates[pick].refused = true;
             continue;
+        }
         moved = MoveTo(bot->GetMapId(), chosen.getX(), chosen.getY(), chosen.getZ(), false, IsReaction(), false, false);
         break;
     }

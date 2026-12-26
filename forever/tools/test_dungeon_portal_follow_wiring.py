@@ -31,6 +31,43 @@ class PortalFollow(unittest.TestCase):
         self.assertLess(quiet, update.index("HandleAreaTriggerOpcode(packet)", quiet))
         self.assertLess(quiet, update.index("me->TeleportTo(", quiet))
 
+    def test_successful_instance_exit_remembers_the_source_copy(self):
+        start = MGR.index("void BotMgr::Think(Bot& bot, Player* me)")
+        end = MGR.index('reason = "Player::TeleportTo refused the teleport"', start)
+        catchup = MGR[MGR.index("if (!foundLanding)", start):end]
+        self.assertIn("instanceExitHere ? me->GetInstanceId() : 0", catchup)
+        self.assertLess(catchup.index("me->GetInstanceId()"), catchup.index("if (me->TeleportTo(landing))"))
+        self.assertRegex(catchup, r"if \(me->TeleportTo\(landing\)\)\s*\{\s*if \(returnInstance\)"
+                                  r"\s*bot.returnInstance = returnInstance;")
+
+    def test_return_memory_clears_on_landing_rebinding_and_dismissal(self):
+        update = MGR[MGR.index("void BotMgr::Update(uint32 diff)"):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
+        landed = "if (bot.returnInstance && me->GetMap()->Instanceable())\n                bot.returnInstance = 0;"
+        self.assertIn(landed, update)
+        self.assertLess(update.index(landed), update.index("UpdateEntry(bot, me, diff);"))
+        bind = MGR[MGR.index("void BotMgr::BindMaster("):MGR.index("std::string BotMgr::GroupWith(")]
+        self.assertRegex(bind, r"if \(bot.master != master\)\s*\{[^}]*bot.returnInstance = 0;")
+        logout = MGR[MGR.index("bool BotMgr::Logout("):MGR.index("bool BotMgr::LoginPending(")]
+        self.assertLess(logout.index("itr->second.returnInstance = 0;"), logout.index("RequestLogout(reason);"))
+
+    def test_return_option_reaches_both_door_picks(self):
+        follow = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
+        self.assertIn("PortalReturnFor(master, _returnThroughPortal, bot.returnInstance)", follow)
+        self.assertIn("portalYd, returning);", follow)
+        self.assertIn("PortalDoorFor(me, master, returning)", follow)
+        self.assertLess(follow.index("if (!follows(0.0f))"),
+                        follow.index("bot.portalTriedInstance = master->GetInstanceId();"))
+        update = MGR[MGR.index("void BotMgr::UpdateEntry("):MGR.index("BotMgr::EntryInfo BotMgr::GetEntryInfo(")]
+        self.assertIn("PortalReturnFor(player, _returnThroughPortal, bot.returnInstance)", update)
+        self.assertIn("PortalDoorFor(me, player, returning)", update)
+        combat = update[update.index("if (me->IsInCombat())"):update.index("bool leaderIn = true;")]
+        self.assertIn("bot.portalTriedInstance = 0;", combat)
+        self.assertIn("else if (e.portalRangeBypassed)", update)
+        self.assertIn('GetBoolDefault("TortoiseBots.Player.ReturnThroughPortal", false)', MGR)
+        conf = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
+        self.assertRegex(conf, r"(?m)^TortoiseBots.Player.ReturnBotsMinutes = 10\n(?:\n|#[^\n]*\n)*"
+                               r"TortoiseBots.Player.ReturnThroughPortal = 0$")
+
     def test_the_entry_is_the_core_checked_one(self):
         body = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
         self.assertIn("FollowsThroughPortal(", body)
@@ -38,12 +75,12 @@ class PortalFollow(unittest.TestCase):
         self.assertIn("StartEntry(me->GetGUID(), triggerId, master->GetGUID(), false)", body)
         self.assertIn("me->GetGroup()->IsMember(master->GetGUID())", body)
         # The door into the wing he is in, picked by PickPortalDoor, and picked again as the bot is placed.
-        self.assertIn("PortalDoorFor(me, master)", body)
+        self.assertIn("PortalDoorFor(me, master, returning)", body)
         scan = MGR[MGR.index("DoorPick PortalDoorFor("):MGR.index("void SummonAfterEntry(")]
         self.assertIn("master->GetExactDist(target->Loc", scan)
-        self.assertIn("PickPortalDoor(doors)", scan)
+        self.assertIn("PickPortalDoor(doors, returning)", scan)
         entry = MGR[MGR.index("void BotMgr::UpdateEntry("):]
-        self.assertIn("PortalDoorFor(me, player)", entry)
+        self.assertIn("PortalDoorFor(me, player, returning)", entry)
         self.assertIn("SummonAfterEntry(me, e.leader);", entry)
         # A bot told to stay (a `.bot` order or a chat one), guarding, or walking a destination of its own is not taken in.
         self.assertIn("StaysOutside(", body)
@@ -70,7 +107,7 @@ class PortalFollow(unittest.TestCase):
         self.assertLess(give.index("if (!bot.brain)"), give.index("engine::HoldMovement(me, order);"))
         self.assertNotIn("bot.move =", give)        # read, never used up
         bind = MGR[MGR.index("void BotMgr::BindMaster(Bot& bot, ObjectGuid master)"):MGR.index("std::string BotMgr::GroupWith(")]
-        self.assertIn("if (bot.master != master)\n        bot.move = MovementOrder();", bind)
+        self.assertRegex(bind, r"if \(bot.master != master\)\s*\{\s*bot.move = MovementOrder\(\);")
 
     def test_only_the_players_orders_write_it(self):
         writers = []

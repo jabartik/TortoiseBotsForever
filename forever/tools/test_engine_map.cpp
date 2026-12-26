@@ -314,6 +314,21 @@ int main()
     Check(!FollowsThroughPortal(true, true, true, false, true, false, true, false, 3.0f), "told to stay: stays outside");
     Check(!FollowsThroughPortal(true, true, true, false, true, false, false, true, 3.0f), "refused once for this copy: not asked every pass");
 
+    using TortoiseBots::PortalReturnAllowed;
+    auto followsFromRoad = [](bool returning, bool fighting = false, bool stays = false)
+    {
+        return FollowsThroughPortal(true, true, true, false, true, fighting, stays, false, 313.0f, returning);
+    };
+    bool const returning = PortalReturnAllowed(true, true, 7, 7);
+    Check(followsFromRoad(returning), "returns to the same copy from 313 yd");
+    Check(!followsFromRoad(PortalReturnAllowed(true, true, 7, 8)), "another copy keeps the distance limit");
+    Check(!followsFromRoad(PortalReturnAllowed(false, true, 7, 7)), "the disabled option keeps the distance limit");
+    Check(!followsFromRoad(PortalReturnAllowed(true, false, 7, 7)), "a raid keeps the distance limit");
+    Check(!PortalReturnAllowed(true, true, 0, 0), "no recorded copy");
+    Check(!followsFromRoad(returning, false, true), "a return still honors stay");
+    Check(!followsFromRoad(returning, true), "a return waits for combat to end");
+    Check(followsFromRoad(returning, false), "the return can proceed after combat");
+
     TestThePlayersMovementOrder();
 
     // Live 2026-12-24 (Scarlet Monastery): the bots stood by the Graveyard door, their player in the Armory. Two wings.
@@ -323,6 +338,9 @@ int main()
         Check(PickPortalDoor({{60.0f, 1400.0f}, {3.0f, 20.0f}}) == 1, "the near door that is his");
         Check(PickPortalDoor({{41.0f, 20.0f}, {900.0f, 1400.0f}}) == -1, "a bot at none of the doors takes none");
         Check(PickPortalDoor({}) == -1, "no door");
+        Check(PickPortalDoor({{313.0f, 1400.0f}, {400.0f, 20.0f}}, returning) == 1,
+            "return takes the door whose landing is closest to the player");
+        Check(PickPortalDoor({}, returning) == -1, "a return still needs a door");
         // Two doors in reach (Library and Armory, 23 yd apart): the one by the player, not the one by the bot.
         Check(PickPortalDoor({{7.0f, 1400.0f}, {30.0f, 5.0f}}) == 1, "the door the player used wins over a nearer door");
         using TortoiseBots::PortalTransferQuiet;

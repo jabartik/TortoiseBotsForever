@@ -230,13 +230,16 @@ void OrderAttackDummy(Player* bot, Creature* dummy)
     }
 }
 
-void ClearDummyOrder(Player* bot)
+void ClearDummyOrder(Player* bot, ObjectGuid target = ObjectGuid::Empty)
 {
     if (!bot)
         return;
     if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot))
     {
-        if (ai::AiObjectContext* ctx = ai->GetAiObjectContext())
+        ai::AiObjectContext* ctx = ai->GetAiObjectContext();
+        if (!target.IsEmpty() && (!ctx || ctx->GetValue<ObjectGuid>("explicit attack target")->Get() != target))
+            return;
+        if (ctx)
         {
             ctx->GetValue<ObjectGuid>("explicit attack target")->Set(ObjectGuid());
             ctx->GetValue<ObjectGuid>("attack target")->Set(ObjectGuid());
@@ -1095,6 +1098,12 @@ void FinishGroupBench(GroupBench& group, char const* reason, uint64 failedKey = 
         bool const nearArena = AtBench(bot, fight, dummy);
         fight.movedAway = bench::GroupMemberMovedAway(nearArena, nearArena && run::BotInLiveRun(bot),
             nearArena && PlayerAtBench(bot, fight, dummy));
+        if (bot && !nearArena && !group.dummy.IsEmpty())
+        {
+            TC_LOG_INFO("tortoisebots", "[BENCH] group bot={} was left where it is", fight.botName);
+            if (!TakenByOtherPlayer(bot, ObjectGuid::Empty) && !run::BotInLiveRun(bot))
+                ClearDummyOrder(bot, group.dummy);
+        }
     }
     CloseBenchParty(group);
     for (uint64 key : group.members)

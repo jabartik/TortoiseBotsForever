@@ -111,6 +111,10 @@ bool InvalidTargetValue::Calculate()
         if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
             return true;
     }
+    // A hit can put a ward in combat without giving it the threat or victim the normal check expects.
+    if (qualifier == "current target" && KillFirstSummonTarget(ai, bot, target))
+        return false;
+
     // An explicit order carries the walk to the target: keep the same wider ceiling
     // here or the order is accepted and then discarded as invalid on the next tick.
     const bool validTarget = PossibleAttackTargetsValue::IsValid(target, bot,

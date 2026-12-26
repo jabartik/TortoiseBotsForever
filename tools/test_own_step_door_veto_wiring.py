@@ -288,24 +288,44 @@ class OwnStepsAsk(unittest.TestCase):
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, exitX, exitY, exitZ, "leave magma")', magma)
         self.assertIn('"leave magma"))\n    {\n        leaveRejects.Add(exitX, exitY);', magma)
 
-    def test_hunter_step_out_tries_up_to_three_ranked_candidates(self):
+    def test_hunter_step_out_tries_up_to_three_candidates(self):
         step = function_body(read(HUNTER), r"bool HunterStepOutAction::Execute\(")
-        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, chosen.getX(), chosen.getY(), chosen.getZ(), "step out")', step)
-        self.assertIn("std::stable_sort(candidates.begin(), candidates.end()", step)
-        self.assertIn("return left.seesTarget > right.seesTarget;", step)
-        self.assertIn("return left.score > right.score;", step)
         self.assertIn("std::min<std::size_t>(candidates.size(), 3)", step)
-        self.assertIn("for (std::size_t i = 0; i < checks; ++i)", step)
-        self.assertRegex(step, r'"step out"\)\)\s*continue;\s*moved = MoveTo\([^;]+;\s*break;')
+        loop = function_body(step, r"for \(std::size_t i = 0; i < checks; \+\+i\)")
+        self.assertEqual(step.count("OwnStepShutDoorPathVetoed("), 1)
+        self.assertIn("std::size_t const pick = ChooseShootingSpot(candidates);", loop)
+        self.assertIn("WorldPosition const& chosen = positions[pick];", loop)
+        self.assertRegex(loop, r'OwnStepShutDoorPathVetoed\(ai, bot, chosen.getX\(\), chosen.getY\(\), '
+                               r'chosen.getZ\(\), "step out"\)\)\s*\{\s*candidates\[pick\].refused = true;'
+                               r'\s*continue;\s*\}\s*moved = MoveTo\([^;]+;\s*break;')
         self.assertLess(step.index("moved = MoveTo("), step.index("NoteHunterStepOutResult(*state, moved"))
 
     def test_hunter_trap_step_checks_the_move_near_destination(self):
         trap = function_body(read(HUNTER), r"bool HunterFreezeTrapStepAction::Execute\(")
         self.assertIn('MoveNear(target, sPlayerbotAIConfig.contactDistance, nullptr, false, "trap step")', trap)
         near = function_body(self.moves, r"bool MovementAction::MoveNear\(WorldObject\* target")
-        self.assertRegex(near, r"if \(ownStep && ai::OwnStepShutDoorPathVetoed\(ai, bot, x, y, z, ownStep\)\)"
-                               r"\s*continue;\s*bool moved = MoveTo\(")
+        self.assertEqual(near.count("OwnStepShutDoorPathVetoed("), 1)
         self.assertIn("char const* ownStep = nullptr", read(MOVES_H))
+
+    def test_hunter_trap_step_ring_stops_after_three_door_refusals(self):
+        near = function_body(self.moves, r"bool MovementAction::MoveNear\(WorldObject\* target")
+        loop = function_body(near, r"for \(float angle = followAngle;")
+        path = function_body(read(REACH), r"bool ai::OwnStepShutDoorPathVetoed\(")
+        full_ring = r"for \(float angle = followAngle; angle <= followAngle \+ 2 \* M_PI; angle \+= M_PI_F / 4.0f\)"
+        for case, source, rule in (
+            ("three shut-door refusals stop the search", loop,
+             r"if \(ownStep && ai::OwnStepShutDoorPathVetoed\(ai, bot, x, y, z, ownStep\)\)\s*\{"
+             r"\s*if \(\+\+doorRefusals >= 3\)\s*return false;\s*continue;\s*\}\s*bool moved = MoveTo\([^;]+;"
+             r"\s*if \(moved\)\s*return true;"),
+            ("no shut door in a run", path, r"if \(!nearDoors \|\| nearDoors->empty\(\)\)\s*return false;"),
+            ("outside a bot-led run", path,
+             r"if \(TortoiseBots::run::RunRoleOf\(bot\) != ai::OwnerRunRole::BotLed\)\s*return false;"),
+        ):
+            with self.subTest(case=case):
+                self.assertRegex(source, rule)
+                self.assertRegex(near, full_ring)
+        self.assertIn("unsigned doorRefusals = 0;", near)
+        self.assertEqual(near.count("doorRefusals"), 2)
 
     def test_sap_door_refusals_use_the_no_approach_skip(self):
         rogue = read(ROGUE)

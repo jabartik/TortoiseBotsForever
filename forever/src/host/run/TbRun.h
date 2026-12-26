@@ -109,6 +109,7 @@ struct RunRec
     std::string commanderName;
     PlayerLed::State pl;
     guide::State tankGuide;     // pl.guide: the player-tank guide's steps (TbRunGuidePure.h)
+    guide::Companions guideCompanions;
     std::set<ObjectGuid> guideOut, guideHeld;   // ... its bots out since he went, and those it holds at the door
     std::uint32_t guideCalmMs = 0;              // ... since when he has been out of combat (guide::ForgetHits)
     playerwait::Wait playerWait;   // the chat line of a player-led run that waits on its player
@@ -374,6 +375,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
 // The player-tank guide (TbRunGuidePure.h): the commander tanks; `keyBot` is the party's bot the run is filed under.
 bool PlayerTankGuideOn();
 StartOutcome StartGuideRun(Player* commander, Player* keyBot, ai::DungeonPlan const* plan, uint32 nowMs);
+std::string GuideCommanderRefusal(Player* commander, bool bindingPending);
 
 struct StopOutcome
 {

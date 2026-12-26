@@ -78,6 +78,7 @@
 #include "slice/SliceHybridPolicy.h"
 
 #include "Bag.h"
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "Corpse.h"
 #include "Creature.h"
@@ -3251,6 +3252,23 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
 
 // ---- the player-tank guide (TbRunGuidePure.h): no DungeonRun::Tick, no pull, no walk, no stay ----
 
+void GuideCompanions(RunRec& rec, Player* player, Group* group)
+{
+    guide::Companions companions;
+    bool const inDungeon = player->IsInWorld() && player->GetMapId() == rec.run.plan->map &&
+        player->GetInstanceId() == rec.instanceId;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (slot.guid != rec.commander && !BotMgr::Instance().IsBot(slot.guid))
+        {
+            Player* const member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+            bool const inInstance = inDungeon && member && member->IsInWorld() && member->IsInMap(player);
+            guide::CompanionLife const life = guide::ReadCompanionLife(member && member->IsAlive(), inInstance);
+            companions.emplace(GuidKeyCompat(slot.guid), guide::Companion{ slot.name, member != nullptr, life });
+        }
+    for (std::string const& line : guide::CompanionChanges(rec.guideCompanions, std::move(companions)))
+        ChatHandler(player->GetSession()).SendSysMessage(line.c_str());
+}
+
 // The healer's and the weak members' clock runs with the guide's tick, for every enemy on them, not only for one a bot asks about.
 void GuideRunWeakClock(Group* group)
 {
@@ -3441,6 +3459,15 @@ void GuideActStop(RunRec& rec)
     }
 }
 
+bool GuideFightInInstance(Player* player, Group* group)
+{
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (Player* const member = InWorld(slot.guid); member && member->IsInMap(player) &&
+            combat::InFight(FightReadOf(member)))
+            return true;
+    return false;
+}
+
 void GuideStepAct(RunRec& rec, Player* player, Group* group, ai::PlanStepKind next, uint32 nowMs)
 {
     guide::State& g = rec.tankGuide;
@@ -3461,7 +3488,7 @@ void GuideStepAct(RunRec& rec, Player* player, Group* group, ai::PlanStepKind ne
         std::fabs(player->GetPositionZ() - step.z) < PlayerLed::kFloorWordDz &&
         player->GetDistance2d(step.x, step.y) <= guide::kWalkedPastYd;
     o.left = player->GetDistance(step.x, step.y, step.z) > guide::kActStopYd;
-    o.fight = PartyGroupInCombat(player);
+    o.fight = GuideFightInInstance(player, group);
     tasks::TaskState task;
     if (a.running)
     {
@@ -3565,6 +3592,7 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
         EndEarly(rec, nowMs, DungeonRun::RunStopNote(why));
         return;
     }
+    GuideCompanions(rec, player, group);
     hurtlog::WatchPlayer(GuidKeyCompat(rec.commander), nowMs);
     DungeonRun::Run& run = rec.run;
     bool const gone = !player->IsInWorld() || !player->IsAlive() || player->GetMapId() != run.plan->map ||
@@ -3585,9 +3613,9 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     auto const say = [player](std::string const& line) { ChatHandler(player->GetSession()).SendSysMessage(line.c_str()); };
     std::vector<std::string> fallen;
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        if (Player* const member = InWorld(slot.guid); member && !member->IsAlive())
+        if (Player* const member = InWorld(slot.guid); member && guide::HoldsOnDeath(!member->IsAlive(),
+            slot.guid != rec.commander && !BotMgr::Instance().IsBot(slot.guid)))
             fallen.push_back(member->GetName());
-    std::string const dead = guide::DeadNames(fallen);
     std::vector<midbind::StepObs> const obs = ReadMidBindSteps(player->GetMap(), *run.plan, player, group);
     using K = ai::PlanStepKind;
     guide::State& g = rec.tankGuide;
@@ -3632,12 +3660,12 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
             s.done = s.progress == guide::Progress::Done;
         }
     }
-    guide::News const news = guide::Update(g, sights, !dead.empty());
-    if (!dead.empty())
+    guide::News const news = guide::Update(g, sights, !fallen.empty());
+    if (!fallen.empty())
     {
         GuideActStop(rec);
-        run.note = "waiting: " + dead + " dead. A bot healer raises them out of combat; with nobody to, a bot releases "
-            "after a few minutes and comes back at the entrance";
+        run.note = "waiting: " + guide::DeadNames(fallen) + " dead. A bot healer raises them out of combat. "
+            "If nobody can raise a bot, it releases after a few minutes and comes back at the entrance";
         if (guide::DeadLineDue(g.dead, fallen, nowMs))
             say("TortoiseBots: " + run.note + ".");
         return;
@@ -5309,6 +5337,15 @@ bool PreflightRunControl(ChatHandler* handler, RunRec* rec, std::string const& l
         detail = leaderLabel + " has no run (.tb run start " + leaderLabel + " <plan>; .tb run status all)";
         return false;
     }
+    if (rec->pl.guide)
+    {
+        Player* const caller = h3::SenderPlayer(handler);
+        if (guide::MayControl(caller ? GuidKeyCompat(caller->GetGUID()) : 0, GuidKeyCompat(rec->commander)))
+            return true;
+        code = "not-commander";
+        detail = "Only the player tank can control this guide.";
+        return false;
+    }
     return h3::CheckRunObserverAccess(handler, rec->leader, code, detail);
 }
 
@@ -5954,6 +5991,28 @@ bool PlayerTankGuideOn()
     return tbhost::livekeys::Get().playerTankGuide;
 }
 
+std::string GuideCommanderRefusal(Player* commander, bool bindingPending)
+{
+    Group* const group = commander->GetGroup();
+    if (!group)
+        return {};
+    ObjectGuid const tank = commander->GetGUID();
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        if (!BotMgr::Instance().IsBot(slot.guid))
+            continue;
+        ObjectGuid const master = BotMgr::Instance().MasterOf(slot.guid);
+        bool const otherPlayer = !master.IsEmpty() && master != tank && !BotMgr::Instance().IsBot(master);
+        if (guide::MayStartWithBot(h3::CommanderGuid(slot.guid) == tank, otherPlayer, bindingPending))
+            continue;
+        std::string name;
+        if (!master.IsEmpty() && master != tank && !sCharacterCache->GetCharacterNameByGuid(master, name))
+            name = "another commander";
+        return guide::CommanderRefusal(slot.name, name);
+    }
+    return {};
+}
+
 // The player-tank guide's start: the commander leads his party and tanks it. For the run he reads as tank to the bots (they
 // hold back on what he has no threat on) and every bot tank as dps; both go back with every end (RestoreStartRoles).
 StartOutcome StartGuideRun(Player* commander, Player* keyBot, ai::DungeonPlan const* plan, uint32 nowMs)
@@ -5974,6 +6033,8 @@ StartOutcome StartGuideRun(Player* commander, Player* keyBot, ai::DungeonPlan co
         return refuse("raid", "The player-tank guide is for a party so far, not a raid.");
     if (commander->GetMapId() != plan->map)
         return refuse("wrong-map", "You are not on the plan's map.");
+    if (std::string const detail = GuideCommanderRefusal(commander, false); !detail.empty())
+        return refuse("not-commanded", detail);
     std::vector<Player*> bots;
     std::vector<std::uint64_t> party{ GuidKeyCompat(commander->GetGUID()) };
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
@@ -5983,8 +6044,6 @@ StartOutcome StartGuideRun(Player* commander, Player* keyBot, ai::DungeonPlan co
         Player* const bot = InWorld(slot.guid);
         if (!bot || bot->GetMapId() != plan->map || bot->GetInstanceId() != commander->GetInstanceId())
             return refuse("wrong-map", slot.name + " is not in your instance of map " + std::to_string(plan->map));
-        if (h3::CommanderGuid(slot.guid) != commander->GetGUID())
-            return refuse("not-commanded", slot.name + " is not commanded by you.");
         bots.push_back(bot);
         party.push_back(GuidKeyCompat(slot.guid));
     }
@@ -6044,6 +6103,7 @@ StartOutcome StartGuideRun(Player* commander, Player* keyBot, ai::DungeonPlan co
     rec->run.note = "you tank and pull: the next step is named in a moment";
     Note(*rec, nowMs, "start", 0, plan->name + " (player-tank guide: " + rec->commanderName + ")");
     CheckRunRecord(rec, "StartGuideRun");
+    GuideCompanions(*rec, commander, group);
     out.rec = rec;
     return out;
 }
@@ -6585,7 +6645,12 @@ bool FightAnchorOfMember(Player* member, float& x, float& y, float& z)
 }
 
 // ---- what the guide's bots read before they harm anything (TbRunPlan.h) ----
-Player* GuidePlayerOf(Player* bot)
+static bool GuideRosterBot(RunRec const& rec, ObjectGuid guid, Group const* group)
+{
+    return guide::OwnsBot(guid == rec.leader, rec.bound.count(guid) != 0, group && group->IsMember(guid));
+}
+
+static RunRec const* GuideRunOfBot(Player* bot)
 {
     if (!bot)
         return nullptr;
@@ -6593,12 +6658,18 @@ Player* GuidePlayerOf(Player* bot)
     for (auto const& entry : Table())
     {
         RunRec const* const rec = entry.second.get();
-        if (!rec || !rec->pl.guide || Ended(*rec) || (rec->leader != guid && !rec->bound.count(guid)))
-            continue;
-        Player* const player = InWorld(rec->commander);
-        return player && player->IsAlive() && player->IsInMap(bot) && player->GetDistance(bot) <= guide::kPlayerAwayYd ? player : nullptr;
+        if (rec && rec->pl.guide && !Ended(*rec) && GuideRosterBot(*rec, guid, bot->GetGroup()))
+            return rec;
     }
     return nullptr;
+}
+
+Player* GuidePlayerOf(Player* bot)
+{
+    RunRec const* const rec = GuideRunOfBot(bot);
+    Player* const player = rec ? InWorld(rec->commander) : nullptr;
+    return player && player->GetGroup() == bot->GetGroup() && player->IsAlive() && player->IsInMap(bot) &&
+        player->GetDistance(bot) <= guide::kPlayerAwayYd ? player : nullptr;
 }
 
 bool GuideHitSince(Player* player, Unit* enemy, std::uint32_t& sinceMs)
@@ -6612,36 +6683,33 @@ bool GuideHitSince(Player* player, Unit* enemy, std::uint32_t& sinceMs)
     return hurtlog::PlayerHitSince(who, what, GameTime::GetGameTimeMS(), sinceMs);
 }
 
-std::uint32_t GuideOnWeakMs(Player* bot, Unit* enemy)
+std::uint32_t GuideOnWeakMs(Player* member, Unit* enemy)
 {
-    struct Since { std::uint32_t from = 0, seen = 0; };
-    static std::map<std::uint64_t, Since> weak;     // world thread only, as the engines
+    static std::map<std::uint64_t, guide::WeakClock> weak;     // world thread only, as the engines
     std::uint64_t const key = GuidKeyCompat(enemy->GetGUID());
     Player* const victim = enemy->GetVictim() ? enemy->GetVictim()->ToPlayer() : nullptr;
-    Group* const group = bot->GetGroup();
-    if (!victim || !group || !group->IsMember(victim->GetGUID()) ||
-        !(PlayerbotAI::IsHeal(victim) || victim->GetHealthPct() < guide::kWeakPct))
+    Group* const group = member->GetGroup();
+    if (victim && (!group || !group->IsMember(victim->GetGUID())))
+        return 0;
+    if (!victim || !victim->IsAlive() || !guide::WeakMember(PlayerbotAI::IsHeal(victim), victim->GetHealthPct()))
     {
         weak.erase(key);
         return 0;
     }
     std::uint32_t const nowMs = GameTime::GetGameTimeMS();
-    Since& since = weak[key];
-    if (!since.from || nowMs - since.seen > 2500)     // the guide's tick asks every second
-        since.from = nowMs;
-    since.seen = nowMs;
-    return nowMs - since.from;
+    return weak[key].Observe(GuidKeyCompat(victim->GetGUID()), nowMs);
 }
 
 bool GuideNearestMelee(Player* bot, Unit* enemy)
 {
     Group* const group = bot->GetGroup();
-    if (!group)
+    RunRec const* const rec = GuideRunOfBot(bot);
+    if (!rec || !group)
         return true;
     float const mine = bot->GetDistance(enemy);
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        if (Player* const other = InWorld(slot.guid); other && other != bot && BotMgr::Instance().IsBot(slot.guid) &&
-                other->IsAlive() && other->IsInMap(enemy) && !PlayerbotAI::IsHeal(other) && other->GetDistance(enemy) < mine)
+        if (Player* const other = InWorld(slot.guid); other && other != bot && GuideRosterBot(*rec, slot.guid, group) &&
+            other->IsAlive() && other->IsInMap(enemy) && !PlayerbotAI::IsHeal(other) && other->GetDistance(enemy) < mine)
             if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(other); ai && !ai->IsRanged(other))
                 return false;
     return true;

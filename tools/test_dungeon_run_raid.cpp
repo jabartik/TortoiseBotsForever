@@ -1,21 +1,24 @@
 // Standalone route replay for DungeonRun::Tick. The map is a line and one tick is one simulated second.
 #include "../runtime/DungeonRunPolicy.h"
+#include "../ai/playerbot/policy/combat/AutoCcPolicy.h"
 #include "../forever/src/host/run/TbRunFactsPure.h"
 #include "../forever/src/host/run/TbRunOrdersPure.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #define CHECK(x) do { \
     if (!(x)) { \
         std::cerr << "Assertion failed at line " << __LINE__ << ": " #x "\n"; \
-        std::exit(1); \
+        throw ReplayFailure{}; \
     } \
 } while (0)
 
@@ -28,8 +31,34 @@ namespace orders = TortoiseBots::run::orders;
 
 namespace
 {
+struct ReplayFailure {};
 enum Row : std::size_t { FirstWalk, Rest, Stand, StandPull, PlainPull, Boss, Loot, Exit };
 enum class Case { Normal, Stragglers, PullDeaths, BossTankDeaths, LowMana };
+
+struct TickLimits
+{
+    unsigned waitingLimit, elapsedLimit;
+};
+
+// An unmeasured case fails so the test runner preserves its timing output.
+constexpr TickLimits kMeasure{0, 0};
+struct ReplayCase
+{
+    Case scenario;
+    std::size_t size;
+    const char* label;
+    TickLimits policyLimits, shippedLimits;
+};
+
+constexpr ReplayCase kCases[] = {
+    {Case::Normal, 5, "normal route", {15, 55}, {15, 55}},
+    {Case::Normal, 20, "normal route", {15, 55}, {15, 55}},
+    {Case::Normal, 40, "normal route", {15, 55}, {15, 55}},
+    {Case::Stragglers, 40, "three behind, one never arrives", {26, 66}, {26, 66}},
+    {Case::PullDeaths, 40, "four dead after a pull, two healers alive", {21, 61}, {21, 61}},
+    {Case::BossTankDeaths, 40, "two tanks dead at the boss", {18, 58}, {18, 58}},
+    {Case::LowMana, 40, "healers at 20 percent mana before rest", {23, 64}, {23, 64}},
+};
 
 constexpr std::uint32_t kStandEntry = 101;
 constexpr std::uint32_t kPlainEntry = 102;
@@ -38,6 +67,112 @@ constexpr std::uint32_t kAddEntry = 104;
 constexpr std::uint32_t kChestEntry = 105;
 constexpr float kStandX = 36.0f;
 constexpr float kWalkPerTick = 6.0f;
+
+struct ReplayConfig
+{
+    fx::Config facts;
+    bool autoCcSet;
+};
+
+ReplayConfig ShippedConfig()
+{
+    // RunTuning's defaults already match the shipped templates for this route.
+    std::unordered_map<std::string, std::string> values;
+    for (const char* path : {"forever/conf/tortoisebots.conf.dist", "forever/conf/aiplayerbot.conf.dist"})
+    {
+        std::ifstream file(path);
+        if (!file)
+            std::cerr << "Cannot open " << path << '\n';
+        CHECK(file);
+        for (std::string line; std::getline(file, line); )
+        {
+            line = line.substr(0, line.find('#'));
+            std::size_t const equal = line.find('=');
+            std::string key;
+            if (equal != std::string::npos && (std::istringstream(line.substr(0, equal)) >> key))
+                values[key] = line.substr(equal + 1);
+        }
+    }
+    auto read = [&](auto& value, std::string const& key)
+    {
+        auto const it = values.find(key);
+        if (it != values.end())
+        {
+            std::istringstream field(it->second);
+            std::string extra;
+            if ((field >> value) && !(field >> extra))
+                return;
+        }
+        std::cerr << "Missing or invalid shipped setting " << key << '\n';
+        throw ReplayFailure{};
+    };
+    auto readRun = [&](auto& value, const char* suffix)
+    {
+        read(value, std::string("AiPlayerbot.DungeonRun") + suffix);
+    };
+
+    ReplayConfig config{};
+    fx::Config& c = config.facts;
+    read(c.restCapExtend, "TortoiseBots.Run.RestCapExtend");
+    read(c.questSteps, "TortoiseBots.Run.QuestSteps");
+    read(c.lootAheadOnDeath, "TortoiseBots.Run.LootAheadOnDeath");
+    read(c.wipeReturnOwnStand, "TortoiseBots.Run.WipeReturnOwnStand");
+    read(c.lootAheadInCombat, "TortoiseBots.Run.LootAheadInCombat");
+    read(c.standPullShotAbortYd, "TortoiseBots.Run.StandPullShotAbortYd");
+    read(c.moveReachYd, "AiPlayerbot.ReactDistance");
+    read(c.followYd, "AiPlayerbot.RaidFollowDistance");
+    readRun(c.linkedDeath, "LinkedDeath");
+    readRun(c.fightForward, "FightForward");
+    readRun(c.lightRest, "LightRest");
+    readRun(c.reviveRouteReturn, "ReviveRouteReturn");
+    readRun(c.routeReturnStallSec, "RouteReturnStallSec");
+    readRun(c.routeReturnFarYd, "RouteReturnFarYd");
+    readRun(c.routeReturnFightCeilingSec, "RouteReturnFightCeilingSec");
+    readRun(c.walkBackAfterWonFight, "WalkBackAfterWonFight");
+    readRun(c.retreatAt2Dead, "RetreatAt2Dead");
+    readRun(c.losPull, "LosPull");
+    readRun(c.packClearMarginYd, "PackClearMarginYd");
+    readRun(c.packClearRepulls, "PackClearRepulls");
+    readRun(c.nearWipeStop, "NearWipeStop");
+    readRun(c.nearWipeStopMinutes, "NearWipeStopMinutes");
+    readRun(c.nearWipeStopParty, "NearWipeStopParty");
+    readRun(c.stragglerPull, "StragglerPull");
+    readRun(c.respawnNest, "RespawnNest");
+    readRun(c.pullStand, "PullStand");
+    readRun(c.standClearance, "StandClearance");
+    readRun(c.standDiscipline, "StandDiscipline");
+    readRun(c.standPullLosPause, "StandPullLosPause");
+    readRun(c.standPullLeash, "StandPullLeash");
+    readRun(c.standPullPlainFallback, "StandPullPlainFallback");
+    readRun(c.walkBackRescue, "WalkBackRescue");
+    readRun(c.aggroEstimate, "AggroEstimate");
+    readRun(c.aggroCeiling, "AggroCeiling");
+    readRun(c.aggroWalkRing, "AggroWalkRing");
+    readRun(c.stallGuards, "StallGuards");
+    readRun(c.resumeLiveGate, "ResumeLiveGate");
+    config.autoCcSet = values.count("AiPlayerbot.DungeonRunAutoCc") != 0;
+    c.autoCc = true;
+    if (config.autoCcSet)
+        readRun(c.autoCc, "AutoCc");
+    readRun(c.autoCcAbove, "AutoCcAbove");
+    readRun(c.lowKillFirstPct, "LowKillFirstPct");
+    readRun(c.autoCcRisky, "AutoCcRisky");
+    readRun(c.swim, "Swim");
+    readRun(c.pullHealerMana, "PullHealerMana");
+    readRun(c.pullHealerManaAfterDeath, "PullHealerManaAfterDeath");
+    readRun(c.pullHealerWaitSec, "PullHealerWaitSec");
+    readRun(c.pullHealerFloor, "PullHealerFloor");
+    readRun(c.fightWalkerWaitSec, "FightWalkerWaitSec");
+    readRun(c.returnWalkBackYd, "ReturnWalkBackYd");
+    readRun(c.returnWalkBackIdleSec, "ReturnWalkBackIdleSec");
+    readRun(c.returnWalkBackTries, "ReturnWalkBackTries");
+    return config;
+}
+
+unsigned LimitFrom(unsigned ticks)
+{
+    return std::max(ticks + 3, (115 * ticks + 99) / 100);
+}
 
 DungeonPlan Route()
 {
@@ -95,7 +230,8 @@ struct Enemy
 class World
 {
 public:
-    World(std::size_t count, Case scenario) : run(Start(&plan)), test(scenario), members(count),
+    World(std::size_t count, Case scenario, ReplayConfig const* config)
+        : run(Start(&plan)), test(scenario), shipped(config), members(count),
         tankCount(count == 5 ? 1 : count == 20 ? 3 : 4)
     {
         std::size_t const healerCount = count == 5 ? 1 : 4;
@@ -107,9 +243,11 @@ public:
         }
     }
 
-    void Play(const char* label)
+    bool Play(ReplayCase const& replay) try
     {
-        std::cout << members.size() << " members, " << label << std::endl;
+        std::string const label = std::string(replay.label) + ", " + std::to_string(members.size()) +
+            " members, " + (shipped ? "shipped settings" : "policy defaults");
+        std::cout << label << std::endl;
         constexpr unsigned kLimit = 180;
         unsigned ticks = 0, elapsed = 0, waiting = 0;
         while (run.state == State::Running && ticks < kLimit)
@@ -119,6 +257,7 @@ public:
             std::size_t const step = run.step;
             std::string const order = Tick(run, f);
             ++ticks;
+            CHECK(f.total == members.size() && f.alive + f.dead == f.total && f.members.size() == f.alive);
             sawRegroup = sawRegroup || run.regroup;
             CHECK(run.autoRegroups == 0);
             if (step == Rest && run.step != step && test == Case::LowMana)
@@ -134,8 +273,8 @@ public:
                     ++waiting;
             }
         }
-        std::cout << "  " << elapsed * kTickMs << " ms total, " << waiting * kTickMs
-                  << " ms outside lead movement and combat. " << run.note << std::endl;
+        std::cout << "  " << elapsed << " elapsed ticks, " << waiting
+                  << " waiting ticks outside lead movement and combat. " << run.note << std::endl;
         CHECK(run.state == State::Done && run.step == plan.steps.size());
         CHECK(pulls[0] == 1 && pulls[1] == 1 && pulls[2] == 1);
         CHECK(std::all_of(enemies.begin(), enemies.end(), [](Enemy const& e) { return e.Dead(); }));
@@ -143,11 +282,32 @@ public:
         CHECK(sawRegroup == (test == Case::PullDeaths || test == Case::BossTankDeaths));
         CHECK(test == Case::Normal || injected);
         if (members.size() > 5)
-            CHECK(bossAddOrders > 0);
+            CHECK((bossAddOrders > 0) == !shipped);
         if (test == Case::Stragglers)
             CHECK(members.back().stuck && std::fabs(members.back().x - members.front().x) > 60.0f);
         if (test == Case::LowMana)
             CHECK(restOrders > 0);
+
+        TickLimits const limits = shipped ? replay.shippedLimits : replay.policyLimits;
+        if (limits.waitingLimit == kMeasure.waitingLimit || limits.elapsedLimit == kMeasure.elapsedLimit)
+        {
+            std::cerr << label << ": timing bounds missing. Measured waiting " << waiting << ", elapsed " << elapsed
+                      << " ticks. Set bounds to {" << LimitFrom(waiting) << ", " << LimitFrom(elapsed) << "}.\n";
+            return false;
+        }
+        if (waiting > limits.waitingLimit || elapsed > limits.elapsedLimit)
+        {
+            std::cerr << label << ": waiting " << waiting << " ticks (bound " << limits.waitingLimit
+                      << "), elapsed " << elapsed << " ticks (bound " << limits.elapsedLimit << ").\n";
+            return false;
+        }
+        return true;
+    }
+    catch (ReplayFailure const&)
+    {
+        std::cerr << "  Replay failed at tick " << run.tickNo << ", current row "
+                  << std::min(run.step + 1, plan.steps.size()) << ". " << run.note << '\n';
+        return false;
     }
 
 private:
@@ -189,6 +349,15 @@ private:
     Facts Read() const
     {
         Facts f;
+        // These runs are already bound as parties or raids by the fixture.
+        bool const raid = members.size() > 5;
+        if (shipped)
+        {
+            fx::ApplyConfig(f, shipped->facts);
+            f.autoCc = ai::autocc::AutoCcKeyOn(f.autoCc, shipped->autoCcSet, true, raid);
+            f.autoCcRisky = f.autoCc && shipped->facts.autoCcRisky;
+            f.lowKillFirstPct = fx::LowKillFirstPct(f.lowKillFirstPct, raid);
+        }
         Member const& lead = members.front();
         f.leadX = lead.x;
         f.leadAlive = lead.alive;
@@ -227,19 +396,24 @@ private:
             e.fact.healer = m.healer;
             e.fact.manaPct = m.mana;
             e.fact.resting = m.drinking;
+            if (shipped)
+                e.fact.healerSight = e.isLead || raid || e.healer;
             e.inCombat = e.fact.inCombat = fighting && e.fact.yd <= kGuardYd;
             party.push_back(e);
         }
         fx::RollUpParty(f, party);
-        if (members.size() > 5)
+        if (raid)
         {
-            fx::RollUpRaid(f, party, fx::Config{});
-            // Enable the same policy-only boss guard as RaidBossGuardFacts.
-            f.raid.bossRules = true;
-            for (std::size_t i = 1; i < tankCount; ++i)
-                if (party[i].present && members[i].alive && party[i].fact.yd <= kGuardYd)
-                    f.raid.offTanksAlive.push_back(members[i].id);
-            f.raid.bossOffTanksAlive = f.raid.offTanksAlive;
+            fx::RollUpRaid(f, party, shipped ? shipped->facts : fx::Config{});
+            if (!shipped)
+            {
+                // Enable the same policy-only boss guard as RaidBossGuardFacts.
+                f.raid.bossRules = true;
+                for (std::size_t i = 1; i < tankCount; ++i)
+                    if (party[i].present && members[i].alive && party[i].fact.yd <= kGuardYd)
+                        f.raid.offTanksAlive.push_back(members[i].id);
+                f.raid.bossOffTanksAlive = f.raid.offTanksAlive;
+            }
         }
 
         for (Enemy const& e : enemies)
@@ -314,7 +488,6 @@ private:
 
     void Dispatch(const std::string& order, std::size_t step, Facts const& f)
     {
-        // Tick has one order slot. A group order can reach each living member once.
         CHECK(run.ghostRescues.empty());
         if (order.empty())
             return;
@@ -446,6 +619,7 @@ private:
     DungeonPlan plan = Route();
     Run run;
     Case test;
+    ReplayConfig const* shipped;
     std::vector<Member> members;
     std::size_t tankCount;
     std::array<Enemy, 6> enemies{{
@@ -457,23 +631,34 @@ private:
     unsigned restOrders = 0, bossAddOrders = 0, raiseTicks = 0;
     bool injected = false, sawRegroup = false, looted = false;
 };
+
+bool ReplayAll(ReplayConfig const* config)
+{
+    bool passed = true;
+    for (ReplayCase const& replay : kCases)
+    {
+        try
+        {
+            if (!World(replay.size, replay.scenario, config).Play(replay))
+                passed = false;
+        }
+        catch (ReplayFailure const&)
+        {
+            passed = false;
+        }
+    }
+    return passed;
+}
 } // namespace
 
-int main()
+int main() try
 {
-    // FightStepEnd and TaskStep clear the fights and loot, and NextStep finishes after the last walk.
-    for (std::size_t size : {5u, 20u, 40u})
-        World(size, Case::Normal).Play("normal route");
-
-    // PartyGathered accepts 37 of 40 with every core member near. StandPullMembersOut bounds the wait at the stand.
-    World(40, Case::Stragglers).Play("three behind, one never arrives");
-
-    // WipeLevel allows four deaths with half the healers alive. WaitForFallen holds the route for their recovery.
-    World(40, Case::PullDeaths).Play("four dead after a pull, two healers alive");
-
-    // WipeLevel allows two dead tanks while other tanks stand. RaidGuardTick uses the living off-tanks during the fight.
-    World(40, Case::BossTankDeaths).Play("two tanks dead at the boss");
-
-    // NeedsRest and Rested make a full rest wait for the healer mana line before the route goes on.
-    World(40, Case::LowMana).Play("healers at 20 percent mana before rest");
+    bool const policyPassed = ReplayAll(nullptr);
+    ReplayConfig const shipped = ShippedConfig();
+    bool const shippedPassed = ReplayAll(&shipped);
+    return policyPassed && shippedPassed ? 0 : 1;
+}
+catch (ReplayFailure const&)
+{
+    return 1;
 }

@@ -62,7 +62,10 @@ inline ObjectGuid const ObjectGuid::Empty{};
 
 enum : uint8 { INVENTORY_SLOT_BAG_START = 19, INVENTORY_SLOT_BAG_END = 23, INVENTORY_SLOT_ITEM_START = 23, EQUIPMENT_SLOT_RANGED = 17, INVENTORY_SLOT_BAG_0 = 255 };
 enum : uint8 { NULL_BAG = 0, NULL_SLOT = 255 };
-enum InventoryResult { EQUIP_ERR_OK = 0, EQUIP_ERR_BAG_FULL = 1, EQUIP_ERR_INV_FULL = 2 };
+enum InventoryResult
+{
+    EQUIP_ERR_OK, EQUIP_ERR_BAG_FULL, EQUIP_ERR_INV_FULL, EQUIP_ERR_NOT_EQUIPPABLE, EQUIP_ERR_WRONG_SLOT
+};
 enum class ItemContext { NONE };
 enum ItemUpdateState { ITEM_UNCHANGED = 0, ITEM_CHANGED = 1, ITEM_NEW = 2, ITEM_REMOVED = 3 };
 enum { ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_CONTAINER = 1, ITEM_CLASS_WEAPON = 2, ITEM_CLASS_PROJECTILE = 6, ITEM_CLASS_QUIVER = 11 };
@@ -338,6 +341,7 @@ public:
     uint32 ammoId = 0;
     bool sessionBot = false;
     bool inBattleground = false;
+    InventoryResult equipResult = EQUIP_ERR_OK;
     InventoryResult unequipResult = EQUIP_ERR_OK;
     Pet* pet = nullptr;
     uint8 backpack = 16;
@@ -358,6 +362,8 @@ public:
     bool SetAmmo(uint32 id) { ammoId = id; return true; }
     InventoryResult CanEquipItem(uint8, uint16& dest, Item* item, bool) const
     {
+        if (equipResult != EQUIP_ERR_OK)
+            return equipResult;
         ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
         if (!proto || item->m_lootGenerated || proto->GetClass() != ITEM_CLASS_WEAPON ||
             proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN)
@@ -369,6 +375,15 @@ public:
         return EQUIP_ERR_OK;
     }
     InventoryResult CanEquipNewItem(uint8 slot, uint16& dest, uint32, bool) const { dest = slot; return EQUIP_ERR_OK; }
+    Item* EquipItem(uint16 dest, Item* item, bool)
+    {
+        item->pos = dest;
+        item->inWorld = true;
+        slots[dest] = item;
+        item->SetState(ITEM_CHANGED, this);
+        return item;
+    }
+
     Item* EquipNewItem(uint16 dest, uint32 entry, ItemContext, bool)
     {
         Item* item = Item::CreateItem(entry, 1, ItemContext::NONE, this);

@@ -21,6 +21,8 @@ TASKS = (RUN / "TbRunTasks.cpp").read_text()
 GLUE = (RUN / "TbRunPlayerLed.cpp").read_text()
 GUIDE = (RUN / "TbRunGuidePure.h").read_text()
 MIDBIND = (RUN / "TbRunMidBind.cpp").read_text()
+PLAYER_CMD = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
+HOLD = (ROOT / "forever/src/slice/SliceCharmYield.cpp").read_text()
 
 
 def func(text, signature):
@@ -170,6 +172,74 @@ class PlayerTankGuide(unittest.TestCase):
         self.assertLess(drops.index("if (rec.pl.guide)"), drops.index("rec.endFight"))
 
 
+class GuideCompanions(unittest.TestCase):
+    def test_start_and_tick_report_changes_only_to_the_tank(self):
+        start = func(RUN_CPP, "StartOutcome StartGuideRun(")
+        self.assertIn("GuideCompanions(*rec, commander, group);", start)
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertLess(tick.index("GuideCompanions(rec, player, group);"), tick.index("if (run.state != State::Running)"))
+        changes = func(RUN_CPP, "void GuideCompanions(")
+        self.assertIn("slot.guid != rec.commander && !BotMgr::Instance().IsBot(slot.guid)", changes)
+        self.assertIn("FindConnectedPlayer(slot.guid)", changes)
+        self.assertIn("guide::CompanionChanges(rec.guideCompanions", changes)
+        self.assertIn("ChatHandler(player->GetSession()).SendSysMessage", changes)
+        for change in ("EndEarly(", "Pause", "run.state"):
+            self.assertNotIn(change, changes)
+
+    def test_foreign_bots_are_named_and_refused_before_binding(self):
+        bind = func(PLAYER_CMD, "            bool BindParty()")
+        self.assertLess(bind.index("run::GuideCommanderRefusal(player, true)"), bind.index("BindOwnParty(player, tankName)"))
+        self.assertIn('"not-commanded"', bind)
+        start = func(RUN_CPP, "StartOutcome StartGuideRun(")
+        self.assertIn('return refuse("not-commanded", detail);', start)
+        self.assertLess(start.index("GuideCommanderRefusal(commander, false)"), start.index("if (!bot || bot->GetMapId()"))
+        refusal = func(RUN_CPP, "std::string GuideCommanderRefusal(")
+        self.assertIn("BotMgr::Instance().MasterOf(slot.guid)", refusal)
+        self.assertIn("GetCharacterNameByGuid(master, name)", refusal)
+        self.assertIn("guide::CommanderRefusal(slot.name, name)", refusal)
+
+    def test_companion_death_is_named_without_holding_steps_or_doors(self):
+        changes = func(RUN_CPP, "void GuideCompanions(")
+        self.assertIn("guide::ReadCompanionLife(", changes)
+        self.assertIn("member->IsInMap(player)", changes)
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertIn("guide::HoldsOnDeath(!member->IsAlive(),", tick)
+        self.assertIn("guide::Update(g, sights, !fallen.empty())", tick)
+        self.assertIn("guide::DeadLineDue(g.dead, fallen, nowMs)", tick)
+        self.assertIn("GuideStepAct(rec, player, group, afterOpens, nowMs)", tick)
+        self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)",
+                      func(RUN_CPP, "RunRec* RunOfBot(Player* bot)"))
+        self.assertIn("!TortoiseBots::spelltarget::TargetsEnemy(", func(HOLD, "bool GuideHoldsSpell("))
+
+    def test_attacking_companions_does_not_release_the_hold_early(self):
+        enemy = func(HOLD, "gd::Enemy GuideEnemyOf(")
+        self.assertIn("GuideHitSince(player, unit, e.sinceHitMs)", enemy)
+        self.assertIn("e.onPlayer = unit->GetVictim() == player;", enemy)
+        self.assertIn("GuideOnWeakMs(bot, unit)", enemy)
+        self.assertIn("InWorld(rec->commander)", func(RUN_CPP, "Player* GuidePlayerOf("))
+        clock = func(RUN_CPP, "void GuideRunWeakClock(")
+        self.assertIn("InWorld(slot.guid)", clock)
+        self.assertIn("GuideOnWeakMs(member, attacker)", clock)
+        self.assertNotIn("IsBot(", clock)
+        weak = func(RUN_CPP, "std::uint32_t GuideOnWeakMs(")
+        self.assertIn("guide::WeakMember(PlayerbotAI::IsHeal(victim), victim->GetHealthPct())", weak)
+        self.assertIn("Observe(GuidKeyCompat(victim->GetGUID()), nowMs)", weak)
+        nearest = func(RUN_CPP, "bool GuideNearestMelee(")
+        self.assertIn("GuideRosterBot(*rec, slot.guid, group)", nearest)
+
+    def test_the_tank_console_and_scripts_control_the_guide(self):
+        control = func(RUN_CPP, "bool PreflightRunControl(")
+        self.assertIn("if (rec->pl.guide)", control)
+        self.assertIn("h3::SenderPlayer(handler)", control)
+        self.assertIn("guide::MayControl(caller ? GuidKeyCompat(caller->GetGUID()) : 0, "
+                      "GuidKeyCompat(rec->commander))", control)
+        self.assertIn("return caller == 0 || caller == tank;", func(GUIDE, "inline bool MayControl("))
+        self.assertIn("run::PreflightRunControl(&handler, rec", func(PLAYER_CMD, "void ControlRun("))
+        self.assertIn("PreflightRunControl(handler, rec, leaderName", CMDS)
+        lua = (ROOT / "forever/src/host/TbLuaBots.cpp").read_text()
+        self.assertEqual(lua.count("run::PreflightRunControl(nullptr, rec"), 2)
+
+
 class GuideDeeds(unittest.TestCase):
     """The guide delegates ordinary opens and reads the result of player interactions."""
 
@@ -184,7 +254,7 @@ class GuideDeeds(unittest.TestCase):
     def test_only_safe_open_rows_reach_the_executor(self):
         act = func(RUN_CPP, "void GuideStepAct(")
         self.assertLess(act.index("if (!GuideBotOpens("), act.index("Issue(rec, order, nowMs)"))
-        for token in ('"open " +', "tasks::LandingHostileAt(", "PartyGroupInCombat(player)",
+        for token in ('"open " +', "tasks::LandingHostileAt(",
                       "sPlayerbotAIConfig.dungeonRunBotKeysForPlayers", "guide::OwnsBot(",
                       "MovementOrderOf(", "tasks::OrderedSince(", "guide::Close(g)"):
             self.assertIn(token, act)
@@ -212,7 +282,7 @@ class GuideDeeds(unittest.TestCase):
 
     def test_objects_outside_the_rows_search_range_get_directions(self):
         read = func(MIDBIND, "guide::Progress ReadGuideInteraction(")
-        self.assertIn("closeBy = object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd", read)
+        self.assertIn("object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd", read)
         self.assertRegex(read, r"if \(object && !closeBy\)\s+return P::Approach;")
         self.assertIn("available ? P::Ready : P::Waiting", read)
         line = func(RUN_CPP, "std::string GuideLine(")
@@ -229,7 +299,7 @@ class GuideDeeds(unittest.TestCase):
 
     def test_recovery_clears_only_the_current_steps_announcements(self):
         update = func(GUIDE, "inline News Update(")
-        dead = update.split("if (anyDead)", 1)[1].split("return n;", 1)[0]
+        dead = update.split("if (heldOnDeath)", 1)[1].split("return n;", 1)[0]
         self.assertRegex(dead, r"if \(s.current < s.announced.size\(\)\)\s+s.announced\[s.current\].reset\(\);")
 
     def test_known_event_objects_stay_with_the_player_and_warn_what_follows(self):
@@ -256,6 +326,12 @@ class GuideDeeds(unittest.TestCase):
         self.assertEqual(tick.count("GuideActStop(rec);"), 2)         # not in the dungeon, somebody dead
         stop = func(RUN_CPP, "void GuideActStop(")
         self.assertIn("tasks::Cancel(rec.leader);", stop)
+
+    def test_only_fights_in_the_instance_hold_an_open(self):
+        self.assertIn("o.fight = GuideFightInInstance(player, group);", func(RUN_CPP, "void GuideStepAct("))
+        fight = func(RUN_CPP, "bool GuideFightInInstance(")
+        self.assertIn("member->IsInMap(player)", fight)
+        self.assertIn("combat::InFight(FightReadOf(member))", fight)
 
     def test_the_opener_walk_is_given_back_to_the_player(self):
         release = func(TASKS, "void ReleaseOpenWalk(")

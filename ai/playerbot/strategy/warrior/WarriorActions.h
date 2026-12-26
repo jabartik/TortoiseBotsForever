@@ -19,6 +19,7 @@
 namespace ai
 {
     bool PatchwerkThreatTank(PlayerbotAI* ai, Unit* target);
+    bool CanSpendRageBeforeShieldBash(PlayerbotAI* ai, std::string const& spender);
 
     // stances
     BUFF_ACTION_U(CastBattleStanceAction, "battle stance", !ai->IsTank(bot) && CastBuffSpellAction::isUseful());
@@ -159,7 +160,20 @@ namespace ai
 
         uint32 lastCastMs = 0; // WorldTimer ms of the last threat cast, 0 for never
     };
-    MELEE_DEBUFF_ACTION_R(CastDemoralizingShoutAction, "demoralizing shout", 8.0f); // low range debuff
+    class CastDemoralizingShoutAction : public CastMeleeDebuffSpellAction
+    {
+    public:
+        CastDemoralizingShoutAction(PlayerbotAI* ai) : CastMeleeDebuffSpellAction(ai, "demoralizing shout")
+        {
+            range = 8.0f;
+        }
+
+        bool isUseful() override
+        {
+            return CastMeleeDebuffSpellAction::isUseful() &&
+                (!ai->IsTank(bot) || CanSpendRageBeforeShieldBash(ai, GetSpellName()));
+        }
+    };
     // The AoE taunt: re-walks the loose-add count at cast time, uncached, because a shout queued while loose adds
     // were on a non-tank outlives its reach prerequisite and would otherwise fire after the pack settled, inside
     // the "trigger active" value's one-second cache.
@@ -807,10 +821,12 @@ namespace ai
             if (!target)
                 return false;
 
+            const bool isTank = ai->IsTank(bot);
+            if (isTank && !CanSpendRageBeforeShieldBash(ai, GetSpellName()))
+                return false;
+
             if (PatchwerkThreatTank(ai, target))
                 return !ai->CanCastSpell("shield slam", target) && !ai->CanCastSpell("revenge", target);
-
-            const bool isTank = ai->IsTank(bot);
 
             if (isTank)
             {

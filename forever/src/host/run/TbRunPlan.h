@@ -52,7 +52,7 @@ bool RunnerGuardOfMember(Player* member);
 // of `bot`'s guide run while he is alive and within reach, else null (nothing is held).
 Player* GuidePlayerOf(Player* bot);
 bool GuideHitSince(Player* player, Unit* enemy, std::uint32_t& sinceMs);
-std::uint32_t GuideOnWeakMs(Player* bot, Unit* enemy);
+std::uint32_t GuideOnWeakMs(Player* member, Unit* enemy);
 bool GuideNearestMelee(Player* bot, Unit* enemy);
 // Whether the data says this creature runs for help at low health (a smart_scripts flee-for-assist row).
 bool UnitCanFlee(Unit* unit);

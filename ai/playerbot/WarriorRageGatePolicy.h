@@ -86,6 +86,11 @@ namespace ai
         return rage >= WARRIOR_BATTLE_SHOUT_RAGE_COST;
     }
 
+    inline bool CanSpendRageWithShieldBash(bool canStopCast, uint32_t rage, uint32_t spenderCost, uint32_t bashCost)
+    {
+        return !canStopCast || (rage >= spenderCost && rage - spenderCost >= bashCost);
+    }
+
     // Battle Shout as the Protection tank's threat shout: a self cast that adds flat threat on every enemy near the
     // warrior, so it is held for a real pack (3+ enemies within 10 yd), a bar that still pays the builders (40+ rage),
     // and not more often than every 10 s - the spell has no cooldown of its own, so without the gap the row would

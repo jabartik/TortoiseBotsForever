@@ -105,9 +105,12 @@ Healing specs get `offdps` by default (Discipline and Holy priests, Restoration 
 - Nobody needs healing: the heal target (worst-off member, tank favored) is at or above 90% health (`AlmostFullHealth` default).
 - The healer's own mana is above the fight reserve: 85% in hard fights, 70% in even or easy fights, 95% in raids.
 - The mob already fights the group (or the player explicitly ordered the attack); healers never open on a fresh mob.
-- No ordered pull is walking in, and the bot is not the run leader's heal-only healer.
+- No ordered pull is walking in.
 
 Damage rows sit at the lowest priority, so any firing heal outbids them. Solo or far from the group, the healer fights like a normal bot; a solo healer whose damage spell can never land walks into melee and falls back to its weapon rather than standing in the fight, and a fight five minutes long in which the healer has not taken a single point off its target is given up however many targets it swapped through, so it walks on instead.
+
+In bot-led dungeon and raid runs, healers use damage spells, wands and melee only from where they stand.
+They can still move to heal, avoid danger and follow the party. Healers who are alone or cut off can still move to attack.
 
 What each class casts: priests use *Shadow Word: Pain*, *Holy Fire*, *Smite*, *Starshards*, *Mind Blast* (*Holy Nova* into packed melee, wand when mana is spent); druids cast *Moonfire*, *Wrath*, *Starfire*; shamans use *Flame Shock* and *Lightning Bolt* (*Chain Lightning* into packs); paladins use *Hammer of Wrath* on dying targets, *Holy Shock*, *Judgement* and *Exorcism* on Undead or Demon targets (*Consecration* into packed melee). See the class pages for details.
 

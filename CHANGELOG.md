@@ -28,6 +28,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Destruction warlocks keep Bane of Agony up alongside Curse of the Elements on their main target.
 - Demonology warlocks low on mana use Drain Life when their health is too low for Life Tap.
 - In PvE parties with a tank, Demonology damage dealers summon a Succubus or Imp and keep either one while it is out.
+- Warrior tank bots delay Demoralizing Shout and Sunder Armor if spending the rage would leave too little to interrupt a nearby cast with Shield Bash.
 - Bots: while its own Blizzard, Volley, Rain of Fire or Hurricane runs over 3 or more enemies, a bot no longer cuts it with its own damage spell or debuff; Disengage and other threat drops, kicks, enemy dispels, roots, stuns and sheep, shields and heals, a cast a player ordered and a bot under low health still break it, and so does a sheeped or sapped enemy in the area
 - Bots: an area damage spell (Blizzard, Flamestrike, Volley, Rain of Fire and the others) that comes due while the bot is casting or on the global cooldown is now asked again as soon as the bot can cast, instead of being passed over for the next single-target spell
 - Shaman bots that were hired or leveled up now get their totem items at once and place totems (before, they had none until their next login, so a freshly hired shaman never dropped a totem)
@@ -263,8 +264,13 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- In bot-led dungeon and raid runs, healers stay in place to attack. They still move to heal, avoid danger and follow.
 - Added an offline report that shows when a pull has no enemy in reach, even as its patrols move.
+- The pull reach report marks a distant pull for review when a wandering enemy has no recorded wander distance.
 - Route tests replay a full run with 5, 20 and 40 bots and cover late arrivals, deaths and low healer mana.
+- In bot-led dungeons, hunters check up to three routes to shooting range and prefer a new direction if a door blocks one.
+- Hunters stop looking for a Freezing Trap spot after three routes are blocked by shut doors.
+- Route tests check the full group and report failed rows and missing timing bounds with policy defaults and shipped settings.
 - Hunters stepping back to shooting range in bot-led dungeons check up to three spots for a route that avoids shut doors.
 - Hunters check for shut doors before stepping into Freezing Trap range in bot-led dungeons.
 - Rogues skip Sap for 30 seconds when a shut door blocks their approach in a bot-led dungeon.
@@ -521,6 +527,8 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Server owners
 
 - Added a page showing which behaviour switches ship on or off in 1.0, why, and how to change them.
+- The server log guide shows each message's level and explains when a bot's run entry is dropped at login.
+- The group dummy test logs which distant bots stay in place and clears their dummy attack orders if they are still active.
 - Administrators can run a timed test with up to ten free test or pool bots fighting one training dummy together.
 - The bot engine build option names the source list it uses.
 - On Windows, the dashboard and its map art install beside the server in the folder chosen when you configure the build.
@@ -538,7 +546,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Startup only clears overlapping core hire brokers when bots and hiring are enabled.
 - Removed two unused jump settings. Existing configuration files can keep those lines.
 - Docs: corrected three statements: players start a run with `.bot run`, hired companions' pets train too, and the hire gear list is from the Turtle era
-- Update step 1 (config): check old config files for `= 0` on new dungeon defaults, `AiPlayerbot.DungeonRunAutoCc = 1`, or `AiPlayerbot.DungeonRunMaxMinutes = 180`, which keep old behaviour; delete them or set the new values.
+- A read-only report compares your settings with the release templates, and the update guide lists corrected dungeon defaults.
 - Update step 2 (guide & preflight): follow [the update and rollback guide](docs/server/install.md#updating); `module_update_preflight.py --world stopped` checks SQL with `--source-dir` and returns `NOT CHECKED` (exit 3) otherwise.
 - Update step 3 (core & WorkerThreads): build against ForeverCore 0.1.44 (`forever/PINNED_CORE`, `a7675fb9b7`) and update core DB files together; keep `CharacterDatabase.WorkerThreads = 1` for the offline AH buyer (refuses `> 1`).
 - Update step 4 (buyout table): the AH buyer renames `tortoise_bots_ahbot_buyout` to `tortoise_bots_ahbot_buyout_old`; unfinished rows are settled once at the server's start, unclear ones stay for a game master (`tb_settled = 3`).
@@ -568,6 +576,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- `.tb spellcheck` restores full bot health before each damage cast.
+- `.tb spellcheck` waits for channels, counts their triggered ticks, and reports channels cut before half their duration.
 - Roster refreshes keep behaviour settings and the last known bag and gift details for bots you can manage through Behaviour. Opening one bot's Behaviour panel keeps the other bots' settings visible.
 - Mailing from a bot's bag menu uses the same checks as a whisper and reports whether the mail was sent, submitted, or refused.
 - The addon spell panel can read crafting spells and receives the spell list beyond the first 50 rows (up to 150).
@@ -575,6 +585,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - If you hearth or leave during a dungeon summon, late bots stay where they are and you get one report.
 - Temporary weapons stay out of mail, trades, banks and auctions, even when replaced with full bags.
 - Hire: thrown weapons from the starting kit or hourly restock are temporary and cannot be sold, traded or mailed.
+- Hired rogues and warriors equip a bagged thrown weapon when restocking with an empty ranged slot, and can equip a starter weapon even with full bags.
 - `.bot dungeon` now brings your bots also after a teleport to another continent and a bot that was still loading; one line names any that did not come, and why.
 - A travel search that gives no walk at all is not run again for 60 s while that bot stands where it was (within 2 yd) and has not hopped or teleported; the move fails and the bot recovers as before. Bots following a real player, ordered trips, dungeons and swimming bots always search.
 - Travel: a long choice of a travel target is split over several of the bot's turns instead of running in one (`AiPlayerbot.TravelPickBudgetUs`); twelve rarer requests (pvp, guild meeting, guild orders, city errands) still search in one go. A quest choice that ends because the leader walked on meanwhile is tried again after a minute, not ten.

@@ -31,6 +31,7 @@ The four route files numbered 10 to 13 on 25 December run before the skip table 
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_25_18_tortoisebots_boss_tactics_zulfarrak_ward.sql` | Prioritize Greater Healing Wards | 1 tactic row |
 | `world/2026_12_25_17_tortoisebots_plan_dire_maul_north_route_1225.sql` | Dire Maul North (TBF #1319), after the 25 December full run on core 0.1.44. Leg 2 seq 17 waits for the Eyes to clear, adds a 95% health and mana rest and keeps only the two Warlocks. Leg 4 gives three wanderers a separate pull and shifts the later steps and their units. One guarded transaction, idempotent. | 195 to 196 step rows, 74 to 75 pull rows, 236 to 235 unit rows |
 | `world/2026_12_25_16_tortoisebots_plan_stratholme_live_route_1225.sql` | Stratholme living side, full run of 25 December 2026 on core 0.1.44. Reorders street pulls, opens door 176194 before the pair behind it, splits the middle hall pulls and clears Willey's remaining riflemen. | 254 to 260 steps, 59 pulls, 212 unit rows |
 | `world/2026_12_25_14_tortoisebots_route_skips.sql` | the table `ai_route_skip`: a route file that guards its plan rows on their content writes there whether it skipped them; the server logs one line per skipped file when it loads the plans | 0 (table only) |
