@@ -417,6 +417,8 @@ A member can still be behind the shut door when the wait is over (with `OwnSteps
 refused). If the current leg needs that door, the run then holds the same way, opens it with two tries of its own, and
 brings the lead bot back. This hold lasts at most 60 seconds outside a fight, per member and door, and starts again
 only after the door was seen open. A member who is still waiting goes first.
+The run does not hold this way for a door it has recorded as walked through (`door-walked-through`): it does not
+open that door, and the member is gathered like any other straggler.
 
 With `OwnStepsShutDoors` on, the check covers follow, formation, reach, loot, rest, catch-up and other bot walks.
 It checks the route again while the bot moves, so a door that closes ahead can stop it. A bot following or trying

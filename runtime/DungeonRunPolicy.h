@@ -62289,12 +62289,17 @@ inline Run::ShutOutHold& ShutOutHoldOf(Run& r, const MemberFact& m)
     return r.shutOutHolds.back();
 }
 
-// The first member shut out of a gate that a Door row of this leg names (passed or not) whose hold has time left.
+// The first member shut out of a gate that a Door row of this leg names (passed or not) whose hold has time left. Not at a
+// gate the run walked through (doorsWalkedThrough): GateOpenTick never opens it, so he is a straggler like any other. None
+// with the gate wait off (gateWaitOn: also a raid and a player-led run).
 inline const MemberFact* GateShutOutMember(const Run& r, const Facts& f)
 {
+    if (!f.gateWaitOn)
+        return nullptr;
     for (const MemberFact& m : f.members)
     {
-        if (!m.shutOut || std::any_of(r.shutOutHolds.begin(), r.shutOutHolds.end(), [&m](const Run::ShutOutHold& hold)
+        if (!m.shutOut || r.doorsWalkedThrough.count(m.shutOutDoor) ||
+            std::any_of(r.shutOutHolds.begin(), r.shutOutHolds.end(), [&m](const Run::ShutOutHold& hold)
                 { return hold.door == m.shutOutDoor && hold.member == m.name && hold.heldMs >= kGateShutOutMs; }))
             continue;
         std::vector<std::uint32_t> const doors = LegWatchedDoors(r);
