@@ -309,7 +309,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
 - With `TortoiseBots.Run.PlayerTankGuide` (off by default), bots open ordinary doors, levers and chests. You start fights
   and events, and the guide tells you what to use and what follows (#1318).
-- Bots that waited out a shut door can still pass while within 10 yards of the door itself, even around large doors.
+- Bots wait again at a shut door after a minute without checking it, even within 10 yards. Refused walk timeouts say why.
 - `TortoiseBots.Run.ChaseSlotFloor` (off): in a run, a chase whose spot beside the target lies on a floor far below is not started; the bot walks at the target's height and no longer sinks through a street
 - Dungeon runs: what a fighting enemy summons is no longer taken for a sleeping pack, so bots do not stand back from it (the Illusionary Tutor's projections in Scholomance held a rogue behind a doorway)
 - A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
