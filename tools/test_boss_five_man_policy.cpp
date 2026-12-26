@@ -73,37 +73,46 @@ int main()
     assert(!IsInterruptListed(rows,11518,0));
 
     {
-        PassiveKillFirstTotemFacts ward;
+        KillFirstSummonFacts ward;
         ward.listed = true;
         ward.botInCombat = true;
+        ward.damageDealer = true;
         ward.attackable = true;
+        ward.inSight = true;
         ward.distanceYd = 40.0f;
         ward.ownerAlive = true;
         ward.ownerEngaged = true;
-        assert(PassiveKillFirstTotem(ward));
+        assert(KillFirstSummon(ward));
+
+        ward.inSight = false;
+        assert(!KillFirstSummon(ward));
+        ward.inSight = true;
+        ward.damageDealer = false;
+        assert(!KillFirstSummon(ward));
+        ward.damageDealer = true;
 
         ward.ownerEngaged = false;
         ward.partyInCombat = true;
-        assert(!PassiveKillFirstTotem(ward)); // The living owner is in a sleeping pack.
+        assert(!KillFirstSummon(ward)); // The living owner is in a sleeping pack.
         ward.ownerAlive = false;
-        assert(PassiveKillFirstTotem(ward));
+        assert(KillFirstSummon(ward));
         ward.partyInCombat = false;
-        assert(!PassiveKillFirstTotem(ward));
+        assert(!KillFirstSummon(ward));
         ward.partyInCombat = true;
         ward.botInCombat = false;
-        assert(!PassiveKillFirstTotem(ward));
+        assert(!KillFirstSummon(ward));
         ward.botInCombat = true;
         ward.listed = false;
-        assert(!PassiveKillFirstTotem(ward));
+        assert(!KillFirstSummon(ward));
         ward.listed = true;
         ward.attackable = false;
-        assert(!PassiveKillFirstTotem(ward));
+        assert(!KillFirstSummon(ward));
         ward.attackable = true;
         ward.distanceYd = 41.0f;
-        assert(!PassiveKillFirstTotem(ward));
+        assert(!KillFirstSummon(ward));
         ward.distanceYd = 40.0f;
         ward.liveRun = true;
-        assert(!PassiveKillFirstTotem(ward));
+        assert(!KillFirstSummon(ward));
     }
 
     // Kill-first selection: nobody beyond 40 yd, then the lowest priority, then a healer victim, then the nearer add.

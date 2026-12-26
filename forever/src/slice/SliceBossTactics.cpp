@@ -25,6 +25,7 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/values/HealerCoverage.h"
+#include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/ThreatValues.h"
 #include "playerbot/policy/raid/UseObjectPolicy.h"
 #include "playerbot/policy/raid/RangedOnlyPolicy.h"
@@ -311,30 +312,45 @@ bool PassiveKillFirstTarget(PlayerbotAI* ai,Player* bot,Unit* unit)
     return false;
 }
 
-bool PassiveKillFirstTotemTarget(PlayerbotAI* ai,Player* bot,Unit* unit)
+namespace
 {
-    if (!unit->IsTotem() || unit->IsInCombat() || !unit->IsInWorld() || !unit->IsAlive() ||
-        unit->GetMap()!=bot->GetMap()) return false;
+bool IsListedKillFirstSummon(Player* bot,Unit* unit)
+{
+    TempSummon const* summon=unit->ToTempSummon();
+    if (!summon || !FiveManMap(bot->GetMapId()) ||
+        (!unit->GetOwnerGUID().IsCreature() && !summon->GetSummonerGUID().IsCreature())) return false;
 
     auto const* rows=GetBossTactics().Rows(bot->GetMapId(),unit->GetEntry());
-    PassiveKillFirstTotemFacts facts;
-    facts.listed=rows && std::any_of(rows->begin(),rows->end(),[unit](BossTacticRow const& row)
+    return rows && std::any_of(rows->begin(),rows->end(),[unit](BossTacticRow const& row)
     {
         return row.kind==BossTacticKind::KillFirst && TacticSubjectEntry(row)==unit->GetEntry();
     });
+}
+}
+
+bool KillFirstSummonTarget(PlayerbotAI* ai,Player* bot,Unit* unit)
+{
+    if (!unit->IsInWorld() || !unit->IsAlive() || unit->GetMap()!=bot->GetMap()) return false;
+
+    KillFirstSummonFacts facts;
+    facts.listed=IsListedKillFirstSummon(bot,unit);
     facts.botInCombat=bot->IsInCombat();
     if (!facts.listed || !facts.botInCombat || !Ready(ai,bot)) return false;
+    facts.damageDealer=!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot);
     facts.liveRun=TortoiseBots::run::BotInLiveRun(bot);
-    if (facts.liveRun) return false;
-    facts.attackable=bot->IsValidAttackTarget(unit);
+    if (!facts.damageDealer || facts.liveRun) return false;
     facts.distanceYd=bot->GetDistance(unit);
+    if (facts.distanceYd>kFiveManKillFirstRangeYd) return false;
+    facts.attackable=PossibleAttackTargetsValue::IsPossibleTarget(unit,bot,sPlayerbotAIConfig.sightDistance,false);
+    facts.inSight=facts.attackable && bot->IsWithinLOSInMap(unit);
+    if (!facts.inSight) return false;
 
     Unit* const owner=unit->GetOwner();
     TempSummon const* summon=unit->ToTempSummon();
     Unit* const summoner=summon && (!owner || summon->GetSummonerGUID()!=owner->GetGUID())
         ? ai->GetUnit(summon->GetSummonerGUID()) : nullptr;
     for (Unit* source:{owner,summoner})
-        if (source && source->IsInWorld() && source->IsAlive())
+        if (source && source->IsInWorld() && source->GetMap()==bot->GetMap() && source->IsAlive())
         {
             facts.ownerAlive=true;
             if (Engaged(bot,source))
@@ -351,7 +367,7 @@ bool PassiveKillFirstTotemTarget(PlayerbotAI* ai,Player* bot,Unit* unit)
                 facts.partyInCombat=true;
                 break;
             }
-    return PassiveKillFirstTotem(facts);
+    return KillFirstSummon(facts);
 }
 
 BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
@@ -369,7 +385,8 @@ BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
         {
             Unit* unit=ai->GetUnit(guid);
             if (!unit || seen.count(guid)) continue;
-            if (!Engaged(bot,unit) && !PassiveKillFirstTotemTarget(ai,bot,unit)) continue;
+            // A hit can start combat on the summon without giving it a victim or a threat list.
+            if (IsListedKillFirstSummon(bot,unit) ? !KillFirstSummonTarget(ai,bot,unit) : !Engaged(bot,unit)) continue;
             seen.insert(guid);
             fight.units.push_back(unit);
             auto it=std::find(entries.begin(),entries.end(),unit->GetEntry());
@@ -1522,7 +1539,7 @@ bool BossTacticsKillFirstAction::Execute(Event&)
 {
     Unit* pick=FindBossKillFirst(ai,bot,ScanBossTactics(ai,bot));
     if (!pick || (!Engaged(bot,pick) && !PassiveKillFirstTarget(ai,bot,pick) &&
-        !PassiveKillFirstTotemTarget(ai,bot,pick))) return false;
+        !KillFirstSummonTarget(ai,bot,pick))) return false;
     if (!Attack(ai->GetMaster()?ai->GetMaster():bot,pick,100,true)) return false;
     Note(bot,"kill-first",pick);return true;
 }

@@ -450,15 +450,26 @@ class FiveManRows(unittest.TestCase):
         scan = scan[:scan.index("BossInterruptScan FindBossInterrupt(")]
         attack = tactics[tactics.index("bool BossTacticsKillFirstAction::Execute("):]
         attack = attack[:attack.index("\n}\n")]
+        eligibility = tactics[tactics.index("\nbool PassiveKillFirstTarget("):tactics.index(scan)]
         self.assertIn('for (char const* key:{"attackers","possible targets no los"})', scan)
-        self.assertIn("!Engaged(bot,unit) && !PassiveKillFirstTotemTarget(ai,bot,unit)", scan)
+        self.assertIn("bot->IsWithinLOSInMap(unit)", eligibility)
         self.assertIn("FindBossKillFirst(ai,bot,ScanBossTactics(ai,bot))", attack)
-        self.assertIn("PassiveKillFirstTotemTarget(ai,bot,pick)", attack)
-        eligibility = tactics[tactics.index("bool PassiveKillFirstTotemTarget("):tactics.index(scan)]
+        self.assertIn("KillFirstSummonTarget(ai,bot,pick)", attack)
         self.assertIn("TortoiseBots::run::BotInLiveRun(bot)", eligibility)
-        self.assertIn("return PassiveKillFirstTotem(facts);", eligibility)
+        self.assertIn("return KillFirstSummon(facts);", eligibility)
         invalid = (ROOT / "ai/playerbot/strategy/values/InvalidTargetValue.cpp").read_text()
-        self.assertIn('qualifier == "current target" && PassiveKillFirstTotemTarget(ai, bot, target)', invalid)
+        self.assertIn('qualifier == "current target" && KillFirstSummonTarget(ai, bot, target)', invalid)
+
+    def test_ward_first_hit_does_not_change_eligibility(self):
+        tactics = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
+        eligibility = tactics.split("BossTacticsFight ScanBossTactics(", 1)[0]
+        eligibility = eligibility[eligibility.rindex("\nbool PassiveKillFirstTarget("):]
+        self.assertFalse("unit->IsInCombat()" in eligibility, "A hit must not end the ward exemption")
+        self.assertFalse("unit->IsTotem()" in eligibility, "The row must also work for an NPC guardian summon")
+        self.assertIn("FiveManMap(bot->GetMapId())", eligibility)
+        self.assertIn("unit->ToTempSummon()", eligibility)
+        scan = tactics.split("BossTacticsFight ScanBossTactics(", 1)[1].split("// Viscidus' globs", 1)[0]
+        self.assertIn("IsListedKillFirstSummon(bot,unit) ? !KillFirstSummonTarget(ai,bot,unit) : !Engaged(bot,unit)", scan)
 
     def test_row_spells_are_forever_casts(self):
         for row in self.tactics:
