@@ -42,6 +42,7 @@ DEFAULTS = {
     "StandHoldOwnsTank": "1",
     "LedgeLetGo": "0",
     "StandPullAdoptArrival": "1",
+    "StandPullAdoptMaxYd": "0",
     "PostClearTetherYd": "12",
     "RefusedTeleportRetry": "0",
     "NoPathStepBack": "0",

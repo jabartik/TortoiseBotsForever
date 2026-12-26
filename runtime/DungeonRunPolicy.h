@@ -1680,6 +1680,7 @@ constexpr std::uint32_t kRegroupGatherMaxMs = 180000; // ... from the farthest w
 // RestLines is the tunable of DungeonRunTuning.h (TortoiseBots.Run.RestLines); its default lines are the ones below.
 static_assert(RunTuning{}.restLines == RestLines{}, "TortoiseBots.Run.RestLines default is the run's own lines");
 static_assert(RunTuning{}.standPullAdoptArrival == true, "TortoiseBots.Run.StandPullAdoptArrival default is on");
+static_assert(RunTuning{}.standPullAdoptMaxYd == 0.0f, "TortoiseBots.Run.StandPullAdoptMaxYd default is off");
 static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.noPathStepBack == false, "TortoiseBots.Run.NoPathStepBack default is off");
@@ -4231,6 +4232,7 @@ struct Run
     // TortoiseBots.Run.RestChaseClear: the rest/gather fight the rule's stall clock belongs to. Incremented when a fight opens;
     // the phase stays Rest (or Gather) through a fight that began in the rest, so no separate hold or clock is needed.
     std::uint32_t restChaseFightGen = 0;
+    std::uint32_t standPullAdoptFarFightGen = kFightBackFollowTokenBit; // last fight that logged the distance event
     std::uint32_t staleMs = 0;          // all the time in this fight the combat flag stood with nothing hostile engaged (Facts::staleCombat)
     std::uint32_t staleRunMs = 0;       // ... and the time it has stood so without a break
     // The guids of the run's own units seen in this fight (StepOwnEngagedUnit, LaterStepOwnsEngagedUnit, and the
@@ -30368,6 +30370,12 @@ inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
     return true;
 }
 
+inline std::uint32_t NextFightGeneration(std::uint32_t generation)
+{
+    ++generation;
+    return generation == 0 || (generation & kFightBackFollowTokenBit) != 0 ? 1 : generation;
+}
+
 // A stand-pull row's fight that opens at the stand before its pullback went out (the walkers reached the stand first: Scholomance
 // step 23, r22a and r24a, where no leash or tank hold was armed and a member stepped off the stand under attackers). With
 // TortoiseBots.Run.StandPullAdoptArrival on, that fight is the row's pull: the leash and the tank's hold arm from the stand, the way
@@ -30401,10 +30409,22 @@ inline void StandPullArrivalAdopt(Run& r, const Facts& f)
     // The nearest unit of the row that is engaged now is the fight's (the same read BodyPullWalkTick's adoption picks by).
     const UnitFact* adopted = nullptr;
     float best = 0.0f;
+    float const maxYd = r.playerLed ? 0.0f : Tuning().standPullAdoptMaxYd;
+    const UnitFact* closestToStand = nullptr;
+    float standYd = 0.0f;
     auto const consider = [&](const UnitFact& u)
     {
         if (!StepOwnEngagedUnit(r, f, u))
             return;
+        if (maxYd > 0.0f)
+        {
+            float const off = ai::PlanDistance(u.x, u.y, u.z, st->x, st->y, st->z);
+            if (!closestToStand || off < standYd)
+            {
+                closestToStand = &u;
+                standYd = off;
+            }
+        }
         float const d = distToLead(u);
         if (!adopted || d < best)
         {
@@ -30421,6 +30441,19 @@ inline void StandPullArrivalAdopt(Run& r, const Facts& f)
             consider(u);
     if (!adopted)
         return;
+    if (closestToStand && standYd > maxYd)
+    {
+        // The first call can precede the fight opener that advances the generation.
+        std::uint32_t const fightGen = r.fighting || r.fightReentry ? r.restChaseFightGen :
+            NextFightGeneration(r.restChaseFightGen);
+        if (r.standPullAdoptFarFightGen != fightGen)
+        {
+            r.standPullAdoptFarFightGen = fightGen;
+            r.runEvents.push_back({"stand-pull-adopt-far", "stand pull: enemy entry " +
+                std::to_string(closestToStand->entry) + " is " + Num(standYd) + " yd from the stand"});
+        }
+        return;
+    }
     Run::EventNote adopt;
     adopt.name = "stand-pull-adopt";
     adopt.why = "stand pull: the fight came to the stand before the pullback (" + std::to_string(adopted->entry) + " " +
@@ -65938,8 +65971,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 r.fightReentry = false;
             else
             {
-                if (++r.restChaseFightGen == 0 || (r.restChaseFightGen & kFightBackFollowTokenBit) != 0)
-                    r.restChaseFightGen = 1;
+                r.restChaseFightGen = NextFightGeneration(r.restChaseFightGen);
                 // The kill grace of the fight before this one is over: its round settles now if no kill came in.
                 EndFightKillGrace(r, true);
                 r.fightEngagedGuids.clear();

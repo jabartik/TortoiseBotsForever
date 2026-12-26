@@ -2,6 +2,10 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
+## After 1.0
+
+- Bot-led dungeon runs can leave distant fights to the whole party until an enemy reaches the pull stand. Off by default.
+
 ## Unreleased (1.0)
 
 ### Raid hiring
