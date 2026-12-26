@@ -883,6 +883,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - Tagged releases use the written notes when available and link to files at the release tag, followed by merged changes.
 - Releasing a version keeps its written changelog entries and moves the next version's entries under Unreleased.
 - Release notes are written even when every merged change is already in the changelog.
+- Python test files fail when a test name is reused in the same class or module, with both definition lines shown.
+- Removed identical copies of boss data, run setup, and dungeon clearance tests.
+- Kept the three boss data checks that use the same trash map list as the data build.
+- Kept the access check that allows the decisions command to check access to its own results.
+- Kept the patrol clearance check that uses the shipped exceptions for two known joins.
+
 - Python test files run in parallel with `--jobs` or `JOBS` (default four), report in file order, and retry failures alone.
 - Engine checks use the same runner and compare the number of tests run with the count from unittest discovery.
 - Compiler fixtures use private temporary paths for binaries and results.

@@ -78,6 +78,70 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("ran zero checks", out)
         self.assertIn("0 passed, 0 known-failing (issue listed), 1 failed", out)
 
+    def test_duplicate_test_method_fails_with_both_lines(self):
+        write_file(self.root, "test_duplicate.py",
+                   "import unittest\nclass T(unittest.TestCase):\n"
+                   "    def test_twice(self):\n        pass\n"
+                   "    def test_twice(self):\n        pass\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("forever/tools/test_duplicate.py: T.test_twice is defined on lines 3 and 5", out)
+
+    def test_duplicate_module_test_fails_with_both_lines(self):
+        write_file(self.root, "test_duplicate.py",
+                   "def test_twice():\n    pass\n"
+                   "async def test_twice():\n    pass\n"
+                   "print('PASS')\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("forever/tools/test_duplicate.py: <module>.test_twice is defined on lines 1 and 3", out)
+
+    def test_the_same_test_name_in_two_classes_passes(self):
+        write_file(self.root, "test_distinct_classes.py",
+                   "import unittest\n"
+                   "class T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
+                   "class U(unittest.TestCase):\n    def test_ok(self):\n        pass\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"PASS +unittest +2 ")
+
+    def test_duplicate_helpers_pass(self):
+        write_file(self.root, "test_helpers.py",
+                   "def helper():\n    pass\n"
+                   "def helper():\n    print('PASS')\n"
+                   "helper()\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"PASS +script +1 ")
+
+    def test_mutually_exclusive_test_definitions_pass(self):
+        write_file(self.root, "test_branches.py",
+                   "import unittest\nclass T(unittest.TestCase):\n"
+                   "    if True:\n        def test_ok(self):\n            pass\n"
+                   "    else:\n        def test_ok(self):\n            self.fail()\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"PASS +unittest +1 ")
+
+    def test_property_setters_and_overloads_pass(self):
+        write_file(self.root, "test_decorators.py",
+                   "from typing import overload\n"
+                   "class T:\n"
+                   "    @property\n"
+                   "    def test_value(self):\n        return self.value\n"
+                   "    @test_value.setter\n"
+                   "    def test_value(self, value):\n        self.value = value\n"
+                   "@overload\n"
+                   "def test_convert(value: int) -> int: ...\n"
+                   "@overload\n"
+                   "def test_convert(value: str) -> int: ...\n"
+                   "def test_convert(value):\n    return int(value)\n"
+                   "obj = T()\nobj.test_value = test_convert('1')\n"
+                   "assert obj.test_value == 1\nprint('PASS')\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"PASS +script +1 ")
+
     def test_a_unittest_file_without_tests_exits_five_and_fails(self):
         # unittest exits 5 ("NO TESTS RAN") on a file with no TestCase; the runner must not read that as a pass.
         write_file(self.root, "test_none.py", "import unittest\n")

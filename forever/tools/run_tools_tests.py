@@ -21,6 +21,7 @@ An unfiltered run with --dir tools loads the unittest discovery suite once to ch
 the sum from the isolated files. Script checks are also run and reported.
 
 A file that fails once is run once more, alone after every first attempt. Only the second result counts.
+Duplicate test definitions in the same module or class fail with both line numbers.
 
 A file in KNOWN_FAILING is run, reported as KNOWN, and does not fail the run: those are the
 real bugs in dev that a test catches; each entry names its issue. Never put a file there to
@@ -37,6 +38,7 @@ Exit codes: 0 all passed (known-failing skipped), 1 a file failed or ran zero ch
 2 no file matched the name filter.
 """
 import argparse
+import ast
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 import os
@@ -68,7 +70,9 @@ class TestFile:
 
     def __init__(self, path):
         self.path = path                                  # repo-relative, e.g. forever/tools/test_w1_wiring.py
-        self.kind = classify(read_text(os.path.join(ROOT, path)))
+        source = read_text(os.path.join(ROOT, path))
+        self.kind = classify(source)
+        self.duplicate_tests = find_duplicate_tests(source, path)
         self.checked = 0                                  # tests run (unittest) or result lines printed (script)
         self.ok = False
         self.retried = False
@@ -93,6 +97,48 @@ def classify(text):
     the zero-check rule below, whether it has a guard or not.
     """
     return "unittest" if TESTCASE_RE.search(text) else "script"
+
+
+def find_duplicate_tests(source, path):
+    """Report repeated test definitions that can share a namespace."""
+    try:
+        tree = ast.parse(source, filename=path)
+    except SyntaxError:
+        return []  # The subprocess reports syntax errors through the usual failure path.
+    errors = []
+
+    def visit(node, scope, seen):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if not node.name.startswith("test"):
+                return
+            for decorator in node.decorator_list:
+                if isinstance(decorator, ast.Name) and decorator.id == "overload":
+                    return
+                if isinstance(decorator, ast.Attribute) and decorator.attr in {"overload", "setter"}:
+                    return
+            first = seen.setdefault(node.name, node.lineno)
+            if first != node.lineno:
+                errors.append(f"{path}: {scope}.{node.name} is defined on lines {first} and {node.lineno}")
+        elif isinstance(node, ast.If):
+            # Both branches can shadow earlier definitions, but cannot shadow each other.
+            other = seen.copy()
+            for statement in node.body:
+                visit(statement, scope, seen)
+            for statement in node.orelse:
+                visit(statement, scope, other)
+            for name, line in other.items():
+                seen.setdefault(name, line)
+        elif not isinstance(node, ast.ClassDef):
+            for child in ast.iter_child_nodes(node):
+                visit(child, scope, seen)
+
+    visit(tree, "<module>", {})
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            seen = {}
+            for statement in node.body:
+                visit(statement, node.name, seen)
+    return errors
 
 
 def count_checks(kind, stdout_lines, output):
@@ -169,6 +215,11 @@ def run_child(argv, timeout):
 
 def run_one(test_file, timeout=600):
     """Run one attempt in a subprocess, keeping this worker until the child exits."""
+    if test_file.duplicate_tests:
+        test_file.code = 1
+        test_file.output = "\n".join(test_file.duplicate_tests)
+        return test_file
+
     directory, name = os.path.split(test_file.path)
     argv = [sys.executable, test_file.path]
     if test_file.kind == "unittest":
@@ -263,7 +314,7 @@ def main(argv=None):
             passed.append(test_file)
             retry = "  (passed on the retry)" if test_file.retried else ""
             print(f"PASS     {line}{retry}")
-        elif test_file.path in KNOWN_FAILING:
+        elif test_file.path in KNOWN_FAILING and not test_file.duplicate_tests:
             known.append(test_file)
             print(f"KNOWN    {line}  ({KNOWN_FAILING[test_file.path]})")
         else:
