@@ -35,7 +35,8 @@ bool ai::PriestHolyNovaInPlace(PlayerbotAI* ai)
     {
         Unit* enemy = ai->GetUnit(guid);
         if (!enemy || !enemy->IsAlive() || enemy->FindMap() != bot->FindMap() ||
-            !CcAreaCylinderContains(enemy->GetExactDist2d(bot), enemy->GetPositionZ() - bot->GetPositionZ(), radius) ||
+            !SpellHitsUnit(enemy->GetExactDist2d(bot), enemy->GetPositionZ() - bot->GetPositionZ(),
+                radius, enemy->GetCombatReach()) ||
             !guard.FightsGroup(enemy))
             continue;
         if (++nearby == PriestHolyNovaMinEnemies)

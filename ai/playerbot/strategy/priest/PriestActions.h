@@ -341,6 +341,7 @@ namespace ai
         bool isPossible() override;
 
     protected:
+        std::string GetTargetName() override { return "self target"; }
         std::string GetReachActionName() override { return ""; }
 
     private:

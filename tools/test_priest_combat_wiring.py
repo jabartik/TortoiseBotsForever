@@ -57,6 +57,14 @@ class PriestCombatWiringTest(unittest.TestCase):
                 self.assertIn("PriestPartyBuffAllowed(ai)", TRIGGER_HEADER.split(f"class {trigger}", 1)[1].split("};", 1)[0])
         self.assertEqual(TRIGGER_HEADER.count("PriestPartyBuffAllowed(ai)"), 2)
 
+    def test_nova_targets_the_priest(self):
+        nova = ACTION_HEADER.split("class CastHolyNovaAction", 1)[1].split("};", 1)[0]
+        self.assertIn('GetTargetName() override { return "self target"; }', nova)
+
+    def test_nova_counts_enemies_whose_combat_reach_overlaps_the_blast(self):
+        position = body(TRIGGERS, "bool ai::PriestHolyNovaInPlace(")
+        self.assertRegex(position, r"SpellHitsUnit\(enemy->GetExactDist2d\(bot\),.*\s+radius, enemy->GetCombatReach\(\)\)")
+
     def test_combat_buff_gate_checks_live_party_and_instance_combat(self):
         self.assertIn("playerOrder || PriestPartyBuffAllowed(ai)", body(ACTIONS, "bool PriestPartyBuffAction::isUseful()"))
         gate = body(TRIGGERS, "bool ai::PriestPartyBuffAllowed(")
