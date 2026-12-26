@@ -103,7 +103,8 @@ In chat, use `.bot role <warrior> protection` and `.bot role <priest> holy`. Che
 The mage and rogue deal damage alongside you. In the console, use `tb gearup <alt>` for each bot.
 It also puts plain bags into the bot's empty bag slots. Check the `gearup-end` equipped count; `bags=` counts the new bags.
 A run needs 12 free bag slots on each bot. If the start is refused for bags, the reply names the bot and its free slots.
-Whisper that bot `t <item>` to take an item in a trade, or `destroy <item>` to destroy it; `c` lists what it carries
+Whisper that bot `t <item>` to take an item in a trade, or `destroy <item>` to destroy every stack of it in its bags;
+`c` lists what it carries
 ([whisper words](../play/commands/whispers.md#words-that-work)).
 If a command fails, check that all four alts are online in your party and out of combat, then read the reply.
 See the [Ragefire Chasm guide](../play/dungeons/ragefire-chasm.md) for the route.

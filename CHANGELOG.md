@@ -60,7 +60,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - After a player-led wipe, the healer takes a safe path that ends at least 30 yd closer to the body and checks again there.
 - The healer stops after three partial paths without getting closer and says she cannot reach the player.
 - Waiting for mana or companions does not use up attempts to walk part of the way.
-- Neither does a fight or your order to stay: the healer's 30 seconds for a part of the way then start anew.
+- Neither does a fight or your order to stay that leaves her within 3 yd of that part; farther off, it can cost an attempt.
 - In dungeons you lead, healers keep using a place they found to cast from while the body stays within 1 yd.
 - After more than 20 seconds of searching, the healer tells the player once that she is still looking.
 - The server logs the best path endpoint and why the healer could not find a place to stand, once per death.

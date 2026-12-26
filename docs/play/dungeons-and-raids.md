@@ -184,7 +184,8 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - If a safe path ends at least 30 yd closer to your body, the party walks it and the healer checks again from its end.
   A part that makes no headway for 30 seconds is read again. After three attempts without getting closer, the healer
   says she cannot reach you. Waiting for mana or for companions to catch up does not count against those attempts.
-  A fight or your order to stay does not count either: the 30 seconds then start anew.
+  A fight or your order to stay does not count either while she stays within 3 yd of that part: the 30 seconds then start
+  anew. If she ends up farther off, the next part uses up an attempt, until she has come 30 yd nearer.
 - The healer keeps using a place she found to cast from while the fallen party member's body stays within 1 yd of where
   she found it.
 - If the healer has been searching for more than 20 seconds, she tells you once that she is still looking.
