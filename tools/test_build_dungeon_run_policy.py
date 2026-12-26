@@ -1,17 +1,18 @@
 """Check the dungeon policy splitter on small sources."""
 
+import io
 import json
 import re
 import shutil
 import subprocess
 import sys
-import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
-from tools.build_dungeon_run_policy import SplitError, SplitSource, choose_parts
+from tools import build_dungeon_run_policy as builder
+from tools.build_dungeon_run_policy import SplitError, SplitSource, choose_parts, compile_cpp
 from tools.run_dungeon_run_policy import run_shards
 
 
@@ -196,8 +197,48 @@ class DungeonRunPolicyBuildTest(unittest.TestCase):
         gib = 1024 ** 3
         self.assertEqual(choose_parts(32, 6 * gib - 1), 1)
         self.assertEqual(choose_parts(32, 6 * gib), 2)
-        self.assertEqual(choose_parts(3, 30 * gib), 3)
-        self.assertEqual(choose_parts(32, 30 * gib), 8)
+        self.assertEqual(choose_parts(1, 30 * gib), 1)
+        self.assertEqual(choose_parts(32, 30 * gib), 2)
+
+    def test_compile_job_override_still_respects_available_memory_and_cores(self):
+        gib = 1024 ** 3
+        self.assertEqual(choose_parts(32, 30 * gib, 8), 8)
+        self.assertEqual(choose_parts(32, 8 * gib, 8), 2)
+        self.assertEqual(choose_parts(3, 30 * gib, 8), 3)
+
+    def test_rejects_invalid_compile_job_override(self):
+        for value in ("0", "9", "many"):
+            with self.subTest(value=value), patch.dict("os.environ", {"TB_DUNGEON_RUN_MAX_COMPILE_JOBS": value}):
+                with patch.object(sys, "argv", ["build", "output"]), patch.object(builder, "compile_cpp") as compile_test:
+                    with patch("sys.stderr", new_callable=io.StringIO) as err, self.assertRaises(SystemExit) as error:
+                        builder.main()
+                compile_test.assert_not_called()
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn("TB_DUNGEON_RUN_MAX_COMPILE_JOBS", err.getvalue())
+
+    def test_checks_memory_under_the_build_lock(self):
+        def available_memory():
+            lock.assert_called_once()
+            return 12 * builder.GIB
+
+        with patch.object(sys, "argv", ["build", "output", "--jobs", "3"]), patch.dict("os.environ", {
+            "TB_DUNGEON_RUN_ONE_PIECE": "0", "TB_DUNGEON_RUN_MAX_COMPILE_JOBS": "4",
+        }), patch.object(builder, "open", mock_open(), create=True), patch("fcntl.flock") as lock, \
+             patch.object(builder, "available_memory", available_memory), patch.object(builder, "choose_parts") as choose, \
+             patch.object(builder, "SplitSource") as splitter, patch.object(Path, "read_text"):
+            choose.return_value = 3
+            builder.main()
+        self.assertEqual(choose.call_args.args[1:], (12 * builder.GIB, 4))
+        self.assertLessEqual(choose.call_args.args[0], 3)
+        splitter.return_value.build.assert_called_once_with(Path("output"), 3)
+
+    def test_killed_compiler_is_a_build_error(self):
+        for returncode in (137, -9):
+            with self.subTest(returncode=returncode):
+                result = subprocess.CompletedProcess([], returncode, "", "compiler output\n")
+                with patch("tools.build_dungeon_run_policy.subprocess.run", return_value=result):
+                    with self.assertRaisesRegex(SplitError, r"part-3\.o \(exit 137\)\ncompiler output"):
+                        compile_cpp(["-c", "part-3.cpp", "-o", "part-3.o"])
 
     @unittest.skipUnless(shutil.which("g++"), "g++ is required")
     def test_linked_parts_keep_cli_and_report_real_assertion_line(self):

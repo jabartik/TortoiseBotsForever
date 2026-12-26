@@ -2,6 +2,7 @@
 """Build the standalone dungeon policy test, splitting its C++ source on larger machines."""
 
 import argparse
+import fcntl
 import json
 import os
 import re
@@ -18,6 +19,9 @@ from tempfile import TemporaryDirectory
 SOURCE = Path("tools/test_dungeon_run_policy.cpp")
 FLAGS = ["-std=c++17", "-Wall", "-Wextra", "-I.", "-Iforever/src"]
 GIB = 1024 ** 3
+DEFAULT_COMPILE_JOBS = 2
+MAX_COMPILE_JOBS = 8
+COMPILE_JOBS_ENV = "TB_DUNGEON_RUN_MAX_COMPILE_JOBS"
 IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 LEXICAL = re.compile(
     r'(?P<raw>\b(?:u8|u|U|L)?R"(?P<delimiter>[^\s()\\"]{0,16})\((?s:.*?)\)(?P=delimiter)")'
@@ -389,7 +393,8 @@ def compile_cpp(arguments):
     command = ["g++", *arguments]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode:
-        raise SplitError(f"g++ failed for {arguments[-1]} (exit {result.returncode})\n{result.stderr}{result.stdout}")
+        status = result.returncode if result.returncode > 0 else 128 - result.returncode
+        raise SplitError(f"g++ failed for {arguments[-1]} (exit {status})\n{result.stderr}{result.stdout}")
     if result.stderr:
         print(result.stderr, end="", file=sys.stderr)
 
@@ -422,8 +427,8 @@ def available_memory():
     return available
 
 
-def choose_parts(cores, available):
-    return max(1, min(8, cores, available // (3 * GIB)))
+def choose_parts(cores, available, max_jobs=DEFAULT_COMPILE_JOBS):
+    return max(1, min(max_jobs, cores, available // (3 * GIB)))
 
 
 def main():
@@ -433,17 +438,27 @@ def main():
     args = parser.parse_args()
     if args.jobs is not None and args.jobs < 1:
         parser.error("--jobs must be positive")
-    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
     try:
-        parts = 1 if os.environ.get("TB_DUNGEON_RUN_ONE_PIECE") == "1" else choose_parts(
-            min(cores, args.jobs or cores), available_memory()
-        )
-        if parts == 1:
-            print("Building dungeon policy test in one piece.", flush=True)
-            compile_cpp([*FLAGS, SOURCE, "-o", args.binary])
-            write_manifest(args.binary, None)
-        else:
-            SplitSource(SOURCE, SOURCE.read_text()).build(args.binary, parts)
+        max_jobs = int(os.environ.get(COMPILE_JOBS_ENV, DEFAULT_COMPILE_JOBS))
+    except ValueError:
+        max_jobs = 0
+    if not 1 <= max_jobs <= MAX_COMPILE_JOBS:
+        parser.error(f"{COMPILE_JOBS_ENV} must be an integer from 1 to {MAX_COMPILE_JOBS}")
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    lock_path = Path(f"/tmp/tortoisebots-dungeon-policy-{os.getuid()}.lock")
+    try:
+        # Gates under the same user share the memory budget even across worktrees.
+        with open(lock_path, "a", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW, 0o600)) as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            parts = 1 if os.environ.get("TB_DUNGEON_RUN_ONE_PIECE") == "1" else choose_parts(
+                min(cores, args.jobs or cores), available_memory(), max_jobs
+            )
+            if parts == 1:
+                print("Building dungeon policy test in one piece.", flush=True)
+                compile_cpp([*FLAGS, SOURCE, "-o", args.binary])
+                write_manifest(args.binary, None)
+            else:
+                SplitSource(SOURCE, SOURCE.read_text()).build(args.binary, parts)
     except (OSError, SplitError) as error:
         raise SystemExit(str(error)) from None
 
