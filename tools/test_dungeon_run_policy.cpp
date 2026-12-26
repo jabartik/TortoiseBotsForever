@@ -123794,6 +123794,111 @@ static void TestHazardRestShutDoorChoices()
         }
 }
 
+static void TestHazardRestShutDoorReadsTheNearEdge()
+{
+    struct Row
+    {
+        bool door;
+        bool normalPath;
+        bool edgeDoor;
+        float edgeSlack;
+        float edgeClear;
+        float hereClear;
+        int pick;
+        std::size_t reads;
+        float normalSlack = 1000.0f;
+    };
+    Row const rows[] = {
+        {true, false, false, 1000.0f, 1.0f, -4.0f, 2, 3},
+        {true, false, true,  1000.0f, 1.0f, -4.0f, -1, 3},
+        {true, false, false,   -1.0f, 1.0f, -4.0f, -1, 3},
+        {true, false, false, 1000.0f, -0.5f, -0.25f, -1, 2},
+        {true, true, false,  1000.0f, 1.0f, -4.0f, 1, 2},
+        {true, true, true,   1000.0f, 1.0f, -4.0f, 1, 4, 1.0f},
+        {true, true, false,    1.0f, 1.0f, -4.0f, 1, 4, -1.0f},
+        {false, true, false, 1000.0f, 1.0f, -4.0f, 1, 2},
+        {false, false, false, 1000.0f, 1.0f, -4.0f, -1, 2},
+    };
+    for (Row const& row : rows)
+    {
+        std::vector<HazardRestCandidate> points = {LedgeExit(8.0f, 0.0f, 8.5f), LedgeExit(12.0f, 0.0f, 12.5f)};
+        for (HazardRestCandidate& c : points)
+            c.pathOk = false;
+        std::size_t next = 0;
+        std::vector<std::uint32_t> readMs(points.size(), 0);
+        std::vector<std::size_t> reads;
+        std::size_t budget = 1;
+        bool appended = false;
+        auto const addDoorEdge = [&]
+        {
+            if (appended)
+                return;
+            appended = true;
+            auto c = LedgeExit(1.0f, 0.0f, row.edgeClear);
+            c.pathOk = false;
+            c.doorEdge = true;
+            points.push_back(c);
+        };
+        auto const read = [&](std::size_t at)
+        {
+            if (reads.size() == budget)
+                return false;
+            reads.push_back(at);
+            auto& c = points[at];
+            c.doorBlocked = at == 2 ? row.edgeDoor : row.door && (at == 0 || !row.normalPath);
+            c.pathOk = !c.doorBlocked && (at == 2 || (at == 1 && row.normalPath));
+            c.routeSlackYd = at == 2 ? row.edgeSlack : row.normalSlack;
+            return true;
+        };
+        auto const recheck = [](std::size_t) {};
+        bool pending = false, owed = false;
+        CHECK(HazardRestScanTick(points, next, readMs, 1000, true, 0, read, recheck, pending, owed, nullptr,
+            row.hereClear, addDoorEdge) == -1);
+        CHECK(pending && !appended && reads == std::vector<std::size_t>({0}));
+        budget = 2;
+        int pick = HazardRestScanTick(points, next, readMs, 1500, true, 500, read, recheck, pending, owed, nullptr,
+            row.hereClear, addDoorEdge);
+        CHECK(appended == (row.door && (!row.normalPath || row.normalSlack < kHazardRestAggroMarginYd)));
+        CHECK(reads == std::vector<std::size_t>({0, 1}));
+        if (row.reads >= 3)
+        {
+            CHECK(pick == -1 && pending);
+            budget = row.reads;
+            pick = HazardRestScanTick(points, next, readMs, 2000, true, 1000, read, recheck, pending, owed, nullptr,
+                row.hereClear, addDoorEdge);
+            CHECK(reads.size() >= 3 && reads[2] == 2 && readMs[2] == 2000);
+        }
+        CHECK(pick == row.pick && !pending && !owed && reads.size() == row.reads);
+        CHECK(readMs[0] == 1000 && readMs[1] == (row.reads == 4 ? 2000u : 1500u));
+    }
+}
+
+static void TestHazardRestShutDoorKeepsTheWaitLimit()
+{
+    std::vector<HazardRestCandidate> points = {LedgeExit(8.0f, 0.0f), LedgeExit(12.0f, 0.0f), LedgeExit(16.0f, 0.0f)};
+    for (auto& c : points)
+        c.pathOk = false;
+    std::size_t next = 0;
+    std::vector<std::uint32_t> readMs(points.size(), 0);
+    auto const read = [&](std::size_t at)
+    {
+        if (at == 2)
+            return false;
+        points[at].doorBlocked = at == 0;
+        points[at].pathOk = at == 1;
+        points[at].routeSlackYd = -1.0f;
+        return true;
+    };
+    auto const recheck = [](std::size_t) {};
+    auto const addDoorEdge = [] { CHECK(false); };
+    bool pending = false, owed = false;
+    CHECK(HazardRestScanTick(points, next, readMs, 1000, true, 0, read, recheck, pending, owed, nullptr,
+        -4.0f, addDoorEdge) == -1 && pending && !owed);
+    CHECK(HazardRestScanTick(points, next, readMs, 2000, true, kHazardRestFallbackWaitMs, read, recheck,
+        pending, owed, nullptr, -4.0f, addDoorEdge) == 1 && !pending && !owed);
+    CHECK(readMs[1] == 2000 && readMs[2] == 0);
+}
+
 // No exit on this side is clear of the effect: the point farthest from it that is farther than where he stands.
 static void TestHazardRestFarthestPointOnTheAllowedSide()
 {
@@ -123819,11 +123924,18 @@ static void TestHazardRestScanReadsTheNearEdgeWithALine()
         std::size_t next = 0;
         std::vector<std::uint32_t> readMs(points.size(), 0);
         std::vector<std::size_t> reads;
-        auto const read = [&](std::size_t at) { reads.push_back(at); points[at].pathOk = at != 0; return true; };
+        auto const read = [&](std::size_t at)
+        {
+            reads.push_back(at);
+            points[at].pathOk = at != 0;
+            points[at].doorBlocked = line && at == 0;
+            return true;
+        };
         auto const recheck = [](std::size_t) {};
+        auto const addDoorEdge = [] { CHECK(false); };
         bool pending = false, checkOwed = false;
         int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed,
-            line ? &here : nullptr);
+            line ? &here : nullptr, here, addDoorEdge);
         if (line)
             CHECK(pick == 1 && !pending && reads == std::vector<std::size_t>({0, 1}));
         else
@@ -131429,6 +131541,8 @@ int main()
     TestHazardRestCloudEndsEarly();
     TestHazardRestExitKeepsToTheLedgeLine();
     TestHazardRestShutDoorChoices();
+    TestHazardRestShutDoorReadsTheNearEdge();
+    TestHazardRestShutDoorKeepsTheWaitLimit();
     TestHazardRestFarthestPointOnTheAllowedSide();
     TestHazardRestLedgeRowBefore();
     TestHazardRestScanReadsTheNearEdgeWithALine();

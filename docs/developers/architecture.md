@@ -83,6 +83,7 @@ The engine checks for a deferred walk round a shut door after the bot's ordinary
 The shut-door check samples the remainder of a running round before those actions. A stopped round can retry once the
 bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
+Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
