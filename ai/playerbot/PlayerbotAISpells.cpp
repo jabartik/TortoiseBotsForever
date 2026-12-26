@@ -18,6 +18,7 @@
 #include "playerbot/WandPolicy.h"
 #include "playerbot/HunterHawkPolicy.h"
 #include "playerbot/HunterTrapPolicy.h"
+#include "playerbot/strategy/hunter/HunterValues.h"
 #include "playerbot/SpellPickPolicy.h"
 #include "host/TbSchool.h"
 #include "strategy/values/LastMovementValue.h"
@@ -2163,6 +2164,10 @@ bool PlayerbotAI::RemoveAura(const std::string& name)
         if (spellId > 0)
         {
             bot->RemoveAurasDueToSpell(spellId);
+            // A hunter standing up from his own Feign Death, by the remove row or to lay a trap.
+            if (name == "feign death")
+                if (ai::HunterKitState* const state = ai::GetHunterKitState(this))
+                    state->feignStandMs = WorldTimer::getMSTime();
             return true;
         }
     }

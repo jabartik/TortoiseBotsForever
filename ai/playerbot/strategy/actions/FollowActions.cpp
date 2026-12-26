@@ -1123,7 +1123,24 @@ bool ReachLeaderFightAction::isUseful()
         return false;
     if (AI_VALUE(Unit*, "current target") || bot->GetVictim())
         return false;
-    return FindAnchor(false) != nullptr;
+    Unit* const anchor = FindAnchor(false);
+    if (!anchor)
+        return false;
+    // A ranged hunter who just stood up from his own Feign Death has no target for a moment; in range and sight of
+    // the fight he stays and picks one from where he stands.
+    bool const rangedHunter = bot->GetClass() == CLASS_HUNTER &&
+        ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT);
+    ai::HunterKitState const* const kit = rangedHunter ? ai::GetHunterKitState(ai) : nullptr;
+    if (!kit || !kit->feignStandMs)
+        return true;
+    return !ai::LeaderFightFeignStandHolds(ai->InPlayerLedDungeon(), rangedHunter, kit->feignStandMs,
+        WorldTimer::getMSTime(), tbhost::Distance(bot, anchor, SizeFactor::CombatReach),
+        [&]
+        {
+            float shotMax = 0.0f, shotMin = 0.0f;
+            return ai->GetSpellRange("auto shot", &shotMax, &shotMin) ? shotMax : 0.0f;
+        },
+        [&] { return bot->IsWithinLOSInMap(anchor, LINEOFSIGHT_ALL_CHECKS); });
 }
 
 bool ReachLeaderFightAction::Execute(Event& event)
