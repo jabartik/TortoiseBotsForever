@@ -283,6 +283,8 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
         tuning.bossDeadNeedsRecord = found->b;
     if (const MiniJson::Value* found = tune.Find("patrollerShotGate"); found && found->kind == MiniJson::Value::Bool)
         tuning.patrollerShotGate = found->b;
+    if (const MiniJson::Value* found = tune.Find("leaveFarPatroller"); found && found->kind == MiniJson::Value::Bool)
+        tuning.leaveFarPatroller = found->b;
     if (const MiniJson::Value* found = tune.Find("stallShortStepOff"); found && found->kind == MiniJson::Value::Bool)
         tuning.stallShortStepOff = found->b;
     tuning.ignoreUnattackable = TuneBool(tune, "ignoreUnattackable", tuning.ignoreUnattackable);

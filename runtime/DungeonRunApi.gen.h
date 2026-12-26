@@ -386,6 +386,8 @@ PullRead ClassifyPullRead(const PullReadIn& in, float radius, float marginYd, fl
 
 bool StandPullPullRow(const Run& r);
 
+std::uint32_t PatrolWaitCapMs(const PlanStep& s);
+
 bool StandPullPullRow(const Run& r);
 
 void KeepChaseOwnSpawns(Run& r, Facts& f);

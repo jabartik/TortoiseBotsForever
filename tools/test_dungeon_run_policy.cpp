@@ -64553,6 +64553,100 @@ static void TestPatrollerShotGateKeepsStandPositioningDuringPatrolWait()
     }
 }
 
+static void TestFarPatrollerTimeout()
+{
+    PatrollerShotGateGuard guard;
+    enum class Hold { None, Boss, BossAdd, Loot, Door, SecondPatrol, UnreadSpawn };
+    struct Case
+    {
+        bool enabled;
+        float distance;
+        Hold hold;
+        bool leave;
+    };
+    Case const cases[] = {
+        {true, 77.8f, Hold::None, true},
+        {true, 38.0f, Hold::None, false},
+        {true, 40.0f, Hold::None, false},
+        {true, 77.8f, Hold::Boss, false},
+        {true, 77.8f, Hold::BossAdd, false},
+        {true, 77.8f, Hold::Loot, false},
+        {true, 77.8f, Hold::Door, false},
+        {true, 77.8f, Hold::SecondPatrol, false},
+        {true, 77.8f, Hold::UnreadSpawn, false},
+        {false, 77.8f, Hold::None, false},
+    };
+    for (Case const& c : cases)
+    {
+        RunTuning tuning = Tuning();
+        tuning.leaveFarPatroller = c.enabled;
+        tuning.packMopUp = false;
+        SetTuning(tuning);
+        DungeonPlan plan;
+        plan.steps = {PullStep(0, {1, 2}), Step(PlanStepKind::Rest)};
+        plan.steps[0].radius = 20.0f;
+        plan.steps[0].patrolWaitS = 60;
+        if (c.hold == Hold::BossAdd)
+        {
+            PlanStep boss = BossStep(1, 3);
+            boss.tacticEntries = {1};
+            plan.steps.push_back(boss);
+        }
+        if (c.hold == Hold::Loot)
+        {
+            PlanStep loot = Step(PlanStepKind::Loot, 200.0f);
+            loot.entry = 1;
+            loot.item = 4;
+            plan.steps.push_back(loot);
+        }
+        if (c.hold == Hold::Door)
+            plan.steps.push_back(Step(PlanStepKind::WaitObject, 200.0f));
+        Run r = Start(&plan);
+        Facts f = Party();
+        f.packClearMarginYd = 10.0f;
+        UnitFact walker = PatrolUnit(9, 1, c.distance, 9);
+        walker.x = c.distance;
+        walker.z = 0.0f;
+        walker.distSpot = c.distance;
+        walker.patrolWakeYd = 20.0f;
+        walker.spawnOwned = true;
+        walker.coreBoss = c.hold == Hold::Boss;
+        f.patrollers = {walker};
+        PackSpawnFact companion;
+        companion.entry = 2;
+        companion.spawnId = 12;
+        companion.unread = c.hold == Hold::UnreadSpawn;
+        f.stepPackSpawns = {companion};
+        if (c.hold == Hold::SecondPatrol)
+        {
+            walker.guid = 10;
+            walker.entry = 2;
+            f.patrollers.push_back(walker);
+        }
+        std::string order;
+        std::string timedOut;
+        r.patrolWaitMs = 60000 - kTickMs;
+        CHECK(WaitForPatroller(r, f, plan.steps[0], kTickMs, order, timedOut));
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(Has(r.note, "waiting for the patroller"));
+        CHECK(WaitForPatroller(r, f, plan.steps[0], kTickMs, order, timedOut));
+        if (c.leave)
+        {
+            CHECK(r.state == State::Running && r.step == 1 && r.notCleared.count(0));
+            CHECK(r.passedLeftAlive.size() == 1 && r.passedLeftAlive.front().guid == 9);
+            CHECK(r.patrolGaveUp.empty() && r.spawnPatrolGaveUp.empty() && !r.passed.count(9));
+            CHECK(PlanRowUnpulled(r, 0));
+            auto const events = TakeRunEvents(r);
+            CHECK(std::any_of(events.begin(), events.end(), [](Run::EventNote const& e)
+            {
+                return e.name == "pull-skipped" && Has(e.why, "entry=1 step=0");
+            }));
+        }
+        else
+            CHECK(r.state == State::Paused && r.step == 0 && r.notCleared.empty());
+    }
+}
+
 // A NoWalk row's patrol timeout never starts a straggler tank walk; the authored order stays authoritative.
 static void TestPatrollerShotGateNoWalkTimeoutDoesNotStraggle()
 {
@@ -130408,6 +130502,7 @@ int main()
     TestPatrollerShotGateNoWalkUnseenPatrolPausesAtCeiling();
     TestPatrollerShotGateKeepsStandPositioningDuringPatrolWait();
     TestPatrollerShotGateNoWalkTimeoutDoesNotStraggle();
+    TestFarPatrollerTimeout();
     TestPatrollerShotGateHostAsksSightFromTheStandRange();
     TestPatrollerShotGateResidueGiveUpDoesNotWaitAgain();
     TestPatrollerShotGateOwnedResidueResolvedBeforeClear();

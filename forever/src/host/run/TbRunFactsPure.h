@@ -684,6 +684,8 @@ struct CreatureObs
     bool randomMoves = false;       // its default movement is RANDOM (ReadCreatureRandomMoves; the wander wait's gate)
     bool ownWaypoint = false;       // its default movement type is WAYPOINT
     bool followsWaypointLeader = false;
+    float patrolWakeYd = -1.0f;     // read at the patrol timeout for a walker with no required loot
+    bool coreBoss = false;
     // The formation it walks in (fx::FormationOf: its CreatureGroup's leader handle, or its own handle when it walks in
     // none; 0: not read). Kept on the facts on a stand-pull pull row only (UnitFact::formation, ScopeStandPullFacts).
     std::uint64_t formation = 0;
@@ -966,6 +968,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.spawnId = c.spawnId;
         u.distLead = c.distLead;
         u.distSpot = fromPoint;
+        u.patrolWakeYd = c.patrolWakeYd;
+        u.coreBoss = c.coreBoss;
         u.x = c.x;
         u.y = c.y;
         u.z = c.z;
@@ -1138,6 +1142,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         }
         if (residue)
         {
+            u.patrolWakeYd = c.patrolWakeYd;
+            u.coreBoss = c.coreBoss;
             u.x = c.x;
             u.y = c.y;
             u.distSpot = read.fromPoint2d;

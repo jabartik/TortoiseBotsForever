@@ -126,6 +126,7 @@ struct RunTuning
     bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
     bool patrolGateDirection = true;                     // TortoiseBots.Run.PatrolGateDirection (off: a patrol past the clearance is clear whatever way it walks)
     bool patrolGateEndPull = true;                       // TortoiseBots.Run.PatrolGateEndPull (off: a stand pull's patrol hold that ends pauses the row)
+    bool leaveFarPatroller = false;                      // TortoiseBots.Run.LeaveFarPatroller
     bool repullSharedSpawns = true;                      // TortoiseBots.Run.RepullSharedSpawns (off: a zero-match pull row is skipped not-cleared)
     bool patrollerShotGate = false;                      // TortoiseBots.Run.PatrollerShotGate (off: a stand pull shoots a walking patroller in the lead's shot at once)
     bool returnMindsGates = false;                       // TortoiseBots.Run.ReturnMindsGates (off: a wipe return ignores a shut gate between its point and the step)
@@ -183,6 +184,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.bossDeadNeedsRecord == b.bossDeadNeedsRecord &&
         a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
         a.patrolGateDirection == b.patrolGateDirection && a.patrolGateEndPull == b.patrolGateEndPull &&
+        a.leaveFarPatroller == b.leaveFarPatroller &&
         a.repullSharedSpawns == b.repullSharedSpawns &&
         a.patrollerShotGate == b.patrollerShotGate &&
         a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAwayLocate == b.standPullAwayLocate &&
