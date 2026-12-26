@@ -10,9 +10,10 @@ RULES = ("World", "Stability", "SQL", "Travel map", "Ship links", "Skipped point
 SHIP_TYPES = {3, 7}
 START_TEXT = "Updating World database..."
 START = re.compile(re.escape(START_TEXT) + r"\s*$")
-READY = re.compile(r"World initialized in \d+ minutes? \d+ seconds?\.?\s*$")
+READY = re.compile(r"\(worldserver-daemon\) ready\.\.\.\s*$")
 BUILD = re.compile(r"TortoiseBots: building the bot travel map; it can take several minutes\.")
 SAVE = re.compile(r"TortoiseBots: travel map saved \(([0-9]+) nodes\)\. Later starts reuse the saved map\.")
+SAVED_CHANGES = re.compile(r">> Saved changes to ([0-9]+) travel nodes, [0-9]+ links and [0-9]+ points\.")
 LOAD = re.compile(r">> Loaded ([0-9]+) travelNodes\.")
 SKIP = re.compile(r"TortoiseBots: skipped ([0-9]+) travel points\. Maps missing from loaded client data: "
                   r"([0-9]+ \([0-9]+\)(?:, [0-9]+ \([0-9]+\))*)\.")
@@ -140,11 +141,11 @@ def check_start(args):
         ready_index = positions[ready[0][0]] if ready else len(lines)
         if start_location and ready_index < positions[start_location]:
             raise MissingEvidence("ready line appears before the start marker")
-        startup = lines[:ready_index]
-        builds = matches(BUILD, startup)
-        saves = matches(SAVE, startup)
-        loads = matches(LOAD, startup)
-        if len(builds) > 1 or len(saves) > 1 or len(loads) > 1:
+        builds = matches(BUILD, lines)
+        saves = matches(SAVE, lines)
+        changes = matches(SAVED_CHANGES, lines)
+        loads = matches(LOAD, lines)
+        if any(len(found) > 1 for found in (builds, saves, changes, loads)):
             raise MissingEvidence("travel-map startup lines repeat")
         if args.mode == "first" and loads and int(loads[0][1][1]) > 0:
             raise MissingEvidence(f"wrong mode at {loads[0][0]}. First mode needs an empty travel map")
@@ -167,22 +168,24 @@ def check_start(args):
         errors = safe_errors(pattern, lines, message)
         result[rule] = ("FAIL", ", ".join(errors)) if errors else ("PASS" if complete else "NOT SEEN", clean)
 
-    travel_errors = safe_errors(BUILD_ERRORS, startup, lambda match: match[0])
+    travel_errors = safe_errors(BUILD_ERRORS, lines, lambda match: match[0])
     if args.mode == "update":
-        travel_errors += safe_errors(UPGRADE_ERROR, startup, lambda match: match[0].rstrip(":"))
+        travel_errors += safe_errors(UPGRADE_ERROR, lines, lambda match: match[0].rstrip(":"))
+    build_saves = saves or changes
     if travel_errors:
         result["Travel map"] = ("FAIL", ", ".join(travel_errors))
     elif not complete:
         result["Travel map"] = ("NOT SEEN", clean)
-    elif builds and saves and int(saves[0][1][1]) > 0 and positions[builds[0][0]] < positions[saves[0][0]]:
-        result["Travel map"] = ("PASS", f"{builds[0][0]} {builds[0][1][0]} {saves[0][0]} {saves[0][1][0]}")
+    elif builds and build_saves and int(build_saves[0][1][1]) > 0 and positions[builds[0][0]] < positions[build_saves[0][0]]:
+        save_location, save = build_saves[0]
+        result["Travel map"] = ("PASS", f"{builds[0][0]} {builds[0][1][0]} {save_location} {save[0]}")
     elif args.mode != "first" and not builds and not saves and loads and int(loads[0][1][1]) > 0:
         result["Travel map"] = ("PASS", f"{loads[0][0]} {loads[0][1][0]}")
     else:
         result["Travel map"] = ("NOT SEEN", "no mode-matching travel map with a positive node count")
 
     result["Ship links"] = check_ships(args) if complete else ("NOT SEEN", clean)
-    skipped = safe_errors(SKIP, startup, lambda match: match[0])
+    skipped = safe_errors(SKIP, lines, lambda match: match[0])
     result["Skipped points"] = (("PASS" if complete else "NOT SEEN", ", ".join(skipped)) if skipped
                                 else ("NOT SEEN", "no skipped travel points reported"))
     return result

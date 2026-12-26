@@ -842,6 +842,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Tools and tests
 
 - An offline startup check reports readiness, crashes, SQL failures, travel map results, and saved boat and zeppelin links.
+- The startup check uses the server's final ready message and reads travel map results logged after core initialization.
 - The startup check lists skipped travel points by map and checks for a drop in saved ship links after an update.
 
 - Pool checks share a simulated shutdown refusal for character creation.

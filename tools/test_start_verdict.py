@@ -10,11 +10,13 @@ import unittest
 SCRIPT = Path(__file__).with_name("start_verdict.py")
 START = "Updating World database...\n"
 BUILD = "TortoiseBots: building the bot travel map; it can take several minutes.\n"
-SAVE = "TortoiseBots: travel map saved (12 nodes). Later starts reuse the saved map.\n"
+SAVE = "TortoiseBots: travel map saved (1428 nodes). Later starts reuse the saved map.\n"
 LOAD = ">> Loaded 12 travelNodes.\n"
-READY = "World initialized in 0 minutes 42 seconds\n"
-FIRST = START + BUILD + SAVE + READY
-AGAIN = START + LOAD + READY
+INITIALIZED = "World initialized in 0 minutes 57 seconds\n"
+SAVED_CHANGES = ">> Saved changes to 1428 travel nodes, 4369 links and 72428 points.\n"
+READY = "TrinityCore rev. ... (worldserver-daemon) ready...\n"
+FIRST = START + INITIALIZED + BUILD + SAVED_CHANGES + READY
+AGAIN = START + INITIALIZED + LOAD + READY
 LINKS = "type\tcount\n1\t90\n3\t2\n7\t4\n"
 SKIPS = ("TortoiseBots: skipped 7 travel points. Maps missing from loaded client data: 4 (2), 9 (5). "
          "The client data may be outdated. Bots will not travel there. The saved travel map was kept.\n")
@@ -48,23 +50,31 @@ class StartVerdictTest(unittest.TestCase):
             self.assertIn(item, output)
 
     def test_first_has_one_ready_start_and_builds_and_saves(self):
-        self.check(self.run_case(), "PASS", "PASS World", "log 1:4", "PASS Stability", "PASS SQL",
-                   "PASS Travel map", "log 1:2", "log 1:3", "PASS Ship links", "6 ship links",
+        self.check(self.run_case(), "PASS", "PASS World", "log 1:5 (worldserver-daemon) ready...",
+                   "PASS Stability", "PASS SQL", "PASS Travel map", "log 1:3 TortoiseBots: building",
+                   "log 1:4 >> Saved changes to 1428 travel nodes", "PASS Ship links", "6 ship links",
                    "NOT SEEN Skipped points")
+
+    def test_save_summary_can_follow_the_changed_rows(self):
+        log = START + INITIALIZED + BUILD + SAVED_CHANGES + SAVE + READY
+        self.check(self.run_case(log), "PASS", "PASS Travel map", "log 1:5 TortoiseBots: travel map saved")
+        log = START + INITIALIZED + BUILD + SAVE + READY
+        self.check(self.run_case(log), "PASS", "PASS Travel map", "log 1:4 TortoiseBots: travel map saved")
 
     def test_again_loads_without_building(self):
         self.check(self.run_case(AGAIN, mode="again"), "PASS", "PASS Travel map", "Loaded 12 travelNodes.")
 
     def test_split_log_keeps_line_locations(self):
-        self.check(self.run_case((START + BUILD, SAVE + READY)), "PASS", "log 1:2", "log 2:1", "log 2:2")
+        self.check(self.run_case((START + INITIALIZED + BUILD, SAVED_CHANGES + READY)), "PASS",
+                   "log 1:3 TortoiseBots: building", "log 2:1 >> Saved changes", "log 2:2 (worldserver-daemon) ready...")
 
     def test_assertion_and_crash_fail_with_safe_evidence(self):
         for message, phrase in (("ASSERTION FAILED", "ASSERTION FAILED"),
                                 ("Thread 1 received signal SIGSEGV, Segmentation fault.", "received signal SIGSEGV"),
-                                ("Stack trace:", "Stack trace:")):
+                                ("Stack trace:", "Stack trace:"), ("Restarting worldserver", "Restarting worldserver")):
             with self.subTest(message=message):
                 result = self.run_case(FIRST + message + " private-account private-password\n")
-                self.check(result, "FAIL", "FAIL Stability", "log 1:5", phrase)
+                self.check(result, "FAIL", "FAIL Stability", "log 1:6", phrase)
                 self.assertNotIn("private-", result[1])
 
     def test_sql_failures_hide_database_and_statement_details(self):
@@ -79,11 +89,11 @@ class StartVerdictTest(unittest.TestCase):
                 self.assertNotIn("private-", result[1])
 
     def test_sql_missing_update_notice_is_harmless(self):
-        log = START + "The file 'old.sql' was applied but missing in your update directory!\n" + BUILD + SAVE + READY
+        log = START + "The file 'old.sql' was applied but missing in your update directory!\n" + FIRST.removeprefix(START)
         self.check(self.run_case(log), "PASS", "PASS SQL")
 
     def test_zero_saved_nodes_fail(self):
-        log = START + BUILD + (
+        log = START + INITIALIZED + BUILD + (
             "TortoiseBots: travel map build produced 0 nodes; the store remains empty and the next start will build again.\n"
         ) + READY
         self.check(self.run_case(log), "FAIL", "FAIL Travel map", "produced 0 nodes")
@@ -100,13 +110,15 @@ class StartVerdictTest(unittest.TestCase):
         self.check(self.run_case(AGAIN, mode="update", before="3\t7\n"), "FAIL", "FAIL Ship links", "7 before")
 
     def test_failed_ship_upgrade_fails_travel_check(self):
-        log = START + LOAD + "TortoiseBots: could not upgrade the stored ship routes: no usable ship routes were found.\n"
+        log = AGAIN.removesuffix(READY) + (
+            "TortoiseBots: could not upgrade the stored ship routes: no usable ship routes were found.\n"
+        )
         self.check(self.run_case(log + READY, mode="update", before=LINKS), "FAIL", "FAIL Travel map",
-                   "could not upgrade the stored ship routes", "log 1:3")
+                   "could not upgrade the stored ship routes", "log 1:4")
 
     def test_skipped_points_include_maps_and_do_not_fail(self):
-        self.check(self.run_case(START + LOAD + SKIPS + READY, mode="again"), "PASS",
-                   "PASS Skipped points", "7 travel points", "4 (2), 9 (5)", "log 1:3")
+        self.check(self.run_case(AGAIN.removesuffix(READY) + SKIPS + READY, mode="again"), "PASS",
+                   "PASS Skipped points", "7 travel points", "4 (2), 9 (5)", "log 1:4")
 
     def test_empty_log_is_unseen(self):
         self.check(self.run_case(""), "NOT SEEN", "log 1 is empty")
@@ -122,14 +134,16 @@ class StartVerdictTest(unittest.TestCase):
     def test_two_starts_require_an_explicit_selection(self):
         self.check(self.run_case(FIRST + AGAIN), "NOT SEEN", "2 starts", "--start N")
         self.check(self.run_case(FIRST + START), "NOT SEEN", "2 starts", "--start N")
-        self.check(self.run_case(FIRST + AGAIN, mode="again", start=2), "PASS", "log 1:7")
+        self.check(self.run_case(FIRST + AGAIN, mode="again", start=2), "PASS", "log 1:9 (worldserver-daemon) ready...")
         self.check(self.run_case(FIRST, start=2), "NOT SEEN", "start 2")
 
     def test_doubled_ready_is_ambiguous(self):
         self.check(self.run_case(FIRST + READY), "NOT SEEN", "2 ready lines")
 
     def test_build_without_a_save_is_unseen(self):
-        self.check(self.run_case(START + BUILD + READY), "NOT SEEN", "NOT SEEN Travel map")
+        for save in ("", ">> Saved changes to 0 travel nodes, 0 links and 0 points.\n"):
+            with self.subTest(save=save):
+                self.check(self.run_case(START + INITIALIZED + BUILD + save + READY), "NOT SEEN", "NOT SEEN Travel map")
 
     def test_wrong_mode_is_unseen(self):
         for log, mode in ((AGAIN, "first"), (FIRST, "again")):

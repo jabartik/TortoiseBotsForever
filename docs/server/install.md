@@ -439,12 +439,13 @@ The database commands read the user, password and host from your MySQL option fi
     | `TortoiseBots: N settings are missing in the conf and use their defaults` | The module summarizes missing settings. Their names appear at debug log level. |
     | `Applying of file '...' to database '...' failed` or `Could not update the ... database` | **The update failed** and the server stops. Keep the log and go back (below). |
     | `TortoiseBots: AhBot seller paused: sell round table missing, apply the characters migrations` | Apply the seller migration in step 7. |
+    | `World initialized in ...` | Core initialization finished. The bot travel map loads or builds next. |
     | `TortoiseBots: building the bot travel map; it can take several minutes.` | The server is building a travel map from scratch. |
     | `TortoiseBots: removing useless travel paths on map <map>, pass <pass>: <done>/<total> nodes done.` | The bot travel map is still building. |
     | `TortoiseBots: ship routes: N links, D of P docks` | A build or update report. Shows any old links kept. |
     | `TortoiseBots: bots will not use boats in their travel routes.` | Paths exist and there are zero ship links. |
     | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |
-    | `World initialized in ...` | The server is up. |
+    | `(worldserver-daemon) ready...` | Server startup finished. |
 
 11. **Check that it worked.** Go through [Checking the build](#checking-the-build). If you use the updater, rerun
     step 9 with `--world running` and verify it reports `ALLOW` with no module SQL files pending. Then log in and
@@ -452,8 +453,8 @@ The database commands read the user, password and host from your MySQL option fi
 
 ### Checking startup and saved ship links
 
-Keep a worldserver log from before `Updating World database...` through readiness or failure. After the start,
-run this query in the world database with MySQL batch output (`--batch`) and save it as `links.tsv`.
+Keep a worldserver log from before `Updating World database...` through `(worldserver-daemon) ready...` or failure.
+After the start, run this query in the world database with MySQL batch output (`--batch`) and save it as `links.tsv`.
 The query includes a row even when a ship type has zero links.
 
 ```sql
