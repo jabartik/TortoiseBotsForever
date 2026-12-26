@@ -13,6 +13,7 @@ namespace ai
         virtual bool isUsefulWhenStunned() override { return true; }
 
     private:
+        std::list<std::pair<uint32, std::string>> GetSpellList(std::string filter, uint32& skill);
         static std::map<uint32, SkillLineAbilityEntry const*> skillSpells;
         static std::set<uint32> vendorItems;
     };

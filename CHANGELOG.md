@@ -354,6 +354,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with your bots
 
+- The spell list shows class and racial spells first, then secondary skills and other spells, then profession recipes.
+- The spell list still shows up to 150 rows, and you can ask for one profession with `spells tailoring`.
+- Incomplete spell filters work without crashing, and craftable counts skip reagents with no required quantity.
+- The spell list looks up each spell's sorting information once before ordering the rows.
 - The addon shows the current free bag slot count when it refreshes a bot's status.
 - Use `.bot uninvite <bot>` or **Kick from group** to remove a bot you control from your party and keep it online.
 - Followers on land keep their usual waits when the party leader is in water.

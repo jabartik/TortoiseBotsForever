@@ -65,6 +65,7 @@ class AddonReleaseWiring(unittest.TestCase):
         self.assertIn("out << spellLink", builder)
         self.assertLess(builder.index("out << spellLink"), builder.index("out << chat->formatItem(proto)"))
         self.assertIn("kMaxLineBytes", builder)
+
     def test_spells_send_up_to_150_rows(self):
         action = ROOT / "ai/playerbot/strategy/actions/ListSpellsAction.cpp"
         execute = action.read_text().split("bool ListSpellsAction::Execute(", 1)[1]
@@ -72,6 +73,25 @@ class AddonReleaseWiring(unittest.TestCase):
         self.assertIn("if (sent++ == kMaxRows)", execute)
         self.assertIn('" more..."', execute)
         self.assertIn("PLAYERBOT_SECURITY_ALLOW_ALL, true, false", execute)
+
+    def test_spell_rows_are_sorted_by_precomputed_keys_before_the_limit(self):
+        action = ROOT / "ai/playerbot/strategy/actions/ListSpellsAction.cpp"
+        execute = action.read_text().split("bool ListSpellsAction::Execute(", 1)[1]
+        self.assertIn("MakeSpellListSortKey(", execute)
+        self.assertLess(execute.index("MakeSpellListSortKey("), execute.index("std::sort("))
+        self.assertLess(execute.index("std::sort("), execute.index("if (sent++ == kMaxRows)"))
+        self.assertIn("return first.key < second.key;", execute)
+        self.assertNotIn("CompareSpells", action.read_text())
+        self.assertIn('ai->TellPlayer(requester, "=== Spells ===")', execute)
+
+    def test_spell_filters_and_reagent_division_use_checked_inputs(self):
+        action = ROOT / "ai/playerbot/strategy/actions/ListSpellsAction.cpp"
+        builder = body(action, "ListSpellsAction::GetSpellList(", "bool ListSpellsAction::Execute(")
+        self.assertIn("ParseSpellListSkill(", builder)
+        self.assertIn("ParseSpellListLevels(", builder)
+        self.assertIn("levels.Allows(reqLevel)", builder)
+        self.assertLess(builder.index("pSpellInfo->ReagentCount[x] <= 0"),
+                        builder.index("reagentsInInventory / reagentsRequired"))
 
     def test_run_status_keeps_the_count_in_the_released_layout_format(self):
         status = body(HOST / "TbAddonInfo.cpp", "void HandleRunStatus(", "void HandleRunHere(")
