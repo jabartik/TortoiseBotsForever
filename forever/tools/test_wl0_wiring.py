@@ -476,11 +476,16 @@ class Wiring(unittest.TestCase):
         self.assertIn("bool CreationInFlight(std::string const& name) const;", (ROOT / "forever/src/TbBotMgr.h").read_text())
 
 
+def settings_words(text):
+    """The text with its comment marks and line wraps taken out, so a phrase is found where the lines break."""
+    return " ".join(" ".join(line.lstrip("#") for line in text.splitlines()).split())
+
+
 class CapWording(unittest.TestCase):
     def test_the_cap_says_what_it_counts(self):
         # #1268: the cap is checked against what the database holds, so it can refuse while the registry lists fewer.
         for rel in ("forever/conf/tortoisebots.conf.dist", "docs/server/bot-pool.md"):
-            self.assertIn("every character on the pool's accounts", (ROOT / rel).read_text(), rel)
+            self.assertIn("every character on the pool's accounts", settings_words((ROOT / rel).read_text()), rel)
 
 
 class Behaviour(unittest.TestCase):
@@ -644,8 +649,8 @@ class Scheduler(unittest.TestCase):
                            ("TortoiseBots.Pool.OfflineMinutes.Min", 5), ("TortoiseBots.Pool.OfflineMinutes.Max", 20)):
             self.assertIn(f'GetIntDefault("{key}", {value}, true)', SCHED)
             self.assertIn(f"{key} = {value}", CONF)
-        self.assertIn("session per account", CONF)
-        self.assertIn("capped by the number of accounts", CONF)
+        self.assertIn("session per account", settings_words(CONF))
+        self.assertIn("capped by the number of accounts", settings_words(CONF))
         load = func(SCHED, "void LoadConfig()")
         self.assertIn("if (s.settings.sessionMaxMs < s.settings.sessionMinMs)", load)
         self.assertIn("if (s.settings.offlineMaxMs < s.settings.offlineMinMs)", load)
