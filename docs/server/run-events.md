@@ -60,6 +60,21 @@ relates_to:
 | `los-pull-end` | A line-of-sight pull hold ended. | Reason the party left cover or stopped waiting. | Current | Plan entry | Normal. Look at it if the move was refused or the party could not reach cover |
 | `respawned-pack-cleared` | A respawn the row already saw die was allowed to stay behind. | Row, spawn ID, entry, handle, respawn time, and when it was seen dead. | Current | Plan entry | Look at it |
 
+## Compare hard fights
+
+`python3 tools/hard_fights.py --plan PLAN EVENTS [EVENTS ...] [--below 55] [--json] [--all]`
+
+- Each row shows its leg, sequence, comment, listed units, and each run's lowest health, fight count, kills, and extra kills.
+- Pull and step events place each fight. `row?` shows the possible rows when the fight's start row is unclear.
+- Skipped or uncleared packs come first with named kills. The report names a later row if it alone fits all the named kills,
+  including at least one entry outside the skipped pack.
+- Rows below the health limit follow, in order of mean run minimum. `again` marks two or more runs below the limit.
+- The report checks row counts, legs, and recorded plan entries. Include run status for an explicit row count.
+  Event files only show part of each row's content. Empty, incomplete, or repeated event files give a reason and exit 2.
+- The same recording under different names counts once. The report names the first file and exits 2.
+- A complete run with pull events and no fight-end events gives a warning and stays in the report.
+- Text shows at most 40 lines. Use `--all` for the rest or `--json` for every row in JSON.
+
 ## Stand pulls
 
 A stand is the point where the party gathers to pull a pack and fight it.
