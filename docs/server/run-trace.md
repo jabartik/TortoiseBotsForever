@@ -143,6 +143,29 @@ Ten oracles, all pure functions of the trace (no server needed):
 
 Thresholds can be overridden with `--set key=value`.
 
+## Dungeon run verdict
+
+```bash
+python3 tools/run_verdict.py events.txt --status status.txt --trace run.jsonl.gz
+```
+
+Save the event reads for one run in a single file with the final `.tb run status` line there or in `--status`.
+The reader accepts both event print forms, decodes reasons, and joins overlapping reads by sequence number.
+Use `--plan NAME` to supply the shipped plan name when it is missing from the status and start event.
+Repeat `--trace` for plain or gzip JSONL from the same party trace. Align trace time zero with the run start.
+
+1. The run must start at step 0 and finish with `done`. Stopping before an `until` step fails.
+2. A wipe or pause in the events or status fails.
+3. A bring, floor rescue, shut door crossing, self-recovery, help, wipe return landing or skip fails.
+4. Every required boss row must show dead in the final status. The plan's explicit boss exceptions are listed.
+5. Living bot positions over 12 yd apart flat or over 6 yd up within 1.5 seconds count as jumps. Rides, lifts and marked hops explain them.
+
+Each rule shows up to three places with elapsed time, the zero-based step and a reason.
+Missing evidence shows as `NOT SEEN` on the affected rule, and known failures still count. Deaths are reported without failing a run.
+The last line is `RUN-VERDICT PASS|FAIL|INCOMPLETE plan= steps= deaths= secs=` with unknown values shown as `-`.
+The exits are 0 for five passing rules, 1 for a failure and 3 for incomplete evidence.
+Use `--json` for the same result as a JSON object. The tool reads files and writes its report to standard output.
+
 ## Cost and limits
 
 - **Off, or no run active:** one atomic check per world tick, nothing else.
