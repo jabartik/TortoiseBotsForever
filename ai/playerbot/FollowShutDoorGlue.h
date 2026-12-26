@@ -25,7 +25,7 @@ namespace ai
     bool RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32_t id, float x, float y, float z, bool generatePath,
         char const* action, MovementWalkRunSpeedSelectionMode mode = MovementWalkRunSpeedSelectionMode::Default);
 
-    bool RunLeadTrackWalk(PlayerbotAI* ai, Player* bot, float candidateYd, std::vector<WorldPosition>& route);
+    bool RunLeadTrackWalk(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition>& route);
 
     bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to);
 

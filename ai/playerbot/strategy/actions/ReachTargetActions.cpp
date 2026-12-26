@@ -2846,20 +2846,18 @@ void NoteRunWalkWait(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor const& sp
 }
 }
 
-bool ai::RunLeadTrackWalk(PlayerbotAI* ai, Player* bot, float candidateYd, std::vector<WorldPosition>& route)
+bool ai::RunLeadTrackWalk(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition>& route)
 {
     if (!RunWalkDoorGate(ai, bot))
         return false;
     LastMovement& memory = *FollowDoorMemoryOf(ai);
     FollowDoorWorld world{bot, memory, nullptr, nullptr};
     auto const track = world.LeadTrack();
-    if (track.size() < 2 ||
-        !FollowDoorWait::PreferLeadTrack(candidateYd, FollowDoorWait::Yd(world.Self(), track.back())))
+    if (track.size() < 2 || FollowDoorWait::Yd(world.Self(), track.back()) <= 0.0f)
         return false;
     auto const way = FollowDoorWait::WayRound(memory.followShutDoor, bot->GetName(), world,
         WorldTimer::getMSTime(), nullptr, false, true, {bot->GetMapId(), bot->GetInstanceId()});
-    if (!way || way->points.size() < 2 || !FollowDoorWait::PreferLeadTrack(candidateYd, way->length) ||
-        world.SafePoints(way->points) != way->points.size())
+    if (!way || way->points.size() < 2 || world.SafePoints(way->points) != way->points.size())
         return false;
     for (auto const& point : way->points)
         route.emplace_back(bot->GetMapId(), point.x, point.y, point.z);

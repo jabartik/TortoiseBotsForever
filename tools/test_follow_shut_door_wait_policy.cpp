@@ -1520,29 +1520,26 @@ void TestCourtyardTrack()
     std::vector<Point> const walkway{world.Self(), {-224.0f, 2123.0f, 80.0f}, {-207.0f, 2105.0f, 77.0f},
         {-203.0f, 2106.0f, 80.0f}, {-193.0f, 2141.0f, 85.0f}, {-201.0f, 2144.0f, 88.0f},
         {-238.7f, 2155.5f, 90.6f}, {-238.9f, 2161.8f, 90.6f}, {-223.0f, 2203.0f, 80.0f}};
-    float total = 0.0f;
-    bool crosses = false;
-    for (std::size_t i = 1; i < walkway.size(); ++i)
-    {
-        total += Yd(walkway[i - 1], walkway[i]);
-        crosses |= world.Crosses(world.door, walkway[i - 1], walkway[i]);
-    }
-
+    auto clearPath = world.LeadTrack();
+    clearPath.erase(clearPath.begin());
+    clearPath.back().y -= 2.0f;
     using TortoiseBots::DoorVeto::RouteVetoed;
-    struct Row { bool shut, walkable; float candidateYd; bool vetoed, useTrack; };
-    for (Row const row : {Row{true, true, total, true, true}, Row{false, true, total, false, true},
-            Row{true, true, 0.0f, true, true}, Row{true, false, total, true, false},
-            Row{true, true, 80.0f, true, true}, Row{false, true, 80.0f, false, false}})
+    struct Row { bool shut, walkable; std::vector<Point> const& path; bool vetoed, useTrack; };
+    for (Row const row : {Row{true, true, walkway, true, true}, Row{false, true, walkway, false, false},
+            Row{true, false, walkway, true, false}, Row{true, true, clearPath, false, false}})
     {
         ++cases;
         world.shut = row.shut;
         world.walkable = row.walkable;
+        bool crosses = false;
+        for (std::size_t i = 1; i < row.path.size(); ++i)
+            crosses |= world.Crosses(world.door, row.path[i - 1], row.path[i]);
         bool const vetoed = RouteVetoed({true, true}, {{world.shut, crosses, crosses}});
         CHECK(vetoed == row.vetoed);
         CHECK(!RouteVetoed({true, false}, {{world.shut, crosses, crosses}}));
         Memory memory;
-        auto const track = WayRound(memory, "member", world, 1000, nullptr, false, true);
-        CHECK(bool(track && PreferLeadTrack(vetoed ? 0.0f : row.candidateYd, track->length)) == row.useTrack);
+        auto const track = vetoed ? WayRound(memory, "member", world, 1000, nullptr, false, true) : std::nullopt;
+        CHECK(bool(track && track->points.size() >= 2) == row.useTrack);
         if (track && row.useTrack)
         {
             CHECK(track->points.size() > 2);

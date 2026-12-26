@@ -112,7 +112,6 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <string_view>
 #include <unordered_map>
 #include "Phasing/PhasingHandler.h"
 
@@ -1406,12 +1405,7 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bo
         ai::ClassifyLandPath(type, botPos.getX(), botPos.getY(), botPos.getZ(),
             path.back().getX(), path.back().getY(), path.back().getZ(), endPos.getX(), endPos.getY(), endPos.getZ()) !=
         ai::LandWalkVerdict::Walk)
-    {
-        std::string_view const order(actionName ? actionName : "move");
-        path.clear();
-        if ((order != "follow" && order != "reach leader") || !ai::RunLeadTrackWalk(botAi, bot, 0.0f, path))
-            return false;
-    }
+        return false;
     WorldPosition const& reached = path.back();
     LastMovement& lastMove = botAi->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
 
@@ -3620,23 +3614,12 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
     bool leadTrackPath = false;
     if (!exactPath && !noPath && startPos.GetMapId() == endPos.GetMapId() &&
-        (getName() == "follow" || getName() == "reach leader") && ai::RunWalkDoorGate(ai, bot))
+        (getName() == "follow" || getName() == "reach leader") && ai::RunWalkDoorGate(ai, bot) &&
+        TortoiseBots::BotCommands::RunNearGates(bot) &&
+        ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath()), getName().c_str(), false))
     {
-        float length = 0.0f;
-        WorldPosition previous = startPos;
-        for (auto const& node : movePath.GetPath())
-        {
-            length += previous.distance(node.point);
-            previous = node.point;
-        }
-        if ((lastMove.movePathType & ai::kPathTypeNoPath) ||
-            previous.distance(endPos) > sPlayerbotAIConfig.targetPosRecalcDistance)
-            length = 0.0f;
-        if (TortoiseBots::BotCommands::RunNearGates(bot) &&
-            ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath()), getName().c_str(), false))
-            length = 0.0f;
         std::vector<WorldPosition> track;
-        if (ai::RunLeadTrackWalk(ai, bot, length, track))
+        if (ai::RunLeadTrackWalk(ai, bot, track))
         {
             movePath = TravelPath();
             movePath.addPath(track);
@@ -3838,7 +3821,6 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     TravelTarget* tbTarget = AI_VALUE(TravelTarget*, "travel target");
     bool const suppressShortcutTeleport = tbTarget && ai::TbTravelSuppressesShortcutTeleport(tbTarget->IsTbPinned());
     if (totalDistance > sPlayerbotAIConfig.reactDistance && !detailedMove && !supportWalkRouteGuard &&
-        !ai::RunWalkDoorGate(ai, bot) &&
         !launchGuard && !suppressShortcutTeleport)
     {
         WorldPosition teleportPosition = movePath.GetBack();
@@ -3854,7 +3836,12 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         float teleAirSurface = INVALID_HEIGHT;
         if (teleportPosition.GetMapId() == bot->GetMapId() &&
             !DispatchPointAirborne(bot, teleportPosition, teleAirSurface) &&
-            !ai->HasPlayerNearby(teleportPosition) && !ai->HasPlayerNearby(startPos))
+            !ai->HasPlayerNearby(teleportPosition) && !ai->HasPlayerNearby(startPos) &&
+            (!ai::RunWalkDoorGate(ai, bot) || !TortoiseBots::BotCommands::RunNearGates(bot) ||
+                (!ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath()),
+                    getName().c_str(), false) &&
+                    !ai::RunWalkDoorVetoed(ai, bot, {startPos.getVector3(), teleportPosition.getVector3()},
+                        getName().c_str(), false))))
         {
             time_t now = time(0);
             lastMove.nextTeleport = now + (time_t)MoveDelay(startPos.distance(teleportPosition));

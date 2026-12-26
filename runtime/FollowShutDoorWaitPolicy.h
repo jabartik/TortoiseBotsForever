@@ -833,11 +833,6 @@ bool JoinTrack(World& world, std::vector<Point> const& track, std::vector<DoorWa
     return false;
 }
 
-inline bool PreferLeadTrack(float candidateYd, float trackYd)
-{
-    return trackYd > 0.0f && (candidateYd <= 0.0f || candidateYd > 3.0f * trackYd);
-}
-
 template <class World>
 float RoundPathLength(World& world, std::vector<DoorWatch::NearDoor> const& doors, std::vector<Point> const& path)
 {

@@ -165,22 +165,35 @@ class RunWalkDoorWiring(unittest.TestCase):
         follow = function_body(read(MOVES), r"MovementAction::Follow\(Unit\* target, float distance, float angle\)")
         self.assertIn("GuardedFollow(", follow)
 
-    def test_failed_or_long_follow_uses_the_recent_track_before_dispatch(self):
+    def test_only_blocked_follow_and_reach_leader_use_the_recent_track(self):
         moves = read(MOVES)
         move = function_body(moves, r"MovementAction::MoveTo2\(")
-        self.assertLess(move.index("RunLeadTrackWalk("), move.index("DispatchMovement("))
-        self.assertIn('getName() == "reach leader"', move)
-        self.assertIn('getName() == "follow"', move)
-        self.assertRegex(move, r"if \(TortoiseBots::BotCommands::RunNearGates\(bot\) &&\s*"
-                               r"ai::RunWalkDoorVetoed\([^;]+, false\)\)\s*length = 0\.0f;")
-        self.assertLess(move.index("RunWalkDoorVetoed("), move.index("RunLeadTrackWalk("))
-        self.assertIn("leadTrackPath = true;", move)
+        replacement = move[move.index("bool leadTrackPath = false;"):move.index("if (heldBy && RouteLeadsAwayFrom")]
+        # A cached path ending two yards short, or a partial path, must reach the same dispatch on a clear route.
+        self.assertRegex(replacement, r'^bool leadTrackPath = false;\s*'
+                                      r'if \(!exactPath && !noPath && startPos.GetMapId\(\) == endPos.GetMapId\(\) &&\s*'
+                                      r'\(getName\(\) == "follow" \|\| getName\(\) == "reach leader"\) && [^{]+&&\s*'
+                                      r'ai::RunWalkDoorVetoed\(ai, bot, startPos.toPointsArray\('
+                                      r'movePath.GetPointPath\(\)\), getName\(\).c_str\(\), false\)\)\s*\{')
+        guarded = function_body(replacement, r"ai::RunWalkDoorVetoed\(")
+        self.assertIn("RunLeadTrackWalk(ai, bot, track)", guarded)
+        self.assertIn("leadTrackPath = true;", guarded)
+        self.assertEqual(move.count("RunLeadTrackWalk("), 1)
         self.assertIn("!leadTrackPath && !hazardRewrote",
                       function_body(moves, r"MovementAction::DispatchMovement\("))
-        self.assertIn("RunLeadTrackWalk(botAi, bot, 0.0f",
-                      function_body(moves, r"MovementAction::LaunchLandWalk\("))
-        policy = function_body(read("runtime/FollowShutDoorWaitPolicy.h"), r"bool PreferLeadTrack\(")
-        self.assertIn("candidateYd > 3.0f * trackYd", policy)
+
+    def test_failed_land_walk_keeps_its_refusal(self):
+        walk = function_body(read(MOVES), r"MovementAction::LaunchLandWalk\(")
+        self.assertRegex(walk, r"ai::LandWalkVerdict::Walk\)\s*return false;")
+        self.assertNotIn("RunLeadTrackWalk(", walk)
+
+    def test_unseen_hop_checks_the_route_for_shut_doors(self):
+        move = function_body(read(MOVES), r"MovementAction::MoveTo2\(")
+        hop = move[move.index("if (totalDistance > sPlayerbotAIConfig.reactDistance && !detailedMove"):]
+        hop = hop[:hop.index("bot->TeleportTo(")]
+        self.assertNotIn("!ai::RunWalkDoorGate(", hop[:hop.index("WorldPosition teleportPosition")])
+        self.assertIn("!ai::RunWalkDoorVetoed(ai, bot, startPos.toPointsArray(movePath.GetPointPath())", hop)
+        self.assertIn("!ai::RunWalkDoorVetoed(ai, bot, {startPos.getVector3(), teleportPosition.getVector3()}", hop)
 
     def test_live_spline_and_bot_scope(self):
         reach = read(REACH)
