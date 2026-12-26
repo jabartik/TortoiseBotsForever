@@ -148,8 +148,9 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
         return 0.0f;
     // dmn-r11 (Opus F1): idle is no victim, not in combat, not crowd-controlled by us (the pull's sheep / sap beside the stand), not
     // evading. The cheap reads come first; the aura lookups of the crowd-control read only for a unit that passed them.
-    if (!ai::StandLeashUnitIsIdle(!knownBlocker && unit->GetVictim() != nullptr, !knownBlocker && unit->IsInCombat(),
-            false, creature->IsInEvadeMode()) ||
+    bool const idle = knownBlocker ? !creature->IsInEvadeMode() :
+        ai::StandLeashUnitIsIdle(unit->GetVictim() != nullptr, unit->IsInCombat(), false, creature->IsInEvadeMode());
+    if (!idle ||
         !ai::StandLeashUnitIsIdle(false, false, ai::FindNonCcTargetStrategy::IsCrowdControlled(ai, unit), false))
         return 0.0f;
     // What a fighting enemy summoned is part of this fight, not a pack that a walk would wake.
