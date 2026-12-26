@@ -205,6 +205,7 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
+The run checks for pets to hold before sending the boss-door gather walk, since a bot can still be between AI turns.
 
 ## Run rituals
 

@@ -4530,6 +4530,12 @@ void TickRun(RunRec& rec, uint32 nowMs)
             "to it changed): fighting as before");
         losVetoed = true;
     }
+    // An out-of-combat bot can go several seconds between AI turns while its movement continues.
+    if (run.state == State::Running && DungeonRun::BossDoorRow(run))
+        for (ObjectGuid guid : PartyGuids(rec))
+            if (Player* bot = InWorld(guid); bot && bot->GetPet() && BossDoorGatherHoldsMember(bot))
+                if (PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(bot))
+                    ai::StandLeashPetSupervise(botAi, bot);
     if (!order.empty() && !losVetoed)
     {
         OrderAnswer const answer = Issue(rec, order, nowMs, DungeonRun::IsGatherOrder(run, order),
@@ -6919,6 +6925,36 @@ bool TankFetchHoldsMember(Player* member)
     RunRec const* const rec = RunOfBot(member);
     return rec && DungeonRun::TankFetchActive(rec->run) &&
         (rec->leader == member->GetGUID() || rec->bound.count(member->GetGUID()));
+}
+
+bool BossDoorGatherHoldsMember(Player* member)
+{
+    RunRec const* const rec = RunOfBot(member);
+    if (!rec || rec->run.state != State::Running || !member->IsInWorld() || !member->IsAlive())
+        return false;
+    ai::PlanStep const* const row = DungeonRun::BossDoorRow(rec->run);
+    if (!row)
+        return false;
+    if ((rec->leader != member->GetGUID() && !rec->bound.count(member->GetGUID())) ||
+        !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+        return false;
+
+    Map* const map = member->GetMap();
+    Creature* boss = nullptr;
+    float nearestYd = 0.0f;
+    for (SpawnRef const& spawn : SpawnsOfEntryOnMap(map, row->entry))
+    {
+        Creature* const creature = map->GetCreatureBySpawnId(spawn.spawnId);
+        if (!creature || !creature->IsInWorld() || !creature->IsAlive() || creature->GetEntry() != row->entry)
+            continue;
+        float const yd = ai::PlanDistance(spawn.x, spawn.y, spawn.z, row->x, row->y, row->z);
+        if (!boss || yd < nearestYd)
+        {
+            boss = creature;
+            nearestYd = yd;
+        }
+    }
+    return boss && !boss->IsInCombat() && !boss->GetVictim();
 }
 
 bool StandLeashOfMember(Player* member, ai::StandPullLeash& out, bool& tankFighting, uint64_t& tankTarget)
