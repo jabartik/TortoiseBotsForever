@@ -15,6 +15,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- After a player-led wipe, the healer takes a safe path that ends at least 30 yd closer to the body and checks again there.
+- The healer stops after three partial paths without getting closer and says she cannot reach the player.
+- After more than 20 seconds of searching, the healer tells the player once that she is still looking.
+- The server logs the best path endpoint and why the healer could not find a place to stand, once per death.
+- The healer retries a missing path to the player after 15 seconds, as she does when enemies block the way.
 - In bot-led dungeons, followers try formation places on the leader's floor with short, clear walks, then the leader's spot.
 - Followers whose return is blocked by a shut door retry the leader's trail during the wait and take it when clear.
 - Followers remember checked formation places and try up to three paths when choosing a place again.

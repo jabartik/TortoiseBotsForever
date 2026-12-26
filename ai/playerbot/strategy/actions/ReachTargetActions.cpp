@@ -40,6 +40,7 @@
 #include "CellImpl.h"
 #include "Creature.h"
 #include "Group.h"
+#include "Log.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: the idle pack's waking range against the member
 #include "host/TbLiveKeys.h"
@@ -1966,25 +1967,40 @@ bool ai::StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource 
     return StandLeashRouteHeld(leash, f);
 }
 
+static TortoiseBots::partyraise::WayPoint RaiseWayPoint(WorldPosition const& point)
+{
+    return { point.getX(), point.getY(), point.getZ() };
+}
+
+static std::vector<WorldPosition> RaiseWorldPath(std::uint32_t mapId,
+    std::vector<TortoiseBots::partyraise::WayPoint> const& points)
+{
+    std::vector<WorldPosition> path;
+    path.reserve(points.size());
+    for (auto const& point : points)
+        path.emplace_back(mapId, point.x, point.y, point.z);
+    return path;
+}
+
 // The path from the bot to a party goal, one search a second for each goal (PartyWayPolicy.h, also `dry` and `keep`).
 static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std::uint64_t goal, WorldPosition const& to,
-    bool* dry = nullptr, std::size_t keep = 0)
+    bool* dry = nullptr, std::size_t keep = 0, std::uint32_t* type = nullptr)
 {
-    using TortoiseBots::partyraise::WayPoint;
+    using TortoiseBots::partyraise::WayRoute;
     WorldPosition const from(bot);
-    std::vector<WayPoint> const kept = ai->PartyWays().Path(goal, bot->GetMapId(), WayPoint{ to.getX(), to.getY(), to.getZ() },
-        WayPoint{ from.getX(), from.getY(), from.getZ() }, WorldTimer::getMSTime(), [&]
+    WayRoute const kept = ai->PartyWays().Path(goal, bot->GetMapId(), RaiseWayPoint(to), RaiseWayPoint(from),
+        WorldTimer::getMSTime(), [&]
         {
-            std::vector<WayPoint> found;
+            WayRoute found;
+            WorldPosition::LastPathStepType() = 0;
             for (WorldPosition const& point : from.GetPathTo(to, bot))
-                found.push_back(WayPoint{ point.getX(), point.getY(), point.getZ() });
+                found.path.push_back(RaiseWayPoint(point));
+            found.type = WorldPosition::LastPathStepType();
             return found;
         }, dry, keep);
-    std::vector<WorldPosition> path;
-    path.reserve(kept.size());
-    for (WayPoint const& point : kept)
-        path.emplace_back(bot->GetMapId(), point.x, point.y, point.z);
-    return path;
+    if (type)
+        *type = kept.type;
+    return RaiseWorldPath(bot->GetMapId(), kept.path);
 }
 
 // HealSightWalkPolicy.h: whether a healer's walk into sight to `spot` passes a sleeper or ends by one, asked with or without a
@@ -2043,15 +2059,17 @@ bool RaiseSees(Player* bot, Unit* body, WorldPosition const& spot)
 
 // The next place to stand when the way to the body does not reach it: the nearest spot around it that sees it and has a
 // path that arrives there. A few path searches a call, the rest of the spots on the next one.
-TortoiseBots::partyraise::StandAnswer RaiseStand(PlayerbotAI* ai, Player* bot, Unit* body, WorldPosition& stand,
+std::pair<TortoiseBots::partyraise::StandAnswer, TortoiseBots::partyraise::StandSearch const&> RaiseStand(
+    PlayerbotAI* ai, Player* bot, Unit* body, WorldPosition& stand,
     std::vector<WorldPosition>& route, bool& dry, std::size_t keep)
 {
-    using TortoiseBots::partyraise::WayPoint;
+    using namespace TortoiseBots::partyraise;
     std::uint64_t const goal = body->GetGUID().GetCounter();
-    TortoiseBots::partyraise::StandSearch& search = ai->PartyWays().Stands(goal, bot->GetMapId(),
-        WayPoint{ body->GetPositionX(), body->GetPositionY(), body->GetPositionZ() }, [&]
+    WorldPosition const from(bot), to(body);
+    bool const playerWay = body == ai->PartyRaiseCompanyPlayer();
+    std::optional<WayPoint> const origin = playerWay ? std::optional<WayPoint>(RaiseWayPoint(from)) : std::nullopt;
+    StandSearch& search = ai->PartyWays().Stands(goal, bot->GetMapId(), RaiseWayPoint(to), origin, [&](StandSearch& read)
         {
-            WorldPosition const from(bot);
             std::vector<WorldPosition> spots;
             for (float const radius : { 4.0f, 9.0f })
                 for (int i = 0; i < 8; ++i)
@@ -2062,26 +2080,51 @@ TortoiseBots::partyraise::StandAnswer RaiseStand(PlayerbotAI* ai, Player* bot, U
                     float z = 0.0f;
                     if (WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), x, y, body->GetPositionZ(), z, 3.0f))
                         spots.emplace_back(bot->GetMapId(), x, y, z);
+                    else
+                        ++read.noFloor;
                 }
             std::sort(spots.begin(), spots.end(), [&from](WorldPosition const& a, WorldPosition const& b)
                 { return from.distance(a) < from.distance(b); });
-            std::vector<WayPoint> seeing;
             for (WorldPosition const& spot : spots)
                 if (RaiseSees(bot, body, spot))
-                    seeing.push_back(WayPoint{ spot.getX(), spot.getY(), spot.getZ() });
-            return seeing;
+                    read.spots.push_back(RaiseWayPoint(spot));
+                else
+                    ++read.noSight;
         });
-    return TortoiseBots::partyraise::StepStandSearch(search, [&](WayPoint const& at, std::size_t index)
+    if (!search.tried && !search.refused)
+    {
+        search.noPath = search.shortPath = 0;
+        search.best = {};
+    }
+    StandAnswer const answer = StepStandSearch(search, [&](WayPoint const& at, std::size_t index)
         {
             WorldPosition const spot(bot->GetMapId(), at.x, at.y, at.z);
+            std::uint32_t type = 0;
             std::vector<WorldPosition> path =
-                PartyWayPath(ai, bot, goal | (std::uint64_t(index + 1) << 48), spot, &dry, keep);
+                PartyWayPath(ai, bot, goal | (std::uint64_t(index + 1) << 48), spot, &dry, keep, &type);
             if (!spot.isPathTo(path, 1.5f))
+            {
+                if (dry || !playerWay)
+                    return false;
+                if (path.size() < 2)
+                    ++search.noPath;
+                else
+                    ++search.shortPath;
+                if (path.size() >= 2 && (search.best.path.empty() ||
+                    to.distance(path.back()) < WayDistance(RaiseWayPoint(to), search.best.path.back())))
+                {
+                    search.best.path.clear();
+                    for (auto const& point : path)
+                        search.best.path.push_back(RaiseWayPoint(point));
+                    search.best.type = type;
+                }
                 return false;
+            }
             stand = spot;
             route.swap(path);
             return true;
         }, &dry);
+    return { answer, search };
 }
 }
 
@@ -2186,57 +2229,156 @@ bool MovementAction::WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, 
     return moved;
 }
 
-// R1: one leg of the walk to a dead party member. The whole way up to the reach's stopping point (not the body) is checked
-// against the idle packs first; the leg is short so every pack it could wake is already in the read.
+static std::vector<WorldPosition> ContinueRaisePart(TortoiseBots::partyraise::RaiseWayRead& read,
+    WorldPosition const& from, std::uint32_t now)
+{
+    using namespace TortoiseBots::partyraise;
+    if (!TrimWay(read.part, RaiseWayPoint(from)))
+        return {};
+    auto route = RaiseWorldPath(from.GetMapId(), read.part);
+    if (from.distance(route.back()) <= 1.5f)
+        return {};
+    float const left = from.getPathLength(route);
+    if (left <= read.partLeft - 1.0f)
+    {
+        read.partLeft = left;
+        read.partProgressMs = now;
+    }
+    if (now - read.partProgressMs >= kRaisePartStallMs)
+        return {};
+    return route;
+}
+
+static void NoteRaiseSearchPending(PlayerbotAI* ai, Unit* target, TortoiseBots::partyraise::RaiseWayRead* read,
+    std::uint32_t now)
+{
+    if (!read || read->searchingSaid)
+        return;
+    if (!read->searchStartedMs)
+        read->searchStartedMs = now;
+    if (now - *read->searchStartedMs <= TortoiseBots::partyraise::kRaiseSearchingMs)
+        return;
+    read->searchingSaid = true;
+    ai->TellPlayer(target->ToPlayer(), "I am still looking for a way to reach you.",
+        PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+}
+
+static void LogRaiseNoWay(TortoiseBots::partyraise::RaiseWayRead& read, WorldPosition const& from, WorldPosition const& to,
+    WorldPosition const& end, std::uint32_t type, TortoiseBots::partyraise::StandSearch const& stands)
+{
+    if (read.noWayLogged)
+        return;
+    read.noWayLogged = true;
+    TC_LOG_INFO("tortoisebots", "Raise route unavailable on map {}. From ({}, {}, {}) to ({}, {}, {}). "
+        "Best path ended at ({}, {}, {}), {:.1f} yd from the body, with last step path flags {}. "
+        "Stands tried {}. Refusals: no same-level floor {}, no sight of the body {}, no path {}, path ended short {}.",
+        from.GetMapId(), from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ(),
+        end.getX(), end.getY(), end.getZ(), end.distance(to), type, stands.spots.size(),
+        stands.noFloor, stands.noSight, stands.noPath, stands.shortPath);
+}
+
+// Check the full available route before dispatching any leg of it.
 ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs,
     std::size_t keepSearches)
 {
+    using namespace TortoiseBots::partyraise;
     RaiseWalkLeg out;
     if (!ai || !bot || !target || !ai->GetAiObjectContext())
         return out;
     WorldPosition const from(bot);
     WorldPosition to(target);
-    bool dry = false;
-    std::vector<WorldPosition> route = PartyWayPath(ai, bot, target->GetGUID().GetCounter(), to, &dry, keepSearches);
-    if (dry)
-    {
-        out.pending = out.deferred = true;
-        return out;
-    }
+    auto& ways = ai->PartyWays();
+    std::uint64_t const goal = target->GetGUID().GetCounter();
+    std::uint32_t const now = WorldTimer::getMSTime();
     bool const companyWay = ai->UsesPartyRaiseRoute(target);
-    bool reaches = !route.empty() && to.isPathTo(route, std::max(5.0f, stopYd + 2.0f));
-    if (reaches)
+    RaiseWayRead* read = nullptr;
+    std::vector<WorldPosition> route;
+    if (target == ai->PartyRaiseCompanyPlayer())
     {
-        bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
-        bool const arrives = to.isPathTo(route, 1.5f);
-        bool const endSees = !arrives && RaiseSees(bot, target, route.back());
-        reaches = TortoiseBots::partyraise::RaiseWayReaches(seen, arrives, endSees,
-            from.distance(to), from.distance(route.front()) + to.getPathLength(route));
-        if (companyWay && !arrives)
-            reaches = reaches && endSees && route.back().distance(to) <= stopYd;
+        read = &ways.RaiseRead(ai->PartyRaiseDeathKey(target), bot->GetMapId(), RaiseWayPoint(to));
+        read->progress.Observe(from.distance(to));
+        if (!read->part.empty())
+        {
+            route = ContinueRaisePart(*read, from, now);
+            if (route.empty())
+            {
+                read->part.clear();
+                ways.ForgetPath(goal);
+            }
+        }
     }
-    if (!reaches)
+    bool partial = !route.empty();
+    if (!partial)
     {
-        // Behind a wall, say: walk onto a stand that sees the body instead.
-        TortoiseBots::partyraise::StandAnswer const stand = RaiseStand(ai, bot, target, to, route, dry, keepSearches);
-        if (stand == TortoiseBots::partyraise::StandAnswer::Pending)
+        bool dry = false;
+        std::uint32_t type = 0;
+        route = PartyWayPath(ai, bot, goal, to, &dry, keepSearches, read ? &type : nullptr);
+        if (dry)
         {
-            out.pending = true;
-            out.deferred = dry;
+            NoteRaiseSearchPending(ai, target, read, now);
+            out.pending = out.deferred = true;
             return out;
         }
-        if (stand == TortoiseBots::partyraise::StandAnswer::None)
+        bool reaches = !route.empty() && to.isPathTo(route, std::max(5.0f, stopYd + 2.0f));
+        if (reaches)
         {
-            out.unreachable = true;
-            return out;
+            bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+            bool const arrives = to.isPathTo(route, 1.5f);
+            bool const endSees = !arrives && RaiseSees(bot, target, route.back());
+            reaches = RaiseWayReaches(seen, arrives, endSees,
+                from.distance(to), from.distance(route.front()) + to.getPathLength(route));
+            if (companyWay && !arrives)
+                reaches = reaches && endSees && route.back().distance(to) <= stopYd;
         }
+        if (!reaches)
+        {
+            auto const [stand, stands] = RaiseStand(ai, bot, target, to, route, dry, keepSearches);
+            if (stand == StandAnswer::Pending)
+            {
+                NoteRaiseSearchPending(ai, target, read, now);
+                out.pending = true;
+                out.deferred = dry;
+                return out;
+            }
+            if (stand == StandAnswer::None)
+            {
+                out.unreachable = true;
+                if (!read)
+                    return out;
+                WorldPosition end = route.empty() ? from : route.back();
+                if (!stands.best.path.empty() && (route.size() < 2 ||
+                    WayDistance(stands.best.path.back(), RaiseWayPoint(to)) < end.distance(to)))
+                {
+                    route = RaiseWorldPath(bot->GetMapId(), stands.best.path);
+                    end = route.back();
+                    type = stands.best.type;
+                }
+                read->searchStartedMs.reset();
+                if (route.size() < 2 || !read->progress.CanStart(from.distance(to), end.distance(to)))
+                {
+                    LogRaiseNoWay(*read, from, to, end, type, stands);
+                    return out;
+                }
+                out.unreachable = false;
+                partial = true;
+                read->progress.Start();
+                for (auto const& point : route)
+                    read->part.push_back(RaiseWayPoint(point));
+                read->partLeft = from.getPathLength(route);
+                read->partProgressMs = now;
+            }
+            stopYd = 0.0f;
+        }
+    }
+    if (read)
+        read->searchStartedMs.reset();
+    if (partial)
         stopYd = 0.0f;
-    }
     if (route.front().distance(from) > 2.0f)
         route.insert(route.begin(), from);
-    if (companyWay)
+    if (!partial && companyWay)
         stopYd = std::max(0.0f, stopYd - route.back().distance(to));
-    else if (route.back().distance(to) > 0.5f)
+    else if (!partial && route.back().distance(to) > 0.5f)
         route.push_back(to);
 
     // Cut the path stopYd before the target: the reach walks no closer than that.
@@ -2293,6 +2435,8 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         *packs = found;
     if (!found.empty())
     {
+        if (partial)
+            read->partProgressMs = now;
         out.blocked = true;
         return out;
     }
@@ -2330,6 +2474,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         return out;
 
     out.hasLeg = true;
+    out.partial = partial;
     out.wayYd = from.distance(prefix.front()) + from.getPathLength(prefix);
     out.x = legEnd.getX();
     out.y = legEnd.getY();

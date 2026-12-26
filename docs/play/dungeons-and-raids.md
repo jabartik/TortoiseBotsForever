@@ -142,7 +142,14 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - While you are dead and have not released in a five-player dungeon you lead, living bots in your instance follow the healer 5 to 10 yd behind on the way to raise you.
 - The healer gives the bots up to 60 seconds per death to come within 30 yd before walking on.
 - Both the healer and the bots following her check whether their route would wake a sleeping enemy, including around corners. An enemy out of waking range, on another floor outside that range, or with a wall blocking sight along the route does not stop the walk.
+- If a safe path ends at least 30 yd closer to your body, the party walks it and the healer checks again from its end.
+  A part that makes no headway for 30 seconds is read again. After three attempts without getting closer, the healer
+  says she cannot reach you.
+- If the healer has been searching for more than 20 seconds, she tells you once that she is still looking.
+- If no way is found, the server logs the start, body and best path endpoint, the distance left, the path type, and why
+  the places around the body were refused.
 - If the healer's way is blocked, the bots gather beside her. The healer checks again within 15 seconds and names the nearest enemy blocking the way and its distance in the same party message, once per place.
+- If the healer finds no path to you, she also checks again after 15 seconds and walks when she finds a safe way.
 - If your path is blocked, the healer can take a clear path to another fallen member while living bots follow her.
 - Your order ends the group walk for that death. After a follow order, the healer can resume raising alone
   after one minute if the path is clear.
