@@ -2330,9 +2330,14 @@ struct MemberFact
     std::uint32_t doorWaitDoor = 0;
     float doorWaitX = 0.0f, doorWaitY = 0.0f, doorWaitZ = 0.0f;
     // ... and the point of the lead bot's own track it may walk back to (FollowDoorWait::LeadBackPoint): only for a gate it
-    // went through itself; false: it stands.
+    // went through itself; false: it stands. Filled for a shutOut member too, for his gate.
     bool doorWaitBack = false;
     float doorWaitBackX = 0.0f, doorWaitBackY = 0.0f, doorWaitBackZ = 0.0f;
+    // ... or he is shut out of a gate (FollowDoorWait::ShutOutOfGate, never with doorWait): his wait there is over, the gate
+    // still reads shut between him and the lead bot, and TortoiseBots.Run.OwnStepsShutDoors refuses his walk through it.
+    bool shutOut = false;
+    std::uint32_t shutOutDoor = 0;
+    float shutOutX = 0.0f, shutOutY = 0.0f, shutOutZ = 0.0f;
     bool staying = false;   // the bot holds non-combat "stay" without "follow" (confirmed parked before a body-pull walk)
     // Round 5: where that stay point is (the bot's own "stay" position on its map; stayKnown false: none read, or on another map).
     // A stay is a proof of the fight point only at a point the fight-point arrival rule accepts (StandFightBackStayAtFightPoint).
@@ -2866,11 +2871,12 @@ struct Facts
     std::vector<StandPackReach> doorReach;
     bool doorReachRead = false;
     // TortoiseBots.Run.FollowShutDoorWaitSec: the key is on for this bot-led run (not a raid), and, only while a member
-    // waits at a shut gate, the live packs around the lead bot (the walk back to the gate).
+    // waits at a shut gate or is shut out of one, the live packs around the lead bot (the walk back to the gate).
     bool gateWaitOn = false;
     bool heldMemberAtGate = false; // a member omitted from the body's held-party view still blocks pulls
     std::vector<StandPackReach> gateReach;
     bool gateReachRead = false;
+    std::vector<std::uint32_t> gatesSeenOpen; // the gates of Run::shutOutHolds that read open this tick
     // ... the best real-player SKILL_LOCKPICKING of the party (0 none): a
     // rogue's Lockpicking that opens the door instead of the key.
     std::uint32_t doorNeedLockpick = 0;
@@ -4391,6 +4397,18 @@ struct Run
     std::uint32_t gateDoor = 0;
     std::uint32_t gateOpenTried = 0, gateOpenTries = 0, gateOpenMs = 0;
     std::string gateBackOrder, gateOpenOrder;
+    // The same hold for a member shut out of a gate (MemberFact::shutOut): per member and gate, its time without a fight
+    // (kGateShutOutMs at most) and its own open tries. Kept until that gate is seen open.
+    struct ShutOutHold
+    {
+        std::string member;
+        std::uint32_t door = 0;
+        float x = 0.0f, y = 0.0f, z = 0.0f; // the gate, for the host's open read
+        std::uint32_t heldMs = 0;
+        std::uint32_t openTries = 0, openMs = 0;
+    };
+    std::vector<ShutOutHold> shutOutHolds;
+    std::uint64_t shutOutHeldTick = 0; // the tick the gate hold last stood for a shut-out member
     // Where each door object was last read, so the same leg's later crossing of it reads its state again even after
     // the door was passed (a shut door is opened again by the same rule).
     struct DoorSpot
@@ -44886,7 +44904,9 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
         if (f.unreadMemberSlots || f.members.size() != f.alive || f.dead > f.deadNames.size())
             add("unread party members", "names or positions unavailable", "");
 
-        r.bossDoorGatherMs += std::min(dt, kBossDoorGatherMs - r.bossDoorGatherMs);
+        // This tick's gate hold is for a member shut out of a gate (GateHoldTick): its time is not this gather's.
+        if (!held || r.shutOutHeldTick != r.tickNo)
+            r.bossDoorGatherMs += std::min(dt, kBossDoorGatherMs - r.bossDoorGatherMs);
         std::uint32_t const leftMs = kBossDoorGatherMs - r.bossDoorGatherMs;
         if (!leftMs)
         {
@@ -62190,6 +62210,7 @@ constexpr std::size_t kGateTrailCap = 64;
 constexpr std::uint32_t kGateOpenRetryMs = 10000; // still shut this long after the open order: one retry
 constexpr std::uint32_t kGateOpenTries = 2;
 constexpr float kGateSameDoorYd = 3.0f;
+constexpr std::uint32_t kGateShutOutMs = 60000; // the longest hold for a member shut out of a gate, per member and gate
 
 // The lead bot's own way, a point every kGateTrailStepYd: the walk back below, and the way round a member is sent on
 // (FollowDoorWait, World::LeadTrack). Noted on every run tick and, between ticks, by the host.
@@ -62203,21 +62224,23 @@ TB_RUN_FN void GateTrailNote(Run& r, float x, float y, float z)
     r.gateTrail.push_back(ai::ApproachPoint{x, y, z});
 }
 
-// The open order for the waited gate (LegDoorNeed names it during the hold), and one retry kGateOpenRetryMs later while it
+// The open order for the held gate (LegDoorNeed names it during the hold), and one retry kGateOpenRetryMs later while it
 // is still shut: the leg's own door watch does not run while the run holds. Only with the host's read of this very gate,
 // the lead bot within reach and, as for every door order, a pack read that shows nothing by the way or the door.
-inline bool GateOpenTick(Run& r, const Facts& f, const MemberFact& m, std::string& order, std::uint32_t dt)
+// `tries` and `sinceMs`: the count of this hold (a waiting member's and a shut-out member's are apart).
+inline bool GateOpenTick(Run& r, const Facts& f, std::uint32_t gate, float gx, float gy, float gz, std::uint32_t& tries,
+    std::uint32_t& sinceMs, std::string& order, std::uint32_t dt)
 {
     PlanStep const* const s = Current(r);
     const ai::PlanLegNeed* const door = LegDoorNeed(r);
-    if (!s || !door || door->object != m.doorWaitDoor || (!f.players.empty() && !f.botKeysForPlayers) ||
+    if (!s || !door || door->object != gate || (!f.players.empty() && !f.botKeysForPlayers) ||
         r.doorsWalkedThrough.count(door->object))
         return false;
-    if (r.gateOpenTries && (r.gateOpenTries >= kGateOpenTries || (r.gateOpenMs += dt) < kGateOpenRetryMs))
+    if (tries && (tries >= kGateOpenTries || (sinceMs += dt) < kGateOpenRetryMs))
         return false;
     // The position: this tick's door facts may still be another door's (the first read after the gate was named).
     if (!f.doorNeedRead || f.doorNeedState != 0 || !DoorNear(r, f) ||
-        ai::PlanDistance(f.doorNeedX, f.doorNeedY, f.doorNeedZ, m.doorWaitX, m.doorWaitY, m.doorWaitZ) > kGateSameDoorYd)
+        ai::PlanDistance(f.doorNeedX, f.doorNeedY, f.doorNeedZ, gx, gy, gz) > kGateSameDoorYd)
         return false;
     DoorPackCheck const packs = DoorPackCheckOf(r, f, *s);
     if (!packs.read || packs.wayBlocked)
@@ -62225,11 +62248,36 @@ inline bool GateOpenTick(Run& r, const Facts& f, const MemberFact& m, std::strin
     std::string const bot = DoorBot(f, *door);
     if (bot.empty())
         return false;
-    ++r.gateOpenTries;
-    r.gateOpenMs = 0;
+    ++tries;
+    sinceMs = 0;
     order = "open " + EntryArg(door->object, f.doorNeedX, f.doorNeedY, f.doorNeedZ) + " " + bot;
     r.gateOpenOrder = order;
     return true;
+}
+
+// The record of this shut-out member's hold at his gate; made on the first ask.
+inline Run::ShutOutHold& ShutOutHoldOf(Run& r, const MemberFact& m)
+{
+    for (Run::ShutOutHold& hold : r.shutOutHolds)
+        if (hold.door == m.shutOutDoor && hold.member == m.name)
+            return hold;
+    r.shutOutHolds.push_back(Run::ShutOutHold{m.name, m.shutOutDoor, m.shutOutX, m.shutOutY, m.shutOutZ, 0, 0, 0});
+    return r.shutOutHolds.back();
+}
+
+// The first member shut out of a gate that a Door row of this leg names (passed or not) whose hold has time left.
+inline const MemberFact* GateShutOutMember(const Run& r, const Facts& f)
+{
+    for (const MemberFact& m : f.members)
+    {
+        if (!m.shutOut || std::any_of(r.shutOutHolds.begin(), r.shutOutHolds.end(), [&m](const Run::ShutOutHold& hold)
+                { return hold.door == m.shutOutDoor && hold.member == m.name && hold.heldMs >= kGateShutOutMs; }))
+            continue;
+        std::vector<std::uint32_t> const doors = LegWatchedDoors(r);
+        if (std::find(doors.begin(), doors.end(), m.shutOutDoor) != doors.end())
+            return &m;
+    }
+    return nullptr;
 }
 
 // The hold no longer acts on a gate: this tick's door facts were read for it, not for the leg's present door.
@@ -62246,11 +62294,19 @@ inline void GateDoorRelease(Run& r)
 // back to the point of its own way the host names (MemberFact::doorWaitBack, within kGateWaitBackYd of the gate), only with
 // a read that shows no unpulled pack within kGateWaitPackYd. A fight goes on; the dead, a wipe's return and a lead in
 // water or in the air keep their own rules. Ends when nobody waits.
+// With nobody waiting it also holds for a member shut out of a gate this leg has a Door row for (MemberFact::shutOut), at
+// most kGateShutOutMs of hold time per member and gate, with its own open tries, until that gate was seen open again.
 inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32_t dt)
 {
     if (f.gateWaitOn && f.leadAlive)
         GateTrailNote(r, f.leadX, f.leadY, f.leadZ);
-    const MemberFact* const waiter = GateWaiter(f);
+    for (std::uint32_t const open : f.gatesSeenOpen)
+        r.shutOutHolds.erase(std::remove_if(r.shutOutHolds.begin(), r.shutOutHolds.end(),
+            [open](const Run::ShutOutHold& hold) { return hold.door == open; }), r.shutOutHolds.end());
+    const MemberFact* waiter = GateWaiter(f);
+    bool const shutOut = !waiter; // a member who waits at a gate goes first
+    if (shutOut)
+        waiter = GateShutOutMember(r, f);
     if (!waiter)
     {
         r.gateHeld = false;
@@ -62268,17 +62324,34 @@ inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32
         GateDoorRelease(r);
         return false;
     }
-    r.gateDoor = waiter->doorWaitDoor;
-    if (r.gateOpenTried != r.gateDoor)
+    std::uint32_t const gate = shutOut ? waiter->shutOutDoor : waiter->doorWaitDoor;
+    float const gx = shutOut ? waiter->shutOutX : waiter->doorWaitX;
+    float const gy = shutOut ? waiter->shutOutY : waiter->doorWaitY;
+    float const gz = shutOut ? waiter->shutOutZ : waiter->doorWaitZ;
+    r.gateDoor = gate;
+    std::uint32_t* tries = &r.gateOpenTries;
+    std::uint32_t* sinceMs = &r.gateOpenMs;
+    if (shutOut)
     {
-        r.gateOpenTried = r.gateDoor;
+        r.gateOpenTried = r.gateOpenTries = r.gateOpenMs = 0; // the next wait has its own two again
+        r.shutOutHeldTick = r.tickNo;
+        for (const MemberFact& m : f.members)
+            if (m.shutOut && m.shutOutDoor == gate)
+                ShutOutHoldOf(r, m).heldMs += dt;
+        Run::ShutOutHold& hold = ShutOutHoldOf(r, *waiter); // made above: no record moves here
+        tries = &hold.openTries;
+        sinceMs = &hold.openMs;
+    }
+    else if (r.gateOpenTried != gate)
+    {
+        r.gateOpenTried = gate;
         r.gateOpenTries = r.gateOpenMs = 0;
     }
     std::string names;
     for (const MemberFact& m : f.members)
-        if (m.doorWait)
+        if (shutOut ? m.shutOut && m.shutOutDoor == gate : m.doorWait)
             names += (names.empty() ? "" : ", ") + m.name;
-    r.note = "waiting for " + names + " at the shut gate " + std::to_string(waiter->doorWaitDoor);
+    r.note = "waiting for " + names + " at the shut gate " + std::to_string(gate);
     if (!r.gateHeld)
     {
         r.gateHeld = true;
@@ -62293,9 +62366,8 @@ inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32
             order = "stay " + f.carrier;
         return true;
     }
-    if (GateOpenTick(r, f, *waiter, order, dt))
+    if (GateOpenTick(r, f, gate, gx, gy, gz, *tries, *sinceMs, order, dt))
         return true;
-    float const gx = waiter->doorWaitX, gy = waiter->doorWaitY, gz = waiter->doorWaitZ;
     if (r.gateBackSent || !waiter->doorWaitBack || f.carrier.empty() || !f.gateReachRead ||
         ai::PlanDistance(f.leadX, f.leadY, f.leadZ, gx, gy, gz) <= kGateWaitBackYd)
         return true;

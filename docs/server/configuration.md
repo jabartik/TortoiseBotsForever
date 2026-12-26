@@ -412,6 +412,11 @@ of the door, with no unpulled pack within 25 yd. If the leg needs the door and t
 the run tries to open it, then tries once more after 10 seconds if it is still shut. The status reads
 `N waits at the shut gate <entry>` and the `gate-wait` event records how the wait ended.
 
+A member can still be behind the shut door when the wait is over (with `OwnStepsShutDoors` on, its walk through stays
+refused). If the current leg needs that door, the run then holds the same way, opens it with two tries of its own, and
+brings the lead bot back. This hold lasts at most 60 seconds outside a fight, per member and door, and starts again
+only after the door was seen open. A member who is still waiting goes first.
+
 With `OwnStepsShutDoors` on, the check covers follow, formation, reach, loot, rest, catch-up and other bot walks.
 It checks the route again while the bot moves, so a door that closes ahead can stop it. A bot following or trying
 to reach the leader tries the leader’s recent track when its planned route crosses a shut door. On clear routes,

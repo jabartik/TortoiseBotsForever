@@ -3767,6 +3767,41 @@ bool ai::FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* sp
         FollowDoorWait::Waiting(memory->followShutDoor.state, bot->GetName(), nullptr, spot);
 }
 
+bool ai::FollowShutDoorShutOutOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot)
+{
+    std::int32_t const sec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
+    if (sec <= 0)
+        return false;
+    if (!bot || !bot->IsInWorld())
+        return false;
+    LastMovement* const memory = FollowDoorMemoryOf(PlayerbotAIStorage::Instance().GetAI(bot));
+    if (!memory)
+        return false;
+    Player* const lead = ObjectAccessor::FindPlayer(TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot));
+    FollowDoorWorld world{bot, *memory, lead, nullptr};
+    return FollowDoorWait::ShutOutOfGate(memory->followShutDoor, FollowDoorGateOf(bot, sec), bot->GetName(),
+        TortoiseBots::run::tuning::OwnStepsShutDoorsOn(), WorldTimer::getMSTime(), world, spot);
+}
+
+bool ai::FollowShutDoorReadsOpen(Player* bot, std::uint32_t entry, float x, float y, float z)
+{
+    if (!bot || !bot->IsInWorld())
+        return false;
+    std::vector<DoorWatch::NearDoor> const* const gates = TortoiseBots::BotCommands::RunNearGates(bot);
+    if (!gates)
+        return false;
+    for (DoorWatch::NearDoor const& spot : *gates)
+    {
+        // The same object: its entry at its own place (several doors of a map may share an entry).
+        if (spot.entry != entry || spot.map != bot->GetMapId() || spot.instance != bot->GetInstanceId() ||
+            FollowDoorWait::Yd({x, y, z}, {spot.x, spot.y, spot.z}) > 1.0f)
+            continue;
+        GameObject* const go = FollowDoorObject(bot, spot);
+        return go && !FollowDoorShut(go);
+    }
+    return false;
+}
+
 ai::FollowShutDoorWalkScope::FollowShutDoorWalkScope(PlayerbotAI* ai, Player* bot) : ai(ai), bot(bot)
 {
     on = ai && bot && bot->movespline && TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0;
