@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace tg = ai::travel_graph;
@@ -55,10 +56,91 @@ bool Has(std::vector<Node*> const& v, Node const& n)
 }
 
 bool UsableAll(std::uint8_t) { return true; } // the legacy (Turtle) rule: every link type is usable
+
+std::vector<Node*> ReachLinear(Node& start, bool importantOnly, bool mapOnly, std::vector<Node*> const& ignore)
+{
+    std::vector<Node*> open{&start}, reached;
+    for (std::size_t i = 0; i < open.size(); ++i)
+    {
+        Node* current = open[i];
+        if (!importantOnly || current->important)
+            reached.push_back(current);
+        for (auto const& [next, type] : current->links)
+        {
+            if (!tg::LinkUsableOnForever(type) || (mapOnly && next->map != start.map))
+                continue;
+            if (std::find(open.begin(), open.end(), next) != open.end() ||
+                std::find(ignore.begin(), ignore.end(), next) != ignore.end())
+                continue;
+            open.push_back(next);
+        }
+    }
+    return reached;
+}
+
+using Graph = std::array<Node, 200>;
+
+void SeedGraph(Graph& graph)
+{
+    for (std::size_t i = 0; i < graph.size(); ++i)
+    {
+        graph[i].map = i / 100;
+        graph[i].important = i % 3 == 0;
+        if (i % 100)
+            Link(graph[i - 1], graph[i], tg::kWalk);
+        if (i % 100 >= 3)
+            graph[i - 3].links.emplace_back(&graph[i], tg::kFlightPath);
+    }
+    Link(graph[99], graph[100], tg::kTransport);
+    Link(graph[0], graph[199], tg::kNone);
+    graph[9].links.emplace_back(&graph[129], tg::kAreaTrigger);
+}
+
+auto PruneFixture(Graph& graph, bool indexed)
+{
+    std::vector<std::tuple<std::size_t, std::size_t, int>> remaining;
+    for (std::size_t i = 0; i < graph.size(); ++i)
+    {
+        Node& start = graph[i];
+        for (std::size_t edge = 0; edge < start.links.size();)
+        {
+            auto const [target, type] = start.links[edge];
+            if (type == tg::kFlightPath)
+            {
+                start.links.erase(start.links.begin() + edge);
+                auto reached = indexed ? Reach(start, tg::LinkUsableOnForever, false, true)
+                    : ReachLinear(start, false, true, {});
+                if (Has(reached, *target))
+                    continue;
+                start.links.insert(start.links.begin() + edge, {target, type});
+            }
+            remaining.emplace_back(i, target - graph.data(), type);
+            ++edge;
+        }
+    }
+    return remaining;
+}
 }
 
 int main()
 {
+    {
+        Graph oldGraph{}, newGraph{};
+        SeedGraph(oldGraph);
+        SeedGraph(newGraph);
+        for (Node& start : newGraph)
+        {
+            std::vector<Node*> const ignore{&newGraph[53], &newGraph[162]};
+            for (bool importantOnly : {false, true})
+                for (bool mapOnly : {false, true})
+                    CHECK(Reach(start, tg::LinkUsableOnForever, importantOnly, mapOnly, ignore) ==
+                        ReachLinear(start, importantOnly, mapOnly, ignore));
+        }
+        auto const before = PruneFixture(oldGraph, false);
+        CHECK(before.size() == 401);
+        CHECK(before == PruneFixture(newGraph, true));
+    }
+
     // ---- Decision 1: the two-continent graph --------------------------------------------------------------------------
     Node stormwind{ "Stormwind", 0, true, {} }, goldshire{ "Goldshire", 0, false, {} };
     Node orgrimmar{ "Orgrimmar", 1, true, {} }, crossroads{ "Crossroads", 1, false, {} }, razorHill{ "Razor Hill", 1, false, {} };

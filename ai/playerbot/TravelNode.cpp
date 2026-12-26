@@ -556,17 +556,18 @@ std::vector<TravelNode*> TravelNode::getNodeMap(bool importantOnly, std::vector<
 
 bool TravelNode::isUselessLink(TravelNode* farNode)
 {
-    if (getPathTo(farNode)->getPathType() != TravelNodePathType::walk)
+    auto farEntry = paths.find(farNode);
+    if (!farNode || (farEntry != paths.end() && farEntry->second.getPathType() != TravelNodePathType::walk))
         return false;
 
     float farLength;
     TravelNodePath* farPath = nullptr;
-    if (hasLinkTo(farNode))
+    if (farEntry != paths.end() && hasLinkTo(farNode))
     {
-        farPath = getPathTo(farNode);
+        farPath = &farEntry->second;
         farLength = farPath->getDistance();
 
-        if (uint32 areaTriggerId = getAreaTriggerId()) //If area triggers are linked to a nearby exit remove all other links.
+        if (getAreaTriggerId()) //If area triggers are linked to a nearby exit remove all other links.
         {
             bool farIsTarget = farNode->IsAreaTriggerTarget();
 
@@ -574,13 +575,12 @@ bool TravelNode::isUselessLink(TravelNode* farNode)
             {
                 TravelNode* nearNode = link.first;
 
-                if (farNode == nearNode)
+                if (!nearNode || !link.second || farNode == nearNode)
                     continue;
 
                 if (farNode->GetMapId() != nearNode->GetMapId())
                     continue;
 
-                WorldPosition nearPos = *nearNode->getPosition();
                 float nearLength = link.second->getDistance();
 
                 if (!farIsTarget && nearNode->IsAreaTriggerTarget() && nearLength < 20.0f)
@@ -591,21 +591,20 @@ bool TravelNode::isUselessLink(TravelNode* farNode)
     else
         farLength = getDistance(farNode);
 
+    bool const hasReturnLink = farNode->hasLinkTo(this);
     for (auto& link : *getLinks())
     {
         TravelNode* nearNode = link.first;
-        WorldPosition nearPos = *nearNode->getPosition();
-        float nearLength = link.second->getDistance();
-
-        if (farNode == nearNode)
+        if (!nearNode || !link.second || farNode == nearNode)
             continue;
 
-        if (farNode->hasLinkTo(this) && !nearNode->hasLinkTo(this))
+        if (hasReturnLink && !nearNode->hasLinkTo(this))
             continue;
 
         if (nearNode->GetAreaTriggerId()) //This node might get removed later, can not use it as a faster route.
             continue;
 
+        float nearLength = link.second->getDistance();
         if (nearNode->hasLinkTo(farNode))
         {
             //Is it quicker to go past second node to reach first node instead of going directly?
@@ -613,16 +612,16 @@ bool TravelNode::isUselessLink(TravelNode* farNode)
                 return true;
 
             //Does the path come across the nearby node.
-            if (farPath)
-                if (nearPos.closestSq(farPath->GetPath()).distance(nearPos) < INTERACTION_DISTANCE)
+            if (farPath && !farPath->getPathView().empty())
+            {
+                WorldPosition const& nearPos = *nearNode->getPosition();
+                if (nearPos.closestSq(farPath->getPathView()).distance(nearPos) < INTERACTION_DISTANCE)
                     return true;
+            }
         }
         else
         {
             if (!nearNode->hasRouteTo(farNode, true))
-                continue;
-
-            if (nearNode->GetAreaTriggerId()) //This node might get removed later, can not use it as a faster route.
                 continue;
 
             TravelNodeRoute route = sTravelNodeMap.GetRoute(nearNode, farNode, nullptr);
@@ -642,13 +641,16 @@ bool TravelNode::isUselessLink(TravelNode* farNode)
     return false;
 }
 
-bool TravelNode::cropUselessLinks()
+bool TravelNode::cropUselessLinks(std::function<void()> const& reportProgress)
 {
     bool hasRemoved = false;
 
     for (auto& firstLink : *getPaths())
     {
+        reportProgress();
         TravelNode* farNode = firstLink.first;
+        if (!farNode)
+            continue;
         if (this->hasLinkTo(farNode) && this->IsUselessLink(farNode))
         {
             this->removeLinkTo(farNode, false);
@@ -1789,6 +1791,7 @@ void TravelNodeMap::removeNode(TravelNode* node)
     ClearSharedWalkLegCache();
 
     m_startNodes.erase(std::remove(m_startNodes.begin(), m_startNodes.end(), node), m_startNodes.end());
+    storedNodeIds.erase(node);
 
     node->removeLinkTo(NULL, true);
 
@@ -3129,8 +3132,12 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
             if (from->hasCompletePathTo(to))
             {
                 TravelNodePath* existing = from->getPathTo(to);
-                if (existing->getPathType() == TravelNodePathType::transport && existing->getExtraCost() <= cost)
-                    return;
+                if (existing->getPathType() == TravelNodePathType::transport)
+                {
+                    float const savedCost = existing->getExtraCost();
+                    if (savedCost <= cost || ai::TravelStoreFloatsMatch(savedCost, cost))
+                        return;
+                }
             }
 
             TravelNodePath travelPath(ride.distance, cost, uint8(TravelNodePathType::transport), entry, true);
@@ -3404,8 +3411,6 @@ bool LinkTravelNodesDetour(TravelNode* startNode, TravelNode* endNode)
         back->setPath(backPath);
         back->setComplete(true);
         endNode->setLinkTo(startNode);
-        // Loaded graphs skip the later calculatePathCosts pass; a bridge
-        // link added after load still needs both directions priced.
         back->calculateCost(true);
     }
 
@@ -4080,6 +4085,13 @@ void TravelNodeMap::generateHelperNodes()
 
 void TravelNodeMap::generateTaxiPaths(bool countSkipped)
 {
+    // An attached endpoint must give the same path and cost before and after loading the saved node.
+    auto const atStorePrecision = [](WorldPosition const& pos)
+    {
+        return WorldPosition(pos.GetMapId(), ai::TravelStoreFloat(pos.getX()), ai::TravelStoreFloat(pos.getY()),
+            ai::TravelStoreFloat(pos.getZ()), pos.getO());
+    };
+
     for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
     {
         TaxiPathEntry const* taxiPath = sTaxiPathStore.LookupEntry(i);
@@ -4134,8 +4146,9 @@ void TravelNodeMap::generateTaxiPaths(bool countSkipped)
 
         WorldPosition firstLeg(nodes[0]->ContinentID, nodes[0]->Loc.X,
             nodes[0]->Loc.Y, nodes[0]->Loc.Z, 0.0);
-        if (startNode->fDist(firstLeg) > 0.1f)
-            ppath.push_back(*startNode->getPosition());
+        WorldPosition const startPoint = atStorePrecision(*startNode->getPosition());
+        if (startPoint.fDist(firstLeg) > 0.1f)
+            ppath.push_back(startPoint);
 
         for (size_t nodeIndex = 0; nodeIndex < nodes.size(); ++nodeIndex)
         {
@@ -4151,8 +4164,9 @@ void TravelNodeMap::generateTaxiPaths(bool countSkipped)
         if (ppath.empty())
             continue;
 
-        if (endNode->fDist(ppath.back()) > 0.1f)
-            ppath.push_back(*endNode->getPosition());
+        WorldPosition const endPoint = atStorePrecision(*endNode->getPosition());
+        if (endPoint.fDist(ppath.back()) > 0.1f)
+            ppath.push_back(endPoint);
 
         float totalTime = GetTaxiRouteCost(startPos.GetPathLength(ppath));
 
@@ -4202,47 +4216,44 @@ void TravelNodeMap::removeLowNodes()
     sLog.outString("-Removed %d nodes had below 5 connections to other nodes.", (uint32)remNodes.size());
 }
 
-void TravelNodeMap::removeUselessPathMap(uint32 mapId)
+void TravelNodeMap::removeUselessPathMap(uint32 mapId, uint32& lastLogMs)
 {
-    //Clean up node links
-    for (auto& startNode : sTravelNodeMap.GetNodes(WorldPosition(mapId, 1, 1)))
+    auto const nodes = getNodes(WorldPosition(mapId, 1, 1));
+    uint32 const total = uint32(nodes.size());
+    for (uint32 pass = 1; ; ++pass)
     {
-        for (auto& path : *startNode->GetPaths())
-            if (path.second.getComplete() && startNode->hasLinkTo(path.first))
-                ASSERT(true);
-    }
-    uint32 it = 0, rem = 0;
-    while (true)
-    {
-        uint32 rem = 0;
-        //Clean up node links
-        for (auto& startNode : sTravelNodeMap.GetNodes(WorldPosition(mapId, 1, 1)))
+        uint32 done = 0;
+        std::function<void()> const reportProgress = [&]
         {
-            if (startNode->cropUselessLinks())
-                rem++;
-        }
+            uint32 const now = WorldTimer::getMSTime();
+            if (!ai::TravelGenPruneProgressDue(now, lastLogMs))
+                return;
 
-        for (auto& startNode : sTravelNodeMap.GetNodes(WorldPosition(mapId, 1, 1)))
+            lastLogMs = now;
+            sLog.outString("TortoiseBots: removing useless travel paths on map %u, pass %u: %u/%u nodes done.",
+                mapId, pass, done, total);
+        };
+        uint32 removed = 0;
+        for (TravelNode* node : nodes)
         {
-            startNode->clearRoutes();
+            if (node->cropUselessLinks(reportProgress))
+                ++removed;
+            ++done;
+            reportProgress();
         }
+        for (TravelNode* node : nodes)
+            node->clearRoutes();
 
-        if (!rem)
+        if (!removed)
             break;
 
         hasToSave = true;
-
-        it++;
-
-        sLog.outDetail("MapId %d Iteration %d, removed %d", mapId, it, rem);
+        sLog.outDetail("MapId %u Iteration %u, removed %u", mapId, pass, removed);
     }
 }
 
 void TravelNodeMap::removeUselessPaths()
 {
-    //Pathfinder
-    std::vector<WorldPosition> ppath;
-
     std::map<uint32, bool> nodeMaps;
 
     for (auto& startNode : sTravelNodeMap.GetNodes())
@@ -4251,51 +4262,41 @@ void TravelNodeMap::removeUselessPaths()
     }
 
     BarGoLink bar(nodeMaps.size());
+    uint32 lastLogMs = WorldTimer::getMSTime();
     for (auto& map : nodeMaps)
     {
-        removeUselessPathMap(map.first);
+        removeUselessPathMap(map.first, lastLogMs);
         bar.step();
     }
 }
 
 void TravelNodeMap::calculatePathCosts()
 {
-    BarGoLink bar(sTravelNodeMap.GetNodes().size());
-
-    uint32 calculated = 0;
-
     // The cost pass reads liquids (terrain and vmap tiles) along every stored path. It runs per map so the tiles of one map
     // are opened once, and the map's terrain is given back before the next map starts: the world's grid collector does not
     // run while the graph is built, so nothing else would free it.
-    std::map<uint32, bool> nodeMaps;
-    for (auto& startNode : GetNodes())
-        nodeMaps[startNode->GetMapId()] = true;
-
-    for (auto const& mapEntry : nodeMaps)
+    std::map<uint32, std::vector<TravelNodePath*>> pending;
+    for (TravelNode* node : m_nodes)
     {
-        for (auto& startNode : GetNodes(WorldPosition(mapEntry.first, 1, 1)))
+        for (auto const& link : *node->GetLinks())
+            if (auto* path = link.second; path && path->getPathType() == TravelNodePathType::walk &&
+                !path->GetCalculated() && !path->getPathView().empty())
+                pending[node->GetMapId()].push_back(path);
+    }
+
+    uint32 calculated = 0;
+    for (auto const& entry : pending)
+    {
+        for (TravelNodePath* path : entry.second)
         {
-            bar.step();
-
-            for (auto& path : *startNode->GetLinks())
-            {
-                TravelNodePath* nodePath = path.second;
-
-                if (path.second->getPathType() != TravelNodePathType::walk)
-                    continue;
-
-                if (nodePath->GetCalculated())
-                    continue;
-
-                nodePath->calculateCost();
-                ++calculated;
-            }
+            path->calculateCost();
+            calculated += path->GetCalculated() ? 1 : 0;
         }
-
         tbhost::travel::GenCollectTerrain();
     }
 
-    sLog.outString(">> Calculated cost for %u paths.", calculated);
+    if (calculated)
+        sLog.outString(">> Calculated cost for %u paths.", calculated);
 }
 
 void TravelNodeMap::generatePaths(bool helpers)
@@ -4341,13 +4342,9 @@ void TravelNodeMap::generatePaths(bool helpers)
     sLog.outString("-Removing useless nodes");
     removeLowNodes();
     sLog.outString("-Removing useless paths");
-    for (uint32 mapId : mapIds)
-        removeUselessPathMap(mapId);
+    removeUselessPaths();
 
     printMap();
-
-    sLog.outString("-Calculating path costs");
-    calculatePathCosts();
 
     hasToGen = false;
     hasToFullGen = false;
@@ -4375,7 +4372,7 @@ void TravelNodeMap::generateAll()
         }
 
         builtFromEmptyStore = true;
-        sLog.outString("TortoiseBots: building the bot travel map; it can take several minutes, with long quiet stretches.");
+        sLog.outString("TortoiseBots: building the bot travel map; it can take several minutes.");
         sLog.outString("TortoiseBots: do not stop the server; if you do, nothing is saved and the next start begins again.");
         sLog.outString("-Generating nodes");
         generateNodes();
@@ -4412,6 +4409,7 @@ void TravelNodeMap::generateAll()
         classifyTravelZoneNodes();
         bridgeWalkZoneNodes();
         ensureStartNodes();
+        calculatePathCosts();
     }
     else
     {
@@ -4427,9 +4425,7 @@ void TravelNodeMap::generateAll()
     sTravelMgr.LoadMapTransfers();
 
     // The bundled graph can use flight IDs from a different DBC layout.
-    // Refresh native IDs AND geometry before coverage/route queries, not
-    // only when generating walking paths. This does not dirty the SQL cache
-    // or reset bots; the small native flight pass runs once per startup.
+    // Refresh native IDs and geometry before coverage and route queries.
     sLog.outString("-Generating taxi paths");
     generateTaxiPaths();
     reportSkippedMaps();
@@ -4572,29 +4568,40 @@ void TravelNodeMap::printNodeStore()
 
 namespace
 {
-uint32 SaveTravelNodeLink(uint32 from, uint32 to, TravelNodePath& path)
+TravelStoreRows::Link TravelNodeLinkRow(TravelNodePath& path)
 {
     auto const levels = path.GetMaxLevelCreature();
     auto const type = path.getPathType();
     auto const storedType = type == TravelNodePathType::transport && !path.isLegacyTransport() ?
         kStoredDockRide : uint8(type);
+    return {storedType, path.getPathObject(), path.getDistance(), path.GetSwimDistance(), path.GetExtraCost(),
+        path.GetCalculated(), levels[0], levels[1], levels[2]};
+}
+
+void SaveTravelNodeLink(TravelStoreRows& rows, uint32 from, uint32 to, TravelNodePath& path)
+{
+    auto const& [type, object, distance, swim, extra, calculated, level0, level1, level2] =
+        rows.links.emplace(TravelStoreKey{from, to, 0}, TravelNodeLinkRow(path)).first->second;
     tbhost::travel::NodeExecute(
         "INSERT INTO ai_playerbot_travelnode_link (node_id,to_node_id,type,object,distance,swim_distance,"
         "extra_cost,calculated,max_creature_0,max_creature_1,max_creature_2) "
-        "VALUES (%u,%u,%u,%llu,%f,%f,%f,%u,%u,%u,%u)", from, to, unsigned(storedType),
-        static_cast<unsigned long long>(path.getPathObject()), path.getDistance(), path.GetSwimDistance(),
-        path.GetExtraCost(), unsigned(path.GetCalculated()), unsigned(levels[0]), unsigned(levels[1]), unsigned(levels[2]));
+        "VALUES (%u,%u,%u,%llu,%.9g,%.9g,%.9g,%u,%u,%u,%u)", from, to, unsigned(type),
+        static_cast<unsigned long long>(object), distance, swim, extra,
+        unsigned(calculated), unsigned(level0), unsigned(level1), unsigned(level2));
 
     uint32 index = 0;
-    for (WorldPosition const& point : path.GetPath())
+    for (WorldPosition const& point : path.getPathView())
+    {
+        auto const& [map, x, y, z] = rows.points.emplace(TravelStoreKey{from, to, index},
+            TravelStoreRows::Point{point.GetMapId(), point.getX(), point.getY(), point.getZ()}).first->second;
         tbhost::travel::NodeExecute(
             "INSERT INTO ai_playerbot_travelnode_path (node_id,to_node_id,nr,map_id,x,y,z) "
-            "VALUES (%u,%u,%u,%u,%f,%f,%f)", from, to, index++, point.GetMapId(), point.getX(), point.getY(), point.getZ());
-    return index;
+            "VALUES (%u,%u,%u,%u,%.9g,%.9g,%.9g)", from, to, index++, map, x, y, z);
+    }
 }
 }
 
-bool TravelNodeMap::upgradeStoredTransportLinks(std::unordered_map<uint32, TravelNode*> const& savedNodes)
+bool TravelNodeMap::upgradeStoredTransportLinks()
 {
     if (filteredSavedMaps || !tbhost::travel::NodeStoreWritable())
         return false;
@@ -4605,13 +4612,10 @@ bool TravelNodeMap::upgradeStoredTransportLinks(std::unordered_map<uint32, Trave
     for (TravelNode* node : staged.m_nodes)
         stagedNodes.emplace_back(node);
 
-    std::unordered_map<TravelNode*, uint32> ids;
+    auto ids = storedNodeIds;
     uint32 nextId = 0;
-    for (auto const& [id, node] : savedNodes)
-    {
-        ids.emplace(node, id);
-        nextId = std::max(nextId, id + 1);
-    }
+    for (auto const& entry : storedRows.nodes)
+        nextId = std::max(nextId, entry.first[0] + 1);
 
     struct Link
     {
@@ -4703,6 +4707,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks(std::unordered_map<uint32, Trave
     if (!remainingShips.empty())
         return false;
 
+    TravelStoreRows upgradedRows;
     tbhost::travel::DbBegin();
     tbhost::travel::NodeExecute(
         "DELETE FROM ai_playerbot_travelnode_path WHERE EXISTS (SELECT 1 FROM ai_playerbot_travelnode_link "
@@ -4716,16 +4721,20 @@ bool TravelNodeMap::upgradeStoredTransportLinks(std::unordered_map<uint32, Trave
     {
         if (dockNodes.at(dock) != dock)
             continue;
-        auto const name = tbhost::travel::EscapeNodeName(dock->GetName());
+        uint32 const id = ids.at(dock);
+        auto const& [name, map, x, y, z, linked] = upgradedRows.nodes.emplace(TravelStoreKey{id, 0, 0},
+            TravelStoreRows::Node{dock->GetName(), dock->GetMapId(), dock->getX(), dock->getY(), dock->getZ(), true}).first->second;
+        auto const escapedName = tbhost::travel::EscapeNodeName(name);
         tbhost::travel::NodeExecute(
-            "INSERT INTO ai_playerbot_travelnode (id,name,map_id,x,y,z,linked) VALUES (%u,'%s',%u,%f,%f,%f,1)",
-            ids.at(dock), name.c_str(), dock->GetMapId(), dock->getX(), dock->getY(), dock->getZ());
+            "INSERT INTO ai_playerbot_travelnode (id,name,map_id,x,y,z,linked) VALUES (%u,'%s',%u,%.9g,%.9g,%.9g,%d)",
+            id, escapedName.c_str(), map, x, y, z, linked);
     }
     for (Link& link : dockWalks)
-        SaveTravelNodeLink(ids.at(link.from), ids.at(link.to), link.path);
+        SaveTravelNodeLink(upgradedRows, ids.at(link.from), ids.at(link.to), link.path);
     for (Link& ride : rides)
-        SaveTravelNodeLink(ids.at(ride.from), ids.at(ride.to), ride.path);
+        SaveTravelNodeLink(upgradedRows, ids.at(ride.from), ids.at(ride.to), ride.path);
     tbhost::travel::DbCommit();
+    transportWriteUnconfirmed = true;
 
     auto stored = tbhost::travel::NodeQuery(
         "SELECT `type` FROM `ai_playerbot_travelnode_link` WHERE `type` IN (3,7)");
@@ -4736,6 +4745,33 @@ bool TravelNodeMap::upgradeStoredTransportLinks(std::unordered_map<uint32, Trave
         if (stored->Fetch()[0].GetUInt8() != kStoredDockRide)
             return false;
     } while (stored->NextRow());
+
+    auto const isShipRow = [](TravelStoreRows::Link const& row)
+    {
+        uint8 const type = std::get<0>(row);
+        return type == uint8(TravelNodePathType::transport) || type == kStoredDockRide;
+    };
+    for (auto point = storedRows.points.begin(); point != storedRows.points.end();)
+    {
+        auto const& key = point->first;
+        auto const link = storedRows.links.find({key[0], key[1], 0});
+        if (link != storedRows.links.end() && isShipRow(link->second))
+            point = storedRows.points.erase(point);
+        else
+            ++point;
+    }
+    for (auto link = storedRows.links.begin(); link != storedRows.links.end();)
+    {
+        if (isShipRow(link->second))
+            link = storedRows.links.erase(link);
+        else
+            ++link;
+    }
+    storedRows.nodes.merge(upgradedRows.nodes);
+    storedRows.links.merge(upgradedRows.links);
+    storedRows.points.merge(upgradedRows.points);
+    storedNodeIds = std::move(ids);
+    transportWriteUnconfirmed = false;
 
     for (auto const& [from, to] : oldRides)
         from->removeLinkTo(to, true);
@@ -4763,102 +4799,147 @@ bool TravelNodeMap::upgradeStoredTransportLinks(std::unordered_map<uint32, Trave
     return true;
 }
 
-void TravelNodeMap::saveNodeStore(bool force)
+void TravelNodeMap::saveNodeStore()
 {
-    // Saving rewrites the tables, including filtered rows that are still needed for a later rebuild.
-    if (filteredSavedMaps || (!hasToSave && !force))
+    // An unconfirmed ship write may already have used IDs beyond the loaded snapshot.
+    if (filteredSavedMaps || transportWriteUnconfirmed)
         return;
 
-    bool const fromEmptyStore = builtFromEmptyStore;
-    builtFromEmptyStore = false;
+    TravelStoreRows current;
+    current.nodes.reserve(m_nodes.size());
+    current.links.reserve(storedRows.links.size());
+    current.points.reserve(storedRows.points.size());
 
-    if (!tbhost::travel::NodeStoreWritable())
+    for (TravelNode* node : m_nodes)
     {
-        if (ai::DecideTravelGenPersistNotice(fromEmptyStore, false, 0) == ai::TravelGenPersistNotice::NotWritable)
-            sLog.outInfo("TortoiseBots: the travel-node tables are missing or incomplete; nothing saved and the next start will build again.");
-        else
-            sLog.outInfo("TortoiseBots: the travel-node tables are missing or incomplete; nothing saved");
-        return;
-    }
+        if (!node)
+            continue;
 
-    hasToSave = false;
-
-    std::unordered_map<TravelNode*, uint32> saveNodes;
-    std::vector<TravelNode*> anodes = sTravelNodeMap.GetNodes();
-
-    std::sort(anodes.begin(), anodes.end(), [](TravelNode* i, TravelNode* j) {return i->GetName() + std::to_string(i->GetMapId()) + std::to_string(i->getX()) < j->GetName() + std::to_string(j->GetMapId()) + std::to_string(j->getX()); });
-
-    tbhost::travel::DbBegin();
-
-    tbhost::travel::NodeExecute("DELETE FROM ai_playerbot_travelnode");
-    tbhost::travel::NodeExecute("DELETE FROM ai_playerbot_travelnode_link");
-    tbhost::travel::NodeExecute("DELETE FROM ai_playerbot_travelnode_path");
-
-    BarGoLink bar(anodes.size());
-    for (uint32 i = 0; i < anodes.size(); i++)
-    {
-        TravelNode* node = anodes[i];
-
-        std::string name = node->GetName();
-        name.erase(remove(name.begin(), name.end(), '\''), name.end());
-
-        tbhost::travel::NodeExecute("INSERT INTO `ai_playerbot_travelnode` (`id`, `name`, `map_id`, `x`, `y`, `z`, `linked`) VALUES ('%u', '%s', '%d', '%f', '%f', '%f', '%d')"
-            , i, name.c_str(), node->GetMapId(), node->getX(), node->getY(), node->getZ(), (node->IsLinked() ? 1 : 0));
-
-        saveNodes.insert(std::make_pair(node, i));
-
-        bar.step();
-    }
-
-    sLog.outString(">> Saved " SIZEFMTD " travelNodes.", anodes.size());
-
-    {
-        uint32 paths = 0, points = 0;
-        BarGoLink bar(anodes.size());
-
-        for (uint32 i = 0; i < anodes.size(); i++)
+        auto id = storedNodeIds.find(node);
+        if (id == storedNodeIds.end())
         {
-            TravelNode* node = anodes[i];
-
-            std::vector<std::pair<TravelNode*, TravelNodePath*>> links;
-
-            for (auto& link : *node->GetLinks())
-                links.push_back(std::make_pair(link.first, link.second));
-
-            std::sort(links.begin(), links.end(), [](std::pair<TravelNode*, TravelNodePath*> i, std::pair<TravelNode*, TravelNodePath*> j) {return i.first->GetName() + std::to_string(i.first->GetMapId()) + std::to_string(i.first->getX()) < j.first->GetName() + std::to_string(j.first->GetMapId()) + std::to_string(j.first->getX()); });
-
-            for (auto& link : links)
+            while (storedRows.nodes.count({nextStoredNodeId, 0, 0}))
+                ++nextStoredNodeId;
+            if (nextStoredNodeId > 0xffffff)
             {
-                TravelNodePath* path = link.second;
-                auto targetIt = saveNodes.find(link.first);
-                if (targetIt == saveNodes.end())
-                    continue;
-
-                points += SaveTravelNodeLink(i, targetIt->second, *path);
-                ++paths;
+                sLog.outErrorDb("TortoiseBots: travel-node IDs are exhausted; nothing saved.");
+                return;
             }
-
-            bar.step();
+            id = storedNodeIds.emplace(node, nextStoredNodeId++).first;
         }
-
-        tbhost::travel::DbCommit();
-
-        sLog.outString(">> Saved %d travelNode Paths, %d points.", paths,points);
+        current.nodes.emplace(TravelStoreKey{id->second, 0, 0},
+            TravelStoreRows::Node{node->GetName(), node->GetMapId(), node->getX(), node->getY(),
+                node->getZ(), node->IsLinked()});
     }
 
-    switch (ai::DecideTravelGenPersistNotice(fromEmptyStore, true, anodes.size()))
+    for (TravelNode* node : m_nodes)
+    {
+        if (!node)
+            continue;
+
+        uint32 const from = storedNodeIds.at(node);
+        for (auto const& [target, path] : *node->GetLinks())
+        {
+            auto const to = storedNodeIds.find(target);
+            if (!path || to == storedNodeIds.end())
+                continue;
+
+            current.links.emplace(TravelStoreKey{from, to->second, 0}, TravelNodeLinkRow(*path));
+
+            uint32 index = 0;
+            for (WorldPosition const& point : path->getPathView())
+                current.points.emplace(TravelStoreKey{from, to->second, index++},
+                    TravelStoreRows::Point{point.GetMapId(), point.getX(), point.getY(), point.getZ()});
+        }
+    }
+
+    bool writing = false, writable = true;
+    auto const execute = [&](char const* sql, auto... args)
+    {
+        if (!writable)
+            return;
+        if (!writing)
+        {
+            writable = tbhost::travel::NodeStoreWritable();
+            if (!writable)
+                return;
+            tbhost::travel::DbBegin();
+            writing = true;
+        }
+        tbhost::travel::NodeExecute(sql, args...);
+    };
+
+    auto const nodes = ai::VisitChangedTravelRows(storedRows.nodes, current.nodes,
+        [&](TravelStoreKey const& key)
+        {
+            execute("DELETE FROM ai_playerbot_travelnode WHERE id=%u", key[0]);
+        },
+        [&](TravelStoreKey const& key, TravelStoreRows::Node const& row)
+        {
+            auto const& [name, map, x, y, z, linked] = row;
+            auto const escapedName = tbhost::travel::EscapeNodeName(name);
+            execute("REPLACE INTO ai_playerbot_travelnode (id,name,map_id,x,y,z,linked) "
+                "VALUES (%u,'%s',%u,%.9g,%.9g,%.9g,%d)", key[0], escapedName.c_str(), map, x, y, z, linked);
+        });
+
+    auto const links = ai::VisitChangedTravelRows(storedRows.links, current.links,
+        [&](TravelStoreKey const& key)
+        {
+            execute("DELETE FROM ai_playerbot_travelnode_link WHERE node_id=%u AND to_node_id=%u", key[0], key[1]);
+        },
+        [&](TravelStoreKey const& key, TravelStoreRows::Link const& row)
+        {
+            auto const [type, object, distance, swim, extra, calculated, level0, level1, level2] = row;
+            execute("REPLACE INTO ai_playerbot_travelnode_link (node_id,to_node_id,type,object,distance,swim_distance,"
+                "extra_cost,calculated,max_creature_0,max_creature_1,max_creature_2) "
+                "VALUES (%u,%u,%d,%llu,%.9g,%.9g,%.9g,%d,%d,%d,%d)", key[0], key[1], type,
+                static_cast<unsigned long long>(object), distance, swim, extra, calculated, level0, level1, level2);
+        });
+
+    auto const points = ai::VisitChangedTravelRows(storedRows.points, current.points,
+        [&](TravelStoreKey const& key)
+        {
+            execute("DELETE FROM ai_playerbot_travelnode_path WHERE node_id=%u AND to_node_id=%u AND nr=%u",
+                key[0], key[1], key[2]);
+        },
+        [&](TravelStoreKey const& key, TravelStoreRows::Point const& row)
+        {
+            auto const [map, x, y, z] = row;
+            execute("REPLACE INTO ai_playerbot_travelnode_path (node_id,to_node_id,nr,map_id,x,y,z) "
+                "VALUES (%u,%u,%u,%u,%.9g,%.9g,%.9g)", key[0], key[1], key[2], map, x, y, z);
+        });
+
+    if (writing)
+    {
+        tbhost::travel::DbCommit();
+        storedRows = std::move(current);
+        sLog.outString(">> Saved changes to " SIZEFMTD " travel nodes, " SIZEFMTD " links and " SIZEFMTD " points.",
+            nodes, links, points);
+    }
+
+    switch (ai::DecideTravelGenPersistNotice(builtFromEmptyStore, writable, m_nodes.size()))
     {
     case ai::TravelGenPersistNotice::SavedReuseOnNextBoot:
-        sLog.outString("TortoiseBots: travel map saved (" SIZEFMTD " nodes). This happens once, on the first start only; later starts just load it.",
-            anodes.size());
+        sLog.outString("TortoiseBots: travel map saved (" SIZEFMTD " nodes). Later starts reuse the saved map.",
+            m_nodes.size());
         break;
     case ai::TravelGenPersistNotice::EmptyStoreRemains:
         sLog.outString("TortoiseBots: travel map build produced 0 nodes; the store remains empty and the next start will build again.");
         break;
-    case ai::TravelGenPersistNotice::None:
     case ai::TravelGenPersistNotice::NotWritable:
+        sLog.outInfo("TortoiseBots: the travel-node tables are missing or incomplete; nothing saved and the next start will build again.");
+        return;
+    case ai::TravelGenPersistNotice::None:
+        if (!writable)
+        {
+            sLog.outInfo("TortoiseBots: the travel-node tables are missing or incomplete; nothing saved.");
+            return;
+        }
         break;
     }
+
+    builtFromEmptyStore = false;
+    hasToSave = false;
 }
 
 void TravelNodeMap::loadNodeStore()
@@ -4866,17 +4947,15 @@ void TravelNodeMap::loadNodeStore()
     // The node store is optional module data: a database without the three tables (or with a missing column) reads as an empty
     // graph, one line, and travel then does nothing. The query guard asks information_schema first, because the core's
     // connection aborts the server on a missing table instead of answering null.
-    if (sPlayerbotAIConfig.generateTravelNodes)
+    if (sPlayerbotAIConfig.generateTravelNodes && !tbhost::travel::NodeStoreWritable())
         tbhost::travel::EnsureNodeTables();
 
     builtFromEmptyStore = false;
     filteredSavedMaps = false;
     transportUpgradeFailed = false;
+    transportWriteUnconfirmed = false;
     skippedMaps.clear();
-
-    bool missing = false;
-
-    auto const emptyGraph = [this](char const* why)
+    auto const clearGraph = [this]
     {
         ClearSharedWalkLegCache();
         for (TravelNode* node : m_nodes)
@@ -4885,13 +4964,24 @@ void TravelNodeMap::loadNodeStore()
         m_nodes.clear();
         m_startNodes.clear();
         m_map_nodes.clear();
+        storedRows = {};
+        storedNodeIds.clear();
+        nextStoredNodeId = 0;
+        hasToSave = false;
         hasToGen = false;
         hasToFullGen = false;
-        builtFromEmptyStore = false;
+    };
+    clearGraph();
+
+    bool missing = false;
+    auto const emptyGraph = [&clearGraph](char const* why)
+    {
+        clearGraph();
         sLog.outInfo("TortoiseBots: %s; the travel graph stays empty and travel does nothing", why);
     };
 
-    std::string query = "SELECT `id`, `name`, `map_id`, `x`, `y`, `z`, `linked` FROM `ai_playerbot_travelnode`";
+    std::string query = "SELECT `id`, `name`, `map_id`, `x`, `y`, `z`, `linked` "
+        "FROM `ai_playerbot_travelnode` ORDER BY `id`";
 
     std::unordered_map<uint32, TravelNode*> saveNodes;
     bool hasLegacyRides = false;
@@ -4914,21 +5004,27 @@ void TravelNodeMap::loadNodeStore()
                 Field* fields = result->Fetch();
                 bar.step();
 
-                uint32 const mapId = fields[2].GetUInt32();
+                uint32 const id = fields[0].GetUInt32();
+                TravelStoreRows::Node row{fields[1].GetString(), fields[2].GetUInt32(), fields[3].GetFloat(),
+                    fields[4].GetFloat(), fields[5].GetFloat(), fields[6].GetBool()};
+                auto const& [name, mapId, x, y, z, linked] =
+                    storedRows.nodes.emplace(TravelStoreKey{id, 0, 0}, std::move(row)).first->second;
                 if (!acceptTravelMap(mapId))
                 {
                     filteredSavedMaps = true;
                     continue;
                 }
-                WorldPosition const pos(mapId, fields[3].GetFloat(), fields[4].GetFloat(), fields[5].GetFloat());
-                TravelNode* node = addNode(pos, fields[1].GetString(), true, false);
+                WorldPosition const pos(mapId, x, y, z);
+                // A dock and its stop can be closer than addNode's duplicate radius and still have distinct links.
+                TravelNode* node = addNode(pos, name, true, false);
 
-                if (fields[6].GetBool())
+                if (linked)
                     node->setLinked(true);
                 else
                     hasToGen = true;
 
-                saveNodes.insert(std::make_pair(fields[0].GetUInt32(), node));
+                saveNodes.emplace(id, node);
+                storedNodeIds.emplace(node, id);
 
             } while (result->NextRow());
 
@@ -4944,8 +5040,9 @@ void TravelNodeMap::loadNodeStore()
     }
 
     {
-        //                     0        1          2    3      4         5              6          7          8               9             10
-        std::string query = "SELECT `node_id`, `to_node_id`, `type`, `object`, `distance`, `swim_distance`, `extra_cost`, `calculated`, `max_creature_0`, `max_creature_1`, `max_creature_2` FROM `ai_playerbot_travelnode_link`";
+        std::string query = "SELECT `node_id`, `to_node_id`, `type`, `object`, `distance`, `swim_distance`, "
+            "`extra_cost`, `calculated`, `max_creature_0`, `max_creature_1`, `max_creature_2` "
+            "FROM `ai_playerbot_travelnode_link` ORDER BY `node_id`, `to_node_id`";
 
         auto result = tbhost::travel::NodeQuery(query.c_str(), &missing);
 
@@ -4964,8 +5061,15 @@ void TravelNodeMap::loadNodeStore()
                 Field* fields = result->Fetch();
                 bar.step();
 
-                auto startIt = saveNodes.find(fields[0].GetUInt32());
-                auto endIt = saveNodes.find(fields[1].GetUInt32());
+                uint32 const from = fields[0].GetUInt32(), to = fields[1].GetUInt32();
+                TravelStoreRows::Link row{fields[2].GetUInt8(), fields[3].GetUInt64(), fields[4].GetFloat(),
+                    fields[5].GetFloat(), fields[6].GetFloat(), fields[7].GetBool(), fields[8].GetUInt8(),
+                    fields[9].GetUInt8(), fields[10].GetUInt8()};
+                auto const& [storedType, object, distance, swim, extra, calculated, level0, level1, level2] =
+                    storedRows.links.emplace(TravelStoreKey{from, to, 0}, row).first->second;
+
+                auto startIt = saveNodes.find(from);
+                auto endIt = saveNodes.find(to);
                 if (startIt == saveNodes.end() || endIt == saveNodes.end())
                 {
                     ++skippedUnknownNode;
@@ -4975,14 +5079,10 @@ void TravelNodeMap::loadNodeStore()
                 TravelNode* startNode = startIt->second;
                 TravelNode* endNode = endIt->second;
 
-                uint8 type = fields[2].GetUInt8();
-                bool const legacyRide = type == uint8(TravelNodePathType::transport);
+                bool const legacyRide = storedType == uint8(TravelNodePathType::transport);
                 hasLegacyRides |= legacyRide;
-                hasDockRides |= type == kStoredDockRide;
-                if (type == kStoredDockRide)
-                    type = uint8(TravelNodePathType::transport);
-
-                uint64 const object = fields[3].GetUInt64();
+                hasDockRides |= storedType == kStoredDockRide;
+                uint8 const type = storedType == kStoredDockRide ? uint8(TravelNodePathType::transport) : storedType;
                 if (!ai::travel_graph::LinkTypeKnown(type) || (type == uint8(TravelNodePathType::transport) && !object))
                 {
                     ++skippedInvalidType;
@@ -4996,13 +5096,9 @@ void TravelNodeMap::loadNodeStore()
                     continue;
                 }
 
-                TravelNodePath path(fields[4].GetFloat(), fields[6].GetFloat(), type, object, fields[7].GetBool(),
-                    {fields[8].GetUInt8(), fields[9].GetUInt8(), fields[10].GetUInt8()}, fields[5].GetFloat());
+                TravelNodePath path(distance, extra, type, object, calculated, {level0, level1, level2}, swim);
                 path.setLegacyTransport(legacyRide);
-                startNode->setPathTo(endNode, path, true);
-
-                if (!fields[7].GetBool())
-                    hasToGen = true;
+                startNode->setPathTo(endNode, std::move(path), true);
 
             } while (result->NextRow());
 
@@ -5021,8 +5117,8 @@ void TravelNodeMap::loadNodeStore()
     }
 
     {
-        //                     0        1           2   3      4   5  6
-        std::string query = "SELECT `node_id`, `to_node_id`, `nr`, `map_id`, `x`, `y`, `z` FROM `ai_playerbot_travelnode_path` ORDER BY `node_id`, `to_node_id`, `nr`";
+        std::string query = "SELECT `node_id`, `to_node_id`, `nr`, `map_id`, `x`, `y`, `z` "
+            "FROM `ai_playerbot_travelnode_path` ORDER BY `node_id`, `to_node_id`, `nr`";
 
         auto result = tbhost::travel::NodeQuery(query.c_str(), &missing);
 
@@ -5041,15 +5137,20 @@ void TravelNodeMap::loadNodeStore()
                 Field* fields = result->Fetch();
                 bar.step();
 
-                auto startIt = saveNodes.find(fields[0].GetUInt32());
-                auto endIt = saveNodes.find(fields[1].GetUInt32());
+                uint32 const from = fields[0].GetUInt32(), to = fields[1].GetUInt32(), index = fields[2].GetUInt32();
+                TravelStoreRows::Point row{fields[3].GetUInt32(), fields[4].GetFloat(), fields[5].GetFloat(),
+                    fields[6].GetFloat()};
+                auto const& [mapId, x, y, z] =
+                    storedRows.points.emplace(TravelStoreKey{from, to, index}, row).first->second;
+
+                auto startIt = saveNodes.find(from);
+                auto endIt = saveNodes.find(to);
                 if (startIt == saveNodes.end() || endIt == saveNodes.end())
                     continue;
 
                 TravelNode* startNode = startIt->second;
                 TravelNode* endNode = endIt->second;
 
-                uint32 const mapId = fields[3].GetUInt32();
                 if (!acceptTravelMap(mapId))
                 {
                     startNode->removeLinkTo(endNode, true);
@@ -5072,11 +5173,8 @@ void TravelNodeMap::loadNodeStore()
                 }
 
                 // The rows arrive ordered by `nr`, so each is appended once: no per-point copy of the path grown so far.
-                path->appendPathPoint(WorldPosition(mapId, fields[4].GetFloat(), fields[5].GetFloat(),
-                    fields[6].GetFloat()));
-
-                if (path->GetCalculated())
-                    path->setComplete(true);
+                path->appendPathPoint(WorldPosition(mapId, x, y, z));
+                path->setComplete(true);
 
             } while (result->NextRow());
 
@@ -5149,7 +5247,7 @@ void TravelNodeMap::loadNodeStore()
     }
     if (!saveNodes.empty() && (hasLegacyRides || !hasDockRides))
     {
-        transportUpgradeFailed = !upgradeStoredTransportLinks(saveNodes);
+        transportUpgradeFailed = !upgradeStoredTransportLinks();
         if (transportUpgradeFailed)
             sLog.outError("TortoiseBots: could not upgrade the stored ship routes. "
                 "The travel map will keep the old ship links.");

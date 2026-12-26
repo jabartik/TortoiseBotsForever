@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runtime check of the travel graph loader against the run2 test server (forever/docs/W4-A1-NOTES.md, section 7).
 #
-# It boots the INSTALLED worldserver four times and reads its log. It installs nothing: put the build you want to test in
+# It boots the installed worldserver and reads its log. Put the build you want to test in
 # $FOREVER_RUN_DIR/bin/worldserver first, hold the server lock (FOREVER-RUN2.md, "One live test at a time"), and have the
 # lock free the server again afterwards.
 #
@@ -16,7 +16,7 @@
 #   a  no travel tables        the guard refuses the queries (never sends one to a missing table), the graph stays empty,
 #                              one line; travel has no graph and the destination build still runs
 #   b  empty tables            one line "dataset is empty", then the first-boot generation builds and saves the graph; a
-#                              second boot loads the saved rows and does not generate again
+#                              second and third boot load the same graph without writes
 #   c  two-continent graph     five nodes on maps 0 and 1: a link to a missing node, a "walk" between the two maps (both refused
 #                              at load and counted), a zeppelin (loaded, not a route); the log line of what each node reaches
 #                              shows no continent reaching the other; the server stays up
@@ -136,7 +136,7 @@ scenario_a() {
 }
 
 scenario_b() {
-    printf 'scenario b: empty travel tables build the graph, a second boot loads it\n'
+    printf 'scenario b: build a travel map and load it twice\n'
     if ! create_empty; then fail "could not create the empty schema"; return; fi
     # The first boot seeds nodes, links them over every map's navmesh, prunes, costs and saves. Turtle took about four
     # minutes for this on a desktop; allow twenty here.
@@ -145,13 +145,15 @@ scenario_b() {
     has 'travel-node dataset is empty; node seeding starts at startup, walk links follow synchronously' "one line for the empty dataset"
     hasnt 'world table `ai_playerbot_travelnode` is missing' "the tables exist, so the guard does not refuse"
     has '\-Generating nodes' "the node seeding ran"
-    has 'TortoiseBots: travel walk links started for [0-9]+ nodes \([0-9]+ candidate pairs\)\.' "the walk linking started"
+    has 'TortoiseBots: travel walk links started for [0-9]+ nodes\.' "the walk linking started"
     has 'TortoiseBots: travel walk links done:' "the walk linking finished"
     has 'Calculating mapoffset' "the graph's derived data was built"
     local nodes; nodes=$(sql "SELECT COUNT(*) FROM ai_playerbot_travelnode")
     if [ "${nodes:-0}" -gt 0 ]; then pass "the generated nodes were saved ($nodes rows)"; else fail "no node row was saved"; fi
     local links; links=$(sql "SELECT COUNT(*) FROM ai_playerbot_travelnode_link")
     if [ "${links:-0}" -gt 0 ]; then pass "the generated links were saved ($links rows)"; else fail "no link row was saved"; fi
+    local flights; flights=$(sql "SELECT COUNT(*) FROM ai_playerbot_travelnode_link WHERE type=4")
+    if [ "${flights:-0}" -gt 0 ]; then pass "the saved graph includes flights"; else fail "no flight link was saved"; fi
     stop_server
     # Second boot: the saved graph loads, nothing regenerates.
     if ! boot; then fail "the second boot did not come up"; tail -5 "$LOG"; return; fi
@@ -159,6 +161,24 @@ scenario_b() {
     has '>> Loaded [0-9]+ travelNodes\.' "the saved nodes were loaded"
     hasnt 'travel walk links started' "nothing was regenerated"
     hasnt 'travel-node dataset is empty' "the graph is not empty"
+    hasnt '>> Saved changes to .* travel nodes' "the stored graph did not need any writes"
+    local count_sql second_counts third_counts
+    count_sql="SELECT (SELECT COUNT(*) FROM ai_playerbot_travelnode),
+                      (SELECT COUNT(*) FROM ai_playerbot_travelnode_link),
+                      (SELECT COUNT(*) FROM ai_playerbot_travelnode_path)"
+    second_counts=$(sql "$count_sql") || { fail "could not count rows after the second boot"; return; }
+    stop_server
+
+    if ! boot; then fail "the third boot did not come up"; tail -5 "$LOG"; return; fi
+    common_checks
+    hasnt 'travel walk links started' "nothing was regenerated on the third boot"
+    hasnt '>> Saved changes to .* travel nodes' "the third boot did not write the travel map"
+    third_counts=$(sql "$count_sql") || { fail "could not count rows after the third boot"; return; }
+    if [ "$second_counts" = "$third_counts" ]; then
+        pass "node, link and point counts stayed the same"
+    else
+        fail "row counts changed between the second and third boots"
+    fi
     stop_server
 }
 

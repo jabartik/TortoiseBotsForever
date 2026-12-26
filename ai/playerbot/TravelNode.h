@@ -1,11 +1,13 @@
 #pragma once
 
 #include <ctime>
+#include <functional>
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
 #include "WorldPosition.h"
 #include "PathGenerator.h"
+#include "playerbot/policy/travel/TravelNodeStorePolicy.h"
 
 // The Deeprun Tram map: crossed only by riding the train, which bots cannot board.
 static constexpr uint32 MAP_DEEPRUN_TRAM = 369;
@@ -114,6 +116,7 @@ namespace ai
         bool GetComplete() { return getComplete(); }
         std::vector<WorldPosition> getPath() { return path; }
         std::vector<WorldPosition> GetPath() { return getPath(); }
+        std::vector<WorldPosition> const& getPathView() const { return path; }
         TravelGenWalkPathIssue getWalkPathIssue(WorldPosition const& start, WorldPosition const& end) const;
 
         TravelNodePathType getPathType() { return pathType; }
@@ -281,7 +284,7 @@ namespace ai
         //Removes links to other nodes that can also be reached by passing another node.
         bool isUselessLink(TravelNode* farNode);
         bool IsUselessLink(TravelNode* farNode) { return isUselessLink(farNode); }
-        bool cropUselessLinks();
+        bool cropUselessLinks(std::function<void()> const& reportProgress);
 
         //Returns all nodes that can be reached from this node.
         std::vector<TravelNode*> getNodeMap(bool importantOnly = false, std::vector<TravelNode*> ignoreNodes = {}, bool mapOnly = false);
@@ -551,10 +554,7 @@ namespace ai
         void generateStartNodes(bool countSkipped = true);
         void ensureStartNodes();                  //Create a node every race start lacks and join an isolated start node to the walk graph.
         void generateAreaTriggerNodes();          //Create node at area trigger (dungeon portals/teleports) and also link the entry and exit.
-        //Create helper node to enter/exit transport. transportEntry is the vehicle's
-        //gameobject entry and becomes the link's pathObject; passing 0 leaves the hop
-        //unresolvable and forces a whole-map gameobject scan at boarding time.
-        void generateTransportNodes(bool allowedCustomOnly = false); //Create node at transport (boats/zepelins/elevators) and also create the path they move.
+        void generateTransportNodes(bool allowedCustomOnly = false); //Create walkable stops and link them by vehicle entry.
         void refreshAllowedCustomTransportNodes(); //Add stops for allowed custom transports a saved graph predates.
         void classifyTravelZoneNodes();            //Mark nodes on the shared exclusion list; collect walk-bridge zones.
         void bridgeWalkZoneNodes();                //Join configured zone nodes to the walk component via Detour.
@@ -572,8 +572,8 @@ namespace ai
         void generateHelperNodes();               //Call above method for all maps async.
 
         void removeLowNodes();                    //Remove any overworld node in a cluster below the walk-network bound, except a race start.
-        void removeUselessPathMap(uint32 mapId);  //Remove any path which can be replaced by multiple paths of combined equivalent or shorter length. (Single paths get a 10% length increase to make it prefer multiple paths with a slight detour)
-        void removeUselessPaths();                //Call above method for all maps async.
+        void removeUselessPathMap(uint32 mapId, uint32& lastLogMs);
+        void removeUselessPaths();
         void calculatePathCosts();                //Calculate distance, swim distance and expected max alliance, horde and mob level along the path.
         void generateTaxiPaths(bool countSkipped = true);
         void generatePaths(bool helpers = true);  //Call above methods.
@@ -583,7 +583,7 @@ namespace ai
         void printMap();
 
         void printNodeStore();
-        void saveNodeStore(bool force = false);
+        void saveNodeStore();
         void loadNodeStore();
 
         bool cropUselessNode(TravelNode* startNode);
@@ -605,7 +605,7 @@ namespace ai
 
         std::shared_timed_mutex m_nMapMtx;
     private:
-        bool upgradeStoredTransportLinks(std::unordered_map<uint32, TravelNode*> const& savedNodes);
+        bool upgradeStoredTransportLinks();
         bool acceptTravelMap(uint32 mapId, bool countSkipped = true);
         void reportSkippedMaps();
         void buildPortalExits();
@@ -627,7 +627,11 @@ namespace ai
         std::vector<std::pair<uint32, WorldPosition>> mapOffsets;
         std::map<uint32, uint32> skippedMaps;
         bool filteredSavedMaps = false;
+        TravelStoreRows storedRows;
+        std::unordered_map<TravelNode*, uint32> storedNodeIds;
+        uint32 nextStoredNodeId = 0;
         bool transportUpgradeFailed = false;
+        bool transportWriteUnconfirmed = false;
 
         bool hasToSave = false;
         bool hasToGen = false;

@@ -86,9 +86,7 @@ inline bool NodeStoreWritable()
         WorldSchemaHasCompat("ai_playerbot_travelnode_path", { "node_id", "to_node_id", "nr", "map_id", "x", "y", "z" });
 }
 
-// The saver's one transaction. The save writes a whole graph (hundreds of thousands of path rows): as autocommit statements that
-// is an hour-class stall on the world thread, and a crash between the DELETEs and the last INSERT leaves empty tables. So the
-// DELETEs and every INSERT are appended to one transaction that commits on the calling thread when the saver is done.
+// One transaction keeps node, link and point changes together and avoids a commit per row on the first build.
 inline WorldDatabaseTransaction& NodeTransaction()
 {
     static WorldDatabaseTransaction transaction;
