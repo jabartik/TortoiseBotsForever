@@ -108,6 +108,23 @@ class Glue(unittest.TestCase):
         self.assertIn("FollowDoorInFight(bot)", keeps)
         self.assertIn("FollowDoorRoundRunning(bot, door)", keeps)
 
+    def test_ordinary_walks_yield_to_running_and_pending_rounds(self):
+        position = "ai/playerbot/strategy/actions/PositionAction.cpp"
+        guard = r"if \((?:ai::)?FollowShutDoorRoundHasPriority\(ai, bot\)\)\s*return (?:true|false);"
+        for source, signature, next_step in (
+            (position, r"bool ai::StayWalkDueNow\(", "CollectDamagingDynObjHazards("),
+            (FOLLOW, r"bool FollowAction::ExecuteFollow\(", "FollowShutDoorWaitBeforeFollow("),
+            (FOLLOW, r"bool ReachLeaderFightAction::Execute\(", "TrySwimApproach("),
+            (FOLLOW, r"bool FormationStationAction::Execute\(", "ai->StopMoving("),
+        ):
+            with self.subTest(action=signature):
+                body = function_body(read(source), signature)
+                self.assertRegex(body[:body.index(next_step)], guard)
+        priority = function_body(read(REACH), r"bool ai::FollowShutDoorRoundHasPriority\(")
+        for check in ("RoundPending(door)", "door.roundSplineId", "FollowDoorShut(", "FollowDoorWait::Free(",
+                      "FollowDoorFightAllowsRound(", "roundTeleportGeneration", "stayWalk.doorRound"):
+            self.assertIn(check, priority)
+
     def test_run_time_limit_ends_a_paused_round(self):
         run = read(RUN)
         self.assertRegex(run, r"if \(run.state != State::Done && DungeonRun::RunTimeLimitReached\([^\n]+\)\)\n"

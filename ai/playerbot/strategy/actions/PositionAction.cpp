@@ -340,6 +340,8 @@ bool ai::StayWalkDueNow(PlayerbotAI* ai, Player* bot, PositionEntry const& stayP
     StayWalkPoint(ai, bot, point);
     TortoiseBots::StayWalkBackoff& backoff = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().stayWalk;
     TortoiseBots::StayWalkTrack(backoff, point.x, point.y, point.z, point.mapId);
+    if (ai::FollowShutDoorRoundHasPriority(ai, bot))
+        return false;
     // A step-out owns a bot that stands inside a hostile ground ring, and the
     // stay spot itself may be covered: the return walk would yank the bot back
     // into the fire it just left (or never let it leave). Not due until the

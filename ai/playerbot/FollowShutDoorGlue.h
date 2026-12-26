@@ -41,6 +41,7 @@ namespace ai
     void FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot);
     // After ordinary actions, retry a round that could not launch or was interrupted.
     void FollowShutDoorRetryRound(PlayerbotAI* ai, Player* bot);
+    bool FollowShutDoorRoundHasPriority(PlayerbotAI* ai, Player* bot);
     bool FollowShutDoorKeepsFacing(Player* bot);
 // Held over a follow: a point walk it starts, whatever its call, is a follow walk for the periodic check.
 struct FollowShutDoorWalkScope

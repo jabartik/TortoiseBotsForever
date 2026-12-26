@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Followers keep walking around a shut dungeon door or retry the route before resuming ordinary follow or stay returns.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - A player order given before a guide's door-opening walk takes priority over the walk.
 - A bot opening a door for the player-tank guide waits if a party member starts fighting in the same instance.
