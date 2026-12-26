@@ -11,6 +11,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The dungeon time limit test writes its settings in a temporary directory.
 
 - Bot-led dungeon runs can leave distant fights to the whole party until an enemy reaches the pull stand. Off by default.
+- Trial switch `TortoiseBots.Player.HunterDeadZone` (off by default): hunter bots in a dungeon you lead can get out of Auto Shot's minimum range or use melee.
 
 ## Unreleased (1.0)
 
