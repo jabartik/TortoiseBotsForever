@@ -512,3 +512,82 @@ assert.deepEqual(view.errors, []);
   delayed.push({ units: [unit(), healer], events: [death] }, 3000);
   assert.equal(delayed.marks().filter((m) => m.kind === "death").length, 1);
 }
+
+// The roster timestamp and its age give the time the report was built.
+{
+  const start = Date.UTC(2026, 0, 1);
+  const time = (ms) => ({ at: new Date(start + Math.floor(ms / 1000) * 1000).toISOString(), age_ms: ms % 1000 });
+  const death = (ms, text) => ({ kind: "death", dst: healer.id, t: start + ms, text });
+  const corpse = { ...healer, dead: true };
+  const deaths = (watch) => watch.marks().filter((m) => m.kind === "death");
+
+  for (const skew of [600000, -600000]) {
+    const watch = Debug.createWatcher();
+    watch.push(frame([unit(), healer], time(1000)), start + 1000 + skew);
+    watch.push(frame([unit(), corpse], time(1900)), start + 2000 + skew);
+    const mark = deaths(watch)[0];
+    assert.equal(mark.at, start + 1900, "the inferred death uses server time with either browser clock");
+    const event = death(6900, "Death reported");
+    watch.push(frame([unit(), corpse], { ...time(6200), events: [event] }), start + 6800 + skew);
+    assert.equal(mark.reason, "", "a death after this report waits for the next one");
+    watch.push(frame([unit(), corpse], time(6950)), start + 7200 + skew);
+    assert.equal(deaths(watch).length, 1, "the queued event and the inferred death are one mark");
+    assert.equal(mark.at, event.t);
+    assert.equal(mark.reason, event.text);
+  }
+
+  const raised = Debug.createWatcher();
+  raised.push(frame([unit(), healer], time(1000)), start + 1000);
+  raised.push(frame([unit(), corpse], time(2000)), start + 2000);
+  raised.push(frame([unit(), healer], time(3000)), start + 3000);
+  const first = death(2500, "First death");
+  raised.push(frame([unit(), corpse], { ...time(4000), events: [first] }), start + 4000);
+  const second = death(3800, "Second death");
+  raised.push(frame([unit(), corpse], { ...time(5000), events: [second] }), start + 5000);
+  assert.deepEqual(deaths(raised).map((m) => [m.at, m.reason]), [[second.t, second.text], [first.t, first.text]]);
+
+  raised.push(frame([unit(), healer], time(6000)), start + 6000);
+  raised.push(frame([unit(), corpse], time(7000)), start + 7000);
+  const third = death(5900, "Third death");
+  raised.push(frame([unit(), corpse], { ...time(8000), events: [third] }), start + 8000);
+  assert.deepEqual(deaths(raised).map((m) => m.reason), [third.text, second.text, first.text]);
+
+  const early = Debug.createWatcher();
+  early.push(frame([unit(), healer], time(1000)), start + 1000);
+  early.push(frame([unit(), healer], time(7000)), start + 7000);
+  early.push(frame([unit(), corpse], time(8000)), start + 8000);
+  const earlyEvent = death(2000, "Earlier event time");
+  early.push(frame([unit(), corpse], { ...time(9000), events: [earlyEvent] }), start + 9000);
+  assert.deepEqual(deaths(early).map((m) => [m.at, m.reason]), [[earlyEvent.t, earlyEvent.text]]);
+
+  const enemy = { ...worm, spawn: 501, dead: true };
+  const run = { ...running, expected: [{ spawn: 501, n: "Enemy" }] };
+  const pack = Debug.createWatcher();
+  pack.push(frame([unit()], { ...time(1000), run }), start + 601000);
+  const hit = { kind: "damage", src: "1", dst: enemy.id, t: start + 2300 };
+  const enemyDeath = { kind: "death", dst: enemy.id, t: start + 3100 };
+  pack.push(frame([unit(), enemy], { ...time(2100), run, events: [hit, enemyDeath] }), start + 602500);
+  assert.equal(pack.pack().deadUnseen, 1, "a hit after the report cannot explain this frame");
+  pack.push(frame([unit(), enemy], { ...time(3000), run }), start + 603000);
+  assert.equal(pack.pack().sameReport[0].joinedAt, hit.t, "the next report can use the retained hit");
+  assert.equal(pack.pack().sameReport[0].diedAt, Infinity);
+  pack.push(frame([unit(), enemy], { ...time(4000), run }), start + 604000);
+  assert.equal(pack.pack().sameReport[0].diedAt, enemyDeath.t, "the death time appears when its report is due");
+
+  api.setMode("demo");
+  api.setMode("live");
+  api.applyAnswer(frame([unit(), healer], time(1000)));
+  now += 1000;
+  api.applyAnswer(frame([unit(), corpse], time(12000)));
+  assert.ok(boxText("v3d-marks-panel").includes("noticed at " + Debug.clock(start + 12000)));
+  assert.ok(boxText("v3d-marks-panel").includes(
+    "Not watching from " + Debug.clock(start + 1000) + " to " + Debug.clock(start + 12000)));
+
+  const legacy = Debug.createWatcher();
+  legacy.push(frame([unit(), healer]), start + 1000);
+  legacy.push(frame([unit(), corpse]), start + 2000);
+  assert.equal(deaths(legacy)[0].at, start + 2000, "an answer without server time still uses arrival time");
+  const legacyEvent = death(2500, "Legacy death");
+  legacy.push(frame([unit(), corpse], { events: [legacyEvent] }), start + 3000);
+  assert.equal(deaths(legacy).length, 2, "old answers retain the original matching window");
+}

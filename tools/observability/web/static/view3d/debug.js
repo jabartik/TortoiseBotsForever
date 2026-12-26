@@ -146,6 +146,7 @@
   const PULL_MS = 5000;      // hostiles that join within this time of the first belong to the pull
   const GAP_MS = 10000;      // a longer hole in the feed (hidden tab, pause, lost serve): only deaths are compared across it
   const DEATH_WHY_MS = 10000;
+  const DEATH_MATCH_MS = 5000;
 
   // Watches consecutive frames and keeps a mark for each death, wipe, pause or stop, stall, tank loss, late join and hole.
   function createWatcher(keep) {
@@ -154,17 +155,19 @@
     let prev = new Map(), firstAt = 0, lastAt = 0, runState = "", fightState = "", wiped = false;
     let still = null, pull = null, switched = new Map();
     let heard = new Map(); // a member's death event -> when the page first saw it
+    const pending = new Map();
     let pack = null; // the expected pack of the step the run stands on
     let gap = null; // the row of the hole the feed is still in
 
     function reset() {
       prev = new Map(); firstAt = lastAt = 0; runState = fightState = ""; wiped = false;
       still = pull = null; switched = new Map(); heard = new Map(); gap = null;
+      pending.clear();
       pack = null;
     }
     // The pack the plan expects on this step against the units in view, matched by spawn id only. A spawn that fought
     // the party stays joined while it lives. Keep a death after the corpse leaves the view.
-    function trackPack(run, units, engaged, events, byId, priorAt, nowMs) {
+    function trackPack(run, units, engaged, events, byId, priorAt, nowMs, serverTimed) {
       const expected = run && Array.isArray(run.expected) ? run.expected : [];
       if (!expected.length) { pack = null; return; }
       const key = run.plan + "|" + run.step;
@@ -184,7 +187,15 @@
           continue;
         }
         // A corpse alone does not tell us whether it fought this party.
-        if (priorAt && !pack.dead.has(spawn) && !pack.joined.has(spawn) && expected.some((e) => e.spawn === spawn)) {
+        const sameReport = pack.sameReport.get(spawn);
+        if (priorAt && serverTimed && sameReport && sameReport.diedAt === Infinity) {
+          for (const e of events) {
+            if (e && e.kind === "death" && String(e.dst) === String(u.id) && e.t > priorAt && e.t >= sameReport.joinedAt) {
+              sameReport.diedAt = Math.min(sameReport.diedAt, e.t);
+            }
+          }
+        } else if (priorAt && (serverTimed || !pack.dead.has(spawn)) && !pack.joined.has(spawn) &&
+            expected.some((e) => e.spawn === spawn)) {
           const id = String(u.id);
           const diedAt = events.filter((e) => e && e.kind === "death" && String(e.dst) === id && e.t > priorAt)
             .reduce((first, e) => Math.min(first, e.t), Infinity);
@@ -245,28 +256,46 @@
     }
 
     // The feed was not read for a while. One row covers a run of slow polls; who was alive is kept, the rest starts afresh.
-    function missed(from, to) {
+    function missed(from, to, serverTimed) {
       if (!gap) gap = Object.assign(add("gap", to, { x: 0, y: 0, z: 0 }, "", "Only deaths are compared across it"), { from });
       if (marks.includes(gap)) {
         gap.at = to;
         gap.title = "Not watching from " + clock(gap.from) + " to " + clock(to);
         version++;
       }
-      prev = new Map([...prev].map(([id, was]) => [id, { dead: was.dead }]));
+      prev = new Map([...prev].map(([id, was]) => [id, serverTimed ? { ...was, target: "" } : { dead: was.dead }]));
       runState = fightState = "";
       still = pull = null;
       switched = new Map();
     }
 
-    function push(frame, nowMs) {
+    function push(frame, receivedAt) {
+      // The server measures the roster's age when it copies the roster for this report.
+      const rosterAt = Date.parse(frame && frame.at);
+      const serverTimed = Number.isFinite(rosterAt);
+      const nowMs = serverTimed ? rosterAt + (Number(frame.age_ms) || 0) : receivedAt;
       const priorAt = lastAt;
       if (!firstAt) firstAt = nowMs;
       const units = (frame && frame.units) || [];
-      const events = (frame && frame.events) || [];
+      let events = (frame && frame.events) || [];
+      if (serverTimed) {
+        events = events.filter((e) => {
+          if (!e || !(e.t > nowMs)) return true;
+          pending.set(JSON.stringify(e), e);
+          return false;
+        });
+        const ready = events.length;
+        for (const [key, e] of pending) {
+          if (e.t > nowMs) continue;
+          events.push(e);
+          pending.delete(key);
+        }
+        if (events.length > ready) events.sort((a, b) => (a?.t || 0) - (b?.t || 0));
+      }
       const run = (frame && frame.run) || null;
       const fight = (frame && frame.fight) || null;
       const afterGap = !!lastAt && nowMs - lastAt > GAP_MS;
-      if (afterGap) missed(lastAt, nowMs);
+      if (afterGap) missed(lastAt, nowMs, serverTimed);
       else gap = null;
       lastAt = nowMs;
 
@@ -275,36 +304,57 @@
       const fState = fight ? String(fight.state || "") : "";
 
       const fresh = prev.size ? nowMs : -Infinity;
-      const reportedDeaths = new Set();
+      const reportedDeaths = new Map();
+      function inferDeaths() {
+        for (const u of party) {
+          const id = String(u.id), was = prev.get(id);
+          if (!was) continue;
+          if (serverTimed && was.dead && !u.dead && was.inferredDeath) was.inferredDeath.revivedAt = nowMs;
+          const eventSeen = serverTimed ? nowMs - was.reportedAt <= DEATH_MATCH_MS : was.reportedDeath;
+          if (was.dead || !u.dead || eventSeen || reportedDeaths.has(id)) continue;
+          const m = add("death", nowMs, posOf(u), clean(u.name, 48) + " died", "");
+          Object.assign(m, { unit: id, since: priorAt, noticed: afterGap });
+          if (serverTimed) {
+            m.lifeSince = was.revivedAt;
+            was.inferredDeath = m;
+          }
+        }
+      }
+      // A delayed event from an earlier death must leave the current state transition available for its own event.
+      if (serverTimed) inferDeaths();
       for (const e of events) {
         if (!e || e.kind !== "death") continue;
         const id = String(e.dst), key = e.t + "|" + id + "|" + (e.dst ? "" : e.text);
         if (heard.has(key)) continue;
         heard.set(key, { e, at: fresh });
         const u = byId.get(id);
-        if (!isParty(u) || !prev.has(id) || !(e.t > firstAt)) continue;
-        const inferred = marks.find((m) => m.kind === "death" && m.unit === id && !m.reported &&
-          e.t > m.since && e.t <= m.at);
+        const was = prev.get(id);
+        if (!isParty(u) || !was) continue;
+        const candidates = marks.filter((m) => m.kind === "death" && m.unit === id && !m.reported);
+        let inferred = candidates.find((m) => e.t > m.since && e.t <= m.at);
+        if (serverTimed && !inferred) {
+          const close = candidates.filter((m) => e.t >= m.since - DEATH_MATCH_MS && e.t <= m.at + DEATH_MATCH_MS);
+          inferred = close.find((m) => (!m.lifeSince || e.t > m.lifeSince) && (!m.revivedAt || e.t <= m.revivedAt)) ||
+            close.find((m) => u.dead ? !m.revivedAt : m.revivedAt && e.t > m.revivedAt);
+        }
+        if (!(e.t > firstAt) && !(serverTimed && inferred)) continue;
         const title = clean(u.name, 48) + " died";
         const m = inferred || add("death", e.t, posOf(u), title, "");
         Object.assign(m, { unit: id, at: e.t, noticed: false, reason: clean(e.text, 180), reported: true });
-        reportedDeaths.add(id);
+        if (!serverTimed || (!inferred && !u.dead && !was.dead && e.t > (was.revivedAt || 0))) {
+          reportedDeaths.set(id, e.t);
+        }
         marks.sort((a, b) => b.at - a.at || b.id - a.id);
         version++;
       }
-      for (const u of party) {
-        const id = String(u.id), was = prev.get(id);
-        if (was && !was.dead && u.dead && !was.reportedDeath && !reportedDeaths.has(id)) {
-          const m = add("death", nowMs, posOf(u), clean(u.name, 48) + " died", "");
-          Object.assign(m, { unit: id, since: priorAt, noticed: afterGap });
-        }
-      }
+      if (!serverTimed) inferDeaths();
       if (heard.size > 300) heard = new Map([...heard].slice(-200));
       for (const m of marks) {
         if (m.kind !== "death" || m.reason || nowMs - m.at > DEATH_WHY_MS) continue;
         let why = null;
         for (const h of heard.values()) {
           if (h.at < m.at - DEATH_WHY_MS) continue;
+          if (serverTimed && (h.e.dst || h.e.t <= m.since || h.e.t > m.at)) continue;
           if (m.unit === String(h.e.dst) || String(h.e.text || "").startsWith(m.title)) why = h.e;
         }
         if (why) { m.reason = clean(why.text, 180); version++; }
@@ -382,13 +432,23 @@
         add("switch", nowMs, posOf(victim), clean(mob.name, 48) + " left " + clean(old.name, 48), "Now on " + clean(victim.name, 48));
       }
 
-      trackPack(run, units, engaged, events, byId, priorAt, nowMs);
+      trackPack(run, units, engaged, events, byId, priorAt, nowMs, serverTimed);
 
       const next = new Map();
       for (const u of units) {
         const victim = u.target ? Core.resolveTarget(u, units, byId) : null;
         const id = String(u.id);
-        next.set(id, { dead: !!u.dead, target: victim ? String(victim.id) : "", reportedDeath: reportedDeaths.has(id) });
+        const was = prev.get(id);
+        const seen = { dead: !!u.dead, target: victim ? String(victim.id) : "", reportedDeath: reportedDeaths.has(id) };
+        if (serverTimed && was) {
+          seen.revivedAt = was.dead && !u.dead ? nowMs : was.revivedAt;
+          seen.inferredDeath = u.dead ? was.inferredDeath : null;
+          const reportedAt = reportedDeaths.get(id) || was.reportedAt;
+          if (!u.dead && !was.dead && nowMs - reportedAt <= DEATH_MATCH_MS) {
+            seen.reportedAt = reportedAt;
+          }
+        }
+        next.set(id, seen);
       }
       prev = next;
     }

@@ -653,6 +653,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server and settings
 
+- The 3D fight view uses the server's clock for marks, gaps, and pull times.
+- Fight events newer than the current report wait for the next report that covers them.
+- Death reports within five seconds can update the same mark, and another death after a revive gets a new mark.
+- Answers and recordings without server time keep their previous timing.
+- The 3D fight view still displays times in the reader's local time.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - The install guide explains which dungeon route skips the server reports.
 - Bot character creation pauses during shutdown, and pending saves get up to five seconds before bots are logged out.
