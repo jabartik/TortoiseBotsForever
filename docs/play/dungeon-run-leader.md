@@ -390,6 +390,7 @@ Once a second the run reads the party and the current step's surroundings and an
 | `rest`, `ritual` | Rests through the rest gate, and a ritual answer starts the event while an error or no answer pauses. A gather that times out names the party bots not at the altar and is retried once on the same step without them; the lead bot that carries the order stays in the retry even when the timeout named it. A second timeout, or any other answer, pauses. |
 | `hold` | See Events. |
 
+- Up to three pulls per step stay off the failed-pull count if an extra enemy dies and the planned pack never fights.
 - If the carrier cannot take an item from a remembered corpse, the bot whose loot turn it is tries next, followed by each other eligible bot once. If none can take it, the run pauses and names the bots it asked. Players receive no orders.
 - If combat stops a loot order sent before its planned step, the run tries it once after the fight if the corpse has at least 20 seconds left.
 

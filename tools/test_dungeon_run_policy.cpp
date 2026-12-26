@@ -100691,6 +100691,69 @@ static UnitFact StandingJoiner(std::uint64_t guid, std::uint32_t entry, float yd
     return u;
 }
 
+// The tank pulls a pack of three, but three different enemies join and die before the pack enters combat.
+static void TestAddOnlyFightDoesNotSpendTheFruitlessPullBudget()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(54, {9097, 9045, 9098}), Step(PlanStepKind::Move, 70)};
+    for (int scenario = 0; scenario < 3; ++scenario)
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(40);
+        f.units = {RowPackUnit(1, 9097, 54), RowPackUnit(2, 9045, 55), RowPackUnit(3, 9098, 56)};
+        for (std::size_t i = 0; i < f.units.size(); ++i)
+            f.units[i].distLead = 14.0f + i;
+        CHECK(Tick(r, f) == "pullback 1");
+        int const rounds = scenario == 0 ? 4 : 1;
+        for (int round = 0; round < rounds; ++round)
+        {
+            bool const noFight = scenario == 1;
+            bool const rowEngaged = scenario == 2;
+            std::string order;
+            if (!noFight)
+            {
+                f.anyInCombat = f.engagedRead = f.ownFightRead = true;
+                for (std::uint64_t i = 0; i < 3; ++i)
+                {
+                    std::uint64_t const guid = 10 + 3 * round + i;
+                    f.engagedUnits.push_back(StandingJoiner(guid, 9097, 30, 40));
+                    f.ownFightUnits.push_back({guid, OwnUnitState::Alive});
+                }
+                if (rowEngaged)
+                {
+                    f.engagedUnits.push_back(f.units.front());
+                    f.engagedUnits.back().engaged = true;
+                }
+                Tick(r, f);
+                if (rowEngaged)
+                    f.engagedUnits.pop_back(); // the row's unit was in combat for just one tick
+                Tick(r, f);
+                f.anyInCombat = false;
+                f.engagedUnits.clear();
+                for (OwnUnitFact& add : f.ownFightUnits)
+                    add.state = OwnUnitState::Dead;
+            }
+            // The tank stands closer to another member of the pack after the second fight.
+            if (round == 1)
+                f.units[1].distLead = 13.0f;
+            for (int i = 0; i < 400 && r.step == 0 && r.state == State::Running; ++i)
+            {
+                order = Tick(r, f);
+                if (order.compare(0, 9, "pullback ") == 0)
+                    break;
+            }
+            CHECK(r.step == 0 && r.state == State::Running && r.notCleared.empty());
+            CHECK(order == (round < 1 ? "pullback 1" : "pullback 2"));
+            CHECK(r.fruitlessPulls == (scenario == 0 && round < 3 ? 0u : 1u));
+            CHECK(r.pulls == static_cast<unsigned>(round + 2));
+            if (!noFight)
+                CHECK(r.fightShape.kills == 3 && r.fruitlessFights == 0);
+            f.ownFightUnits.clear();
+        }
+    }
+}
+
 // maro-full13 step 42: the 8 unit rows of the pull all stand (pack at 964 -380 z -49.6), and every fight end at the
 // step had engaged one new Spewed Larva 13533 that left the MAP at 2-13 % without ever being read fleeing (a new
 // creature every ~16 s, a new handle each fight). A joiner the glue's lookup no longer finds is one that left the
@@ -132968,6 +133031,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestAnEvadingJoinerStillCounts)
     RUN_CASE(TestARowUnitThatDespawnsStillCounts)
     RUN_CASE(TestAJoinerThatDiesResetsTheCount)
+    RUN_CASE(TestAddOnlyFightDoesNotSpendTheFruitlessPullBudget)
     RUN_CASE(TestARowFightThatRunsStillCountsAndPauses)
     RUN_CASE(TestAMixedRowAndJoinerFightCountsAsToday)
     RUN_CASE(TestJoinerSkirmishRestCapsOnAPull)

@@ -379,6 +379,7 @@ constexpr std::uint32_t kRespawnClearMaxSec = 60;
 constexpr std::size_t kMaxPassedLeftAlive = 16;
 constexpr std::uint32_t kPassedLeftAliveFreshMs = 60000;
 constexpr std::uint32_t kFruitlessPulls = 3;      // three pulls in a row that kill nothing: the rest of the pack is out of reach
+constexpr std::uint32_t kMaxAddOnlyPullExemptions = 3;
 // Fights at one pull or boss step that killed nothing: the pull/rest/fight-end loop (a pack that leashes home and wakes
 // again, a party split from its tank, a pack that wakes the rest). Most of those fights start without a pull of the
 // run's, so kFruitlessPulls' count never sees them; the engaged list and the party's hp are no gate, only the absence of
@@ -4611,6 +4612,14 @@ struct Run
     bool pullHop = false;           // the pull out is a hop pull (a move's or the walk back's)
     std::size_t openAtLastPull = 0;
     std::uint32_t fruitlessPulls = 0;
+    struct PullAddFight
+    {
+        enum class Kill { None, Proven, Exempt };
+        Kill kill = Kill::None;
+        bool rowEngaged = false;
+        std::uint32_t exemptions = 0;
+    };
+    PullAddFight pullAddFight;
     // The pull/rest/fight-end loop (kFruitlessFights): the step the run's fight rounds belong to, how many non-wipe
     // rounds ended with none of the row's open units gone (whatever held them), the guids of those units, and whether
     // this fight engaged the pack's own units or hit a wipe / near-wipe. ResetStep and any wiping fight or kill clear
@@ -5615,6 +5624,7 @@ struct Run
         bool hasSaved = false;
         std::uint32_t wipesAtReturn = 0; // Run::wipes when the return began: a later count is a wipe on the way back
         std::uint32_t savedPulls = 0, savedFruitlessPulls = 0, savedFruitlessFights = 0, savedPackRepulls = 0, savedOpenAtLastPull = 0;
+        PullAddFight savedPullAddFight;
         std::unordered_map<std::uint64_t, std::uint32_t> savedPullTries;
         std::unordered_set<std::uint64_t> savedPassed;
         std::unordered_set<std::uint64_t> savedRespawnPassed; // the guards RespawnedPackTick put into `passed` (a respawn), kept with it
@@ -8730,6 +8740,8 @@ inline bool LootRowEligible(const Run& r, std::size_t i);
 // skip or wipe starts it over).
 inline void NotePullCapStart(Run& r)
 {
+    r.pullAddFight.kill = Run::PullAddFight::Kill::None;
+    r.pullAddFight.rowEngaged = false;
     if (Tuning().pullStepCapMs && !r.pullCapStartMs)
         r.pullCapStartMs = r.runMs + 1;
 }
@@ -8949,6 +8961,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullHop = false;
     r.openAtLastPull = 0;
     r.fruitlessPulls = 0;
+    r.pullAddFight = {};
     r.fightRoundStep = static_cast<std::size_t>(-1);
     r.fightOpen.clear();
     r.fightPackGuids.clear();
@@ -16768,6 +16781,7 @@ inline void SaveDeferredCounters(Run& r, Run::DeferredOpen& d)
     d.hasSaved = true;
     d.savedPulls = r.pulls;
     d.savedFruitlessPulls = r.fruitlessPulls;
+    d.savedPullAddFight = r.pullAddFight;
     d.savedFruitlessFights = r.fruitlessFights;
     d.savedPackRepulls = r.packRepulls;
     d.savedOpenAtLastPull = static_cast<std::uint32_t>(r.openAtLastPull);
@@ -16785,6 +16799,7 @@ inline void RestoreDeferredCounters(Run& r, const Run::DeferredOpen& d)
         return;
     r.pulls = d.savedPulls;
     r.fruitlessPulls = d.savedFruitlessPulls;
+    r.pullAddFight = d.savedPullAddFight;
     r.fruitlessFights = d.savedFruitlessFights;
     r.packRepulls = d.savedPackRepulls;
     r.openAtLastPull = d.savedOpenAtLastPull;
@@ -45427,12 +45442,20 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         if (r.phase != Phase::Gather && !r.shotStandPrep)
         {
             // The party's placement at the fight point is the pull's wait, not a pull that killed nothing.
-            if (r.pulls > 0 && open >= r.openAtLastPull)
+            if (r.pulls > 0 && open >= r.openAtLastPull && !BodyPullPlacingParty(r, f))
             {
-                if (!BodyPullPlacingParty(r, f))
+                auto& add = r.pullAddFight;
+                using Kill = Run::PullAddFight::Kill;
+                // A held order can reach this check again before the next pull goes out.
+                if (!add.rowEngaged && add.kill == Kill::Proven && add.exemptions < kMaxAddOnlyPullExemptions)
+                {
+                    ++add.exemptions;
+                    add.kill = Kill::Exempt;
+                }
+                if (add.rowEngaged || add.kill != Kill::Exempt)
                     ++r.fruitlessPulls;
             }
-            else if (r.pulls > 0)
+            else if (r.pulls > 0 && open < r.openAtLastPull)
                 r.fruitlessPulls = 0;
             r.openAtLastPull = open;
         }
@@ -65705,6 +65728,15 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     (r.fightGraceOn && r.fightGraceGuids.count(u.guid) > 0) ||
                     (r.skirmishWatchOn && r.skirmishWatchSince.count(u.guid) > 0)))
                 NoteLootAheadDeath(r, f, u);
+    auto notePullAddKill = [&](std::uint64_t guid)
+    {
+        using Kill = Run::PullAddFight::Kill;
+        UnitFact probe;
+        probe.guid = guid;
+        if (r.pulls && r.fighting && r.fightFought && r.pullAddFight.kill == Kill::None &&
+            !r.fightOpen.count(guid) && !StepOwnEngagedUnit(r, f, probe))
+            r.pullAddFight.kill = Kill::Proven;
+    };
     if (f.ownFightRead)
         for (const OwnUnitFact& u : f.ownFightUnits)
             if (u.state == OwnUnitState::Dead || u.state == OwnUnitState::Gone)
@@ -65742,6 +65774,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 {
                     ++r.fightShape.kills;
                     r.fightShape.killed.insert(u.guid);
+                    notePullAddKill(u.guid);
                     if (shapeUnit)
                     {
                         shapeUnit->hpPct = 0;
@@ -65777,6 +65810,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             {
                 ++r.fightShape.kills;
                 r.fightShape.killed.insert(u.guid);
+                notePullAddKill(u.guid);
                 for (Run::FightShape::Unit& shapeUnit : r.fightShape.units)
                     if (shapeUnit.guid == u.guid)
                     {
@@ -66089,6 +66123,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         }
         if (!r.fightOwnEngaged && FightEngagedOwnPack(r, f))
             r.fightOwnEngaged = true;
+        if (r.pulls && r.fightOwnEngaged)
+            r.pullAddFight.rowEngaged = true;
         // The fight's own read (FruitlessFightsTick): what was fought at all, and whether the party took a hit. An
         // engaged unit is fought when it lost hp, has a party member or pet as its victim or is a run hold; a unit
         // with no hp read is fought by default, as #830's phantom needs the full-health proof to let a fight go. A
