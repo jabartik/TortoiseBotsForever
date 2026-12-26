@@ -119,15 +119,9 @@ own:
 - **`summon=<entry>` needs no add row here.** A trash `summon=` names the
   creature in `names.json`; only the boss table's adds have a row of their own.
 
-`check --db` runs the boss table's ground (effect 27) and cone (implicit target
-24) checks over the trash rows too, and `tools/test_boss_data.py`'s
-`TrashSpellSourceTest` runs the kick rule over them both ways: an `int` row must
-be kickable by the core (preventionType 1, a cast time for a generic cast or
-`CHANNEL_FLAG_INTERRUPT` for a channel) and its AI must not cast it with
-`CF_TRIGGERED`, which has no cast time to interrupt; and a spell the core can
-kick that its AI casts untriggered must carry `int`, so the page labels it
-`KICK`. A row that stays without the flag on purpose is listed in the test's
-`TRASH_INT_OMISSIONS` with its reason.
+`check --db` applies the legacy ground and cone checks to trash rows. The offline
+tests check imported kick flags against `karrz_trash_import.csv`, and check the
+trash CSV values and generated JSON using committed fixtures.
 
 ### Karrz trash import
 
@@ -181,27 +175,17 @@ Never add `ok` to make the count look better.
 
 ## Source check
 
-`tools/test_boss_data.py`'s `BossSpellSourceTest` reads the core's
-`sql/base/tw_world_spell_template.sql` (and the `sql/base/tw_world_spell_mod.sql`
-overrides to `attributes`, `castingTimeIndex` and `interruptFlags`) and checks
-every raid in the CSV:
+- The offline boss tests use the committed world export for Uldaman and Maraudon entries, the Wailing Caverns cast export for overlapping ability rows, and the classic raid export for two cone radii and their cast times.
+- Summon tests use local fixtures for direct and triggered effects. The former live comparisons depended on legacy effect numbers, AI tables, script citations or spell overrides. The exact phase, aura, summon, targeting and interrupt semantics for the legacy panel rows still need independent evidence for the pinned core.
+- The shipped five-dungeon tactic batch checks boss entries and cast spell IDs against the committed catalog. The legacy tactic migrations and combat aura watch seeds under `data/sql/world/` are outside the Forever installation. Their old spawn, cloud, aura, stack, interrupt and update-table comparisons were specific to the legacy server. The panel CSV and JSON still include legacy rows.
+- The five-dungeon cast-time check requires a positive cast time for each active `avoid_cast` spell.
+  When adding an avoidance row, export `tortoisebots-spells.json` from the build at `forever/PINNED_CORE`.
+  Run the command below with the active avoidance spell IDs and set `FOREVER_CORE` if the pinned checkout
+  is outside the usual locations. Review and include the generated `forever/data/boss-cast-facts.json`.
 
-- a phase `aura=` spell is not passive (`attributes` & 0x40), or it never reaches
-  the panel;
-- every spell in `runtime/SpellShapeData.h` has a cast (`castingTimeIndex` > 1);
-- every `int` row without `ok.interrupt=nokick` is kickable (`preventionType` 1
-  and `interruptFlags` & 0x02), and every `ok.interrupt=nokick` row is not;
-- every `self` row applies an aura (effect 6, 27, 35, 119, 128, 129, 132, 133 or
-  134 with an aura name).
-
-A timer may be written as a product of literals: `1000 * 60 * 5` counts as
-300000. A named constant (`MINUTE`) is not accepted.
-
-It skips without a core checkout (`TORTOISE_CORE_DIR`, default
-`~/tortoise-wow`) and fails with the exact row and spell otherwise. Rows that
-predate the check and are not this pass's to change live in the test's
-`EXPECTED_SOURCE_PROBLEMS` allow-list with a reason each; a stale entry fails the
-test so the list cannot rot.
+```sh
+python3 tools/gen_boss_cast_facts.py tortoisebots-spells.json "$SPELL_ID"
+```
 
 ## `code_answers.csv`
 

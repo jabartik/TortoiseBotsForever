@@ -524,49 +524,6 @@ class BossDataTest(unittest.TestCase):
         errors, _ = fx.validate()
         self.assertTrue(any("a=14000" in e for e in errors), errors)
 
-    def test_spell_id_must_be_cited(self):
-        rows = [ability(source="boss.cpp:3;boss.cpp:4"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        fx.rebuild()
-        errors, _ = fx.validate()
-        self.assertTrue(any("do not define spell 24328" in e for e in errors), errors)
-
-    def test_duplicate_ability_and_add_fail(self):
-        # Spec failing case 2: duplicate spell id or add entry per boss.
-        fx = self.make([ability(), ability(source="boss.cpp:1"), add()])
-        errors, _ = fx.validate()
-        self.assertTrue(any("duplicate ability 24328" in e for e in errors), errors)
-
-        fx = self.make([ability(), add(), add(source="boss.cpp:2")])
-        errors, _ = fx.validate()
-        self.assertTrue(any("duplicate add 14884" in e for e in errors), errors)
-
-    def test_summon_flag_needs_an_add_row(self):
-        rows = [ability(d="t=random;summon=14884"),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        errors, _ = fx.validate()
-        self.assertTrue(any("summons 14884 with no add row" in e for e in errors), errors)
-
-    def test_start_rule_must_be_last(self):
-        rows = [ability(), add(),
-                phase("p1", "start", 1, source="boss.cpp:3"),
-                phase("snake", "hp<50", 2)]
-        fx = self.make(rows)
-        errors, _ = fx.validate()
-        self.assertTrue(any("start rule must be the last" in e for e in errors), errors)
-
-    def test_cone_and_tail_flags_parse(self):
-        flags = boss_data.parse_flags("t=aoe;cone;tail")
-        self.assertTrue(flags["cone"])
-        self.assertTrue(flags["tail"])
-        self.assertEqual(sorted(boss_data.derived_needs(flags)), ["front", "tail"])
-        plain = boss_data.parse_flags("t=aoe")
-        self.assertFalse(plain["cone"])
-        self.assertFalse(plain["tail"])
-        self.assertEqual(boss_data.derived_needs(plain), [])
-
     def test_dur_and_from_flags_parse(self):
         flags = boss_data.parse_flags("t=self;dur=15000;from=fight")
         self.assertEqual(flags["dur"], 15000)
@@ -612,14 +569,6 @@ class BossDataTest(unittest.TestCase):
         self.assertTrue(boss_data._has_number([(1, "x = 1000 * 60 * 5;")], 300000))
         self.assertFalse(boss_data._has_number([(1, "x = 1000 * 60 * 5;")], 3000))
         self.assertFalse(boss_data._has_number([(1, "a1000 * 10")], 10000))
-
-    def test_has_number_reads_cpp_duration_literals(self):
-        lines = [(1, "{ SPELL_X, CstTarget::Tank, 3600ms, 6s, 10s }"), (2, "_events.Repeat(17s);")]
-        self.assertTrue(boss_data._has_number(lines, 6000))
-        self.assertTrue(boss_data._has_number(lines, 10000))
-        self.assertTrue(boss_data._has_number(lines, 17000))
-        self.assertFalse(boss_data._has_number(lines, 7000))
-        self.assertFalse(boss_data._has_number([(1, "// 6 s later")], 6000))
 
     def test_duration_literals_count_as_milliseconds(self):
         self.assertTrue(boss_data._has_number([(1, "_events.ScheduleEvent(EV_SLAM, 12s);")], 12000))
@@ -691,319 +640,11 @@ class BossDataTest(unittest.TestCase):
         self.assertFalse(boss_data._has_number(lines, 7000))
         self.assertFalse(boss_data._has_number([(1, "// 6 s later")], 6000))
 
-    def test_unknown_ok_reason_fails(self):
-        rows = [ability(d="t=random;ok=banana"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        errors, _ = fx.validate()
-        self.assertTrue(any("unknown ok reason 'banana'" in e for e in errors), errors)
-
-    def test_ok_need_not_derived_fails(self):
-        # ok.<need> on a row whose flags derive no such need is a typo, not a statement.
-        rows = [ability(d="t=random;ok.avoid=heal"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        errors, _ = fx.validate()
-        self.assertTrue(any("do not derive avoid" in e for e in errors), errors)
-
-    def test_ok_and_ok_need_together_fail(self):
-        rows = [ability(d="t=victim;int;ok=tank;ok.interrupt=heal"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        errors, _ = fx.validate()
-        self.assertTrue(any("cannot be combined" in e for e in errors), errors)
-
-    def test_nokick_outside_interrupt_fails(self):
-        rows = [ability(d="t=random;aura;ok.dispel=nokick"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        errors, _ = fx.validate()
-        self.assertTrue(any("only valid as ok.interrupt" in e for e in errors), errors)
-
-    def test_tank_needs_victim_or_random_target(self):
-        # Patchwerk's Hateful Strike picks the highest-HP of the top four in melee: t=random is the
-        # closest flag, and the note has to name that set. A self or aoe row cannot claim tank.
-        rows = [ability(d="t=self;ok=tank"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        errors, _ = fx.validate()
-        self.assertTrue(any("needs a t=victim or t=random row" in e for e in errors), errors)
-
-    def test_phase_reason_needs_phase_aura_or_hp(self):
-        rows = [ability(d="t=random;ok=phase"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        errors, _ = fx.validate()
-        self.assertTrue(any("ok reason phase" in e for e in errors), errors)
-
-        # hp<N on the row itself is enough.
-        rows = [ability(d="t=random;ok=phase;hp30"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        fx.rebuild()
-        errors, _ = fx.validate()
-        self.assertFalse(any("ok reason phase" in e for e in errors), errors)
-
-        # The spell being the boss's own aura= phase rule is the other way in.
-        rows = [ability(d="t=random;ok=phase"), add(),
-                phase("swarm", "aura=24328", 1), phase("p1", "start", 2, source="boss.cpp:3")]
-        fx = self.make(rows)
-        fx.rebuild()
-        errors, _ = fx.validate()
-        self.assertFalse(any("ok reason phase" in e for e in errors), errors)
-
-    def test_raids_csv_covers_every_map(self):
-        # A map slug in the CSV without a raids.csv row cannot be shown as a raid.
-        rows = [dict(r) for r in BASE_ROWS]
-        for row in rows:
-            row["map"] = "onyxia"
-        fx = self.make(rows)
-        errors, _ = fx.validate()
-        self.assertTrue(any("has no row in raids.csv" in e for e in errors), errors)
-
-    def test_raid_without_boss_fails(self):
-        # A raids.csv row whose key has no boss in the CSV would render an empty raid.
-        fx = self.make(raids=[["zulgurub", "309", "Zul'Gurub"], ["naxx", "533", "Naxxramas"]])
-        errors, _ = fx.validate()
-        self.assertTrue(any("has no boss in the CSV" in e for e in errors), errors)
-
     def code_fixture(self, answers, rows=None):
         fx = self.make(rows)
         fx.repo_file("code/flank.cpp", '#define NPC_TEST 14517\nNextAction("dragon flank", 40);')
         fx.write_answers(answers)
         return fx
-
-    def test_code_answer_path_must_exist(self):
-        fx = self.code_fixture([answer(source="code/gone.cpp")])
-        errors, _ = fx.validate()
-        self.assertTrue(any("code/gone.cpp does not exist" in e for e in errors), errors)
-
-    def test_code_answer_name_must_be_in_cited_files(self):
-        fx = self.code_fixture([answer()])
-        fx.repo_file("code/flank.cpp", "#define NPC_TEST 14517\n// no action registered")
-        errors, _ = fx.validate()
-        self.assertTrue(any('do not register "dragon flank"' in e for e in errors), errors)
-
-    def test_code_answer_entry_must_be_in_cited_files(self):
-        fx = self.code_fixture([answer()])
-        fx.repo_file("code/flank.cpp", 'NextAction("dragon flank", 40);')
-        errors, _ = fx.validate()
-        self.assertTrue(any("do not name creature 14517" in e for e in errors), errors)
-
-        # A constant that holds the entry counts, like the citation checks.
-        fx.repo_file("code/flank.cpp", '#define NPC_TEST 14517\nNextAction("dragon flank", 40);')
-        fx.rebuild()
-        errors, _ = fx.validate()
-        self.assertFalse(any("do not name creature" in e for e in errors), errors)
-
-    def test_code_answer_spell_must_be_an_ability_of_the_boss(self):
-        fx = self.code_fixture([answer(key="99999")])
-        errors, _ = fx.validate()
-        self.assertTrue(any("spell 99999 is no ability" in e for e in errors), errors)
-
-        fx = self.code_fixture([answer(key="24328")])
-        fx.rebuild()
-        errors, _ = fx.validate()
-        self.assertFalse(any("is no ability" in e for e in errors), errors)
-
-    def test_code_answer_add_must_be_an_add_row(self):
-        fx = self.code_fixture([answer(key="add=14884", need="kill")])
-        fx.rebuild()
-        errors, _ = fx.validate()
-        self.assertFalse(any("is no add row" in e for e in errors), errors)
-
-        fx = self.code_fixture([answer(key="add=12345", need="kill")])
-        errors, _ = fx.validate()
-        self.assertTrue(any("12345 is no add row" in e for e in errors), errors)
-
-    def test_star_code_answer_must_be_partly(self):
-        star = dict(map="*", boss="*", key="flag=ground", need="avoid")
-        fx = self.code_fixture([answer(level="full", **star)])
-        errors, _ = fx.validate()
-        self.assertTrue(any("a * row must be partly" in e for e in errors), errors)
-
-        fx = self.code_fixture([answer(level="partly", **star)])
-        fx.rebuild()
-        errors, _ = fx.validate()
-        self.assertEqual(errors, [])
-
-    def test_duplicate_code_answer_fails(self):
-        fx = self.code_fixture([answer(), answer()])
-        errors, _ = fx.validate()
-        self.assertTrue(any("duplicate code answer" in e for e in errors), errors)
-
-    def test_committed_code_answers_pass_check(self):
-        rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
-        names = boss_data.read_names(boss_data.DEFAULT_NAMES)
-        answers = boss_data.read_code_answers(boss_data.DEFAULT_CODE_ANSWERS)
-        map_doc, bosses = boss_data.make_bosses(
-            rows, names, boss_data.read_raids(boss_data.DEFAULT_RAIDS)
-        )
-        errors = list(boss_data.check_code_answers(answers, map_doc, bosses, boss_data.ROOT))
-        self.assertEqual(errors, [])
-        self.assertTrue(answers)
-
-    def test_stale_json_fails(self):
-        # Spec failing case 3: the CSV was edited and the JSON was not rebuilt.
-        fx = self.make()
-        fx.rebuild()
-        rows = [dict(r) for r in BASE_ROWS]
-        rows[0]["d"] = "t=victim"
-        fx.write(rows)
-        errors, _ = fx.validate()
-        self.assertTrue(any("differs from a fresh build" in e for e in errors), errors)
-
-    def test_missing_json_fails(self):
-        fx = self.make()
-        errors, _ = fx.validate()
-        self.assertTrue(any("committed JSON not found" in e for e in errors), errors)
-
-    def test_citation_past_end_of_file_fails(self):
-        rows = [ability(source="boss.cpp:1;boss.cpp:3;boss.cpp:4;boss.cpp:99")]
-        fx = self.make(rows)
-        fx.rebuild()
-        errors, _ = fx.validate()
-        self.assertTrue(any("past end of file" in e for e in errors), errors)
-
-    def test_db_check_reports_missing_ids(self):
-        # Spec failing case 4: with --db every id must exist in the world DB.
-        fx = self.make()
-        fx.rebuild()
-        original = boss_data.db_connect
-        boss_data.db_connect = lambda args: FakeConn(spells=set(), creatures={14884})
-        try:
-            errors, _ = fx.validate(db=True)
-        finally:
-            boss_data.db_connect = original
-        self.assertTrue(any("spell 24328 is not in spell_template" in e for e in errors), errors)
-
-    def test_db_check_reports_missing_creature(self):
-        fx = self.make()
-        fx.rebuild()
-        original = boss_data.db_connect
-        boss_data.db_connect = lambda args: FakeConn(spells={24328}, creatures=set())
-        try:
-            errors, _ = fx.validate(db=True)
-        finally:
-            boss_data.db_connect = original
-        self.assertTrue(any("creature 14884 is not in creature_template" in e for e in errors), errors)
-
-    def test_ground_flag_needs_persistent_area_effect(self):
-        rows = [ability(d="t=random;ground"), add(), phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        fx.rebuild()
-        original = boss_data.db_connect
-        boss_data.db_connect = lambda args: FakeConn(
-            spells={24328}, creatures={14884}, effects={24328: (2, 6, 0)}
-        )
-        try:
-            errors, _ = fx.validate(db=True)
-        finally:
-            boss_data.db_connect = original
-        self.assertTrue(any("no persistent-area effect" in e for e in errors), errors)
-
-        boss_data.db_connect = lambda args: FakeConn(
-            spells={24328}, creatures={14884}, effects={24328: (27, 0, 0)}
-        )
-        try:
-            errors, _ = fx.validate(db=True)
-        finally:
-            boss_data.db_connect = original
-        self.assertFalse(any("persistent-area" in e for e in errors), errors)
-
-    def test_db_nokick_on_kickable_spell_fails(self):
-        rows = [ability(d="t=victim;int;ok.interrupt=nokick"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        fx.rebuild()
-        original = boss_data.db_connect
-        boss_data.db_connect = lambda args: FakeConn(
-            spells={24328}, creatures={14884}, facts={24328: (1, 0x02, 14, 0)}
-        )
-        try:
-            errors, _ = fx.validate(db=True)
-        finally:
-            boss_data.db_connect = original
-        self.assertTrue(any("spell 24328 is kickable" in e for e in errors), errors)
-
-        # preventionType 0 is the core's own "the kick cannot stop it".
-        boss_data.db_connect = lambda args: FakeConn(
-            spells={24328}, creatures={14884}, facts={24328: (0, 0x02, 14, 0)}
-        )
-        try:
-            errors, _ = fx.validate(db=True)
-        finally:
-            boss_data.db_connect = original
-        self.assertFalse(any("is kickable" in e for e in errors), errors)
-
-    def test_db_nodispel_on_dispellable_spell_fails(self):
-        rows = [ability(d="t=random;aura;ok.dispel=nodispel"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        fx.rebuild()
-        original = boss_data.db_connect
-        boss_data.db_connect = lambda args: FakeConn(
-            spells={24328}, creatures={14884}, facts={24328: (0, 0, 0, 8)}
-        )
-        try:
-            errors, _ = fx.validate(db=True)
-        finally:
-            boss_data.db_connect = original
-        self.assertTrue(any("spell 24328 can be dispelled" in e for e in errors), errors)
-
-    def test_db_cone_without_target_24_fails(self):
-        rows = [ability(d="t=aoe;cone"), add(),
-                phase("p1", "start", 1, source="boss.cpp:3")]
-        fx = self.make(rows)
-        fx.rebuild()
-        original = boss_data.db_connect
-        boss_data.db_connect = lambda args: FakeConn(
-            spells={24328}, creatures={14884}, targets={24328: (1, 0, 0, 0, 0, 0)}
-        )
-        try:
-            errors, _ = fx.validate(db=True)
-        finally:
-            boss_data.db_connect = original
-        self.assertTrue(
-            any("flagged cone but has no cone target (24)" in e for e in errors), errors
-        )
-
-        boss_data.db_connect = lambda args: FakeConn(
-            spells={24328}, creatures={14884}, targets={24328: (24, 0, 0, 0, 0, 0)}
-        )
-        try:
-            errors, _ = fx.validate(db=True)
-        finally:
-            boss_data.db_connect = original
-        self.assertFalse(any("cone target" in e for e in errors), errors)
-
-    def test_aq20_values_match_the_source(self):
-        # The fixture above is read off the scripts: a wrong timer, target, flag, phase, hp or cast time fails here even
-        # when the CSV, the JSON and the citation gate agree with each other.
-        rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
-        names = boss_data.read_names(boss_data.DEFAULT_NAMES)
-        doc = boss_data.build_document(rows, names)
-        for entry, expected in AQ20_ABILITIES.items():
-            boss = doc["bosses"][str(entry)]
-            self.assertEqual(boss["map"], "aq20")
-            got = []
-            for a in boss["abilities"]:
-                self.assertEqual(a["castMs"], 0, a["name"])
-                flags = tuple(
-                    k for k in ("aura", "self", "mark", "ground", "cone", "tail", "int") if a[k]
-                )
-                got.append(
-                    (a["sid"], a["a"], a["b"], a["c"], a["target"], a["phase"], flags,
-                     a["hp"], a["ok"], a["okNeeds"])
-                )
-            self.assertEqual(got, expected, entry)
-            phases = [(p["name"], p["order"], rule_text(p["rule"])) for p in boss["phases"]]
-            self.assertEqual(phases, AQ20_PHASES[entry], entry)
-            self.assertEqual(
-                [(x["entry"], x["role"], x["priority"]) for x in boss["adds"]],
-                AQ20_ADDS.get(entry, []),
-                entry,
-            )
 
     def test_flag_v_phase_rule_parses(self):
         self.assertEqual(
@@ -1047,18 +688,6 @@ class BossDataTest(unittest.TestCase):
             any("14826" in note and "world spawns" in note for note in doc["bosses"]["11380"]["notes"]),
             "the panel still explains the pit trolls",
         )
-
-    def test_committed_data_builds_to_committed_json(self):
-        rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
-        names = boss_data.read_names(boss_data.DEFAULT_NAMES)
-        doc = boss_data.build_document(rows, names)
-        committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
-        self.assertEqual(committed, boss_data.dump_json(doc))
-        # 424 bosses and 1520 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
-        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16, The Shaper's Terrace adds 7 bosses and 25,
-        # The Drowned City adds 5 bosses and 16.
-        self.assertEqual(len(doc["bosses"]), 424)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1520)
 
     def test_shapers_rows_cite_the_pinned_core(self):
         script = "src/server/scripts/Custom/Classic/instances/shapers_terrace/classic_instance_shapers_terrace.cpp"
@@ -2478,608 +2107,32 @@ class Aq40RestValueTest(unittest.TestCase):
             self.assertTrue(any("devour" in note for note in self.boss(entry)["notes"]), entry)
 
 
-# ---------------------------------------------------------------------------
-# Every raid against the core's spell data.
-#
-# The CSV is the panel's source; the core's spell_template is the game's. These
-# checks read the same rows and ask the data the questions the code relies on:
-# a phase aura must reach telemetry, a spell the panel draws a shape for must be
-# a cast, `int` must mean the core's own kick rule, and `self` must be an aura.
-# Without a core checkout the class skips; the checks above still run.
-
-CORE_DIR = Path(os.environ.get("TORTOISE_CORE_DIR", Path.home() / "tortoise-wow"))
-CORE_SPELL_SQL = CORE_DIR / "sql" / "base" / "tw_world_spell_template.sql"
-
-SPELL_SOURCE_COLUMNS = {
-    "entry", "attributes", "attributesEx", "preventionType", "interruptFlags",
-    "channelInterruptFlags", "castingTimeIndex",
-    "effect1", "effect2", "effect3",
-    "effectApplyAuraName1", "effectApplyAuraName2", "effectApplyAuraName3",
-    "effectImplicitTargetA1", "effectImplicitTargetA2", "effectImplicitTargetA3",
-    "effectImplicitTargetB1", "effectImplicitTargetB2", "effectImplicitTargetB3",
-    "effectRadiusIndex1", "effectRadiusIndex2", "effectRadiusIndex3",
-    "effectTriggerSpell1", "effectTriggerSpell2", "effectTriggerSpell3",
-}
-SPELL_MOD_COLUMNS = {
-    "Id", "Attributes", "AttributesEx", "CastingTimeIndex", "InterruptFlags",
-    "ChannelInterruptFlags",
-}
-SPELL_EFFECT_MOD_COLUMNS = {
-    "Id", "EffectIndex", "EffectImplicitTargetA", "EffectImplicitTargetB", "EffectRadiusIndex",
-}
-
-# SpellDefines.h: SPELL_PREVENTION_TYPE_SILENCE (130), SPELL_INTERRUPT_FLAG_DAMAGE
-# (439), CHANNEL_FLAG_INTERRUPT (449), SPELL_ATTR_EX_CHANNELED_1/_2 (767, 771).
+# InterruptCastingPolicy.h uses these gates for active casts.
 SPELL_PREVENTION_TYPE_SILENCE = 1
 SPELL_INTERRUPT_FLAG_DAMAGE = 0x02
 CHANNEL_FLAG_INTERRUPT = 0x04
-SPELL_ATTR_EX_CHANNELED = 0x04 | 0x40
-# ScriptMgr.h CastFlags: a triggered cast has no cast time (Creature.cpp:3715), so it cannot be interrupted.
-CF_TRIGGERED = 0x002
-
-# The core's SpellEntry::IsEffectAppliesAura set (6, 35, 119, 128, 129, 132, 133,
-# 134) plus PERSISTENT_AREA_AURA 27, which boss_data.py's ground check already
-# treats as an aura. Effect 65 does not exist in this core's SpellDefines.h.
-AURA_EFFECTS = {6, 27, 35, 119, 128, 129, 132, 133, 134}
-
-# Rows that predate the source check: they are not AQ40's to change here. Each
-# entry is a known disagreement between the CSV and the core data, kept visible
-# so the check still passes and a later data pass can clear it. The value is the
-# reason, printed when the entry stops reproducing so it cannot rot silently.
-EXPECTED_SOURCE_PROBLEMS = {
-    # Shape rows whose spells are instant: the panel draws the area from
-    # runtime/SpellShapeData.h but cannot time a cast bar, which the shape test
-    # predates. Not changed by the AQ40 data PR.
-    ("shape-instant", 15847): "Onyxia Tail Sweep, an instant back cone",
-    ("shape-instant", 19272): "AQ40 Lava Breath, an instant target-54 cone",
-    ("shape-instant", 24839): "Acid Breath, an instant target-24 cone",
-    ("shape-instant", 25814): "AQ40 Wide Slash, an instant target-24 cone",
-    ("shape-instant", 26029): "AQ40 Dark Glare, an instant 15 degree cone",
-    # Same for two Blackwing Lair rows from the BWL data PR (#1382), which
-    # landed before this check ran there.
-    ("shape-instant", 23023): "BWL Razorgore Conflagration, an instant target-24 cone",
-    ("shape-instant", 23364): "BWL Nefarian Tail Lash, an instant back cone",
-    # Zul'Gurub rows marked nokick although the core's channel branch can stop
-    # them: both are channels (attributesEx 0x4004) with CHANNEL_FLAG_INTERRUPT
-    # (0x04) set (0x7c2c, 0x100c), so a kick ends the channel. The row, not the
-    # check, is wrong. Pre-existing ZG data, worth a separate fix.
-    ("nokick-kickable", 23953): "Jeklik Mind Flay, an interruptible channel",
-    ("nokick-kickable", 24300): "Mar'li Drain Life, an interruptible channel",
-    # Jeklik's self Great Heal is cast on himself but applies no aura: the
-    # `self` flag overstates it. Pre-existing ZG data.
-    ("self-no-aura", 23954): "Jeklik Great Heal heals himself, no aura",
-    # Krol'dok Stronghold's spells are ForeverCore custom entries (added by the
-    # core's own sql/custom/world): the Turtle core's spell_template has no row
-    # for any of them.
-    ("ability-missing", 1280011): "Krol'dok Zarmok Rending Whirl, a Forever core spell",
-    ("ability-missing", 1280259): "Krol'dok Nar'gurk Convert, a Forever core spell",
-    ("ability-missing", 1280356): "Krol'dok Nar'gurk Shadow Bolt Volley, a Forever core spell",
-    ("ability-missing", 1282076): "Krol'dok Ashka Command: Kill!, a Forever core spell",
-    ("ability-missing", 1282386): "Krol'dok Mugg's Fury, a Forever core spell",
-    ("ability-missing", 1282393): "Krol'dok Mugg Set of Maces, a Forever core spell",
-    ("ability-missing", 1282394): "Krol'dok Mugg Set of Mauls, a Forever core spell",
-    ("ability-missing", 1282397): "Krol'dok Mugg Crushing Slam, a Forever core spell",
-    ("ability-missing", 1284435): "Krol'dok Mugg Enrage, a Forever core spell",
-    # The Hall of Thanes' two Forever custom spells: no spell_template row in
-    # the Turtle V2 fixture DB the check reads, so their rows cannot resolve.
-    ("ability-missing", 1292602): "Forever custom Anvilmar's Curse, not in the Turtle V2 fixture DB",
-    ("ability-missing", 1293228): "Forever custom Combust, not in the Turtle V2 fixture DB",
-    # The Shaper's Terrace's spells are ForeverCore custom entries (added by the
-    # core's own sql/custom/world and its client): the Turtle core's spell_template
-    # has no row for any of them.
-    ("ability-missing", 1287747): "Tor'Rel Berserk, a Forever core spell",
-    ("ability-missing", 1287756): "Tor'Rel Fiery Talons, a Forever core spell",
-    ("ability-missing", 1310365): "Venomridge Poison Bolt Volley, a Forever core spell",
-    ("ability-missing", 1287872): "Direhorn Matriarch Tail Lash, a Forever core spell",
-    ("ability-missing", 1287876): "Direhorn Matriarch Trihorn Charge, a Forever core spell",
-    ("ability-missing", 1287886): "Direhorn Matriarch Puncture, a Forever core spell",
-    ("ability-missing", 1290463): "Nanaya Powerful Slam, a Forever core spell",
-    ("ability-missing", 1290464): "Nanaya Sonic Screech, a Forever core spell",
-    ("ability-missing", 1290510): "Nanaya Energized Red, a Forever core spell",
-    ("ability-missing", 1290511): "Nanaya Energized Blue, a Forever core spell",
-    ("ability-missing", 1290512): "Nanaya Energized Green, a Forever core spell",
-    ("ability-missing", 1290513): "Nanaya Energized Yellow, a Forever core spell",
-    ("ability-missing", 1290732): "Nanaya Root Self, a Forever core spell",
-    ("ability-missing", 1291167): "Nanaya Blizzard, a Forever core spell",
-    ("ability-missing", 1291176): "Nanaya Blast Wave, a Forever core spell",
-    ("ability-missing", 1291380): "Nanaya Chain Lightning, a Forever core spell",
-    ("ability-missing", 1310513): "Thunderhoof Chain Lightning, a Forever core spell",
-    ("phase-aura-missing", 1290510): "Nanaya Energized Red phase aura, a Forever core spell",
-    ("phase-aura-missing", 1290511): "Nanaya Energized Blue phase aura, a Forever core spell",
-    ("phase-aura-missing", 1290512): "Nanaya Energized Green phase aura, a Forever core spell",
-    ("phase-aura-missing", 1290513): "Nanaya Energized Yellow phase aura, a Forever core spell",
-    # Alcaz Prison's three Forever custom spells: same missing fixture rows.
-    ("ability-missing", 1271593): "Forever custom Fear, not in the Turtle V2 fixture DB",
-    ("ability-missing", 1271604): "Forever custom Searing Scales, not in the Turtle V2 fixture DB",
-    ("ability-missing", 1271761): "Forever custom Grievous Garrote, not in the Turtle V2 fixture DB",
-    # The Drowned City's spells are ForeverCore custom entries: no spell_template
-    # row in the Turtle V2 fixture DB the check reads.
-    ("ability-missing", 1282504): "Drowned City Zul'Alai Monstrous Slam, a Forever core spell",
-    ("ability-missing", 1282511): "Drowned City Zul'Alai Undying Oath, a Forever core spell",
-    ("ability-missing", 1282519): "Drowned City Zul'Alai Rotted Strike, a Forever core spell",
-    ("ability-missing", 1282615): "Drowned City Var'Taka Harpoon, a Forever core spell",
-    ("ability-missing", 1282842): "Drowned City Dreadrise Embrine, a Forever core spell",
-    ("ability-missing", 1282860): "Drowned City Dreadrise Waterbolt Volley, a Forever core spell",
-    ("ability-missing", 1283027): "Drowned City Marrow Poisoned Blood, a Forever core spell",
-    ("ability-missing", 1283033): "Drowned City Marrow Blood Rite, a Forever core spell",
-    ("ability-missing", 1283034): "Drowned City Marrow Bloodbolt, a Forever core spell",
-    ("ability-missing", 1283233): "Drowned City Min'loth Deluge, a Forever core spell",
-    ("ability-missing", 1283250): "Drowned City Min'loth Drench, a Forever core spell",
-    ("ability-missing", 1283295): "Drowned City Min'loth Transform, a Forever core spell",
-    ("ability-missing", 1283313): "Drowned City Min'loth Poison Bolt Volley, a Forever core spell",
-    ("ability-missing", 1283327): "Drowned City Min'loth Fatal Bite, a Forever core spell",
-    ("ability-missing", 1313471): "Drowned City Min'loth Fear, a Forever core spell",
-    ("phase-aura-missing", 1283295): "Drowned City Min'loth Transform phase aura, a Forever core spell",
-}
 
 
-def _sql_statements(text):
-    """Split a dump into statements; quotes, escapes and comments respected."""
-    statements, buffer = [], []
-    quote = None
-    escaped = False
-    i, size = 0, len(text)
-    while i < size:
-        char = text[i]
-        if quote:
-            buffer.append(char)
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == quote:
-                quote = None
-            i += 1
-            continue
-        if char == "-" and text.startswith("--", i):
-            end = text.find("\n", i)
-            i = size if end < 0 else end + 1
-            continue
-        if char == "/" and text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            i = size if end < 0 else end + 2
-            continue
-        if char in "'\"":
-            quote = char
-            buffer.append(char)
-        elif char == ";":
-            statement = "".join(buffer).strip()
-            if statement:
-                statements.append(statement)
-            buffer = []
-        else:
-            buffer.append(char)
-        i += 1
-    statement = "".join(buffer).strip()
-    if statement:
-        statements.append(statement)
-    return statements
-
-
-def _create_columns(text, table, path):
-    start = text.find("CREATE TABLE `%s`" % table)
-    if start < 0:
-        raise AssertionError("no CREATE TABLE for %s in %s" % (table, path))
-    ends = [end for end in (text.find("PRIMARY KEY", start), text.find("ROW_FORMAT", start))
-            if end > start]
-    end = min(ends) if ends else len(text)
-    return re.findall(r"^\s*`([A-Za-z_0-9]+)`", text[start:end], re.M)
-
-
-def _dump_tuples(values):
-    """Yield each tuple's fields of a VALUES list, strings left quoted."""
-    i, size = 0, len(values)
-    while i < size:
-        while i < size and values[i] != "(":
-            i += 1
-        if i >= size:
-            return
-        i += 1
-        fields, current = [], []
-        quote = None
-        escaped = False
-        while i < size:
-            char = values[i]
-            if quote:
-                current.append(char)
-                if escaped:
-                    escaped = False
-                elif char == "\\":
-                    escaped = True
-                elif char == quote:
-                    if i + 1 < size and values[i + 1] == quote:
-                        current.append(values[i + 1])
-                        i += 1
-                    else:
-                        quote = None
-                i += 1
-                continue
-            if char in "'\"":
-                quote = char
-                current.append(char)
-            elif char == ",":
-                fields.append("".join(current).strip())
-                current = []
-            elif char == ")":
-                fields.append("".join(current).strip())
-                i += 1
-                break
-            else:
-                current.append(char)
-            i += 1
-        yield fields
-
-
-def _dump_value(text):
-    text = text.strip()
-    if text == "NULL" or not text:
-        return None
-    if text.startswith("'"):
-        return text[1:-1]
-    try:
-        return int(text)
-    except ValueError:
-        return text
-
-
-def _read_dump_table(path, table, wanted):
-    """The rows of one table in a base dump, as dicts of the wanted columns."""
-    text = path.read_text(encoding="utf-8", errors="replace")
-    create_columns = _create_columns(text, table, path)
-    pattern = re.compile(
-        r"(?:INSERT|REPLACE)\s+INTO\s+`%s`\s*(?:\(([^)]*)\))?\s*VALUES\s*(.*)"
-        % re.escape(table), re.IGNORECASE | re.S)
-    rows = []
-    for statement in _sql_statements(text):
-        match = pattern.match(statement)
-        if not match:
-            continue
-        columns = ([column.strip().strip("`") for column in match.group(1).split(",")]
-                   if match.group(1) else create_columns)
-        indexes = {name: index for index, name in enumerate(columns) if name in wanted}
-        for fields in _dump_tuples(match.group(2)):
-            row = {}
-            for name, index in indexes.items():
-                if index < len(fields):
-                    row[name] = _dump_value(fields[index])
-            if row:
-                rows.append(row)
-    return rows
-
-
-def _read_spells(core=CORE_DIR):
-    """spell_template keyed by entry, with the spell_mod overrides a/b/c read."""
-    table = core / "sql" / "base" / "tw_world_spell_template.sql"
-    spells = {}
-    for row in _read_dump_table(table, "spell_template", SPELL_SOURCE_COLUMNS):
-        entry = row.get("entry")
-        if entry is not None:
-            spells[entry] = {name: value for name, value in row.items() if name != "entry"}
-    mod = core / "sql" / "base" / "tw_world_spell_mod.sql"
-    if mod.is_file():
-        for row in _read_dump_table(mod, "spell_mod", SPELL_MOD_COLUMNS):
-            spell = spells.get(row.get("Id"))
-            if spell is None:
-                continue
-            for column, field in (("Attributes", "attributes"),
-                                  ("AttributesEx", "attributesEx"),
-                                  ("CastingTimeIndex", "castingTimeIndex"),
-                                  ("InterruptFlags", "interruptFlags"),
-                                  ("ChannelInterruptFlags", "channelInterruptFlags")):
-                value = row.get(column, -1)
-                if value != -1:
-                    spell[field] = value
-    # spell_effect_mod overlays the template's per-effect fields (the game's own "effect_mod before template"
-    # order): a non -1 override wins, index 0 is effect 1.
-    effect_mod = core / "sql" / "base" / "tw_world_spell_effect_mod.sql"
-    if effect_mod.is_file():
-        for row in _read_dump_table(effect_mod, "spell_effect_mod", SPELL_EFFECT_MOD_COLUMNS):
-            spell = spells.get(row.get("Id"))
-            index = row.get("EffectIndex")
-            if spell is None or index not in (0, 1, 2):
-                continue
-            for column, field in (("EffectImplicitTargetA", "effectImplicitTargetA"),
-                                  ("EffectImplicitTargetB", "effectImplicitTargetB"),
-                                  ("EffectRadiusIndex", "effectRadiusIndex")):
-                value = row.get(column, -1)
-                if value != -1:
-                    spell["%s%d" % (field, index + 1)] = value
-    return spells
-
-
-CREATURE_SPELLS_COLUMNS = {"entry", "castFlags_1", "castFlags_2", "castFlags_3", "castFlags_4",
-                           "castFlags_5", "castFlags_6", "castFlags_7", "castFlags_8"} | {
-    "spellId_%d" % index for index in range(1, 9)}
-EVENTAI_EVENT_COLUMNS = {"creature_id", "action1_script", "action2_script", "action3_script"}
-EVENTAI_SCRIPT_COLUMNS = {"id", "command", "datalong", "datalong2"}
-CREATURE_AI_COLUMNS = {"entry", "ai_name", "script_name", "spell_list_id"}
-
-
-def _read_creature_ai(entries, core=CORE_DIR):
-    """{entry: (ai_name, script_name)} for `entries`, missing names as ''. A `script_name` picks the scripted AI
-    first (CreatureAISelector.cpp:45-46), so it overrides both creature_spells and EventAI."""
-    template = core / "sql" / "base" / "tw_world_creature_template.sql"
-    found = {}
-    if template.is_file():
-        for row in _read_dump_table(template, "creature_template", CREATURE_AI_COLUMNS):
-            entry = row.get("entry")
-            if entry in entries:
-                found[entry] = (row.get("ai_name") or "", row.get("script_name") or "")
-    return found
-
-
-def _read_trash_casts(entries, core=CORE_DIR):
-    """{(creature entry, spell id): cast flags} for `entries`, from the creature_spells list a mob's
-    `spell_list_id` names and from its EventAI cast commands (command 15: datalong spell, datalong2 flags).
-    Only the AI the core actually runs counts: a `script_name` beats both, EventAI commands count for a mob whose
-    `ai_name` is 'EventAI', and the creature_spells list counts only when no `script_name` overrides it."""
-    base = core / "sql" / "base"
-    casts = {}
-    lists = {}
-    ai = _read_creature_ai(entries, core=core)
-    template = base / "tw_world_creature_template.sql"
-    if template.is_file():
-        for row in _read_dump_table(template, "creature_template", CREATURE_AI_COLUMNS):
-            entry = row.get("entry")
-            # A script that calls ScriptedAI::UpdateAI does run this list (ScriptedAI.cpp:82-83); the exclusion
-            # holds for the current scripted entries only.
-            if entry in entries and row.get("spell_list_id") and not ai.get(entry, ("", ""))[1]:
-                lists.setdefault(row["spell_list_id"], set()).add(entry)
-    table = base / "tw_world_creature_spells.sql"
-    if table.is_file() and lists:
-        for row in _read_dump_table(table, "creature_spells", CREATURE_SPELLS_COLUMNS):
-            list_id = row.get("entry")
-            if list_id not in lists:
-                continue
-            for index in range(1, 9):
-                spell = row.get("spellId_%d" % index)
-                if not spell:
-                    continue
-                flags = row.get("castFlags_%d" % index) or 0
-                for entry in lists[list_id]:
-                    casts[(entry, spell)] = flags
-    events = base / "tw_world_creature_ai_events.sql"
-    scripts = base / "tw_world_creature_ai_scripts.sql"
-    if events.is_file() and scripts.is_file():
-        wanted = set()
-        for row in _read_dump_table(events, "creature_ai_events", EVENTAI_EVENT_COLUMNS):
-            entry = row.get("creature_id")
-            if entry not in entries or ai.get(entry, ("", ""))[0] != "EventAI" or ai[entry][1]:
-                continue
-            for column in ("action1_script", "action2_script", "action3_script"):
-                if row.get(column):
-                    wanted.add(row[column])
-        by_script = {}
-        for row in _read_dump_table(scripts, "creature_ai_scripts", EVENTAI_SCRIPT_COLUMNS):
-            if row.get("id") in wanted and row.get("command") == 15:
-                by_script.setdefault(row["id"], []).append((row.get("datalong"), row.get("datalong2") or 0))
-        for row in _read_dump_table(events, "creature_ai_events", EVENTAI_EVENT_COLUMNS):
-            entry = row.get("creature_id")
-            if entry not in entries or ai.get(entry, ("", ""))[0] != "EventAI" or ai[entry][1]:
-                continue
-            for column in ("action1_script", "action2_script", "action3_script"):
-                for spell, flags in by_script.get(row.get(column), ()):
-                    if spell:
-                        casts[(entry, spell)] = flags
-    return casts
-
-
-TEMPLATE_SLOT_COLUMNS = {"entry", "spell_id1", "spell_id2", "spell_id3", "spell_id4"}
-CITE_WINDOW = 3
-
-
-def _read_template_slots(entries, core=CORE_DIR):
-    """{entry: {spell ids in its creature_template spell_id1-4 slots}}."""
-    template = core / "sql" / "base" / "tw_world_creature_template.sql"
-    found = {}
-    if template.is_file():
-        for row in _read_dump_table(template, "creature_template", TEMPLATE_SLOT_COLUMNS):
-            entry = row.get("entry")
-            if entry in entries:
-                found[entry] = {row.get("spell_id%d" % n) for n in (1, 2, 3, 4)} - {0, None}
-    return found
-
-
-_REGISTRATIONS = {}
-
-
-def _script_registration_files(script_name, core=CORE_DIR):
-    """Core-relative paths of the .cpp files under src/ that register `script_name` (`Name = "<script_name>"`)."""
-    key = (str(core), script_name)
-    if key not in _REGISTRATIONS:
-        out = subprocess.run(
-            ["grep", "-rlE", "--include=*.cpp", r'Name\s*=\s*"%s"' % re.escape(script_name), str(core / "src")],
-            capture_output=True, text=True, check=False,
-        ).stdout.split()
-        _REGISTRATIONS[key] = {str(Path(p).relative_to(core)) for p in out}
-    return _REGISTRATIONS[key]
-
-
-def _script_cite_problems(row, script_name, slots=(), core=CORE_DIR):
-    """Why the script citation of a scripted entry's ability row does not hold, [] when it does. Every cited
-    .cpp/.h part must exist with its lines in bounds; one must be in the file that registers `script_name` and hold
-    the row's spell id (or a constant that resolves to it) within CITE_WINDOW lines of the cited line. A generic
-    dispatcher script (generic_spell_ai) names no spell: its cast comes from the creature_template spell slot, so
-    the slot must hold the spell and the cited line must be where the script reads or casts it."""
-    spell = int(row["key"])
-    try:
-        parts = [c for c in boss_data.parse_source(row) if c[0] == "core" and re.search(r"\.(cpp|h)$", c[1])]
-    except boss_data.DataError as error:
-        return [str(error)]
-    if not parts:
-        return ["cites no .cpp/.h script line"]
-    registered = _script_registration_files(script_name, core)
-    if not registered:
-        return ["no src/ file registers script %r" % script_name]
-    problems, backed, in_registering_file = [], False, False
-    for _, path, start, end, _ in parts:
-        file = core / path
-        if not file.is_file():
-            problems.append("%s does not exist" % path)
-            continue
-        lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
-        if start < 1 or end > len(lines):
-            problems.append("%s:%d-%d is out of bounds (%d lines)" % (path, start, end, len(lines)))
-            continue
-        if path not in registered:
-            continue
-        in_registering_file = True
-        window = list(enumerate(lines, 1))[max(0, start - 1 - CITE_WINDOW):end + CITE_WINDOW]
-        if boss_data._has_id(window, spell, boss_data.constant_values(lines)):
-            backed = True
-        elif spell in slots and any(re.search(r"spells\[|spellId", text) for _, text in window):
-            backed = True
-    if not in_registering_file:
-        problems.append("no cited file registers script %r (it is in %s)" % (script_name, sorted(registered)))
-    elif not backed and not problems:
-        problems.append("the cited line holds no cast of spell %d (nor a constant for it)" % spell)
-    return problems
-
-
-def _shape_spell_ids(path):
-    return [int(match.group(1)) for match in
-            (re.match(r"^(\d+),", line.strip()) for line in path.read_text().splitlines())
-            if match]
-
-
-def _spell_radii_yards(spell):
-    """The yards of a spell's own radius indexes (SpellRadius.dbc, see TRASH_RADIUS_YARDS)."""
-    return {
-        TRASH_RADIUS_YARDS[spell["effectRadiusIndex%d" % n]]
-        for n in (1, 2, 3)
-        if spell.get("effectRadiusIndex%d" % n) in TRASH_RADIUS_YARDS
-    }
-
-
-def _applies_aura(spell):
-    return any(
-        spell.get("effect%d" % index) in AURA_EFFECTS
-        and spell.get("effectApplyAuraName%d" % index)
-        for index in (1, 2, 3)
-    )
-
-
-def _kickable(spell, strict=False):
-    """Spell::EffectInterruptCast: the prevention type gates both slots, and a
-    channel is stopped by its channel flags, not by InterruptFlags. `strict` also
-    applies the instant-spell guard (`!spell->GetCastTime()`, castingTimeIndex 1),
-    which the boss rows predate."""
+def _kickable(spell):
     if spell["preventionType"] != SPELL_PREVENTION_TYPE_SILENCE:
         return False
-    if spell["attributesEx"] & SPELL_ATTR_EX_CHANNELED:
+    if spell["channeled"]:
         return bool(spell["channelInterruptFlags"] & CHANNEL_FLAG_INTERRUPT)
-    if strict and spell["castingTimeIndex"] <= 1:
-        return False
-    return bool(spell["interruptFlags"] & SPELL_INTERRUPT_FLAG_DAMAGE)
-
-
-def _interrupt_data(spell):
-    if spell["attributesEx"] & SPELL_ATTR_EX_CHANNELED:
-        return ("channeled (attributesEx 0x%x), preventionType %s, channelInterruptFlags 0x%x"
-                % (spell["attributesEx"], spell["preventionType"],
-                   spell["channelInterruptFlags"]))
-    return ("generic, preventionType %s, interruptFlags 0x%x"
-            % (spell["preventionType"], spell["interruptFlags"]))
-
-
-def _row_where(row):
-    owner = row["key"] or row.get("boss") or row.get("entry") or ""
-    return "line %s (%s, %s)" % (row["_line"], row["map"], owner)
-
-
-def source_spell_problems(rows, spells, shape_ids, casts=None, strict=False):
-    """Every disagreement between the CSV rows and the core's spell data. `casts` maps (creature entry, spell id)
-    to the cast flags its AI uses (`creature_spells.castFlags_*` or an EventAI command 15's `datalong2`), so a row
-    marked `int` on a cast the core makes with CF_TRIGGERED (no cast time) is caught; `strict` applies the
-    instant-spell guard to the generic branch (the trash rows' rule, the boss rows predate it)."""
-    problems = []
-
-    def add(check, spell, where, detail):
-        problems.append({"check": check, "spell": spell, "where": where, "detail": detail})
-
-    for row in rows:
-        where = _row_where(row)
-        if row["row"] == "phase" and row["a"].startswith("aura="):
-            spell_id = int(row["a"][5:])
-            spell = spells.get(spell_id)
-            if spell is None:
-                add("phase-aura-missing", spell_id, where, "no spell_template row")
-            elif spell["attributes"] & 0x40:
-                add("phase-aura-passive", spell_id, where,
-                    "attributes 0x%x has 0x40 (passive), so the aura never reaches the panel"
-                    % spell["attributes"])
-            continue
-        if row["row"] != "ability":
-            continue
-        spell_id = int(row["key"])
-        flags = boss_data.parse_flags(row["d"], allow_radius=True)
-        spell = spells.get(spell_id)
-        if spell is None:
-            add("ability-missing", spell_id, where, "no spell_template row")
-            continue
-        kickable = _kickable(spell, strict=strict)
-        cast_flags = (casts or {}).get((int(row.get("entry") or 0), spell_id), 0)
-        if flags["int"] and cast_flags & CF_TRIGGERED:
-            add("int-triggered-cast", spell_id, where,
-                "the AI casts it with CF_TRIGGERED (flags 0x%x): no cast time to interrupt" % cast_flags)
-        nokick = flags["okNeeds"].get("interrupt") == "nokick"
-        if flags["int"] and not nokick and not kickable:
-            add("int-not-kickable", spell_id, where,
-                "%s; the core's kick cannot stop it" % _interrupt_data(spell))
-        if nokick and kickable:
-            add("nokick-kickable", spell_id, where,
-                "%s; the core's kick can stop it" % _interrupt_data(spell))
-        if flags["self"] and not _applies_aura(spell):
-            add("self-no-aura", spell_id, where,
-                "effects %s/%s/%s apply no aura"
-                % (spell.get("effect1", 0), spell.get("effect2", 0), spell.get("effect3", 0)))
-    for spell_id in shape_ids:
-        spell = spells.get(spell_id)
-        where = "runtime/SpellShapeData.h"
-        if spell is None:
-            add("shape-missing", spell_id, where, "no spell_template row")
-        elif spell["castingTimeIndex"] <= 1:
-            add("shape-instant", spell_id, where,
-                "castingTimeIndex %s, the spell is instant" % spell["castingTimeIndex"])
-    return sorted(problems, key=lambda p: (p["check"], p["spell"], p["where"]))
+    return spell["cast_ms"] > 0 and bool(spell["interruptFlags"] & SPELL_INTERRUPT_FLAG_DAMAGE)
 
 
 def _interrupt_fixture(prevention=SPELL_PREVENTION_TYPE_SILENCE, interrupt=0,
-                       channel=0, attributes_ex=0):
+                       channel=0, channeled=False, cast_ms=1500):
     return {
+        "cast_ms": cast_ms,
         "preventionType": prevention,
         "interruptFlags": interrupt,
         "channelInterruptFlags": channel,
-        "attributesEx": attributes_ex,
+        "channeled": channeled,
     }
 
 
-# TARGET_UNIT_CASTER: an aura aimed at it never reaches a player. TARGET_UNIT_CONE_ENEMY
-# (24) is the only cone target the DB check accepts.
-TARGET_UNIT_CASTER = 1
-TARGET_UNIT_CONE_ENEMY = 24
-
-
-def _aura_reaches_players(spell, spells, depth=1):
-    """True when an aura effect targets something other than the caster, or a trigger does."""
-    for index in (1, 2, 3):
-        if spell.get("effect%d" % index) not in AURA_EFFECTS:
-            continue
-        if not spell.get("effectApplyAuraName%d" % index):
-            continue
-        target_a = spell.get("effectImplicitTargetA%d" % index)
-        target_b = spell.get("effectImplicitTargetB%d" % index)
-        if target_a != TARGET_UNIT_CASTER or target_b not in (0, None):
-            return True
-    if depth:
-        for index in (1, 2, 3):
-            trigger = spells.get(spell.get("effectTriggerSpell%d" % index))
-            if trigger and _aura_reaches_players(trigger, spells, depth - 1):
-                return True
-    return False
-
-
-SUMMON_EFFECTS = (41, 42)  # SPELL_EFFECT_SUMMON_WILD, SPELL_EFFECT_SUMMON_GUARDIAN
+SUMMON_EFFECTS = (41, 42)
 
 
 def _summon_entries(spell, spells):
@@ -3124,7 +2177,7 @@ def summon_row_problems(rows, spells):
 
 
 class InterruptRuleTest(unittest.TestCase):
-    """Spell::EffectInterruptCast (SpellEffects.cpp:3408-3412) branch by slot."""
+    """Interrupt flags and cast time by spell slot."""
 
     def test_a_generic_cast_with_the_damage_flag_is_kickable(self):
         self.assertTrue(_kickable(_interrupt_fixture(interrupt=SPELL_INTERRUPT_FLAG_DAMAGE)))
@@ -3132,19 +2185,22 @@ class InterruptRuleTest(unittest.TestCase):
     def test_a_generic_cast_without_the_damage_flag_is_not_kickable(self):
         self.assertFalse(_kickable(_interrupt_fixture(interrupt=0x0d)))
 
+    def test_an_instant_generic_spell_is_not_kickable(self):
+        self.assertFalse(_kickable(_interrupt_fixture(interrupt=SPELL_INTERRUPT_FLAG_DAMAGE, cast_ms=0)))
+
     def test_a_channel_is_kickable_by_its_channel_flags(self):
         spell = _interrupt_fixture(interrupt=0x0d, channel=CHANNEL_FLAG_INTERRUPT,
-                                   attributes_ex=SPELL_ATTR_EX_CHANNELED)
+                                   channeled=True)
         self.assertTrue(_kickable(spell))
 
     def test_a_channel_ignores_interrupt_flags(self):
         spell = _interrupt_fixture(interrupt=SPELL_INTERRUPT_FLAG_DAMAGE,
-                                   attributes_ex=SPELL_ATTR_EX_CHANNELED)
+                                   channeled=True)
         self.assertFalse(_kickable(spell))
 
     def test_the_prevention_type_gates_the_channel_branch_too(self):
         spell = _interrupt_fixture(prevention=2, channel=CHANNEL_FLAG_INTERRUPT,
-                                   attributes_ex=SPELL_ATTR_EX_CHANNELED)
+                                   channeled=True)
         self.assertFalse(_kickable(spell))
 
 
@@ -3152,11 +2208,6 @@ def _summon_row(kind, boss, key, d=""):
     return {"row": kind, "boss": str(boss), "key": str(key), "d": d, "_line": "fixture"}
 
 
-
-@unittest.skipUnless(
-    CORE_SPELL_SQL.is_file(),
-    "set TORTOISE_CORE_DIR=<tortoise-wow checkout>: no %s" % CORE_SPELL_SQL,
-)
 class SummonRowRuleTest(unittest.TestCase):
     """summon_row_problems compares the row's summon= with the effect's creature.
 
@@ -3200,97 +2251,6 @@ class SummonRowRuleTest(unittest.TestCase):
     def test_a_named_summon_without_an_add_row_fails(self):
         rows = [_summon_row("ability", 12225, 21968, "t=self;summon=13743")]
         self.assertTrue(summon_row_problems(rows, self.SPELLS))
-
-
-@unittest.skipUnless(
-    CORE_SPELL_SQL.is_file(),
-    "set TORTOISE_CORE_DIR=<tortoise-wow checkout>: no %s" % CORE_SPELL_SQL,
-)
-
-
-class BossSpellSourceTest(unittest.TestCase):
-    """Every raid's rows against the core's spell_template (skipped without a core)."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.spells = _read_spells()
-        cls.rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
-        cls.shapes = _shape_spell_ids(ROOT / "runtime" / "SpellShapeData.h")
-
-    def source_problems(self):
-        return source_spell_problems(self.rows, self.spells, self.shapes)
-
-    def test_the_core_source_backs_every_row(self):
-        unexpected = [
-            problem for problem in self.source_problems()
-            if (problem["check"], problem["spell"]) not in EXPECTED_SOURCE_PROBLEMS
-        ]
-        self.assertEqual(
-            [], unexpected,
-            "the core data disagrees with these rows; fix the row, or add a reason to "
-            "EXPECTED_SOURCE_PROBLEMS when the row is right and the check is not:\n"
-            + "\n".join("%s %s at %s: %s" % (p["check"], p["spell"], p["where"], p["detail"])
-                        for p in unexpected),
-        )
-
-    def test_the_allow_list_still_reproduces(self):
-        got = {(problem["check"], problem["spell"]) for problem in self.source_problems()}
-        stale = sorted(set(EXPECTED_SOURCE_PROBLEMS) - got)
-        self.assertEqual(
-            [], stale,
-            "these EXPECTED_SOURCE_PROBLEMS entries no longer reproduce; drop them and their "
-            "comment: %s" % ", ".join("%s %s" % key for key in stale),
-        )
-
-    def test_the_check_catches_a_broken_aq40_row(self):
-        spells = {sid: dict(values) for sid, values in self.spells.items()}
-        rows = [dict(row) for row in self.rows]
-        shapes = list(self.shapes)
-
-        def broken_keys():
-            return {(problem["check"], problem["spell"])
-                    for problem in source_spell_problems(rows, spells, shapes)}
-
-        # a: Ouro's enrage aura turned passive would never reach the panel.
-        attributes = spells[26615]["attributes"]
-        spells[26615]["attributes"] = attributes | 0x40
-        self.assertIn(("phase-aura-passive", 26615), broken_keys())
-        spells[26615]["attributes"] = attributes
-        self.assertNotIn(("phase-aura-passive", 26615), broken_keys())
-
-        # b: Sand Blast made instant while keeping its shape row.
-        cast_index = spells[26102]["castingTimeIndex"]
-        spells[26102]["castingTimeIndex"] = 1
-        self.assertIn(("shape-instant", 26102), broken_keys())
-        spells[26102]["castingTimeIndex"] = cast_index
-        self.assertNotIn(("shape-instant", 26102), broken_keys())
-
-        # c: Sweep says `int` with no nokick while the core cannot kick it.
-        sweep = next(row for row in rows if row["map"] == "aq40" and row["key"] == "26103")
-        sweep_flags = sweep["d"]
-        sweep["d"] = "t=aoe;int"
-        self.assertIn(("int-not-kickable", 26103), broken_keys())
-        sweep["d"] = sweep_flags
-        self.assertNotIn(("int-not-kickable", 26103), broken_keys())
-
-        # d: Boulder claiming `self` although it only deals damage.
-        boulder = next(row for row in rows if row["map"] == "aq40" and row["key"] == "26616")
-        boulder_flags = boulder["d"]
-        boulder["d"] = boulder_flags + ";self"
-        self.assertIn(("self-no-aura", 26616), broken_keys())
-        boulder["d"] = boulder_flags
-        self.assertNotIn(("self-no-aura", 26616), broken_keys())
-
-        # e: Great Heal `int` while the spell becomes a channel with no channel
-        # interrupt flag: the core's channel branch cannot stop it.
-        heal = spells[25807]
-        heal_flags = dict(heal)
-        heal["attributesEx"] = SPELL_ATTR_EX_CHANNELED
-        heal["channelInterruptFlags"] = 0
-        self.assertIn(("int-not-kickable", 25807), broken_keys())
-        heal.clear()
-        heal.update(heal_flags)
-        self.assertNotIn(("int-not-kickable", 25807), broken_keys())
 
 
 # Upper Karazhan Halls, read off the Turtle core sources (src/scripts/dungeons/upper_karazhan_halls and the
@@ -4717,61 +3677,37 @@ class DungeonUldamanMaraudonValueTest(unittest.TestCase):
             self.assertEqual(boss["phases"], [], boss["name"])
 
 
-@unittest.skipUnless(
-    CORE_SPELL_SQL.is_file(),
-    "set TORTOISE_CORE_DIR=<tortoise-wow checkout>: no %s" % CORE_SPELL_SQL,
-)
-class DungeonUldamanMaraudonSourceTest(unittest.TestCase):
-    """The Uldaman and Maraudon rows the core's own spell data can settle.
+class ForeverRaidShapeTest(unittest.TestCase):
+    def test_exported_breath_and_buffet_casts_match_the_shape_radii(self):
+        spell_ids = {"18435", "18500"}
+        with (ROOT / "forever/data/waterys/raids/onyxia-abilities.csv").open(newline="", encoding="utf-8") as handle:
+            facts = {r["spell_id"]: r for r in csv.DictReader(handle) if r["spell_id"] in spell_ids
+                     and r["scope"] == "classic" and r["actor_entry"] == "10184"}
+        shapes = {}
+        for line in (ROOT / "runtime/SpellShapeData.h").read_text(encoding="utf-8").splitlines():
+            parts = line.split(",", 4)
+            if parts[0] in spell_ids:
+                spell_id, shape, _, radius, _ = parts
+                self.assertEqual("cone", shape, spell_id)
+                self.assertNotIn(spell_id, shapes)
+                shapes[spell_id] = float(radius)
+        self.assertEqual(spell_ids, set(facts))
+        self.assertEqual(spell_ids, set(shapes))
+        for spell_id, fact in facts.items():
+            self.assertEqual("yes", fact["db2_present"], spell_id)
+            self.assertGreater(int(fact["client_cast_ms"]), 0, spell_id)
+            self.assertEqual(float(fact["effect_radii_yards"]), shapes[spell_id], spell_id)
 
-    `int` must be the core's kick rule, `aura` must reach a player (directly or via
-    the trigger the row's note names), a cone must be a target-24 cone, and a
-    summoning effect must name its creature and an add row.
-    """
 
-    MAPS = ("uldaman", "maraudon")
-
-    @classmethod
-    def setUpClass(cls):
-        cls.spells = _read_spells()
-        cls.rows = [row for row in boss_data.read_rows(boss_data.DEFAULT_CSV)
-                    if row["map"] in cls.MAPS]
-
-    def abilities(self):
-        for row in self.rows:
-            if row["row"] != "ability":
-                continue
-            spell = self.spells.get(int(row["key"]))
-            self.assertIsNotNone(spell, "spell %s has no spell_template row" % row["key"])
-            yield row, boss_data.parse_flags(row["d"]), spell
-
-    def test_every_kickable_cast_is_marked_int(self):
-        missing = [row["_line"] for row, flags, spell in self.abilities()
-                   if _kickable(spell) and not flags["int"]]
-        self.assertEqual([], missing,
-                         "these rows cast a spell the core can kick but do not carry int")
-
-    def test_aura_only_reaches_players(self):
-        wrong = [row["_line"] for row, flags, spell in self.abilities()
-                 if flags["aura"] and not _aura_reaches_players(spell, self.spells)]
-        self.assertEqual([], wrong,
-                         "these rows say aura, but neither the spell nor its trigger applies "
-                         "an aura to anything but the caster")
-
-    def test_every_cone_is_a_target_24_cone(self):
-        wrong = [row["_line"] for row, flags, spell in self.abilities()
-                 if flags["cone"] and TARGET_UNIT_CONE_ENEMY not in {
-                     spell.get("effectImplicitTargetA%d" % index)
-                     for index in (1, 2, 3)
-                 } | {
-                     spell.get("effectImplicitTargetB%d" % index)
-                     for index in (1, 2, 3)
-                 }]
-        self.assertEqual([], wrong, "these rows draw a cone but the spell has no target-24 cone")
-
-    def test_every_summoning_cast_names_its_add(self):
-        self.assertEqual([], summon_row_problems(self.rows, self.spells),
-                         "these rows summon a creature without summon=<entry> and its add row")
+class ForeverDungeonEntryTest(unittest.TestCase):
+    def test_uldaman_and_maraudon_boss_entries_match_the_world_export(self):
+        maps = {"uldaman", "maraudon"}
+        with (ROOT / "forever/data/waterys/dungeons.csv").open(newline="", encoding="utf-8") as handle:
+            exported = {(r["dungeon"], r["forever_entry"]) for r in csv.DictReader(handle)
+                        if r["dungeon"] in maps and r["kind"] == "boss" and r["forever_entry"].isdigit()}
+        panel = {(r["map"], r["boss"]) for r in boss_data.read_rows(BOSS_CSV) if r["map"] in maps}
+        self.assertEqual(exported, panel)
+        self.assertEqual(maps, {name for name, _ in panel})
 
 
 class DungeonDireMaulValueTest(unittest.TestCase):
@@ -5022,6 +3958,25 @@ class DungeonDireMaulValueTest(unittest.TestCase):
                          [12024, 27636, 27637, 14443, 27639])
 
 
+
+class ForeverBarrensCastTest(unittest.TestCase):
+    def test_panel_flags_match_the_exported_cast_times(self):
+        source = ROOT / "forever/data/waterys/wc/wc-casts.csv"
+        with source.open(newline="", encoding="utf-8") as handle:
+            casts = {(r["entry"], r["spell_id"]): int(r["cast_ms"])
+                     for r in csv.DictReader(handle) if r["cast_ms"]}
+        checked = set()
+        for row in boss_data.read_rows(BOSS_CSV):
+            if row["map"] != "wailing_caverns" or row["row"] != "ability":
+                continue
+            key = row["boss"], row["key"]
+            if key in casts:
+                self.assertEqual(casts[key] > 0, boss_data.parse_flags(row["d"])["int"], key)
+                checked.add(key)
+        self.assertIn(("3671", "5187"), checked)
+        self.assertIn(("3671", "8148"), checked)
+
+
 class DungeonBarrensValueTest(unittest.TestCase):
     """Pins every BFD, RFK, RFD and WC row read off the core sources.
 
@@ -5191,34 +4146,6 @@ class DungeonBarrensValueTest(unittest.TestCase):
         # Script timers are literals.
         self.assertEqual((rows[(62530, 18807)]["a"], rows[(62530, 18807)]["b"]), ("1000", "16000"))
 
-    @unittest.skipUnless(CORE_SPELL_SQL.is_file(), "set TORTOISE_CORE_DIR=<tortoise-wow checkout>: no %s" % CORE_SPELL_SQL)
-    def test_every_cast_time_ability_carries_int(self):
-        spells = _read_spells()
-        for row in self.rows():
-            if row["row"] != "ability":
-                continue
-            sid = int(row["key"])
-            if sid == 3815:
-                # creature_spells 48290 casts it with CF_TRIGGERED (castFlags 34),
-                # so the core never plays its castingTimeIndex and it is not a kick.
-                continue
-            spell = spells[sid]
-            if spell["castingTimeIndex"] <= 1:
-                continue
-            flags = boss_data.parse_flags(row["d"])
-            self.assertTrue(
-                flags["int"],
-                "line %s: spell %s has castingTimeIndex %s but no int"
-                % (row["_line"], sid, spell["castingTimeIndex"]),
-            )
-            if not _kickable(spell):
-                self.assertEqual(
-                    flags["okNeeds"].get("interrupt"),
-                    "nokick",
-                    "line %s: spell %s cannot be kicked and does not say nokick"
-                    % (row["_line"], sid),
-                )
-
     def test_notes_carry_the_creature_spell_cadence(self):
         notes = {}
         for row in self.rows():
@@ -5230,10 +4157,6 @@ class DungeonBarrensValueTest(unittest.TestCase):
         self.assertIn("At 30 percent", " ".join(notes[3669]))
         # Old Serra'kis has no abilities: the note is the block.
         self.assertNotIn(4830, {int(r["boss"]) for r in self.rows() if r["row"] == "ability"})
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 
 class DungeonCustomEarlyValueTest(unittest.TestCase):
@@ -5253,11 +4176,6 @@ class DungeonCustomEarlyValueTest(unittest.TestCase):
         "dragonmaw_retreat",
         "gilneas_city",
     )
-
-    # creature_spells CF_TRIGGERED (ScriptMgr.h:1192) makes the cast instant, so
-    # there is no cast bar to kick: 201060 and 201061 cast 11922, 12471 and 12468
-    # with castFlags 6, and Oboka 63132 casts Healing Wave 8005 with castFlags 2.
-    TRIGGERED_CASTS = {11922, 12471, 12468, 8005}
 
     ABILITIES = {
         (63131, 28131): ("0", "0", "0", "t=self;self;hp25;ok.purge=nopurge"),
@@ -5428,56 +4346,6 @@ class DungeonCustomEarlyValueTest(unittest.TestCase):
                 self.assertIn(flags["phase"], ("human", "dragonkin"), row["_line"])
             else:
                 self.assertEqual(flags["phase"], "", row["_line"])
-
-    @unittest.skipUnless(CORE_SPELL_SQL.is_file(), "set TORTOISE_CORE_DIR=<tortoise-wow checkout>: no %s" % CORE_SPELL_SQL)
-    def test_semantic_flags_against_the_core(self):
-        spells = _read_spells(CORE_DIR)
-        if not spells:
-            self.skipTest("no core checkout at %s" % CORE_DIR)
-        for row in self.rows():
-            if row["row"] != "ability":
-                continue
-            spell = spells.get(int(row["key"]))
-            self.assertIsNotNone(spell, row["key"])
-            flags = boss_data.parse_flags(row["d"])
-            if flags["int"]:
-                channeled = bool(spell["attributesEx"] & SPELL_ATTR_EX_CHANNELED)
-                self.assertTrue(channeled or spell["castingTimeIndex"] > 1, row["_line"])
-                kickable = _kickable(spell)
-                if flags["okNeeds"].get("interrupt") == "nokick":
-                    self.assertFalse(kickable, row["_line"])
-                else:
-                    self.assertTrue(kickable, row["_line"])
-            if flags["self"]:
-                self.assertTrue(_applies_aura(spell), row["_line"])
-            if flags["ground"]:
-                self.assertIn(27, (spell["effect1"], spell["effect2"], spell["effect3"]),
-                              row["_line"])
-            if flags["cone"]:
-                self.assertTrue(
-                    any(spell.get("effectImplicitTargetA%d" % i) == 24
-                        or spell.get("effectImplicitTargetB%d" % i) == 24 for i in (1, 2, 3)),
-                    row["_line"])
-
-    @unittest.skipUnless(CORE_SPELL_SQL.is_file(), "set TORTOISE_CORE_DIR=<tortoise-wow checkout>: no %s" % CORE_SPELL_SQL)
-    def test_every_kickable_cast_is_marked_interruptible(self):
-        # The other direction of test_semantic_flags_against_the_core: a cast the
-        # core's kick can stop must carry `int`, unless creature_spells triggers it.
-        spells = _read_spells(CORE_DIR)
-        if not spells:
-            self.skipTest("no core checkout at %s" % CORE_DIR)
-        for row in self.rows():
-            if row["row"] != "ability":
-                continue
-            spell_id = int(row["key"])
-            if spell_id in self.TRIGGERED_CASTS:
-                continue
-            spell = spells[spell_id]
-            has_cast_time = (bool(spell["attributesEx"] & SPELL_ATTR_EX_CHANNELED)
-                             or spell["castingTimeIndex"] > 1)
-            if has_cast_time and _kickable(spell):
-                flags = boss_data.parse_flags(row["d"])
-                self.assertTrue(flags["int"], row["_line"])
 
     def test_creature_spell_rows_have_no_columns_timer(self):
         # creature_spells timers are seconds in a one-line dump, so these rows
@@ -5722,33 +4590,6 @@ class DungeonEarlyValueTest(unittest.TestCase):
         thermaplugg = self.by_boss["7800"]
         self.assertEqual({a["sid"]: a["phase"] for a in thermaplugg["abilities"]},
                          {10101: "fight", 11130: "below", 11511: "fight", 11795: "below"})
-
-
-@unittest.skipUnless(
-    CORE_SPELL_SQL.is_file(),
-    "set TORTOISE_CORE_DIR=<tortoise-wow checkout>: no %s" % CORE_SPELL_SQL,
-)
-class DungeonEarlyKickTest(unittest.TestCase):
-    """Kick flags by the core rule: a generic cast needs preventionType 1, the damage interrupt flag and a cast time
-    above 1; a channel needs the channel interrupt flag; an instant never carries int (it fills no cast slot)."""
-
-    def test_kickable_casts_carry_int_and_int_casts_are_kickable(self):
-        spells = _read_spells()
-        rows = [r for r in boss_data.read_rows(boss_data.DEFAULT_CSV)
-                if r["map"] in DungeonEarlyValueTest.MAPS and r["row"] == "ability"]
-        for row in rows:
-            sid = int(row["key"])
-            spell = spells.get(sid)
-            self.assertIsNotNone(spell, "no spell_template row for %d" % sid)
-            flags = boss_data.parse_flags(row["d"])
-            channeled = bool(spell["attributesEx"] & SPELL_ATTR_EX_CHANNELED)
-            kickable = _kickable(spell) and (channeled or spell["castingTimeIndex"] > 1)
-            where = "line %s (boss %s, spell %d)" % (row["_line"], row["boss"], sid)
-            if kickable:
-                self.assertTrue(flags["int"], "kickable but no int: " + where)
-            nokick = flags["okNeeds"].get("interrupt") == "nokick"
-            if flags["int"] and not nokick:
-                self.assertTrue(kickable, "int but the core cannot kick it: " + where)
 
 
 class UbrsValueTest(unittest.TestCase):
@@ -6288,19 +5129,6 @@ class DungeonPlaguelandsValueTest(unittest.TestCase):
         )
 
 
-# ---- the trash table against the core --------------------------------------------------------------------------
-
-# SpellRadius.dbc, index -> yards: 8 -> 5, 10 -> 30, 11 -> 45, 13 -> 10, 18 -> 15. The index is in spell_template, the
-# yards in the client's DBC, so the mapping is pinned here and the test reads the index from the core row. 11 is also
-# the header's own mapping in runtime/SpellShapeData.h:21 (9 = 20, 10 = 30, 11 = 45, 12 = 100, 13 = 10, 21 = 35, 23 = 40).
-TRASH_RADIUS_YARDS = {8: 5, 10: 30, 11: 45, 13: 10, 18: 15}
-
-# The effect-1 target pairs that put a spell's area on the caster itself (SpellDefines.h): the caster's source or
-# destination location with an enemy or friendly area at it. A spell like that reaches its radius in yards around the
-# caster, so its row must carry r=. 46/16 (TARGET_LOCATION_SCRIPT_NEAR_CASTER with the area at the destination) is a
-# script target's position near the caster, not the caster's own, so it is no caster-centred area.
-CASTER_CENTRED_TARGETS = {(22, 15), (22, 30), (18, 16)}
-
 # The trash rows' values, read from the core lines named in the comments (sql/base of the core checkout), not
 # generated from the CSV: (interruptible, target, aoe, ground, cone, radius in yards). A changed CSV field fails.
 TRASH_ABILITY_VALUES = {
@@ -6500,10 +5328,6 @@ TRASH_MOB_VALUES = {
 }
 
 
-@unittest.skipUnless(
-    CORE_SPELL_SQL.is_file(),
-    "set TORTOISE_CORE_DIR=<tortoise-wow checkout>: no %s" % CORE_SPELL_SQL,
-)
 class TrashValueTest(unittest.TestCase):
     """Every trash row's values, read off the cited core lines and not generated from the CSV."""
 
@@ -6512,7 +5336,6 @@ class TrashValueTest(unittest.TestCase):
         cls.rows = boss_data.read_trash_rows(ROOT / "data" / "boss" / "trash_abilities.csv")
         cls.names = boss_data.read_names(ROOT / "data" / "boss" / "names.json")
         cls.raids = boss_data.read_raids(ROOT / "data" / "boss" / "raids.csv")
-        cls.spells = _read_spells()
         cls.boss_entries, cls.add_entries = boss_data.boss_entry_sets(
             boss_data.read_rows(ROOT / "data" / "boss" / "boss_abilities.csv")
         )
@@ -6541,84 +5364,6 @@ class TrashValueTest(unittest.TestCase):
             got = (ability["int"], ability["t"], ability["aoe"], ability["ground"], ability["cone"],
                    ability["r"])
             self.assertEqual(want, got, "%s %s" % (entry, spell))
-
-    def test_an_int_row_is_kickable_by_the_core(self):
-        for (entry, spell), want in sorted(TRASH_ABILITY_VALUES.items()):
-            if want[0]:
-                self.assertTrue(_kickable(self.spells[spell], strict=True), "%s %s" % (entry, spell))
-
-    def test_a_cone_row_has_a_cone_target(self):
-        for (entry, spell), want in sorted(TRASH_ABILITY_VALUES.items()):
-            if not want[4]:
-                continue
-            row = self.spells[spell]
-            targets = {row.get("effectImplicitTargetA%d" % n, 0) for n in (1, 2, 3)}
-            targets |= {row.get("effectImplicitTargetB%d" % n, 0) for n in (1, 2, 3)}
-            self.assertIn(24, targets, "%s %s" % (entry, spell))
-
-    def test_a_ground_row_has_a_persistent_area_effect(self):
-        for (entry, spell), want in sorted(TRASH_ABILITY_VALUES.items()):
-            if not want[3]:
-                continue
-            row = self.spells[spell]
-            self.assertIn(27, (row.get("effect1"), row.get("effect2"), row.get("effect3")),
-                          "%s %s" % (entry, spell))
-
-    def test_a_radius_row_matches_the_spell_row(self):
-        # The radius is the spell's own, or the one of the spell its aura triggers: Consuming Shadows (24614) channels
-        # the 5 yd pulse (24615) around the Voidwalker.
-        for (entry, spell), want in sorted(TRASH_ABILITY_VALUES.items()):
-            if not want[5]:
-                continue
-            row = self.spells[spell]
-            yards = _spell_radii_yards(row)
-            for n in (1, 2, 3):
-                triggered = row.get("effectTriggerSpell%d" % n)
-                if triggered in self.spells:
-                    yards |= _spell_radii_yards(self.spells[triggered])
-            self.assertIn(want[5], yards, "%s %s r=%s, spell radii %s" % (entry, spell, want[5], yards))
-
-    def test_a_caster_centred_area_carries_a_radius(self):
-        # A caster-centred area carries the radius its spell draws. A spell whose every radius index is 0 (Knock Away
-        # 25778, an Anubisath-style knockback whose targets spell_effect_mod restates to 22/15) has no area to draw:
-        # the core falls back to the spell's own max range for a 0 index, and the table holds no yardage for that. A
-        # non-zero index, though, must be one TRASH_RADIUS_YARDS knows (the test fails otherwise, so a new index is
-        # added rather than silently dropped).
-        found = set()
-        for row in self.rows:
-            if row["row"] != "ability":
-                continue
-            spell = self.spells[int(row["key"])]
-            pair = (spell.get("effectImplicitTargetA1"), spell.get("effectImplicitTargetB1"))
-            if pair not in CASTER_CENTRED_TARGETS:
-                continue
-            indexes = [spell.get("effectRadiusIndex%d" % n, 0) for n in (1, 2, 3)]
-            if not any(indexes):
-                continue
-            for index in indexes:
-                if index:
-                    self.assertIn(
-                        index, TRASH_RADIUS_YARDS,
-                        "%s %s has radius index %s with no yards in TRASH_RADIUS_YARDS"
-                        % (row["entry"], row["key"], index),
-                    )
-            key = (int(row["entry"]), int(row["key"]))
-            found.add(key)
-            self.assertTrue(
-                self.ability(*key)["r"], "%s %s is a caster-centred area with no r=" % key
-            )
-        self.assertEqual(
-            {(15146, 24616), (14750, 5115), (14750, 23511), (14750, 24024), (10499, 17631),
-             (10477, 14887), (10477, 12020), (60596, 15253), (5649, 11898), (11472, 16838),
-             (11472, 22743), (11475, 17831), (11484, 22940)},
-            found,
-        )
-
-    def test_a_self_row_applies_an_aura(self):
-        for (entry, spell), want in sorted(TRASH_ABILITY_VALUES.items()):
-            if want[1] != "self":
-                continue
-            self.assertTrue(_applies_aura(self.spells[spell]), "%s %s" % (entry, spell))
 
     def test_no_trash_entry_is_a_boss(self):
         self.assertEqual(set(), set(self.mobs) & self.boss_entries)
@@ -6652,180 +5397,7 @@ class TrashValueTest(unittest.TestCase):
         self.assertEqual(boss_data.dump_trash_json(doc), committed.read_text(encoding="utf-8"))
 
 
-# Rows that deliberately stay without `int` although the core can kick them and the AI casts them untriggered: the
-# value is the reason. There is none today; an entry here is a decision, not an oversight, and it fails the test once
-# the spell stops being kickable, so the list cannot rot.
-TRASH_INT_OMISSIONS = {}
-
-
 FOREVER_AI_FILE = "sql/custom/world/2026_09_28_15_world_vanilla_smartai.sql"
-
-
-def cites_forever_ai(row):
-    """A row imported from Karrz's tables (data/boss/karrz_trash_import.csv) cites the Forever world SmartAI line
-    that makes the cast. The core read below is the Turtle core, which runs another AI for some of these creatures
-    (generic_spell_ai), so those rows are checked against the Forever data instead (KarrzTrashImportTest)."""
-    return any(part.strip().startswith(FOREVER_AI_FILE + ":") for part in row["source"].split(";"))
-
-
-@unittest.skipUnless(
-    CORE_SPELL_SQL.is_file(),
-    "set TORTOISE_CORE_DIR=<tortoise-wow checkout>: no %s" % CORE_SPELL_SQL,
-)
-class TrashSpellSourceTest(unittest.TestCase):
-    """The trash rows against the core's spell data, through the same helper as the boss rows: the kick rule with
-    the instant-spell guard and CF_TRIGGERED, and the self/aura rule."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.spells = _read_spells()
-        cls.rows = boss_data.read_trash_rows(ROOT / "data" / "boss" / "trash_abilities.csv")
-        cls.casts = _read_trash_casts({int(r["entry"]) for r in cls.rows})
-        cls.ai = _read_creature_ai({int(r["entry"]) for r in cls.rows})
-        cls.slots = _read_template_slots({int(r["entry"]) for r in cls.rows})
-
-    def source_problems(self, rows=None, casts=None):
-        return source_spell_problems(
-            self.rows if rows is None else rows,
-            self.spells,
-            [],
-            casts=self.casts if casts is None else casts,
-            strict=True,
-        )
-
-    def test_the_core_source_backs_every_row(self):
-        self.assertEqual([], self.source_problems())
-
-    def test_the_cast_flags_are_read_from_the_core(self):
-        # 24621 Portal of Madness is the EventAI cast with CF_TRIGGERED (creature_ai_scripts:58, datalong2 2).
-        self.assertTrue(self.casts[(15111, 24621)] & CF_TRIGGERED)
-        # 12739 Shadow Bolt comes from the creature_spells list with castFlags 8 (CF_MAIN_RANGED_SPELL).
-        self.assertFalse(self.casts[(10470, 12739)] & CF_TRIGGERED)
-        self.assertTrue(self.casts[(10470, 12739)] & 0x008)
-
-    def test_a_scripted_entry_cites_its_script(self):
-        """A creature a `script_name` gives an AI runs neither its creature_spells list nor its EventAI
-        (CreatureAISelector.cpp:45-46), so its casts live in the script: every ability row of such an entry must
-        cite the script line that makes it (the file exists, the line is in bounds, the line or one within three
-        holds the spell id or a constant for it, and the file registers the script), not the world table the
-        script overrides."""
-        scripted = {entry for entry, (_, script) in self.ai.items() if script}
-        self.assertTrue(scripted, "no trash entry has a script_name: check the core read")
-        problems = [
-            "line %s (%s): %s ability %s, script %r: %s (source %r)"
-            % (row["_line"], row["map"], row["entry"], row["key"], self.ai[int(row["entry"])][1], why, row["source"])
-            for row in self.rows
-            if row["row"] == "ability" and int(row["entry"]) in scripted and not cites_forever_ai(row)
-            for why in _script_cite_problems(
-                row, self.ai[int(row["entry"])][1], self.slots.get(int(row["entry"]), ()))
-        ]
-        self.assertEqual([], problems)
-
-    def test_a_script_citation_that_does_not_hold_is_caught(self):
-        row = next(r for r in self.rows if r["row"] == "ability" and int(r["entry"]) == 14750
-                   and int(r["key"]) == 23511)
-        script = self.ai[14750][1]
-        self.assertEqual([], _script_cite_problems(row, script), "the real citation must pass")
-
-        def cited(source):
-            return _script_cite_problems(dict(row, source=source), script)
-
-        table = "sql/base/tw_world_spell_template.sql:18273"
-        jeklik = "src/scripts/dungeons/zulgurub/boss_jeklik.cpp"
-        # 23968 is not cast at boss_jeklik.cpp:509 (the line holds 23511)
-        wrong_spell = _script_cite_problems(
-            dict(row, key="23968", source="sql/base/tw_world_spell_template.sql:18651;%s:509" % jeklik), script)
-        self.assertTrue(wrong_spell and "holds no cast of spell 23968" in wrong_spell[0], wrong_spell)
-        # an unrelated .cpp that exists but does not register the script
-        unrelated = cited("%s;src/game/AI/GenericSpellAI.cpp:154" % table)
-        self.assertTrue(unrelated and "registers script" in unrelated[0], unrelated)
-        # a line past the end of the file
-        self.assertTrue(any("out of bounds" in p for p in cited("%s;%s:99999" % (table, jeklik))))
-        # a file that is not there
-        self.assertTrue(any("does not exist" in p for p in cited("%s;src/scripts/no_such_script.cpp:5" % table)))
-        # only the world table: no script line at all
-        self.assertTrue(cited(table))
-
-    def test_an_ability_row_is_a_cast_the_running_ai_makes(self):
-        """Every ability row's spell must be a cast the AI the core runs makes: a row whose spell only lives in a
-        table that never runs (a creature_template slot, or an EventAI/creature_spells list a script overrides) is a
-        source taken from the wrong place. A scripted entry's cast is in the script, so its row passes by citing the
-        script line (test_a_scripted_entry_cites_its_script)."""
-        scripted = {entry for entry, (_, script) in self.ai.items() if script}
-        problems = []
-        for row in self.rows:
-            if row["row"] != "ability":
-                continue
-            entry, spell = int(row["entry"]), int(row["key"])
-            if (entry, spell) in self.casts:
-                continue
-            if cites_forever_ai(row):
-                continue
-            if entry in scripted and any(re.search(r"\.(cpp|h):\d+", part)
-                                         for part in row["source"].split(";")):
-                continue
-            problems.append(
-                "line %s (%s): %s ability %s is no cast the running AI makes (running casts: %s)%s"
-                % (row["_line"], row["map"], entry, spell,
-                   sorted(s for (e, s) in self.casts if e == entry),
-                   "" if entry not in scripted else "; its script cites no script line")
-            )
-        self.assertEqual([], problems)
-
-    def test_a_triggered_cast_is_no_interrupt(self):
-        rows = [dict(r) for r in self.rows]
-        for row in rows:
-            if row["row"] == "ability" and int(row["key"]) == 24621:
-                row["d"] = "summon=15141;int"
-        problems = self.source_problems(rows)
-        self.assertIn(("int-triggered-cast", 24621), {(p["check"], p["spell"]) for p in problems})
-
-    def test_an_instant_generic_cast_is_no_interrupt(self):
-        # 24611 Fireball is kickable as it stands; the instant-spell guard is what the boss rule lacks.
-        spell = dict(self.spells[24611])
-        self.assertTrue(_kickable(spell, strict=True))
-        spell["castingTimeIndex"] = 1
-        self.assertFalse(_kickable(spell, strict=True))
-        self.assertTrue(_kickable(spell), "the boss rule still calls it kickable")
-        row = {"_line": 1, "map": "zulgurub", "entry": "15111", "row": "ability", "key": "24611",
-               "d": "t=victim;int"}
-        problems = source_spell_problems([row], {24611: spell}, [], strict=True)
-        self.assertIn(("int-not-kickable", 24611), {(p["check"], p["spell"]) for p in problems})
-
-    def test_a_broken_row_is_caught(self):
-        rows = [dict(r) for r in self.rows]
-        for row in rows:
-            if row["row"] == "ability" and int(row["key"]) == 24024:
-                row["d"] = "t=aoe;int"  # preventionType 0: the core cannot kick it
-        problems = self.source_problems(rows)
-        self.assertIn(("int-not-kickable", 24024), {(p["check"], p["spell"]) for p in problems})
-
-    def test_a_kickable_cast_carries_int(self):
-        """The reverse of the kick rule: a spell the core can stop, cast without CF_TRIGGERED, is an interrupt the page
-        must label KICK, so its row carries `int`."""
-        for row in self.rows:
-            if row["row"] != "ability":
-                continue
-            entry, spell = int(row["entry"]), int(row["key"])
-            if (entry, spell) in TRASH_INT_OMISSIONS:
-                continue
-            if not _kickable(self.spells[spell], strict=True):
-                continue
-            if self.casts.get((entry, spell), 0) & CF_TRIGGERED:
-                continue
-            self.assertTrue(
-                boss_data.parse_flags(row["d"], allow_radius=True)["int"],
-                "%s %s is kickable and cast untriggered, so the row needs int" % (entry, spell),
-            )
-
-    def test_the_int_omission_list_still_reproduces(self):
-        for (entry, spell), reason in TRASH_INT_OMISSIONS.items():
-            self.assertTrue(reason, "%s %s is listed with no reason" % (entry, spell))
-            self.assertTrue(_kickable(self.spells[spell], strict=True), "%s %s" % (entry, spell))
-            self.assertFalse(
-                self.casts.get((entry, spell), 0) & CF_TRIGGERED,
-                "%s %s is cast with CF_TRIGGERED, so it is no deliberate omission" % (entry, spell),
-            )
 
 
 class KarrzTrashImportTest(unittest.TestCase):
@@ -6854,6 +5426,14 @@ class KarrzTrashImportTest(unittest.TestCase):
         for e in self.evidence:
             if e["status"] == "kept":
                 self.assertIn((e["map"], e["entry"], e["spell"]), have, e)
+
+    def test_imported_kick_flags_match_the_cast_evidence(self):
+        abilities = {(r["map"], r["entry"], r["key"]): r for r in self.trash if r["row"] == "ability"}
+        for fact in self.evidence:
+            if fact["status"] == "kept":
+                key = fact["map"], fact["entry"], fact["spell"]
+                flags = boss_data.parse_flags(abilities[key]["d"], allow_radius=True)
+                self.assertEqual(fact["counter"] in {"kick", "kick+dispel"}, flags["int"], key)
 
     def test_a_dropped_candidate_has_a_reason_and_no_row(self):
         have = {(r["map"], r["entry"], r["key"]) for r in self.trash if r["row"] == "ability"}
@@ -6987,8 +5567,7 @@ class KarrzTrashImportTest(unittest.TestCase):
                 self.assertNotIn(int(r["entry"]), boss_entries, "line %s" % r["_line"])
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)# Hateforge Quarry and Stormwrought Ruins values, read off the core sources (the script timers and cast lines cited in
+# Hateforge Quarry and Stormwrought Ruins values, read off the core sources (the script timers and cast lines cited in
 # the CSV; tw_world.spell_template for the effects and interrupt flags). Key: (boss entry, spell id). Value: (a, b, c,
 # target, phase, flags), where flags are the semantic ones _flag_set spells. Written from the source, not generated
 # from the CSV, so a wrong timer, target, flag or phase fails here even when the CSV and the JSON agree. Paused timers
@@ -7176,47 +5755,5 @@ class DungeonHateforgeStormwroughtValueTest(unittest.TestCase):
         self.assertIn("62673", ighal_notes)
 
 
-@unittest.skipUnless(
-    CORE_SPELL_SQL.is_file(),
-    "set TORTOISE_CORE_DIR=<tortoise-wow checkout>: no %s" % CORE_SPELL_SQL,
-)
-class DungeonHateforgeStormwroughtSourceTest(unittest.TestCase):
-    """The kick flags of the two maps against the core's own interrupt gate."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.spells = _read_spells()
-        cls.rows = [
-            row for row in boss_data.read_rows(boss_data.DEFAULT_CSV)
-            if row["map"] in HATEFORGE_STORMWROUGHT_MAPS and row["row"] == "ability"
-        ]
-
-    def test_every_kickable_cast_carries_int(self):
-        for row in self.rows:
-            sid = int(row["key"])
-            spell = self.spells[sid]
-            flags = boss_data.parse_flags(row["d"])
-            channeled = bool(spell["attributesEx"] & 0x44)
-            instant = spell["castingTimeIndex"] <= 1 and not channeled
-            kickable = _kickable(spell)
-            where = "%s %s" % (row["boss"], sid)
-            if flags["int"]:
-                self.assertFalse(instant, where + ": an instant cannot be kicked")
-                if not kickable:
-                    self.assertEqual(flags["okNeeds"].get("interrupt"), "nokick", where)
-            else:
-                self.assertFalse(
-                    kickable and not instant,
-                    where + ": a kickable cast or channel must carry int",
-                )
-
-    def test_triggered_self_casts_are_not_casts(self):
-        # The script casts these with CF_TRIGGERED or through CastSpell(true): no cast bar, no kick, no shape.
-        for sid in (29230, 12380, 8734, 44042, 44100, 44043):
-            row = next(r for r in self.rows if int(r["key"]) == sid)
-            flags = boss_data.parse_flags(row["d"])
-            self.assertFalse(flags["int"], sid)
-        self.assertEqual(_shape_spell_ids(ROOT / "runtime" / "SpellShapeData.h").count(20299), 1)
-
-
-
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

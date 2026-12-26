@@ -1,6 +1,9 @@
 __pycache__/
 *.pyc
 *.pyo
+/aiplayerbot.conf
+/tortoisebots.conf
+/report-*.md
 
 # Snapshots of third-party sites, generated locally by
 # tools/hire_gear/sources/*/ (not vendored).

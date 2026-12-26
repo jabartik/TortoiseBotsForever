@@ -2,6 +2,7 @@
 (forever tickets: Blizzard, Volley, Rain of Fire, Hurricane and Flamestrike). The pure rules (the point, the radius table, the
 2 yd margin, the scan) are in tools/test_cc_area_guard_policy.cpp; this checks that the cast and the guard read ONE helper."""
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -14,7 +15,7 @@ POLICY = (ROOT / "ai/playerbot/policy/combat/CcAreaGuardPolicy.h").read_text()
 
 
 def body(text, start, end="\n}\n"):
-    i = text.index(start)
+    i = re.search(r"^" + re.escape(start) + r"[^;{}]*\n\{", text, re.M).start()
     return text[i:text.index(end, i + len(start))]
 
 

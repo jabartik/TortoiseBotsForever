@@ -111,7 +111,7 @@ enum class Stage
     DeleteAccountClaim, // drop the claim after CreateAccount did not make it ours
     CharacterClaim,     // write the character claim row
     CreateCharacter,    // VerifyAccount + BotMgr::CreateCharacter
-    DeleteRefusedClaim, // drop the character claim after the core refused the creation
+    DeleteRefusedClaim, // drop the character claim after creation was refused
     FinishAccount,      // account row ready
     FinishCharacter,    // character row ready, then publish
     FinishLineage,      // lineage row
@@ -535,7 +535,10 @@ Step MakeOne(State& s)
             case Stage::CreateCharacter:
             {
                 if (BotMgr::Instance().CharacterCreationRefusal())
+                {
+                    w.stage = Stage::DeleteRefusedClaim;
                     return Step::Waiting;
+                }
                 std::string why;
                 if (VerifyAccount(chosen.id, chosen.username, why) != world::PoolAccountCheck::Trusted)
                 {

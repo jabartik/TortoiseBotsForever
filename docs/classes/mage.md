@@ -36,7 +36,7 @@ With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), mages in a five
 - Roots attackers with *Frost Nova* — only when a mob within reach is attacking the mage itself, skipping targets already frozen or immune.
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
 - Casts *Flamestrike* on 3 or more grouped enemies, layering channeled *Blizzard* over the burning zone (6-second window); *Blizzard* is not started while a mob under the party's crowd control stands in its area (the 8-yard blast plus 2 yards, 5 yards for a sheep, which wanders), and the running channel is looked at every half second with the same reach: it stops when a crowd-controlled mob comes inside it, or when no enemy that fights the group has stood in the blast for 1 second. A new idle creature walking into the blast does not stop it. Area spells are also not cast while an enemy the group is not fighting yet (hostile or neutral, awake) stands inside the blast plus 2 yards, so a *Blizzard* does not pull a pack nobody wanted; a player's direct `cast` order is carried out, and enemies immune to the spell or its school do not count towards the "3 or more enemies" rows. Every rank may be cast at a hostile target (the cast gate used to refuse it as a friendly spell).
-- In party fights against ordinary enemies, *Flamestrike* and *Blizzard* come before filler once at least three enemies in the blast are tank-held and the mage can afford the cast.
+- In party fights against ordinary enemies, *Flamestrike* and *Blizzard* come before filler once at least three enemies in the blast are [held by the party](overview.md#shared-bot-behaviors) and the mage can afford the cast.
 - The mage can move the blast away from a controlled enemy and still hit three. An enemy outside the fight can still stop the cast.
 - A Frost mage's *Flamestrike* and any mage's *Blizzard* wait through the first 10 seconds of a fresh fight,
   even when the tank already holds the pack.
@@ -44,7 +44,7 @@ With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), mages in a five
 - The 10 seconds run on one clock per fight: it starts at the first engage and is not restarted by pull orders or by re-entering combat inside the same fight (a break of 5 seconds or more out of combat starts a new fight). A Frost mage casts *Blizzard* before *Flamestrike* on a pack of 5 or more enemies; on 3 or 4 the order is unchanged.
 - Weaves *Cone of Cold* against 2 or more enemies at ranged scan, cast only inside 10 yards while facing the target.
 - Activates *Cold Snap* when any Frost cooldown (*Frost Nova*, *Cone of Cold*, *Ice Barrier*, *Ice Block*, *Frost Ward*) is spent.
-- Area spells (*Blizzard*, *Flamestrike*, *Cone of Cold*) pause during [party threat back-off](overview.md#shared-bot-behaviors) if holding 50% or more tank threat.
+- Area spells (*Blizzard*, *Flamestrike*, *Cone of Cold*) respect the 50% [party threat back-off](overview.md#shared-bot-behaviors).
 - Against a target that takes extra damage from another school it still casts *Frostbolt*: the Frostbolt combat row fires whenever the spell can be cast and outranks the situational filler, so a frost mage rarely switches school — only a target immune to frost lets the filler cast another school's nuke.
 
 ### Fire Mage

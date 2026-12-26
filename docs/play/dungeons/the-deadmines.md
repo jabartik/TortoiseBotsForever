@@ -85,7 +85,7 @@ The plan is 15 legs, and the run plays them in order. Steps and pulls are the pl
 
 ## The bosses
 
-The plan carries six boss steps. Cookie has no boss step. The shipped boss-tactic SQL carries rows for Sneed's
+The plan carries six boss steps. Cookie has no boss step. The shipped boss-tactic SQL carries tactics or seats for Sneed's
 Shredder, Gilnid, Mr. Smite, Captain Greenskin, Edwin VanCleef and Cookie.
 
 | Boss | Leg / step | What the group does |
@@ -93,7 +93,7 @@ Shredder, Gilnid, Mr. Smite, Captain Greenskin, Edwin VanCleef and Cookie.
 | Rhahk'Zor (644) | 1 / 11 | Boss step with add 1725; his death opens the Factory Door (the plan waits up to 60 s for the object). |
 | Sneed's Shredder (642) | 3 / 8 | Ejects Sneed. The run waits up to 90 s for the fight, then opens the Mast Room Door. |
 | Gilnid (1763) | 6 / 20 | Boss step with add 1731; his death opens the Foundry Door. |
-| Mr. Smite (646) | 10 / 13 | Boss step. |
+| Mr. Smite (646) | 10 / 13 | Keep healers and ranged players back before the instant Stomp at 66% and 33% health. |
 | Captain Greenskin (647) | 13 / 7 | Boss step with add 657. |
 | Edwin VanCleef (639) | 14 / 2 | Last boss step; the plan ends here. |
 

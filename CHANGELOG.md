@@ -4,6 +4,12 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- Dungeon policy builds report lock waits immediately and every minute, and fail after 45 minutes by default.
+- Removed the sample settings and two old integration reports from the repository root.
+- Git ignores local bot settings and report files in the repository root.
+- The repository test checks for settings and reports in the root.
+- The dungeon time limit test writes its settings in a temporary directory.
+
 - Bot-led dungeon runs can leave distant fights to the whole party until an enemy reaches the pull stand. Off by default.
 
 ## Unreleased (1.0)
@@ -18,6 +24,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Raid hire entries can specify a class, role, spec, race, and gender.
 
 ### Dungeons
+- Removed the cast-time dodge for the instant Smite Stomp in the Deadmines.
+- Removed the cast-time dodge for the instant Fire Nova in Uldaman.
 - Lua steps report lost hooks, tolerate a slow world update, and shorten errors without splitting UTF-8 characters.
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 
@@ -76,6 +84,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - In bot-led dungeons, hunters check up to three routes to shooting range and prefer a new direction if a door blocks one.
 - Dire Maul East pulls a Phase Lasher and a nearby three-enemy patrol separately.
 - Ruins of Lordaeron adjusts two pulls so the party can fight a wandering enemy without a second wait.
+- In Shadowfang Keep, the party walks past the level 1 rats on three steps.
+- The undead side of Stratholme keeps custom edits to the final boss approach and door steps when applying those updates.
 - Added a draft guide for the undead side of Stratholme, including its gates and courtyard waves.
 - Documented the migration that moves the final boss approach on the undead side of Stratholme.
 - An optional Blackrock Depths trial adds a full rest before the hardest hub pull.
@@ -293,6 +303,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Only a ledge step that starts moving counts toward the step limit.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
 - Route updates preserve custom plans in Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps.
+- The route update test reports all four cases and checks owner edits, shipped rows, and repeat applications.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss. Five level-60 bots passed one full run on 25 December, with a live pull correction and no deaths, wipes, pauses or outside help.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
@@ -577,7 +588,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The change uses the existing area strategy and applies to ordinary fights with at least three enemies.
 - Blizzard and Frost's Flamestrike keep the first 10 seconds of a fight for the tank.
 - Parties without a living tank present can still use area spells under the usual rules.
-- Fights where enemies must die together keep their usual area spell rules.
+- Ground spells avoid protected enemies when the linked-death rule is enabled. Outside bot-led runs, they count enemies held by party pets or by damage-dealing players above half health who hold at least three.
+- Before casting Blizzard, Flamestrike, Volley or Rain of Fire on those packs, bots check their threat against the pet or player holding each enemy.
 - Bots using the `behind` strategy chase to evenly spaced group spots within 50 degrees of straight behind, even when the enemy turns.
 - The bot the enemy is attacking uses its normal chase.
 - Melee bots immediately try their normal approach when their rear spot or the route to it is blocked.
@@ -874,6 +886,18 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
+- Tagged releases use the written notes when available and link to files at the release tag, followed by merged changes.
+- Releasing a version keeps its written changelog entries and moves the next version's entries under Unreleased.
+- Release notes are written even when every merged change is already in the changelog.
+- Python test files fail when a test name is reused in the same class or module, with both definition lines shown.
+- Removed identical copies of boss data, run setup, and dungeon clearance tests.
+- Kept the three boss data checks that use the same trash map list as the data build.
+- Kept the access check that allows the decisions command to check access to its own results.
+- Kept the patrol clearance check that uses the shipped exceptions for two known joins.
+
+- Repository checks run observability vet and tests before the standalone C++ build, with at most `JOBS` packages at once.
+- The Go check uses the version in `go.mod` and reports a skip if local Go is missing or too old.
+- Offline A/B tool tests run with the other Python checks.
 - Python test files run in parallel with `--jobs` or `JOBS` (default four), report in file order, and retry failures alone.
 - Engine checks use the same runner and compare the number of tests run with the count from unittest discovery.
 - Compiler fixtures use private temporary paths for binaries and results.
@@ -890,6 +914,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `--times` reports dungeon policy case durations in milliseconds.
 - Repository checks run four dungeon policy shards from one build and verify each case runs once.
 - Pool tests cover shutdown refusals at the first character and during a job, and recovery when shutdown is cancelled.
+- Pool tests check that shutdown blocks new requests and releases a reserved name even before the pool calls the character creator.
 - The player-led dungeon check keeps ghost run-backs and counts wipes before the selected start time. It shows missing coverage when the recording starts late inside the dungeon, tolerates skipped combat record numbers without lost time, recognizes recovery during breaks, and describes what the player did when a bot was idle or left behind.
 - The all-plan scout reports hits without a spawn or entry as moved in row order when their new and gone counts match within a leg and check.
 - Debug builds flag misordered input to the fast decision comparison. Release builds compare that input by field name.

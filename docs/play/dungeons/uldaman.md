@@ -91,9 +91,11 @@ ordinary class AI in between.
 | Ironaya (7228) | 3 | A step-behind row answers her Arcing Smash (8374) front cone within 10 yd. | Keep the tank facing her; the melee step behind is what keeps them out of the cone. |
 | Obsidian Sentinel (7023) | 5 | A kill-first row puts the Obsidian Shards (7209) it summons first; healer and ranged seats. | The level-44 run lost its tank and healer here (step 50) and carried on; a lower party dies. |
 | Ancient Stone Keeper (7206) | 6 | Healer and ranged seats at the spawn; no interrupt or avoid row. | Its own casts are class-AI work only. |
-| Galgann Firehammer (7291) | 7 | Interrupt rows on Flame Shock (8053) and Flame Lash (3356); an avoid-cast row on Fire Nova (11969) within 12 yd; healer and ranged seats. | Fire Nova is the one to watch if a member is out of position. |
+| Galgann Firehammer (7291) | 7 | Interrupt rows on Flame Shock and Flame Lash. Healer and ranged seats. | See below. |
 | Grimlok (4854) | 8 | Interrupt rows on Chain Bolt (8292) and Lightning Bolt (9532); healer, ranged and two melee seats. | Chain Bolt hits more than one member, so the interrupt is worth a manual order too. |
 | Archaedas (2748) | 13 | The event hold fights on the spot until instance data 2 reads three. | See below. |
+
+Keep healers and ranged players back for the instant Fire Nova. Heal melee players after it hits.
 
 The Lost Dwarves' healer and ranged seats are at Baelog's and Olaf's spawns. Baelog is ranged and flees at 15 percent.
 The plan gives no chase order for a fleeing dwarf.

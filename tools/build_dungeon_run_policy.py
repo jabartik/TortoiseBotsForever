@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +23,8 @@ GIB = 1024 ** 3
 DEFAULT_COMPILE_JOBS = 2
 MAX_COMPILE_JOBS = 8
 COMPILE_JOBS_ENV = "TB_DUNGEON_RUN_MAX_COMPILE_JOBS"
+DEFAULT_LOCK_WAIT_SECONDS = 45 * 60
+LOCK_WAIT_ENV = "TB_DUNGEON_RUN_LOCK_WAIT_SECONDS"
 IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 LEXICAL = re.compile(
     r'(?P<raw>\b(?:u8|u|U|L)?R"(?P<delimiter>[^\s()\\"]{0,16})\((?s:.*?)\)(?P=delimiter)")'
@@ -431,6 +434,34 @@ def choose_parts(cores, available, max_jobs=DEFAULT_COMPILE_JOBS):
     return max(1, min(max_jobs, cores, available // (3 * GIB)))
 
 
+def acquire_build_lock(lock, wait_seconds):
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return
+    except BlockingIOError:
+        started = time.monotonic()
+        print("Another build holds the dungeon policy build lock. Waiting for it to finish.", file=sys.stderr, flush=True)
+
+    next_report = 60
+    elapsed = time.monotonic() - started
+    while elapsed < wait_seconds:
+        if elapsed >= next_report:
+            print(f"Waited {int(elapsed)} seconds for the dungeon policy build lock.", file=sys.stderr, flush=True)
+            next_report = (int(elapsed) // 60 + 1) * 60
+        time.sleep(1 if elapsed + 1 < wait_seconds else wait_seconds - elapsed)
+        elapsed = time.monotonic() - started
+        if elapsed >= wait_seconds:
+            break
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            pass
+        elapsed = time.monotonic() - started
+    print(f"Timed out after {wait_seconds} seconds waiting for the dungeon policy build lock.", file=sys.stderr, flush=True)
+    raise SystemExit(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -444,12 +475,18 @@ def main():
         max_jobs = 0
     if not 1 <= max_jobs <= MAX_COMPILE_JOBS:
         parser.error(f"{COMPILE_JOBS_ENV} must be an integer from 1 to {MAX_COMPILE_JOBS}")
+    try:
+        wait_seconds = int(os.environ.get(LOCK_WAIT_ENV, DEFAULT_LOCK_WAIT_SECONDS))
+    except ValueError:
+        wait_seconds = 0
+    if wait_seconds < 1:
+        parser.error(f"{LOCK_WAIT_ENV} must be a positive integer")
     cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
     lock_path = Path(f"/tmp/tortoisebots-dungeon-policy-{os.getuid()}.lock")
     try:
         # Gates under the same user share the memory budget even across worktrees.
         with open(lock_path, "a", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW, 0o600)) as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            acquire_build_lock(lock, wait_seconds)
             parts = 1 if os.environ.get("TB_DUNGEON_RUN_ONE_PIECE") == "1" else choose_parts(
                 min(cores, args.jobs or cores), available_memory(), max_jobs
             )

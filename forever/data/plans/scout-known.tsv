@@ -4202,6 +4202,7 @@ scholomance	10	1	C12	spawn:20048916	1	19.64
 scholomance	10	1	C12	spawn:20091388	1	15.61
 scholomance	10	1	C12	spawn:20091391	1	16.46
 shadowfang_keep	0	0	C2	spawn:20016234	1	1.00
+shadowfang_keep	0	1	C2	spawn:20016234	1	0.01
 shadowfang_keep	0	5	C6	spawn:20003480	1	10.00
 shadowfang_keep	0	5	C6	spawn:20016261	1	6.75
 shadowfang_keep	0	5	C6	spawn:20016262	1	8.27
@@ -4228,6 +4229,8 @@ shadowfang_keep	2	5	C2	spawn:20016315	1	3.93
 shadowfang_keep	2	5	C2	spawn:20016319	1	2.34
 shadowfang_keep	2	6	C6	spawn:21176400	1	4.36
 shadowfang_keep	2	7	C6	spawn:20016315	1	1.90
+shadowfang_keep	3	1	C2	spawn:20013354	1	0.00
+shadowfang_keep	3	2	C2	spawn:20013354	1	1.54
 shadowfang_keep	3	12	C6	spawn:20016256	1	5.10
 shadowfang_keep	3	12	C6	spawn:20016296	1	7.04
 shadowfang_keep	4	19	C2	spawn:20018712	1	9.31
@@ -4252,6 +4255,7 @@ shadowfang_keep	6	61	C2	spawn:20016258	1	5.82
 shadowfang_keep	7	0	C2	spawn:20017901	1	6.01
 shadowfang_keep	7	1	C6	spawn:20016249	1	7.88
 shadowfang_keep	7	2	C6	spawn:20018431	1	9.24
+shadowfang_keep	7	4	C2	spawn:20016235	1	1.92
 shadowfang_keep	7	7	C3	spawn:20016236	1	22.69
 shadowfang_keep	7	7	C3	spawn:20018690	1	23.44
 shadowfang_keep	7	7	C3	spawn:20018711	1	20.74

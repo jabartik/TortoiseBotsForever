@@ -36,6 +36,38 @@ python3 forever/tools/run_tools_tests.py
 echo "✓ Forever tools tests verified."
 
 echo ""
+echo "=== 3c. Running A/B Tool Python Tests ==="
+python3 forever/tools/run_tools_tests.py --dir tools/karrz-ab
+echo "✓ A/B tool tests verified."
+
+echo ""
+echo "=== 4. Running Observability Go Checks ==="
+JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
+if command -v go >/dev/null 2>&1; then
+    (
+        cd tools/observability
+        export GOTOOLCHAIN=local
+        required_go="$(awk '$1 == "go" {print $2; exit}' go.mod)"
+        go_version="$(go version)"
+        read -r _ _ installed_go _ <<< "${go_version}"
+        if [[ -z "${required_go}" || ! "${installed_go}" =~ ^go[0-9]+\.[0-9]+ ]]; then
+            echo "Could not determine the required or installed Go version (${go_version})." >&2
+            exit 1
+        fi
+        installed_go="${installed_go#go}"
+        if printf '%s\n' "${required_go}" "${installed_go}" | LC_ALL=C sort -V -C; then
+            go vet -p "${JOBS}" ./...
+            go test -p "${JOBS}" ./...
+            echo "✓ Observability Go checks verified."
+        else
+            echo "ℹ Skipping observability Go checks (Go ${installed_go} is older than required Go ${required_go})."
+        fi
+    )
+else
+    echo "ℹ Skipping observability Go checks (no go on PATH)."
+fi
+
+echo ""
 echo "=== 4b. Running the ForeverLua test toolkit checks ==="
 # forever/lua/check.sh: luac -p, luacheck when installed, and the mock test (lua5.4, no server).
 if command -v lua5.4 >/dev/null 2>&1 || command -v lua >/dev/null 2>&1; then
@@ -56,7 +88,6 @@ fi
 echo ""
 echo "=== 5. Running Standalone Policy Tests ==="
 if command -v g++ >/dev/null 2>&1; then
-    JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
     BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tortoisebots-verify-tests.XXXXXX")"
     trap 'rm -rf "${BUILD_DIR}"' EXIT
     export BUILD_DIR

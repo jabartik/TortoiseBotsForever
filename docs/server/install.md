@@ -215,6 +215,8 @@ The version is baked in when the server is built, from `VERSION.txt` (the last r
 
 `core unknown` means that the core was built without git.
 
+See [Your first hour with TortoiseBots](first-hour.md) for the steps from an installed build to your first dungeon.
+
 ## Updating
 
 Do the steps in this order. Plan for the server to be down during all of them. The examples are for Linux.

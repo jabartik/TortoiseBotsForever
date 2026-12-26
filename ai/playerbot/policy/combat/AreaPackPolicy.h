@@ -9,6 +9,7 @@ namespace ai
     constexpr std::size_t kAreaPackMinimum = 3;
 
     enum class AreaPackRefusal { Legacy, None, Count, Control, Idle, Loose, Mana, Reach };
+    enum class AreaPackHolder { Loose, Tank, Pet, Player };
 
     struct AreaPackPoint { float x = 0, y = 0, z = 0; };
 
@@ -22,8 +23,10 @@ namespace ai
     {
         AreaPackPoint position;
         float reach;
-        bool tankHeld;
+        AreaPackHolder holder;
         bool damageable;
+
+        bool IsHeld() const { return holder != AreaPackHolder::Loose; }
     };
 
     struct AreaPackPlan
@@ -42,6 +45,17 @@ namespace ai
     inline bool UsesTankAreaPack(bool groupedPve, bool boss, bool hasLivingTank, std::size_t enemies)
     {
         return groupedPve && !boss && hasLivingTank && enemies >= kAreaPackMinimum;
+    }
+
+    inline bool AreaPackHeld(AreaPackHolder holder, bool botLedRun, std::size_t enemies = 0, float healthPct = 0)
+    {
+        return holder == AreaPackHolder::Tank || (!botLedRun && (holder == AreaPackHolder::Pet ||
+            (holder == AreaPackHolder::Player && enemies >= kAreaPackMinimum && healthPct > 50.0f)));
+    }
+
+    inline bool AreaPackUsesHolderThreat(AreaPackHolder holder)
+    {
+        return holder == AreaPackHolder::Pet || holder == AreaPackHolder::Player;
     }
 
     inline AreaPackRefusal AreaPackPowerRefusal(std::uint32_t mana, std::uint32_t cost)
@@ -84,7 +98,7 @@ namespace ai
         AreaPackPoint center;
         for (AreaPackUnit const& enemy : enemies)
         {
-            if (!enemy.damageable || !enemy.tankHeld)
+            if (!enemy.damageable || !enemy.IsHeld())
                 continue;
             hits.push_back({enemy.position, radius + enemy.reach - padding});
             center.x += enemy.position.x;
@@ -94,7 +108,7 @@ namespace ai
         if (hits.size() < kAreaPackMinimum)
         {
             best.refusal = enemies.size() > hits.size() &&
-                std::any_of(enemies.begin(), enemies.end(), [](auto const& e) { return !e.tankHeld; })
+                std::any_of(enemies.begin(), enemies.end(), [](auto const& e) { return !e.IsHeld(); })
                 ? Refusal::Loose : Refusal::Count;
             return best;
         }
@@ -116,8 +130,8 @@ namespace ai
                 if (!SpellHitsUnit(AreaPackDistance(point, enemy.position), point.z - enemy.position.z,
                         radius, enemy.reach))
                     continue;
-                loose |= !enemy.tankHeld;
-                count += enemy.tankHeld && enemy.damageable;
+                loose |= !enemy.IsHeld();
+                count += enemy.IsHeld() && enemy.damageable;
             }
             if (count < kAreaPackMinimum || count <= best.count)
                 return;

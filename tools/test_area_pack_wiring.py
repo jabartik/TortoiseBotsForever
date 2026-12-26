@@ -27,14 +27,48 @@ class AreaPackWiringTest(unittest.TestCase):
         body = triggers[start:triggers.index("\n}\n", start)]
         self.assertLess(body.index("if (!AreaOpenerReady())"), body.index("TankAreaPack(ai, countSpell)"))
 
-    def test_tankless_and_linked_death_fights_use_the_existing_area_rules(self):
+    def test_tankless_fights_use_the_existing_area_rules(self):
         values = (AI / "strategy/values/AoeValues.cpp").read_text()
         start = values.index("AreaPackPlan TankAreaPackValue::Calculate()")
         body = values[start:values.index("\n}\n", start)]
         self.assertIn("for (Player* member : LiveGroupMembers(group))", body)
         self.assertIn("member->IsAlive() && ai->IsSafe(member) && ai->IsTank(member)", body)
         self.assertIn("UsesTankAreaPack(true, false, hasLivingTank, enemies.size())", body)
-        self.assertIn("if (ScanBossLinkedDeath(ai, bot).active)\n        return {};", body)
+
+    def test_area_paths_share_linked_death_hold(self):
+        values = (AI / "strategy/values/AoeValues.cpp").read_text()
+        start = values.index("AreaPackPlan TankAreaPackValue::Calculate()")
+        pack = values[start:values.index("\n}\n", start)]
+        start = values.index("std::list<ObjectGuid> AoeCountValue::FindMaxDensity(")
+        density = values[start:values.index("\n}\n", start)]
+        for body in (pack, density):
+            self.assertIn("ScanBossLinkedDeath(", body)
+            self.assertIn("AreaLinkedDeathHeld(", body)
+        self.assertIn("control.push_back", pack[pack.index("AreaLinkedDeathHeld("):])
+        slice_values = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
+        start = slice_values.index("BossLinkedDeathScan ScanBossLinkedDeath(")
+        scan = slice_values[start:slice_values.index("\n}\n", start)]
+        self.assertLess(scan.index("!sPlayerbotAIConfig.dungeonRunLinkedDeath"), scan.index("scan.active=true"))
+
+    def test_pack_hold_uses_the_victim_and_respects_bot_led_runs(self):
+        values = (AI / "strategy/values/AoeValues.cpp").read_text()
+        start = values.index("AreaPackPlan TankAreaPackValue::Calculate()")
+        body = values[start:values.index("\n}\n", start)]
+        self.assertIn("BotLedRunLeadOfParty(bot)", body)
+        self.assertIn("victim->IsPet()", body)
+        self.assertIn("group->IsMember(victim->GetOwnerGUID())", body)
+        self.assertIn("ai->IsRealPlayer(holder) && !ai->IsHeal(holder)", body)
+        self.assertIn("AreaPackHeld(hold, botLedRun) ? hold : AreaPackHolder::Loose", body)
+        self.assertIn("AreaPackHeld(AreaPackHolder::Player, botLedRun,", body)
+
+    def test_pack_threat_uses_the_pet_or_player_holding_each_enemy(self):
+        values = (AI / "strategy/values/AoeValues.cpp").read_text()
+        threat = (AI / "strategy/values/ThreatValues.cpp").read_text()
+        strategy = (AI / "strategy/generic/ThreatStrategy.cpp").read_text()
+        self.assertIn("AreaPackUsesHolderThreat(enemy.holder) ? target->GetVictim() : nullptr", values)
+        self.assertIn("ThreatValue::AreaThreatFor(ai, target, holder)", values)
+        self.assertIn("GetThreat(holder) : GetTankThreat(ai, target)", threat)
+        self.assertIn("cast->TankAreaThreat() >= 50", strategy)
 
 
 if __name__ == "__main__":
