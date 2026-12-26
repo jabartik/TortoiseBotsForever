@@ -133,7 +133,14 @@ The instance, trace start time and full bot roster must match the trace. For a t
 For Cathedral key and rest walk trials, put a note named `TRACE_STEM.arm.json` beside `TRACE_STEM.jsonl` when the header
 does not carry the proof. Write `run`, `arm`, and `conf` in the note. Cathedral uses `key-yes` or `key-no` and the
 observed `item 7146 count = N`. Rest walks use `off` or `on` and the readback of `TortoiseBots.Run.RestWalksToPoint`.
-Patrol setup must leave the tested patrols alive through setup.
+
+Patrol setup must leave the tested patrols alive. First run the offline config check with the same `--row` values
+you will judge. Add `--trial REF:PATH` when checking configs for a local trial SQL overlay. The check reports patrols
+that setup could kill, row limits, plan or map errors, and starts more than 25 yards from the preceding row.
+
+```bash
+python3 tools/live-checks/patrol_rows.py --check-config CONFIG [CONFIG ...] --row ROW:SPAWN
+```
 
 ## Scoring
 

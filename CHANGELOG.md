@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- An offline patrol config check flags patrols that setup could kill and checks the plan, map, row range, and start point before a try.
 - An offline combat report lists idle stretches by role and class, with separate results for healthy parties and recorded reasons a member could not act.
 - The Blackrock Depths throne approach trial pulls group 60 back from the next group.
 - The player-led check accepts an optional client gap limit.

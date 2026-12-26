@@ -105,5 +105,87 @@ class PatrolRows(unittest.TestCase):
         self.assertFalse(patrol_rows.known_point((1.6, 0, 0), points))
 
 
+class PatrolConfigs(unittest.TestCase):
+    def check(self, config, row="1:17", units=(), another=None):
+        steps = {**ROWS, (0, 2): dict(ROWS[0, 1], x=30)}
+        spawns = [dict(ROWS[0, 0], entry=9, guid=17)]
+
+        def load(plan):
+            if plan != "example":
+                raise SystemExit("unknown plan in shipped migrations: " + plan)
+            return plan, 1, steps, units
+
+        with TemporaryDirectory() as directory:
+            paths = []
+            for index, data in enumerate((config,) if another is None else (config, another)):
+                path = Path(directory) / f"try-{index}.json"
+                path.write_text(json.dumps(data), encoding="utf-8")
+                paths.append(str(path))
+            output = io.StringIO()
+            with (patch.object(patrol_rows, "load_plan_migrations", side_effect=load),
+                  patch.object(patrol_rows, "read_spawns_tsv", return_value=spawns),
+                  redirect_stdout(output)):
+                code = patrol_rows.main(["--check-config", *paths, "--row", row])
+        return code, output.getvalue()
+
+    def config(self, **changes):
+        return dict({"plan": "example", "map": 1, "from": 1, "until": 3, "start": [0, 0, 25],
+                     "must_be_dead": [], "allow_alive": [17]}, **changes)
+
+    def assert_fault(self, expected, config, **kwargs):
+        code, text = self.check(config, **kwargs)
+        self.assertEqual(code, 1, text)
+        self.assertIn("try-0.json", text)
+        self.assertIn(expected, text)
+
+    def test_good_config(self):
+        code, text = self.check(self.config())
+        self.assertEqual(code, 0, text)
+        self.assertIn("try-0.json: OK", text)
+
+    def test_spawn_must_be_dead(self):
+        self.assert_fault("spawn 17 is in must_be_dead", self.config(must_be_dead=[17]))
+
+    def test_spawn_missing_from_allow_alive(self):
+        self.assert_fault("spawn 17 is missing from allow_alive", self.config(allow_alive=[]))
+
+    def test_spawn_listed_before_from(self):
+        units = [dict(ROWS[0, 0], entry=9, leg=0, seq=0, idx=0, x=4),
+                 dict(ROWS[0, 0], entry=9, leg=0, seq=1, idx=0)]
+        self.assert_fault("spawn 17 is listed at earlier row 0", self.config(), units=units)
+
+    def test_row_outside_window(self):
+        for row in ("0:17", "2:17"):
+            with self.subTest(row=row):
+                self.assert_fault("is outside the run window", self.config(), row=row)
+
+    def test_unknown_plan(self):
+        self.assert_fault("unknown plan", self.config(plan="missing"))
+
+    def test_unknown_map(self):
+        self.assert_fault("map 2 does not match", self.config(map=2))
+
+    def test_start_far_from_previous_row(self):
+        self.assert_fault("start is 26.0 yd from row 0", self.config(start=[0, 0, 26]))
+
+    def test_old_config(self):
+        config = {"plan": "blackfathom_deeps", "map": 48, "from": 286, "until": 292,
+                  "start": [-622.35, -10.35, -22.78], "must_be_dead": [20026319], "allow_alive": []}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "old.json"
+            path.write_text(json.dumps(config), encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = patrol_rows.main(["--check-config", str(path), "--row", "287:20026319"])
+        self.assertEqual(code, 1, output.getvalue())
+        self.assertIn("spawn 20026319 is in must_be_dead", output.getvalue())
+
+    def test_batch_reports_files_after_a_fault(self):
+        code, text = self.check(self.config(plan="missing"), another=self.config())
+        self.assertEqual(code, 1, text)
+        self.assertIn("unknown plan", text)
+        self.assertIn("try-1.json: OK", text)
+
+
 if __name__ == "__main__":
     unittest.main()
