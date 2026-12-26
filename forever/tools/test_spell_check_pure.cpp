@@ -3,6 +3,7 @@
 #include "forever/src/host/cmd/TbSpellCheckPure.h"
 #include "forever/src/host/data/TbSpellReference.gen.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <fstream>
 
@@ -59,7 +60,14 @@ int main()
     for (char const* row : kReferenceRows)
         if (row[0] != '#')
             CHECK(AddRow(shipped, row));
-    CHECK(shipped.size() == 149);
+    std::string const source = __FILE__;
+    std::ifstream file(source.substr(0, source.find_last_of("/\\") + 1) + "../data/spell-reference.tsv");
+    CHECK(file.is_open());
+    std::size_t rows = 0;
+    for (std::string line; std::getline(file, line);)
+        if (!line.empty() && line[0] != '#')
+            ++rows;
+    CHECK(shipped.size() == rows);
 
     // Core data against the reference file: the ticket's proof that a deliberately broken coefficient FAILs.
     std::vector<DataRow> now{ ref.at({ 900001u, 0u }) };
