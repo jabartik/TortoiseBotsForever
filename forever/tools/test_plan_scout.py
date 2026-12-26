@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for plan_scout.py (checks C1..C12, fixtures and a stub console)."""
+"""Tests for plan_scout.py (checks C1..C13, fixtures and a stub console)."""
 import contextlib
 import io
 import json
@@ -140,6 +140,93 @@ class CleanAndFiringFixture(unittest.TestCase):
         findings, _ = run_scout(steps, [], spawns)
         c3 = by_check(findings, 'C3')
         self.assertEqual([f.severity for f in c3], ['pooled'])
+
+
+class C13Tests(unittest.TestCase):
+    def setUp(self):
+        self.steps = {(0, 1): step('pull', 0, 0, radius=5)}
+        self.units = [unit(0, 1, 0, 101, 0, 0)]
+        self.spawns = [spawn(1, 101, 0, 0, 0)]
+
+    def c13(self, x, z=0, role='pack', paths=None, formations=None, **movement):
+        units = self.units + [unit(0, 1, 1, 102, x, 0, z, role)]
+        spawns = self.spawns + [spawn(2, 102, x, 0, z, **movement)]
+        findings, meta = run_scout(self.steps, units, spawns, paths, formations)
+        return by_check(findings, 'C13'), meta
+
+    def test_near_unit_at_both_limits(self):
+        findings, _ = self.c13(15, z=10)
+        self.assertEqual(findings, [])
+
+    def test_far_unit_hits_at_the_row_point_on_a_stand_pull(self):
+        self.steps[(0, 0)] = step('move', -10, 0)
+        self.steps[(0, 1)]['flags'] = STAND
+        findings, meta = self.c13(25)
+        f, = findings
+        self.assertEqual((f.severity, f.value_yd), ('hit', 25))
+        self.assertIn('entry 102 25.0 yd', f.detail)
+        self.assertIn('- C13: 1 (hit 1, info 0,', S.summary_text('fixture', findings, self.steps, meta))
+
+    def test_later_row_covers_far_unit(self):
+        self.steps[(0, 2)] = dict(step('pull', 40, 0, radius=5), comment='second group')
+        self.steps[(0, 3)] = step('pull', 25, 0, z=11, radius=5)
+        self.steps[(0, 4)] = step('pull', 25, 0, radius=5, flags=ALLIANCE)
+        findings, _ = self.c13(25)
+        f, = findings
+        self.assertEqual(f.severity, 'info')
+        self.assertIn('leg 0 seq 2 (second group)', f.detail)
+
+    def test_formation_partner_is_info(self):
+        findings, _ = self.c13(35, formations=[(1, 2, 3)])
+        f, = findings
+        self.assertEqual(f.severity, 'info')
+        self.assertIn('formation', f.detail)
+
+    def test_walker_is_info(self):
+        paths = {900: [(1, 35, 0, 0), (2, 0, 0, 0)]}
+        findings, _ = self.c13(35, paths=paths, move=2, path=900)
+        f, = findings
+        self.assertEqual(f.severity, 'info')
+        self.assertIn('walker', f.detail)
+
+    def test_other_floor_hits_above_and_below(self):
+        for z in (-11, 11):
+            with self.subTest(z=z):
+                findings, _ = self.c13(0, z=z)
+                f, = findings
+                self.assertEqual((f.severity, f.value_yd, f.z_gap_yd), ('hit', 0, 11))
+                self.assertIn('11.0 yd vertically', f.detail)
+
+    def test_one_hit_lists_units_farthest_first_even_if_first_is_info(self):
+        self.units.append(unit(0, 1, 2, 103, 40, 0))
+        self.spawns.append(spawn(3, 103, 40, 0, 0))
+        findings, _ = self.c13(20, formations=[(1, 3, 3)])
+        f, = findings
+        self.assertEqual(f.severity, 'hit')
+        self.assertLess(f.detail.index('entry 103 40.0 yd'), f.detail.index('entry 102 20.0 yd'))
+
+    def test_unit_dead_before_row_is_info(self):
+        self.steps[(0, 0)] = step('pull', 70, 0)
+        self.units.append(unit(0, 0, 0, 103, 27, 0))
+        self.spawns.append(spawn(3, 103, 27, 0, 0))
+        findings, _ = self.c13(25)
+        f, = [f for f in findings if f.seq == 1]
+        self.assertEqual(f.severity, 'info')
+        self.assertIn('dead before', f.detail)
+
+    def test_boss_row_is_not_checked(self):
+        self.steps[(0, 1)]['kind'] = 'boss'
+        findings, _ = self.c13(35)
+        self.assertEqual(findings, [])
+
+    def test_other_faction_row_is_not_checked(self):
+        self.steps[(0, 1)]['flags'] = ALLIANCE
+        findings, _ = self.c13(35)
+        self.assertEqual(findings, [])
+
+    def test_non_pack_unit_is_not_checked(self):
+        findings, _ = self.c13(35, role='patrol')
+        self.assertEqual(findings, [])
 
 
 class C12Tests(unittest.TestCase):
@@ -646,8 +733,7 @@ class C2C5C7Tests(unittest.TestCase):
         for check in ('C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8'):
             self.assertEqual(len(by_check(findings, check)), 1,
                              f'{check}: {[(f.severity, f.detail) for f in by_check(findings, check)]}')
-        self.assertEqual(len(findings), 8)
-        self.assertEqual([f.check for f in findings], ['C6', 'C1', 'C8', 'C2', 'C5', 'C7', 'C3', 'C4'])
+        self.assertEqual([f.check for f in findings], ['C6', 'C1', 'C13', 'C13', 'C8', 'C2', 'C5', 'C7', 'C3', 'C4'])
         text = S.summary_text('fixture', findings, steps, meta, meta=dict(
             map_id=1, step_count=len(steps), matched=meta['matched'], near=meta['near'],
             missing=meta['missing'], optional=meta['optional']))

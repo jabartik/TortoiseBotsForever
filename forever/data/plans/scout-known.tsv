@@ -1,4 +1,4 @@
-# checks	C1	C10	C11	C12	C2	C3	C4	C5	C6	C7	C8	C9
+# checks	C1	C10	C11	C12	C13	C2	C3	C4	C5	C6	C7	C8	C9
 plan	leg	seq	check	spawn_or_entry	count	value_yd
 alcaz_prison	0	2	C2	spawn:48150061	1	7.35
 alcaz_prison	0	2	C2	spawn:48150062	1	9.35
@@ -786,6 +786,7 @@ dire_maul_east	0	7	C8	entry:13022	2	46.92
 dire_maul_east	0	9	C8	entry:13196	1	41.88
 dire_maul_east	0	13	C8	entry:11462	2	83.58
 dire_maul_east	0	21	C2	spawn:20300935	1	1.37
+dire_maul_east	0	28	C13	spawn:20300943	1	48.87
 dire_maul_east	0	28	C8	entry:11462	2	72.13
 dire_maul_east	0	58	C6	spawn:20300939	1	5.63
 dire_maul_east	0	58	C8	entry:11462	2	145.94
@@ -842,9 +843,12 @@ dire_maul_north	0	2	C6	spawn:20136165	1	0.00
 dire_maul_north	0	2	C6	spawn:20136166	1	0.00
 dire_maul_north	0	2	C8	entry:11444	2	41.19
 dire_maul_north	0	2	C8	entry:13036	1	41.22
+dire_maul_north	0	4	C13	spawn:20197229	1	122.01
 dire_maul_north	0	4	C8	entry:13036	2	116.90
 dire_maul_north	0	5	C10	spawn:20134805	1	146.99
+dire_maul_north	0	12	C13	spawn:20189052	1	94.84
 dire_maul_north	0	12	C8	entry:13036	3	96.46
+dire_maul_north	0	15	C13	spawn:20189654	1	59.93
 dire_maul_north	0	15	C8	entry:13036	2	54.74
 dire_maul_north	0	18	C8	entry:11441	2	42.00
 dire_maul_north	0	18	C8	entry:11444	1	28.75
@@ -1602,6 +1606,7 @@ maraudon_orange	3	60	C9	spawn:20088990	1	17.64
 maraudon_orange	3	60	C9	spawn:20088991	1	13.36
 maraudon_orange	3	60	C9	spawn:20088992	1	16.47
 maraudon_orange	3	60	C9	spawn:20088993	1	14.99
+maraudon_orange	3	61	C13	spawn:20088990	1	59.28
 maraudon_orange	3	64	C3	spawn:20055471	1	21.96
 maraudon_orange	3	64	C3	spawn:20055472	1	22.21
 maraudon_orange	3	64	C3	spawn:20056341	1	21.92
@@ -5820,6 +5825,7 @@ zul_gurub	0	37	C8	entry:11368	1	35.69
 zul_gurub	0	37	C8	entry:14750	2	40.02
 zul_gurub	0	39	C10	spawn:20049135	1	100.32
 zul_gurub	0	39	C3	spawn:20049140	1	22.50
+zul_gurub	0	41	C13	spawn:20091551	1	7.41
 zul_gurub	0	41	C6	spawn:20049185	1	2.20
 zul_gurub	0	41	C8	entry:11368	6	43.41
 zul_gurub	0	41	C8	entry:14750	1	47.10

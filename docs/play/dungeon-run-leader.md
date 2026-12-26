@@ -878,7 +878,7 @@ To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> 
 - `value_yd` stores the baseline distance for each finding key to two decimals and is blank when no distance has been recorded.
 - `WORSE` means the distance worsened by at least 2 yd, including moves. Older files without distances skip this check.
 - `NO DISTANCE` lists matched hits with a stored distance and no scanned distance, including moves.
-- Shorter distances are worse for proximity checks. Longer distances are worse for C1, C8 and C10.
+- Shorter distances are worse for proximity checks. Longer distances are worse for C1, C8, C10 and C13.
 - `NEW`, `WORSE`, `NO DISTANCE` and `NOT CHECKED` give exit code 1. Moves and gone hits alone give exit code 0.
 - Hits from a check the file does not know are listed as `new check, not compared`.
 - `--write-known` refreshes moves and removals and keeps the better distance for matched hits, even within 2 yd.
@@ -898,6 +898,11 @@ Spawn findings give the place, distance, spawn ID, creature entry and later kill
 Hostiles estimated to join the current fight appear as info when no later row owns them.
 Only listed scripted groups are checked, using approximate positions and showing their planned pull when one is found.
 Pooled spawns are marked when the input identifies them. Use `--ignore-entries 4075` to skip rats.
+
+C13 lists pack units beyond the pull row's radius plus 10 yd horizontally or more than 10 yd above or below the row point.
+It uses the row point for stand pulls and runs on faction-allowed pulls in dungeon and raid plans.
+A row is a hit if any of those units is still alive in the simulation, has no covering row or formation link to a unit
+inside the band, and has no movement that C10 can read. Other findings are info and name the covering row when available.
 
 C11 reports pull unit rows with no fixed spawn as hints. It also lists targets with neither a fixed spawn nor a
 unit row, including on pulls with other targets that have fixed spawns. Loot immediately before the pull can

@@ -21,6 +21,7 @@ Checks:
   C12 FIGHT PLACE: living hostiles near a boss fight's tank point or configured seats on the same storey (offline).
       Boss rows only. Scripted groups are covered by a small list of known summons.
       No line of sight is checked, so a wall may be between the fight place and the hostile.
+  C13 pack units outside the default clear band around a pull row's point, including stand pulls (offline).
 
 Which checks earned their place (live stops of 2026-12-21/22) and which are noise:
   proven useful: C6, C1 (ranked first), C8 RANGE (BRD leg 1 seq 247: a unit 33-36 yd from its stand), C9 WALK
@@ -90,7 +91,7 @@ POINT_KINDS = MOVE_KINDS + STAND_POINT_KINDS + ('portal',)
 
 # Output ranking: C6 and C1 first, then the mesh checks and the rest.
 CHECK_RANK = {check: rank for rank, check in enumerate(
-    ('C6', 'C1', 'C12', 'C10', 'C8', 'C9', 'C2', 'C5', 'C7', 'C3', 'C4', 'C11'))}
+    ('C6', 'C1', 'C12', 'C13', 'C10', 'C8', 'C9', 'C2', 'C5', 'C7', 'C3', 'C4', 'C11'))}
 
 # C10: the run's own reads (runtime/DungeonRunPolicy.h kPatrolSeeYd, kSpawnPatrolSeeYd, kStandPullSeeYd, kSpawnOwnTolYd,
 # kPatrolWaitMs) and the report's own limits.
@@ -2046,6 +2047,70 @@ def group_c11_findings(findings):
             yield f._replace(detail=f'{f.detail} ({locations})')
 
 
+# ------------------------------------------------------------------------------------------------------------- C13
+
+def check_c13(plan, steps, match_units, spawns, paths, formations, dead_before, step_index, t):
+    bands = {key: (*_spawn_xyz(row), float(row.get('radius') or 0) + PACK_CLEAR_MARGIN_YD)
+             for key, row in sorted(steps.items()) if row_allowed(row, t['faction'])}
+    movement = t.get('movement') or read_movement_tsv('')
+    formations = sorted(set(formations) | set(movement['formations']))
+    walks = Walks(spawns, paths, formations, movement)
+    links = _links(formations)
+    by_step = collections.defaultdict(list)
+    for u in match_units:
+        by_step[u['leg'], u['seq']].append(u)
+
+    def offsets(u, band):
+        x, y, z, _ = band
+        return math.hypot(u['x'] - x, u['y'] - y), abs(u['z'] - z)
+
+    def inside(u, band):
+        distance, height = offsets(u, band)
+        return distance <= band[3] and height <= PACK_RESIDUE_Z_YD
+
+    findings = []
+    for key, units in by_step.items():
+        if key not in bands or steps[key]['kind'] != 'pull':
+            continue
+        band = bands[key]
+        dead = dead_before[key]
+        near = {u['spawn_id'] for u in units if u['spawn_id'] is not None
+                and u['spawn_id'] not in dead and inside(u, band)}
+        outside = []
+        for u in units:
+            if u['role'] != 'pack' or inside(u, band):
+                continue
+            distance, height = offsets(u, band)
+            guid = u['spawn_id']
+            spawn = walks.by_guid.get(guid)
+            cover = next((other for other, other_band in bands.items()
+                          if other != key and inside(u, other_band)), None)
+            reason = ''
+            if cover is not None:
+                reason = f'covered by leg {cover[0]} seq {cover[1]}'
+                if name := steps[cover].get('comment'):
+                    reason += f' ({name})'
+            elif guid in dead:
+                reason = 'dead before this row in the simulation'
+            elif spawn is not None and _group(guid, links) & near:
+                reason = 'formation linked to a unit inside the band'
+            elif spawn is not None and walks.walker(spawn)[0]:
+                reason = 'walker, see C10'
+            outside.append((distance, height, u, spawn, reason))
+        if not outside:
+            continue
+        outside.sort(key=lambda item: item[:2], reverse=True)
+        labels = [f"entry {u['entry']} {d:.1f} yd flat, {z:.1f} yd vertically" + (f' ({why})' if why else '')
+                  for d, z, u, _, why in outside]
+        severity = 'hit' if any(not why for _, _, _, _, why in outside) else 'info'
+        detail = f"outside the {band[3]:g} yd band from the row point: " + '; '.join(labels)
+        spawns_text = _fmt_spawns([(spawn, d) for d, _, _, spawn, _ in outside if spawn is not None])
+        distance, height, *_ = outside[0]
+        findings.append(Finding(plan, *key, step_index[key], 'pull', 'C13', severity, distance, height,
+                                detail, _fmt_units([u for _, _, u, _, _ in outside]), spawns_text, -distance))
+    return findings
+
+
 # ------------------------------------------------------------------------------------------------------------- run
 
 def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
@@ -2081,6 +2146,7 @@ def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
                          step_index, t, ignore)
     findings += check_c12(plan, map_id, steps, spawns, formations, dead_before, kill_step, matched_by_step,
                           step_index, order, t, ignore)
+    findings += check_c13(plan, steps, match_units, spawns, paths, formations, dead_before, step_index, t)
     findings += check_c7(plan, steps, step_index, order, t)
     findings.sort(key=lambda f: (CHECK_RANK.get(f.check, len(CHECK_RANK)), f.step, f.check, f.seq, f.severity,
                                  f.value_yd if isinstance(f.value_yd, (int, float)) and f.value_yd != '' else 0))
@@ -2132,6 +2198,9 @@ def summary_text(plan, findings, steps, thresholds, meta=None):
             note = '; paths unproved: no console'
         elif c == 'C12':
             note = '; FIGHT PLACE, a wall may be between the fight place and the hostile'
+        elif c == 'C13':
+            note = (f'; pack units beyond the row radius plus {PACK_CLEAR_MARGIN_YD:g} yd '
+                    f'or {PACK_RESIDUE_Z_YD:g} yd vertically')
         if c == 'C4' and not thresholds.get('c4'):
             L.append('- C4: off (noise; --c4 turns it on)')
             continue
@@ -2214,8 +2283,9 @@ def thresholds_from_args(args):
 
 def make_parser():
     ap = argparse.ArgumentParser(
-        description='TBF plan scout (checks C1..C12). C11 checks pulls with no fixed spawn.\n'
+        description='TBF plan scout (checks C1..C13). C11 checks pulls with no fixed spawn.\n'
                     'C12 FIGHT PLACE checks boss rows only and covers only listed scripted summons.\n'
+                    'C13 checks pack units outside the default clear band on pull rows.\n'
                     'It is offline, so a wall may be between the fight place and the hostile.',
         epilog=(__doc__ or '').split('Which checks earned', 1)[-1],
         formatter_class=argparse.RawDescriptionHelpFormatter)
