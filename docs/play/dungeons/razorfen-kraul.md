@@ -38,6 +38,21 @@ plan order, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 101 minut
 Every row of the plan is a walk, a rest, a pull or a boss: the route carries no door, loot, object or gossip step, and
 nothing has to be handed to the party.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Clear the entrance hall and pull the terrace packs from the top of the ramp. Give the healer time to fill up before
+  **Roogug**. Kill his escort first.
+- Go down the ramp and around the lower floor to **Aggem Thorncurse**. Let the healer drink after the long line of packs.
+  Go up to **Death Speaker Jargba**. Kill his adds first and interrupt his casts if you can.
+- Cross the terrace to the north floor for **Overlord Ramtusk**. Let the healer drink between those packs and kill the add
+  that comes with him before the boss.
+- Walk around to the pen floor. Pull its packed groups one at a time before fighting **Agathelos the Raging**.
+- Clear the den east of the pens, then walk back down to the lower pit. Take the long way back up across the pens to
+  **Charlga Razorflank** and finish her add first. Lead the bots around between floors. They won't pick the route themselves.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. Bind the party to its tank first, then start the plan:

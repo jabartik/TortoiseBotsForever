@@ -981,6 +981,10 @@ Unit* TankTargetValue::Calculate()
             }
         }
     }
+    if (Unit* const charmer = AttackersValue::PlayerLedEnemyCharmer(ai, bot);
+        charmer && HeldBossLetsTankTake(ai, bot, heldBoss, charmer) && !IsRangedOnlyHeld(ai, bot, charmer) &&
+        !RunnerNotPicked(ai, bot, charmer) && (bot->IsWithinMeleeRange(charmer) || !ReachWalkRefused(charmer)))
+        return pick(charmer, targetchange::TargetPick::TankPick);
     if (Unit* target = FindTarget(&strategy))
         return pick(target, targetchange::TargetPick::TankPick);
     // Only CC-marked mobs left: pick the last one up instead of idling.

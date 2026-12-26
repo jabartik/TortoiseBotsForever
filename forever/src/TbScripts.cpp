@@ -564,7 +564,8 @@ public:
         if (TortoiseBots::questspells::Enabled())
             TortoiseBots::questspells::BuildIndex();
         TortoiseBots::talents::LogStartupSelfCheck();
-        TC_LOG_INFO("server.loading", "TortoiseBots (ForeverCore port, spike): {}", BotMgr::Instance().Enabled() ? "enabled" : "disabled");
+        TC_LOG_INFO("server.loading", "TortoiseBots {}: {}",
+            TortoiseBots::VersionReport(), BotMgr::Instance().Enabled() ? "enabled" : "disabled");
         // #1079: the core's Classic.* rules in effect, read by name so this compiles against an older core; a key that is
         // not in worldserver.conf, or that the core does not know, prints `unset`. A core fact, not an engine one: it sits
         // outside the slice block below.
@@ -745,6 +746,9 @@ public:
         else
             BotPerf() = TortoiseBots::perf::Window();
 #ifdef TORTOISEBOTS_SLICE1
+#if TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
+        TortoiseBots::luabots::AdvanceWorldTick(diff);
+#endif
         TortoiseBots::perfguard::Work("pass", "run", "");
         TortoiseBots::run::Update(diff);      // S6 (C6): the dungeon runs, once a second each; its cost is its own (`.tb run status all`: tick_avg_us, tick_max_us), not in the share above
         TortoiseBots::perfguard::Work("pass", "hire-companions", "");
@@ -847,6 +851,10 @@ public:
     // is classified from the blow that caused it.
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // A shot or periodic effect can resolve before the next bot update observes the charm.
+        tbhost::botai::FilterPlayerLedCharmDamage(attacker, victim, damage);
+#endif
         TortoiseBots::arena::OnDamage(attacker, victim, damage);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::botai::NoteDamager(victim, attacker);

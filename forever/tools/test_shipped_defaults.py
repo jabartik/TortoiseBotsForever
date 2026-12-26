@@ -22,6 +22,29 @@ def read(path):
     return path.read_text(encoding="utf-8")
 
 
+class TemplateComments(unittest.TestCase):
+    def test_templates_hold_plain_ascii_only(self):
+        for path in (TORTOISEBOTS_CONF, AIPLAYERBOT_CONF):
+            for number, line in enumerate(read(path).splitlines(), 1):
+                with self.subTest(file=path.name, line=number):
+                    self.assertTrue(line.isascii(), f"Not plain ASCII: {line!r}")
+
+    def test_module_template_comments_are_readable(self):
+        lines = read(TORTOISEBOTS_CONF).splitlines()
+        continuation = "#                     "
+        for number, (line, following) in enumerate(zip(lines, lines[1:] + [""]), 1):
+            with self.subTest(line=number):
+                self.assertLessEqual(len(line), 120)
+                if line.startswith("#") and line != "#    TortoiseBots.Spike.FollowDistance":
+                    self.assertNotRegex(line.lower(), r"\bspike\b")
+                if line.startswith(continuation) and following.startswith(continuation):
+                    fragment = line[len(continuation):].strip()
+                    self.assertTrue(
+                        len(fragment) > 30 or fragment.endswith((".", "!", "?", ":")),
+                        f"Short fragment between wrapped lines: {fragment!r}",
+                    )
+
+
 def template_values(path):
     """Every uncommented `Key = value` line in a template, keyed by its name."""
     values = {}

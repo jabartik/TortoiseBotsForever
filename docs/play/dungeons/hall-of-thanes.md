@@ -36,6 +36,23 @@ Durgen Dirgehammer, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 31 minutes.
   a mage, a rogue and a hunter.
 - **Plan:** `hall_of_thanes` (5 legs, 78 steps, 59 pulls, 117 unit rows, 4 bosses).
 
+## If you lead yourself
+
+- Gather your four bots at the entrance before you go in. Wait until everyone is out of combat.
+- Walk the whole party down the west ramp before pulling the north-room packs. Kill **Faldrim Anvilmar** and wait for both
+  **Portcullises** into the southern hall. Watch for Anvilmar's Curse and Mind Blast.
+- Pull the standing Dark Iron Summoner away from the boss first. Shoot the first patrolling Summoner on the half of
+  its walk farthest from the boss. Clear the corridor patrol and its pair, then shoot the second patrolling Summoner
+  from the standing Summoner's spot.
+- Let the healer fill up before **Magmatus**. Pull him and his Summoner away from the Engineers. Kill the Summoner first.
+  Watch for Fire Nova and interrupt Combust, Fireball or Summon Fiery Assistant if you can.
+- Clear the packs around and behind Magmatus, then climb to **Plunder**. Watch for Crush Armor, Knock Away and Charge.
+  His death opens the **Iron Door**.
+- Clear the east hall and open the **Vault Door** yourself. The bots won't open it on their own. Take the last room's packs,
+  then fight **Durgen Dirgehammer**. Watch for Rend, Heroic Strike and Intimidating Shout.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 Bring the party into the instance near the first step (-95.620 -0.160 510.940). The commands below are

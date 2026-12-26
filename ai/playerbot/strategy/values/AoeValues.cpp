@@ -5,6 +5,7 @@
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 
 #include <algorithm>
+#include <unordered_map>
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/GroupMembers.h"
@@ -16,6 +17,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/ThreatValues.h"
 #include "playerbot/InstanceBoss.h"
+#include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../../../runtime/RunTrace.h"
 #include "host/TbAreaTriggers.h"
 #include "host/TbSpellHelpers.h"
@@ -129,6 +131,8 @@ AreaPackPlan TankAreaPackValue::Calculate()
             return {};
 
     CcGuard ccGuard(ai);
+    bool const botLedRun = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
+    std::unordered_map<Unit*, std::size_t> playerHolds;
     std::vector<Unit*> engaged;
     std::vector<AreaPackUnit> enemies;
     for (ObjectGuid const& guid : attackers)
@@ -143,13 +147,26 @@ AreaPackPlan TankAreaPackValue::Calculate()
             continue;
         if (!creature || unit->GetCharmerOrOwnerPlayerOrPlayerItself())
             return {};
-        Player* holder = unit->GetVictim() ? unit->GetVictim()->ToPlayer() : nullptr;
-        bool const tankHeld = holder && holder->IsAlive() && group->IsMember(holder->GetGUID()) && ai->IsTank(holder);
+        Unit* const victim = unit->GetVictim();
+        AreaPackHolder hold = AreaPackHolder::Loose;
+        if (victim && victim->IsAlive())
+        {
+            Player* const holder = victim->ToPlayer();
+            if (holder && group->IsMember(holder->GetGUID()))
+            {
+                if (ai->IsTank(holder))
+                    hold = AreaPackHolder::Tank;
+                else if (!botLedRun && ai->IsRealPlayer(holder) && !ai->IsHeal(holder))
+                    ++playerHolds[holder];
+            }
+            else if (victim->IsPet() && group->IsMember(victim->GetOwnerGUID()))
+                hold = AreaPackHolder::Pet;
+        }
         bool const damageable = bot->IsValidAttackTarget(unit, spell) &&
             !AoeCountValue::ImmuneToAreaSpell(bot, unit, spell);
         engaged.push_back(unit);
         enemies.push_back({{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()},
-            unit->GetCombatReach(), tankHeld, damageable});
+            unit->GetCombatReach(), AreaPackHeld(hold, botLedRun) ? hold : AreaPackHolder::Loose, damageable});
     }
     bool hasLivingTank = false;
     for (Player* member : LiveGroupMembers(group))
@@ -162,8 +179,22 @@ AreaPackPlan TankAreaPackValue::Calculate()
     }
     if (!UsesTankAreaPack(true, false, hasLivingTank, enemies.size()))
         return {};
-    if (ScanBossLinkedDeath(ai, bot).active)
-        return {};
+
+    BossLinkedDeathScan const linked = ScanBossLinkedDeath(ai, bot);
+    for (std::size_t i = 0; i < enemies.size(); ++i)
+    {
+        Unit* const unit = engaged[i];
+        if (!playerHolds.empty())
+        {
+            Unit* const victim = unit->GetVictim();
+            auto const holder = playerHolds.find(victim);
+            if (holder != playerHolds.end() &&
+                AreaPackHeld(AreaPackHolder::Player, botLedRun, holder->second, victim->GetHealthPct()))
+                enemies[i].holder = AreaPackHolder::Player;
+        }
+        if (AreaLinkedDeathHeld(linked.active, linked.param, linked.members, TortoiseBots::guid::Key(unit->GetGUID())))
+            enemies[i].damageable = false;
+    }
 
     char const* name = TankAreaSpellName(spellId);
     auto const power = AreaPackPowerRefusal(bot->GetPower(POWER_MANA), TbSpellHelpers::PowerCost(spell, bot));
@@ -175,6 +206,14 @@ AreaPackPlan TankAreaPackValue::Calculate()
         return {AreaPackRefusal::Reach, {}, 0};
 
     std::vector<AreaPackCircle> control;
+    for (std::size_t i = 0; i < linked.members.size(); ++i)
+    {
+        if (!AreaLinkedDeathHeld(linked.active, linked.param, linked.members, linked.members[i].guid))
+            continue;
+        Unit* const member = linked.units[i];
+        control.push_back({{member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()},
+            reach + member->GetCombatReach()});
+    }
     auto const& possible = context->GetValue<std::list<ObjectGuid>>("possible targets no los")->GetRef();
     for (ObjectGuid const& guid : possible)
     {
@@ -212,9 +251,13 @@ AreaPackPlan TankAreaPackValue::Calculate()
         for (std::size_t i = 0; i < enemies.size(); ++i)
         {
             auto const& enemy = enemies[i];
-            if (enemy.damageable && SpellHitsUnit(AreaPackDistance(plan.point, enemy.position),
+            if (enemy.IsHeld() && enemy.damageable && SpellHitsUnit(AreaPackDistance(plan.point, enemy.position),
                     plan.point.z - enemy.position.z, radius, enemy.reach))
-                plan.threat = std::max(plan.threat, ThreatValue::AreaThreatFor(ai, engaged[i]));
+            {
+                Unit* const target = engaged[i];
+                Unit* const holder = AreaPackUsesHolderThreat(enemy.holder) ? target->GetVictim() : nullptr;
+                plan.threat = std::max(plan.threat, ThreatValue::AreaThreatFor(ai, target, holder));
+            }
         }
     return plan;
 }
@@ -248,25 +291,12 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range, Sp
     PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(bot);
     std::list<ObjectGuid> units = *botAi->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers");
 
-    // A linked_death member the tactic holds (at or below the row's param % while another living member stands above
-    // it) is left out of the density: an AoE is not aimed at a member that still has to live to the burn.
-    if (sPlayerbotAIConfig.dungeonRunLinkedDeath && botAi->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT))
-    {
-        const BossLinkedDeathScan scan = ScanBossLinkedDeath(botAi, bot);
-        if (scan.active)
+    BossLinkedDeathScan const linked = ScanBossLinkedDeath(botAi, bot);
+    if (linked.active)
+        units.remove_if([&](ObjectGuid const& guid)
         {
-            std::list<ObjectGuid> kept;
-            for (const ObjectGuid& guid : units)
-            {
-                // The group's own rule, by guid: an unrelated low-health attacker beside a healthy member is no
-                // member and stays in the density.
-                if (LinkedDeathHoldsMember(scan.param, scan.members, TortoiseBots::guid::Key(guid)))
-                    continue;
-                kept.push_back(guid);
-            }
-            units = kept;
-        }
-    }
+            return AreaLinkedDeathHeld(linked.active, linked.param, linked.members, TortoiseBots::guid::Key(guid));
+        });
 
     // A unit immune to the spell or its school is no target of it.
     if (spell)

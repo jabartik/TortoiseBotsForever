@@ -7,6 +7,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/policy/group/LineTargetPolicy.h"
 #include "playerbot/FollowSpotSafetyPolicy.h"
+#include "playerbot/SwimPathPolicy.h"
 #include "playerbot/RaidFollowWedgePolicy.h"
 #include "playerbot/ExitTriggerSpotPolicy.h"
 #include "host/TbH4.h"
@@ -90,6 +91,21 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     if (!map || !bot)
         return false;
 
+    float const bodyHeight = bot->GetCollisionHeight();
+    auto const readWater = [&](float x, float y, LiquidData& liquid)
+    {
+        auto const status = map->GetLiquidStatus(bot->GetPhaseShift(), x, y, fromZ, {}, &liquid);
+        auto const flags = liquid.type_flags;
+        return status != LIQUID_MAP_NO_WATER &&
+            (flags.HasFlag(map_liquidHeaderTypeFlags::Water) || flags.HasFlag(map_liquidHeaderTypeFlags::Ocean)) &&
+            !flags.HasFlag(map_liquidHeaderTypeFlags::DarkWater) && !flags.HasFlag(map_liquidHeaderTypeFlags::Magma) &&
+            !flags.HasFlag(map_liquidHeaderTypeFlags::Slime);
+    };
+    LiquidData center{};
+    bool const floating = bot->GetMap() == map && !bot->GetTransport() && !bot->IsFlying() && !bot->IsInFlight() &&
+        readWater(fromX, fromY, center) && BotSwimPolicy::IsDeep(center.level, center.depth_level, bodyHeight) &&
+        fromZ >= center.level - bodyHeight && fromZ <= center.level + BotSwimPolicy::kRouteLowerSlack;
+
     // The floor and terrain checks of one candidate; only the height is taken from them.
     auto const settle = [&](float x, float y, float& z) -> bool
     {
@@ -105,6 +121,17 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
                 x, y, fromZ + ai::kFloorStepUpMaxYd, true, ai::kFloorStepUpMaxYd + kMaxGroundDrop);
             if (lower > INVALID_HEIGHT && fabs(lower - fromZ) <= kMaxGroundDrop)
                 ground = lower;
+        }
+        LiquidData liquid{};
+        if (floating && readWater(x, y, liquid))
+        {
+            float const swimZ = SwimFormationSlotZ(z, ground, liquid.level, liquid.depth_level, bodyHeight);
+            if (swimZ < z)
+            {
+                z = swimZ;
+                return map->isInLineOfSight(bot->GetPhaseShift(), fromX, fromY, fromZ + 0.5f, x, y, z + 0.5f,
+                    LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            }
         }
         // A spot with no floor under it hangs over a void: the formations that always refused one keep refusing it.
         if (refuseVoid && ground <= INVALID_HEIGHT)

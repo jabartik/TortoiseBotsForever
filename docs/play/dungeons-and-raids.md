@@ -27,6 +27,10 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - When a reach or follow in water cannot move, the bot can try other actions.
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
 - If the straight swim is blocked, bots try their usual follow or reach route.
+- A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
+- A stalled swimmer tries a different swim point after each failed attempt and uses the full follow spot if the swim line is blocked.
+- A bot in shallow water can still take a step up or down to rejoin the group.
+- When you float at the surface, formation spots over deep water move just below it. Shore and land spots keep their height.
 - Followers on land keep their usual waits when the party leader is in water.
 - Healers cast from the water as soon as the patient is in spell range and in sight.
 - A bot coming up for air finishes that move before it resumes the approach.
@@ -44,13 +48,13 @@ Warrior tanks holding the boss during that emergency skip Charge and Intercept.
 
 | You want | Order | What happens |
 | :--- | :--- | :--- |
-| Open a pull | `pull` (or `.bot attack <Name>` on your target) | The tank attacks. With `AiPlayerbot.RangedPull = 1` it opens with a ranged weapon before closing in. |
+| Open a pull | `pull` | The tank attacks. With `AiPlayerbot.RangedPull = 1` it opens with a ranged weapon before closing in. |
 | Start the fight without an order | *(automatic)* | A tank bot can pull a nearby target when the party is alive, out of combat and its healer has enough mana. |
 | Pull around a corner | `pullback` (addon action) | The tank pulls from range and runs back to your spot; the party waits for it. |
-| Abandon a pull | `end pull` | The tank drops the pull and returns. |
+| Abandon a pull | `end pull` | Cancels the pull. |
 | Give the pull time | `pull 5`, `pull ranged`, `pull body` | Sets the opener or a wait in seconds (up to 60). |
 
-The pull waits are `AiPlayerbot.PullDpsJoinDelay` (10 seconds before damage dealers join an ordinary pull) and, for a pullback, `AiPlayerbot.PullBackMaxReturnTime` (15 seconds for the tank to come back) plus `AiPlayerbot.PullBackDpsJoinDelay` (5 seconds before damage dealers join). If the pack does not arrive, the pull ends instead of holding the party forever. An automatic pull by a tank kit uses the same return leg, so the pack comes to the group instead of being fought where it stands.
+The pull waits are `AiPlayerbot.PullDpsJoinDelay` (10 seconds before damage dealers join an ordinary pull) and, for a pullback, `AiPlayerbot.PullBackMaxReturnTime` (15 seconds for the tank to come back) plus `AiPlayerbot.PullBackDpsJoinDelay` (5 seconds before damage dealers join). If the tank cannot return in time, the pull ends and the party can fight. An automatic pull by a tank kit uses the same return leg, so the pack comes to the group instead of being fought where it stands.
 
 While it waits, a bot moves out to casting distance on its own side of the enemy, never to a spot or along a way that would wake an enemy that is not fighting yet, and not through the enemy it is waiting on. With no such spot it stays put.
 
@@ -76,6 +80,14 @@ Your orders and a healer's walk to a party member take priority.
 - Mages trying to slow a runner more than 10 yards away go straight to Frostbolt.
 
 ## Crowd control
+
+- In a five-player dungeon you lead, bots avoid harming a party member under creature control, that member's pet, or a pet under creature control itself.
+- Bots stop swings, Auto Shot, wand shots and queued strikes aimed at the controlled member, and skip area or multi-target attacks that would hit them.
+- Bot pets stand down during the charm, and other bots keep fighting hostile creatures, preferring the charmer when they can attack it safely.
+- Bots may use ready crowd control that deals no damage, such as Polymorph, Fear or Sap.
+- A controlled bot lets the creature drive it, and it still counts as alive for wipes while it is alive.
+- Normal targeting and pet stances resume when the charm ends.
+- While a party member has a possession that ends when their health drops, bots use the usual rules for breaking it.
 
 - Bots use their own class control: Polymorph, Sap, Shackle Undead, Banish, Hibernate, Freezing Trap and fear effects. A bot keeps damage off a unit it is holding.
 - `cc <mark> [bot]` puts a crowd-control mark on your target and `cc clear` removes it (see [Party Actions](commands/party-actions.md)).
@@ -142,7 +154,16 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - While you are dead and have not released in a five-player dungeon you lead, living bots in your instance follow the healer 5 to 10 yd behind on the way to raise you.
 - The healer gives the bots up to 60 seconds per death to come within 30 yd before walking on.
 - Both the healer and the bots following her check whether their route would wake a sleeping enemy, including around corners. An enemy out of waking range, on another floor outside that range, or with a wall blocking sight along the route does not stop the walk.
+- If a safe path ends at least 30 yd closer to your body, the party walks it and the healer checks again from its end.
+  A part that makes no headway for 30 seconds is read again. After three attempts without getting closer, the healer
+  says she cannot reach you. Waiting for mana or for companions to catch up does not count against those attempts.
+- The healer keeps using a place she found to cast from while the fallen party member's body stays within 1 yd of where
+  she found it.
+- If the healer has been searching for more than 20 seconds, she tells you once that she is still looking.
+- If no way is found, the server logs the start, body and best path endpoint, the distance left, the path type, and why
+  the places around the body were refused.
 - If the healer's way is blocked, the bots gather beside her. The healer checks again within 15 seconds and names the nearest enemy blocking the way and its distance in the same party message, once per place.
+- If the healer finds no path to you, she also checks again after 15 seconds and walks when she finds a safe way.
 - If your path is blocked, the healer can take a clear path to another fallen member while living bots follow her.
 - Your order ends the group walk for that death. After a follow order, the healer can resume raising alone
   after one minute if the path is clear.
@@ -226,7 +247,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Ragefire Chasm](dungeons/ragefire-chasm.md): the nine legs, 50 pulls and 4 boss steps, run to the end at level 16.
 - [Wailing Caverns](dungeons/wailing-caverns.md): the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20.
 - [The Deadmines](dungeons/the-deadmines.md): the 15 legs, 122 pulls and 6 boss steps, run to the end at level 22.
-- [Shadowfang Keep](dungeons/shadowfang-keep.md): the ten legs, 64 pulls and 8 boss steps, proven at level 24.
+- [Shadowfang Keep](dungeons/shadowfang-keep.md): the ten legs, 61 pulls and 8 boss steps, with full-run results.
 - [The Stockade](dungeons/the-stockade.md): the five legs, 34 pulls and 5 boss steps, run to the end at level 28.
 - [Scarlet Monastery: Graveyard](dungeons/scarlet-graveyard.md): the three legs, 37 pulls and 2 boss steps, run to the end at level 34.
 - [Scarlet Monastery: Library](dungeons/scarlet-library.md): the three legs, 39 pulls and 2 boss steps, run to the end at level 35.

@@ -35,6 +35,21 @@ The `wailing_caverns` plan has been run end to end at level 20, including the Na
 - **Plan:** `wailing_caverns` (31 legs, 302 steps, 87 pulls, 7 boss steps).
 - **Time:** about 87 min in the run on ForeverCore 0.1.44 (93.6 min in the earlier run).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Watch for **Lady Anacondra** in the opening packs. Interrupt Sleep or Healing Touch if you can. Look for **Kresh**
+  on his loop, then fight **Lord Cobrahn**. Interrupt Cobrahn's Druid's Slumber if you can.
+- Continue to **Lord Pythas**, then **Skum**. Interrupt Pythas's Sleep or Healing Touch and Skum's Chained Bolt if you can.
+- Gather the bots after the drop on the way to **Lord Serpentis**. Interrupt his Sleep or Healing Touch and watch for
+  Grasping Vines at **Verdan the Everliving**. The Fanglords also cast Lightning Bolt.
+- Walk back to the Disciple of Naralex near the entrance after the four Fanglords are dead. Let the healer fill up,
+  then talk to the Disciple yourself. The bots won't start the escort.
+- Stay with the Disciple and defend him at each stop and through the ritual waves. If he dies, the event stops.
+  Fight **Mutanus the Devourer** when he appears at the end.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your

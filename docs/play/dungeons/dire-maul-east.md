@@ -39,6 +39,19 @@ Wildshaper, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 105 minutes. The ta
   a mage, a rogue and a hunter.
 - **Plan:** `dire_maul_east` (4 legs, 381 steps, 95 pulls).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Pull the Phase Lasher, the next patrol and the camp along the descent separately. Let the healer drink between
+  pulls in the basin. Fight Zevrim Thornhoof and be ready for him to take a party member out of the fight briefly.
+- Talk to Redeemed Ironbark on the basin floor after Zevrim dies. The bots won't talk to him for you. He opens the
+  *Conservatory Door*. Fight Hydrospawn at the end of the basin and deal with his Hydrolings.
+- Continue to Lethtendris. Let the healer drink first. Kill her imp Pimgib first and watch for Shadow Bolt Volley.
+- Go back to the open conservatory gate. Keep the first pulls past it to single targets so you leave Pusillin alone.
+  Clear the cave packs and fight Alzzin the Wildshaper. His Wither stacks as the fight goes on.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Before you start
 
 Bring the party into the instance near the first step (-194.667 -333.333 -2.629). The commands below are

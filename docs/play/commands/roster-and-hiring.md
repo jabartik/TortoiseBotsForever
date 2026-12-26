@@ -48,7 +48,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 .bot list
 ```
 
-`.bot who` and `.bot list` print the count and one line per online bot you may order, with the name, level, class, map id, movement (`follow`, `stay` or `free`) and brain (`engine` or `spike`). A GameMaster's `.bot who all` lists every bot in the world. `.bot roster` gives the same chat list until your character sends TBM during this server run, when it becomes a [chat fallback for the addon](addon.md#transport).
+`.bot who` and `.bot list` print the count and one line per online bot you may order, with the name, level, class, map id, movement (`follow`, `stay` or `free`) and brain (`engine` or `basic`). A GameMaster's `.bot who all` lists every bot in the world. `.bot roster` gives the same chat list until your character sends TBM during this server run, when it becomes a [chat fallback for the addon](addon.md#transport).
 
 `.bot status <bot>` reads one bot in more detail (lifecycle, AI, movement, focus mark and master), and `.bot lease [status]` shows the activity lease each online bot holds; both are on the [Bot Panel](bot-panel.md#bot-status) page.
 
@@ -99,7 +99,7 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 - Hired rogues and warriors with an empty ranged slot equip the first thrown weapon they can use from their bags at
   restock while alive and out of combat. If none is usable, they try a starter weapon even with full bags.
   If casting or a stun blocks the starter weapon, they try again at the next restock. Other refusals are retried after a level or thrown skill change.
-- `AiPlayerbot.HireMaxBotsPerPlayer` (default 4) caps your live companions. The fee is `AiPlayerbot.HireBaseCostCopper` escalated by the party multipliers and scaled by level; it is charged only once the character exists, and a hire that fails later is undone with the fee returned. `AiPlayerbot.HireFreeMinSecurity` waives it for staff accounts.
+- `AiPlayerbot.HireMaxBotsPerPlayer` (default 4) caps your live companions. The fee is `AiPlayerbot.HireBaseCostCopper` escalated by the party multipliers and scaled by level; it is charged only once the character exists, and a hire that fails later is undone with the fee returned. `AiPlayerbot.HireFreeMinSecurity` is `0` by default, so everyone pays the configured fee. A positive value waives it for accounts at or above that security level.
 - Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `group-full`, `poor`, `tier-locked`, `failed`.
 - **Raid entry (ForeverCore 0.1.44).** The server asks for an attunement or a key item at Onyxia's Lair, Blackwing Lair and Naxxramas. A companion gets them when you have them yourself; you are never given anything. A raid preset for a raid you cannot enter, and a hire made from inside an instance whose entry you do not meet, is refused with the server's own sentence before anything is created or charged. A companion hired before you earned the attunement does not get it: hire it again. A hire by composition (`3t 12h 24d`) from outside names no raid, so it is not refused.
 - With `AiPlayerbot.VariedCompanionGear = 1`, companions of one class and spec get different but equally strong pieces: five rogues of one tier no longer wear five identical kits, and their average item levels stay within two item levels of each other. The two rings and the two trinkets always hold two different pieces.
@@ -112,7 +112,7 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 .bot hire raid stop
 ```
 
-Hires a whole raid in one command. It is a command, not a recruiter page: set `AiPlayerbot.HireAnywhere = 1` (default 0), because a recruiter has no raid page. It also needs `AiPlayerbot.HireMaxBotsPerPlayer` high enough for the companions you ask for (the cap is 39 for a player), and `TortoiseBots.Raid.Enable = 1` when the roster needs a raid.
+Hires a whole raid in one command. Use chat or the addon, with `AiPlayerbot.HireEnabled = 1` and `AiPlayerbot.HireAnywhere = 1`. Hiring away from a recruiter is off by default. It also needs `AiPlayerbot.HireMaxBotsPerPlayer` high enough for the companions you ask for (the cap is 39 for a player), and `TortoiseBots.Raid.Enable = 1` when the roster needs a raid.
 
 - **Addon page.** Available when hiring, hiring away from a recruiter, and raid groups are enabled. The page receives the
   current companion limit, fee settings, unlocked tier, composition defaults, and class spread when it connects.
@@ -210,12 +210,12 @@ A bot takes part in a group the way a player does:
 - The bot is raised where its body lies or where its ghost stands, at once: full health, full mana, energy and focus, rage emptied, no resurrection sickness and no corpse. A body inside an instance is raised inside that instance.
 - Rules, each with its code: `revive-off` (the switch is off and you are not a GameMaster), `not-dead` (nothing to raise), `hardcore` (death is permanent on a hardcore realm, for everybody), `in-battleground` (the bot stands in a battleground, for GameMasters too; `here` refuses when either of you does), `teleporting`, `requester-dead` (you must be alive), `in-combat` (both of you must be out of combat), `on-cooldown` with the seconds left, `other` (the core left the bot dead), and `in-run` (a bot in a running dungeon run; pause the run).
 - The wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s, `0` = no wait, capped at 3600), with its own per-bot stamp: a raise does not spend that bot's summon wait and a summon does not spend its raise wait. A GameMaster is not held by it.
-- `all` raises every dead bot you may raise: your own bots, your hires and the guild bots you control (at most 40; a GameMaster's `all` is the bots bound to it). The first line is `ok <n> raised, <m> refused`, then one `TortoiseBots: revive-row <Name>: ...` line per bot; a refusal is counted, never fatal. With nothing dead it answers `no-dead-bots`; with nothing it could raise, `none-raised`.
-- `here` raises the bot and then brings it over through the [summon](#summon) path, after the summon rules (you must own it or have hired it, be alive, out of a battleground, not on a taxi or being teleported, and the summon wait must have run out). If that path refuses after the raise, the bot stays raised and the line says `raised with full health and mana; not brought: <code>: <text>`.
+- `all` raises every dead bot you may raise: your own bots, your hires and the guild bots you control (at most 40; a GameMaster's `all` is the bots bound to it). The first line is `ok <n> raised, <m> refused` when at least one raise succeeds, or `none-raised` when all attempts fail. Both answers include one `TortoiseBots: revive-row <Name>: ...` line per bot. With nothing dead it answers `no-dead-bots`.
+- `here` checks the destination before raising the bot. You must be alive, neither of you can be in a battleground, and you must be off any taxi, done teleporting, and past the summon wait. A refusal at this stage leaves the bot dead. If the teleport itself fails after the raise, the bot stays alive and the reply includes `not brought: <code>: <text>`.
 - When ghosts offer `.bot revive all here` in party chat, they include the longest summon wait still active for an eligible
   dead party member, in seconds.
 - A raised bot is marked `practice` in `.tb state` until its next combat ends (the same mark `.tb revive` sets), so test scoring knows the raise.
-- Test servers may set `TortoiseBots.Player.ReviveTestMode = 1`: a non-GameMaster caller may then raise while dead, in combat and without the per-bot wait. Ownership, the run, hardcore and battleground rules still apply. `TortoiseBots.Player.Revive = 0` leaves revive to GameMasters.
+- Test mode is off by default and for test servers only. With `TortoiseBots.Player.ReviveTestMode = 1`, a non-GameMaster caller may raise while dead, in combat and without the revive wait. Ownership, the run, hardcore and battleground rules still apply. `here` still checks whether the caller is alive and whether the summon wait has ended. `TortoiseBots.Player.Revive = 0` leaves revive to GameMasters.
 - This is not `.bot cmd revive` (release and run back to the corpse) and not the whisper `revive` (the spirit healer, with resurrection sickness): it is the instant raise.
 
 ## Go to

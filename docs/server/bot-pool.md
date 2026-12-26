@@ -47,8 +47,8 @@ TortoiseBots.Pool.GearOnCreate = 1
 ```
 
 1. If the pool holds fewer characters than `TargetOnline` and has room to grow, startup fills it to `MaxCharacters`; [`.tb pool create <n>`](admin-commands.md#the-bot-pool) makes more by hand. Creation is paced: one character per world tick at most, at most `CreatePerMinute` per minute, never past `MaxCharacters`.
-2. The schedule starts automatically when the world is up (and after an active startup reset finishes); use [`.tb pool stop`](admin-commands.md#the-bot-pool) to drain and pause it, and [`.tb pool start`](admin-commands.md#the-bot-pool) to start or restart it manually.
-3. Turn the pool off with `TortoiseBots.Pool.Enable = 0`. `TargetOnline = 0` keeps the schedule idle while the pool stays enabled.
+2. With a positive target, the schedule starts automatically when the world is up (and after an active startup reset finishes). Use [`.tb pool stop`](admin-commands.md#the-bot-pool) to drain and pause it, and [`.tb pool start`](admin-commands.md#the-bot-pool) to start or restart it manually.
+3. Turn the pool off with `TortoiseBots.Pool.Enable = 0`. With `TargetOnline = 0`, startup skips the automatic refill and leaves the schedule stopped.
 
 `CreatePerMinute = 0` means nothing may be created; `MaxCharacters = 0` means the pool cannot grow. The cap counts every character on the pool's accounts, also ones the pool did not make or keeps after a reset, plus unfinished or failed creations until `.tb pool prune` removes them: a refusal can name more characters than the pool logs in. `.tb pool create` creates only what still fits under the cap and refuses a full pool. If the core refuses one character (a race the realm's client data cannot create), that composition is skipped, the race is not rolled again for the rest of the job, the refusal is logged once, and creation continues; the job stops only when nothing it rolls can be created.
 
@@ -85,7 +85,7 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 
 | Key | Default | Meaning |
 | :--- | :---: | :--- |
-| `TortoiseBots.Pool.TargetOnline` | 20 | Bots to keep online. 0 runs the schedule but logs nobody in. Up to 5000. |
+| `TortoiseBots.Pool.TargetOnline` | 20 | Bots to keep online. 0 skips automatic start and prevents scheduled logins. Up to 5000. |
 | `TortoiseBots.Pool.LoginsPerMinute` | 1800 | At most this many logins in any 60 seconds, and at most 30 per second. 0 = no logins. |
 | `TortoiseBots.Pool.SessionMinutes.Min` / `.Max` | 30 / 90 | A session's rolled length in minutes. A living bot in combat keeps its session until the fight ends. |
 | `TortoiseBots.Pool.OfflineMinutes.Min` / `.Max` | 5 / 20 | How long a bot stays away after its session. |
@@ -109,7 +109,7 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 Two sweeps and one small store keep a large pool useful.
 
 - **Stall watchdog.** A free pool bot below level 60 that neither levels nor earns experience for `AiPlayerbot.RandomBotStallRelogMinutes` (default 45) is logged out through the ordinary logout path and comes back through the ordinary requeue. A battleground, a bot bound to a master, a player's guild bot and a bot on an unfinished guild order are busy, not stalled: their clock clears. `0` turns the watchdog off. Each logout shares the five-per-second allowance with a drain.
-- **Unseeded-gear backstop.** On a rolled window between `AiPlayerbot.MinRandomBotRandomizeTime` and `.MaxRandomBotRandomizeTime` (default 6 to 24 hours), an online free pool bot is checked once: a level-5+ bot with zero played time, no `seeded` mark and no guild claim gets the same one-time kit as the login spawn, then the mark. A bot with played time has earned its gear and is never touched, and a bot seeded at login or by an earlier check is never seeded again. `0` / `0` turns the sweep off. The first check is armed on the bot's first online pass.
+- **Unseeded-gear backstop.** At a randomly chosen time between `AiPlayerbot.MinRandomBotRandomizeTime` and `.MaxRandomBotRandomizeTime` (default 6 to 24 hours), the scheduler checks an online free pool bot and schedules its next check: a level-5+ bot with zero played time, no `seeded` mark and no guild claim gets the same one-time kit as the login spawn, then the mark. A bot with played time has earned its gear and is never touched, and a bot seeded at login or by an earlier check is never seeded again. `0` / `0` turns the check off. The scheduler picks the time when it first sees the bot online.
 - **Per-bot value store.** The gear mark, the quest-giver stall back-off and quest-stall anchors, the auto hand-in episode counters, the always-online flag and the per-bot buy/sell price multipliers are small values keyed by character guid, each with an optional expiry. The repeat-trade discount is kept per bot and player. Both stores are in memory and reset with the world process. The gear gate survives a restart through the character's own played time.
 
 ### Day rhythm
@@ -175,7 +175,7 @@ TortoiseBots.Pool.Reset = "once:fresh-01"   # once, while the token differs from
 TortoiseBots.Pool.Reset = "always"           # every startup: development only
 ```
 
-- A token is 1-128 printable, non-space characters. Leaving the same token in place makes every later start a no-op. `always` never overwrites a stored one-shot token.
+- A token is 1-128 printable, non-space characters. After a successful reset, leaving the same token in place prevents another reset. `always` never overwrites a stored one-shot token.
 - Needs `TortoiseBots.Pool.Enable = 1` and `TortoiseBots.Pool.CreatePerMinute > 0`, otherwise the reset refuses.
 - The reset moves through planning, deleting, verifying and rebuilding. It records the generation in `tb_pool_state` only after the characters table proves every target gone; a crash mid-reset leaves it unrecorded, so the next start plans again from the remaining rows.
 - A reset can shrink a pool that is larger than `MaxCharacters`.

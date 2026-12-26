@@ -38,6 +38,20 @@ live-checked)`; the plan row's own `comment` changes only when the plan is expor
 - **Group:** dungeon, a five-man party: one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `alcaz_prison` (4 legs, 80 steps, 34 pulls, 5 boss steps, 81 unit rows).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Let the healer drink in the corridor before Tidemistress Ca'zass. Draw her to the corridor, watch for Blizzard
+  and Frost Nova, and be ready for the Enchantresses that join her.
+- Pull the farther Enchantress on her own after the nearby pack. Wait for The Questioner to walk into reach.
+  Watch for Drain Life. Go back through the guard and hound packs to Overseer Wrex. Nearby hounds can join him.
+- Take the corridor pulls into the lower block. At Katerina the Cleaner, kill the Chaplain first and keep an eye
+  on the tank's health through Grievous Garrote.
+- Let the healer drink before Blazeroar. At low health he turns into a dragon and heals to full. Stay out of his
+  Flame Breath if you aren't tanking. Lead the corridors yourself. The bots won't take the route on their own.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Before you start
 
 The commands below are for GameMasters. Bind the party to its tank first, then start the plan:

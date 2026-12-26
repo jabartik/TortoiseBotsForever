@@ -46,7 +46,7 @@ SKIP_TABLE = '2026_12_25_09_tortoisebots_route_skips.sql'
 EARLY_RECONCILE = '2026_12_26_00_tortoisebots_reconcile_route_skips.sql'
 LBRS_PIT_ROUTE = '2026_12_26_00_tortoisebots_plan_lower_blackrock_spire_route_1226.sql'
 UPDATED_RECONCILE = '2026_12_26_03_tortoisebots_reconcile_updated_route_skips.sql'
-# These four files shipped before they recorded their results in the skip table.
+# The four early route updates also used by the skip reconciliation tests.
 EARLY_ROUTES = {
     f'2026_12_25_{number}_tortoisebots_plan_{plan}_route_1225.sql': (plan, map_id, steps)
     for number, plan, map_id, steps in (
@@ -605,29 +605,20 @@ class Repository(unittest.TestCase):
         cls.addClassCleanup(cls.connections.close)
         cls.prefix = cls.stock = None
 
-    def replay_before_skips(self, stop=SKIP_TABLE):
+    def replay_before_skips(self):
+        """A copy of what the files before SKIP_TABLE leave, replayed once for the class."""
         cls = type(self)
-        reused = cls.prefix is not None
-        if not reused:
+        if cls.prefix is None:
             replay = Replay(schema_ready=False)
             cls.connections.enter_context(closing(replay.db))
-            cls.prefixes = {}
             for path in self.files:
-                name = os.path.basename(path)
-                if name >= SKIP_TABLE:
+                if os.path.basename(path) >= SKIP_TABLE:
                     break
-                if name in EARLY_ROUTES:
-                    checkpoint = Replay(schema_ready=False)
-                    cls.connections.enter_context(closing(checkpoint.db))
-                    replay.db.backup(checkpoint.db)
-                    checkpoint.statements_applied = replay.statements_applied
-                    cls.prefixes[name] = checkpoint
                 replay.apply_path(path)
             cls.prefix = replay
-        source = cls.prefix if stop == SKIP_TABLE else cls.prefixes[stop]
-        if reused and stop == SKIP_TABLE:
-            REPLAY_COUNTS['reused'] += source.statements_applied
-        return self.copy_replay(source)
+        else:
+            REPLAY_COUNTS['reused'] += cls.prefix.statements_applied
+        return self.copy_replay(cls.prefix)
 
     def stock_replay(self):
         cls = type(self)
@@ -651,20 +642,29 @@ class Repository(unittest.TestCase):
         return replay
 
     def test_early_route_updates_preserve_owner_edits(self):
-        self.replay_before_skips()
+        from test_plan_rows_forever import final_plan
+
+        replay = self.replay_before_skips()
+        tables = (*G.COLUMNS, 'ai_route_skip')
+        cases = 0
         for path in self.files:
             name = os.path.basename(path)
-            if name >= SKIP_TABLE:
+            if name < SKIP_TABLE:
+                continue
+            if name > LAST_EXCEPTION:
                 break
             if name not in EARLY_ROUTES:
+                replay.apply_path(path)
                 continue
-            replay = self.replay_before_skips(stop=name)
+
             plan, map_id, steps = EARLY_ROUTES[name]
             before = {table: replay.rows(table) for table in G.COLUMNS}
+            edits = 0
             for table, rows in before.items():
                 scope, value = ('plan', plan) if G.COLUMNS[table][0][0] == 'plan' else ('map', map_id)
                 if not any(row[scope] == value for row in rows):
                     continue
+                edits += 1
                 with self.subTest(file=name, edited_table=table):
                     edited = Replay(schema_ready=False)
                     try:
@@ -673,23 +673,41 @@ class Repository(unittest.TestCase):
                         edited.db.execute(f'UPDATE `{table}` SET `{column}` = ? WHERE rowid = '
                                           f'(SELECT rowid FROM `{table}` WHERE `{scope}` = ? LIMIT 1)',
                                           ('Local edit', value))
-                        changes = edited.db.total_changes
+                        local_rows = {t: edited.rows(t) for t in G.COLUMNS}
+                        self.assertNotEqual(local_rows[table], rows)
                         edited.apply_path(path)
-                        self.assertEqual(edited.db.total_changes, changes, 'a same-count edit must stop all writes')
+                        self.assertEqual({t: edited.rows(t) for t in G.COLUMNS}, local_rows)
+                        applied = {t: edited.rows(t) for t in tables}
+                        self.assertIn((name, map_id, 1),
+                                      [(r['file'], r['map'], r['skipped']) for r in applied['ai_route_skip']])
+                        edited.apply_path(path)
+                        self.assertEqual({t: edited.rows(t) for t in tables}, applied)
                     finally:
                         edited.db.close()
 
+            cases += 1
             with self.subTest(file=name, state='committed'):
+                self.assertGreater(edits, 0)
                 self.assertEqual(replay.apply_path(path), [])
-                applied = {table: replay.rows(table) for table in G.COLUMNS}
+                applied = {table: replay.rows(table) for table in tables}
                 self.assertEqual(sum(row['plan'] == plan for row in applied['ai_dungeon_step']), steps)
+                shipped_steps, shipped_units = final_plan(plan, upto=name)
+                for table, shipped in (('ai_dungeon_step', shipped_steps.values()),
+                                       ('ai_dungeon_step_unit', shipped_units)):
+                    self.assertCountEqual(
+                        [G.row_text(table, row, exact_floats=True) for row in applied[table] if row['plan'] == plan],
+                        [G.row_text(table, row, exact_floats=True) for row in shipped], table)
                 for table, rows in before.items():
                     scope, value = ('plan', plan) if G.COLUMNS[table][0][0] == 'plan' else ('map', map_id)
                     self.assertEqual([row for row in applied[table] if row[scope] != value],
                                      [row for row in rows if row[scope] != value], table)
-                changes = replay.db.total_changes
+                self.assertIn((name, map_id, 0),
+                              [(r['file'], r['map'], r['skipped']) for r in applied['ai_route_skip']])
                 replay.apply_path(path)
-                self.assertEqual(replay.db.total_changes, changes, 'a second apply must make no writes')
+                self.assertEqual({table: replay.rows(table) for table in tables}, applied)
+
+        print(f'Early route cases run: {cases}')
+        self.assertEqual(cases, 4)
 
     def test_routes_already_shipped_clear_only_false_skips(self):
         replay = self.replay_before_skips()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Judge a world startup from saved logs and world database link counts."""
+"""Judge a world startup from saved logs and world database travel data."""
 
 import argparse
 from pathlib import Path
@@ -7,7 +7,11 @@ import re
 
 
 RULES = ("World", "Stability", "SQL", "Travel map", "Ship links", "Skipped points")
+GRAPH_RULES = ("Outdoor groups", "Start areas")
 SHIP_TYPES = {3, 7}
+STARTS_BY_SIDE = (("Human", "Dwarf and Gnome", "Night Elf"), ("Orc and Troll", "Undead", "Tauren"))
+CAPITALS_BY_SIDE = (((0, "Stormwind"), (0, "Ironforge"), (1, "Darnassus")),
+                    ((1, "Orgrimmar"), (0, "Undercity"), (1, "Thunder Bluff")))
 START_TEXT = "Updating World database..."
 START = re.compile(re.escape(START_TEXT) + r"\s*$")
 READY = re.compile(r"\(worldserver-daemon\) ready\.\.\.\s*$")
@@ -116,6 +120,90 @@ def check_ships(args):
     return "PASS", evidence
 
 
+def travel_rows(path, label, header):
+    rows = read_lines(path, label)
+    if rows[0][1] == header:
+        rows = rows[1:]
+    return rows
+
+
+def reachable(seeds, adjacent):
+    visited = set(seeds)
+    pending = list(seeds)
+    while pending:
+        for node in adjacent[pending.pop()] - visited:
+            visited.add(node)
+            pending.append(node)
+    return visited
+
+
+def is_capital(node, capitals):
+    map_id, name = node
+    return any(map_id == city_map and (name == city or name.startswith(city + " ") or name == "Teleport: " + city)
+               for city_map, city in capitals)
+
+
+def check_outdoor_graph(args):
+    try:
+        if args.nodes is None or args.edges is None:
+            raise MissingEvidence("the outdoor check needs --nodes and --edges from the selected start")
+        nodes = {}
+        for line, row in travel_rows(args.nodes, "nodes", "id\tmap_id\tname"):
+            match = re.fullmatch(r"([0-9]{1,8})\t([0-9]{1,8})\t([^\t]*)", row)
+            if not match:
+                raise MissingEvidence(f"nodes:{line} expected id, map id and name separated by tabs")
+            node, map_id = map(int, match.groups()[:2])
+            if node in nodes:
+                raise MissingEvidence(f"nodes:{line} repeated node id {node}")
+            nodes[node] = (map_id, match[3])
+        outdoor = {node for node, (map_id, _) in nodes.items() if map_id in (0, 1)}
+        if not outdoor:
+            raise MissingEvidence("no outdoor travel nodes in the export")
+
+        incoming = {node: set() for node in outdoor}
+        neighbours = {node: set() for node in outdoor}
+        for line, row in travel_rows(args.edges, "edges", "node_id\tto_node_id\ttype"):
+            if not re.fullmatch(r"[0-9]{1,8}\t[0-9]{1,8}\t[0-9]{1,3}", row):
+                raise MissingEvidence(f"edges:{line} expected two node ids and a link type separated by tabs")
+            source, target, link_type = map(int, row.split("\t"))
+            if source not in nodes or target not in nodes:
+                raise MissingEvidence(f"edges:{line} unknown travel node")
+            if link_type == 1 and source in outdoor and target in outdoor and nodes[source][0] == nodes[target][0]:
+                incoming[target].add(source)
+                neighbours[source].add(target)
+                neighbours[target].add(source)
+    except MissingEvidence as error:
+        return {rule: ("NOT SEEN", str(error)) for rule in GRAPH_RULES}
+
+    isolated = []
+    for map_id in (0, 1):
+        remaining = {node for node in outdoor if nodes[node][0] == map_id}
+        groups = []
+        while remaining:
+            group = reachable([min(remaining)], neighbours)
+            remaining -= group
+            groups.append(group)
+        groups.sort(key=lambda group: (-len(group), min(group)))
+        for group in groups[1:]:
+            names = ", ".join(nodes[node][1] or f"node {node}" for node in sorted(group))
+            isolated.append(f"map {map_id} ({len(group)} nodes) {names}")
+
+    failed = []
+    for starts, capitals in zip(STARTS_BY_SIDE, CAPITALS_BY_SIDE):
+        capital_nodes = [node for node in outdoor if is_capital(nodes[node], capitals)]
+        can_walk_to_capital = reachable(capital_nodes, incoming)
+        for race in starts:
+            name = f"{race} start"
+            spawn = {node for node in outdoor if nodes[node][1] == name}
+            if not spawn:
+                failed.append(f"{name} missing")
+            elif not spawn <= can_walk_to_capital:
+                failed.append(f"{name} has no walk to a friendly capital")
+
+    return {"Outdoor groups": ("INFO", " | ".join(isolated) if isolated else "no separate outdoor walk groups"),
+            "Start areas": ("FAIL", " | ".join(failed)) if failed else ("PASS", "6 of 6 can walk to a friendly capital")}
+
+
 def safe_errors(pattern, lines, message):
     return [f"{location} {message(match)}" for location, match in matches(pattern, lines)]
 
@@ -131,6 +219,7 @@ def sql_message(match):
 
 def check_start(args):
     result = {}
+    graph_requested = args.nodes is not None or args.edges is not None
     try:
         lines, start_location = select_start(args.log, args.start)
         positions = {location: index for index, (location, _) in enumerate(lines)}
@@ -152,7 +241,7 @@ def check_start(args):
         if args.mode == "again" and (builds or saves):
             raise MissingEvidence(f"wrong mode at {(builds or saves)[0][0]}. Again mode needs a saved travel map")
     except MissingEvidence as error:
-        return {rule: ("NOT SEEN", str(error)) for rule in RULES}
+        return {rule: ("NOT SEEN", str(error)) for rule in RULES + (GRAPH_RULES if graph_requested else ())}
 
     complete = bool(start_location and ready)
     if complete:
@@ -188,6 +277,8 @@ def check_start(args):
     skipped = safe_errors(SKIP, lines, lambda match: match[0])
     result["Skipped points"] = (("PASS" if complete else "NOT SEEN", ", ".join(skipped)) if skipped
                                 else ("NOT SEEN", "no skipped travel points reported"))
+    if graph_requested:
+        result.update(check_outdoor_graph(args) if complete else {rule: ("NOT SEEN", clean) for rule in GRAPH_RULES})
     return result
 
 
@@ -207,11 +298,14 @@ def main(argv=None):
     parser.add_argument("--mode", choices=("first", "update", "again"), required=True)
     parser.add_argument("--before", type=Path, help="TSV of link type and count before an update")
     parser.add_argument("--start", type=int, help="one-based start number in a log with several starts")
+    parser.add_argument("--nodes", type=Path, help="TSV of node id, map id and name after startup")
+    parser.add_argument("--edges", type=Path, help="TSV of source id, target id and link type after startup")
     result = check_start(parser.parse_args(argv))
-    for rule in RULES:
-        status, evidence = result[rule]
+    for rule, (status, evidence) in result.items():
         print(f"{status} {rule} - {evidence}")
     required = {result[rule][0] for rule in RULES[:-1]}
+    if "Start areas" in result:
+        required.add(result["Start areas"][0])
     overall = "FAIL" if "FAIL" in required else "NOT SEEN" if "NOT SEEN" in required else "PASS"
     print(f"START-VERDICT {overall}")
     return {"PASS": 0, "FAIL": 1, "NOT SEEN": 2}[overall]

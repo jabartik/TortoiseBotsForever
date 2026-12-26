@@ -67,11 +67,14 @@ class ConfigAccess(unittest.TestCase):
         for key in ("remoteCommander", "dungeonSelfClear", "botLfgGroups"):
             self.assertIn(f"config.{key}", body)
 
+    def test_root_has_no_local_configs_or_reports(self):
+        leftovers = sorted(path.name for pattern in ("*.conf", "report-*.md") for path in ROOT.glob(pattern))
+        self.assertEqual([], leftovers)
+
     def test_unused_jump_settings_are_gone_from_code_and_config(self):
         for relative in (
             "ai/playerbot/PlayerbotAIConfig.cpp",
             "ai/playerbot/PlayerbotAIConfig.h",
-            "aiplayerbot.conf",
             "forever/conf/aiplayerbot.conf.dist",
             "forever/conf/tortoisebots.conf.dist",
             "forever/data/waterys/config-knobs.csv",

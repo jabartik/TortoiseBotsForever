@@ -54,13 +54,15 @@ Use `.reload config` to refresh the module's live settings. The rest take effect
 
 ## First start
 
+Follow [Your first hour with TortoiseBots](first-hour.md) to check the files, start the server and try the bots.
+
 A fresh install of the engine build (`TORTOISEBOTS_SLICE1=ON`) is populated: the module, the pool and the battleground fill ship on, so pool bots are created and logged in on the first start and the dungeon finder can fill. The three population services stay behind their switches, so an admin can turn any of them off; the engine's `aiplayerbot.conf` keys need a restart.
 
 | Switch | File | Default | What it turns on |
 | :--- | :--- | :---: | :--- |
 | `TortoiseBots.Enable` | `tortoisebots.conf` | `1` | Master switch for bot services. At `0` the module loads and its services stay idle and new bot logins are refused. GameMasters can still use `.tb status` and `.tb version`. |
 | `TortoiseBots.Pool.Enable` | `tortoisebots.conf` | `1` | The bot pool: it creates its own characters and logs them in and out. |
-| `TortoiseBots.Pool.TargetOnline` | `tortoisebots.conf` | `20` | How many pool bots stay online; `0` keeps the schedule idle even with the pool on. |
+| `TortoiseBots.Pool.TargetOnline` | `tortoisebots.conf` | `20` | How many pool bots stay online. At `0`, startup skips the automatic refill and leaves the schedule stopped. |
 | `TortoiseBots.Bg.Enable` | `tortoisebots.conf` | `1` | Battleground fill for player queues. Bot-only matches need `TortoiseBots.Bg.Autonomous = 1`. |
 | `AiPlayerbot.RandomBotLftEnabled` | `aiplayerbot.conf` | `1` | Dungeon-finder fill. It fills with free bots, so it needs the pool. |
 
@@ -100,9 +102,9 @@ Every setting is documented in a settings page:
 | [Combat & reaction thresholds](settings/combat.md) | `aiplayerbot.conf` | Health and mana lines, follow distances, casting pacing, and commanded pulls. |
 | [World population & immersion](settings/world-population.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Pool sizing, wander limits, greetings, guilds, trading and gear upkeep. |
 | [Economy & auction house](settings/economy.md) | `aiplayerbot.conf` | The bot-run Auction House market, the offline seller’s tick budget, vendor trips, mounts and gear upkeep. |
-| [Guild orders](settings/guild-orders.md) | `tortoisebots.conf` | The shared bot rank and guild bank access. |
+| [Guild orders](settings/guild-orders.md) | `aiplayerbot.conf` + `tortoisebots.conf` | The shared bot rank and guild bank access. |
 | [Group Finder & battlegrounds](settings/queues.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Group Finder fill, bot-led listings and battleground queues. |
-| [Performance & tick budget](settings/performance.md) | `aiplayerbot.conf` + `worldserver.conf` | Per-tick AI turn limits and self-tuning tick controllers. |
+| [Performance & tick budget](settings/performance.md) | `aiplayerbot.conf`, `tortoisebots.conf` and `worldserver.conf` | Per-tick AI turn limits and self-tuning tick controllers. |
 | [Diagnostic logging](settings/logging.md) | Both files | Module verbosity, telemetry, CSV logs and action logs. |
 
 Set [`AiPlayerbot.TurnCostLog`](settings/logging.md#aiplayerbotturncostlog) to a positive interval in seconds to log bot engine turn costs.
@@ -111,7 +113,7 @@ Set [`AiPlayerbot.TurnCostLog`](settings/logging.md#aiplayerbotturncostlog) to a
 `TortoiseBots.LogLevel` defaults to `2` and applies at startup and on `.reload config` in builds with the bot engine.
 
 `AiPlayerbot.UpgradeStoredShipRoutes` defaults to `0`. Set it to `1` in `aiplayerbot.conf` and restart to try updating saved
-boat and zeppelin routes. This requires `AiPlayerbot.GenerateTravelNodes = 1`.
+boat and zeppelin routes and adding missing outdoor walking routes. This requires `AiPlayerbot.GenerateTravelNodes = 1`.
 
 ## World buffs for bots
 
@@ -151,7 +153,7 @@ Off by default and meant for test servers: it writes every tick of a running run
 | `AiPlayerbot.DecisionCapture.Dir` | `decisions` | Output folder, relative to `LogsDir` unless it is an absolute path. |
 | `AiPlayerbot.DecisionCapture.SegmentMiB` | `32` | A segment rotates past this many MiB (1..256). |
 | `AiPlayerbot.DecisionCapture.CaptureMiB` | `512` | Per capture: segments past this many MiB go oldest first, never the open one. |
-| `AiPlayerbot.DecisionCapture.TotalMiB` | `4096` | Per folder: the oldest ended captures go past this many MiB, never a running one. |
+| `AiPlayerbot.DecisionCapture.TotalMiB` | `4096` | Per folder: when usage passes this many MiB, the oldest finished captures are deleted first. If running captures alone exceed the cap, the largest stops and its files are kept. |
 | `AiPlayerbot.DecisionCapture.RecordKiB` | `512` | A larger record becomes a stub (64..4096). |
 | `AiPlayerbot.DecisionCapture.KeyframeEvery` | `60` | A full keyframe every this many records (1..600). |
 | `AiPlayerbot.DecisionCapture.LastRunMinutes` | `5` | How long `.tb run decisions` reads the latest finished run's rows (0..1440; `0` = none). |
@@ -179,10 +181,10 @@ Raid diagnostics stay opt-in through
 | `TortoiseBots.Orders.Tactical` | `1` | Accept tactical orders such as stop, flee and guard through `.tb order` and `.tb cmd`. |
 | `TortoiseBots.Player.Commands` | `1` | Allow players to use `.bot` in engine builds. At `0`, players can still use `version` and its aliases, `features`, `offers`, `language` and `raidchat`. |
 | `TortoiseBots.Create.TestAccounts` | `""` | Comma-separated accounts where `.tb create` may add bots in addition to the pool's accounts. |
-| `TortoiseBots.Free.MaxPerMap.Dungeon` | `5` | Maximum free bots on a dungeon map. At `0`, free bots cannot enter. |
-| `TortoiseBots.Free.MaxPerMap.Raid10` | `10` | Maximum free bots on a 10-player raid map. At `0`, free bots cannot enter. |
-| `TortoiseBots.Free.MaxPerMap.Raid20` | `20` | Maximum free bots on a 20-player raid map. At `0`, free bots cannot enter. |
-| `TortoiseBots.Free.MaxPerMap.Raid40` | `40` | Maximum free bots on a raid map for 40 players or of unknown size. At `0`, free bots cannot enter. |
+| `TortoiseBots.Free.MaxPerMap.Dungeon` | `5` | Maximum free bots on a dungeon map. Set `0` to remove the map cap. |
+| `TortoiseBots.Free.MaxPerMap.Raid10` | `10` | Maximum free bots on a 10-player raid map. Set `0` to remove the map cap. |
+| `TortoiseBots.Free.MaxPerMap.Raid20` | `20` | Maximum free bots on a 20-player raid map. Set `0` to remove the map cap. |
+| `TortoiseBots.Free.MaxPerMap.Raid40` | `40` | Maximum free bots on a raid map for 40 players or of unknown size. Set `0` to remove the map cap. |
 | `TortoiseBots.Run.GmObserver` | `1` | A GameMaster may control runs whose bots would otherwise fail the ownership check. A party under a real player's command is excluded. |
 | `TortoiseBots.Run.SelfRecover` | `1` | After a failed regroup, dead bots may release and try again once per step and three times per run. A member on another map or at least 400 yards away prevents this. |
 | `TortoiseBots.AutoLearnOnLevel` | `1` | Bots learn class trainer and skill-line spells for free on login and level-up. |
@@ -217,7 +219,7 @@ Raid diagnostics stay opt-in through
 | `TortoiseBots.Pool.GearOnCreate` | `1` | A fresh pool bot's one-time spawn kit, on its first login at level 5 or above: level- and spec-fitting classic and Forever items, a rolled white/green/blue quality mix per level band, never above its own level's item-level cap. A bot that spawns below level 5 keeps the starter outfit for good, and no bot is seeded twice. Off = every bot keeps the core's starter outfit. |
 | `TortoiseBots.Pool.ScatterMinLevel` | `10` | Minimum level of a fresh pool bot moved once on its first login to a level-fitting zone (never a capital, custom start island, enemy home or guarded hostile town); lower levels keep their racial start position, custom island starts included. Also gates the later misplaced-zone repair (a bot in a zone ten or more levels below its own, or on an island start). Clamped to 1-60; `AiPlayerbot.EnableRandomTeleports = 0` turns both moves off. Read at config load, so `.reload config` applies it. |
 | `TortoiseBots.Pool.CensusComposition` | `1` | New pool characters take their class, race and gender from the live server's shares; `0` keeps the balanced vanilla sequence. The faction still alternates. See [World population](settings/world-population.md). |
-| `TortoiseBots.Pool.ClientPairs` | `0` | Kept for older configurations: the pool now always takes only race/class pairs the Forever client offers (`forever/data/forever-race-class-pairs.csv`), so the key has no remaining effect beyond the same filter. |
+| `TortoiseBots.Pool.ClientPairs` | `0` | At `1`, new pool bots and their alts use the client’s race choices when rerolling for a class. At `0`, they use normal pool selection. Apply with `.reload config`. |
 | `TortoiseBots.Pool.CensusSpec` | `1` | A pool bot's spec tree is rolled with the live server's spec shares of its class; `0` keeps the pool's own roll. |
 | `TortoiseBots.Names.Surnames` | `1` | Assigns a race-flavoured surname (`Name Surname`) to pool bots and lineage alts at creation, and backfills existing pool characters without one at startup. Only registered pool characters are touched, never real players or owned alts. Writes nothing when `0` or when `Classic.CharacterSurnames = 0`. |
 | `AiPlayerbot.WorldDayRhythm` | `0` | The pool's population follows the server-local clock: `TargetOnline` is the day's peak, `WorldDayRhythm.Curve` (24 hourly percentages) a ceiling under it, and the effective target ramps at `WorldDayRhythm.RampPerMinute` bots a minute. A departing bot walks into an inn or out of sight before logging out, and a returning bot waits while a real player stands at its old spot. Off = today's schedule exactly. See [The scheduler](bot-pool.md#day-rhythm). |
@@ -233,10 +235,10 @@ Raid diagnostics stay opt-in through
 | `TortoiseBots.Player.ReviveTestMode` | `0` | Test servers only: lifts, for a non-GameMaster caller, the revive rules "the caller is alive" and "out of combat on both sides" and the per-bot wait, so a raid test raises bots at once mid-fight. Ownership, the running-dungeon-run refusal, a hardcore realm and a battleground still apply. Read at world startup. |
 | `TortoiseBots.Player.ReturnBotsMinutes` | `10` | After a lost connection, a player's own `.bot add` bots that were in his party are added again when the same character logs back in within this many minutes; `0` is off. |
 | `TortoiseBots.Player.ReturnThroughPortal` | `0` | With `1`, a party bot moved outside to its player can return to the same five-player dungeon copy from beyond 40 yd once combat ends. The closest portal landing to the player wins, subject to existing orders and entry checks. Read at startup and on config reload. |
-| `TortoiseBots.Player.DungeonTeleport` | `1` | Players may use `.bot dungeon list\|<dungeon>` to teleport to a dungeon's meeting stone (or outside the entrance when it has none), then summon the party bots `.bot summon` would bring once the caller has landed. `0` leaves it to GameMasters, and a player is told `disabled`. The caller needs a group of at least `TortoiseBots.Player.DungeonTeleportMinGroup` online members and, with `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, at least 1 tank, 1 healer and 3 damage dealers. A GameMaster skips the switch, the group rules and the wait, never the state rules (combat, dead, taxi, teleporting, battleground). Read at world startup. |
-| `TortoiseBots.Player.DungeonTeleportCooldown` | `60` | Seconds a character waits between dungeon teleports, `0` to `3600` (a higher value is clamped to `3600`). GameMasters are not held by it. Read at world startup. |
-| `TortoiseBots.Player.DungeonTeleportMinGroup` | `5` | Minimum online members in the caller's group for a dungeon teleport, `0` to `40` (a higher value is clamped to `40`); a caller with no party counts as one member. GameMasters skip it. Read at world startup. |
-| `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | When `1`, a dungeon teleport also needs at least 1 tank, 1 healer and 3 damage dealers in the caller's group (each member counts once, as tank, then healer, then damage). GameMasters skip it. Read at world startup. |
+| `TortoiseBots.Player.DungeonTeleport` | `1` | Players may use `.bot dungeon list\|<dungeon>` to teleport to a dungeon's meeting stone (or outside the entrance when it has none), then summon the party bots `.bot summon` would bring once the caller has landed. `0` leaves it to GameMasters, and a player is told `disabled`. The caller needs a group of at least `TortoiseBots.Player.DungeonTeleportMinGroup` online members and, with `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, at least 1 tank, 1 healer and 3 damage dealers. A GameMaster skips the switch, the group rules and the wait, never the state rules (combat, dead, taxi, teleporting, battleground). Apply with `.reload config`. |
+| `TortoiseBots.Player.DungeonTeleportCooldown` | `60` | Seconds a character waits between dungeon teleports, `0` to `3600` (a higher value is clamped to `3600`). GameMasters are not held by it. Apply with `.reload config`. |
+| `TortoiseBots.Player.DungeonTeleportMinGroup` | `5` | Minimum online members in the caller's group for a dungeon teleport, `0` to `40` (a higher value is clamped to `40`); a caller with no party counts as one member. GameMasters skip it. Apply with `.reload config`. |
+| `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | When `1`, a dungeon teleport also needs at least 1 tank, 1 healer and 3 damage dealers in the caller's group (each member counts once, as tank, then healer, then damage). GameMasters skip it. Apply with `.reload config`. |
 | `TortoiseBots.Player.BossPlans` | `1` | Players may set how the bots play a boss, in the addon's Boss plans view or with `.bot tactics`: the kill order, area spells, fear, other crowd control and the tank's position. The group leader's plan counts for the whole group. `0` applies no plan and hides the Boss plans entry in the addon (the Server features list names the switch); stored plans are kept and come back with `1`. Reloadable; a change works at once, also in combat. The plans live in the characters table `tortoise_bots_boss_plan`. |
 | `TortoiseBots.Player.AddonHint` | `0` | Tell a real player whose client sent no add-on message in that session where to get TortoiseBotsForeverManager, once per character. Off by default; a server turns it on with `1`. GameMasters and higher security levels never get the line. The flag is a row in the characters table `tortoise_bots_player_flag`; `.tb addonhint reset <character>` clears it. Read at world startup. |
 | `TortoiseBots.Player.AddonHintDelay` | `45` | Seconds between entering the world and that line; a value outside `10`..`300` is clamped. Read at world startup. |

@@ -16,7 +16,7 @@ relates_to:
 TortoiseBots compiles as an in-tree module for **ForeverCore**, a TrinityCore-based server. Unlike the Turtle WoW build, the module has two layers:
 
 - the session, host services, pool and `.tb` commands, which always build;
-- the legacy bot engine, which builds only with `TORTOISEBOTS_SLICE1=ON`. Without it bots have no brain and `.bot` is unknown to the core.
+- the legacy bot engine, which builds only with `TORTOISEBOTS_SLICE1=ON`. Without it, bots use simple follow and assist, and the module does not register `.bot`.
 
 The pinned core commit is in `forever/PINNED_CORE`. The module does not patch the core: it uses the public game API and `ScriptMgr` hooks.
 
@@ -195,11 +195,11 @@ Route points and refreshed flight or custom ship costs are compared at the datab
 
 | Where | What you should see |
 | :--- | :--- |
-| Server startup log | `TortoiseBots (ForeverCore port, spike): enabled` (or `disabled` when `TortoiseBots.Enable = 0`). |
+| Server startup log | `TortoiseBots <version> (commit <module commit>, core <core commit>): enabled` (or `disabled` when `TortoiseBots.Enable = 0`). |
 | Server log | `TortoiseBots: engine configuration loaded in <n> ms` in a `TORTOISEBOTS_SLICE1` build; a warning naming the reason when it is missing. |
 | Server log | `>> Loaded <n> fish locations (<m> with a fishable zone)` after `Loading Fish locations.`; `<m>` must be non-zero. `No persisted fish locations` means the fish rows could not be read. A zero fishable count and `none of the ... fish rows maps to a fishing zone` mean the area data does not match the rows. |
 | Server log | The first `not ported yet` line, when the engine reaches one of the unported services. |
-| Server log | `TortoiseBots: id check: <n> tables, <m> ids missing ...` once at startup, naming the hardcoded portal, mount, pet-rank, auction-group and camp ids this core lacks. The Swift Riding Turtle is allowed only when the check finds both its spell and item; camp stays off when its tent item or spell is missing. |
+| Server log | `TortoiseBots: id check: <n> tables, <m> ids missing ...` once at startup, naming the hardcoded portal, mount, pet-rank, auction-group and camp ids this core lacks. The Swift Riding Turtle is allowed only when the check finds both its spell and item; the camp check covers Forever campfire and rest spells. |
 | `.tb status` | `TortoiseBots: enabled, <n> bot session(s).` |
 | `.bot version` | `TortoiseBots: version: <version> (commit <module commit>, core <core commit>)`, the addon line `TBM:VERSION|<version>`, and the author line. |
 | `.tb version` | The same first line, also from the server console. |
@@ -214,6 +214,8 @@ The version is baked in when the server is built, from `VERSION.txt` (the last r
 - when no commit can be read (a source archive, also one of a release, a copy without `.git`, or a build machine without git) it says `0.4.1+unknown`.
 
 `core unknown` means that the core was built without git.
+
+See [Your first hour with TortoiseBots](first-hour.md) for the steps from an installed build to your first dungeon.
 
 ## Updating
 
@@ -403,7 +405,7 @@ The database commands read the user, password and host from your MySQL option fi
      python3 tools/conf_compare.py --old <(git show "v0.4.1:$template") --new "$template" --markdown
    done
    ```
-9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. Without them it says `NOT CHECKED`.
+9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. If it cannot read the databases, it says `NOT CHECKED` and exits with code 3.
    ```bash
    python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \
      --db-defaults ~/.my.cnf --source-dir "${SRC:?}" --worldserver-conf "${CONF:?}/worldserver.conf" \
@@ -420,10 +422,9 @@ The database commands read the user, password and host from your MySQL option fi
     After updating the extracted client data, empty `ai_playerbot_travelnode_path`, `ai_playerbot_travelnode_link` and
     `ai_playerbot_travelnode` in the world database before starting so the travel map is built again.
 
-    Set `AiPlayerbot.UpgradeStoredShipRoutes = 1` in `aiplayerbot.conf` to try updating a saved map with old boat or zeppelin
-    routes or without current ship routes. The setting defaults to `0` and requires `AiPlayerbot.GenerateTravelNodes = 1`.
-    The update uses the server's paths and keeps the walking map intact. If it fails, startup logs why and keeps any
-    existing ship routes.
+    To add missing outdoor walking routes to a saved map, set `AiPlayerbot.UpgradeStoredShipRoutes = 1` in `aiplayerbot.conf`
+    with `AiPlayerbot.GenerateTravelNodes = 1` and restart. The same setting updates old or missing boat and zeppelin routes.
+    The server saves the new links in the existing tables. After checking the startup log, set the upgrade option back to `0`.
 
     The ship route count includes any old links kept. The dock count shows how many of the stops checked had walkable
     docks. When checking a new build, look for an incoming and an outgoing walk link at each dock.
@@ -442,6 +443,7 @@ The database commands read the user, password and host from your MySQL option fi
     | `World initialized in ...` | Core initialization finished. The bot travel map loads or builds next. |
     | `TortoiseBots: building the bot travel map; it can take several minutes.` | The server is building a travel map from scratch. |
     | `TortoiseBots: removing useless travel paths on map <map>, pass <pass>: <done>/<total> nodes done.` | The bot travel map is still building. |
+    | `TortoiseBots: outdoor walk repair added ...` | The server reports bridges added, separate groups and time spent. Each of those groups (five or more nodes, or a start node) has a log line with its nodes and nearest distance. |
     | `TortoiseBots: ship routes: N links, D of P docks` | A build or update report. Shows any old links kept. |
     | `TortoiseBots: bots will not use boats in their travel routes.` | Paths exist and there are zero ship links. |
     | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |
@@ -473,6 +475,21 @@ python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first
   and use the link counts from that start.
 - The tool reads only the supplied files. It reports readiness, crashes, SQL failures, travel map evidence, and ship counts.
   It lists skipped travel points by map as information. The exit codes are 0 for PASS, 1 for FAIL, and 2 for NOT SEEN.
+
+To check outdoor walking routes, save these two queries as `nodes.tsv` and `edges.tsv` from the same start.
+
+```sql
+SELECT id, map_id, name FROM ai_playerbot_travelnode ORDER BY id;
+SELECT node_id, to_node_id, type FROM ai_playerbot_travelnode_link ORDER BY node_id, to_node_id;
+```
+
+```bash
+python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first --nodes nodes.tsv --edges edges.tsv
+```
+
+The tool lists walking groups outside the largest group on each of the two continents. Separate groups can include islands
+served by ships. It fails the startup verdict if any of the six original start areas lacks an outbound walking route to
+a capital of its faction. It identifies starts and capitals by their saved node names.
 
 ### Dungeon routes you changed
 

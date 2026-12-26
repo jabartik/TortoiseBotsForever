@@ -390,6 +390,22 @@ class Generator(unittest.TestCase):
         self.assertIn("generateWalkPathMapSync(mapId, doneNodes, totalNodes, donePairs, linkedPairs, loggedNodes, startMs);", paths)
         self.assertIn("travel walk links started for %u nodes.", paths)
 
+    def test_outdoor_repair_runs_before_pruning_and_can_upgrade_a_saved_map(self):
+        paths = func(TRAVEL, "void TravelNodeMap::generatePaths(")
+        repair = paths.index("repairOutdoorWalkGroups(")
+        self.assertLess(paths.index("generateWalkPathMapSync("), repair)
+        self.assertLess(paths.index("removeUselessPaths();"), repair)
+        self.assertLess(repair, paths.index("removeLowNodes();"))
+        startup = func(TRAVEL, "void TravelNodeMap::generateAll(")
+        self.assertRegex(startup, r"if \(!generateWalkGraph && sPlayerbotAIConfig\.upgradeStoredShipRoutes\)\s+"
+                                  r"repairOutdoorWalkGroups\(")
+        repair_map = func(TRAVEL, "void TravelNodeMap::repairOutdoorWalkGroups(")
+        self.assertIn("map->IsContinent() && !map->Instanceable()", repair_map)
+        self.assertIn("LinkOutdoorWalkBridge(", repair_map)
+        self.assertIn("IsCapitalZoneId(", repair_map)
+        self.assertIn("nodes[from], nodes[to], mapDeadline", repair_map)
+        self.assertIn("hasToSave = true;", repair_map)
+
 
 class StandIns(unittest.TestCase):
     def test_the_travel_stand_ins_are_gone(self):

@@ -21,6 +21,7 @@ The Turtle-route plans (TBF #546) are also regenerated from their data/sql sourc
 --from-steps and compared byte for byte with the shipped file, so the commits stay the tool's output.
 
 usage: python3 forever/tools/test_plan_rows_forever.py        (exit 0 = PASS)"""
+import atexit
 import collections
 import glob
 from functools import lru_cache
@@ -41,6 +42,8 @@ import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+from tools.cxx_test_build import build_cpp  # noqa: E402
 import plan_rows_forever as P  # noqa: E402
 import plan_clearance as PC  # noqa: E402
 import route_guard  # noqa: E402
@@ -1771,12 +1774,27 @@ def write_tsv(files, path, with_legs):
                 out.write('\t'.join(fields) + '\n')
 
 
+@lru_cache(maxsize=2)
+def _build_plan_probe(source):
+    start = source == 'forever/tools/test_plan_start.cpp'
+    flags = ['-std=c++17', '-O0', '-Wall', '-Wextra']
+    if start:
+        flags.append(f'-I{REPO}')
+    work = tempfile.TemporaryDirectory()
+    atexit.register(work.cleanup)
+    binary = os.path.join(work.name, 'probe')
+    built = build_cpp('g++', flags, os.path.join(REPO, source), binary, cwd=REPO,
+                      header='runtime/DungeonRunPolicy.h' if start else None,
+                      check=True, capture_output=True, text=True)
+    sys.stdout.write(built.stdout)
+    sys.stderr.write(built.stderr)
+    return binary
+
+
 def run_rows_loader(files, work):
     tsv = os.path.join(work, 'rows.tsv')
     write_tsv(files, tsv, with_legs=False)
-    binary = os.path.join(work, 'test_dungeon_plan_rows')
-    subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', os.path.join(REPO, 'tools', 'test_dungeon_plan_rows.cpp'),
-                    '-o', binary], check=True)
+    binary = _build_plan_probe('tools/test_dungeon_plan_rows.cpp')
     with open(tsv) as stdin:
         run = subprocess.run([binary], stdin=stdin, capture_output=True, text=True)
     lines = run.stdout.strip().splitlines()
@@ -1788,9 +1806,7 @@ def run_rows_loader(files, work):
 def run_start(files, work):
     tsv = os.path.join(work, 'plans.tsv')
     write_tsv(files, tsv, with_legs=True)
-    binary = os.path.join(work, 'test_plan_start')
-    subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-I', REPO,
-                    os.path.join(REPO, 'forever', 'tools', 'test_plan_start.cpp'), '-o', binary], check=True)
+    binary = _build_plan_probe('forever/tools/test_plan_start.cpp')
     run = subprocess.run([binary, tsv], capture_output=True, text=True)
     if run.returncode or 'plan start: PASS' not in run.stdout:
         return f"a plan does not start: {(run.stdout + run.stderr).strip()[:600]}"
@@ -12347,9 +12363,7 @@ def test_stratholme_live_pulls_fix():
                                          f"{float(st['x']):.3f}", f"{float(st['y']):.3f}", f"{float(st['z']):.3f}",
                                          f"{float(st['radius']):.3f}", str(st['item']), str(st['param']), str(st['flags']),
                                          str(st['timeout_s']), str(st['entries'])]) + '\n')
-            binary = os.path.join(work, 'test_dungeon_plan_rows')
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', os.path.join(REPO, 'tools', 'test_dungeon_plan_rows.cpp'),
-                            '-o', binary], check=True)
+            binary = _build_plan_probe('tools/test_dungeon_plan_rows.cpp')
             with open(tsv) as stdin:
                 run = subprocess.run([binary], stdin=stdin, capture_output=True, text=True)
             lines = run.stdout.strip().splitlines()
@@ -19117,9 +19131,7 @@ def test_stratholme_undead_live_fix():
                                          f"{float(st['x']):.3f}", f"{float(st['y']):.3f}", f"{float(st['z']):.3f}",
                                          f"{float(st['radius']):.3f}", str(st['item']), str(st['param']), str(st['flags']),
                                          str(st['timeout_s']), str(st['entries'])]) + '\n')
-            binary = os.path.join(work, 'test_dungeon_plan_rows')
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', os.path.join(REPO, 'tools', 'test_dungeon_plan_rows.cpp'),
-                            '-o', binary], check=True)
+            binary = _build_plan_probe('tools/test_dungeon_plan_rows.cpp')
             with open(tsv) as stdin:
                 run = subprocess.run([binary], stdin=stdin, capture_output=True, text=True)
             lines = run.stdout.strip().splitlines()
@@ -36236,14 +36248,9 @@ def test_tsv_round_trip_overrides():
         if shutil.which('g++') is None:
             return problems
 
-        rows_bin = os.path.join(work, 'test_dungeon_plan_rows')
-        start_bin = os.path.join(work, 'test_plan_start')
         try:
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', os.path.join(REPO, 'tools', 'test_dungeon_plan_rows.cpp'),
-                            '-o', rows_bin], check=True, capture_output=True, text=True)
-            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-I', REPO,
-                            os.path.join(REPO, 'forever', 'tools', 'test_plan_start.cpp'), '-o', start_bin],
-                           check=True, capture_output=True, text=True)
+            rows_bin = _build_plan_probe('tools/test_dungeon_plan_rows.cpp')
+            start_bin = _build_plan_probe('forever/tools/test_plan_start.cpp')
         except subprocess.CalledProcessError as exc:
             return [f"loader fixture compile failed: {exc.stderr.strip()[:400]}"]
         with open(valid_tsv, encoding='utf-8') as stdin:
@@ -40007,6 +40014,7 @@ def main():
                       ('scholomance route 1225 live rows and pins', test_scholomance_route_1225),
                       ('scholomance west pull mana rest', test_scholomance_route_1226),
                       ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
+                      ('shadowfang_keep rat walks', test_shadowfang_keep_rat_walks),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
@@ -42834,7 +42842,7 @@ def test_shadowfang_keep_route_1225():
     before, before_units = final_plan('shadowfang_keep', skip=name, upto=name)
     if (len(before), len(before_units)) != (305, 138):
         problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 305/138')
-    got, got_units = final_plan('shadowfang_keep')
+    got, got_units = final_plan('shadowfang_keep', upto=name)
     applied, applied_units = apply_migration(before, before_units, text, 'shadowfang_keep', source=name)
     if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
         problems.append('applying the migration to the committed rows does not give final_plan')
@@ -43201,6 +43209,39 @@ def test_ruins_of_lordaeron_route_1226():
     movement['wander'].update({43000410: 5, 43000411: 3, 43000412: 36})
     movement['speeds'][250735] = (1.0, 1.14286)
     return problems + _check_reach_scout(plan, 2999, before, after, movement)
+
+
+def test_shadowfang_keep_rat_walks():
+    plan = 'shadowfang_keep'
+    name = '2026_12_26_08_tortoisebots_plan_shadowfang_keep_rat_walks.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.isfile(path):
+        return [f'{name} is missing']
+    before, units = final_plan(plan, skip=name, upto=name)
+    targets = {(0, 1), (3, 1), (7, 4)}
+    expected = dict(before)
+    for key in targets:
+        expected[key] = dict(before[key], kind='move', radius=0, entries='', comment='walk past the rat')
+    kept_units = [unit for unit in units if (unit['leg'], unit['seq']) not in targets]
+    after, after_units = final_plan(plan, upto=name)
+    problems = []
+    if after != expected or sorted(after_units, key=_unit_key) != sorted(kept_units, key=_unit_key):
+        problems.append('the route should change only the three rat pulls and remove their unit rows')
+    if header_counts(path, plan) != (10, 309, 61, 135) or len(after) != 309 or len(after_units) != 135:
+        problems.append('expected 309 steps and 135 unit rows after the correction')
+    with open(path, encoding='utf-8') as handle:
+        sql = handle.read()
+    if apply_migration(after, after_units, sql, plan, source=name) != (after, after_units):
+        problems.append('a second apply changes the route')
+    for key in sorted(targets):
+        edited_steps = dict(before)
+        edited_steps[key] = dict(before[key], comment='local edit')
+        edited_units = [dict(unit, comment='local edit') if (unit['leg'], unit['seq']) == key else unit
+                        for unit in units]
+        for steps, step_units in ((edited_steps, units), (before, edited_units)):
+            if apply_migration(steps, step_units, sql, plan, source=name) != (steps, step_units):
+                problems.append(f'the migration changes a locally edited step or unit at {key}')
+    return problems
 
 
 def test_blackrock_depths_route_1226():

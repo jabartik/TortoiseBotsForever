@@ -57,6 +57,11 @@ can let the party fight them separately. The later rows are “patrol after grou
 - **1/12** — “pull group 7”. Observe the third sentry at the start of the pull. If it joins, test the same wait
   for its patrol to leave assist range.
 
+## Shadowfang Keep
+
+The scout counts three level 1 rats as living enemies near walks at leg and step 0/1, 3/1, 3/2 and 7/4.
+The rats do not fight back, and the supplied run with the three rat walks reached all 309 steps.
+
 ## Baseline scope
 
 The route evidence comes from the shipped Blackrock Depths migration dated 2026-12-26 (04) and the Gnomeregan

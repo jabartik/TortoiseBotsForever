@@ -48,7 +48,19 @@ struct World
     std::vector<float> walled;  // more bodies on the x axis, as hard to reach as the one at bodyX
     std::vector<float> open;    // and bodies a path arrives on
     std::vector<std::pair<float, float>> asked;
+    float partialEndX = 0.0f;
+    float nextPartFromX = 0.0f;
+    std::vector<uint32> bodyReads;
+    std::vector<float> bodyReadStarts;
+    int standReads = 0;
+    int floorReads = 0;
+    int noWayLogs = 0;
 } g_world;
+
+static struct
+{
+    void outString(char const*, ...) { ++g_world.noWayLogs; }
+} sLog;
 
 struct Unit;
 struct Player;
@@ -61,6 +73,7 @@ struct WorldPosition
     WorldPosition() = default;
     WorldPosition(uint32 m, float px, float py, float pz) : map(m), x(px), y(py), z(pz) {}
     WorldPosition(Unit const* unit);
+    static uint32& LastPathStepType() { static uint32 type = 0; return type; }
     float getX() const { return x; }
     float getY() const { return y; }
     float getZ() const { return z; }
@@ -78,7 +91,12 @@ struct WorldPosition
             length += path[i - 1].distance(path[i]);
         return length;
     }
-    static bool ResolveSameLevelFloorHeight(void*, float, float, float z, float& out, float) { out = z; return true; }
+    static bool ResolveSameLevelFloorHeight(void*, float, float, float z, float& out, float)
+    {
+        ++g_world.floorReads;
+        out = z;
+        return true;
+    }
 };
 
 struct Map
@@ -159,6 +177,13 @@ std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit cons
     for (float const at : g_world.open)
         if (std::fabs(end.x - at) < 0.1f && std::fabs(end.y - g_world.bodyY) < 0.1f)
             toBody = byBody = false;
+    if (toBody)
+    {
+        g_world.bodyReads.push_back(g_now);
+        g_world.bodyReadStarts.push_back(x);
+    }
+    else if (byBody)
+        ++g_world.standReads;
     float reach = 1.0f;
     if (toBody && g_world.shortOfBodyYd > 0.0f && length > 0.0f)
         reach = std::max(0.0f, length - g_world.shortOfBodyYd) / length;
@@ -171,6 +196,9 @@ std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit cons
         if (int(itr - g_world.asked.begin()) + 1 != g_world.standsFromSeenSpot)
             reach = 0.5f;
     }
+    if (byBody && g_world.partialEndX > 0.0f && x < g_world.nextPartFromX)
+        reach = std::clamp((g_world.partialEndX - x) / (end.x - x), 0.0f, 1.0f);
+    LastPathStepType() = reach == 1.0f ? 1 : 4;
     std::vector<WorldPosition> path;
     int const steps = 8;
     for (int i = 0; i <= steps; ++i)
@@ -463,6 +491,8 @@ struct Stage
     Player player; // the real player she follows
     Unit body;
     PlayerbotAI ai;
+    Group group;
+    bool selectTarget = false;
     ai::ReachPartyMemberToResurrectAction* action = nullptr;
     int worstTick = 0;
     Stage(float bodyX)
@@ -484,6 +514,15 @@ struct Stage
         action->target = &body;
     }
     ~Stage() { delete action; }
+    void RaisePlayer()
+    {
+        player.x = body.x;
+        player.guid = body.guid;
+        player.alive = false;
+        group.members = { &bot, &player };
+        bot.group = &group;
+        selectTarget = true;
+    }
     bool WalksWithin(int ticks)
     {
         for (int i = 0; i < ticks; ++i)
@@ -515,6 +554,13 @@ struct Stage
         int const before = g_world.searches;
         g_walk = Walk();
         ai::Event event;
+        if (selectTarget)
+        {
+            PartyMemberToResurrect value;
+            value.ai = &ai;
+            value.bot = &bot;
+            action->target = value.Calculate();
+        }
         if (action->isUseful() && action->target && ai.CanMove() && bot.GetDistance(action->target) > 30.0f - 0.5f)
             action->ExecuteReach(event);
         worstTick = std::max(worstTick, g_world.searches - before);
@@ -564,9 +610,11 @@ static void APackOnTheWayStopsItAtOnce()
     CHECK(g_walk.checked);
 }
 
-static void AStandBehindAWallIsFoundAFewSearchesACall()
+static void AStandBehindAWallIsFoundAFewSearchesACall(bool player)
 {
     Stage s(100.0f);
+    if (player)
+        s.RaisePlayer();
     g_world.sight = false;
     g_world.shortOfBodyYd = 15.0f;
     g_world.standsFromSeenSpot = 10;
@@ -587,7 +635,17 @@ static void AStandBehindAWallIsFoundAFewSearchesACall()
     for (int i = 0; i < 6; ++i)
         s.Tick();
     CHECK(s.worstTick <= 2);
-    CHECK(s.bot.x > 3.0f);
+    CHECK(s.bot.x > 20.0f);
+    CHECK(g_world.floorReads == 16);
+    if (player)
+    {
+        s.player.y = g_world.bodyY = 0.75f;
+        s.Tick();
+        CHECK(g_world.floorReads == 16);
+        s.player.y = g_world.bodyY = 1.25f;
+        s.Tick();
+        CHECK(g_world.floorReads == 32);
+    }
 }
 
 static void NoStandAtAllIsSaidAfterAllAreTried()
@@ -902,6 +960,151 @@ static void ADeadPlayersWayIsReadAgainInFifteenSeconds()
     CHECK(s.WalksWithin(4));
 }
 
+static void AShortWayContinuesFromItsEnd(bool pack)
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    if (pack)
+        g_world.packs.push_back(Pack{ 280.0f, 0.0f, 10.0f, 9 });
+    for (int i = 0; i < 145; ++i)
+        s.Tick();
+    CHECK(s.bot.x >= 198.0f);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.noWayLogs == 0);
+    CHECK(std::any_of(g_world.bodyReadStarts.begin(), g_world.bodyReadStarts.end(), [](float x) { return x >= 198.0f; }));
+    CHECK(std::all_of(g_world.bodyReadStarts.begin(), g_world.bodyReadStarts.end(),
+        [](float x) { return x == 0.0f || x >= 198.0f; }));
+    if (pack)
+    {
+        CHECK(s.bot.x <= 201.0f);
+        CHECK(s.ai.saidEnemies == 1);
+    }
+    else
+        CHECK(s.bot.GetDistance(&s.player) <= 29.5f);
+}
+
+static void AShortRefusalIsReadAgainForAMinute()
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 5.0f;
+    g_world.nextPartFromX = 398.0f;
+    for (int i = 0; i < 20 && !s.ai.saidNoWay; ++i)
+        s.Tick();
+    CHECK(s.ai.saidNoWay == 1);
+    CHECK(s.bot.x == 0.0f);
+    uint32 refused = g_now;
+    uint32 const end = refused + 60000;
+    for (int retry = 0; retry < 3; ++retry)
+    {
+        int const searches = g_world.searches;
+        int const stands = g_world.standReads;
+        while (g_now + 500 < refused + 15000)
+            s.StandsStill(1);
+        CHECK(g_world.searches == searches);
+        if (retry == 2)
+        {
+            g_world.partialEndX = 0.0f;
+            s.Tick();
+            CHECK(g_walk.checked);
+            break;
+        }
+        s.StandsStill(1);
+        CHECK(!g_world.bodyReads.empty() && g_world.bodyReads.back() == refused + 15000);
+        while (g_now < refused + 24000 && g_world.standReads < stands + 16)
+            s.StandsStill(1);
+        CHECK(g_world.standReads == stands + 16);
+        refused = g_now;
+    }
+    while (g_now < end)
+        s.Tick();
+    CHECK(s.bot.x > 0.0f);
+    CHECK(s.ai.saidNoWay == 1);
+    CHECK(g_world.noWayLogs == 1);
+}
+
+static void ALongSearchIsAnnouncedOnce()
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 5.0f;
+    g_world.nextPartFromX = 398.0f;
+    for (int i = 0; i < 10 && !s.ai.saidNoWay; ++i)
+    {
+        g_now += 4500;
+        s.Act();
+        if (i <= 4)
+            CHECK(s.ai.said.empty());
+    }
+    CHECK(s.ai.said.size() == 2);
+    CHECK(!s.ai.said.empty() && s.ai.said.front().find("still looking for a way") != std::string::npos);
+    CHECK(s.ai.saidNoWay == 1);
+}
+
+static void AMovedBodyDropsTheShortWay()
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    CHECK(s.WalksWithin(20));
+    s.player.x = g_world.bodyX = 100.0f;
+    s.player.y = g_world.bodyY = 100.0f;
+    g_world.partialEndX = 0.0f;
+    CHECK(s.WalksWithin(4));
+    CHECK(s.bot.y > 0.0f);
+    CHECK(s.ai.stopped == 1);
+}
+
+static void ThreePartsCanStallWithoutProgress()
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    for (int i = 0; i < 240 && !s.ai.saidNoWay; ++i)
+    {
+        g_now += 500;
+        s.Act(0.0f);
+        if (!g_world.bodyReads.empty() && g_now - g_world.bodyReads.front() < 90000)
+            CHECK(s.ai.saidNoWay == 0);
+    }
+    CHECK(s.ai.saidNoWay == 1);
+    CHECK(g_world.noWayLogs == 1);
+}
+
+static void WaitingDoesNotCostAPart(bool mana)
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    Player companion;
+    PlayerbotAI companionAI;
+    if (mana)
+        s.ai.manaShort = true;
+    else
+    {
+        companion.x = -40.0f;
+        companion.ai = &companionAI;
+        companion.group = &s.group;
+        companionAI.bot = &companion;
+        companionAI.master = &s.player;
+        s.group.members.push_back(&companion);
+    }
+    s.StandsStill(20);
+    g_now += 31000;
+    s.StandsStill(mana ? 130 : 28);
+    CHECK(g_world.bodyReads.size() == 1);
+    CHECK(s.ai.saidNoWay == 0);
+    s.ai.manaShort = false;
+    companion.x = 0.0f;
+    s.Tick();
+    CHECK(g_walk.checked);
+}
+
 static void ABlockedPlayerDoesNotStopRaisesOnClearWays()
 {
     Stage s(100.0f);
@@ -1154,6 +1357,14 @@ int main()
     AHealerNearRaisesWithoutAWalk();
     TheReasonIsSaidInWords();
     ADeadPlayersWayIsReadAgainInFifteenSeconds();
+    AShortWayContinuesFromItsEnd(false);
+    AShortWayContinuesFromItsEnd(true);
+    AShortRefusalIsReadAgainForAMinute();
+    ALongSearchIsAnnouncedOnce();
+    AMovedBodyDropsTheShortWay();
+    ThreePartsCanStallWithoutProgress();
+    WaitingDoesNotCostAPart(true);
+    WaitingDoesNotCostAPart(false);
     ABlockedPlayerDoesNotStopRaisesOnClearWays();
     AnOrderEndsCompanyButTheHealerResumesAfterFollowPause();
     BuffWalkCannotPullTheHealerBack();
@@ -1170,7 +1381,8 @@ int main()
     ABodyRaisedByAnotherIsJudgedAfreshWhenHeDiesAgain();
     WalksInLegsOneSearchASecond();
     APackOnTheWayStopsItAtOnce();
-    AStandBehindAWallIsFoundAFewSearchesACall();
+    AStandBehindAWallIsFoundAFewSearchesACall(false);
+    AStandBehindAWallIsFoundAFewSearchesACall(true);
     NoStandAtAllIsSaidAfterAllAreTried();
     TheEntranceWaitSharesOneSearch();
     TheKeptPathFollowsTheBot();

@@ -138,7 +138,7 @@ A player binds its **own** characters, and the companions it hired, without a Ga
 
 | Shape | Who is where | Switch |
 | :--- | :--- | :--- |
-| **Remote** (no `inparty`) | The lead bot leads its own party of two to five bots; you stand outside it. | `AiPlayerbot.RemoteCommander = 1` |
+| **Remote** (no `inparty`) | The lead bot leads its own party of two to five bots; you stand outside it. | `AiPlayerbot.RemoteCommander = 1` (off by default) |
 | **InParty** (`inparty`) | You and the lead bot are in the same non-raid party of at most five, you lead it, and every other bot of it is named. Other players may be in it (the parties of their bots are refused `not-yours`). | `AiPlayerbot.RemoteCommander = 1` or `AiPlayerbot.DungeonSelfClear = 1` |
 
 **Party** (`bind party [<LeadBot>]`) is the InParty shape without the names: every bot of your party is bound, and the lead is the bot you name or, with no name, the one bot of the party that can tank a run (a class that can lead a run, which the AI counts as a tank: what `.bot run start` makes its tank). With none the bind answers `party-no-tank`, with two or more `party-tanks` naming them all; both say to name the lead. A named bot outside your party answers `not-in-party`, a named bot of your party that is not in the world `party-lead-offline`, and a party with no bot in the world `no-bots`; a party bot out of the world is never bound. You or the chosen lead bot may lead the party. Every other InParty rule applies as it is (a bot you may not command is refused, never skipped). A `.bot run start` of this binding is bot-led and you may keep the party's lead (see [Dungeon Run Leader](../dungeon-run-leader.md)).

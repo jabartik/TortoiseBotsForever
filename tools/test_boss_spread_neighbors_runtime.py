@@ -67,11 +67,15 @@ int main(){
  sPlayerbotAIConfig.dungeonRunBossSpread=false;check(false);
 }
 '''
-with tempfile.TemporaryDirectory(prefix='boss-spread-neighbors-') as tmp:
-    cpp=pathlib.Path(tmp)/'test.cpp'; exe=pathlib.Path(tmp)/'test'
-    names=['BossSpreadHealersJoin','BossSpreadJoinsBot','BossSpreadLive','NearestGroupMember',
-           'BossTacticsSpreadSlotAction::isUseful','BossTacticsSpreadSlotTrigger::IsActive']
-    cpp.write_text(pre+'\n'.join(function(n) for n in names)+main)
-    subprocess.run(['g++','-std=c++17','-O0','-Wall','-Wextra','-I',str(ROOT),str(cpp),'-o',str(exe)],check=True)
-    subprocess.run([str(exe)],check=True)
-print('PASS production spread neighbors, mover eligibility, action usefulness and trigger: Naxx/AQ')
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='boss-spread-neighbors-') as tmp:
+        cpp = pathlib.Path(tmp) / 'test.cpp'
+        exe = pathlib.Path(tmp) / 'test'
+        names = ['BossSpreadHealersJoin', 'BossSpreadJoinsBot', 'BossSpreadLive', 'NearestGroupMember',
+                 'BossTacticsSpreadSlotAction::isUseful', 'BossTacticsSpreadSlotTrigger::IsActive']
+        cpp.write_text(pre + '\n'.join(function(n) for n in names) + main)
+        subprocess.run(['g++', '-std=c++17', '-O0', '-Wall', '-Wextra', '-I', str(ROOT), str(cpp), '-o', str(exe)],
+                       check=True)
+        subprocess.run([str(exe)], check=True)
+    print('PASS production spread neighbors, mover eligibility, action usefulness and trigger: Naxx/AQ')

@@ -426,6 +426,25 @@ def loader_columns():
 
 
 class DungeonPlanSql(unittest.TestCase):
+    _rows_binary = None
+
+    def rows_loader(self):
+        compiler = shutil.which("g++")
+        if compiler is None:
+            self.skipTest("g++ is not installed")
+        cls = type(self)
+        if cls._rows_binary is None:
+            work = tempfile.TemporaryDirectory()
+            cls.addClassCleanup(setattr, cls, "_rows_binary", None)
+            cls.addClassCleanup(work.cleanup)
+            source = os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp")
+            binary = os.path.join(work.name, "rows")
+            build = subprocess.run([compiler, "-std=c++17", "-O0", "-Wall", "-Wextra", source, "-o", binary],
+                                   capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            cls._rows_binary = binary
+        return cls._rows_binary
+
     def test_tables_exist(self):
         columns = created_columns()
         for table in TABLES:
@@ -442,9 +461,7 @@ class DungeonPlanSql(unittest.TestCase):
     def test_quest_step_row_passes_the_loader_checks(self):
         # A `quest` row: the step's NPC, quest id and repeat, with the vendor's item and the door it opens. The row runs
         # through the loader's own code (DungeonPlanPolicy.h), so an accepted row is one the startup loader keeps.
-        compiler = shutil.which("g++")
-        if compiler is None:
-            self.skipTest("g++ is not installed")
+        binary = self.rows_loader()
         rows = [
             ["S", "quest_probe", "1", "1", "quest", "9503", "891.2", "-197.9", "-43.6", "0", "4295", "3", "0", "180", "",
              "170571", "9499", "11325", "2", "1"],
@@ -452,12 +469,7 @@ class DungeonPlanSql(unittest.TestCase):
              "0", "0", "0", "0", "0"],
         ]
         lines = ["P\tquest_probe\t230"] + ["\t".join(r) for r in rows]
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = os.path.join(tmp, "rows")
-            build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp"), "-o", binary],
-                                   capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stderr)
-            run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
         self.assertEqual(run.returncode, 1, run.stdout)
         self.assertEqual(run.stdout.strip().splitlines(),
                          ["refused quest_probe 1 2 quest MissingEntry", "rows 1 refused 1"], run.stdout)
@@ -465,21 +477,13 @@ class DungeonPlanSql(unittest.TestCase):
     def test_lua_step_row_passes_the_loader_checks(self):
         # A `lua` row: hook name, settle param, team/skip flags only, no point or entries. A bad hook name is refused by
         # the same loader code (DungeonPlanPolicy.h).
-        compiler = shutil.which("g++")
-        if compiler is None:
-            self.skipTest("g++ is not installed")
+        binary = self.rows_loader()
         good = ["S", "lua_probe", "1", "1", "lua", "0", "0", "0", "0", "0", "0", "5", "4096", "60", "",
                 "0", "0", "0", "0", "0", "", "", "", "", "", "", "", "wake_brazier"]
         bad = ["S", "lua_probe", "1", "2", "lua", "0", "0", "0", "0", "0", "0", "0", "0", "60", "",
                "0", "0", "0", "0", "0", "", "", "", "", "", "", "", "Wake"]
         lines = ["P\tlua_probe\t230"] + ["\t".join(r) for r in (good, bad)]
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = os.path.join(tmp, "rows")
-            build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra",
-                                    os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp"), "-o", binary],
-                                   capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stderr)
-            run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
         self.assertEqual(run.returncode, 1, run.stdout)
         self.assertEqual(run.stdout.strip().splitlines(),
                          ["refused lua_probe 1 2 lua BadOverride", "rows 1 refused 1"], run.stdout)
@@ -2829,21 +2833,14 @@ class DungeonPlanSql(unittest.TestCase):
     def test_lower_blackrock_spire_rows_pass_the_loader_checks(self):
         # Every step row goes through the loader's own code (DungeonPlanPolicy.h), compiled from tools/test_dungeon_plan_rows.cpp:
         # a row the loader refuses would be skipped at startup and the run pauses before it.
-        compiler = shutil.which("g++")
-        if compiler is None:
-            self.skipTest("g++ is not installed")
+        binary = self.rows_loader()
         _name, text = newest_plan_text("lower_blackrock_spire")
         rows = [r for r in self.step_rows(text) if r["plan"] == "lower_blackrock_spire"]
         lines = ["P\tlower_blackrock_spire\t%d" % BOSS_PLANS["lower_blackrock_spire"]]
         for r in rows:
             lines.append("\t".join(["S", r["plan"], r["leg"], r["seq"], r["kind"], r["entry"], r["x"], r["y"], r["z"], r["radius"], r["item"],
                                     r["param"], r["flags"], r["timeout_s"], r["entries"]]))
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = os.path.join(tmp, "rows")
-            build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp"), "-o", binary],
-                                   capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stderr)
-            run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
         self.assertEqual(run.stdout.strip().splitlines()[-1], "rows %d refused 0" % len(rows), run.stdout)
         self.assertEqual(run.returncode, 0, run.stdout)
 
@@ -4245,21 +4242,14 @@ class DungeonPlanSql(unittest.TestCase):
     def test_frostmane_hollow_rows_pass_the_loader_checks(self):
         # Every step row goes through the loader's own code (DungeonPlanPolicy.h, compiled from tools/test_dungeon_plan_rows.cpp): a row
         # the loader refuses is skipped at startup and the run pauses before it.
-        compiler = shutil.which("g++")
-        if compiler is None:
-            self.skipTest("g++ is not installed")
+        binary = self.rows_loader()
         _name, text = newest_plan_text("frostmane_hollow")
         rows = [r for r in self.step_rows(text) if r["plan"] == "frostmane_hollow"]
         lines = ["P\tfrostmane_hollow\t822"]
         for r in rows:
             lines.append("\t".join(["S", r["plan"], r["leg"], r["seq"], r["kind"], r["entry"], r["x"], r["y"], r["z"], r["radius"], r["item"],
                                     r["param"], r["flags"], r["timeout_s"], r["entries"]]))
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = os.path.join(tmp, "rows")
-            build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp"), "-o", binary],
-                                   capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stderr)
-            run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
         self.assertEqual(run.stdout.strip().splitlines()[-1], "rows %d refused 0" % len(rows), run.stdout)
         self.assertEqual(run.returncode, 0, run.stdout)
 
@@ -4788,9 +4778,7 @@ class DungeonPlanSql(unittest.TestCase):
         # Every step row of the newest zulfarrak and uldaman migrations goes through the loader's own code (DungeonPlanPolicy.h:
         # ParsePlanStepRowKind, ParsePlanEntries, DungeonPlanTable::AddStep with NormalizePlanStep and the (plan, leg, seq) key),
         # compiled from tools/test_dungeon_plan_rows.cpp: a row the loader refuses is skipped at startup and the run pauses before it.
-        compiler = shutil.which("g++")
-        if compiler is None:
-            self.skipTest("g++ is not installed")
+        binary = self.rows_loader()
         lines, counts = [], {}
         for plan, rows in (("zulfarrak", newest_zulfarrak_rows()[2]), ("uldaman", newest_uldaman_rows()[2])):
             lines.append("P\t%s\t%d" % (plan, BOSS_PLANS.get(plan, 209)))
@@ -4801,12 +4789,7 @@ class DungeonPlanSql(unittest.TestCase):
         self.assertGreater(counts["zulfarrak"], 200)
         self.assertGreater(counts["uldaman"], 130)
         self.assertEqual(counts["zulfarrak"], 347, "the gahzrilla leg and #243's two legs are in the shipped plan")
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = os.path.join(tmp, "rows")
-            build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp"), "-o", binary],
-                                   capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stderr)
-            run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
         self.assertEqual(run.stdout.strip().splitlines()[-1], "rows %d refused 0" % sum(counts.values()), run.stdout)
         self.assertEqual(run.returncode, 0, run.stdout)
 
@@ -4814,21 +4797,14 @@ class DungeonPlanSql(unittest.TestCase):
         # The row the whole fix rests on (the pair's hold, entry 1 param 4 flags 8) goes through the loader's own code with the
         # rest of the plan: NormalizePlanStep takes param 4 as a script value (flag 8 without 32), keeps radius 35 and 600 s,
         # and a refused row would leave the run pausing before Mograine and Whitemane.
-        compiler = shutil.which("g++")
-        if compiler is None:
-            self.skipTest("g++ is not installed")
+        binary = self.rows_loader()
         _name, text = newest_plan_text("scarlet_cathedral")
         rows = [r for r in self.step_rows(text) if r["plan"] == "scarlet_cathedral"]
         lines = ["P\tscarlet_cathedral\t%d" % BOSS_PLANS["scarlet_cathedral"]]
         for r in rows:
             lines.append("\t".join(["S", r["plan"], r["leg"], r["seq"], r["kind"], r["entry"], r["x"], r["y"], r["z"], r["radius"], r["item"],
                                     r["param"], r["flags"], r["timeout_s"], r["entries"]]))
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = os.path.join(tmp, "rows")
-            build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp"), "-o", binary],
-                                   capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stderr)
-            run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
         self.assertEqual(run.stdout.strip().splitlines()[-1], "rows %d refused 0" % len(rows), run.stdout)
 
     def test_karazhan_crypt_rows_pass_the_loader_checks(self):
@@ -4837,21 +4813,14 @@ class DungeonPlanSql(unittest.TestCase):
         # tools/test_dungeon_plan_rows.cpp: a row it refuses is skipped at startup and the run pauses before it. The rows the
         # dive adds are the ones a refusal would hurt most - a 56.8 yd move through an off-mesh link and four ambush pulls
         # (flag 1) whose stand is a move row, all of them inside the run leader's reach.
-        compiler = shutil.which("g++")
-        if compiler is None:
-            self.skipTest("g++ is not installed")
+        binary = self.rows_loader()
         _name, text = newest_plan_text("karazhan_crypt")
         rows = [r for r in self.step_rows(text) if r["plan"] == "karazhan_crypt"]
         lines = ["P\tkarazhan_crypt\t%d" % BOSS_PLANS["karazhan_crypt"]]
         for r in rows:
             lines.append("\t".join(["S", r["plan"], r["leg"], r["seq"], r["kind"], r["entry"], r["x"], r["y"], r["z"], r["radius"], r["item"],
                                     r["param"], r["flags"], r["timeout_s"], r["entries"]]))
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = os.path.join(tmp, "rows")
-            build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp"), "-o", binary],
-                                   capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stderr)
-            run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
         self.assertEqual(run.stdout.strip().splitlines()[-1], "rows %d refused 0" % len(rows), run.stdout)
 
     def test_emerald_sanctum_is_the_raid_prep(self):

@@ -16,6 +16,19 @@ namespace TortoiseBots
 {
 namespace arena
 {
+inline std::string BotRefusal(bool known, bool inWorld, bool hostBot, bool hasEngine, std::string_view name)
+{
+    if (!known)
+        return "unknown-bot";
+    if (!inWorld)
+        return "not-in-world";
+    if (!hostBot)
+        return "not-a-bot";
+    if (!hasEngine)
+        return "no-engine the bot has no running engine (`.tb engine " + std::string(name) + " on`)";
+    return {};
+}
+
 enum class Outcome { Running, Won, Died, Broke, Timeout, Gone };
 
 inline char const* OutcomeName(Outcome o)

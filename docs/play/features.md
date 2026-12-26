@@ -17,7 +17,7 @@ This page describes the TortoiseBots module as it runs on **ForeverCore**. Featu
 
 How to read the tables:
 
-- **On?** — the shipped default. "Always" means there is no switch.
+- **On?** — the shipped default. "Always" means there is no separate switch for that feature. Most player `.bot` commands still require `TortoiseBots.Player.Commands = 1`.
 - **Where** — the line in `tortoisebots.conf` (`TortoiseBots.*`, installed in `worldserver.conf.d/tortoisebots.conf`) or `aiplayerbot.conf` (`AiPlayerbot.*`) that changes it. Only the server admin can change it.
 - **More** — where it is explained.
 
@@ -42,7 +42,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | Invite a bot from your client and it joins your party | Yes | — | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
 | A bot summoned to you when it accepts your invite (owned bots and hires) | No | `AiPlayerbot.OwnedBotSummonWhenGroup = 0` and the five `OwnedBotSummon*` switches | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
 | A meeting stone or innkeeper you use moves your bot to you, or you to a bot at one | Yes | `AiPlayerbot.SummonAtInnkeepersEnabled = 1`; `AiPlayerbot.NonGmFreeSummon = 0` for the stoneless instant summon | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
-| `.bot revive <bot\|all> [here]` raises a dead bot, or all your dead bots, with full health and mana | Yes | `TortoiseBots.Player.Revive = 1` (and the same per-bot wait) | [Revive](commands/roster-and-hiring.md#revive) |
+| `.bot revive <bot\|all> [here]` raises a dead bot, or all your dead bots, with full health and mana | Yes | `TortoiseBots.Player.Revive = 1` (revive has its own per-bot wait, set by `AiPlayerbot.OwnedBotSummonCooldown`) | [Revive](commands/roster-and-hiring.md#revive) |
 | `.bot goto <bot>` takes you to one of your own bots | No | `AiPlayerbot.PlayerGotoOwnBot = 0`, `PlayerGotoOwnBotCooldown = 0`, `PlayerGotoOwnBotCostCopper = 0` | [Go to](commands/roster-and-hiring.md#go-to) |
 | `.bot dungeon list\|<dungeon>` lists destinations or takes you to a dungeon's meeting stone and summons eligible party bots | Yes | `TortoiseBots.Player.DungeonTeleport = 1`, `DungeonTeleportCooldown = 60`, `DungeonTeleportMinGroup = 5`, `DungeonTeleportRequireRoles = 1` | [Dungeon](commands/roster-and-hiring.md#dungeon) |
 | You set how the bots play a boss: kill order, area spells, fear, other crowd control, the tank's position (the addon's Boss plans view, or `.bot tactics`) | Yes | `TortoiseBots.Player.BossPlans = 1` | [Boss plans](boss-tactics.md#boss-plans) |
@@ -72,7 +72,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | Hire a temporary companion at a `<Mercenary Hire>` recruiter | Yes | `AiPlayerbot.HireEnabled = 1` | [Hiring](commands/roster-and-hiring.md#hiring-a-companion) |
 | `.bot hire <class> ...` anywhere, not only at a recruiter | No | `AiPlayerbot.HireAnywhere = 0` | [Hiring](commands/roster-and-hiring.md#hiring-a-companion) |
 | Up to four live companions | Yes | `AiPlayerbot.HireMaxBotsPerPlayer = 4` | [Hiring settings](../server/settings/hiring.md) |
-| A fee scaled by level and party size, waived for staff | Yes | `AiPlayerbot.HireBaseCostCopper`, `HireFreeMinSecurity` | [Hiring settings](../server/settings/hiring.md) |
+| A fee scaled by level and party size | Yes | `AiPlayerbot.HireBaseCostCopper`; the fee waiver is off by default (`AiPlayerbot.HireFreeMinSecurity = 0`) | [Hiring settings](../server/settings/hiring.md) |
 | Companions stay out of battlegrounds | Yes | `AiPlayerbot.HireAllowPvP = 0` | [Hiring settings](../server/settings/hiring.md) |
 | Dismissing a companion deletes its character | Always | — | [Roster](commands/roster-and-hiring.md#hiring-a-companion) |
 | Companions of one class and spec get different but equally strong gear; `.bot regear` re-rolls it | No | `AiPlayerbot.VariedCompanionGear = 0` | [Gearing](commands/roster-and-hiring.md#gearing) |
@@ -86,7 +86,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | Feature | On? | Where | More |
 | :--- | :---: | :--- | :--- |
 | `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `come`, `hold` orders | Always | — | [Party actions](commands/party-actions.md) |
-| `pull`, `pullback`, `end pull` with seconds or `ranged`/`body` | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
+| `pull` and `pullback` with an optional delay in seconds and an optional `ranged` or `body` opener. `end pull` cancels the pull | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
 | `interrupt` picks a party member who can interrupt | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
 | `focus skull` marks your target and sends the party at it | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
 | `cc clear` clears a crowd-control mark | Always | — | [Crowd control](commands/party-actions.md#crowd-control) |
@@ -121,7 +121,7 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | :--- | :---: | :--- | :--- |
 | Bots fight, interrupt, crowd-control and loot in an instance | Always | — | [Dungeons & raids](dungeons-and-raids.md) |
 | Party bots roll on group loot | Always | — | [Loot rules](dungeons-and-raids.md#loot) |
-| A commanded bot's body in a dungeon releases and returns after the backstop | Yes | `TortoiseBots.Slice.DeadBackstopSeconds = 180` | [Wipes](dungeons-and-raids.md#dead-bots) |
+| A dead commanded bot releases and returns at the dungeon entrance if it has waited long enough for a resurrection | Yes | `TortoiseBots.Slice.DeadBackstopSeconds = 180` | [Wipes](dungeons-and-raids.md#dead-bots) |
 | In a party led by you, a healer walks to dead members and after a wipe the bots come back together | Always | — | [Dead bots](dungeons-and-raids.md#dead-bots) |
 | A bot far behind holds before a skipped pack | No | `AiPlayerbot.DungeonFollowHoldBeforePacks = 0` | [Following](dungeons-and-raids.md#following-and-catching-up) |
 | Run leader walks a stored dungeon plan (`.bot run`; a GameMaster can also use `.tb run`) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |

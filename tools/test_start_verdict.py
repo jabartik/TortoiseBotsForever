@@ -20,10 +20,18 @@ AGAIN = START + INITIALIZED + LOAD + READY
 LINKS = "type\tcount\n1\t90\n3\t2\n7\t4\n"
 SKIPS = ("TortoiseBots: skipped 7 travel points. Maps missing from loaded client data: 4 (2), 9 (5). "
          "The client data may be outdated. Bots will not travel there. The saved travel map was kept.\n")
+NODES = ("id\tmap_id\tname\n"
+         "1\t1\tOrgrimmar\n2\t1\tTauren start\n3\t1\tOrc and Troll start\n4\t1\tRazor Hill\n"
+         "5\t1\tBehind the Mountain\n6\t1\tIsland Port\n7\t1\tIsland Road\n"
+         "8\t1\tNight Elf start\n9\t1\tDarnassus\n"
+         "10\t0\tStormwind City\n11\t0\tHuman start\n12\t0\tDwarf and Gnome start\n"
+         "13\t0\tUndercity\n14\t0\tUndead start\n15\t33\tInstance\n16\t489\tBattleground\n")
+EDGES = ("node_id\tto_node_id\ttype\n2\t1\t1\n3\t4\t1\n4\t3\t1\n8\t9\t1\n"
+         "6\t7\t1\n7\t6\t1\n1\t6\t7\n11\t10\t1\n12\t10\t1\n14\t13\t1\n10\t13\t1\n")
 
 
 class StartVerdictTest(unittest.TestCase):
-    def run_case(self, log=FIRST, links=LINKS, mode="first", before=None, start=None):
+    def run_case(self, log=FIRST, links=LINKS, mode="first", before=None, start=None, nodes=None, edges=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             args = ["--mode", mode]
@@ -31,7 +39,7 @@ class StartVerdictTest(unittest.TestCase):
                 path = root / f"log{index}"
                 path.write_text(content, encoding="utf-8")
                 args += ["--log", str(path)]
-            for option, content in (("links", links), ("before", before)):
+            for option, content in (("links", links), ("before", before), ("nodes", nodes), ("edges", edges)):
                 if content is not None:
                     path = root / option
                     path.write_text(content, encoding="utf-8")
@@ -63,6 +71,21 @@ class StartVerdictTest(unittest.TestCase):
 
     def test_again_loads_without_building(self):
         self.check(self.run_case(AGAIN, mode="again"), "PASS", "PASS Travel map", "Loaded 12 travelNodes.")
+
+    def test_outdoor_groups_are_listed_and_start_needs_an_outbound_walk(self):
+        result = self.run_case(nodes=NODES, edges=EDGES + "1\t4\t1\n3\t9\t1\n3\t1\t4\n")
+        self.check(result, "FAIL", "FAIL Start areas", "Orc and Troll start", "Behind the Mountain",
+                   "Island Port, Island Road")
+        self.assertNotIn("Instance", result[1])
+        self.assertNotIn("Battleground", result[1])
+
+    def test_all_six_starts_can_walk_to_a_friendly_capital(self):
+        self.check(self.run_case(nodes=NODES, edges=EDGES + "4\t1\t1\n"), "PASS", "PASS Start areas", "6 of 6",
+                   "Behind the Mountain", "Island Port, Island Road")
+
+    def test_graph_check_needs_both_exports_and_rejects_dangling_edges(self):
+        self.check(self.run_case(nodes=NODES), "NOT SEEN", "needs --nodes and --edges")
+        self.check(self.run_case(nodes=NODES, edges=EDGES + "4\t99\t1\n"), "NOT SEEN", "unknown travel node")
 
     def test_split_log_keeps_line_locations(self):
         self.check(self.run_case((START + INITIALIZED + BUILD, SAVED_CHANGES + READY)), "PASS",

@@ -120,6 +120,7 @@ namespace ai
         float x = 0.0f, y = 0.0f, z = 0.0f;
         bool pending = false;
         bool deferred = false;
+        bool partial = false;
         float wayYd = 0.0f;
         std::vector<WorldPosition> route;
     };
@@ -2477,15 +2478,16 @@ namespace ai
             return ReachTargetAction::ExecuteReach(event);
         }
 
-        // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
-        // never steps into an idle pack; a blocked way, or none at all, keeps her beside the player until the body, the player
-        // or that pack moves, or the retry is due; a raiser short of mana does not walk.
+        // Check the available route before walking any leg. A refusal holds until the scene changes or the next read is due.
         virtual bool isUseful() override
         {
             Unit* const target = GetTarget();
             if (target && RaiseTargetInScope(target) && !bot->IsInCombat())
             {
                 raiseLeg_.hasLeg = false;
+                if (raiseLeg_.partial && raiseLegTarget_ == target->GetGUID() &&
+                    raiseLegBody_.distance(WorldPosition(target)) > TortoiseBots::partyraise::kWayGoalMovedYd)
+                    ai->StopPartyRaiseMove();
                 if (ai->PartyRaiseBlocked(target))
                 {
                     raiseStall_.Reset();
@@ -2513,7 +2515,11 @@ namespace ai
                     std::vector<ObjectGuid> packs;
                     leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
                     if (leg.pending)
-                        return false; // no way known yet: no walk until a stand is found or all are tried
+                    {
+                        if (raiseLeg_.partial && raiseLegTarget_ == target->GetGUID())
+                            ai->StopPartyRaiseMove();
+                        return false;
+                    }
                     if (leg.blocked)
                     {
                         raiseStall_.Reset();
@@ -2539,6 +2545,8 @@ namespace ai
                 ai->PartyRaiseClearUnreachable(target);
                 if (ai->PartyRaiseManaShort(target))
                 {
+                    if (leg.partial)
+                        ai->PartyWays().HoldRaisePart();
                     raiseStall_.Reset();
                     ai->PartyRaiseSayManaOnce(target);
                     return false;
@@ -2548,14 +2556,19 @@ namespace ai
                 {
                     if (ai->PartyRaiseCompanyWait(target))
                     {
+                        if (leg.partial)
+                            ai->PartyWays().HoldRaisePart();
                         raiseStall_.Reset();
                         return false;
                     }
                     uint32 const now = WorldTimer::getMSTime();
-                    if (raiseStall_.Watch(ai->PartyRaiseDeathKey(target), leg.wayYd, now))
+                    if (leg.partial)
+                        raiseStall_.Reset();
+                    else if (raiseStall_.Watch(ai->PartyRaiseDeathKey(target), leg.wayYd, now))
                         ai->PartyRaiseSayNoWayOnce(target, true);
                     raiseLeg_ = std::move(leg);
                     raiseLegTarget_ = target->GetGUID();
+                    raiseLegBody_ = WorldPosition(target);
                     raiseLegMs_ = now;
                 }
                 else
@@ -2579,7 +2592,9 @@ namespace ai
                 static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
             if (ai->UsesPartyRaiseRoute(target))
             {
-                if (!checked || ai->PartyRaiseWalkPaused(target) || !ai->StartPartyRaiseCompany(target) ||
+                if (!checked || (raiseLeg_.partial &&
+                    raiseLegBody_.distance(WorldPosition(target)) > TortoiseBots::partyraise::kWayGoalMovedYd) ||
+                    ai->PartyRaiseWalkPaused(target) || !ai->StartPartyRaiseCompany(target) ||
                     ai->PartyRaiseCompanyWait(target))
                     return false;
                 std::vector<ObjectGuid> blockers;
@@ -2617,6 +2632,7 @@ namespace ai
         RaiseWalkLeg raiseLeg_;
         TortoiseBots::partyraise::RaiseStallWatch raiseStall_;
         ObjectGuid raiseLegTarget_;
+        WorldPosition raiseLegBody_;
         uint32 raiseLegMs_ = 0;
     };
 

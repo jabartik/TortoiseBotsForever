@@ -4,6 +4,8 @@
 // and hands these functions its plain state, and forever/tools/test_lua_bots_check.cpp drives them directly.
 #pragma once
 
+#include "runtime/DecisionCaptureRows.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -406,16 +408,20 @@ inline int RunKind(std::string const& kind)
     return RunKindSkip;
 }
 
-// Whether the engine may receive run hooks now: the provider registered successfully, the module is enabled, the run
-// did not shut down, the engine has pumped the provider and the last pump is recent. A disabled ForeverLua module never
-// pumps its world script, so a stale heartbeat is the runtime evidence that nothing would take a hook row's event.
 constexpr std::uint32_t kEnginePumpStaleMs = 5000;
+constexpr std::uint32_t kMaxEnginePumpTurnMs = 100;
+inline std::uint64_t AdvanceEnginePumpClock(std::uint64_t clockMs, std::uint32_t diff)
+{
+    // A slow world turn also delays the engine's chance to ask for hooks.
+    return clockMs + (diff < kMaxEnginePumpTurnMs ? diff : kMaxEnginePumpTurnMs);
+}
+
 inline bool RunHooksUsable(bool registered, bool available, bool shutdown, bool enginePumpSeen,
-    std::uint32_t nowMs, std::uint32_t lastPumpMs)
+    std::uint64_t nowMs, std::uint64_t lastPumpMs)
 {
     if (!registered || !available || shutdown || !enginePumpSeen)
         return false;
-    return static_cast<std::uint32_t>(nowMs - lastPumpMs) <= kEnginePumpStaleMs;
+    return nowMs - lastPumpMs <= kEnginePumpStaleMs;
 }
 
 // Flattens and bounds a Lua hook error so single-line run notes and `.tb run events` records never break on newlines.
@@ -423,7 +429,7 @@ constexpr size_t kMaxRunHookErrorBytes = 160;
 inline std::string SanitizeRunHookError(std::string const& raw)
 {
     std::string clean;
-    clean.reserve(raw.size() < kMaxRunHookErrorBytes ? raw.size() : kMaxRunHookErrorBytes);
+    clean.reserve(raw.size() <= kMaxRunHookErrorBytes ? raw.size() : kMaxRunHookErrorBytes + 1);
     bool lastSpace = true;
     for (char const c : raw)
     {
@@ -436,13 +442,9 @@ inline std::string SanitizeRunHookError(std::string const& raw)
         }
         else
             lastSpace = false;
-        if (clean.size() >= kMaxRunHookErrorBytes)
-        {
-            if (clean.size() > 3)
-                clean.replace(clean.size() - 3, 3, "...");
-            break;
-        }
         clean.push_back(ch);
+        if (clean.size() > kMaxRunHookErrorBytes)
+            return DecisionCapture::Cut(clean, kMaxRunHookErrorBytes);
     }
     while (!clean.empty() && clean.back() == ' ')
         clean.pop_back();
@@ -510,6 +512,13 @@ public:
     void ClearAll() { _rows.clear(); }
     size_t Size() const { return _rows.size(); }
 
+    void DrainTo(HookErrorQueue& out)
+    {
+        for (HookErrorRow const& row : _rows)
+            out.Push(row.leader, row.plan, row.step, row.leg, row.hook, row.error);
+        ClearAll();
+    }
+
 private:
     std::vector<HookErrorRow> _rows;
 };
@@ -528,6 +537,7 @@ struct RunEventRow
     std::string why;
     uint64_t seq = 0;   // the stream's number for this row (0: never pushed)
     uint32_t lost = 0;  // the rows dropped before this one (RunKindLost rows only)
+    GuidHalves hookLeader;  // the run key still needs a leader when the engine handle is empty
 };
 
 // Whether a take hands the rows out or throws them away: a config-disabled provider keeps nothing, while a shut-down one
@@ -555,7 +565,8 @@ class RunEventStream
 public:
     // Appends one row; returns its stream seq. Past kMaxPendingRunEvents the oldest row is dropped and counted, so the
     // memory stays bounded and the loss is never silent.
-    uint64_t Push(int kind, HandleRow const& leader, std::string plan, int32_t step = -1, int32_t leg = -1, std::string why = {})
+    uint64_t Push(int kind, HandleRow const& leader, std::string plan, int32_t step = -1, int32_t leg = -1,
+        std::string why = {}, GuidHalves hookLeader = {})
     {
         if (_size == _ring.size())
         {
@@ -567,7 +578,11 @@ public:
                 // ends. The counter saturates: a consumer that stalls for ever is told the cap, not a wrapped small number.
                 if (_dropped < UINT32_MAX)
                     ++_dropped;
-                _lostSeq = _ring[_head].seq;
+                RunEventRow const& dropped = _ring[_head];
+                _lostSeq = dropped.seq;
+                if (dropped.kind == RunKindHook)
+                    _lostHooks.Push(dropped.hookLeader, dropped.plan, dropped.step, dropped.leg, dropped.why,
+                        "the hook was lost");
                 _ring[_head] = RunEventRow{};
                 _head = (_head + 1) % _ring.size();
                 --_size;
@@ -582,6 +597,7 @@ public:
         row.why = std::move(why);
         row.seq = ++_lastSeq;
         row.lost = 0;
+        row.hookLeader = hookLeader;
         ++_size;
         return row.seq;
     }
@@ -589,7 +605,7 @@ public:
     // Moves every pending row into `out`, oldest first. When rows were lost since the last take, ONE Lost row goes first
     // (kind RunKindLost, lost = how many, seq = the last lost row's), so a consumer that stalled sees exactly one marker
     // and the sequence gap it describes. Never re-delivers a row.
-    void Take(std::vector<RunEventRow>& out)
+    void Take(std::vector<RunEventRow>& out, HookErrorQueue* hookErrors = nullptr)
     {
         if (_dropped)
         {
@@ -605,8 +621,15 @@ public:
         for (size_t i = 0; i < count; ++i)
         {
             RunEventRow& row = _ring[(_head + i) % SlotCount()];
+            // A reissued hook can still be delivered even if its earlier attempt was lost.
+            if (row.kind == RunKindHook && _lostHooks.Size())
+                _lostHooks.Clear(row.hookLeader, row.plan, row.step, row.leg, row.why);
             out.push_back(std::move(row));
         }
+        if (hookErrors)
+            _lostHooks.DrainTo(*hookErrors);
+        else
+            _lostHooks.ClearAll();
         _head = 0;
         _size = 0;
     }
@@ -624,6 +647,7 @@ public:
         _size = 0;
         _dropped = 0;
         _lostSeq = 0;
+        _lostHooks.ClearAll();
     }
 
 private:
@@ -652,6 +676,7 @@ private:
     uint64_t _lastSeq = 0;
     uint32_t _dropped = 0;
     uint64_t _lostSeq = 0;
+    HookErrorQueue _lostHooks;
 };
 
 // A run's identity in the cursor table: its leader and the record's monotonic `runId` (RunRec::runId).

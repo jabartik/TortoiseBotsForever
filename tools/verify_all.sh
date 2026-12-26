@@ -26,14 +26,46 @@ python3 tools/gen_run_policy_api.py --check
 echo "✓ Slice registry and context verified."
 
 echo ""
-echo "=== 3. Running Engine Unit Tests (discovered: tools/test_*.py) ==="
-python3 -m unittest discover -s tools -p 'test_*.py'
+echo "=== 3. Running Python engine tests ==="
+python3 forever/tools/run_tools_tests.py --dir tools
 echo "✓ Engine unit tests passed."
 
 echo ""
 echo "=== 3b. Running the whole forever/tools suite ==="
 python3 forever/tools/run_tools_tests.py
-echo "✓ Every forever/tools test ran checks and passed."
+echo "✓ Forever tools tests verified."
+
+echo ""
+echo "=== 3c. Running A/B Tool Python Tests ==="
+python3 forever/tools/run_tools_tests.py --dir tools/karrz-ab
+echo "✓ A/B tool tests verified."
+
+echo ""
+echo "=== 4. Running Observability Go Checks ==="
+JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
+if command -v go >/dev/null 2>&1; then
+    (
+        cd tools/observability
+        export GOTOOLCHAIN=local
+        required_go="$(awk '$1 == "go" {print $2; exit}' go.mod)"
+        go_version="$(go version)"
+        read -r _ _ installed_go _ <<< "${go_version}"
+        if [[ -z "${required_go}" || ! "${installed_go}" =~ ^go[0-9]+\.[0-9]+ ]]; then
+            echo "Could not determine the required or installed Go version (${go_version})." >&2
+            exit 1
+        fi
+        installed_go="${installed_go#go}"
+        if printf '%s\n' "${required_go}" "${installed_go}" | LC_ALL=C sort -V -C; then
+            go vet -p "${JOBS}" ./...
+            go test -p "${JOBS}" ./...
+            echo "✓ Observability Go checks verified."
+        else
+            echo "ℹ Skipping observability Go checks (Go ${installed_go} is older than required Go ${required_go})."
+        fi
+    )
+else
+    echo "ℹ Skipping observability Go checks (no go on PATH)."
+fi
 
 echo ""
 echo "=== 4b. Running the ForeverLua test toolkit checks ==="
@@ -56,7 +88,6 @@ fi
 echo ""
 echo "=== 5. Running Standalone Policy Tests ==="
 if command -v g++ >/dev/null 2>&1; then
-    JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
     BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tortoisebots-verify-tests.XXXXXX")"
     trap 'rm -rf "${BUILD_DIR}"' EXIT
     export BUILD_DIR
@@ -84,9 +115,10 @@ if command -v g++ >/dev/null 2>&1; then
         -o "${BUILD_DIR}/test_combat_monitor_service"
     "${BUILD_DIR}/test_combat_monitor_service"
 
-    # Special case: the decision capture's tick-time assertion (2 ms per tick)
-    # is a release-build budget, so this test is built with -O2. It is enforced
-    # unless TB_RELAX_TIMING=1 is set on a busy shared box (see the test's header comment).
+    # The recorder test uses -O2 and judges the median of five block averages after warm-up.
+    # Strict mode requires under 2000 us of thread CPU time per tick and a 2x plan-pointer speedup.
+    # TB_RELAX_TIMING=1 enforces under 2300 us per tick and reports the plan timings without enforcing their ratio.
+    # Both modes print the measured tick time, limit, and mode.
     g++ -std=c++17 -O2 -Wall -Wextra tools/test_decision_capture_codec.cpp \
         -o "${BUILD_DIR}/test_decision_capture_codec"
     "${BUILD_DIR}/test_decision_capture_codec"
@@ -103,8 +135,15 @@ if command -v g++ >/dev/null 2>&1; then
     g++ -std=c++17 -O2 -Wall -Wextra tools/replay_decisions.cpp -o "${BUILD_DIR}/replay_decisions"
     "${BUILD_DIR}/replay_decisions" run tools/fixtures/decisions/synthetic-pull.json
 
+    # Give the dungeon test its own compile slots and memory budget.
+    dungeon_policy="${BUILD_DIR}/test_dungeon_run_policy"
+    python3 tools/build_dungeon_run_policy.py "${dungeon_policy}" --jobs "${JOBS}"
+    python3 tools/run_dungeon_run_policy.py "${dungeon_policy}" --expected-cases "${dungeon_policy}.cases.json"
+
     # Every other standalone test: discover the sources, compile and run in parallel.
-    mapfile -t CPP_TESTS < <(printf '%s\n' tools/test_*.cpp | grep -v '^tools/test_log_file_rotation\.cpp$' | grep -v '^tools/test_run_trace_writer\.cpp$' | grep -v '^tools/test_combat_monitor_service_race\.cpp$' | grep -v '^tools/test_combat_monitor_service\.cpp$' | grep -v '^tools/test_decision_capture_codec\.cpp$' | grep -v '^tools/test_decision_capture_files\.cpp$')
+    mapfile -t CPP_TESTS < <(printf '%s\n' tools/test_*.cpp | grep -v '^tools/test_dungeon_run_policy\.cpp$' |
+        grep -vE '^tools/test_(log_file_rotation|run_trace_writer|combat_monitor_service(_race)?)\.cpp$' |
+        grep -vE '^tools/test_decision_capture_(codec|files)\.cpp$')
 
     compile_one() {
         local src="$1" name
@@ -121,11 +160,7 @@ if command -v g++ >/dev/null 2>&1; then
         local src="$1" name
         name="$(basename "${src}" .cpp)"
         [[ -x "${BUILD_DIR}/${name}" ]] || return 0 # compile failure already reported
-        local -a command=("${BUILD_DIR}/${name}")
-        if [[ "${name}" == test_dungeon_run_policy ]]; then
-            command=(python3 tools/run_dungeon_run_policy.py "${BUILD_DIR}/${name}")
-        fi
-        if ! "${command[@]}" > "${BUILD_DIR}/${name}.run.log" 2>&1; then
+        if ! "${BUILD_DIR}/${name}" > "${BUILD_DIR}/${name}.run.log" 2>&1; then
             echo "TEST FAILED: ${name} (output):"
             sed 's/^/    /' "${BUILD_DIR}/${name}.run.log"
             return 1
@@ -142,7 +177,7 @@ if command -v g++ >/dev/null 2>&1; then
         echo "✗ Standalone policy tests FAILED."
         exit 1
     fi
-    echo "✓ $((${#CPP_TESTS[@]} + 6)) standalone policy tests verified (compiled and run in parallel, ${JOBS} jobs)."
+    echo "✓ $((${#CPP_TESTS[@]} + 7)) standalone policy tests verified (compiled and run in parallel, ${JOBS} jobs)."
 else
     echo "ℹ Skipping standalone policy tests (no g++ on PATH)."
 fi

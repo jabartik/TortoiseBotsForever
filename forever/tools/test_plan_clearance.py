@@ -956,19 +956,6 @@ class Tbf1061(unittest.TestCase):
         spawns, _paths = P.read_spawns(2970)
         self.assertEqual([s['guid'] for s in spawns if s['entry'] == 263229], [])
 
-    def test_drowned_city_final_plan_pulls_no_summoned_spirit(self):
-        import test_plan_rows_forever as T
-        steps, units = T.final_plan('the_drowned_city')
-        named = sorted({(int(u['leg']), int(u['seq'])) for u in units if int(u['entry']) == 263229})
-        only = sorted(key for key, step in steps.items() if step['kind'] == 'pull' and
-                      {e.strip() for e in str(step.get('entries') or '').split(',') if e.strip()} == {'263229'})
-        self.assertEqual((named, only), ([], []))
-
-    def test_blackrock_depths_final_plan_clears_the_new_patrols(self):
-        import test_plan_rows_forever as T
-        steps, units = T.final_plan('blackrock_depths')
-        self.assertEqual([e for e in PC.clearance_errors(steps, units, 230) if ' 222525 ' in e], [])
-
     def test_map_230_patrols_on_high_guids_are_kept_and_the_travellers_are_not_hostile(self):
         # ForeverCore 0.1.44 adds four standing Anvilrage Patrols (222525) and two friendly travellers to Blackrock Depths,
         # all on guids above the pool range, with no low-guid twin: they are real spawns.

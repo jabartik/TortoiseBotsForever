@@ -34,6 +34,35 @@ Technical documentation, architecture invariants, strategy engine details, host 
 - [Gear Enchants Generator](../../tools/hire_gear/enchants/README.md): Tier-scaled enchantment generator tools.
 - [Observability Daemon](../../tools/observability/README.md): Telemetry pipeline, Prometheus metrics, and live monitoring.
 
+## Dungeon policy test
+
+- Step 5 of [verify_all.sh](../../tools/verify_all.sh) generates temporary C++ parts and keeps the original test source intact.
+- Tests that refer to each other share a part. Keep case rows unconditional so each can be checked against the linked case list.
+- Compiler diagnostics and failed assertions use the original source lines. Generated parts suppress unused-function warnings for shared helpers.
+- The parts compile with one shared GCC precompiled header and one job per 3 GiB available, up to two jobs and 6 GiB by default.
+- Set `TB_DUNGEON_RUN_MAX_COMPILE_JOBS` from 1 to 8 to adjust the budget. Available memory, cores and `--jobs` still limit the count.
+- Set `TB_DUNGEON_RUN_LOCK_WAIT_SECONDS` to a positive integer to override the 45-minute build lock wait limit.
+- Dungeon policy builds under the same user wait for each other before checking available memory.
+- The linked test still accepts --list, --times and --shard i/n. The Python runner checks four shards and prints the total case count.
+- Split errors and compiler failures, including exit 137, fail step 5. Set `TB_DUNGEON_RUN_ONE_PIECE=1` for the original build, which also runs below 6 GiB available memory.
+
+On the build server, run the focused Python checks (including the small C++ fixture) and build and run the full dungeon test in both modes.
+Use the repository root and a fresh writable build folder for each build.
+
+~~~sh
+python3 -m unittest tools.test_build_dungeon_run_policy tools.test_dungeon_run_policy_shards
+python3 tools/build_dungeon_run_policy.py "$build_dir/test_dungeon_run_policy"
+python3 tools/run_dungeon_run_policy.py "$build_dir/test_dungeon_run_policy" \
+    --expected-cases "$build_dir/test_dungeon_run_policy.cases.json"
+~~~
+
+For the comparison, run only the builder on the same revision in two fresh, otherwise idle cgroup v2 scopes with the same limits.
+Use the normal environment for the split build and set TB_DUNGEON_RUN_ONE_PIECE=1 for the single-file build.
+Check the printed part count to confirm which build ran.
+Prefix each builder command with /usr/bin/time -f '%e seconds' and read memory.peak from its cgroup before the scope exits.
+Record elapsed seconds and peak bytes for each build, then check that both binaries list and run all 2,731 cases on the reviewed revision.
+The cgroup peak includes all concurrent compiler processes. Use a separate split build with `memory.max` set to 6 GiB to test a hard ceiling.
+
 ## Offline plan checks
 
 - The tools runner lists successful zero-check files with a skip reason at the end and fails zero-check files without one.

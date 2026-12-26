@@ -8,6 +8,7 @@ ACTIONS = ROOT / "ai/playerbot/strategy/actions"
 REACH = (ACTIONS / "ReachTargetActions.h").read_text()
 MOVE = (ACTIONS / "MovementActions.cpp").read_text()
 FOLLOW = (ACTIONS / "FollowActions.cpp").read_text()
+FORMATIONS = (ACTIONS.parent / "values/Formations.cpp").read_text()
 
 
 def body(source, signature):
@@ -81,8 +82,9 @@ class WaterReachWiring(unittest.TestCase):
     def test_blocked_swim_leg_leaves_ordinary_follow_and_reach_available(self):
         swim = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
         self.assertIn("!InWaterForApproach(bot) || !InWaterForApproach(target)", swim)
-        self.assertRegex(swim, r"if \(!SwimLineInWater\([^;]+!MapLineOfSight\([^;]+"
-                               r"RunLeadLineBlocked\(ai, bot, false, start, end\)\)\s+return std::nullopt;")
+        leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
+        self.assertRegex(leg, r"if \(!SwimLineInWater\([^;]+!MapLineOfSight\([^;]+"
+                              r"RunLeadLineBlocked\(ai, bot, false, start, end\)\)\s+return std::nullopt;")
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
         reach = body(REACH, "bool MoveIntoRange(Unit* target, float distance)")
         for action, fallback in ((follow, "return GuardedFollow(target, distance, angle);"),
@@ -92,6 +94,55 @@ class WaterReachWiring(unittest.TestCase):
                 self.assertIsNotNone(dispatch)
                 self.assertIn(fallback, action[dispatch.end():])
 
+    def test_stalled_swimmer_tries_a_checked_leg_and_changes_the_failed_goal(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        self.assertIn("inWater && bot->GetMap() == followTarget->FindMap() && InWaterForApproach(followTarget)", rescue)
+        self.assertIn("SwimRescueLegLimit(", rescue)
+        self.assertIn("followStallWatch.failedWalks", rescue)
+        self.assertLess(rescue.index("TrySwimLeg("), rescue.index("MoveTo2(destination,"))
+        self.assertIn("followStallWatch.Walked(nowMs, moved);", rescue)
+        leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
+        self.assertIn("bot->GetPhaseShift()", leg)
+        self.assertIn("SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface)", leg)
+        self.assertIn("z <= liquid.level", body(MOVE, "bool SwimApproachWaterAt("))
+        self.assertIn("&leg, false, false, nullptr, true, true", leg)
+
+    def test_blocked_rescue_swim_leaves_the_full_walk_available(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        swim = body(rescue, 'if (auto const swim = TrySwimLeg(end, "move_follow"))')
+        self.assertIn("moved = *swim;", swim)
+        self.assertIn("followStallWatch.Walked(nowMs, moved);", swim)
+        self.assertIn("return true;", swim)
+        self.assertRegex(rescue, r'MoveTo2\(destination, false, false, false, false, nullptr, "move_follow",')
+        self.assertNotIn("destination = WorldPosition(start.", rescue)
+
+    def test_wading_keeps_the_rescue_steps_available(self):
+        rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
+        self.assertIn("BotSwimPolicy::IsDeep(", rescue)
+        steps = body(rescue, "if (!deepWater)")
+        self.assertIn("StepUpToLeaderInDungeon(followTarget, moved)", steps)
+        self.assertIn("StepDownOffLedge(followTarget)", steps)
+
+    def test_targetless_combat_reach_prefers_the_checked_swim(self):
+        reach = body(FOLLOW, "bool ReachLeaderFightAction::Execute(")
+        self.assertIn('TrySwimApproach(anchor, stop, "reach leader", false, {}, true)', reach)
+        self.assertLess(reach.index("SurfacingForBreath(ai)"), reach.index("TrySwimApproach("))
+        self.assertLess(reach.index("TrySwimApproach("), reach.index("MoveTo2("))
+        approach = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
+        self.assertIn("if (!preferDirect)", approach)
+        self.assertIn("goal.getPathStepFrom(", body(approach, "if (!preferDirect)"))
+        self.assertIn("return TrySwimLeg(end, site, true);", approach)
+
+    def test_surface_slot_uses_the_water_column_and_a_checked_swim(self):
+        settle = body(FORMATIONS, "auto const settle =")
+        self.assertIn("SwimFormationSlotZ(", settle)
+        self.assertLess(settle.index("SwimFormationSlotZ("), settle.index("FollowSpotGroundRejected("))
+        finalize = body(FORMATIONS, "bool ai::FinalizeFollowSpot(")
+        self.assertIn("GetLiquidStatus(", finalize)
+        station = body(FOLLOW, "bool FormationStationAction::Execute(")
+        self.assertLess(station.index("SurfacingForBreath(ai)"), station.index("TrySwimLeg("))
+        self.assertLess(station.index("TrySwimLeg("), station.index("MoveTo("))
+
     def test_swim_requires_two_wet_endpoints_and_a_clear_line(self):
         swim = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
         self.assertIn("!InWaterForApproach(bot) || !InWaterForApproach(target)", swim)
@@ -100,8 +151,10 @@ class WaterReachWiring(unittest.TestCase):
         self.assertLess(swim.index("goal.getPathStepFrom("), swim.index("SwimApproachFraction("))
         self.assertIn("start.getZ() + (goal.getZ() - start.getZ()) * fraction", swim)
         self.assertIn("!seesTarget(end)", swim)
-        self.assertLess(swim.index("!SwimLineInWater("), swim.index("MoveTo2(end,"))
-        self.assertLess(swim.index("!MapLineOfSight("), swim.index("MoveTo2(end,"))
+        self.assertIn("return TrySwimLeg(end, site, true);", swim)
+        leg = body(MOVE, "std::optional<bool> MovementAction::TrySwimLeg(")
+        self.assertLess(leg.index("!SwimLineInWater("), leg.index("MoveTo2(end,"))
+        self.assertLess(leg.index("!MapLineOfSight("), leg.index("MoveTo2(end,"))
 
     def test_fixed_swim_leg_keeps_height_and_obeys_doors_and_ledge_lines(self):
         move = body(MOVE, "bool MovementAction::MoveTo2(const WorldPosition&")

@@ -5,6 +5,7 @@
 #include "PossibleAttackTargetsValue.h"
 #include "EnemyPlayerValue.h"
 #include "Map.h"
+#include "Pet.h"
 #include "WorldPvpSeekChecks.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/policy/combat/LeaderFightJoinPolicy.h"
@@ -794,6 +795,44 @@ std::uint32_t AttackersValue::CharmedAllyPendingDamagePct(Unit* target, Player* 
     return PendingDamagePctLocked(ally, viewer, breakBelowPct, nowMs);
 }
 
+static ObjectGuid CreatureCharmGuid(Unit const* unit)
+{
+    ObjectGuid const charmer = unit ? unit->GetCharmerGUID() : ObjectGuid();
+    return charmer.IsCreatureOrVehicle() ? charmer : ObjectGuid();
+}
+
+bool AttackersValue::PlayerLedCharmedAlly(Unit* target, Player* bot)
+{
+    if (!target || (!target->IsPlayer() && !target->IsPet()) || !bot || target == bot ||
+        !target->IsInWorld() || target->FindMap() != bot->FindMap() || target->GetCharmerGUID().IsPlayer())
+        return false;
+    Unit* const owner = target->IsPet() ? target->GetOwner() : target;
+    Player* const member = owner ? owner->ToPlayer() : nullptr;
+    if (!member || !bot->GetGroup() || member->GetGroup() != bot->GetGroup())
+        return false;
+    if (CreatureCharmGuid(target).IsEmpty() && CreatureCharmGuid(member).IsEmpty())
+        return false;
+    PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    return ai && ai->PlayerLedCharmProtection();
+}
+
+Unit* AttackersValue::PlayerLedEnemyCharmer(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai->PlayerLedCharmProtection() || !bot->GetGroup())
+        return nullptr;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() || member->FindMap() != bot->FindMap())
+            continue;
+        ObjectGuid const memberCharmer = CreatureCharmGuid(member);
+        Unit* const charmer = ai->GetUnit(memberCharmer.IsEmpty() ? CreatureCharmGuid(member->GetPet()) : memberCharmer);
+        if (charmer && !IsKeepoutSetAside(charmer, bot) &&
+            PossibleAttackTargetsValue::IsValid(charmer, bot, sPlayerbotAIConfig.sightDistance, false, false))
+            return charmer;
+    }
+    return nullptr;
+}
+
 bool AttackersValue::CharmedAllyOffLimits(Unit* target, Player* player)
 {
     return CharmedAllyShouldStopAttack(target, player, true, true);
@@ -801,6 +840,8 @@ bool AttackersValue::CharmedAllyOffLimits(Unit* target, Player* player)
 
 bool AttackersValue::CharmedAllyShouldStopAttack(Unit* target, Player* player, bool autoAttack, bool harmful)
 {
+    if (PlayerLedCharmedAlly(target, player))
+        return harmful;
     if (!target || !player)
         return false;
     Player* ally = dynamic_cast<Player*>(target);
@@ -911,6 +952,8 @@ Player* AttackersValue::CharmedAllyDamageBreakSoleAttacker(Unit* target, Player*
 
 bool AttackersValue::CharmedAllyDamageBreakOpen(Unit* target, Player* player)
 {
+    if (PlayerLedCharmedAlly(target, player))
+        return false;
     if (!target || !player)
         return false;
     Player* ally = dynamic_cast<Player*>(target);
@@ -969,6 +1012,8 @@ bool AttackersValue::CharmedAllyDamageBreakCharmed(Unit* target, Player* player)
 
 bool AttackersValue::CharmedAllyForbidsHarmful(Unit* target, Player* player)
 {
+    if (PlayerLedCharmedAlly(target, player))
+        return true;
     if (!target || !player)
         return false;
     Player* ally = dynamic_cast<Player*>(target);
@@ -991,8 +1036,6 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
     if (!ignoreFriendlyQuestGiver && FriendlyQuestGiverBlocked(target, playerToCheckAgainst))
         return false;
 
-    // AiPlayerbot.DungeonRunCharmYield: a group member a creature is charming is nobody's target, an explicit attack
-    // order included (the order itself is refused on the attack path), except a damage-break charm above its line.
     if (target && CharmedAllyOffLimits(target, playerToCheckAgainst))
         return false;
     bool const damageBreakAlly = target && CharmedAllyDamageBreakOpen(target, playerToCheckAgainst);

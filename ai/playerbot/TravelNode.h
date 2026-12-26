@@ -613,6 +613,7 @@ namespace ai
         std::shared_timed_mutex m_nMapMtx;
     private:
         bool upgradeStoredTransportLinks();
+        void repairOutdoorWalkGroups(uint32 budgetMs);
         void reportShipRoutes() const;
         bool acceptTravelMap(uint32 mapId, bool countSkipped = true);
         void reportSkippedMaps();

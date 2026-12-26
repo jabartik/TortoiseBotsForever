@@ -27,6 +27,22 @@ guide_blurb: "six legs, 97 pulls and six boss steps at level 60, with a full run
 This guide covers the undead side of Stratholme (map 329). The `stratholme_undead` plan has six legs, 361 steps,
 97 pulls and 313 unit rows.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Bring the Key to the City or Lockpicking 300 and open the *Service Entrance Gate* yourself. Clear street packs
+  separately from their patrols. Circle back to Magistrate Barthilas. Watch for Crowd Pummel and loot his key if needed.
+- Open the *Gauntlet Gate* yourself. Let the healer drink after the road and hall pulls. Fight Nerub'enkan, Maleki
+  the Pallid and Baroness Anastari in that order. Watch for Encasing Webs, Ice Tomb and Banshee Wail.
+- Wait for each boss to open one of the *ziggurat doors*. Go in and kill the acolytes to destroy its crystal. In the
+  trap passage, be ready to fight plagued creatures when the gates close. They reopen by themselves.
+- Rest before entering Slaughter Square. Make sure all three crystals are gone. Kill the abominations to summon
+  Ramstein the Gorger. Clear the Mindless Undead, then wait for the Black Guards and the *inner gate* to open.
+- Finish the waves and bring everyone inside before pulling Baron Rivendare. The gate shuts when the fight starts.
+  Watch for Raise Dead. The bots won't open the locked gates or gather inside the last gate for you.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Level and party
 
 - **Level** 60.

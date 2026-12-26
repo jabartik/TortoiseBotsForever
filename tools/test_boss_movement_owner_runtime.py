@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Compile actual slice claim reader/seat-distance/memo code against controlled world queries.
-
-No core/server required. Run under the shared build.lock. This tests production function
-bodies, not engine pathfinding or full action dispatch; wiring tests cover action guards.
-"""
+"""Compile the slice claim reader, seat-distance and memo code against controlled world queries."""
 import pathlib, re, subprocess, tempfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 source=(ROOT/'forever/src/slice/SliceBossTactics.cpp').read_text()
@@ -110,9 +106,16 @@ int main(){
  on=false;assert(BossMovementOwnerOf(&ai,&bot)==BossMover::None);
 }
 """
-with tempfile.TemporaryDirectory(prefix='boss-owner-') as tmp:
-    cpp=pathlib.Path(tmp)/'test.cpp'; exe=pathlib.Path(tmp)/'test'
-    cpp.write_text(pre+'\n'.join(function(n) for n in ['ViscidusEncounterActive','KillFirstListed','KillPickOutOfSeatReach','ReadBossMoverClaims','BossMovementOwnerOf'])+main)
-    subprocess.run(['g++','-std=c++17','-O0','-Wall','-Wextra','-I',str(ROOT),str(cpp),'-o',str(exe)],check=True)
-    subprocess.run([str(exe)],check=True)
-print('PASS actual claim reader: repeated updates, seat/reach/spread, rerank, hazard, memo, bot isolation, priorities, disabled')
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='boss-owner-') as tmp:
+        cpp = pathlib.Path(tmp) / 'test.cpp'
+        exe = pathlib.Path(tmp) / 'test'
+        names = ['ViscidusEncounterActive', 'KillFirstListed', 'KillPickOutOfSeatReach',
+                 'ReadBossMoverClaims', 'BossMovementOwnerOf']
+        cpp.write_text(pre + '\n'.join(function(n) for n in names) + main)
+        subprocess.run(['g++', '-std=c++17', '-O0', '-Wall', '-Wextra', '-I', str(ROOT), str(cpp), '-o', str(exe)],
+                       check=True)
+        subprocess.run([str(exe)], check=True)
+    print('PASS actual claim reader: repeated updates, seat/reach/spread, rerank, hazard, '
+          'memo, bot isolation, priorities, disabled')

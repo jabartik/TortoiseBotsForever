@@ -4,9 +4,19 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- Dungeon policy builds report lock waits immediately and every minute, and fail after 45 minutes by default.
+- Removed the sample settings and two old integration reports from the repository root.
+- Git ignores local bot settings and report files in the repository root.
+- The repository test checks for settings and reports in the root.
+- The dungeon time limit test writes its settings in a temporary directory.
+
 - Bot-led dungeon runs can leave distant fights to the whole party until an enemy reaches the pull stand. Off by default.
 
 ## Unreleased (1.0)
+
+- Corrected the server and world guides to match the shipped settings, commands and bot behaviour.
+
+- Arena and spell check distinguish unknown names, offline characters, and players, and show how to start a bot's engine when it is off.
 
 ### Raid hiring
 
@@ -18,9 +28,21 @@ All notable changes to TortoiseBotsForever are documented here.
 - Raid hire entries can specify a class, role, spec, race, and gender.
 
 ### Dungeons
+- Added player-led routes for 17 dungeons, with boss order, doors, events and places to stop for mana.
+- Added routes for players leading four bots through fourteen dungeons and wings.
+- Removed the cast-time dodge for the instant Smite Stomp in the Deadmines.
+- Removed the cast-time dodge for the instant Fire Nova in Uldaman.
+- Lua steps report lost hooks, tolerate a slow world update, and shorten errors without splitting UTF-8 characters.
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 
 - Boss door gathers count nearby members who are already inside and end if the boss is down.
+- After a player-led wipe, the healer takes a safe path that ends at least 30 yd closer to the body and checks again there.
+- The healer stops after three partial paths without getting closer and says she cannot reach the player.
+- Waiting for mana or companions does not use up attempts to walk part of the way.
+- In dungeons you lead, healers keep using a place they found to cast from while the body stays within 1 yd.
+- After more than 20 seconds of searching, the healer tells the player once that she is still looking.
+- The server logs the best path endpoint and why the healer could not find a place to stand, once per death.
+- The healer retries a missing path to the player after 15 seconds, as she does when enemies block the way.
 - In bot-led dungeons, followers try formation places on the leader's floor with short, clear walks, then the leader's spot.
 - Followers whose return is blocked by a shut door retry the leader's trail during the wait and take it when clear.
 - Followers remember checked formation places and try up to three paths when choosing a place again.
@@ -75,7 +97,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - In bot-led dungeons, hunters check up to three routes to shooting range and prefer a new direction if a door blocks one.
 - Dire Maul East pulls a Phase Lasher and a nearby three-enemy patrol separately.
 - Ruins of Lordaeron adjusts two pulls so the party can fight a wandering enemy without a second wait.
+- In Shadowfang Keep, the party walks past the level 1 rats on three steps.
+- The undead side of Stratholme keeps custom edits to the final boss approach and door steps when applying those updates.
 - Added a draft guide for the undead side of Stratholme, including its gates and courtyard waves.
+- Documented the migration that moves the final boss approach on the undead side of Stratholme.
 - An optional Blackrock Depths trial adds a full rest before the hardest hub pull.
 - The optional Blackrock Depths trial for the descent and two pull stands can be applied and undone on the shipped route.
 - Blackrock Depths uses the route that finished all 965 steps and defeated all 11 bosses without a death.
@@ -139,6 +164,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - A reach or follow in water leaves other actions a turn when it cannot start or continue moving.
 - Swimmers can take checked straight legs toward allies in deep water when there is no ground route.
 - Swimmers try ordinary routes when a straight swim is blocked.
+- Bots in combat without a target can swim directly toward their fighting leader when the way is clear.
+- Stalled swimmers try different swim points and use normal routes when the line is blocked. Bots in shallow water can still step up or down.
+- When you float at the surface, bots take formation spots just under the water and keep spots on shore or land.
 - Healers can cast as soon as their patient is in spell range and in sight under water.
 - Bots finish coming up for air before they resume swimming to a party member.
 - Dungeon runs can use free-for-all loot and return to a postponed door while someone is offline or loading. Pack notes clarify counts, pause chat omits internal IDs and coordinates, and the event log records when the tank may still be moving at rest.
@@ -288,6 +316,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Only a ledge step that starts moving counts toward the step limit.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
 - Route updates preserve custom plans in Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps.
+- The route update test reports all four cases and checks owner edits, shipped rows, and repeat applications.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss. Five level-60 bots passed one full run on 25 December, with a live pull correction and no deaths, wipes, pauses or outside help.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
@@ -572,7 +601,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The change uses the existing area strategy and applies to ordinary fights with at least three enemies.
 - Blizzard and Frost's Flamestrike keep the first 10 seconds of a fight for the tank.
 - Parties without a living tank present can still use area spells under the usual rules.
-- Fights where enemies must die together keep their usual area spell rules.
+- Ground spells avoid protected enemies when the linked-death rule is enabled. Outside bot-led runs, they count enemies held by party pets or by damage-dealing players above half health who hold at least three.
+- Before casting Blizzard, Flamestrike, Volley or Rain of Fire on those packs, bots check their threat against the pet or player holding each enemy.
 - Bots using the `behind` strategy chase to evenly spaced group spots within 50 degrees of straight behind, even when the enemy turns.
 - The bot the enemy is attacking uses its normal chase.
 - Melee bots immediately try their normal approach when their rear spot or the route to it is blocked.
@@ -748,12 +778,16 @@ All notable changes to TortoiseBotsForever are documented here.
 - Newly created pool bots start with gold based on their level (`AiPlayerbot.PoolStartingPurseCurve` and
   `AiPlayerbot.PoolStartingPurseSpreadPercent`).
 - Bot travel maps stop joining failed walks and skip one-point walk links when loading saved maps.
+- New travel maps try to join separate outdoor areas by walking and log the groups that stay separate with their nearest distance.
+- Server owners can use the saved ship route upgrade setting to add missing outdoor walking routes to an existing map.
 - Temporary weapons stay out of mail, trades, banks and auctions, even when replaced with full bags.
 - Hire: thrown weapons from the starting kit or hourly restock are temporary and cannot be sold, traded or mailed.
 - Hired rogues and warriors equip a bagged thrown weapon when restocking with an empty ranged slot, and can equip a starter weapon even with full bags.
 
 ### Server and settings
 
+- The startup log shows the same version and build details as `.tb version` and says whether bots are enabled.
+- Chat, dashboard and log messages describe the basic follow-and-assist mode in plain English.
 - Slow travel path logs show how much time went into loading tiles, preparing the search, and calculating the path.
 - The 3D fight view uses the server's clock for marks, gaps, and pull times.
 - Fight events newer than the current report wait for the next report that covers them.
@@ -869,9 +903,29 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
+- The decision recorder test uses warmed-up CPU timings and fails when the tick budget is exceeded in strict or relaxed mode.
+- Tagged releases use the written notes when available and link to files at the release tag, followed by merged changes.
+- Releasing a version keeps its written changelog entries and moves the next version's entries under Unreleased.
+- Release notes are written even when every merged change is already in the changelog.
+- Python test files fail when a test name is reused in the same class or module, with both definition lines shown.
+- Removed identical copies of boss data, run setup, and dungeon clearance tests.
+- Kept the three boss data checks that use the same trash map list as the data build.
+- Kept the access check that allows the decisions command to check access to its own results.
+- Kept the patrol clearance check that uses the shipped exceptions for two known joins.
+
+- Repository checks run observability vet and tests before the standalone C++ build, with at most `JOBS` packages at once.
+- The Go check uses the version in `go.mod` and reports a skip if local Go is missing or too old.
+- Offline A/B tool tests run with the other Python checks.
+- Python test files run in parallel with `--jobs` or `JOBS` (default four), report in file order, and retry failures alone.
+- Engine checks use the same runner and compare the number of tests run with the count from unittest discovery.
+- Compiler fixtures use private temporary paths for binaries and results.
+- The runner starts estimated slow files first and reports the ten slowest files and total time.
+- A test file holds its worker slot through its subprocess work.
+
 - An offline startup check reports readiness, crashes, SQL failures, travel map results, and saved boat and zeppelin links.
 - The startup check uses the server's final ready message and reads travel map results logged after core initialization.
 - The startup check lists skipped travel points by map and checks for a drop in saved ship links after an update.
+- The startup check can list separate outdoor walking groups and verify that all six original start areas can walk to a friendly capital.
 
 - Pool checks share a simulated shutdown refusal for character creation.
 - The spell audit checks rescue leaps against warrior spells.
@@ -879,6 +933,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `--times` reports dungeon policy case durations in milliseconds.
 - Repository checks run four dungeon policy shards from one build and verify each case runs once.
 - Pool tests cover shutdown refusals at the first character and during a job, and recovery when shutdown is cancelled.
+- Pool tests check that shutdown blocks new requests and releases a reserved name even before the pool calls the character creator.
 - The player-led dungeon check keeps ghost run-backs and counts wipes before the selected start time. It shows missing coverage when the recording starts late inside the dungeon, tolerates skipped combat record numbers without lost time, recognizes recovery during breaks, and describes what the player did when a bot was idle or left behind.
 - The all-plan scout reports hits without a spawn or entry as moved in row order when their new and gone counts match within a leg and check.
 - Debug builds flag misordered input to the fast decision comparison. Release builds compare that input by field name.
@@ -901,6 +956,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The tank check needs a complete combat recording and counts unresolved openers separately.
 - A nearby healer gets an idle break when everyone is alive and at least 90% healthy. An unknown health unit can leave the idle check incomplete.
 - Updated the first player guides with current bot commands, dungeon run limits, and party chat replies.
+- Corrected the player guides for reviving, hiring, pulling, raid settings and command replies.
 - Corrected the README feature and build notes, documentation links, and database setup steps.
 - The economy guide explains who trades by default, how offline sales resume, and when bidders get refunds.
 - The offline hard-fight report shows skipped packs, counts copies once, and warns when pulls have no recorded fights.

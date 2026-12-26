@@ -47,6 +47,7 @@ for the database updater messages.
 
 | Log line | Level | What it means | What to do |
 | :--- | :--- | :--- | :--- |
+| `TortoiseBots <version> (commit <module commit>, core <core commit>): enabled` (or `disabled`) | info | The module reports the same build details as `.tb version` and whether bots are enabled. | Check `TortoiseBots.Enable` if the status is unexpected. |
 | `Bot configuration read from <path>.` | info | The bot engine opened this settings file. | Nothing. Use the path to check which file it read. |
 | `AI Playerbot is Disabled. No configuration file at <paths>.` | info | The engine could not read a settings file at the paths it tried. | Install `aiplayerbot.conf` as shown in [Configuration](configuration.md). |
 | `AI Playerbot is Disabled in aiplayerbot.conf` | info | `AiPlayerbot.Enabled` is off. | Nothing if intended. Set it to `1` if you want the engine to run. |
@@ -64,7 +65,7 @@ for the database updater messages.
 | `bot <name> entered the world on map <n>`<br>`bot <name> left the world` | info | A bot finished entering or left the world. | Nothing. |
 | `BotSession: logout asked for <guid> (<reason>)` | info | The module requested a logout. The reason appears in parentheses. | Nothing if the logout was expected. |
 | `BotSession: login query set failed for <guid>`<br>`BotSession: character <guid> did not load` | error | The login queries could not be prepared, or the core login did not load the character. | Check the nearby database and login errors. Report it if it repeats. |
-| `BotMgr: engine for <name> not started: <reason> (the spike behaviour stays)` | error | The bot stays on basic follow and attack behaviour. | Read the reason. If it names the settings file, check the path and `AiPlayerbot.Enabled`. Report other repeated failures. |
+| `BotMgr: engine for <name> not started: <reason> (basic follow and assist continues)` | error | The bot stays on basic follow and assist. | Read the reason. If it names the settings file, check the path and `AiPlayerbot.Enabled`. Report other repeated failures. |
 | `BotMgr: engine for free bot <name> not started: <reason> (it stands where it is)` | error | The free bot stays where it logged in or became free. | Read the reason. If it names the settings file, check the path and `AiPlayerbot.Enabled`. Report other repeated failures. |
 | `TortoiseBots: the pool startup refill did not start: <reason>` | warning | The module could not start creating characters to refill the pool at startup. | Check the reason and nearby database errors. |
 | `TortoiseBots: pool create: the core refused to create <name> (race <n>, class <n>): <reason>; that race is not rolled again in this job` | error | The creation job skips that race for the rest of this job. | Check the reason. Report it if the pool cannot fill. |

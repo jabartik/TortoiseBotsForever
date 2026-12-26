@@ -28,6 +28,15 @@ namespace tbhost
 namespace botai
 {
 
+void FilterPlayerLedCharmDamage(Unit* attacker, Unit* victim, std::uint32_t& damage)
+{
+    if (!damage || !attacker || !victim || attacker == victim || (!victim->IsPlayer() && !victim->IsPet()))
+        return;
+    Player* const bot = attacker->IsPlayer() ? attacker->ToPlayer() : attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+    if (bot && bot->GetSession() && bot->GetSession()->IsBot() && ai::AttackersValue::PlayerLedCharmedAlly(victim, bot))
+        damage = 0;
+}
+
 void NoteDungeonPullHit(Unit* attacker, Unit* victim)
 {
     Player* const player = attacker ? attacker->ToPlayer() : nullptr;

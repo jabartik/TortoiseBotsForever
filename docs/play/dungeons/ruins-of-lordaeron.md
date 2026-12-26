@@ -36,6 +36,18 @@ The Ruins of Lordaeron is a Forever-only dungeon on map 2999. The `ruins_of_lord
 - **Plan:** `ruins_of_lordaeron` (5 legs, 183 steps, 141 pulls, 4 boss steps).
 - **Time:** about 55 min in the run on ForeverCore 0.1.44 (57 min in the earlier run).
 
+## If you lead yourself
+
+- Gather your four bots at the entrance before you go in. Wait until everyone is out of combat.
+- Clear the opening packs to **Witherfang**. On the way to **The Baron**, watch for the wanderer joining the next pull.
+- On the way to **Rath'mael**, wait for the patrols to come around and pull them separately. Watch for enemies that flee
+  and stop between fights when the healer needs mana.
+- Stay with the party for **The Abandoned** and finish its whole group before moving on.
+- Clear the last packs and fight **Bjork**, who can flee when low on health. Lead the way. The bots won't follow the route
+  on their own.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your

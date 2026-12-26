@@ -34,6 +34,18 @@ The Library is the second Scarlet Monastery wing, on map 189. The `scarlet_libra
 - **Plan:** `scarlet_library` (3 legs, 91 steps, 39 pulls, 2 boss steps).
 - **Time:** about 34 min in the run on ForeverCore 0.1.44.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the Library portal. Wait until everyone is out of combat before you go in.
+- Clear the opening packs and fight **Houndmaster Loksey**.
+- Stop for mana in the corridor. Pull the first court pack back through the doorway. Take the Diviner and patrolling
+  Chaplain as a separate pull before clearing the rest of the court.
+- Take the last packs in small pulls. Let the healer fill up in the gallery out of sight of the Monks, then pull them
+  back there. Continue to **Arcanist Doan**.
+- Lead the bots between fights. If you need the Scarlet Key for the other wings, take it from the chest by Doan yourself.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
