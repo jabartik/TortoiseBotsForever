@@ -68,7 +68,11 @@ class PlayerLedVerdict(unittest.TestCase):
                     rows.append(record('action', t, g=guid, name=action, res=outcome))
             bots = [dict(g=guid, al=True) for guid, _, _ in party]
             if server_alive:
-                bots[0]['al'] = server_alive(t)
+                alive = server_alive(t)
+                if alive is None:
+                    del bots[0]['al']
+                else:
+                    bots[0]['al'] = alive
             rows.append(record('frame', t, bots=bots, mobs=(sightings or {}).get(t, [])))
         rows.append(record('end', end, reason='stop', counters=dict(dropped=0, truncated=False,
                                                                    records=len(rows) + lost_event)))
@@ -77,7 +81,7 @@ class PlayerLedVerdict(unittest.TestCase):
     def recording(self, end=100, tank_delay=2, missing_boss=False, wipe=False, left=False, deaths=(),
                   gap=(), split=False, openers=False, extra_events=(), window=False, json_output=True,
                   lost_event=False, sample=None, missed=(), actions=(), client_gap=(), max_gap=None, combat_cut=None,
-                  classes=(None, None), server_alive=None, chat=(), trace_rows=None):
+                  classes=(None, None), server_alive=None, chat=(), trace_rows=None, client_cut=False):
         kills = [(10, BOSSES[0], 'server-enemy'), (81, BOSSES[1], 'server-boss')]
         if missing_boss:
             kills.pop()
@@ -112,6 +116,9 @@ class PlayerLedVerdict(unittest.TestCase):
             event['seq'] = seq
         args = ['--trace', *traces, '--client', self.write('client.jsonl', client),
                 '--events', self.write('events.jsonl', events), '--plan', 'scarlet_graveyard']
+        if client_cut:
+            with (self.directory / 'client.jsonl').open('a', encoding='utf-8') as stream:
+                stream.write('{"t":')
         if window:
             args += ['--from', '23:59:32', '--to', '00:01:08']
         if openers:
@@ -400,6 +407,10 @@ class PlayerLedVerdict(unittest.TestCase):
         self.assertEqual(report['rules'][2]['median'], 2.0)
         self.assertEqual(report['rules'][2]['never'], 0)
 
+    def test_cut_client_line_after_window_does_not_affect_verdict(self):
+        self.check(self.recording(client_cut=True), 3, 4, 'NOT SEEN')
+        self.check(self.recording(window=True, client_cut=True), 0, 4, 'PASS')
+
     def test_server_silences_reset_left_and_report_each_long_gap(self):
         def sample(t, row):
             row['bots'][HEAL]['x'] = 45 if 20 <= t < 55 else 0
@@ -487,7 +498,7 @@ class PlayerLedVerdict(unittest.TestCase):
                         row['bots'][TANK]['dead'] = t >= 85
 
                 events = [combat(85, 'unit_died', target_guid=f'client-{TANK}')] if source == 'combat' else []
-                alive = (lambda t: t < 85) if source == 'trace' else None
+                alive = {'trace': lambda t: t < 85, 'combat': lambda t: None}.get(source)
                 report = self.check(self.recording(end=110, sample=sample, extra_events=events, server_alive=alive),
                                     0, 4, 'PASS')
                 self.assertEqual(report['rules'][3]['idle'], 0)
@@ -500,6 +511,15 @@ class PlayerLedVerdict(unittest.TestCase):
         self.assertEqual(report['rules'][3]['idle'], 1)
         self.assertEqual(report['rules'][3]['places'][0]['time'],
                          (START + timedelta(seconds=108)).isoformat(timespec='milliseconds'))
+
+    def test_unconfirmed_combat_death_does_not_hide_left_behind_bot(self):
+        def sample(t, row):
+            if t >= 50:
+                row['bots'][HEAL]['x'] = 45
+
+        events = [combat(20, 'unit_died', target=HEAL, target_guid=f'client-{HEAL}')]
+        report = self.check(self.recording(sample=sample, extra_events=events), 1, 4)
+        self.assertEqual(report['rules'][3]['left'], 1)
 
     def test_raise_is_not_needed_if_no_bot_class_can_raise(self):
         for cls in ('mage', 'priest', 'paladin', 'shaman', 'druid', None):

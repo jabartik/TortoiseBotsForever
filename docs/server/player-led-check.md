@@ -21,6 +21,7 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 - Start the [party trace](run-trace.md) and client recording before the first pull. Keep the client samples and combat events through the end of the run and through any wait for a raise.
 - Pass successive plain or gzip traces together. The default time range runs from the first trace start to the last trace end.
 - Use `--from HH:MM:SS --to HH:MM:SS` to select a time range using the first combat timestamp's UTC offset. An end time earlier than the start is on the next day.
+  Once a player sample passes the end time, unreadable client lines do not affect the verdict.
 - Pass `--openers openers.jsonl` to use the driver's enemy positions. A server sighting must be within 10 yards and 2 seconds of the recorded position to link a server boss kill to a client enemy.
 - Use `--json` for a JSON report with the same verdict line in its `summary` field.
 - Use `--max-gap SECONDS` to set the client gap limit from 1.5 to 10 seconds. The default is 1.5 seconds.
@@ -46,7 +47,8 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
    silence and this rule says `NOT SEEN` unless there is a failure. The report lists each long silence with its start time
    and duration. For silences from 2.5 through six seconds, it prints the count and total duration.
    A bot without a position is `NOT SEEN` for that sample. Its timers restart and other bots are still checked.
-   Deaths recorded in client samples, the combat log, or the server trace exclude bots from the idle check while dead.
+   Dead bots are excluded from both checks. After a combat log death, movement checks resume if a later client sample
+   and the server trace both show the bot alive.
    The healer's idle timer is held when two consecutive samples show the healer within 40 yards of the player and
    the whole party alive with each member at 90% health or higher. A dead party member, a health percentage below 90%,
    or a missing health value leaves the usual idle rules in place. Samples can label health percentages with

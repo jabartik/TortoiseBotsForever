@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The player-led check judges bots again when both recordings show them alive after a combat log death and ignores cut client lines after the selected time range.
 - The player-led check reports server silences, handles missing bot positions and chat, excludes dead bots from idle checks, and excuses parties without a class that can raise.
 - Gnomeregan gives three patrolling enemies two separate pulls after their standing packs.
 - The combat idle report rejects recordings without member samples or a frame count and flags low combat coverage. The runner report keeps pinned places ranked after route rows move and warns when a pin cannot be found.

@@ -611,8 +611,10 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         action_gaps.add(silences[0][0], 'party', 'gap in bot activity records')
     life = deque(life)
     server_alive, dead_bots = {}, set()
+    combat_deaths = {}
     skipped = 0
     saw_sample = False
+    past_window = False
     previous = None
     wiping = False
     living_seconds = False
@@ -621,7 +623,7 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
     last_player_active = -math.inf
     for row in rows(path):
         if row is None:
-            if previous is not None:
+            if not past_window and previous is not None:
                 gaps.add(previous[0], 'client log', 'unreadable player sample')
                 raises.interrupt()
                 previous = None
@@ -631,10 +633,13 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         if not player_sample(row):
             skipped += 1
             continue
+        if past_window:
+            continue
         at = ms(row['t'])
         if at < low:
             continue
         if at > high:
+            past_window = True
             continue
         saw_sample = True
         me = row['me']
@@ -652,6 +657,7 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         if wiping and anyone_alive:
             combat.fight = Fight(combat.party)
         acted, recovery, attacked, life_changes = combat.through(at, before if previous else None)
+        combat_deaths.update((bot, when) for when, bot, _ in life_changes)
         raises.observe(at, me, previous, recovery)
         ready = {bot for bot, (joined, _) in members.items() if joined <= at}
         full_party = bool(bots) and ready <= bots.keys()
@@ -680,11 +686,17 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                 life_changes.append((when, bot, alive))
             server_alive[bot] = alive
         for bot, unit in bots.items():
-            if bot in before_bots and bot_dead(before_bots[bot]) and not bot_dead(unit):
+            if bot_dead(unit):
+                continue
+            recovered = bot in before_bots and bot_dead(before_bots[bot])
+            unconfirmed_death = bot in combat_deaths and combat_deaths[bot] < at and server_alive.get(bot) is True
+            if recovered or unconfirmed_death:
                 life_changes.append((at, bot, True))
-        for _, bot, alive in sorted(life_changes, key=lambda change: (change[0], change[2] is False)):
+        for when, bot, alive in sorted(life_changes, key=lambda change: (change[0], change[2] is False)):
             if alive:
                 dead_bots.discard(bot)
+                if combat_deaths.get(bot, math.inf) < when:
+                    del combat_deaths[bot]
             else:
                 dead_bots.add(bot)
             still.pop(bot, None)
