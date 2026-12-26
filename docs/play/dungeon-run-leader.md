@@ -894,6 +894,20 @@ It uses the scout's 8 yd height threshold and its fixed 20 yd aggro estimate plu
 In game, the run uses each creature's actual aggro reach.
 The summary says `ready to switch on` when no rest row is `far`, `pack-at-point` or `pack-on-way`.
 
+Run `python3 forever/tools/plan_pull_reach.py` for every shipped pull, or pass `--plan NAME` for one plan. The TSV
+goes to standard output. The summary and one suggested change per `far` row go to standard error. Step numbers start
+at zero. The report uses the previous move for a stand pull and the row's point otherwise. It matches unit rows to
+spawns, or checks named entries inside the row's radius when there are no unit rows. It marks bait, configured waits,
+unmatched units and entries with no fixed spawn, which may be summoned.
+
+`ok` means an enemy is always within 28.5 yd. `walks` allows up to 8 yd of step-off at a stand or up to 60 yd from
+the point for a plain pull, using the run's `kSeeYd` read limit. `sometimes` means only a moving enemy comes within
+reach. Each recorded path shows its closest point and the intervals in reach. The wait is the shortest of the
+available worst waits for individual rounds. `far` means every found enemy stays beyond the limit in the recorded
+data. `nobody` means no named spawn matched. These are straight-line estimates. Walls, scripted movement, and
+earlier fights can change what the party can pull. Pass the scout's `--movement FILE` to include its speeds, path
+types and delays. Random movement has no fixed round to time.
+
 Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
 or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd
 search box and its taller 3 × 50 × 3 yd fallback. It reports a partial route over 5 yd short when the straight line has
