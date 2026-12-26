@@ -422,7 +422,13 @@ The database commands read the user, password and host from your MySQL option fi
 
     Set `AiPlayerbot.UpgradeStoredShipRoutes = 1` in `aiplayerbot.conf` to try updating a saved map with old boat or zeppelin
     routes or without current ship routes. The setting defaults to `0` and requires `AiPlayerbot.GenerateTravelNodes = 1`.
-    The update uses the server's paths and keeps the walking map intact. If it fails, startup logs why and uses the old routes.
+    The update uses the server's paths and keeps the walking map intact. If it fails, startup logs why and keeps any
+    existing ship routes.
+
+    The ship route count includes any old links kept. The dock count shows how many of the stops checked had walkable
+    docks. When checking a new build, look for an incoming and an outgoing walk link at each dock.
+    The first build still saves the map with zero ship links. Check the extracted `mmaps` and restart with
+    `AiPlayerbot.UpgradeStoredShipRoutes = 1` to retry. If the upgrade failed, check the logged reason before retrying.
 
     | Log line | Meaning |
     | :--- | :--- |
@@ -435,6 +441,8 @@ The database commands read the user, password and host from your MySQL option fi
     | `TortoiseBots: AhBot seller paused: sell round table missing, apply the characters migrations` | Apply the seller migration in step 7. |
     | `TortoiseBots: building the bot travel map; it can take several minutes.` | The server is building a travel map from scratch. |
     | `TortoiseBots: removing useless travel paths on map <map>, pass <pass>: <done>/<total> nodes done.` | The bot travel map is still building. |
+    | `TortoiseBots: ship routes: N links, D of P docks` | A build or update report. Shows any old links kept. |
+    | `TortoiseBots: bots will not use boats in their travel routes.` | Paths exist and there are zero ship links. |
     | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |
     | `World initialized in ...` | The server is up. |
 

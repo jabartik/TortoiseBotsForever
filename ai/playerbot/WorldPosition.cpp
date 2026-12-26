@@ -1608,7 +1608,10 @@ bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y
         hasMmap = isMmapLoaded(mapId, instanceId, x, y);
 
     if (hasMmap)
+    {
+        tbhost::travel::GenTileTouched(mapId, x, y);
         return true;
+    }
 
     if (sTravelMgr.IsBadMmap(mapId, x, y))
         return false;

@@ -651,6 +651,9 @@ bool TravelNode::cropUselessLinks(std::function<void()> const& reportProgress)
         TravelNode* farNode = firstLink.first;
         if (!farNode)
             continue;
+        // Pruning removes links in both directions, even when only one direction is a walk.
+        if (hasTransportLinkTo(farNode) || farNode->hasTransportLinkTo(this))
+            continue;
         if (this->hasLinkTo(farNode) && this->IsUselessLink(farNode))
         {
             this->removeLinkTo(farNode, false);
@@ -2947,6 +2950,8 @@ void TravelNodeMap::generatePortalNodes()
 
         TravelNode* inNode = sTravelNodeMap.addNode(inPos, data->name, true, true);
         TravelNode* outNode = sTravelNodeMap.addNode(outPos, data->name, true, true);
+        if (inNode->hasTransportLinkTo(outNode))
+            outNode = sTravelNodeMap.addNode(outPos, data->name, true, false);
 
         TravelNodePath travelPath(0.1f, 3.0f, (uint8)TravelNodePathType::staticPortal, go.GetEntry(), true);
         travelPath.setPath({ *inNode->getPosition(), *outNode->getPosition() });
@@ -2991,6 +2996,7 @@ void TravelNodeMap::generatePortalNodes()
 
 void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly, std::unordered_set<uint64>* incompleteShips)
 {
+    ShipRouteDocks dockStats;
     for (auto const& [entry, data] : sObjectMgr->GetGameObjectTemplates())
     {
         if (data.type != GAMEOBJECT_TYPE_MAP_OBJ_TRANSPORT || data.displayId == 808)
@@ -3003,6 +3009,7 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly, std::unordere
 
         uint32 const pathId = data.moTransport.taxiPathID;
         float const moveSpeed = data.moTransport.moveSpeed;
+        dockStats.hasPaths |= pathId < sTaxiPathNodesByPath.size() && !sTaxiPathNodesByPath[pathId].empty();
         if (pathId >= sTaxiPathNodesByPath.size() || moveSpeed <= 0.0f)
         {
             sLog.outDebug("TortoiseBots: transport %u has no usable path %u", entry, pathId);
@@ -3064,6 +3071,7 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly, std::unordere
                 continue;
             ++stopCount;
 
+            ++dockStats.possible;
             WorldPosition dock = pos;
             if (data.displayId == 3015)
                 dock.setZ(dock.getZ() + 6.0f);
@@ -3088,6 +3096,7 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly, std::unordere
             points[i].hasDock = true;
             ++dockCount;
         }
+        dockStats.found += dockCount;
         if (delayPointCount > 2)
             sLog.outDebug("TortoiseBots: transport %u path %u has %u delayed points and " SIZEFMTD " walkable docks",
                 entry, pathId, delayPointCount, dockCount);
@@ -3191,6 +3200,37 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly, std::unordere
             hasToSave = true;
         });
     }
+    if (!allowedCustomOnly)
+        shipRouteDocks = dockStats;
+}
+
+void TravelNodeMap::reportShipRoutes() const
+{
+    if (!shipRouteDocks)
+        return;
+
+    std::size_t links = 0;
+    std::size_t legacyLinks = 0;
+    for (TravelNode* node : m_nodes)
+        for (auto const& link : *node->GetLinks())
+            if (auto* path = link.second; path && path->getPathType() == TravelNodePathType::transport)
+            {
+                ++links;
+                legacyLinks += path->isLegacyTransport();
+            }
+
+    if (legacyLinks)
+        sLog.outString("TortoiseBots: ship routes: " SIZEFMTD " links, " SIZEFMTD " of " SIZEFMTD " docks ("
+            SIZEFMTD " old links kept)", links, shipRouteDocks->found, shipRouteDocks->possible, legacyLinks);
+    else
+        sLog.outString("TortoiseBots: ship routes: " SIZEFMTD " links, " SIZEFMTD " of " SIZEFMTD " docks",
+            links, shipRouteDocks->found, shipRouteDocks->possible);
+
+    if (!links && shipRouteDocks->hasPaths)
+        sLog.outError("TortoiseBots: bots will not use boats in their travel routes. "
+            "Check the extracted navigation data (mmaps). %s",
+            transportUpgradeFailed ? "Check the upgrade error above before restarting to retry." :
+            "Restart with AiPlayerbot.UpgradeStoredShipRoutes = 1 to retry.");
 }
 
 void TravelNodeMap::generateZoneMeanNodes()
@@ -4217,7 +4257,7 @@ void TravelNodeMap::generateTaxiPaths(bool countSkipped)
         // GetNode above may have added a node at the far end: re-resolve both ends against the final graph.
         startNode = sTravelNodeMap.GetNode(startPos, nullptr, 15.0f);
         endNode = sTravelNodeMap.GetNode(endPos, nullptr, 15.0f);
-        if (!startNode || !endNode || startNode == endNode)
+        if (!startNode || !endNode || startNode == endNode || startNode->hasTransportLinkTo(endNode))
             continue;
 
         TravelNodePath travelPath(0.1f, totalTime, (uint8)TravelNodePathType::flightPath, i, true);
@@ -4229,6 +4269,18 @@ void TravelNodeMap::generateTaxiPaths(bool countSkipped)
 
 void TravelNodeMap::removeLowNodes()
 {
+    std::unordered_set<TravelNode*> dockNodes;
+    for (TravelNode* node : m_nodes)
+    {
+        for (auto const& [target, path] : *node->GetLinks())
+        {
+            if (path->getPathType() != TravelNodePathType::transport)
+                continue;
+            dockNodes.insert(node);
+            dockNodes.insert(target);
+        }
+    }
+
     std::vector<TravelNode*> goodNodes;
     std::vector<TravelNode*> remNodes;
     for (auto& node : sTravelNodeMap.GetNodes())
@@ -4247,7 +4299,7 @@ void TravelNodeMap::removeLowNodes()
         if (nodes.size() < ai::kTravelGenPruneComponentSize)
         {
             std::vector<TravelNode*> removable = ai::TravelGenPrunableComponentMembers(nodes,
-                [this](TravelNode* member) { return isStartNode(member); });
+                [this, &dockNodes](TravelNode* member) { return isStartNode(member) || dockNodes.count(member); });
             ai::TravelGenAppendUniqueRemovals(remNodes, removable);
         }
         else
@@ -4477,6 +4529,7 @@ void TravelNodeMap::generateAll()
     sLog.outString("-Calculating coverage"); // This prevents crashes when bots from multiple maps try to calculate this on the fly.
     for (auto& node : GetNodes())
         node->hasRouteTo(node);
+    reportShipRoutes();
 }
 
 bool TravelNodeMap::acceptTravelMap(uint32 mapId, bool countSkipped)
@@ -4650,7 +4703,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
     auto const fail = [](char const* reason)
     {
         sLog.outError("TortoiseBots: could not upgrade the stored ship routes: %s. "
-            "The travel map will keep the old ship links.", reason);
+            "The travel map will keep any existing ship links.", reason);
         return false;
     };
     if (filteredSavedMaps)
@@ -4661,6 +4714,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
     TravelNodeMap staged;
     std::unordered_set<uint64> incompleteShips;
     staged.generateTransportNodes(false, &incompleteShips);
+    shipRouteDocks = staged.shipRouteDocks;
     std::vector<std::unique_ptr<TravelNode>> stagedNodes;
     for (TravelNode* node : staged.m_nodes)
         stagedNodes.emplace_back(node);
@@ -4861,7 +4915,6 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         ride.from->setPathTo(ride.to, std::move(ride.path));
 
     m_mapIsolated.clear();
-    sLog.outInfo("TortoiseBots: upgraded the stored ship routes (" SIZEFMTD " links).", rides.size());
     return true;
 }
 
@@ -5020,6 +5073,7 @@ void TravelNodeMap::loadNodeStore()
     filteredSavedMaps = false;
     transportUpgradeFailed = false;
     transportWriteUnconfirmed = false;
+    shipRouteDocks.reset();
     skippedMaps.clear();
     auto const clearGraph = [this]
     {
