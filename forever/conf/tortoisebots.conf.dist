@@ -2165,7 +2165,8 @@ TortoiseBots.Run.ChaseSlotFloor = 0
 #
 #    TortoiseBots.Run.OwnStepsShutDoors
 #        Description: In a bot-led dungeon run, a fixed list of a bot's own steps (set behind, side steps, flee, blink back,
-#                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk)
+#                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk,
+#                     hunter step out, freezing trap step, Sap approach)
 #                     is refused when its route hits the collision model of a shut DOOR at both heights of door-seen
 #                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch. Every run
 #                     order and every way back to the party is free, but not through a shut door while the

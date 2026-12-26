@@ -18,7 +18,10 @@ REACH_H = "ai/playerbot/strategy/actions/ReachTargetActions.h"
 MOVES = "ai/playerbot/strategy/actions/MovementActions.cpp"
 MOVES_H = "ai/playerbot/strategy/actions/MovementActions.h"
 FOLLOW = "ai/playerbot/strategy/actions/FollowActions.cpp"
+HUNTER = "ai/playerbot/strategy/hunter/HunterActions.cpp"
 MAGE = "ai/playerbot/strategy/mage/MageActions.cpp"
+ROGUE = "ai/playerbot/strategy/rogue/RogueActions.cpp"
+ROGUE_H = "ai/playerbot/strategy/rogue/RogueActions.h"
 RAID = "forever/src/host/TbRaidReactions.cpp"
 RUN = "forever/src/host/run/TbRun.cpp"
 DOOR = "forever/src/host/run/TbRunDoorWatch.cpp"
@@ -235,6 +238,41 @@ class OwnStepsAsk(unittest.TestCase):
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma")', magma)
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, exitX, exitY, exitZ, "leave magma")', magma)
         self.assertIn('"leave magma"))\n    {\n        leaveRejects.Add(exitX, exitY);', magma)
+
+    def test_hunter_step_out_tries_up_to_three_ranked_candidates(self):
+        step = function_body(read(HUNTER), r"bool HunterStepOutAction::Execute\(")
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, chosen.getX(), chosen.getY(), chosen.getZ(), "step out")', step)
+        self.assertIn("std::stable_sort(candidates.begin(), candidates.end()", step)
+        self.assertIn("return left.seesTarget > right.seesTarget;", step)
+        self.assertIn("return left.score > right.score;", step)
+        self.assertIn("std::min<std::size_t>(candidates.size(), 3)", step)
+        self.assertIn("for (std::size_t i = 0; i < checks; ++i)", step)
+        self.assertRegex(step, r'"step out"\)\)\s*continue;\s*moved = MoveTo\([^;]+;\s*break;')
+        self.assertLess(step.index("moved = MoveTo("), step.index("NoteHunterStepOutResult(*state, moved"))
+
+    def test_hunter_trap_step_checks_the_move_near_destination(self):
+        trap = function_body(read(HUNTER), r"bool HunterFreezeTrapStepAction::Execute\(")
+        self.assertIn('MoveNear(target, sPlayerbotAIConfig.contactDistance, nullptr, false, "trap step")', trap)
+        near = function_body(self.moves, r"bool MovementAction::MoveNear\(WorldObject\* target")
+        self.assertRegex(near, r"if \(ownStep && ai::OwnStepShutDoorPathVetoed\(ai, bot, x, y, z, ownStep\)\)"
+                               r"\s*continue;\s*bool moved = MoveTo\(")
+        self.assertIn("char const* ownStep = nullptr", read(MOVES_H))
+
+    def test_sap_door_refusals_use_the_no_approach_skip(self):
+        rogue = read(ROGUE)
+        pack = function_body(rogue, r"bool ReachSapAction::ApproachAroundPack\(")
+        self.assertIn("SapPoint const dest = plan.viaWaypoint ? plan.waypoint : plan.stand;", pack)
+        self.assertRegex(pack, r'OwnStepShutDoorPathVetoed\(ai, bot, dest.x, dest.y, z, "sap"\)\)'
+                               r'\s*return SkipApproach\(target, now\);\s*return MoveTo\(')
+        stand = function_body(read(ROGUE_H), r"bool MoveIntoRange\(")
+        self.assertRegex(stand, r'OwnStepShutDoorPathVetoed\(ai, bot, '
+                                r'stand.getX\(\), stand.getY\(\), stand.getZ\(\), "sap"\)\)'
+                                r'\s*return SkipApproach\(target, WorldTimer::getMSTime\(\)\);\s*return MoveTo\(')
+        skip = function_body(rogue, r"bool ReachSapAction::SkipApproach\(")
+        self.assertIn("kSapSkipTargetKey", skip)
+        self.assertIn("kSapSkipUntilKey", skip)
+        self.assertIn("now + kSapSkipMs", skip)
+        self.assertIn("return false;", skip)
 
     def test_reaches_charge_formation_loot_buff(self):
         melee = self.reach_h[self.reach_h.index("class ReachMeleeAction"):self.reach_h.index("class ReachSpellAction")]
