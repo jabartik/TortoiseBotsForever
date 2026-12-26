@@ -144,7 +144,8 @@ The full row-by-row list, with every argument and refusal, is `forever/docs/TB-C
 
 In bot-led dungeons, followers can retry an interrupted route round a shut door. During combat they go round for a
 target behind the door and give enemies on their side priority. The door check also covers hunter steps to shooting
-range or Freezing Trap range and rogue walks to Sap. See
+range or Freezing Trap range and rogue walks to Sap. Bots also check for shut doors before taking a straight
+rescue step, walking to the edge of their stand area, escaping after revival, or walking to raise a party member. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 
 Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`) and `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.

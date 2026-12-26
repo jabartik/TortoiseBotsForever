@@ -59,6 +59,7 @@ class KeyAndTable(unittest.TestCase):
         role = "TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed"
         for asker in ("bool ai::OwnStepShutDoorVetoed(", "bool ai::OwnStepShutDoorPathVetoed("):
             body = reach[reach.index(asker):]
+            self.assertLess(body.index("!bot->IsAlive()"), body.index(role))
             self.assertLess(body.index(role), body.index("tuning::OwnStepsShutDoorsOn()"))
         self.assertNotIn("runOwnOrder", reach)
         self.assertNotIn("runOwnOrder", read(MOVES_H))
@@ -333,6 +334,48 @@ class OwnStepsAsk(unittest.TestCase):
         loot = function_body(self.moves, r"bool MoveToLootAction::Execute\(")
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, wo->GetPositionX(), wo->GetPositionY(),', loot)
         self.assertIn('"loot walk"))\n        return false;', loot)
+
+    def test_straight_follow_rescue_stays_watching_when_refused(self):
+        follow = read(FOLLOW)
+        rescue = function_body(follow, r"bool FollowAction::RescueStalledOpenFollow\(")
+        self.assertIn("WorldPosition(bot), WorldPosition(bot->GetMapId(), step.x, step.y, stepGroundZ)", rescue)
+        veto = 'if (ai::OwnStepShutDoorVetoed(ai, bot, route, "follow rescue"))\n        return true;'
+        self.assertIn(veto, rescue)
+        self.assertLess(rescue.index("if (!groundAt(botX"), rescue.index(veto))
+        self.assertLess(rescue.index(veto), rescue.index("->MovePoint("))
+        self.assertLess(rescue.index(veto), rescue.index("openFollowStallWatch.Walked("))
+        execute = function_body(follow, r"bool FollowAction::Execute\(")
+        self.assertLess(execute.index("FollowShutDoorWaitBeforeFollow("), execute.index("RescueStalledOpenFollow("))
+
+    def test_follow_stand_edge_is_checked_before_either_walk(self):
+        execute = function_body(read(FOLLOW), r"bool FollowAction::Execute\(")
+        edge = function_body(execute, r"if \(leashVerdict.move == StandLeashMove::ToEdge\)")
+        self.assertIn('leashVerdict.z, "follow stand edge"))\n                return false;', edge)
+        self.assertEqual(edge.count("return MoveTo("), 2)
+        self.assertLess(edge.index("OwnStepShutDoorPathVetoed("), edge.index("return MoveTo("))
+        self.assertLess(execute.index("FollowShutDoorWaitBeforeFollow("), execute.index(edge))
+
+    def test_both_revive_escapes_select_a_door_clear_candidate(self):
+        revive = read("ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp")
+        finder = function_body(revive, r"bool FindReviveEscapePoint\(")
+        self.assertIn("!bot->IsAlive()", finder)
+        self.assertIn("CalculateDestination(&x, &y, &z, nullptr, 0,", finder)
+        self.assertIn('return ai::OwnStepShutDoorPathVetoed(ai, bot, px, py, pz, "revive escape");', finder)
+        self.assertEqual(revive.count("if (FindReviveEscapePoint(ai, bot, escapeX, escapeY, escapeZ))"), 2)
+        self.assertEqual(revive.count('"move_revive_escape"'), 2)
+
+        flee = read("ai/playerbot/FleeManager.cpp")
+        pick = function_body(flee, r"FleePoint\* FleeManager::selectOptimalDestination\(")
+        skip = "if (veto && veto(point->x, point->y, point->z))\n            continue;"
+        self.assertIn(skip, pick)
+        self.assertLess(pick.index(skip), pick.index("fallback = point;"))
+        self.assertLess(pick.index(skip), pick.index("best = point;"))
+
+    def test_raise_walk_refusal_precedes_all_reach_movement(self):
+        raise_action = function_body(self.reach_h, r"class ReachPartyMemberToResurrectAction : public ReachTargetAction")
+        execute = function_body(raise_action, r"bool Execute\(")
+        self.assertIn('target->GetPositionZ(), "raise walk"))\n                return false;', execute)
+        self.assertLess(execute.index("OwnStepShutDoorPathVetoed("), execute.index("ReachTargetAction::Execute(event)"))
 
 
 if __name__ == "__main__":
