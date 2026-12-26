@@ -825,7 +825,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (241 of its keys)
+    // the registry of TriggerContext (242 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -1018,6 +1018,7 @@ namespace slice
             creators["rpg craft"] = [](PlayerbotAI* ai) { return new RpgCraftTrigger(ai); };
             creators["rpg gossip talk"] = [](PlayerbotAI* ai) { return new RpgGossipTalkTrigger(ai); };
             creators["new player nearby"] = [](PlayerbotAI* ai) { return new NewPlayerNearbyTrigger(ai); };
+            creators["ammo warning empty"] = [](PlayerbotAI* ai) { return new AmmoWarningEmptyTrigger(ai); };
             creators["rpg ai chat"] = [](PlayerbotAI* ai) { return new RpgAIChatTrigger(ai); };
             creators["no attackers"] = [](PlayerbotAI* ai) { return new NoAttackersTrigger(ai); };
             creators["resist gear due"] = [](PlayerbotAI* ai) { return new ResistGearDueTrigger(ai); };
@@ -1228,7 +1229,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (299 of its keys)
+    // the registry of ValueContext (300 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1521,6 +1522,7 @@ namespace slice
             creators["last emote"] = [](PlayerbotAI* ai) { return new LastEmoteValue(ai); };
             creators["talk target"] = [](PlayerbotAI* ai) { return new TalkTargetValue(ai); };
             creators["last said"] = [](PlayerbotAI* ai) { return new LastSaidValue(ai); };
+            creators["ammo warning"] = [](PlayerbotAI* ai) { return new AmmoWarningValue(ai); };
             creators["enemy player target"] = [](PlayerbotAI* ai) { return new EnemyPlayerValue(ai); };
             creators["enemy player targets"] = [](PlayerbotAI* ai) { return new EnemyPlayersValue(ai); };
             creators["has enemy player targets"] = [](PlayerbotAI* ai) { return new HasEnemyPlayersValue(ai); };
@@ -1537,7 +1539,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 113, kActions = 336, kTriggers = 376, kValues = 299;
+    constexpr unsigned kStrategies = 113, kActions = 336, kTriggers = 377, kValues = 300;
 }
 }
 

@@ -316,6 +316,7 @@ namespace ai
             creators["force item usage"] = [](PlayerbotAI* ai) { return new ForceItemUsageValue(ai); };
             creators["speed"] = [](PlayerbotAI* ai) { return new SpeedValue(ai); };
             creators["last said"] = [](PlayerbotAI* ai) { return new LastSaidValue(ai); };
+            creators["ammo warning"] = [](PlayerbotAI* ai) { return new AmmoWarningValue(ai); };
             creators["last emote"] = [](PlayerbotAI* ai) { return new LastEmoteValue(ai); };
 
             creators["aoe count"] = [](PlayerbotAI* ai) { return new AoeCountValue(ai); };
