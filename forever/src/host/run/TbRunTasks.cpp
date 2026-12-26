@@ -63,6 +63,7 @@
 #include "host/TbLootRollHelpers.h"
 #include "host/TbQuestHelpers.h"
 #include "host/TbUnitHelpers.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -956,8 +957,9 @@ bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 }
 
 // Queues the walk to the stand. False (with the task failed by the caller) when the host refuses the order.
+// `runRec`: the run of the run's own task, from the task's look only (the ritual and portal walks pass none).
 bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::string& code, std::string& detail,
-    std::uint64_t combatLootGuid = 0, bool deferred = true)
+    std::uint64_t combatLootGuid = 0, bool deferred = true, RunRec const* runRec = nullptr)
 {
     h3::OrderSpec spec;
     spec.verb = "come";
@@ -984,6 +986,25 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
     // A loot object's walk is judged at the stand: a follow range short of it can be outside the loot range for good.
     if (task.rec.lootLike && task.goTarget)
         spec.stayRangeYd = 1.0f;
+    // A lever beside a shut door: the stand on the bot's side can lie behind the leaf, and that walk is refused. The plan's
+    // own stand before the open row is then the point, only while the walk to it meets no shut door itself.
+    GameObject* const opened = object->ToGameObject();
+    if (runRec && task.verb == Verb::Open && opened && opened->GetGoType() != GAMEOBJECT_TYPE_DOOR &&
+        task.entry != kCarrierBrazierEntry)
+    {
+        float const reach = INTERACTION_DISTANCE - RC::kInteractMargin;
+        ai::PlanStep const* const stand = DungeonRun::OpenPlanStand(runRec->run, opened->GetEntry(), spec.map,
+            opened->GetPositionX(), opened->GetPositionY(), opened->GetPositionZ(), reach);
+        if (stand && ai::RunTargetWalkCrossesShutDoor(AiOf(bot), bot, spec.x, spec.y, spec.z, spec.verb.c_str()) &&
+            !ai::RunTargetWalkCrossesShutDoor(AiOf(bot), bot, stand->x, stand->y, stand->z, spec.verb.c_str()))
+        {
+            spec.x = stand->x;
+            spec.y = stand->y;
+            spec.z = stand->z;
+            // The normal stay counts up to 4 yd as arrived: a bot that far off the plan's stand would not move.
+            spec.stayRangeYd = 1.0f;
+        }
+    }
     uint32 seq = 0;
     if (!h3::QueueOrder(bot, spec, code, detail, seq))
         return false;
@@ -1438,7 +1459,7 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
                 return false;
             std::string code, detail;
             std::uint64_t const combatLootGuid = inCombatLoot && runRec ? runRec->run.lootAheadInCombat.orderGuid : 0;
-            if (!OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid))
+            if (!OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid, true, runRec))
             {
                 Finish(owner, rt, task, false, RC::kCodeUnreachable, "The bot could not be sent to the object (" + code + ": " + detail + ").", nowMs);
                 return true;

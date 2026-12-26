@@ -144,6 +144,28 @@ class TaskModule(unittest.TestCase):
         self.assertIn('spec.verb = "come"', body)
         self.assertIn("++rt.queuedOrders", body)
 
+    def test_a_lever_stand_behind_a_shut_door_takes_the_plans_stand(self):
+        # A lever beside a shut cell door: the stand on the bot's side can lie behind the leaf, and that walk is refused.
+        body = func(TASKS, "bool OrderWalk(")
+        stand = body.index("StandPoint(bot, object, spec.x, spec.y, spec.z)")
+        queue = body.index("h3::QueueOrder(")
+        computed = body.index("ai::RunTargetWalkCrossesShutDoor(AiOf(bot), bot, spec.x, spec.y, spec.z,")
+        planned = body.index("!ai::RunTargetWalkCrossesShutDoor(AiOf(bot), bot, stand->x, stand->y, stand->z,")
+        self.assertTrue(stand < computed < planned < queue)
+        self.assertIn("DungeonRun::OpenPlanStand(runRec->run, ", body[stand:planned])
+        self.assertIn("task.verb == Verb::Open", body[stand:planned])
+        self.assertIn("opened->GetGoType() != GAMEOBJECT_TYPE_DOOR", body[stand:planned])
+        branch = body[planned:body.index("}", planned)]
+        for line in ("spec.x = stand->x;", "spec.y = stand->y;", "spec.z = stand->z;", "spec.stayRangeYd = 1.0f;"):
+            self.assertIn(line, branch)
+
+    def test_only_the_tasks_look_hands_the_run_to_the_walk(self):
+        self.assertIn("OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid, true, runRec)",
+                      func(TASKS, "bool Look("))
+        self.assertIn("OrderWalk(rt, walk, bot, go, code, detail))", func(TASKS, "void LookRitual("))
+        self.assertIn("OrderWalk(Table()[rec.leader], walk, bot, portal, code, detail, 0, false))",
+                      func(TASKS, "OrderAnswer UsePortal("))
+
     def test_a_runs_use_item_step_is_carried_out_as_a_task(self):
         # The run's own `use <item> <bot>` step (no target) goes to the task module, which casts the item from the bags;
         # `.tb cmd use <itemId>` stays refused in the console handler.

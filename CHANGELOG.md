@@ -16,6 +16,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- A dungeon run no longer stops at a lever beside a shut door when the bot has to step back to it after a fight.
+
 - Corrected the server and world guides to match the shipped settings, commands and bot behaviour.
 
 - Arena and spell check distinguish unknown names, offline characters, and players, and show how to start a bot's engine when it is off.
