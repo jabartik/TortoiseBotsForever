@@ -480,6 +480,7 @@ struct Memory
     DoorWatch::NearDoor roundSpot;
     std::vector<Point> round;        // the walk round on the lead's track, from himself (empty: already there)
     bool roundSend = false;          // `round` was decided by a walk back's question: the host sends it
+    bool roundStayReturn = false;
     std::uint32_t roundSplineId = 0; // the live spline the walk round launched (the host's)
     Point roundStart;
     std::uint32_t roundStartedMs = 0;
@@ -564,6 +565,7 @@ inline void ForgetRound(Memory& memory, std::string const& member, std::uint32_t
     memory.roundLaunch = false;
     memory.roundOn = false;
     memory.roundSend = false;
+    memory.roundStayReturn = false;
     memory.roundSplineId = 0;
     RoundClock(memory, member, nowMs, waitMs, false);
     memory.roundStopMs.reset();
@@ -1406,6 +1408,7 @@ inline bool VetoHolds(Memory& memory, std::string const& member, DoorWatch::Near
 
 // The net for a member no follow wait can hold (dead, no bot-led run, the lead bot): every wait ends and the memory goes.
 // `keepClocks`: a living bot in a run with the own-step veto keeps its clocks, including the lead bot.
+// A door seen open is forgotten.
 template <class World>
 void StandDown(Memory& memory, std::string const& member, bool alive, bool keepClocks, std::uint32_t nowMs,
     World& world, std::vector<Ending>& out)

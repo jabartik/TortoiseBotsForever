@@ -72,6 +72,9 @@ struct StayWalkBackoff
     bool keyed = false;          // the stay point below is the one the counts belong to
     float x = 0.0f, y = 0.0f, z = 0.0f;
     std::uint32_t mapId = 0;
+    bool reached = false;
+    bool doorRound = false;
+    std::uint32_t doorCheckedSplineId = 0;
     bool attemptOn = false;          // a dispatched walk is being judged
     std::uint32_t attemptStartMs = 0;
     float attemptStartYd = 0.0f;     // 3D distance to the point at the dispatch
@@ -202,6 +205,8 @@ inline bool StayWalkDue(StayWalkBackoff& b, bool reached, float distYd, bool mov
     }
     if (reached)
     {
+        b.reached = true;
+        b.doorRound = false;
         StayWalkSucceeded(b);
         return false;
     }

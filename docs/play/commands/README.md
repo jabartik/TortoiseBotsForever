@@ -150,6 +150,10 @@ blocks a route. The door check also covers rogue walks to Sap. Bots also check f
 rescue step, walking to the edge of their stand area, escaping after revival, or walking to raise a party member. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 
+With shut-door checks on, bots returning to a stay place they have reached can wait until a shut door opens or
+the wait time runs out. In a five-man run, a member can also use the lead bot's route around the door. Raid
+returns require the raid setting too. Fresh run orders can send bots to a new point and cancel a pending detour.
+
 Healers in bot-led dungeon and raid runs attack from their current position.
 See [healer combat behavior](../../classes/overview.md#healer-off-dps-offdps).
 
