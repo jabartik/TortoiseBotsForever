@@ -119,6 +119,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`, `sell`, `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`, `status`, `command`, `cc`, `ready`, `loot`, `focus`, `release`, `corpse run`/`corpserun`, `learn`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else (`add`, `summon`, `revive`, `goto`, `maintenance`, `autogear`, `role`, `talents`, `trade`, ...) needs the owner, a guild bot the player may control, or a GM; `logout`/`remove`, `summon`, `revive`, `role`, `talents` and `trade` also accept the recorded hirer of a hired companion, and a hire's recorded master may also use `goto` on that hire. `role` and `talents` do not accept the bot's master or a group leader who is not the owner.
 - **Place verbs** (`place`, `rally`, `fallback`, `resume`) address the bots you command (your `.tb master` binding), with the same check as the whisper and party-chat form: a player who commands no bots, even a member of the same group, is refused `not-bound`. During a dungeon run they still move the bots and the run pauses itself (`outside-order`), as in chat.
 - **A running dungeon run refuses every bot verb, GMs included.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then a tactical order is obeyed and the run pauses itself with the outside-order note.
+- The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
 - The switch `TortoiseBots.Player.Commands` (default `1`) turns the player `.bot` verbs off; `TortoiseBots.Player.MaxBots` (default `4`, `0` to `39`, a higher value clamped to `39`) caps how many owned bots one account logs in.
 - `.bot revive` is on (`TortoiseBots.Player.Revive = 1`) and the per-bot wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s); `TortoiseBots.Player.ReviveTestMode = 1` is for test servers and lifts the alive, combat and wait rules for a non-GM caller.
 - By default, `.bot summon` requires you to be alive. In a dungeon, you can wait for a raise or release and come back in.
@@ -157,6 +158,9 @@ returns require the raid setting too. Fresh run orders can send bots to a new po
 
 Healers in bot-led dungeon and raid runs attack from their current position.
 See [healer combat behavior](../../classes/overview.md#healer-off-dps-offdps).
+When firm hazard avoidance and keeping the dodge landing are active, followers with a slot inside a hostile
+cloud stop on clear ground within reach and sight of the leader if they can, or just outside the cloud.
+Healers use their usual follow behavior.
 
 Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`) and `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.
 

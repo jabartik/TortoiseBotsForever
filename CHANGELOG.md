@@ -34,6 +34,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Six dungeon guides clarify that the stand-before-pull search setting has no effect.
 - Healing priests cast Holy Nova in place when it can hit three or more engaged enemies and leave crowd control intact.
 - In combat, priests buff party members with Fortitude and Divine Spirit only at 80% mana or more, with everyone at 90% health or higher, and with no elite fighting the group in a dungeon or raid.
+- With firm hazard avoidance active, bots other than healers avoid ending ordinary walks in hostile ground clouds. Followers covered by the rule stop within reach and sight of the leader if they can, or just outside the cloud. Melee bots look for a clear spot within reach of their target.
 - Threat wipe hold checks for an active hold on the target before checking whether the target is a boss.
 - With `AiPlayerbot.DungeonRunLooseTrash = 1`, damage dealers in bot-only dungeon runs can attack loose normal enemies without the usual threat limit. A hurt caster still holds back area spells if a loose enemy is attacking them. The setting defaults to off and changes apply on `.reload config`.
 - Hires with an empty ranged slot use the first thrown weapon they can equip from their bags, or try a starter weapon.

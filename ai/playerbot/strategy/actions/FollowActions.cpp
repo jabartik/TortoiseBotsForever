@@ -582,7 +582,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         return true;
     }
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
-    moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow");
+    moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow",
+        nullptr, false, false, followTarget);
     followStallWatch.Walked(nowMs, moved);
     if (moved)
         ai->TellDebug(GetMaster(), "Core follow stood still in a dungeon - walking the path to you", "debug move");
@@ -848,7 +849,8 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
             destination = WorldPosition(loc);
     }
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");
-    moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");
+    moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow",
+        nullptr, false, false, followTarget);
 
     // MoveTo2 can return without launching a move (path collapsed, no route, a
     // clip that left nothing). A core follow started before the gate opened would
@@ -1021,7 +1023,8 @@ bool ReachLeaderFightAction::Execute(Event& event)
     float const x = anchor->GetPositionX() + dx * t;
     float const y = anchor->GetPositionY() + dy * t;
     float const z = anchor->GetPositionZ() + (bot->GetPositionZ() - anchor->GetPositionZ()) * t;
-    return MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, false, false, false, nullptr, "reach leader");
+    return MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, false, false, false, nullptr, "reach leader",
+        nullptr, false, false, anchor);
 }
 
 bool FleeToMasterAction::Execute(Event& event)
