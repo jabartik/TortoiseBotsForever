@@ -23,6 +23,7 @@
 
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/strategy/generic/ThreatStrategy.h"
 
 #include "Config.h"
 #include "Creature.h"
@@ -636,6 +637,7 @@ public:
 
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
     {
+        ai::FilterThreatWipeDamage(attacker, victim, damage);
         CombatMonitorService& service = CombatMonitorService::Instance();
         PendingDamage pending = std::move(g_pendingDamage);
         g_pendingDamage = PendingDamage{};
@@ -706,6 +708,7 @@ public:
 
     void OnUnitDeath(Unit* victim, Unit* killer) override
     {
+        ai::ClearThreatWipeFight(victim);
         CombatMonitorService& service = CombatMonitorService::Instance();
         if (!service.Enabled() || !victim)
             return;

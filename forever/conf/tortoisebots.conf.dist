@@ -2436,6 +2436,16 @@ TortoiseBots.Run.HoldUnreachableLead = 0
 TortoiseBots.Run.RunnerGuard = 0
 
 #
+#    TortoiseBots.Player.RunnerGuard
+#        Description: Applies the same runner guard in five-player dungeons when a bot's master is a real player
+#                     in its group and the bot is outside an active dungeon run. The run setting controls runs.
+#        Default:     0
+#        Re-read on .reload config. Restart after enabling if both runner guard settings were off at startup.
+#
+
+TortoiseBots.Player.RunnerGuard = 0
+
+#
 #    TortoiseBots.Run.IgnoreUnattackable
 #        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
 #                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once
@@ -2946,6 +2956,15 @@ TortoiseBots.Player.ReviveTestMode = 0
 #
 
 TortoiseBots.Player.ReturnBotsMinutes = 10
+
+#
+#    TortoiseBots.Player.ReturnThroughPortal
+#        Description: Let a party bot that caught up with its player outside return to the same five-player dungeon
+#                     copy from beyond 40 yards. The bot waits for combat to end and still needs permission to enter.
+#        Default:     0
+#
+
+TortoiseBots.Player.ReturnThroughPortal = 0
 
 #
 #    TortoiseBots.Player.DungeonTeleport

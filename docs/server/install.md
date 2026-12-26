@@ -330,27 +330,47 @@ The database commands read the user, password and host from your MySQL option fi
    If you apply SQL by hand instead, do not run this block: run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
 
    If you changed dungeon plan rows yourself, read [Dungeon routes you changed](#dungeon-routes-you-changed).
-8. **Add new settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`. Compare them with the new `.dist` templates and copy the keys you want. A key you do not have uses its built-in default, which can switch on a new behaviour; a line you have keeps its value. See [How configuration works](configuration.md#install-and-update).
+8. **Review your settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`.
+   Run `conf_compare.py` to compare your two config files with the new templates.
+   ```bash
+   module="${CORE:?}/src/modules/TortoiseBots"
+   python3 "$module/tools/conf_compare.py" --mine "${CONF:?}/aiplayerbot.conf" \
+     --new "$module/forever/conf/aiplayerbot.conf.dist"
+   python3 "$module/tools/conf_compare.py" --mine "${CONF:?}/worldserver.conf.d/tortoisebots.conf" \
+     --new "$module/forever/conf/tortoisebots.conf.dist"
+   ```
+   Add `--old` with the matching template from your previous release to see which settings missing from your file have
+   new defaults and which of your lines still match the old defaults. The report also shows removed and repeated keys.
+   The report shows `changed` in place of account, login, password, database, host and token values.
+   Without `--old`, the missing settings list includes only active defaults in the new template.
+   The tool prints a warning with the file name if it finds no active settings in that file.
+   The report is read-only. A setting without a line uses its built-in default.
+   See [How configuration works](configuration.md#install-and-update).
 
    At start the module logs one line naming every dungeon setting your files set to a value other than the tested default: `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`. It never changes your files.
 
    ### Defaults that changed since the last release
 
-   These dungeon settings had another default in 0.4.1. A line in your old file keeps the old value; delete it (or copy the new value) to get the tested default:
+   The table shows changes to dungeon settings listed in the 0.4.1 templates and three run settings added in 1.0.
+   For a current setting, remove your old line to use the built-in default or set it to the new value.
 
-   | Setting | 0.4.1 | 1.0 | What the new default does |
+   | Setting | 0.4.1 | 1.0 | What changed |
    | :--- | :---: | :---: | :--- |
-   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | Off in a five-man dungeon run, on in a raid; the old `0` line keeps it off everywhere. |
+   | `AiPlayerbot.DungeonRunAggroRingYd` | `20.0` | no line | Removed the unused setting for how far enemies call for help. |
    | `AiPlayerbot.DungeonRunAuraTactics` | `0` | `1` | Bots act on a boss's aura rules (five-man dungeons). |
+   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | Off in five-man runs and on in raids. An old `0` line keeps it off. |
+   | `AiPlayerbot.DungeonRunGuardLeavesAssignedTank` | `0` | no line | Removed the unused raid tank assignment setting. |
    | `AiPlayerbot.DungeonRunInterruptOrder` | `0` | `1` | Bots share out interrupts. |
    | `AiPlayerbot.DungeonRunLosPull` | `0` | `1` | The tank pulls casters around a corner when it can. |
    | `AiPlayerbot.DungeonRunMaxMinutes` | `180` | `720` | Long runs are no longer stopped after three hours. |
+   | `AiPlayerbot.DungeonRunPackFocusSparesTacticUnits` | `0` | no line | Removed the unused boss-tactic kill mark rule. |
    | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | A walk that cannot go on is named instead of hanging. |
-   | `TortoiseBots.Run.RestCapSec` | fixed at `60` | `120` | A rest may last 120 seconds. |
-   | `TortoiseBots.Run.RecallWalkFirst` | no key | `1` | A recalled member walks to the fight point before casting. |
-   | `TortoiseBots.Run.RogueShank` | no key | `1` | Rogue bots use Shank. |
+   | `TortoiseBots.Run.RecallWalkFirst` | no line | `1` | A recalled member walks to the fight point before its next cast. |
+   | `TortoiseBots.Run.RestCapSec` | no line | `120` | A rest may last 120 seconds. |
+   | `TortoiseBots.Run.RogueShank` | no line | `1` | Rogue bots use Shank. |
 
-   Dungeon settings added in 1.0 are new keys: a file without them gets the tested default automatically.
+   Other dungeon settings added in 1.0 use their built-in defaults when your file has no line for them.
+   For the full table for either file, run `conf_compare.py --old OLD.dist --new NEW.dist --markdown`.
 9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. Without them it says `NOT CHECKED`.
    ```bash
    python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \

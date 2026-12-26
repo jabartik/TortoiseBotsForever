@@ -113,7 +113,7 @@ class ChaseOnlyWiring(unittest.TestCase):
         melee = body(header, r"class ReachMeleeAction : public ReachTargetAction[\s\S]*?bool isUseful\(\) override")
         self.assertIn("LedgeHoldReachBlocked(ai, bot, target)", melee)
         spell = body(header, r"class ReachSpellAction : public ReachTargetAction[\s\S]*?bool isUseful\(\) override")
-        self.assertIn("LedgeHoldReachBlocked(ai, bot, GetTarget())", spell)
+        self.assertIn("LedgeHoldReachBlocked(ai, bot, target)", spell)
         cast = body(header, r"class CastReachTargetSpellAction[\s\S]*?virtual bool isUseful\(\) override")
         self.assertLess(cast.index('LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell")'), cast.index('HasStrategy("stay"'))
         for sig in ("bool ai::LedgeHoldBeyondFor(", "bool ai::LedgeHoldReachBlocked(", "bool ai::LedgeHoldReachHeld(",

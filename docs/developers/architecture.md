@@ -124,6 +124,9 @@ uses the same arrival area for the caller's position and pending teleport destin
 by their 3D separation plus 40 yards, or 40 yards around the landing alone when the portal is unknown. Inside the requested
 instance, normal portal follow gets the rest of the wait.
 
+The bot manager records the source instance when a catch-up teleport takes a bot outside. It clears the record on instance
+arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
+
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
 `BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted,
@@ -159,10 +162,12 @@ A run's `ritual` step (summoning-ritual altars such as Uldaman's, #872) is a mod
 The player-tank guide gives the player the ritual and other event starters. It follows the plan's object and encounter
 reads and can send a bot to open an ordinary object. Its list of scripted opens keeps those interactions with the player
 and gives each a warning. The guide records which states of each step it has announced so crossing the search boundary
-does not repeat chat. While a party member is dead, it clears those records for the current step so the instructions
-can repeat when everyone is alive again.
+does not repeat chat. While the tank or a party bot is dead, it clears those records for the current step so the instructions
+can repeat after recovery. A fallen companion gets one notice per death and the steps continue.
 
 ## Related boundaries
+
+The runner guard shares targeting, movement and pet rules across active dungeon runs and eligible player-led dungeon parties. Each scope has its own setting, and both use the same cached pack read.
 
 Player-facing boundaries, gameplay quirks and project non-goals are catalogued in [Known Limitations & Quirks](../play/known-limitations.md).
 

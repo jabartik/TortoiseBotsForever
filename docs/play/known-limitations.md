@@ -58,7 +58,10 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 
 ## What bots cannot do
 
-- Run a dungeon automatically with a real player as the tank. The [player-tank guide](dungeon-run-leader.md#player-tank-guide) can guide a player who tanks when `TortoiseBots.Run.PlayerTankGuide` is enabled (off by default).
+- Run a dungeon with a real player as the tank unless the [player-tank guide](dungeon-run-leader.md#player-tank-guide) is enabled (`TortoiseBots.Run.PlayerTankGuide` is off by default).
+- Share player control of a player-tank guide. Guide messages and player controls belong to the tank.
+  The server console and scripts keep their usual controls.
+- Start a player-tank guide with bots commanded by another player. The refusal names their commander.
 - Use the hunter **Summon Hawk** spell (`AiPlayerbot.HunterSummonHawk = 0`). It stays off because a fault in the server core can crash the server.
 - Follow you across magma in a dungeon or raid. A bot refuses even a narrow strip with no dry way round (Molten Core, Blackrock Depths, Blackrock Spire, Ragefire Chasm) and joins you again when you come back to its side.
 - Turn the character **you are playing** into a bot. Bots are separate sessions on your account or free bots the server runs.
