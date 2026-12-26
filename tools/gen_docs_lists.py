@@ -3,7 +3,8 @@
 
 The per-dungeon files are the source: each guide in docs/play/dungeons/*.md carries the fields
 for the shared lists in its front matter, and each plan without a guide carries a small JSON
-entry in forever/data/plans/reference/<plan>.json.  This tool rebuilds the marker-bounded blocks
+entry in forever/data/plans/reference/<plan>.json. A reference marked `fallback: true` is used
+only when the plan has no guide. This tool rebuilds the marker-bounded blocks
 in docs/README.md, docs/manifest.yaml, docs/play/dungeons-and-raids.md and
 docs/play/dungeon-reference.md from those files, the plan SQL under forever/sql/world and the
 boss names in data/boss/names.json.
@@ -113,6 +114,8 @@ def load_reference(root, guides):
         if plan != path.stem:
             raise ValueError("%s: plan %r does not match the file name" % (path.relative_to(root), plan))
         if plan in guides:
+            if data.get("fallback") is True:
+                continue
             raise ValueError("%s: %s already has a guide; remove the reference file" % (path.relative_to(root), plan))
         if plan in plans:
             raise ValueError("duplicate reference entry for plan %s" % plan)
