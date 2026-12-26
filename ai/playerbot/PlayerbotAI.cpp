@@ -3644,6 +3644,9 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
             raiseCompanyBody_ = raiseCompanyOrder_ = {};
             raiseCompanyWait_.Reset();
         }
+        // A dead healer holds no claim, also one who releases and is gone from the map when another takes over.
+        if (!bot->IsAlive())
+            raiseCompanyBody_ = {};
         PartyRaiseStallCheck();
         if (partyRaiseSpline_)
         {
@@ -8810,7 +8813,12 @@ bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
             if (member && member->IsInWorld() && member->FindMap() == bot->FindMap())
                 if (PlayerbotAI* const other = PlayerbotAIStorage::Instance().GetAI(member))
+                {
+                    // A takeover ends the older claim for good: a healer who died or fought meanwhile claims anew.
+                    if (other != this && !other->raiseCompanyRefused_)
+                        other->raiseCompanyBody_ = {};
                     other->raiseCompanyWait_.Start(other->PartyRaiseDeathKey(target), now);
+                }
     }
     return true;
 }
@@ -8850,8 +8858,8 @@ void PlayerbotAI::PartyRaiseStallCheck()
     // Fighting, casting and an offered raise are no stall.
     bool const stands = bot->IsInCombat() || bot->IsNonMeleeSpellCast(false) || player->IsResurrectRequested();
     uint32 const now = WorldTimer::getMSTime();
-    if (!raiseClaimStall_.Stalled(death, bot->GetDistance(player), raiseClaimWayYd_, stands, now) ||
-        !PartyRaiseOtherCanGo(player))
+    TortoiseBots::partyraise::RaiseSpot const at{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+    if (!raiseClaimStall_.Stalled(death, at, raiseClaimWay_, stands, now) || !PartyRaiseOtherCanGo(player))
         return;
     // No claim, as after a refused way: the others follow her until somebody claims.
     raiseCompanyRefused_ = true;

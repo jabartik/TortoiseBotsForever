@@ -532,6 +532,20 @@ static void OneSearchAndFewSightTests()
     CHECK(g_world.sights == 0);
 }
 
+// A point of the way exactly on the range border is looked from once, not twice.
+static void APointOnTheRangeBorderIsTestedOnce()
+{
+    Stage s;
+    Unit enemy;
+    enemy.x = 40.0f;
+    g_world.doorX = 20.0f; // no point of this way sees the enemy
+    g_world.sights = 0;
+    std::vector<WorldPosition> const way = { WorldPosition(1, 0.0f, 0.0f, 0.0f), WorldPosition(1, 12.0f, 0.0f, 0.0f) };
+    std::vector<WorldPosition> part;
+    CHECK(!WayToFiringPoint(&s.bot, &enemy, way, 31.0f, part));
+    CHECK(g_world.sights == 2); // at x = 9, on the border, and at x = 12
+}
+
 // The door can be seen through, so the question finds a free firing point; the walk to the enemy's own place goes on
 // through it: out of sight on a pull, or past a corner without sight.
 static void AWalkToTheEnemyStopsAtItsStart()
@@ -619,6 +633,7 @@ int main()
     AMeleeAndARangedAskGetTheirOwnAnswers();
     OneSearchAndFewSightTests();
     TheExactStopBeforeTheDoorIsTested();
+    APointOnTheRangeBorderIsTestedOnce();
     AWalkToTheEnemyStopsAtItsStart();
     ADoorThatShutsStopsTheWalkToTheEnemy();
     AnOpenDoorChangesNothing();

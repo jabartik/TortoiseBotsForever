@@ -943,7 +943,7 @@ public:
     bool PartyRaiseCompanyWait(Unit* target);
     // The claim of a walk that gets no step closer is given back to a healer who can go.
     void PartyRaiseStallCheck();
-    void NotePartyRaiseWay(float wayYd) { raiseClaimWayYd_ = wayYd; }
+    void NotePartyRaiseWay(std::vector<TortoiseBots::partyraise::RaiseSpot> way) { raiseClaimWay_ = std::move(way); }
     bool PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const;
     bool PartyRaiseOtherCanGo(Player* player);
     void NotePartyRaiseMove(uint32 splineId) { partyRaiseSpline_ = splineId; }
@@ -1345,7 +1345,7 @@ public:
     // Her way to the player was refused: no claim. The others follow her only while nobody holds one.
     bool raiseCompanyRefused_ = false;
     TortoiseBots::partyraise::RaiseClaimStall raiseClaimStall_;
-    float raiseClaimWayYd_ = 0.0f;
+    std::vector<TortoiseBots::partyraise::RaiseSpot> raiseClaimWay_; // to the body, as last read
     TortoiseBots::partyraise::RaiseTargetKey raiseYieldBody_{};
     uint32 raiseYieldMs_ = 0;
     std::vector<TortoiseBots::partyraise::RaiseSpot> raiseEnemyLinePlaces_;

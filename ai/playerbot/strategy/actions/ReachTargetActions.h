@@ -124,6 +124,7 @@ namespace ai
         bool partial = false;
         float wayYd = 0.0f;
         std::vector<WorldPosition> route;
+        std::vector<TortoiseBots::partyraise::RaiseSpot> way; // all of it, not cut at the stop distance
     };
     // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
     RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr,
@@ -2567,7 +2568,7 @@ namespace ai
                 ai->PartyRaiseManaHoldReset();
                 if (leg.hasLeg)
                 {
-                    ai->NotePartyRaiseWay(leg.wayYd);
+                    ai->NotePartyRaiseWay(leg.way);
                     if (ai->PartyRaiseCompanyWait(target))
                     {
                         if (leg.partial)
