@@ -66,6 +66,14 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertIn('GetBoolDefault("AiPlayerbot.UpgradeStoredShipRoutes", false)', CONFIG)
         self.assertIn("AiPlayerbot.UpgradeStoredShipRoutes = 0", DIST)
 
+    def test_startup_reads_the_ship_upgrade_setting_before_loading_travel_data(self):
+        initialize = body(CONFIG, "bool PlayerbotAIConfig::Initialize(")
+        setting = 'upgradeStoredShipRoutes = config.GetBoolDefault("AiPlayerbot.UpgradeStoredShipRoutes", false);'
+        self.assertLess(
+            initialize.index(setting),
+            initialize.index("sTravelMgr.LoadQuestTravelTable();"),
+        )
+
     def test_startup_keeps_terrain_until_direct_navmesh_tiles_are_released(self):
         startup = body(TRAVEL_CORE, "void LoadGraph()")
         tile_load = body(POSITION, "bool NavMeshLoadTile(")
