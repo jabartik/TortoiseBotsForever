@@ -96,7 +96,7 @@ class StepOutWiring(unittest.TestCase):
                       "PlayerbotAI::IsTank(member)"):
             self.assertIn(check, self.step)
         self.assertRegex(self.step, r"FightTetherAllowsPoint\([^\n]+\)\s*\|\|\s*!HunterKiteLandingAllowed"
-                                    r"\([^;]+\)\s*\{\s*\+\+refused\.tether;\s*continue;")
+                                    r"\([^;]+\)\s*\{\s*\+\+refused\.tether;\s*return false;")
         self.assertLess(self.step.index("HunterKiteLandingAllowed("), self.step.index("candidates.push_back("))
         self.assertIn("return moved;", self.step)
 
@@ -107,8 +107,42 @@ class StepOutWiring(unittest.TestCase):
             self.assertIn(f"++refused.{field}", self.step)
             self.assertIn(f"{field}=", self.step)
         self.assertIn('LogHunterRangedEvent(ai, "StepOut"', self.step)
-        self.assertRegex(self.step, r'LogHunterRangedEvent\(ai, "StepOut"[\s\S]*?, 2\);')
+        self.assertRegex(self.step, r'LogHunterRangedEvent\(ai, "StepOut"[\s\S]*?, ring \? 0 : 2\);')
         self.assertIn("throttleSeconds", TELEMETRY)
+
+    def test_ring_runs_after_the_fan_inside_the_same_attempt(self):
+        self.assertEqual(self.step.count("BeginHunterStepOut("), 1)
+        self.assertIn("if (!moved && TryHunterStepOutRing(*state, realRange, WorldTimer::getMSTime()))", self.step)
+        self.assertLess(self.step.index("moved = MoveTo("), self.step.index("TryHunterStepOutRing("))
+        self.assertLess(self.step.index("TryHunterStepOutRing("), self.step.index("NoteHunterStepOutResult("))
+        self.assertIn("HunterStepOutRingPoints(", self.step)
+        self.assertIn("HunterStepOutRingOrder(", self.step)
+        self.assertIn('ring ? " ring=1" : ""', self.step)
+
+    def test_ring_uses_the_fan_checks_and_checks_the_route_before_launch(self):
+        self.assertGreaterEqual(self.step.count("landingAllowed("), 3)
+        self.assertIn("cand.isPathTo(route)", self.step)
+        self.assertIn("HunterStepOutRingWalkWithinLimit(length)", self.step)
+        self.assertIn("launchGuard =", self.step)
+        self.assertLess(self.step.index("launchGuard ="), self.step.index("MoveTo2("))
+        self.assertIn("launchGuard = nullptr", self.step)
+        for check in ("HunterStepOutPackAllowed(", "FormationPackSeen(", "HunterStepOutRingCrossesMelee(",
+                      "GetMeleeRange(", 'OwnStepShutDoorVetoed(ai, bot, walked, "step out")'):
+            with self.subTest(check=check):
+                self.assertIn(check, self.step)
+        for field in ("door", "move", "tooFar", "melee"):
+            self.assertIn(f"{field}=", self.step)
+
+    def test_impossible_keeps_the_movement_verdict_and_logs_the_reason(self):
+        possible = body(H_ACT_CPP, "bool HunterStepOutAction::isPossible()")
+        self.assertIn("MovementAction::isPossible()", possible)
+        self.assertIn("HunterStepOutRealRangeEnabled(bot)", possible)
+        self.assertRegex(possible, r'LogHunterRangedEvent\(ai, "StepOutBlocked",[\s\S]*?, 5\);')
+        reason = body(H_ACT_CPP, "char const* HunterStepOutBlockedReason(")
+        for check in ("PartyReclaimHeld()", "PartyRaiseOwnsWalk()", "ReturnHeld()", "dungeonReviveHoldYd",
+                      "IsInRoots(bot)", "UNIT_STATE_STUNNED", "IsJumping()", "IsFalling()"):
+            with self.subTest(check=check):
+                self.assertIn(check, reason)
 
     def test_a_failed_step_waits_one_second_returns_false_and_the_kite_row_never_waits(self):
         self.assertIn("waitsAfterFailedStep && HunterStepOutRetryWait(*state, nowMs)", self.step)
@@ -220,6 +254,8 @@ class TraceAndDocs(unittest.TestCase):
     def test_the_same_fields_go_to_the_run_trace(self):
         note = body(RUN_TRACE, "void RunTraceSession::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName, std::string const& info1,", "\n}\n")
         self.assertIn('eventName == "StepOut"', note)
+        self.assertIn('eventName == "StepOutBlocked"', note)
+        self.assertIn('e.ev = "hunter_step_out_blocked"', note)
         self.assertIn('e.ev = "hunter_step_out"', note)
         self.assertIn("e.s = info1", note)
         self.assertIn("e.s2 = info2", note)

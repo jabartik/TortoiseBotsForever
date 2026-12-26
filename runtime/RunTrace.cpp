@@ -710,7 +710,8 @@ void RunTraceSession::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
     bool const item = eventName == "StoreLootAction";
     bool const money = eventName == "LootMoney";
     bool const stepOut = eventName == "StepOut";
-    if (!item && !money && !stepOut)
+    bool const stepOutBlocked = eventName == "StepOutBlocked";
+    if (!item && !money && !stepOut && !stepOutBlocked)
         return;
     uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
     if (!scopeGuids_.Contains(guid))
@@ -720,6 +721,12 @@ void RunTraceSession::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
     if (stepOut)
     {
         e.ev = "hunter_step_out";
+        e.s = info1;
+        e.s2 = info2;
+    }
+    else if (stepOutBlocked)
+    {
+        e.ev = "hunter_step_out_blocked";
         e.s = info1;
         e.s2 = info2;
     }
