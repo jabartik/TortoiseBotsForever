@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <set>
@@ -181,7 +182,67 @@ public:
         output << hop.proof << '\n';
     }
 
+    void WriteWay(Hop const& hop, std::ostream& output) const
+    {
+        char const* status;
+        std::vector<Point> const corners = FindWay(hop, status);
+        float length = 0;
+        for (std::size_t i = 1; i < corners.size(); ++i)
+            length += Distance(corners[i - 1], corners[i]);
+
+        output << status << '\t' << _map << '\t' << hop.plan << '\t' << hop.from << '\t' << hop.to
+               << '\t' << std::setprecision(std::numeric_limits<float>::max_digits10) << length;
+        for (Point const& corner : corners)
+            output << '\t' << corner[2] << ',' << corner[0] << ',' << corner[1];
+        output << '\n';
+    }
+
 private:
+    std::vector<Point> FindWay(Hop const& hop, char const*& result) const
+    {
+        result = "none";
+        if (!_query)
+            return {};
+
+        Point start{}, end{};
+        // The tall box can snap a point to a different floor.
+        auto const startRef = Nearest(hop.start, NearBox, start);
+        auto const endRef = Nearest(hop.end, NearBox, end);
+        if (!startRef || !endRef)
+            return {};
+
+        std::array<dtPolyRef, 4096> path;
+        int count = 0;
+        dtStatus const status = _query->findPath(startRef, endRef, start.data(), end.data(), &_filter,
+            path.data(), &count, path.size());
+        if (dtStatusFailed(status) || !count)
+            return {};
+
+        dtPolyRef const last = path[count - 1];
+        if (last != endRef)
+        {
+            Point onLast{};
+            if (dtStatusFailed(_query->closestPointOnPoly(last, end.data(), onLast.data(), nullptr)))
+                return {};
+            end = onLast;
+        }
+
+        std::vector<float> points(3 * (path.size() + 2));
+        int npoints = 0;
+        dtStatus const straight = _query->findStraightPath(start.data(), end.data(), path.data(), count,
+            points.data(), nullptr, nullptr, &npoints, points.size() / 3);
+        if (dtStatusFailed(straight) || !npoints)
+            return {};
+        bool const partial = last != endRef || dtStatusDetail(status, DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL) ||
+            dtStatusDetail(straight, DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL);
+        result = partial ? "partial" : "full";
+        std::vector<Point> corners;
+        corners.reserve(npoints);
+        for (int i = 0; i < npoints; ++i)
+            corners.push_back({points[3 * i], points[3 * i + 1], points[3 * i + 2]});
+        return corners;
+    }
+
     void LoadTile(fs::path const& file)
     {
         std::ifstream input(file, std::ios::binary);
@@ -249,7 +310,8 @@ private:
     std::set<std::pair<int, int>> _missing;
 };
 
-int CheckHops(fs::path const& directory, std::istream& input, std::ostream& output, std::ostream& errors)
+int CheckHops(fs::path const& directory, std::istream& input, std::ostream& output, std::ostream& errors,
+    bool ways = false)
 {
     try
     {
@@ -269,7 +331,10 @@ int CheckHops(fs::path const& directory, std::istream& input, std::ostream& outp
                 map.reset();
                 map = std::make_unique<WalkingMap>(directory, current, errors);
             }
-            map->Check(hop, output);
+            if (ways)
+                map->WriteWay(hop, output);
+            else
+                map->Check(hop, output);
         }
         if (!input.eof())
             throw std::runtime_error("cannot read hop input");
@@ -285,6 +350,8 @@ int CheckHops(fs::path const& directory, std::istream& input, std::ostream& outp
 
 int main(int argc, char** argv)
 {
+    if (argc == 3 && std::string(argv[1]) == "--ways")
+        return CheckHops(argv[2], std::cin, std::cout, std::cerr, true);
     if (argc != 2)
     {
         std::cerr << "usage: plan_mesh_holes MMAPS_DIRECTORY < HOPS\n";
