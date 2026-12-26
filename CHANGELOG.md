@@ -518,6 +518,14 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- The dungeon run report fails when a deferred pack is still unreachable on its retry.
+- The report fails when a leg ends with a deferred pack still alive.
+- The report fails when the run's end note lists deferred packs still alive.
+- A cleared pack's nearby enemies out of reach appear as advisory lines.
+- Steps without a matching spawn and patrollers left alive appear as advisory lines.
+- When boss 10435 walks away after the wait, the report flags it for review and checks the later boss fight for a kill.
+- After three pulls with no kills, one enemy out of reach gives an advisory and two or more fail the report.
+- The report counts additional failing steps beyond the three it shows.
 - Added a page showing which behaviour switches ship on or off in 1.0, why, and how to change them.
 - The server log guide shows each message's level and explains when a bot's run entry is dropped at login.
 - The group dummy test logs which distant bots stay in place and clears their dummy attack orders if they are still active.

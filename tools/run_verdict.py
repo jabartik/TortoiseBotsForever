@@ -56,7 +56,21 @@ CROSSING_KINDS = {"ride", "lift", "move_hop_exact", "portal"}
 OPTIONAL_BOSS = 4096  # kPlanFlagSkipUnreachable
 OPTIONAL_SUMMON = re.compile(r"\bcannot be summoned here\b.*\bthe run\b.*\bgoes on\.?$")
 WAIVED_BOSS = re.compile(r"\bboss (\d+) \(step (\d+), waived(?:: ([^)]*))?\)")
-SKIPPED_PACK = re.compile(r"\bpack skipped, not cleared: [^;]+")
+SKIPPED_PACK = re.compile(
+    r"\b(?:pack(?: at [^;]+?)? skipped, not cleared: [^;]+"
+    r"|the end of leg [^;]+?: the deferred pack of step [^;]+? was never within reach: skipped, not cleared"
+    r"|\d+ packs? left alive \(deferred, not reachable from this floor\): [^;)]+)"
+)
+PACK_LOOK = re.compile(
+    r"\b(?:\d+ left within \d+(?:\.\d+)? yd out of the party's reach \([^;)]+\)"
+    r"|not-cleared: no member of the step matched a spawn of this map"
+    r"|pack not cleared: left patroller [^;]+)"
+)
+ONE_UNREACHABLE = "pack skipped, not cleared: 1 units out of reach after 3 pulls that killed nothing"
+WALKED_AWAY_BOSS = "10435"
+BOSS_WALKED_AWAY = re.compile(
+    rf"\bboss {WALKED_AWAY_BOSS} is alive\b[^;]*?: skipped, not cleared \(he stays alive elsewhere after his wait\)"
+)
 NEAREST_LEFT = re.compile(r"\bnearest of its units left: (\d+) 0x\S+ (\d+(?:\.\d+)?) yd from the centre"
                           r"[^;()]*\(([^()]+)\)")
 WINDOW_MS = 1500
@@ -257,7 +271,7 @@ def incidents(events, rows, status, gaps, final_status, tanks):
     return (rule(2, name, wipes_pauses + repeated, gaps), rule(3, "help and skips", helps, missing_help, help_notes))
 
 
-def bosses(rows, status, end, final_status):
+def bosses(rows, status, end, final_status, events):
     if rows is None:
         return rule(4, "bosses", missing=[place(None, None, "shipped plan unavailable")])
     have_states = final_status and "boss" in status
@@ -265,6 +279,11 @@ def bosses(rows, status, end, final_status):
     done_note = end.why if end else ""
     note = unquote(status.get("note", "")) if final_status else ""
     waivers = {(entry, int(step) - 1): why for entry, step, why in WAIVED_BOSS.findall(done_note + " " + note)}
+    last_walkaway_boss_row = max((i for i, row in enumerate(rows)
+                                 if row["kind"] == "boss" and str(row["entry"]) == WALKED_AWAY_BOSS), default=-1)
+    # A step event names the row entered after the boss walked away.
+    walkaways = {event.step - 1 for event in events if event.kind == "step" and event.step is not None
+                 and BOSS_WALKED_AWAY.search(event.why)}
     failures, notes, missing = [], [], []
     if not have_states:
         missing.append(place(None, None, "final boss status missing"))
@@ -276,6 +295,8 @@ def bosses(rows, status, end, final_status):
         found = True
         entry = str(row["entry"])
         waiver = waivers.get((entry, step))
+        if entry == WALKED_AWAY_BOSS and step < last_walkaway_boss_row and step in walkaways and waiver == "still alive":
+            continue
         state = "waived" if waiver is not None else states.get(entry, "unread")
         comment = row.get("comment") or ""
         optional = (row.get("flags") or 0) & OPTIONAL_BOSS or OPTIONAL_SUMMON.search(comment)
@@ -423,7 +444,10 @@ def enemies_left(events, gaps):
     skipped, nearby = defaultdict(list), defaultdict(list)
     for event in events:
         for match in SKIPPED_PACK.findall(event.why):
-            skipped[event.step].append((event.t, match))
+            (nearby if match.startswith(ONE_UNREACHABLE) else skipped)[event.step].append((event.t, match))
+        for pattern in (PACK_LOOK, BOSS_WALKED_AWAY):
+            for match in pattern.findall(event.why):
+                nearby[event.step].append((event.t, match))
         if "the row's own pack is dead" not in event.why:
             for entry, yards, why in NEAREST_LEFT.findall(event.why):
                 nearby[event.step].append((event.t, f"entry {entry} {yards} yd ({why})"))
@@ -436,6 +460,9 @@ def enemies_left(events, gaps):
             reason = f"{len(notes)} notes: {reason}; {rest}"
         failures.append(place(t, step, reason))
     result = rule(6, "steps with enemies left", failures, gaps)
+    extra = len(failures) - LIMIT
+    if extra > 0:
+        result["places"][-1]["reason"] += f" ({extra} more failing {'step' if extra == 1 else 'steps'})"
     for step, notes in nearby.items():
         count = f"{len(notes)} notes: " if len(notes) > 1 else ""
         reason = "; ".join(note for _, note in notes)
@@ -476,7 +503,7 @@ def evaluate(lines, status, paths, requested_plan):
     rules = [
         completion(starts, ends, status if final_status else {}, gaps),
         *incidents(events, rows, status if final_status else {}, gaps, final_status, trace.tanks),
-        bosses(rows, status, end, final_status),
+        bosses(rows, status, end, final_status, events),
         movement(events, rows, trace, secs, gaps),
         enemies_left(events, gaps),
     ]
