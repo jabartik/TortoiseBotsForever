@@ -50,7 +50,7 @@ SHARED_DIRS = ['actions', 'generic']
 # Pet abilities are not taught to the class: the spell only has to exist (the snapshot's `common` rows).
 PET_BASES = {'CastPetSpellAction'}
 SPELL_BASES = PET_BASES | {
-    'BuffOnPartyAction', 'BuffOnTankAction', 'GreaterBuffOnPartyAction', 'HealPartyMemberAction',
+    'BuffOnPartyAction', 'PriestPartyBuffAction', 'BuffOnTankAction', 'GreaterBuffOnPartyAction', 'HealPartyMemberAction',
     'HealHotPartyMemberAction', 'CurePartyMemberAction', 'ResurrectPartyMemberAction', 'TrapOnTargetAction',
     'TrapInPlace', 'TrapOnCcTargetAction', 'HunterMeleeRowAction', 'CastAuraSpellAction',
 }

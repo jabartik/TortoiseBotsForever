@@ -19,10 +19,8 @@ def between(text, start, end):
 
 
 class RunHealerReachWiringTest(unittest.TestCase):
-    def test_offdps_reaches_for_all_four_healer_classes(self):
+    def test_targeted_offdps_keeps_its_reach_guards(self):
         for name, spell, action, declaration, reach, next_reach in (
-            ("Priest", "holy nova", "CastHolyNovaAction", 'SPELL_ACTION(CastHolyNovaAction, "holy nova")',
-             "ReachSpellAction", "RangedSightWalkAction"),
             ("Druid", "wrath", "CastWrathAction", "CastWrathAction : public CastSpellAction",
              "ReachSpellAction", "RangedSightWalkAction"),
             ("Paladin", "judgement", "CastJudgementAction", "CastJudgementAction : public CastMeleeDebuffSpellAction",
@@ -41,6 +39,15 @@ class RunHealerReachWiringTest(unittest.TestCase):
                 self.assertIn(declaration, (kit / f"{name}Actions.h").read_text())
                 reach_code = between(REACH, f"class {reach}", f"class {next_reach}")
                 self.assertIn("RunHealerReachHeld(ai, bot, target)", reach_code)
+
+    def test_both_priest_nova_actions_skip_reach(self):
+        kit = STRATEGY / "priest"
+        context = (kit / "PriestAiObjectContext.cpp").read_text()
+        self.assertIn('creators["holy nova"] = [](PlayerbotAI* ai) { return new CastHolyNovaAction(ai, true); };', context)
+        self.assertIn('creators["discipline nova"] = [](PlayerbotAI* ai) { return new CastHolyNovaAction(ai); };', context)
+        actions = (kit / "PriestActions.h").read_text()
+        nova = between(actions, "class CastHolyNovaAction", "};")
+        self.assertIn('GetReachActionName() override { return ""; }', nova)
 
     def test_spell_and_melee_reach_guard_both_entry_points(self):
         slice_context = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()

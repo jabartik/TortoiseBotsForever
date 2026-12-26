@@ -15,6 +15,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The test selector reports files skipped because too many tests read them and says when the comparison starts at the branch's pushed tip.
 - The 1.0 update notes name the previous release, link to backup restoration, and explain the offline auction buyer's settings and pending purchases.
 - Six dungeon guides clarify that the stand-before-pull search setting has no effect.
+- Healing priests cast Holy Nova in place when it can hit three or more engaged enemies and leave crowd control intact.
+- In combat, priests buff party members with Fortitude and Divine Spirit only at 80% mana or more, with everyone at 90% health or higher, and with no elite fighting the group in a dungeon or raid.
 - Threat wipe hold checks for an active hold on the target before checking whether the target is a boss.
 - With `AiPlayerbot.DungeonRunLooseTrash = 1`, damage dealers in bot-only dungeon runs can attack loose normal enemies without the usual threat limit. A hurt caster still holds back area spells if a loose enemy is attacking them. The setting defaults to off and changes apply on `.reload config`.
 - Hires with an empty ranged slot use the first thrown weapon they can equip from their bags, or try a starter weapon.
