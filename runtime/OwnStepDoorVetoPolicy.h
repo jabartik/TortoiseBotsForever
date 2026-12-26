@@ -128,6 +128,35 @@ inline bool LogDue(std::map<std::uint64_t, std::uint32_t>& lastLog, std::uint64_
     return true;
 }
 
+// A player's dungeon group: the read of the way to one enemy, kept this long while neither end has moved.
+inline constexpr std::uint32_t kEnemyWayMs = 1000;
+
+struct EnemyWay
+{
+    std::uint32_t readMs = 0;
+    float botX = 0.0f, botY = 0.0f, botZ = 0.0f;
+    float enemyX = 0.0f, enemyY = 0.0f, enemyZ = 0.0f;
+    bool shut = false; // the way goes through a shut door
+};
+
+// Whether the way to this enemy is shut: the kept read, else `read` searches the way again.
+template <class Ways, class Key, class Read>
+bool EnemyWayShut(Ways& ways, Key const& enemy, EnemyWay now, Read read)
+{
+    auto const kept = ways.find(enemy);
+    if (kept != ways.end() && now.readMs - kept->second.readMs < kEnemyWayMs &&
+        DoorWatch::Distance3d(kept->second.botX, kept->second.botY, kept->second.botZ,
+            now.botX, now.botY, now.botZ) <= kSameDestinationYd &&
+        DoorWatch::Distance3d(kept->second.enemyX, kept->second.enemyY, kept->second.enemyZ,
+            now.enemyX, now.enemyY, now.enemyZ) <= kSameDestinationYd)
+        return kept->second.shut;
+    now.shut = read();
+    if (ways.size() > 64)
+        ways.clear();
+    ways[enemy] = now;
+    return now.shut;
+}
+
 inline constexpr std::uint32_t kVetoEventMs = 5000;
 
 inline bool VetoEventDue(std::map<DoorWatch::MemberId, std::uint32_t>& last, DoorWatch::MemberId member,

@@ -183,7 +183,7 @@ namespace partyraise
         std::size_t tried = 0;   // in this call, which may run over more than one tick
         std::optional<WayPoint> from;
         bool found = false;
-        std::size_t noFloor = 0, noSight = 0, noPath = 0, shortPath = 0;
+        std::size_t noFloor = 0, noSight = 0, noPath = 0, shortPath = 0, shutDoor = 0;
         WayRoute best;
     };
 

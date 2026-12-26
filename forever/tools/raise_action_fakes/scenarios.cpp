@@ -55,6 +55,16 @@ struct World
     int standReads = 0;
     int floorReads = 0;
     int noWayLogs = 0;
+    bool door = false; // a shut door: the line x = doorX, doorHalf yd to each side of y = 0
+    bool doorShut = true;
+    float doorX = 0.0f, doorHalf = 1000.0f;
+
+    bool DoorCuts(float ax, float ay, float bx, float by) const
+    {
+        if (!door || !doorShut || (ax - doorX) * (bx - doorX) >= 0.0f)
+            return false;
+        return std::fabs(ay + (by - ay) * (doorX - ax) / (bx - ax)) <= doorHalf;
+    }
 } g_world;
 
 static struct
@@ -101,7 +111,10 @@ struct WorldPosition
 
 struct Map
 {
-    bool isInLineOfSight(int, float, float, float, float, float, float, int, VMAP::ModelIgnoreFlags) const { return true; }
+    bool isInLineOfSight(int, float ax, float ay, float, float bx, float by, float, int, VMAP::ModelIgnoreFlags) const
+    {
+        return !g_world.DoorCuts(ax, ay, bx, by);
+    }
 };
 
 struct Unit
@@ -270,6 +283,22 @@ namespace ai
     bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
 #include "declared.inc"
+    // The door rules themselves are played by test_player_door_walk_play.py: here the fake door answers.
+    bool PlayerDungeonHasShutDoor(PlayerbotAI*, Player*, std::uint32_t* revision = nullptr)
+    {
+        if (!g_world.door || !g_world.doorShut)
+            return false;
+        if (revision)
+            *revision = 1;
+        return true;
+    }
+    bool PlayerDungeonShutDoorOnWay(PlayerbotAI*, Player*, std::vector<WorldPosition> const& route)
+    {
+        for (std::size_t i = 1; i < route.size(); ++i)
+            if (g_world.DoorCuts(route[i - 1].x, route[i - 1].y, route[i].x, route[i].y))
+                return true;
+        return false;
+    }
 }
 
 // A tick of the bot's life starts (a no-op on a store that knows no ticks).
@@ -298,6 +327,7 @@ public:
     Player* bot = nullptr;
     int saidEnemies = 0;
     int saidNoWay = 0;
+    int saidShutDoor = 0;
     std::vector<std::string> said; // the party lines, in words
     std::map<TortoiseBots::partyraise::RaiseTargetKey, std::uint8_t> raiseLinesSaid_;
     TortoiseBots::partyraise::RaiseTargetKey raiseEnemyLineDeath_{};
@@ -352,7 +382,7 @@ public:
     bool PartyRaiseOwnsWalk();
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid> const& packs);
-    void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false);
+    void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false, bool shutDoor = false);
     void TellPlayer(Player* recipient, std::string line, PlayerbotSecurityLevel, bool,
         bool = false, std::string_view recipientSuffix = {})
     {
@@ -360,6 +390,7 @@ public:
             line += recipientSuffix;
         said.push_back(line);
         saidEnemies += line.find("enemies") != std::string::npos;
+        saidShutDoor += line.find("a shut door is in between") != std::string::npos;
         saidNoWay += line.find("I find no way there.") != std::string::npos;
     }
     void PartyRaiseManaHoldReset() {}
@@ -1351,8 +1382,70 @@ static void TwoHealersBothReachOneBody()
     CHECK(two.a.worstTick <= 3 && two.b.worstTick <= 3);
 }
 
+// A player's dungeon group: a body behind a shut door. No walk, the line once a death; the door opens and she goes.
+static void ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(bool player)
+{
+    Stage s(100.0f);
+    if (player)
+        s.RaisePlayer();
+    g_world.door = true;
+    g_world.doorX = 50.0f;
+    g_world.sight = false;
+    s.StandsStill(80);
+    CHECK(s.ai.saidShutDoor == 1);
+    CHECK(s.ai.saidEnemies == 0);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(s.worstTick <= 3);
+    g_world.doorShut = false;
+    g_world.sight = true;
+    CHECK(s.WalksWithin(40));
+    CHECK(s.ai.saidShutDoor == 1);
+}
+
+// The direct way is shut and a second way is free: she walks the second one.
+static void ASecondWayPastAShutDoorIsWalked(bool player)
+{
+    Stage s(100.0f);
+    if (player)
+        s.RaisePlayer();
+    g_world.door = true;
+    g_world.doorX = 93.0f;
+    g_world.doorHalf = 1.0f;
+    g_world.sight = false;
+    CHECK(s.WalksWithin(12));
+    CHECK(g_walk.y != 0.0f);
+    for (int i = 0; i < 10; ++i)
+        s.Tick();
+    CHECK(s.bot.x > 20.0f);
+    CHECK(s.ai.saidShutDoor == 0);
+}
+
+// A part of a long way is checked like a whole way: none is walked through a shut door, also one that shuts on the way.
+static void APartThroughAShutDoorIsNotWalked(bool shutsOnTheWay)
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    g_world.sight = false;
+    if (shutsOnTheWay)
+        CHECK(s.WalksWithin(20));
+    g_world.door = true;
+    g_world.doorX = 100.0f;
+    s.StandsStill(36);
+    CHECK(s.ai.saidShutDoor == 1);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(s.bot.x < 100.0f);
+}
+
 int main()
 {
+    ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(false);
+    ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(true);
+    ASecondWayPastAShutDoorIsWalked(false);
+    ASecondWayPastAShutDoorIsWalked(true);
+    APartThroughAShutDoorIsNotWalked(false);
+    APartThroughAShutDoorIsNotWalked(true);
     TwoHealersBothReachOneBody();
     AHealerNearRaisesWithoutAWalk();
     TheReasonIsSaidInWords();

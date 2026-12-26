@@ -2095,7 +2095,7 @@ std::pair<TortoiseBots::partyraise::StandAnswer, TortoiseBots::partyraise::Stand
         });
     if (!search.tried && !search.refused)
     {
-        search.noPath = search.shortPath = 0;
+        search.noPath = search.shortPath = search.shutDoor = 0;
         search.best = {};
     }
     StandAnswer const answer = StepStandSearch(search, [&](WayPoint const& at, std::size_t index)
@@ -2120,6 +2120,12 @@ std::pair<TortoiseBots::partyraise::StandAnswer, TortoiseBots::partyraise::Stand
                         search.best.path.push_back(RaiseWayPoint(point));
                     search.best.type = type;
                 }
+                return false;
+            }
+            // A player's dungeon group: no stand on the far side of a shut door.
+            if (ai::PlayerDungeonShutDoorOnWay(ai, bot, path))
+            {
+                ++search.shutDoor;
                 return false;
             }
             stand = spot;
@@ -2302,8 +2308,10 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         if (!read->part.empty())
         {
             route = ContinueRaisePart(*read, from, now);
-            if (route.empty())
+            // A door that shut on this part drops it too: the way is read again.
+            if (route.empty() || ai::PlayerDungeonShutDoorOnWay(ai, bot, route))
             {
+                route.clear();
                 read->part.clear();
                 ways.ForgetPath(goal);
             }
@@ -2322,6 +2330,10 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
             return out;
         }
         bool reaches = !route.empty() && to.isPathTo(route, std::max(5.0f, stopYd + 2.0f));
+        // A shut door on the way to a body she does not see: a stand is tried, as where the way does not reach.
+        bool const doorAhead = ai::PlayerDungeonShutDoorOnWay(ai, bot, route) &&
+            !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+        reaches = reaches && !doorAhead;
         if (reaches)
         {
             bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
@@ -2344,9 +2356,15 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
             }
             if (stand == StandAnswer::None)
             {
+                bool const shutDoor = doorAhead || stands.shutDoor;
                 out.unreachable = true;
                 if (!read)
+                {
+                    // No stand on this side of the door: held as with an enemy in the way.
+                    out.unreachable = !shutDoor;
+                    out.blocked = out.shutDoor = shutDoor;
                     return out;
+                }
                 WorldPosition end = route.empty() ? from : route.back();
                 if (!stands.best.path.empty() && (route.size() < 2 ||
                     WayDistance(stands.best.path.back(), RaiseWayPoint(to)) < end.distance(to)))
@@ -2356,8 +2374,16 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
                     type = stands.best.type;
                 }
                 read->searchStartedMs.reset();
-                if (route.size() < 2 || !read->progress.CanStart(from.distance(to), end.distance(to)))
+                // No part of a way is walked through a shut door.
+                bool const partShut = ai::PlayerDungeonShutDoorOnWay(ai, bot, route);
+                if (partShut || route.size() < 2 || !read->progress.CanStart(from.distance(to), end.distance(to)))
                 {
+                    if (partShut || shutDoor)
+                    {
+                        out.unreachable = false;
+                        out.blocked = out.shutDoor = true;
+                        return out;
+                    }
                     LogRaiseNoWay(*read, from, to, end, type, stands);
                     return out;
                 }
@@ -2420,6 +2446,13 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         prefix.push_back(from);
     if (prefix.back().distance(stopPoint) > 0.5f)
         prefix.push_back(stopPoint);
+
+    // A body in sight through a gate: the walk up to casting range does not go through it either.
+    if (ai::PlayerDungeonShutDoorOnWay(ai, bot, prefix))
+    {
+        out.blocked = out.shutDoor = true;
+        return out;
+    }
 
     bool anyIdle = false, crosses = false;
     std::vector<ObjectGuid> found;
@@ -3339,6 +3372,7 @@ std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Play
             doors.station.reset();
             doors.follow.reset();
             doors.walkMs.reset();
+            doors.enemies.clear();
         }
     }
     if (!doors.announced.IsEmpty() && !FollowDoorShut(bot->GetMap()->GetGameObject(doors.announced)))
@@ -3351,7 +3385,9 @@ void PlayerDungeonFollowDoorNet(PlayerbotAI* ai, Player* bot, LastMovement& move
     if (!bot->movespline || bot->movespline->Finalized() || !bot->GetMotionMaster())
         return;
     auto const type = bot->GetMotionMaster()->GetCurrentMovementGeneratorType();
-    if (type != FOLLOW_MOTION_TYPE && movement.playerDungeonDoors.splineId != bot->movespline->GetId())
+    // A chase of an enemy is checked too: the core plans its way again as the enemy moves.
+    bool const chase = type == CHASE_MOTION_TYPE;
+    if (!chase && type != FOLLOW_MOTION_TYPE && movement.playerDungeonDoors.splineId != bot->movespline->GetId())
         return;
     Player* const leader = PlayerDungeonFollowLeader(ai, bot);
     if (!leader)
@@ -3366,7 +3402,14 @@ void PlayerDungeonFollowDoorNet(PlayerbotAI* ai, Player* bot, LastMovement& move
     for (auto const& point : remaining)
         route.emplace_back(bot->GetMapId(), point.x, point.y, point.z);
     if (FirstShutDoorOnRoute(bot, gates, route))
+    {
+        Unit* const enemy = chase ? sServerFacade.GetChaseTarget(bot) : nullptr;
+        if (enemy && !sServerFacade.IsFriendlyTo(bot, enemy))
+            movement.playerDungeonDoors.enemies[enemy->GetGUID()] = {WorldTimer::getMSTime(), bot->GetPositionX(),
+                bot->GetPositionY(), bot->GetPositionZ(), enemy->GetPositionX(), enemy->GetPositionY(),
+                enemy->GetPositionZ(), true};
         FollowDoorStop(ai, bot);
+    }
 }
 }
 
@@ -3385,6 +3428,7 @@ bool ai::PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, uint32* revision
     doors.station.reset();
     doors.follow.reset();
     doors.walkMs.reset();
+    doors.enemies.clear();
     return false;
 }
 
@@ -3491,6 +3535,45 @@ bool ai::PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vect
     for (std::size_t i = 1; i < points.size(); ++i)
         route.emplace_back(bot->GetMapId(), points[i].x, points[i].y, points[i].z);
     return FirstShutDoorOnRoute(bot, &FollowDoorMemoryOf(ai)->playerDungeonDoors.nearby, route, &goal) != nullptr;
+}
+
+bool ai::PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route)
+{
+    return PlayerDungeonHasShutDoor(ai, bot) &&
+        FirstShutDoorOnRoute(bot, &FollowDoorMemoryOf(ai)->playerDungeonDoors.nearby, route) != nullptr;
+}
+
+bool ai::PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy, bool notedOnly)
+{
+    if (!ai || !bot || !enemy || !enemy->IsInWorld() || enemy->GetMapId() != bot->GetMapId())
+        return false;
+    LastMovement* const memory = FollowDoorMemoryOf(ai);
+    if (!memory)
+        return false;
+    auto& doors = memory->playerDungeonDoors;
+    ObjectGuid const guid = enemy->GetGUID();
+    if (notedOnly)
+    {
+        auto const noted = doors.enemies.find(guid);
+        if (noted == doors.enemies.end() || !noted->second.shut)
+            return false;
+    }
+    if (!PlayerDungeonHasShutDoor(ai, bot))
+        return false;
+    // What the bot can hit or cast on from where it stands needs no walk, so it stays a target.
+    if (notedOnly && bot->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS) &&
+        (bot->IsWithinMeleeRange(enemy) || (ai->IsRanged(bot) && bot->GetDistance(enemy) <= ai->GetRange("spell"))))
+        return false;
+    DoorVeto::EnemyWay const now{WorldTimer::getMSTime(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+        enemy->GetPositionX(), enemy->GetPositionY(), enemy->GetPositionZ(), false};
+    return DoorVeto::EnemyWayShut(doors.enemies, guid, now, [&] {
+        WorldPosition const from(bot);
+        WorldPosition const to(bot->GetMapId(), enemy->GetPositionX(), enemy->GetPositionY(), enemy->GetPositionZ());
+        std::vector<WorldPosition> route = from.GetPathTo(to, bot);
+        if (route.size() < 2)
+            route = {from, to};
+        return FirstShutDoorOnRoute(bot, &doors.nearby, route, &to) != nullptr;
+    });
 }
 
 bool ai::FollowShutDoorHoldsPositionReturn(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& vertices,

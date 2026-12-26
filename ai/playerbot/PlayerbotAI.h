@@ -909,7 +909,7 @@ public:
     bool PartyRaiseUnreachable(Unit* target);
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid> const& packs);
-    void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false);
+    void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false, bool shutDoor = false);
     bool PartyRaiseShouldSuppressFollow();
     void NotePartyRaiseMemberState(Player* member);
     TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target);

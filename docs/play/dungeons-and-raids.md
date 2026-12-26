@@ -126,6 +126,10 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - In a five-player dungeon you lead, bots move a blocked formation or follow spot toward you, using your spot if needed.
 - If separated by a shut door, bots take a clear route around it or wait and tell you once. You can use `.bot summon`.
 - Bots resume following when the door opens.
+- A healer does not walk through a shut door to raise somebody. She takes a clear way if there is one.
+- If there is none, she says once for each death that a shut door is in between, and goes when the door opens.
+- Bots do not walk or chase through a shut door to reach an enemy. They take enemies they can reach instead.
+- An enemy that comes through is fought, and a caster who can see and reach it from where it stands may cast.
 - A shut door beside the route does not stop bots from keeping formation as you walk.
 - Bots check the route to you when they leave a formation spot on another floor.
 - Bots can swim along a clear route even when a nearby door is shut.

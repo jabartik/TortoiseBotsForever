@@ -28,6 +28,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Raid hire entries can specify a class, role, spec, race, and gender.
 
 ### Dungeons
+- In a five-player dungeon you lead, a healer no longer walks through a shut door to raise somebody, and says so once.
+- In a five-player dungeon you lead, bots no longer walk or chase through a shut door to reach an enemy.
 - Added player-led routes for 17 dungeons, with boss order, doors, events and places to stop for mana.
 - Added routes for players leading four bots through fourteen dungeons and wings.
 - Removed the cast-time dodge for the instant Smite Stomp in the Deadmines.

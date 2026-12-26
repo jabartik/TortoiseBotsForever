@@ -118,6 +118,7 @@ namespace ai
         bool unreachable = false;
         bool hasLeg = false;
         float x = 0.0f, y = 0.0f, z = 0.0f;
+        bool shutDoor = false; // with `blocked`: a shut door is in between, not an enemy
         bool pending = false;
         bool deferred = false;
         bool partial = false;
@@ -309,6 +310,9 @@ namespace ai
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
+                // A player's dungeon group: no walk to an enemy through a shut door.
+                if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target))
+                    return NoteReachHeld(ai, MOVE_FAIL_HELD_SHUT_DOOR);
                 // TortoiseBots.Run.HoldClearOfIdle / RestChaseClear: judge where this reach will really end: the stop band
                 // it walks to with sight, near the target when a hostile target is out of sight (its walk goes on to get
                 // sight). Inside the band with sight it stays put and casts.
@@ -2525,7 +2529,10 @@ namespace ai
                         raiseStall_.Reset();
                         ai->PartyRaiseClearUnreachable(target);
                         ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
-                        ai->PartyRaiseSayEnemiesOnce(target, packs);
+                        if (leg.shutDoor)
+                            ai->PartyRaiseSayNoWayOnce(target, false, true);
+                        else
+                            ai->PartyRaiseSayEnemiesOnce(target, packs);
                         if (sServerFacade.isMoving(bot))
                             ai->StopMoving();
                         return false;

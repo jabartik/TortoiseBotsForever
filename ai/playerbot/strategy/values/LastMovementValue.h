@@ -503,6 +503,8 @@ namespace ai
             std::vector<ObjectGuid> shut;
             std::optional<SpotRead> station, follow;
             std::optional<uint32> walkMs;
+            // The enemies whose way was last read, and whether it went through a shut door.
+            std::map<ObjectGuid, TortoiseBots::DoorVeto::EnemyWay> enemies;
         } playerDungeonDoors;
         std::string runDoorAction = "move";
         TortoiseBots::DoorVeto::Ask ownStepDoorAsk;
