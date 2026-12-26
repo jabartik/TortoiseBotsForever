@@ -59,7 +59,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path.append(HERE)
 import plan_rows_forever as P  # noqa: E402
 
 ROOT = os.path.dirname(HERE)  # .../forever
