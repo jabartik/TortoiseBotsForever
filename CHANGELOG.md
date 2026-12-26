@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
+- The Stratholme living-side trial sets 95% health and mana recovery targets before three courtyard pulls.
 - The Stratholme undead route trial fights the trap-side pack farther back with full mana, caps the bait wait at two minutes, and assigns the crossing patrols once.
 - The Lower Blackrock Spire route trial lets the party approach the lone pit Grunt instead of holding at the firing spot.
 - The Blackrock Depths route trial adds a rest before the descent and pulls two groups from farther away.
