@@ -1338,21 +1338,52 @@ static void TestPlayerDungeonDoorRead()
     constexpr bool moved = true, stationary = false;
     auto const clearRay = [] { return false; };
     auto const shutDoorOnRay = [] { return true; };
+    // playerLine: from the player to the place; ownLine: the bot's own straight line to it.
+    auto const readAt = [&](std::uint32_t ageMs, Read cached, bool hasMoved, auto const& playerLine,
+        auto const& ownLine) {
+        return PlayerDungeonCachedDoorRead(ageMs, retryMs, cached, hasMoved, playerLine, ownLine);
+    };
 
-    auto const walking = PlayerDungeonCachedDoorRead(450, retryMs, Read::Clear, moved, clearRay);
+    auto const walking = readAt(450, Read::Clear, moved, clearRay, clearRay);
     CHECK(walking == Read::Clear && !FormationStationDropsSlot(Read::Clear, *walking));
-    auto const crossing = PlayerDungeonCachedDoorRead(450, retryMs, Read::Clear, moved, shutDoorOnRay);
+    auto const crossing = readAt(450, Read::Clear, moved, shutDoorOnRay, clearRay);
     CHECK(crossing == Read::Waiting && FormationStationDropsSlot(Read::Clear, *crossing));
-    CHECK(PlayerDungeonCachedDoorRead(450, retryMs, Read::NoSpot, stationary, clearRay) == Read::NoSpot);
-    CHECK(PlayerDungeonCachedDoorRead(450, retryMs, Read::NoSpot, moved, clearRay) == Read::Clear);
-    CHECK(PlayerDungeonCachedDoorRead(450, retryMs, Read::Replaced, stationary, clearRay) == Read::Replaced);
+    CHECK(readAt(450, Read::NoSpot, stationary, clearRay, clearRay) == Read::NoSpot);
+    CHECK(readAt(450, Read::NoSpot, moved, clearRay, clearRay) == Read::Clear);
+    CHECK(readAt(450, Read::Replaced, stationary, clearRay, clearRay) == Read::Replaced);
 
-    unsigned int rays = 0;
-    auto const expired = PlayerDungeonCachedDoorRead(2001, retryMs, Read::NoSpot, moved, [&] {
-        ++rays;
+    // Only the bot's own line is hit: he walks the route, so a full read judges it, at most once in 500 ms.
+    for (Read const kept : {Read::Clear, Read::Replaced})
+    {
+        CHECK(readAt(200, kept, moved, clearRay, shutDoorOnRay) == Read::Clear);
+        CHECK(readAt(499, kept, moved, clearRay, shutDoorOnRay) == Read::Clear);
+        CHECK(!readAt(500, kept, moved, clearRay, shutDoorOnRay));
+        CHECK(!readAt(600, kept, moved, clearRay, shutDoorOnRay));
+    }
+    for (std::uint32_t const ageMs : {200u, 600u, 1999u})
+    {
+        // The place is behind the door from where the player stands.
+        CHECK(readAt(ageMs, Read::Clear, moved, shutDoorOnRay, shutDoorOnRay) == Read::Waiting);
+        CHECK(readAt(ageMs, Read::NoSpot, moved, clearRay, shutDoorOnRay) == Read::Waiting);
+        CHECK(readAt(ageMs, Read::Waiting, moved, clearRay, shutDoorOnRay) == Read::Waiting);
+    }
+
+    unsigned int playerRays = 0, ownRays = 0;
+    auto const countPlayer = [&] {
+        ++playerRays;
+        return false;
+    };
+    auto const countOwn = [&] {
+        ++ownRays;
         return true;
-    });
-    CHECK(!expired && rays == 0);
+    };
+    // Nothing moved: the bot's own line is not asked.
+    CHECK(readAt(600, Read::Clear, stationary, countPlayer, countOwn) == Read::Clear);
+    CHECK(playerRays == 1 && ownRays == 0);
+    // Too old: a full read, and no line is asked.
+    CHECK(!readAt(2000, Read::Clear, moved, countPlayer, countOwn));
+    CHECK(!readAt(2001, Read::NoSpot, moved, countPlayer, countOwn));
+    CHECK(playerRays == 1 && ownRays == 0);
 }
 
 int main()

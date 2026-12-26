@@ -3411,9 +3411,8 @@ ai::FormationSlotRead ai::PlayerDungeonFollowSpot(PlayerbotAI* ai, Player* bot, 
         auto const cached = PlayerDungeonCachedDoorRead(nowMs - read->ms, (station ? 2u : 1u) * kPlayerDungeonDoorRetryMs,
             read->read, moved, [&] {
                 auto const& point = !moved && read->read == FormationSlotRead::Replaced ? read->result : goal;
-                return FirstShutDoorOnRoute(bot, gates, {playerSpot}, &point) ||
-                    (moved && FirstShutDoorOnRoute(bot, gates, {self}, &point));
-            });
+                return FirstShutDoorOnRoute(bot, gates, {playerSpot}, &point) != nullptr;
+            }, [&] { return FirstShutDoorOnRoute(bot, gates, {self}, &goal) != nullptr; });
         if (cached)
         {
             if (*cached == FormationSlotRead::Replaced)
