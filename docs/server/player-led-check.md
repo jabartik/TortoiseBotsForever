@@ -1,0 +1,37 @@
+---
+id: server-player-led-check
+title: Player-led dungeon check
+category: server
+summary: Judge a player-led dungeon offline from a run trace, client samples, and combat events.
+tags: [guide, trace, testing, dungeon]
+relates_to:
+  - server-run-trace
+  - play-dungeons-and-raids
+---
+
+# Player-led dungeon check
+
+Run the checker from the repository root after the dungeon. It reads recordings and prints a report.
+
+```bash
+python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
+  --client client.jsonl --events combat.jsonl --plan scarlet_graveyard
+```
+
+- Start the [party trace](run-trace.md) and client recording before the first pull. Keep the client samples and combat events through the end of the run and through any wait for a raise.
+- Pass successive plain or gzip traces together. The default time range runs from the first trace start to the last trace end.
+- Use `--from HH:MM:SS --to HH:MM:SS` to select a time range using the first combat timestamp's UTC offset. An end time earlier than the start is on the next day.
+- Pass `--openers openers.jsonl` to use the driver's enemy positions. A server sighting must be within 10 yards and 2 seconds of the recorded position to link a server boss kill to a client enemy.
+- Use `--json` for a JSON report with the same verdict line in its `summary` field.
+
+## Rules
+
+1. **No wipe.** The player and every bot are never dead in the same client sample.
+2. **All bosses.** The trace records a kill for every boss in the shipped plan. An unrecorded kill is `NOT SEEN` if there is a trace gap.
+3. **Tank.** The tool uses the tank role from the trace and matches the combat source by name. A player hit starts a measurement after four seconds with no party damage to that enemy. It takes at least ten measured openers and a median of at most four seconds to pass. Enemies that die within five seconds are counted separately. An enemy the tank never hits counts as an unlimited delay in the median.
+4. **Nobody left.** A living bot more than 40 yards from the living player, out of combat, and moving less than one yard per second fails after more than 20 seconds in that state.
+5. **Raise.** A player who dies and stays unreleased must be alive again within six minutes. With no death that needs a raise, the rule is `NOT NEEDED`.
+
+Each rule gives up to three examples with a time, role or boss entry, and reason. The final verdict is `PASS` (exit 0), `FAIL` (exit 1), or `INCOMPLETE` (exit 3). A proved failure takes precedence over missing evidence.
+
+The check uses one-second client samples for life and movement. Keep recording through releases and raises so the report can tell them apart. A release can be recorded as a combat event or a client ghost or release flag. Count quick enemy deaths from combat death events or matched server boss kills. The server trace follows visible living enemies between boss kills.

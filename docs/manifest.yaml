@@ -390,6 +390,10 @@ nodes:
     path: server/run-trace.md
     category: server
     summary: The .tb trace recorder for a party's run as a bt-trace v1 JSONL file plus a summary, scored offline.
+  - id: server-player-led-check
+    path: server/player-led-check.md
+    category: server
+    summary: Offline checks for wipes, boss kills, tank response, bots left behind, and raises in a player-led dungeon.
   - id: server-decision-capture
     path: server/decision-capture.md
     category: server
