@@ -58,14 +58,19 @@ OPTIONAL_SUMMON = re.compile(r"\bcannot be summoned here\b.*\bthe run\b.*\bgoes 
 WAIVED_BOSS = re.compile(r"\bboss (\d+) \(step (\d+), waived(?:: ([^)]*))?\)")
 SKIPPED_PACK = re.compile(
     r"\b(?:pack(?: at [^;]+?)? skipped, not cleared: [^;]+"
+    r"|shared pack not cleared: [^;]+(?:; [^;]+?, \d+(?:\.\d+)? yd from the lead)?"
     r"|the end of leg [^;]+?: the deferred pack of step [^;]+? was never within reach: skipped, not cleared"
     r"|\d+ packs? left alive \(deferred, not reachable from this floor\): [^;)]+)"
 )
+FIGHT_RECORD_UNIT = r"\d+ 0x\S+ (?:last )?\d+% \((?:[^()]|\([^()]*\))*\)"
 PACK_LOOK = re.compile(
     r"\b(?:\d+ left within \d+(?:\.\d+)? yd out of the party's reach \([^;)]+\)"
     r"|not-cleared: no member of the step matched a spawn of this map"
-    r"|pack not cleared: left patroller [^;]+)"
+    r"|pack not cleared: left patroller [^;]+"
+    r"|[^;]+?: skipped, not cleared \(the plan marks him out of reach\)"
+    rf"|its fight record left alive: {FIGHT_RECORD_UNIT}(?:, {FIGHT_RECORD_UNIT})*)"
 )
+STEP_REASON_KEYWORDS = re.compile(r"not cleared|left alive|skipped")
 ONE_UNREACHABLE = "pack skipped, not cleared: 1 units out of reach after 3 pulls that killed nothing"
 WALKED_AWAY_BOSS = "10435"
 BOSS_WALKED_AWAY = re.compile(
@@ -443,14 +448,17 @@ def movement(events, rows, trace, secs, gaps):
 def enemies_left(events, gaps):
     skipped, nearby = defaultdict(list), defaultdict(list)
     for event in events:
-        for match in SKIPPED_PACK.findall(event.why):
-            (nearby if match.startswith(ONE_UNREACHABLE) else skipped)[event.step].append((event.t, match))
-        for pattern in (PACK_LOOK, BOSS_WALKED_AWAY):
-            for match in pattern.findall(event.why):
-                nearby[event.step].append((event.t, match))
+        look_notes = PACK_LOOK.findall(event.why) + BOSS_WALKED_AWAY.findall(event.why)
+        skipped_packs = SKIPPED_PACK.findall(event.why)
         if "the row's own pack is dead" not in event.why:
             for entry, yards, why in NEAREST_LEFT.findall(event.why):
-                nearby[event.step].append((event.t, f"entry {entry} {yards} yd ({why})"))
+                look_notes.append(f"entry {entry} {yards} yd ({why})")
+        if not (skipped_packs or look_notes) and event.kind == "step" and STEP_REASON_KEYWORDS.search(event.why):
+            look_notes.append(f"unknown text: {event.why}")
+        for note in skipped_packs:
+            (nearby if note.startswith(ONE_UNREACHABLE) else skipped)[event.step].append((event.t, note))
+        for note in look_notes:
+            nearby[event.step].append((event.t, note))
 
     failures = []
     for step, notes in skipped.items():

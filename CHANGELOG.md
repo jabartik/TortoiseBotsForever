@@ -526,6 +526,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - When boss 10435 walks away after the wait, the report flags it for review and checks the later boss fight for a kill.
 - After three pulls with no kills, one enemy out of reach gives an advisory and two or more fail the report.
 - The report counts additional failing steps beyond the three it shows.
+- A plan-allowed skip because the target is out of reach appears as an advisory.
+- The report fails when the party passes a shared pack without fighting it.
+- The report lists living enemies from the fight record as an advisory.
+- The report flags unfamiliar step reasons that say something was skipped, left alive, or remains uncleared.
 - Added a page showing which behaviour switches ship on or off in 1.0, why, and how to change them.
 - The server log guide shows each message's level and explains when a bot's run entry is dropped at login.
 - The group dummy test logs which distant bots stay in place and clears their dummy attack orders if they are still active.

@@ -191,6 +191,36 @@ class RunVerdict(unittest.TestCase):
         self.assertEqual([p["step"] for p in result["places"]], [0, 1, 2])
         self.assertIn("2 more failing steps", result["places"][-1]["reason"])
 
+    def test_plan_allowed_stand_pull_skip_is_look(self):
+        note = ("the tank has no ranged pull for a stand pull: skipped, not cleared "
+                "(the plan marks him out of reach)")
+        event = STEP.replace("arrived", quote(note + EXTRA))
+        output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 0, "PASS")
+        self.assertIn(f"LOOK t=1 step=1 reason={note}\n", output)
+
+    def test_shared_pack_left_alive_fails(self):
+        note = ("shared pack not cleared: stand pull: 8892 0x000c cannot be shot from the stand (out of shot); "
+                ".bot run resume waits another lap at the stand for it, or .bot run skip, 34.5 yd from the lead")
+        event = STEP.replace("arrived", quote(note + EXTRA))
+        output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 1, "FAIL")
+        self.assertIn(f"6 FAIL steps with enemies left | t=1 step=1 reason={note}\n", output)
+
+    def test_fight_record_left_alive_lists_entries_as_look(self):
+        note = ("its fight record left alive: 8892 0x000c last 14% (fled; let go after 12 s: the map does not find it), "
+                "8896 0x000d 42% (out of the party's reach at the water's surface (released))")
+        event = STEP.replace("arrived", quote("pack cleared; " + note + EXTRA))
+        output = self.assert_verdict(self.run_case(events=(START, event, DEATH, DONE)), 0, "PASS")
+        self.assertIn(f"LOOK t=1 step=1 reason={note}\n", output)
+
+    def test_unknown_step_reasons_get_look(self):
+        for note in ("the group was not cleared", "a guard was left alive", "the row was skipped"):
+            with self.subTest(note=note):
+                event = STEP.replace("arrived", quote(note))
+                output = self.assert_verdict(self.run_case(events=(START, event, DEATH + quote(note), DONE)),
+                                             0, "PASS")
+                looks = [line for line in output.splitlines() if line.startswith("LOOK ")]
+                self.assertEqual(looks, [f"LOOK t=1 step=1 reason=unknown text: {note}"])
+
     def test_not_cleared_marker_is_not_a_second_pack_report_or_a_jump_transition(self):
         skipped = DEATH.replace("kind=death", "kind=step").replace("step=1", "step=2")
         skipped += quote("not-cleared: its shared spawn 8892 was alive when the row ended")
@@ -200,6 +230,7 @@ class RunVerdict(unittest.TestCase):
                                      0, "PASS")
         self.assertIn("explained by ride", output)
         self.assertIn("6 PASS steps with enemies left\n", output)
+        self.assertNotIn("LOOK", output)
 
     def test_placed_start_and_until_stop_fail_rule_one(self):
         output = self.assert_verdict(self.run_case(events=(START.replace("step=0", "step=1"), STEP, DEATH, DONE)),
