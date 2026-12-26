@@ -6,6 +6,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - An offline combat report lists idle stretches by role and class, with separate results for healthy parties and recorded reasons a member could not act.
 - The Blackrock Depths throne approach trial pulls group 60 back from the next group.
+- The player-led check accepts an optional client gap limit.
+- The tank check needs a complete combat recording and counts unresolved openers separately.
+- A nearby healer gets an idle break when everyone is alive and at least 90% healthy. An unknown health unit can leave the idle check incomplete.
 - A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
 - An offline trace report counts steep climbs and drops by place, shows recording gaps, and lists steps excluded by run events.
 - Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.

@@ -71,7 +71,7 @@ class PlayerLedVerdict(unittest.TestCase):
 
     def recording(self, end=100, tank_delay=2, missing_boss=False, wipe=False, left=False, deaths=(),
                   gap=(), split=False, openers=False, extra_events=(), window=False, json_output=True,
-                  lost_event=False, sample=None, missed=(), actions=(), client_gap=()):
+                  lost_event=False, sample=None, missed=(), actions=(), client_gap=(), max_gap=None, combat_cut=None):
         kills = [(10, BOSSES[0], 'server-enemy'), (81, BOSSES[1], 'server-boss')]
         if missing_boss:
             kills.pop()
@@ -90,12 +90,14 @@ class PlayerLedVerdict(unittest.TestCase):
                                bots={TANK: unit(dead=everyone_dead), HEAL: unit(x=41 if left else 0, dead=everyone_dead)}))
             if sample:
                 sample(t, client[-1])
-        events = [*extra_events]
+        events = [*extra_events, combat(end, 'spell_aura_removed')]
         for i, t in enumerate(range(6, 77, 7)):
             target = 'client-enemy' if openers and i == 0 else f'client-{i}'
             events.append(combat(t, 'spell_damage', 'Player', target, amount=40))
             if tank_delay is not None and i not in missed:
                 events.append(combat(t + tank_delay, 'melee', TANK, target, amount=70))
+        if combat_cut is not None:
+            events = [event for event in events if verdict.event_time(event).timestamp() <= EPOCH + combat_cut]
         events.sort(key=lambda e: e['time'])
         for seq, event in enumerate(events):
             event['seq'] = seq
@@ -108,6 +110,8 @@ class PlayerLedVerdict(unittest.TestCase):
                                                                      mobpos=[5, 0, 0])])]
         if json_output:
             args += ['--json']
+        if max_gap is not None:
+            args += ['--max-gap', str(max_gap)]
         if split:
             return subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True)
         with patch.object(verdict, 'load_plan', return_value=(189, set(BOSSES))), redirect_stdout(StringIO()) as output:
@@ -390,6 +394,62 @@ class PlayerLedVerdict(unittest.TestCase):
     def test_trace_gap_leaves_missing_boss_not_seen(self):
         self.check(self.recording(missing_boss=True, gap=(45,)), 3, 2, 'NOT SEEN')
 
+    def test_client_gap_limit(self):
+        for seconds, skipped in ((1.6, ()), (8, range(41, 48)), (10, range(41, 50))):
+            for limit in (None, 9):
+                with self.subTest(seconds=seconds, limit=limit):
+                    def sample(t, row):
+                        if seconds == 1.6 and t == 41:
+                            row['t'] += 0.6
+
+                    seen = limit is not None and seconds <= limit
+                    report = self.check(self.recording(sample=sample, client_gap=skipped, max_gap=limit),
+                                        0 if seen else 3)
+                    self.assertEqual([report['rules'][i]['status'] for i in (0, 3, 4)],
+                                     ['PASS', 'PASS', 'NOT NEEDED'] if seen else ['NOT SEEN'] * 3)
+                    self.assertEqual(report['max_gap'], limit or 1.5)
+                    self.assertEqual('client gap limit 9 s' in report['summary'], limit == 9)
+
+        result = self.recording(client_gap=range(41, 48), max_gap=9, json_output=False)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.count('client gap limit 9 s'), 2)
+
+    def test_client_gap_limit_keeps_trace_gap(self):
+        report = self.check(self.recording(missing_boss=True, gap=(45,), max_gap=9), 3, 2, 'NOT SEEN')
+        self.assertEqual(report['rules'][3]['status'], 'NOT SEEN')
+
+    def test_client_gap_limit_out_of_range(self):
+        for limit in (1.49, 10.01, 'nan'):
+            with self.subTest(limit=limit):
+                result = self.recording(split=True, max_gap=limit)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('between 1.5 and 10', result.stderr)
+
+    def test_twenty_second_rules_need_evidence_at_both_ends_of_a_gap(self):
+        for start in (75, 83):
+            for far in (False, True):
+                with self.subTest(start=start, far=far):
+                    def sample(t, row):
+                        row['me']['c'] = t >= start
+                        row['bots'][HEAL]['x'] = 45 if far and t >= start else 0
+
+                    actions = [(t, 'server-a', 'healing potion', 'OK') for t in (85, 95)]
+                    late = start == 75
+                    report = self.check(self.recording(sample=sample, client_gap=range(76, 83), max_gap=9,
+                                                       actions=actions), int(late), 4, 'FAIL' if late else 'PASS')
+                    self.assertEqual(report['rules'][3]['idle'], int(late))
+                    self.assertEqual(report['rules'][3]['left'], int(late and far))
+
+    def test_sampled_recovery_at_start_of_gap_holds_idle_timer(self):
+        def sample(t, row):
+            row['me']['c'] = t >= 70
+            row['bots'][HEAL].update(sit=70 <= t <= 75, mp=min(t, 75))
+
+        actions = [(t, 'server-a', 'healing potion', 'OK') for t in (85, 95)]
+        report = self.check(self.recording(sample=sample, client_gap=range(76, 83), max_gap=9, actions=actions),
+                            0, 4, 'PASS')
+        self.assertEqual(report['rules'][3]['idle'], 0)
+
     def test_missing_trace_record_with_no_frame_gap(self):
         self.check(self.recording(missing_boss=True, lost_event=True), 3, 2, 'NOT SEEN')
 
@@ -408,13 +468,59 @@ class PlayerLedVerdict(unittest.TestCase):
         self.assertEqual(report['rules'][2]['quick_deaths'], 1)
 
     def test_never_tank_hit(self):
-        report = self.check(self.recording(tank_delay=None), 1, 3)
+        deaths = [combat(t + 6, 'unit_died', target_guid=f'client-{i}') for i, t in enumerate(range(6, 77, 7))]
+        report = self.check(self.recording(tank_delay=None, extra_events=deaths), 1, 3)
         self.assertEqual(report['rules'][2]['never'], 11)
 
     def test_missed_openers_fail_with_passing_median(self):
-        report = self.check(self.recording(missed=range(5)), 1, 3)
+        hits = [combat(t + 6, 'spell_damage', HEAL, f'client-{i}', amount=1)
+                for i, t in enumerate(range(6, 35, 7))]
+        report = self.check(self.recording(missed=range(5), extra_events=hits), 1, 3)
         self.assertEqual(report['rules'][2]['median'], 2.0)
         self.assertEqual(report['rules'][2]['never'], 5)
+
+    def test_unresolved_tank_openers(self):
+        for missed in (1, 2):
+            with self.subTest(missed=missed):
+                events = [combat(11, 'spell_damage', HEAL, 'client-0', amount=1)]
+                if missed == 2:
+                    events += [combat(85, 'spell_damage', 'Player', amount=1), combat(87, 'melee', TANK, amount=1)]
+                report = self.check(self.recording(missed=range(missed), extra_events=events), 3, 3, 'NOT SEEN')
+                tank = report['rules'][2]
+                self.assertEqual(tank['count'], 10)
+                self.assertEqual(tank['median'], 2.0)
+                self.assertEqual(tank['never'], 0)
+                self.assertEqual(tank['unresolved'], missed)
+                if missed == 2:
+                    self.assertIn('over 10%', tank['places'][0]['reason'])
+
+        result = self.recording(missed=(0,), json_output=False)
+        self.assertIn('unresolved=1', result.stdout)
+
+    def test_opener_without_five_seconds_of_combat_coverage(self):
+        late = combat(98, 'spell_damage', 'Player', 'client-late', amount=1)
+        for settings in (dict(extra_events=[late]), dict(combat_cut=76, missed=(10,))):
+            with self.subTest(settings=settings):
+                report = self.check(self.recording(**settings), 3, 3, 'NOT SEEN')
+                tank = report['rules'][2]
+                self.assertEqual(tank['unresolved'], 0)
+                self.assertEqual(tank['never'], 0)
+                self.assertIn('five-second death check', tank['places'][0]['reason'])
+
+    def test_combat_log_cut_after_ten_measured_openers(self):
+        for cut, measured in ((72, 9), (74, 10)):
+            with self.subTest(cut=cut):
+                report = self.check(self.recording(combat_cut=cut, extra_events=[combat(cut, 'spell_aura_removed')]),
+                                    3, 3, 'NOT SEEN')
+                tank = report['rules'][2]
+                self.assertEqual(tank['count'], measured)
+                self.assertIn('missing final combat records', [place['reason'] for place in tank['places']])
+
+    def test_enemy_that_later_hits_healer_stays_never(self):
+        hit = combat(12, 'melee', '0', 'client-fixture-b', target=HEAL, amount=1)
+        report = self.check(self.recording(missed=(0,), extra_events=[hit]), 1, 3)
+        self.assertEqual(report['rules'][2]['never'], 1)
+        self.assertEqual(report['rules'][2]['unresolved'], 0)
 
     def test_recent_party_damage_and_client_death_exclude_two_openers(self):
         earlier_hit = combat(3, 'spell_periodic_damage', HEAL, 'client-0', amount=1)
@@ -474,6 +580,54 @@ class PlayerLedVerdict(unittest.TestCase):
                 idle = int(duration > 20)
                 report = self.check(self.recording(sample=sample), idle, 4, 'FAIL' if idle else 'PASS')
                 self.assertEqual(report['rules'][3]['idle'], idle)
+
+    def test_healer_idle_timer_waits_until_party_needs_healing(self):
+        for distance, hurt, idle, left in ((17, False, 0, 0), (17, True, 1, 0), (45, False, 1, 1)):
+            with self.subTest(distance=distance, hurt=hurt):
+                def sample(t, row):
+                    row['me'].update(hp_pct=95, c=t >= 60)
+                    row['bots'][TANK]['hp_pct'] = 80 if hurt and t >= 75 else 95
+                    row['bots'][HEAL].update(hp_pct=95, x=distance)
+
+                actions = [(t, 'server-a', 'healing potion', 'OK') for t in (85, 95)]
+                report = self.check(self.recording(sample=sample, actions=actions), idle, 4, 'FAIL' if idle else 'PASS')
+                self.assertEqual(report['rules'][3]['idle'], idle)
+                self.assertEqual(report['rules'][3]['left'], left)
+                if hurt:
+                    self.assertEqual(report['rules'][3]['places'][0]['time'],
+                                     (START + timedelta(seconds=96)).isoformat(timespec='milliseconds'))
+
+    def test_dead_tank_keeps_healer_idle_timer_running(self):
+        def sample(t, row):
+            row['me'].update(hp=95, c=t >= 20)
+            row['bots'][TANK].update(hp=95, dead=t >= 30)
+            row['bots'][HEAL].update(hp=95, x=17 if t >= 25 else 0)
+
+        report = self.check(self.recording(sample=sample), 1, 4, 'FAIL')
+        self.assertEqual(report['rules'][3]['idle'], 1)
+        self.assertEqual(report['rules'][3]['left'], 0)
+        self.assertEqual(report['rules'][3]['places'][0]['time'],
+                         (START + timedelta(seconds=51)).isoformat(timespec='milliseconds'))
+
+    def test_one_healthy_sample_does_not_reset_healer_idle_timer(self):
+        def sample(t, row):
+            row['me'].update(hp_pct=95, c=t >= 60)
+            row['bots'][TANK]['hp_pct'] = 95 if t in (60, 79, 98) else 40
+            row['bots'][HEAL].update(hp_pct=95, x=17 if t >= 60 else 0)
+
+        actions = [(t, 'server-a', 'healing potion', 'OK') for t in (85, 95)]
+        report = self.check(self.recording(sample=sample, actions=actions), 1, 4, 'FAIL')
+        self.assertEqual(report['rules'][3]['idle'], 1)
+
+    def test_healer_idle_needs_known_health_units(self):
+        def sample(t, row):
+            row['me'].update(hp=900, c=t >= 60)
+            row['bots'][TANK]['hp'] = 300
+            row['bots'][HEAL].update(hp=900, x=17 if t >= 60 else 0)
+
+        actions = [(t, 'server-a', 'healing potion', 'OK') for t in (85, 95)]
+        report = self.check(self.recording(sample=sample, actions=actions), 3, 4, 'NOT SEEN')
+        self.assertIn('health unit', report['rules'][3]['places'][0]['reason'])
 
 
 if __name__ == '__main__':
