@@ -505,7 +505,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.Disenchant` | `1` | Enchanters break down disenchantable gear they carry. |
 | `TortoiseBots.World.EnchantGear` | `1` | Enchanters apply their best permanent enchant to their own gear. |
 | `TortoiseBots.World.Auction` | `1` | Free bots use the auction house (orders and, with `AiPlayerbot.AhMarketEnabled`, their own postings). |
-| `TortoiseBots.Slice.EngineByDefault` | `0` | A bot that logs in runs the real bot engine instead of the follow/assist spike. |
+| `TortoiseBots.Slice.EngineByDefault` | `0` | Set to `1` to start the bot engine for a bot that would otherwise use basic follow and assist. |
 | `TortoiseBots.Slice.RestHealthPct` / `RestManaPct` | `90` / `80` | The bars at which `.tb state` reports a bot as rested. |
 
 ### `AiPlayerbot.BotProfessionSpecializations`

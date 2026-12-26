@@ -451,7 +451,8 @@ void BotMgr::LoadConfig()
     _questOfferConfig = tbhost::quest_offer::ClampQuestOfferConfig(questOffer);
     if (_engineByDefault && !engine::Built())
     {
-        TC_LOG_WARN("tortoisebots", "BotMgr: TortoiseBots.Slice.EngineByDefault is 1 but the engine is not built in (TORTOISEBOTS_SLICE1 is off); bots use the spike behaviour");
+        TC_LOG_WARN("tortoisebots", "BotMgr: TortoiseBots.Slice.EngineByDefault is 1 but the engine is not built in "
+            "(TORTOISEBOTS_SLICE1 is off); bots use basic follow and assist");
         _engineByDefault = false;
     }
 }
@@ -924,12 +925,14 @@ std::vector<std::string> BotMgr::DescribeBrain(ObjectGuid characterGuid) const
             lines.push_back(line);
     }
     else if (bot.engineFailed)
-        lines.push_back("brain: spike (engine requested, not running: " + bot.engineNote + ")");
+        lines.push_back("brain: basic (follow and assist only) (engine requested, not running: " + bot.engineNote + ")");
     else if (bot.useEngine)
-        lines.push_back(bot.free ? "brain: spike (engine requested, the free kit builds it on the next tick)"
-                                 : "brain: spike (engine requested, waiting for the bot to be placed next to its master)");
+        lines.push_back(bot.free ? "brain: basic (follow and assist only) "
+                                   "(engine requested, the free kit builds it on the next tick)"
+                                 : "brain: basic (follow and assist only) "
+                                   "(engine requested, waiting for the bot to be placed next to its master)");
     else
-        lines.push_back("brain: spike");
+        lines.push_back("brain: basic (follow and assist only)");
     if (bot.entry.active)
         lines.push_back(Trinity::StringFormat("entry: area trigger {} -> map {}, {}{}", bot.entry.triggerId, bot.entry.targetMap, bot.entry.phase, bot.entry.direct ? " (direct teleport)" : ""));
     if (!bot.block.empty())
@@ -4097,7 +4100,8 @@ void BotMgr::Think(Bot& bot, Player* me)
         {
             bot.engineFailed = true;
             bot.engineNote = error;
-            TC_LOG_ERROR("tortoisebots", "BotMgr: engine for {} not started: {} (the spike behaviour stays)", me->GetName(), error);
+            TC_LOG_ERROR("tortoisebots", "BotMgr: engine for {} not started: {} (basic follow and assist continues)",
+                me->GetName(), error);
         }
     }
     if (bot.brain)

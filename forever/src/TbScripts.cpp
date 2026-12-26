@@ -564,7 +564,8 @@ public:
         if (TortoiseBots::questspells::Enabled())
             TortoiseBots::questspells::BuildIndex();
         TortoiseBots::talents::LogStartupSelfCheck();
-        TC_LOG_INFO("server.loading", "TortoiseBots (ForeverCore port, spike): {}", BotMgr::Instance().Enabled() ? "enabled" : "disabled");
+        TC_LOG_INFO("server.loading", "TortoiseBots {}: {}",
+            TortoiseBots::VersionReport(), BotMgr::Instance().Enabled() ? "enabled" : "disabled");
         // #1079: the core's Classic.* rules in effect, read by name so this compiles against an older core; a key that is
         // not in worldserver.conf, or that the core does not know, prints `unset`. A core fact, not an engine one: it sits
         // outside the slice block below.

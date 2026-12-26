@@ -174,7 +174,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('"stay"', self.cpp)
         self.assertIn('"free"', self.cpp)
         self.assertIn('"engine"', self.cpp)
-        self.assertIn('"spike"', self.cpp)
+        self.assertIn('"basic"', self.cpp)
         # Visible is the four D-4 faces, not the GM (that is `who all`) and not the run (a run refuses orders, not the listing).
         visible = function_body(self.cpp, r"bool Visible\(Caller const& caller, BotFacts const& bot\)\s*\{")
         self.assertIn("bot.account", visible)

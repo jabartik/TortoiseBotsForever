@@ -75,7 +75,8 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | `.tb group <bot> <leader>` / `.tb ungroup <bot>` | Put a bot in a group, or take it out. |
 | `.tb guildinvite <inviter> <target>` | The online inviter sends its guild's invite to the target, as `/ginvite` would (a test helper; a pool bot that accepts a real player's invite becomes a guild bot). |
 | `.tb master <bot\|party [leader]> <commander\|none>` | Bind a bot or a party to a commander. A run needs the party bound first. |
-| `.tb engine <bot> on\|off` | Turn the real bot engine on for one bot, or back to the spike's follow/assist behaviour. |
+| `.tb engine <bot> on\|off` | Turn the bot engine on for one bot or switch it to basic follow and assist. |
+| `.tb where <bot>` | Show the bot's location and brain. `brain: basic (follow and assist only)` also appears in the dashboard when the bot uses basic behaviour, with a reason in parentheses when available. |
 
 ## Party and fight commands
 

@@ -53,7 +53,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot offers on\|off\|status` | Stops or restores the pool bots' quest-group offers for your Battle.net account (RAM, until the server restarts). | [Bot Panel](bot-panel.md) |
 | `.bot language auto\|en\|status` | Switches module bot whispers for your Battle.net account between your client's language (`auto`) and English (`en`) until restart. | `forever/docs/TB-COMMANDS.md` |
 | `.bot raidchat off\|on\|status` | Stops or restores the bots' party and raid mechanic calls (bomb, charm, crowd control, boss, wipe) for your Battle.net account, until restart. | [Bot Panel](bot-panel.md) |
-| `.bot who [all]` (also `list`) | Lists the bots you may order, one line each. A GameMaster may add `all`. `.bot roster` gives the same chat list until your character sends TBM during this server run. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot who [all]` (also `list`) | Lists the bots you may order, one line each, with `basic` for bots without the engine. A GameMaster may add `all`. `.bot roster` gives the same chat list until your character sends TBM during this server run. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot add <name>` | Logs in one of your own characters as a bot; it joins your party. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot logout <bot>` (also `remove`) | Logs your bot out; on a hired companion it dismisses the hire and deletes its character. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot alts` | What your alts did while they played on their own (`AiPlayerbot.AltBots`). | [Roster and Hiring](roster-and-hiring.md) |
