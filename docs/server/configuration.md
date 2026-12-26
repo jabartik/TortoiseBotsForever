@@ -394,8 +394,11 @@ The movement check continues while the door stays shut. With `OwnStepsShutDoors`
 within 8 yd along the route. A walk from farther out stops 3 yd short. On expiry, the member checks for a way
 around. If it finds none, it can pass until the door opens or the member stops asking and moves more than 10 yd away.
 
-Members whose return walk was refused keep checking the leader's trail during the wait and walk it when a safe route opens.
-Formation stations use short walks on the leader's floor that avoid shut doors, with the leader's spot as the last choice.
+Members whose return walk was refused keep checking the leader's trail. When the door opens, they take a safe trail
+if available, or end the wait and resume ordinary follow.
+Formation stations use short walks on the leader's floor that avoid shut doors. Each follower remembers its checked
+place until the leader moves more than 3 yd, the leader changes floors, a door changes state, or 2 seconds pass.
+Each check searches at most three paths before falling back to the leader's spot.
 
 While a member waits out of combat, the run holds new pulls, walks and gathers. A fight already under way continues.
 The lead bot can come back only if its recent trail crossed that door. It returns to a point on its side within 15 yd

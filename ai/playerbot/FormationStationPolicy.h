@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 #include "FollowDeadZonePolicy.h"
@@ -79,6 +80,24 @@ namespace ai
     // and the next tick goes on. NoSpot: refused and no spot takes its place, the follow action keeps him by the leader.
     enum class FormationSlotRead : std::uint8_t { Clear, Replaced, Waiting, NoSpot };
 
+    using FormationStationShutDoors = std::vector<std::pair<std::uint64_t, std::uint64_t>>;
+
+    struct FormationStationLeader
+    {
+        float x, y, z;
+        unsigned int map, instance;
+        std::uint64_t guid;
+    };
+
+    struct FormationStationCheck
+    {
+        FormationStationLeader leader;
+        FormationStationShutDoors doors;
+        std::uint32_t ms;
+        float x, y, z;
+        FormationSlotRead read;
+    };
+
     // What the sight rays said, kept over ticks. One answer is one enemy (its guid) seen or not from one spot: it is reused
     // only for that enemy with both ends where they were, and read again once it is old (FormationStationSafeSlot).
     struct FormationSightMemory
@@ -136,6 +155,7 @@ namespace ai
         bool leaderStands = false;  // the trigger's read: the leader stands for this tick
         FormationSlotRead slotRead = FormationSlotRead::Clear; // Replaced: slotX/Y/Z is the spot that took the slot's place
         FormationSightMemory sight; // the rays already read for this slot
+        std::optional<FormationStationCheck> checkedSlot;
         bool wakeRetrySet = false;  // a formation-place walk woke an idle pack: ask again once per 2 s
         std::uint32_t wakeRetryMs = 0;
         float apartYd = 0.0f;       // #1319: the walk to the leader when the bot is on another floor, else 0
@@ -427,6 +447,48 @@ namespace ai
     inline bool FormationStationSameFloor(float leaderZ, float slotZ)
     {
         return FloorHeightOnSameLevel(leaderZ, slotZ, kFloorStepUpMaxYd);
+    }
+
+    inline bool FormationStationCheckCurrent(std::optional<FormationStationCheck> const& check,
+        FormationStationLeader const& leader, FormationStationShutDoors const& doors, std::uint32_t nowMs)
+    {
+        return check && nowMs - check->ms < 2000u && check->leader.guid == leader.guid &&
+            check->leader.map == leader.map && check->leader.instance == leader.instance &&
+            FormationStationSameFloor(leader.z, check->leader.z) &&
+            std::hypot(FormationStationDistance(leader.x, leader.y, check->leader.x, check->leader.y),
+                leader.z - check->leader.z) <= 3.0f &&
+            (check->read == FormationSlotRead::NoSpot || check->read == FormationSlotRead::Waiting ||
+                FormationStationSameFloor(leader.z, check->z)) &&
+            check->doors == doors;
+    }
+
+    template <class Find, class WalkClear>
+    inline FormationSlotRead FormationStationCheckedSlot(std::optional<FormationStationCheck>& check,
+        FormationStationLeader const& leader, FormationStationShutDoors const& doors, std::uint32_t nowMs,
+        float& x, float& y, float& z, Find const& find, WalkClear const& walkClear)
+    {
+        if (!FormationStationCheckCurrent(check, leader, doors, nowMs))
+        {
+            unsigned int searchesLeft = 3;
+            auto const boundedWalk = [&](float px, float py, float pz) {
+                return searchesLeft && walkClear(px, py, pz, searchesLeft);
+            };
+            auto read = find(boundedWalk);
+            if (!searchesLeft && read == FormationSlotRead::Waiting)
+                read = FormationSlotRead::NoSpot;
+            check = FormationStationCheck{leader, doors, nowMs, x, y, z, read};
+        }
+        if (check->read == FormationSlotRead::NoSpot)
+        {
+            x = leader.x;
+            y = leader.y;
+            z = leader.z;
+            return FormationSlotRead::Replaced;
+        }
+        x = check->x;
+        y = check->y;
+        z = check->z;
+        return check->read;
     }
 
     inline bool FormationStationRouteShort(float directYd, float routeYd)

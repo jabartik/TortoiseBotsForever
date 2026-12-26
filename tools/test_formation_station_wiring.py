@@ -24,13 +24,14 @@ class FormationStationWiringTest(unittest.TestCase):
     def test_station_checks_the_walk_before_taking_a_spot(self):
         route = body(REACH, "bool ai::RunFormationStationRouteClear(", "\n}\n")
         self.assertLess(route.index("FormationStationSameFloor("), route.index("RoundPathTo("))
+        self.assertLess(route.index("--searchesLeft;"), route.index("RoundPathTo("))
         self.assertIn("FormationStationRouteShort(", route)
         self.assertIn("RouteCrossesShutDoor(", route)
         station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
+        self.assertIn("FormationStationCheckedSlot(", station)
+        self.assertIn("RunFormationStationShutDoors(bot)", station)
         self.assertIn("RunFormationStationRouteClear(", station)
         self.assertIn("FormationStationSafeSlot(", station)
-        self.assertIn("x = leaderX;", station)
-        self.assertIn("z = leaderZ;", station)
         action = body(FOLLOW, "bool FormationStationAction::Execute(", "\n}\n")
         self.assertLess(action.index("launchGuard = [&]"), action.index("MoveTo("))
         self.assertIn("RouteCrossesShutDoor(", action)

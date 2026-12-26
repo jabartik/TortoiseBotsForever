@@ -3018,7 +3018,23 @@ bool ai::RunFormationStationApplies(Player* bot, Unit* leader)
         TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed && TortoiseBots::run::BotInRunningRun(bot);
 }
 
-bool ai::RunFormationStationRouteClear(Player* bot, LastMovement const& memory, float leaderZ, float x, float y, float z)
+ai::FormationStationShutDoors ai::RunFormationStationShutDoors(Player* bot)
+{
+    auto const* gates = TortoiseBots::BotCommands::RunNearGates(bot);
+    if (!gates)
+        gates = TortoiseBots::BotCommands::RunNearShutDoors(bot);
+    FormationStationShutDoors shut;
+    if (gates)
+        for (auto const& spot : *gates)
+            if (FollowDoorShut(FollowDoorObject(bot, spot)))
+                shut.emplace_back(spot.guidHi, spot.guidLo);
+    std::sort(shut.begin(), shut.end());
+    shut.erase(std::unique(shut.begin(), shut.end()), shut.end());
+    return shut;
+}
+
+bool ai::RunFormationStationRouteClear(Player* bot, LastMovement const& memory, float leaderZ, float x, float y, float z,
+    unsigned int& searchesLeft)
 {
     if (!FormationStationSameFloor(leaderZ, z) || ExitRefusesSpot(bot, bot->GetMap(), x, y, z))
         return false;
@@ -3026,6 +3042,7 @@ bool ai::RunFormationStationRouteClear(Player* bot, LastMovement const& memory, 
     float const directYd = FollowDoorWait::Yd(world.Self(), {x, y, z});
     if (directYd < 0.1f)
         return true;
+    --searchesLeft;
     auto const way = world.RoundPathTo({x, y, z});
     if (way.empty() || !FormationStationSameFloor(leaderZ, way.back().z))
         return false;

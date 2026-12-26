@@ -1222,8 +1222,59 @@ static void TestStationBelowTheLeader()
     CHECK(routeReads == 3 && x < 8.0f && Near(z, leadZ));
 }
 
+static void TestStationPathSearchCount()
+{
+    FormationStationMemory memory;
+    FormationStationLeader leader{0.0f, 0.0f, 80.0f, 33, 1, 1};
+    FormationStationShutDoors doors;
+    int searches = 0;
+    bool pathClear = false;
+    auto const sees = [](auto const&, float, float, float) { return false; };
+    auto const tick = [&](std::uint32_t now, bool moving, float expectedX, FormationSlotRead expectedRead) {
+        FormationStationTick(memory, 1, 20.0f, 0.0f, leader.x, leader.y, 0.0f, leader.x + 8.0f,
+            leader.y, leader.z, leader.map, false, now, moving, [&](float& x, float& y, float& z, bool) {
+                return FormationStationCheckedSlot(memory.checkedSlot, leader, doors, now, x, y, z,
+                    [&](auto const& walkClear) {
+                        return FormationStationSafeSlot(x, y, z, leader.x, leader.y, leader.z, nullptr, 0, nullptr, 0,
+                            memory.sight, now, sees, walkClear);
+                    }, [&](float, float, float, unsigned int& searchesLeft) {
+                        --searchesLeft;
+                        ++searches;
+                        return pathClear;
+                    });
+            });
+        CHECK(memory.slotRead == expectedRead);
+        CHECK(Near(memory.slotX, expectedX) && Near(memory.slotZ, leader.z));
+    };
+    tick(1000, false, 0.0f, FormationSlotRead::Replaced);
+    tick(1100, false, 0.0f, FormationSlotRead::Replaced);
+    leader.x = 3.0f;
+    tick(1200, true, 3.0f, FormationSlotRead::Replaced);
+    CHECK(searches == 3);
+
+    leader.x = 3.1f;
+    tick(1300, true, 3.1f, FormationSlotRead::Replaced);
+    CHECK(searches == 6);
+    pathClear = true;
+    leader.z += 3.0f;
+    tick(1400, true, 11.1f, FormationSlotRead::Clear);
+    tick(1500, false, 11.1f, FormationSlotRead::Clear);
+    CHECK(searches == 7);
+
+    doors.emplace_back(1, 2);
+    tick(1600, false, 11.1f, FormationSlotRead::Clear);
+    CHECK(searches == 8);
+    doors.clear();
+    tick(1700, false, 11.1f, FormationSlotRead::Clear);
+    tick(3699, false, 11.1f, FormationSlotRead::Clear);
+    CHECK(searches == 9);
+    tick(3700, false, 11.1f, FormationSlotRead::Clear);
+    CHECK(searches == 10);
+}
+
 int main()
 {
+    TestStationPathSearchCount();
     TestStationBelowTheLeader();
     TestPlayerLedScope();
     TestPlayerLedFollowStop();

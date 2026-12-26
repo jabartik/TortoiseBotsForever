@@ -1203,7 +1203,7 @@ void TestRefusedReturnRetriesTheTrail()
             world.shut = false;
         else
             world.track = {{0.0f, 3.0f, 85.0f}, {8.0f, 3.0f, 83.0f}, {8.0f, -3.0f, 81.2f}, world.target};
-        CHECK(Door::Net(memory, gate, "member", false, 2500, world, ended) == Door::Action::WalkRound);
+        CHECK(Door::Net(memory, gate, "member", false, opens ? 1350 : 2500, world, ended) == Door::Action::WalkRound);
         CHECK(!Door::Waiting(memory.state, "member"));
         CHECK(memory.round.size() >= 2 && memory.roundForRefusedPath);
         CHECK(ended.size() == 1 && ended.back().why == Door::Why::Round && ended.back().waitedMs < gate.waitMs);
@@ -1212,9 +1212,26 @@ void TestRefusedReturnRetriesTheTrail()
     }
 }
 
+void TestOpenDoorEndsARefusedReturnWithoutATrail()
+{
+    ++cases;
+    World world;
+    Door::Gate const gate = Key(30);
+    Door::Memory memory;
+    std::vector<Door::Ending> ended;
+    Door::WaitForRefusedReturn(memory, gate, "member", world.door, 1000);
+    CHECK(Door::BeforeFollow(memory, gate, "member", false, 1100, world, ended) == Door::Action::Wait);
+
+    world.shut = false;
+    CHECK(Door::Net(memory, gate, "member", false, 1250, world, ended) == Door::Action::Follow);
+    CHECK(!Door::Waiting(memory.state, "member"));
+    CHECK(ended.size() == 1 && ended.back().why == Door::Why::Open && ended.back().waitedMs == 250);
+}
+
 int main()
 {
     TestRefusedReturnRetriesTheTrail();
+    TestOpenDoorEndsARefusedReturnWithoutATrail();
     TestControlPullsWithoutTheWait();
     TestLaggingMageWaitsAndTheRunGoesOn();
     TestFourWaitingFollowers();

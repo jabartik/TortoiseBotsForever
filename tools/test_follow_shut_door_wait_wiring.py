@@ -105,9 +105,14 @@ class Glue(unittest.TestCase):
         judge = function_body(read(PURE), r"bool JudgeWay\(")
         self.assertIn("e.refusedReturn", judge)
         self.assertLess(judge.index("e.refusedReturn"), judge.index("world.WayToLead()"))
+
+    def test_open_door_tries_the_strict_round_before_releasing_the_wait(self):
         reconcile = function_body(read(PURE), r"bool Reconcile\(")
-        opened = reconcile[reconcile.index("if (!world.Shut(e.spot)"):]
-        self.assertLess(opened.index("refused && (active || e.waiting)"), opened.index("entries.erase(it)"))
+        opening = reconcile[reconcile.index("if (!world.Shut(e.spot)"):]
+        self.assertIn("if (!(refused && active))", opening)
+        opening = opening[:opening.index("Why::Open")]
+        self.assertIn("if (e.waiting && e.refusedReturn && !active)", opening)
+        self.assertIn("WalkRoundAt(memory, member, e.spot, gate.waitMs, nowMs, world, out, false, true)", opening)
 
     def test_round_search_requires_a_complete_path_to_the_point(self):
         reach = read(REACH)

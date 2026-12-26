@@ -731,13 +731,24 @@ bool Reconcile(Memory& memory, Gate const& gate, std::string const& member, bool
             PauseRoundClock(e, nowMs, gate.waitMs, fightingRound, pending);
         std::uint32_t const waited = WaitedMs(e, nowMs);
         bool const refused = e.refusedReturn || (active && memory.roundForRefusedPath);
-        // The route to the leader can still detour after this door opens.
-        if (!world.Shut(e.spot) && !(refused && (active || e.waiting)))
+        if (!world.Shut(e.spot))
         {
+            if (e.waiting && e.refusedReturn && !active)
+            {
+                memory.roundSearchMs.reset();
+                if (WalkRoundAt(memory, member, e.spot, gate.waitMs, nowMs, world, out, false, true))
+                    return true;
+            }
             if (e.waiting)
+            {
                 out.push_back(Ending{door, waited, Why::Open});
-            it = memory.state.entries.erase(it);
-            continue;
+                e.waiting = false;
+            }
+            if (!(refused && active))
+            {
+                it = memory.state.entries.erase(it);
+                continue;
+            }
         }
         if (e.waiting || (e.round && (active || fightingRound)))
             e.askMs = nowMs;
