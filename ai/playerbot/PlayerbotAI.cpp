@@ -1071,13 +1071,18 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     }
 
     // force stop if moving but should not
-    // #1265: the way out of a damaging liquid is not stopped by the run's revive hold either (the same override as the leave-magma action's).
+    // The magma latch can outlive its spline. During the reclaim wait, the escape itself is checked by spline ID.
     if (!bot->IsStopped() && !IsJumping() && !CanMove(false, CurrentReclaimWalkPurpose()) &&
-        !ai::ExitLatchBlocks(this, bot) && !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) &&
+        (!ai::ExitLatchBlocks(this, bot) || PartyReclaimHeld()) &&
+        !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) &&
         !bot->HasUnitFlag(UNIT_FLAG_CONFUSED))
     {
         StopMoving();
     }
+
+    // The dungeon strategy does not run the breath watchdog for a companion reclaiming outdoors.
+    if (partyReclaimHold_.Started() && reclaimBreath_.NeedsUpdate(bot->IsUnderWater()) && PartyReclaimHeld())
+        ai::SurfaceForBreath(this, bot);
 
     // land after knockback/jump
     uint32 curTime = WorldTimer::getMSTime();
@@ -7930,16 +7935,28 @@ PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()
 {
     if (!partyReclaimHold_.Started() || bot->movespline->Finalized())
         return MovePurpose::Ordinary;
+    uint32 const splineId = bot->movespline->GetId();
+    if (reclaimBreath_.walk.Owns(splineId, true))
+        return MovePurpose::Breath;
+    if (reclaimMagmaWalk_.Owns(splineId, true))
+        return MovePurpose::Hazard;
     if (partyRaiseSpline_ && bot->movespline->GetId() == partyRaiseSpline_)
         return MovePurpose::PartyRaise;
     auto const* avoid = dynamic_cast<AvoidAoeAction*>(aiObjectContext->GetAction("avoid aoe"));
     return avoid && avoid->OwnsHazardWalk() ? MovePurpose::Hazard : MovePurpose::Ordinary;
 }
 
+bool PlayerbotAI::CanSurfaceForBreath()
+{
+    bool const reclaimHeld = PartyReclaimHeld();
+    return CanMove(!reclaimHeld, MovePurpose::Breath) &&
+        !(reclaimHeld && reclaimMagmaWalk_.Owns(bot->movespline->GetId(), !bot->movespline->Finalized()));
+}
+
 bool PlayerbotAI::CanMove(bool ignoreReturnHold, MovePurpose purpose)
 {
-    if (!ignoreReturnHold && PartyReclaimHeld() && purpose != MovePurpose::Hazard &&
-        !(purpose == MovePurpose::PartyRaise && PartyRaiseOwnsWalk()))
+    if (!ignoreReturnHold && PartyReclaimHeld() && purpose != MovePurpose::Hazard && purpose != MovePurpose::Breath &&
+        !(purpose == MovePurpose::PartyRaise && !reclaimBreath_.surfaceSinceMs && PartyRaiseOwnsWalk()))
         return false;
 
     // No follow, walk, chase or pull while the run brings the bot back: it fights from where it stands. The mark is
@@ -8477,9 +8494,17 @@ void PlayerbotAI::StartPartyReclaimHold()
 {
     if (TortoiseBots::partyghost::Applies(PlayerPartyRaiseScope()))
     {
+        reclaimBreath_ = {};
+        reclaimMagmaWalk_ = {};
         partyReclaimHold_.Start(WorldTimer::getMSTime());
         PartyReclaimHeld();
     }
+}
+
+void PlayerbotAI::NoteReclaimMagmaMove(uint32 splineBefore)
+{
+    if (PartyReclaimHeld())
+        reclaimMagmaWalk_.Note(splineBefore, bot->movespline->GetId(), !bot->movespline->Finalized());
 }
 
 bool PlayerbotAI::PartyReclaimHeld()

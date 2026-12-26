@@ -83,6 +83,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The dashboard avoids repeat fights, finds older fight results, clears disabled paths, and shows deaths between reports.
 - The dashboard keeps up to 20 older boss fights beyond the latest 50 and drops gap marks before deaths.
 - Outdoor ghosts check the leader's route for enemies that follow it and each independent enemy's own route.
+- Bots that reclaim underwater can swim up for air and wait for the party at the surface.
+- Bots waiting after reclaiming can finish their escape from magma.
 - Dungeon ghosts with no entrance from their current map can use the usual five-minute entrance revive.
 - A summon without a bot name shows how many more bots are away when there are more than eight.
 - Followers keep their remaining route when a door shuts behind them.

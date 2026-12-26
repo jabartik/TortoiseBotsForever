@@ -13,6 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ACTIONS = ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp"
+AI = ROOT / "ai/playerbot/PlayerbotAI.cpp"
+ACTION_HEADER = ACTIONS.with_suffix(".h")
 
 
 def func(path, signature):
@@ -33,6 +35,7 @@ def func(path, signature):
 
 WORLD = r"""
 #include "ai/playerbot/policy/move/BotSwimPolicy.h"
+#include "ai/playerbot/policy/death/ReclaimMovementPolicy.h"
 
 #include <cstdint>
 #include <iostream>
@@ -52,7 +55,11 @@ struct MotionMaster
 {
     int moves = 0;
     float z = 0.0f;
-    void MovePoint(int, float, float, float to, bool) { ++moves; z = to; }
+    uint32 id = 0;
+    bool finalized = true;
+    uint32 GetId() const { return id; }
+    bool Finalized() const { return finalized; }
+    void MovePoint(int, float, float, float to, bool) { ++moves; ++id; z = to; finalized = false; }
 };
 
 struct Player
@@ -63,6 +70,7 @@ struct Player
     bool waterBreathing = false;
     int32 breathMs = 60000;
     MotionMaster motion;
+    MotionMaster* movespline = &motion;
     bool IsAlive() const { return alive; }
     bool GetTransport() const { return false; }
     bool IsInFlight() const { return false; }
@@ -71,7 +79,10 @@ struct Player
     bool IsUnderWater() const { return underWater; }
     int32 GetMirrorTimerLeft(int) const { return breathMs; }
     bool HasAuraType(int) const { return waterBreathing; }
-    int GetLiquidStatus() const { return !overPool ? LIQUID_MAP_NO_WATER : underWater ? LIQUID_MAP_UNDER_WATER : LIQUID_MAP_ABOVE_WATER; }
+    int GetLiquidStatus() const
+    {
+        return !overPool ? LIQUID_MAP_NO_WATER : underWater ? LIQUID_MAP_UNDER_WATER : LIQUID_MAP_ABOVE_WATER;
+    }
     std::string GetName() const { return "Bot"; }
     float GetPositionX() const { return 1.0f; }
     float GetPositionY() const { return 2.0f; }
@@ -92,20 +103,43 @@ struct Value
     LastMovement& Get() { return last; }
 };
 
+struct AvoidAoeAction
+{
+    bool OwnsHazardWalk() const { return false; }
+};
+
 struct Context
 {
     LastMovement last;
     Value value{ last };
     template <class T> Value* GetValue(char const*) { return &value; }
+    AvoidAoeAction* GetAction(char const*) { return nullptr; }
 };
 
 struct PlayerbotAI
 {
+    enum class MovePurpose { Ordinary, PartyRaise, Hazard, Breath };
     Player* bot;
     Context context;
+    Context* aiObjectContext = &context;
+    bool waiting = false;
+    bool blocked = false;
+    bool runHeld = false;
+    struct { bool const& active; bool Started() const { return active; } } partyReclaimHold_{ waiting };
+    ai::ReclaimBreathWatch reclaimBreath_;
+    ai::ReclaimEscapeWalk reclaimMagmaWalk_;
+    uint32 partyRaiseSpline_ = 0;
     explicit PlayerbotAI(Player* b) : bot(b) {}
     Context* GetAiObjectContext() { return &context; }
     Player* GetBot() { return bot; }
+    ai::ReclaimBreathWatch* ReclaimBreathForWait() { return waiting ? &reclaimBreath_ : nullptr; }
+    bool PartyReclaimHeld() const { return waiting; }
+    bool CanMove(bool ignoreReturnHold, MovePurpose purpose) const
+    {
+        return !blocked && (ignoreReturnHold || (!runHeld && (!waiting || purpose == MovePurpose::Breath)));
+    }
+    MovePurpose CurrentReclaimWalkPurpose();
+    bool CanSurfaceForBreath();
 };
 
 static struct { void logEvent(PlayerbotAI*, char const*, char const*, std::string const&) {} } sPlayerbotAIConfig;
@@ -114,10 +148,13 @@ static struct { void logEvent(PlayerbotAI*, char const*, char const*, std::strin
 // The deep-water probe and the bot's own liquid read, as the pool answers them.
 static bool gProbeSaysDeep = true;
 static bool gLiquidRead = true;
+static bool gRunSwimOn = true;
+static bool gExitLatch = false;
 
 namespace ai
 {
-    static bool DungeonRunSwimOn(uint32) { return true; }
+    static bool DungeonRunSwimOn(uint32) { return gRunSwimOn; }
+    static bool ExitLatchBlocks(PlayerbotAI*, Player*) { return gExitLatch; }
     static bool DeepWaterUnder(Player*, float& level, float& groundZ)
     {
         level = 0.0f;
@@ -213,11 +250,92 @@ static void StaleFlagIsDropped()
     }
 }
 
+static void ReclaimWait()
+{
+    enum Walk { None, Swim, Other };
+    struct Case
+    {
+        bool waiting, submerged, overPool;
+        int32 breathMs;
+        Walk walk;
+        bool mayKeepWalk, action, launches;
+    };
+    Case const cases[] = {
+        { false, true,  true,   5000, Other, true,  false, false },
+        { false, false, false,    -1, Other, true,  false, false },
+        { true,  true,  true,  60000, None,  false, false, false },
+        { true,  true,  true,   5000, None,  false, true,  true  },
+        { true,  true,  true,      0, Swim,  true,  true,  false },
+        { true,  true,  true,   5000, Other, false, true,  true  },
+        { true,  false, true,  25000, Swim,  true,  true,  false },
+        { true,  false, true,  25000, Other, false, true,  false },
+        { true,  false, true,     -1, Other, false, false, false },
+        { true,  false, false,    -1, Other, false, false, false },
+    };
+    gRunSwimOn = false;
+    int row = 0;
+    for (Case const& test : cases)
+    {
+        ++row;
+        Player bot;
+        PlayerbotAI ai(&bot);
+        ai.waiting = test.waiting;
+        bot.underWater = test.submerged;
+        bot.overPool = test.overPool;
+        bot.breathMs = test.breathMs;
+        bot.motion.id = test.walk == Swim ? 1 : 2;
+        bot.motion.finalized = test.walk == None;
+        if (test.walk == Swim || (test.overPool && !test.submerged))
+        {
+            ai.reclaimBreath_.surfaceSinceMs = gNowMs;
+            ai.reclaimBreath_.walk.Note(0, 1, true);
+        }
+        CHECK(ai.CanMove(false, ai.CurrentReclaimWalkPurpose()) == test.mayKeepWalk, "keep walk, row " << row);
+        CHECK(ai::SurfaceForBreath(&ai, &bot) == test.action, "action result, row " << row);
+        CHECK(bot.motion.moves == test.launches, "new launch, row " << row);
+        if (test.launches)
+            CHECK(ai.CurrentReclaimWalkPurpose() == PlayerbotAI::MovePurpose::Breath, "action records its new spline");
+        if (test.waiting && test.overPool && test.action)
+            CHECK(ai::SurfacingForBreath(&ai), "watch remains active until full");
+        ai.waiting = false; // A player's order clears the wait before dispatch.
+        CHECK(!ai::SurfacingForBreath(&ai), "a player's order ends the reclaim watch");
+    }
+    Player bot;
+    bot.breathMs = 0;
+    PlayerbotAI ai(&bot);
+    ai.waiting = ai.blocked = true;
+    CHECK(!ai::SurfaceForBreath(&ai, &bot) && !bot.motion.moves, "movement restrictions still block the swim");
+    ai.blocked = false;
+    ai.runHeld = true;
+    CHECK(!ai.CanSurfaceForBreath(), "the reclaim exception does not bypass a run's hold");
+    ai.waiting = false;
+    CHECK(ai.CanSurfaceForBreath(), "the existing action can still surface during a run's hold");
+    ai.waiting = true;
+    ai.runHeld = false;
+    gExitLatch = true;
+    CHECK(!ai::SurfaceForBreath(&ai, &bot) && !bot.motion.moves, "the magma exit keeps its move");
+    gExitLatch = false;
+    bot.motion.id = 5;
+    bot.motion.finalized = false;
+    ai.reclaimMagmaWalk_.Note(4, 5, true);
+    CHECK(!ai::SurfaceForBreath(&ai, &bot) && !bot.motion.moves, "a known magma exit can outlast its latch");
+    gRunSwimOn = true;
+
+    ai::ReclaimEscapeWalk escape;
+    escape.Note(3, 3, true);
+    CHECK(!escape.Owns(3, true), "no new spline to record");
+    escape.Note(3, 4, false);
+    CHECK(!escape.Owns(4, true), "a failed launch is not recorded");
+    escape.Note(3, 4, true);
+    CHECK(escape.Owns(4, true) && !escape.Owns(4, false) && !escape.Owns(5, true), "only the live escape spline");
+}
+
 int main()
 {
     SurfacesAndComesBack();
     SurfacesWhereTheProbeSaysShallow();
     StaleFlagIsDropped();
+    ReclaimWait();
     return failed ? 1 : 0;
 }
 """
@@ -226,6 +344,8 @@ int main()
 def build_source():
     """The stand-ins, the real functions and the cases as one translation unit."""
     real = "\n\n".join([
+        func(AI, "PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()"),
+        func(AI, "bool PlayerbotAI::CanSurfaceForBreath()"),
         func(ACTIONS, "bool ai::SurfacingForBreath(PlayerbotAI* ai)"),
         func(ACTIONS, "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)"),
     ])
@@ -234,6 +354,22 @@ def build_source():
 
 
 class BreathSurfacingAction(unittest.TestCase):
+    def test_reclaim_swim_uses_the_same_movement_gate(self):
+        update = func(AI, "void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)").split("// force stop", 1)[1]
+        update = update.split("// land after knockback/jump", 1)[0]
+        self.assertIn("CanMove(false, CurrentReclaimWalkPurpose())", update)
+        self.assertIn("SurfaceForBreath(this, bot)", update)
+        current = func(AI, "PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()")
+        self.assertIn("reclaimBreath_.walk.Owns(", current)
+        self.assertIn("MovePurpose::Breath", current)
+        action = ACTION_HEADER.read_text().split("class SurfaceForBreathAction", 1)[1].split("\n    };", 1)[0]
+        self.assertIn("ai->CanSurfaceForBreath()", action)
+        allowed = func(AI, "bool PlayerbotAI::CanSurfaceForBreath()")
+        self.assertIn("reclaimHeld = PartyReclaimHeld()", allowed)
+        self.assertIn("CanMove(!reclaimHeld, MovePurpose::Breath)", allowed)
+        gate = func(AI, "bool PlayerbotAI::CanMove(bool ignoreReturnHold, MovePurpose purpose)")
+        self.assertLess(gate.index("purpose != MovePurpose::Breath"), gate.index("ReturnHeld()"))
+
     def test_surfacing(self):
         if shutil.which("g++") is None:
             raise unittest.SkipTest("no g++")

@@ -276,8 +276,16 @@ class RoundThreePins(unittest.TestCase):
 
     def test_the_revive_hold_does_not_stop_the_walk(self):
         ai_cpp = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
-        self.assertRegex(ai_cpp, r"!IsJumping\(\) && !CanMove\(false, CurrentReclaimWalkPurpose\(\)\) &&"
-                                 r"\s+!ai::ExitLatchBlocks\(this, bot\)")
+        stop = ai_cpp.split("// force stop", 1)[1].split("// land after knockback/jump", 1)[0]
+        self.assertRegex(stop, r"!IsJumping\(\) && !CanMove\(false, CurrentReclaimWalkPurpose\(\)\) &&"
+                               r"\s+\(!ai::ExitLatchBlocks\(this, bot\) \|\| PartyReclaimHeld\(\)\)")
+        purpose = self.body("PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()", ai_cpp)
+        self.assertIn("reclaimMagmaWalk_.Owns(", purpose)
+        self.assertIn("return MovePurpose::Hazard;", purpose)
+        for signature in ("bool LeaveMagmaAction::Execute", "bool LeaveMagmaAction::StepTowardsParty"):
+            action = self.body(signature)
+            self.assertLess(action.index("splineBefore = bot->movespline->GetId()"), action.index("MoveTo("))
+            self.assertLess(action.index("MoveTo("), action.index("ai->NoteReclaimMagmaMove(splineBefore)"))
 
     def test_a_death_by_a_unit_is_known_on_the_tick_that_counts_it(self):
         peek = self.run.index("Peek(GuidKeyCompat(fallen->GetGUID()), nowMs, cause)")

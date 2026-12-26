@@ -41,6 +41,7 @@
 #include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/policy/death/PartyGhostPolicy.h"
+#include "playerbot/policy/death/ReclaimMovementPolicy.h"
 #include "playerbot/policy/death/PartyWayPolicy.h"
 #include "../../runtime/BotManager.h"
 
@@ -923,6 +924,9 @@ public:
     void StartPartyReclaimHold();
     bool PartyReclaimHeld();
     void ClearPartyReclaimHold() { partyReclaimHold_.Clear(); }
+    // A player order ends this watch when it clears the reclaim wait.
+    ai::ReclaimBreathWatch* ReclaimBreathForWait() { return PartyReclaimHeld() ? &reclaimBreath_ : nullptr; }
+    void NoteReclaimMagmaMove(uint32 splineBefore);
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
     bool PartyRaiseWalkPaused(Unit* target);
     bool PartyRaiseOwnsWalk();
@@ -1057,9 +1061,10 @@ public:
         keptJumpAsked = asked;
         keptJumpOwner = owner;
     }
-    enum class MovePurpose { Ordinary, PartyRaise, Hazard };
+    enum class MovePurpose { Ordinary, PartyRaise, Hazard, Breath };
     // ignoreReturnHold: the body's own state only (facing an attacker is no move).
     bool CanMove(bool ignoreReturnHold = false, MovePurpose purpose = MovePurpose::Ordinary);
+    bool CanSurfaceForBreath();
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
     uint32 UpdateTick() const { return aiUpdateTick; }
     // Per-tick hazard standing answer at one spot (HazardScanCachePolicy.h).
@@ -1333,6 +1338,8 @@ public:
     bool partyPlayerComingToRaise_ = false;
     bool followWalkRefused_ = false;
     TortoiseBots::partyghost::ReclaimHold partyReclaimHold_;
+    ai::ReclaimBreathWatch reclaimBreath_;
+    ai::ReclaimEscapeWalk reclaimMagmaWalk_;
     bool partyReturnWait_ = false;
     bool partyReturnOrdered_ = false;
     uint32 partyReturnMapId_ = 0;
