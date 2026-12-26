@@ -116,9 +116,12 @@ class StartRules(unittest.TestCase):
 
     def test_autonomous_alts_stay_online_with_logout_setting_off(self):
         logout = body(MGR, "void BotMgr::OnPlayerLogout(Player* player)")
-        added_alt = re.search(r"bool addedAlt = .*?if \(guid == leaving", logout, re.S)
+        added_alt = re.search(r"auto const autonomous = .*?if \(guid == leaving", logout, re.S)
         self.assertIsNotNone(added_alt)
-        self.assertIn("!tbhost::altbots::IsAutonomous(guid)", added_alt.group())
+        self.assertIn("return tbhost::altbots::IsAutonomous(id);", added_alt.group())
+        self.assertRegex(added_alt.group(), r"bool const addedAlt = player::LeavesWithAdder\([^;]*, autonomous\);")
+        rule = (ROOT / "forever/src/host/player/TbAddedAltPure.h").read_text()
+        self.assertIn("&& !autonomous();", rule)
         out = body(ALT, "void OnOwnerLogout(Player* owner)")
         self.assertRegex(out, r"if \(!sPlayerbotAIConfig.altBotsLogoutWithOwner\)\s+return;")
         self.assertLess(out.index("awayBaseline = SnapshotAway"), out.index("altBotsLogoutWithOwner"))
