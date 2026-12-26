@@ -503,12 +503,12 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
 
     def test_r2_chase_to_tests_the_walk_before_the_sinking_floor_move_and_the_core_chase(self):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
-        chase = body(moves, r"bool MovementAction::ChaseTo\(WorldObject\* obj, float distance, float angle\)")
+        chase = body(moves, r"bool MovementAction::ChaseTo\(")
         hook = chase.index("ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX()")
         self.assertRegex(chase[hook - 120:hook], r"\(!playerOrdered &&\s*$")
         self.assertIn("return false;", chase[hook:hook + 200])
         # round 4: the SLOT (distance + angle) is tested too, and a MoveTo that was refused ends the chase instead of falling through
-        slot = chase.index("ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)")
+        slot = chase.index("ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)", hook)
         self.assertIn("obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle))", chase[hook:slot])
         moveto = chase.index("if (MoveTo(obj->GetMapId(), destX, destY, destZ))")
         refused = chase.index("ai::LedgeHoldWalkRefused(ai, bot, destX, destY, destZ)")

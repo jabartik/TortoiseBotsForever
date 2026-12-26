@@ -62,7 +62,8 @@ class OwnSideReviewRegressions(unittest.TestCase):
         self.assertEqual(CHASE.count("ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop,"), 1)
 
     def test_05_outdoor_magma_hold_runs_before_the_fixed_walk(self):
-        self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))", CHASE)
+        self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() &&\n"
+                      "        HoldChaseOutOfMagma(obj, distance, angle) == ChaseMagmaResult::Handled)", CHASE)
         self.assertLess(CHASE.index("if (ownSide && !bot->GetMap()->IsDungeon()"),
                         CHASE.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);"))
 
@@ -134,6 +135,22 @@ class RangedChaseWiring(unittest.TestCase):
         slots = MOVES.split("float MovementAction::GetBehindChaseAngle()", 1)[1].split("\n}", 1)[0]
         self.assertIn("BehindChaseAngle(index, slots.size())", slots)
         self.assertIn("BehindChaseAngle(0, 1)", slots)
+
+    def test_refused_rear_slot_retries_normal_melee_in_the_same_action(self):
+        retry = "return ChaseTo(obj, 0.0f, 0.0f, false);"
+        self.assertIn("bool const behind = allowBehind &&", CHASE)
+        slot = CHASE[CHASE.index("if (behind && melee)"):CHASE.index("auto const* clouds")]
+        self.assertIn("SideRoomWalkRefused(ai, bot, slotX, slotY, slotZ)", slot)
+        self.assertIn("!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)", slot)
+        self.assertIn(retry, slot)
+        self.assertIn("if (magma == ChaseMagmaResult::RearSlotRefused)\n            " + retry, CHASE)
+        magma = MOVES.split("MovementAction::HoldChaseOutOfMagma(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (!(distance > 0.0f))\n        return HoldMeleeChaseOutOfMagma(target)", magma)
+        self.assertIn("if (behind && melee)\n        return ChaseMagmaResult::RearSlotRefused;", magma)
+        ring = MOVES.split("bool MovementAction::HoldMeleeChaseOutOfMagma(", 1)[1].split("\n}", 1)[0]
+        hold = ring.split("if (plan.step == ai::MeleeRingStep::Hold)", 1)[1].split("\n    }", 1)[0]
+        self.assertRegex(hold, r'ai->StopMoving\(\);\s+LogMagmaRefusal\([^\n]+\);\s+return true;')
+        self.assertIn("GuardedChase(chased, offset, chaseAngle)", ring)
 
     def test_old_chase_is_cleared_before_an_own_side_walk(self):
         start = CHASE.index("if (ownSide && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE")

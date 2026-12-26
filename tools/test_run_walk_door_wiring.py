@@ -38,7 +38,8 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_only_a_shut_door_crossing_replaces_native_target_motion(self):
         for name, point_walk, native in (("Follow", "MoveTo2", "->MoveFollow("),
-                                         ("Chase", "MoveTo", "MoveChaseCompat(")):
+                                         ("Chase", "MoveTo", "MoveChaseCompat("),
+                                         ("Chase", "MoveTo", "->MoveChase(")):
             with self.subTest(name=name):
                 body = function_body(read(MOVES), rf"MovementAction::Guarded{name}\(")
                 self.assertRegex(body, rf"if \(ai::RunTargetWalkCrossesShutDoor\([^;]+\)\)\s*return {point_walk}\(")
@@ -67,7 +68,7 @@ class RunWalkDoorWiring(unittest.TestCase):
     def test_inventory_of_direct_engine_launches(self):
         checked = {
             MOVES: {"Launch": 7, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
-                    "MoveJump": 1, "MoveChaseCompat": 1},
+                    "MoveJump": 1, "MoveChaseCompat": 1, "MoveChase": 1},
             REACH: {"Launch": 1},
             FOLLOW: {"MoveJump": 1},
             ORDERS: {"Launch": 1},

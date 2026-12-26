@@ -505,6 +505,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Bots using the `behind` strategy chase to evenly spaced group spots within 50 degrees of straight behind, even when the enemy turns.
 - The bot the enemy is attacking uses its normal chase.
+- Melee bots immediately try their normal approach when lava, a ledge, or a closed side-room gate blocks their rear spot.
+- Melee bots tolerate small turns by the enemy before adjusting their rear spot.
 - After a boss resets threat, bots leave it with a tank who already holds it.
 - Bots with older saved settings keep using mana potions and runes when potions are enabled.
 - Mage bots grouped with a player in a dungeon or raid skip Blink when the landing has no readable floor or is more than 5 yards above or below them. Floating, falling and swimming skip the check.

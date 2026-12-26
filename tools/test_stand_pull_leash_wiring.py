@@ -851,7 +851,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
     def test_core_chase_has_one_structural_gate(self):
         # Codex r10 high: a core chase (MoveChase) plans and re-plans its own route; no start-time check reads it. ONE gate sits in front of
         # every branch of ChaseTo that starts or keeps a chase generator, and the per-tick supervision ends a chase that runs anyway.
-        chase = body(self.MOVE, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)", "\n}\n")
+        chase = body(self.MOVE, "bool MovementAction::ChaseTo(", "\n}\n")
         gate = chase.index("StandLeashCoreChaseHeld(ai, bot, obj->GetGUID(), chaseX, chaseY, chaseZ)")
         self.assertEqual(chase.count("StandLeashCoreChaseHeld("), 1)
         # the gate's route is the offset the core pathfinds to, computed only for a leashed member (Codex r19)
@@ -860,7 +860,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertLess(chase.index("obj->GetNearPoint("), gate)
         # every branch that starts, keeps or re-targets a chase, spline or jump is behind the gate (the far branch before it is a MoveTo,
         # guarded by MoveTo2's own judge)
-        for branch in ("if (!ownSide && HoldChaseOutOfMagma(", "init.MovebyPath(pointsArray);",
+        for branch in ("HoldChaseOutOfMagma(obj, distance, angle, behind, melee)", "init.MovebyPath(pointsArray);",
                        "GuardedChase(chased, distance, angle, behind)",
                        'DoSpecificAction("jump::chase"',
                        "if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)\n    {\n        if (!bot->IsStopped()"):
@@ -881,7 +881,8 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         magma = body(self.MOVE, "bool MovementAction::HoldMeleeChaseOutOfMagma(")
         self.assertIn("GuardedChase(chased, offset, chaseAngle)", magma)
         # The fixed walk may ask the outdoor hold before the core gate. That hold never starts a chase.
-        self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))", chase[:gate])
+        self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() &&\n"
+                      "        HoldChaseOutOfMagma(obj, distance, angle) == ChaseMagmaResult::Handled)", chase[:gate])
         self.assertEqual(self.MOVE.count("HoldChaseOutOfMagma(obj,"), chase.count("HoldChaseOutOfMagma(obj,"))
 
     def test_guarded_chase_walks_the_checked_route_not_a_core_chase(self):
@@ -1354,7 +1355,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertLess(reach_h.index("LeashOrderScope const leashOrderScope"), reach_h.index("StepDownOffLedge(target, "))
         self.assertLess(reach_h.index("LeashOrderScope const leashOrderScope"), reach_h.index("MoveIntoRange(target, chaseDist)"))
         # ChaseTo carries the target identity: the core chase is not gated or rewritten for the player's ordered unit.
-        chase = body(reach, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)", "\n}\n")
+        chase = body(reach, "bool MovementAction::ChaseTo(", "\n}\n")
         self.assertIn("StandPullPlayerOrdered(ai, orderedUnit->GetGUID())", chase)
         self.assertIn("LeashOrderScope const leashOrderScope(*this, orderedTarget);", chase)
         self.assertIn("!playerOrdered && ai::StandLeashCoreChaseHeld(ai, bot, obj->GetGUID(), chaseX, chaseY, chaseZ)", chase)
@@ -1526,7 +1527,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("return endX == cachedX && endY == cachedY && endZ == cachedZ;", policy_hit)
         self.assertNotIn("kStandLeashChasePathCacheEndYd", self.POLICY)
         self.assertIn("target->GetGUID()", body(self.MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)", "\n}\n"))
-        self.assertIn("obj->GetGUID()", body(self.MOVE, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)", "\n}\n"))
+        self.assertIn("obj->GetGUID()", body(self.MOVE, "bool MovementAction::ChaseTo(", "\n}\n"))
 
     def test_guarded_chase_walks_the_route_to_the_target_when_the_mesh_moved_the_goal(self):
         fn = body(self.MOVE, "bool MovementAction::StandLeashGuardedChase(WorldObject* obj, float distance, StandLeashSource source)", "\n}\n")

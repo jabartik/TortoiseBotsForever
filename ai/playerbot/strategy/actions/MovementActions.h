@@ -320,7 +320,7 @@ namespace ai
         friend bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float radius,
                                     bool requireHealer);
 
-        bool ChaseTo(WorldObject *obj, float distance = 0.0f, float angle = 0.0f);
+        bool ChaseTo(WorldObject *obj, float distance = 0.0f, float angle = 0.0f, bool allowBehind = true);
         bool UsesOwnSideReach(float distance) const;
         // dmn-r10 (Codex r10): ChaseTo's one branch while StandLeashCoreChaseHeld: no core chase, the guarded walk to the chase goal.
         bool StandLeashGuardedChase(WorldObject* obj, float distance, StandLeashSource source = StandLeashSource::HostileReach);
@@ -506,9 +506,10 @@ namespace ai
         // `angle` must be the final one given to MoveChase, so the guard plans
         // against the same point the core chase walks to. A zero distance is a
         // melee chase: the core picks a random attack point on a ring around
-        // the target, so HoldMeleeChaseOutOfMagma decides. True when it
-        // handled the chase this tick; false to chase normally.
-        bool HoldChaseOutOfMagma(WorldObject* target, float distance, float angle, bool behind = false, bool melee = false);
+        // the target, so HoldMeleeChaseOutOfMagma decides.
+        enum class ChaseMagmaResult { Allow, Handled, RearSlotRefused };
+        ChaseMagmaResult HoldChaseOutOfMagma(WorldObject* target, float distance, float angle,
+            bool behind = false, bool melee = false);
         // The zero-offset chase: the core paths to a random attack point on
         // the melee ring around the target, so the ring is sampled at eight
         // bearings (MagmaHazardPolicy.h: ai::PlanMeleeRing). All dry: the

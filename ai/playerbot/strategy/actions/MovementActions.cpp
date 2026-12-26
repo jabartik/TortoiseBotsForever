@@ -4889,7 +4889,7 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 }
 
 // The default 45-degree tolerance could overlap rear slots or accept a spot in front.
-static constexpr float kBehindChaseTolerance = M_PI_F / 360.0f;
+static constexpr float kBehindChaseTolerance = M_PI_F / 60.0f;
 // The zero-offset chase discards the angle. This offset stays within melee reach.
 static constexpr float kBehindMeleeChaseDistance = 0.5f;
 
@@ -5549,7 +5549,8 @@ bool MovementAction::MagmaRouteResting(std::vector<ai::MagmaPoint> const& route)
     return turnBacks.Bars(nowMs, bot->GetMapId(), ahead);
 }
 
-bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, float angle, bool behind, bool melee)
+MovementAction::ChaseMagmaResult MovementAction::HoldChaseOutOfMagma(
+    WorldObject* target, float distance, float angle, bool behind, bool melee)
 {
     // Where the guard runs at all, as above. Outside it (the open world) a melee chase still reads its route for a bot that has just walked
     // out of magma: HoldMeleeChaseRoute decides.
@@ -5557,21 +5558,21 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
     {
         Unit* const chased = dynamic_cast<Unit*>(target);
         if (!chased)
-            return false;
+            return ChaseMagmaResult::Allow;
         if (melee || !(distance > 0.0f))
-            return HoldMeleeChaseRoute(chased);
+            return HoldMeleeChaseRoute(chased) ? ChaseMagmaResult::Handled : ChaseMagmaResult::Allow;
         // A ranged chase is stopped only by the retry cap's rest, and only where it would walk at all. The rest is asked first: this runs on every
         // chase tick, on every map, and the sight line and the route are read only while something rests.
         if (!AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Resting(WorldTimer::getMSTime()) ||
             (bot->IsWithinDistInMap(chased, distance) && bot->IsWithinLOSInMap(chased)) ||
             !MagmaRouteResting(MagmaMeshRoute(bot, chased->GetPositionX(), chased->GetPositionY(), chased->GetPositionZ())))
-            return false;
+            return ChaseMagmaResult::Allow;
         ai->StopMoving();
-        return true;
+        return ChaseMagmaResult::Handled;
     }
     // A free melee chase has no fixed bearing, so the whole ring decides.
     if (!(distance > 0.0f))
-        return HoldMeleeChaseOutOfMagma(target);
+        return HoldMeleeChaseOutOfMagma(target) ? ChaseMagmaResult::Handled : ChaseMagmaResult::Allow;
     // Chase goal: the slot MoveChase aims for, `distance` from the target at
     // `angle` off the target's facing, with the final angle ChaseTo hands to
     // MoveChase. The rear-slot chase uses the core's combat reaches for the offset point.
@@ -5587,13 +5588,13 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
     bool const recheck = ai::MagmaRecheckDue(magmaChaseMemo.valid, goalPoint.x, goalPoint.y, magmaChaseMemo.x,
         magmaChaseMemo.y, nowMs, magmaChaseMemo.atMs);
     if (!recheck && !magmaChaseMemo.held)
-        return false;
+        return ChaseMagmaResult::Allow;
     // No tank pass: the keep-out's tank exemption is about picking up and
     // holding a mob, while lava kills a tank exactly as fast as anything else.
     // A bot already standing in magma walks out first: its own spot is no
     // reason to hold the chase.
     if (WorldPosition(bot).isInMagma())
-        return false;
+        return ChaseMagmaResult::Allow;
 
     WorldPosition magmaAt = magmaChaseMemo.hazard;
     bool held = magmaChaseMemo.held;
@@ -5629,20 +5630,22 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
         }
     }
     if (!held)
-        return false;
+        return ChaseMagmaResult::Allow;
     if (magmaChaseMemo.escape)
     {
         bool const walking = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE &&
             sServerFacade.isMoving(bot);
         WorldPosition const escape(target->GetMapId(), magmaChaseMemo.escapeX,
             magmaChaseMemo.escapeY, magmaChaseMemo.escapeZ);
-        if (!walking && !MoveTo(escape.GetMapId(), escape.getX(), escape.getY(), escape.getZ()))
-            ai->StopMoving();
-        return true;
+        if (walking || MoveTo(escape.GetMapId(), escape.getX(), escape.getY(), escape.getZ()))
+            return ChaseMagmaResult::Handled;
     }
+    if (behind && melee)
+        return ChaseMagmaResult::RearSlotRefused;
     ai->StopMoving();
-    LogMagmaRefusal(bot, AI_VALUE(LastMovement&, "last movement"), magmaAt, "chase goal");
-    return true;
+    if (!magmaChaseMemo.escape)
+        LogMagmaRefusal(bot, AI_VALUE(LastMovement&, "last movement"), magmaAt, "chase goal");
+    return ChaseMagmaResult::Handled;
 }
 
 // #1265 B2: the chase's route. One path to the target per memo window (a chased target barely moves in a second); the held verdict is
@@ -6410,7 +6413,7 @@ bool MovementAction::UsesOwnSideReach(float distance) const
     return ai::OwnSideReachEligible(rangedOrHealer, tank, behind);
 }
 
-bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
+bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle, bool allowBehind)
 {
     // Player control first: a chase of the bot's player-issued attack target carries that target identity into its moves and is
     // not the stand-pull leash's (the party's own chases keep it).
@@ -6443,7 +6446,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     Unit* const chased = orderedUnit;
     bool const ownSide = UsesOwnSideReach(distance);
     bool const melee = distance <= 0.0f;
-    bool const behind = !ownSide && chased->GetVictim() != bot && ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT);
+    bool const behind = allowBehind && !ownSide && chased->GetVictim() != bot &&
+        ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT);
     if (behindChaseTarget == obj->GetGUID() && !behind)
     {
         if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
@@ -6499,7 +6503,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         ai->StopMoving();
 
     // MoveTo checks the destination and route in instances. The chase's outdoor retry hold also applies to point walks.
-    if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))
+    if (ownSide && !bot->GetMap()->IsDungeon() &&
+        HoldChaseOutOfMagma(obj, distance, angle) == ChaseMagmaResult::Handled)
         return true;
 
     // A target out of line of sight is approached the way a far one is: by path to the
@@ -6518,6 +6523,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         if (melee && HoldMeleeChaseRoute(chased))
             return true;
         return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);
+    }
+
+    // Check the rear slot before any branch can launch or keep a chase toward it.
+    if (behind && melee)
+    {
+        float slotX, slotY, slotZ;
+        obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
+        if (ai::SideRoomWalkRefused(ai, bot, slotX, slotY, slotZ) ||
+            (!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)))
+            return ChaseTo(obj, 0.0f, 0.0f, false);
     }
 
     auto const* clouds = CloudsForWalk();
@@ -6569,8 +6584,14 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // hand-off above (a MoveTo to the target itself, guarded by MoveTo) and
     // before the point move and core chase below; `angle` is the final one
     // MoveChase gets, so the guard plans against the slot the core walks to.
-    if (!ownSide && HoldChaseOutOfMagma(obj, distance, angle, behind, melee))
-        return true;
+    if (!ownSide)
+    {
+        ChaseMagmaResult const magma = HoldChaseOutOfMagma(obj, distance, angle, behind, melee);
+        if (magma == ChaseMagmaResult::RearSlotRefused)
+            return ChaseTo(obj, 0.0f, 0.0f, false);
+        if (magma == ChaseMagmaResult::Handled)
+            return true;
+    }
 
     Unit const* targetUnit = chased;
     bool const chaseFloorExempt = bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() ||
@@ -6876,7 +6897,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // SideRoomGates has no player exemption: a bot never chases through a shut side-room gate.
     if (ai::SideRoomWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
         return false;
-    if (distance > 0.0f)
+    if (!melee && distance > 0.0f)
     {
         float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
         obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
@@ -6887,7 +6908,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     {
         if (ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
             return false;
-        if (distance > 0.0f)
+        if (!melee && distance > 0.0f)
         {
             float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
             obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));

@@ -56,6 +56,8 @@ This also applies to *Berserking* and *Blood Fury*. Each ability still has its u
 
 With the `behind` strategy, a solo bot chases straight behind the enemy. Group spots are evenly spaced within 50 degrees of straight behind and turn with the enemy.
 The bot the enemy is attacking uses its normal chase.
+Melee bots immediately try their normal approach when lava, a ledge, or a closed side-room gate blocks their rear spot.
+Bots adjust their rear spot once the enemy turns far enough to move them outside the spot's three-degree tolerance.
 
 | Subsystem | Trigger | Bot Behavior |
 | :--- | :--- | :--- |
