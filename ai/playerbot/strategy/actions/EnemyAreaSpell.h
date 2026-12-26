@@ -14,6 +14,10 @@ namespace ai
     // Defined in TargetValue.cpp.
     bool AreaSpellGroundPoint(PlayerbotAI* ai, SpellInfo const* spellInfo, Unit* target, float& x, float& y, float& z);
 
+    // Where an area that does not stand at the cast's destination is centred: the caster, or the standing fire totem for
+    // Fire Nova. Defined in GenericSpellActions.cpp.
+    WorldObject* OwnAreaCentre(Player* bot, SpellInfo const* spellInfo);
+
     // Whether `spellInfo` damages enemies in an area. The ACTION_THREAT_AOE mark covers almost no real area spell in
     // this tree (only blizzard carries it), so keying a veto on the mark alone lets flamestrike, volley, hurricane and
     // the like through: detect area damage from the spell data instead, any effect enumerating enemy units in an area.
@@ -120,6 +124,18 @@ namespace ai
                 chain = chain || (effect.TargetA.GetTarget() == TARGET_UNIT_TARGET_ENEMY && effect.ChainTargets > 1);
             }
         return chain;
+    }
+
+    // A chain spell goes on jumping from the unit it hit: each jump past the first carries it one radius further. `reach`
+    // covers the first jump; any other spell keeps it.
+    inline float ChainJumpsReach(SpellInfo const* spellInfo, float radius, float reach)
+    {
+        float all = reach;
+        if (IsChainSpell(spellInfo))
+            for (auto const& effect : spellInfo->GetEffects())
+                if (effect.ChainTargets > 2)
+                    all = std::max(all, reach + radius * static_cast<float>(effect.ChainTargets - 2));
+        return all;
     }
 
     // The angle in degrees of a spell whose area is a cone before the caster (Cone of Cold: 60), 0 for any other.
