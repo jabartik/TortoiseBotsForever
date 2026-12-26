@@ -13,6 +13,7 @@
 #include "playerbot/BossPlanTarget.h"   // DamageDealerRefusal
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
+#include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/TankPlayerPullPolicy.h"
 #include "PossibleAttackTargetsValue.h"
 #include "AttackersValue.h"
@@ -28,6 +29,7 @@
 #include "TargetChangeNote.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "SpellHistory.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"   // SpellInCastReach
 #include "../../../../runtime/PlayerbotAIStorage.h"
@@ -661,24 +663,77 @@ bool ai::TankPlayerRescueHandlesIntervene(PlayerbotAI* ai)
     return value && value->PlayerRescueHandlesIntervene();
 }
 
-bool ai::TankPlayerRescueRefuses(PlayerbotAI* ai, Unit* unit)
+bool ai::TankPlayerRescueKeepsBoss(PlayerbotAI* ai)
 {
     TankTargetValue* const value = TankRescueValue(ai);
-    return value && value->PlayerRescueRefuses(unit);
+    return value && value->PlayerRescueKeepsBoss();
 }
 
-bool TankTargetValue::PlayerRescueRefuses(Unit* unit)
+bool ai::TankPlayerRescueRefuses(PlayerbotAI* ai, Unit* unit, bool outsideScan)
+{
+    TankTargetValue* const value = TankRescueValue(ai);
+    return value ? value->PlayerRescueRefuses(unit, outsideScan) : outsideScan;
+}
+
+bool TankTargetValue::PlayerRescueRefuses(Unit* unit, bool outsideScan)
 {
     if (!rescueActive)
-        return false;
-    return (rescueKeepsBoss && !bot->IsWithinMeleeRange(unit)) ||
-        std::find(refusedRescues.begin(), refusedRescues.end(), unit->GetGUID()) != refusedRescues.end();
+        return outsideScan;
+    if (std::find(refusedRescues.begin(), refusedRescues.end(), unit->GetGUID()) != refusedRescues.end())
+        return true;
+    if (rescueBossLeader.IsEmpty())
+        return outsideScan;
+
+    Unit* const targetVictim = unit->GetVictim();
+    Player* const victim = targetVictim ? targetVictim->ToPlayer() : nullptr;
+    if (!victim || victim == bot || !bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
+        return true;
+    bool const inMelee = bot->IsWithinMeleeRange(unit);
+    if ((!inMelee || outsideScan) && victim->GetGUID() != rescueBossLeader && !PlayerbotAI::IsHeal(victim))
+        return true;
+
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    std::string spell;
+    switch (bot->GetClass())
+    {
+        case CLASS_WARRIOR: spell = "taunt"; break;
+        case CLASS_DRUID: spell = "growl"; break;
+        case CLASS_PALADIN:
+        {
+            if (!ai->HasAura("seal of fury", bot))
+                return true;
+            uint32 const judgement = context->GetValue<uint32>("spell id", "judgement")->Get();
+            spell = judgement && bot->GetSpellHistory()->HasCooldown(judgement) ? "swift judgement" : "judgement";
+            break;
+        }
+        default: return outsideScan || !inMelee;
+    }
+
+    uint32 const id = context->GetValue<uint32>("spell id", spell)->Get();
+    if (!id || !bot->HasSpell(id) || !sServerFacade.IsSpellReady(bot, id))
+        return true;
+    SpellInfo const* const info = sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE);
+    float range;
+    if (!info || !info->RangeEntry || bot->GetSpellHistory()->HasGlobalCooldown(info) ||
+        !ai->GetSpellRange(spell, &range) || range <= 0.0f)
+        return true;
+    if ((!inMelee || outsideScan) && (range <= ATTACK_DISTANCE || info->RangeEntry->ID == SPELL_RANGE_IDX_COMBAT))
+        return true;
+    // A tank's reach prerequisite can start a walk inside cast range, until it reaches the stop distance.
+    return !SpellInCastReach(ai, bot, unit, spell, range, info) ||
+        (range > ATTACK_DISTANCE && !RangedApproachInPosition(bot->GetDistance(unit), range, true));
 }
 
 bool TankTargetValue::PlayerRescueHandlesIntervene()
 {
     Get();
     return rescueActive;
+}
+
+bool TankTargetValue::PlayerRescueKeepsBoss()
+{
+    Get();
+    return !rescueBossLeader.IsEmpty();
 }
 
 Unit* TankTargetValue::PlayerRescueTarget()
@@ -741,7 +796,7 @@ Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)
 Unit* TankTargetValue::Calculate()
 {
     rescueActive = false;
-    rescueKeepsBoss = false;
+    rescueBossLeader.Clear();
     rescueVictim.Clear();
     refusedRescues.clear();
     auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
@@ -898,7 +953,7 @@ Unit* TankTargetValue::Calculate()
                 for (Unit* attacker : bot->getAttackers())
                     if (attacker && attacker->IsAlive() && attacker->GetVictim() == bot && IsBossUnit(attacker))
                     {
-                        rescueKeepsBoss = true;
+                        rescueBossLeader = leader->GetGUID();
                         return pick(attacker, targetchange::TargetPick::TankBoss);
                     }
                 if (Unit* const rescue = PickPlayerRescue(leader, heldBoss))
