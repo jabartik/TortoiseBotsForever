@@ -470,7 +470,7 @@ struct Memory
 {
     State state;
     std::uint32_t netMs = 0;         // the periodic check's clock
-    std::uint32_t routeMs = 0;       // the last path query
+    std::uint32_t routeMs = 0;       // the last route check or round launch
     bool shortWalk = false;          // the last route verdict: walk to `stop`, short of a shut door
     Point stop;
     std::uint32_t pointSplineId = 0; // the live spline a "move_follow" point walk launched
@@ -536,6 +536,15 @@ inline RoundRetry DecideRoundRetry(Memory const& memory, RoundRetryFacts const& 
 inline bool RoundPending(Memory const& memory)
 {
     return memory.roundLaunch || (memory.roundSend && !memory.round.empty());
+}
+
+inline void RoundLaunched(Memory& memory, std::uint32_t splineId, std::uint32_t nowMs)
+{
+    memory.roundSplineId = splineId;
+    memory.roundStart = memory.round.front();
+    memory.roundStartedMs = nowMs;
+    memory.roundEnd = memory.round.back();
+    memory.routeMs = nowMs ? nowMs : 1;
 }
 
 inline void RoundClock(Memory& memory, std::string const& member, std::uint32_t nowMs, std::uint32_t waitMs,

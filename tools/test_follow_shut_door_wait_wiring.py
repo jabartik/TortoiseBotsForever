@@ -280,6 +280,12 @@ class Glue(unittest.TestCase):
         self.assertIn("RoundStartSafe(", rejoin)
         self.assertIn("FollowDoorWait::ForgetRound(door,", retry)
 
+    def test_launch_starts_the_running_route_check_clock(self):
+        launch = function_body(read(REACH), r"void FollowDoorLaunchRound\(")
+        self.assertIn("FollowDoorWait::RoundLaunched(door, bot->movespline->GetId(), nowMs);", launch)
+        recorded = function_body(read(PURE), r"void RoundLaunched\(")
+        self.assertIn("memory.routeMs = nowMs ? nowMs : 1;", recorded)
+
     def test_a_round_chosen_before_combat_can_retry_for_a_target_behind_its_door(self):
         reach = read(REACH)
         retry = function_body(reach, r"void ai::FollowShutDoorRetryRound\(")

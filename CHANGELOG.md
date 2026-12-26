@@ -245,13 +245,14 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
-- In bot-led dungeons, followers can take stairs or another clear route to rejoin the lead bot around a shut door.
+- In bot-led dungeons, followers keep moving around a shut door and still stop if a door closes ahead.
 - Followers check once more for a clear route before a shut-door wait expires.
 - In bot-led dungeons and raids with shut-door checks enabled, bots returning to a stay place they reached can wait at a shut door. Five-man members can also go around it. Fresh orders can move right away.
 - A stay return held by a shut door records a door veto and shows up as a failed walk for the run leader.
 - A bot already walking a checked route back to its stay place keeps walking along it.
 - In bot-led dungeon and raid runs, healers stay in place to attack. They still move to heal, avoid danger and follow.
-- With `TortoiseBots.Run.LeaveFarPatroller` enabled, a run can continue after waiting for one distant patrol.
+- With `TortoiseBots.Run.LeaveFarPatroller` enabled, a run can continue after waiting for one distant patrol. Enemies that must die together in a boss fight still hold the pull.
+- After abandoning a long walk to a rest point, the run asks the tank to stop up to five times before resting in place.
 
 - Added an offline report that shows when a pull has no enemy in reach, even as its patrols move.
 - The pull reach report marks a distant pull for review when a wandering enemy has no recorded wander distance.
