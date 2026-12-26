@@ -10,6 +10,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Added live checks for the Scarlet Cathedral key and door, Stockade entrance following, and shut doors in Uldaman and Shadowfang Keep.
 - Added an offline comparison of dungeon rest walks, including positions, timing, joined enemies, and rest row coverage.
 - The Stratholme live check reports bait timing, repeated patrol fights, courtyard waves, knockback joins and riflemen cleanup.
+- The player-tank live check scores combat, following, guide messages, wipe recovery, object use and restored roles.
+
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
 - The test selector reports every skipped file after the test list or results and shows how to run the full check.
