@@ -58,10 +58,12 @@ class RaiseActionPlay(unittest.TestCase):
                         header.index("    class ReachPartyMemberForTotemAction")]
         guard = re.search(r"if \(walks && !playerOrder[^;]*return false;", header)
         self.assertIsNotNone(guard, "the automatic buff walk guard not found")
-        walk = [definition(cpp, name) for name in
-                ("PartyWayPath", "HealSightWalkWakes", "PartyWayWakes", "RaiseSees", "RaiseStand", "RaiseWalkLegFor")]
-        for index in (1, 3, 4, 5):
-            self.assertTrue(walk[index], f"walk function {index} not found")
+        walk_names = ("RaiseWayPoint", "RaiseWorldPath", "PartyWayPath", "HealSightWalkWakes", "PartyWayWakes",
+                      "RaiseSees", "RaiseStand", "ContinueRaisePart", "NoteRaiseSearchPending", "LogRaiseNoWay",
+                      "RaiseWalkLegFor")
+        walk = [definition(cpp, name) for name in walk_names]
+        for name, code in zip(walk_names, walk):
+            self.assertTrue(code, f"walk function {name} not found")
         members = [definition(ai, name) for name in
                    ("PartyRaiseNoteBlocked", "PartyRaiseScene", "PartyRaiseBlocked", "PartyRaiseNoteUnreachable",
                     "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes", "PartyRaiseUnreadMs",

@@ -30,6 +30,13 @@ All notable changes to TortoiseBotsForever are documented here.
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 
 - Boss door gathers count nearby members who are already inside and end if the boss is down.
+- After a player-led wipe, the healer takes a safe path that ends at least 30 yd closer to the body and checks again there.
+- The healer stops after three partial paths without getting closer and says she cannot reach the player.
+- Waiting for mana or companions does not use up attempts to walk part of the way.
+- In dungeons you lead, healers keep using a place they found to cast from while the body stays within 1 yd.
+- After more than 20 seconds of searching, the healer tells the player once that she is still looking.
+- The server logs the best path endpoint and why the healer could not find a place to stand, once per death.
+- The healer retries a missing path to the player after 15 seconds, as she does when enemies block the way.
 - In bot-led dungeons, followers try formation places on the leader's floor with short, clear walks, then the leader's spot.
 - Followers whose return is blocked by a shut door retry the leader's trail during the wait and take it when clear.
 - Followers remember checked formation places and try up to three paths when choosing a place again.

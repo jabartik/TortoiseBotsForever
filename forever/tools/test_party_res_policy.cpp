@@ -255,6 +255,27 @@ static void TestRaiseBlockedWay()
 }
 
 // A body close behind a thin wall is not reached by a path that ends on the far side of it.
+static void TestPartialRaiseProgress()
+{
+    using namespace partyraise;
+    RaisePartialProgress progress;
+    progress.Observe(400.0f);
+    CHECK(!progress.CanStart(400.0f, 395.0f));
+    CHECK(progress.CanStart(400.0f, 370.0f));
+    for (int part = 0; part < 3; ++part)
+    {
+        CHECK(progress.CanStart(400.0f, 200.0f));
+        progress.Start();
+        progress.Observe(395.0f);
+    }
+    CHECK(!progress.CanStart(400.0f, 200.0f));
+    progress.Observe(200.0f);
+    CHECK(!progress.CanStart(400.0f, 210.0f));
+    CHECK(progress.CanStart(200.0f, 170.0f));
+    progress.Observe(195.0f);
+    CHECK(!progress.CanStart(400.0f, 170.0f));
+}
+
 static void TestRaiseWayReaches()
 {
     using namespace partyraise;
@@ -457,6 +478,7 @@ int main()
     TestRaisePerDeathAndFollowHold();
     TestRaiseStall();
     TestRaiseBlockedWay();
+    TestPartialRaiseProgress();
     TestRaiseWayReaches();
     TestReturnPolicy();
     TestReturnWaitLine();

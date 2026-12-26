@@ -8262,6 +8262,8 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
                 raiseBlocks_.MarkRead(PartyRaiseDeathKey(target), WorldTimer::getMSTime());
             if (way.blocked && scope == TortoiseBots::partyraise::RaiseScope::Dungeon)
                 PartyRaiseSayEnemiesOnce(target, packs);
+            if (way.unreachable && scope == TortoiseBots::partyraise::RaiseScope::Dungeon)
+                PartyRaiseSayNoWayOnce(target);
             return way.blocked || way.unreachable || way.pending;
         }, retryMs);
 }
