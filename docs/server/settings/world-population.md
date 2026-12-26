@@ -584,7 +584,7 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 
 | Key | Why it does nothing / what to use instead |
 | :--- | :--- |
-| `AiPlayerbot.MinRandomBots` / `MaxRandomBots` | Population is the pool: `TortoiseBots.Pool.TargetOnline` and `TortoiseBots.Pool.MaxCharacters` above. |
+| `AiPlayerbot.MinRandomBots` / `AiPlayerbot.MaxRandomBots` | Population is the pool: `TortoiseBots.Pool.TargetOnline` and `TortoiseBots.Pool.MaxCharacters` above. |
 | `AiPlayerbot.RandomBotAutologin` | The pool scheduler logs bots in; start it with `.tb pool start`. |
 | `AiPlayerbot.RandomBotLoginAtStartup` | The pool schedule owns logins. |
 | `AiPlayerbot.RandomBotAutoCreate` | Pool characters are made by `.tb pool create` and the pool's refill. |
@@ -608,7 +608,7 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.PetAutoTrainAlts` | See `PetAutoTrain`: pet training covers every bot the module trains. |
 | `AiPlayerbot.RandomGearUpgradeEnabled` | Replaced: the spawn kit is `TortoiseBots.Pool.GearOnCreate`; level-up gear is `PoolGearTopUpOnLevel`. |
 | `AiPlayerbot.RandomGearSeedEpicChance` | Replaced: the spawn kit uses the module's own quality mix and never includes epics. |
-| `AiPlayerbot.RandomGearTabards` / `RandomGearTabardsChance` / `RandomGearTabardsReplaceGuild` | Replaced: the spawn kit never seeds a tabard. |
+| `AiPlayerbot.RandomGearTabards` / `AiPlayerbot.RandomGearTabardsChance` / `AiPlayerbot.RandomGearTabardsReplaceGuild` | Replaced: the spawn kit never seeds a tabard. |
 | `AiPlayerbot.RandomGearLoweringChance` | Replaced: the spawn kit's quality follows the level band and is never lowered by a roll. |
 | `AiPlayerbot.AutoPickTalents` | Talents are `TortoiseBots.AutoTalentsOnLevel`. |
 | `AiPlayerbot.AllowIsolatedCustomStartingZones` | Lets bots use the zones listed in `IsolatedStartZones`. The default list is empty, so it changes nothing here. |

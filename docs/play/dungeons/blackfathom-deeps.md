@@ -124,8 +124,8 @@ end note as a kill. This proof killed all five boss steps.
 - **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The
   plan's `cc_priority` names 4820, 4809 (Twilight Acolyte), 4811 (Twilight Aquamancer), 4799 and 4814 (Twilight
   Elementalist), and `cc_always` names 4820 and 4809; the run placed no automatic mark.
-- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
-  and the proof did not set it. The plan's own eight authored stand pulls are the only ones that happen.
+- **The stand-before-pull search setting has no effect** (`AiPlayerbot.DungeonRunStandPullPreCc`). The approach row of a
+  stand pull walks to the plan's point. The plan has eight authored stand pulls.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. The proof had none.
 - **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's

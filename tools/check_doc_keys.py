@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check player and server settings docs against the shipped config templates."""
 
+import argparse
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -72,19 +73,22 @@ def cells(line):
 
 def row_keys(label, prefix, settings, exceptions):
     keys = []
-    for part in re.split(r'\s*/\s*', LINK.sub(r'\1', label).replace('`', '')):
+    unknown = []
+    parts = re.split(r'\s*/\s*', LINK.sub(r'\1', label).replace('`', ''))
+    for part in parts:
         if part in settings or KEY.fullmatch(part):
             keys.append(part)
         elif re.fullmatch(r'\.?[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*', part):
             if keys and part.isdecimal():
                 keys.append(re.sub(r'\d+$', part, keys[0]))
-            elif keys:
-                candidate = keys[0].rsplit('.', 1)[0] + '.' + part.lstrip('.')
-                if part.startswith('.') or candidate in settings or candidate in exceptions:
+            else:
+                namespace = keys[0].rpartition('.')[0] if keys else ''
+                candidate = (namespace + '.' if namespace else prefix) + part.lstrip('.')
+                if candidate in settings or candidate in exceptions or (prefix and len(parts) == 1):
                     keys.append(candidate)
-            elif prefix:
-                keys.append(prefix + part)
-    return keys
+                elif re.search(r'[.A-Z]', part):
+                    unknown.append(part)
+    return keys, unknown if keys and len(parts) > 1 else []
 
 
 def unquote(value):
@@ -143,7 +147,7 @@ def check_rows(path, number, keys, default, historical, settings, rows, faults):
             faults.append((path, number, f'{key} has default {unquote(value)!r} but ships as {expected}.'))
 
 
-def check_page(path, lines, settings, prefixes, exceptions, described, faults):
+def check_page(path, lines, settings, prefixes, exceptions, described, faults, skipped):
     rows = {}
     headers = []
     fence = ''
@@ -179,8 +183,10 @@ def check_page(path, lines, settings, prefixes, exceptions, described, faults):
         if declaration:
             declared_prefix = declaration[1]
         prefix = re.search(rf'`({NAMESPACE}(?:{SUFFIX})?\.)`', headers[0]) if headers else None
-        keys = row_keys(content[0], prefix[1] if prefix else declared_prefix, settings, exceptions) \
-            if headers and content else []
+        keys, unknown = row_keys(content[0], prefix[1] if prefix else declared_prefix, settings, exceptions) \
+            if headers and content else ([], [])
+        for part in unknown:
+            faults.append((path, number, f'unknown setting {part} in a grouped row'))
         history = path == INSTALL and len(headers) > 2 and headers[0] == 'Setting' and all(
             VERSION.fullmatch(cell) for cell in headers[1:3])
         default_column = next((i for i, cell in enumerate(headers) if cell.lower() in
@@ -196,6 +202,8 @@ def check_page(path, lines, settings, prefixes, exceptions, described, faults):
                 faults.append((path, number, f'{key} is missing from the shipped templates.'))
 
         if keys:
+            if not default:
+                skipped.append((path, number))
             check_rows(path, number, keys, default, historical, settings, rows, faults)
         if server_page and not fence_match and not fence and not front_matter:
             if not historical:
@@ -211,9 +219,10 @@ def check_page(path, lines, settings, prefixes, exceptions, described, faults):
                     section_keys = set()
 
 
-def main(root=ROOT):
+def main(root=ROOT, *, list_rows=False):
     settings, module_keys = read_settings(root)
     faults = []
+    skipped = []
     exceptions = read_exceptions(root, settings, faults)
     prefixes = {key[:dot.start()] for key in settings for dot in re.finditer(r'\.', key)}
     described = set()
@@ -222,14 +231,20 @@ def main(root=ROOT):
             path = page.relative_to(root)
             if path != GENERATED:
                 check_page(path, page.read_text(encoding='utf-8').splitlines(), settings, prefixes,
-                           exceptions, described, faults)
+                           exceptions, described, faults, skipped)
     for key in module_keys - described:
         setting = settings[key]
         faults.append((setting.path, setting.line, f'{key} needs a description in docs/server.'))
     for path, number, message in sorted(faults):
         print(f'{path}:{number}: {message}')
+    if list_rows:
+        for path, number in sorted(skipped):
+            print(f'{path}:{number}: no default to compare')
+    print(f'{len(skipped)} setting rows had no default to compare')
     return int(bool(faults))
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--list', action='store_true', help='list setting rows with no default to compare')
+    raise SystemExit(main(list_rows=parser.parse_args().list))
