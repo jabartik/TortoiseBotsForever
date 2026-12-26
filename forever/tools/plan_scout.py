@@ -171,10 +171,10 @@ def read_spawns_tsv(directory, mp):
             guid, entry, x, y, z, mt, kind, pid = cols[:8]
             if kind != 'creature':
                 continue
-            wander = parse_float(cols[8], 0.0) if len(cols) > 8 and cols[8].strip() else 0.0
+            wander = parse_float(cols[8], None) if len(cols) > 8 else None
             spawns.append(dict(guid=parse_int(guid), entry=parse_int(entry), x=parse_float(x),
                                y=parse_float(y), z=parse_float(z), move=parse_int(mt),
-                               kind=kind, path=parse_int(pid), wander=wander,
+                               kind=kind, path=parse_int(pid), wander=wander or 0.0, wander_recorded=wander is not None,
                                npcflag=0, unit_flags=0, pooled=False))
     return spawns
 

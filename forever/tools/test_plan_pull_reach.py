@@ -5,7 +5,9 @@ import csv
 import io
 import os
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -45,6 +47,19 @@ class PullReachTest(unittest.TestCase):
         self.assertEqual((row['verdict'], row['home_yd']), ('far', 63))
         self.assertIn('63.00,0.00,0.00', row['patrols'])
         self.assertIn('none', row['patrols'])
+
+    def test_random_movement_with_missing_distance_is_unknown_but_zero_is_recorded(self):
+        stand = S.FLAG_STAND_PULL
+        steps = {(0, 0): step('move', 0, 0), (0, 1): step('pull', 63, 0, flags=stand, entry=101),
+                 (0, 2): step('move', 0, 0), (0, 3): step('pull', 63, 0, flags=stand, entry=102)}
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2]) as tmp:
+            Path(tmp, 'spawns-map1.tsv').write_text('1\t101\t63\t0\t0\t1\tcreature\t0\n'
+                                                  '2\t102\t63\t0\t0\t1\tcreature\t0\t0\n', encoding='utf-8')
+            spawns = S.read_spawns_tsv(tmp, 1)
+        unknown, zero = self.report(steps, [], spawns)
+        self.assertEqual((unknown['verdict'], unknown['patrols'], unknown['proposal']),
+                         ('check', '101:1 wander distance not recorded', ''))
+        self.assertEqual((zero['verdict'], zero['patrols']), ('far', '102:2 random movement, no fixed round'))
 
     def test_sometimes_times_segment_crossings_and_wait_across_round_start(self):
         pull = step('pull', 50, 0, flags=S.FLAG_STAND_PULL | 2147483648, entry=101)
@@ -89,16 +104,20 @@ class PullReachTest(unittest.TestCase):
 
     def test_cli_reports_every_pull_and_puts_far_first(self):
         steps = {(0, 0): step('pull', 0, 0, entry=101), (0, 1): step('move', 0, 0),
-                 (0, 2): step('pull', 63, 0, flags=S.FLAG_STAND_PULL, entry=102)}
-        spawns = [spawn(1, 101, 0, 0, 0), spawn(2, 102, 63, 0, 0)]
+                 (0, 2): step('pull', 63, 0, flags=S.FLAG_STAND_PULL, entry=102), (0, 3): step('move', 0, 0),
+                 (0, 4): step('pull', 63, 0, flags=S.FLAG_STAND_PULL, entry=103)}
+        spawns = [spawn(1, 101, 0, 0, 0), spawn(2, 102, 63, 0, 0),
+                  spawn(3, 103, 63, 0, 0, move=1, wander_recorded=False)]
         tsv, summary = io.StringIO(), io.StringIO()
         with (patch.object(S, 'load_plan_migrations', return_value=('fixture', 1, steps, [])),
               patch.object(S, 'read_spawns_tsv', return_value=spawns),
               contextlib.redirect_stdout(tsv), contextlib.redirect_stderr(summary)):
             self.assertEqual(R.main(['--plan', 'fixture']), 0)
         rows = list(csv.DictReader(io.StringIO(tsv.getvalue()), delimiter='\t'))
-        self.assertEqual([row['verdict'] for row in rows], ['far', 'ok'])
+        self.assertEqual([row['verdict'] for row in rows], ['far', 'check', 'ok'])
+        self.assertIn('1 far, 1 check', summary.getvalue())
         self.assertIn('fixture step 2 leg/seq 0/2 Move the stand', summary.getvalue())
+        self.assertNotIn('fixture step 4', summary.getvalue())
 
 
 if __name__ == '__main__':

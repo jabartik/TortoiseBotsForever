@@ -68,6 +68,20 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn("TakenByOtherPlayer(bot, ObjectGuid::Empty)", tick[:tick.index("bool allReady")])
         self.assertNotIn("fight.movedAway =", tick)
 
+    def test_group_bench_leaves_distant_bots_and_clears_only_their_dummy_order(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        finish = engine[engine.index("void FinishGroupBench("):engine.index("void TickGroupBench(")]
+        distant = finish[finish.index("fight.movedAway ="):finish.index("CloseBenchParty(group)")]
+        self.assertIn("if (bot && !nearArena && !group.dummy.IsEmpty())", distant)
+        self.assertIn('"[BENCH] group bot={} was left where it is", fight.botName', distant)
+        self.assertRegex(distant, r"if \(!TakenByOtherPlayer\(bot, ObjectGuid::Empty\).*\)\s+"
+                                  r"ClearDummyOrder\(bot, group.dummy\)")
+        clear = engine[engine.index("void ClearDummyOrder("):engine.index("std::vector<Slot>& Slots(")]
+        self.assertIn('ctx->GetValue<ObjectGuid>("explicit attack target")->Get() != target', clear)
+        self.assertLess(clear.index("!= target"), clear.index("CombatStopWithPets("))
+        return_bot = engine[engine.index("void ReturnBot("):engine.index("bool TakenByOtherPlayer(")]
+        self.assertLess(return_bot.index("if (!bot || fight.movedAway)"), return_bot.index("SendHome(bot, fight)"))
+
     def test_group_bench_preflights_the_whole_roster(self):
         engine = read("forever/src/host/cmd/TbArena.cpp")
         self.assertIn("bool HandleGroupBench(", engine)
