@@ -22,8 +22,8 @@ tries are reasons to keep the current routes while reviewing the risks below.
 The runner comparison uses the route row and fetched group as its key. It sees a shorter distance at 3/74 after
 the swap. The migration replay identifies which fight moved. The stored distances alone cannot distinguish a
 swap from two changed fights. The two checks already exclude previously cleared fetched spawns. Every creature
-listed above is alive at its flagged row in the simulation. The runner tool still prints the missing historical pair
-20047745 → 20047757 since the swap puts 20047757 in the earlier fight.
+listed above is alive at its flagged row in the simulation. The runner tool's list of the wipe area follows the new
+order: 20047757 is in the earlier fight now.
 
 ### Proposals for a future run
 

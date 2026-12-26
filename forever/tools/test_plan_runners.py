@@ -224,17 +224,23 @@ class PlanRunners(unittest.TestCase):
 
     def test_shipped_blackrock_depths_steps_586_to_588(self):
         rows = {(r['step'], r['group_step']): r for r in self.shipped_blackrock_depths()}
+        # The passing run's route (2026_12_26_04) swapped pulls 586 and 587: the big pack is pulled first.
         hit = rows[586, 587]
         self.assertEqual(hit['severity'], 'hit')
         self.assertEqual(round(hit['distance_yd'], 1), 24.7)
-        info = rows[587, 588]
+        info = rows[586, 588]
         self.assertEqual(info['severity'], 'info')
         self.assertEqual(round(info['distance_yd'], 1), 32.0)
+        after = rows[587, 588]
+        self.assertEqual(after['severity'], 'hit')
+        self.assertEqual(round(after['distance_yd'], 1), 15.2)
         self.assertEqual(rows[588, 589]['severity'], 'hit')
 
     def test_shipped_blackrock_depths_steps_586_to_588_rank_in_top_five(self):
         top = sorted(self.shipped_blackrock_depths(), key=R.finding_order)[:5]
         self.assertTrue({586, 587, 588} <= {row['step'] for row in top}, top)
+        # Each pull of the wipe area with the group of the next pull.
+        self.assertTrue({(586, 587), (587, 588), (588, 589)} <= {(row['step'], row['group_step']) for row in top}, top)
 
     def test_missing_file_explains_export(self):
         stderr = io.StringIO()

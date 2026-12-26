@@ -65,7 +65,9 @@ class TravelGatherWiring(unittest.TestCase):
         # #511: the trip is on only while the index built at start and the live key agree (off-to-on needs a restart).
         self.assertIn("facts.professionsOn = GatherTravelOn(GatherIndexOn(), GatherTripsOn());", need)
         self.assertIn("return indexBuiltOn && keyNow;", PLAN)
-        self.assertIn("Turning it on needs a\n#                     restart", CONF)
+        block = CONF[CONF.index("#    TortoiseBots.World.GatherTrips"):CONF.index("\nTortoiseBots.World.GatherTrips =")]
+        words = " ".join(" ".join(line.lstrip("#") for line in block.splitlines()).split())
+        self.assertIn("Turning trips on requires a restart if either switch was off at startup.", words)
         self.assertIn("facts.skillCap = bot->GetPureMaxSkillValue(skill);", need)   # the rank cap (live check of 5fed5a8ea)
         self.assertIn("return GatherTripNeeded(facts);", need)
         self.assertIn("return GatherTripWorthProbing(f) && f.nodeInReach;", PLAN)

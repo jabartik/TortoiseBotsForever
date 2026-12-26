@@ -38,7 +38,7 @@ TortoiseBots.Dashboard.PathCapture	combat	The dashboard shows where bots are try
 TortoiseBots.LoginsPerPass	world	Limits how many loaded bots can enter the world per tick, including hires and alts.	Spreads out login work.
 TortoiseBots.Pool.ClientPairs	world	Changing this compatibility setting has no effect on the race and class pairs the pool creates.	The pool always uses the pairs offered by the client.
 TortoiseBots.Pool.RecoverMissingRegistry	world	The pool can recover its bots if both registry tables are empty.	This avoids creating replacements.
-AiPlayerbot.UpgradeStoredShipRoutes	world	The server can update saved boat and zeppelin routes at startup.	Off by default so admins can choose when to update saved routes.
+AiPlayerbot.UpgradeStoredShipRoutes	world	The server can update saved boat, zeppelin and outdoor walking routes at startup.	Off by default so admins can choose when to update saved routes.
 TortoiseBots.Run.AmmoFreeSlotReserve	dungeon	Refills can leave space for loot in ordinary bags.	Zero reserves no slots.
 TortoiseBots.Run.CorruptAbort	dungeon	The server stops if a check finds damaged records of deaths in a run. At zero, the affected run can stop while the server stays up.	Stopping the server preserves information needed to diagnose the fault.
 TortoiseBots.Run.PackMopUp	dungeon	The tank tries to pull the last enemy of a pack before the run pauses.	A distant enemy can still belong to the pack the party is fighting.
