@@ -5247,6 +5247,10 @@ void ReadStep(Ctx& c, Facts& f)
     CoreStepWorld world(c, f);
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
     auto const* bossRow = DungeonRun::FactStep(run);
+    if (auto const* bossDoor = DungeonRun::BossDoorRow(run);
+        bossDoor && bossRow == DungeonRun::Current(run) && lead.alive && !f.anyInCombat)
+        fx::ReadWaitObject(f, world.ObjectNear(bossDoor->door, bossDoor->x, bossDoor->y, bossDoor->z,
+            ai::kPlanDoorSearchYd));
     // What the instance holds of this boss row's encounter (the rule of 'down': runtime/DungeonRunPolicy.h BossDownEvidence).
     if (bossRow && bossRow->kind == ai::PlanStepKind::Boss && c.map && c.lead->FindMap() == c.map && run.plan &&
         run.plan->map == lead.mapId)
@@ -6244,9 +6248,13 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         ReadRezBodyFacts(c, f);
     if (!rec.run.raiseSpots.empty() && rec.run.state == DungeonRun::State::Running)
         ReadRaiseLandings(c, f);
-    if (ai::PlanStep const* const row = DungeonRun::Current(rec.run);
-        row && row->kind == ai::PlanStepKind::Boss && row->entry && c.lead->IsInWorld())
-        ReadStepBossWake(c, row->entry, f);
+    if (ai::PlanStep const* row = DungeonRun::Current(rec.run); row && c.lead->IsInWorld())
+    {
+        if (row->kind == ai::PlanStepKind::Move && !f.anyInCombat && f.objectIsDoor && f.objectState == 1)
+            row = DungeonRun::BossDoorRow(rec.run);
+        if (row && row->kind == ai::PlanStepKind::Boss && row->entry)
+            ReadStepBossWake(c, row->entry, f);
+    }
     // The stand pull's shot (#942, Commander.cpp ReadPullStand): the lead bot's ranged opening range from its own pull
     // strategy, on an authored stand-pull step and a sweeping data hold's step once its sweep is near due (DungeonRun::HoldSweepNearDue:
     // its ranged sweep pull, TBF #977) only (fx::LeadShotYd); 0 everywhere else, so plain pulls are unchanged.

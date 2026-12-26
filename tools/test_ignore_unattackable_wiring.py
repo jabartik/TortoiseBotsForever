@@ -163,6 +163,19 @@ class PolicyWalkDrop(unittest.TestCase):
 
 
 class SelfDefenceFilterWired(unittest.TestCase):
+    def test_recent_damage_does_not_engage_an_idle_run_boss(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        recent = function_body(ai, "Unit* PlayerbotAI::RecentHostileDamager()")
+        self.assertIn("IdleRunBoss(bot, unit)", recent)
+        self.assertLess(recent.index("IdleRunBoss(bot, unit)"), recent.index("return unit;"))
+        direct = function_body(ai, "bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)")
+        self.assertIn("return !IdleRunBoss(bot, unit);", direct)
+        idle = function_body(ai, "bool IdleRunBoss(Player* bot, Unit* unit)")
+        self.assertIn("unit->GetVictim()", idle)
+        self.assertIn("unit->IsInCombat()", idle)
+        self.assertIn("IsInRunningDungeonRun(bot)", idle)
+        self.assertIn("PlanStepKind::Boss", idle)
+
     def test_pure_helper_and_its_test(self):
         survive = text("ai/playerbot/SurvivePolicy.h")
         self.assertIn("inline bool SelfDefenceTargetAllowed(", survive)
