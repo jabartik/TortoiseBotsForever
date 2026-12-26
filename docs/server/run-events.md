@@ -111,6 +111,13 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `event-hp` | The run sampled a living escort's health. | Escort entry and health percent. | Current | Plan entry | Normal |
 | `hazard-wait` | A hostile ground effect delayed a pull. | Hazard wait and its time limit. | Current | Plan entry | Normal |
 | `guard-chase-skipped` | The run skipped chasing a fleeing wait guard after the pack check gave up. | Guard entry and why the check stopped. | Current | Plan entry | Look at it |
+| `runner` | The run finished tracking an enemy first seen fleeing below 30% health. | Starting health, sampled distance, time, and outcome. See the runner event notes below. | Current | Runner entry | Look at it if enemies joined |
+
+- Outcomes are `dead`, `back` after 3 seconds of fighting without a new enemy, `fetched` when enemies join within 5 seconds and 30 yards, or `lost` after 10 seconds without a sighting. The fetch count covers the first tick with qualifying joiners.
+- After a fetched event, a living runner must return to fighting for 3 seconds without a new enemy before another flight can be reported, unless it is lost in the meantime.
+- Events include the starting guard setting, slow casts during flight or still in effect when first seen fleeing, and the number of distinct members held back. Casts during flight can count even if the enemy is immune.
+- Refused slow orders before and during flight count toward the runner's total. Events also summarize rejected finish picks and the most frequent refusal reason. Spell failures without a named reason include the cast result number when available.
+- Only enemies observed fleeing are reported.
 
 ## Rest
 

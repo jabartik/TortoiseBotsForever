@@ -84,6 +84,7 @@ The shut-door check samples the remainder of a running round before those action
 bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
+Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 
 Sliced destination searches hold the destination read lock for each visit. They check the destination generation before
 reusing saved positions. A reload retires earlier searches and picks, and the picker skips missing points and unknown maps.
@@ -178,6 +179,7 @@ can repeat after recovery. A fallen companion gets one notice per death and the 
 ## Related boundaries
 
 The runner guard shares targeting, movement and pet rules across active dungeon runs and eligible player-led dungeon parties. Each scope has its own setting, and both use the same cached pack read.
+The run tick matches early casts to the runner's active effects at first sight of flight and carries early slow refusals into the event.
 
 Player-facing boundaries, gameplay quirks and project non-goals are catalogued in [Known Limitations & Quirks](../play/known-limitations.md).
 

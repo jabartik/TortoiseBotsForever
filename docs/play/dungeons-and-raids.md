@@ -44,6 +44,7 @@ In a five-player dungeon you lead outside a dungeon run, ranged bots and healers
 - Damage dealers prioritize enemies that can flee below 30% health and use available slows or stuns. Bots and pets stop chasing a runner near an unpulled group. Bots in range keep attacking from where they stand.
 - The tank stays with the other enemies. Bots obey a player's attack order.
 - Active dungeon runs use `TortoiseBots.Run.RunnerGuard`.
+- Mages trying to slow a runner more than 10 yards away go straight to Frostbolt.
 
 ## Crowd control
 
