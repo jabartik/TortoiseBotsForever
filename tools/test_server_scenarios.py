@@ -49,11 +49,20 @@ elif command == '.tb arena group Testtank,Testdamage dummy 10':
             print(f'INFO [BENCH] group end slot=3 reason={reason}', file=log)
 elif command.startswith('.tb run '):
     _, _, verb, leader, *args = command.split()
+    polls = (folder / 'calls').read_text().splitlines().count(f'.tb run status {leader}')
     if verb == 'start' and mode == 'refuse':
         print('error code=already-running cmd=run')
+    elif verb == 'start' and mode.startswith('start-timeout'):
+        if mode != 'start-timeout-empty':
+            (folder / 'active').touch()
+    elif verb == 'status' and mode.startswith('start-timeout') and not (folder / 'active').exists():
+        print('error code=no-run cmd=run')
+    elif verb == 'status' and mode == 'status-refused':
+        print('error code=no-run cmd=run')
     elif verb == 'status' and mode == 'dead':
         sys.exit(7)
-    elif verb == 'status' and mode == 'unknown':
+    elif verb == 'status' and (mode == 'unknown' or (mode in ('start-timeout-retry', 'status-lost') and polls == 1)
+                               or (mode == 'status-lost-again' and polls in (1, 3))):
         print('unexpected reply')
     elif verb == 'stop' and (folder / 'done').exists():
         print('error code=not-running cmd=run msg=the%20run%20of%20Testtank%20has%20ended%20already%20%28done%29')
@@ -64,16 +73,25 @@ elif command.startswith('.tb run '):
             os.kill(os.getppid(), signal.SIGINT)
         if verb == 'stop':
             state = 'stopped'
-        elif verb == 'status' and mode in ('normal', 'bad-run', 'late-run'):
+        elif verb == 'status' and (mode in ('normal', 'bad-run', 'late-run', 'status-lost')
+                                   or (mode == 'status-lost-again' and polls == 4)):
             state = 'done'
             (folder / 'done').touch()
+        elif verb == 'status' and mode == 'start-timeout-retry':
+            state = 'paused'
         else:
             state = 'running'
         why = ' why=unexpected' if state == 'done' and mode == 'bad-run' else ''
         wipes = 1 if why else 0
         deaths = 2 if why else 0
         elapsed = 7 if mode == 'late-run' else 3 if state == 'done' else 0
-        row = f'run lead={leader} plan=ragefire_chasm run=9 state={state} wipes={wipes} pauses=0 deaths={deaths}'
+        if verb == 'status' and mode.startswith('start-timeout'):
+            elapsed = {'start-timeout-old': 18, 'start-timeout-retry': 32}.get(mode, 17)
+        if verb == 'status' and mode == 'wrong-leader':
+            leader += '-other'
+        plan = 'other' if verb == 'status' and mode == 'wrong-plan' else 'ragefire_chasm'
+        run_id = 10 if verb == 'status' and mode == 'other-run' else 9
+        row = f'run lead={leader} plan={plan} run={run_id} state={state} wipes={wipes} pauses=0 deaths={deaths}'
         reply('run', [f'{row} elapsed={elapsed}{why}'], f'verb={verb}')
 else:
     sys.exit('unexpected command')
@@ -123,6 +141,8 @@ class ServerScenariosTest(unittest.TestCase):
             sys.path.pop(0)
         clock = [0]
         output = io.StringIO()
+        self.status_calls = []
+        run_program = subprocess.run
 
         def sleep(seconds):
             clock[0] += seconds
@@ -130,8 +150,18 @@ class ServerScenariosTest(unittest.TestCase):
                 with self.log.open("a", encoding="utf-8") as log:
                     print("INFO [BENCH] group end slot=3 reason=done", file=log)
 
+        def send_command(argv, *, input, timeout, **options):
+            result = run_program(argv, input=input, timeout=timeout, **options)
+            if input.startswith(".tb run start ") and mode.startswith("start-timeout"):
+                clock[0] += timeout
+                raise subprocess.TimeoutExpired(argv, timeout)
+            if input.startswith(".tb run status "):
+                self.status_calls.append((clock[0], timeout))
+            return result
+
         args = self.args(cases, mode) + (["--only", only] if only is not None else [])
-        with patch.object(runner, "monotonic", lambda: clock[0]), patch.object(runner, "sleep", sleep):
+        with (patch.object(runner, "monotonic", lambda: clock[0]), patch.object(runner, "sleep", sleep),
+              patch.object(runner.subprocess, "run", send_command)):
             with contextlib.redirect_stdout(output):
                 code = runner.main(args)
         return code, output.getvalue(), clock[0]
@@ -196,14 +226,73 @@ class ServerScenariosTest(unittest.TestCase):
         self.assertIn("already-running", output)
         self.assertEqual(len(self.calls()), 1)
 
+    def test_start_timeout_stops_recent_run(self):
+        code, output, _ = self.invoke([run()], "start-timeout")
+        self.assertEqual(code, 3, output)
+        self.assertIn("command program timed out", output)
+        self.assertIn("the run was stopped", output)
+        self.assertEqual(self.calls()[1:], [".tb run status Testtank", ".tb run stop Testtank"])
+
+    def test_start_timeout_without_run(self):
+        code, output, _ = self.invoke([run()], "start-timeout-empty")
+        self.assertEqual(code, 3, output)
+        self.assertIn("no run was stopped", output)
+        self.assertEqual(self.calls()[1:], [".tb run status Testtank"])
+
+    def test_start_timeout_leaves_older_run_alone(self):
+        code, output, _ = self.invoke([run()], "start-timeout-old")
+        self.assertEqual(code, 3, output)
+        self.assertIn("no run was stopped", output)
+        self.assertEqual(self.calls()[1:], [".tb run status Testtank"])
+
+    def test_start_timeout_retries_lost_status_before_deadline(self):
+        code, output, _ = self.invoke([run()], "start-timeout-retry")
+        self.assertEqual(code, 3, output)
+        self.assertIn("the run was stopped", output)
+        self.assertEqual(self.status_calls, [(15, 15), (30, 1)])
+        self.assertEqual(self.calls()[-1], ".tb run stop Testtank")
+
+    def test_lost_status_then_good_status_passes(self):
+        code, output, _ = self.invoke([run()], "status-lost")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.status_calls, [(15, 15), (30, 1)])
+
+    def test_good_status_resets_failure_count(self):
+        case = run()
+        case["max_seconds"] = 61
+        code, output, _ = self.invoke([case], "status-lost-again")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.status_calls, [(15, 15), (30, 15), (45, 15), (60, 1)])
+
+    def test_status_retry_needs_time_before_deadline(self):
+        case = run()
+        case["max_seconds"] = 30
+        code, output, _ = self.invoke([case], "status-lost")
+        self.assertEqual(code, 3, output)
+        self.assertEqual(self.status_calls, [(15, 15)])
+        self.assertEqual(self.calls()[-1], ".tb run stop Testtank")
+
+    def test_status_refusal_or_wrong_run_does_not_retry(self):
+        for mode in ("status-refused", "wrong-leader", "wrong-plan", "other-run"):
+            with self.subTest(mode=mode):
+                call_count = len(self.calls())
+                code, output, _ = self.invoke([run()], mode)
+                self.assertEqual(code, 3, output)
+                self.assertEqual(self.status_calls, [(15, 15)])
+                expected = [".tb run status Testtank"]
+                if mode != "other-run":
+                    expected.append(".tb run stop Testtank")
+                self.assertEqual(self.calls()[call_count + 1:], expected)
+
     def test_dead_program_still_attempts_cleanup(self):
         code, output, _ = self.invoke([run()], "dead")
         self.assertEqual(code, 3, output)
         self.assertEqual(self.calls()[-1], ".tb run stop Testtank")
 
-    def test_unknown_reply_is_invalid(self):
+    def test_two_lost_status_replies_are_invalid_and_stop_run(self):
         code, output, _ = self.invoke([run()], "unknown")
         self.assertEqual(code, 3, output)
+        self.assertEqual(self.status_calls, [(15, 15), (30, 1)])
         self.assertEqual(self.calls()[-1], ".tb run stop Testtank")
 
     def test_time_over_stops_run(self):
