@@ -68,7 +68,7 @@ std::list<ObjectGuid> AttackersValue::Calculate()
             // this list skips IgnoreTarget, so the tournament would hand the
             // ringed mark straight back (hold, set aside, re-pick).
             if (rtiTarget && rtiTarget->IsInWorld() && rtiTarget->GetMapId() == bot->GetMapId() &&
-                !ai->WalkIgnoresUnattackable(rtiTarget) && !IsKeepoutSetAside(rtiTarget, bot))
+                !ai->AvoidsHeldTarget(rtiTarget) && !IsKeepoutSetAside(rtiTarget, bot))
             {
                 return { rtiTarget->GetGUID() };
             }

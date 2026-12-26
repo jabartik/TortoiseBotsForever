@@ -1931,6 +1931,9 @@ struct UnitFact
     // fight with only such units left is no fight (UnattackableOnlyFight). Unread: true.
     bool attackable = true;
     bool heldFromStart = false;
+    // The engaged read's original entry and boss flag, for the bystander rules only (formOf and coreBoss stay unset).
+    std::uint32_t engagedFormOf = 0;
+    bool engagedCoreBoss = false;
     // No UNIT_FLAG_NOT_SELECTABLE on it: with attackable, the guard clock's hittable test (a boss still in the air
     // is neither). Unread: true.
     bool selectable = true;
@@ -57498,7 +57501,7 @@ TB_RUN_FN bool AvoidHeldTarget(const Run& r, std::uint32_t entry, std::uint32_t 
 
 inline bool AvoidHeldTargetFact(const Run& r, const UnitFact& u)
 {
-    return AvoidHeldTarget(r, u.entry, u.formOf, u.heldFromStart, u.coreBoss);
+    return AvoidHeldTarget(r, u.entry, u.engagedFormOf, u.heldFromStart, u.coreBoss || u.engagedCoreBoss);
 }
 
 // The unit CannotDieTick has watched at HpHeldLow's band for kHpHeldMs, or one a skip let go (Run::heldWaived: a held unit
@@ -57532,11 +57535,6 @@ inline bool UnitFought(const Run& r, const UnitFact& u)
 // reach): the fight of such units alone is let go on a step that lets it go. A later pull's units are never let go this way.
 inline bool KeepsNoFightOn(const Run& r, const UnitFact& u)
 {
-    // A boss or an event unit that cannot be attacked for a phase keeps its fight. Any other unit is let go. A held
-    // unit (CannotDieNow, also marked unattackable in CannotDieView's facts) is not such a unit.
-    if (!r.playerLed && !u.attackable && !CannotDieNow(r, u.guid) &&
-        (u.coreBoss || PlanBossOrHoldEntry(r, u.entry) || PlanBossOrHoldEntry(r, u.formOf)))
-        return false;
     if (!u.attackable || AvoidHeldTargetFact(r, u) || CannotDieNow(r, u.guid))
         return true;
     return !r.heldWaived.empty() && r.heldSkipFight.count(u.guid) != 0 && !UnitFought(r, u);
@@ -58240,8 +58238,8 @@ inline bool LeavableHeldFight(const Run& r, const Facts& f)
         return false;
     auto const canLeave = [&](const UnitFact& u)
     {
-        return AvoidHeldTargetFact(r, u) || (!u.attackable && !u.coreBoss &&
-            !PlanBossOrHoldEntry(r, u.entry) && !PlanBossOrHoldEntry(r, u.formOf));
+        return AvoidHeldTargetFact(r, u) || (!u.attackable && !u.coreBoss && !u.engagedCoreBoss &&
+            !PlanBossOrHoldEntry(r, u.entry) && !PlanBossOrHoldEntry(r, u.engagedFormOf));
     };
     if ((!r.walkPastHeld && !HasHeldBystander(r, f)) ||
         !std::all_of(f.engagedUnits.begin(), f.engagedUnits.end(), canLeave))

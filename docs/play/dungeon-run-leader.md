@@ -610,8 +610,8 @@ Walk back to the stand after every guarded fight is opt-in with `AiPlayerbot.Dun
 - Bot-led parties avoid enemies that are held alive from the start (a permanent creature flag, or one listed scripted prisoner in Shadowfang Keep), including with area spells, pets, assists and tank pulls. Enemies named by the plan and bosses are never such an enemy.
 - Once only such enemies and other unattackable enemies remain, the party stops attacking and follows the route. It drops combat only if the fight still holds after 60 seconds.
 - With a real player in combat, the party does not walk out of such a fight: the fight stops counting after 10 seconds, the step goes on, and the same 60-second drop stays as the last way out (the bots only).
-- An enemy of a plan pack that cannot be attacked is left like any other such enemy. A boss or an event unit that cannot be attacked keeps the fight.
-- In a bot-led dungeon run, the bots' pets are kept passive and attack on their owner's order, so they do not hit an enemy the party leaves alone.
+- Beside such an enemy, another enemy that cannot be attacked is left too, unless it is a boss or an event unit.
+- While such an enemy is in sight of a bot in a bot-led dungeon run, that bot's pet is kept passive and attacks on its owner's order, so it does not hit the enemy.
 - A pause for the fight ceiling goes on by itself only when every engaged unit cannot be attacked or cannot die now; respawn-nest units are real fights on ForeverCore.
 - Charmed and fake-death units read as cannot-attack. A party member possessed by a damage-break possess (Baroness
   Anastari's Possess 17244) is listed as an engaged unit while charmed ("possessed by entry: name at hp %"), so its

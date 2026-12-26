@@ -3006,9 +3006,9 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     UnitFact u;
     u.guid = e.handle;
     u.entry = e.entry;
-    u.formOf = e.formOf;
+    u.engagedFormOf = e.formOf;
     u.heldFromStart = e.heldFromStart;
-    u.coreBoss = e.coreBoss;
+    u.engagedCoreBoss = e.coreBoss;
     u.aquatic = e.aquatic;
     u.distLead = e.distLead;
     u.x = e.x;

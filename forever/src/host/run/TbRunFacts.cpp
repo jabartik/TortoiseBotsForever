@@ -2462,7 +2462,7 @@ bool ReadPassedLeftAliveUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& out)
 bool ControlledUnitsHaveAttackablePartner(RunRec const& rec, Player* bot, Pet* pet, fx::CombatBudget& budget,
     bool& attackable)
 {
-    if (!bot)
+    if (!bot || attackable)
         return true;
     bool ok = true;
     TortoiseBots::units::ForEachControlledUnit(bot, [&](Unit* controlled)
@@ -2535,7 +2535,6 @@ void ReadEngaged(Ctx& c, Facts& f)
     // (detection, visibility and reputation), and the run never drops a member from a fight the member can win.
     std::unordered_map<Player*, bool> attackablePartners;
     attackablePartners.reserve(c.bots.size());
-    std::unordered_set<Player*> controlledFights;
     auto visit = [&](Unit* unit) -> bool
     {
         if (!unit)
@@ -2627,16 +2626,8 @@ void ReadEngaged(Ctx& c, Facts& f)
         // The bot and its pet carry the combat flag separately: each one in combat must have a partner read to explain it, and every
         // partner must be ambient. A pet in combat with a unit of a kind this read does not list (a PvE reference of the pet) keeps
         // the fight, never a critter-only answer.
-        if (ok && (!c.rec->run.playerLed || DungeonRun::Tuning().ignoreUnattackable))
-        {
-            bool controlledAttackable = false;
-            ok = ControlledUnitsHaveAttackablePartner(*c.rec, bot, pet, budget, controlledAttackable);
-            if (controlledAttackable)
-            {
-                controlledFights.insert(bot);
-                attackablePartner = true;
-            }
-        }
+        if (ok && DungeonRun::Tuning().ignoreUnattackable)
+            ok = ControlledUnitsHaveAttackablePartner(*c.rec, bot, pet, budget, attackablePartner);
         fx::CombatPartners read;
         read.inCombat = botInCombat || petInCombat;
         read.read = (!botInCombat || botSaw) && (!petInCombat || petSaw);
@@ -2677,7 +2668,15 @@ void ReadEngaged(Ctx& c, Facts& f)
         Player* bot = known->second;
         auto const ownAttack = attackablePartners.find(bot);
         m.attackablePartner = ownAttack != attackablePartners.end() && ownAttack->second;
-        m.attackableControlledPartner = controlledFights.count(bot) != 0;
+        // For the bystander rules only (LeavableHeldFight): a guardian or totem in a fight it can win. A cut scan
+        // counts as such a fight.
+        if (c.rec->run.walkPastHeld ||
+            std::any_of(obs.begin(), obs.end(), [](fx::EngagedObs const& e) { return e.heldFromStart; }))
+        {
+            bool controlledAttackable = false;
+            m.attackableControlledPartner = !ControlledUnitsHaveAttackablePartner(
+                *c.rec, bot, bot->GetPet(), budget, controlledAttackable) || controlledAttackable;
+        }
         std::unordered_set<ObjectGuid> mseen;
         std::vector<fx::EngagedObs> mobs;
         std::unordered_map<ObjectGuid, std::vector<uint64>> const none;

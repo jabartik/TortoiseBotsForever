@@ -1272,6 +1272,8 @@ public:
     // ignored (no self-defence order, no combat start, no attacker list entry). Checked cheaply before the run lookup.
     bool WalkIgnoresUnattackable(Unit* target);
     bool HeldRunTargetNear(float x, float y, float z, float radius);
+    // A bystander held from the start that the bot-led run leaves alone.
+    bool AvoidsHeldTarget(Unit const* target);
     // The most recent live hostile damager inside the answer window, if any.
     Unit* RecentHostileDamager();
     bool WasRecentlyDamagedBy(Unit* unit);

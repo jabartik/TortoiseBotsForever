@@ -21,8 +21,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bot-led parties avoid attacking or pulling enemies that are kept alive from the start, including with pets and area spells.
 - When only those enemies remain, the party follows the route on foot and drops combat only if it still holds after 60 seconds.
 - With a real player in such a fight, the step goes on after 10 seconds instead.
-- In bot-led dungeon runs, a boss or an event unit that cannot be attacked for a phase keeps the fight.
-- In bot-led dungeon runs, bot pets are kept passive and attack on their owner's order.
+- While such an enemy is in sight in a bot-led dungeon run, bot pets are kept passive and attack on their owner's order.
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 
 - Boss door gathers count nearby members who are already inside and end if the boss is down.

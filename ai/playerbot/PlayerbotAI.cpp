@@ -2741,6 +2741,11 @@ bool PlayerbotAI::WalkIgnoresUnattackable(Unit* target)
     return !ai::SelfDefenceTargetAllowed(true, true, bot->IsValidAttackTarget(target));
 }
 
+bool PlayerbotAI::AvoidsHeldTarget(Unit const* target)
+{
+    return TortoiseBots::run::AvoidHeldTarget(bot, target);
+}
+
 bool PlayerbotAI::HeldRunTargetNear(float x, float y, float z, float radius)
 {
     if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
@@ -7209,8 +7214,8 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
     bool const charmParksPet = CharmedAllyParksPet(
         sPlayerbotAIConfig.dungeonRunCharmYield, charmedAllyUp, damageBreakAllyUp);
     // Defensive core pets retaliate without asking the bot's target selector.
-    heldBystanderPetGuard_ = !charmParksPet && bot->GetPet() && bot->FindMap() && bot->GetMap()->IsDungeon() &&
-        !TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty();
+    heldBystanderPetGuard_ = !charmParksPet && bot->GetPet() && HeldRunTargetNear(
+        bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), sPlayerbotAIConfig.sightDistance);
     if (!charmParksPet && !heldBystanderPetGuard_)
     {
         if (!charmHoldActive_)

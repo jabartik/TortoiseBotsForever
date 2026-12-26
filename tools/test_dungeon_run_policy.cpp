@@ -85123,10 +85123,17 @@ static void TestUnattackablePlanPackUnitIsLeft()
         Tick(k, both);
         CHECK(!k.walkPastHeld && !CombatLetGo(k));
     }
-    // A boss held at 1 % (CannotDieView marks it unattackable) keeps no fight on: the rule for held units.
-    CHECK(!KeepsNoFightOn(k, boss));
-    k.hpWatch[boss.guid].ms = kHpHeldMs;
-    CHECK(KeepsNoFightOn(k, boss));
+    // Without a bystander the base's rule holds: a core boss with no Boss or Hold row is let go after the grace.
+    UnitFact stray = Engaged(Unit(4, 14323, 4));
+    stray.attackable = false;
+    stray.coreBoss = stray.engagedCoreBoss = true;
+    Facts alone = f;
+    alone.engagedUnits = {stray};
+    alone.members[0].engaged = alone.engagedUnits;
+    Run a = Start(&plan);
+    for (std::uint32_t ms = 0; ms < kUnattackableGraceMs; ms += kTickMs)
+        Tick(a, alone);
+    CHECK(a.state == State::Running && CombatLetGo(a));
 }
 
 // A due drop the glue could carry out on no bot is no drop: while every in-combat member's list was cut by the read

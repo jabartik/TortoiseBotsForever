@@ -17,7 +17,7 @@ bool SwitchToMeleeAction::isUseful()
 
 bool SwitchToMeleeAction::Execute(Event &event)
 {
-    if (Unit* target = AI_VALUE(Unit*, "current target"); target && !ai->WalkIgnoresUnattackable(target))
+    if (Unit* target = AI_VALUE(Unit*, "current target"); target && !ai->AvoidsHeldTarget(target))
     {
         // Hunter ranged telemetry: the pre-switch kit is what the hunter is
         // about to lose, plus the exact branch that fired it (see
@@ -40,7 +40,7 @@ bool SwitchToRangedAction::isUseful()
 
 bool SwitchToRangedAction::Execute(Event &event)
 {
-    if (Unit* target = AI_VALUE(Unit*, "current target"); target && !ai->WalkIgnoresUnattackable(target))
+    if (Unit* target = AI_VALUE(Unit*, "current target"); target && !ai->AvoidsHeldTarget(target))
     {
         LogHunterRangedEvent(ai, "SwitchToRanged", HunterSwitchWhy(ai, target, true));
         (bot)->AttackStop();
