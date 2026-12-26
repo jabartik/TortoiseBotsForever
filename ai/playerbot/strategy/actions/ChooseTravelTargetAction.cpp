@@ -4309,6 +4309,14 @@ bool FocusTravelTargetAction::Execute(Event& event)
         }
     }
 
+    // Words with no quest number in them are not the empty order: the list and the trip stay as they are.
+    if (questIds.empty() && !text.empty())
+    {
+        ai->TellPlayer(requester, "Incorrect value " + text + " needs to be a quest number or a quest link.",
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        return false;
+    }
+
     SET_AI_VALUE(focusQuestTravelList, "focus travel target", questIds);
 
     if (!ai->HasStrategy("travel", BotState::BOT_STATE_NON_COMBAT))

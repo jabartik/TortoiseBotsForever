@@ -1091,30 +1091,32 @@ void ReceiveLockboxMail(Player* bot, BotState& st, GameObject* mailbox)
                 return;
             }
 
+            // Copies: the take removes this attachment from the letter, and `info` then points at another one.
+            uint64_t const attachId = info.item_guid;
             uint64_t const mailId = mail->messageID;
             uint64_t const senderLow = mail->sender;
             std::string senderName;
             if (!sCharacterCache->GetCharacterNameByGuid(ObjectGuid::Create<HighGuid::Player>(senderLow), senderName))
                 senderName = std::to_string(senderLow);
 
-            if (!tbhost::town::TakeMailItem(bot, mailbox->GetGUID(), mailId, info.item_guid))
+            if (!tbhost::town::TakeMailItem(bot, mailbox->GetGUID(), mailId, attachId))
             {
                 TC_LOG_ERROR("tortoisebots", "[W7] lockbox-take bot={} mail={} attach={}: the take did not land",
-                    bot->GetName(), mailId, info.item_guid);
+                    bot->GetName(), mailId, attachId);
                 return;
             }
-            Item* taken = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(info.item_guid));
+            Item* taken = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(attachId));
             if (!taken)
             {
                 TC_LOG_ERROR("tortoisebots", "[W7] lockbox-take bot={} mail={} attach={}: the take landed but the box is not in the bags",
-                    bot->GetName(), mailId, info.item_guid);
+                    bot->GetName(), mailId, attachId);
                 return;
             }
             bool const mailEmpty = mail->items.empty() && mail->money == 0;
             if (mailEmpty)
                 tbhost::town::DeleteMail(bot, mailId);
             TC_LOG_INFO("tortoisebots", "[W7] lockbox-intake bot={} item={} guid={} from={}",
-                bot->GetName(), taken->GetEntry(), info.item_guid, senderName);
+                bot->GetName(), taken->GetEntry(), attachId, senderName);
             StartBox(bot, st, taken, senderLow, senderName);
             return;
         }

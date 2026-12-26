@@ -110,7 +110,8 @@ int ListQuestsAction::ListQuests(Player* requester, bool completed, bool silent,
                     continue;
             }
 
-            if (std::find(questIds.begin(), questIds.end(), questId) == questIds.end())
+            // A quest without a template has no line in the list, so it is not counted either.
+            if (std::find(questIds.begin(), questIds.end(), questId) == questIds.end() && sObjectMgr->GetQuestTemplate(questId))
                 questIds.push_back(questId);
         }
 
