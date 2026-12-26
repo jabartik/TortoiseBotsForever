@@ -56,7 +56,10 @@ struct World
     int noWayLogs = 0;
 } g_world;
 
-#define TC_LOG_INFO(category, format, ...) (++g_world.noWayLogs)
+static struct
+{
+    void outString(char const*, ...) { ++g_world.noWayLogs; }
+} sLog;
 
 struct Unit;
 struct Player;

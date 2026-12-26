@@ -2269,9 +2269,9 @@ static void LogRaiseNoWay(TortoiseBots::partyraise::RaiseWayRead& read, WorldPos
     if (read.noWayLogged)
         return;
     read.noWayLogged = true;
-    TC_LOG_INFO("tortoisebots", "Raise route unavailable on map {}. From ({}, {}, {}) to ({}, {}, {}). "
-        "Best path ended at ({}, {}, {}), {:.1f} yd from the body, with last step path flags {}. "
-        "Stands tried {}. Refusals: no same-level floor {}, no sight of the body {}, no path {}, path ended short {}.",
+    sLog.outString("Raise route unavailable on map %u. From (%g, %g, %g) to (%g, %g, %g). "
+        "Best path ended at (%g, %g, %g), %.1f yd from the body, with last step path flags %u. "
+        "Stands tried %zu. Refusals: no same-level floor %zu, no sight of the body %zu, no path %zu, path ended short %zu.",
         from.GetMapId(), from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ(),
         end.getX(), end.getY(), end.getZ(), end.distance(to), type, stands.spots.size(),
         stands.noFloor, stands.noSight, stands.noPath, stands.shortPath);
