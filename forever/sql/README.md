@@ -43,10 +43,11 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
-| `world/2026_12_26_07_tortoisebots_plan_stratholme_undead_pet_approach.sql` | Stratholme undead side: changes the destination of the move on leg 5, step 5. Reapplying sets the same values. | 1 step row updated, none added or removed |
+| `world/2026_12_26_08_tortoisebots_plan_shadowfang_keep_rat_walks.sql` | Shadowfang Keep: walks past the level 1 rats on three steps. Guarded and safe to rerun. | 309 steps unchanged, 64 to 61 pull groups, 138 to 135 unit rows |
+| `world/2026_12_26_07_tortoisebots_plan_stratholme_undead_pet_approach.sql` | Stratholme undead side: changes the destination of the move on leg 5, step 5. Guarded and safe to rerun. | 1 step row updated, none added or removed |
 | `world/2026_12_26_06_tortoisebots_plan_ruins_of_lordaeron_route_1226.sql` | Ruins of Lordaeron: narrows the first pull's radius on leg 1 to 6 yards and widens the next to 39 yards. Guarded and safe to rerun. | 183 steps, 141 pull groups, 259 unit rows, unchanged |
 | `world/2026_12_26_05_tortoisebots_plan_dire_maul_east_route_1226.sql` | Dire Maul East: pulls the phase lasher alone, then waits for the tangler patrol and its two treants in a separate pull. Guarded and safe to rerun. | 380 to 381 steps, 94 to 95 pull groups, 304 unit rows unchanged |
-| `world/2026_12_26_04_tortoisebots_plan_stratholme_undead_boss_door.sql` | Stratholme undead side: moves the approach to the final boss and sets door 175796 on the boss step. Reapplying sets the same values. | 2 step rows updated, none added or removed |
+| `world/2026_12_26_04_tortoisebots_plan_stratholme_undead_boss_door.sql` | Stratholme undead side: moves the approach to the final boss and sets door 175796 on the boss step. Guarded and safe to rerun. | 2 step rows updated, none added or removed |
 | `world/2026_12_26_04_tortoisebots_plan_blackrock_depths_route_1226.sql` | Blackrock Depths: changes where the party rests and pulls a remaining enemy, removes an early duplicate pull, and changes the path past the later pull. Guarded and safe to rerun. | 965 steps unchanged, 248 to 247 pull groups, 928 to 918 unit rows |
 | `world/2026_12_26_03_tortoisebots_reconcile_updated_route_skips.sql` | Clears older skip notices for Lower Blackrock Spire and Scholomance only when the complete updated routes match. Safe to rerun. | 0 to 2 notices cleared, route rows untouched |
 | `world/2026_12_26_02_tortoisebots_plan_gnomeregan_patrol_splits.sql` | Gnomeregan: gives the patrols after groups 5 and 7 separate pulls with their own wait times. Guarded and safe to rerun. | 182 to 184 steps, 79 to 81 pull groups, 168 unit rows unchanged |

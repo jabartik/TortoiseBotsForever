@@ -39972,6 +39972,7 @@ def main():
                       ('scholomance route 1225 live rows and pins', test_scholomance_route_1225),
                       ('scholomance west pull mana rest', test_scholomance_route_1226),
                       ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
+                      ('shadowfang_keep rat walks', test_shadowfang_keep_rat_walks),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
@@ -42799,7 +42800,7 @@ def test_shadowfang_keep_route_1225():
     before, before_units = final_plan('shadowfang_keep', skip=name, upto=name)
     if (len(before), len(before_units)) != (305, 138):
         problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 305/138')
-    got, got_units = final_plan('shadowfang_keep')
+    got, got_units = final_plan('shadowfang_keep', upto=name)
     applied, applied_units = apply_migration(before, before_units, text, 'shadowfang_keep', source=name)
     if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
         problems.append('applying the migration to the committed rows does not give final_plan')
@@ -43166,6 +43167,39 @@ def test_ruins_of_lordaeron_route_1226():
     movement['wander'].update({43000410: 5, 43000411: 3, 43000412: 36})
     movement['speeds'][250735] = (1.0, 1.14286)
     return problems + _check_reach_scout(plan, 2999, before, after, movement)
+
+
+def test_shadowfang_keep_rat_walks():
+    plan = 'shadowfang_keep'
+    name = '2026_12_26_08_tortoisebots_plan_shadowfang_keep_rat_walks.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.isfile(path):
+        return [f'{name} is missing']
+    before, units = final_plan(plan, skip=name, upto=name)
+    targets = {(0, 1), (3, 1), (7, 4)}
+    expected = dict(before)
+    for key in targets:
+        expected[key] = dict(before[key], kind='move', radius=0, entries='', comment='walk past the rat')
+    kept_units = [unit for unit in units if (unit['leg'], unit['seq']) not in targets]
+    after, after_units = final_plan(plan, upto=name)
+    problems = []
+    if after != expected or sorted(after_units, key=_unit_key) != sorted(kept_units, key=_unit_key):
+        problems.append('the route should change only the three rat pulls and remove their unit rows')
+    if header_counts(path, plan) != (10, 309, 61, 135) or len(after) != 309 or len(after_units) != 135:
+        problems.append('expected 309 steps and 135 unit rows after the correction')
+    with open(path, encoding='utf-8') as handle:
+        sql = handle.read()
+    if apply_migration(after, after_units, sql, plan, source=name) != (after, after_units):
+        problems.append('a second apply changes the route')
+    for key in sorted(targets):
+        edited_steps = dict(before)
+        edited_steps[key] = dict(before[key], comment='local edit')
+        edited_units = [dict(unit, comment='local edit') if (unit['leg'], unit['seq']) == key else unit
+                        for unit in units]
+        for steps, step_units in ((edited_steps, units), (before, edited_units)):
+            if apply_migration(steps, step_units, sql, plan, source=name) != (steps, step_units):
+                problems.append(f'the migration changes a locally edited step or unit at {key}')
+    return problems
 
 
 def test_blackrock_depths_route_1226():
