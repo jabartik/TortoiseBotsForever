@@ -293,6 +293,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Only a ledge step that starts moving counts toward the step limit.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
 - Route updates preserve custom plans in Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps.
+- The route update test reports all four cases and checks owner edits, shipped rows, and repeat applications.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss. Five level-60 bots passed one full run on 25 December, with a live pull correction and no deaths, wipes, pauses or outside help.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
