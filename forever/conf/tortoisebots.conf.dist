@@ -2541,6 +2541,16 @@ TortoiseBots.Run.BodyPullFloorFilter = 1
 TortoiseBots.Run.StandPullBodyAfterLap = 1
 
 #
+#    TortoiseBots.Run.TankFetchPath
+#        Description: If a body pull cannot find a step-off point, look for a shot along up to 45 yd of clear
+#                     walking path. The tank comes back along that path. Re-read by .reload config.
+#                     A running run uses the new setting on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.TankFetchPath = 0
+
+#
 #    TortoiseBots.Run.PackMopUp
 #        Description: A pull step whose fight is over, whose only living pack unit spawned in the step's radius but now
 #                     stands out of combat past it (within 50 yd of the pull point) and did not come within the patrol

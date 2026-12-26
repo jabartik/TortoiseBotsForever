@@ -6737,6 +6737,13 @@ bool StandLeashLive(RunRec const& rec)
     return rec.run.state == State::Paused && rec.run.standLeashOn && rec.run.standLeashStep == rec.run.step;
 }
 
+bool TankFetchHoldsMember(Player* member)
+{
+    RunRec const* const rec = RunOfBot(member);
+    return rec && DungeonRun::TankFetchActive(rec->run) &&
+        (rec->leader == member->GetGUID() || rec->bound.count(member->GetGUID()));
+}
+
 bool StandLeashOfMember(Player* member, ai::StandPullLeash& out, bool& tankFighting, uint64_t& tankTarget)
 {
     if (!member)

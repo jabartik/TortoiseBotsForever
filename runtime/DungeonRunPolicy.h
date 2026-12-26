@@ -1095,6 +1095,8 @@ constexpr float kStandPullShotWalkYd = kStandPullStepOffYd + 2.0f;
 // this far off the stand (under ai::kStandPullTankRoamYd, or the leash and the tank hold would not arm). Its shot walk
 // is bounded 2 yd past it; a walk with no fight is recalled after kBodyPullWalkMs, kBodyPullTriesMax walks then a pause.
 // Placing the party at the fight point and scanning the way for idle packs have their own clocks.
+constexpr float kTankFetchPathYd = 45.0f;
+constexpr float kTankFetchHealYd = 10.0f;
 constexpr float kBodyPullStepOffYd = 18.0f;
 static_assert(kBodyPullStepOffYd < ai::kStandPullTankRoamYd, "a body pull's step-off must stay inside the stand's roam reach");
 constexpr float kBodyPullShotWalkYd = kBodyPullStepOffYd + 2.0f;
@@ -2806,6 +2808,15 @@ struct HeldProbe
     std::vector<HeldProbeDoor> doors;
 };
 
+struct TankFetchRoute
+{
+    std::uint64_t target = 0;
+    std::vector<ai::ApproachPoint> out;
+    std::vector<ai::ApproachPoint> home;
+    float yd = 0.0f;
+    ai::ApproachPoint fight;
+};
+
 // What the glue reads once a tick for the run's current step.
 struct Facts
 {
@@ -3753,6 +3764,12 @@ struct Facts
     // or the read gave up). The way's idle-pack veto reads each entry's place and reach.
     std::vector<StandPackReach> bodyPullReach;
     std::uint64_t bodyPullReachFor = 0;
+    TankFetchRoute tankFetchRoute;
+    std::uint64_t tankFetchPlain = 0;
+    bool tankFetchBlocked = false;
+    bool tankFetchAutoRepeat = false;
+    std::string tankFetchHealer;
+    std::vector<ai::ApproachPoint> tankFetchHealPath;
 };
 
 // The glue's liquid read at a point (Facts::pointLiquid): true when the point is in or under liquid at its own z.
@@ -5096,6 +5113,17 @@ struct Run
     // alone for the sight): the step and unit of the walk, its no-fight clock and the walks already recalled, the party's
     // placement clock at the fight point, the unit whose way scan the glue answers (Facts::bodyPullReachFor), and the
     // join latch an engaged unit outside the row sets (the pause waits for the fight to end). ResetStep clears all.
+    struct TankFetch
+    {
+        TankFetchRoute route;
+        std::vector<ai::ApproachPoint> walk;
+        std::string healer;
+        std::uint32_t ms = 0;
+        bool shot = false;
+        bool returning = false;
+        bool plain = false;
+    };
+    TankFetch tankFetch;
     std::size_t bodyWalkStep = static_cast<std::size_t>(-1);
     std::uint64_t bodyWalkGuid = 0;
     // The unit of a walk the sight retired (BodyPullWalkTick) while no shot could be taken from the tank's spot: its pending pull keeps the
@@ -8877,6 +8905,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.respawnClearNoted.clear();
     r.respawnPassed.clear();
     r.stepDeadSpawnsStep = static_cast<std::size_t>(-1);
+    r.tankFetch = {};
     r.bodyPullStep = static_cast<std::size_t>(-1);
     r.bodyPullGuid = 0;
     r.bodyPullOrder.clear();
@@ -13757,6 +13786,11 @@ TB_RUN_FN bool StandReturnBodyRow(const Run& r)
     const PlanStep* const s = Current(r);
     return s && StandPullBody(r, *s);
 }
+TB_RUN_FN bool TankFetchActive(const Run& r)
+{
+    return r.tankFetch.route.target && (r.state == State::Running || r.state == State::Paused);
+}
+
 // A body pull's sight walk is under way (the tank walks alone to the step-off point).
 inline bool BodyPullWalkActive(const Run& r)
 {
@@ -18523,6 +18557,27 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // A `move` that carried a stay range (WithStayRange) is the walk's own plain move to the policy's comparisons below; a `walk` keeps its
     // range (the hold's own token compares the sent text).
     std::string const order = sent.compare(0, 5, "move ") == 0 ? WithoutStayRange(sent) : sent;
+    if (order == "tank-fetch-shot")
+    {
+        r.tankFetch.shot = false;
+        return;
+    }
+    if (order == "tank-fetch-heal")
+        return;
+    if (order == "tank-fetch-walk")
+    {
+        if (r.tankFetch.returning)
+        {
+            r.tankFetch.returning = false;
+            Pause(r, "body pull: the tank's return walk was refused");
+        }
+        else
+        {
+            r.tankFetch = {};
+            Pause(r, "body pull: the tank's outbound walk was refused");
+        }
+        return;
+    }
     // A raise's walk back refused, never a passed point: no path there means its teleport on the next tick
     // (RaisedWalkTick); a passing refusal is left to the walk's next send and its own time limit. Nor is the walk's stop.
     if (!r.raiseReturn.order.empty() && order == r.raiseReturn.order)
@@ -22984,7 +23039,7 @@ inline bool RunnerOutOfThisFightsReach(const Run& r, const Facts& f, const UnitF
 }
 
 // Whether a unit may be pulled or crowd-controlled now (PickPull's rules).
-inline bool Pullable(const Run& r, const Facts& f, const UnitFact& u)
+TB_RUN_FN bool Pullable(const Run& r, const Facts& f, const UnitFact& u)
 {
     return u.hostile && u.attackable && !u.evading && !u.stealthed && !r.passed.count(u.guid) && !UnitLeftToLaterRow(f, u) &&
         !r.unreachable.count(u.guid) && !UnitRunnerBeyondLeash(r, f, u);
@@ -24417,6 +24472,19 @@ TB_RUN_FN const PlanStep* StandPullRowStand(const Run& r)
 {
     const PlanStep* const s = Current(r);
     return s && s->kind == PlanStepKind::Pull ? StandPullStand(r, *s) : nullptr;
+}
+
+TB_RUN_FN bool TankFetchCanRead(const Run& r, const Facts& f)
+{
+    if (!Tuning().tankFetchPath || r.state != State::Running || r.tankFetch.route.target || r.standPullNoWalkAsked ||
+        r.bodyScanGuid || r.bodyWalkGuid || r.bodyPendingGuid || r.bodyLapArmed || r.pullGuid ||
+        r.pulls >= kMaxPullsPerStep || f.anyInCombat || !f.leadAlive ||
+        !f.leadIsTank || f.dead > 0 || f.leadMoving || f.leadFalling || f.leadInWater || f.leadOnTransport)
+        return false;
+    const PlanStep* const s = Current(r);
+    const PlanStep* const stand = s ? StandPullStand(r, *s) : nullptr;
+    return stand && StandPullBody(r, *s) && ai::StepForTeam(*s, f.team) &&
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, stand->x, stand->y, stand->z) <= RowStepOffYd(*s);
 }
 
 // #1265: arm the post-clear tether when a stand-pull row clears (TortoiseBots.Run.PostClearTetherYd > 0, the lead bot
@@ -26319,7 +26387,7 @@ inline bool BodyPullRowPlanOwns(const Run& r, const UnitFact& u, float x, float 
 
 // Whether a unit read for the step row is a body row's own (never a creature of another step's pack: the residue read
 // excludes those the same way PackResidueOpenUnit does, and the route exemption and joiner tests judge them alike).
-inline bool BodyPullRowOwnUnit(const Run& r, const Facts& f, const UnitFact& u)
+TB_RUN_FN bool BodyPullRowOwnUnit(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!u.guid)
         return false;
@@ -44156,6 +44224,172 @@ inline bool StealthBaitTick(Run& r, const Facts& f, const PlanStep& s, std::uint
     return true;
 }
 
+inline std::vector<ai::ApproachPoint> ReverseTankFetchPath(const TankFetchRoute& route,
+    const ai::ApproachPoint& from)
+{
+    std::size_t leg = 1;
+    float nearest = std::numeric_limits<float>::max();
+    for (std::size_t i = 1; i < route.out.size(); ++i)
+    {
+        auto const& a = route.out[i - 1];
+        auto const& b = route.out[i];
+        float const yd = ai::StandPullSegmentDistanceYd({a.x, a.y, a.z}, {b.x, b.y, b.z}, {from.x, from.y, from.z});
+        if (yd <= nearest)
+        {
+            nearest = yd;
+            leg = i;
+        }
+    }
+    if (nearest > kStandPullStepOffArriveYd)
+        return {};
+    std::vector<ai::ApproachPoint> way{from};
+    for (std::size_t i = leg; i > 0; --i)
+    {
+        auto const& p = route.out[i - 1];
+        auto const& last = way.back();
+        if (ai::PlanDistance(p.x, p.y, p.z, last.x, last.y, last.z) > 0.0f)
+            way.push_back(p);
+    }
+    way.insert(way.end(), route.home.begin() + 1, route.home.end());
+    return way;
+}
+
+inline void TankFetchPlain(Run& r, std::uint64_t target)
+{
+    MarkStandPullSpent(r);
+    r.tankFetch.plain = true;
+    r.bodyPullStep = r.step;
+    r.bodyPullGuid = target;
+    EnterPhase(r, Phase::Begin);
+}
+
+inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    auto& fetch = r.tankFetch;
+    if (!Tuning().tankFetchPath && !fetch.route.target)
+        return false;
+    if (!f.leadAlive)
+    {
+        fetch = {};
+        return false;
+    }
+    if (!fetch.route.target)
+    {
+        if (!TankFetchCanRead(r, f))
+            return false;
+        if (f.tankFetchPlain)
+        {
+            TankFetchPlain(r, f.tankFetchPlain);
+            return false;
+        }
+        if (!f.tankFetchRoute.target && !f.tankFetchBlocked)
+        {
+            fetch.ms = 0;
+            return false;
+        }
+        const PlanStep* const fight = StandPullFightPoint(r, *Current(r));
+        if (BodyPullPartyHold(r, f, *StandPullRowStand(r), *fight, dt, order))
+            return true;
+        if (f.tankFetchBlocked)
+        {
+            fetch.ms += dt;
+            r.note = "body pull: waiting for the tank's path to clear";
+            if (fetch.ms >= kBodyPullWalkMs)
+            {
+                fetch.ms = 0;
+                Pause(r, "body pull: the tank's path is blocked");
+            }
+            return true;
+        }
+        fetch.ms = 0;
+        if (PullManaGateHold(r, f, dt, order))
+            return true;
+        fetch.route = f.tankFetchRoute;
+        fetch.walk = fetch.route.out;
+        auto const& end = fetch.walk.back();
+        Run::EventNote event;
+        event.name = "body-pull-walk";
+        event.why = "body pull: the tank walks to " + StandHoldPoint(end.x, end.y, end.z) + " (" +
+            Num(fetch.route.yd) + " yd along the path)";
+        r.runEvents.push_back(event);
+        order = "tank-fetch-walk";
+        return true;
+    }
+
+    fetch.ms += dt;
+    ai::ApproachPoint const here{f.leadX, f.leadY, f.leadZ};
+    auto const at = [&](const ai::ApproachPoint& p)
+    {
+        return ai::PlanDistance(here.x, here.y, here.z, p.x, p.y, p.z) <= kStandPullStepOffArriveYd;
+    };
+    bool const shotReleased = fetch.shot && !f.leadCasting && !f.tankFetchAutoRepeat;
+    bool const noticed = f.leadHasAttacker || std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(),
+        [](const UnitFact& u) { return u.hostile && u.victimLead; });
+    if (!fetch.returning && (shotReleased || noticed || !Tuning().tankFetchPath || fetch.ms >= kBodyPullWalkMs))
+    {
+        fetch.walk = ReverseTankFetchPath(fetch.route, here);
+        if (fetch.walk.empty())
+        {
+            Pause(r, "body pull: the tank is off its return path");
+            return true;
+        }
+        fetch.returning = true;
+        fetch.ms = 0;
+        order = "tank-fetch-walk";
+        return true;
+    }
+    if (fetch.returning && !f.leadMoving && at(fetch.route.home.back()))
+    {
+        if (!f.anyInCombat)
+        {
+            if (fetch.shot && fetch.ms < kBodyPullWalkMs)
+                return true;
+            auto const target = fetch.route.target;
+            fetch = {};
+            if (!Tuning().tankFetchPath)
+                return false;
+            TankFetchPlain(r, target);
+            return false;
+        }
+        auto const& fight = fetch.route.fight;
+        auto const arrived = [&](const UnitFact& u)
+        {
+            return u.guid && u.hostile && !u.evading &&
+                ai::PlanDistance(u.x, u.y, u.z, fight.x, fight.y, fight.z) <= kRunBackArriveYd;
+        };
+        if (std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), arrived) ||
+            std::any_of(f.partyAttackers.begin(), f.partyAttackers.end(), arrived))
+        {
+            r.bodyWalkStep = r.step;
+            r.bodyWalkGuid = fetch.route.target;
+            r.bodyOpenAtWalk = OpenPullUnits(r, f);
+            fetch = {};
+            BodyPullWalkTick(r, f, 0, order);
+            r.standLeashArrived = true;
+            return false;
+        }
+    }
+    if (fetch.returning && fetch.ms >= kBodyPullWalkMs)
+    {
+        fetch.ms = 0;
+        Pause(r, "body pull: the enemy did not reach the fight point");
+        return true;
+    }
+    if (!fetch.returning && !fetch.shot && f.leadShotYd > 0.0f && !f.leadMoving && !f.leadCasting &&
+        at(fetch.route.out.back()))
+    {
+        fetch.shot = true;
+        order = "tank-fetch-shot";
+    }
+    else if (!f.tankFetchHealPath.empty())
+    {
+        fetch.healer = f.tankFetchHealer;
+        fetch.walk = f.tankFetchHealPath;
+        order = "tank-fetch-heal";
+    }
+    return true;
+}
+
 inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vector<std::uint32_t>& killOrder,
     std::uint32_t dt, std::string& order)
 {
@@ -44193,6 +44427,8 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     // kPlanFlagStandPullFightBack: once this row's pull has gone out from its stand, the party walks to the row before the
     // stand (one member per tick); a flagged row without one says so once and acts as without the flag.
     StandPullFightBackNote(r, s);
+    if (TankFetchTick(r, f, dt, order))
+        return;
     // A stand-pull row whose own spawns are all recorded dead is done without seeing its
     // point: the unseen hold and the no-walk stall pause below are not its end while a
     // unit it owns is alive.
@@ -44238,7 +44474,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     if (FruitlessFightsTick(r, f, s))
         return;
     // The stand-pull wander wait (WanderHoldTick, before the stall recovery): while it holds, nothing below can pull.
-    WanderTick const wander = WanderHoldTick(r, f, s, dt, order);
+    WanderTick const wander = r.tankFetch.plain ? WanderTick::Off : WanderHoldTick(r, f, s, dt, order);
     if (wander == WanderTick::Holding)
         return;
     // The stalled pull round (PullRoundStalled): out of combat with the counter frozen. The first stall re-pulls once
@@ -44260,7 +44496,9 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     if (r.bodyPullGuid && r.bodyPullStep == r.step && !f.anyInCombat)
     {
         std::uint64_t const retry = r.bodyPullGuid;
-        const UnitFact* unit = StepUnit(f, retry);
+        const UnitFact* unit = r.tankFetch.plain ? BodyPullFindUnit(f, retry) : StepUnit(f, retry);
+        if (!unit && r.tankFetch.plain && f.packNearestLeft.guid == retry)
+            unit = &f.packNearestLeft;
         if (unit && Pullable(r, f, *unit))
         {
             // The stall timer's own body pull (StalledPullRoundTick set the guid) carries no release's mark: the stand
@@ -44275,10 +44513,12 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
             {
                 r.bodyPullGuid = 0;
                 r.bodyPullOrder = order;
+                r.tankFetch.plain = false;
             }
             return; // the tick is the retry's: a hold here (a gather, the way back read) is no other pull
         }
         r.bodyPullGuid = 0; // gone from the read (dead, evading, left out): the step goes on as usual
+        r.tankFetch.plain = false;
     }
     // A step for the other team (flags 2/4):
     //   - a pack is skipped without a look, unless the party already stands
@@ -63792,6 +64032,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     DeferredOpenWatchTick(r, f);
     if (r.state != State::Running || r.untilHit != untilWasHit)
         return order; // the return it ended stood at the until stop: no order of that step goes out
+    if (TankFetchActive(r) && TankFetchTick(r, f, dt, order))
+        return order;
     const PlanStep* s = Current(r);
     if (!s)
     {

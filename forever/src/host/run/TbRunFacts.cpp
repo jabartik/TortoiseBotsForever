@@ -5800,6 +5800,232 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
     return found;
 }
 
+using FetchPoint = ai::ApproachPoint;
+
+std::vector<FetchPoint> ReadTankFetchMesh(Player* bot, FetchPoint const& goal, uint32& queries, bool prefix = false)
+{
+    ai::WorldPosition const start(bot);
+    ai::WorldPosition const end(bot->GetMapId(), goal.x, goal.y, goal.z);
+    start.loadMapAndVMaps(end, bot->GetInstanceId());
+    ++queries;
+    PathGenerator path(bot);
+    ai::WorldPosition::ExcludeSteepSlopes(path);
+    if (!PathCalculateCompat(path, goal.x, goal.y, goal.z, false))
+        return {};
+    uint32 const type = PathTypeCompat(path);
+    auto const& points = PathPointsCompat(path);
+    uint32 const checkedType = prefix && (type & PATHFIND_INCOMPLETE)
+        ? (type & ~PATHFIND_INCOMPLETE) | PATHFIND_NORMAL : type;
+    if (points.size() < 2 || (type & PATHFIND_FARFROMPOLY_START) || !orders::BodyWalkPathUsable(checkedType))
+        return {};
+    std::vector<FetchPoint> way;
+    way.reserve(points.size());
+    for (auto const& point : points)
+        way.push_back({point.x, point.y, point.z});
+    FetchPoint const here{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    auto const& first = way.front();
+    if (ai::PlanDistance(here.x, here.y, here.z, first.x, first.y, first.z) > DungeonRun::kStandPullStepOffArriveYd)
+        return {};
+    way.front() = here;
+    if (!prefix && ai::PlanDistance(way.back().x, way.back().y, way.back().z, goal.x, goal.y, goal.z) >
+            DungeonRun::kStandPullStepOffArriveYd)
+        return {};
+    return way;
+}
+
+bool TankFetchWalkable(Player* bot, std::vector<FetchPoint> const& way)
+{
+    Map* const map = bot->GetMap();
+    G3D::Vector3 door;
+    for (std::size_t i = 1; i < way.size(); ++i)
+    {
+        auto const& a = way[i - 1];
+        auto const& b = way[i];
+        if (liquid::SegmentPrefixRefusedOnMap(map, a.x, a.y, a.z, b.x, b.y, b.z) ||
+            map->FindClosedDoorOnSegment(bot->GetPhaseShift(), {a.x, a.y, a.z + 1.0f}, {b.x, b.y, b.z + 1.0f}, door))
+            return false;
+    }
+    return true;
+}
+
+void ReadTankFetch(Ctx& c, DungeonRun::Facts& f)
+{
+    DungeonRun::Run const& run = c.rec->run;
+    if (!c.state || !DungeonRun::TankFetchCanRead(run, f))
+        return;
+    auto const* const stand = DungeonRun::StandPullRowStand(run);
+    Map* const map = c.lead->GetMap();
+    DungeonRun::UnitFact const* nearest = nullptr;
+    float nearestYd = std::numeric_limits<float>::max();
+    float const maxYd = f.leadShotYd > 0.0f ? f.leadShotYd : ATTACK_DISTANCE;
+    PlayerbotAI* const leadAi = PlayerbotAIStorage::Instance().GetAI(c.lead);
+    ai::PullStrategy* const pull = leadAi ? ai::PullStrategy::Get(leadAi) : nullptr;
+    float const minYd = pull && f.leadShotYd > 0.0f ? pull->GetRangedOpeningMinRange() : 0.0f;
+    std::vector<std::pair<std::uint64_t, Creature*>> targets;
+    std::unordered_set<uint64> own;
+    auto const hasStandShot = [&](DungeonRun::UnitFact const& u)
+    {
+        if (!DungeonRun::BodyPullRowOwnUnit(run, f, u))
+            return false;
+        ObjectGuid guid;
+        if (!c.state->handles.Resolve(u.guid, guid))
+            return false;
+        Creature* const unit = ObjectAccessor::GetCreature(*c.lead, guid);
+        if (!unit || !unit->IsAlive() || !own.insert(GuidKeyCompat(guid)).second ||
+            u.polymorphed || !DungeonRun::Pullable(run, f, u))
+            return false;
+        if (u.stepOffKnown)
+            return true;
+        float const standYd = ai::PlanDistance(stand->x, stand->y, stand->z, u.x, u.y, u.z);
+        if (standYd >= minYd && standYd <= maxYd)
+        {
+            if (u.losStandKnown && u.losStand)
+                return true;
+            if (!u.losStandKnown)
+            {
+                ++c.R().losQueries;
+                if (IsInLineOfSightCompat(map, stand->x, stand->y, stand->z + 2.0f, u.x, u.y, u.z + 2.0f))
+                    return true;
+            }
+        }
+        float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.x, u.y, u.z);
+        if (yd < nearestYd)
+        {
+            nearest = &u;
+            nearestYd = yd;
+        }
+        targets.emplace_back(u.guid, unit);
+        return false;
+    };
+    for (auto const* list : {&f.units, &f.packResidue, &f.patrollers})
+        if (std::any_of(list->begin(), list->end(), hasStandShot))
+            return;
+    if (hasStandShot(f.packNearestLeft))
+        return;
+    if (!nearest)
+        return;
+    if (nearestYd > DungeonRun::kTankFetchPathYd + maxYd)
+    {
+        f.tankFetchPlain = nearest->guid;
+        return;
+    }
+    auto const* const fight = DungeonRun::StandPullFightPoint(run, *DungeonRun::Current(run));
+    FetchPoint const goal{nearest->x, nearest->y, nearest->z};
+    auto const way = ReadTankFetchMesh(c.lead, goal, c.R().pathQueries, true);
+    DungeonRun::TankFetchRoute route;
+    route.fight = {fight->x, fight->y, fight->z};
+    auto const sees = [&](FetchPoint const& point)
+    {
+        for (auto const& [handle, unit] : targets)
+        {
+            float const x = unit->GetPositionX(), y = unit->GetPositionY(), z = unit->GetPositionZ();
+            float const yd = ai::PlanDistance(point.x, point.y, point.z, x, y, z);
+            if (yd > maxYd || yd < minYd)
+                continue;
+            ++c.R().losQueries;
+            if (SpellShotLos(map, c.lead->GetPhaseShift(), point.x, point.y, point.z, unit, x, y, z))
+            {
+                route.target = handle;
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!fx::TankFetchPrefix(way, DungeonRun::kTankFetchPathYd, sees, route.out, route.yd) ||
+        !TankFetchWalkable(c.lead, route.out))
+    {
+        f.tankFetchPlain = nearest->guid;
+        return;
+    }
+    if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, fight->x, fight->y, fight->z) <= DungeonRun::kStandPullStepOffArriveYd)
+        route.home = {route.out.front()};
+    else
+        route.home = ReadTankFetchMesh(c.lead, route.fight, c.R().pathQueries);
+    if (route.home.empty() || !TankFetchWalkable(c.lead, route.home))
+    {
+        f.tankFetchBlocked = true;
+        return;
+    }
+
+    float radius = DungeonRun::kTankFetchPathYd;
+    for (FetchPoint const& p : route.home)
+        radius = std::max(radius, ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, p.z));
+    radius += DungeonRun::kFleeScanYd;
+    std::vector<RunnerPackObs> nearby;
+    ++c.R().gridScans;
+    map->LoadGridsInRange(f.leadX, f.leadY, radius);
+    if (!ReadRunnerPacksImpl(c.lead, ObjectGuid(), f.leadX, f.leadY, f.leadZ, radius, nearby))
+    {
+        f.tankFetchBlocked = true;
+        return;
+    }
+    for (auto const* path : {&route.out, &route.home})
+    {
+        auto const& end = path->back();
+        auto const heights = std::minmax_element(path->begin(), path->end(),
+            [](FetchPoint const& a, FetchPoint const& b) { return a.z < b.z; });
+        std::vector<orders::BodyWalkPack> packs;
+        for (auto const& pack : nearby)
+        {
+            if (pack.inert || pack.evading || own.count(GuidKeyCompat(pack.guid)))
+                continue;
+            bool const otherFloor = DungeonRun::Tuning().bodyPullFloorFilter &&
+                std::fabs(pack.z - std::clamp(pack.z, heights.first->z, heights.second->z)) > DungeonRun::kBodyPullFloorDz &&
+                ai::PlanDistance(f.leadX, f.leadY, f.leadZ, pack.x, pack.y, pack.z) <=
+                    radius - DungeonRun::kFleeScanYd + pack.reachYd + DungeonRun::kBodyPullIdleMarginYd &&
+                !BodyPullPackReachable(c.lead, end.x, end.y, end.z, pack.x, pack.y, pack.z);
+            packs.push_back({pack.x, pack.y, pack.z, pack.reachYd, otherFloor});
+        }
+        if (orders::BodyWalkRoutePackVeto(*path, packs, DungeonRun::kBodyPullIdleMarginYd))
+        {
+            f.tankFetchBlocked = true;
+            return;
+        }
+    }
+    f.tankFetchRoute = std::move(route);
+}
+
+void ReadTankFetchHealer(Ctx& c, DungeonRun::Facts& f)
+{
+    auto const& fetch = c.rec->run.tankFetch;
+    if (!DungeonRun::TankFetchActive(c.rec->run) || !c.lead->IsAlive())
+        return;
+    auto const& fight = fetch.route.fight;
+    FetchPoint const target{f.leadX, f.leadY, f.leadZ};
+    for (Player* bot : c.bots)
+    {
+        if (!bot || bot == c.lead || !bot->IsAlive() || IsMovingCompat(bot) || !PlayerbotAI::IsHeal(bot, true) ||
+            bot->IsNonMeleeSpellCast(false))
+            continue;
+        float const range = DungeonRun::kPullHealerMaxYd;
+        if (bot->GetDistance(c.lead) <= range && IsWithinLOSInMapCompat(bot, c.lead))
+            return;
+        auto const path = ReadTankFetchMesh(bot, target, c.R().pathQueries, true);
+        std::vector<FetchPoint> prefix;
+        float length = 0.0f;
+        auto const sees = [&](FetchPoint const& p)
+        {
+            if (ai::PlanDistance(p.x, p.y, p.z, fight.x, fight.y, fight.z) > DungeonRun::kTankFetchHealYd ||
+                ai::PlanDistance(p.x, p.y, p.z, target.x, target.y, target.z) > range)
+                return false;
+            ++c.R().losQueries;
+            return IsInLineOfSightCompat(bot->GetMap(), p.x, p.y, p.z + 2.0f, target.x, target.y, target.z + 2.0f);
+        };
+        if (!fx::TankFetchPrefix(path, 2.0f * DungeonRun::kTankFetchHealYd, sees, prefix, length) ||
+            !TankFetchWalkable(bot, prefix))
+            continue;
+        if (std::all_of(prefix.begin(), prefix.end(), [&](FetchPoint const& p)
+            {
+                return ai::PlanDistance(p.x, p.y, p.z, fight.x, fight.y, fight.z) <= DungeonRun::kTankFetchHealYd;
+            }))
+        {
+            f.tankFetchHealer = bot->GetName();
+            f.tankFetchHealPath = std::move(prefix);
+            return;
+        }
+    }
+}
+
 bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* report)
 {
     perfguard::ScopedWork perfFacts("pass", "run", "facts");
@@ -6065,7 +6291,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
             // The lap of the patrol it walks, from its waypoint path (the stand pull waits a full lap: #1028).
             if (o.ownWaypoint || o.followsWaypointLeader)
                 o.cycleMs = PatrolLapMs(c.state, creature);
-            if (wantLos)
+            if (wantLos && !DungeonRun::TankFetchActive(c.rec->run))
             {
                 ++c.R().losQueries;
                 o.los = IsWithinLOSInMapCompat(c.lead, creature);
@@ -6148,6 +6374,12 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 }
             }
         }, shotStand);
+        ReadTankFetch(c, f);
+        if (DungeonRun::TankFetchActive(rec.run))
+        {
+            f.tankFetchAutoRepeat = c.lead->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) != nullptr;
+            ReadTankFetchHealer(c, f);
+        }
         // ... and, on a stand-pull PULL row with a shot out of combat (fx::StandPatrolsWanted), the other patrols the gate's
         // clearance waits for (Facts::standPatrols, #943): one grid scan of unfriendly units around the lead bot (the hop
         // and wait_clear search) out to fx::StandPatrolScanYd, the same WAYPOINT reads as above; no sight query, no

@@ -272,6 +272,11 @@ Placement order lifetime: a successful `guard` cancels queued automatic walk-bac
 For a long rest walk, the host checks that the path reaches the point and that each route scan has enough coverage.
 The run uses the lead bot's movement and stay position to confirm a stop before resting.
 
+### Body-pull routes
+
+The host reads the navmesh, enemy waking ranges and sight lines. The run policy owns the choice and return.
+The host launches the checked points through the core's movement spline API.
+
 ### Instance-data holds and combat
 
 An instance-data hold with listed creature entries reads those units inside the existing bounded event area as well as the instance completion value. The combat guard needs the awake units even when combat starts before the hold's first non-combat tick. That read enables the event guard; the instance value remains the completion authority. Dormant, immune, evading and held-CC units remain excluded from attack orders. A hold without listed entries and object-completed holds retain their existing read behavior.

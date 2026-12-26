@@ -3,6 +3,7 @@ TortoiseBots.Run.LedgeHold	dungeon	Bots stay on their side of marked ledges when
 TortoiseBots.Run.HazardRest	dungeon	Bots move away from ground hazards while resting or waiting.	Getting clear of hazards helps bots survive between fights.
 TortoiseBots.Run.StandHoldRecallSec	dungeon	In a bot-only fight, a bot under attack away from the planned fighting spot can be called back for up to this many seconds.	This gives the bot time to return before the tank leaves the spot to help.
 TortoiseBots.Run.StandPullWanderWaitSec	dungeon	The tank waits a short time for a wandering enemy to come into range.	Waiting gives the enemy a chance to return before the run pauses.
+TortoiseBots.Run.TankFetchPath	dungeon	The tank can take a clear path around a corner for a body pull.	Off by default.
 TortoiseBots.Run.StandPullBodyAfterLap	dungeon	The tank can approach an enemy that stays out of sight after a full patrol lap.	No effect seen in our test runs, no harm either.
 TortoiseBots.Run.RepullSharedSpawns	dungeon	The party can pull enemies that have respawned where the route calls for another fight.	The party can clear enemies that would otherwise be left alive on the route.
 TortoiseBots.Run.TetherIdleGuard	dungeon	During a fight, a bot called back to the party can be sent to a safer spot or held back if its route would draw in another group.	This keeps a bot from starting another fight on its way back.

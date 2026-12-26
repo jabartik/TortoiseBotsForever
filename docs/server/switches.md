@@ -69,6 +69,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `TortoiseBots.Run.PullShotStop` | `0` | A bot can stop moving to fire a weapon shot when it starts a pull on its own. | Dungeon plans can already ask the bot to stop for specific pulls. | Set `1`. |
 | `TortoiseBots.Run.StandHoldRangedHitKeep` | `0` | The tank can hold its position when an enemy shoots or casts at another party member from beyond the fighting spot. | The tests behind these defaults ran without this extra hold. | Set `1`. |
 | `TortoiseBots.Run.StandPullShotLosAhead` | `0` | The tank waits to shoot if a moving enemy is about to go out of sight. | The tests behind these defaults ran with this extra check off. | Set `1`. |
+| `TortoiseBots.Run.TankFetchPath` | `0` | The tank can take a clear path around a corner for a body pull. | Off by default. | Set `1`. |
 
 ## Combat
 

@@ -1450,6 +1450,8 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
     bool const anyInCombat = leadInCombat || memberInCombat;
     // The run lookup and the party attacker read wait for a fight: a run lead stands held out of combat for most of a run.
     run::RunRec* runRec = anyInCombat ? RunOf(bot) : nullptr;
+    if (runRec && DungeonRun::TankFetchActive(runRec->run))
+        return;
     bool const isRunLead = runRec && runRec->leader == bot->GetGUID();
     // A stopped or finished record stays for status and events; it owns no new out-of-fight lead engagement.
     // A run in its end-fight still counts: its held tank goes for the party's attackers and gets no `follow`.

@@ -84,7 +84,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `stand-pull-shot-abort` | The run cancelled a shot approach before combat opened. | Distance walked and the reason for cancelling. | Current | Plan entry | Look at it |
 | `stand-pull-shot-recall` | The run recalled the tank before combat opened. | Distance off the stand, allowed bound, and recall reason. | Current | Plan entry | Look at it |
 | `leave-later` | The run left living spawns for a later pull row. | Spawn IDs and entries, with the later row's leg and sequence. | Current | Plan entry | Normal |
-| `body-pull-walk` | The tank walked out to draw enemies by proximity. | Target, point, and distance from the stand. | Current | Plan entry | Normal |
+| `body-pull-walk` | The tank walked out to draw enemies by proximity. | Target, point, and distance from the stand, or path length for a corner approach. | Current | Plan entry | Normal |
 | `body-pull-aggro` | The walk drew an enemy into combat. | Enemy entry, handle, and distance from the lead bot. | Current | Plan entry | Normal |
 | `body-pull-outsider` | An enemy from outside the row joined the pull. | Enemy entry, handle, and spawn ID. | Current | Plan entry | Look at it |
 | `body-pull-join` | An unexpected outside enemy joined the body pull. | Enemy entry and handle, and distance from the fight point. | Current | Plan entry | Look at it |
