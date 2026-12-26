@@ -98,7 +98,9 @@ Rules the manager enforces:
 - **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
   out. An owned (`.bot add`) bot leaves with its owner. A quest buddy returns to the pool without using master grace.
 - **Creation during shutdown.** A shutdown countdown pauses new bot characters, including hires. Cancelling it allows them again.
-- **Seller during shutdown.** The seller's character update is paused during the stop.
+- **Pool during shutdown.** A creation refusal removes the name claim and preserves the job's races and retries.
+- **Seller during shutdown.** The seller pauses its updates and keeps its one-time error log available for creation failures.
+- **Hiring during shutdown.** A shutdown refusal goes to the player without a retry or an error log.
 - **Shutdown saves.** The world script gives pending character saves five seconds total before it saves and logs out bots.
 - **Startup travel graph.** `GenTileScope` holds each `TerrainInfo` until the startup path releases its direct navigation tile loads.
 - **Travel workers.** The travel pass deducts slice overruns from later passes. Logout lets a cancelled search reach its next checkpoint so it releases the player before deletion.

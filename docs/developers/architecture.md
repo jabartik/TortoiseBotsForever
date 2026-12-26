@@ -141,6 +141,8 @@ The `.bot dungeon` trip checks pending summons on the world thread. Automatic po
 ## Lifecycle and shutdown
 
 At shutdown, ready character saves are confirmed and each remaining creation is logged and released before maps unload.
+If creation is refused during shutdown, the pool drops the name claim and keeps the job ready to resume after cancellation.
+The seller skips the shutdown refusal in its log, and hiring returns it directly to the player.
 
 In builds with the bot engine, the world script loads the module's log level at startup and on config reload.
 Log call sites read the cached level, so logging during a bot tick needs no config lookup.

@@ -1,9 +1,12 @@
-// Standalone test of the pool's registry and creation (forever/src/host/pool/TbPoolRegistry.cpp and TbPoolCreate.cpp):
-//   g++ -std=c++17 -O1 -Wall -Wextra -DTORTOISEBOTS_SLICE1 -I forever/tools/pool_registry_fakes -I forever/src -I .
-//       forever/tools/pool_registry_check.cpp forever/src/host/pool/TbPoolRegistry.cpp forever/src/host/pool/TbPoolCreate.cpp
-//       -o /tmp/pool_registry_check && /tmp/pool_registry_check
+/* Standalone test of the pool registry and creation:
+   g++ -std=c++17 -O1 -Wall -Wextra -DTORTOISEBOTS_SLICE1 -I forever/tools/pool_registry_fakes -I forever/src -I . \
+       forever/tools/pool_registry_check.cpp forever/src/host/pool/TbPoolRegistry.cpp \
+       forever/src/host/pool/TbPoolCreate.cpp forever/src/host/pool/TbPoolLineageStore.cpp \
+       forever/src/host/gear/TbGearMode.cpp forever/src/host/pool/TbPoolReset.cpp \
+       -o /tmp/pool_registry_check && /tmp/pool_registry_check
+*/
 //
-// The two translation units are the module's own, compiled against a fake core: a fake characters database with ForeverCore's
+// The pool code is compiled against a fake core: a fake characters database with ForeverCore's
 // result-set contract and the registry's SQL shapes, the core's own `characters` table, a fake auth database behind AccountMgr,
 // a fake character cache and a fake BotMgr::CreateCharacter whose saves are queued like the core's. What is exercised is the
 // behaviour the rounds fix:
@@ -1309,6 +1312,60 @@ void TestARefusedCompositionIsSkippedNotFatal()
     CHECK(CharacterDatabase.accounts.size() == 1);            // the one account is reused, never multiplied
 }
 
+void TestShutdownRefusal(int beforeStop, int stopCount)
+{
+    Reset();
+    fakeConfig.bools["TortoiseBots.Pool.CensusComposition"] = false;
+    pool::LoadConfig();
+    std::string const retryName = "Testretry";
+    if (beforeStop == 0)
+        Name(retryName);
+    else
+        TortoiseBots::fakeBotNames = { "Testfirst", retryName };
+
+    std::size_t const ready = std::size_t(beforeStop);
+    CHECK(pool::StartCreate(beforeStop + 2).started);
+    int const errors = fakeErrorCount;
+    uint8 refusedRace = 0;
+    for (int stop = 1; stop <= stopCount; ++stop)
+    {
+        fakeBotMgrState.stopAfterCreates = beforeStop;
+        for (int i = 0; i < 40 && pool::Creating() && !fakeBotMgrState.creationPaused; ++i)
+            pool::CreateUpdate(1000000);
+        CHECK(fakeBotMgrState.creationPaused);
+        CHECK(CharacterDatabase.characters.size() == ready + 1);
+        auto const& claim = At(CharacterDatabase.characters, ready);
+        CHECK(claim.name == retryName && claim.state == "creating");
+        if (stop == 1)
+            refusedRace = claim.race;
+        CHECK(claim.race == refusedRace);
+
+        for (int i = 0; i < 25; ++i)
+            pool::CreateUpdate(1000000);
+        CHECK(pool::Creating());
+        CHECK(pool::StopReason().empty());
+        CHECK(fakeBotMgrState.createCalls == beforeStop + stop);
+        CHECK(fakeErrorCount == errors);
+        CHECK(CharacterDatabase.characters.size() == ready);
+        CHECK(CharacterDatabase.coreCharacters.size() == ready);
+        CHECK(pool::PoolCharacters() == ready);
+
+        fakeBotMgrState.creationPaused = false;
+        TortoiseBots::fakeBotNames = { retryName, "Testlast" };
+        TortoiseBots::fakeBotNameIndex = 0;
+    }
+
+    RunJob();
+    CHECK(!pool::Creating());
+    CHECK(pool::StopReason() == "the request is complete");
+    CHECK(fakeBotMgrState.createCalls == beforeStop + stopCount + 2);
+    CHECK(fakeErrorCount == errors);
+    CHECK(pool::PoolCharacters() == ready + 2);
+    CHECK(CharacterDatabase.coreCharacters.size() == ready + 2);
+    auto const& retried = At(CharacterDatabase.characters, ready);
+    CHECK(retried.name == retryName && retried.state == "ready" && retried.race == refusedRace);
+}
+
 // One character per account, so the account rows follow the characters: a pool of three is three accounts and the
 // character cap is also the account cap; an empty pool account is reused first.
 void TestThePoolAccountsFollowTheCharacters()
@@ -1852,6 +1909,8 @@ int main()
     TestAFailedAuthLookupMarksNothingStale();
     TestTheNameIsCheckedBeforeAnAccountIsMade();
     TestARefusedCompositionIsSkippedNotFatal();
+    TestShutdownRefusal(0, 21);
+    TestShutdownRefusal(1, 1);
     TestThePoolAccountsFollowTheCharacters();
     TestAJobSnapshotsItsConfigAndStopsWhenTheKeyIsTurnedOff();
     TestACacheReloadDuringAJobKeepsOneAccountPerCharacter();

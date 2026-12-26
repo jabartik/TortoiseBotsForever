@@ -347,6 +347,7 @@ class Behaviour(unittest.TestCase):
                         "ai/playerbot/policy/world/PoolClientPairsPolicy.h",
                         "ai/playerbot/policy/world/PoolPurgePolicy.h",
                         "ai/playerbot/policy/world/PoolResetSafetyPolicy.h",
+                        "runtime/policy/infra/CharacterCreationPolicy.h",
                         "runtime/policy/infra/PoolResetPolicy.h"):
                 (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / rel, tmp_path / rel)
