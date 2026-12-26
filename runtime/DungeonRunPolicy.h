@@ -21727,7 +21727,8 @@ inline void GatherBeforeDirectStep(Run& r, const Facts& f, const std::string& pr
         for (const MemberFact& m : f.members)
         {
             bool const needsJoin = f.directJoinRead && !m.withLead;
-            if (m.name.empty() || m.name == f.carrier || (m.yd <= kGatherYd && !m.doorWait && !needsJoin) ||
+            if (m.name.empty() || m.name == f.carrier ||
+                (m.yd <= kGatherYd && !m.doorWait && !needsJoin && std::fabs(m.dz) <= kStragglerDzYd) ||
                 DirectPlainGatherAcross(r, f, m))
                 continue;
             if (++count > 3)
@@ -44975,7 +44976,8 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
             add("unread party members", "names or positions unavailable", "");
 
         // This tick's gate hold is for a member shut out of a gate (GateHoldTick): its time is not this gather's.
-        if (!held || r.shutOutHeldTick != r.tickNo)
+        // While a regroup raises a dead member the clock stands still; a revive that never comes ends at its own pause.
+        if ((!held || r.shutOutHeldTick != r.tickNo) && !(r.regroup && f.dead))
             r.bossDoorGatherMs += std::min(dt, kBossDoorGatherMs - r.bossDoorGatherMs);
         std::uint32_t const leftMs = kBossDoorGatherMs - r.bossDoorGatherMs;
         if (!leftMs)
@@ -57259,6 +57261,10 @@ inline bool WaitForFallen(Run& r, const Facts& f)
     // from its beginning once the party is back (a fresh move, not a wait for
     // the walk's retry clock).
     EnterPhase(r, Phase::Begin);
+    // The shut boss door's own 30 s (BossDoorClosedHold) start over after this regroup. One regroup clears the clock once
+    // and the next needs a new death, so the wait still ends; not in the hold itself, where an event's dead stay dead.
+    if (BossDoorRow(r) && !f.raid.on && f.objectIsDoor && f.objectState == 0)
+        r.stepIdleMs = 0;
     BeginRegroup(r);
     // A loot step's free-for-all detour waiting for its carrier (LootFfa::Ordered) ends here: this regroup does not
     // reset the step, and the running-tick restore (LootFfaRestoreTick) only runs with no detour in progress.
