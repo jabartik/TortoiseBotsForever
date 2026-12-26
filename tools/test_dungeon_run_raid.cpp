@@ -51,13 +51,13 @@ struct ReplayCase
 };
 
 constexpr ReplayCase kCases[] = {
-    {Case::Normal, 5, "normal route", kMeasure, kMeasure},
-    {Case::Normal, 20, "normal route", kMeasure, kMeasure},
-    {Case::Normal, 40, "normal route", kMeasure, kMeasure},
-    {Case::Stragglers, 40, "three behind, one never arrives", kMeasure, kMeasure},
-    {Case::PullDeaths, 40, "four dead after a pull, two healers alive", kMeasure, kMeasure},
-    {Case::BossTankDeaths, 40, "two tanks dead at the boss", kMeasure, kMeasure},
-    {Case::LowMana, 40, "healers at 20 percent mana before rest", kMeasure, kMeasure},
+    {Case::Normal, 5, "normal route", {15, 55}, {15, 55}},
+    {Case::Normal, 20, "normal route", {15, 55}, {15, 55}},
+    {Case::Normal, 40, "normal route", {15, 55}, {15, 55}},
+    {Case::Stragglers, 40, "three behind, one never arrives", {26, 66}, {26, 66}},
+    {Case::PullDeaths, 40, "four dead after a pull, two healers alive", {21, 61}, {21, 61}},
+    {Case::BossTankDeaths, 40, "two tanks dead at the boss", {18, 58}, {18, 58}},
+    {Case::LowMana, 40, "healers at 20 percent mana before rest", {23, 64}, {23, 64}},
 };
 
 constexpr std::uint32_t kStandEntry = 101;
