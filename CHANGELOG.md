@@ -15,6 +15,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- In bot-led dungeons, followers try formation places on the leader's floor with short, clear walks, then the leader's spot.
+- Followers whose return is blocked by a shut door retry the leader's trail during the wait and take it when clear.
 - With tank fetch enabled, the tank returns if the waiting party is attacked or a member dies.
 - With tank fetch enabled, a fallback pull still checks for another patrol on the way.
 - Ranged bots in player-led dungeons check for sleeping enemies before stepping off a ledge.

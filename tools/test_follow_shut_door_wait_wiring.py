@@ -99,6 +99,16 @@ class PureAndTests(unittest.TestCase):
 
 
 class Glue(unittest.TestCase):
+    def test_refused_return_keeps_retrying_the_trail_when_follow_cannot_act(self):
+        read_wait = function_body(read(REACH), r"void NoteRunWalkWait\([^;]+\)\s*\{")
+        self.assertIn("WaitForRefusedReturn(", read_wait)
+        judge = function_body(read(PURE), r"bool JudgeWay\(")
+        self.assertIn("e.refusedReturn", judge)
+        self.assertLess(judge.index("e.refusedReturn"), judge.index("world.WayToLead()"))
+        reconcile = function_body(read(PURE), r"bool Reconcile\(")
+        opened = reconcile[reconcile.index("if (!world.Shut(e.spot)"):]
+        self.assertLess(opened.index("refused && (active || e.waiting)"), opened.index("entries.erase(it)"))
+
     def test_round_search_requires_a_complete_path_to_the_point(self):
         reach = read(REACH)
         path = function_body(reach, r"std::vector<FollowDoorWait::Point> RoundPathTo\(")

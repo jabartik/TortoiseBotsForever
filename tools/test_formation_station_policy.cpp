@@ -1186,8 +1186,45 @@ static void TestPlayerStandingBesideAPack()
     CHECK(!FormationPlayerStandTick(stand, 5.1f, 5.0f, true, 3100) && !stand.stands); // he walks on
 }
 
+static void TestStationBelowTheLeader()
+{
+    auto const sees = [](auto const&, float, float, float) { return false; };
+    FormationSightMemory sight;
+    float x = -242.2f, y = 2138.0f, z = 77.2f;
+    float constexpr leadZ = 81.2f;
+    int routeReads = 0;
+    auto const walk = [&](float, float, float pz) {
+        if (!FormationStationSameFloor(leadZ, pz))
+            return false;
+        ++routeReads;
+        return FormationStationRouteShort(3.0f, 19.1f);
+    };
+    CHECK(!FormationStationSameFloor(leadZ, z));
+    auto const read = FormationStationSafeSlot(x, y, z, -242.7f, 2135.5f, leadZ, nullptr, 0, nullptr, 0,
+        sight, 1000, sees, walk);
+    CHECK(read == FormationSlotRead::NoSpot);
+    CHECK(routeReads > 0);
+    CHECK(Near(z, 77.2f));
+
+    x = 8.0f;
+    y = 0.0f;
+    z = leadZ;
+    routeReads = 0;
+    auto const walkNext = [&](float, float, float) {
+        ++routeReads;
+        if (routeReads == 2)
+            return false;
+        return FormationStationRouteShort(3.0f, routeReads == 1 ? 19.1f : 4.0f);
+    };
+    auto const next = FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, leadZ, nullptr, 0, nullptr, 0,
+        sight, 2000, sees, walkNext);
+    CHECK(next == FormationSlotRead::Replaced);
+    CHECK(routeReads == 3 && x < 8.0f && Near(z, leadZ));
+}
+
 int main()
 {
+    TestStationBelowTheLeader();
     TestPlayerLedScope();
     TestPlayerLedFollowStop();
     TestPlayerLedStopLeavesMeal();

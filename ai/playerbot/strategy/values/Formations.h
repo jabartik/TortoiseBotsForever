@@ -10,6 +10,11 @@ namespace G3D { class Vector3; }
 
 namespace ai
 {
+    class LastMovement;
+
+    bool RunFormationStationApplies(Player* bot, Unit* leader);
+    bool RunFormationStationRouteClear(Player* bot, LastMovement const& memory, float leaderZ, float x, float y, float z);
+
     // Raid/dungeon follow wedge (AiPlayerbot.RaidFollowWedge, RaidFollowWedgePolicy.h):
     // a group inside an instance follows in the near formation behind the leader.
     bool UsesRaidFollowWedge(PlayerbotAI* ai);

@@ -394,6 +394,9 @@ The movement check continues while the door stays shut. With `OwnStepsShutDoors`
 within 8 yd along the route. A walk from farther out stops 3 yd short. On expiry, the member checks for a way
 around. If it finds none, it can pass until the door opens or the member stops asking and moves more than 10 yd away.
 
+Members whose return walk was refused keep checking the leader's trail during the wait and walk it when a safe route opens.
+Formation stations use short walks on the leader's floor that avoid shut doors, with the leader's spot as the last choice.
+
 While a member waits out of combat, the run holds new pulls, walks and gathers. A fight already under way continues.
 The lead bot can come back only if its recent trail crossed that door. It returns to a point on its side within 15 yd
 of the door, with no unpulled pack within 25 yd. If the leg needs the door and the lead bot is there with no pack by it,
@@ -419,8 +422,8 @@ after the wait time without 5 yd of progress. A member who reaches the lead with
 Ordinary follow, reach-leader, formation and stay returns yield to a running or pending detour. The member can retry
 an interrupted walk once it is idle and able to move. In combat it goes round when its current
 target or the ally it needs to heal is behind the door. It fights first if its enemy is within melee reach on its
-side of the door or if an enemy on its side is attacking it. The door must still be shut and in the way, and the
-route must pass the same safety checks. Combat can pause the clock for up to one configured wait in total per door
+side of the door or if an enemy on its side is attacking it. The route must pass the same safety checks. Combat can
+pause the clock for up to one configured wait in total per door
 and member. Outside combat the clock pauses while a chosen route is waiting to start. The run can keep moving during
 a pending retry, and its own time limit still applies.
 Each launched walk writes one `gate-wait` event at its end with the movement ID, start time and position, and how it ended.

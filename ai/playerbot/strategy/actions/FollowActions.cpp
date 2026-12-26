@@ -117,12 +117,21 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return false;
     bool moved = false;
     Formation* formation = AI_VALUE(Formation*, "formation");
+    bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
     // #1265: the NoSpot stop, read once for the stand-up and the follow step below.
     bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation);
     if (followTarget && followTarget != bot && followTarget->IsInWorld() && followTarget->GetMapId() == bot->GetMapId())
     {
         float destX = followTarget->GetPositionX(), destY = followTarget->GetPositionY(), destZ = followTarget->GetPositionZ();
-        if (formation)
+        FormationStationMemory const& station = lastMove.formationStation;
+        if (checkedStation && formation && station.slotFresh && station.formation == formation->GetSerial() &&
+            (station.slotRead == FormationSlotRead::Clear || station.slotRead == FormationSlotRead::Replaced))
+        {
+            destX = station.slotX;
+            destY = station.slotY;
+            destZ = station.slotZ;
+        }
+        else if (formation && !checkedStation)
         {
             WorldPosition const loc = formation->GetLocation();
             if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
@@ -220,6 +229,9 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
                     moved = true;
                     SetDuration(ai->GetAIInternalUpdateDelay());
                 }
+                else if (checkedStation && (!ai::FormationStationSameFloor(followTarget->GetPositionZ(), loc.z) ||
+                    (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())))
+                    moved = Follow(followTarget, 0.0f, 0.0f);
                 else if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
                 {
                     // The spot behind a standing player asks the same pack check, also from far behind him: with no free
@@ -253,6 +265,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
                 else
                     moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
             }
+            else if (checkedStation)
+                moved = Follow(followTarget, 0.0f, 0.0f);
             else if (InWaterForApproach(bot) && InWaterForApproach(followTarget))
                 moved = Follow(followTarget, ai->GetRange("follow"), formation->GetAngle());
             else if (ai::FollowNearExit(bot, followTarget, ai->GetRange("follow") + kExitFollowSlackYd))
@@ -1154,8 +1168,30 @@ bool FormationStationAction::Execute(Event& event)
         ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
         return false;
 
+    Unit* const leader = AI_VALUE(Unit*, "follow target");
+    if (ai::RunFormationStationApplies(bot, leader))
+    {
+        launchGuard = [&](std::vector<G3D::Vector3> const& points) {
+            WorldPosition const goal(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ);
+            bool const toLeader = goal.distance(WorldPosition(leader)) == 0.0f;
+            std::vector<WorldPosition> route{WorldPosition(bot)};
+            for (std::size_t i = 1; i < points.size(); ++i)
+                route.emplace_back(memory.slotMap, points[i].x, points[i].y, points[i].z);
+            bool const shortWalk = !points.empty() &&
+                ai::FormationStationSameFloor(leader->GetPositionZ(), points.back().z) &&
+                ai::FormationStationRouteShort(route.front().distance(goal), route.front().GetPathLength(route));
+            bool const blocked = ai::RouteCrossesShutDoor(bot, route, goal);
+            if (blocked && toLeader)
+                ai::RunWalkDoorVetoed(ai, bot, points, "formation station");
+            bool const clear = (toLeader || shortWalk) && !blocked;
+            if (!clear)
+                memory.slotRead = FormationSlotRead::NoSpot;
+            return clear;
+        };
+    }
     bool const moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");
+    launchGuard = {};
     FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
     memory.wantWalk = false;
     return moved;

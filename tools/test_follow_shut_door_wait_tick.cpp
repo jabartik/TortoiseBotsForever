@@ -47,6 +47,7 @@ struct World
     bool listed = true; // the host's door list names the gate, open or shut; false: a shut-only list not read again yet
     Door::Point self;
     Door::Point target;               // the one he follows
+    std::optional<Door::Point> leadPathEnd;
     std::vector<Door::Point> station; // a formation point he is sent to instead (empty: none)
     std::vector<Door::Point> running; // a running follow walk (empty: none)
     NearDoor door = Spot();
@@ -84,7 +85,7 @@ struct World
     std::vector<Door::Point> WayToLead() const
     {
         ++pathQueries;
-        return {self, target};
+        return {self, leadPathEnd.value_or(target)};
     }
     std::vector<Door::Point> PathTo(Door::Point const& point) const { return {self, point}; }
     std::vector<Door::Point> Running() const { return running; }
@@ -1178,8 +1179,42 @@ void TestKeyZeroIsTheBase()
 }
 }
 
+void TestRefusedReturnRetriesTheTrail()
+{
+    ++cases;
+    for (bool const opens : {false, true})
+    {
+        World world;
+        world.door.entry = 18895;
+        world.self = {0.0f, 3.8f, 85.0f};
+        world.target = {0.0f, -1.0f, 81.2f};
+        world.track = {{0.0f, 3.0f, 85.0f}, {0.0f, -1.0f, 81.2f}, world.target};
+        world.leadPathEnd = Door::Point{1.0f, 3.8f, 85.0f};
+        Door::Gate const gate = Key(30);
+        Door::Memory memory;
+        std::vector<Door::Ending> ended;
+        CHECK(!Door::WalkRoundAt(memory, "member", world.door, gate.waitMs, 1000, world, ended, false, true));
+        CHECK(Door::VetoHolds(memory, "member", world.door, gate.waitMs, 1000, ended, 19.1f));
+        Door::WaitForRefusedReturn(memory, gate, "member", world.door, 1000);
+        CHECK(Door::Net(memory, gate, "member", false, 1100, world, ended) == Door::Action::Follow);
+        CHECK(Door::Waiting(memory.state, "member"));
+
+        if (opens)
+            world.shut = false;
+        else
+            world.track = {{0.0f, 3.0f, 85.0f}, {8.0f, 3.0f, 83.0f}, {8.0f, -3.0f, 81.2f}, world.target};
+        CHECK(Door::Net(memory, gate, "member", false, 2500, world, ended) == Door::Action::WalkRound);
+        CHECK(!Door::Waiting(memory.state, "member"));
+        CHECK(memory.round.size() >= 2 && memory.roundForRefusedPath);
+        CHECK(ended.size() == 1 && ended.back().why == Door::Why::Round && ended.back().waitedMs < gate.waitMs);
+        if (!memory.round.empty())
+            CHECK(Door::Yd(memory.round.back(), world.target) <= Door::kRoundStopYd + 0.01f);
+    }
+}
+
 int main()
 {
+    TestRefusedReturnRetriesTheTrail();
     TestControlPullsWithoutTheWait();
     TestLaggingMageWaitsAndTheRunGoesOn();
     TestFourWaitingFollowers();

@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 #include "FollowDeadZonePolicy.h"
+#include "policy/move/FloorLevelPolicy.h"
 #include "policy/combat/StandPullLeashPolicy.h"   // StandPullTargetNearIdlePack: whether an idle enemy's waking range covers a point
 
 namespace ai
@@ -423,6 +424,16 @@ namespace ai
     constexpr float kFormationStationBackMaxYd = 10.0f;
     constexpr float kFormationStationBackMoveYd = 1.0f;
 
+    inline bool FormationStationSameFloor(float leaderZ, float slotZ)
+    {
+        return FloorHeightOnSameLevel(leaderZ, slotZ, kFloorStepUpMaxYd);
+    }
+
+    inline bool FormationStationRouteShort(float directYd, float routeYd)
+    {
+        return routeYd <= 2.0f * directYd + kFormationStationExitYd;
+    }
+
     template <class Sees, class PathClear>
     inline bool FormationStationBackSpot(float leaderX, float leaderY, float leaderZ, float facing,
         StandPullIdlePack const* packs, std::size_t count, FormationStationSpot const* taken, std::size_t takenCount,
@@ -476,10 +487,11 @@ namespace ai
     // `sees(pack, x, y, z)` says that very point sees it. The sight is asked only for a point in range, at most
     // kFormationStationMaxRays times a tick; `sight` keeps what was asked, so a tick that runs out goes on where it stopped;
     // what is not read is not clear yet. Replaced: (x, y, z) is the replacement.
-    template <class Sees>
+    template <class Sees, class WalkClear = bool (*)(float, float, float)>
     inline FormationSlotRead FormationStationSafeSlot(float& x, float& y, float& z, float leaderX, float leaderY,
         float leaderZ, StandPullIdlePack const* packs, std::size_t count, FormationStationSpot const* taken,
-        std::size_t takenCount, FormationSightMemory& sight, std::uint32_t nowMs, Sees&& sees)
+        std::size_t takenCount, FormationSightMemory& sight, std::uint32_t nowMs, Sees&& sees,
+        WalkClear&& walkClear = [](float, float, float) { return true; })
     {
         sight.rays.erase(std::remove_if(sight.rays.begin(), sight.rays.end(), [nowMs](FormationSightMemory::Ray const& ray) {
             return nowMs - ray.readMs > kFormationStationSightKeptMs;
@@ -508,7 +520,7 @@ namespace ai
                     return false;
             return true;
         };
-        if (clear(x, y, z))
+        if (clear(x, y, z) && walkClear(x, y, z))
             return FormationSlotRead::Clear;
         if (spent)
             return FormationSlotRead::Waiting;
@@ -535,14 +547,14 @@ namespace ai
             float const along = i * kFormationStationSafeStepYd;
             float const t = (along < reach ? along : reach) / length;
             float const px = x + dx * t, py = y + dy * t, pz = z + dz * t;
-            if (free(px, py) && clear(px, py, pz))
+            if (free(px, py) && clear(px, py, pz) && walkClear(px, py, pz))
                 return take(t);
             if (spent)
                 return FormationSlotRead::Waiting;
         }
         float const end = reach / length;
         float const ex = x + dx * end, ey = y + dy * end, ez = z + dz * end;
-        if (!free(ex, ey))
+        if (!free(ex, ey) || !walkClear(ex, ey, ez))
             return FormationSlotRead::NoSpot;
         for (std::size_t p = 0; p < count; ++p)
         {
