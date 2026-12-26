@@ -44,7 +44,7 @@ With `TortoiseBots.Player.KeepClearOfIdle = 1` (off by default), mages in a five
 - The 10 seconds run on one clock per fight: it starts at the first engage and is not restarted by pull orders or by re-entering combat inside the same fight (a break of 5 seconds or more out of combat starts a new fight). A Frost mage casts *Blizzard* before *Flamestrike* on a pack of 5 or more enemies; on 3 or 4 the order is unchanged.
 - Weaves *Cone of Cold* against 2 or more enemies at ranged scan, cast only inside 10 yards while facing the target.
 - Activates *Cold Snap* when any Frost cooldown (*Frost Nova*, *Cone of Cold*, *Ice Barrier*, *Ice Block*, *Frost Ward*) is spent.
-- Area spells (*Blizzard*, *Flamestrike*, *Cone of Cold*) pause during [party threat back-off](overview.md#shared-bot-behaviors) if holding 50% or more tank threat.
+- Area spells (*Blizzard*, *Flamestrike*, *Cone of Cold*) respect the 50% [party threat back-off](overview.md#shared-bot-behaviors).
 - Against a target that takes extra damage from another school it still casts *Frostbolt*: the Frostbolt combat row fires whenever the spell can be cast and outranks the situational filler, so a frost mage rarely switches school — only a target immune to frost lets the filler cast another school's nuke.
 
 ### Fire Mage

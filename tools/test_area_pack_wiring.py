@@ -58,7 +58,17 @@ class AreaPackWiringTest(unittest.TestCase):
         self.assertIn("victim->IsPet()", body)
         self.assertIn("group->IsMember(victim->GetOwnerGUID())", body)
         self.assertIn("ai->IsRealPlayer(holder) && !ai->IsHeal(holder)", body)
+        self.assertIn("AreaPackHeld(hold, botLedRun) ? hold : AreaPackHolder::Loose", body)
         self.assertIn("AreaPackHeld(AreaPackHolder::Player, botLedRun,", body)
+
+    def test_pack_threat_uses_the_pet_or_player_holding_each_enemy(self):
+        values = (AI / "strategy/values/AoeValues.cpp").read_text()
+        threat = (AI / "strategy/values/ThreatValues.cpp").read_text()
+        strategy = (AI / "strategy/generic/ThreatStrategy.cpp").read_text()
+        self.assertIn("AreaPackUsesHolderThreat(enemy.holder) ? target->GetVictim() : nullptr", values)
+        self.assertIn("ThreatValue::AreaThreatFor(ai, target, holder)", values)
+        self.assertIn("GetThreat(holder) : GetTankThreat(ai, target)", threat)
+        self.assertIn("cast->TankAreaThreat() >= 50", strategy)
 
 
 if __name__ == "__main__":

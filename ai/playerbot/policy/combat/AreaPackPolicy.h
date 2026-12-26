@@ -23,8 +23,10 @@ namespace ai
     {
         AreaPackPoint position;
         float reach;
-        bool held;
+        AreaPackHolder holder;
         bool damageable;
+
+        bool IsHeld() const { return holder != AreaPackHolder::Loose; }
     };
 
     struct AreaPackPlan
@@ -49,6 +51,11 @@ namespace ai
     {
         return holder == AreaPackHolder::Tank || (!botLedRun && (holder == AreaPackHolder::Pet ||
             (holder == AreaPackHolder::Player && enemies >= kAreaPackMinimum && healthPct > 50.0f)));
+    }
+
+    inline bool AreaPackUsesHolderThreat(AreaPackHolder holder)
+    {
+        return holder == AreaPackHolder::Pet || holder == AreaPackHolder::Player;
     }
 
     inline AreaPackRefusal AreaPackPowerRefusal(std::uint32_t mana, std::uint32_t cost)
@@ -91,7 +98,7 @@ namespace ai
         AreaPackPoint center;
         for (AreaPackUnit const& enemy : enemies)
         {
-            if (!enemy.damageable || !enemy.held)
+            if (!enemy.damageable || !enemy.IsHeld())
                 continue;
             hits.push_back({enemy.position, radius + enemy.reach - padding});
             center.x += enemy.position.x;
@@ -101,7 +108,7 @@ namespace ai
         if (hits.size() < kAreaPackMinimum)
         {
             best.refusal = enemies.size() > hits.size() &&
-                std::any_of(enemies.begin(), enemies.end(), [](auto const& e) { return !e.held; })
+                std::any_of(enemies.begin(), enemies.end(), [](auto const& e) { return !e.IsHeld(); })
                 ? Refusal::Loose : Refusal::Count;
             return best;
         }
@@ -123,8 +130,8 @@ namespace ai
                 if (!SpellHitsUnit(AreaPackDistance(point, enemy.position), point.z - enemy.position.z,
                         radius, enemy.reach))
                     continue;
-                loose |= !enemy.held;
-                count += enemy.held && enemy.damageable;
+                loose |= !enemy.IsHeld();
+                count += enemy.IsHeld() && enemy.damageable;
             }
             if (count < kAreaPackMinimum || count <= best.count)
                 return;

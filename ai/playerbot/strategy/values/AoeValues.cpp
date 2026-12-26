@@ -159,14 +159,14 @@ AreaPackPlan TankAreaPackValue::Calculate()
                 else if (!botLedRun && ai->IsRealPlayer(holder) && !ai->IsHeal(holder))
                     ++playerHolds[holder];
             }
-            else if (!botLedRun && victim->IsPet() && group->IsMember(victim->GetOwnerGUID()))
+            else if (victim->IsPet() && group->IsMember(victim->GetOwnerGUID()))
                 hold = AreaPackHolder::Pet;
         }
         bool const damageable = bot->IsValidAttackTarget(unit, spell) &&
             !AoeCountValue::ImmuneToAreaSpell(bot, unit, spell);
         engaged.push_back(unit);
         enemies.push_back({{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()},
-            unit->GetCombatReach(), AreaPackHeld(hold, botLedRun), damageable});
+            unit->GetCombatReach(), AreaPackHeld(hold, botLedRun) ? hold : AreaPackHolder::Loose, damageable});
     }
     bool hasLivingTank = false;
     for (Player* member : LiveGroupMembers(group))
@@ -188,8 +188,9 @@ AreaPackPlan TankAreaPackValue::Calculate()
         {
             Unit* const victim = unit->GetVictim();
             auto const holder = playerHolds.find(victim);
-            if (holder != playerHolds.end())
-                enemies[i].held = AreaPackHeld(AreaPackHolder::Player, botLedRun, holder->second, victim->GetHealthPct());
+            if (holder != playerHolds.end() &&
+                AreaPackHeld(AreaPackHolder::Player, botLedRun, holder->second, victim->GetHealthPct()))
+                enemies[i].holder = AreaPackHolder::Player;
         }
         if (AreaLinkedDeathHeld(linked.active, linked.param, linked.members, TortoiseBots::guid::Key(unit->GetGUID())))
             enemies[i].damageable = false;
@@ -250,9 +251,13 @@ AreaPackPlan TankAreaPackValue::Calculate()
         for (std::size_t i = 0; i < enemies.size(); ++i)
         {
             auto const& enemy = enemies[i];
-            if (enemy.damageable && SpellHitsUnit(AreaPackDistance(plan.point, enemy.position),
+            if (enemy.IsHeld() && enemy.damageable && SpellHitsUnit(AreaPackDistance(plan.point, enemy.position),
                     plan.point.z - enemy.position.z, radius, enemy.reach))
-                plan.threat = std::max(plan.threat, ThreatValue::AreaThreatFor(ai, engaged[i]));
+            {
+                Unit* const target = engaged[i];
+                Unit* const holder = AreaPackUsesHolderThreat(enemy.holder) ? target->GetVictim() : nullptr;
+                plan.threat = std::max(plan.threat, ThreatValue::AreaThreatFor(ai, target, holder));
+            }
         }
     return plan;
 }
