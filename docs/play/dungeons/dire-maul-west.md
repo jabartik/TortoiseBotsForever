@@ -32,6 +32,20 @@ crossing. The lowest health in the party was 24 % (step 286).
 Dire Maul West is one wing of Dire Maul. The run has six parts, 467 steps and 89 pulls. It goes around most of the big
 ghost hall on purpose and leaves those creatures alive.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Bring the Crescent Key or Lockpicking 300 for the *door on the way to Tendris* and the *locked door beyond Immol'thar*.
+  Open them yourself as you reach them. Pull the walking tree guards one at a time and drink between them.
+- Kill each pylon's guards and wait for the pylon to go dark. Fight Tendris Warpwood, then pull Illyanna Ravenoak
+  and her wolf at the end of her patrol.
+- Rest before the west hall pack. Watch for invisible ghosts and pull the pack before Magister Kalendris away from him.
+- Pull the two guards by the last pylon from back in the hall. Wait for it to go dark before fighting Immol'thar.
+  Then open the *door that closes by itself* just before crossing to Prince Tortheldrin. The bots won't open it
+  themselves. Bring them through together.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Level and party
 
 - **Level:** 60.

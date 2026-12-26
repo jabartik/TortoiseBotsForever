@@ -37,6 +37,20 @@ and all 172 pulls, killed all six plan bosses, and ended with 0 deaths, 0 wipes,
   protection warrior tank, a holy priest, a frost mage, an assassination rogue and a beast-mastery hunter.
 - **Plan:** `the_shapers_terrace` (6 legs, 197 steps, 172 pulls, 6 boss steps, 341 unit rows).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Lead the drop into the landing pool and wait for the bots to swim out with you. Clear the packs to Tor'Rel and
+  Izha'Rel. They fight together. Watch for Berserk and Frost Shock.
+- Take the dry ground around the tar pools. Clear the packs at the end of the dry path before pulling farther in.
+  Let the healer drink on dry ground before Venomridge and watch for Poison Bolt Volley.
+- Fight Thunderhoof and step out of Lightning Cloud. Be ready for the gorillas that join King Op. At Direhorn
+  Matriarch, give Tail Lash room and watch for her charge.
+- Fight Nanaya. Watch for Blizzard and Blast Wave as she draws power from the crystals. Lead the party yourself
+  through the pools and along the dry paths. The bots won't pick the route for you.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Before you start
 
 The commands below are for GameMasters. The plan has no door, key or item row: its 197 steps are 172 pulls, 6 boss steps

@@ -37,6 +37,21 @@ tank never died. Rotgrip and the two lake-floor Thessala Hydras are left alone, 
   with a holy priest, a frost mage, an assassination rogue and a beast-mastery hunter.
 - **Plan:** `maraudon_orange` (7 legs, 869 steps, 139 pulls).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- At the entrance, pull the Creeping Sludge pairs separately and take the dry path west of the pool. Fight Noxxion
+  from the dry ground south of the pool. Watch for Toxic Volley and kill his spawns when he disappears.
+- Pull the vine room one pack at a time from the edge. Let the healer drink before Razorlash and watch the tank's health.
+- Let patrols pass before pulling the next pack in the vine and slime caves. At the ramp, pull the sludges together
+  and keep the tank in the healer's sight. Fight Celebras the Cursed and deal with the creatures that join him.
+- Go back the way you came and take the path down to Landslide. Watch for his knockback and the shardling he summons.
+  Follow the shore to Tinkerer Gizlock. Stay out of his gun's cone if you aren't tanking.
+- Stay on dry ground and climb to Princess Theradras. Clear the upper chamber and give her room when Dust Field
+  starts. Lead the way yourself. The bots won't take the route on their own.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Before you start
 
 Bring the party into the instance near the first step (1062.710 -424.148 -31.573). The commands below are

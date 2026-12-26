@@ -45,6 +45,20 @@ member death at step 113. The tank never died. Rotgrip and the two lake-floor Th
 - **Watch:** step 113 (the one death), the Creeping Sludge pulls at steps 171 and 193, and the healer's mana, which fell
   to 3 % once.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Pull the sludge, lurker and satyr packs from the entrance caves before walking into their ground. Wait for the
+  patrols to pass. Let the healer drink before the crossroads and the sludge pulls.
+- Fight Lord Vyletongue. Give him room if you fight at range so Smoke Bomb doesn't stun you. Continue to Celebras the
+  Cursed and deal with the creatures that join him.
+- Go down to Landslide. Watch for his knockback and the shardling he summons. Follow the shore to Tinkerer Gizlock.
+  Stay out of his gun's cone if you aren't tanking.
+- Climb to the dry upper floor and clear the chamber before Princess Theradras. Give her room during Dust Field.
+  Lead the way yourself. The bots won't take the route on their own.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Before you start
 
 Bring the party into the instance near the first step (758.294 -559.515 -33.047). The commands below are

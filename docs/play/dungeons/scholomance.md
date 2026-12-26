@@ -36,6 +36,24 @@ not walk back through a cleared room.
 - **Time:** about 2 hours 40 minutes.
 - **Plan:** `scholomance` (11 legs, 542 steps, 129 pulls, 11 boss steps, 281 unit rows).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Open the *entrance hall gates* and the *Iron Gate* yourself. Use the alcove for mana breaks. Pull the lane walkers
+  and crossing room separately, then pull the east and west ghoul packs one at a time before Jandice Barov.
+- Take the party past the hatchery to the stair landing. The route uses Invisibility Potions there and on the way back.
+  Let the healer drink before Rattlegore. Watch for Knock Away and make sure you get his Viewing Room Key.
+- Open the *Viewing Room Door* with the key and click the *gates on the way to Vectus, Ras and Malicia* as you reach
+  them. Clear the students' room, then fight Vectus. Kill Marduk Blackpool first to remove his Defiling Aura.
+- Fight Ras Frostwhisper, Instructor Malicia, The Ravenian and Lorekeeper Polkelt in that order. Interrupt
+  Frostbolt Volley, Healing Touch and Corrosive Acid if you can. Stay out of The Ravenian's front if you aren't tanking.
+- Fight Lady Illucia Barov, Doctor Theolen Krastinov and Lord Alexei Barov. Watch for Fear from Illucia and Veil of
+  Shadow from Alexei.
+- Rest before Darkmaster Gandling. The side rooms open during the fight. Kill the Risen Guardians his portals raise,
+  especially if one is on the healer. The bots won't open the route gates or organise the hatchery crossing for you.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
