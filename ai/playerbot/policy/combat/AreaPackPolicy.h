@@ -39,9 +39,9 @@ namespace ai
         return std::hypot(a.x - b.x, a.y - b.y);
     }
 
-    inline bool UsesTankAreaPack(bool groupedPve, bool boss, std::size_t enemies)
+    inline bool UsesTankAreaPack(bool groupedPve, bool boss, bool hasLivingTank, std::size_t enemies)
     {
-        return groupedPve && !boss && enemies >= kAreaPackMinimum;
+        return groupedPve && !boss && hasLivingTank && enemies >= kAreaPackMinimum;
     }
 
     inline AreaPackRefusal AreaPackPowerRefusal(std::uint32_t mana, std::uint32_t cost)

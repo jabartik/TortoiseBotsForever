@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/GroupMembers.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
@@ -150,7 +151,18 @@ AreaPackPlan TankAreaPackValue::Calculate()
         enemies.push_back({{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()},
             unit->GetCombatReach(), tankHeld, damageable});
     }
-    if (!UsesTankAreaPack(true, false, enemies.size()))
+    bool hasLivingTank = false;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (member->IsAlive() && ai->IsSafe(member) && ai->IsTank(member))
+        {
+            hasLivingTank = true;
+            break;
+        }
+    }
+    if (!UsesTankAreaPack(true, false, hasLivingTank, enemies.size()))
+        return {};
+    if (ScanBossLinkedDeath(ai, bot).active)
         return {};
 
     char const* name = TankAreaSpellName(spellId);

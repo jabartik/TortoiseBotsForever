@@ -65,11 +65,12 @@ int main()
     CHECK(lastCheck == 10);
     CHECK(TriggerCheckDue(lastCheck, 12, 2, AreaCheckHeld(false, 0)));
 
+    CHECK(!UsesTankAreaPack(true, false, false, enemies.size()));
+    CHECK(UsesTankAreaPack(true, false, true, enemies.size()));
     enemies.resize(2);
     CHECK(find({}).refusal == Refusal::Count);
-    CHECK(!UsesTankAreaPack(true, false, enemies.size()));
-    CHECK(!UsesTankAreaPack(true, true, 8));
-    CHECK(UsesTankAreaPack(true, false, 8));
+    CHECK(!UsesTankAreaPack(true, false, true, enemies.size()));
+    CHECK(!UsesTankAreaPack(true, true, true, 8));
 
     std::cout << "area pack policy tests passed\n";
 }

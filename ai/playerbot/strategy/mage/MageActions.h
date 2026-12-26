@@ -158,7 +158,7 @@ namespace ai
         {
             if (!CastSpellAction::isUseful())
                 return false;
-            if (playerOrder || HasTankAreaPoint() || ai->MageAreaOpenerOver())
+            if (playerOrder || ai->MageAreaOpenerOver())
                 return true;
             return RefuseArea("opener");
         }

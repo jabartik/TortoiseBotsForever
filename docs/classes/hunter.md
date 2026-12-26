@@ -37,6 +37,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - Multi-Shot and Volley respect [party threat back-off](overview.md#shared-bot-behaviors) when holding 50% or more of the tank's threat.
 - In party fights against ordinary enemies, *Volley* comes before filler once at least three enemies in the blast are tank-held and the hunter has enough mana and ammo.
 - The hunter can move *Volley* away from a controlled enemy and still hit three. An enemy outside the fight can still stop the cast.
+- Without a living tank present, hunters use the usual *Volley* rules.
 - Keeps *Serpent Sting* ticking on high-health targets (skipping targets near death).
 - Replaces Serpent Sting with *Viper Sting* when the hunter's mana is below 50% and the target has mana (10% or more); a `.bot choice <bot> sting ...` order overrides this gate.
 - [`.bot choice <bot> sting <serpent|scorpid|viper|auto>`](../play/commands/bot-panel.md#choices) orders one sting per hunter: it goes on any target without a sting, and the automatic Serpent and Viper rows stand down while it is set.

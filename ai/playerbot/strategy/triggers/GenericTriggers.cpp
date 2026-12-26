@@ -1134,6 +1134,12 @@ bool AoeTrigger::IsActive()
         return false;
     }
 
+    if (!AreaOpenerReady())
+    {
+        NoteAreaRefusal(ai, qualifier, "opener");
+        return false;
+    }
+
     AreaPackPlan const pack = TankAreaPack(ai, countSpell);
     if (pack.refusal != AreaPackRefusal::Legacy)
     {
@@ -1143,11 +1149,6 @@ bool AoeTrigger::IsActive()
     if (tankPackOnly)
         return false;
 
-    if (!AreaOpenerReady())
-    {
-        NoteAreaRefusal(ai, qualifier, "opener");
-        return false;
-    }
     std::list<ObjectGuid> aoeEnemies = AoeCountValue::FindMaxDensity(bot, range, countSpell);
     if (aoeEnemies.size() < (size_t)amount)
     {

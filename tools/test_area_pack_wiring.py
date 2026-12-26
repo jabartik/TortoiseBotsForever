@@ -21,6 +21,21 @@ class AreaPackWiringTest(unittest.TestCase):
         self.assertIn('e.ev = "area_refused"', trace)
         self.assertIn("elapsedMs_ - track.lastAreaRefusalMs < 2000", trace)
 
+    def test_frost_flamestrike_checks_the_opener_before_the_pack(self):
+        triggers = (AI / "strategy/triggers/GenericTriggers.cpp").read_text()
+        start = triggers.index("bool AoeTrigger::IsActive()")
+        body = triggers[start:triggers.index("\n}\n", start)]
+        self.assertLess(body.index("if (!AreaOpenerReady())"), body.index("TankAreaPack(ai, countSpell)"))
+
+    def test_tankless_and_linked_death_fights_use_the_existing_area_rules(self):
+        values = (AI / "strategy/values/AoeValues.cpp").read_text()
+        start = values.index("AreaPackPlan TankAreaPackValue::Calculate()")
+        body = values[start:values.index("\n}\n", start)]
+        self.assertIn("for (Player* member : LiveGroupMembers(group))", body)
+        self.assertIn("member->IsAlive() && ai->IsSafe(member) && ai->IsTank(member)", body)
+        self.assertIn("UsesTankAreaPack(true, false, hasLivingTank, enemies.size())", body)
+        self.assertIn("if (ScanBossLinkedDeath(ai, bot).active)\n        return {};", body)
+
 
 if __name__ == "__main__":
     unittest.main()

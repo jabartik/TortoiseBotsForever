@@ -71,6 +71,7 @@ Warlocks skip automatic *Curse of Agony* on their current target at 20% health o
 
 - **Rain of Fire:** channels pause during [party threat back-off](overview.md#shared-bot-behaviors) if the warlock holds 50% or more tank threat.
 - In party fights against ordinary enemies, *Rain of Fire* comes before filler once at least three enemies in the blast are tank-held and the warlock can afford the cast.
+- Without a living tank present, warlocks use the usual *Rain of Fire* rules.
 - The warlock can move the blast away from a controlled enemy and still hit three. An enemy outside the fight can still stop the cast.
 - **Dark Pact:** Not on ForeverCore yet (the Forever build compiles the row out).
 - **Dark Harvest:** Not on ForeverCore yet (the Forever build compiles the row out).
