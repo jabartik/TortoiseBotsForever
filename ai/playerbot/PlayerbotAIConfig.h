@@ -1623,6 +1623,7 @@ public:
     // First-boot travel graph generation (TravelNode.cpp): when the travel tables are empty, node seeding and walk linking
     // run once, synchronously, during startup, before bots log in; later boots load the saved graph. Opt-out.
     bool generateTravelNodes;
+    bool upgradeStoredShipRoutes;
     // Milliseconds slept every 50 finished walk-link nodes of the first-boot build; 0 runs without a pause. The build
     // already yields CPU and disk through its priority class and keeps a bounded tile working set; this is the manual
     // pace knob for a very small box.

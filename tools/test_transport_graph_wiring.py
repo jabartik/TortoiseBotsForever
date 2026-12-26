@@ -8,6 +8,11 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 NODES = (ROOT / "ai/playerbot/TravelNode.cpp").read_text()
+POSITION = (ROOT / "ai/playerbot/WorldPosition.cpp").read_text()
+TRAVEL_CORE = (ROOT / "forever/src/host/travel/TbTravelCore.cpp").read_text()
+TILE_CORE = (ROOT / "forever/src/host/travel/TbTravelNodeCore.h").read_text()
+CONFIG = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
+DIST = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
 RIDE = (ROOT / "forever/src/host/TbHostTransport.cpp").read_text()
 SCHEMA = (ROOT / "forever/sql/world/2026_11_23_00_tortoisebots_travelnodes.sql").read_text()
@@ -49,10 +54,30 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertIn("StartGraphRide(ai, *nextStep, *exitStep, lastMove)", minimal)
         self.assertIn("it->type == PathNodeType::NODE_TRANSPORT && nextStep != walkStart", minimal)
 
-    def test_a_stored_graph_upgrades_after_loading_all_path_points(self):
+    def test_a_stored_graph_upgrades_only_when_enabled_and_after_loading_all_path_points(self):
         load = body(NODES, "void TravelNodeMap::loadNodeStore(")
-        self.assertIn("if (!saveNodes.empty() && (hasLegacyRides || !hasDockRides))", load)
+        self.assertRegex(
+            load,
+            r"if \(sPlayerbotAIConfig\.upgradeStoredShipRoutes && sPlayerbotAIConfig\.generateTravelNodes &&\s+"
+            r"!saveNodes\.empty\(\) && \(hasLegacyRides \|\| !hasDockRides\)\)\s+"
+            r"transportUpgradeFailed = !upgradeStoredTransportLinks\(\);",
+        )
         self.assertLess(load.index("path->appendPathPoint("), load.index("upgradeStoredTransportLinks("))
+        self.assertIn('GetBoolDefault("AiPlayerbot.UpgradeStoredShipRoutes", false)', CONFIG)
+        self.assertIn("AiPlayerbot.UpgradeStoredShipRoutes = 0", DIST)
+
+    def test_startup_keeps_terrain_until_direct_navmesh_tiles_are_released(self):
+        startup = body(TRAVEL_CORE, "void LoadGraph()")
+        tile_load = body(POSITION, "bool NavMeshLoadTile(")
+        scope = TILE_CORE.split("class GenTileScope", 1)[1].split("\n};", 1)[0]
+
+        self.assertLess(startup.index("GenTileScope tileScope;"), startup.index("sTravelNodeMap.loadNodeStore();"))
+        self.assertIn("scope->HoldTerrain(mapId)", tile_load)
+        self.assertLess(tile_load.index("scope->HoldTerrain(mapId)"), tile_load.index("->loadMap("))
+        self.assertIn("_terrains.try_emplace(mapId)", scope)
+        self.assertIn("TerrainMgr::Instance().LoadTerrain(mapId)", scope)
+        self.assertIn("std::unordered_map<uint32, std::shared_ptr<TerrainInfo>> _terrains;", scope)
+        self.assertIn("GenTileUnload(key);", scope.split("~GenTileScope()", 1)[1].split("\n    }", 1)[0])
 
     def test_the_upgrade_stages_rides_and_only_replaces_them_after_commit(self):
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")

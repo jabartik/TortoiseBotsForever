@@ -150,6 +150,10 @@ namespace
                 return false;
         }
 
+        auto* const scope = tbhost::travel::GenTileScope::Active();
+        if (scope && !scope->HoldTerrain(mapId))
+            return false;
+
         MMAP::LoadResult const result = MMAP::MMapManager::instance()->loadMap(sWorld->GetDataPath(), mapId, instanceId, x, y);
         if (result == MMAP::LoadResult::Success || result == MMAP::LoadResult::AlreadyLoaded)
         {

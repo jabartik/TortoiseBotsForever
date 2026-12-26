@@ -3,7 +3,7 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 696 keys, 684 with a literal default, 12 computed.
+# 697 keys, 685 with a literal default, 12 computed.
 # 18 reads with a non-literal key are skipped except for the generated gear progression table.
 # 78 key(s) the loader reads are consumed by no compiled file and are omitted.
 # See docs/server/config-keys.md for details.
@@ -2129,6 +2129,9 @@ AiPlayerbot.AoeIgnoresLooseTrash = 0
 
 # AiPlayerbot.ThreatWipeHold  (bool, PlayerbotAIConfig.cpp:1739)
 AiPlayerbot.ThreatWipeHold = 0
+
+# AiPlayerbot.UpgradeStoredShipRoutes  (bool, PlayerbotAIConfig.cpp:1740)
+AiPlayerbot.UpgradeStoredShipRoutes = 0
 
 # World buffs a bot gives itself out of combat when it lacks the aura.
 # AiPlayerbot.WorldBuff[.Faction[.Class[.Spec[.MinLevel[.MaxLevel[.EventId]]]]]] = spellId[,spellId...]

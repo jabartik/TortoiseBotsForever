@@ -377,9 +377,9 @@ The database commands read the user, password and host from your MySQL option fi
     After updating the extracted client data, empty `ai_playerbot_travelnode_path`, `ai_playerbot_travelnode_link` and
     `ai_playerbot_travelnode` in the world database before starting so the travel map is built again.
 
-    If a saved map is still present at startup, the server refreshes its ship stops and routes when it finds old
-    boat or zeppelin links or no current ship links. The refresh uses the server's paths and keeps the walking map intact.
-    If the refresh fails, startup logs the failure and uses the old ship routes. The next start can retry it.
+    Set `AiPlayerbot.UpgradeStoredShipRoutes = 1` in `aiplayerbot.conf` to try updating a saved map with old boat or zeppelin
+    routes or without current ship routes. The setting defaults to `0` and requires `AiPlayerbot.GenerateTravelNodes = 1`.
+    The update uses the server's paths and keeps the walking map intact. If it fails, startup logs why and uses the old routes.
 
     | Log line | Meaning |
     | :--- | :--- |

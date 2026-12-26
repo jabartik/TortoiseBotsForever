@@ -40,6 +40,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.TravelPathWorkers`](#aiplayerbottravelpathworkers) | `-1` | Threads that search long travel routes while the world is still (`-1` = from the CPU count, `0` = in the bot's own turn). |
 | [`AiPlayerbot.TravelPathSliceUs`](#aiplayerbottravelpathsliceus) | `8000` | Time budget per pool pass for those searches, in microseconds. |
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
+| [`AiPlayerbot.UpgradeStoredShipRoutes`](#aiplayerbotupgradestoredshiproutes) | `0` | Tries to update saved boat and zeppelin routes at startup. |
 | [`AiPlayerbot.TravelGraphBuildPause`](#aiplayerbottravelgraphbuildpause) | `5` | Milliseconds slept every 50 nodes of that one-time build. |
 | [`AiPlayerbot.IterationsPerTick`](#aiplayerbotiterationspertick) | `100` | Action evaluations a bot may do per tick, per queued action. |
 | [`AiPlayerbot.MaxWaitForMove`](#aiplayerbotmaxwaitformove) | `3000` | Milliseconds a move may take before it is given up. |
@@ -296,6 +297,11 @@ The map builder checks the same limits before adding walk links in either direct
 `0` skips the build: bots use the saved tables if they exist, or move directly when they are empty too.
 
 </details>
+
+### `AiPlayerbot.UpgradeStoredShipRoutes`
+
+Set to `1` to try updating saved boat and zeppelin routes at startup. This requires `AiPlayerbot.GenerateTravelNodes = 1`.
+The default is `0`. If the update fails, the startup log gives the reason and the bots use the old links.
 
 ### `AiPlayerbot.TravelGraphBuildPause`
 Milliseconds slept every 50 finished nodes of the one-time travel-graph build.

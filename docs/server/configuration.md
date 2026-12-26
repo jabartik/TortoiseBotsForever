@@ -107,6 +107,9 @@ Set [`AiPlayerbot.TurnCostLog`](settings/logging.md#aiplayerbotturncostlog) to a
 `AiPlayerbot.DungeonRunRespawnNest` and `AiPlayerbot.ClassRace.UseFixedClassRaceCounts` have no effect in this version.
 `TortoiseBots.LogLevel` defaults to `2` and applies at startup and on `.reload config` in builds with the bot engine.
 
+`AiPlayerbot.UpgradeStoredShipRoutes` defaults to `0`. Set it to `1` in `aiplayerbot.conf` and restart to try updating saved
+boat and zeppelin routes. This requires `AiPlayerbot.GenerateTravelNodes = 1`.
+
 ## World buffs for bots
 
 `aiplayerbot.conf` can give bots the aura an event or a city would give a player, without travel or gold. A line lists one or more spell ids; a bot that passes the line's gates and lacks the aura casts it on itself out of combat, wherever it stands. This is separate from the paid [recruiter purchase](settings/hiring.md); the two coexist. The engine reads the lines once, so a change needs a server restart.
