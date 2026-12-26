@@ -19,8 +19,9 @@ FLOOR_YD = 8.0
 FLAG_FIGHT_BACK = 67108864
 # Keep the area of the observed wipe visible even when other pulls have longer estimated chains.
 WIPE_AREA_PAIRS = {
-    ('blackrock_depths', 20047745, 20047757),
+    ('blackrock_depths', 20047757, 20047745),
     ('blackrock_depths', 20047757, 20047749),
+    ('blackrock_depths', 20047745, 20047749),
     ('blackrock_depths', 20047749, 20090623),
 }
 RUNNERS = 'runners.tsv'
