@@ -39954,6 +39954,7 @@ def main():
                       ('scholomance students room 1222', test_scholomance_students_room_1222),
                       ('scholomance geographic order 1222', test_scholomance_geographic_order_1222),
                       ('scholomance route 1225 live rows and pins', test_scholomance_route_1225),
+                      ('scholomance west pull mana rest', test_scholomance_route_1226),
                       ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
@@ -39985,6 +39986,7 @@ def main():
                       ('lbrs lbrsscout0 step 55/58 ledge design 1222', test_lbrs_lbrsscout0_s55_58_ledge_design_1222),
                       ('lbrs ledge line v3 steps 53-58 design 1222', test_lbrs_ledge_line_v3_1265),
                       ('lbrs route 1225 live rows and pins', test_lbrs_route_1225),
+                      ('lbrs pit grunt plain pull', test_lbrs_route_1226),
                       ('lbrs lbrsscout0 step 58 9098 entries 1222', test_lbrs_lbrsscout0_s58_9098_entries_1222)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
@@ -41714,7 +41716,7 @@ def test_lbrs_route_1225():
     before, before_units = final_plan('lower_blackrock_spire', skip=name, upto=name)
     if (len(before), len(before_units)) != (422, 335):
         problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 422/335')
-    got, got_units = final_plan('lower_blackrock_spire')
+    got, got_units = final_plan('lower_blackrock_spire', upto=name)
     applied, applied_units = apply_migration(before, before_units, text, 'lower_blackrock_spire', source=name)
     if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
         problems.append('applying the migration to the committed rows does not give final_plan')
@@ -41779,6 +41781,47 @@ def test_lbrs_route_1225():
     if kept != edited:
         problems.append('a hand edit after the migration is reset by a second run')
     return problems
+
+
+def _test_route_row_update(plan, name, key, changes):
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    got, got_units = final_plan(plan)
+    problems = []
+    expected = dict(before)
+    expected[key] = {**before[key], **changes}
+    if got.get(key) != expected[key]:
+        problems.append(f'leg {key[0]} seq {key[1]} does not hold {changes}')
+    if {k: v for k, v in got.items() if k != key} != {k: v for k, v in before.items() if k != key}:
+        problems.append('other step rows changed')
+    if got_units != before_units:
+        problems.append('unit rows changed')
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.isfile(path):
+        return problems + [f'{name} is missing']
+    with open(path, encoding='utf-8') as handle:
+        sql = handle.read()
+    if apply_migration(got, got_units, sql, plan, source=name) != (got, got_units):
+        problems.append('a second apply changes the route')
+    wrong = dict(before)
+    wrong[(0, 0)] = {**wrong[(0, 0)], 'comment': 'Local edit'}
+    if apply_migration(wrong, before_units, sql, plan, source=name) != (wrong, before_units):
+        problems.append('the migration changes a route with an edited step')
+    wrong_units = [{**before_units[0], 'comment': 'Local edit'}, *before_units[1:]]
+    if apply_migration(before, wrong_units, sql, plan, source=name) != (before, wrong_units):
+        problems.append('the migration changes a route with an edited unit')
+    return problems
+
+
+def test_lbrs_route_1226():
+    return _test_route_row_update(
+        'lower_blackrock_spire', '2026_12_26_00_tortoisebots_plan_lower_blackrock_spire_route_1226.sql',
+        (1, 7), {'flags': 0, 'param': 0, 'step_off_yd': None})
+
+
+def test_scholomance_route_1226():
+    return _test_route_row_update(
+        'scholomance', '2026_12_26_01_tortoisebots_plan_scholomance_route_1226.sql',
+        (2, 34), {'rest_mana_pct': 100})
 
 
 SCHOLO_SCOLOSCOUT0_MIG = os.path.join(
@@ -42618,7 +42661,7 @@ def test_scholomance_route_1225():
     before, before_units = final_plan('scholomance', skip=name, upto=name)
     if (len(before), len(before_units)) != (451, 338):
         problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 451/338')
-    got, got_units = final_plan('scholomance')
+    got, got_units = final_plan('scholomance', upto=name)
     applied, applied_units = apply_migration(before, before_units, text, 'scholomance', source=name)
     if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
         problems.append('applying the migration to the committed rows does not give final_plan')

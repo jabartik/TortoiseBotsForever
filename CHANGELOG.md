@@ -13,7 +13,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
 - The Stratholme living-side trial sets 95% health and mana recovery targets before three courtyard pulls.
 - The Stratholme undead route trial fights the trap-side pack farther back with full mana, caps the bait wait at two minutes, and assigns the crossing patrols once.
-- The Lower Blackrock Spire route trial lets the party approach the lone pit Grunt instead of holding at the firing spot.
+- In Lower Blackrock Spire, the party can approach the lone pit Grunt during the pull.
 - The Blackrock Depths route trial adds a rest before the descent and pulls two groups from farther away.
 - The Scholomance live check covers tank targets, loose adds, gates, clouds and healer mana in three matched tries per group.
 - A dungeon trace check compares ranged movement and positioning, reactions to enemy turns, and area spell channels.
@@ -28,7 +28,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Added a dummy and arena check for nine level 60 measurements with distinct finished fights, build revisions for damage comparisons, and minimum windows for observations marked by hand.
 - Added an evening check for spell damage, hunter traps, combat reaction times and scenario results.
 
-- Added a Scholomance trial that asks for full mana before the West B pull.
+- In Scholomance, the party rests for full mana before the West B pull.
 - Dungeon live checks for patrols, doors, rest walks, Stratholme and player tanks require complete, matching recordings from separate tries and proof of each test setting.
 
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
