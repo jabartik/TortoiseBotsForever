@@ -796,7 +796,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.SelfBotLevel` | `uint32(BotSelfBotLevel::GM_ONLY)` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.ToggleAlwaysOnlineAccounts` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.ToggleAlwaysOnlineChars` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.TargetPosRecalcDistance` | `0.1` | float | yes | `ai/playerbot/ServerFacade.cpp`, `ai/playerbot/TravelNode.cpp`, `ai/playerbot/WorldPosition.cpp` +3 more |
+| `AiPlayerbot.TargetPosRecalcDistance` | `0.1` | float | yes | `ai/playerbot/ServerFacade.cpp`, `ai/playerbot/TravelNode.cpp`, `ai/playerbot/WorldPosition.cpp` +4 more |
 | `AiPlayerbot.FarTeleportAcksPerPass` | `0` | int | yes | `PlayerbotAIConfig.cpp:1732` |
 | `AiPlayerbot.DungeonRunFightTetherYd` | `30.0` | float | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `forever/src/host/run/TbRun.cpp` |
 | `AiPlayerbot.PoolStartingPurseCurve` | `1:0,10:2,20:8,30:25,40:60,50:120,60:220` | string | yes | `forever/src/host/pool/TbPoolPurse.cpp`, `forever/src/host/pool/TbPoolSpawn.cpp` |
