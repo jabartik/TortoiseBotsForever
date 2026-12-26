@@ -57,8 +57,16 @@ void Update(std::uint32_t diff);
 // Empty when it worked, else why not.
 std::string Reload();
 
-// `.tb ahbot empty`: remove every seller listing (a bidder is mailed his money back).
-std::uint32_t Empty();
+struct EmptyResult
+{
+    std::uint32_t removed = 0;
+    char const* busyReason = nullptr;
+
+    std::string BusyMessage() const;
+};
+
+// `.tb ahbot empty`: remove seller listings and refund bids once earlier writes have settled.
+EmptyResult Empty();
 
 // `.tb ahbot update`: run the expiry sweep and one sell and buy cycle now.
 void ForceUpdate();

@@ -151,6 +151,7 @@ direct mail when the bags are full, so that path checks the temporary item regis
 Hire restock uses the guarded equip path for bagged thrown weapons. It logs each lasting equip refusal once per hire and result code until the log cache clears above 4096 pairs.
 A failed swap after a successful equip check logs once per hire in the same cache.
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
+The seller uses the write confirmation or a later read of the listing to settle the held listing and update counters.
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.

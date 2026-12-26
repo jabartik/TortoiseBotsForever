@@ -312,8 +312,11 @@ When another round is due, the running round continues with its original listing
 The seller builds its item pool at startup and sends routine database reads and listing writes to database workers.
 Each batch saves the remaining listing count with its auction changes, so a restart resumes the unfinished sell round.
 After an unconfirmed write, the seller waits 60 seconds and reads the affected listings and saved round before resuming.
+It restores any held listings still in the database before counting listings for the resumed round.
 Missing sell round migrations and database read failures are reported in `seller-stopped=` in `.tb ahbot status`.
+If earlier writes are still being saved or checked, `.tb ahbot empty` reports the reason and must be run again later.
 Seller cancellations with bids include a refund in the same transaction.
+A later read can confirm a cancellation without sending another refund.
 If the seller cannot refund safely, the listing is left to expire.
 
 ### `AiPlayerbot.AhBot.Buyer.Enabled`

@@ -155,7 +155,7 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     require(update_body, "Update", "FinishPurchase(state);", "BuyerRefusal(state);")
     if not (0 <= update_body.find("FinishPurchase(state);") < update_body.find("if (!Enabled())")):
         raise AssertionError("a purchase in flight must be finished whatever the service switch")
-    for name in ("std::string Reload()", "std::uint32_t Empty()"):
+    for name in ("std::string Reload()", "EmptyResult Empty()"):
         if "state.purchase" in function_body(service, name):
             raise AssertionError(f"{name} must not touch the purchase in flight or lift a stop")
 
@@ -308,7 +308,7 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     # The cycle interval and reload/empty clear the buy queue and the scan; status reports the buyer.
     if "ahBotMinutesBetweenBuyCycle" not in update_body:
         raise AssertionError("Update must roll the buy interval from AiPlayerbot.AhBot.MinutesBetweenBuyCycle")
-    for name in ("std::string Reload()", "std::uint32_t Empty()"):
+    for name in ("std::string Reload()", "EmptyResult Empty()"):
         body = function_body(service, name)
         if "pendingBuy.clear()" not in body:
             raise AssertionError(f"{name} must clear the pending buy queue")
