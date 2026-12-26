@@ -6,7 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
-- A debug value change with an unusable number or value name is refused with one message.
+- Setting a bot value that cannot be set does nothing.
 
 - Changing a bot's formation is safe also when the new one looks at the present place.
 
