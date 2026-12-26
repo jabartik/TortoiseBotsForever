@@ -54,7 +54,8 @@ struct FollowShutDoorWalkScope
 
     // A reach of this member was refused at this door in a fight: true when the door stands between him and the lead bot
     // and the lead's recorded way goes round it. The periodic check hands it to the retry (FollowDoorWait::VetoSendsRound).
-    bool FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, std::uint32_t nowMs);
+    bool FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, std::uint32_t nowMs,
+        bool lastTry = false);
 
     // The point of the lead bot's recorded way it may walk back to for this waiting member (MemberFact::doorWaitBack), only
     // where that way went through the door (FollowDoorWait::LeadBackPoint).

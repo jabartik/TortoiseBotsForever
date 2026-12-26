@@ -240,6 +240,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- In bot-led dungeons, followers can take stairs or another clear route to rejoin the lead bot around a shut door.
+- Followers check once more for a clear route before a shut-door wait expires.
 - In bot-led dungeon and raid runs, healers stay in place to attack. They still move to heal, avoid danger and follow.
 - Added an offline report that shows when a pull has no enemy in reach, even as its patrols move.
 - The pull reach report marks a distant pull for review when a wandering enemy has no recorded wander distance.

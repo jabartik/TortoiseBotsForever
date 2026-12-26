@@ -251,6 +251,7 @@ struct TrapWorld
     std::vector<Point> Running() const { return running; }
     std::vector<Point> track; // the lead's recorded way, his position last (empty: none)
     std::vector<Point> LeadTrack() const { return track; }
+    std::vector<Point> RoundPathTo(Point const&) const { return {}; }
     bool Walkable(Point const&, Point const&) const { return true; }
     std::size_t SafePoints(std::vector<Point> const& route) const { return route.size(); }
     float BoxYd(NearDoor const&) const { return 0.0f; }
@@ -584,6 +585,7 @@ struct BoxWorld
     }
     std::vector<Point> Way() const { ++pathQueries; return {self, slot}; }
     std::vector<Point> WayToLead() const { ++pathQueries; return {self, lead}; }
+    std::vector<Point> RoundPathTo(Point const&) const { return {}; }
     std::vector<Point> Running() const { return running; }
     std::vector<Point> LeadTrack() const
     {
@@ -873,7 +875,7 @@ void TestReachAndWalkBackRefusalsQueueARound()
         CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Wait);
         facts.casting = false;
         CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Launch);
-        CHECK(RejoinRound(memory, "Healer", w) && CleanRound(memory, w));
+        CHECK(RejoinRound(memory, "Healer", w, 1100, 30000) && CleanRound(memory, w));
     }
 }
 
@@ -882,15 +884,14 @@ void TestReachAndWalkBackRefusalsQueueARound()
 void TestTheVetosWayRoundIsOnlyPastTheDoorBetween()
 {
     ++cases;
-    Memory memory;
     BoxWorld w = MageBehindTheBox();
     NearDoor const box = ::Door(161462, 723.1f, -105.9f);
-    CHECK(RoundToLead(memory, "Mage", box, w));
+    CHECK(RoundToLead(box, w));
     w.self = {716.0f, -97.0f}; // beside the lead, the box not between them
-    CHECK(!RoundToLead(memory, "Mage", box, w));
+    CHECK(!RoundToLead(box, w));
     w = MageBehindTheBox();
     w.trail.clear();
-    CHECK(!RoundToLead(memory, "Mage", box, w));
+    CHECK(!RoundToLead(box, w));
 }
 
 // The door in his way opens while another stays shut: the walk round ends at once.
@@ -1125,11 +1126,177 @@ void TestTheWalkRoundStopsBeforeAPack()
     }
 }
 
+struct StairWorld : TrapWorld
+{
+    float landing = 10.0f;
+    bool complete = true;
+    bool throughDoor = false;
+    std::size_t safe = 64;
+    std::vector<Point> searches;
+
+    StairWorld()
+    {
+        self = {0.0f, -4.0f, 12.0f};
+        to = {0.0f, 4.0f, 0.0f};
+        track = {{0.0f, 8.0f, 0.0f}, {0.0f, 5.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, to};
+    }
+
+    bool Walkable(Point const& a, Point const& b) const { return std::fabs(a.z - b.z) <= 2.5f; }
+    std::vector<Point> RoundPathTo(Point const& end)
+    {
+        searches.push_back(end);
+        if (!complete)
+            return {}; // the host discards a partial path
+        if (throughDoor && end.y == to.y)
+            return {self, end};
+        return {self, {landing, self.y, self.z}, {landing, end.y, end.z}, end};
+    }
+    std::size_t SafePoints(std::vector<Point> const& way) const { return std::min(safe, way.size()); }
+};
+
+void TestTheRouteDownTheStairs()
+{
+    for (bool throughDoor : {false, true})
+    {
+        ++cases;
+        StairWorld world;
+        world.throughDoor = throughDoor;
+        world.track = {{0.0f, 11.0f, 0.0f}, {0.0f, 7.0f, 0.0f}, world.to};
+        Memory memory;
+        std::vector<Ending> out;
+        CHECK(BeforeFollow(memory, On(), "member", false, 1000, world, out) == Action::WalkRound);
+        CHECK(world.searches.size() == (throughDoor ? 2u : 1u));
+        CHECK(!world.searches.empty() && world.searches.front().y == world.to.y);
+        if (throughDoor && world.searches.size() == 2)
+            CHECK(world.searches.back().y == 11.0f);
+        CHECK(memory.round.size() >= 2);
+        if (memory.round.size() >= 2)
+        {
+            CHECK(RoundStartSafe(memory, "member", world));
+            CHECK(FirstCrossing(world, memory.round, world.Doors(), kRoundMaxYd, nullptr) < 0.0f);
+            CHECK(std::fabs(Yd(memory.round.back(), world.to) - kRoundStopYd) < 0.01f);
+        }
+    }
+}
+
+void TestSearchLimitsAndSafety()
+{
+    for (int reason : {0, 1, 2, 3, 4})
+    {
+        ++cases;
+        StairWorld world;
+        world.complete = reason != 0;
+        world.landing = reason == 1 ? 31.0f : world.landing;
+        world.safe = reason == 2 ? 1u : world.safe;
+        world.throughDoor = reason >= 3;
+        if (reason == 3)
+            world.track = {{0.0f, -7.0f, 0.0f}, {0.0f, -2.0f, 0.0f}, world.to};
+        if (reason == 4)
+            world.track = {{0.0f, 11.0f, 25.0f}, {0.0f, 7.0f, 0.0f}, world.to};
+        Memory memory;
+        std::vector<Ending> out;
+        CHECK(BeforeFollow(memory, On(30000), "member", false, 1000, world, out) == Action::Wait);
+        CHECK(memory.round.empty());
+        CHECK(world.searches.size() == 1);
+        if (reason == 2)
+        {
+            for (std::uint32_t now = 2000; now < 31000; now += 1000)
+                CHECK(BeforeFollow(memory, On(30000), "member", false, now, world, out) == Action::Wait);
+            CHECK(BeforeFollow(memory, On(30000), "member", false, 31000, world, out) == Action::Follow);
+        }
+    }
+}
+
+void TestStraightJoinAndDisabledWaitsSkipSearches()
+{
+    ++cases;
+    StairWorld world;
+    world.self.z = 0.0f;
+    world.track = {{8.0f, -4.0f, 0.0f}, {8.0f, 4.0f, 0.0f}, world.to};
+    Memory memory;
+    std::vector<Ending> out;
+    CHECK(BeforeFollow(memory, On(), "member", false, 1000, world, out) == Action::WalkRound);
+    CHECK(memory.round.size() == 4 && memory.round.back().x == 2.0f);
+    CHECK(world.searches.empty());
+
+    for (int gateOff : {0, 1, 2, 3, 4})
+    {
+        ++cases;
+        Gate gate = On();
+        gate.lead = gateOff == 0;
+        gate.botLed = gateOff != 1;
+        gate.fiveMan = gateOff != 2;
+        gate.waitMs = gateOff == 3 ? 0u : gate.waitMs;
+        StairWorld stairs;
+        stairs.shut = gateOff != 4;
+        Memory other;
+        CHECK(BeforeFollow(other, gate, "member", false, 1000, stairs, out) == Action::Follow);
+        CHECK(stairs.searches.empty());
+    }
+}
+
+void TestRoundSearchIsShared()
+{
+    for (bool complete : {false, true})
+    {
+        ++cases;
+        StairWorld world;
+        world.complete = complete;
+        world.track.clear();
+        for (float y = 31.0f; y >= 4.0f; y -= 3.0f)
+            world.track.push_back({0.0f, y, 0.0f});
+        Memory memory;
+        std::vector<Ending> out;
+        NearDoor const door = world.Doors().front();
+        std::size_t const count = complete ? 1u : 4u;
+        CHECK(VetoSendsRound(memory, "member", door, 30000, 1000, true, world, out) == complete);
+        CHECK(RejoinRound(memory, "member", world, 1250, 30000) == complete);
+        CHECK(HoldsWalkBack(memory, On(), "member", world.to, false, 1500, world));
+        CHECK(world.searches.size() == count);
+        if (!complete && world.searches.size() == count)
+            for (std::size_t i = 1; i < count; ++i)
+                CHECK(Yd(world.searches[i - 1], world.searches[i]) == 6.0f);
+        CHECK(VetoSendsRound(memory, "member", door, 30000, 2000, true, world, out) == complete);
+        CHECK(world.searches.size() == 2 * count);
+    }
+}
+
+void TestTheLastSearchForOtherWalks()
+{
+    for (bool veto : {false, true})
+    {
+        ++cases;
+        StairWorld world;
+        world.complete = false;
+        Memory memory;
+        std::vector<Ending> out;
+        NearDoor const door = world.Doors().front();
+        auto const hold = [&](std::uint32_t now)
+        {
+            if (!veto)
+                return HoldsWalkBack(memory, On(30000), "member", world.to, false, now, world, &out);
+            return VetoHolds(memory, "member", door, 30000, now, out, 4.0f, [&] {
+                bool const found = WalkRoundAt(memory, "member", door, 30000, now, world, out);
+                memory.roundSend = found;
+                return found;
+            });
+        };
+        CHECK(hold(1000));
+        for (std::uint32_t now = 2150; now < 31000; now += 1000)
+            CHECK(hold(now));
+        CHECK(!memory.roundSend && !Free(memory.state, "member", door.entry));
+        world.complete = true;
+        CHECK(hold(31000));
+        CHECK(memory.roundSend && !memory.round.empty() && !Free(memory.state, "member", door.entry));
+        CHECK(Count(out, Why::Round) == 1 && Count(out, Why::TimeUp) == 0);
+    }
+}
+
 bool Round(BoxWorld const& w)
 {
     BoxWorld world = w;
-    std::vector<Point> way;
-    return WayRound(Memory{}, "Mage", world, way);
+    Memory memory;
+    return WayRound(memory, "Mage", world, 1000).has_value();
 }
 
 // The lead's Charge is up to 30 yd in one note: walked when its ends see each other over a floor. A longer jump (a
@@ -1241,7 +1408,10 @@ void TestRoundRetryChecksTheActualFirstLeg()
 
     ++cases;
     BoxWorld world = MageBehindTheBox();
-    CHECK(WayRound(memory, "member", world, memory.round));
+    auto way = WayRound(memory, "member", world, 1000);
+    CHECK(way.has_value());
+    if (way)
+        memory.round = std::move(way->points);
     CHECK(RoundStartSafe(memory, "member", world));
     world.walkable = false;
     CHECK(!RoundStartSafe(memory, "member", world));
@@ -1365,6 +1535,11 @@ int main()
     TestARoundEndsWhenItsDoorOpens();
     TestTheVetosWayRoundIsOnlyPastTheDoorBetween();
     TestWhetherTheTrackWentRound();
+    TestTheRouteDownTheStairs();
+    TestSearchLimitsAndSafety();
+    TestStraightJoinAndDisabledWaitsSkipSearches();
+    TestRoundSearchIsShared();
+    TestTheLastSearchForOtherWalks();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
 }
