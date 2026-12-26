@@ -870,15 +870,19 @@ To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> 
 - Run `python3 forever/tools/plan_scout_all.py --out <directory>` to check all shipped plans using committed data.
 - Repeat `--plan NAME` to select plans, or use `--raids` or `--dungeons` to select a group.
 - Each plan shows its step count and hits and warnings per check, or says `not checked: no spawn list`.
+- `NOT CHECKED` lists each selected plan with no spawn list and the number of its known hits, if any.
 - The sorted `scout-all.tsv` contains every finding. Use `--times` to print the time per plan to standard error.
 - The tool compares hits with `forever/data/plans/scout-known.tsv` and counts warnings in the table.
 - After exact matches, hits with the same check and spawn or entry in a leg pair in sequence order as `MOVED`.
-- `value_yd` stores the worst distance for each finding key to two decimals and is blank when no distance is available.
+- Hits with no spawn or entry also pair as `MOVED` in sequence order when the new and gone counts match within the same plan, leg and check.
+- `value_yd` stores the baseline distance for each finding key to two decimals and is blank when no distance has been recorded.
 - `WORSE` means the distance worsened by at least 2 yd, including moves. Older files without distances skip this check.
+- `NO DISTANCE` lists matched hits with a stored distance and no scanned distance, including moves.
 - Shorter distances are worse for proximity checks. Longer distances are worse for C1, C8 and C10.
-- `NEW` and `WORSE` are listed first and give exit code 1. Moves and gone hits alone give exit code 0.
+- `NEW`, `WORSE`, `NO DISTANCE` and `NOT CHECKED` give exit code 1. Moves and gone hits alone give exit code 0.
 - Hits from a check the file does not know are listed as `new check, not compared`.
-- `--write-known` refreshes moves, removals and distances. Add `--accept-new` to also record new or worse hits.
+- `--write-known` refreshes moves and removals and keeps the better distance for matched hits, even within 2 yd.
+- Add `--accept-new` to record new hits and take scanned distances. This clears failures from `NEW` and `WORSE`.
 - Run `--write-known` without filters to include new checks. Their hits require `--accept-new` too.
 
 C10 checks patrols from spawn and movement data. Its wait estimate excludes time in the default pack-clear band.
