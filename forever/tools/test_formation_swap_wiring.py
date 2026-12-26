@@ -40,6 +40,16 @@ class FormationSwapWiring(unittest.TestCase):
         self.assertGreater(load.index("delete"), load.rindex("new "))
         self.assertLess(load.index("value ="), load.index("delete"))
 
+    def test_reset_builds_before_it_lets_go(self):
+        # A build that fails in Load must leave the bot with its present formation, never with none.
+        reset = body(self.text, "void FormationValue::Reset()")
+        self.assertNotIn("delete value", reset)
+        self.assertNotIn("value = nullptr;", reset.replace("raidValue = nullptr;", ""))
+        build = reset.index("if (!Load(sPlayerbotAIConfig.defaultFormation))")
+        self.assertIn('Load("near");', reset[build:])
+        self.assertLess(build, reset.index("delete raidValue"))
+        self.assertLess(build, reset.index("userChosen = false;"))
+
     def test_all_ten_names_build_their_class(self):
         load = body(self.text, "bool FormationValue::Load(std::string formation)")
         branches = (

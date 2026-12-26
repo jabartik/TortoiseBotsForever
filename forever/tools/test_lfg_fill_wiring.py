@@ -16,6 +16,7 @@ standalone by forever/tools/test_lfg_fill_policy.cpp. Each assertion fails on th
  11 the role commit is `.tb role`'s: stored role, snapshots, kit rebuild, then follow of the new master
  12 the fill brings its own claims into the player's dungeon copy through the group-summon service, once per code logged
  13 the entry under a fill survives a takedown during GroupWith/SetBotRole (PixelOfChaos, !1415): played below
+ 14 a bot that joined takes no second seat, and a taken down listing without a bot leaves the queue: played below
 """
 import pathlib
 import re
@@ -197,11 +198,18 @@ std::string g_joinError;
 bool g_roleWorks = true;
 int g_asked = 0, g_dead = 0, g_released = 0;
 
-void Join(ObjectGuid guid) { g_group.members.push_back(guid); g_players[guid.value].group = &g_group; }
+std::vector<ObjectGuid> g_bots;
+void Join(ObjectGuid guid)
+{
+    if (g_players[guid.value].group)
+        return;   // as GroupWith: a member is answered "" and not added again
+    g_group.members.push_back(guid);
+    g_players[guid.value].group = &g_group;
+}
 
 struct BotMgr {
     static BotMgr& Instance() { static BotMgr mgr; return mgr; }
-    std::vector<ObjectGuid> BotGuids() { return { {10}, {11}, {12}, {13}, {14} }; }
+    std::vector<ObjectGuid> BotGuids() { return g_bots; }
     std::vector<Player*> BotsOfMaster(ObjectGuid) { return {}; }
     Player* FindBot(ObjectGuid guid) { return &g_players[guid.value]; }
     ObjectGuid MasterOf(ObjectGuid) { return {}; }
@@ -299,6 +307,7 @@ void Play(char const* name, std::function<void()> during, std::string const& joi
     g_asked = g_dead = g_released = 0;
     g_joinError = joinError;
     g_roleWorks = roleWorks;
+    g_bots = { {10}, {11}, {12}, {13}, {14} };
     Post();
     g_during = during;
     Update(1000);
@@ -309,6 +318,54 @@ void Play(char const* name, std::function<void()> during, std::string const& joi
     g_players[1].group = nullptr;
     Update(1000);
     Print(name, "left");
+}
+// A fresh state with a posted listing and the named free bots.
+void Start(std::vector<ObjectGuid> const& bots, std::uint32_t maxPerPass)
+{
+    S() = State{};
+    S().configured = S().enabled = true;
+    S().intervalMs = 1000;
+    S().maxPerPass = maxPerPass;
+    g_group.members.clear();
+    for (std::uint64_t i = 0; i < 16; ++i)
+        g_players[i] = Player{ { i }, nullptr };
+    g_asked = g_dead = g_released = 0;
+    g_joinError.clear();
+    g_roleWorks = true;
+    g_bots = bots;
+    Post();
+}
+
+// Three bots for four seats, with room for all of them in one pass.
+void PlayFewBots()
+{
+    Start({ {10}, {11}, {12} }, 5);
+    Update(1000);
+    Print("few-bots", "fill");
+}
+
+// The listing comes down inside the first join; later that bot is gone from the party. A queued player's entry has no
+// listing and no claim either, and stays.
+void PlayLostAfterTakedown()
+{
+    Start({ {10}, {11}, {12} }, 1);
+    g_during = [] { CancelListingFill(&g_players[1]); };
+    Update(1000);
+    Print("lost", "fill");
+    g_players[10].group = nullptr;
+    Update(1000);
+    Print("lost", "gone");
+
+    Start({}, 1);
+    S().entries.clear();
+    Entry queued;
+    queued.player = g_players[1].guid;
+    queued.role = lfgfill::RoleDps;
+    groupfinder::ArmTimer(queued.timer, S().intervalMs);
+    S().entries.emplace(queued.player.GetCounter(), queued);
+    Update(1000);
+    Update(1000);
+    Print("queued", "waits");
 }
 } // namespace lfg
 } // namespace TortoiseBots
@@ -322,6 +379,8 @@ int main()
     Play("reposted", [] { CancelListingFill(&g_players[1]); Post(); }, "", true);
     Play("delisted-join-refused", down, "no", true);
     Play("delisted-role-refused", down, "", false);
+    PlayFewBots();
+    PlayLostAfterTakedown();
     return 0;
 }
 """)
@@ -510,6 +569,12 @@ class Wiring(unittest.TestCase):
         for name, steps in expected.items():
             for step, row in zip(("fill", "next", "left"), steps):
                 self.assertEqual(row, rows.get((name, step)), name + " " + step)
+        # A bot that joined takes no second seat: three bots fill three of the four.
+        self.assertEqual("asked 3 entries 1 claims 3 listed 1 dead 0 released 0", rows.get(("few-bots", "fill")))
+        # A taken down listing that loses its last bot leaves; a queued entry without a listing stays.
+        self.assertEqual("asked 1 entries 1 claims 1 listed 0 dead 0 released 0", rows.get(("lost", "fill")))
+        self.assertEqual("asked 1 entries 0 claims 0 listed 0 dead 0 released 0", rows.get(("lost", "gone")))
+        self.assertEqual("asked 0 entries 1 claims 0 listed 0 dead 0 released 0", rows.get(("queued", "waits")))
 
 if __name__ == "__main__":
     unittest.main()

@@ -802,15 +802,14 @@ Formation* FormationValue::Get()
 
 void FormationValue::Reset()
 {
-    if (value) delete value;
-    value = nullptr;
-    if (raidValue) delete raidValue;
-    raidValue = nullptr;
-    userChosen = false;
+    // Load builds before it swaps, so a build that fails leaves the present formation instead of none.
     if (!Load(sPlayerbotAIConfig.defaultFormation))
     {
         Load("near");
     }
+    if (raidValue) delete raidValue;
+    raidValue = nullptr;
+    userChosen = false;
 }
 
 bool FormationValue::LoadUserChoice(std::string formation)

@@ -16,6 +16,16 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - In Alcaz Prison the bots open the cell doors and gates on their way.
 
+- Bots taking their mail no longer read a letter the server has already thrown away, which could stop the server (#1319).
+
+- A guild rogue bot that gets several lockboxes in one letter now goes on with the one it takes out (#1319).
+
+- The group finder no longer counts one bot for two places in your party (#1319).
+
+- A group finder listing you took down no longer keeps you from queuing with `.bot lfg join` after its last bot left (#1319).
+
+- A bot's quest list no longer counts a quest it cannot show (#1319).
+
 - Changing a bot's formation is safe also when the new one looks at the present place.
 
 - The startup check now accepts a smaller saved ship link total after an update when the ship upgrade only removed old links, with no new links and no "Nothing to change." line, while the saved full rides are kept.

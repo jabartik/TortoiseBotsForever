@@ -761,6 +761,9 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
             group->SetLfgRoles(entry.player, lfgfill::CoreRoleBits(entry.role) | lfgfill::CoreRoleLeader);
         }
         entry.claims.push_back(Claim{ botGuid, need, facts[index].owned });
+        // In the party it takes no second seat: GroupWith answers "" for a member, so a later pick must not see it.
+        pool.erase(pool.begin() + std::ptrdiff_t(index));
+        facts.erase(facts.begin() + std::ptrdiff_t(index));
         entry.complete = false;
         entry.reported.clear();
         --budget;
@@ -817,6 +820,13 @@ void Update(std::uint32_t diff)
             continue;
         }
         DropLostClaims(entry, player);
+        // A listing that is down and has lost its last bot holds nothing, and would refuse the player's next queue join.
+        // A waiting `.bot lfg` entry is no listing either, but its timer is armed.
+        if (!entry.listing && !entry.timer.armed && entry.claims.empty())
+        {
+            itr = s.entries.erase(itr);
+            continue;
+        }
         // The listing belongs to the player's group as it was when posted. If the player joined another group and does
         // not lead it, stop filling; the entry stays to release the bots it already grouped when the player leaves.
         if (entry.listing && player->GetGroup() && !player->GetGroup()->IsLeader(entry.player))

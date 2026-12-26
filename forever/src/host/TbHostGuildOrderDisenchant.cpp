@@ -523,13 +523,20 @@ void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox)
     std::vector<uint64_t> emptyMails;
     bool stop = false;
     time_t const now = GameTime::GetGameTime();
-    for (Mail* mail : bot->GetMails())
+    // Ids, not the live list: a take saves the mailbox, and the core then frees and unlists every letter already marked deleted.
+    std::vector<uint64_t> mailIds;
+    for (Mail const* listed : bot->GetMails())
+        if (listed)
+            mailIds.push_back(listed->messageID);
+    for (uint64_t const mailId : mailIds)
     {
         if (stop)
             break;
-        if (!IsDisenchantServiceMail(bot, mail) || mail->deliver_time > now)
+        Mail* mail = bot->GetMail(mailId);
+        if (!mail || !IsDisenchantServiceMail(bot, mail) || mail->deliver_time > now)
             continue;
         std::vector<MailItemInfo> const attachments = mail->items;
+        uint32_t const senderLow = uint32_t(mail->sender);
         for (MailItemInfo const& info : attachments)
         {
             if (!TortoiseBots::GuildOrders::DisenchantIntakeHasRoom(freeSlots, waiting))
@@ -549,7 +556,7 @@ void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox)
             uint32_t const itemId = item->GetEntry();
             ItemTemplate const* proto = item->GetTemplate();
             uint64_t const itemGuid = info.item_guid;
-            if (!tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, info.item_guid))
+            if (!tbhost::town::TakeMailItem(bot, mailbox, mailId, info.item_guid))
             {
                 stop = true;
                 break;
@@ -558,13 +565,13 @@ void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox)
             if (!moved)
             {
                 TC_LOG_ERROR("tortoisebots", "[W9] disenchant-take bot={} mail={} attach={}: the take landed but the item is not in the bags",
-                    bot->GetName(), mail->messageID, itemGuid);
+                    bot->GetName(), mailId, itemGuid);
                 stop = true;
                 break;
             }
             DisenchantQueueEntry row;
             row.botGuidLow = botGuidLow;
-            row.senderGuidLow = uint32_t(mail->sender);
+            row.senderGuidLow = senderLow;
             row.itemGuidLow = itemGuid;
             row.itemId = itemId;
             if (proto)
@@ -586,8 +593,9 @@ void IntakeMail(Player* bot, BotState& st, ObjectGuid const& mailbox)
                 --freeSlots;
             ++waiting;
         }
-        if (!stop && mail->items.empty() && mail->money == 0)
-            emptyMails.push_back(mail->messageID);
+        mail = bot->GetMail(mailId);
+        if (!stop && mail && mail->items.empty() && mail->money == 0)
+            emptyMails.push_back(mailId);
     }
     for (uint64_t mailId : emptyMails)
         tbhost::town::DeleteMail(bot, mailId);
