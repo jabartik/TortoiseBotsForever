@@ -36,6 +36,16 @@ The Armory is the Scarlet Monastery wing on map 189 that ends with Herod. The `s
 - **Plan:** `scarlet_armory` (2 legs, 75 steps, 35 pulls, 1 boss step).
 - **Time:** about 23 min in the run on ForeverCore 0.1.44.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the Armory portal. Wait until everyone is out of combat before you go in.
+- Bring the Scarlet Key from the chest by Arcanist Doan in the Library, or bring Lockpicking skill of 175.
+- Take the opening packs one at a time. Let the healer drink after the larger groups.
+- Open **Herod's Door** with the key or Lockpicking. The bots won't unlock it on their own.
+- Let the healer fill up before fighting **Herod**.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your

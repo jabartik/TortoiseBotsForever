@@ -34,6 +34,21 @@ Shadowfang Keep is the Silverpine dungeon on map 33. The `shadowfang_keep` plan 
 - **Plan:** `shadowfang_keep` (10 legs, 309 steps, 61 pulls, 8 boss steps).
 - **Time:** about 56 min in the run on ForeverCore 0.1.44.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Pull the lever at the **Cell Door** and enter the corridor to fight **Rethilgore**.
+- Fight **Razorclaw the Butcher**, **Baron Silverlaine** and **Commander Springvale** in that order. Let the healer drink
+  before entering Springvale's room.
+- Use the lever on your side of the **Courtyard Door**. Lead the bots across the yard and on to **Odo the Blindwatcher**.
+  The bots won't pull either lever on their own.
+- Let the healer fill up below the stair to **Fenrus the Devourer**. Climb together and clear the packs on the way up.
+- After Fenrus, wait for the four Voidwalkers and kill them all. The last one opens the **Sorcerer's Gate**.
+- Clear the pack behind the gate and kill **Wolf Master Nandos** to open **Arugal's Lair**. Fight **Archmage Arugal** and
+  interrupt Void Bolt if you can.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
