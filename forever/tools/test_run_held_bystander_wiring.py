@@ -33,17 +33,15 @@ class HeldBystanderWiring(unittest.TestCase):
         self.assertIn("AvoidHeldTarget(bot, target)", source("ai/playerbot/strategy/actions/PullActions.cpp",
                                                             "bool PullAction::Execute("))
 
-    def test_plan_units_still_fight_during_their_low_health_phase(self):
+    def test_plan_units_are_no_bystanders(self):
         avoid = source(POLICY, "bool AvoidHeldTarget(")
         self.assertIn("!PlanOwnsHeldEntry(r, entry)", avoid)
-        self.assertIn("PlanOwnsHeldEntry(r, w.entry)", source(POLICY, "inline bool HpHeldTick("))
         self.assertIn("AvoidHeldTarget", source(POLICY, "inline bool CannotDieView(", "// The stand's"))
 
-    def test_low_health_alone_never_teaches_the_run_to_ignore_an_add(self):
+    def test_low_health_never_makes_a_bystander(self):
         watch = source(POLICY, "inline std::string CannotDieTick(")
         self.assertIn("had->second.hp == u.health", watch)
-        self.assertIn("w.ms >= kHpHeldMs", watch)
-        self.assertIn("r.heldBystanders.insert(u.guid)", watch)
+        self.assertNotIn("Bystander", watch)
         self.assertNotIn("HpHeldLow", source(POLICY, "bool AvoidHeldTarget("))
 
 

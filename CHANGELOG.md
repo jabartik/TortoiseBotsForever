@@ -18,13 +18,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - Raid hire entries can specify a class, role, spec, race, and gender.
 
 ### Dungeons
-- Bot-led parties avoid attacking or pulling enemies known to be kept alive, including with pets and area spells.
+- Bot-led parties avoid attacking or pulling enemies that are kept alive from the start, including with pets and area spells.
 - When only those enemies remain, the party follows the route on foot and drops combat only if it still holds after 60 seconds.
 - With a real player in such a fight, the step goes on after 10 seconds instead.
-- An enemy of a plan pack that cannot be attacked no longer keeps the fight on; a boss or an event unit still does.
-- Bosses stay in the fight through low-health phases; a pack enemy that cannot die is still let go after 30 seconds.
+- In bot-led dungeon runs, a boss or an event unit that cannot be attacked for a phase keeps the fight.
 - In bot-led dungeon runs, bot pets are kept passive and attack on their owner's order.
-
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 
 - Boss door gathers count nearby members who are already inside and end if the boss is down.

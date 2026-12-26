@@ -350,7 +350,7 @@ The host returns the path type for an accepted member walk so the run can detect
 
 ### Instance-data holds and combat
 
-The run uses permanent creature flags and its own held-unit history to avoid targeting bystanders.
+The run uses permanent creature flags and one listed script to avoid targeting bystanders.
 Dungeon combat references can survive a walk away, so the host leaves them to creature evade until the 60-second fallback.
 
 The existing unit damage hook forwards the party leader's opening hit and the tank's hit on the same enemy.

@@ -152,9 +152,8 @@ bool AvoidHeldTarget(RunRec const& rec, Unit const& target)
             ? (*flags->StaticFlags1 & CREATURE_STATIC_FLAG_UNKILLABLE) != 0
             : difficulty && difficulty->StaticFlags.HasFlag(CREATURE_STATIC_FLAG_UNKILLABLE);
     }
-    bool const scripted = staticHold || DungeonRun::ScriptHoldsBystander(target.GetMapId(), target.GetEntry()) ||
-        rec.heldBystanders.count(target.GetGUID());
-    return DungeonRun::AvoidHeldTarget(rec.run, 0, target.GetEntry(), target.GetGUID().GetEntry(), scripted,
+    bool const scripted = staticHold || DungeonRun::ScriptHoldsBystander(target.GetMapId(), target.GetEntry());
+    return DungeonRun::AvoidHeldTarget(rec.run, target.GetEntry(), target.GetGUID().GetEntry(), scripted,
         creature->IsDungeonBoss() || creature->isWorldBoss());
 }
 
@@ -2834,16 +2833,8 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
 {
     if (IsPlayerLed(rec))
         return;
-    bool holding = false;
-    for (DungeonRun::UnitFact const& u : facts.engagedUnits)
-    {
-        if (!u.heldFromStart && !rec.run.heldBystanders.count(u.guid))
-            continue;
-        holding = true;
-        ObjectGuid guid;
-        if (rec.run.heldBystanders.count(u.guid) && ResolveHandle(rec.leader, u.guid, guid))
-            rec.heldBystanders.insert(guid);
-    }
+    bool const holding = std::any_of(facts.engagedUnits.begin(), facts.engagedUnits.end(),
+        [](DungeonRun::UnitFact const& u) { return u.heldFromStart; });
     if (!holding && !rec.run.walkPastHeld)
         return;
     auto const stopTarget = [&rec](Unit* attacker)
@@ -2963,8 +2954,7 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
     bool held = false;
     auto const nameUnit = [&](DungeonRun::UnitFact const& u)
     {
-        if (u.attackable && !u.heldFromStart && !run.heldBystanders.count(u.guid) &&
-            !DungeonRun::CannotDieNow(run, u.guid))
+        if (u.attackable && !u.heldFromStart && !DungeonRun::CannotDieNow(run, u.guid))
             return;
         std::string const one = DungeonRun::UnitDropName(u) +
             (u.attackable ? " (held at low health)" : " (cannot be attacked)");
