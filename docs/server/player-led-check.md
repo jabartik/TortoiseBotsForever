@@ -19,8 +19,13 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 ```
 
 - Start the [party trace](run-trace.md) and client recording before the first pull. Keep the client samples and combat events through the end of the run and through any wait for a raise.
-- Pass successive plain or gzip traces together. The default time range runs from the first trace start to the last trace end.
+- Pass successive plain or gzip traces together. The judge uses the trace from the first frame inside the dungeon and keeps later
+  records through the end of the trace, including ghost run-backs. It takes the entry map from trace frames or map events
+  when present, then from player samples, then from the trace header. The report gives the start time for each trace or
+  the observed map if the trace never enters.
 - Use `--from HH:MM:SS --to HH:MM:SS` to select a time range using the first combat timestamp's UTC offset. An end time earlier than the start is on the next day.
+  An earlier `--from` still exposes missing coverage when the trace starts late inside the dungeon. Wipes recorded before
+  `--from` still count if the party had entered the dungeon.
   Once a player sample passes the end time, unreadable client lines do not affect the verdict.
 - Pass `--openers openers.jsonl` to use the driver's enemy positions. A server sighting must be within 10 yards and 2 seconds of the recorded position to link a server boss kill to a client enemy.
 - Use `--json` for a JSON report with the same verdict line in its `summary` field.
@@ -40,6 +45,8 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
    later enemy event after those five seconds is counted separately as `unresolved`, outside the median and `never`.
    An unresolved opener makes the rule `NOT SEEN`. The report calls out when more than 10% are unresolved.
    The rule also returns `NOT SEEN` when the last combat record comes before the end of the selected time range.
+   Skipped combat record numbers mark a gap when more than 1.5 seconds pass between records during a fight.
+   The report gives one total for skipped numbers at intervals of 1.5 seconds or less.
 4. **Nobody left.** A living bot more than 40 yards from the living player and moving less than one yard per second fails after more than 20 seconds, including in combat.
    A living bot is counted as `idle` after more than 20 seconds without activity or a reset.
    A client gap within the configured limit counts toward either timer when the samples at both ends support it.
@@ -59,8 +66,8 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
    without moving farther from that spot. Once the player leaves that area, walking distance counts from that spot.
    When walking resumes, timers held by the break start at the last sample before the player moved steadily beyond three yards.
    Strolling in a circle counts as walking once the player has walked more than 15 yards without a break.
-   The idle reason says whether the player had walked more than 15 yards or fought during the idle period, or gives
-   the bot's distance from the player to one decimal place if neither happened.
+   Each idle or left-behind example says whether the player stood, how far they walked, and whether they fought
+   during the reported period.
 5. **Raise.** A player who stays unreleased must receive a raise offer from a bot and return to life within six minutes
    of dying. A recorded release followed by a return to life is counted separately as a `runback` when no bot raise
    followed the release. With no death that needs a raise, the rule is `NOT NEEDED`.
@@ -70,7 +77,7 @@ Each rule gives up to three examples with a time, role or boss entry, and reason
 
 The check uses one-second client samples for life and movement. Bot activity includes casting a spell, landing a hit or
 heal, using an item (including food and drink), or walking more than three yards from the last activity position.
-A bot recorded as sitting counts as active if its mana or health rose in the last five seconds.
+A bot counts as active if its mana or health rose in the last five seconds and it is sitting or the player is on a break.
 Checks and waits leave the idle timer running.
 Periodic damage (`spell_periodic_damage`) counts toward the tank check. The idle check uses direct hits and heals.
 Keep recording through releases and raises. Record a release as a combat event or a client `ghost` or `released` flag.

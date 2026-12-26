@@ -81,7 +81,8 @@ class PlayerLedVerdict(unittest.TestCase):
     def recording(self, end=100, tank_delay=2, missing_boss=False, wipe=False, left=False, deaths=(),
                   gap=(), split=False, openers=False, extra_events=(), window=False, json_output=True,
                   lost_event=False, sample=None, missed=(), actions=(), client_gap=(), max_gap=None, combat_cut=None,
-                  classes=(None, None), server_alive=None, chat=(), trace_rows=None, client_cut=False):
+                  classes=(None, None), server_alive=None, chat=(), trace_rows=None, client_cut=False,
+                  event_rows=None, after=None):
         kills = [(10, BOSSES[0], 'server-enemy'), (81, BOSSES[1], 'server-boss')]
         if missing_boss:
             kills.pop()
@@ -114,6 +115,8 @@ class PlayerLedVerdict(unittest.TestCase):
         events.sort(key=lambda e: e['time'])
         for seq, event in enumerate(events):
             event['seq'] = seq
+        if event_rows:
+            events = event_rows(events)
         args = ['--trace', *traces, '--client', self.write('client.jsonl', client),
                 '--events', self.write('events.jsonl', events), '--plan', 'scarlet_graveyard']
         if client_cut:
@@ -121,6 +124,8 @@ class PlayerLedVerdict(unittest.TestCase):
                 stream.write('{"t":')
         if window:
             args += ['--from', '23:59:32', '--to', '00:01:08']
+        if after:
+            args += ['--from', after]
         if openers:
             args += ['--openers', self.write('openers.jsonl', [dict(t=EPOCH + 6, mob='client-enemy',
                                                                      mobpos=[5, 0, 0])])]
@@ -190,8 +195,8 @@ class PlayerLedVerdict(unittest.TestCase):
                 self.assertEqual(report['rules'][3]['left'], 0)
                 self.assertEqual(report['rules'][3]['idle'], 1 if walks else 2)
                 self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
-                self.assertEqual(report['rules'][3]['places'][0]['reason'],
-                                 'idle for over 20 s while the player walked or fought')
+                reason = 'walked 39.9 yd' if walks else 'fought'
+                self.assertIn(f'player {reason}', report['rules'][3]['places'][0]['reason'])
 
     def test_idle_bot_at_a_distance_reports_what_happened_during_the_window(self):
         for fought in (False, True):
@@ -202,9 +207,8 @@ class PlayerLedVerdict(unittest.TestCase):
 
                 report = self.check(self.recording(sample=sample), 1, 4)
                 self.assertEqual(report['rules'][3]['idle'], 1)
-                reason = ('idle for over 20 s while the player walked or fought' if fought
-                          else 'idle for over 20 s, 23.5 yd away from the player')
-                self.assertEqual(report['rules'][3]['places'][0]['reason'], reason)
+                reason = 'fought' if fought else 'stood'
+                self.assertIn(f'player {reason}', report['rules'][3]['places'][0]['reason'])
 
     def test_idle_bot_fails_when_player_walks_38_yards_then_stops(self):
         def sample(t, row):
@@ -265,7 +269,7 @@ class PlayerLedVerdict(unittest.TestCase):
                     if late:
                         place = report['rules'][3]['places'][0]
                         self.assertEqual(place['time'], (START + timedelta(seconds=81)).isoformat(timespec='milliseconds'))
-                        self.assertEqual(place['reason'], 'idle for over 20 s while the player walked or fought')
+                        self.assertIn('player walked 38 yd', place['reason'])
 
     def test_a_step_out_and_back_does_not_end_a_break(self):
         def sample(t, row):
@@ -339,6 +343,32 @@ class PlayerLedVerdict(unittest.TestCase):
                 idle = int(not (bar and sitting))
                 report = self.check(self.recording(sample=sample), idle, 4, 'FAIL' if idle else 'PASS')
                 self.assertEqual(report['rules'][3]['idle'], idle)
+
+    def test_standing_recovery_during_a_break(self):
+        for bar in ('mp', 'hp_pct'):
+            with self.subTest(bar=bar):
+                def sample(t, row):
+                    row['bots'][HEAL].update(x=17, sit=False, **{bar: min(100, t)})
+
+                report = self.check(self.recording(sample=sample, classes=('warrior', 'hunter')), 0, 4, 'PASS')
+                self.assertEqual(report['rules'][3]['idle'], 0)
+
+    def test_movement_findings_describe_the_player(self):
+        for x, fighting, reason in ((0, False, 'walked 30 yd'), (50, False, 'stood'), (50, True, 'fought')):
+            with self.subTest(x=x, fighting=fighting):
+                def sample(t, row):
+                    player_x = min(max(0, t - 60) * 3, 30) if not x else 0
+                    row['me'].update(x=player_x, c=fighting)
+                    row['bots'][TANK].update(x=player_x, c=fighting)
+                    row['bots'][HEAL].update(x=x, hp_pct=100, mp=100, sit=False)
+
+                actions = [(t, 'server-a', 'healing potion', 'OK') for t in range(10, 100, 10)]
+                report = self.check(self.recording(sample=sample, actions=actions), 1, 4)
+                finding = report['rules'][3]
+                self.assertEqual(finding['idle'], 1)
+                self.assertEqual(finding['left'], int(bool(x)))
+                for place in finding['places']:
+                    self.assertIn(f'player {reason}', place['reason'])
 
     def test_seated_recovery_expires_after_five_seconds(self):
         def sample(t, row):
@@ -533,6 +563,78 @@ class PlayerLedVerdict(unittest.TestCase):
                 if no_raiser:
                     self.assertEqual(report['rules'][4]['places'][0]['reason'], 'no bot class in the party can raise')
 
+    def test_trace_started_outside_judges_from_first_dungeon_frame(self):
+        for map_source in ('client', 'frame', 'event'):
+            with self.subTest(map_source=map_source):
+                def trace_rows(rows):
+                    rows[0]['map'] = 1
+                    for index, row in enumerate(rows):
+                        if map_source == 'frame' and row['k'] == 'frame':
+                            row['map'] = 1 if row['t'] < 4500 else 189
+                        if map_source == 'event' and row['k'] == 'frame' and row['t'] == 4500:
+                            rows.insert(index, dict(k='event', ev='map', map=189, t=4500))
+                            rows[-1]['counters']['records'] += 1
+                            break
+                    return rows
+
+                def sample(t, row):
+                    row['me']['map'] = 189 if map_source == 'client' and t >= 4 else 1
+                    if t < 4:
+                        for unit in (row['me'], *row['bots'].values()):
+                            unit['dead'] = True
+
+                report = self.check(self.recording(trace_rows=trace_rows, sample=sample, after='23:59:30'), 0)
+                entry = 4 if map_source == 'client' else 4.5
+                timestamp = (START + timedelta(seconds=entry)).isoformat(timespec='milliseconds')
+                self.assertEqual(report['trace_windows'][0]['start'], timestamp)
+                if map_source == 'client':
+                    result = self.recording(trace_rows=trace_rows, sample=sample, json_output=False)
+                    self.assertIn(f'trace 1 judged from {timestamp}', result.stdout)
+
+    def test_ghost_runback_preserves_trace_coverage(self):
+        def sample(t, row):
+            if 78 <= t < 86:
+                row['me'].update(map=1, ghost=True)
+
+        report = self.check(self.recording(deaths=range(78, 86), sample=sample), 0)
+        self.assertEqual(report['rules'][1]['killed'], 2)
+        self.assertEqual(report['rules'][4]['runbacks'], 1)
+        self.assertEqual(report['server_silences'], [])
+
+    def test_wipe_after_release_without_return_fails(self):
+        def sample(t, row):
+            if t >= 78:
+                row['me'].update(map=1, ghost=True)
+            if t >= 89:
+                for bot in row['bots'].values():
+                    bot['dead'] = True
+
+        report = self.check(self.recording(deaths=range(77, 101), sample=sample), 1, 1)
+        self.assertEqual(report['rules'][0]['wipes'], 1)
+        self.assertEqual(report['rules'][1]['killed'], 2)
+
+    def test_explicit_start_exposes_late_trace_and_keeps_earlier_wipe(self):
+        def late_trace(rows):
+            kept = [row for row in rows if row['k'] == 'header' or row['t'] >= 4000 or row['k'] == 'party']
+            kept[0]['start_unix'] += 4
+            for row in kept[1:]:
+                row['t'] = max(0, row['t'] - 4000)
+            kept[-1]['counters']['records'] = len(kept) - 1
+            return kept
+
+        for dead_at in ((), (1,), (1, 2, 3)):
+            with self.subTest(dead_at=dead_at):
+                def sample(t, row):
+                    if t in dead_at:
+                        for unit in (row['me'], *row['bots'].values()):
+                            unit['dead'] = True
+
+                report = self.check(self.recording(trace_rows=late_trace, after='23:59:32', sample=sample),
+                                    1 if dead_at else 3, 4, 'NOT SEEN')
+                self.assertEqual(report['rules'][0]['wipes'], int(bool(dead_at)))
+                if dead_at:
+                    self.assertEqual(report['rules'][0]['status'], 'FAIL')
+
     def test_wrong_empty_and_cut_traces_are_incomplete(self):
         for label, trace_rows in (
             ('wrong map', lambda rows: [dict(rows[0], map=1), *rows[1:]]),
@@ -540,7 +642,40 @@ class PlayerLedVerdict(unittest.TestCase):
             ('cut', lambda rows: rows[:-1]),
         ):
             with self.subTest(trace=label):
-                self.check(self.recording(trace_rows=trace_rows), 3, 4, 'NOT SEEN')
+                def sample(t, row):
+                    if label == 'wrong map':
+                        row['me']['map'] = 1
+
+                report = self.check(self.recording(trace_rows=trace_rows, sample=sample), 3, 4, 'NOT SEEN')
+                if label == 'wrong map':
+                    self.assertEqual(report['trace_windows'][0]['maps'], [1])
+                    self.assertEqual(report['rules'][1]['killed'], 0)
+                    result = self.recording(trace_rows=trace_rows, sample=sample, json_output=False)
+                    self.assertIn('trace 1 refused, no dungeon frames (map 1)', result.stdout)
+
+    def test_combat_sequence_holes_need_missing_time_during_a_fight(self):
+        for gap in (1.5, 3):
+            for fighting in (True, False):
+                with self.subTest(gap=gap, fighting=fighting):
+                    def sample(t, row):
+                        row['me']['c'] = fighting and 80 <= t <= 83
+
+                    def event_rows(events):
+                        for seq, event in enumerate(events):
+                            event['seq'] = seq + 4 * (START + timedelta(seconds=80) <= verdict.event_time(event))
+                            event['seq'] += 7 * (START + timedelta(seconds=80 + gap) <= verdict.event_time(event))
+                        return events
+
+                    extra = [combat(t, 'spell_aura_removed') for t in (79, 80, 80 + gap)]
+                    report = self.check(self.recording(sample=sample, extra_events=extra, event_rows=event_rows),
+                                        3 if gap == 3 and fighting else 0)
+                    self.assertEqual(report['missing_combat_numbers'], 11 if gap == 1.5 else 4)
+                    status = 'NOT SEEN' if gap == 3 and fighting else 'PASS'
+                    self.assertEqual([rule['status'] for rule in report['rules'][2:4]], [status, status])
+                    if gap == 1.5 and fighting:
+                        result = self.recording(sample=sample, extra_events=extra, event_rows=event_rows,
+                                                json_output=False)
+                        self.assertEqual(result.stdout.count('11 numbers missing, no time missing'), 1)
 
     def test_trace_gap_leaves_missing_boss_not_seen(self):
         self.check(self.recording(missing_boss=True, gap=(45,)), 3, 2, 'NOT SEEN')

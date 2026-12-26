@@ -107,6 +107,7 @@ class Trace:
     start: int
     end: int
     cadence: float
+    entered_from_outside: bool = False
     party: list = field(default_factory=list)
     kills: list = field(default_factory=list)
     gaps: list = field(default_factory=list)
@@ -115,17 +116,35 @@ class Trace:
     life: list = field(default_factory=list)
 
 
-def read_trace(path, map_id, sightings, times):
+def client_context(path):
+    first, maps, fighting = {}, [], []
+    for row in rows(path):
+        if row is None or not player_sample(row):
+            continue
+        if not first:
+            first = row
+        at, me = ms(row['t']), row['me']
+        map_id = me.get('map')
+        if map_id is not None and (not maps or maps[-1][1] != map_id):
+            maps.append((at, map_id))
+        if me.get('c') or any(bot.get('c') for bot in row.get('bots', {}).values() if isinstance(bot, dict)):
+            fighting.append(at)
+    return first, sorted(maps), sorted(fighting)
+
+
+def read_trace(path, map_id, sightings, times, client_maps):
     stream = rows(path)
     header = next(stream, None)
     if not header or header.get('k') != 'header' or header.get('schema') != 'bt-trace':
-        return None
+        return None, []
     start = ms(header['start_unix'])
     trace = Trace(start, start, 1.5 * header['interval_ms'])
-    if header.get('map') != map_id:
-        return None
-    previous_frame = start
-    saw_frame = False
+    header_map = header.get('map')
+    server_maps = [(start + row['t'], row['map']) for row in rows(path)
+                   if row and row.get('k') in ('frame', 'event', 'map') and row.get('map') is not None]
+    server_maps.sort(key=lambda change: change[0])
+    previous_frame = None
+    seen_maps = set()
     last_record = start
     complete = False
     clean = True
@@ -142,10 +161,35 @@ def read_trace(path, map_id, sightings, times):
         if kind not in ('frame', 'party', 'event', 'action', 'end'):
             continue
         at = start + row['t']
+        if kind == 'end':
+            complete = True
+            counters = row.get('counters', {})
+            clean = clean and not (counters.get('dropped') or counters.get('truncated'))
+            clean = clean and counters.get('records', lines) == lines
+        if kind == 'party':
+            trace.party.append((at, name(row['name']), row['role'], row['g'], str(row.get('class', '')).casefold()))
+            member_guids.add(row['g'])
+        if previous_frame is None:
+            map_now = header_map
+            for changes in (server_maps, client_maps):
+                index = bisect_right(changes, at, key=lambda change: change[0])
+                if index:
+                    map_now = changes[index - 1][1]
+                    break
+            if kind == 'frame' and map_now is not None:
+                seen_maps.add(map_now)
+            if map_now != map_id:
+                continue
         last_record = max(last_record, at)
         if kind == 'frame':
-            saw_frame = True
-            if at - previous_frame > trace.cadence:
+            if previous_frame is None:
+                trace.start = at
+                client_map_until = min(at, server_maps[0][0]) if server_maps else at
+                trace.entered_from_outside = (bool(seen_maps - {map_id}) or any(
+                    start <= when < until and observed_map != map_id
+                    for changes, until in ((server_maps, at), (client_maps, client_map_until))
+                    for when, observed_map in changes))
+            elif at - previous_frame > trace.cadence:
                 trace.gaps.append((previous_frame, at))
             previous_frame = at
             if row['bots']:
@@ -160,8 +204,6 @@ def read_trace(path, map_id, sightings, times):
                 for mob in row['mobs']:
                     sightings[index].consider(path, at, mob)
         elif kind == 'party':
-            trace.party.append((at, name(row['name']), row['role'], row['g'], str(row.get('class', '')).casefold()))
-            member_guids.add(row['g'])
             trace.member_records.add(at)
         elif kind == 'event':
             actor = row.get('a')
@@ -177,17 +219,15 @@ def read_trace(path, map_id, sightings, times):
             trace.member_records.update((at, last_action))
             if row.get('res') == 'OK' and row.get('name') in ITEM_ACTIONS:
                 trace.activity[row['g']].update((at, last_action))
-        elif kind == 'end':
-            complete = True
-            counters = row.get('counters', {})
-            clean = clean and not (counters.get('dropped') or counters.get('truncated'))
-            clean = clean and counters.get('records', lines) == lines
+    if previous_frame is None:
+        return None, sorted(seen_maps or ({header_map} if header_map is not None else set()))
     trace.end = last_record
+    trace.party = [member for member in trace.party if member[0] <= trace.end]
     if trace.end - previous_frame > trace.cadence:
         trace.gaps.append((previous_frame, trace.end))
-    if not complete or not clean or not saw_frame:
-        trace.gaps.append((start, trace.end))
-    return trace
+    if not complete or not clean:
+        trace.gaps.append((trace.start, trace.end))
+    return trace, []
 
 
 def clock(value):
@@ -317,20 +357,25 @@ class Pull:
     hit: int | None = None
 
 
-def score_tank(path, player, player_guid, tank, bots, deaths, low, high):
+def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, fighting):
     findings, unknown = Findings(), Findings()
     pulls = []
     pending = defaultdict(list)
     last_damage = {}
     last_event = {}
     prev_at = None
-    for at, row, gap in timed_combat(path):
+    missing_numbers = 0
+    for at, row, gap, omitted in timed_combat(path, fighting):
         if row is None:
             if not unknown.count:
                 unknown.add(low, 'combat log', 'unreadable record')
             continue
-        if gap and max(at, prev_at) >= low - 4000 and (at <= high or prev_at < high):
+        if at < start:
+            continue
+        if gap and prev_at is not None and max(at, prev_at) >= low - 4000 and (at <= high or prev_at < high):
             unknown.add(max(low, min(at, prev_at)), 'combat log', 'gap in combat events')
+        if low <= at <= high and prev_at is not None and low <= prev_at:
+            missing_numbers += omitted
         prev_at = at
         if at > high:
             break
@@ -398,21 +443,25 @@ def score_tank(path, player, player_guid, tank, bots, deaths, low, high):
     else:
         status = 'FAIL' if never or median > 4000 else 'PASS'
     median_text = 'na' if median is None else 'never' if median == math.inf else str(median / 1000)
-    return result(status, unknown if unknown.count else findings, count=len(delays),
-                  median=median / 1000 if median not in (None, math.inf) else None,
-                  median_text=median_text, never=never, unresolved=unresolved, quick_deaths=quick)
+    tank_rule = result(status, unknown if unknown.count else findings, count=len(delays),
+                       median=median / 1000 if median not in (None, math.inf) else None,
+                       median_text=median_text, never=never, unresolved=unresolved, quick_deaths=quick)
+    return tank_rule, missing_numbers
 
 
-def timed_combat(path):
+def timed_combat(path, fighting):
     previous_at = previous_seq = None
     for row in rows(path):
         if row is None:
-            yield None, None, True
+            yield None, None, True, 0
             continue
         at, seq = ms(event_time(row).timestamp()), row.get('seq')
-        gap = previous_at is not None and (at < previous_at
-                                          or (seq is not None and previous_seq is not None and seq != previous_seq + 1))
-        yield at, row, gap
+        missing = seq - previous_seq - 1 if seq is not None and previous_seq is not None else 0
+        elapsed = at - previous_at if previous_at is not None else 0
+        gap = elapsed < 0 or missing < 0
+        if missing > 0 and elapsed > CLIENT_STEP:
+            gap = bisect_left(fighting, previous_at) < bisect_right(fighting, at)
+        yield at, row, gap, missing if not gap and elapsed <= CLIENT_STEP and missing > 0 else 0
         previous_at, previous_seq = at, seq
 
 
@@ -525,8 +574,8 @@ class Raises:
 
 
 class ClientCombat:
-    def __init__(self, path, player, guid, members, low):
-        self.events = timed_combat(path)
+    def __init__(self, path, player, guid, members, low, fighting):
+        self.events = timed_combat(path, fighting)
         self.next = next(self.events, None)
         self.player, self.guid = player, guid
         self.party = {'player': 'player', **{bot: ROLE_LABELS.get(role, 'bot') for bot, (_, role) in members.items()}}
@@ -549,7 +598,7 @@ class ClientCombat:
         evidence = Recovery()
         attacked = False
         while self.next and (self.next[0] is None or self.next[0] <= at):
-            when, row, gap = self.next
+            when, row, gap, _ = self.next
             self.next = next(self.events, None)
             if when is None:
                 evidence.gap = True
@@ -600,7 +649,31 @@ def party_health(me, bots):
     return healthy
 
 
-def score_client(path, members, combat, activity, trace_holes, silences, life, no_raise, low, high, max_gap):
+class PlayerActivity:
+    def __init__(self):
+        self.samples = []
+        self.distance = 0.0
+        self.last_fight = -math.inf
+
+    def observe(self, at, step, fighting):
+        if self.samples and at <= self.samples[-1][0]:
+            self.samples.clear()
+        self.distance += step
+        if fighting:
+            self.last_fight = at
+        self.samples.append((at, self.distance))
+
+    def describe(self, start):
+        index = bisect_right(self.samples, start, key=lambda sample: sample[0]) - 1
+        walked = self.distance - self.samples[max(0, index)][1]
+        fought = self.last_fight >= start
+        if walked >= 0.05:
+            distance = f'{walked:.1f}'.removesuffix('.0')
+            return f'player walked {distance} yd' + (' and fought' if fought else '')
+        return 'player fought' if fought else 'player stood'
+
+
+def score_client(path, members, combat, activity, trace_holes, silences, life, no_raise, wipe_from, low, high, max_gap):
     wipes, left, gaps, missing_bots = Findings(), Findings(), Findings(), Findings()
     stalled, action_gaps, health_gaps, position_gaps = Findings(), Findings(), Findings(), Findings()
     raises = Raises()
@@ -621,6 +694,9 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
     walked = 0.0
     pause_anchor = None
     last_player_active = -math.inf
+    player_activity = PlayerActivity()
+    player_resting = False
+    scan_from = min(low, wipe_from)
     for row in rows(path):
         if row is None:
             if not past_window and previous is not None:
@@ -636,14 +712,14 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         if past_window:
             continue
         at = ms(row['t'])
-        if at < low:
+        if at < scan_from:
             continue
         if at > high:
             past_window = True
             continue
-        saw_sample = True
+        in_window = at >= low
         me = row['me']
-        if previous is None and at - low > max_gap and not gaps.count:
+        if in_window and previous is None and at - low > max_gap and not gaps.count:
             gaps.add(low, 'client log', 'missing initial player samples')
         if previous is not None and not 0 < at - previous[0] <= max_gap:
             gaps.add(previous[0], 'client log', 'gap in player samples')
@@ -657,13 +733,8 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         if wiping and anyone_alive:
             combat.fight = Fight(combat.party)
         acted, recovery, attacked, life_changes = combat.through(at, before if previous else None)
-        combat_deaths.update((bot, when) for when, bot, _ in life_changes)
-        raises.observe(at, me, previous, recovery)
         ready = {bot for bot, (joined, _) in members.items() if joined <= at}
         full_party = bool(bots) and ready <= bots.keys()
-        if not full_party:
-            if not missing_bots.count:
-                missing_bots.add(at, 'party', 'missing bot samples')
         player_fighting = not me['dead'] and me['c']
         fighting = player_fighting
         if player_fighting:
@@ -674,11 +745,24 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                 fighting = True
         if anyone_alive:
             wiping = False
-        elif full_party and not wiping:
+        elif at >= wipe_from and full_party and not wiping:
             wipes.add(at, 'party', combat.fight.describe(bots, members))
             wiping = True
         if not fighting and not attacked and not wiping and not me['dead']:
             combat.fight = Fight(combat.party)
+
+        if not in_window:
+            continue
+        saw_sample = True
+        combat_deaths.update((bot, when) for when, bot, _ in life_changes)
+        raises.observe(at, me, previous, recovery)
+        if not full_party and not missing_bots.count:
+            missing_bots.add(at, 'party', 'missing bot samples')
+        player_pos = xyz(me) if not me['dead'] else None
+        player_step = 0
+        if player_pos is not None and not before_me['dead'] and me.get('map') == before_me.get('map'):
+            player_step = math.dist(player_pos, xyz(before_me))
+        player_activity.observe(at, player_step, player_fighting)
 
         while life and life[0][0] <= at:
             when, bot, alive = life.popleft()
@@ -714,14 +798,15 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         server_silent = bool(silences) and silences[0][0] < at
         next_still = {}
         for bot, pos in positions.items():
-            if server_silent or me['dead'] or pos is None or math.dist(xyz(me), pos) <= 40:
+            if server_silent or player_pos is None or pos is None or math.dist(player_pos, pos) <= 40:
                 continue
             start, flagged = still.get(bot, (at, False))
             prior_pos = bot_position(before_bots.get(bot, {}))
             if prior_pos is None or math.dist(pos, prior_pos) >= (at - before) / 1000:
                 start, flagged = at, False
             if at - start > IDLE_WINDOW and not flagged:
-                left.add(at, combat.party.get(bot, 'bot'), 'over 40 yd away and still for over 20 s')
+                reason = f'over 40 yd away and still for over 20 s while the {player_activity.describe(start)}'
+                left.add(at, combat.party.get(bot, 'bot'), reason)
                 flagged = True
             next_still[bot] = start, flagged
 
@@ -734,8 +819,8 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                 or trace_missing or server_silent or crossed_silence or recovery.gap):
             inactive.clear()
             pause_anchor = None
+            player_resting = False
         else:
-            player_pos = xyz(me)
             if previous is None or pause_anchor is None:
                 pause_anchor, last_progress, furthest = player_pos, at, 0.0
                 last_player_active = -math.inf
@@ -743,7 +828,7 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                 departure = None
             distance = math.dist(player_pos, pause_anchor)
             if furthest is not None:
-                walked += math.dist(player_pos, xyz(before_me))
+                walked += player_step
             if distance > 3:
                 if furthest is None:
                     walked = distance
@@ -765,6 +850,8 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                 if walked > 15 and departure[2] > 3:
                     departed_at = departure[0]
             player_active = walked > 15 or player_fighting
+            rested_before = previous is not None and player_resting
+            player_resting = not player_active and (furthest is None or player_step == 0)
             wide_gap = at - before > CLIENT_STEP
             player_was_on_break = last_player_active < before
             if player_active:
@@ -784,13 +871,13 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                 start, origin, flagged, last_gain, last_activity, prior_health, prior_hold, health_unknown_until = state
                 prior = before_bots.get(bot, {})
                 prior_pos = bot_position(prior)
-                recovering_before = prior.get('sit') and before - last_gain <= 5_000
+                recovering_before = (prior.get('sit') or rested_before) and before - last_gain <= 5_000
                 if not prior.get('dead') and any(
                     prior.get(bar) is not None and unit.get(bar) is not None and unit[bar] > prior[bar]
                     for bar in ('mp', 'hp', 'hp_pct')
                 ):
                     last_gain = at
-                recovering = unit.get('sit') and at - last_gain <= 5_000
+                recovering = (unit.get('sit') or player_resting) and at - last_gain <= 5_000
                 if bot not in before_bots or bot in acted or acted_in_trace or recovering or math.dist(pos, origin) > 3:
                     start, origin, flagged, last_activity = at, pos, False, at
                 distance_to_player = math.dist(pos, player_pos)
@@ -809,8 +896,9 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                     start = at
                 if not flagged and at - start > IDLE_WINDOW:
                     if at - health_unknown_until > IDLE_WINDOW:
-                        reason = ('idle for over 20 s while the player walked or fought' if last_player_active > start
-                                  else f'idle for over 20 s, {distance_to_player:.1f} yd away from the player')
+                        player_did = player_activity.describe(start)
+                        distance = f', {distance_to_player:.1f} yd away' if player_did == 'player stood' else ''
+                        reason = f'idle for over 20 s{distance} while the {player_did}'
                         stalled.add(at, combat.party.get(bot, 'bot'), reason)
                         flagged = True
                     elif not health_gaps.count:
@@ -852,8 +940,9 @@ def judge(args):
                 sightings.append(Sighting(ms(row['t']), name(row['mob']), tuple(row['mobpos'])))
     sightings.sort(key=lambda sighting: sighting.time)
     times = [sighting.time for sighting in sightings]
-    reads = [read_trace(path, map_id, sightings, times) for path in args.trace]
-    traces = sorted((trace for trace in reads if trace is not None), key=lambda trace: trace.start)
+    first_client, client_maps, fighting = client_context(args.client)
+    reads = [read_trace(path, map_id, sightings, times, client_maps) for path in args.trace]
+    traces = sorted((trace for trace, _ in reads if trace is not None), key=lambda trace: trace.start)
     members, server_deaths, activity = {}, {}, defaultdict(set)
     party_classes = defaultdict(set)
     life = []
@@ -873,29 +962,39 @@ def judge(args):
         if at is not None and at >= sighting.time:
             deaths[sighting.guid].append(at)
 
-    client = rows(args.client)
-    first_client = next((row for row in client if row is not None and player_sample(row)), {})
-    client.close()
     player, guid, zone = combat_identity(args.events, first_client, members.keys())
     start = traces[0].start if traces else ms(first_client.get('t', 0))
     end = max(trace.end for trace in traces) if traces else start
     low, high = time_window(start, end, zone, args.after, args.before)
+    entered_from_outside = bool(traces and traces[0].entered_from_outside)
+    if entered_from_outside:
+        low = max(low, start)
+    wipe_from = low
+    if args.after:
+        client_entry = next((at for at, client_map in client_maps if client_map == map_id), start)
+        if not client_maps:
+            client_entry = ms(first_client.get('t', start / 1000))
+        wipe_from = start if entered_from_outside else min(start, client_entry)
     tanks = {bot for trace in traces if trace.start <= high and trace.end >= low
              for at, bot, role, _, _ in trace.party if at <= high and role == 'tank'}
-    holes = sorted(trace_gaps(traces, None in reads, low, high))
+    holes = sorted(trace_gaps(traces, any(trace is None for trace, _ in reads), low, high))
     gap = holes[0][0] if holes else None
     bosses = score_bosses(expected, traces, gap, low, high)
-    tank = score_tank(args.events, player, guid, next(iter(tanks)) if len(tanks) == 1 else None,
-                      members.keys(), deaths, low, high)
-    combat = ClientCombat(args.events, player, guid, members, low)
+    tank, missing_numbers = score_tank(args.events, player, guid, next(iter(tanks)) if len(tanks) == 1 else None,
+                                       members.keys(), deaths, start, low, high, fighting)
+    combat = ClientCombat(args.events, player, guid, members, min(low, wipe_from), fighting)
     silences = list(server_silences(traces, low, high)) if traces else []
     long_silences = [(start, end) for start, end in silences if end - start > LONG_SILENCE]
     short_silences = [end - start for start, end in silences if end - start <= LONG_SILENCE]
     no_raise = bool(party_classes) and all(classes <= NON_RAISING_CLASSES for classes in party_classes.values())
     wipes, left, raises, skipped = score_client(
         args.client, members, combat, {bot: sorted(times) for bot, times in activity.items()},
-        holes, long_silences, sorted(life), no_raise, low, high, ms(args.max_gap))
+        holes, long_silences, sorted(life), no_raise, wipe_from, low, high, ms(args.max_gap))
     diagnostics = dict(
+        trace_windows=[dict(start=datetime.fromtimestamp(max(low, trace.start) / 1000, zone)
+                            .isoformat(timespec='milliseconds')) if trace else dict(maps=maps)
+                       for trace, maps in reads],
+        missing_combat_numbers=missing_numbers,
         server_silences=[dict(time=datetime.fromtimestamp(start / 1000, zone).isoformat(timespec='milliseconds'),
                               seconds=(end - start) / 1000) for start, end in long_silences],
         short_server_silences=dict(count=len(short_silences), seconds=sum(short_silences) / 1000),
@@ -932,6 +1031,15 @@ def report(plan, rules, zone, as_json, max_gap, diagnostics):
         print(json.dumps(dict(verdict=verdict, plan=plan, rules=rules, summary=summary, max_gap=max_gap,
                               **diagnostics), indent=2))
     else:
+        for index, window in enumerate(diagnostics.get('trace_windows', ()), 1):
+            if 'start' in window:
+                print(f"trace {index} judged from {window['start']}")
+            elif window['maps']:
+                maps = ', '.join(str(map_id) for map_id in window['maps'])
+                print(f'trace {index} refused, no dungeon frames (map {maps})')
+        missing_numbers = diagnostics.get('missing_combat_numbers', 0)
+        if missing_numbers:
+            print(f'{missing_numbers} numbers missing, no time missing')
         for silence in diagnostics.get('server_silences', ()):
             print(f"{silence['time']} server silent for {silence['seconds']:g} s")
         short = diagnostics.get('short_server_silences')
