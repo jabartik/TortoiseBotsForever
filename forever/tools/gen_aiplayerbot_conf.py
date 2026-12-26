@@ -146,7 +146,7 @@ TEMPLATE_NOTES = {
         "on everything it wears and carries; resurrection sickness only with TortoiseBots.World.BotResurrectionSickness = 1 (from level 11, one "
         "minute per level above 10, ten minutes from level 20)",
     "AiPlayerbot.HunterSummonHawk":
-        "off by default: the core's hawk script can stop the server if the hawk's target leaves the world.",
+        "off until the core checks that the hawk's target is still in the world; it can stop the server.",
     "AiPlayerbot.HireBagsByLevel":
         "1: a hire gets its bags once, when it is hired, into its empty bag slots, sized for its level then; they are not "
         "upgraded later and no bag is ever replaced or taken away; the bags are bound to the bot (a hunter's fourth bag is his quiver or pouch). The key is read at the server start: a change needs a restart and counts for bots hired after it. 0: the old upkeep (bags filled and grown on login and level-up)",
@@ -554,8 +554,6 @@ def render(entries, order, nonliteral_keys, wired, reloadable=()):
             out.append("#   note: " + note)
         if key in TEMPLATE_NOTES:
             out.append("#   " + TEMPLATE_NOTES[key])
-        if key in INACTIVE:
-            out.append("#   This setting has no effect in this version: " + INACTIVE[key] + ".")
         if key in INERT_ON_FOREVER:
             out.append("#   TBF: no effect on ForeverCore: " + INERT_ON_FOREVER[key] + ".")
         elif key in knobs:
@@ -564,6 +562,8 @@ def render(entries, order, nonliteral_keys, wired, reloadable=()):
                 out.append("#   " + note)
         if key in reloadable:
             out.append("#   Re-read on .reload config.")
+        if key in INACTIVE:
+            out.append("#   This setting has no effect in this version: " + INACTIVE[key] + ".")
         if e["lit"] is None:
             out.append("#   default is computed in the code: %s" % " ".join(e["expr"].split()))
             out.append("# %s =" % key)

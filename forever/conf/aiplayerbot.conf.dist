@@ -79,8 +79,8 @@ AiPlayerbot.DungeonRunAuraGatedTargets = 0
 
 # AiPlayerbot.DungeonRunRespawnNest  (bool, PlayerbotAIConfig.cpp:159)
 #   the rule needs fast-respawn enemies to be marked as a nest. The run receives no such marks on this build.
-#   This setting has no effect in this version: the run supplies no nest facts.
 #   Re-read on .reload config.
+#   This setting has no effect in this version: the run supplies no nest facts.
 AiPlayerbot.DungeonRunRespawnNest = 0
 
 # AiPlayerbot.DungeonRunTotemFocus  (bool, PlayerbotAIConfig.cpp:161)
@@ -2122,7 +2122,7 @@ AiPlayerbot.HunterViperOnLowMana = 1
 AiPlayerbot.HunterCarveInReachOnly = 0
 
 # AiPlayerbot.HunterSummonHawk  (bool, PlayerbotAIConfig.cpp:1581)
-#   off by default: the core's hawk script can stop the server if the hawk's target leaves the world.
+#   off until the core checks that the hawk's target is still in the world; it can stop the server.
 AiPlayerbot.HunterSummonHawk = 0
 
 # AiPlayerbot.PaladinJudgementUpkeep  (bool, PlayerbotAIConfig.cpp:1582)
