@@ -93,11 +93,19 @@ bool EquipGuardedThrown(Player* bot, std::uint64_t itemGuid)
     return after && bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) == after;
 }
 
+bool IsLastingThrownRefusal(InventoryResult result)
+{
+    return fieldkit::IsLastingThrownRefusal(result, EQUIP_ERR_OK, EQUIP_ERR_CLIENT_LOCKED_OUT, EQUIP_ERR_GENERIC_STUNNED);
+}
+
 void NoteThrownEquipRefused(Player* bot, InventoryResult result)
 {
     static std::set<std::pair<std::uint64_t, InventoryResult>> logged;
     std::uint64_t const guid = bot->GetGUID().GetCounter();
-    if (logged.emplace(guid, result).second)
+    bool const shouldLog = logged.emplace(guid, result).second;
+    if (fieldkit::ThrownRefusalLimitExceeded(logged.size()))
+        logged.clear();
+    if (shouldLog)
         sLog.outString("[ammo] hire %llu could not equip a thrown weapon (inventory result %u)",
             static_cast<unsigned long long>(guid), static_cast<unsigned>(result));
 }
@@ -333,7 +341,7 @@ bool CanEquipHireThrown(Player* bot, Item* item)
         item->m_lootGenerated = lootGenerated;
     if (result == EQUIP_ERR_OK && dest != kRangedPos)
         result = EQUIP_ERR_WRONG_SLOT;
-    if (result != EQUIP_ERR_OK)
+    if (IsLastingThrownRefusal(result))
         NoteThrownEquipRefused(bot, result);
     return result == EQUIP_ERR_OK;
 }
@@ -363,11 +371,11 @@ bool GiveStarterThrown(Player* bot, std::uint32_t itemId)
         return GiveBaggedStarterThrown(bot, itemId, "hire thrown");
     InventoryResult result = EQUIP_ERR_OK;
     bool const given = run::GiveRunItem(bot, itemId, 1, 0, RunGivenItems::Kind::StarterAmmo, kRangedPos, true, &result) != 0;
-    if (!given && result != EQUIP_ERR_OK)
+    if (!given && IsLastingThrownRefusal(result))
     {
         auto& refusals = StarterThrownRefusals();
         refusals[bot->GetGUID().GetCounter()] = ThrownEquipFactsOf(bot);
-        if (refusals.size() > 4096)
+        if (fieldkit::ThrownRefusalLimitExceeded(refusals.size()))
             refusals.clear();
         NoteThrownEquipRefused(bot, result);
     }

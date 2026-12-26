@@ -14,6 +14,17 @@ struct ThrownEquipFacts
     std::uint32_t skill;
 };
 
+template <typename Result>
+constexpr bool IsLastingThrownRefusal(Result result, Result success, Result casting, Result stunned)
+{
+    return result != success && result != casting && result != stunned;
+}
+
+constexpr bool ThrownRefusalLimitExceeded(std::size_t entries)
+{
+    return entries > 4096;
+}
+
 constexpr bool StarterThrownRefused(ThrownEquipFacts current, ThrownEquipFacts const* refusal)
 {
     return refusal && current.level == refusal->level && current.skill == refusal->skill;

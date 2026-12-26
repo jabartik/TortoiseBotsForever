@@ -30,9 +30,25 @@ class HireThrownWiring(unittest.TestCase):
     def test_starter_refusal_uses_the_hire_level_and_thrown_skill(self):
         ammo = (HOST / "TbFreeAmmo.cpp").read_text()
         self.assertRegex(ammo, r"GetLevel\(\).*GetSkillValue\(.*kSkillThrown\)")
-        self.assertRegex(ammo, r"if \(refusals\.size\(\) > 4096\)\s+refusals\.clear\(\);")
+        self.assertRegex(ammo, r"if \(fieldkit::ThrownRefusalLimitExceeded\(refusals\.size\(\)\)\)\s+refusals\.clear\(\);")
         kit = (HOST / "TbFieldKit.cpp").read_text()
         self.assertIn("freeammo::HasStarterThrownRefusal(bot)", kit)
+
+    def test_only_lasting_refusals_are_remembered_or_logged(self):
+        ammo = (HOST / "TbFreeAmmo.cpp").read_text()
+        self.assertRegex(
+            ammo, r"fieldkit::IsLastingThrownRefusal\(result, EQUIP_ERR_OK,\s*"
+            r"EQUIP_ERR_CLIENT_LOCKED_OUT,\s*EQUIP_ERR_GENERIC_STUNNED\)",
+        )
+        starter = ammo.split("bool GiveStarterThrown(", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(starter, r"if \(!given && IsLastingThrownRefusal\(result\)\)\s*\{")
+        bagged = ammo.split("bool CanEquipHireThrown(", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(bagged, r"if \(IsLastingThrownRefusal\(result\)\)\s+NoteThrownEquipRefused\(bot, result\);")
+
+    def test_refusal_log_clears_after_the_limit(self):
+        ammo = (HOST / "TbFreeAmmo.cpp").read_text()
+        log = ammo.split("void NoteThrownEquipRefused(", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(log, r"if \(fieldkit::ThrownRefusalLimitExceeded\(logged\.size\(\)\)\)\s+logged\.clear\(\);")
 
     def test_refusal_log_includes_the_reason_and_uses_it_to_deduplicate(self):
         ammo = (HOST / "TbFreeAmmo.cpp").read_text()

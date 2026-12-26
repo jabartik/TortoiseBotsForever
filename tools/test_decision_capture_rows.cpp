@@ -214,17 +214,11 @@ static void TestCut()
     CHECK_EQ(Cut("", 240), "");
     std::string const exact(kRowTextBytes, 'x');
     CHECK_EQ(Cut(exact, kRowTextBytes), exact);
-    // One byte over is cut to the cap, not dropped and not kept whole.
-    CHECK_EQ(Cut(exact + "y", kRowTextBytes), exact);
-    // A cut never leaves half of a UTF-8 sequence behind.
-    std::string utf8;
-    for (int i = 0; i < 200; ++i)
-        utf8 += "\xC3\xA9";   // e-acute, two bytes
-    CHECK_EQ(std::to_string(Cut(utf8, 9).size()), "8");
-    CHECK_EQ(std::to_string(Cut(utf8, 240).size()), "240");
-    // The cut is on a byte boundary of the cap, never past it.
-    for (std::size_t cap = 1; cap < 16; ++cap)
-        CHECK(Cut(utf8, cap).size() <= cap);
+    CHECK_EQ(Cut(exact + "y", kRowTextBytes), exact.substr(0, kRowTextBytes - 3) + "...");
+    std::string const prefix(kRowTextBytes - 4, 'x');
+    CHECK_EQ(Cut(prefix + "\xC3\xA9 tail", kRowTextBytes), prefix + "...");
+    CHECK_EQ(Cut("long", 2), "..");
+    CHECK_EQ(Cut("long", 0), "");
 }
 
 static void TestRecordMarker()

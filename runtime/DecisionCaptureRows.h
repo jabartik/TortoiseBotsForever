@@ -33,7 +33,7 @@
 // One row is one reply line (host/TbH3.h, MaxLineBytes = 3,000): a value is
 // percent-encoded (one byte costs at most three), so the free-text fields are
 // cut to kRowTextBytes and kWorstRowLineBytes below proves the worst case fits.
-// The cut is made by the host's `Rec::T`, which also writes `trunc=yes`.
+// The host adds `trunc=yes` when it cuts a value for the reply.
 //
 // Standard library only: tools/test_decision_capture_rows.cpp builds it
 // without a game header.
@@ -97,15 +97,16 @@ struct Row
     std::string say;   // the say text after the tick
 };
 
-// A text cut at a byte cap, never inside a UTF-8 sequence.
 inline std::string Cut(std::string const& text, std::size_t cap)
 {
     if (text.size() <= cap)
         return text;
-    std::size_t keep = cap;
+    if (cap < 3)
+        return std::string(cap, '.');
+    std::size_t keep = cap - 3;
     while (keep > 0 && (static_cast<unsigned char>(text[keep]) & 0xC0) == 0x80)
         --keep;
-    return text.substr(0, keep);
+    return text.substr(0, keep) + "...";
 }
 
 // The newest kRowWindow rows, oldest first. Filled on the world thread by the
