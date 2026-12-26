@@ -821,6 +821,38 @@ int main()
         for (int attacker = 0; attacker < 3; ++attacker)
             CHECK(AoeThreatIgnores(true, false, false, true, false, hp < 70) == (hp == 90));
 
+    // A normal slime on a living mage in a bot-led dungeon run leaves both threat checks.
+    DungeonRunLooseTrashFacts slime;
+    slime.keyOn = true;
+    slime.botLedDungeon = true;
+    slime.damageDealer = true;
+    slime.normalRank = true;
+    slime.victimIsLivingGroupMember = true;
+    CHECK(DungeonRunLooseTrashIgnores(slime, false));
+    CHECK(DungeonRunLooseTrashIgnores(slime, true));
+
+    for (auto field : {&DungeonRunLooseTrashFacts::keyOn, &DungeonRunLooseTrashFacts::botLedDungeon,
+             &DungeonRunLooseTrashFacts::damageDealer, &DungeonRunLooseTrashFacts::normalRank,
+             &DungeonRunLooseTrashFacts::victimIsLivingGroupMember})
+    {
+        auto held = slime;
+        held.*field = false;
+        CHECK(!DungeonRunLooseTrashIgnores(held, false));
+        CHECK(!DungeonRunLooseTrashIgnores(held, true));
+    }
+    for (auto field : {&DungeonRunLooseTrashFacts::eliteOrBoss, &DungeonRunLooseTrashFacts::heldDown,
+             &DungeonRunLooseTrashFacts::victimIsGroupTank, &DungeonRunLooseTrashFacts::hasRealPlayer})
+    {
+        auto held = slime;
+        held.*field = true;
+        CHECK(!DungeonRunLooseTrashIgnores(held, false));
+        CHECK(!DungeonRunLooseTrashIgnores(held, true));
+    }
+
+    slime.victimIsHurtBot = true;
+    CHECK(DungeonRunLooseTrashIgnores(slime, false));
+    CHECK(!DungeonRunLooseTrashIgnores(slime, true));
+
     std::cout << "threat cap policy: all tests passed\n";
     return 0;
 }

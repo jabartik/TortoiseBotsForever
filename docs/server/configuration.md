@@ -42,6 +42,8 @@ Most settings load once at startup and need a full server restart. `.reload conf
 
 `.reload config` never starts a pool reset; `TortoiseBots.Pool.Reset` is read at startup only.
 
+[`AiPlayerbot.DungeonRunLooseTrash`](settings/combat.md#aiplayerbotdungeonrunloosetrash) defaults to `0` and applies on `.reload config`.
+
 `AiPlayerbot.TankFaceAway = 1` enables the generic tank-facing sidestep. Set it to `0` and restart to disable it without removing tank strategies. Dungeon-run holds/stands always suppress the sidestep.
 
 ## First start

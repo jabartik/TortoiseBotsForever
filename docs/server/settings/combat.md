@@ -43,6 +43,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.InterruptIgnoresThreat`](#aiplayerbotinterruptignoresthreat) | `0` | Lets pure interrupts ignore the threat back-off. |
 | [`AiPlayerbot.InterruptKeepForListed`](#aiplayerbotinterruptkeepforlisted) | `0` | Keeps one kick back for a dangerous cast that is listed. |
 | [`AiPlayerbot.AoeIgnoresLooseTrash`](#aiplayerbotaoeignoresloosetrash) | `0` | One loose non-elite no longer holds area spells back. |
+| [`AiPlayerbot.DungeonRunLooseTrash`](#aiplayerbotdungeonrunloosetrash) | `0` | Damage dealers in bot-only dungeon runs can attack loose normal enemies without the usual threat limit. |
 | [`AiPlayerbot.InterruptAllowStun`](#aiplayerbotinterruptallowstun) | `0` | Counts a stun as an interrupt. |
 | [`AiPlayerbot.SpellFacingPrecheck`](#aiplayerbotspellfacingprecheck) | `0` | Refuses impossible-facing casts (Gouge, Backstab) before asking the core. |
 | [`AiPlayerbot.TankTakesRaidElitesFromPet`](#aiplayerbottanktakesraidelitesfrompet) | `1` | Tanks take elite enemies off pets in raid instances. |
@@ -315,6 +316,15 @@ Lets area damage go on while a loose non-elite enemy attacks somebody else.
 A bot with the `threat` strategy holds Blizzard, Flamestrike, Volley and other area spells back while its threat on any enemy it could hit is 50 % of the tank's or more. An enemy the tank never touched counts as 100 %, so one loose add stops every area spell. With this on, a non-elite creature that is attacking somebody who is not a tank of the group no longer counts. Elites and bosses, enemies the tank holds, enemies under crowd control, enemies attacking nobody and enemies attacking a bot that is below medium health (`AiPlayerbot.MediumHealth`) count for that bot as before, and the separate checks that keep an area spell away from sleeping enemies and unpulled packs are unchanged. The line for the bot's current target (80 %) also stays.
 
 </details>
+
+### `AiPlayerbot.DungeonRunLooseTrash`
+
+Lets damage dealers attack loose normal enemies in a bot-led dungeon run with no real player in the party.
+**Default** `0` · **Values** `0` off, `1` on · Changes apply with `.reload config`.
+
+- A normal enemy attacking a living party member who is not a tank stops counting toward the single-target threat limit, even if that enemy is attacking the caster below medium health.
+- The same enemy stops counting toward the area threat limit unless it is attacking the caster and the caster is below `AiPlayerbot.MediumHealth`.
+- Elites, bosses, enemies under crowd control, enemies without a victim, and enemies the tank is holding keep their usual threat limits. The setting applies only to damage dealers in five-player dungeons.
 
 ### `AiPlayerbot.InterruptKeepForListed`
 Keeps one kick back for the casts that matter.
