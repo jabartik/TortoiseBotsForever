@@ -783,6 +783,7 @@ The other 78 keys are omitted.
 | `AiPlayerbot.AutoShareConjuredOnTrade` | `1` | bool | yes | `forever/src/host/TbAddonTrade.cpp` |
 | `AiPlayerbot.PartyHealthstones` | `1` | bool | yes | `ai/playerbot/strategy/warlock/WarlockActions.h`, `ai/playerbot/strategy/warlock/WarlockTriggers.cpp` |
 | `AiPlayerbot.GenerateTravelNodes` | `1` | bool | yes | `ai/playerbot/TravelNode.cpp`, `forever/src/host/TbTravelHelpers.cpp`, `forever/src/host/travel/TbTravelCore.cpp` |
+| `AiPlayerbot.UpgradeStoredShipRoutes` | `0` | bool | yes | `ai/playerbot/TravelNode.cpp` |
 | `AiPlayerbot.TravelGraphBuildPause` | `5` | int | yes | `ai/playerbot/TravelNode.cpp` |
 | `AiPlayerbot.AsyncTravelPartitions` | `0` | bool | yes | `ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp` |
 | `AiPlayerbot.TravelPathWorkers` | `-1` | int | yes | `forever/src/host/travel/TbAsyncTravelPath.cpp` |
@@ -796,13 +797,12 @@ The other 78 keys are omitted.
 | `AiPlayerbot.ToggleAlwaysOnlineAccounts` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.ToggleAlwaysOnlineChars` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.TargetPosRecalcDistance` | `0.1` | float | yes | `ai/playerbot/ServerFacade.cpp`, `ai/playerbot/TravelNode.cpp`, `ai/playerbot/WorldPosition.cpp` +3 more |
-| `AiPlayerbot.FarTeleportAcksPerPass` | `0` | int | yes | `PlayerbotAIConfig.cpp:1731` |
+| `AiPlayerbot.FarTeleportAcksPerPass` | `0` | int | yes | `PlayerbotAIConfig.cpp:1732` |
 | `AiPlayerbot.DungeonRunFightTetherYd` | `30.0` | float | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `forever/src/host/run/TbRun.cpp` |
 | `AiPlayerbot.PoolStartingPurseCurve` | `1:0,10:2,20:8,30:25,40:60,50:120,60:220` | string | yes | `forever/src/host/pool/TbPoolPurse.cpp`, `forever/src/host/pool/TbPoolSpawn.cpp` |
 | `AiPlayerbot.PoolStartingPurseSpreadPercent` | `50` | int | yes | `forever/src/host/pool/TbPoolPurse.cpp`, `forever/src/host/pool/TbPoolSpawn.cpp` |
 | `AiPlayerbot.AoeIgnoresLooseTrash` | `0` | bool | yes | `ai/playerbot/strategy/values/ThreatValues.cpp` |
 | `AiPlayerbot.ThreatWipeHold` | `0` | bool | yes | `ai/playerbot/strategy/generic/ThreatStrategy.cpp` |
-| `AiPlayerbot.UpgradeStoredShipRoutes` | `0` | bool | yes | `ai/playerbot/TravelNode.cpp` |
 
 ## Wired keys with a server-data limit
 

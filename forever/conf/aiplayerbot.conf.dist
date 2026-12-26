@@ -2073,65 +2073,65 @@ AiPlayerbot.PartyHealthstones = 1
 # AiPlayerbot.GenerateTravelNodes  (bool, PlayerbotAIConfig.cpp:1622)
 AiPlayerbot.GenerateTravelNodes = 1
 
-# AiPlayerbot.TravelGraphBuildPause  (int, PlayerbotAIConfig.cpp:1623)
+# AiPlayerbot.UpgradeStoredShipRoutes  (bool, PlayerbotAIConfig.cpp:1623)
+AiPlayerbot.UpgradeStoredShipRoutes = 0
+
+# AiPlayerbot.TravelGraphBuildPause  (int, PlayerbotAIConfig.cpp:1624)
 AiPlayerbot.TravelGraphBuildPause = 5
 
-# AiPlayerbot.AsyncTravelPartitions  (bool, PlayerbotAIConfig.cpp:1624)
+# AiPlayerbot.AsyncTravelPartitions  (bool, PlayerbotAIConfig.cpp:1625)
 AiPlayerbot.AsyncTravelPartitions = 0
 
-# AiPlayerbot.TravelPathWorkers  (int, PlayerbotAIConfig.cpp:1625)
+# AiPlayerbot.TravelPathWorkers  (int, PlayerbotAIConfig.cpp:1626)
 #   -1 (default): from the CPU count (one less than the cores, at most 4). Threads that search a bot's long travel route while the world is still, at the start of the bot pass; the bot waits for its route instead of the whole server waiting for it. 0: the route is searched in the bot's own turn, as before
 AiPlayerbot.TravelPathWorkers = -1
 
-# AiPlayerbot.TravelPathSliceUs  (int, PlayerbotAIConfig.cpp:1626)
+# AiPlayerbot.TravelPathSliceUs  (int, PlayerbotAIConfig.cpp:1627)
 #   the longest time in microseconds one bot pass gives the travel path workers (8000 by default); the slice ends early once no route is waiting, and it counts against the pool budget
 AiPlayerbot.TravelPathSliceUs = 8000
 
-# AiPlayerbot.SyncAltLevelToMaster  (bool, PlayerbotAIConfig.cpp:1627)
+# AiPlayerbot.SyncAltLevelToMaster  (bool, PlayerbotAIConfig.cpp:1628)
 AiPlayerbot.SyncAltLevelToMaster = 0
 
-# AiPlayerbot.TalentsInPublicNote  (bool, PlayerbotAIConfig.cpp:1628)
+# AiPlayerbot.TalentsInPublicNote  (bool, PlayerbotAIConfig.cpp:1629)
 AiPlayerbot.TalentsInPublicNote = 1
 
-# AiPlayerbot.TankFaceAway  (bool, PlayerbotAIConfig.cpp:1630)
+# AiPlayerbot.TankFaceAway  (bool, PlayerbotAIConfig.cpp:1631)
 AiPlayerbot.TankFaceAway = 1
 
-# AiPlayerbot.GearProgressionSystem.Enable  (bool, PlayerbotAIConfig.cpp:1632)
+# AiPlayerbot.GearProgressionSystem.Enable  (bool, PlayerbotAIConfig.cpp:1633)
 AiPlayerbot.GearProgressionSystem.Enable = 0
 
-# AiPlayerbot.SelfBotLevel  (int, PlayerbotAIConfig.cpp:1659)
+# AiPlayerbot.SelfBotLevel  (int, PlayerbotAIConfig.cpp:1660)
 #   default is computed in the code: uint32(BotSelfBotLevel::GM_ONLY)
 # AiPlayerbot.SelfBotLevel =
 
-# AiPlayerbot.ToggleAlwaysOnlineAccounts  (string, PlayerbotAIConfig.cpp:1660)
+# AiPlayerbot.ToggleAlwaysOnlineAccounts  (string, PlayerbotAIConfig.cpp:1661)
 AiPlayerbot.ToggleAlwaysOnlineAccounts =
 
-# AiPlayerbot.ToggleAlwaysOnlineChars  (string, PlayerbotAIConfig.cpp:1661)
+# AiPlayerbot.ToggleAlwaysOnlineChars  (string, PlayerbotAIConfig.cpp:1662)
 AiPlayerbot.ToggleAlwaysOnlineChars =
 
-# AiPlayerbot.TargetPosRecalcDistance  (float, PlayerbotAIConfig.cpp:1680)
+# AiPlayerbot.TargetPosRecalcDistance  (float, PlayerbotAIConfig.cpp:1681)
 AiPlayerbot.TargetPosRecalcDistance = 0.1
 
-# AiPlayerbot.FarTeleportAcksPerPass  (int, PlayerbotAIConfig.cpp:1731)
+# AiPlayerbot.FarTeleportAcksPerPass  (int, PlayerbotAIConfig.cpp:1732)
 AiPlayerbot.FarTeleportAcksPerPass = 0
 
-# AiPlayerbot.DungeonRunFightTetherYd  (float, PlayerbotAIConfig.cpp:1734)
+# AiPlayerbot.DungeonRunFightTetherYd  (float, PlayerbotAIConfig.cpp:1735)
 AiPlayerbot.DungeonRunFightTetherYd = 30.0
 
-# AiPlayerbot.PoolStartingPurseCurve  (string, PlayerbotAIConfig.cpp:1736)
+# AiPlayerbot.PoolStartingPurseCurve  (string, PlayerbotAIConfig.cpp:1737)
 AiPlayerbot.PoolStartingPurseCurve = 1:0,10:2,20:8,30:25,40:60,50:120,60:220
 
-# AiPlayerbot.PoolStartingPurseSpreadPercent  (int, PlayerbotAIConfig.cpp:1737)
+# AiPlayerbot.PoolStartingPurseSpreadPercent  (int, PlayerbotAIConfig.cpp:1738)
 AiPlayerbot.PoolStartingPurseSpreadPercent = 50
 
-# AiPlayerbot.AoeIgnoresLooseTrash  (bool, PlayerbotAIConfig.cpp:1738)
+# AiPlayerbot.AoeIgnoresLooseTrash  (bool, PlayerbotAIConfig.cpp:1739)
 AiPlayerbot.AoeIgnoresLooseTrash = 0
 
-# AiPlayerbot.ThreatWipeHold  (bool, PlayerbotAIConfig.cpp:1739)
+# AiPlayerbot.ThreatWipeHold  (bool, PlayerbotAIConfig.cpp:1740)
 AiPlayerbot.ThreatWipeHold = 0
-
-# AiPlayerbot.UpgradeStoredShipRoutes  (bool, PlayerbotAIConfig.cpp:1740)
-AiPlayerbot.UpgradeStoredShipRoutes = 0
 
 # World buffs a bot gives itself out of combat when it lacks the aura.
 # AiPlayerbot.WorldBuff[.Faction[.Class[.Spec[.MinLevel[.MaxLevel[.EventId]]]]]] = spellId[,spellId...]
