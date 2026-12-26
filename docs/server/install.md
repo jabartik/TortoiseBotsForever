@@ -483,6 +483,7 @@ python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first
 
 - Use `first` for a new travel map that must build and save, and `again` for a start that must load a saved map.
 - For `update`, save the same query output before the update and add `--before before.tsv`. The map can load or rebuild.
+  A smaller total passes only when the log says that the upgrade replaced old links.
 - Repeat `--log` for consecutive parts of a capture, in order. If it contains several starts, select one with `--start N`
   and use the link counts from that start.
 - The tool reads only the supplied files. It reports readiness, crashes, SQL failures, travel map evidence, and ship counts.

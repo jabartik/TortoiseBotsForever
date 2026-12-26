@@ -1,6 +1,7 @@
 """Check startup verdicts with local log and link-count fixtures."""
 
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,10 @@ READY = "TrinityCore rev. ... (worldserver-daemon) ready...\n"
 FIRST = START + INITIALIZED + BUILD + SAVED_CHANGES + READY
 AGAIN = START + INITIALIZED + LOAD + READY
 LINKS = "type\tcount\n1\t90\n3\t2\n7\t4\n"
+OLD_SHIPS = "type\tcount\n3\t40\n"
+UPGRADED_SHIPS = "type\tcount\n3\t4\n7\t30\n"
+UPGRADE = "TortoiseBots: stored ship routes: 30 new links, 4 old links kept.\n"
+UNCHANGED = "TortoiseBots: stored ship routes: 0 new links, 4 old links kept. Nothing to change.\n"
 SKIPS = ("TortoiseBots: skipped 7 travel points. Maps missing from loaded client data: 4 (2), 9 (5). "
          "The client data may be outdated. Bots will not travel there. The saved travel map was kept.\n")
 NODES = ("id\tmap_id\tname\n"
@@ -131,6 +136,46 @@ class StartVerdictTest(unittest.TestCase):
             with self.subTest(log=log):
                 self.check(self.run_case(log, mode="update", before=old_links), "PASS", "6 before", "before:2")
         self.check(self.run_case(AGAIN, mode="update", before="3\t7\n"), "FAIL", "FAIL Ship links", "7 before")
+
+    def update_case(self, *upgrade_lines, links=UPGRADED_SHIPS):
+        log = AGAIN.removesuffix(READY) + "".join(upgrade_lines) + READY
+        return self.run_case(log, links=links, mode="update", before=OLD_SHIPS)
+
+    def test_ship_upgrade_that_replaced_old_links_may_end_with_fewer(self):
+        self.check(self.update_case(UPGRADE), "PASS", "PASS Ship links", "34 ship links", "40 before",
+                   "the ship upgrade replaced old links (30 new, 4 kept)")
+
+    def test_drop_without_a_ship_upgrade_line_fails(self):
+        self.check(self.update_case(), "FAIL", "FAIL Ship links", "34 ship links", "40 before")
+        self.check(self.run_case(AGAIN, mode="update", before="3\t7\n"), "FAIL", "FAIL Ship links", "7 before")
+
+    def test_drop_that_the_ship_upgrade_line_does_not_explain_fails(self):
+        for name, line, links in (("too few dock rides", UPGRADE, "3\t14\n7\t20\n"),
+                                  ("too few links in total", UPGRADE, "3\t3\n7\t30\n"),
+                                  ("nothing new", UNCHANGED, UPGRADED_SHIPS)):
+            with self.subTest(name=name):
+                self.check(self.update_case(line, links=links), "FAIL", "FAIL Ship links", "40 before",
+                           "does not explain the drop at log 1:4 TortoiseBots: stored ship routes: ",
+                           "rows of type 7")
+
+    def test_last_ship_upgrade_line_of_the_start_counts(self):
+        self.check(self.update_case(UNCHANGED, UPGRADE), "PASS", "PASS Ship links", "(30 new, 4 kept)")
+        self.check(self.update_case(UPGRADE, UNCHANGED), "FAIL", "FAIL Ship links", "at log 1:5")
+
+    def test_ship_upgrade_line_of_another_start_does_not_count(self):
+        upgraded = AGAIN.removesuffix(READY) + UPGRADE + READY
+        for log, start in ((upgraded + AGAIN, 2), (AGAIN + upgraded, 1)):
+            with self.subTest(start=start):
+                result = self.run_case(log, links=UPGRADED_SHIPS, mode="update", before=OLD_SHIPS, start=start)
+                self.check(result, "FAIL", "FAIL Ship links", "40 before")
+                self.assertNotIn("replaced old links", result[1])
+
+    def test_ship_upgrade_pattern_fits_the_server_line(self):
+        source = SCRIPT.parents[1].joinpath("ai/playerbot/TravelNode.cpp").read_text()
+        written = re.search(r'"(TortoiseBots: stored ship routes: )" SIZEFMTD "([^"%]*)" SIZEFMTD "([^"%]*)%s%s"', source)
+        self.assertIsNotNone(written)
+        line = f"{written[1]}30{written[2]}4{written[3]}\n"
+        self.check(self.update_case(line), "PASS", "(30 new, 4 kept)")
 
     def test_failed_ship_upgrade_fails_travel_check(self):
         log = AGAIN.removesuffix(READY) + (
