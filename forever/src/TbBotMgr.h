@@ -129,7 +129,7 @@ public:
     // mode without being a pool bot (IsFreePoolBot).
     bool IsOwnedBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.owned; }
     // D-3: the Battle.net account that logged the bot in as its alt (0 when it was not an owned login). The alt-bot session's
-    // owner: `.bot alts`, the owner's logout and taking it back all key on it.
+    // owner for `.bot alts` and taking the alt back.
     uint32 AddingOwnerBnetOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? 0 : itr->second.ownerBnet; }
     // The game account the bot's session logs in on (0 when the guid is not a bot). The legacy record view
     // (host/TbHostBotManager.cpp FindBot) reports it as the character's account, which is what a legacy ownership check
@@ -375,6 +375,7 @@ private:
     {
         std::shared_ptr<BotSession> session;
         ObjectGuid master;
+        ObjectGuid addedBy;
         ObjectGuid chasing;          // the unit the bot was last sent after
         bool following = false;
         bool placed = false;         // moved next to the master after login
