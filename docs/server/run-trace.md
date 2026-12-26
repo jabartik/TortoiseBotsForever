@@ -197,6 +197,16 @@ The exits are 0 for six passing rules, 1 for a failure and 3 for incomplete evid
 Use `--json` for the same result as a JSON object, with `LOOK` in the reason for each advisory place.
 The tool reads files and writes its report to standard output.
 
+Run `python3 tools/trace_climbs.py TRACE... [--events FILE] [--json]` on saved JSONL traces to list steep climbs and drops.
+It joins consecutive rises or falls by living bots when frames are at most 1.5 seconds apart. It skips released ghosts and
+moves faster than 14 yards per second horizontally. A climb rises at least 2.5 yards and a drop falls at least 4 yards,
+with a height-to-horizontal-distance ratio over 1.5 in either case. Supply saved run events aligned to trace time zero
+to label known steps and skip rides, lifts, portals and move skips. The report warns when events are omitted. Each line
+shows the start, end, height and slope of the first hit in the group, plus the count, roles and known steps for the place.
+Groups are kept separate by map and direction. A hit joins a group when both endpoints are within 5 yards of the
+corresponding endpoints of its first hit. `--json` gives the same fields and uses `null` for a vertical slope.
+Exit 0 means the traces were read, even if there are no hits. Exit 2 identifies an empty, cut, frameless or duplicate trace.
+
 ## Cost and limits
 
 - **Off, or no run active:** one atomic check per world tick, nothing else.
