@@ -52,6 +52,8 @@ TortoiseBots.Pool.GearOnCreate = 1
 
 `CreatePerMinute = 0` means nothing may be created; `MaxCharacters = 0` means the pool cannot grow. The cap counts every character on the pool's accounts, also ones the pool did not make or keeps after a reset, plus unfinished or failed creations until `.tb pool prune` removes them: a refusal can name more characters than the pool logs in. `.tb pool create` creates only what still fits under the cap and refuses a full pool. If the core refuses one character (a race the realm's client data cannot create), that composition is skipped, the race is not rolled again for the rest of the job, the refusal is logged once, and creation continues; the job stops only when nothing it rolls can be created.
 
+A shutdown refusal releases the reserved name and preserves the job's races and retries. Cancelling shutdown lets it resume.
+
 ### What a new character looks like
 
 By default (`TortoiseBots.Pool.CensusComposition = 1`) the pool rolls each new character the way the live game looks (aotc.gg, read 2026-11-24): class by its share of the faction, race within the faction among the pairs the Forever client offers, gender by the class's female share. The faction alternates, so the pool stays half Alliance and half Horde, and both Skyborne races are part of the mix. `0` keeps the old balanced sequence: the vanilla races in turn and a random class of the race.

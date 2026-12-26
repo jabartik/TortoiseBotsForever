@@ -56,6 +56,21 @@ class CharacterCreationShutdownWiring(unittest.TestCase):
         lineage = body("forever/src/host/pool/TbPoolLineage.cpp", "void Update(")
         self.assertLess(lineage.index("sWorld->IsShuttingDown()"), lineage.index("Roll(now,"))
 
+    def test_seller_and_hire_return_a_shutdown_refusal_before_logging_a_failure(self):
+        callers = (
+            ("forever/src/host/TbHostAhBotSeller.cpp", "bool Seller::CreateCharacter(",
+             "if (error == TortoiseBots::creation::kStopping)",
+             'LogOnce("create-failed"', "return false;"),
+            ("forever/src/host/hire/TbHireProvision.cpp", "Outcome Hire(", "if (createError == creation::kStopping)",
+             '"hire: character creation for', "return outcome;"),
+        )
+        for path, signature, refusal, failure_log, exit_statement in callers:
+            with self.subTest(signature=signature):
+                caller = body(path, signature)
+                after_create = caller[caller.index("BotMgr::Instance().CreateCharacter("):caller.index(failure_log)]
+                self.assertIn(refusal, after_create)
+                self.assertIn(exit_statement, after_create[after_create.index(refusal):])
+
     def test_core_runs_shutdown_hook_before_map_unload(self):
         for core in (os.environ.get("FOREVER_CORE"), Path.home() / "ForeverCore"):
             if core and Path(core).is_dir():

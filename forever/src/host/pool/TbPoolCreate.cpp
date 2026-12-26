@@ -40,6 +40,7 @@
 #include "Random.h"
 #include "StringFormat.h"
 #include "runtime/BotNameService.h"
+#include "runtime/policy/infra/CharacterCreationPolicy.h"
 
 namespace TortoiseBots
 {
@@ -554,6 +555,9 @@ Step MakeOne(State& s)
                 std::string const error = BotMgr::Instance().CreateCharacter(chosen.id, name, composition.race, composition.klass, gender, surname);
                 if (!error.empty())
                 {
+                    w.stage = Stage::DeleteRefusedClaim;
+                    if (error == creation::kStopping)
+                        return Step::Waiting;
                     s.retiredRaces |= world::CompositionRaceBit(composition.race);
                     std::uint32_t const key = (std::uint32_t(composition.race) << 8) | composition.klass;
                     if (s.loggedRefusals.insert(key).second)
@@ -563,7 +567,6 @@ Step MakeOne(State& s)
                     if (w.stopAfter)
                         s.stop = Trinity::StringFormat("the core refused {} compositions in a row (the last: race {}, class {}: {}); the job stopped",
                             s.refusals, unsigned(composition.race), unsigned(composition.klass), error);
-                    w.stage = Stage::DeleteRefusedClaim;
                     return Step::Waiting;
                 }
                 s.pending = Pending{ true, name, chosen.username, chosen.id, composition.race, composition.klass, gender, pending.created, 0, 0 };

@@ -10,6 +10,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/BotNameService.h"
 #include "runtime/policy/ah/AhBotSellerAccountPolicy.h"
+#include "runtime/policy/infra/CharacterCreationPolicy.h"
 
 #include "AccountMgr.h"
 #include "CharacterCache.h"
@@ -191,6 +192,8 @@ bool Seller::CreateCharacter(bool alliance, std::string& name)
     }
 
     std::string const error = TortoiseBots::BotMgr::Instance().CreateCharacter(m_accountId, name, race, cls, gender);
+    if (error == TortoiseBots::creation::kStopping)
+        return false;
     if (!error.empty())
     {
         LogOnce("create-failed", Trinity::StringFormat(

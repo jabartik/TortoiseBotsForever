@@ -633,6 +633,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - The install guide explains which dungeon route skips the server reports.
 - Bot character creation pauses during shutdown, and pending saves get up to five seconds before bots are logged out.
+- A shutdown refusal frees the pool name and preserves the job's races and retries. Cancelling shutdown lets it resume.
+- Shutdown refusals leave genuine seller creation errors visible and tell players why a hire could not start.
 - Saved boat and zeppelin routes update at startup only when enabled. A failed update reports why and uses the old links.
 - Startup releases the navigation tiles used to prepare bot travel before unloading their maps.
 - Removed the unused boat and zeppelin teleport setting.
@@ -732,6 +734,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
+- Pool tests cover shutdown refusals at the first character and during a job, and recovery when shutdown is cancelled.
 - The all-plan scout reports hits without a spawn or entry as moved in row order when their new and gone counts match within a leg and check.
 - Debug builds flag misordered input to the fast decision comparison. Release builds compare that input by field name.
 - Decision recording tests check state around keyframes, after size limits and when replay restarts after a cut line.
