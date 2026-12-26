@@ -1,4 +1,5 @@
 // Host half of automatic starter hunter pets (TbAutoHunterPetPure.h).
+#include "host/TbLiveKeys.h"
 #include "host/TbAutoHunterPet.h"
 #include "host/TbAutoHunterPetPure.h"
 
@@ -64,7 +65,7 @@ void ReadStableState(Player const* bot, bool& hasActivePet, bool& hasStabledPet)
 
 void LoadConfig()
 {
-    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.AutoHunterPet", true);
+    g_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.AutoHunterPet", true, true);
 }
 
 bool Enabled()
@@ -88,7 +89,7 @@ bool Sync(Player* bot, char const* why)
     ReadStableState(bot, in.hasActivePet, in.hasStabledPet);
     in.loneWolfKeepsPetAway = in.isHunter &&
         TortoiseBots::HunterLoneWolfKeepsPetAway(
-            sConfigMgr->GetBoolDefault("TortoiseBots.Run.HunterLoneWolf", false, true),
+            tbhost::livekeys::Get().hunterLoneWolf,
             bot->HasSpell(TortoiseBots::kHunterLoneWolfSpellId));
 
     bool grantedPet = false;

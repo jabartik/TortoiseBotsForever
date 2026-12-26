@@ -378,6 +378,17 @@ int main()
         CHECK(!jumpy.Due(u + 37000, 0, 0, 9));
         CHECK(jumpy.Due(u + 38000, 0, 0, 9));
 
+        LedgeStepDownClock noLaunch;
+        CHECK(!noLaunch.Due(u, 0, 0, 9));
+        for (uint32_t probe = u + 2000; probe <= u + 8000; probe += 3000)
+        {
+            CHECK(noLaunch.Due(probe, 0, 0, 9));
+            noLaunch.Probed(probe, LedgeProbeResult::NotStuck);
+            CHECK(!noLaunch.Due(probe + 2999, 0, 0, 9));
+        }
+        CHECK(noLaunch.Due(u + 11000, 0, 0, 9));
+        CHECK(noLaunch.steps == 0 && noLaunch.attempts == 0);
+
         LedgeStepDownClock wrap;                   // the millisecond clock wraps
         uint32_t const late = 0xFFFFFC00u;
         CHECK(!wrap.Due(late, 0, 0, 1));

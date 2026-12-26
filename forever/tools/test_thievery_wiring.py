@@ -125,7 +125,7 @@ class TestThieveryWiring(unittest.TestCase):
         # The code fallback equals the template value.
         host = read(HOST)
         for key in ("Pickpocket", "Lockboxes", "LockboxMail"):
-            self.assertIn(f'GetBoolDefault("TortoiseBots.World.{key}", true)', host, key)
+            self.assertIn(f'GetBoolDefault("TortoiseBots.World.{key}", true, true)', host, key)
 
     def test_guild_rogue_list_keeps_online_and_offline_rogues(self):
         host = host_text()

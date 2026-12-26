@@ -16,6 +16,30 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hires with an empty ranged slot use the first thrown weapon they can equip from their bags, or try a starter weapon.
 - Hires retry starter thrown weapons at the next restock after casting, stun, combat or item cooldown refusals, or after a level or thrown skill change for lasting refusals.
 - The log shows each thrown weapon refusal code once per hire.
+- Performance: the bots look up their values by name without building a string on every lookup (the same values, the same answers)
+- Performance: the bots' action queue copies fewer arrays and names (the same actions in the same order)
+- Performance: the bots' value triggers copy their qualifier less (the same triggers and the same event names)
+- Travel: a bot picks a travel target in short steps across turns, so heavy destination searches no longer hold the server up (#1265)
+- Performance: bots test distance, type and the like before they cast a sight ray, and look two things up once per scan instead of once per unit (same results).
+- Performance: the bots' checks for ground clouds and rings now look only at those objects, not at every creature and object nearby (this should take less server time; same results).
+- Performance: bots of one kind now share their fixed name tables instead of each keeping a copy, which should save memory (about 220 KB per bot in a test harness; not measured on a server).
+- Travel: a bot on a running trip no longer works out most of the needs for a new errand, which it would refuse anyway; the same errands start as before, and this should be less work for the server (#1307)
+- A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
+- Performance: the web dashboard's bot list and character sheets are sent a part at a time instead of all in one server tick every 2 seconds, and while nothing listens on its port the bot list is not built or sent
+- Performance: creating a pool character counts the pool in a few database reads instead of one account at a time, which should shorten the server's pause
+- Gear: the cost of repairs is worked out again every 30 s; before, its refresh interval was never set, so a bot could keep an old price for the whole session or redo it every second
+- Performance: a bot checks only its own race's racial rows, reads its bags into a list only when they changed, formats its action text only when something reads it, and skips the failure lookup while nothing has failed (a GM's `debug action` on a solo bot starts empty and fills from that ask on)
+- Performance: the slow-step and hang watch marks each checked trigger once instead of two or three times and no longer marks the ones whose turn it is not (BOTHANG and BOTSLOW still name the trigger)
+- Server log: a conf from before an update no longer fills the log with a warning at every read of a missing setting; one line at load says how many settings are missing (their names at debug level)
+
+- Bots without a player master can use offensive cooldowns against world and dungeon-plan bosses above 25% health.
+  These casts wait through threat back-off, tank pull delays and a passive order.
+- Fury warrior bots level 20 and up save more rage for Bloodthirst and Whirlwind before queuing Heroic Strike.
+  They can also use Death Wish on melee elites above 60% health. Removed the inactive instant Slam row.
+- Affliction warlocks keep casting damage spells after Life Tap until they need Drain Life for low health.
+- Destruction warlocks keep Bane of Agony up alongside Curse of the Elements on their main target.
+- Demonology warlocks low on mana use Drain Life when their health is too low for Life Tap.
+- In PvE parties with a tank, Demonology damage dealers summon a Succubus or Imp and keep either one while it is out.
 - Warrior tank bots delay Demoralizing Shout and Sunder Armor if spending the rage would leave too little to interrupt a nearby cast with Shield Bash.
 - Bots: while its own Blizzard, Volley, Rain of Fire or Hurricane runs over 3 or more enemies, a bot no longer cuts it with its own damage spell or debuff; Disengage and other threat drops, kicks, enemy dispels, roots, stuns and sheep, shields and heals, a cast a player ordered and a bot under low health still break it, and so does a sheeped or sapped enemy in the area
 - Bots: an area damage spell (Blizzard, Flamestrike, Volley, Rain of Fire and the others) that comes due while the bot is casting or on the global cooldown is now asked again as soon as the bot can cast, instead of being passed over for the next single-target spell
@@ -279,6 +303,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Debug builds flag misordered input to the fast decision comparison. Release builds compare that input by field name.
 - Bots avoid shut doors when choosing a way out of a harmful ground effect between fights.
 - If every way out is blocked, a bot inside the effect stays put and waits for it to clear or the run to pause.
+- Bots now follow both legs of a checked step down from a ledge.
+- Only a ledge step that starts moving counts toward the step limit.
+- Bots keep moving around dangerous ground when they detour during a chase.
 - The plan scout excludes the default pack-clear band from estimated patrol waits.
 - The plan scout explains that a run can try a pull before it pauses for a patrol.
 - The plan scout still flags missing pull targets after a door or event that does not name those targets.
@@ -515,6 +542,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### World and economy
 
+- A world bot alone against a pack (three or more enemies, or two below half health) now uses its crowd control and escape tools and runs while it still has health, unless it can heal itself; a solo mage, warlock or druid can now hold one of the adds (#1317)
 - Free gathering bots now travel up to 2500 yards for skill-up herb and ore nodes by default (`TortoiseBots.World.GatherTrips = 1`), and herbalists keep gathering Peacebloom and Silverleaf on ForeverCore 0.1.44.
 - Free bots now duel each other anywhere dueling is allowed (`TortoiseBots.World.DuelPercent = 25`), independent of capital errands.
 - Free bots join campfires at higher rates and shorter sits by default (`AiPlayerbot.CampSitDurationSec = 900`, `AiPlayerbot.CampJoinChancePct = 30`).
@@ -605,6 +633,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hired rogues and warriors equip a bagged thrown weapon when restocking with an empty ranged slot, and can equip a starter weapon even with full bags.
 - `.bot dungeon` now brings your bots also after a teleport to another continent and a bot that was still loading; one line names any that did not come, and why.
 - A travel search that gives no walk at all is not run again for 60 s while that bot stands where it was (within 2 yd) and has not hopped or teleported; the move fails and the bot recovers as before. Bots following a real player, ordered trips, dungeons and swimming bots always search.
+- Travel: a long choice of a travel target is split over several of the bot's turns instead of running in one (`AiPlayerbot.TravelPickBudgetUs`); twelve rarer requests (pvp, guild meeting, guild orders, city errands) still search in one go. A quest choice that ends because the leader walked on meanwhile is tried again after a minute, not ten.
 - A bot path search over 100 ms now writes a `BOTSLOW` line with from, to, straight distance, result and time, at most 10 a minute (off with `AiPlayerbot.PerfSlowStepMs = 0`).
 - Hazard timings (`AiPlayerbot.ReactionMetrics`) count a bot still in a cloud at a run's end once, and only its time inside the run.
 - Switching the 3D view's path capture off clears its paths at once, and bot pool recovery logs the pool accounts it leaves alone.

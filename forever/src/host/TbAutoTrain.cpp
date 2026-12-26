@@ -147,7 +147,7 @@ uint32_t LearnExtraSpells(Player* bot)
 
 void LoadConfig()
 {
-    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.AutoLearnOnLevel", true), std::memory_order_release);
+    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.AutoLearnOnLevel", true, true), std::memory_order_release);
 }
 
 bool Enabled()

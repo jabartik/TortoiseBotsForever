@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbLiveKeys.h"
 #include "RogueTriggers.h"
 #include "RogueActions.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
@@ -63,8 +64,8 @@ bool DeathMarkTrigger::IsActive()
 
 bool RogueShankTrigger::IsActive()
 {
-    // Read on every check so `.reload config` reaches logged-in bots; on by default.
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RogueShank", true))
+    // On by default; refreshed on `.reload config` through TbLiveKeys.
+    if (!tbhost::livekeys::Get().rogueShank)
         return false;
 
     Unit* target = AI_VALUE(Unit*, "current target");

@@ -64,7 +64,7 @@ class RaidGroupsWiring(unittest.TestCase):
 
     def test_toggle_default_matches_the_template(self):
         mgr = read("forever/src/TbBotMgr.cpp")
-        self.assertIn('GetBoolDefault("TortoiseBots.Raid.Enable", false)', mgr)
+        self.assertIn('GetBoolDefault("TortoiseBots.Raid.Enable", false, true)', mgr)
         conf = read("forever/conf/tortoisebots.conf.dist")
         self.assertRegex(conf, r"(?m)^TortoiseBots\.Raid\.Enable = 0$")
         self.assertRegex(conf, r"(?m)^#        Default:     0\n#\n\nTortoiseBots\.Raid\.Enable = 0$")

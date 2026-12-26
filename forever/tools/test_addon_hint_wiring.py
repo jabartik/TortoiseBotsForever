@@ -266,9 +266,9 @@ def check_conf_defaults():
                 "bool g_enabled = false",
                 'kKeyDelay = "TortoiseBots.Player.AddonHintDelay"',
                 'kKeyUrl = "TortoiseBots.Player.AddonHintUrl"',
-                "GetBoolDefault(kKeyEnabled, false)",
-                "GetIntDefault(kKeyDelay, kDefaultDelaySeconds)",
-                "GetStringDefault(kKeyUrl, kDefaultUrl)",
+                "GetBoolDefault(kKeyEnabled, false, true)",
+                "GetIntDefault(kKeyDelay, kDefaultDelaySeconds, true)",
+                "GetStringDefault(kKeyUrl, kDefaultUrl, true)",
                 "kDefaultDelaySeconds = 45",
                 'kDefaultUrl = "https://gitlab.com/tortoisebots/TortoiseBotsForeverManager/-/releases"'):
         if pin not in host:
@@ -305,8 +305,8 @@ def check_no_raw_db():
                "forever/src/host/TbUnported.h", "forever/src/host/TbTravelNodeHelpers.h",
                "forever/src/host/travel/TbTravelNodeCore.h",
                "forever/src/TbBotMgr.cpp"}
-    if len(found.pop("forever/src/host/TbPoolAuth.h", [])) != 3:
-        raise AssertionError("pool auth guard must contain only the schema probe, count and read")
+    if len(found.pop("forever/src/host/TbPoolAuth.h", [])) != 4:
+        raise AssertionError("pool auth guard must contain only the schema probe, count, read and the pool count's account names")
     extra = {k: v for k, v in found.items() if k not in allowed}
     if extra:
         raise AssertionError(f"direct database calls outside the guards: {extra}")

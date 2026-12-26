@@ -24,7 +24,6 @@ BOSS_READERS = (
     "ai/playerbot/PlayerbotAISpells.cpp",
     "ai/playerbot/strategy/values/PartyMemberToHeal.cpp",
     "ai/playerbot/strategy/warlock/WarlockSpreadTargeting.h",
-    "ai/playerbot/strategy/warrior/WarriorGapCloser.cpp",
     "ai/playerbot/strategy/paladin/PaladinTriggers.cpp",
     "forever/src/slice/SliceVictimEscape.cpp",
     "forever/src/host/cmd/TbCmdCombat.cpp",
@@ -60,6 +59,12 @@ class PlanSnapshotWiring(unittest.TestCase):
             text = read(rel)
             self.assertIn("DungeonPlanSnapshot()->IsBossEntry(", text, rel)
             self.assertNotIn("GetDungeonPlans().IsBossEntry(", text, rel)
+        gap_closer = read("ai/playerbot/strategy/warrior/WarriorGapCloser.cpp")
+        self.assertIn("IsBossUnit(attacker)", gap_closer)
+        self.assertIn("IsBossUnit(target)", gap_closer)
+        manager = read("ai/playerbot/DungeonPlanMgr.cpp")
+        boss_unit = manager.split("bool ai::IsBossUnit(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("DungeonPlanSnapshot()->IsBossEntry(", boss_unit)
 
     def test_no_bot_ai_reader_keeps_a_table_reference(self):
         # The bot AI and the slice run on map threads: none of them may hold a reference into the plan table.

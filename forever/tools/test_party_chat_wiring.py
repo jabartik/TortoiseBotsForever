@@ -79,7 +79,7 @@ class PartyChatWiring(unittest.TestCase):
     def test_switch_defaults_off_in_code_and_template(self):
         self.assertTrue(HOST_CPP.is_file(), "TbHostPartyChat.cpp is missing")
         host = read(HOST_CPP)
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false)', host)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false, true)', host)
         conf = read(CONF)
         self.assertIn("TortoiseBots.PartyChat.Enable = 0", conf)
         block = re.search(r"#\s+TortoiseBots\.PartyChat\.Enable\n(.*?)\n\n", conf, re.S)
@@ -1106,9 +1106,9 @@ int main()
         cpp = read(BOT_TEXTS_CPP)
         self.assertIn("GetModule(", h)
         self.assertIn("GetModule(", cpp)
-        self.assertIn('GetBoolDefault("TortoiseBots.PartyChat.Enable", false)', cpp)
+        self.assertIn('GetBoolDefault("TortoiseBots.PartyChat.Enable", false, true)', cpp)
         host = read(ROOT / "forever/src/host/TbHostPartyChat.cpp")
-        self.assertIn('s_leaveQuestItems = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.LeaveQuestItems", false);', host)
+        self.assertIn('s_leaveQuestItems = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.LeaveQuestItems", false, true);', host)
         self.assertIn("std::atomic<bool> s_leaveQuestItems{false};", host)
 
     def test_docs_manifest_and_changelog(self):

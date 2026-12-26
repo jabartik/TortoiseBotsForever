@@ -49,8 +49,9 @@ class KeysAndGate(unittest.TestCase):
 
     def test_the_gate_is_dungeon_no_raid_and_bot_led(self):
         gate = body(H_ACT_CPP, "static bool HunterRunKeyOn(Player* bot, char const* key)")
-        # Quiet read: an older config without the new keys must not flood the log on every read.
-        self.assertIn("GetBoolDefault(key, false, true)", gate)
+        # Read at config load with the other live keys.
+        self.assertIn("tbhost::livekeys::Get().hunterStuckMelee", gate)
+        self.assertIn("tbhost::livekeys::Get().hunterStepOutRealRange", gate)
         self.assertIn("HunterStepOutKeyAllowed(", gate)
         for needle in ("IsDungeon()", "map->IsRaid()", "RunRoleOf(bot) == ai::OwnerRunRole::BotLed"):
             self.assertIn(needle, gate)

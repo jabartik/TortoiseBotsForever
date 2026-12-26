@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "host/TbLiveKeys.h"
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/class/MageFightClockPolicy.h"
 
@@ -402,7 +403,7 @@ namespace ai
         virtual bool IsActive() override
         {
             // The key first: with it off (the default) no inventory lookup runs on a trigger check.
-            bool const drinkFirst = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true);
+            bool const drinkFirst = tbhost::livekeys::Get().restDrinkFirst;
             if (drinkFirst && UpkeepWaitsForDrink(
                     drinkFirst,
                     ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
@@ -422,7 +423,7 @@ namespace ai
         virtual bool IsActive() override
         {
             // The key first: with it off (the default) no inventory lookup runs on a trigger check.
-            bool const drinkFirst = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true);
+            bool const drinkFirst = tbhost::livekeys::Get().restDrinkFirst;
             if (drinkFirst && UpkeepWaitsForDrink(
                     drinkFirst,
                     ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),

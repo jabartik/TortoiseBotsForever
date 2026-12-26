@@ -10,6 +10,7 @@
 //     JudgeHold) against the object, the channel, its own state, its owner and HoldSeconds. Only the starter's own bots are
 //     ever held, and no hold outlives its owner's presence. The fill's switch ends the fill's holds and targets; a hold a chat
 //     word started is the commands setting's and is stepped here under either switch.
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbHostRitualFill.h"
 
@@ -69,20 +70,19 @@ std::uint64_t NowMs()
 
 bool Enabled()
 {
-    return sConfigMgr->GetBoolDefault("TortoiseBots.RitualFill.Enable", false, true);
+    return tbhost::livekeys::Get().ritualFill;
 }
 
 float FillRangeYd()
 {
     // Whole yards, the same integer `.tb feature` shows (TbAddonInfo.cpp kFeatures).
-    std::int32_t const yards = std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RitualFill.Range",
-        std::int32_t(TortoiseBots::objuse::kDefaultRangeYd), true), 1, 100);
+    std::int32_t const yards = tbhost::livekeys::Get().ritualFillRangeYd;
     return float(yards);
 }
 
 std::uint64_t HoldMs()
 {
-    std::int32_t seconds = std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RitualFill.HoldSeconds", 120, true), 1, 600);
+    std::int32_t const seconds = tbhost::livekeys::Get().ritualFillHoldSeconds;
     return std::uint64_t(seconds) * 1000ull;
 }
 

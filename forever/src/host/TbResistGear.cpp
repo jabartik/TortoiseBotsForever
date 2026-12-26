@@ -511,9 +511,9 @@ void ReleaseAll(char const* why)
 void LoadConfig()
 {
     bool const wasEnabled = config.enabled;
-    config.enabled = sConfigMgr->GetIntDefault("TortoiseBots.RaidResistGear.Enable", 0) != 0;
-    config.range = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.RaidResistGear.Range", 60), 5, 200));
-    config.releaseSeconds = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.RaidResistGear.ReleaseSeconds", 15), 0, 600));
+    config.enabled = sConfigMgr->GetIntDefault("TortoiseBots.RaidResistGear.Enable", 0, true) != 0;
+    config.range = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.RaidResistGear.Range", 60, true), 5, 200));
+    config.releaseSeconds = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.RaidResistGear.ReleaseSeconds", 15, true), 0, 600));
     // A reload is when an operator may have applied the migration the startup probe found missing: ask the store once
     // more (the answer is otherwise remembered; it is never re-asked by a call).
     storeProbed = false;

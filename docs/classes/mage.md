@@ -40,6 +40,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 ### Fire Mage
 - Casts *Fireball* as primary filler and weaves *Scorch* to maintain Fire Vulnerability debuffs (refreshing before the 7-second expiry).
+- Uses *Combustion* in hard fights or against [healthy bosses](overview.md#shared-bot-behaviors).
 - On Forever, critical strikes with *Fireball*, *Frostfire Bolt*, *Fire Blast* and *Scorch* stack *Heating Up* on the mage (up to the client's 3 stacks, 20 seconds). Each stack shortens the next *Pyroblast*'s cast time; the bot spends the proc at the last stack, and also spends a partial stack in the last 3 seconds before the aura expires rather than let it go unused. The Turtle *Hot Streak* row is not on Forever: its proc ids are absent from the client.
 - Consumes a *Missile Barrage* proc (talent) with a free, faster *Arcane Missiles* channel before the next *Fireball*, and waits only for the shortened channel.
 - Consumes *Presence of Mind* with instant *Pyroblast*.

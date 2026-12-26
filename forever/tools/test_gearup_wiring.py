@@ -196,7 +196,7 @@ class ReplacedPiece(unittest.TestCase):
         # `.tb login` takes a character from any account, so the destroy reads the account and applies the `.tb create` rule itself.
         self.assertIn("AccountMgr::GetName(", self.text)
         self.assertIn("TortoiseBots::world::CreateAccountAllowed(", self.text)
-        self.assertIn('"TortoiseBots.Create.TestAccounts"', self.text)
+        self.assertIn("livekeys::Get().testAccounts", self.text)
         self.assertIn('"account-not-allowed"', self.text)
 
     def test_real_players_bots_and_the_sender_keep_their_gear(self):

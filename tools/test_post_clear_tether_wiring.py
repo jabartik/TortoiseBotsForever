@@ -37,7 +37,7 @@ def function_body(source, signature):
 class KeyIsReadAndDefaultsOn(unittest.TestCase):
     def test_loader_reads_the_key_with_default_zero_and_clamp(self):
         loader = text("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn(f'GetFloatDefault("{KEY}", defaults.postClearTetherYd)', loader)
+        self.assertIn(f'GetFloatDefault("{KEY}", defaults.postClearTetherYd, true)', loader)
         self.assertIn(f'BoundedFloat("{KEY}"', loader)
         body = function_body(loader, "void LoadConfig()")
         self.assertIn(f'BoundedFloat("{KEY}"', body)

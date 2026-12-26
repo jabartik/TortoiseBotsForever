@@ -2,6 +2,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "Config.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbSpellHelpers.h"
 #include "GenericActions.h"
 #include "AttackAction.h"
@@ -235,7 +236,7 @@ bool InitializePetAction::isUseful()
         bool const playerOrdered = ai->PlayerPetCallOrdered() ||
             (bot->GetPet() && ai->PlayerPetOrdered(bot->GetPet()->GetGUID()));
         if (TortoiseBots::HunterLoneWolfKeepsPetAway(
-                sConfigMgr->GetBoolDefault("TortoiseBots.Run.HunterLoneWolf", false, true),
+                tbhost::livekeys::Get().hunterLoneWolf,
                 bot->HasSpell(TortoiseBots::kHunterLoneWolfSpellId), playerOrdered))
             return false;
     }

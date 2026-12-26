@@ -174,7 +174,7 @@ class TestBotSayWiring(unittest.TestCase):
     def test_switch_is_shipped_and_read_once(self):
         host = read(HOST_CPP)
         # The key ships in the module template with the default the code has.
-        self.assertRegex(host, r'GetBoolDefault\("TortoiseBots\.Chat\.Say", false\)')
+        self.assertRegex(host, r'GetBoolDefault\("TortoiseBots\.Chat\.Say", false, true\)')
         conf = read(CONF)
         self.assertRegex(conf, r"(?m)^TortoiseBots\.Chat\.Say = 0$")
         self.assertRegex(conf, r"TortoiseBots\.Chat\.Say\n#        Description:")
@@ -189,7 +189,7 @@ class TestBotSayWiring(unittest.TestCase):
         self.assertEqual(host.count('GetBoolDefault("TortoiseBots.Chat.Say"'), 1)
         load = re.search(r"void LoadConfig\(\)\s*\{(.*?)\n\}", host, re.S)
         self.assertIsNotNone(load, "the say switch is not read by a LoadConfig")
-        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Say", false)', load.group(1))
+        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Say", false, true)', load.group(1))
         enabled = re.search(r"bool Enabled\(\)\s*\{(.*?)\n\}", host, re.S)
         self.assertIsNotNone(enabled, "the host has no Enabled()")
         self.assertNotIn("sConfigMgr", enabled.group(1))

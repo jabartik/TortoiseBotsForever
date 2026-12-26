@@ -1,6 +1,7 @@
 // S3 (throws and falls): see TbThrown.h. Core only; no engine header and no legacy type.
 #include "host/TbThrown.h"
 #include "host/TbThrownPure.h"
+#include "host/TbLiveKeys.h"
 #include "host/cmd/TbPlacePure.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbH3.h"
@@ -10,7 +11,6 @@
 #include "GridDefines.h"
 #include "Log.h"
 #include "Chat.h"
-#include "Config.h"
 #include "Group.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -308,7 +308,7 @@ bool PutBackOnFloor(Player* bot, Record& record, float x, float y, float z, floa
     if (!map)
         return false;
     kb::Net net;
-    net.on = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ThrownFloorNet", true, true);
+    net.on = tbhost::livekeys::Get().thrownFloorNet;
     net.thrown = record.thrownBack;
     net.botSession = bot->GetSession() && bot->GetSession()->IsBot();
     net.instanceMap = map->IsDungeon();

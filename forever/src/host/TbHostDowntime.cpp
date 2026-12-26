@@ -791,12 +791,12 @@ void RetryHandoff(Player* bot)
 
 void LoadConfig()
 {
-    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.Downtime", false), std::memory_order_relaxed);
+    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.Downtime", false, true), std::memory_order_relaxed);
     float const distance = sConfigMgr->GetFloatDefault("TortoiseBots.World.Downtime.MaxDistance",
-        static_cast<float>(kDefaultMaxDistanceYd));
+        static_cast<float>(kDefaultMaxDistanceYd), true);
     g_maxDistanceYd.store(std::clamp(distance, static_cast<float>(kMinMaxDistanceYd),
         static_cast<float>(kMaxMaxDistanceYd)), std::memory_order_relaxed);
-    int32_t const minutes = sConfigMgr->GetIntDefault("TortoiseBots.World.Downtime.MaxMinutes", kDefaultMaxMinutes);
+    int32_t const minutes = sConfigMgr->GetIntDefault("TortoiseBots.World.Downtime.MaxMinutes", kDefaultMaxMinutes, true);
     g_maxSeconds.store(uint32_t(std::clamp<int32_t>(minutes, kMinMaxMinutes, kMaxMaxMinutes)) * 60,
         std::memory_order_relaxed);
 }

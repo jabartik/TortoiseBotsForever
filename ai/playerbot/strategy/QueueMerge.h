@@ -12,7 +12,8 @@ namespace ai
     template <class Basket, class Request>
 inline void MergeIntoEntry(Basket* basket, Request* action)
 {
-    std::string const name = action->getAction()->getName();
+    // A reference into the request's node, which is deleted only at the end here (or lives on in the entry).
+    std::string const& name = action->getAction()->getName();
     bool const lender = action->getOrigin() == Origin::Trigger || action->getOrigin() == Origin::Default;
     // A loan lasts the tick that lent it: a request of a later tick ranks against the chain's own relevance and event,
     // not against a stale trigger's (the trigger that is still active lends again below, with its fresh event).

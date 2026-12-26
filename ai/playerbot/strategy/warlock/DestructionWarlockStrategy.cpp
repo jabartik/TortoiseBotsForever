@@ -396,6 +396,12 @@ void DestructionWarlockCursesStrategy::InitCombatTriggers(std::list<TriggerNode*
     triggers.push_back(new TriggerNode(
         "curse of the elements",
         NextAction::array(0, new NextAction("curse of the elements", ACTION_NORMAL + 2), NULL)));
+
+    if (!PlayerbotAI::IsTank(ai->GetBot()))
+        triggers.push_back(new TriggerNode(
+            "destruction agony",
+            NextAction::array(0, new NextAction("curse of agony", ACTION_NORMAL + 1.5f), NULL)));
+
     WarlockCursesStrategy::InitChoiceCurseTriggers(triggers);
 }
 

@@ -155,7 +155,7 @@ class ChaseSlotFloorWiring(unittest.TestCase):
 
     def test_key_off_by_default_and_read_at_config_load(self):
         tuning = read("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn('chaseSlotFloor = sConfigMgr->GetBoolDefault("%s", false);' % self.KEY, tuning)
+        self.assertIn('chaseSlotFloor = sConfigMgr->GetBoolDefault("%s", false, true);' % self.KEY, tuning)
         self.assertIn("bool chaseSlotFloor = false;", tuning)
         self.assertIn("bool ChaseSlotFloorOn();", read("forever/src/host/run/TbRunTuning.h"))
         self.assertIn("\n%s = 0\n" % self.KEY, read("forever/conf/tortoisebots.conf.dist"))

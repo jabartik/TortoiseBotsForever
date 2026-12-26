@@ -24,7 +24,7 @@ def body(text, start, end="\n}"):
 
 class TankReachEnemyWiringTest(unittest.TestCase):
     def test_the_key_is_off_by_default_and_read_first(self):
-        self.assertIn('GetBoolDefault("TortoiseBots.Run.TankTakesReachEnemy", false)', TUNING)
+        self.assertIn('GetBoolDefault("TortoiseBots.Run.TankTakesReachEnemy", false, true)', TUNING)
         self.assertIn("\nTortoiseBots.Run.TankTakesReachEnemy = 0\n", CONF)
         glue = body(TANK, "Unit* TankTargetValue::ReachStandIn(")
         self.assertLess(glue.index("TankTakesReachEnemyOn()"), glue.index('"possible attack targets"'))

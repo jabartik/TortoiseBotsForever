@@ -95,7 +95,7 @@ std::vector<Character> const& Characters();
 bool AccountRegistered(std::uint32_t accountId);
 std::uint32_t CharactersOnAccount(std::uint32_t accountId);
 // The first account with room for another character (< 10 of the spec's cap, by the database's own count), or 0.
-std::uint32_t AccountWithRoom();
+std::uint32_t AccountWithRoom(Account* found = nullptr);   // `found`: its row, so the caller reads nothing again
 
 // `TBPOOL<nnnn>`: one past the highest number any row holds (0001 when there is none), so a stale or half-made name is
 // never reused.

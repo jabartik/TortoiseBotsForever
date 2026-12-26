@@ -500,9 +500,9 @@ public:
 
 void LoadConfig()
 {
-    bool const enabled = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false);
+    bool const enabled = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false, true);
     s_enabled = enabled;
-    s_leaveQuestItems = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.LeaveQuestItems", false);
+    s_leaveQuestItems = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.LeaveQuestItems", false, true);
     if (!enabled)
         ClearState();
     TC_LOG_INFO("tortoisebots", "TortoiseBots: party chat {}", enabled ? "on" : "off");

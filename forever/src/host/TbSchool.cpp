@@ -192,10 +192,10 @@ bool SchoolBit(int school, std::uint8_t& mask)
 
 void LoadConfig()
 {
-    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.SpellSchool.Enable", false), std::memory_order_release);
+    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.SpellSchool.Enable", false, true), std::memory_order_release);
     // A negative gain would switch for a school that takes less: 0 is the honest floor, and 1000 the ceiling (a percent of a
     // percent is meaningless, and the value is added to a taken percent kept in an int16).
-    g_minGainPct.store(std::clamp<int>(int(sConfigMgr->GetIntDefault("TortoiseBots.SpellSchool.VulnerableMinPct", 10)), 0, 1000),
+    g_minGainPct.store(std::clamp<int>(int(sConfigMgr->GetIntDefault("TortoiseBots.SpellSchool.VulnerableMinPct", 10, true)), 0, 1000),
         std::memory_order_release);
     ClearPicks();
 }

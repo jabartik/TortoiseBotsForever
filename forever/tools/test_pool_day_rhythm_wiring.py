@@ -200,8 +200,8 @@ class DayRhythmWiring(unittest.TestCase):
             self.assertIn(key, load, key)
             self.assertIn(f"{key} = {value}", CONF, f"{key} is not shipped with {value}")
             if key.endswith((".MaxWalking", ".MinOnline", ".RampPerMinute", ".WalkSeconds", ".WatchYards", ".InnYards")):
-                self.assertIn(f'GetIntDefault("{key}", {value})', load, key)
-        self.assertIn('GetBoolDefault("AiPlayerbot.WorldDayRhythm", false)', load)
+                self.assertIn(f'GetIntDefault("{key}", {value}, true)', load, key)
+        self.assertIn('GetBoolDefault("AiPlayerbot.WorldDayRhythm", false, true)', load)
         self.assertIn(f'AiPlayerbot.WorldDayRhythm.Curve = "{CURVE}"', CONF)
         self.assertIn('GetStringDefault("AiPlayerbot.WorldDayRhythm.Curve",', load)
         self.assertIn(CURVE, load)

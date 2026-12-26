@@ -199,7 +199,8 @@ bool Engine::AllowBackgroundRetry(Action* action, Event& event) const
 
 bool Engine::IsFailureBackedOff(Action* action, Event& event) const
 {
-    if (!AllowBackgroundRetry(action, event))
+    // Nothing failed: no key to build (a target lookup, "rpg target" and five strings per candidate).
+    if (!actionFailures.Size() || !AllowBackgroundRetry(action, event))
         return false;
     return actionFailures.IsBackedOff(FailureKey(action, event, ACTION_RESULT_FAILED),
         WorldTimer::getMSTime()) ||
@@ -472,7 +473,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                 ++turnCost->counts.actionsTried;
             // The candidate is the unit the timing names: its construction, usefulness check, multipliers,
             // prerequisites and possibility check all run under it, not under the action the loop ran
-            // before. The name is only built while the guard records (ActionNode::getName returns a copy).
+            // before.
             if (TortoiseBots::perfguard::Recording())
                 TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str(),
                     queue.Size(), triggerCheckCount);
@@ -943,6 +944,10 @@ bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool sk
 bool Engine::MultiplyAndPush(const std::vector<NextAction>& actions, float forceRelevance,
                              bool skipPrerequisites, const Event& event, const char* pushType, Trigger* source)
 {
+    // Most strategies have no default actions: no array for nothing.
+    if (actions.empty())
+        return false;
+
     NextAction** compatibleActions = new NextAction*[actions.size() + 1];
     size_t index = 0;
     for (const NextAction& action : actions)
@@ -1192,15 +1197,13 @@ void Engine::ProcessTriggers(bool minimal)
             }
         }
 
-        if (TortoiseBots::perfguard::Recording())
-            TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
-                queue.Size(), triggerCheckCount);
-
         if (trigger->IsAlreadyTriggered() || trigger->needCheck())
         {
             if (minimal && node->getFirstRelevance() < 100)
                 continue;
             ++triggerCheckCount;
+            // The one mark of a checked trigger, ahead of every Check (an override's own reads too): BOTHANG and BOTSLOW
+            // name it. A row whose turn is not due gets none, the pass mark "triggers.isactive" covers the walk.
             if (TortoiseBots::perfguard::Recording())
                 TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
                     queue.Size(), triggerCheckCount);
@@ -1462,6 +1465,17 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
 
 void Engine::LogAction(const char* format, ...)
 {
+    Player* bot = ai->GetBot();
+    bool const logged = !sPlayerbotAIConfig.logInGroupOnly || bot->GetGroup();
+    // Formatting every line of every turn is for a reader: the log (above), or `debug action` and the run trace, which
+    // read the last lines of a bot nobody groups only once they have asked. What is no longer written is dropped, so
+    // nobody is handed an old fight's lines as current ones.
+    if (!logged && !ai->ActionTextAsked())
+    {
+        lastAction.clear();
+        return;
+    }
+
     char buf[1024];
 
     va_list ap;
@@ -1477,8 +1491,7 @@ void Engine::LogAction(const char* format, ...)
         lastAction = (pos == std::string::npos ? "" : lastAction.substr(pos));
     }
 
-    Player* bot = ai->GetBot();
-    if (sPlayerbotAIConfig.logInGroupOnly && !bot->GetGroup())
+    if (!logged)
         return;
 
     sLog.outDetail( "%s %s", CStrCompat(bot->GetName()), buf);

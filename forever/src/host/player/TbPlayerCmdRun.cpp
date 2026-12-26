@@ -2,6 +2,7 @@
 // names the lead bot, so the caller never types the GameMaster surface's `<leader>` word; the run is started, paused and stopped
 // through the same engine entry points `.tb run` uses (PreflightStart/StartRun/StartPlayerLedRun, PreflightRunControl and
 // StopRun/PauseRun/ResumeRun). The preflight checks the lead bot's ownership for ordinary runs and the tank for a guide.
+#include "host/TbLiveKeys.h"
 #include "host/player/TbLogoutHireReplyPure.h"
 #include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerGmContext.h"
@@ -494,7 +495,7 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
     std::size_t startFrom = check.fromStep;
     std::size_t walkFrom = static_cast<std::size_t>(-1);
     std::string midBindLine;
-    bool const midBindOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.MidBindResume", true);
+    bool const midBindOn = tbhost::livekeys::Get().midBindResume;
     if (midBindOn && from == DungeonRun::StartFrom::Beginning && !start.until.given)
     {
         Player* const spot = start.playerLed ? player : lead;
