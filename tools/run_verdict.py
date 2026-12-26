@@ -30,6 +30,9 @@ HELP = {
     "place-unstick", "rescue-teleport", "ride-place", "self-recover", "wipe-return",
 }
 REVIVE_HELP = ("teleported dead", "raised by the teleport", "ghost teleported")
+HELD_UNIT = r"(?:entry \d+|\d+|possessed by \d+: [^,()]+) \((?:cannot be attacked|held at low health)\)"
+HELD_UNITS = re.compile(rf"{HELD_UNIT}(?:, {HELD_UNIT})*")
+COMBAT_DROP = re.compile(r"the party's combat with (.+) is dropped \(the run goes on\)\.?$")
 END_KINDS = {"stop", "until", "done"}
 NO_HELP = END_KINDS | {
     "bag-clear", "body-lap-arm", "body-lap-cache", "body-lap-handoff", "body-lap-retire", "body-pull-aggro",
@@ -82,6 +85,14 @@ NEAREST_LEFT = re.compile(r"\bnearest of its units left: (\d+) 0x\S+ (\d+(?:\.\d
                           r"[^;()]*\(([^()]+)\)")
 WINDOW_MS = 1500
 LIMIT = 3
+EVIDENCE = {
+    1: "complete events",
+    2: "complete events",
+    3: "complete events and final --status",
+    4: "shipped --plan and final --status",
+    5: "party --trace with AiPlayerbot.RunTrace.Enabled and matching events and --plan",
+    6: "complete events",
+}
 
 
 @dataclass(frozen=True)
@@ -101,6 +112,14 @@ class Trace:
     frames: dict
     tanks: set
     problems: list
+
+
+@dataclass(frozen=True)
+class Sample:
+    position: tuple
+    run_speed: float
+    ghost_speed: float | None
+    moving: bool
 
 
 def fields(line):
@@ -252,8 +271,9 @@ def incidents(events, rows, status, gaps, final_status, tanks):
         if kind in HELP:
             helps.append(event.place())
         elif kind == "combat-drop":
-            only_untouchable = "cannot be attacked" in event.why and "held at low health" not in event.why
-            (help_notes if only_untouchable else helps).append(event.place())
+            match = COMBAT_DROP.fullmatch(event.why)
+            units = match[1] if match else event.why
+            (help_notes if HELD_UNITS.fullmatch(units) else helps).append(event.place())
         elif kind == "portal-bring":
             if step_kind(rows, event.step) != "portal":
                 helps.append(event.place())
@@ -354,11 +374,13 @@ def trace_frames(paths, map_id, secs):
                         position = tuple(float(bot[axis]) for axis in ("x", "y", "z"))
                         if not all(map(math.isfinite, position)):
                             raise ValueError("bad position")
-                        ghost = bot["al"] in (False, 0) and bot.get("ghost") in (True, 1)
+                        alive = bot["al"] not in (False, 0)
+                        ghost = not alive and bot.get("ghost") in (True, 1)
                         speed = float(bot["ghost_speed"]) if ghost and "ghost_speed" in bot else None
                         if speed is not None and (not math.isfinite(speed) or speed < 0):
                             raise ValueError("bad ghost speed")
-                        sample = (position, speed, ghost and bot.get("mv") in (True, 1))
+                        run_speed = 7 * (1.6 if bot.get("speed_boost") in (True, 1) else 1) if alive else 0
+                        sample = Sample(position, run_speed, speed, ghost and bot.get("mv") in (True, 1))
                         guid = bot["g"]
                         if samples.setdefault(guid, sample) != sample:
                             trace.problems.append(place(t / 1000, None, "conflicting bot samples"))
@@ -392,7 +414,7 @@ def trace_frames(paths, map_id, secs):
     return trace
 
 
-def movement(events, rows, trace, secs, gaps):
+def movement(events, rows, trace, secs):
     frames, missing = trace.frames, list(trace.problems)
     if not frames:
         return rule(5, "jumps", missing=missing or [place(None, None, "trace frames missing")])
@@ -417,22 +439,30 @@ def movement(events, rows, trace, secs, gaps):
             missing.append(place(t / 1000, step, "gap between trace frames exceeds 1.5 s"))
         previous_time = t
         history = {guid: history.get(guid, deque()) for guid in frames[t]}
-        for guid, (position, ghost_speed, moving) in frames[t].items():
-            x, y, z = position
+        for guid, sample in frames[t].items():
+            x, y, z = sample.position
             samples = history[guid]
+            walked_since = t
             while samples and t - samples[0][0] > WINDOW_MS:
                 samples.popleft()
             if samples:
                 compared = True
-                last_t, last_position, last_speed, was_moving = samples[-1]
-                if ghost_speed is not None and last_speed is not None and (moving or was_moving):
-                    # Trace positions are rounded to tenths of a yard.
-                    walk_limit = max(ghost_speed, last_speed) * (t - last_t) / 1000 + 0.2
-                    if math.dist(last_position, position) <= walk_limit:
+                last_t, previous, previous_walked_since = samples[-1]
+                distance = math.dist(previous.position, sample.position)
+                dt = (t - last_t) / 1000
+                if sample.ghost_speed is not None and previous.ghost_speed is not None:
+                    ghost_limit = max(sample.ghost_speed, previous.ghost_speed) * dt + 0.2
+                    if (sample.moving or previous.moving) and distance <= ghost_limit:
                         samples.clear()
-            for earlier, (old_x, old_y, old_z), _, _ in samples:
+                if sample.run_speed and previous.run_speed:
+                    walk_limit = max(sample.run_speed, previous.run_speed) * dt + 0.2
+                    if distance <= walk_limit:
+                        walked_since = previous_walked_since
+            for earlier, old_sample, _ in samples:
+                old_x, old_y, old_z = old_sample.position
                 flat, up = math.hypot(x - old_x, y - old_y), z - old_z
-                if flat <= 12 and up <= 6:
+                walked = walked_since <= earlier < samples[-1][0]
+                if (flat <= 12 and up <= 6) or walked:
                     continue
                 reason = f"jump {flat:.1f} yd flat, {up:+.1f} yd up in {(t - earlier) / 1000:g} s"
                 jump_step = step
@@ -445,16 +475,23 @@ def movement(events, rows, trace, secs, gaps):
                         jump_step, authored = previous_step, rows[previous_step]["kind"]
                 if authored in CROSSING_KINDS:
                     explained.append(place(t / 1000, jump_step, f"{reason}, explained by {authored}"))
-                elif not authored or gaps:
-                    missing.append(place(t / 1000, step, f"{reason}, step explanation unavailable"))
+                elif not authored:
+                    if rows is None:
+                        why = "shipped plan unavailable"
+                    elif step is None:
+                        why = "no start or step event at or before this jump"
+                    else:
+                        why = f"step {step} is outside the shipped plan"
+                    missing.append(place(t / 1000, step, f"{reason}, {why}"))
                 else:
                     failures.append(place(t / 1000, step, reason))
                 samples.clear()
+                walked_since = t
                 break
-            samples.append((t, position, ghost_speed, moving))
+            samples.append((t, sample, walked_since))
     if not compared:
         missing.append(place(None, None, "no comparable bot samples"))
-    return rule(5, "jumps", failures, missing + list(gaps), explained)
+    return rule(5, "jumps", failures, missing, explained)
 
 
 def enemies_left(events, gaps):
@@ -524,7 +561,7 @@ def evaluate(lines, status, paths, requested_plan):
         completion(starts, ends, status if final_status else {}, gaps),
         *incidents(events, rows, status if final_status else {}, gaps, final_status, trace.tanks),
         bosses(rows, status, end, final_status, events),
-        movement(events, rows, trace, secs, gaps),
+        movement(events, rows, trace, secs),
         enemies_left(events, gaps),
     ]
     states = {entry["verdict"] for entry in rules}
@@ -575,6 +612,10 @@ def main(argv=None):
             for line in looks:
                 print(line)
         summary = " ".join(f"{key}={display(report[key])}" for key in ("plan", "steps", "deaths", "secs"))
+        unseen = [f"{result['number']}({EVIDENCE[result['number']]})"
+                  for result in report["rules"] if result["verdict"] == "NOT SEEN"]
+        if unseen:
+            summary += " not_seen=" + ", ".join(unseen)
         print(f"RUN-VERDICT {report['verdict']} {summary}")
     return {"PASS": 0, "FAIL": 1, "INCOMPLETE": 3}[report["verdict"]]
 

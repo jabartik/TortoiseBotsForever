@@ -213,6 +213,9 @@ static void TestFrame()
     // An idle bot omits target, cast, action and an unchanged strategy.
     CHECK(Has(frame, "{\"g\":\"0x11\",\"al\":true,\"cb\":false,\"st\":\"n\",\"hp\":0,\"mhp\":0,\"pw\":0,\"mpw\":0,\"pt\":0,\"x\":0.0,\"y\":0.0,\"z\":0.0,\"mv\":false}"));
     CHECK(Has(frame, "\"mobs\":[{\"g\":\"0xf1\",\"hp\":80,\"x\":1.0,\"y\":2.0,\"z\":3.0,\"cb\":true,\"tg\":\"0x10\",\"ev\":true,\"thr\":[[\"0x10\",100],[\"0x11\",62]]}]"));
+    CHECK(!Has(frame, "\"speed_boost\""));
+    bot.speedBoost = true;
+    CHECK(Has(b.BuildFrame(2000, {bot}, {}), "\"speed_boost\":true"));
 }
 
 static void TestSummary()
