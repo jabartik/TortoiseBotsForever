@@ -318,6 +318,10 @@ nodes:
     path: server/install.md
     category: server
     summary: How to build, install and update TortoiseBots for ForeverCore, including configuration and database delivery.
+  - id: server-release-notes-1.0
+    path: server/release-notes-1.0.md
+    category: server
+    summary: Draft release notes for 1.0, with update steps, player changes and known limits.
   - id: server-configuration
     path: server/configuration.md
     category: server
