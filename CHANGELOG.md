@@ -6,6 +6,12 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- A dungeon run waiting at a shut boss door now gives the door a full 30 seconds again after the party has revived a member who died there.
+
+- A dungeon run gathering the party inside a boss door no longer uses up its 90 seconds while a fallen member is being revived.
+
+- When a dungeon run pauses because the party did not gather, a member standing on another floor close to the lead bot is now named.
+
 - A dungeon run that leaves a living enemy alone as friendly now records why in its run events: factions, reactions and unit flags.
 
 - A good server start no longer logs errors that Group Finder, its fill and bot LFG wait for the engine configuration; those lines now come only when it is still not loaded at the end of the start.

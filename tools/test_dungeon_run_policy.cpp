@@ -1482,6 +1482,13 @@ static void TestDirectGatherPauseNamesWaitingMembers()
     f.members.clear();
     f.maxMemberYd = 25.0f;
     checkPause(f, "nobody was named, please report this (step 1)");
+
+    // With no read of who is with the lead bot, one near on the ground but on another floor is still named.
+    Facts unread = Party();
+    unread.members = {Mem("Follower6", 6.0f, 12.0f)};
+    unread.maxMemberYd = 6.0f;
+    CHECK(!unread.directJoinRead);
+    checkPause(unread, "Follower6 is on another floor (6.0 yd away)");
 }
 
 // r12-19z29 Uldaman leg 5 step 41 (2026-10-22): the re-gather before the direct step passed on the ground distance
@@ -130799,11 +130806,60 @@ static void TestBossDoorGatherNamesMissingMembersAtItsLimit()
     fallen.rezMembers = {body};
     Run dead = Start(&plan);
     Tick(dead, fallen);
-    CHECK(Has(dead.note, "Near") && Has(dead.note, "dead") && Has(dead.note, "89 s left"));
+    CHECK(Has(dead.note, "Near") && Has(dead.note, "dead") && Has(dead.note, "90 s left"));
     for (int i = 1; i < 90; ++i)
         Tick(dead, fallen);
-    CHECK(dead.state == State::Paused && Has(dead.note, "Near") && Has(dead.note, "dead"));
+    // The door's 90 s stand still while the regroup raises him; one never raised ends at the regroup's own pause.
+    CHECK(dead.state == State::Running && Has(dead.note, "90 s left"));
     CHECK(Has(dead.note, "5.0 yd") && Has(dead.note, "4.0 yd below"));
+    for (std::uint32_t ms = 0; ms <= kRegroupReviveMs + kTickMs && dead.state == State::Running; ms += kTickMs)
+        Tick(dead, fallen);
+    CHECK(dead.state == State::Paused && Has(dead.note, "1 still dead after"));
+}
+
+// 88 s of the door gather are used and one member dies: the clock stands still until he is up again, then goes on.
+static void TestBossDoorGatherClockStandsStillDuringARevive()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.carrier = "Lead";
+    f.total = f.alive = 2;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Near", 16.0f, 0.0f, 0.0f, 6.0f)};
+    f.maxMemberYd = 6.0f;
+
+    Run r = Start(&plan);
+    for (int i = 0; i < 88; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 0 && r.bossDoorGatherMs == 88 * kTickMs);
+
+    Facts fallen = f;
+    fallen.dead = 1;
+    fallen.alive = 1;
+    fallen.deadNames = {"Near"};
+    fallen.members.pop_back();
+    TortoiseBots::RezHold::Member body;
+    body.name = "Near";
+    body.dead = body.placed = true;
+    body.corpseYd = 6.0f;
+    body.bodyX = 16.0f;
+    fallen.rezMembers = {body};
+    int revives = 0;
+    for (int i = 0; i < 10; ++i)
+    {
+        revives += Tick(r, fallen) == "revive party" ? 1 : 0;
+        CHECK(r.state == State::Running && r.regroup && r.bossDoorGatherMs == 88 * kTickMs);
+    }
+    CHECK(revives >= 1);
+
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.bossDoorGatherMs <= 89 * kTickMs);
+    for (int i = 1; i < 40 && r.state == State::Running; ++i) // 2 s were left; a clock from zero would need 90 ticks
+        Tick(r, f);
+    CHECK(r.state == State::Paused && Has(r.note, "did not gather inside boss door 300"));
 }
 
 static void TestBossDeathDuringDoorGatherRestoresIdleCeiling()
@@ -130861,6 +130917,83 @@ static void TestDeadMemberAtAShutBossDoorIsRevivedFirst()
     std::string const order = Tick(r, f);
     CHECK(order.empty() || order == "stay");
     CHECK(r.state == State::Running && Has(r.note, "waiting for boss door 300 to open"));
+}
+
+// The shut door's own 30 s start over after the regroup for a member who died while the party waited there. A raid keeps
+// the time it had already waited.
+static void TestShutBossDoorClockStartsOverAfterARegroup()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    std::uint32_t const doorTicks = kGatherCapMs / kTickMs;
+    std::uint32_t const before = 25; // held ticks before the death
+    for (bool raid : {false, true})
+    {
+        Facts f = Party(10.0f);
+        f.raid.on = raid;
+        f.objectReadable = f.objectIsDoor = true;
+        f.objectState = 0;
+        Run r = Start(&plan, 1);
+        for (std::uint32_t i = 0; i < before; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.stepIdleMs == before * kTickMs);
+
+        f.dead = 1;
+        f.alive = 4;
+        std::string order;
+        for (int i = 0; i < 40 && order != "revive party"; ++i)
+            order = Tick(r, f);
+        CHECK(order == "revive party" && r.regroup && r.state == State::Running);
+
+        f.dead = 0;
+        f.alive = 5;
+        std::uint32_t const left = raid ? doorTicks - before : doorTicks;
+        for (std::uint32_t i = 1; i < left; ++i)
+        {
+            Tick(r, f);
+            CHECK(r.state == State::Running && Has(r.note, "waiting for boss door 300 to open"));
+        }
+        Tick(r, f);
+        CHECK(r.state == State::Paused && Has(r.note, "waiting for boss door 300 to open"));
+    }
+}
+
+// Only a boss door's row starts its clock over: a death on an ordinary move row keeps the step's idle time.
+static void TestRegroupKeepsTheIdleClockWithoutABossDoor()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40.0f), Step(PlanStepKind::Move, 80.0f)};
+    Facts f = Party(0);
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 0;
+    f.dead = 1;
+    f.alive = 4;
+    Run r = Start(&plan);
+    r.stepIdleMs = 25 * kTickMs;
+    Tick(r, f);
+    CHECK(r.regroup && r.stepIdleMs == 25 * kTickMs);
+}
+
+// Inside an event no regroup starts: a member who stays dead at the shut door still ends at the step's idle ceiling.
+static void TestDeadMemberInAnEventAtAShutBossDoorHitsTheStepCeiling()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    PlanStep& boss = plan.steps[1];
+    boss.door = 300;
+    Facts f = Party(10.0f);
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 0;
+    f.dead = 1;
+    f.alive = 4;
+    Run r = Start(&plan, 1);
+    r.eventOn = true;
+    r.stepIdleMs = StepIdleCapMs(boss) - 2 * kTickMs;
+    for (int i = 0; i < 5 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Paused && r.step == 1 && !r.regroup);
+    CHECK(Has(r.note, "out of combat"));
 }
 
 static void TestBossDoorGatherOnMoveRow()
@@ -131094,6 +131227,10 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
     RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)
     RUN_CASE(TestDeadMemberAtAShutBossDoorIsRevivedFirst)
+    RUN_CASE(TestBossDoorGatherClockStandsStillDuringARevive)
+    RUN_CASE(TestShutBossDoorClockStartsOverAfterARegroup)
+    RUN_CASE(TestRegroupKeepsTheIdleClockWithoutABossDoor)
+    RUN_CASE(TestDeadMemberInAnEventAtAShutBossDoorHitsTheStepCeiling)
     RUN_CASE(TestBossDoorGatherOnMoveRow)
     RUN_CASE(TestBossDoorGatherArrivalDistances)
     RUN_CASE(TestBossDoorGatherWalksOneStillFollowerPerTick)
