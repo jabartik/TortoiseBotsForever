@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Find added C++ uses of names removed on the other side of a merge.
 
-This text check reads #define names and common C++ definitions. It skips
-preprocessor uses, tests outside the source roots and removed declarations
-with surviving definitions. It cannot expand macros, resolve overloads or
+This text check reads #define names and common C++ definitions. It reads uses
+in the source roots and in top-level C++ files in tools/ and forever/tools/.
+It skips preprocessor uses and removals of functions that were only declared
+or still have a definition. It cannot expand macros, resolve overloads or
 template instantiations, or tell which scope a use refers to.
 """
 
@@ -20,14 +21,16 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 ROOTS = ("runtime", "ai", "forever/src")
+TOOL_ROOTS = ("tools", "forever/tools")
 SUFFIXES = ("h", "hh", "hpp", "hxx", "c", "cc", "cpp", "cxx", "inl", "ipp", "tpp")
 VENDOR_DIRS = ("third_party", "third-party", "thirdparty", "3rd_party", "3rd-party", "3rdparty",
                "vendor", "vendors", "vendored", "external", "extern", "deps")
 PATHS = [f":(glob,icase){root}/**/*.{suffix}" for root in ROOTS for suffix in SUFFIXES]
+PATHS += [f":(glob,icase){root}/*.{suffix}" for root in TOOL_ROOTS for suffix in ("cpp", "h")]
 PATHS += [":(exclude,glob,icase)**/*.gen.h"]
 PATHS += [f":(exclude,glob,icase)**/{directory}/**" for directory in VENDOR_DIRS]
 
-HUNK = re.compile(rb"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+HUNK = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 NON_CODE = re.compile(
     r"""(?P<directive>^[ \t]*\#(?:\\\r?\n|[^\n])*)
       | (?P<skip>//(?:\\\r?\n|[^\n])*|/\*.*?\*/)
@@ -80,6 +83,10 @@ def changed_lines(base, side):
         "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=0", "--inter-hunk-context=0",
         base, side, "--", *PATHS,
     )
+    return {path: new for path, (_, new) in patch_spans(patch).items()}
+
+
+def patch_spans(patch):
     files = {}
     in_header = False
     for line in patch.split(b"\n"):
@@ -88,33 +95,38 @@ def changed_lines(base, side):
         elif in_header and line.startswith(b"--- "):
             old = patch_path(line[4:])
         elif in_header and line.startswith(b"+++ "):
-            added = files.setdefault(patch_path(line[4:]) or old, [])
+            removed, added = files.setdefault(patch_path(line[4:]) or old, ([], []))
             in_header = False
         elif match := HUNK.match(line):
-            start = int(match[1])
-            count = int(match[2]) if match[2] is not None else 1
-            if count:
-                added.append((start, start + count))
+            for spans, start, count in ((removed, match[1], match[2]), (added, match[3], match[4])):
+                start, count = int(start), int(count or 1)
+                if count:
+                    spans.append((start, start + count))
     return files
 
 
 @lru_cache(maxsize=3)
-def blobs(revision):
+def blobs(revision, include_tools=False):
     files = {}
-    for entry in git("ls-tree", "-rlz", revision, "--", *ROOTS).split(b"\0"):
+    roots = ROOTS + TOOL_ROOTS if include_tools else ROOTS
+    for entry in git("ls-tree", "-rlz", revision, "--", *roots).split(b"\0"):
         if entry:
             info, path = entry.split(b"\t", 1)
             mode, _, oid, size = info.split()
             path = os.fsdecode(path)
             lowered = path.lower()
-            if (mode.startswith(b"100") and lowered.rsplit(".", 1)[-1] in SUFFIXES and not lowered.endswith(".gen.h")
-                    and not any(folder in VENDOR_DIRS for folder in lowered.split("/")[:-1])):
+            parent, _, name = lowered.rpartition("/")
+            suffix = name.rsplit(".", 1)[-1]
+            in_source = lowered.startswith(tuple(root + "/" for root in ROOTS)) and suffix in SUFFIXES
+            in_tools = parent in TOOL_ROOTS and suffix in ("h", "cpp")
+            if (mode.startswith(b"100") and (in_source or in_tools) and not name.endswith(".gen.h")
+                    and not any(folder in VENDOR_DIRS for folder in parent.split("/"))):
                 files[path] = (oid.decode("ascii"), int(size))
     return files
 
 
-def read_files(revision, paths):
-    tree = blobs(revision)
+def read_files(revision, paths, include_tools=False):
+    tree = blobs(revision, include_tools)
     files = [(path, *tree[path]) for path in sorted(paths) if path in tree]
     # Git prints raw blobs in order. Their sizes let us read a batch without starting Git for each file.
     for offset in range(0, len(files), 256):
@@ -156,6 +168,7 @@ class Symbol:
     index: int
     defined: bool = True
     parameters: tuple = ()
+    span: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -234,7 +247,7 @@ class Declarations:
                 return index - 1, index
         return None
 
-    def variables(self, start, end, local=False, declarators_only=False):
+    def variables(self, start, end, local=False, declarators_only=False, type_start=None):
         tokens = self.tokens
         head = list(self.top(start, end, angles=True))
         words = [tokens[i] for i in head]
@@ -242,15 +255,20 @@ class Declarations:
             return
         if words[0] == "using":
             if len(head) >= 3 and words[2] == "=":
-                yield Symbol(head[1])
+                yield Symbol(head[1], span=(start, end))
             return
         if local and not {"typedef", "const", "constexpr"}.intersection(words):
             return
-        if words[0] == "namespace" or words[:2] in (["enum", "class"], ["enum", "struct"]):
+        if words[0] == "namespace":
             return
-        if words[0] in TYPE_WORDS and (len(words) == 2 or words[2:3] == [":"]):
-            return
-        if "extern" in words and "=" not in words and "{" not in words:
+        if words[0] in TYPE_WORDS:
+            name_pos = 2 if words[:2] in (["enum", "class"], ["enum", "struct"]) else 1
+            if len(words) > name_pos and (len(words) == name_pos + 1 or words[name_pos + 1] == ":"):
+                yield Symbol(head[name_pos], defined=False, span=(start, end))
+                return
+        defined = "extern" not in words or "=" in words or "{" in words
+        is_constant_or_type = {"const", "constexpr", "typedef"}.intersection(words)
+        if not defined and not is_constant_or_type:
             return
         for position, part in enumerate(self.parts(start, end)):
             names = []
@@ -260,7 +278,10 @@ class Declarations:
                 if tokens[index].isidentifier():
                     names.append(index)
             if len(names) >= (1 if position or declarators_only else 2):
-                yield Symbol(names[-1])
+                span = (start, end) if is_constant_or_type else ()
+                if type_start is not None:
+                    span = (type_start, end)
+                yield Symbol(names[-1], defined=defined, span=span)
 
     def type_body(self, head, start, end):
         words = [self.tokens[i] for i in head]
@@ -282,15 +303,16 @@ class Declarations:
                 name_index += 1
             if name_index < len(words) and words[name_index] not in {":", "final", "<"}:
                 return None
-        return self.type_members(kind, name, start, end)
+        return self.type_members(kind, name, start, end, head[0])
 
-    def type_members(self, kind, name, start, end):
+    def type_members(self, kind, name, start, end, declaration_start):
         if name is not None:
-            yield Symbol(name)
+            yield Symbol(name, span=(declaration_start, end))
         if kind == "enum":
             for part in self.parts(start, end):
                 if self.tokens[part[0]].isidentifier():
-                    yield Symbol(part[0])
+                    last = part[-1]
+                    yield Symbol(part[0], span=(part[0], self.groups.get(last, last)))
         else:
             yield from self.scope(start, end, self.tokens[name] if name is not None else None, field=True)
 
@@ -317,7 +339,7 @@ class Declarations:
                         continue
                     defined = token == "{" or tail[-2:] in (["=", "0"], ["=", "default"], ["=", "delete"])
                     if tokens[name - 1] != "~":
-                        yield Symbol(name, defined, self.arity(paren + 1, self.groups[paren]))
+                        yield Symbol(name, defined, self.arity(paren + 1, self.groups[paren]), (start, close))
                     if token == "{":
                         yield from self.scope(index + 1, close, local=True)
                 elif token == ";":
@@ -328,7 +350,8 @@ class Declarations:
                     yield from type_body
                     if words[0] == "typedef" or field:
                         terminator = next((i for i in self.top(close + 1, end) if tokens[i] == ";"), close + 1)
-                        yield from self.variables(close + 1, terminator, declarators_only=True)
+                        type_start = start if words[0] == "typedef" else None
+                        yield from self.variables(close + 1, terminator, declarators_only=True, type_start=type_start)
                         close = terminator
                 elif local and (not words or words[0] in BLOCKS):
                     yield from self.scope(index + 1, close, local=True)
@@ -353,7 +376,7 @@ def symbols_in_files(revision, paths):
                 found[name].append(Site(path, line))
         for symbol in declarations(tokens):
             name = tokens[symbol.index]
-            if len(name) > 3:
+            if len(name) > 3 and (symbol.defined or symbol.parameters):
                 found[name].append(Site(path, lines[symbol.index], symbol.defined, symbol.parameters))
     return found
 
@@ -372,7 +395,7 @@ def side_symbols(base_files, before, revision):
 
 def added_uses(revision, changed, names):
     results = defaultdict(dict)
-    for path, source in read_files(revision, (path for path, spans in changed.items() if spans)):
+    for path, source in read_files(revision, (path for path, spans in changed.items() if spans), include_tools=True):
         starts = iter(changed[path])
         lower, upper = next(starts)
         tokens, lines, _ = tokenize(source)
