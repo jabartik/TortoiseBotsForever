@@ -40034,6 +40034,11 @@ def main():
                       ('stratholme_live Willey and riflemen', test_stratholme_live_willey_1225),
                       ('stratholme_live Hall of the High Command door', test_stratholme_live_door_1225),
                       ('stratholme_live middle formations', test_stratholme_live_middle_formations_1225),
+                      ('stratholme_undead route 1226 played rows', test_stratholme_undead_route_1226),
+                      ('stratholme_undead square gates', test_stratholme_undead_square_gates_1226),
+                      ('stratholme_undead rat traps', test_stratholme_undead_rat_traps_1226),
+                      ('stratholme_undead Barthilas approach', test_stratholme_undead_barthilas_1226),
+                      ('stratholme_undead courtyard waves', test_stratholme_undead_courtyard_waves_1226),
                       ('the_shapers_terrace magma dry way 1222', test_the_shapers_terrace_magma_dry_way_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
@@ -43280,6 +43285,208 @@ def test_blackrock_depths_route_1226():
         if kept != old_rows or sorted(kept_units, key=_unit_key) != sorted(old_units, key=_unit_key):
             problems.append(f'{label} should leave the route unchanged')
     return problems
+
+
+UD_ROUTE_1226 = '2026_12_26_11_tortoisebots_plan_stratholme_undead_route_1226.sql'
+# The rows as the server of the run gave them, one row per line, before the rest rows got flag 64. To exchange a row,
+# change its line here and its values line in the migration.
+UD_ROUTE_1226_DATA = os.path.join(HERE, 'testdata', 'stratholme_undead-1226-')
+UD_ROUTE_1226_TABLES = ('ai_dungeon_step', 'ai_dungeon_step_unit', 'ai_dungeon_leg_need')
+
+
+def _ud_route_1226_dump(end):
+    with open(UD_ROUTE_1226_DATA + end + '.jsonl', encoding='utf-8') as handle:
+        names, *lines = [json.loads(line) for line in handle]
+    table = 'ai_dungeon_step' if end == 'steps' else 'ai_dungeon_step_unit'
+    types = {'s': str, 'i': int, 'f': float}
+    kinds = {column: (types[kind], nullable) for column, kind, nullable in route_guard.COLUMNS[table]}
+    return [{name: None if kinds[name][1] and value == 'NULL' else kinds[name][0](value)
+             for name, value in zip(names, line)} for line in lines]
+
+
+@lru_cache(maxsize=1)
+def _ud_route_1226_before():
+    """Every SQL file before the route file, replayed once."""
+    from test_route_guard import Replay
+
+    replay = Replay()
+    for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
+        if os.path.basename(path) >= UD_ROUTE_1226:
+            break
+        replay.apply_path(path)
+    return replay
+
+
+def _ud_route_1226_copy():
+    from test_route_guard import Replay
+
+    replay = Replay(schema_ready=False)
+    _ud_route_1226_before().db.backup(replay.db)
+    return replay
+
+
+def _ud_route_1226_tables(replay):
+    return {table: sorted((r for r in replay.rows(table) if r['plan'] == 'stratholme_undead'),
+                          key=lambda r: tuple(int(r[c]) for c in ('leg', 'seq', 'idx', 'item') if c in r))
+            for table in UD_ROUTE_1226_TABLES}
+
+
+def _ud_route_1226_skipped(replay):
+    return [r['skipped'] for r in replay.rows('ai_route_skip') if r['file'] == UD_ROUTE_1226]
+
+
+def test_stratholme_undead_route_1226():
+    """Stratholme undead side: 361 steps without a door row become the 446 rows of the strict full run with its two door
+    rows. Every step and unit column equals the dumped row; the only difference is flag 64 on the 75 rest rows, which
+    does for a row what the run's RestWalksToPoint = 1 did. A second run and a changed row change nothing."""
+    from contextlib import closing
+
+    path = os.path.join(ROOT, 'sql', 'world', UD_ROUTE_1226)
+    if not os.path.isfile(path):
+        return [f'{UD_ROUTE_1226} is missing']
+    problems = []
+    if header_counts(path, 'stratholme_undead') != (6, 446, 91, 315):
+        problems.append(f'header counts are {header_counts(path, "stratholme_undead")}')
+
+    replay = _ud_route_1226_copy()
+    with closing(replay.db):
+        before = _ud_route_1226_tables(replay)
+        if [len(before[t]) for t in UD_ROUTE_1226_TABLES] != [361, 313, 0]:
+            problems.append(f'rows before the file are {[len(before[t]) for t in UD_ROUTE_1226_TABLES]}')
+        replay.apply_path(path)
+        after = _ud_route_1226_tables(replay)
+        steps, units, needs = (after[t] for t in UD_ROUTE_1226_TABLES)
+        if (len(steps), len(units), len(needs), _ud_route_1226_skipped(replay)) != (446, 315, 2, [0]):
+            return problems + [f'after the file: {len(steps)} steps, {len(units)} units, {len(needs)} door rows, '
+                               f'skip record {_ud_route_1226_skipped(replay)}']
+
+        doors = [tuple(n[c] for c in ('leg', 'item', 'mode', 'pick', 'object', 'name'))
+                 + (n['how'].partition(' | doors: ')[2],) for n in needs]
+        if doors != [(0, 12382, 2, 300, 175368, 'Key to the City', '175352, 175353'),
+                     (1, 12382, 2, 300, 175352, 'Key to the City', '175353, 175357, 175356')]:
+            problems.append(f'door rows are {doors}')
+        rests = [r for r in steps if r['kind'] == 'rest']
+        if len(rests) != 75 or any(not int(r['flags']) & 64 for r in rests):
+            problems.append(f'{len(rests)} rest rows, {sum(1 for r in rests if not int(r["flags"]) & 64)} '
+                            'without flag 64 (the route was played with rest walks on for every rest row)')
+
+        dumped = _ud_route_1226_dump('steps')
+        if any(r['flags'] & 64 for r in dumped if r['kind'] == 'rest'):
+            problems.append('a dumped rest row already has flag 64')
+        for row in dumped:
+            if row['kind'] == 'rest':
+                row['flags'] |= 64
+        for table, want in (('ai_dungeon_step', dumped), ('ai_dungeon_step_unit', _ud_route_1226_dump('units'))):
+            have = after[table]
+            if len(have) != len(want):
+                problems.append(f'{table}: {len(have)} rows, {len(want)} dumped')
+                continue
+            for mine, theirs in zip(have, want):
+                differ = [column for column, _, _ in route_guard.COLUMNS[table]
+                          if route_guard.row_text(table, {**mine, column: theirs.get(column)}, exact_floats=True)
+                          != route_guard.row_text(table, mine, exact_floats=True)]
+                if differ:
+                    problems.append(f'{table} leg {theirs["leg"]} seq {theirs["seq"]} differs in {differ}')
+                    break
+
+        replay.apply_path(path)
+        if _ud_route_1226_tables(replay) != after or _ud_route_1226_skipped(replay) != [0]:
+            problems.append('a second run changes rows or records a skip')
+
+    for table, column, value in (('ai_dungeon_step', 'comment', 'Local edit'), ('ai_dungeon_step_unit', 'x', 1.0)):
+        replay = _ud_route_1226_copy()
+        with closing(replay.db):
+            replay.db.execute(f'UPDATE `{table}` SET `{column}` = ? WHERE rowid = (SELECT MIN(rowid) FROM `{table}` '
+                              "WHERE `plan` = 'stratholme_undead')", (value,))
+            changed = _ud_route_1226_tables(replay)
+            replay.apply_path(path)
+            if _ud_route_1226_tables(replay) != changed or _ud_route_1226_skipped(replay) != [1]:
+                problems.append(f'a changed row of {table} must leave the plan alone and be recorded as a skip')
+    return problems
+
+
+def _ud_route_1226_point(row):
+    return tuple(round(float(row[c]), 2) for c in ('x', 'y', 'z'))
+
+
+def test_stratholme_undead_square_gates_1226():
+    """The gates of the square: a walk row crosses 175353 before each stand pull beside it."""
+    rows, _ = final_plan('stratholme_undead', upto=UD_ROUTE_1226)
+    problems = []
+    for seq, kind, point in ((0, 'move', (3612, -3644.5, 138.5)), (55, 'move', (3582.4, -3463.5, 136.9)),
+                             (56, 'rest', (3582.4, -3463.5, 136.9)), (58, 'move', (3559, -3438.5, 136.5))):
+        row = rows.get((0, seq), {})
+        if row.get('kind') != kind or _ud_route_1226_point(row) != point:
+            problems.append(f'leg 0 seq {seq} must be a {kind} at {point}')
+    for seq, stand in ((58, (3570, -3446, 137.14)), (64, (3564, -3438, 137.33))):
+        walk, back, pull = (rows[(0, seq + offset)] for offset in range(3))
+        if ([r['kind'] for r in (walk, back, pull)] != ['move', 'move', 'pull']
+                or _ud_route_1226_point(walk) != (3559, -3438.5, 136.5) or _ud_route_1226_point(back) != stand):
+            problems.append(f'the stand pull at leg 0 seq {seq + 2} must have a walk through the gate and back before it')
+    between = rows.get((0, 109), {})
+    fight, stand = rows[(0, 70)], rows[(0, 71)]
+    if (between.get('kind') != 'move' or _ud_route_1226_point(between) != (3563.7, -3443.3, 136.71)
+            or fight['kind'] != 'move' or _ud_route_1226_point(fight) != (3554.79, -3425.2, 136.94)
+            or _ud_route_1226_point(stand) != _ud_route_1226_point(fight)):
+        problems.append('the return walk must stop between the gates, and the crossing fight must stay north of the gate')
+    bosses = sorted(key for key, row in rows.items() if key[0] == 5 and row['kind'] == 'boss')
+    if not bosses or int(rows[bosses[-1]]['door']) != 175796:
+        problems.append('the last boss row of leg 5 must still name door 175796')
+    return problems
+
+
+def test_stratholme_undead_rat_traps_1226():
+    rows, _ = final_plan('stratholme_undead', upto=UD_ROUTE_1226)
+    for leg, seq, gate, rest_point in ((1, 16, 175350, (3598, -3340, 127.08)), (2, 2, 175354, (3904, -3545, 136.58))):
+        rest, walk, wait = (rows[(leg, seq + offset)] for offset in range(3))
+        if (rest['kind'], int(rest['flags']), _ud_route_1226_point(rest)) != ('rest', 1048576 | 64, rest_point):
+            return [f'leg {leg} must rest to full before entering the trap']
+        action = (wait['kind'], int(wait['entry']), int(wait['param']), int(wait['timeout_s']))
+        if (walk['kind'], int(walk['flags'])) != ('move', 0) or action != ('wait_object', gate, 1, 120):
+            return [f'leg {leg} must walk into the trap and wait for its gate to open']
+    return []
+
+
+def test_stratholme_undead_barthilas_1226():
+    rows, units = final_plan('stratholme_undead', upto=UD_ROUTE_1226)
+    bosses = [key for key, row in rows.items() if row['kind'] == 'boss' and int(row['entry']) == 10435]
+    if bosses != [(2, 72)] or rows[(2, 5)]['kind'] != 'move':
+        return ['the route must pass the old boss point and fight Barthilas later']
+    for seq, entries in ((66, [10405, 10406, 10463]), (67, [10406, 10407, 10407]), (70, [10400, 10400])):
+        pack = sorted(int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (2, seq))
+        if rows[(2, seq)]['kind'] != 'pull' or pack != entries:
+            return [f'the pack at leg 2 seq {seq} must be cleared before Barthilas']
+    if (rows[(2, 71)]['kind'] != 'move' or _ud_route_1226_point(rows[(2, 71)]) != (3953, -3549, 128.8)
+            or _ud_route_1226_point(rows[(2, 72)]) != (3959, -3550, 129)):
+        return ['the party must walk within reach of Barthilas before engaging him']
+    return []
+
+
+def test_stratholme_undead_courtyard_waves_1226():
+    rows, units = final_plan('stratholme_undead', upto=UD_ROUTE_1226)
+    expected = {
+        18: ('hold', 8, 3, 8, 900, '10416,10417,10697'),
+        20: ('move', 0, 0, 64, 0, ''),
+        22: ('hold', 4, 3, 2097160, 180, '10439'),
+        24: ('wait_object', 175796, 1, 0, 120, ''),
+        26: ('move', 0, 0, 64, 0, ''),
+        27: ('pull', 0, 0, 67117056, 0, '10394'),
+    }
+    for seq, want in expected.items():
+        row = rows.get((4, seq))
+        if row is None or (row['kind'], *(int(row[c]) for c in ('entry', 'param', 'flags', 'timeout_s')),
+                           row['entries']) != want:
+            return [f'leg 4 seq {seq} must keep its wave timing and action']
+    if _ud_route_1226_point(rows[(4, 22)]) != (4005.6, -3392.5, 116.5):
+        return ['the party must hold at the rest point until Ramstein is down']
+    if (4, 21) in rows or any(int(u['leg']) == 4 and 19 <= int(u['seq']) <= 27 for u in units):
+        return ['the summoned courtyard enemies have no spawn rows or separate Ramstein pull']
+    for seq in (23, 25):
+        row = rows.get((4, seq))
+        if (row is None or (row['kind'], int(row['flags'])) != ('rest', 1048576 | 64)
+                or _ud_route_1226_point(row) != (4005.6, -3392.5, 116.5)):
+            return [f'leg 4 seq {seq} must rest to full away from the Black Guards']
+    return []
 
 
 DMW_ROUTE_1225_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_25_15_tortoisebots_plan_dire_maul_west_route_1225.sql')

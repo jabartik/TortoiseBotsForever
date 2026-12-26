@@ -122,7 +122,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops. |
 | [City of Dalaran Sewers guide](play/dungeons/city-of-dalaran-sewers.md) | The proven route, eight legs, 34 pulls and eight bosses at level 33, the run keys, the known stops and their fixes. |
 | [Stratholme Live guide](play/dungeons/stratholme-live.md) | Three legs, 59 pulls and four boss steps, with one full run at level 60. |
-| [Stratholme Undead guide](play/dungeons/stratholme-undead.md) | Six legs, 97 pulls and six boss steps at level 60. Full run pending. |
+| [Stratholme Undead guide](play/dungeons/stratholme-undead.md) | Six legs, 91 pulls and six boss steps at level 60. Full run pending. |
 | [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) | The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-16 run. |
 | [Wailing Caverns guide](play/dungeons/wailing-caverns.md) | The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run. |
 | [The Deadmines guide](play/dungeons/the-deadmines.md) | The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 run. |

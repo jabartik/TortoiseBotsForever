@@ -16,24 +16,25 @@ order: 18
 reference_order: 28
 level: 60
 status: "Draft (not live-checked)"
-players_blurb: "Six legs, 97 pulls and six boss steps at level 60. Full run pending."
-guide_blurb: "six legs, 97 pulls and six boss steps at level 60, with a full run still pending"
+players_blurb: "Six legs, 91 pulls and six boss steps at level 60. Full run pending."
+guide_blurb: "six legs, 91 pulls and six boss steps at level 60, with a full run still pending"
 ---
 
 # Stratholme Undead Guide
 
 **Draft.** A full run of the shipped route has yet to be verified.
 
-This guide covers the undead side of Stratholme (map 329). The `stratholme_undead` plan has six legs, 361 steps,
-97 pulls and 313 unit rows.
+This guide covers the undead side of Stratholme (map 329). The `stratholme_undead` plan has six legs, 446 steps,
+91 pulls and 315 unit rows.
 
 ## If you lead yourself
 
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
-- Bring the Key to the City or Lockpicking 300 and open the *Service Entrance Gate* yourself. Clear street packs
-  separately from their patrols. Circle back to Magistrate Barthilas. Watch for Crowd Pummel and loot his key if needed.
-- Open the *Gauntlet Gate* yourself. Let the healer drink after the road and hall pulls. Fight Nerub'enkan, Maleki
-  the Pallid and Baroness Anastari in that order. Watch for Encasing Webs, Ice Tomb and Banshee Wail.
+- Bring the Key to the City or Lockpicking 300 and open the *Service Entrance Gate* and the *King's Square Gates*
+  yourself. Clear street packs separately from their patrols. Pass Magistrate Barthilas and leave him for later.
+- Open the *Gauntlet Gates* yourself. Let the healer drink after the road and hall pulls. Fight Nerub'enkan,
+  Magistrate Barthilas, Maleki the Pallid and Baroness Anastari in that order. Watch for Encasing Webs, Crowd Pummel,
+  Ice Tomb and Banshee Wail.
 - Wait for each boss to open one of the *ziggurat doors*. Go in and kill the acolytes to destroy its crystal. In the
   trap passage, be ready to fight plagued creatures when the gates close. They reopen by themselves.
 - Rest before entering Slaughter Square. Make sure all three crystals are gone. Kill the abominations to summon
@@ -52,12 +53,14 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 ## Before you start
 
 1. Repair, stock food and water, and check ammunition if needed. Leave 12 ordinary loot slots free per bot.
-2. Use group loot or need before greed. Bring the whole party inside the Service Entrance near the first point
-   (`3636.060 -3636.820 138.697`) and let the bots finish buffing.
-3. Make sure you can open the locked gates. The Service Entrance Gate (175368) and Gauntlet Gate (175357) take
-   the Key to the City (12382) or Lockpicking 300. The key drops from Magistrate Barthilas, whom the route fights
-   before crossing the Gauntlet Gate. Bring a key or a lockpicker to get through the Service Entrance. The shipped
-   undead route has no key or door-opening row for the Gauntlet Gate, so be ready to open it before the party crosses.
+2. Use group loot or need before greed. Bring the whole party near the first point, on the entrance side of the
+   Service Entrance Gate (`3612.000 -3644.500 138.500`), and let the bots finish buffing.
+3. Check how the locked gates will open. The Service Entrance Gate (175368), the King's Square Gates (175352 and
+   175353) and the Gauntlet Gates (175357 and 175356) take the Key to the City (12382) or Lockpicking 300. The key
+   drops from Magistrate Barthilas, whom the route fights after these gates. With a bot-only party and
+   `AiPlayerbot.DungeonRunGiveItems = 1` (the default) the run gives a bot the key and opens them. With a player in
+   the party, bring the key or use your own Lockpicking. See
+   [keys and doors](../dungeon-run-leader.md#keys-and-doors) for the bot key switch.
 
 ## How to start the run
 
@@ -76,11 +79,11 @@ Keep `AiPlayerbot.DungeonSelfClear = 1`, `TortoiseBots.Run.OwnStepsShutDoors = 1
 
 | Leg | Steps | Pulls | What it covers |
 | :--- | ---: | ---: | :--- |
-| 0 | 110 | 24 | Service Entrance streets. The party circles past Barthilas, clears street packs and patrols, then returns to fight him. |
-| 1 | 148 | 27 | Road and hall patrols, the Gauntlet Gate, Nerub'enkan and the acolytes in his ziggurat. |
-| 2 | 35 | 20 | The undead trap passage, street packs, Maleki and the acolytes in his ziggurat. |
-| 3 | 26 | 12 | Back along the streets to Anastari and the acolytes in her ziggurat. |
-| 4 | 34 | 14 | Three-crystal check, Slaughter Square abominations, Ramstein and the waves that follow. |
+| 0 | 115 | 22 | The Service Entrance Gate, street packs and patrols and the King's Square Gates, past Magistrate Barthilas. |
+| 1 | 163 | 32 | The King's Square Gates again, the Gauntlet Gates, patrols, the Scarlet-side trap, Nerub'enkan and his acolytes. |
+| 2 | 87 | 21 | The undead trap passage, patrols, Magistrate Barthilas, Maleki and the acolytes in his ziggurat. |
+| 3 | 38 | 10 | Back along the streets to Anastari and the acolytes in her ziggurat. |
+| 4 | 35 | 6 | Three-crystal check, Slaughter Square abominations, Ramstein and the waves that follow. |
 | 5 | 8 | 0 | The approach to the inner gate, the walk into the room and the Baron fight. |
 
 ## Bosses and events
@@ -89,8 +92,8 @@ The interrupt spells below are the ones named in the shipped tactics rows.
 
 | Boss | What the route and tactics cover |
 | :--- | :--- |
-| Magistrate Barthilas | Crowd Pummel (10887). The route stays back on the first pass, then comes close enough to make him attackable. The tactics set positions for the healer and ranged bots. |
 | Nerub'enkan | Encasing Webs (4962). His death opens door 175379. The run waits for the door and then pulls the acolytes inside. |
+| Magistrate Barthilas | Crowd Pummel (10887). The route passes him on leg 0 and fights him on leg 2, walking up close enough to make him attackable. The tactics set positions for the healer and ranged bots. |
 | Maleki the Pallid | Ice Tomb (16869). The plan prioritizes the adds and the tactics set positions for the healer, ranged and melee bots. His death opens door 175381, then the run pulls the acolytes inside. |
 | Baroness Anastari | Banshee Wail (16565). Her death opens door 175380. The run waits for the door before pulling the acolytes inside. |
 | Ramstein the Gorger | The last abomination's death opens door 175405 and summons him. The run allows up to 180 seconds for him to appear. |
