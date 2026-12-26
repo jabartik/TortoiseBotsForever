@@ -2280,6 +2280,18 @@ namespace
 {
 GameObject* FollowDoorObject(Player* bot, DoorWatch::NearDoor const& spot);
 bool FollowDoorShut(GameObject* go);
+
+bool HasNearbyShutDoor(Player* bot)
+{
+    auto const* gates = TortoiseBots::BotCommands::RunNearGates(bot);
+    float const x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
+    return gates && std::any_of(gates->begin(), gates->end(), [&](auto const& spot)
+    {
+        return DoorVeto::WithinPathQueryRange(x, y, z, spot) &&
+            FollowDoorShut(FollowDoorObject(bot, spot));
+    });
+}
+
 bool WalkCrossesShutDoor(GameObject* door, PhaseShift const& phase, std::vector<WorldPosition> const& route,
     WorldPosition const* to = nullptr)
 {
@@ -2358,20 +2370,36 @@ bool ai::RunWalkDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector
     return false;
 }
 
+bool ai::RunTargetWalkCrossesShutDoor(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action)
+{
+    if (!HasNearbyShutDoor(bot))
+        return false;
+    PathGenerator path(bot);
+    return path.CalculatePath(x, y, z) && !(path.GetPathType() & PATHFIND_NOPATH) &&
+        RunWalkDoorVetoed(ai, bot, path.GetPath(), action, false);
+}
+
 bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action)
 {
-    if (!RunWalkDoorGate(ai, bot))
+    if (!RunWalkDoorGate(ai, bot) || !HasNearbyShutDoor(bot))
         return false;
-    auto const* gates = TortoiseBots::BotCommands::RunNearGates(bot);
-    if (!gates || std::none_of(gates->begin(), gates->end(), [&](auto const& spot)
-        { return FollowDoorShut(FollowDoorObject(bot, spot)); }))
-        return false;
+    std::string const actionName = action && *action ? action : "move";
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint32 const mapId = bot->GetMapId();
+    LastMovement& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    DoorVeto::Ask& ask = movement.ownStepDoorAsk;
+    if (DoorVeto::RefusedBefore(ask, mapId, x, y, z, actionName, nowMs))
+        return true;
+
     WorldPosition const from(bot);
-    WorldPosition const to(bot->GetMapId(), x, y, z);
+    WorldPosition const to(mapId, x, y, z);
     std::vector<WorldPosition> route = from.GetPathTo(to, bot);
     if (route.size() < 2)
         route = {from, to};
-    return OwnStepShutDoorVetoed(ai, bot, route, action);
+    bool const vetoed = OwnStepShutDoorVetoed(ai, bot, route, actionName.c_str());
+    if (vetoed)
+        DoorVeto::NoteRefused(ask, mapId, x, y, z, actionName, nowMs);
+    return vetoed;
 }
 
 namespace
@@ -2976,6 +3004,7 @@ void ai::FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot)
         if (!keep)
         {
             memory->runDoorAction = "move";
+            memory->ownStepDoorAsk = {};
             memory->ownStepDoorLog.clear();
         }
         FollowDoorWorld world{bot, *memory, nullptr, nullptr};
@@ -3125,6 +3154,7 @@ std::vector<std::string> ai::FollowShutDoorEndRun(Player* bot, std::uint32_t now
     if (!memory)
         return out;
     memory->runDoorAction = "move";
+    memory->ownStepDoorAsk = {};
     memory->ownStepDoorLog.clear();
     if (!bot->IsInWorld())
     {

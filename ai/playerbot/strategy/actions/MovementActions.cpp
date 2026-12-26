@@ -4536,29 +4536,34 @@ static void StandLeashFollowDestination(WorldObject* target, Player* bot, float 
 
 bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 {
-    if (!target)
-        return false;
-    if (ai::RunWalkDoorGate(ai, bot))
+    if (target && target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot))
     {
         float x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
         if (distance > 0.0f)
             StandLeashFollowDestination(target, bot, distance, angle, x, y, z);
-        return MoveTo(target->GetMapId(), x, y, z, false, false, false, false, "move_follow");
+        if (ai::RunTargetWalkCrossesShutDoor(ai, bot, x, y, z, getName().c_str()))
+            return MoveTo(target->GetMapId(), x, y, z, false, false, false, false, "move_follow");
+        AI_VALUE(LastMovement&, "last movement").runDoorAction = getName();
     }
-    bot->GetMotionMaster()->MoveFollow(target, distance, ChaseAngle(angle));
+    bot->GetMotionMaster()->Clear();
+    if (target)
+        bot->GetMotionMaster()->MoveFollow(target, distance, ChaseAngle(angle));
     return true;
 }
 
 bool MovementAction::GuardedChase(Unit* target, float distance, float angle)
 {
-    if (ai::RunWalkDoorGate(ai, bot))
+    if (target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot))
     {
-        float x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
-        if (distance <= 0.0f && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target))
-            return true;
-        float const bearing = distance > 0.0f ? target->ToAbsoluteAngle(angle) : target->GetAbsoluteAngle(bot);
-        target->GetNearPoint(bot, x, y, z, std::max(0.0f, distance), bearing);
-        return MoveTo(target->GetMapId(), x, y, z);
+        if (distance > 0.0f || !bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target))
+        {
+            float x, y, z;
+            float const bearing = distance > 0.0f ? target->ToAbsoluteAngle(angle) : target->GetAbsoluteAngle(bot);
+            target->GetNearPoint(bot, x, y, z, std::max(0.0f, distance), bearing);
+            if (ai::RunTargetWalkCrossesShutDoor(ai, bot, x, y, z, getName().c_str()))
+                return MoveTo(target->GetMapId(), x, y, z);
+        }
+        AI_VALUE(LastMovement&, "last movement").runDoorAction = getName();
     }
     MoveChaseCompat(*bot->GetMotionMaster(), target, distance, angle);
     return true;
@@ -4865,8 +4870,6 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         }
     }
 
-    if (!ai::RunWalkDoorGate(ai, bot))
-        mm.Clear();
     return GuardedFollow(target, distance, angle);
 }
 
@@ -4924,8 +4927,6 @@ bool MovementAction::HoldFollowOutOfMagma(Unit* target, float distance, float an
         if (magmaFollowEngaged != targetGuid)
             return false;
         magmaFollowEngaged = ObjectGuid();
-        if (!ai::RunWalkDoorGate(ai, bot))
-            mm.Clear();
         GuardedFollow(target, distance, angle);
         return true;
     }
@@ -5043,11 +5044,7 @@ bool MovementAction::HoldFollowOutOfMagma(Unit* target, float distance, float an
             // reset the generator.
             magmaFollowEngaged = ObjectGuid();
             if (distance > 0.0f)
-            {
-                if (!ai::RunWalkDoorGate(ai, bot))
-                    mm.Clear();
                 GuardedFollow(target, distance, angle);
-            }
             return true;
         case ai::MagmaFollowAction::HoldOnTarget:
             // The slot is magma but the target's own spot is dry and
@@ -5059,11 +5056,7 @@ bool MovementAction::HoldFollowOutOfMagma(Unit* target, float distance, float an
             magmaFollowEngaged = targetGuid;
             if (mm.GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE ||
                 sServerFacade.GetChaseTarget(bot) != target)
-            {
-                if (!ai::RunWalkDoorGate(ai, bot))
-                    mm.Clear();
                 GuardedFollow(target, 0.0f, 0.0f);
-            }
             return true;
         case ai::MagmaFollowAction::HoldInPlace:
             LogMagmaRefusal(bot, AI_VALUE(LastMovement&, "last movement"), magmaAt, "follow slot");

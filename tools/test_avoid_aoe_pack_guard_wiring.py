@@ -70,7 +70,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertLess(launch.index("if (route.size() < 2)\n            return false;"), launch.index("MoveTo2("))
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         single = dispatch.index("if (!generatePath && launchGuard)")
-        self.assertLess(single, dispatch.index("mm.MovePoint(movePosition.GetMapId(),"))
+        self.assertLess(single, dispatch.index("ai::RunDoorPoint(ai, bot, movePosition.GetMapId(),"))
         self.assertIn("return false;", dispatch[single:single + 250])
 
     def test_a_guarded_walk_breaks_a_cast_only_once_it_launched(self):

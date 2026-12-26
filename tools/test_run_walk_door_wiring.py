@@ -13,13 +13,43 @@ BOSS_PLAN = "forever/src/host/TbHostBossPlanFight.cpp"
 BOSS_TACTICS = "forever/src/slice/SliceBossTactics.cpp"
 ACTIONS = "ai/playerbot/strategy/actions"
 
-MOTION = re.compile(r"(?:\.|->)(Launch|LaunchMoveSpline|MovePoint|MoveFollow|MoveChase|MoveJump|MoveCharge)\(")
+MOTION = re.compile(
+    r"(?:\.|->)\s*(Launch|LaunchMoveSpline|MovePoint|MoveFollow|MoveChase|MoveJump|MoveCharge)\s*\("
+    r"|(?<!void )\b(Move(?:Point|Follow|Chase|Jump|Charge)Compat)\s*\("
+)
 
 
 class RunWalkDoorWiring(unittest.TestCase):
+    def test_only_a_shut_door_crossing_replaces_native_target_motion(self):
+        for name, native in (("Follow", "->MoveFollow("), ("Chase", "MoveChaseCompat(")):
+            with self.subTest(name=name):
+                body = function_body(read(MOVES), rf"MovementAction::Guarded{name}\(")
+                self.assertRegex(body, r"if \(ai::RunTargetWalkCrossesShutDoor\([^;]+\)\)\s*return MoveTo\(")
+                self.assertLess(body.index("return MoveTo("), body.index(native))
+        follow = function_body(read(MOVES), r"MovementAction::GuardedFollow\(")
+        self.assertLess(follow.index("Clear()"), follow.index("->MoveFollow("))
+        reach = read(REACH)
+        probe = function_body(reach, r"bool ai::RunTargetWalkCrossesShutDoor\(")
+        self.assertLess(probe.index("HasNearbyShutDoor("), probe.index("CalculatePath("))
+        self.assertRegex(probe, r"return path.CalculatePath\(x, y, z\).*&&\s*"
+                                r"RunWalkDoorVetoed\(ai, bot, path.GetPath\(\), action, false\);")
+
+    def test_refusal_memory_and_range_filter_precede_own_step_path_search(self):
+        reach = read(REACH)
+        path = function_body(reach, r"bool ai::OwnStepShutDoorPathVetoed\(")
+        query = path.index("GetPathTo(")
+        self.assertRegex(path[:query], r"if \(DoorVeto::RefusedBefore\([^;]+\)\)\s*return true;")
+        self.assertLess(path.index("RefusedBefore("), query)
+        self.assertLess(path.index("HasNearbyShutDoor("), query)
+        self.assertLess(query, path.index("NoteRefused("))
+        nearby = function_body(reach, r"bool HasNearbyShutDoor\(")
+        self.assertIn("DoorVeto::WithinPathQueryRange(", nearby)
+        self.assertIn("FollowDoorShut(FollowDoorObject(bot, spot))", nearby)
+
     def test_inventory_of_direct_engine_launches(self):
         checked = {
-            MOVES: {"Launch": 8, "LaunchMoveSpline": 1, "MovePoint": 2, "MoveFollow": 1, "MoveJump": 1},
+            MOVES: {"Launch": 8, "LaunchMoveSpline": 1, "MovePoint": 2, "MoveFollow": 1,
+                    "MoveJump": 1, "MoveChaseCompat": 1},
             REACH: {"Launch": 1},
             FOLLOW: {"MoveJump": 1},
             ORDERS: {"Launch": 1},
@@ -29,10 +59,32 @@ class RunWalkDoorWiring(unittest.TestCase):
             ACTIONS + "/MoveToTravelTargetAction.cpp": {"LaunchMoveSpline": 1, "MovePoint": 1},
             ACTIONS + "/RpgCampAction.cpp": {"MovePoint": 1},
             ACTIONS + "/GenericActions.cpp": {"MoveFollow": 1},
+            "forever/src/TbBotMgr.cpp": {"MovePoint": 5, "MoveChase": 2, "MoveFollow": 1},
+            "forever/src/host/TbActionHelpers.h": {"MovePoint": 1, "MoveFollow": 1, "MoveChase": 2, "Launch": 1},
+            "forever/src/host/TbHostAhMarket.cpp": {"MovePoint": 3},
+            "forever/src/host/TbHostCapitalErrands.cpp": {"MovePoint": 3},
+            "forever/src/host/TbHostDowntime.cpp": {"MovePoint": 1},
+            "forever/src/host/TbHostFishing.cpp": {"MovePoint": 1},
+            "forever/src/host/TbHostGuildMail.cpp": {"MovePoint": 2},
+            "forever/src/host/TbHostGuildOrderBankerLeg.cpp": {"MovePoint": 1},
+            "forever/src/host/TbHostGuildOrderDisenchant.cpp": {"MovePoint": 2},
+            "forever/src/host/TbHostGuildOrderEnchant.cpp": {"MovePoint": 2},
+            "forever/src/host/TbHostGuildOrderQueues.cpp": {"MovePoint": 1},
+            "forever/src/host/TbHostGuildOrders.cpp": {"MovePoint": 6},
+            "forever/src/host/TbHostProfession.cpp": {"MovePoint": 4},
+            "forever/src/host/TbHostRitualFill.cpp": {"MovePoint": 1},
+            "forever/src/host/TbHostThievery.cpp": {"MovePoint": 3},
+            "forever/src/host/TbHostTransport.cpp": {"MovePoint": 3},
+            "forever/src/host/TbOnyxiaGround.cpp": {"Launch": 1},
+            "forever/src/host/TbThrown.cpp": {"LaunchMoveSpline": 1},
+            "forever/src/host/bg/TbBgObjective.cpp": {"Launch": 1},
+            "forever/src/host/bg/TbBgQueue.cpp": {"MovePoint": 1},
+            "forever/src/host/pool/TbPoolDayRhythm.cpp": {"MovePoint": 3},
         }
-        sources = [str(p.relative_to(ROOT)) for p in (ROOT / "ai/playerbot").rglob("*.cpp")]
-        sources.extend((ORDERS, BRAIN, RAID_TACTICS, BOSS_PLAN, BOSS_TACTICS))
-        found = {path: hits for path in sources if (hits := Counter(MOTION.findall(read(path))))}
+        sources = (p for tree in ("ai/playerbot", "forever/src") for p in (ROOT / tree).rglob("*")
+                   if p.suffix in (".cpp", ".h"))
+        found = {str(path.relative_to(ROOT)): hits for path in sources
+                 if (hits := Counter(direct or compat for direct, compat in MOTION.findall(read(path.relative_to(ROOT)))))}
         self.assertEqual(found, checked)
 
     def test_point_and_spline_launches(self):
@@ -55,7 +107,7 @@ class RunWalkDoorWiring(unittest.TestCase):
                 self.assertIn(launch, body)
                 gate = "RunWalkDoorVetoed("
                 if "Guarded" in name:
-                    gate = "RunWalkDoorGate("
+                    gate = "RunTargetWalkCrossesShutDoor("
                 elif name.startswith("JumpAction::"):
                     gate = "OwnStepShutDoorVetoed("
                 self.assertLess(body.index(gate), body.index(launch))

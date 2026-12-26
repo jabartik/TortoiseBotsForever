@@ -159,8 +159,8 @@ class QuestionAndHost(unittest.TestCase):
         self.assertIn("NoteDoorVeto(bot, door, action, yd)", note)
         self.assertIn("bot->GetName().c_str(), action.c_str(), door, yd", note)
         self.assertIn("LogDue(movement.ownStepDoorLog, door, nowMs)", note)
-        self.assertLess(path.index("FollowDoorShut("), path.index("GetPathTo"))
-        self.assertIn("return OwnStepShutDoorVetoed(ai, bot, route, action)", path)
+        self.assertLess(path.index("HasNearbyShutDoor("), path.index("GetPathTo"))
+        self.assertIn("OwnStepShutDoorVetoed(ai, bot, route, actionName.c_str())", path)
 
     def test_host_cache_event_and_only_door(self):
         self.assertIn("DoorWatch::NearDoor", read("runtime/CommandedGroupQuery.h"))
@@ -281,9 +281,9 @@ class OwnStepsAsk(unittest.TestCase):
              r"if \(ownStep && ai::OwnStepShutDoorPathVetoed\(ai, bot, x, y, z, ownStep\)\)\s*\{"
              r"\s*if \(\+\+doorRefusals >= 3\)\s*return false;\s*continue;\s*\}\s*bool moved = MoveTo\([^;]+;"
              r"\s*if \(moved\)\s*return true;"),
-            ("no shut door in a run", path, r"if \(!gates \|\| std::none_of\("),
+            ("no nearby shut door in a run", path, r"\|\| !HasNearbyShutDoor\(bot\)\)\s*return false;"),
             ("outside a bot-led run", path,
-             r"if \(!RunWalkDoorGate\(ai, bot\)\)\s*return false;"),
+             r"if \(!RunWalkDoorGate\(ai, bot\) \|\|"),
         ):
             with self.subTest(case=case):
                 self.assertRegex(source, rule)

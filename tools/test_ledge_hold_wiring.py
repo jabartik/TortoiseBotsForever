@@ -236,7 +236,7 @@ class HazardStepOut(unittest.TestCase):
     def test_the_dispatch_tests_the_step_strictly_before_both_launches(self):
         dispatch = body(text(self.MOVES), r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
         lone = dispatch.index("ai::LedgeHoldStepOutWalkRefused(ai, bot, movePosition.getX()")
-        self.assertLess(lone, dispatch.index("mm.MovePoint("))
+        self.assertLess(lone, dispatch.index("ai::RunDoorPoint(ai, bot, movePosition.GetMapId(),"))
         self.assertLess(lone, dispatch.index("WalkChecked(movePosition"))
         spline = dispatch.index("ai::LedgeHoldStepOutRefused(ai, bot, pointPath, true)")
         self.assertLess(spline, dispatch.index("mm.Add(new DispatchedPathPointGenerator("))
@@ -472,7 +472,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertIn("obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle))", chase[hook:slot])
         moveto = chase.index("if (MoveTo(obj->GetMapId(), destX, destY, destZ))")
         refused = chase.index("ai::LedgeHoldWalkRefused(ai, bot, destX, destY, destZ)")
-        chased = chase.index("mm.MoveChase((Unit*)obj, distance, angle)")
+        chased = chase.index("GuardedChase((Unit*)obj, distance, angle)")
         self.assertLess(hook, moveto)
         self.assertLess(slot, moveto)
         self.assertLess(moveto, refused)
@@ -492,7 +492,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
         hook = dispatch.index("ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX()")
-        self.assertLess(hook, dispatch.index("mm.MovePoint("))
+        self.assertLess(hook, dispatch.index("ai::RunDoorPoint(ai, bot, movePosition.GetMapId(),"))
         self.assertLess(hook, dispatch.index("WalkChecked(movePosition"))
         self.assertIn("ledgeGate == ai::LedgeHoldGate::Route", dispatch[dispatch.rindex("if (", 0, hook):hook])
 
@@ -592,7 +592,8 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         direct = orders[orders.index('if (o.verb == "move-direct")'):orders.index('if (o.verb == "pullback")')]
         self.assertEqual(direct.count("ai::StandLeashRouteExempt(bot);"), 2)   # the follower's spline and the lead's walk
         self.assertLess(direct.index("init.Launch()"), direct.index("ai::StandLeashRouteExempt(bot);"))
-        self.assertLess(direct.index("MovePoint(0, o.x, o.y, o.z, false)"), direct.rindex("ai::StandLeashRouteExempt(bot);"))
+        launch = direct.index('ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, false, "move-direct")')
+        self.assertLess(launch, direct.rindex("ai::StandLeashRouteExempt(bot);"))
         net = body(text("ai/playerbot/strategy/actions/ReachTargetActions.cpp"), r"void ai::LedgeHoldNet\(PlayerbotAI\* ai, Player\* bot\)")
         self.assertIn("ignored->second.splineId == bot->movespline->GetId()", net)
         self.assertIn("ignored->second.generator == mm.GetCurrentMovementGenerator()", net)

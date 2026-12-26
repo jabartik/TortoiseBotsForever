@@ -35,6 +35,11 @@ inline bool GateOpen(Gate const& gate)
     return gate.keyOn && gate.botLedRun && (!gate.raid || gate.raidKeyOn);
 }
 
+inline bool WithinPathQueryRange(float x, float y, float z, DoorWatch::NearDoor const& door)
+{
+    return DoorWatch::Distance3d(x, y, z, door.x, door.y, door.z) <= DoorWatch::kNearYd;
+}
+
 // One candidate door against one route: shut now, and both heights hit its own collision model.
 struct Sighting
 {

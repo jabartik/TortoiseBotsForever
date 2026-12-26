@@ -90,6 +90,11 @@ void TestRouteTable()
 
 void TestRefusalTable()
 {
+    TortoiseBots::DoorWatch::NearDoor door;
+    CHECK(WithinPathQueryRange(0.0f, 0.0f, 59.9f, door));
+    CHECK(WithinPathQueryRange(0.0f, 0.0f, 60.0f, door));
+    CHECK(!WithinPathQueryRange(0.0f, 0.0f, 60.1f, door));
+
     Ask ask;
     ++cases;
     CHECK(!RefusedBefore(ask, 33, 10.0f, 10.0f, 0.0f, "reach melee", 1000)); // never refused yet

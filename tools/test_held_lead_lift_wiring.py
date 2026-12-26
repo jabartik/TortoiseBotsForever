@@ -167,7 +167,7 @@ class HeldLeadLiftWiringTest(unittest.TestCase):
         self.assertLess(attempt.index("run::CombatLetGoFor"), attempt.index("RunAttackTarget"))
 
     def test_a_direct_move_checks_its_stay_before_the_lift_can_take_it(self):
-        marker = "bot->GetMotionMaster()->MovePoint(0, o.x, o.y, o.z, false);"
+        marker = 'ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, false, "move-direct")'
         i = ORDERS.index(marker)
         direct = ORDERS[i:ORDERS.index("fail:strategy-not-registered:stay", i) + len("fail:strategy-not-registered:stay") + 2]
         self.assertIn("bool const staying = ai->HasStrategy(\"stay\", BotState::BOT_STATE_NON_COMBAT);", direct)
