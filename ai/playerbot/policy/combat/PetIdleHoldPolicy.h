@@ -72,6 +72,13 @@ struct PetOwedStance
     }
 };
 
+// The player's stance order ends a hold. A stance saved for another pet than the ordered one stays owed to that pet.
+inline void YieldPetHoldStance(PetOwedStance& owed, std::uint32_t heldPet, std::uint32_t orderedPet, int saved)
+{
+    if (heldPet != orderedPet)
+        owed.Owe(heldPet, saved);
+}
+
 struct PetIdleHoldState
 {
     bool held = false;

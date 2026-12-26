@@ -1753,7 +1753,8 @@ public:
     // FinishPetDismiss clears the leash park if dismissed, or reinstates the previous live stance if dismissal failed.
     int PreparePetStanceForDismiss();
     void FinishPetDismiss(int prevReact, bool dismissed);
-    // A player's stance order on the pet supersedes every hold: the holds forget their saved stances and put nothing back.
+    // A player's stance order on the pet supersedes every hold: the holds end and put nothing back on that pet. A stance
+    // saved for another pet stays owed to that pet.
     void YieldPetStanceHolds();
     // For a pet hold kept outside this class (the Onyxia ground hold): it says when it parks a pet number, what it owes a pet it
     // could not give its stance back, and it puts nothing back after a player's pet stance order (the count moves).

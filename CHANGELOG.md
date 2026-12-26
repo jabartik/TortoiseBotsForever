@@ -658,6 +658,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - The pet a bot holds back on Onyxia's ground phase gets its old stance back also after it was gone (dead, dismissed, stabled, unsummoned); your own passive order is kept.
 - Pets held back in the raid's ground phase keep their chosen stance when saved, dismissed or called back.
 - When a bot changes pets, each pet keeps its own stance through holds, saves and orders for another pet.
+- A bot's new pet no longer stays passive when a charm on a group member ends while a pull still holds the old pet.
+- A cancelled Dismiss Pet no longer leaves a bot's new pet passive because a pull still holds the old pet.
+- A stance order to a bot's new pet no longer drops the stance still owed to the old pet.
 - Hunters put free starter arrows, bullets and refills in their quiver or ammo pouch first when there is room.
 - Damage-dealing warriors count the rage Tactical Mastery really keeps: Arms now swaps stance to Pummel. Tanks only with `AiPlayerbot.WarriorTankKeptRage` (off) (#210).
 - In a party an Arms warrior in Battle Stance now takes a listed cast and swaps to Pummel it when nobody can kick without a stance swap (#210).
