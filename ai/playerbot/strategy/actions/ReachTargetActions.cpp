@@ -2816,6 +2816,27 @@ void FollowDoorUpdateRound(PlayerbotAI* ai, Player* bot, FollowDoorWait::Memory&
 }
 }
 
+bool ai::RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to)
+{
+    auto const* const gates = TortoiseBots::BotCommands::RunNearGates(bot);
+    if (!gates || route.empty())
+        return false;
+    PhaseShift const& phase = bot->GetPhaseShift();
+    for (DoorWatch::NearDoor const& spot : *gates)
+    {
+        GameObject* const door = FollowDoorObject(bot, spot);
+        if (!FollowDoorShut(door))
+            continue;
+        for (std::size_t i = 1; i < route.size(); ++i)
+            if (OwnStepDoorCrossed(door, phase, route[i - 1], route[i]))
+                return true;
+        // isPathTo accepts a navmesh path that ends a short distance from the requested point.
+        if (OwnStepDoorCrossed(door, phase, route.back(), to))
+            return true;
+    }
+    return false;
+}
+
 bool ai::FollowShutDoorKeepsFacing(Player* bot)
 {
     if (!bot || FollowDoorInFight(bot) || !bot->movespline || bot->movespline->Finalized())
