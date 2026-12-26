@@ -18,6 +18,57 @@
 
 namespace ai
 {
+    constexpr std::uint32_t kThreatWipeSampleLimitMs = 2000;
+    constexpr std::uint32_t kThreatWipeRecoveryMs = 1500;
+    constexpr std::uint32_t kThreatWipeLimitMs = 6000;
+
+    struct ThreatWipeSample
+    {
+        std::uint32_t timeMs = 0;
+        std::uint64_t tank = 0;
+        float threat = 0.0f;
+    };
+
+    struct ThreatWipeState
+    {
+        ThreatWipeSample last;
+        std::uint64_t lostTank = 0;
+        std::uint32_t openedMs = 0;
+        std::uint32_t victimSinceMs = 0;
+        bool open = false;
+    };
+
+    inline bool ThreatWipeDetected(ThreatWipeSample last, std::uint32_t nowMs, float remaining,
+        bool tankAlive, bool otherTankTaunted)
+    {
+        return last.tank && nowMs - last.timeMs <= kThreatWipeSampleLimitMs && tankAlive && !otherTankTaunted &&
+            last.threat > 0.0f && remaining * 5.0f <= last.threat;
+    }
+
+    inline void UpdateThreatWipe(ThreatWipeState& state, ThreatWipeSample sample, float remaining,
+        bool previousTankAlive, bool otherTankTaunted, bool victimLeads)
+    {
+        if (state.open)
+        {
+            if (sample.tank != state.last.tank)
+                state.victimSinceMs = sample.timeMs;
+            state.open = sample.timeMs - state.openedMs < kThreatWipeLimitMs &&
+                !(sample.tank && victimLeads && sample.timeMs - state.victimSinceMs >= kThreatWipeRecoveryMs);
+        }
+        else if (ThreatWipeDetected(state.last, sample.timeMs, remaining, previousTankAlive, otherTankTaunted))
+        {
+            state.lostTank = state.last.tank;
+            state.openedMs = state.victimSinceMs = sample.timeMs;
+            state.open = true;
+        }
+        state.last = sample;
+    }
+
+    inline bool ThreatWipeDamageHeld(bool open, float damageDealerThreat, float highestTankThreat)
+    {
+        return open && damageDealerThreat * 10.0f > highestTankThreat * 7.0f;
+    }
+
     // The high-threat line, as a percentage of the reference tank's threat (ThreatValue::Calculate): the damage
     // back-off vetoes single-target attacks at or above it. Every target uses 80 %, successor bosses included.
     constexpr std::uint8_t kThreatHighLinePct = 80;
