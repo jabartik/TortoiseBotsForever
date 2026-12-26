@@ -72,6 +72,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Ruins of Lordaeron adjusts two pulls so the party can fight a wandering enemy without a second wait.
 - Added a draft guide for the undead side of Stratholme, including its gates and courtyard waves.
 - An optional Blackrock Depths trial adds a full rest before the hardest hub pull.
+- The optional Blackrock Depths trial for the descent and two pull stands can be applied and undone on the shipped route.
 - Blackrock Depths uses the route that finished all 965 steps and defeated all 11 bosses without a death.
 - Followers keep walking around a shut dungeon door or retry the route before resuming ordinary follow or stay returns.
 - The dashboard avoids repeat fights, finds older fight results, clears disabled paths, and shows deaths between reports.
