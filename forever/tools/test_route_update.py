@@ -38,7 +38,8 @@ class Migration:
         self.statements = _split_sql_statements(self.data.decode('utf-8'), with_lines=True)
         self.tables = {match[1].lower() for _, statement in self.statements for match in ROUTE_TABLE.finditer(statement)}
         self.note_line = next((line for line, sql in self.statements if RECORD.match(sql)), None)
-        self.guard_line = next((line for line, sql in self.statements if G.parse(sql)), None)
+        changes_routes = any((match := WRITE.match(sql)) and match[1] in G.COLUMNS for _, sql in self.statements)
+        self.guard_line = next((line for line, sql in self.statements if G.parse(sql)), None) if changes_routes else None
 
     def location(self, tables=()):
         for line, sql in self.statements:

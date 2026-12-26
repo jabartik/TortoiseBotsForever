@@ -167,6 +167,7 @@ reads and can send a bot to open an ordinary object. Its list of scripted opens 
 and gives each a warning. The guide records which states of each step it has announced so crossing the search boundary
 does not repeat chat. While the tank or a party bot is dead, it clears those records for the current step so the instructions
 can repeat after recovery. A fallen companion gets one notice per death and the steps continue.
+The guide and the mid-dungeon start use an open door as proof that a conversation which opens it is complete.
 
 ## Related boundaries
 

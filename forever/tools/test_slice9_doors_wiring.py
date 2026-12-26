@@ -41,6 +41,23 @@ def func(text, signature):
 
 
 class TaskModule(unittest.TestCase):
+    def test_guide_open_respects_orders_given_before_the_first_walk(self):
+        begin = func(TASKS, 'OrderAnswer BeginTask(')
+        self.assertIn('task.commandSeq = h3::LastCommandSeq(task.bot)', begin)
+        self.assertLess(begin.index('task.commandSeq = h3::LastCommandSeq(task.bot)'), begin.index('rt.byBot[task.bot]'))
+        ordered = func(TASKS, 'bool OrderedSince(')
+        self.assertIn('return task.Superseded();', ordered)
+        self.assertIn('h3::LastCommandSeq(bot) > std::max(commandSeq, walkSeq)', func(TASKS, 'bool Superseded('))
+        look = func(TASKS, 'bool Look(')
+        self.assertLess(look.index('guideOpen && task.Superseded()'), look.index('Advance('))
+
+    def test_guide_open_checks_party_combat_before_using_the_object(self):
+        look = func(TASKS, 'bool Look(')
+        act = look[look.index('case Do::BeginAct:'):]
+        self.assertIn('guideOpen && (GuideFightInInstance(guidePlayer)', act)
+        self.assertLess(act.index('GuideFightInInstance('), act.index('BeginObjectAct('))
+        self.assertIn('GuideFightInInstance(player)', func(RUNCPP, 'void GuideStepAct('))
+
     def test_item_point_rechecks_the_live_proof_on_each_act(self):
         act = TASKS[TASKS.index("case Do::BeginAct:"):TASKS.index("if (result.how == ActStart::Done)")]
         self.assertIn("ReadItemPointProof(lead, *runRec)", act)

@@ -106,6 +106,27 @@ class StoreWiring(unittest.TestCase):
         self.assertIn("ClearStrategies", store)
         self.assertIn("ReleasePullHold", store)
 
+    def test_old_combat_lists_keep_mana_recovery_when_potions_are_on(self):
+        store = code_only(STORE_CPP.read_text())
+        self.assertIn('ai->ChangeStrategy("+potions", BotState::BOT_STATE_COMBAT);', store)
+        restore = store.index('ai->ChangeStrategy("+potions", BotState::BOT_STATE_COMBAT);')
+        self.assertLess(store.index('ai->ChangeStrategy(op.value, BotState::BOT_STATE_REACTION)'), restore)
+        self.assertRegex(store[:restore], r'if \(plan.clearCombat && !combatPotionsSaved &&\s*'
+                         r'!ai->HasStrategy\("potions", '
+                         r'BotState::BOT_STATE_COMBAT\)\)\s*$')
+        strategy = ROOT / 'ai/playerbot/strategy'
+        health = (strategy / 'triggers/HealthTriggers.cpp').read_text()
+        actions = (strategy / 'actions/UseItemAction.cpp').read_text()
+        self.assertIn('bool const potionsOn = ai->HasStrategy("potions", BotState::BOT_STATE_REACTION);', health)
+        self.assertIn('if (!ai->HasStrategy("potions", BotState::BOT_STATE_REACTION)', actions)
+
+    def test_current_snapshots_preserve_an_explicit_combat_potions_removal(self):
+        store = code_only(STORE_CPP.read_text())
+        self.assertIn('combatPotionsSaved |= key == CombatPotionsKey;', store)
+        self.assertRegex(store, r'if \(!ai->HasStrategy\("potions", BotState::BOT_STATE_COMBAT\)\)\s*'
+                         r'stratRows.push_back\(\{ CombatPotionsKey, "off" \}\);')
+        self.assertIn('CombatPotionsKey', code_only(STORE_H.read_text()).split('BuildInvalidateStrategySnapshotsSql')[1])
+
     def test_no_direct_database_call_in_the_store(self):
         # neither the store TU nor the pure header it builds its statements from touches a database pool
         for path in (STORE_CPP, STORE_H):

@@ -101,11 +101,14 @@ struct Task
     bool goTarget = false;          // a game object
     bool npcTarget = false;         // a living NPC (gossip)
     GossipOrder::Request gossip;    // Gossip: the entry, the bot and the menu line the order named (both empty: list the menu)
+    uint32 commandSeq = 0;
     uint32 walkSeq = 0;             // the order seq of the newest `come`
     float walkX = 0.0f, walkY = 0.0f, walkZ = 0.0f;   // the stand that `come` was queued to
     uint32 walkMap = 0;
     std::string order;              // the order the policy sent
     uint32 startedMs = 0;
+
+    bool Superseded() const { return h3::LastCommandSeq(bot) > std::max(commandSeq, walkSeq); }
 };
 
 struct RitualMember
@@ -1265,6 +1268,10 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
     // A fight only with units the group cannot attack is no fight to the task either (DungeonRun::CombatLetGo): the
     // walk and the act do not stop in it, as the policy's own step does.
     RunRec* const runRec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
+    bool const guideOpen = runRec && task.verb == Verb::Open && runRec->tankGuide.act.running &&
+        StringEqualI(runRec->tankGuide.act.bot, task.botName);
+    if (guideOpen && task.Superseded())
+        return false;
     bool const combatLetGo = runRec && DungeonRun::CombatLetGo(runRec->run);
     bool const lootAheadCombat = task.rec.kind == Kind::Loot && runRec &&
         DungeonRun::LootAheadInCombatAllows(runRec->run, task.order);
@@ -1423,9 +1430,12 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
         }
         case Do::BeginAct:
         {
+            Player* const guidePlayer = guideOpen ? ObjectAccessor::FindPlayer(runRec->commander) : nullptr;
             ActResult result;
             std::string methodWhy;
-            if (task.ownerKind == OwnerKind::Run && !LeadGroupLoot(lead ? lead : bot, methodWhy))
+            if (guideOpen && (GuideFightInInstance(guidePlayer) || !guidePlayer || !guidePlayer->IsInMap(bot)))
+                result = ActFailed(RC::kCodeInCombat, "The party cannot open the object now.", ActStart::Retry);
+            else if (task.ownerKind == OwnerKind::Run && !LeadGroupLoot(lead ? lead : bot, methodWhy))
                 result = ActFailed("loot-method", methodWhy + ": no loot or object is used while the group's loot method is not group loot or need-before-greed.");
             else if (HoldForAct(ai, bot))
                 result = ActFailed(RC::CastReasonCode("moving"), RC::OpenRefusalText("moving", 0), ActStart::Retry);
@@ -1524,7 +1534,7 @@ bool OrderedSince(ObjectGuid leader, std::string const& botName)
     {
         Task const& task = entry.second;
         if (StringEqualI(task.botName, botName))
-            return task.walkSeq != 0 && h3::LastCommandSeq(task.bot) > task.walkSeq;
+            return task.Superseded();
     }
     return false;
 }
@@ -1736,6 +1746,7 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     task.gossip = order.gossip;
     task.order = order.sourceOrder;
     task.startedMs = nowMs;
+    task.commandSeq = h3::LastCommandSeq(task.bot);
     rt.byBot[task.bot] = task;
     rt.state.carrier = task.bot;
     rt.state.reply = 0;

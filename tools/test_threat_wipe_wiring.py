@@ -13,6 +13,12 @@ def read(path):
 
 
 class ThreatWipeWiringTest(unittest.TestCase):
+    def test_wipe_taunt_leaves_a_boss_held_by_another_tank(self):
+        strategy = read('ai/playerbot/strategy/generic/ThreatStrategy.cpp')
+        taunt = strategy.split('bool TryWipeTaunt(', 1)[1].split('bool WipeDamageAction(', 1)[0]
+        self.assertRegex(taunt, r'TauntTargetHeldByOtherTank\(bot, boss\)\)\s+return false;')
+        self.assertLess(taunt.index('TauntTargetHeldByOtherTank('), taunt.index('ai->CastSpell('))
+
     def test_default_is_off(self):
         self.assertIn('bool threatWipeHold = false;', read('ai/playerbot/PlayerbotAIConfig.h'))
         self.assertIn('GetBoolDefault("AiPlayerbot.ThreatWipeHold", false)', read('ai/playerbot/PlayerbotAIConfig.cpp'))

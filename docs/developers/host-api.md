@@ -134,8 +134,10 @@ The shut-door check runs before the bot's actions. A walk round deferred by that
 have run, so an order they send takes priority. The run drains round endings through the same `gate-wait` event queue
 as wait endings. Each round ending includes the spline ID, start time and position, and the replacement spline ID if
 another movement took over.
+The detour timer renews when the follower makes progress along a safe route or reaches the leader.
 
-The hazard rest reads current door states from the run's cached list of nearby doors, including when the follow wait is off.
+The hazard rest reads current door states from the run's cached list of nearby doors in dungeons and raids,
+including when the follow wait is off.
 It records door refusals per candidate walk so the scan can check nearer exits when the normal search finds no clean one.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
@@ -255,6 +257,7 @@ never writes encounter state. `TbRunRitualPure.h` holds bounded transition rules
 The player-tank guide reads encounter and object progress from the player's instance. It uses the player's distance to
 the plan step's point to distinguish an object beyond the 60-yard search range from one the player needs to wait for.
 Its bot task is an ordinary open, and the task releases its own walk back to the player.
+The task records the opener's order sequence when issued and checks the party for combat before using the object.
 Run control accepts the player tank and retains the usual access for the server console and scripts.
 
 | Responsibility | Owner |

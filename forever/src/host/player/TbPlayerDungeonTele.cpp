@@ -78,6 +78,24 @@ std::unordered_map<ObjectGuid::LowType, std::uint64_t> s_lastUseMs;
 std::unordered_map<ObjectGuid, std::uint64_t> s_newestOrder;   // bot -> the serial of the last trip that claimed it (dtele::Claim)
 std::uint64_t s_serial = 0;
 
+void PruneOrders()
+{
+    if (s_trips.empty())
+    {
+        s_newestOrder.clear();
+        return;
+    }
+    // A newer trip's claim still supersedes an older trip after the newer one finishes.
+    std::uint64_t oldest = s_serial;
+    for (auto const& [owner, trip] : s_trips)
+        oldest = std::min(oldest, trip.serial);
+    for (auto it = s_newestOrder.begin(); it != s_newestOrder.end();)
+        if (it->second < oldest)
+            it = s_newestOrder.erase(it);
+        else
+            ++it;
+}
+
 std::uint64_t NowMs()
 {
     return static_cast<std::uint64_t>(
@@ -434,6 +452,7 @@ void Tick()
 {
     if (s_trips.empty())
         return;
+    auto const tripsBefore = s_trips.size();
     std::uint64_t const nowMs = NowMs();
     for (auto it = s_trips.begin(); it != s_trips.end();)
     {
@@ -488,12 +507,14 @@ void Tick()
         if (!line.empty())
             Say(player, line);
     }
+    if (s_trips.size() != tripsBefore)
+        PruneOrders();
 }
 
 void Forget(Player* player)
 {
-    if (player)
-        s_trips.erase(player->GetGUID().GetCounter());
+    if (player && s_trips.erase(player->GetGUID().GetCounter()))
+        PruneOrders();
 }
 }
 }

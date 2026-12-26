@@ -197,7 +197,7 @@ int main()
     assert(BuildResetSql(42, "a'b", FakeEscape) ==
         "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `preset` = 'a\\'b'");
     assert(BuildInvalidateStrategySnapshotsSql(42) ==
-        "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `key` IN ('co','nc','dead','react')");
+        "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `key` IN ('co','nc','dead','react','combat_potions')");
     assert(BuildSelectValueOnlySql(42, "p'1", FakeEscape) ==
         "SELECT `value` FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `preset` = 'p\\'1' AND `key` = 'value'");
     assert(BuildDeleteAllValuesSql(42) ==

@@ -166,6 +166,15 @@ class Wiring(unittest.TestCase):
         # the one bar `.bot summon` uses
         self.assertEqual(self.cpp.count("SummonBarredByBattleground(player, bot)"), 1)
 
+    def test_finished_trips_drop_claims_that_cannot_affect_pending_trips(self):
+        self.assertIn('void PruneOrders()', self.dungeon_cpp)
+        prune = function_body(self.dungeon_cpp, r"void PruneOrders\(")
+        self.assertIn('s_newestOrder.clear();', prune)
+        self.assertIn('std::min(oldest, trip.serial)', prune)
+        self.assertIn('it->second < oldest', prune)
+        self.assertIn('PruneOrders();', function_body(self.dungeon_cpp, r'void Tick\('))
+        self.assertIn('PruneOrders();', function_body(self.dungeon_cpp, r'void Forget\('))
+
     def test_retries_use_the_ordered_entrance_and_dungeon(self):
         handle = function_body(self.dungeon_cpp, r"bool Handle\(Player\* player, bool gm, std::string_view tail\)")
         self.assertIn("trip.landing = dest->loc;", handle)

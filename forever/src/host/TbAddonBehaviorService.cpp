@@ -281,7 +281,7 @@ void SendBotState(Player* requester, Player* bot, PlayerbotAI* ai)
 {
     auto& bags = ai->GetAddonBagState();
     bags = {};
-    bags.freeSlots = bot->GetFreeInventorySlotCount();
+    bags.checked = true;
     Player* master = ai->GetMaster();
     bags.offer = BestGiftFor(bot, master, bags.item);
     if (bags.offer.itemId)
@@ -565,14 +565,14 @@ std::string BotStateLine(Player* requester, Player* bot, PlayerbotAI* ai)
 
     // Polling reuses the explicit Behaviour result. A moved item must not offer its old slot.
     auto const& bags = ai->GetAddonBagState();
-    if (bags.freeSlots)
+    if (bags.checked)
     {
         TortoiseBots::gift::Offer offer;
         if (bags.offer.itemId && bags.recipient == requester->GetGUID())
             if (Item* item = bot->GetItemByPos(static_cast<uint8>(bags.offer.bag), static_cast<uint8>(bags.offer.slot)))
                 if (item->GetGUID() == bags.item && item->CanBeTraded(false, true) && !item->IsBindedNotWith(requester))
                     offer = bags.offer;
-        fields += TortoiseBots::gift::FormatFields(*bags.freeSlots, offer);
+        fields += TortoiseBots::gift::FormatFields(bot->GetFreeInventorySlotCount(), offer);
     }
 
     std::size_t specCount = 0;
