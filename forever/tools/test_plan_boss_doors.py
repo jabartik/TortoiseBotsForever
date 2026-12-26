@@ -13,7 +13,7 @@ import plan_boss_doors as B
 import plan_scout as S
 
 
-SCRIPT = """+class Test : public InstanceMapScript {
+SCRIPT = """class Test : public InstanceMapScript {
     Test() : InstanceMapScript("test", 999) {}
 };
 enum { GO_FIRST = 900001, GO_SECOND = 900002, GO_EXIT = 900003, DATA_TEST = 7 };
@@ -93,6 +93,35 @@ class BossDoorTest(unittest.TestCase):
         self.assertEqual(found[0]['party_kind'], 'fight')
         self.assertEqual(found[0]['suggestion_source'], 'no point known')
 
+    def test_hold_uses_listed_boss_and_its_unit_point(self):
+        hold = dict(step('hold', 22, 7), entries='778,777', flags=S.FLAG_DONE_DATA)
+        units = [dict(step('boss', 24, 777), leg=0, seq=1)]
+        closures = B.scan_core(self.core, {999})[999]
+        rows = steps(step('move', -3), hold)
+        found = B.inspect_plan('test', 999, rows, units, {900001: [door(0)], 900002: [door(10)]}, closures)
+        self.assertEqual([(row['boss_row'], row['boss_entry'], row['boss_point'], row['verdict']) for row in found],
+                         [('0:1', 777, '24.000,0.000,0.000', 'outside')] * 2)
+
+    def test_unmatched_closures_are_not_checked_and_fail(self):
+        rows = steps(step('move', -3), step('boss', 22, 778))
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(B, 'shipped', return_value={'test': (None, 999)}), \
+                patch.object(S, 'load_plan_migrations', return_value=('test', 999, rows, [])), \
+                redirect_stdout(out), redirect_stderr(err), warnings.catch_warnings():
+            warnings.simplefilter('ignore', ResourceWarning)
+            code = B.main(['--plan', 'test', '--core', str(self.core)])
+        data = list(csv.DictReader(io.StringIO(out.getvalue()), delimiter='\t'))
+        self.assertEqual([(row['boss_entry'], row['door_entry']) for row in data if row['verdict'] == 'not checked'],
+                         [('777', '900001'), ('777', '900002')])
+        self.assertEqual(code, 1)
+        self.assertIn('2 not checked', err.getvalue())
+
+    def test_boss_row_without_entry_is_not_checked(self):
+        rows = steps(step('move', -3), step('boss', 22))
+        found = B.inspect_plan('test', 999, rows, (), {}, [])
+        self.assertEqual([(row['boss_row'], row['verdict'], row['detail']) for row in found],
+                         [('0:1', 'not checked', 'no boss entry on row')])
+
     def test_crossing_move_and_following_rest(self):
         rows = steps(step('move', -4), step('move', 9), step('boss', 22, 777))
         places = {900001: [door(0)]}
@@ -124,11 +153,10 @@ class BossDoorTest(unittest.TestCase):
 
     def test_shipped_stratholme_undead(self):
         core = Path.home() / 'ForeverCore'
-        if not (core / 'src/server/scripts/EasternKingdoms/Stratholme/instance_stratholme.cpp').is_file():
-            self.skipTest('local ForeverCore scripts unavailable')
         plan, map_id, rows, units = S.load_plan_migrations('stratholme_undead')
-        scripts = B.scan_core(core, {map_id})
-        found = B.inspect_plan(plan, map_id, rows, units, B.door_places(map_id), scripts[map_id])
+        script = core / 'src/server/scripts/EasternKingdoms/Stratholme/instance_stratholme.cpp'
+        closures = B.scan_core(core, {map_id})[map_id] if script.is_file() else [B.Closure(175796, 10440, 'fixture')]
+        found = B.inspect_plan(plan, map_id, rows, units, B.door_places(map_id), closures)
         row = next(row for row in found if row['door_entry'] == 175796)
         self.assertEqual((row['verdict'], row['party_row'], row['boss_row']), ('outside', '5:5', '5:7'))
 

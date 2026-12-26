@@ -378,32 +378,45 @@ def inspect_plan(plan, map_id, steps, units, doors, closures, mesh=()):
     variants = any(row.get('flags', 0) & (S.FLAG_ALLIANCE | S.FLAG_HORDE) for row in steps.values())
     found = []
     for faction in ('alliance', 'horde') if variants else ('both',):
+        route = dict(plan=plan, map=map_id, faction=faction)
         played = {key: steps[key] for key in keys if S.row_allowed(steps[key], faction)}
         candidates = list(mesh)
         approach = []
+        matched = set()
         for key, step in played.items():
             gather = gathering_point(played, key)
             name = f'{key[0]}:{key[1]}'
             if gather:
                 candidates.append((gather[1], f'row {name}'))
+            entries = ()
             if step['kind'] == 'boss':
-                entry = step['entry']
+                if step.get('entry'):
+                    entries = (step['entry'],)
+                else:
+                    found.append(dict(route, boss_row=name, verdict='not checked', detail='no boss entry on row'))
+            elif step['kind'] == 'hold':
+                entries = sorted(bosses.keys() & S.listed_entries(step))
+            for entry in entries:
+                matched.add(entry)
                 coords = point(step)
                 places = unit_points.get((*key, entry), [coords])
                 boss = min(places, key=lambda p: math.dist(coords, p))
-                row = dict(plan=plan, map=map_id, faction=faction, boss_row=name, boss_entry=entry,
-                           boss_point=point_text(boss))
+                row = dict(route, boss_row=name, boss_entry=entry, boss_point=point_text(boss))
                 stand = [(name, *gather)] if gather and gather[0] == 'stand' else []
                 points = approach + stand
                 if closures is None:
                     party = party_columns(points[-1]) if points else {}
                     found.append(dict(row, **party, verdict='unknown', detail='no script data for map'))
-                for closure in bosses[entry]:
+                for closure in bosses.get(entry, ()):
                     base = dict(row, door_entry=closure.entry, source=closure.source)
                     for door in doors.get(closure.entry) or [None]:
                         found.append(check_door(base, door, points, boss, candidates))
             if gather:
                 approach.append((name, *gather))
+        for entry in sorted(bosses.keys() - matched):
+            for closure in bosses[entry]:
+                found.append(dict(route, boss_entry=entry, door_entry=closure.entry, source=closure.source,
+                                  verdict='not checked', detail='no matching boss or hold row'))
     return found
 
 
@@ -433,13 +446,11 @@ def main(argv=None):
     for name in names:
         plan, map_id, steps, units = S.load_plan_migrations(name)
         closures = scripts.get(map_id)
-        if closures == []:
-            continue
         for row in inspect_plan(plan, map_id, steps, units, door_places(map_id), closures, list(mesh_points(plan))):
             write(row)
-    summary = ', '.join(f'{counts[v]} {v}' for v in ('outside', 'margin', 'ok', 'unknown', 'not read'))
+    summary = ', '.join(f'{counts[v]} {v}' for v in ('outside', 'margin', 'ok', 'unknown', 'not read', 'not checked'))
     print(f'{len(names)} plans, {summary}', file=sys.stderr)
-    return int(counts['outside'] > 0)
+    return int(bool(counts['outside'] or counts['not checked']))
 
 
 if __name__ == '__main__':
