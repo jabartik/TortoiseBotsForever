@@ -152,6 +152,7 @@ The shut-door check runs at movement launch and on active run splines before the
 have run, so an order they send takes priority. The run drains round endings through the same `gate-wait` event queue
 as wait endings. Each round ending includes the spline ID, start time and position, and the replacement spline ID if
 another movement took over.
+The host uses the movement clock for the wait duration even when a run ending supplies its own event timestamp.
 The detour timer renews when the follower makes progress along a safe route or reaches the leader.
 
 The run caches loaded gates once per active instance on each refresh, including gates that are open.

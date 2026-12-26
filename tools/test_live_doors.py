@@ -59,6 +59,8 @@ class LiveDoors(unittest.TestCase):
                 event("step", 3, 140)
             if change == "event":
                 event("door-walked-through", 2, why=f"door {entry} private step 1: seen (shut, 0.2 yd)")
+            if change == "veto":
+                event("door-veto", 2, why=f"door {entry} lead step 1: vetoed (move, 10.0 yd)")
             event("done", 4, end_step, "stopped before step 23 (step 23)" if box == "shadowfang" else "plan done")
             frame_end = 4000
             if box == "uldaman":
@@ -81,6 +83,8 @@ class LiveDoors(unittest.TestCase):
         for t in range(0, frame_end + 1, 500):
             crossed = (outcome == "FAIL" or change == "stun") and change != "event" and t >= 3000
             x = 1 if crossed else -1.3
+            if change == "veto":
+                x = -10
             if box == "key-yes" and outcome == "FAIL" and t >= 1500:
                 x = 1
             rows.append({"k": "frame", "t": t, "bots": [
@@ -130,6 +134,9 @@ class LiveDoors(unittest.TestCase):
 
     def test_native_crossing_event(self):
         self.score("shadowfang", "FAIL", "event")
+
+    def test_lead_veto_counts_as_approach_evidence(self):
+        self.score("shadowfang", "PASS", "veto")
 
     def test_unavailable_time_does_not_count(self):
         self.score("uldaman", "PASS", "stun")

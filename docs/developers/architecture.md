@@ -87,6 +87,8 @@ account's real session begins loading, so an owner reclaiming the character keep
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shared shut-door check reads the final launch vertices and the remaining vertices of running movement before the maps update.
 A stopped round can retry once the bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
+A formation wait rechecks the latest formation spot supplied by follow, or the route to the leader if the spot is cleared.
+Turning both door settings off clears active waits and refusal clocks.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.

@@ -386,11 +386,14 @@ static void TestAWayTurnedBadStopsTheWalkFirst()
     CHECK(s.raiseReturn.walking && late.rescues.empty());
     for (int i = 0; i < 6 && s.raiseReturn.walking; ++i)
         Run_(s, f, Way{}, 1, late);
-    CHECK(late.orders.back() == "stay" && late.rescues.empty());
+    CHECK(late.orders.back() == "stay" && late.rescues.empty() && s.raiseReturn.order.empty());
     OrderRefused(s, "stay", "fail:busy", &f);
     CHECK(s.state == State::Running);
     Run_(s, f, Way{}, 20, late);
     CHECK(late.rescues.size() == 1); // the way was open: the members by the landing stay
+    CHECK(s.raiseReturn.order.empty());
+    OrderRefused(s, "stay", "fail:busy", &f);
+    CHECK(s.state == State::Paused);
 }
 
 // The party as raised: the tank (the carrier) and the lowest of the party at these health percentages.

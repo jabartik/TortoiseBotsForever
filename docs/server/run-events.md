@@ -175,7 +175,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `door-open-given-up` | The bots stopped trying to open a shut door. | Door entry, step, and reason. | Current | — | Informational |
 | `door-veto` | A shut door blocked a movement action, at most once every 5 s per member. | Door entry, member, row, refused action and distance. | Current | Plan entry | Look at it |
 | `door-walked-through` | The party was seen past a door that had been read as shut. | Door entry and row, plus either the crossing member and distance or the reason the run tried to pass. | Current | — or plan entry | The run did not pass |
-| `gate-wait` | A wait behind a shut door was reported. | Member, door, wait time, and outcome. | Current | Plan entry | Look at it |
+| `gate-wait` | A wait behind a shut door was reported. The dungeon lead bot records blocked movement as `door-veto` and emits no wait expiry. | Member, door, wait time, and outcome. | Current | Plan entry | Look at it |
 | `return-gate` | A door affected the choice of where to return after a wipe. | Door entry, return points, and whether the gate blocked the way. | Current | Plan entry | Look at it |
 
 ## Death and wipe

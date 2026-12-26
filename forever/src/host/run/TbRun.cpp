@@ -2507,7 +2507,7 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
     auto const endDoorWait = [&](ObjectGuid guid)
     {
         if (Player* bot = ObjectAccessor::FindConnectedPlayer(guid))
-            for (std::string const& text : ai::FollowShutDoorEndRun(bot, nowMs))
+            for (std::string const& text : ai::FollowShutDoorEndRun(bot))
                 Note(rec, nowMs, "gate-wait", int32(rec.run.step), text);
     };
     endDoorWait(rec.leader);

@@ -2864,6 +2864,7 @@ struct Facts
     // TortoiseBots.Run.FollowShutDoorWaitSec: the key is on for this bot-led run (not a raid), and, only while a member
     // waits at a shut gate, the live packs around the lead bot (the walk back to the gate).
     bool gateWaitOn = false;
+    bool heldMemberAtGate = false; // a member omitted from the body's held-party view still blocks pulls
     std::vector<StandPackReach> gateReach;
     bool gateReachRead = false;
     // ... the best real-player SKILL_LOCKPICKING of the party (0 none): a
@@ -6387,7 +6388,7 @@ struct Run
     ReturnGate returnGate;
     // The return of a raise without a full wipe (RaisedWalkTick): the party walks to the return's point, and the teleport
     // stays for no way or a walk that did not arrive. walk: the walk is still its way (walking: the move went out,
-    // `order`, or the stop that ended it); wanted: the point the host reads the way to next tick; ms: the read's, then
+    // `order`); wanted: the point the host reads the way to next tick; ms: the read's, then
     // the walk's out-of-combat clock; limitMs: the walk's time, from the path read when it started; healMs: the heal
     // wait before it; why: why the teleport took over; keepNear: the way was open and the walk only did not arrive, so
     // members close to the landing are not moved (kept). Any other reason says the way may not be walked: all move.
@@ -6400,6 +6401,7 @@ struct Run
         std::uint32_t limitMs = 0;
         std::uint32_t healMs = 0;
         std::uint32_t sentMs = 0;
+        bool stopSent = false;
         std::string order;
         std::string refused;
         std::string why;
@@ -18638,6 +18640,8 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     }
     // A raise's walk back refused, never a passed point: no path there means its teleport on the next tick
     // (RaisedWalkTick); a passing refusal is left to the walk's next send and its own time limit. Nor is the walk's stop.
+    if (r.raiseReturn.stopSent && order == "stay")
+        return;
     if (!r.raiseReturn.order.empty() && order == r.raiseReturn.order)
     {
         if (r.raiseReturn.walking && IsPathRefusal(answer))
@@ -29201,12 +29205,31 @@ inline bool PatrolGateShotCheck(Run& r, const Facts& f, const UnitFact& target);
 // where the tank stands now: a unit around a corner is left too, and fights
 // when the party walks by. After a regroup cleared the set, the same rule
 // leaves a still unshootable unit out again without any pull.
+inline const MemberFact* GateWaiter(const Facts& f)
+{
+    for (const MemberFact& m : f.members)
+        if (m.doorWait)
+            return &m;
+    return nullptr;
+}
+
+inline bool GateBlocksPull(const Facts& f)
+{
+    return f.heldMemberAtGate || GateWaiter(f);
+}
+
 // `body`: a body (melee) pull - `pull <guid>`, the tank walking in - instead of the
 // ranged `pullback <guid>`. Only the refused-ranged-pull retry sends one
 // (PullbackRefusedUnreachable): the firing stand and its rules do not apply.
 inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& order, const UnitFact* cc = nullptr,
     bool walkBack = false, std::uint32_t dt = kTickMs, bool hop = false, bool body = false)
 {
+    if (GateBlocksPull(f))
+    {
+        r.standPullShotGuid = 0;
+        r.note = "the pull waits for a party member at a shut gate";
+        return;
+    }
     hop = hop || walkBack;
     // The pull gate: a boss that wears its stake aura above the row's band is never the pull's target. The run holds
     // it for the row's seconds (the note names the living priests when the glue read them), then ends: a fresh
@@ -36019,6 +36042,7 @@ inline bool RaisedWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string
     float const doneYd = arriveYd < kArriveYd ? arriveYd : std::max(kStalledArriveYd, f.followYd + 0.5f);
     if (w.walking && f.leadAlive && StandReturnArrived(r, p, f.leadX, f.leadY, f.leadZ, doneYd))
     {
+        w.order.clear();
         RescueLifeDisarm(r);
         ClearStrandSwimWait(r);
         WipeReturnLanded(r, idx, "raised without a full wipe: the party walked back to " + point +
@@ -36049,7 +36073,11 @@ inline bool RaisedWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string
     {
         // The tank stops before the first teleport: else it walks on alone, into what turned the way bad.
         if (w.walking)
-            order = w.order = "stay";
+        {
+            order = "stay";
+            w.stopSent = true;
+        }
+        w.order.clear();
         w.walk = w.walking = false;
         w.wanted = static_cast<std::size_t>(-1);
         w.why = why;
@@ -45301,6 +45329,12 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         // failed-pull budget below, which counts dispatches that went out and killed nothing.
         if (StandPullPlainHoldTick(r, f, *pick))
             return;
+        if (GateBlocksPull(f))
+        {
+            r.standPullShotGuid = 0;
+            r.note = "the pull waits for a party member at a shut gate";
+            return;
+        }
         // Pulls that kill nothing, three in a row: the rest of the pack is
         // out of reach (a pit, a ledge). It is left, not counted cleared.
         // A secondary target the ranged gate or the plain fallback can pull counts too, so killing it resets the streak.
@@ -60590,6 +60624,7 @@ inline bool EngagedPlanBoss(const Run& r, const Facts& f)
 inline Facts HoldView(const Run& r, const Facts& f)
 {
     Facts g = f;
+    g.heldMemberAtGate = GateBlocksPull(f);
     g.members.clear();
     g.maxMemberYd = 0.0f;
     for (const MemberFact& m : f.members)
@@ -62022,14 +62057,6 @@ constexpr std::uint32_t kGateOpenRetryMs = 10000; // still shut this long after 
 constexpr std::uint32_t kGateOpenTries = 2;
 constexpr float kGateSameDoorYd = 3.0f;
 
-inline const MemberFact* GateWaiter(const Facts& f)
-{
-    for (const MemberFact& m : f.members)
-        if (m.doorWait)
-            return &m;
-    return nullptr;
-}
-
 // The lead bot's own way, a point every kGateTrailStepYd: the walk back below, and the way round a member is sent on
 // (FollowDoorWait, World::LeadTrack). Noted on every run tick and, between ticks, by the host.
 TB_RUN_FN void GateTrailNote(Run& r, float x, float y, float z)
@@ -62151,6 +62178,7 @@ inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32
 TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = Tuning().restLines)
 {
     ++r.tickNo; // issue #1265: one per Tick call, whatever its length (the landing hold's continuity)
+    r.raiseReturn.stopSent = false;
     // TortoiseBots.Run.FollowShutDoorWaitSec: the status line names the waiting members by gate entry; the lost-member
     // gather and the gate hold read MemberFact::doorWait (a waiting member is not gathered).
     r.doorWaitStatus = DoorWaitStatusText(raw);
@@ -62447,12 +62475,6 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         if (doorHeld)
             UpdateStill(r, f, dt);
         BossDoorGatherTick(r, f, *stepBeforeBody, order, dt, true);
-    }
-    // TortoiseBots.Run.FollowShutDoorWaitSec: with a member at a shut gate a fight goes on, no new pull follows it.
-    if (GateWaiter(f) && order.compare(0, 4, "pull") == 0)
-    {
-        order.clear();
-        EnterPhase(r, Phase::Begin);
     }
     StandFightBackRangedFollowSync(r, f); // #1265: the post-release follow anchor state for the host's order and hold checks
     StandHoldRecallCommit(r, order); // the hit member's walk back to the stand, ahead of the tank's (but for the tank's turn)

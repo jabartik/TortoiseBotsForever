@@ -89,6 +89,29 @@ void TestKeyZeroAndGates()
     CHECK(s.entries.empty());
 }
 
+void TestEndingTimeWithAnEarlierSample()
+{
+    ++cases;
+    Memory memory;
+    std::vector<Ending> out;
+    CHECK(MeetShut(memory.state, On(), "member", Door(7), 1000).wait);
+    EndAll(memory, "member", Why::RunEnded, 999, out);
+    CHECK(out.size() == 1 && out.front().waitedMs == 0);
+}
+
+void TestTheLeadVetoExpiresQuietly()
+{
+    ++cases;
+    Memory memory;
+    std::vector<Ending> out;
+    NearDoor const door = Door(7);
+    for (std::uint32_t now = 1000; now < 31000; now += 2000)
+        CHECK(VetoHolds(memory, "lead", door, VetoWaitMs(0), now, out, 0.0f, false));
+    CHECK(VetoHolds(memory, "lead", door, VetoWaitMs(0), 30999, out, 0.0f, false));
+    CHECK(!VetoHolds(memory, "lead", door, VetoWaitMs(0), 31000, out, 0.0f, false));
+    CHECK(!Waiting(memory.state, "lead") && Free(memory.state, "lead", door.entry) && out.empty());
+}
+
 void TestFirstMetOpenAgainAndSecondVisit()
 {
     State s;
@@ -249,6 +272,7 @@ struct TrapWorld
     }
     std::vector<Point> Way() const { return {self, to}; }
     std::vector<Point> WayToLead() const { return {self, to}; }
+    std::vector<Point> PathTo(Point const& point) const { return {self, point}; }
     std::vector<Point> Running() const { return running; }
     std::vector<Point> track; // the lead's recorded way, his position last (empty: none)
     std::vector<Point> LeadTrack() const { return track; }
@@ -625,6 +649,7 @@ struct BoxWorld
     }
     std::vector<Point> Way() const { ++pathQueries; return {self, slot}; }
     std::vector<Point> WayToLead() const { ++pathQueries; return {self, lead}; }
+    std::vector<Point> PathTo(Point const& point) const { return {self, point}; }
     std::vector<Point> RoundPathTo(Point const&) const { return {}; }
     std::vector<Point> Running() const { return running; }
     std::vector<Point> LeadTrack() const
@@ -640,6 +665,20 @@ struct BoxWorld
     float BoxYd(NearDoor const&) const { return boxYd; }
     std::size_t SafePoints(std::vector<Point> const& route) const { return route.size() < safe ? route.size() : safe; }
 };
+
+void TestSwitchingOffDiscardsTheWaitClock()
+{
+    ++cases;
+    BoxWorld world;
+    Memory memory;
+    std::vector<Ending> out;
+    CHECK(MeetShut(memory.state, On(), "member", world.door, 1000).wait);
+    StandDown(memory, "member", true, false, 2000, world, out, Why::Disabled);
+    CHECK(!Waiting(memory.state, "member"));
+    CHECK(out.size() == 1 && out.front().why == Why::Disabled && out.front().waitedMs == 1000);
+    CHECK(MeetShut(memory.state, On(), "member", world.door, 24000).started);
+    CHECK(Expire(memory.state, On(), "member", world.door.entry, 25000).wait);
+}
 
 void TestFreeZoneFollowsTheBox()
 {
@@ -1619,6 +1658,9 @@ int main()
     TestTheLeadComesBackOnlyThroughHisOwnDoor();
     TestKeyZeroAndGates();
     TestFirstMetOpenAgainAndSecondVisit();
+    TestEndingTimeWithAnEarlierSample();
+    TestTheLeadVetoExpiresQuietly();
+    TestSwitchingOffDiscardsTheWaitClock();
     TestTwoMembersAndTwoDoors();
     TestDeadAndRunEnded();
     TestFiveAndFortyMemberShapes();

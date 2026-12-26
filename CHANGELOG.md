@@ -20,6 +20,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Ranged bots in player-led dungeons check for sleeping enemies before stepping off a ledge.
 - Refusing an escape route through a shut door lets the bot try another route without queuing a walk back to the leader.
 - A bot that touches a shut door and leaves on the same side no longer counts as crossing it.
+- Bot-led dungeons recheck door waits against the current formation spot, clear the stop after a resurrection walk,
+  count only sent pulls, use one wait clock, end waits when both door settings are off, and omit wait expiry for the lead bot.
+
 - The player-led check counts completed resurrection casts from living party bots when the player returns to life in time.
 - The dungeon picker receives long plan lists in one system message.
 - Lists over 4,000 bytes omit whole entries from the end, report the count sent, and warn once in the server log.

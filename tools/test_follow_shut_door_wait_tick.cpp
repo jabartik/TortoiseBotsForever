@@ -86,6 +86,7 @@ struct World
         ++pathQueries;
         return {self, target};
     }
+    std::vector<Door::Point> PathTo(Door::Point const& point) const { return {self, point}; }
     std::vector<Door::Point> Running() const { return running; }
     std::vector<Door::Point> track; // the lead's recorded way, his position last (empty: none)
     std::vector<Door::Point> LeadTrack() const { return track; }
@@ -655,8 +656,69 @@ void TestAStationOnHisSideKeepsTheWait()
     ++cases;
     CHECK(Follow(mage, 25, false, 1000, kLead) == Door::Action::Wait);
     mage.world.station = {Door::Point{3.0f, 6.0f, 0.0f}};
-    CHECK(Follow(mage, 25, false, 2500, kLead) == Door::Action::Wait);
+    CHECK(Door::BeforeFollow(mage.memory, Key(25), mage.name, false, 2500, mage.world, mage.ended,
+        mage.world.station.front()) == Door::Action::Wait);
     CHECK(mage.ended.empty() && Door::Waiting(mage.memory.state, "Mage"));
+}
+
+void TestAStationAcrossTheDoorKeepsItsWait()
+{
+    ++cases;
+    Follower member = Lagging("member", 0.0f, 6.0f);
+    World& world = member.world;
+    world.target = {0.0f, 10.0f};
+    world.track = {world.self, world.target};
+    world.station = {{0.0f, -4.0f}};
+    Door::Gate const gate = Key(30);
+    CHECK(Door::BeforeFollow(member.memory, gate, member.name, false, 1000, world, member.ended,
+        world.station.front()) == Door::Action::Wait);
+    world.station.clear();
+    Door::Net(member.memory, gate, member.name, false, 2000, world, member.ended);
+    CHECK(member.ended.empty() && Door::Waiting(member.memory.state, member.name));
+    world.shut = false;
+    Door::Net(member.memory, gate, member.name, false, 2500, world, member.ended);
+    CHECK(member.ended.size() == 1 && member.ended.front().why == Door::Why::Open);
+}
+
+void TestAMovingStationEndsTheWait()
+{
+    ++cases;
+    Follower member = Lagging("member", 0.0f, 6.0f);
+    World& world = member.world;
+    world.target = {0.0f, 10.0f};
+    world.station = {{0.0f, -4.0f}};
+    Door::Gate const gate = Key(30);
+    CHECK(Door::BeforeFollow(member.memory, gate, member.name, false, 1000, world, member.ended,
+        world.station.front()) == Door::Action::Wait);
+
+    world.station = {{3.0f, 6.0f}};
+    CHECK(Door::BeforeFollow(member.memory, gate, member.name, false, 2500, world, member.ended,
+        world.station.front()) == Door::Action::Follow);
+    CHECK(!Door::Waiting(member.memory.state, member.name));
+    CHECK(member.ended.size() == 1 && member.ended.front().why == Door::Why::Through);
+}
+
+void TestADroppedPullSpendsNoAttempts()
+{
+    ++cases;
+    DungeonPlan plan = PullPlan();
+    Follower member = Lagging("member", 0.0f, 6.0f);
+    CHECK(Follow(member, 30, false, 1000, kLead) == Door::Action::Wait);
+    Facts facts = FactsFor(kLead, {member}, 30);
+    facts.leadOnTransport = true;
+    AddPack(facts);
+
+    Run run = Start(&plan);
+    for (std::uint32_t i = 0; i < 2 * kFruitlessPulls; ++i)
+        CHECK(!IsPull(Tick(run, facts)));
+    CHECK(run.pulls == 0 && run.fruitlessPulls == 0 && run.pullTries.empty());
+    CHECK(run.step == 0 && run.state == State::Running);
+
+    facts.members.back().doorWait = false;
+    bool pulled = false;
+    for (int i = 0; i < 6 && !pulled; ++i)
+        pulled = IsPull(Tick(run, facts));
+    CHECK(pulled && run.pulls == 1);
 }
 
 void TestAFightBegins()
@@ -1131,6 +1193,9 @@ int main()
     TestTheRunTimeLimitClearsADeferredRound();
     TestTheLeadComesBack();
     TestAStationOnHisSideKeepsTheWait();
+    TestAStationAcrossTheDoorKeepsItsWait();
+    TestAMovingStationEndsTheWait();
+    TestADroppedPullSpendsNoAttempts();
     TestAFightBegins();
     TestAWalkFromFartherOutStopsShort();
     TestTheRunningWalkIsStopped();
