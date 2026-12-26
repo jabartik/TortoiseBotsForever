@@ -19,7 +19,11 @@ CLIENT_STEP = 1500
 RAISE_LIMIT = 360_000
 DEATH_EVENTS = {'death', 'unit_died', 'unit_death', 'party_kill'}
 RELEASE_EVENTS = {'release', 'release_spirit', 'spirit_release'}
-RAISE_EVENTS = {'resurrect', 'spell_resurrect'}
+ITEM_ACTIONS = {
+    'anti-venom', 'boss protection potion', 'dark rune', 'free action potion', 'goblin sapper',
+    'healing potion', 'healthstone', 'hearthstone', 'mana potion', 'oil of immolation', 'rocket boots',
+    'stoneshield potion', 'thistle tea', 'use bandage', 'use consumable', 'use trinket', 'whipper root tuber',
+}
 ROLE_LABELS = {'tank': 'tank', 'heal': 'healer', 'dps': 'damage bot'}
 RULE_NAMES = ['No wipe', 'All bosses', 'Tank', 'Nobody left', 'Raise']
 
@@ -132,7 +136,7 @@ def read_trace(path, map_id, sightings, times):
             trace.party.append((at, name(row['name']), row['role'], row['g']))
         elif kind == 'event' and row.get('ev') == 'boss_kill':
             trace.kills.append((at, row.get('n'), (path, row.get('a'))))
-        elif kind == 'action' and row.get('res') == 'OK':
+        elif kind == 'action' and row.get('res') == 'OK' and row.get('name') in ITEM_ACTIONS:
             trace.activity[row['g']].update((at, start + row.get('tl', row['t'])))
         elif kind == 'end':
             complete = True
@@ -227,7 +231,7 @@ def score_bosses(expected, traces, gap, low, high):
 def is_damage(row):
     kind = name(row.get('kind'))
     return (row.get('party') is True and row.get('amount', 0) > 0
-            and (kind in ('melee', 'damage') or kind.endswith('_damage')))
+            and (kind in ('melee', 'damage', 'periodic') or kind.endswith('_damage')))
 
 
 def is_attack(kind):
@@ -497,11 +501,13 @@ class ClientCombat:
             kind = name(row.get('kind'))
             if kind in RELEASE_EVENTS and 'player' in (source, target):
                 evidence.release = when if evidence.release is None else min(evidence.release, when)
-            if kind in RAISE_EVENTS and source and source != 'player' and target == 'player':
+            offer = kind == 'resurrect_request'
+            if offer and source and source != 'player' and (target == 'player' or not (target_name or target_guid)):
                 evidence.cast = when
             attack = is_attack(kind) and not kind.startswith('environmental_')
-            direct_attack = attack and not kind.startswith(('periodic_', 'spell_periodic_'))
-            active = direct_attack or kind in RAISE_EVENTS or kind in ('spell_heal', 'heal', 'spell_cast_success')
+            direct_hit = (attack and row.get('amount', 0) > 0 and not kind.endswith('_missed')
+                          and not kind.startswith(('periodic_', 'spell_periodic_')))
+            active = direct_hit or offer or kind in ('spell_heal', 'heal', 'spell_start', 'spell_go')
             if source and active:
                 acted.add(source)
             if attack and bool(source) != bool(target) and row.get('party') is True:
@@ -609,13 +615,15 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
                     continue
                 times = activity.get(bot, ())
                 acted_in_trace = bisect_right(times, at) > bisect_right(times, before)
-                if bot not in before_bots or xyz(unit) != xyz(before_bots[bot]) or bot in acted or acted_in_trace:
-                    inactive.pop(bot, None)
-                start, distance, flagged = inactive.setdefault(bot, (at, walked, False))
+                pos = xyz(unit)
+                start, distance, origin, flagged = inactive.get(bot, (at, walked, pos, False))
+                if bot not in before_bots or bot in acted or acted_in_trace or math.dist(pos, origin) > 3:
+                    start, distance, origin, flagged = at, walked, pos, False
                 fighting_long_enough = fight_start is not None and at - max(start, fight_start) > 20_000
                 if not flagged and at - start > 20_000 and (walked - distance > 15 or fighting_long_enough):
                     stalled.add(at, combat.party.get(bot, 'bot'), 'idle for over 20 s while the player walked or fought')
-                    inactive[bot] = start, distance, True
+                    flagged = True
+                inactive[bot] = start, distance, origin, flagged
 
         if previous and not me['dead'] and not before_me['dead'] and before_bots.keys() & bots.keys():
             living_seconds = True

@@ -31,10 +31,17 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 3. **Tank.** The tool matches the trace's tank by name. A player hit starts a measurement after four seconds with no party damage to that enemy. Passing requires at least ten measured openers, a median of at most four seconds, and a tank hit on every measured enemy. Enemies that die within five seconds are counted separately.
 4. **Nobody left.** A living bot more than 40 yards from the living player and moving less than one yard per second fails after more than 20 seconds, including in combat.
    A living bot at any distance also fails if it neither moves nor acts for over 20 seconds while the living player walks more than 15 yards in that time or fights for over 20 seconds. The report counts these cases as `idle`.
-5. **Raise.** A player who dies and stays unreleased must return to life within six minutes after a bot casts a raise on them. A recorded release followed by a return to life is counted separately as a `runback` when no bot raise followed the release. With no death that needs a raise, the rule is `NOT NEEDED`.
+5. **Raise.** A player who stays unreleased must receive a raise offer from a bot and return to life within six minutes
+   of dying. A recorded release followed by a return to life is counted separately as a `runback` when no bot raise
+   followed the release. With no death that needs a raise, the rule is `NOT NEEDED`.
 
 Each rule gives up to three examples with a time, role or boss entry, and reason. The final verdict is `PASS` (exit 0), `FAIL` (exit 1), or `INCOMPLETE` (exit 3). A proved failure takes precedence over missing evidence.
 
-The check uses one-second client samples for life and movement, and successful trace actions, casts, and direct combat actions for bot activity.
-Keep recording through releases and raises. Record a release as a combat event or a client `ghost` or `released` flag, and a bot raise as a `spell_resurrect` or `resurrect` combat event with its caster and target. A death with no verified outcome and missing release information is `NOT SEEN`.
+The check uses one-second client samples for life and movement. Bot activity includes casting a spell, landing a hit or
+heal, using an item, or walking more than three yards from the last activity position. Checks and waits leave the idle
+timer running.
+Periodic damage counts toward the tank check. The idle check uses direct hits and heals.
+Keep recording through releases and raises. Record a release as a combat event or a client `ghost` or `released` flag.
+The client records its own player's raise offers as `resurrect_request` events with the caster. A death with no verified
+outcome and missing release information is `NOT SEEN`.
 Quick enemy deaths come from combat death events or matched server boss kills. The server trace follows visible living enemies between boss kills.

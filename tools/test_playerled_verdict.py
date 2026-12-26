@@ -61,9 +61,9 @@ class PlayerLedVerdict(unittest.TestCase):
             for at, entry, guid in kills:
                 if at == t:
                     rows.append(record('event', t, ev='boss_kill', n=entry, a=guid))
-            for at, guid, outcome in actions:
+            for at, guid, action, outcome in actions:
                 if at == t:
-                    rows.append(record('action', t, g=guid, res=outcome))
+                    rows.append(record('action', t, g=guid, name=action, res=outcome))
             rows.append(record('frame', t, bots=[], mobs=(sightings or {}).get(t, [])))
         rows.append(record('end', end, reason='stop', counters=dict(dropped=0, truncated=False,
                                                                    records=len(rows) + lost_event)))
@@ -169,14 +169,59 @@ class PlayerLedVerdict(unittest.TestCase):
                 self.assertEqual(report['rules'][3]['idle'], 1 if walks else 2)
                 self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
 
-    def test_server_actions_keep_stationary_bot_active(self):
+    def test_successful_item_use_keeps_stationary_bot_active(self):
         def sample(t, row):
             row['me']['c'] = True
 
-        actions = [(t, 'server-b', 'OK') for t in range(10, 100, 10)]
-        actions += [(t, 'server-a', 'OK') for t in range(10, 100, 10)]
+        actions = [(t, 'server-b', 'use trinket', 'OK') for t in range(10, 100, 10)]
+        actions += [(t, 'server-a', 'healing potion', 'OK') for t in range(10, 100, 10)]
         report = self.check(self.recording(sample=sample, actions=actions), 0, 4, 'PASS')
         self.assertEqual(report['rules'][3]['idle'], 0)
+
+    def test_checks_waits_and_failed_item_use_leave_stationary_bot_idle(self):
+        def sample(t, row):
+            row['me']['x'] = min(t, 38)
+
+        for action, outcome in [('check values', 'OK'), ('check mount state', 'OK'),
+                                ('wait for attack keep safe distance', 'OK'), ('use trinket', 'FAILED')]:
+            with self.subTest(action=action, outcome=outcome):
+                actions = [(t, 'server-b', action, outcome) for t in range(5, 100, 5)]
+                report = self.check(self.recording(sample=sample, actions=actions), 1, 4)
+                self.assertEqual(report['rules'][3]['idle'], 1)
+
+    def test_client_casts_hits_and_heals_keep_bot_active(self):
+        def sample(t, row):
+            row['me']['c'] = t <= 85
+
+        for kind in ('spell_start', 'spell_go', 'melee', 'spell_heal'):
+            with self.subTest(kind=kind):
+                fields = {'amount': 5} if kind in ('melee', 'spell_heal') else {'spell_id': 123}
+                if kind == 'spell_heal':
+                    fields.update(target='Player', target_guid='client-player')
+                events = [combat(t, kind, HEAL, **fields) for t in range(10, 90, 10)]
+                self.check(self.recording(sample=sample, extra_events=events), 0, 4, 'PASS')
+
+    def test_misses_and_periodic_ticks_leave_bot_idle(self):
+        def sample(t, row):
+            row['me']['c'] = t <= 85
+
+        for kind, fields in [('melee', {'data': {'reason': 'miss'}}), ('periodic', {'amount': 5})]:
+            with self.subTest(kind=kind):
+                events = [combat(t, kind, HEAL, **fields) for t in range(10, 90, 10)]
+                report = self.check(self.recording(sample=sample, extra_events=events), 1, 4)
+                self.assertEqual(report['rules'][3]['idle'], 1)
+
+    def test_bot_must_walk_more_than_three_yards_to_reset_idle_time(self):
+        for walks in (False, True):
+            with self.subTest(walks=walks):
+                def sample(t, row):
+                    row['me']['c'] = t <= 85
+                    row['bots'][HEAL]['x'] = abs((t % 40) - 20) / 2 if walks else min(t / 2, 3)
+
+                report = self.check(self.recording(sample=sample), 0 if walks else 1, 4, 'PASS' if walks else 'FAIL')
+                if not walks:
+                    first = report['rules'][3]['places'][0]['time']
+                    self.assertEqual(first, (START + timedelta(seconds=21)).isoformat(timespec='milliseconds'))
 
     def test_missing_raise_fails(self):
         def sample(t, row):
@@ -221,22 +266,26 @@ class PlayerLedVerdict(unittest.TestCase):
         self.assertEqual(report['rules'][2]['never'], 5)
 
     def test_recent_party_damage_and_client_death_exclude_two_openers(self):
-        earlier_hit = combat(3, 'melee', HEAL, 'client-0', amount=1)
+        earlier_hit = combat(3, 'periodic', HEAL, 'client-0', amount=1)
         death = combat(18, 'unit_died', target_guid='client-1')
         report = self.check(self.recording(extra_events=[earlier_hit, death]), 3, 3, 'NOT SEEN')
         self.assertEqual(report['rules'][2]['count'], 9)
         self.assertEqual(report['rules'][2]['quick_deaths'], 1)
 
     def test_player_raised(self):
-        cast = combat(33, 'SPELL_RESURRECT', HEAL, 'client-player')
-        report = self.check(self.recording(deaths=range(20, 35), extra_events=[cast]), 0, 5, 'PASS')
-        self.assertEqual(report['rules'][4]['raises'], 1)
+        for target in (None, 'client-player'):
+            with self.subTest(target=target):
+                offer = combat(33, 'resurrect_request', HEAL, target)
+                if target is None:
+                    del offer['target_guid']
+                report = self.check(self.recording(deaths=range(20, 35), extra_events=[offer]), 0, 5, 'PASS')
+                self.assertEqual(report['rules'][4]['raises'], 1)
 
     def test_return_to_life_without_bot_raise_or_release_is_not_seen(self):
         for source, target in [('fixture-outsider', 'Player'), (HEAL, TANK)]:
             with self.subTest(source=source, target=target):
-                cast = combat(33, 'spell_resurrect', source, f'client-{target.lower()}', target=target)
-                result = self.recording(deaths=range(20, 35), extra_events=[cast])
+                offer = combat(33, 'resurrect_request', source, f'client-{target.lower()}', target=target)
+                result = self.recording(deaths=range(20, 35), extra_events=[offer])
                 report = self.check(result, 3, 5, 'NOT SEEN')
                 self.assertEqual(report['rules'][4]['raises'], 0)
 
@@ -250,12 +299,13 @@ class PlayerLedVerdict(unittest.TestCase):
         self.assertEqual(report['rules'][4]['runbacks'], 1)
 
     def test_raise_offer_before_release_is_a_runback_if_player_returns(self):
-        cast = combat(25, 'spell_resurrect', HEAL, 'client-player', target='Player')
+        offer = combat(25, 'resurrect_request', HEAL, None)
 
         def sample(t, row):
             row['me']['ghost'] = 30 <= t < 35
 
-        report = self.check(self.recording(deaths=range(20, 35), extra_events=[cast], sample=sample), 0, 5, 'NOT NEEDED')
+        result = self.recording(deaths=range(20, 35), extra_events=[offer], sample=sample)
+        report = self.check(result, 0, 5, 'NOT NEEDED')
         self.assertEqual(report['rules'][4]['raises'], 0)
         self.assertEqual(report['rules'][4]['runbacks'], 1)
 
