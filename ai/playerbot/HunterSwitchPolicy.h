@@ -526,7 +526,7 @@ namespace ai
             {
                 return other.refused && std::abs(std::remainder(candidate.heading - other.heading, 2 * pi)) < pi / 3;
             });
-            auto const rank = std::make_tuple(separated, candidate.partySide, candidate.seesTarget, candidate.score);
+            auto const rank = std::make_tuple(separated, candidate.seesTarget, candidate.partySide, candidate.score);
             if (best == candidates.size() || rank > bestRank)
             {
                 best = i;
