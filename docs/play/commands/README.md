@@ -128,6 +128,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   dungeons led by a player.
 - In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.
 - An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots), so the bot can move as ordered.
+- While waiting after reclaiming outdoors, bots can surface for air or finish escaping magma, then keep waiting.
 - The switch `TortoiseBots.Player.Commands` (default `1`) turns most player `.bot` verbs off. Players can still use `version` (and its aliases), `features`, `offers`, `language` and `raidchat`. `TortoiseBots.Player.MaxBots` (default `4`, `0` to `39`, a higher value clamped to `39`) caps how many owned bots one account logs in.
 - `.bot revive` is on (`TortoiseBots.Player.Revive = 1`) and the per-bot wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s). Test mode is off by default and for test servers only. `TortoiseBots.Player.ReviveTestMode = 1` lifts the alive, combat and revive wait rules for a non-GameMaster caller. `here` still checks that you are alive and that the summon wait has ended.
 - By default, `.bot summon` requires you to be alive. In a dungeon, you can wait for a raise or release and come back in.
