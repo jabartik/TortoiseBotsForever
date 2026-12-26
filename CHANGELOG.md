@@ -10,6 +10,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The tank check needs a complete combat recording and counts unresolved openers separately.
 - A nearby healer gets an idle break when everyone is alive and at least 90% healthy. An unknown health unit can leave the idle check incomplete.
 - Hunters with callouts enabled warn once below 100 rounds, again below 30, and once when out of ammo.
+- Updated the first player guides with current bot commands, dungeon run limits, and party chat replies.
+
 - A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
 - An offline trace report counts steep climbs and drops by place, shows recording gaps, and lists steps excluded by run events.
 - Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.
