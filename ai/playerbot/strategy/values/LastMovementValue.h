@@ -1,4 +1,6 @@
 #pragma once
+#include <optional>
+
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
@@ -174,6 +176,7 @@ namespace ai
             heldReason = other.heldReason;
             heldEntry = other.heldEntry;
             magmaLogAt = other.magmaLogAt;
+            blinkFloorRefusedLogMs = other.blinkFloorRefusedLogMs;
             playerOrderMs = other.playerOrderMs;
             exitLatch = other.exitLatch;
             magmaTurnBacks = other.magmaTurnBacks;
@@ -406,6 +409,7 @@ namespace ai
         // Wall-clock of the last "move refused: magma" log line (one per bot
         // per 10 s, MovementActions.cpp); clear() leaves it alone.
         time_t magmaLogAt = 0;
+        std::optional<uint32> blinkFloorRefusedLogMs;
         // #1265: WorldTimer ms of the last explicit movement order a player gave this bot (follow, stay, come, move: not the run's own
         // orders; TbOrders.cpp RunVerb), 0 = none. The leave-the-magma rule does not turn such an order back for 3 s. clear() leaves it alone.
         uint32 playerOrderMs = 0;

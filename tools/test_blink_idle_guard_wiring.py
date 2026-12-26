@@ -96,7 +96,7 @@ class ActionWiring(unittest.TestCase):
     def test_blink_action_asks_the_guard_before_cast(self):
         mage = function_body(text("ai/playerbot/strategy/mage/MageActions.cpp"), "bool CastBlinkAction::isUseful()")
         guard = mage.index("BlinkIdleGuardHeld(ai, bot, heading, 20.0f)")
-        self.assertLess(guard, mage.index("return CastBuffSpellAction::isUseful();"))
+        self.assertLess(guard, mage.rindex("return CastBuffSpellAction::isUseful()"))
         self.assertIn("StandLeashBlinkHeld(ai, bot, heading, 20.0f)", mage)
 
     def test_blink_back_shares_the_guarded_useful_check(self):

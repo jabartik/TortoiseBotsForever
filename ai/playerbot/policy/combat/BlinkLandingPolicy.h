@@ -4,9 +4,9 @@
 
 #include "FleeClearIdlePolicy.h"
 
-// Pure rules for TortoiseBots.Run.BlinkMindsLanding (on by default).
+// Pure rules for Blink landings.
 //
-// Blink moves the mage along her facing, past everything her walks are refused for. With the key on, in a bot-led dungeon run
+// Blink moves the mage along her facing. With TortoiseBots.Run.BlinkMindsLanding, in a bot-led dungeon run
 // (not a raid), the landing point is worked out before the cast and the Blink is refused when it lies (a) beyond the row's ledge
 // line, (b) within the walk's clearance of a living pack nobody has pulled, (c) behind a shut door, or (d) over no floor within
 // kBlinkLandingFloorYd of the mage's height. The facing turned a quarter either way, or around, is tried before refusing.
@@ -42,6 +42,16 @@ namespace ai
     inline bool BlinkLandingNoFloor(bool floorRead, float fromZ, float floorZ)
     {
         return !floorRead || std::fabs(floorZ - fromZ) > kBlinkLandingFloorYd;
+    }
+
+    inline bool PlayerGroupBlinkFloorApplies(bool inInstance, bool withPlayer, bool botLedRun, bool offGround)
+    {
+        return inInstance && withPlayer && !botLedRun && !offGround;
+    }
+
+    inline bool PlayerGroupBlinkFloorRefused(bool floorRead, float fromZ, float landingZ, float floorZ)
+    {
+        return BlinkLandingNoFloor(floorRead, fromZ, floorZ) || BlinkLandingNoFloor(true, fromZ, landingZ);
     }
 
     // The walk's clearance of an idle pack (FleeClearIdlePolicy.h BlinkBackLineWakes: waking range plus its margin, on the

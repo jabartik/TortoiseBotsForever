@@ -22,6 +22,7 @@ namespace ai
     protected:
         // TortoiseBots.Run.BlinkMindsLanding: the heading a Blink from `facing` may be cast along; false: none.
         bool LandingHeading(float facing, float& heading);
+        bool CheckPlayerBlinkFloor(float heading);
 
     private:
         uint32 landingRefusedLogMs = 0;
