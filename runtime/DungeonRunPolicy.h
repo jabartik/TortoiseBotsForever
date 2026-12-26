@@ -4519,9 +4519,7 @@ struct Run
     std::map<std::string, std::string> landingRefused;
     std::map<std::string, std::string> landingWalkOrders;
     std::map<std::string, std::string> landingWalkRefused;
-    // Issue #1265 (exact hop gather): the walks the gather before an exact hop ordered members to the launch point (the
-    // member's name -> the order text, when it was sent, how often the host refused it). Cleared when the gather starts and
-    // when the phase leaves Gather (EnterPhase); the hop's own party move releases the holds the walks leave.
+    // Walks before a direct crossing. The crossing's own party move releases the holds they leave.
     struct HopGatherWalk
     {
         std::string order;
@@ -5970,6 +5968,7 @@ struct Run
         std::uint32_t sentMs = 0;     // ... of the last `walk` sent
         float bestYd = 0.0f;          // the closest the member came to it
         bool fromSummon = false;      // true when fallback from a summon walk refused beyond ReactDistance
+        bool partialWalk = false;     // a walk to the lead bot had an incomplete route
         std::size_t stopIdx = 0;      // for fromSummon: stop once past the lead bot's route point
         std::uint32_t passes = 0;     // for fromSummon: points passed over without a way to them (kRouteReturnPasses, then the gather)
         std::uint32_t brings = 0;     // `bring` teleports sent (kRouteReturnBringTries, then the regroup's gather)
@@ -18860,13 +18859,12 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             r.note = "the hop's landing hold: " + member + "'s walk to the launch was refused (" + FirstSentence(answer) + ")";
             return;
         }
-    // Issue #1265: a member's walk to the exact hop's launch (HopGatherWalks) the host refused: counted, and asked again at most
-    // kHopGatherWalkRefusals times; the gather's cap and pause stand.
+    // A refused gather walk spends one of the member's attempts.
     for (auto& [member, walk] : r.hopGatherWalks)
         if (!walk.order.empty() && walk.order == order && OrderStillOpen(r, orderNo))
         {
             ++walk.refused;
-            r.note = "the exact hop's gather: " + member + "'s walk to the launch was refused (" + answer + ")";
+            r.note = "gather: " + member + "'s walk was refused (" + answer + ")";
             return;
         }
     // The walk out of a damaging liquid (LiquidExitTick) the host refused: it rests before the next try, and the sends it spent stay
@@ -20196,10 +20194,16 @@ inline bool PartialStallMoveSkip(Run& r, const Facts& f, float x, float y, float
     return false;
 }
 
-// A plain `cmd move` the run sent was acked: keep the path type its check saw
-// (RemoteCommander::CheckMove's facts) for the stuck note. A partial answer is queued for the partial-route guard with its goal.
+// Keep the checked path type of the run's move or member walk for the policy that waits for it.
 TB_RUN_FN void NoteMovePathType(Run& r, const std::string& order, std::uint32_t pathType)
 {
+    if (order.compare(0, 5, "walk ") == 0)
+    {
+        auto it = r.routeReturn.find(order.substr(5, order.find(' ', 5) - 5));
+        if (it != r.routeReturn.end() && !it->second.fromSummon && it->second.sentMs == r.runMs)
+            it->second.partialWalk |= (pathType & kStallPathIncomplete) != 0;
+        return;
+    }
     if (order.compare(0, 5, "move ") != 0)
         return;
     if (order.find(" direct") != std::string::npos)
@@ -21564,6 +21568,61 @@ inline bool DirectGatheredBefore(const Run& r, const Facts& f, std::size_t row)
             return false;
     }
     return f.maxMemberYd <= kGatherYd || (acrossMaxYd >= 0.0f && acrossMaxYd + 0.01f >= f.maxMemberYd);
+}
+
+inline void GatherBeforeDirectStep(Run& r, const Facts& f, const std::string& prefix, std::string& order)
+{
+    if (r.phase != Phase::Gather)
+    {
+        EnterPhase(r, Phase::Gather);
+        r.note = prefix + "gathering before a direct step";
+        SendGather(r, f, order);
+        return;
+    }
+
+    const MemberFact* close = nullptr;
+    const MemberFact* blocked = nullptr;
+    if (f.directJoinRead)
+        for (const MemberFact& m : f.members)
+        {
+            if (m.name.empty() || m.name == f.carrier || m.withLead || m.frozen || m.doorWait ||
+                DirectPlainGatherAcross(r, f, m))
+                continue;
+            if (!blocked || m.yd > blocked->yd)
+                blocked = &m;
+            if (f.raid.on || m.yd > RemoteCommander::kDirectNearLead || m.offPlanMap || m.otherCopy || m.held ||
+                m.airborne || m.inCombat || m.attackers)
+                continue;
+            auto const walk = r.hopGatherWalks.find(m.name);
+            if (walk == r.hopGatherWalks.end() ||
+                (walk->second.refused < kHopGatherWalkRefusals && r.runMs - walk->second.lastMs >= kHopGatherWalkEveryMs))
+                close = &m;
+        }
+    if (r.phaseMs >= kGatherCapMs)
+    {
+        std::string failure;
+        if (f.maxMemberYd > kGatherYd)
+            failure = "distance to the lead bot exceeds " + Num(kGatherYd) + " yd (" + FarBotText(f) + ")";
+        if (blocked)
+            failure += (failure.empty() ? "" : ", ") + blocked->name +
+                " could not join the lead bot for the direct step (" + Num(blocked->yd) + " yd away)";
+        std::string const pause = prefix + "the party did not gather before a direct step: " + failure;
+        if (!f.raid.on && f.maxMemberYd <= kGatherYd && blocked && blocked->yd <= RemoteCommander::kDirectNearLead)
+            Pause(r, pause);
+        else if (!StragglerLadderTick(r, f, order))
+            GatherCeiling(r, f, order, pause, true);
+        return;
+    }
+    if (close && f.leadAlive && !f.leadFalling && !f.anyInCombat)
+    {
+        Run::HopGatherWalk& walk = r.hopGatherWalks[close->name];
+        walk.order = order = WithStayRange(WalkOrder(close->name, f.leadX, f.leadY, f.leadZ), kHopGatherRangeYd);
+        walk.lastMs = r.runMs;
+        r.hopStayWho.insert(close->name);
+        r.note = prefix + "gathering before a direct step: " + close->name + " walks to the lead bot";
+        return;
+    }
+    StragglerLadderTick(r, f, order);
 }
 
 // #1265: whether a plain crossing `row` the lead bot has arrived on leaves a member behind: the landing hold then keeps
@@ -37961,20 +38020,7 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
     if (direct && r.phase != Phase::Walk && !backAcross && !DirectGatheredBefore(r, f, r.walkBackIdx) && !r.gatherWaived && !exactPartyLanded &&
         !HopChainedDropRow(r, r.walkBackIdx))
     {
-        if (r.phase != Phase::Gather)
-        {
-            EnterPhase(r, Phase::Gather);
-            r.note = "walk back: gathering before a direct step";
-            SendGather(r, f, order);
-        }
-        else if (StragglerLadderTick(r, f, order))
-        {
-        }
-        else if (r.phaseMs >= kGatherCapMs)
-        {
-            GatherCeiling(r, f, order, "the party did not gather within " + std::to_string(kGatherCapMs / 1000) +
-                " s before a direct step (" + FarBotText(f) + ")", true);
-        }
+        GatherBeforeDirectStep(r, f, "walk back: ", order);
         return true;
     }
     if (direct && r.phase != Phase::Walk && !backAcross && HoldForDirectJoin(r, f))
@@ -46478,20 +46524,10 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     if (s.kind == PlanStepKind::MoveDirect && r.phase != Phase::Walk && !leadAcross && !DirectGatheredBefore(r, f, r.step) && !r.gatherWaived &&
         !exactPartyLanded && !HopChainedDropRow(r, r.step))
     {
-        if (r.phase != Phase::Gather)
-        {
-            EnterPhase(r, Phase::Gather);
-            note("gathering before a direct step");
-            SendGather(r, f, order);
-        }
-        else if (StragglerLadderTick(r, f, order))
-        {
-        }
-        else if (r.phaseMs >= kGatherCapMs)
-        {
-            GatherCeiling(r, f, order, "the party did not gather within " + std::to_string(kGatherCapMs / 1000) +
-                " s before a direct step (" + FarBotText(f) + ")", true);
-        }
+        bool const startingGather = r.phase != Phase::Gather;
+        GatherBeforeDirectStep(r, f, "", order);
+        if (startingGather)
+            note(r.note);
         return;
     }
     if (s.kind == PlanStepKind::MoveDirect && r.phase != Phase::Walk && !leadAcross && HoldForDirectJoin(r, f))
@@ -56134,10 +56170,20 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
                 std::string const who = it->first;
                 std::string const reason = who + " made no way to the lead bot for " +
                     std::to_string(f.routeReturnStallMs / 1000) + " s (" + Num(yd) + " yd from it)";
-                // The lead bot hangs off the floor (a ledge, mid-air: the glue's feet probe): no teleport lands a bot there,
-                // and the walk goes on. The budget is spent, so a lead bot that stays off the floor ends at the gather.
+                if (it->second.partialWalk)
+                {
+                    Pause(r, "route return: " + reason + " on an incomplete path. Check the route, then .bot run resume");
+                    return true;
+                }
+                // Each unsafe landing spends an attempt, so a lead bot that never reaches safe ground cannot hold
+                // the regroup open indefinitely.
                 if (!LeadLandingSafe(f))
                 {
+                    if (it->second.brings >= kRouteReturnBringTries)
+                    {
+                        Pause(r, "route return: " + reason + ". There is no safe landing beside the lead bot.");
+                        return true;
+                    }
                     ++it->second.brings;
                     it->second.ms = r.runMs;
                     it->second.sentMs = 0;

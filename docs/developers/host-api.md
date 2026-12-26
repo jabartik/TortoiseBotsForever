@@ -330,6 +330,8 @@ and releases the party's attack hold.
 For a boss row with a closing door, the host reads that door during the gathering move and the boss step. The run uses
 the door state, existing aggro range read, and current party positions to decide when it can send the pull.
 
+The host returns the path type for an accepted member walk so the run can detect an incomplete return path.
+
 ### Instance-data holds and combat
 
 The existing unit damage hook forwards the party leader's opening hit and the tank's hit on the same enemy.

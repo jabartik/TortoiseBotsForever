@@ -1585,6 +1585,8 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         if (PlayerbotAI* const walkAi = AiOf(bot))
             walkAi->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().ClearRoute();
     OrderAnswer answer;
+    answer.movePathRead = check.pathRead;
+    answer.movePathType = check.facts.pathType;
     Commit(ctx, order, nowMs, batch, answer);
     return Accept(answer, "bot:" + NameOf(bot), 1);
 }

@@ -1383,6 +1383,39 @@ static void TestDirectStepGathersFirst()
     CHECK(Tick(r, f) == "move 5.0 0.0 0.0 direct");
 }
 
+static void TestDirectGatherWalksMemberUpTheStairs()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::MoveDirect, 5, 0, 110.8f)};
+    Facts f = Party(0);
+    f.leadZ = 110.8f;
+    f.directJoinRead = true;
+    f.maxMemberYd = 2.9f;
+    MemberFact member = Mem("Healer", 2.9f, -2.5f);
+    member.x = -1.5f;
+    member.z = 108.3f;
+    member.withLead = false;
+    f.members = {member};
+
+    Run r = Start(&plan);
+    CHECK(Tick(r, f) == "move 0.0 0.0 110.8");
+    CHECK(Tick(r, f) == "walk Healer 0.0 0.0 110.8 range 1.00");
+    CHECK(r.phase == Phase::Gather);
+    Run blocked = r;
+    for (std::uint32_t ms = 0; ms <= kGatherCapMs && blocked.state == State::Running; ms += kTickMs)
+    {
+        std::string const order = Tick(blocked, f);
+        CHECK(order.empty() || order == "walk Healer 0.0 0.0 110.8 range 1.00");
+    }
+    CHECK(blocked.state == State::Paused);
+    CHECK(blocked.note.find("Healer could not join the lead bot for the direct step") != std::string::npos);
+
+    f.members[0] = Mem("Healer", 0.5f);
+    f.members[0].z = f.leadZ;
+    f.maxMemberYd = 0.5f;
+    CHECK(Tick(r, f) == "move 5.0 0.0 110.8 direct");
+}
+
 // r12-19z29 Uldaman leg 5 step 41 (2026-10-22): the re-gather before the direct step passed on the ground distance
 // (Jinkla within kGatherYd) while she stood on the ledge above the ramp's floor (z -45.4 vs -52.3); the glue's own
 // test (no navmesh path of at most 40 yd onto the lead bot's spot, not within 5 yd of it on its floor in its sight)
@@ -1570,7 +1603,7 @@ static void TestCombatLockedDirectStragglerPausesOnTime()
     CHECK(r.state == State::Paused && r.stepSummons["Jinkla"].count == 1);
     CHECK(r.directRefusedOn && pausedAt - r.directRefusedMs >= 2ull * kDirectPauseMs);
     CHECK(pausedAt - r.directRefusedMs < 2ull * kDirectPauseMs + kGatherCapMs + kTickMs);
-    CHECK(r.note.find("the party did not gather within") == 0);
+    CHECK(r.note.find("could not join the lead bot for the direct step") != std::string::npos);
 }
 
 // The module's glue as the policy sees it: the test is read on the ticks DirectJoinWanted asked for (with the run
@@ -48536,8 +48569,7 @@ static void TestRouteReturnTeleportsToTheLeadAfterTheStall()
     CHECK(r.routeReturn.count("Healer") == 0);
 }
 
-// #801 review: a lead bot hanging off the floor is no landing for a teleport (the glue's own rule for the summon and the
-// teleport return): the route spends the budget and the member walks on; a lead bot that stays off the floor ends at the gather.
+// A member keeps walking while the lead bot is off the floor. If the route budget runs out, the run pauses.
 static void TestRouteReturnNoTeleportOntoALeadOffTheFloor()
 {
     DungeonPlan p;
@@ -48564,6 +48596,46 @@ static void TestRouteReturnNoTeleportOntoALeadOffTheFloor()
     CHECK(r.note.find("off the floor") != std::string::npos);
     CHECK(r.routeReturn["Healer"].brings == 1);
     CHECK(r.state == State::Running);
+    for (int i = 0; i < 12 && r.state == State::Running; ++i)
+        CHECK(Tick(r, f, 10000).rfind("bring", 0) != 0);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("no safe landing") != std::string::npos);
+}
+
+static void TestRouteReturnPartialPathPausesAfterNoProgress()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 110), PullStep(110, {1})};
+    Run r = Start(&plan, 2);
+    r.regroup = true;
+    r.waitFor.insert("Hunter");
+    r.runMs = kTickMs;
+    Facts f = Party(110);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    f.routeReturnStallMs = 60000;
+    f.members = {Mem("Hunter", 110)};
+    f.maxMemberYd = 110;
+    std::string order;
+    CHECK(RouteReturnTick(r, f, kTickMs, order));
+    CHECK(order == "walk Hunter 110.0 0.0 0.0");
+    NoteMovePathType(r, order, RemoteCommander::kPathIncomplete);
+
+    for (float distance : {65.0f, 90.0f, 125.0f, 95.0f, 65.0f, 120.0f, 90.0f})
+    {
+        r.runMs += 10000;
+        f.members[0].x = f.leadX - distance;
+        f.members[0].yd = f.maxMemberYd = distance;
+        order.clear();
+        RouteReturnTick(r, f, 10000, order);
+        CHECK(order.empty() || order == "walk Hunter 110.0 0.0 0.0");
+        if (r.runMs - kTickMs < 70000)
+            CHECK(r.state == State::Running);
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("Hunter made no way to the lead bot") != std::string::npos);
+    CHECK(r.note.find("on an incomplete path") != std::string::npos);
+    CHECK(r.routeReturnResume.count("Hunter") == 1);
 }
 
 // Codex on batch i: every route return's teleport lands on the lead bot's own spot, so it takes the stuck gather's safe
@@ -106318,7 +106390,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.x = 103.0f; // > routeReturnFarYd and closer to folded step 3 (104) than corner step 2 (200)
         f.members = {tank, strag};
         f.maxMemberYd = 167.0f;
-        r.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r.runMs), 0, 97.0f, true, 4};
+        r.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r.runMs), 0, 97.0f, true, false, 4};
         PausePlayer(r, "paused with waitFor still active");
         CHECK(Resume(r));
         CHECK(Tick(r, f) == "walk Strag 200.0 0.0 0.0");
@@ -106345,7 +106417,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.x = 255.0f; // within kGatherYd (20 yd) of lead at 270, before corner step 2 (200)
         f.members = {tank, strag};
         f.maxMemberYd = 15.0f;
-        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 5.0f, true, 3};
+        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 5.0f, true, false, 3};
         CHECK(Tick(r, f) == "walk Strag 200.0 0.0 0.0"); // 5 yd from 260 is arrived: on to the corner at 200
         CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").idx == 2);
         PausePlayer(r, "paused while within gather distance across wall");
@@ -106373,7 +106445,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.x = 260.0f; // at penultimate step 1 (260), <= kGatherYd (20 yd) from lead at 270
         f.members = {tank, strag};
         f.maxMemberYd = 10.0f;
-        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 0.0f, true, 2};
+        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 0.0f, true, false, 2};
         CHECK(Tick(r, f) == "walk Strag 270.0 0.0 0.0");
         CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").idx == 2);
         // Between waypoint resends while Strag is still within gather distance across the wall,
@@ -106398,7 +106470,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.yd = 10.0f;
         f.members[1] = strag;
         f.maxMemberYd = 10.0f;
-        r2.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r2.runMs), 0, 10.0f, true, 2};
+        r2.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r2.runMs), 0, 10.0f, true, false, 2};
         PausePlayer(r2, "paused with cursor on stopIdx across wall");
         CHECK(Resume(r2));
         CHECK(Tick(r2, f) == "walk Strag 270.0 0.0 0.0");
@@ -130435,6 +130507,7 @@ int main()
     TestResumeWithLeadDead();
     TestFarMoveWalksBackInHops();
     TestDirectStepGathersFirst();
+    TestDirectGatherWalksMemberUpTheStairs();
     TestDirectPlainAcrossGathersRealFault();
     TestDirectPlainMemberBelowTheLandingIsNotAcross();
     TestDirectPlainAcrossCountsWhileTheLeadIsFarOff();
@@ -131378,6 +131451,7 @@ int main()
     TestRouteReturnTeleportsToTheLeadAfterTheStall();
     TestRouteReturnProgressKeepsWalking();
     TestRouteReturnNoTeleportOntoALeadOffTheFloor();
+    TestRouteReturnPartialPathPausesAfterNoProgress();
     TestRouteReturnTeleportNeedsASafeLanding();
     TestRouteReturnNeverTeleportsWithAPlayerInTheParty();
     TestRouteReturnEndsAtTheLeadBot();

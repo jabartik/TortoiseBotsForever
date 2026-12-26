@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Before a straight crossing, nearby companions walk to the lead bot when they cannot join it, and the pause explains which check failed.
+- A regroup pauses and names the companion when an incomplete path stops it from getting closer to the lead bot.
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
 - With `TortoiseBots.Run.HunterStepOutRealRange` enabled, hunter movement logs show when a search went around the target and why a hunter could not move. The setting is off by default.
 - Bots keep moving around dangerous ground when they detour during a chase.
