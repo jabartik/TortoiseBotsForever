@@ -4581,7 +4581,7 @@ struct Run
     std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
     std::uint32_t pullOrders = 0;
-    // Dispatch callers read these counters on the send tick. A fight with only adds can refund them.
+    // Dispatch callers read these counters on the send tick, before an interrupted or refused order can refund them.
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
     struct PullTarget
     {
@@ -7409,6 +7409,8 @@ TB_RUN_FN std::string FightShapeText(const Run::FightShape& shape)
     return text;
 }
 
+inline void FinishRowPull(Run& r, const Facts& f);
+
 // The fight-end kill grace (Run::fightGrace*): a fight that ended with its engaged units still alive or unproven (a
 // unit at 0-5 %, a runner) waits kFightKillGraceMs for their deaths before its round is settled. The death loop counts
 // them (Run::fightGraceGuids); a kill is progress and clears the #813 round count, and a runner that stayed alive past
@@ -7417,17 +7419,20 @@ TB_RUN_FN std::string FightShapeText(const Run::FightShape& shape)
 // (Run::fightJoinerOnly): that fight is no round of the row.
 // The watched units stay in Run::ownFightGuids: the opening tick re-adds them before this settles, and erasing them
 // here would drop own units the fight already read for a tick.
-inline void EndFightKillGrace(Run& r, bool countRound)
+inline void EndFightKillGrace(Run& r, const Facts& f, bool countRound)
 {
     if (!r.fightGraceOn)
         return;
-    if (countRound && !r.fightJoinerOnly && !r.fightGraceKilled && r.fightGraceStep == r.step)
+    bool const sameStep = r.fightGraceStep == r.step;
+    if (countRound && !r.fightJoinerOnly && !r.fightGraceKilled && sameStep)
         ++r.fruitlessFights;
     r.fightGraceGuids.clear();
     r.fightGraceOn = false;
     r.fightGraceStep = static_cast<std::size_t>(-1);
     r.fightGraceMs = 0;
     r.fightGraceKilled = false;
+    if (sameStep && !r.pullGuid) // The fight end has released the pull guid while its result waits here.
+        FinishRowPull(r, f);
 }
 
 // Whether a fight-end grace still holds this step's round outcome (a low-health enemy or a runner the death loop has
@@ -7461,14 +7466,14 @@ inline void SkirmishKillWatchTick(Run& r)
 // One tick of the grace: the death loop's kill ends the wait at once (no round), and the wait's own end makes the
 // round a fruitless one (its engaged units fled and stayed alive). A new fight's opening settles it first, so a
 // round is never counted inside the next fight.
-inline void FightKillGraceTick(Run& r)
+inline void FightKillGraceTick(Run& r, const Facts& f)
 {
     if (!r.fightGraceOn || r.fighting)
         return;
     if (r.fightGraceKilled)
-        EndFightKillGrace(r, false);
+        EndFightKillGrace(r, f, false);
     else if (r.runMs - r.fightGraceMs >= kFightKillGraceMs)
-        EndFightKillGrace(r, true);
+        EndFightKillGrace(r, f, true);
 }
 
 // The look-ahead estimate's one answer for a row (ReadPullAhead): the row it was computed on, the bodies, the
@@ -8027,7 +8032,7 @@ inline void RefundSentPull(Run& r, std::uint64_t guid, bool countedPull)
         --r.pulls;
 }
 
-inline void RefundAddInterruptedPull(Run& r)
+inline void RefundInterruptedRowPull(Run& r)
 {
     std::uint64_t const guid = r.rowPull.target.guid;
     RefundSentPull(r, guid, r.rowPull.countedPull);
@@ -8047,7 +8052,7 @@ inline void InterruptRowPull(Run& r)
 {
     if (!r.pullGuid || r.rowPull.target.guid != r.pullGuid)
         return;
-    CountFruitlessRowPull(r);
+    RefundInterruptedRowPull(r);
     r.pullGuid = 0;
     r.pullLosFailedGuid = 0;
     r.pullEntry = 0;
@@ -19730,7 +19735,8 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         r.unreachable.insert(guid);
         if (r.pullGuid == guid)
         {
-            r.rowPull = {};
+            if (guid && r.rowPull.target.guid == guid)
+                RefundInterruptedRowPull(r);
             r.pullGuid = 0;
             r.pullLosFailedGuid = 0;
         }
@@ -19935,6 +19941,9 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // TortoiseBots.Run.RetryRefusedMove: the walk ordered again a few times, before the pause.
     if (MoveRetryRefused(r, order, answer, facts))
         return;
+    if (r.rowPull.target.guid && r.rowPull.target.guid == r.pullGuid && (rangedPullOrder || bodyPullOrder) &&
+        r.rowPull.target.guid == std::strtoull(order.c_str() + (rangedPullOrder ? 9 : 5), nullptr, 10))
+        RefundInterruptedRowPull(r);
     PauseRefusedOrder(r, order, answer);
 }
 
@@ -27663,12 +27672,11 @@ inline bool RowPullRecordedDeath(const Run& r, const Facts& f)
 
 inline void FinishRowPull(Run& r, const Facts& f)
 {
-    if (!r.rowPull.target.guid)
+    if (!r.rowPull.target.guid || GraceRoundPending(r))
         return;
     bool const killedInFight = r.rowPull.engaged && std::any_of(r.fightShape.killed.begin(), r.fightShape.killed.end(),
         [&](std::uint64_t guid) { return r.rowPull.open.count(guid) != 0; });
-    if (killedInFight || RowPullRecordedDeath(r, f) ||
-        (!f.ownFightRead && f.seen && OpenPullUnits(r, f) < r.openAtLastPull))
+    if (killedInFight || RowPullRecordedDeath(r, f) || (f.seen && OpenPullUnits(r, f) < r.openAtLastPull))
     {
         r.fruitlessPulls = 0;
         r.fruitlessPullTargets.clear();
@@ -29337,6 +29345,8 @@ inline bool PatrolGateShotCheck(Run& r, const Facts& f, const UnitFact& target);
 inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& order, const UnitFact* cc = nullptr,
     bool walkBack = false, std::uint32_t dt = kTickMs, bool hop = false, bool body = false)
 {
+    if (r.rowPull.target.guid && GraceRoundPending(r))
+        return;
     hop = hop || walkBack;
     // The pull gate: a boss that wears its stake aura above the row's band is never the pull's target. The run holds
     // it for the row's seconds (the note names the living priests when the glue read them), then ends: a fresh
@@ -31617,7 +31627,7 @@ inline bool PullbackRefusedUnreachable(Run& r, const std::string& order, const s
     if (body && (r.bodyPullOrder.empty() || order != r.bodyPullOrder))
         return false;
     // Only a navigation refusal says the target or the firing position cannot be reached: a busy tank, no tank or a
-    // pull policy failure (ranged or body) takes the generic pause and rewrites no pull counter.
+    // pull policy failure (ranged or body) takes the generic pause.
     if (answer.compare(0, 11, "unreachable") != 0)
         return false;
     std::uint64_t const guid = std::strtoull(order.c_str() + (ranged ? 9 : 5), nullptr, 10);
@@ -65794,7 +65804,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                         shapeUnit.fled = false;
                     }
             }
-    FightKillGraceTick(r);
+    FightKillGraceTick(r, f);
     SkirmishKillWatchTick(r);
     // The step's own fight record: a guid the glue found dead or gone is done with, so the row's end can take its
     // next pull or clear. One it could not resolve (past the lookup cap, or a dropped handle) stays Unknown, which
@@ -66015,7 +66025,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 if (++r.restChaseFightGen == 0 || (r.restChaseFightGen & kFightBackFollowTokenBit) != 0)
                     r.restChaseFightGen = 1;
                 // The kill grace of the fight before this one is over: its round settles now if no kill came in.
-                EndFightKillGrace(r, true);
+                EndFightKillGrace(r, f, true);
                 r.fightEngagedGuids.clear();
                 r.fightProtectedPartyGuids.clear();
                 for (std::uint64_t const pg : protectedGuids)
@@ -66847,7 +66857,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             {
                 // A kill or a wipe of this fight ends any grace the fight carried in (a re-entered fight's): its
                 // clock must not add a fruitless round on top of that progress later.
-                EndFightKillGrace(r, false);
+                EndFightKillGrace(r, f, false);
                 r.fruitlessFights = 0;
             }
             else if (!joinerOnly && !fleeUp && r.fightFought && !r.fightGraceOn)
@@ -66865,7 +66875,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             r.fightShape.record += (r.fightShape.record.empty() ? "" : "; ") + joinerStand;
         r.fightShapeReady = true;
         if (r.rowPull.target.guid && !r.rowPull.engaged && !r.fightShape.units.empty() && !RowPullRecordedDeath(r, f))
-            RefundAddInterruptedPull(r);
+            RefundInterruptedRowPull(r);
         else
             FinishRowPull(r, f);
         r.fighting = false;

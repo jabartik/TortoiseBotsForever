@@ -988,7 +988,7 @@ static void TestAddFightInterruptsLowerBlackrockSpirePull()
     CHECK(r.fruitlessPulls == 0);
 }
 
-static void TestRefusedRowPullsStillSpendTheStepOrderLimit()
+static void TestRefusedRowPullsSpendOnlyTheStepOrderLimit()
 {
     DungeonPlan plan;
     plan.steps = {PullStep(10, {9097})};
@@ -1002,7 +1002,7 @@ static void TestRefusedRowPullsStillSpendTheStepOrderLimit()
         CHECK(Has(order, "pullback "));
         std::uint64_t const guid = r.pullGuid;
         OrderRefused(r, order, "invalid-target: cannot attack");
-        CHECK(r.pulls == i + 1 && r.pullTries[guid] == 1 && r.fruitlessPulls == 0);
+        CHECK(r.pulls == 0 && r.pullTries[guid] == 0 && r.fruitlessPulls == 0);
         CHECK(r.pullOrders == i + 1);
     }
     CHECK(Tick(r, f).empty());
@@ -1010,7 +1010,7 @@ static void TestRefusedRowPullsStillSpendTheStepOrderLimit()
     CHECK(Has(r.note, "step pull order limit reached after " + std::to_string(kMaxPullsPerStep) + " orders sent"));
 }
 
-static void TestRestAndRegroupKeepAnOutstandingRowPullCounted()
+static void TestRestAndRegroupRefundAnOutstandingRowPull()
 {
     DungeonPlan plan;
     plan.steps = {PullStep(10, {9097})};
@@ -1024,8 +1024,8 @@ static void TestRestAndRegroupKeepAnOutstandingRowPullCounted()
             BeginRegroup(r);
         else
             EnterPhase(r, Phase::Rest);
-        CHECK(r.pullGuid == 0 && r.pullTries[1] == 1);
-        CHECK(r.pulls == 1 && r.fruitlessPulls == 1 && r.pullOrders == 1);
+        CHECK(r.pullGuid == 0 && r.pullTries[1] == 0);
+        CHECK(r.pulls == 0 && r.fruitlessPulls == 0 && r.pullOrders == 1);
     }
 }
 
@@ -91450,7 +91450,7 @@ static void TestRefusedBossPullbackRetriesBodyPull()
 // Codex review t1105c round 2 (high): the body-pull retry treated EVERY refusal as an
 // unreachable target. A refusal that is no navigation failure (a busy tank, no tank, a pull
 // policy failure) says nothing of the target or the firing position: it takes the generic
-// pause, rewrites no pull counter and starts no stand search or deferral.
+// pause and starts no stand search or deferral.
 static void TestRefusedBodyPullNotUnreachableTakesThePause()
 {
     DungeonPlan plan;
@@ -91470,10 +91470,9 @@ static void TestRefusedBodyPullNotUnreachableTakesThePause()
         CHECK(Tick(q, g) == "pull 7 body");
         CHECK(q.pullTries[7] == 1 && q.phase == Phase::AwaitPull && q.pullGuid == 7);
         OrderRefused(q, "pull 7 body", answer);
-        // The generic pause: no stand search, no deferral, the pull counters untouched.
         CHECK(q.state == State::Paused);
         CHECK(!q.approachStandWanted && q.approachStand == 0 && q.deferredPulls.empty());
-        CHECK(q.pullTries[7] == 1);
+        CHECK(q.pullTries[7] == 0 && q.pullOrders == 2 && q.fruitlessPulls == 0);
         CHECK(!PullbackRefusedUnreachable(q, "pull 7 body", answer));
     }
     // The same for the ranged order's non-unreachable refusal (the existing gate).
@@ -91484,6 +91483,7 @@ static void TestRefusedBodyPullNotUnreachableTakesThePause()
     CHECK(FirstOrder(q, g) == "pullback 7");
     OrderRefused(q, "pullback 7", "tank-busy: the tank is pulling");
     CHECK(q.state == State::Paused && !q.approachStandWanted && q.bodyPullGuid == 0);
+    CHECK(q.pullTries[7] == 0 && q.pullOrders == 1 && q.fruitlessPulls == 0);
 }
 
 // Zul'Gurub walk 41 (2026-11-05): High Priestess Jeklik's boss row carries the default
@@ -100673,6 +100673,49 @@ static void TestAGraceRoundKillHoldsThePullAndResetsTheStreak()
     CHECK(r.fruitlessFights == 0);
     CHECK(r.fightShape.kills == 1);
     CHECK(r.state == State::Running);
+}
+
+static void TestRowPullSettlesAfterFightGrace()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {4511}), Step(PlanStepKind::Move, 30)};
+    for (OwnUnitState outcome : {OwnUnitState::Dead, OwnUnitState::Gone, OwnUnitState::Alive})
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.units = {Unit(1, 4511, 12), Unit(2, 4511, 14)};
+        CHECK(Tick(r, f) == "pullback 1");
+        r.fruitlessPulls = 1;
+        r.fruitlessPullTargets = {{2, 4511}};
+
+        UnitFact low = f.units.front();
+        low.health = 3;
+        low.maxHealth = 100;
+        low.engaged = true;
+        f.anyInCombat = f.engagedRead = f.ownFightRead = true;
+        f.engagedUnits = {low};
+        f.ownFightUnits = {Held(1, 4511, 3)};
+        Tick(r, f);
+        Tick(r, f);
+        f.anyInCombat = false;
+        f.engagedUnits.clear();
+        Tick(r, f);
+        CHECK(GraceRoundPending(r) && r.rowPull.target.guid == 1 && r.fruitlessPulls == 1);
+
+        f.ownFightUnits = {Held(1, 4511, 3, outcome)};
+        if (outcome == OwnUnitState::Gone)
+            f.units.erase(f.units.begin());
+        Tick(r, f);
+        if (outcome != OwnUnitState::Dead)
+        {
+            CHECK(GraceRoundPending(r) && r.fruitlessPulls == 1);
+            Tick(r, f, kFightKillGraceMs);
+        }
+        CHECK(!GraceRoundPending(r));
+        CHECK(r.fruitlessPulls == (outcome == OwnUnitState::Alive ? 2u : 0u));
+        CHECK(r.fruitlessPullTargets.size() == r.fruitlessPulls);
+        CHECK(r.fightShape.kills == (outcome == OwnUnitState::Dead ? 1u : 0u));
+    }
 }
 
 // A runner that outlives the whole grace: the fourth round is confirmed only when the window ends, and the row
@@ -130870,8 +130913,8 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestPullLoopOnOneTargetPauses)
     RUN_CASE(TestOutOfReachPackIsSkippedNotCleared)
     RUN_CASE(TestAddFightInterruptsLowerBlackrockSpirePull)
-    RUN_CASE(TestRefusedRowPullsStillSpendTheStepOrderLimit)
-    RUN_CASE(TestRestAndRegroupKeepAnOutstandingRowPullCounted)
+    RUN_CASE(TestRefusedRowPullsSpendOnlyTheStepOrderLimit)
+    RUN_CASE(TestRestAndRegroupRefundAnOutstandingRowPull)
     RUN_CASE(TestMissingItemPausesOnce)
     RUN_CASE(TestResumeRegroups)
     RUN_CASE(TestResumeWithLeadDead)
@@ -132780,6 +132823,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestFightOpeningDuringTheGraceSettlesTheRound)
     RUN_CASE(TestADyingUnitThePartyNeverFoughtIsNoKill)
     RUN_CASE(TestAGraceRoundKillHoldsThePullAndResetsTheStreak)
+    RUN_CASE(TestRowPullSettlesAfterFightGrace)
     RUN_CASE(TestAGraceRoundPausesOnlyAfterTheGraceExpires)
     RUN_CASE(TestAJoinerSkirmishHoldsNoPullAndCountsNoRound)
     RUN_CASE(TestAJoinerThatDespawnsCountsNoRound)

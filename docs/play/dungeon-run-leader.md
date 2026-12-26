@@ -390,10 +390,11 @@ Once a second the run reads the party and the current step's surroundings and an
 | `rest`, `ritual` | Rests through the rest gate, and a ritual answer starts the event while an error or no answer pauses. A gather that times out names the party bots not at the altar and is retried once on the same step without them; the lead bot that carries the order stays in the retry even when the timeout named it. A second timeout, or any other answer, pauses. |
 | `hold` | See Events. |
 
-- A pull at an enemy still alive in the planned pack counts toward the retry limits. A fight with only extra enemies
-  gives back the interrupted try so the party can pull the planned pack again.
-- Three completed row pulls without a confirmed kill can end the row, with the attempted targets and remaining enemies
-  in the reason. A step pauses if it needs another order after 20 sends, including interrupted and refused orders.
+- A pull at an enemy still alive in the planned pack spends a retry if it had a chance to finish.
+- A rest, regroup, refusal or fight with only extra enemies gives the try back so the party can pull again.
+- A fight's window for late deaths holds its pull open. A confirmed kill or fewer enemies left resets the failed-pull count.
+- Three completed pulls without progress can end the row, with the attempted targets and remaining enemies in the reason.
+- A step pauses if it needs another pull after 20 orders, including orders that were interrupted or refused.
 - If the carrier cannot take an item from a remembered corpse, the bot whose loot turn it is tries next, followed by each other eligible bot once. If none can take it, the run pauses and names the bots it asked. Players receive no orders.
 - If combat stops a loot order sent before its planned step, the run tries it once after the fight if the corpse has at least 20 seconds left.
 
