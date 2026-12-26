@@ -25,6 +25,7 @@
 #include "host/TbEngineBrain.h"
 #include "host/TbHostAltBots.h"
 #include "host/cmd/TbCmdBinding.h"
+#include "host/hire/TbHire.h"
 #include "host/run/TbRunHooks.h"
 #include "host/TbH3.h"
 #include "PlayerbotAIStorage.h"
@@ -294,6 +295,8 @@ void SendTrailer(Player* requester)
         caps.push_back(cap);
     for (std::string const& line : CapsLines(caps))
         addon::Send(requester, line);
+    if (std::find(caps.begin(), caps.end(), "hire-raid") != caps.end())
+        addon::Send(requester, hire::HireInfo(requester));
     addon::Send(requester, TransportLine(TransportFor(requester)));
 }
 

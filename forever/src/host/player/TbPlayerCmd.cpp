@@ -353,15 +353,35 @@ bool HandleHelp(Player* player, Caller const& caller)
     return true;
 }
 
-// `.bot hire raid ...`: the command answers a refusal (and the add-on's refused line) at once, or the accepted
-// plan's quote; the queued job sends the `Hired N ...` summary and the add-on frame when it ends.
 bool HandleHireRaid(Player* player, std::string_view args)
 {
-    hire::RaidOutcome const out = hire::Raid(player, args);
+    std::string const word = Lower(FirstWord(args));
+    if (word == "stop")
+    {
+        if (!AfterFirstWord(args).empty())
+            Refuse(player, "hire", "usage", "Usage: .bot hire raid stop");
+        else if (!hire::StopRaid(player))
+            Refuse(player, "hire", "no-job", "No raid hire is running.");
+        else
+            Say(player, "TortoiseBots: hire: ok Raid hire stopped.");
+        return true;
+    }
+
+    bool const quoteOnly = word == "quote";
+    hire::RaidOutcome const out = hire::Raid(player, quoteOnly ? AfterFirstWord(args) : args, quoteOnly);
+    if (quoteOnly)
+        hire::SendRaidQuoteAddonLine(player, out);
     if (!out.accepted)
     {
         Refuse(player, "hire", out.code.empty() ? "failed" : out.code.c_str(), out.message);
-        hire::SendRaidRefusedAddonLine(player, out);
+        if (!quoteOnly)
+            hire::SendRaidRefusedAddonLine(player, out);
+        return true;
+    }
+    if (quoteOnly)
+    {
+        Say(player, "TortoiseBots: hire: ok Raid quote for " + std::to_string(out.planned) +
+            " companions, total fee " + std::to_string(out.quote) + " copper.");
         return true;
     }
     // Forever names (issue #1071): tier 7 has no Forever name, so TierLabel says which tier it clamps to.

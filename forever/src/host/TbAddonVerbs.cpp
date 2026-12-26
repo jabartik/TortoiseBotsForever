@@ -11,11 +11,13 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "TbBotMgr.h"
 #include "host/TbAddonChannel.h"
 #include "host/TbAutogear.h"
 #include "host/TbBossPlanStore.h"
 #include "host/TbHostCamp.h"
 #include "host/TbHostDowntime.h"
+#include "host/hire/TbHire.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbPlayerDungeonTele.h"
 #include "host/player/TbUpkeep.h"
@@ -129,6 +131,7 @@ void RegisterAddonVerbsPassthrough()
 void AppendDynamicVerbCaps(std::vector<std::string>& caps)
 {
     AppendFeatureCaps(caps, tbhost::downtime::Enabled(), autogear::IsEnabled(), upkeep::IsEnabled());
+    AppendHireRaidCap(caps, hire::Enabled(), hire::HireAnywhere(), BotMgr::Instance().RaidsEnabled());
     if (player::dungeontele::Enabled())
         caps.push_back("dungeon-teleport");
     if (bossplan::Enabled())

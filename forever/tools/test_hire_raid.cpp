@@ -432,6 +432,97 @@ void TestStoppingABatch()
     CHECK(!StopRaidBatchIn(jobs, 2, "again", 0, 0, 1, 100) && jobs[0].dps == 1 && jobs[0].stopWhy == "why");
 }
 
+void TestAddonComposition()
+{
+    RaidPlanInput in = AllowedInput();
+    std::string error;
+    CHECK(Parse("3 warrior:tank:protection:orc:male 2 priest:healer:::female 1 mage:dps:fire t2",
+        in.request, error));
+    RaidPlan const plan = PlanHireRaid(in);
+    CHECK(plan.verdict == RaidVerdict::Ok && plan.planned == 6 && plan.tier == 2);
+    CHECK(plan.roster[0].race == 2 && plan.roster[0].gender == 0);
+    CHECK(SpecTabForIndex(kHireClassWarrior, plan.roster[0].specIndex) == 2);
+    CHECK(plan.roster[3].race == 0 && plan.roster[3].gender == 1);
+    CHECK(SpecTabForIndex(kHireClassMage, plan.roster[5].specIndex) == 1);
+    CHECK(Parse("1 mage:dps:frost:female 1 warrior:tank::orc", in.request, error));
+    CHECK(PlanHireRaid(in).verdict == RaidVerdict::Ok);
+    CHECK(Parse("1 warrior:tank:fury", in.request, error));
+    CHECK(PlanHireRaid(in).verdict == RaidVerdict::BadChoice);
+    CHECK(Parse("1 mage:dps:frost:goblin", in.request, error));
+    CHECK(PlanHireRaid(in).verdict == RaidVerdict::BadChoice);
+    CHECK(!Parse("1 mage:dps:frost:orc:female:extra", in.request, error));
+}
+
+void TestAddonHireInfo()
+{
+    std::string const prefix = "TBM:HIRE_INFO|39|0|1|6|1|2t 4h 13d|3t 10h 26d|";
+    std::string const spread = "tank=warrior,druid;healer=priest;dps=mage";
+    CHECK(HireInfoLine(39, false, true, 6, true, "2t 4h 13d", "3t 10h 26d", spread) == prefix + spread);
+    std::string maxSpread(255 - prefix.size(), 'x');
+    CHECK(HireInfoLine(39, false, true, 6, true, "2t 4h 13d", "3t 10h 26d", maxSpread).size() == 255);
+    maxSpread += 'x';
+    CHECK(HireInfoLine(39, false, true, 6, true, "2t 4h 13d", "3t 10h 26d", maxSpread) == prefix);
+    CHECK(HireInfoLine(4, true, false, 7, true, "1t 4d", "2t 8h 15d", "") ==
+        "TBM:HIRE_INFO|4|1|0|6|1|1t 4d|2t 8h 15d|");
+    std::vector<HireRaidPreset> presets;
+    CHECK(ParseHireRaidPresets("zg=1 warrior:tank:protection:orc:male 18d t4;mc=3t 36d level=60", presets));
+    CHECK(RaidDefaultComposition(presets, "zg") == "1 warrior:tank:protection:orc:male 18d");
+    CHECK(RaidDefaultComposition(presets, "mc") == "3t 36d");
+}
+
+void TestAddonQuote()
+{
+    RaidPlanInput in = AllowedInput();
+    in.groupIsParty = true;
+    in.isLeader = true;
+    in.groupMembers = 4;
+    in.money = 2000;
+    std::string error;
+    CHECK(Parse("2d", in.request, error));
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        RaidPlan const quote = PlanHireRaid(in);
+        CHECK(quote.verdict == RaidVerdict::Ok && quote.convertParty);
+        CHECK(RaidQuoteLine(quote.planned, quote.quote, false, quote.message) == "TBM:HIRE_RAID_QUOTE|2|2000|0|");
+    }
+    CHECK(in.money == 2000 && in.owned == 0 && in.groupIsParty);
+    CHECK(PlanHireRaid(in).quote == 2000);
+
+    in.highestUnlockedTier = 1;
+    CHECK(Parse("2d t2", in.request, error));
+    RaidPlan const locked = PlanHireRaid(in);
+    CHECK(locked.verdict == RaidVerdict::TierLocked);
+    CHECK(RaidQuoteLine(locked.planned, locked.quote, false, locked.message)
+        .find("TBM:HIRE_RAID_QUOTE|0|0|0|That equipment is not unlocked yet.") == 0);
+    CHECK(Parse("40d", in.request, error));
+    RaidPlan const tooMany = PlanHireRaid(in);
+    CHECK(tooMany.verdict == RaidVerdict::TooMany);
+    CHECK(RaidQuoteLine(tooMany.planned, tooMany.quote, true, tooMany.message)
+        .find("TBM:HIRE_RAID_QUOTE|0|0|1|A raid holds at most 39 companions") == 0);
+}
+
+void TestAddonStepsAndStop()
+{
+    constexpr uint32_t planned = 3;
+    RaidTally tally;
+    CHECK(RaidResultLine(tally, planned, 2, "stopped by player") ==
+        "TBM:HIRE_RAID|partial|0|3|0|0|0|2|0|stopped by player");
+    for (uint32_t n = 1; n <= planned; ++n)
+    {
+        CHECK(RaidStepLine(n, planned, kHireClassWarrior, kHireRoleTank, "protection", true, "") ==
+            "TBM:HIRE_RAID_STEP|" + std::to_string(n) + "|3|warrior|tank|protection|ok|");
+        ++tally.hired;
+        ++tally.tanks;
+        tally.fee += 1000;
+        if (n == 2)
+            CHECK(RaidResultLine(tally, planned, 2, "stopped by player") ==
+                "TBM:HIRE_RAID|partial|2|3|2|0|0|2|2000|stopped by player");
+    }
+    CHECK(RaidResultLine(tally, planned, 2, "") == "TBM:HIRE_RAID|ok|3|3|3|0|0|2|3000|");
+    CHECK(RaidStepLine(2, planned, kHireClassMage, kHireRoleDps, "", false, "bad|choice") ==
+        "TBM:HIRE_RAID_STEP|2|3|mage|dps||err|bad choice");
+}
+
 } // namespace
 
 int main()
@@ -443,6 +534,10 @@ int main()
     TestAffordabilityAndWaiver();
     TestSeatsAndCaps();
     TestPartyConversionAndRefusals();
+    TestAddonComposition();
+    TestAddonHireInfo();
+    TestAddonQuote();
+    TestAddonStepsAndStop();
     std::printf("PASS: hire raid plan (%d checks)\n", checks);
     return 0;
 }
