@@ -134,7 +134,9 @@ One row is one thing to do, run in `(leg, seq)` order with primary key `(plan, l
 Defaults by kind: pull radius `0` means 15, boss radius `0` means 30, hold radius `0` means 30, and `ritual` `param` `0` means 3 bots.
 A plain pull with a positive `patrol_wait_s` waits for listed enemies that are alive or whose spawn could not be read.
 Each listed spawn counts even outside the pull radius, including a creature following another patrol.
-A spawn stops holding the wait if it is confirmed friendly or dead, or the run has already passed it.
+A spawn stops holding the wait if it is friendly, dead, already passed, unreachable, or the run gave up on reaching it.
+Proof of a respawn also ends the wait for that enemy when `TortoiseBots.Run.RespawnedPackClears` is enabled.
+The status names each missing enemy and shows how many seconds are left.
 The pull can finish early when every listed enemy is accounted for. If the wait expires, the skip names the enemies that did not come.
 The tank can still fetch a visible patroller after the wait or pull a patrol it already fought.
 An absent patrol the party never engaged does not hold the step's fight open during unrelated combat.
@@ -780,6 +782,8 @@ It finishes by flag `8` when the instance data reads `param` (with flag `32` rea
 | Temple Doors | Open | The doors read open. |
 
 ### Keys and doors
+
+Inside a marked boss door, the party has up to 90 seconds to gather at the plan point. The status names the missing members and shows how many seconds are left. If time runs out, the pause lists each missing member's state, distance and height difference from the gathering point when known.
 
 The plan's locked-door and item rows (`ai_dungeon_leg_need`) are read. Before a start the party's bags are checked against every need from the start step, including an item an `open`, `use_on` or `use_item` step needs that no earlier step makes. A bot-only party with `AiPlayerbot.DungeonRunGiveItems = 0` and a blocking item nobody carries is refused with the item named; a door key never refuses the start (a rogue bot may pick it and the locked door is reported at the door later). A party with a real player is never refused, and the start line carries a warning naming the key or item the run will stop for (the player's own key or Lockpicking opens the door). With `AiPlayerbot.DungeonRunGiveItems = 1` (the default) the run hands every needed item to the bots that lack it; a real player's party only gets that with `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (rule 5: the bots carry the keys). A given item is a new soulbound instance in its own slot, held in memory only (never saved); the run takes it back when it ends, when the bot leaves the party, and when a real player joins (the run pauses for the player). With bots alone or `AiPlayerbot.DungeonRunBotKeysForPlayers = 1`, a rogue bot whose Lockpicking reaches the lock picks it itself when no bot has the key: at a leg's locked door (unless a player can open it himself) and at an `open` row; with a real player and the switch 0 no bot picks a lock either (the player's own key or Lockpicking, else the door hold asks him). A full bag is noted and the leg gate or step pause covers it. Every tick the current leg's optional and door items are read once from the party's bags for the door hold.
 

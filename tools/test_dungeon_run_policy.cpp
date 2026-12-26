@@ -52125,6 +52125,50 @@ static void TestListedPatrolPairWaitsForEachSpawn()
     CHECK(ordinary.step == 1 && !ordinary.notCleared.count(0));
 }
 
+static void TestAbsentPatrollerUsesKnownReleaseReasons()
+{
+    DungeonPlan plan = StewardPlan(259);
+    PlanStep& pull = plan.steps[0];
+    pull.patrolWaitS = 259;
+    Facts f = Party();
+    f.stepPackSpawns = {Spawn(9, 4860, true, "patrol")};
+    f.stepPackSpawns.front().respawnSec = 30;
+
+    RunTuning const saved = Tuning();
+    RunTuning tuning = saved;
+    tuning.respawnedPackClears = true;
+    SetTuning(tuning);
+    for (const std::string reason : {"unreachable", "gave up", "respawned"})
+    {
+        Run r = Start(&plan);
+        if (reason == "unreachable")
+            r.unreachable.insert(9);
+        else if (reason == "gave up")
+            r.residueOutOfReach.emplace(9, "no route");
+        else
+        {
+            r.stepDeadSpawnsStep = r.step;
+            r.stepDeadSpawns.emplace(9, 0);
+            CHECK(FightStepEnd(r, f, pull) == FightEnd::Cleared);
+        }
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(Has(r.note, "4860 spawn 9") && Has(r.note, reason));
+        CHECK((r.notCleared.count(0) != 0) == (reason != "respawned"));
+        if (reason == "gave up")
+            CHECK(Has(r.note, "no route"));
+    }
+    SetTuning(saved);
+
+    Run away = Start(&plan);
+    CHECK(Tick(away, f).empty() && away.step == 0);
+    CHECK(Has(away.note, "4860 spawn 9") && Has(away.note, "258 s left"));
+    for (int i = 1; i < 259; ++i)
+        CHECK(Tick(away, f).empty() && away.step == 0);
+    CHECK(Tick(away, f).empty() && away.step == 1 && away.notCleared.count(0));
+    CHECK(Has(away.note, "4860 spawn 9") && Has(away.note, "259 s"));
+}
+
 // A hostile unit that joins a pull step's fight is the step's fight even when the step's own reads never listed it
 // (a neighbour pack's unit, a row's spawn whose plan row resolved elsewhere): the record is what the pull read asks
 // back ("did this step fight it"), so a survivor of the fight is the row's own wherever it stands. A unit that cannot
@@ -129964,10 +130008,81 @@ static void TestClosingBossDoorGather()
     CHECK(unsafe.state == State::Paused && order.empty());
 }
 
+static void TestBossDoorGatherNamesMissingMembersAtItsLimit()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.carrier = "Lead";
+    f.total = f.alive = 3;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f),
+        MemberAt("Far", 70.0f, 0.0f, 0.0f, 60.0f), MemberAt("Near", 12.0f, 0.0f, -3.0f, 4.0f)};
+    f.maxMemberYd = 60.0f;
+
+    Run standing = Start(&plan);
+    Tick(standing, f);
+    CHECK(Has(standing.note, "Far") && Has(standing.note, "Near") && Has(standing.note, "89 s left"));
+    for (int i = 1; i < 89; ++i)
+        Tick(standing, f);
+    CHECK(standing.state == State::Running && standing.step == 0);
+    CHECK(Tick(standing, f).empty() && standing.state == State::Paused);
+    CHECK(Has(standing.note, "Far") && Has(standing.note, "60.0 yd") && Has(standing.note, "standing"));
+    CHECK(Has(standing.note, "Near") && Has(standing.note, "3.0 yd below") && Has(standing.note, "90 s"));
+
+    Run arriving = Start(&plan);
+    for (int i = 0; i < 79; ++i)
+        Tick(arriving, f);
+    f.members[1].x = 50.0f;
+    f.members[1].yd = f.maxMemberYd = 40.0f;
+    Tick(arriving, f);
+    CHECK(arriving.state == State::Running && arriving.step == 0 && Has(arriving.note, "10 s left"));
+    CHECK(Has(arriving.note, "Far (walking"));
+    Facts together = f;
+    together.members[1] = MemberAt("Far", 10.0f, 0.0f, 0.0f, 0.0f);
+    together.members[2] = MemberAt("Near", 10.0f, 0.0f, 0.0f, 0.0f);
+    together.maxMemberYd = 0.0f;
+    CHECK(Tick(arriving, together).empty() && arriving.state == State::Running && arriving.step == 1);
+
+    Facts blocked = together;
+    blocked.members.back().doorWait = true;
+    blocked.members.back().doorWaitDoor = 300;
+    blocked.objectState = 0;
+    Run shutDoor = Start(&plan);
+    Tick(shutDoor, blocked);
+    CHECK(Has(shutDoor.note, "Near") && Has(shutDoor.note, "shut door 300") && Has(shutDoor.note, "89 s left"));
+    for (int i = 1; i < 90; ++i)
+        Tick(shutDoor, blocked);
+    CHECK(shutDoor.state == State::Paused && Has(shutDoor.note, "Near") && Has(shutDoor.note, "other side"));
+
+    Facts fallen = together;
+    ++fallen.dead;
+    --fallen.alive;
+    fallen.deadNames = {"Near"};
+    fallen.members.pop_back();
+    TortoiseBots::RezHold::Member body;
+    body.name = "Near";
+    body.dead = body.placed = true;
+    body.corpseYd = 5.0f;
+    body.bodyX = 13.0f;
+    body.bodyZ = -4.0f;
+    fallen.rezMembers = {body};
+    Run dead = Start(&plan);
+    Tick(dead, fallen);
+    CHECK(Has(dead.note, "Near") && Has(dead.note, "dead") && Has(dead.note, "89 s left"));
+    for (int i = 1; i < 90; ++i)
+        Tick(dead, fallen);
+    CHECK(dead.state == State::Paused && Has(dead.note, "Near") && Has(dead.note, "dead"));
+    CHECK(Has(dead.note, "5.0 yd") && Has(dead.note, "4.0 yd below"));
+}
+
 int main()
 {
     SetTuning(BeforeOnePointOh());
     TestClosingBossDoorGather();
+    TestBossDoorGatherNamesMissingMembersAtItsLimit();
     TestNoPathStepBackPlaysOneStepAndReaches();
     TestNoPathStepBackPausesAsBefore();
     TestNoPathStepBackIsBounded();
@@ -130210,6 +130325,7 @@ int main()
     TestRunArmsAMoveTriggerUntilItFired();
     TestPatrollerOutsideTheRadiusIsWaitedForThenPulled();
     TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut();
+    TestAbsentPatrollerUsesKnownReleaseReasons();
     TestListedPatrolPairWaitsForEachSpawn();
     TestPatrollerWaitIsBounded();
     TestPatrollerGiveUpIsRunWide();
