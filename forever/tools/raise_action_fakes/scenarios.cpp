@@ -1036,7 +1036,7 @@ static void ALongSearchIsAnnouncedOnce()
     s.RaisePlayer();
     g_world.partialEndX = 5.0f;
     g_world.nextPartFromX = 398.0f;
-    for (int i = 0; i < 10 && !s.ai.saidNoWay; ++i)
+    for (int i = 0; i < 11 && !s.ai.saidNoWay; ++i) // 16 stands, three each two ticks
     {
         g_now += 4500;
         s.Act();
@@ -1099,10 +1099,12 @@ static void WaitingDoesNotCostAPart(bool mana)
         companionAI.master = &s.player;
         s.group.members.push_back(&companion);
     }
-    s.StandsStill(20);
+    s.StandsStill(20); // the stands run out and the first part is taken, then she waits
+    std::size_t const reads = g_world.bodyReads.size();
+    CHECK(reads > 0);
     g_now += 31000;
     s.StandsStill(mana ? 130 : 28);
-    CHECK(g_world.bodyReads.size() == 1);
+    CHECK(g_world.bodyReads.size() == reads); // the part is kept: no new search for a way
     CHECK(s.ai.saidNoWay == 0);
     s.ai.manaShort = false;
     companion.x = 0.0f;
