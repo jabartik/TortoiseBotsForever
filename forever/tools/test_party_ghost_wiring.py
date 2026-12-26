@@ -66,6 +66,28 @@ class PartyGhostWiring(unittest.TestCase):
         self.assertIn("PlayerPartyRaiseScope()", hold)
         self.assertIn("PLAYER_FLAGS_GHOST", hold)
 
+    def test_formation_members_use_the_living_leaders_path_once_per_search(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        scan = between(src, "std::vector<TortoiseBots::partyghost::EnemyMovement> PartyFoeMovementAround",
+                       '// One "I wait as a ghost"')
+        self.assertIn("group ? group->GetLeader() : nullptr", scan)
+        self.assertIn("leader && leader != creature && leader->IsAlive()", scan)
+        self.assertIn("followsLeader ? leader : creature", scan)
+        self.assertLess(scan.index("paths;"), scan.index("for (ObjectGuid const& guid"))
+        self.assertLess(scan.index("paths.try_emplace(source)"), scan.index("sWaypointMgr->GetPath("))
+        self.assertIn("source->GetRespawnPosition(", scan)
+        self.assertIn("source->GetHomePosition()", scan)
+        self.assertIn("followsLeader ? creature->GetExactDist(leader) : 0.0f", scan)
+        self.assertIn("EnemyOnPath(", scan)
+
+    def test_assist_only_formation_member_keeps_its_own_movement(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        scan = between(src, "CreatureGroup* const group = creature->GetFormation();", "auto const [it, inserted]")
+        self.assertIn("sFormationMgr->GetFormationInfo(creature->GetSpawnId())", scan)
+        self.assertRegex(scan, r"bool const followsLeader = leader && leader != creature && leader->IsAlive\(\) &&"
+                               r"\s+formation && \(formation->GroupAI & FLAG_IDLE_IN_FORMATION\);")
+        self.assertIn("followsLeader ? leader : creature", scan)
+
     def test_the_hold_allows_a_raise_walk_and_stops_ordinary_movement(self):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         movement = between(ai, "bool PlayerbotAI::CanMove(", "bool PlayerbotAI::StopForObjectCast(")

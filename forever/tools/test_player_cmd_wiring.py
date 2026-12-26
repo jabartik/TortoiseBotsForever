@@ -378,6 +378,13 @@ class Wiring(unittest.TestCase):
         self.assertIn("bot->GetMap() == player->GetMap()", hint)
         self.assertIn("SummonUsageText(bots)", hint)
 
+    def test_summon_hint_counts_only_away_bots_beyond_eight(self):
+        pure = read(PLAYER / "TbPlayerAuthPure.h")
+        usage = function_body(pure, r"inline std::string SummonUsageText\([^\n]+\)\s*\{")
+        self.assertRegex(usage, r"if \(bot.sameMap && bot.distance <= 40.0f\)\s*continue;\s*if \(away\+\+ >= 8\)")
+        self.assertIn('if (away > 8)', usage)
+        self.assertIn('", and " + std::to_string(away - 8)', usage)
+
     def test_summon_uses_shared_teleport(self):
         # THE R3 failing case: one teleport path. `.bot summon` must not call Player::TeleportTo itself; it goes through
         # h4::TeleportBotNextTo, the function `.tb tele <character> to <character>` already uses (D-8: every map, instance and

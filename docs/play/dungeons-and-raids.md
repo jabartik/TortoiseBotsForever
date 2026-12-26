@@ -101,7 +101,8 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - If you leave alive, your bots can follow you out as usual.
 - If a bot releases outside, it walks to the door and revives inside while you are a ghost or in the same copy. It waits at the entrance until you are alive inside and the way to you is clear.
 - If the bot cannot reach a known door within five minutes, it uses that door to revive inside.
-- In your outdoor party, bots reclaim their bodies only where enemy patrols and wandering enemies stay out of aggro range.
+- With no door on the ghost's map, it can revive at a dungeon entrance after five minutes.
+- Before reclaiming outdoors, bots check the routes and wander areas of enemies that move on their own or follow a leader.
 - If you are more than 100 yards away when a bot reclaims outdoors, it waits in place and catches up as soon as the usual teleport checks pass, without the 10-second sight wait.
 - If you are dead or a ghost, the bot waits where it revived and defends itself. The wait ends when it catches up, you are alive within 100 yards, you give an order, or 60 seconds pass.
 - A healer can still walk to a dead party member along a route it has checked for enemies. It only reports a stall when it

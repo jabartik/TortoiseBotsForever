@@ -216,17 +216,19 @@ inline std::string SummonUsageText(std::vector<SummonRosterBot> const& bots)
     if (bots.empty())
         return text;
 
-    std::size_t listed = 0;
+    std::size_t away = 0;
     for (SummonRosterBot const& bot : bots)
     {
         if (bot.sameMap && bot.distance <= 40.0f)
             continue;
-        text += listed == 0 ? ". Your bots that are not with you: " : ", ";
+        if (away++ >= 8)
+            continue;
+        text += away == 1 ? ". Your bots that are not with you: " : ", ";
         text += bot.name;
-        if (++listed == 8)
-            break;
     }
-    return text + (listed == 0 ? ". All your bots are with you." : ".");
+    if (away > 8)
+        text += ", and " + std::to_string(away - 8) + " more";
+    return text + (away == 0 ? ". All your bots are with you." : ".");
 }
 
 inline SummonRight DecideSummon(Caller const& caller, BotFacts const& bot, bool inCallersParty)
