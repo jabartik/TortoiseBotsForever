@@ -801,6 +801,8 @@ Inside a marked boss door, the party has up to 90 seconds to gather.
 The lead bot must be within 1.5 yd of the point and the other bots within 3.5 yd, on the inside if the door's sides can be read.
 Players count within 20 yd on the same floor and inside, or within 1.5 yd if the door's sides cannot be read.
 With the lead in place and the door open, a follower standing too far away for 3 seconds is ordered within 2 yd, one per tick.
+A follower who is casting a spell is left to finish it, and is ordered anyway after 9 seconds in one spot.
+The order to the whole party waits in the same way while every follower who is not in place is casting.
 Bots keep pets passive during the gather and restore their stance when the boss engages or the run pauses or ends.
 The status names the missing members and shows how many seconds are left.
 If time runs out, the pause lists each missing member's state, distance and height difference when known.

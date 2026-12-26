@@ -130556,6 +130556,123 @@ static void TestBossDoorGatherWalksOneStillFollowerPerTick()
     CHECK(r.step == 0 && r.state == State::Running);
 }
 
+// A boss door gather with the lead bot at the point and each follower 5 yd from it, door open, sides unread.
+static Facts BossDoorCastGather(DungeonPlan& plan, const std::vector<std::string>& followers)
+{
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt(f.carrier, 10.0f, 0.0f, 0.0f, 0.0f)};
+    for (const std::string& name : followers)
+        f.members.push_back(MemberAt(name, 15.0f, 0.0f, 0.0f, 5.0f));
+    f.total = f.alive = static_cast<std::uint32_t>(f.members.size());
+    return f;
+}
+
+// A walk order ends a cast: a follower who is casting is not the walker, until he has stood still for 9 s.
+static void TestBossDoorGatherLetsACasterFinish()
+{
+    DungeonPlan plan;
+    Facts f = BossDoorCastGather(plan, {"Healer"});
+    f.members.back().casting = true;
+
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0"));
+    for (int stillS = 1; stillS <= 4; ++stillS)
+        CHECK(Tick(r, f).empty());
+    f.members.back().casting = false; // between two casts: his time of standing still was kept
+    CHECK(Tick(r, f) == "walk Healer 10.0 0.0 0.0 range 2.00");
+
+    f.members.back().casting = true;
+    Run late = Start(&plan);
+    CHECK(Has(Tick(late, f), "move 10.0"));
+    for (int stillS = 1; stillS <= 8; ++stillS)
+        CHECK(Tick(late, f).empty());
+    CHECK(Tick(late, f) == "walk Healer 10.0 0.0 0.0 range 2.00");
+    CHECK(late.step == 0 && late.state == State::Running);
+}
+
+static void TestBossDoorGatherWalksTheFollowerWhoIsNotCasting()
+{
+    DungeonPlan plan;
+    Facts f = BossDoorCastGather(plan, {"Healer", "Other"});
+    f.members[1].casting = true;
+
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0"));
+    f.members[2].x = 18.0f; // he moved: from now on he has stood still 1 s less than the healer
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f) == "walk Other 10.0 0.0 0.0 range 2.00");
+}
+
+// The order for the whole party (no walker for kWalkRetryMs) waits while only casting followers are missing, up to the
+// same 9 s. A held follower is never the walker, so this order is the one that ends his wait.
+static void TestBossDoorGatherPartyOrderWaitsForCasters()
+{
+    DungeonPlan plan;
+    Facts f = BossDoorCastGather(plan, {"Healer"});
+    f.members.back().casting = f.members.back().held = true;
+    const auto retryDue = [&](Run& r)
+    {
+        CHECK(Has(Tick(r, f), "move 10.0"));
+        r.phaseMs = kWalkRetryMs;
+    };
+
+    Run r = Start(&plan);
+    retryDue(r);
+    for (int stillS = 1; stillS <= 8; ++stillS)
+        CHECK(Tick(r, f).empty());
+    CHECK(Has(Tick(r, f), "move 10.0"));
+
+    Run between = Start(&plan);
+    retryDue(between);
+    CHECK(Tick(between, f).empty());
+    CHECK(Tick(between, f).empty());
+    f.members.back().casting = false; // the retry is still due: it goes out on the first tick without a cast
+    CHECK(Has(Tick(between, f), "move 10.0"));
+
+    f.members.back().casting = true;
+    f.members.back().held = false;
+    Run walks = Start(&plan);
+    retryDue(walks);
+    for (int stillS = 1; stillS <= 8; ++stillS)
+        CHECK(Tick(walks, f).empty());
+    CHECK(Tick(walks, f) == "walk Healer 10.0 0.0 0.0 range 2.00");
+
+    Facts mixed = BossDoorCastGather(plan, {"Healer", "Other"});
+    mixed.members[1].casting = true;
+    Run other = Start(&plan);
+    CHECK(Has(Tick(other, mixed), "move 10.0"));
+    other.phaseMs = kWalkRetryMs;
+    CHECK(Has(Tick(other, mixed), "move 10.0")); // one missing follower does not cast: as before
+}
+
+static void TestBossDoorGatherWithoutCastersAndAtArrival()
+{
+    DungeonPlan plan;
+    Facts f = BossDoorCastGather(plan, {"Follower"});
+    f.members.back().held = true;
+    Run held = Start(&plan);
+    CHECK(Has(Tick(held, f), "move 10.0"));
+    held.phaseMs = kWalkRetryMs;
+    CHECK(Has(Tick(held, f), "move 10.0"));
+
+    f.members.back().held = false;
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0"));
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f) == "walk Follower 10.0 0.0 0.0 range 2.00");
+
+    f.members.back().x = 12.0f;
+    f.members.back().casting = true;
+    CHECK(Tick(r, f).empty() && r.step == 1 && !r.bossDoorGatherMs);
+}
+
 struct TestCase
 {
     const char* name;
@@ -130573,6 +130690,10 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestBossDoorGatherOnMoveRow)
     RUN_CASE(TestBossDoorGatherArrivalDistances)
     RUN_CASE(TestBossDoorGatherWalksOneStillFollowerPerTick)
+    RUN_CASE(TestBossDoorGatherLetsACasterFinish)
+    RUN_CASE(TestBossDoorGatherWalksTheFollowerWhoIsNotCasting)
+    RUN_CASE(TestBossDoorGatherPartyOrderWaitsForCasters)
+    RUN_CASE(TestBossDoorGatherWithoutCastersAndAtArrival)
     RUN_CASE(TestNoPathStepBackPlaysOneStepAndReaches)
     RUN_CASE(TestNoPathStepBackPausesAsBefore)
     RUN_CASE(TestNoPathStepBackIsBounded)
