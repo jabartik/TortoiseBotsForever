@@ -96,7 +96,9 @@ Rules the manager enforces:
 - **A masterless bot that keeps dying is moved out.** On the dead-to-alive transition `BotMgr::TrackLife` calls `relocate::PostRevive` (`host/TbHostRelocate.cpp`, rules in `ai/playerbot/policy/death/RelocationPolicy.h`): a pool or otherwise free bot, with no master and no real player in its group, standing where the validated area level exceeds its own by more than five (or in a guarded hostile town, an isolated start zone or a town death loop) after the deaths the rule needs, is teleported once to a validated level-fitting zone; a sub-10 bot woken outside its band is sent home instead. `AiPlayerbot.RelocateHopelessDeaths = 0` turns both off.
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
-  out. An owned (`.bot add`) bot leaves with its owner. A quest buddy returns to the pool without using master grace.
+  out. A player's own companion alt leaves without grace when that player logs out, even if the alt has no master.
+  Alts playing on their own follow `AiPlayerbot.AltBotsLogoutWithOwner`.
+  A quest buddy returns to the pool without using master grace.
 - **Party removal.** A successful `.bot uninvite` clears the master in the bot manager and the AI.
 - **Creation during shutdown.** A shutdown countdown pauses new bot characters, including hires. Cancelling it allows them again.
 - **Pool during shutdown.** A creation refusal removes the name claim and preserves the job's races and retries.
@@ -138,7 +140,7 @@ creatures stay in the world when their spawn records are removed.
 | Other host scripts | `PlayerScript::OnCommand` for `.autogear`, `ServerScript`/`PlayerScript` fight-monitor and battleground/LFG hooks | Registered by their host services in the slice build. |
 | Mimic consumable | `PlayerScript::OnItemUse` | A real player's item use is copied as its item entry to each of his bots that has the mimic toggle (`host/TbHostMimic.*`); the bot's trigger poll hands it to the engine, which casts the class/level equivalent. The hook returns false, so the master's own use is untouched. |
 | Raid chat | `WorldScript::OnUpdate` (1 s tick), `PlayerScript::OnSpellCast`, `UnitScript::OnUnitDeath` | The party/raid mechanic calls (`host/TbHostRaidChat.cpp`, rules in `host/TbRaidChatPure.h`). The cast and death hooks run on a map thread; they read only the unit in hand and the actor's own group reference, queue guids, entries, the map instance and that group id, and never a member list. The world tick resolves the queued group by its id, checks the audience and the wipe count, runs the rate limits and sends; a boss line goes to every group on the creature's tap list, and a priest in Spirit of Redemption counts as lost for the wipe test. Off by default (`TortoiseBots.RaidChat.Enable = 0`): every hook returns at its switch check and the tick does nothing. The config is read on `OnConfigLoad` and again at world start, when the spell store can resolve the bomb ids. |
-| Charmed party members | `UnitScript::OnDamage` | In player-led dungeons, the hook checks live charm state for bot damage, including pets, periodic effects, and shots in flight. It leaves damage to the existing combat rules while a living party member in the instance has a damage-break charm. |
+| Charmed party members | `UnitScript::OnDamage` | In eligible [five-player dungeons](../play/dungeons-and-raids.md#crowd-control), the hook checks live charm state for bot damage, including pets, periodic effects, and shots in flight. A living party member in the same instance with a damage-break charm keeps the existing combat rules. |
 
 ## 5. World tick
 
@@ -229,11 +231,12 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Dashboard/observability | `TbDashboard`, `dash/TbDashLink`, `dash/TbDashRuns`, `host/TbDashboardLauncher` | Dashboard state, UDP feed (including the plan row’s `x`, `y` and `z` for each reported run step), run summaries, and the one dashboard program the server starts and stops itself (its decisions are the core-free `host/TbDashboardAutostartPure.h`, the busy-port check is the core-free `host/TbDashboardProbe.h`, and `host/TbDashboardWorkerThread.h` joins the start worker on every exit path). |
 | Lua API | `TbLuaBots` | Provider for the ForeverLua bot API; compiled only with the engine and `BUILD_FOREVER_LUA`. |
 
-`TbOnyxiaGround` exposes the held pet's previous stance to the module's pet save and dismissal hooks.
+`TbOnyxiaGround` provides the saved stance to the save and dismissal hooks until the player orders a stance for that pet.
 
 `NoteRunnerGuard` queues casts, holds, and refusals for the active dungeon run's `runner` event, including slow refusals before flight.
 
 For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
+`BotRunDoorOpeningYd` gives how near the run opens a door. `BotRunDoorApproachClear` checks the current key door's opener and reads for idle packs along the shortened leader walk.
 `TbRunPlan` reads the live boss from the spawn index so a bot can release its pet as soon as the boss engages.
 On the approach step it also reads the upcoming boss's encounter record or dead spawn.
 
@@ -351,7 +354,8 @@ The host returns the path type for an accepted member walk so the run can detect
 
 ### Instance-data holds and combat
 
-The existing unit damage hook forwards the party leader's opening hit and the tank's hit on the same enemy.
+The unit damage hook forwards the party leader's opening hit.
+The spell damage hook ends priority when the tank damages that enemy with an ability.
 
 An instance-data hold with listed creature entries reads those units inside the existing bounded event area as well as the instance completion value. The combat guard needs the awake units even when combat starts before the hold's first non-combat tick. That read enables the event guard; the instance value remains the completion authority. Dormant, immune, evading and held-CC units remain excluded from attack orders. A hold without listed entries and object-completed holds retain their existing read behavior.
 

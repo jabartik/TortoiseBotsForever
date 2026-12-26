@@ -18,6 +18,16 @@ def body(path, signature):
 
 
 class PlayerLedCharmWiring(unittest.TestCase):
+    def test_scope_uses_live_party_and_existing_return_wait(self):
+        scope = body("ai/playerbot/PlayerbotAI.cpp", "bool PlayerbotAI::PlayerLedCharmProtection() const")
+        self.assertIn("PlayerLedCharmProtectionFor(", scope)
+        self.assertIn("member->FindMap() != map", scope)
+        self.assertIn("HasNetworkTransportCompat(member->GetSession())", scope)
+        self.assertIn("HoldsDungeonExit(member, leaderGuid)", scope)
+        self.assertIn("DungeonReleaseCopy(leader, map)", scope)
+        map_change = body("forever/src/host/TbHostAbandoned.cpp", "void OnPlayerMapChanged(Player* player)")
+        self.assertIn("DungeonReleaseCopy(player)", map_change)
+
     def test_damage_break_uses_existing_party_rules(self):
         scope = body("ai/playerbot/PlayerbotAI.cpp", "bool PlayerbotAI::PlayerLedCharmProtection() const")
         self.assertIn("LiveGroupMembers(group)", scope)
@@ -57,8 +67,6 @@ class PlayerLedCharmWiring(unittest.TestCase):
         self.assertIn("bot->duel", scope)
         self.assertIn("BotLedRunLeadOfParty(bot).IsEmpty()", scope)
         self.assertIn("GetLeaderGUID()", scope)
-        self.assertIn("leader->FindMap() == map", scope)
-        self.assertIn("HasNetworkTransportCompat(leader->GetSession())", scope)
         pets = body("ai/playerbot/PlayerbotAI.cpp", "void PlayerbotAI::UpdateCharmedAllyPetHold()")
         self.assertIn("PlayerLedCharmProtection()", pets)
         self.assertIn("charmHoldActive_ = false", pets)
@@ -81,7 +89,11 @@ struct ObjectGuid
     bool IsPlayer() const { return kind == Player; }
     bool IsCreatureOrVehicle() const { return kind == Creature; }
 };
-struct Map { bool IsNonRaidDungeon() const { return true; } };
+struct Map
+{
+    bool IsNonRaidDungeon() const { return true; }
+    bool Instanceable() const { return true; }
+};
 struct Session
 {
     bool bot = false;
@@ -123,6 +135,15 @@ namespace ObjectAccessor
 {
     Player* leader;
     Player* FindPlayer(ObjectGuid guid) { return guid.IsPlayer() ? leader : nullptr; }
+}
+namespace TortoiseBots
+{
+struct BotMgr
+{
+    static BotMgr& Instance() { static BotMgr manager; return manager; }
+    static bool DungeonReleaseCopy(Player*, Map*) { return false; }
+    bool HoldsDungeonExit(Player const*, ObjectGuid) const { return false; }
+};
 }
 namespace TortoiseBots::BotCommands
 {

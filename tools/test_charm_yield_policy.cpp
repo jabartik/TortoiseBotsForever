@@ -20,6 +20,43 @@ int main()
 {
     std::cout << "Starting TortoiseBots charm-yield policy tests...\n";
 
+    struct ProtectionCase
+    {
+        char const* name;
+        bool fivePlayerDungeon;
+        PlayerLedCharmParty party;
+        bool botLedRun;
+        bool protect;
+    };
+    ProtectionCase const protectionCases[] = {
+        {"leader inside", true, {true, false, false}, false, true},
+        {"leader dead inside", true, {true, false, false}, false, true},
+        {"leader outside as a ghost from this copy", true, {false, true, false}, false, true},
+        {"leader alive and running back", true, {false, true, false}, false, true},
+        {"leader outside alive for good", true, {false, false, false}, false, false},
+        {"leader in another copy", true, {false, false, false}, false, false},
+        {"bot leader, player inside, bot-led run", true, {true, false, false}, true, false},
+        {"bot leader, player inside, no run", true, {true, false, false}, false, true},
+        {"bot leader, no player inside or returning", true, {false, false, false}, false, false},
+        {"leader outside, second player inside", true, {true, false, false}, false, true},
+        {"damage-break charm with a player inside", true, {true, false, true}, false, false},
+        {"damage-break charm with the leader returning", true, {false, true, true}, false, false},
+        {"raid", false, {true, false, false}, false, false},
+    };
+    for (auto const& test : protectionCases)
+    {
+        bool partyRead = false;
+        bool runRead = false;
+        bool const protect = PlayerLedCharmProtectionFor(test.fivePlayerDungeon,
+            [&] { partyRead = true; return test.party; }, [&] { runRead = true; return test.botLedRun; });
+        if (protect != test.protect)
+            std::cerr << test.name << '\n';
+        CHECK(protect == test.protect);
+        CHECK(partyRead == test.fivePlayerDungeon);
+        CHECK(runRead == (test.fivePlayerDungeon && !test.party.damageBreakCharm &&
+            (test.party.playerInCopy || test.party.leaderReturning)));
+    }
+
     // A creature's charm hands the bot to the core (Hakkar's Cause Insanity 24327: SetControlledBy of a creature, the
     // bot's own AI still installed), so its AI yields; a player charmer keeps the old behaviour. Key off: unchanged.
     CHECK(CreatureCharmYields(true, true, false));

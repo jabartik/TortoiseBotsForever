@@ -29,6 +29,26 @@ inline bool PetHoldKeepsOtherPark(bool pullHold, bool standLeashHold, bool idleH
     return pullHold || standLeashHold || idleHold;
 }
 
+inline bool PullHoldOwnsPet(bool hasSavedStance, std::uint32_t heldPet, std::uint32_t currentPet)
+{
+    return hasSavedStance && heldPet == currentPet;
+}
+
+class PetStanceOrders
+{
+public:
+    void Record(std::uint32_t petNumber) { ++counts_[petNumber]; }
+
+    std::uint32_t Count(std::uint32_t petNumber) const
+    {
+        auto const it = counts_.find(petNumber);
+        return it == counts_.end() ? 0 : it->second;
+    }
+
+private:
+    std::map<std::uint32_t, std::uint32_t> counts_;
+};
+
 // The stances the holds still owe: a pet went away while parked (dead, mounted away, replaced) and the core keeps a parked pet passive.
 // A debt names its pet by the pet number (it survives a new summon, the guid does not) and only that pet is paid; an order of the player
 // for that pet forgets it, and it lives no longer than the owner's login. Stances: 0 = passive, negative = none.
@@ -51,6 +71,13 @@ struct PetOwedStance
         return taken;
     }
 };
+
+// The player's stance order ends a hold. A stance saved for another pet than the ordered one stays owed to that pet.
+inline void YieldPetHoldStance(PetOwedStance& owed, std::uint32_t heldPet, std::uint32_t orderedPet, int saved)
+{
+    if (heldPet != orderedPet)
+        owed.Owe(heldPet, saved);
+}
 
 struct PetIdleHoldState
 {

@@ -41,7 +41,8 @@ inline std::vector<std::uint32_t> LegNeedItems(const DungeonRun::Run& r)
 // - doorNeedCarrier: the first bot carrying the current door row's item (leg doors are handled one at a time),
 //   "" none.
 // - legNeedRead: true (the bags were read this tick).
-inline void FillLegNeedFacts(const DungeonRun::Run& r, const std::vector<Member>& party, DungeonRun::Facts& f)
+inline void FillLegNeedFacts(const DungeonRun::Run& r, const std::vector<Member>& party, DungeonRun::Facts& f,
+    std::uint32_t doorObject = 0)
 {
     f.legNeedHolders.clear();
     f.doorNeedCarrier.clear();
@@ -97,7 +98,7 @@ inline void FillLegNeedFacts(const DungeonRun::Run& r, const std::vector<Member>
         }
         f.legNeedHolders.push_back({need->item, holder});
     }
-    if (const ai::PlanLegNeed* door = DungeonRun::LegDoorNeed(r))
+    if (const ai::PlanLegNeed* door = DungeonRun::LegDoorNeed(r, doorObject))
         f.doorNeedCarrier = firstLivingBot(door->item);
     f.legNeedRead = true;
 }

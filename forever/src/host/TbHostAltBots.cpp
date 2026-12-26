@@ -782,7 +782,8 @@ void OnOwnerTakingOver(ObjectGuid botGuid)
 
 void OnOwnerLogout(Player* owner)
 {
-    if (!owner || !owner->GetSession() || TortoiseBots::BotMgr::Instance().IsBot(owner->GetGUID()))
+    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    if (!owner || !owner->GetSession() || manager.IsBot(owner->GetGUID()))
         return;
     uint32 const ownerBnet = owner->GetSession()->GetBattlenetAccountId();
     if (!ownerBnet)
@@ -794,7 +795,7 @@ void OnOwnerLogout(Player* owner)
         {
             if (kv.second.ownerBnet != ownerBnet)
                 continue;
-            if (Player* bot = TortoiseBots::BotMgr::Instance().FindBot(PlayerGuid(kv.first)))
+            if (Player* bot = manager.FindBot(PlayerGuid(kv.first)))
             {
                 kv.second.awayBaseline = SnapshotAway(bot, kv.second.counters);
                 kv.second.awayBaselineSet = true;
@@ -805,7 +806,12 @@ void OnOwnerLogout(Player* owner)
     if (!sPlayerbotAIConfig.altBotsLogoutWithOwner)
         return;
     for (uint32 guidLow : leaving)
-        TortoiseBots::BotMgr::Instance().Logout(PlayerGuid(guidLow), "its owner logged out");
+    {
+        ObjectGuid const guid = PlayerGuid(guidLow);
+        ObjectGuid const master = manager.MasterOf(guid);
+        if (master.IsEmpty() || manager.IsBot(master))
+            manager.Logout(guid, "its owner logged out");
+    }
 }
 
 void OnOwnerLogin(Player* owner)

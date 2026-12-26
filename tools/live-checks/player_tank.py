@@ -415,7 +415,7 @@ def main(argv=None):
     points = available(lambda: points_of(args.points), {})
     chat = available(lambda: timed_text(args.chat), None)
     samples = available(lambda: samples_of(args.client), [])
-    combat = available(lambda: list(timed_combat(args.combat)), [])
+    combat = available(lambda: [(at, row, gap) for at, row, gap, _ in timed_combat(args.combat)], [])
     party = trace.party.values()
     members = {name(member.get('name')) for member in party} - {''}
     healers = {name(member.get('name')) for member in party if member.get('role') == 'heal'}

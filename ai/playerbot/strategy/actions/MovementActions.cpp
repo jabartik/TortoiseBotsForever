@@ -673,7 +673,15 @@ bool LeaveMagmaAction::StepTowardsParty()
     if (ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
             "leave magma"))
         return false;
-    return MoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), false, IsReaction(), false, true);
+    if (ai->PartyReclaimHeld() && LeaveExitWayYd(bot, target->GetPositionX(), target->GetPositionY(),
+            target->GetPositionZ()) < 0.0f)
+        return false;
+    uint32 const splineBefore = bot->movespline->GetId();
+    bool const moved = MoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(),
+        target->GetPositionZ(), false, IsReaction(), false, true);
+    if (moved)
+        ai->NoteReclaimMagmaMove(splineBefore);
+    return moved;
 }
 
 // The reaction lasts the rest of a walk that is already under way (RunnerLiquidPolicy.h ExitBookMs), as for a fresh one.
@@ -801,10 +809,12 @@ bool LeaveMagmaAction::Execute(Event& event)
     bool const turnedBack = !latch.started;                 // a new exit, not the one under way asked again
     latch.Start(nowMs);
     latch.own = true;
+    uint32 const splineBefore = bot->movespline->GetId();
     bool const moved = MoveTo(bot->GetMapId(), exitX, exitY, exitZ, false, IsReaction(), false, true);
     latch.own = false;
     if (moved)
     {
+        ai->NoteReclaimMagmaMove(splineBefore);
         // A turn-back: three at one place within a minute and no walk into that magma is started for 30 s.
         if (turnedBack && AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Note(nowMs, bot->GetMapId(), bot->GetPositionX(),
                 bot->GetPositionY()))
@@ -2746,12 +2756,27 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         dispatchMove.setPath(TravelPath());
         return false;
     }
-    if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str()))
+    std::vector<G3D::Vector3> doorPrefix;
+    auto* const approach = !swimLeg && ai->RunHoldActive() && getName() == "return to stay position" ? &doorPrefix : nullptr;
+    if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str(), true, approach))
     {
         dispatchMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
         return false;
     }
-    if (fixedSpline)
+    bool const approachingDoor = !doorPrefix.empty();
+    if (approachingDoor)
+    {
+        pointPath.swap(doorPrefix);
+        if (CloudWalkVerdict(clouds, pointPath.back().x, pointPath.back().y, pointPath.back().z) != CloudWalk::Allow)
+        {
+            dispatchMove.moveFailReason = MOVE_FAIL_GROUND_CLOUD;
+            return false;
+        }
+        size = 0.0f;
+        for (std::size_t i = 1; i < pointPath.size(); ++i)
+            size += (pointPath[i] - pointPath[i - 1]).length();
+    }
+    if (fixedSpline || approachingDoor)
     {
         // A point generator can replace the checked spline with a new path on a speed change.
         mm.Clear(MOTION_SLOT_DEFAULT);
@@ -2785,7 +2810,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         {
             dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);
             dispatchMove.plannedRouteSplineEndSet = true;
-            dispatchMove.plannedRouteEndFull = routeEndFull;
+            dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor;
         }
     }
     // dmn-r10: the guarded route is the spline just launched, dispatched unchanged. The point generator left under it re-paths in the core
@@ -2914,17 +2939,19 @@ bool ai::SurfacingForBreath(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetAiObjectContext())
         return false;
+    ReclaimBreathWatch* const reclaim = ai->ReclaimBreathForWait();
     LastMovement& lastMove = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    if (!lastMove.breathSurfaceSinceMs)
+    uint32& surfaceSinceMs = reclaim ? reclaim->surfaceSinceMs : lastMove.breathSurfaceSinceMs;
+    if (!surfaceSinceMs)
         return false;
     Player* const bot = ai->GetBot();
     // The action that owns the flag does not run while the bot is dead or its move is refused, so a surfacing can outlive the bot
     // or the water. Dropping it here lets the queued orders flow and the run's pending orders fail instead of waiting forever.
     bool const alive = bot && bot->IsAlive();
     bool const inWater = bot && bot->GetLiquidStatus() != LIQUID_MAP_NO_WATER;
-    if (BotSwimPolicy::BreathSurfaceStale(alive, inWater, WorldTimer::getMSTime(), lastMove.breathSurfaceSinceMs))
+    if (BotSwimPolicy::BreathSurfaceStale(alive, inWater, WorldTimer::getMSTime(), surfaceSinceMs))
     {
-        lastMove.breathSurfaceSinceMs = 0;
+        surfaceSinceMs = 0;
         return false;
     }
     return true;
@@ -2934,20 +2961,23 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !ai->GetAiObjectContext())
         return false;
+    ReclaimBreathWatch* const reclaim = ai->ReclaimBreathForWait();
     LastMovement& lastMove = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    if (!bot || !ai::DungeonRunSwimOn(bot->GetMapId()) || !bot->IsAlive() || bot->GetTransport() || bot->IsInFlight() ||
-        bot->IsFlying())
+    uint32& underwaterSinceMs = reclaim ? reclaim->underwaterSinceMs : lastMove.breathUnderwaterSinceMs;
+    uint32& surfaceSinceMs = reclaim ? reclaim->surfaceSinceMs : lastMove.breathSurfaceSinceMs;
+    uint32& retrySinceMs = reclaim ? reclaim->retrySinceMs : lastMove.breathRetrySinceMs;
+    if (!bot || (!reclaim && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive() || bot->GetTransport() ||
+        bot->IsInFlight() || bot->IsFlying())
     {
-        lastMove.breathSurfaceSinceMs = 0;
+        surfaceSinceMs = 0;
         return false;
     }
+    if (reclaim && !ai->CanSurfaceForBreath())
+        return false;
     float level = 0.0f, groundZ = 0.0f;
-    bool const deep = DeepWaterUnder(bot, level, groundZ);
-    // The core's own word on drowning is its under-water state, not the deep-water probe: a bot whose head is under any liquid
-    // runs the breath timer, so the rule needs no depth, no liquid type and no ground read to start (live: the probe said "not
-    // deep" for bots at 0 ms of breath). The probe only gives the surface level to swim to.
+    bool haveLevel = !reclaim && DeepWaterUnder(bot, level, groundZ);
     bool const submerged = bot->IsUnderWater();
-    if (!deep && !submerged && !lastMove.breathSurfaceSinceMs)
+    if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs)
         return false;
     uint32 const nowMs = WorldTimer::getMSTime();
     int32 const breathLeft = bot->GetMirrorTimerLeft(BREATH_TIMER);
@@ -2955,8 +2985,10 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     // refused above). Only a disabled timer with no breathing aura is the unknown case the rule waits out.
     if (breathLeft < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING))
     {
-        lastMove.breathSurfaceSinceMs = 0;
-        lastMove.breathRetrySinceMs = 0;
+        surfaceSinceMs = 0;
+        retrySinceMs = 0;
+        if (reclaim)
+            underwaterSinceMs = 0;
         return false;
     }
     if (!submerged)
@@ -2965,16 +2997,18 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
         // breath is full or the minute is spent; over dry land the surfacing ends.
         if (bot->GetLiquidStatus() == LIQUID_MAP_NO_WATER)
         {
-            lastMove.breathSurfaceSinceMs = 0;
-            lastMove.breathRetrySinceMs = 0;
+            surfaceSinceMs = 0;
+            retrySinceMs = 0;
+            if (reclaim)
+                underwaterSinceMs = 0;
             return false;
         }
         BotSwimPolicy::BreathWatch const held = BotSwimPolicy::BreathWatchStep(false, breathLeft, nowMs,
-            lastMove.breathUnderwaterSinceMs, lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs);
+            underwaterSinceMs, surfaceSinceMs, retrySinceMs);
         return held == BotSwimPolicy::BreathWatch::Hold;
     }
     BotSwimPolicy::BreathWatch const step = BotSwimPolicy::BreathWatchStep(true, breathLeft, nowMs,
-        lastMove.breathUnderwaterSinceMs, lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs);
+        underwaterSinceMs, surfaceSinceMs, retrySinceMs);
     if (step == BotSwimPolicy::BreathWatch::None || step == BotSwimPolicy::BreathWatch::End)
         return false;
     if (step == BotSwimPolicy::BreathWatch::Surface)
@@ -2985,9 +3019,18 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
         sPlayerbotAIConfig.logEvent(ai, "BreathWatchSurface", "surface",
             "breath=" + std::to_string(breathLeft) + "ms");
     }
+    if (reclaim && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        if (reclaim->OwnsSwim(end.x, end.y, end.z))
+            return true;
+    }
+    if (reclaim && ai::ExitLatchBlocks(ai, bot))
+        return false;
     // The surface to swim to: the deep-water read when it holds, else the bot's own liquid read (a lava or slime pool, or a pool
     // the deep rule refuses), else a point well above the bot (the move ends at the surface).
-    bool haveLevel = deep;
+    if (reclaim)
+        haveLevel = DeepWaterUnder(bot, level, groundZ);
     if (!haveLevel)
     {
         float lvl = 0.0f, floorZ = 0.0f;
@@ -3001,6 +3044,8 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ());
     if (!ai::RunDoorPoint(ai, bot, 0, bot->GetPositionX(), bot->GetPositionY(), surfaceZ, false, "surface for breath"))
         return false;
+    if (reclaim)
+        reclaim->OrderSwim(bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     LogMovementReason(ai, bot, "surface for breath", "MovePoint", bot->GetMapId(),
         bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     return true;
@@ -3091,7 +3136,7 @@ static bool SwimHandoffSupportWalkVetoed(PlayerbotAI* ai, Player* bot, bool supp
 // cheap gates come first: a route that walks never costs a path query.
 MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPosition& startPos, const WorldPosition& endPos,
     TravelPath& movePath, LastMovement& lastMove, PackHoldResult* packHold, bool ignoreEnemyTargets,
-    bool supportWalkRouteGuard)
+    bool supportWalkRouteGuard, bool playerDungeonDoor)
 {
     auto const launchFailed = [&]()
     {
@@ -3260,6 +3305,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
                             return SwimHandoffResult::Refused;
                         }
                         std::vector<G3D::Vector3> const pointPath = WorldPosition().toPointsArray(leadLine);
+                        if (playerDungeonDoor && ai::PlayerDungeonFollowRouteBlocked(ai, bot, pointPath, leadPos))
+                            return SwimHandoffResult::Refused;
                         if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str()))
                             return SwimHandoffResult::Refused;
                         bot->GetMotionMaster()->Clear();
@@ -3400,9 +3447,14 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
     // TortoiseBots.Run.ChasePathCache: the fallback landing is judged on the point the swim hand-off launches, and a
     // launched line's mines are judged on the points it swims, not only on a fresh path to its endpoint.
-    bool const lineLaunched = kind == ai::SwimHandoff::SwimOut ||
-        (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal);
+    // A core re-path could take a different line after the door check.
+    bool const splineCoreLine = kind == ai::SwimHandoff::CoreLine &&
+        (f.coreType == ai::kPathTypeNormal || playerDungeonDoor);
+    bool const lineLaunched = kind == ai::SwimHandoff::SwimOut || splineCoreLine;
     WorldPosition const fallbackEnd = lineLaunched ? linePoints.back() : endPos;
+    if (playerDungeonDoor &&
+        ai::PlayerDungeonFollowRouteBlocked(ai, bot, WorldPosition().toPointsArray(linePoints), fallbackEnd))
+        return SwimHandoffResult::Refused;
     if (leashFallbackLandingTarget &&
         ((lineLaunched && ai::StandPullWalkRouteEntersMineRing(bot, linePoints)) ||
          !ai::StandLeashFallbackLandingAllowed(ai, bot, leashFallbackLandingTarget,
@@ -3418,10 +3470,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.Clear();
     float length = 0.0f;
-    if (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal)
+    if (splineCoreLine)
     {
-        // Launch exactly the validated (and clipped) path: the module's own spline over those
-        // points, as DispatchMovement walks an ordinary route (no fresh core recompute).
         std::vector<G3D::Vector3> pointPath = WorldPosition().toPointsArray(linePoints);
         length = WorldPosition().GetPathLength(linePoints);
         if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str()))
@@ -3564,6 +3614,33 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     bool fixedSpline, bool swimLeg)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    bool const followWalk = getName() == "follow" || getName() == "formation station" ||
+        (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0);
+    auto const noteFollowSpline = [&] {
+        if (followWalk && bot->movespline)
+            lastMove.playerDungeonDoors.splineId = bot->movespline->GetId();
+    };
+    bool const playerDungeonDoor = followWalk && endPosRequested.GetMapId() == bot->GetMapId() &&
+        ai::PlayerDungeonHasShutDoor(ai, bot);
+    bool playerDoorBlocked = false;
+    struct RestoreGuard
+    {
+        LaunchGuard& active;
+        bool restore;
+        LaunchGuard previous;
+        ~RestoreGuard()
+        {
+            if (restore)
+                active = std::move(previous);
+        }
+    } guard{launchGuard, playerDungeonDoor, playerDungeonDoor ? std::move(launchGuard) : LaunchGuard{}};
+    if (playerDungeonDoor)
+    {
+        launchGuard = [&](std::vector<G3D::Vector3> const& points) {
+            playerDoorBlocked = ai::PlayerDungeonFollowRouteBlocked(ai, bot, points, endPosRequested);
+            return !playerDoorBlocked && (!guard.previous || guard.previous(points));
+        };
+    }
     // TortoiseBots.Run.FollowShutDoorWaitSec: only a "move_follow" point walk is a follow walk for the periodic check.
     lastMove.followShutDoor.pointSplineId = 0;
     lastMove.plannedRouteEndSet = false;
@@ -3792,7 +3869,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     }
 
     WorldPosition flyMovePosition;
-    if (!fixedSpline && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
+    if (!fixedSpline && !playerDungeonDoor && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
         return true;
 
 
@@ -3886,9 +3963,11 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     // hand-off would replace the scored path.
     if (!exactPath)
     {
-        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))
+        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets,
+            supportWalkRouteGuard, playerDungeonDoor))
         {
             case SwimHandoffResult::Moving:
+                noteFollowSpline();
                 if (playerOrdered)
                     ai::StandLeashRouteForget(bot);
                 LogMovementReason(ai, bot, getName().c_str(), "MoveTo", endPos.GetMapId(),
@@ -3917,9 +3996,11 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     {
         lastMove.setPath(movePath);
         // The collapsed route goes nowhere: in water the core's swim may (SwimHandoff).
-        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))
+        switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets,
+            supportWalkRouteGuard, playerDungeonDoor))
         {
             case SwimHandoffResult::Moving:
+                noteFollowSpline();
                 if (playerOrdered)
                     ai::StandLeashRouteForget(bot);
                 LogMovementReason(ai, bot, getName().c_str(), "MoveTo", endPos.GetMapId(),
@@ -4217,8 +4298,10 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     uint32 const prevShaftSinceMs = lastMove.shaftRefusal.sinceMs;
     bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;
     if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,
-            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline, swimLeg))
+            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg))
     {
+        if (playerDoorBlocked)
+            lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
         // DispatchMovement stamps its own site (dispatch-short / hazard-short).
         // If it refused at a shaft, index the refusal by the requested endPos
         // so MoveTo2 backs off even when ClipPath shortened movePath.
@@ -4266,6 +4349,8 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         endPos.getX(), endPos.getY(), endPos.getZ());
     if (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0 && bot == mover && bot->movespline)
         lastMove.followShutDoor.pointSplineId = bot->movespline->GetId();
+    if (dispatchLaunched && bot == mover)
+        noteFollowSpline();
     return true;
 }
 
@@ -4895,6 +4980,33 @@ static void StandLeashFollowDestination(WorldObject* target, Player* bot, float 
 
 bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 {
+    if (target && target->GetMap() == bot->GetMap() && ai::PlayerDungeonHasShutDoor(ai, bot))
+    {
+        WorldPosition spot(target);
+        if (distance > 0.0f)
+            StandLeashFollowDestination(target, bot, distance, angle, spot.x, spot.y, spot.z);
+        auto const read = ai::PlayerDungeonFollowSpot(ai, bot, spot, false);
+        if (read == ai::FormationSlotRead::NoSpot || read == ai::FormationSlotRead::Waiting)
+        {
+            AI_VALUE(LastMovement&, "last movement").moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
+            return false;
+        }
+        auto& doors = AI_VALUE(LastMovement&, "last movement").playerDungeonDoors;
+        if (!bot->movespline->Finalized() && doors.splineId == bot->movespline->GetId())
+        {
+            G3D::Vector3 const& end = bot->movespline->FinalDestination();
+            if (WorldPosition(bot->GetMapId(), end.x, end.y, end.z).distance(spot) <= 1.0f)
+                return true;
+        }
+        uint32 const nowMs = WorldTimer::getMSTime();
+        if (doors.walkMs && nowMs - *doors.walkMs < ai::kFormationStationReaimMs)
+            return false;
+        doors.walkMs = nowMs;
+        bool const moved = MoveTo2(spot, false, false, false, false, nullptr, "move_follow",
+            nullptr, false, false, target);
+        SetDuration(sPlayerbotAIConfig.reactDelay);
+        return moved;
+    }
     if (target && target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot))
     {
         float x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
@@ -5050,7 +5162,11 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
         }
         if (!target->IsInFlight()/* || bot->GetTransport()*/)
-           return MoveTo(target, ai->GetRange("follow"), "follow");
+        {
+            if (ai::PlayerDungeonHasShutDoor(ai, bot))
+                return GuardedFollow(target, 0.0f, angle);
+            return MoveTo(target, ai->GetRange("follow"), "follow");
+        }
     }
 
     // Handle water transition
@@ -5181,7 +5297,11 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         // to let the native generator continue; repeatedly replacing it while
         // following causes jitter and defeats the follow dead-zone.
         if (currentTarget && currentTarget->GetGUID() == target->GetGUID())
+        {
+            if (ai::PlayerDungeonHasShutDoor(ai, bot))
+                return GuardedFollow(target, distance, angle);
             return InWaterForApproach(bot) && WaterMovementLive(target, true);
+        }
     }
 
     // A follower stranded on a dungeon navmesh island (a dais the core follow
@@ -8097,6 +8217,9 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool c
     legs.push_back(G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z));
     legs.push_back(G3D::Vector3(choice.point.x, choice.point.y, choice.point.z));
 
+    if (getName() == "follow" && ai::PlayerDungeonFollowRouteBlocked(ai, bot, legs,
+            WorldPosition(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z)))
+        return false;
     if (ai::RunWalkDoorVetoed(ai, bot, legs, getName().c_str()))
         return false;
     MotionMaster& mm = *bot->GetMotionMaster();

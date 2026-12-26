@@ -27,9 +27,12 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertLess(THINK.index("if (wanted && reason.empty())"), THINK.index("me->TeleportTo(landing)"))
 
     def test_ghost_exit_and_return_to_the_same_copy(self):
-        self.assertIn("PLAYER_FLAGS_GHOST", MAP_CHANGE)
-        self.assertIn("GetRecentInstanceId", MAP_CHANGE)
-        self.assertIn("dungeonwait::Copy", MAP_CHANGE)
+        self.assertIn("DungeonReleaseCopy(player)", MAP_CHANGE)
+        release = body(MGR, "tbhost::dungeonwait::Copy BotMgr::DungeonReleaseCopy(", "bool BotMgr::HoldsDungeonExit(")
+        self.assertIn("PLAYER_FLAGS_GHOST", release)
+        self.assertIn("GetRecentInstanceId", release)
+        self.assertIn("release.Matches(source->GetId(), source->GetInstanceId())", release)
+        self.assertIn("source->GetCorpseByPlayer(leader->GetGUID())", release)
         hold = body(AI, "bool PlayerbotAI::PartyHoldFollow(", "bool PlayerbotAI::PartyReturnMarkActive(")
         self.assertIn("HoldsDungeonExit(bot)", hold)
 

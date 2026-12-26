@@ -255,7 +255,7 @@ def timing(samples, missing):
 
 def traps(path, hunter, target):
     try:
-        events = list(timed_combat(path))
+        events = [(at, row, gap) for at, row, gap, _ in timed_combat(path)]
     except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
         raise Unseen("invalid trap combat capture") from error
     if not events or any(gap or type(row.get("seq")) is not int for _, row, gap in events):

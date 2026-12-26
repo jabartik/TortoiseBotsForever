@@ -23,6 +23,24 @@ MOTION = re.compile(
 
 
 class RunWalkDoorWiring(unittest.TestCase):
+    def test_refused_leader_walk_can_use_a_checked_prefix(self):
+        dispatch = function_body(read(MOVES), r"MovementAction::DispatchMovement\(")
+        self.assertIn('getName() == "return to stay position"', dispatch)
+        self.assertLess(dispatch.index("RunWalkDoorVetoed("), dispatch.index("init.MovebyPath(pointPath)"))
+        self.assertLess(dispatch.index("pointPath.swap(doorPrefix)"), dispatch.index("init.MovebyPath(pointPath)"))
+        reach = read(REACH)
+        approach = function_body(reach, r"bool LeadDoorWalkPrefix\(")
+        self.assertIn("LeadDoorApproachPoint(", approach)
+        self.assertIn("FirstShutDoorOnRoute(", approach)
+        self.assertIn("BotRunDoorApproachClear(", approach)
+        self.assertIn("BotRunDoorOpeningYd(bot, door.entry)", approach)
+
+    def test_open_walk_stands_before_the_leaf(self):
+        stand = function_body(read("forever/src/host/run/TbRunTasks.cpp"), r"bool StandPoint\(")
+        self.assertIn("GAMEOBJECT_TYPE_DOOR", stand)
+        self.assertIn("DoorWatch::DoorOpenStand(ReadBossDoorBox(*door)", stand)
+        self.assertLess(stand.index("DoorOpenStand("), stand.index("GetHeightCompat("))
+
     def test_closing_boss_door_waits_for_the_whole_party(self):
         policy = read("runtime/DungeonRunPolicy.h")
         gather = function_body(policy, r"inline bool BossDoorGatherTick\(")
@@ -37,7 +55,12 @@ class RunWalkDoorWiring(unittest.TestCase):
         body = function_body(policy, r"inline std::string TickBody\([^;]+\)\s*\{")
         self.assertLess(body.index("BossDoorGatherTick("), body.index("MoveStep("))
         facts = read("forever/src/host/run/TbRunFacts.cpp")
-        self.assertIn("world.ObjectNear(bossDoor->door", facts)
+        step = function_body(facts, r"void ReadStep\(Ctx& c, Facts& f\)")
+        self.assertRegex(step, r"auto const\* bossDoor = DungeonRun::BossDoorRow\(run\);[\s\S]*?"
+                               r"if \(point && !f\.anyInCombat\)\s*world\.ReadBossDoor\(f, \*bossDoor, \*point\);")
+        door = function_body(facts, r"void ReadBossDoor\(Facts& f, ai::PlanStep const& boss, ai::PlanStep const& point\)")
+        self.assertIn("fx::ReadWaitObject(f, ReadObject(boss.door, boss.x, boss.y, boss.z, "
+                      "ai::kPlanDoorSearchYd, &door));", door)
 
     def test_only_a_shut_door_crossing_replaces_native_target_motion(self):
         for name, point_walk, native in (("Follow", "MoveTo2", "->MoveFollow("),

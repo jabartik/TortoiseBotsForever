@@ -308,12 +308,46 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("OwnedBotsOf(player->GetGUID())", cmd)
 
     def test_owned_bots_leave_with_their_owner(self):
-        # D-3 amended: owned bots stay only while the owner is in the world: no master grace for them.
+        # Owned companions leave without master grace.
         mgr = read(SRC / "TbBotMgr.cpp")
         logout = function_body(mgr, r"void BotMgr::OnPlayerLogout\(Player\* player\)")
+        self.assertIn("bot.master != leaving", logout)
         self.assertIn("bot.session->LogoutRequested() || bot.owned", logout)
-        self.assertIn('RequestLogout("its owner left the world")', logout)
-        self.assertLess(logout.index("|| bot.owned"), logout.index("DetachFromMaster(bot);"))
+        owned = function_body(logout, r"if \(bot.session->LogoutRequested\(\) \|\| bot.owned\)")
+        steps = ["DropBrain(bot)", "bot.master = ObjectGuid::Empty", "bot.wantParty = false",
+                 'RequestLogout("its owner left the world")']
+        order = [owned.index(step) for step in steps]
+        self.assertEqual(order, sorted(order))
+        self.assertLess(logout.index(owned), logout.index("DetachFromMaster(bot);"))
+
+    def test_uninvited_alt_leaves_when_its_adder_logs_out(self):
+        mgr = read(SRC / "TbBotMgr.cpp")
+        logout = function_body(mgr, r"void BotMgr::OnPlayerLogout\(Player\* player\)")
+        self.assertRegex(logout, r"bot.master.IsEmpty\(\) && bot.addedBy == leaving &&\s+"
+                                 r"leavingBnet && bot.characterBnet == leavingBnet")
+        self.assertIn("(bot.master != leaving && !addedAlt)", logout)
+        self.assertLess(logout.index("!addedAlt"), logout.index("bot.session->LogoutRequested() || bot.owned"))
+        login = function_body(mgr, r"std::string BotMgr::Login\(")
+        self.assertIn("bot.addedBy = owned ? master : ObjectGuid::Empty;", login)
+        ungroup = function_body(mgr, r"std::string BotMgr::Ungroup\(")
+        self.assertIn("itr->second.master = ObjectGuid::Empty", ungroup)
+        self.assertNotIn("addedBy", ungroup)
+
+    def test_another_players_binding_clears_the_previous_adder(self):
+        mgr = read(SRC / "TbBotMgr.cpp")
+        bind = function_body(mgr, r"void BotMgr::BindMaster\(")
+        self.assertRegex(bind, r"bot.addedBy = master;\s+else\s+bot.addedBy = ObjectGuid::Empty;")
+        group = function_body(mgr, r"std::string BotMgr::GroupWith\(")
+        self.assertLess(group.index("return error;"), group.index("BindMaster("))
+        pool = function_body(mgr, r"void BotMgr::ReturnToFreeKit\(")
+        self.assertIn("bot.addedBy = ObjectGuid::Empty;", pool)
+
+    def test_inviting_an_owned_alt_back_restores_the_adder(self):
+        mgr = read(SRC / "TbBotMgr.cpp")
+        bind = function_body(mgr, r"void BotMgr::BindMaster\(")
+        self.assertIn("bot.owned && !master.IsEmpty() && !IsBot(master)", bind)
+        self.assertRegex(bind, r"if \(session && bot.characterBnet && "
+                               r"session->GetBattlenetAccountId\(\) == bot.characterBnet\)\s+bot.addedBy = master;")
 
     def test_bot_session_uses_bnet_id(self):
         session = read(SRC / "TbBotSession.cpp")

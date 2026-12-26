@@ -146,6 +146,7 @@ TortoiseBots.Player.AddonHint	world	0.4.1	0	Players without the addon get a one-
 TortoiseBots.Player.BossPlans	group	1.0	1	You can set how your bots fight a boss.	open: The default for 1.0 is under review.
 TortoiseBots.Player.DungeonTeleport	group	1.0	1	You can take your bots to a dungeon entrance.	open: The default for 1.0 is under review.
 TortoiseBots.Player.DungeonTeleportRequireRoles	group	1.0	1	Dungeon teleport checks your party roles.	open: The default for 1.0 is under review.
+TortoiseBots.Player.KeepClearOfIdle	group	1.0	0	In five-player dungeons you lead, ranged bots and healers avoid sleeping enemies when they step away.	Opt-in.
 TortoiseBots.Player.ReturnBotsMinutes	group	1.0	10	Bots rejoin if you return after a disconnect.	open: The default for 1.0 is under review.
 TortoiseBots.Player.ReturnThroughPortal	group	1.0	0	Bots follow you through portals from farther away.	Opt-in.
 TortoiseBots.Player.RunnerGuard	group	1.0	0	Bots hold back when chasing could pull another pack.	Keeps the usual chase rules.

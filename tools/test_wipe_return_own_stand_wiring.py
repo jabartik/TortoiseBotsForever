@@ -168,6 +168,11 @@ class GeneratedHeadersAreCurrent(unittest.TestCase):
 class PolicyTestsAreRegistered(unittest.TestCase):
     def test_named_cases_exist_and_run(self):
         tests = text("tools/test_dungeon_run_policy.cpp")
+        start = tests.index("static constexpr TestCase kCases[] =")
+        cases = tests[start:tests.index("\n};", start)]
+        main = function_body(tests, "main")
+        self.assertLess(main.index("for (auto const& test : kCases)"), main.index("test.run();"),
+                        "main does not run the listed cases")
         for name in ("TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume",
                      "TestWipeReturnOwnStandKeyOnWalksToTheStandOnce",
                      "TestWipeReturnOwnStandThreeResumesOnePass",
@@ -184,7 +189,7 @@ class PolicyTestsAreRegistered(unittest.TestCase):
                      "TestWipeReturnOwnStandReloadFlipsOnSameRun",
                      "TestWipeReturnOwnStandOrdinaryPullUnchanged"):
             self.assertIn(f"static void {name}()\n", tests, f"{name} has no definition")
-            self.assertIn(f"    {name}();\n", tests, f"{name} is not called from main")
+            self.assertIn(f"\n    RUN_CASE({name})\n", cases, f"{name} is not listed for main to run")
 
 
 if __name__ == "__main__":

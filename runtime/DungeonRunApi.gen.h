@@ -163,9 +163,13 @@ bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt);
 
 void PausePlayer(Run& r, const std::string& why);
 
-const ai::PlanLegNeed* LegDoorNeed(const Run& r);
+const ai::PlanLegNeed* LegDoorNeed(const Run& r, std::uint32_t object = 0);
 
 std::vector<std::uint32_t> LegWatchedDoors(const Run& r);
+
+float LeadDoorOpeningYd(const Run& r, std::uint32_t object);
+
+bool LeadDoorCanApproach(const Run& r, const Facts& f, std::uint32_t object);
 
 std::string TakeSay(Run& r);
 

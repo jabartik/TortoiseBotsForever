@@ -429,7 +429,7 @@ namespace ai
         enum class SwimHandoffResult { NotTaken, Moving, Refused };
         SwimHandoffResult SwimHandoff(const WorldPosition& startPos, const WorldPosition& endPos,
             TravelPath& movePath, LastMovement& lastMove, PackHoldResult* packHold, bool ignoreEnemyTargets,
-            bool supportWalkRouteGuard);
+            bool supportWalkRouteGuard, bool playerDungeonDoor);
 
         Unit* GetMover(Player* bot);
 
@@ -663,8 +663,7 @@ namespace ai
         SurfaceForBreathAction(PlayerbotAI* ai) : MovementAction(ai, "surface for breath") {}
         bool Execute(Event&) override { return SurfaceForBreath(ai, bot); }
         bool isUseful() override { return true; }
-        // A run's revive return hold stops ordinary movement; a bot running out of breath still comes up.
-        bool isPossible() override { return ai->CanMove(true); }
+        bool isPossible() override { return ai->CanSurfaceForBreath(); }
     };
 
     class FleeAction : public MovementAction

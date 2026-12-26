@@ -144,6 +144,9 @@ The `.bot dungeon` trip checks pending summons on the world thread. Automatic po
 
 `.bot uninvite` uses the core's group hooks for commander bindings and leaves instance eviction to the core.
 It clears the removed bot's master in both the host record and the AI.
+The session remembers who added the bot so a masterless companion on the same account can use the same logout path.
+Binding the alt to a player on its account records that player. Binding it across accounts or returning it to the pool clears the record.
+Autonomous alt sessions use their own logout setting.
 
 ## Lifecycle and shutdown
 
@@ -175,8 +178,9 @@ order or a living player within 100 yards clears the hold. Raise walks, hazard e
 
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
-Creature charm in a player-led dungeon blocks damage in the map-thread unit hook and stops ongoing attacks on the next
-bot update. A living member whose charm ends through damage puts the party back on the existing damage-break rules.
+In a five-player dungeon outside a bot-led run, the charm guard applies if a real party member is in the same instance
+or the real party leader is returning after release. The map-thread damage hook blocks damage and the next bot update
+stops ongoing attacks. A living member whose charm ends through damage puts the party back on the existing damage-break rules.
 
 `BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted,
 because the legacy engine holds a `Player` pointer. At server shutdown the module saves and logs out every bot while
@@ -198,7 +202,7 @@ Observations and watches are cleared independently for each bot and instance. It
 by `tools/test_forever_onyxia.cpp`.
 
 The ground hold supplies the saved pet stance to the module's save and dismissal hooks. The next ground tick resumes the
-hold on a pet still present after a save. A player's stance order takes priority over both the hold and its saved stance.
+hold on a pet still present after a save. A player's stance order takes priority over the ground hold for that pet number.
 
 ## Raid groups
 
@@ -206,9 +210,16 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 ## Dungeon run movement
 
+The walk made to open a door ends before the leaf, on the side the opener stands on.
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
+A refused leader stay walk can use a checked prefix inside its current key door's opening range (10 yd for a door that shut again).
 The run checks for pets to hold before sending the boss-door gather walk, since a bot can still be between AI turns.
+The stand leash and idle-pack hold use the pull hold's saved stance only when they park the same pet number.
+A pet save considers the pull hold only when it belongs to the pet being saved.
+When the stand leash, idle-pack hold or charm hold ends, a pull hold for another pet lets the current pet regain its stance.
+A cancelled Dismiss Pet parks a pet again only for a hold of that pet.
+A stance order ends the holds, and a stance saved for another pet stays owed to that pet.
 
 ## Run rituals
 
@@ -243,8 +254,9 @@ An opted-in body pull stores its outbound path so the tank can retrace it. The c
 attacks until the tank returns and an enemy reaches the fight point, or until the run pauses or stops.
 The healer can cast support during the hold.
 
-The tank remembers the enemy the player opened on and wakes before its action delay expires.
-The opening priority lasts at most eight seconds and yields to a valid enemy attacking the healer.
+The tank remembers the enemy the player opened on and arms its melee swing in reach before the combat engine runs.
+The opening priority lasts until a damaging ability lands or eight seconds pass.
+Healer protection and player rescue take precedence.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.

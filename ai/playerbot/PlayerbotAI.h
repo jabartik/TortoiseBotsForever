@@ -41,10 +41,12 @@
 #include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/policy/death/PartyGhostPolicy.h"
+#include "playerbot/policy/death/ReclaimMovementPolicy.h"
 #include "playerbot/policy/death/PartyWayPolicy.h"
 #include "../../runtime/BotManager.h"
 
 class Player;
+class Pet;
 class Group;
 class ChatHandler;
 
@@ -924,6 +926,9 @@ public:
     void StartPartyReclaimHold();
     bool PartyReclaimHeld();
     void ClearPartyReclaimHold() { partyReclaimHold_.Clear(); }
+    // A player order ends this watch when it clears the reclaim wait.
+    ai::ReclaimBreathWatch* ReclaimBreathForWait() { return PartyReclaimHeld() ? &reclaimBreath_ : nullptr; }
+    void NoteReclaimMagmaMove(uint32 splineBefore);
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
     bool PartyRaiseWalkPaused(Unit* target);
     bool PartyRaiseOwnsWalk();
@@ -1058,9 +1063,10 @@ public:
         keptJumpAsked = asked;
         keptJumpOwner = owner;
     }
-    enum class MovePurpose { Ordinary, PartyRaise, Hazard };
+    enum class MovePurpose { Ordinary, PartyRaise, Hazard, Breath };
     // ignoreReturnHold: the body's own state only (facing an attacker is no move).
     bool CanMove(bool ignoreReturnHold = false, MovePurpose purpose = MovePurpose::Ordinary);
+    bool CanSurfaceForBreath();
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
     uint32 UpdateTick() const { return aiUpdateTick; }
     // Per-tick hazard standing answer at one spot (HazardScanCachePolicy.h).
@@ -1266,6 +1272,7 @@ public:
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
     Unit* PlayerPullTarget();
+    Unit* PlayerPullPriorityTarget();
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
     Unit* SelfDefenceTarget();
@@ -1334,6 +1341,8 @@ public:
     bool partyPlayerComingToRaise_ = false;
     bool followWalkRefused_ = false;
     TortoiseBots::partyghost::ReclaimHold partyReclaimHold_;
+    ai::ReclaimBreathWatch reclaimBreath_;
+    ai::ReclaimEscapeWalk reclaimMagmaWalk_;
     bool partyReturnWait_ = false;
     bool partyReturnOrdered_ = false;
     uint32 partyReturnMapId_ = 0;
@@ -1548,6 +1557,7 @@ protected:
     uint32 playerPullStartedMs_ = 0;
     bool playerPullChanged_ = false;
     void UpdatePlayerPull();
+    void StartPlayerPullSwing();
     // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
     // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
     uint32 channelWaitSpellId = 0;
@@ -1682,6 +1692,7 @@ protected:
     // non-passive stance, so a re-hold while passive keeps the original.
     static constexpr int kNoSavedStance = -1;
     int pullHoldPetStance_ = kNoSavedStance;
+    bool PullHoldOwnsPet(Pet* pet) const;
     // Pet and guardian stances a creature-charmed group member parked passive (UpdateCharmedAllyPetHold): the core's
     // PetAI would otherwise retaliate or keep swinging on the member for the ten seconds of the charm. Guid-keyed,
     // so a pet summoned during the hold is not handed another pet's stance, and only a non-passive stance is saved.
@@ -1703,7 +1714,7 @@ protected:
     // The stances owed to pets that went away while a hold parked them (PetIdleHoldPolicy.h PetOwedStance), and the pet number each
     // hold's saved stance belongs to.
     ai::PetOwedStance owedPetStance_;
-    std::uint32_t petStanceOrders_ = 0;
+    ai::PetStanceOrders petStanceOrders_;
     std::uint32_t pullHoldPetNumber_ = 0;
     std::uint32_t standLeashPetNumber_ = 0;
     std::uint32_t idlePetHoldNumber_ = 0;
@@ -1752,14 +1763,15 @@ public:
     // FinishPetDismiss clears the leash park if dismissed, or reinstates the previous live stance if dismissal failed.
     int PreparePetStanceForDismiss();
     void FinishPetDismiss(int prevReact, bool dismissed);
-    // A player's stance order on the pet supersedes every hold: the holds forget their saved stances and put nothing back.
+    // A player's stance order on the pet supersedes every hold: the holds end and put nothing back on that pet. A stance
+    // saved for another pet stays owed to that pet.
     void YieldPetStanceHolds();
     // For a pet hold kept outside this class (the Onyxia ground hold): it says when it parks a pet number, what it owes a pet it
     // could not give its stance back, and it puts nothing back after a player's pet stance order (the count moves).
     void NoteOutsidePetPark(std::uint32_t petNumber) { owedPetStance_.Parked(petNumber); }
     bool WasPetStanceWritten(std::uint32_t petNumber) const { return petNumber && owedPetStance_.written == petNumber; }
     void OweOutsidePetStance(std::uint32_t petNumber, int stance) { owedPetStance_.Owe(petNumber, stance); }
-    std::uint32_t PetStanceOrderCount() const { return petStanceOrders_; }
+    std::uint32_t PetStanceOrderCount(std::uint32_t petNumber) const { return petStanceOrders_.Count(petNumber); }
     bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance || idlePetHold_.held; }
     // The pet the player last gave an explicit order (attack, stay or a stance); a follow order clears it (ObjectGuid()). The stand leash
     // yields that pet to the player, so neither its supervise nor the legacy recall replaces the order with FOLLOW.

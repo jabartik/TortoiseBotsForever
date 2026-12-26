@@ -38,7 +38,10 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 ## Pulling
 
 When you open a dungeon fight while your tank is out of combat, it gives the enemy you hit priority for up to eight seconds.
-That priority ends when the tank hits it. An enemy attacking a healer goes first if your opening target threatens no healer.
+The tank faces that enemy and starts swinging as soon as it reaches melee range and can see it.
+It uses an opening taunt only if the enemy is attacking someone else.
+The tank stays on that enemy until it lands a damaging ability or the priority expires, then takes on loose enemies.
+An enemy attacking a healer goes first if your opening target threatens no healer.
 Attack orders and marks take precedence.
 In a player-led five-player dungeon, the bot tank can leave enemies it already holds to help the non-tank leader below 60% health or under attack by at least three enemies, giving a healer below 40% health first priority and taking a clear route of up to 40 yards while staying with any boss it already holds.
 When distance, sight or pathfinding rules out emergency help, the tank can still pick that enemy normally.
@@ -81,7 +84,9 @@ Your orders and a healer's walk to a party member take priority.
 
 ## Crowd control
 
-- In a five-player dungeon you lead, bots avoid harming a party member under creature control, that member's pet, or a pet under creature control itself.
+- In a five-player dungeon without a bot-led run, bots avoid harming a party member under creature control, that member's
+  pet, or a pet under creature control itself when a player in the party is in the same instance or the player leader is
+  returning after dying inside.
 - Bots stop swings, Auto Shot, wand shots and queued strikes aimed at the controlled member, and skip area or multi-target attacks that would hit them.
 - Bot pets stand down during the charm, and other bots keep fighting hostile creatures, preferring the charmer when they can attack it safely.
 - Bots may use ready crowd control that deals no damage, such as Polymorph, Fear or Sap.
@@ -118,6 +123,15 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
   follow you back into the same five-player dungeon copy from beyond 40 yd. They wait for combat to end and use the portal
   that lands closest to you. Stay orders, other trips, guild orders and dungeon entry rules still apply.
 - Standing beside an instance exit that takes whoever stands in it, you do not lose your bots: they keep their follow and formation spots outside it, and follow you out when you leave.
+<span id="closed-doors"></span>
+
+- In a five-player dungeon you lead, bots move a blocked formation or follow spot toward you, using your spot if needed.
+- If separated by a shut door, bots take a clear route around it or wait and tell you once. You can use `.bot summon`.
+- Bots resume following when the door opens.
+- A shut door beside the route does not stop bots from keeping formation as you walk.
+- Bots check the route to you when they leave a formation spot on another floor.
+- Bots can swim along a clear route even when a nearby door is shut.
+- A nearby shut door still allows the usual recovery for bots stranded off the dungeon route.
 - <span id="places-beside-a-sleeping-pack"></span>In a dungeon, raid or the open world you lead, once you stand still (about a second), a bot does not take a formation place within a sleeping pack's aggro range plus 2 yd that the pack can see: it takes a clear place behind you (2 yd back, up to 10 yd, spread from the others, off walls and ledges, on its own ground, with a route that wakes no sleeper), else the side of you away from the pack, else stays where it is beside you while you stand and can keep drinking, eating or buffing; a walking player or a follower out of station reach keeps following. Bot-led runs, battlegrounds, stealthed bots and fights are unchanged; in the open world only packs at most 5 levels below the bot count, and not one whose range you are standing in yourself.
 - A follower that is far behind does **not** stop before a skipped pack: `AiPlayerbot.DungeonFollowHoldBeforePacks = 0`. Clear the pack or walk back for the stragglers.
 - In a narrow corridor, let the party bunch up before the next pull; the engine has no special anti-aggro hold.
@@ -138,6 +152,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - A healer can still walk to a dead party member along a route it has checked for enemies. It only reports a stall when it
   can move.
 - During that wait, bots can also step out of harmful ground effects. Automatic walks to loot wait until the hold ends.
+- Bots that reclaim underwater can refill their breath at the surface and keep waiting there. They can also escape magma.
 - A bot that uses its soulstone or ankh on its own outdoors waits under the same rules.
 - A waiting bot near the dungeon portal you used can still follow you through it when the entry checks pass.
 - A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` on a dead bot says what helps; a released ghost farther than 60 yd (or a map) from you, with no enemy within 60 yd of you and not in a dungeon or raid, is brought to you and raised there by the same rules and wait as `.bot revive`.

@@ -77,12 +77,14 @@
 #include "GridNotifiersImpl.h"
 #include "CellImpl.h"
 #include "strategy/values/LastMovementValue.h"
+#include "strategy/actions/ChooseTargetActions.h"
 #include "strategy/actions/LogLevelAction.h"
 #include "strategy/actions/EmoteAction.h"
 #include "strategy/values/LastSpellCastValue.h"
 #include "strategy/values/TargetValue.h"
 #include "LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "strategy/generic/CombatStrategy.h"
 #include "strategy/generic/ThreatStrategy.h"
 #include "PlayerbotAI.h"
 #include "BotAreaTriggers.h"
@@ -1071,13 +1073,18 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     }
 
     // force stop if moving but should not
-    // #1265: the way out of a damaging liquid is not stopped by the run's revive hold either (the same override as the leave-magma action's).
+    // The magma latch can outlive its spline. During the reclaim wait, the escape itself is checked by spline ID.
     if (!bot->IsStopped() && !IsJumping() && !CanMove(false, CurrentReclaimWalkPurpose()) &&
-        !ai::ExitLatchBlocks(this, bot) && !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) &&
+        (!ai::ExitLatchBlocks(this, bot) || PartyReclaimHeld()) &&
+        !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) &&
         !bot->HasUnitFlag(UNIT_FLAG_CONFUSED))
     {
         StopMoving();
     }
+
+    // The dungeon strategy does not run the breath watchdog for a companion reclaiming outdoors.
+    if (partyReclaimHold_.Started() && reclaimBreath_.NeedsUpdate(bot->IsUnderWater()) && PartyReclaimHeld())
+        ai::SurfaceForBreath(this, bot);
 
     // land after knockback/jump
     uint32 curTime = WorldTimer::getMSTime();
@@ -1359,6 +1366,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     }
 
     UpdatePlayerPull();
+    StartPlayerPullSwing();
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
 
 #ifdef PLAYERBOT_ELUNA
@@ -2231,6 +2239,39 @@ void PlayerbotAI::UpdatePlayerPull()
     // The tank's core combat flag may stay off until it reaches the player's enemy.
     if (!isWaiting && !bot->IsNonMeleeSpellCast(true))
         ResetAIInternalUpdateDelay();
+}
+
+Unit* PlayerbotAI::PlayerPullPriorityTarget()
+{
+    Unit* const opened = PlayerPullTarget();
+    return opened && aiObjectContext->GetValue<Unit*>("tank target")->Get() == opened ? opened : nullptr;
+}
+
+void PlayerbotAI::StartPlayerPullSwing()
+{
+    Unit* const target = PlayerPullTarget();
+    if (!target || !bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) ||
+        WaitForAttackStrategy::ShouldWait(this))
+        return;
+
+    bool const facing = sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT);
+    if (bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && facing &&
+        aiObjectContext->GetValue<Unit*>("current target")->Get() == target)
+        return;
+
+    // A spell turn can take the first decision after a reach, even though it never starts the swing.
+    TankAssistAction attack(this);
+    if (!attack.isPossible() || PlayerPullPriorityTarget() != target)
+        return;
+
+    Event event("player pull arrival");
+    if (!attack.AttackAction::Execute(event) || bot->GetVictim() != target ||
+        !bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+        return;
+
+    if (!facing && CanMove(true))
+        sServerFacade.SetFacingTo(bot, target, true);
+    aiObjectContext->GetValue<bool>("invalid target", "current target")->Reset();
 }
 
 void PlayerbotAI::OnCombatStarted()
@@ -4407,7 +4448,7 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
         {
             ObjectGuid const guid = pet->GetGUID();
             if ((standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid) ||
-                pullHoldPetStance_ != kNoSavedStance ||
+                PullHoldOwnsPet(pet) ||
                 (charmHoldActive_ && charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid) ||
                 TortoiseBots::onyxia::GroundPetStance(bot, pet, this) != kNoSavedStance)
             {
@@ -6892,6 +6933,11 @@ void PlayerbotAI::ParkPetForPullHold()
         pet->SetReactState(REACT_PASSIVE);
 }
 
+bool PlayerbotAI::PullHoldOwnsPet(Pet* pet) const
+{
+    return ai::PullHoldOwnsPet(pullHoldPetStance_ != kNoSavedStance, pullHoldPetNumber_, PetNumberOf(pet));
+}
+
 void PlayerbotAI::ParkPetForStandLeash()
 {
     if (!bot)
@@ -6905,7 +6951,7 @@ void PlayerbotAI::ParkPetForStandLeash()
     if (standLeashPetStance_ == kNoSavedStance || standLeashPetGuid_ != guid)
     {
         int const charmSaved = charmHoldPetGuid_ == guid ? charmHoldPetStance_ : kNoSavedStance;
-        int const pullSaved = pullHoldPetStance_ != kNoSavedStance ? pullHoldPetStance_
+        int const pullSaved = PullHoldOwnsPet(pet) ? pullHoldPetStance_
             : (idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == guid ? idlePetHoldStance_ : kNoSavedStance);
         standLeashPetStance_ = ai::StandLeashSavedStanceToKeep(static_cast<int>(pet->GetReactState()),
             pet->GetReactState() == REACT_PASSIVE, pullSaved, charmSaved, kNoSavedStance);
@@ -6938,7 +6984,7 @@ void PlayerbotAI::RestoreStandLeashPet()
     if (pet->GetReactState() != REACT_PASSIVE)
         return;
     // Another hold still owns the pet: hand it the stance it should put back, never restore under it.
-    if (pullHoldPetStance_ != kNoSavedStance)
+    if (PullHoldOwnsPet(pet))
         return;
     if (idlePetHold_.held)
         return;
@@ -6967,7 +7013,7 @@ void PlayerbotAI::ParkPetForIdleHold()
     {
         int const standSaved = standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid
             ? standLeashPetStance_ : kNoSavedStance;
-        int const pullSaved = pullHoldPetStance_ != kNoSavedStance ? pullHoldPetStance_ : standSaved;
+        int const pullSaved = PullHoldOwnsPet(pet) ? pullHoldPetStance_ : standSaved;
         int const charmSaved = charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid
             ? charmHoldPetStance_ : kNoSavedStance;
         idlePetHoldStance_ = ai::StandLeashSavedStanceToKeep(static_cast<int>(pet->GetReactState()),
@@ -6997,7 +7043,7 @@ void PlayerbotAI::ReleaseIdlePetHoldStance()
     // Only undo our own park: a stance the player (or another hold) set meanwhile is theirs.
     if (pet->GetReactState() != REACT_PASSIVE)
         return;
-    if (pullHoldPetStance_ != kNoSavedStance)
+    if (PullHoldOwnsPet(pet))
         return;
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
         return;
@@ -7069,18 +7115,19 @@ void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
     }
     ObjectGuid const guid = pet->GetGUID();
     int const groundStance = TortoiseBots::onyxia::GroundPetStance(bot, pet, this);
+    bool const pullHeld = PullHoldOwnsPet(pet);
     bool const charmHeld = charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid;
     bool const idleHeld = idlePetHold_.held && idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == guid;
     // The core saves the live stance. The ground hold recognises the save and parks the pet again on its next tick.
     if (groundStance == kNoSavedStance && keepLiveHold &&
-        (ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHoldPetStance_ != kNoSavedStance, charmHeld) || idleHeld))
+        (ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHeld, charmHeld) || idleHeld))
         return;
     int stance = kNoSavedStance;
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
         stance = standLeashPetStance_;
     else if (charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid)
         stance = charmHoldPetStance_;
-    else if (pullHoldPetStance_ != kNoSavedStance)
+    else if (pullHeld)
         stance = pullHoldPetStance_;
     else if (idleHeld)
         stance = idlePetHoldStance_;
@@ -7123,14 +7170,20 @@ void PlayerbotAI::FinishPetDismiss(int prevReact, bool dismissed)
 
 void PlayerbotAI::YieldPetStanceHolds()
 {
-    ++petStanceOrders_;
+    std::uint32_t const petNumber = PetNumberOf(bot ? bot->GetPet() : nullptr);
+    petStanceOrders_.Record(petNumber);
+    // A hold that saved the stance of another pet than the ordered one still owes it to that pet.
+    ai::YieldPetHoldStance(owedPetStance_, pullHoldPetNumber_, petNumber, pullHoldPetStance_);
+    ai::YieldPetHoldStance(owedPetStance_, standLeashPetNumber_, petNumber, standLeashPetStance_);
+    ai::YieldPetHoldStance(owedPetStance_, charmHoldPetNumber_, petNumber, charmHoldPetStance_);
+    ai::YieldPetHoldStance(owedPetStance_, idlePetHoldNumber_, petNumber, idlePetHoldStance_);
     standLeashPetStance_ = kNoSavedStance;
     standLeashPetGuid_.Clear();
     pullHoldPetStance_ = kNoSavedStance;
     charmHoldPetStance_ = kNoSavedStance;
     charmHoldPetGuid_.Clear();
     ClearIdlePetHold(false);
-    owedPetStance_.Forget(PetNumberOf(bot ? bot->GetPet() : nullptr));   // the ordered pet; another pet's debt stays
+    owedPetStance_.Forget(petNumber);
 }
 
 // A hold whose pet is not the owner's pet any more (dismissed, dead, mounted away, another pet) ends here and owes that pet its stance,
@@ -7207,7 +7260,7 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
         {
             Pet* pet = bot->GetPet();
             if (pet && pet->GetGUID() == charmHoldPetGuid_ && pet->GetReactState() == REACT_PASSIVE &&
-                !ai::PetHoldKeepsOtherPark(pullHoldPetStance_ != kNoSavedStance,
+                !ai::PetHoldKeepsOtherPark(PullHoldOwnsPet(pet),
                     standLeashPetStance_ != kNoSavedStance,
                     idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()))
                 pet->SetReactState(static_cast<ReactStates>(charmHoldPetStance_));
@@ -7954,16 +8007,29 @@ PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()
 {
     if (!partyReclaimHold_.Started() || bot->movespline->Finalized())
         return MovePurpose::Ordinary;
+    G3D::Vector3 const end = bot->movespline->FinalDestination();
+    if (reclaimBreath_.OwnsSwim(end.x, end.y, end.z))
+        return MovePurpose::Breath;
+    uint32 const splineId = bot->movespline->GetId();
+    if (reclaimMagmaWalk_.Owns(splineId, true))
+        return MovePurpose::Hazard;
     if (partyRaiseSpline_ && bot->movespline->GetId() == partyRaiseSpline_)
         return MovePurpose::PartyRaise;
     auto const* avoid = dynamic_cast<AvoidAoeAction*>(aiObjectContext->GetAction("avoid aoe"));
     return avoid && avoid->OwnsHazardWalk() ? MovePurpose::Hazard : MovePurpose::Ordinary;
 }
 
+bool PlayerbotAI::CanSurfaceForBreath()
+{
+    bool const reclaimHeld = PartyReclaimHeld();
+    return CanMove(!reclaimHeld, MovePurpose::Breath) &&
+        !(reclaimHeld && reclaimMagmaWalk_.Owns(bot->movespline->GetId(), !bot->movespline->Finalized()));
+}
+
 bool PlayerbotAI::CanMove(bool ignoreReturnHold, MovePurpose purpose)
 {
-    if (!ignoreReturnHold && PartyReclaimHeld() && purpose != MovePurpose::Hazard &&
-        !(purpose == MovePurpose::PartyRaise && PartyRaiseOwnsWalk()))
+    if (!ignoreReturnHold && PartyReclaimHeld() && purpose != MovePurpose::Hazard && purpose != MovePurpose::Breath &&
+        !(purpose == MovePurpose::PartyRaise && !reclaimBreath_.surfaceSinceMs && PartyRaiseOwnsWalk()))
         return false;
 
     // No follow, walk, chase or pull while the run brings the bot back: it fights from where it stands. The mark is
@@ -8154,21 +8220,38 @@ bool PlayerbotAI::PlayerLedCharmProtection() const
     if (!group || bot->duel || !bot->IsInWorld() || bot->InBattleground() || bot->GetCharmerGUID().IsPlayer())
         return false;
     Map* const map = bot->FindMap();
-    if (!map || !map->IsNonRaidDungeon())
-        return false;
-    Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
-    bool const playerLed = leader && leader->IsInWorld() && leader->FindMap() == map &&
-        HasNetworkTransportCompat(leader->GetSession()) &&
-        TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
-    if (!playerLed)
-        return false;
-    // Keep the existing damage-break rules for casts in flight and pet holds as well as direct attacks.
-    for (Player* member : LiveGroupMembers(group))
-        if (member->IsInWorld() && member->IsAlive() && member->FindMap() == map &&
-            member->GetCharmerGUID().IsCreatureOrVehicle() &&
-            ai::HeldCharmBreakBelowPct([member](std::uint32_t spellId) { return member->HasAura(spellId); }) != 0)
-            return false;
-    return true;
+    auto const readParty = [&]
+    {
+        ai::PlayerLedCharmParty party;
+        ObjectGuid const leaderGuid = group->GetLeaderGUID();
+        Player* const leader = ObjectAccessor::FindPlayer(leaderGuid);
+        Map* const leaderMap = leader && leader->IsInWorld() ? leader->FindMap() : nullptr;
+        bool const leaderOutside = leaderMap && !leaderMap->Instanceable() &&
+            HasNetworkTransportCompat(leader->GetSession());
+        auto const& manager = TortoiseBots::BotMgr::Instance();
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member->IsInWorld() || member->FindMap() != map)
+                continue;
+            // Casts in flight and pet holds also need the party-wide damage-break exception.
+            if (member->IsAlive() && member->GetCharmerGUID().IsCreatureOrVehicle() &&
+                ai::HeldCharmBreakBelowPct([member](std::uint32_t spellId) { return member->HasAura(spellId); }) != 0)
+            {
+                party.damageBreakCharm = true;
+                return party;
+            }
+            party.playerInCopy = party.playerInCopy || HasNetworkTransportCompat(member->GetSession());
+            if (leaderOutside && !party.playerInCopy && !party.leaderReturning)
+                party.leaderReturning = manager.HoldsDungeonExit(member, leaderGuid);
+        }
+        if (leaderOutside && !party.playerInCopy && !party.leaderReturning)
+            party.leaderReturning = static_cast<bool>(manager.DungeonReleaseCopy(leader, map));
+        return party;
+    };
+    return ai::PlayerLedCharmProtectionFor(map && map->IsNonRaidDungeon(), readParty, [&]
+    {
+        return !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
+    });
 }
 
 bool PlayerbotAI::InPlayerLedOutdoors() const
@@ -8526,9 +8609,17 @@ void PlayerbotAI::StartPartyReclaimHold()
 {
     if (TortoiseBots::partyghost::Applies(PlayerPartyRaiseScope()))
     {
+        reclaimBreath_ = {};
+        reclaimMagmaWalk_ = {};
         partyReclaimHold_.Start(WorldTimer::getMSTime());
         PartyReclaimHeld();
     }
+}
+
+void PlayerbotAI::NoteReclaimMagmaMove(uint32 splineBefore)
+{
+    if (PartyReclaimHeld())
+        reclaimMagmaWalk_.Note(splineBefore, bot->movespline->GetId(), !bot->movespline->Finalized());
 }
 
 bool PlayerbotAI::PartyReclaimHeld()

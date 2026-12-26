@@ -461,7 +461,8 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
     return tank_rule, missing_numbers
 
 
-def timed_combat(path, fighting):
+def timed_combat(path, fighting=None):
+    # fighting: the times the client showed a fight. None (the live checks): every missing number is a gap.
     previous_at = previous_seq = None
     for row in rows(path):
         if row is None:
@@ -471,7 +472,9 @@ def timed_combat(path, fighting):
         missing = seq - previous_seq - 1 if seq is not None and previous_seq is not None else 0
         elapsed = at - previous_at if previous_at is not None else 0
         gap = elapsed < 0 or missing < 0
-        if missing > 0 and elapsed > CLIENT_STEP:
+        if fighting is None:
+            gap = gap or missing > 0
+        elif missing > 0 and elapsed > CLIENT_STEP:
             gap = bisect_left(fighting, previous_at) < bisect_right(fighting, at)
         yield at, row, gap, missing if not gap and elapsed <= CLIENT_STEP and missing > 0 else 0
         previous_at, previous_seq = at, seq

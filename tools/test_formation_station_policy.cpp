@@ -1331,6 +1331,30 @@ static void TestStationSightWait()
     CHECK(Near(memory.slotX, leader.x) && searches == 3);
 }
 
+static void TestPlayerDungeonDoorRead()
+{
+    using Read = FormationSlotRead;
+    constexpr std::uint32_t retryMs = 2000;
+    constexpr bool moved = true, stationary = false;
+    auto const clearRay = [] { return false; };
+    auto const shutDoorOnRay = [] { return true; };
+
+    auto const walking = PlayerDungeonCachedDoorRead(450, retryMs, Read::Clear, moved, clearRay);
+    CHECK(walking == Read::Clear && !FormationStationDropsSlot(Read::Clear, *walking));
+    auto const crossing = PlayerDungeonCachedDoorRead(450, retryMs, Read::Clear, moved, shutDoorOnRay);
+    CHECK(crossing == Read::Waiting && FormationStationDropsSlot(Read::Clear, *crossing));
+    CHECK(PlayerDungeonCachedDoorRead(450, retryMs, Read::NoSpot, stationary, clearRay) == Read::NoSpot);
+    CHECK(PlayerDungeonCachedDoorRead(450, retryMs, Read::NoSpot, moved, clearRay) == Read::Clear);
+    CHECK(PlayerDungeonCachedDoorRead(450, retryMs, Read::Replaced, stationary, clearRay) == Read::Replaced);
+
+    unsigned int rays = 0;
+    auto const expired = PlayerDungeonCachedDoorRead(2001, retryMs, Read::NoSpot, moved, [&] {
+        ++rays;
+        return true;
+    });
+    CHECK(!expired && rays == 0);
+}
+
 int main()
 {
     TestStationSightWait();
@@ -1383,6 +1407,7 @@ int main()
     CHECK(Near(FormationStationDistance(1.0f, 1.0f, 1.0f, 1.0f), 0.0f));
 
     TestSetAndStand();
+    TestPlayerDungeonDoorRead();
     TestHysteresisBand();
     TestLeaderStopReArms();
     // near (fan at 1.5 + the leader's bounding radius), circle (fan), line

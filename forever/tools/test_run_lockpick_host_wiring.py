@@ -73,7 +73,7 @@ class LockpickHostWiring(unittest.TestCase):
 
     def test_the_door_facts_read_the_partys_living_rogue_without_the_bot_keys_gate(self):
         give = text("forever/src/host/run/TbRunGiveItems.cpp")
-        body = function_body(give, "void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)")
+        body = function_body(give, "void ReadNeedFacts(RunRec const& rec,")
         self.assertIn("f.botKeysForPlayers = sPlayerbotAIConfig.dungeonRunBotKeysForPlayers;", body)
         self.assertIn("member->GetSkillValue(SKILL_LOCKPICKING)", body)
         self.assertIn("BotMgr::Instance().IsBot(slot.guid) && member->IsAlive() && member->FindMap() == lead->FindMap()", body)

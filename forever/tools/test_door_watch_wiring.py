@@ -98,12 +98,12 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         tick = function_body(cpp, r"void DoorWatchTick\(RunRec& rec, uint32 nowMs\)\s*\{")
         self.assertIn("return DoorCrossedBySegment(candidate.go, phase, a, b);", tick)
         self.assertIn("bot->GetPhaseShift()", tick)
-        self.assertRegex(tick, r"DoorWatch::CrossedShutDoor\(spot\.box, candidate\.shutNow, candidate\.shutPrev, "
-                         r"candidate\.shutSinceMs,\s*steps, rays, from\)")
+        self.assertRegex(tick, r"DoorWatch::CrossedShutDoor\(spot\.box, candidate\.shutNow, candidate\.shutPrev,\s*"
+                         r"candidate\.shutSinceMs,\s*steps, rays, from, touchSide\)")
         header = read(RUNTIME / "RunDoorWatchPolicy.h")
         rule = function_body(header, r"inline bool CrossedShutDoor\([^)]*\)\s*\{")
         for needle in ("SteadyShut(shutNow, shutPrevious)", "PlaneUsable(box)",
-                       "PlaneCrossed(box, steps.previous, steps.now)",
+                       "PlaneCrossed(box, steps.previous, steps.now, touchSide)",
                        "SpotTakenSinceShut(steps.keptTakenMs, shutSinceMs)", "rays(steps.kept, steps.now)"):
             self.assertIn(needle, rule)
         self.assertIn("IsPlayerLed(rec)", tick)
@@ -139,7 +139,8 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         self.assertIn("rec.bound", refresh)
         tick = function_body(cpp, r"void DoorWatchTick\(RunRec& rec, uint32 nowMs\)\s*\{")
         self.assertIn("RefreshNearDoors(rec, nowMs)", tick)
-        self.assertIn("DoorWatch::TakeSample(state.last[id], now, nowMs)", tick)
+        self.assertIn("DoorWatch::Track& track = state.last[id];\n"
+                      "        DoorWatch::Steps const steps = DoorWatch::TakeSample(track, now, nowMs);", tick)
         self.assertIn("state.shutSince", tick)
         self.assertNotIn("state.last[id] = now", tick)
 
