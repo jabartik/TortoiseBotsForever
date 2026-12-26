@@ -45,6 +45,7 @@
 #include "../../runtime/BotManager.h"
 
 class Player;
+class Pet;
 class Group;
 class ChatHandler;
 
@@ -1681,6 +1682,7 @@ protected:
     // non-passive stance, so a re-hold while passive keeps the original.
     static constexpr int kNoSavedStance = -1;
     int pullHoldPetStance_ = kNoSavedStance;
+    bool PullHoldOwnsPet(Pet* pet) const;
     // Pet and guardian stances a creature-charmed group member parked passive (UpdateCharmedAllyPetHold): the core's
     // PetAI would otherwise retaliate or keep swinging on the member for the ten seconds of the charm. Guid-keyed,
     // so a pet summoned during the hold is not handed another pet's stance, and only a non-passive stance is saved.
@@ -1702,7 +1704,7 @@ protected:
     // The stances owed to pets that went away while a hold parked them (PetIdleHoldPolicy.h PetOwedStance), and the pet number each
     // hold's saved stance belongs to.
     ai::PetOwedStance owedPetStance_;
-    std::uint32_t petStanceOrders_ = 0;
+    ai::PetStanceOrders petStanceOrders_;
     std::uint32_t pullHoldPetNumber_ = 0;
     std::uint32_t standLeashPetNumber_ = 0;
     std::uint32_t idlePetHoldNumber_ = 0;
@@ -1758,7 +1760,7 @@ public:
     void NoteOutsidePetPark(std::uint32_t petNumber) { owedPetStance_.Parked(petNumber); }
     bool WasPetStanceWritten(std::uint32_t petNumber) const { return petNumber && owedPetStance_.written == petNumber; }
     void OweOutsidePetStance(std::uint32_t petNumber, int stance) { owedPetStance_.Owe(petNumber, stance); }
-    std::uint32_t PetStanceOrderCount() const { return petStanceOrders_; }
+    std::uint32_t PetStanceOrderCount(std::uint32_t petNumber) const { return petStanceOrders_.Count(petNumber); }
     bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance || idlePetHold_.held; }
     // The pet the player last gave an explicit order (attack, stay or a stance); a follow order clears it (ObjectGuid()). The stand leash
     // yields that pet to the player, so neither its supervise nor the legacy recall replaces the order with FOLLOW.

@@ -195,7 +195,7 @@ Observations and watches are cleared independently for each bot and instance. It
 by `tools/test_forever_onyxia.cpp`.
 
 The ground hold supplies the saved pet stance to the module's save and dismissal hooks. The next ground tick resumes the
-hold on a pet still present after a save. A player's stance order takes priority over both the hold and its saved stance.
+hold on a pet still present after a save. A player's stance order takes priority over the ground hold for that pet number.
 
 ## Raid groups
 
@@ -206,6 +206,9 @@ Forever raid groups are module-only: the host converts and seats through the cor
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
 The run checks for pets to hold before sending the boss-door gather walk, since a bot can still be between AI turns.
+The stand leash and idle-pack hold use the pull hold's saved stance only when they park the same pet number.
+A pet save considers the pull hold only when it belongs to the pet being saved.
+When the stand leash or idle-pack hold ends, a pull hold for another pet lets the current pet regain its stance.
 
 ## Run rituals
 

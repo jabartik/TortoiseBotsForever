@@ -657,6 +657,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hunter: Flare is thrown at the ground where a stealthed or invisible enemy was last seen, only when such an enemy fights the group or was seen in the last 10 seconds within 30 yards, and never without one
 - The pet a bot holds back on Onyxia's ground phase gets its old stance back also after it was gone (dead, dismissed, stabled, unsummoned); your own passive order is kept.
 - Pets held back in the raid's ground phase keep their chosen stance when saved, dismissed or called back.
+- When a bot changes pets, each pet keeps its own stance through holds, saves and orders for another pet.
 - Hunters put free starter arrows, bullets and refills in their quiver or ammo pouch first when there is room.
 - Damage-dealing warriors count the rage Tactical Mastery really keeps: Arms now swaps stance to Pummel. Tanks only with `AiPlayerbot.WarriorTankKeptRage` (off) (#210).
 - In a party an Arms warrior in Battle Stance now takes a listed cast and swaps to Pummel it when nobody can kick without a stance swap (#210).

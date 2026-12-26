@@ -168,6 +168,20 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("PetHoldKeepsOtherPark(", charm)
         self.assertIn("idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()", charm)
 
+    def test_pull_hold_ownership_uses_the_current_pet_number(self):
+        for name in ("ParkPetForStandLeash", "ParkPetForIdleHold"):
+            park = body(PLAYERBOT_CPP, f"void PlayerbotAI::{name}()")
+            self.assertIn("PullHoldOwnsPet(pet) ? pullHoldPetStance_", park, name)
+        for name in ("RestoreStandLeashPet", "ReleaseIdlePetHoldStance"):
+            release = body(PLAYERBOT_CPP, f"void PlayerbotAI::{name}()")
+            self.assertIn("if (PullHoldOwnsPet(pet))", release, name)
+        save = body(PLAYERBOT_CPP, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
+        self.assertIn("bool const pullHeld = PullHoldOwnsPet(pet);", save)
+        self.assertIn("StandLeashSaveKeepsLiveHold(keepLiveHold, pullHeld, charmHeld)", save)
+        self.assertIn("else if (pullHeld)\n        stance = pullHoldPetStance_;", save)
+        owns = body(PLAYERBOT_CPP, "bool PlayerbotAI::PullHoldOwnsPet(Pet* pet) const")
+        self.assertIn("pullHoldPetNumber_, PetNumberOf(pet)", owns)
+
     def test_a_held_pet_that_goes_away_is_owed_its_own_stance(self):
         self.assertIn("ai::PetOwedStance owedPetStance_;", PLAYERBOT_H)
         for sig in ("void PlayerbotAI::ReleaseIdlePetHoldStance()", "void PlayerbotAI::RestoreStandLeashPet()",
@@ -181,7 +195,9 @@ class PetHoldWiring(unittest.TestCase):
             self.assertIn("owedPetStance_.Parked(", body(PLAYERBOT_CPP, sig), sig)
         persist = body(PLAYERBOT_CPP, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
         self.assertEqual(persist.count("owedPetStance_.Wrote("), 2)
-        self.assertIn("owedPetStance_.Forget(PetNumberOf(", body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()"))
+        yield_holds = body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()")
+        self.assertIn("petNumber = PetNumberOf(bot ? bot->GetPet() : nullptr);", yield_holds)
+        self.assertIn("owedPetStance_.Forget(petNumber);", yield_holds)
         settle = body(PLAYERBOT_CPP, "void PlayerbotAI::SettlePetStance()")
         for needle in ("bot->GetPetGUID()", "RestoreStandLeashPet()", "RestoreIdlePetHold()", "charmHoldPetGuid_ != petGuid",
                        "owedPetStance_.Take(PetNumberOf(pet)", "pet->GetGUID() == settledPetGuid_"):
@@ -196,13 +212,15 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("OweOutsidePetStance(state.petNumber,state.petReact)", restore)
         self.assertNotIn("pet->GetGUID()==state.pet", restore)
         # The player's own pet order since the park wins: nothing is put back or owed.
-        self.assertIn("PetStanceOrderCount()!=state.petOrders) return;", restore)
-        self.assertLess(restore.index("PetStanceOrderCount()"), restore.index("SetReactState"))
-        self.assertIn("++petStanceOrders_;", body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()"))
+        self.assertIn("PetStanceOrderCount(state.petNumber) != state.petOrders", restore)
+        self.assertLess(restore.index("PetStanceOrderCount(state.petNumber)"), restore.index("SetReactState"))
+        yield_holds = body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()")
+        self.assertIn("petStanceOrders_.Record(petNumber);", yield_holds)
         tick = body(ONYXIA_CPP, "void GroundTick(Player* bot,PlayerbotAI* ai)")
         # The same pet summoned again keeps the saved stance: it is never read again from the passive pet.
         self.assertIn("state->petNumber!=number) RestorePet(bot,*state);", tick)
         self.assertNotIn("state->pet!=pet->GetGUID()", tick)
+        self.assertIn("state->petOrders = ai->PetStanceOrderCount(number);", tick)
         self.assertIn("ai->NoteOutsidePetPark(number);", tick)
 
     def test_ground_hold_saves_its_stance_and_resumes_after_the_save(self):
@@ -214,10 +232,11 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("GroundPetStance(bot, pet, this)", interrupted)
         saved = body(ONYXIA_CPP, "int GroundPetStance(")
         self.assertIn("PetNumber(pet) != state->petNumber", saved)
-        self.assertIn("PetStanceOrderCount() != state->petOrders", saved)
+        self.assertIn("PetStanceOrderCount(state->petNumber) != state->petOrders", saved)
         tick = body(ONYXIA_CPP, "void GroundTick(Player* bot,PlayerbotAI* ai)")
         self.assertIn("!ai->WasPetStanceWritten(number)", tick)
-        self.assertLess(tick.index("PetStanceOrderCount()!=state->petOrders"), tick.index("NoteOutsidePetPark"))
+        self.assertLess(tick.index("PetStanceOrderCount(state->petNumber) != state->petOrders"),
+                        tick.index("NoteOutsidePetPark"))
         dead_pet = body(tick, "if (!pet->IsAlive())")
         self.assertIn("RestorePet(bot, *state);", dead_pet)
         self.assertIn("return;", dead_pet)
