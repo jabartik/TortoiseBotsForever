@@ -228,7 +228,8 @@ def incidents(events, rows, status, gaps, final_status, tanks):
         if kind in HELP:
             helps.append(event.place())
         elif kind == "combat-drop":
-            (help_notes if "cannot be attacked" in event.why else helps).append(event.place())
+            only_untouchable = "cannot be attacked" in event.why and "held at low health" not in event.why
+            (help_notes if only_untouchable else helps).append(event.place())
         elif kind == "portal-bring":
             if step_kind(rows, event.step) != "portal":
                 helps.append(event.place())

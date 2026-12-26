@@ -141,6 +141,7 @@ class RunVerdict(unittest.TestCase):
     def test_combat_drop_fails_unless_it_names_an_unattackable_unit(self):
         drop = DEATH.replace("kind=death", "kind=combat-drop")
         for event in (drop + "123%20%28held%20at%20low%20health%29", drop,
+                      drop + "123%20%28cannot%20be%20attacked%29%2C%20456%20%28held%20at%20low%20health%29",
                       drop.replace("kind=combat-drop", "kind=far-combat-dropped")):
             with self.subTest(event=event):
                 output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 1, "FAIL")
