@@ -157,12 +157,8 @@ def mutate_check(files):
     return 0
 
 
-def run_pure_test():
+def run_pure_test(gxx):
     """Compile and run the pure spec test TbTalents.cpp builds on."""
-    gxx = shutil.which("g++")
-    if not gxx:
-        print("SKIP: no g++, the pure spec test did not run")
-        return 0
     root = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix="talents-") as tmp:
         exe = Path(tmp) / "test_talents"
@@ -190,9 +186,14 @@ def main():
         for e in errs:
             print("FAIL:", e)
         return 1
-    if run_pure_test():
+    gxx = shutil.which("g++")
+    if not gxx:
+        print("SKIP: no g++, the pure spec test did not run")
+        print("OK: the talent source pins passed")
+    elif run_pure_test(gxx):
         return 1
-    print("OK: all talent wiring pins passed")
+    else:
+        print("OK: all talent wiring pins passed")
     if args.mutate:
         return mutate_check(files)
     return 0

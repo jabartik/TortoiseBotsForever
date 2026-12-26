@@ -8,6 +8,7 @@ skip and known-failing lists, the exit code and the results reported for each fi
 import contextlib
 import io
 import os
+import re
 import sys
 import tempfile
 import time
@@ -289,6 +290,134 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("KNOWN", out)
         self.assertIn("issue #1", out)
         self.assertIn("1 known-failing (issue listed)", out)
+
+    def test_a_file_whose_tests_are_all_skipped_is_not_a_pass(self):
+        write_file(self.root, "test_no_core.py",
+                   "import unittest\n@unittest.skip('no core checkout')\nclass T(unittest.TestCase):\n"
+                   "    def test_a(self):\n        pass\n    def test_b(self):\n        pass\n")
+        write_file(self.root, "test_no_compiler.py",
+                   "import unittest\nprint('SKIP: no compiler')\nclass T(unittest.TestCase):\n"
+                   "    def setUp(self):\n        self.skipTest('no compiler')\n"
+                   "    def test_a(self):\n        pass\n")
+        write_file(self.root, "test_no_setup.py",
+                   "import unittest\nclass T(unittest.TestCase):\n"
+                   "    @classmethod\n    def setUpClass(cls):\n        raise unittest.SkipTest('no checkout')\n"
+                   "    def test_a(self):\n        pass\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertIn("3 files: 0 passed, 3 skipped, 0 known-failing (issue listed), 0 failed\n", out)
+        self.assertIn("SKIPPED  forever/tools/test_no_core.py  |  2 tests skipped  (not run)", out)
+        self.assertIn("SKIPPED  forever/tools/test_no_compiler.py  |  SKIP: no compiler  (not run)", out)
+        self.assertIn("SKIPPED  forever/tools/test_no_setup.py  |  1 tests skipped  (not run)", out)
+
+    def test_skipped_tests_are_not_counted_as_checks_but_still_ran(self):
+        body = ("import unittest\nclass T(unittest.TestCase):\n"
+                + "".join("    def test_%d(self):\n        pass\n" % n for n in range(3))
+                + "".join("    @unittest.skip('later')\n    def test_skip_%d(self):\n        pass\n" % n for n in range(2)))
+        write_file(self.root, "test_part.py", body)
+        write_file(self.root, "test_part.py", body, "tools")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^PASS +unittest +3 .*test_part\.py  \(2 skipped\)$")
+        code, out = self.run_main(["--dir", "tools"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("5 unittest tests ran and 5 were found by discovery", out)
+
+    def test_a_script_that_skips_a_part_says_so_on_its_pass_line(self):
+        write_file(self.root, "test_part.py",
+                   "print('SKIP: no g++, the pure test did not run')\nprint('OK: the pins hold')\n")
+        write_file(self.root, "test_name.py",
+                   "print('test_name: SKIP (node is not installed)')\nprint('3 checks, 0 failed')\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)test_part\.py  \(part skipped: no g\+\+, the pure test did not run\)$")
+        self.assertRegex(out, r"(?m)test_name\.py  \(part skipped: node is not installed\)$")
+
+    def test_a_script_that_reports_failed_checks_with_code_0_fails(self):
+        reports = ("3 checks, 2 failed", "test_x: 3 checks, 1 FAILED", "FAIL something", "FAIL: one", "    FAIL: indented",
+                   "FAILED: 2", "FAILED (failures=1)", "2 failed", "test_x: 1 check(s) failed", "3 failure(s)",
+                   "test_x: FAIL", "x_check: RESULT: FAIL", "RESULT: FAIL (1 of 3 checks)")
+        for report in reports:
+            with self.subTest(report=report):
+                write_file(self.root, "test_red.py", "print(%r)\nprint('PASS: the rest')\n" % report)
+                code, out = self.run_main()
+                self.assertEqual(code, 1, out)
+                self.assertIn("(exit 0, says checks failed: %s)" % report.strip(), out)
+                self.assertIn("1 files: 0 passed, 0 skipped, 0 known-failing (issue listed), 1 failed", out)
+
+    def test_a_reported_failure_wins_over_a_skip_line(self):
+        write_file(self.root, "test_red.py", "print('SKIP: no g++')\nprint('FAIL: one')\n")
+        code, out = self.run_main(["--no-rerun"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("says checks failed: FAIL: one", out)
+
+    def test_a_passed_line_with_the_word_failed_stays_a_pass(self):
+        # Guard: these lines are no report of a failed check.
+        lines = ("a failed write keeps the rows ... ok", "3 checks, 0 failed", "0 failed", "FAILED: 0", "0 failures",
+                 "FAIL-closed path ... ok", "Failed logins are counted: OK", "OK: mutation failed as expected",
+                 "MUTATION FAILED AS EXPECTED: x", "after 2 failed tries the move ends ... ok")
+        write_file(self.root, "test_green.py", "".join("print(%r)\n" % line for line in lines) + "print('PASS')\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 files: 1 passed, 0 skipped, 0 known-failing (issue listed), 0 failed", out)
+
+    def test_the_first_failure_is_shown_after_a_good_retry(self):
+        write_file(self.root, "test_flaky.py",
+                   "import os, sys\n\n"
+                   "if not os.path.exists('first-run-done'):\n"
+                   "    open('first-run-done', 'w').close()\n"
+                   "    for n in range(50):\n        print('line %d' % n)\n"
+                   "    print('the lock was still held')\n"
+                   "    sys.exit(1)\n"
+                   "print('OK: second run')\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertIn("First failure of forever/tools/test_flaky.py (passed on the retry):", out)
+        self.assertIn("| the lock was still held", out)
+        self.assertIn("| line 11\n", out)
+        self.assertNotIn("| line 10\n", out)     # the last 40 lines only
+        self.assertIn("0 known-failing (issue listed), 0 failed, 1 passed on the retry\n", out)
+
+    def test_a_failure_that_skips_on_the_retry_stays_failed(self):
+        write_file(self.root, "test_gone.py",
+                   "import os, sys\n\n"
+                   "if not os.path.exists('first-run-done'):\n"
+                   "    open('first-run-done', 'w').close()\n"
+                   "    print('the first run broke')\n"
+                   "    sys.exit(1)\n"
+                   "print('SKIP: the server is gone')\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("failed first and the retry skipped", out)
+        self.assertIn("| the first run broke", out)
+        self.assertIn("1 files: 0 passed, 0 skipped, 0 known-failing (issue listed), 1 failed", out)
+
+    def test_a_red_exit_stays_red_beside_skips_and_pass_lines(self):
+        # Guard: whatever a file prints, an exit code other than 0 is never PASS or SKIPPED.
+        write_file(self.root, "test_script.py", "print('SKIP: no g++')\nprint('PASS: the rest')\nraise SystemExit(1)\n")
+        write_file(self.root, "test_unit.py",
+                   "import unittest\nclass T(unittest.TestCase):\n"
+                   "    def test_bad(self):\n        self.fail()\n"
+                   "    @unittest.skip('later')\n    def test_later(self):\n        pass\n")
+        write_file(self.root, "test_teardown.py",
+                   "import unittest\ndef tearDownModule():\n    raise RuntimeError('teardown')\n"
+                   "class T(unittest.TestCase):\n    @unittest.skip('later')\n    def test_later(self):\n        pass\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("3 files: 0 passed, 0 skipped, 0 known-failing (issue listed), 3 failed", out)
+
+    def test_a_normal_pass_prints_the_same_lines_as_before(self):
+        # Guard: no note on the pass line and nothing added to the summary.
+        write_file(self.root, "test_green.py", "print('OK: all')\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^PASS     script   1    +\d+\.\ds  forever/tools/test_green\.py$")
+        self.assertRegex(out, r"(?m)^1 files: 1 passed, 0 skipped, 0 known-failing \(issue listed\), 0 failed$")
+
+    def test_an_unknown_sql_separator_is_named_in_a_value_error(self):
+        import test_plan_rows_forever as plans
+        with self.assertRaisesRegex(ValueError, re.escape(r"\s+XOR\s+")):
+            plans._split_outside("a XOR b", r"\s+XOR\s+")
 
     def test_words_filter_files(self):
         write_file(self.root, "test_alpha.py", "print('OK: alpha')\n")

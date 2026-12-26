@@ -2784,7 +2784,7 @@ def _split_outside(text, sep_pattern):
     """Split text only at depth zero outside the SQL literals."""
     needle = _STEP_SEPARATORS.get(sep_pattern)
     if needle is None:
-        return _reference_split_outside(text, sep_pattern)
+        raise ValueError(f'unknown SQL separator, add it to _STEP_SEPARATORS: {sep_pattern}')
     if needle not in text.lower():
         return [text.strip()]
     out, start, depth = [], 0, 0
