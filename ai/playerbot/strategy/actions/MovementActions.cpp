@@ -4895,6 +4895,8 @@ static constexpr float kBehindMeleeChaseDistance = 0.5f;
 
 bool MovementAction::GuardedChase(Unit* target, float distance, float angle, bool behind)
 {
+    if (TortoiseBots::run::BossGatherAuraOnly(bot, target))
+        return false;
     if (target->GetMap() == bot->GetMap() && ai::RunWalkDoorGate(ai, bot))
     {
         if (distance > 0.0f || !bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target))
@@ -6418,6 +6420,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // Player control first: a chase of the bot's player-issued attack target carries that target identity into its moves and is
     // not the stand-pull leash's (the party's own chases keep it).
     Unit* const orderedUnit = obj ? obj->ToUnit() : nullptr;
+    if (orderedUnit && TortoiseBots::run::BossGatherAuraOnly(bot, orderedUnit))
+        return false;
     ObjectGuid const orderedTarget = orderedUnit && ai::StandPullPlayerOrdered(ai, orderedUnit->GetGUID()) ?
         orderedUnit->GetGUID() : ObjectGuid();
     bool const playerOrdered = !orderedTarget.IsEmpty();

@@ -6,6 +6,7 @@
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/SeekWalkoutPolicy.h"
 #include "playerbot/GroupMembers.h"
+#include "host/run/TbRunHooks.h"
 #include "playerbot/policy/combat/TankPlayerPullPolicy.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "BotStateTriggers.h"
@@ -14,6 +15,8 @@ using namespace ai;
 
 bool CombatStartTrigger::IsActive()
 {
+    if (TortoiseBots::run::BossGatherAuraOnly(bot))
+        return false;
     if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) && !ai->IsStateActive(BotState::BOT_STATE_DEAD))
     {
         // A live hostile already swinging or casting at the bot: no wait for the cached attacker list, which refreshes every

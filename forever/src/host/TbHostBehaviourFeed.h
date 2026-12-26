@@ -16,6 +16,7 @@ namespace botai
 {
 
 // The last non-self unit that damaged the victim.
+void NotePeriodicDamage(Unit* victim, Unit* attacker, std::uint32_t damage);
 void NoteDamager(Unit* victim, Unit* attacker);
 void NoteDungeonPullHit(Unit* attacker, Unit* victim);
 // The killing blow, recorded before the death is handled.

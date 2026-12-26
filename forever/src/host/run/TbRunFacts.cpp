@@ -20,6 +20,7 @@
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunFactsPure.h"
+#include "host/run/TbRunHooks.h"
 #include "host/run/TbRunGuideUnitPure.h"
 #include "host/run/TbRunMidBindPure.h"
 #include "host/run/TbRunOrdersPure.h"
@@ -4788,6 +4789,30 @@ public:
         return ReadObject(entry, x, y, z, radius);
     }
 
+    void ReadBossDoor(Facts& f, ai::PlanStep const& boss, ai::PlanStep const& point)
+    {
+        GameObject* door = nullptr;
+        fx::ReadWaitObject(f, ReadObject(boss.door, boss.x, boss.y, boss.z, ai::kPlanDoorSearchYd, &door));
+        if (!f.objectIsDoor || !door)
+            return;
+        DoorWatch::DoorBox const box = ReadBossDoorBox(*door);
+        if (!DoorWatch::PlaneUsable(box))
+            return;
+        float const side = DoorWatch::DoorPlaneOffset(box, point.x, point.y, point.z);
+        if (side == 0.0f)
+            return;
+        auto const inside = [&](float x, float y, float z)
+        {
+            return side * DoorWatch::DoorPlaneOffset(box, x, y, z) > 0.0f;
+        };
+        f.bossDoorSideKnown = true;
+        f.leadInsideBossDoor = inside(f.leadX, f.leadY, f.leadZ);
+        for (auto& member : f.members)
+            member.insideBossDoor = inside(member.x, member.y, member.z);
+        for (auto& player : f.players)
+            player.insideBossDoor = inside(player.x, player.y, player.z);
+    }
+
     // Whether a point can be read by entry at all: the lead on the plan's map and the point within ReactDistance of it (the by-entry search covers
     // only that), which is `searchable`; and whether "not found" is authoritative (the lead alive and not teleporting, the point's grid loaded),
     // `readable`. One expression for every by-entry read (an object's, a proof creature's).
@@ -4810,7 +4835,7 @@ public:
         return r;
     }
 
-    fx::ObjectObs ReadObject(std::uint32_t entry, float x, float y, float z, float radius)
+    fx::ObjectObs ReadObject(std::uint32_t entry, float x, float y, float z, float radius, GameObject** object = nullptr)
     {
         fx::ObjectObs o;
         Player* const lead = _c.lead;
@@ -4840,6 +4865,8 @@ public:
         }
         if (best)
         {
+            if (object)
+                *object = best;
             o.found = true;
             o.coreState = uint32(best->GetGoState());
             o.door = best->GetGoType() == GAMEOBJECT_TYPE_DOOR;
@@ -5248,9 +5275,24 @@ void ReadStep(Ctx& c, Facts& f)
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
     auto const* bossRow = DungeonRun::FactStep(run);
     if (auto const* bossDoor = DungeonRun::BossDoorRow(run);
-        bossDoor && bossRow == DungeonRun::Current(run) && lead.alive && !f.anyInCombat)
-        fx::ReadWaitObject(f, world.ObjectNear(bossDoor->door, bossDoor->x, bossDoor->y, bossDoor->z,
-            ai::kPlanDoorSearchYd));
+        bossDoor && bossRow == DungeonRun::Current(run) && lead.alive && c.map == c.lead->FindMap() &&
+        run.plan->map == lead.mapId)
+    {
+        if (bossDoor != bossRow)
+        {
+            auto const record = BossRecordOf(c.map, bossDoor->entry);
+            f.nextBossDoorDone = record == midbind::BossRecord::Done;
+            if (record == midbind::BossRecord::None && !DungeonRun::Tuning().bossDeadNeedsRecord)
+            {
+                fx::OwnBossObs own;
+                if (world.OwnBoss(*bossDoor, own))
+                    f.nextBossDoorBody = own.loaded ? !own.alive && own.entry == bossDoor->entry : own.respawnPending;
+            }
+        }
+        auto const* point = bossDoor != bossRow ? bossRow : (run.step ? &run.plan->steps[run.step - 1] : nullptr);
+        if (point && (!f.anyInCombat || f.bossGatherAuraOnly))
+            world.ReadBossDoor(f, *bossDoor, *point);
+    }
     // What the instance holds of this boss row's encounter (the rule of 'down': runtime/DungeonRunPolicy.h BossDownEvidence).
     if (bossRow && bossRow->kind == ai::PlanStepKind::Boss && c.map && c.lead->FindMap() == c.map && run.plan &&
         run.plan->map == lead.mapId)
@@ -6089,6 +6131,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     run::hurtlog::Watch(c.lead->GetInstanceId(), nowMs);
     bool playerInGroup = false;
     ReadParty(c, f, playerInGroup, cfg);
+    f.bossGatherAuraOnly = BossGatherAuraOnly(c.lead);
     if (f.dead > 0)
         ReadRezRoster(c, f);
     ReadLead(c, f);

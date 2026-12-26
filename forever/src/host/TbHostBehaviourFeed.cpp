@@ -27,6 +27,23 @@ namespace tbhost
 {
 namespace botai
 {
+namespace
+{
+struct PeriodicHit
+{
+    Unit* victim = nullptr;
+    Unit* attacker = nullptr;
+    std::uint32_t at = 0;
+};
+
+thread_local PeriodicHit periodicHit;
+}
+
+void NotePeriodicDamage(Unit* victim, Unit* attacker, std::uint32_t damage)
+{
+    if (damage && victim && victim->IsPlayer() && attacker && attacker->IsCreature())
+        periodicHit = {victim, attacker, GameTime::GetGameTimeMS()};
+}
 
 void NoteDungeonPullHit(Unit* attacker, Unit* victim)
 {
@@ -53,6 +70,10 @@ void NoteDungeonPullHit(Unit* attacker, Unit* victim)
 
 void NoteDamager(Unit* victim, Unit* attacker)
 {
+    // The generic hook follows the aura tick without a spell or damage type of its own.
+    bool const periodic = periodicHit.victim == victim && periodicHit.attacker == attacker &&
+        periodicHit.at == GameTime::GetGameTimeMS();
+    periodicHit = {};
     // #1265: the stale-combat rule's "something happened to it": a hit counts for both ends, whatever its amount (a training
     // dummy's script takes it to zero). No lock unless the rule is looking at some creature.
     if (std::uint32_t const hitMs = getMSTime(); ::ai::StaleHits().Watching(hitMs))
@@ -77,7 +98,11 @@ void NoteDamager(Unit* victim, Unit* attacker)
     if (!victim || !victim->IsPlayer())
         return;
     if (PlayerbotAI* ai = GET_PLAYERBOT_AI(victim->ToPlayer()))
+    {
         ai->NoteDamager(attacker);
+        if (periodic)
+            ai->MarkRecentDamagePeriodic();
+    }
 }
 
 void NoteKiller(Unit* victim, Unit* killer)

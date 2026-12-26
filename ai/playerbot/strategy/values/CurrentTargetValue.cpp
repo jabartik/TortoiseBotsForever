@@ -5,6 +5,7 @@
 
 #include "playerbot/ServerFacade.h"
 #include "host/TbGridHelpers.h"
+#include "host/run/TbRunHooks.h"
 using namespace ai;
 
 Unit* CurrentTargetValue::Get()
@@ -13,6 +14,8 @@ Unit* CurrentTargetValue::Get()
         return NULL;
 
     Unit* unit = ObjectAccessor::GetUnit(*bot, selection);
+    if (unit && TortoiseBots::run::BossGatherAuraOnly(bot, unit))
+        return nullptr;
     // An explicit attack order carries the walk to the target: keep it as the current
     // target out to the order range so the reach chain can close the distance. Every
     // other target keeps the background sight-distance ceiling.

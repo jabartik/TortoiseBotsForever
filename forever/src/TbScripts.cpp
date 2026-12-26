@@ -830,6 +830,12 @@ class tortoisebots_unit : public UnitScript
 {
 public:
     tortoisebots_unit() : UnitScript("tortoisebots_unit") { }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    void ModifyPeriodicDamageAurasTick(Unit* victim, Unit* attacker, uint32& damage) override
+    {
+        tbhost::botai::NotePeriodicDamage(victim, attacker, damage);
+    }
+#endif
     void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const* spellInfo) override
     {
         TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo);

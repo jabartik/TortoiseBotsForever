@@ -1262,6 +1262,8 @@ public:
     // resurrect with the killer. The same hook also keeps the short self-defence
     // memory below, so a hit is answered even after the attacker scan drops it.
     void NoteDamager(Unit* damager);
+    void MarkRecentDamagePeriodic();
+    bool ReadBossGatherDamage(std::uint32_t bossEntry, Unit*& auraBoss);
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
     Unit* PlayerPullTarget();
@@ -1633,6 +1635,7 @@ protected:
     {
         ObjectGuid guid;
         uint32 ms = 0;
+        bool periodic = false;
     };
     static constexpr uint8 kRecentDamagerSlots = 4;
     RecentDamager recentDamagers_[kRecentDamagerSlots];
@@ -1691,6 +1694,7 @@ protected:
     // fu-pet-stays-at-stand-1215: the stance of the pet the stand-pull leash parked (ParkPetForStandLeash), guid-keyed like the charm
     // hold's: a pet summoned again is never handed another pet's stance. kNoSavedStance = not parked by the leash.
     int standLeashPetStance_ = kNoSavedStance;
+    bool bossGatherPetHeld_ = false;
     ObjectGuid standLeashPetGuid_;
     // TortoiseBots.Run.HoldClearOfIdle: a pet whose attack walk to an idle pack is refused is parked passive and called to
     // follow; its former stance is saved per bot and comes back on the policy's release paths (PetIdleHoldPolicy.h).

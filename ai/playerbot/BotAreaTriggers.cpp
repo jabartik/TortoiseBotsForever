@@ -9,6 +9,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "ScriptMgr.h"
+#include "host/run/TbRunHooks.h"
 #include "../../runtime/CommandedGroupQuery.h"
 
 #include <algorithm>
@@ -131,6 +132,8 @@ void ai::UpdateBotAreaTriggers(Player* bot, BotAreaTriggerState& state, std::vec
 
     // The run's armed ids, copied before any script runs: a fired one is erased from the
     // run's own vector (runArmed points into it), so it is not read after a script.
+    if (!insideNow.empty() && TortoiseBots::run::BossGatherAuraOnly(bot))
+        return;
     std::vector<uint32_t> const armedIds = runArmed ? *runArmed : std::vector<uint32_t>();
     for (uint32_t id : state.Step(bot->GetMapId(), bot->GetInstanceId(), insideNow, nearNow, partyAllowed))
     {

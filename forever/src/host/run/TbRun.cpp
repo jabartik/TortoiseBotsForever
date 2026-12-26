@@ -4,6 +4,7 @@
 #include "host/TbEngineBrain.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbPartyCopy.h"
+#include "host/TbGridHelpers.h"
 #include "host/run/TbRun.h"
 #include <atomic>
 #include <cstdio>
@@ -16,6 +17,7 @@
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "ai/playerbot/DungeonFollowHoldPolicy.h"
 #include "playerbot/policy/dungeon/ReturnPositionPolicy.h"
+#include "playerbot/GroupMembers.h"
 #include "ai/playerbot/policy/move/FloorLevelPolicy.h"
 #include "ai/playerbot/policy/travel/MesaLiftPolicy.h"
 #include "ai/playerbot/policy/combat/RangedApproachPolicy.h" // ChaseSlotEventDue
@@ -79,6 +81,7 @@
 #include "Bag.h"
 #include "CharacterCache.h"
 #include "Chat.h"
+#include "CombatManager.h"
 #include "Corpse.h"
 #include "Creature.h"
 #include "CreatureGroups.h"
@@ -6498,6 +6501,59 @@ bool BotInRunningRun(Player* bot)
 bool BotInLiveRun(Player* bot)
 {
     return RunOfBot(bot) != nullptr;
+}
+
+bool BossGatherAuraOnly(Player* member, Unit const* target)
+{
+    if (!member || !member->IsInWorld() || !member->GetMap()->IsDungeon())
+        return false;
+    RunRec const* const rec = RunOfBot(member);
+    if (!rec || !rec->run.plan ||
+        !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+        return false;
+    ai::PlanStep const* const boss = DungeonRun::BossGatherRow(rec->run);
+    if (!boss || (target && (!target->IsCreature() || target->GetEntry() != boss->entry)))
+        return false;
+    auto const party = LiveGroupMembers(member->GetGroup());
+    auto const here = [&](Unit const* unit)
+    {
+        return unit && unit->IsInWorld() && unit->IsAlive() && unit->FindMap() == member->FindMap();
+    };
+    Unit* auraBoss = nullptr;
+    for (Player* player : party)
+        if (here(player))
+            if (auto* const botAI = PlayerbotAIStorage::Instance().GetAI(player))
+                if (!botAI->ReadBossGatherDamage(boss->entry, auraBoss))
+                    return false;
+    if (!auraBoss || (target && target != auraBoss))
+        return false;
+    auto const fighting = [&](Unit* unit)
+    {
+        if (!here(unit))
+            return false;
+        auto const& attackers = unit->getAttackers();
+        if (here(unit->GetVictim()) || std::any_of(attackers.begin(), attackers.end(), here))
+            return true;
+        auto const other = [&](auto const& refs)
+        {
+            return std::any_of(refs.begin(), refs.end(), [&](auto const& ref)
+            {
+                Unit const* const enemy = ref.second ? ref.second->GetOther(unit) : nullptr;
+                return enemy != auraBoss && here(enemy);
+            });
+        };
+        return other(unit->GetCombatManager().GetPvECombatRefs()) || other(unit->GetCombatManager().GetPvPCombatRefs());
+    };
+    for (Player* player : party)
+    {
+        if (!here(player))
+            continue;
+        bool engaged = fighting(player);
+        TortoiseBots::units::ForEachControlledUnit(player, [&](Unit* unit) { engaged = engaged || fighting(unit); });
+        if (engaged)
+            return false;
+    }
+    return true;
 }
 
 ObjectGuid OwnerBeforeRun(ObjectGuid bot)
