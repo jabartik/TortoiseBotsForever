@@ -82,7 +82,7 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 
 - `.bot alts` lists each of your alts that plays on its own with what it did since your last logout: level, gold, quests, deaths, newly equipped items, and where it is now.
 - The session ends with a summary when you `.bot logout` it, when you `.bot add` it again, when a `.bot summon` into a dungeon brings it into your party (see [Summon](#summon)), or when you log in on the character yourself. `.bot alts` and the login message show the same progress.
-- `AiPlayerbot.AltBotsLogoutWithOwner = 1` logs your alts out when you log out; with the default `0` they keep playing. They do not come back after a server restart.
+- An alt you added logs out when you do, even while it plays on its own. Alts do not come back after a server restart.
 - While an alt plays, it takes one slot of the random-bot pool (`TortoiseBots.Pool.TargetOnline`).
 
 ## Hiring a Companion
@@ -167,6 +167,8 @@ Your own alts are never guild bots: they stay yours only.
 
 - Use `.bot uninvite <bot>` or the addon's **Kick from group** button to remove a bot you control and keep it online.
 - The bot stops following its former master.
+- If you added one of your own characters, it still logs out when you do.
+- If another player takes the bot into their party, it stays online when you log out.
 - You can be a regular member of the party. A bot outside your party is refused with `not-in-your-party`.
 - A hired companion would be dismissed if removed. Use `.bot logout <bot>` to dismiss it on purpose.
 - If the bot is in a running dungeon run, use `.bot run stop` first.

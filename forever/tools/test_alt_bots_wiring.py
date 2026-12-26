@@ -101,7 +101,7 @@ class StartRules(unittest.TestCase):
 
     def test_take_back_and_player_login_end_the_session(self):
         take = body(ALT, "std::string TakeBack(Player* requester, Player* bot, bool gm)")
-        self.assertIn("GroupWith(botGuid, requester->GetGUID())", take)
+        self.assertIn("GroupWith(botGuid, requester->GetGUID(), false, true)", take)
         self.assertIn("AltBotEnd::PlayerLogin", ALT)
         self.assertIn("AltBotEnd::TakenBack", ALT)
         add = body(PLAYER, "bool HandleAdd(")
@@ -111,7 +111,9 @@ class StartRules(unittest.TestCase):
         out = body(ALT, "void OnOwnerLogout(Player* owner)")
         self.assertIn("awayBaseline = SnapshotAway", out)
         self.assertIn("altBotsLogoutWithOwner", out)
-        self.assertIn("BotMgr::Instance().Logout(", out)
+        self.assertIn("manager.AddedBy(guid) == owner->GetGUID()", out)
+        self.assertLess(out.index("manager.AddedBy(guid) == owner->GetGUID()"), out.index("manager.Logout(guid,"))
+        self.assertIn("!master.IsEmpty() || manager.OwnerBnetOf(guid) != ownerBnet", out)
         self.assertIn("FormatAltBotAwayLine(", ALT)
         self.assertIn("AltBotEnd::PlayerLogin", ALT)
 

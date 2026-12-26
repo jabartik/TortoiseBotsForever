@@ -49,7 +49,7 @@ read from both files, depending on how the summon starts.
 | [`AiPlayerbot.SyncQuestForPlayer`](#aiplayerbotsyncquestforplayer) | `0` | Completes your copy of a quest when your bot turns it in. |
 | [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Completes a bot's quest when you turn it in. |
 | [`AiPlayerbot.AltBots`](#aiplayerbotaltbots) | `0` | Lets one of your own alts keep playing when it leaves your party. |
-| [`AiPlayerbot.AltBotsLogoutWithOwner`](#aiplayerbotaltbotslogoutwithowner) | `0` | Logs your alts that play on their own out when you log out. |
+| [`AiPlayerbot.AltBotsLogoutWithOwner`](#aiplayerbotaltbotslogoutwithowner) | `0` | Also logs out unattended characters a GameMaster added from another account. |
 
 ## Owned bots
 
@@ -420,13 +420,13 @@ The session ends with a summary on `.bot logout`, on `.bot add` (it becomes your
 </details>
 
 ### `AiPlayerbot.AltBotsLogoutWithOwner`
-Logs your alts that play on their own out when you log out.
-**Default:** `0` · **Values:** `0` they keep playing, `1` they log out with you · **Restart:** needed
+Applies to characters a GameMaster added from another account that are playing on their own.
+**Default:** `0` · **Values:** `0` they keep playing, `1` they log out with the GameMaster · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-With `0`, an alt keeps playing after your logout until you `.bot remove` it or the server restarts. Your next login prints one away line per alt (level, gold, quests, deaths, equipped upgrades, zone); `.bot alts` shows the same lines at any time. With `1`, each alt logs out at your logout, with its end-of-session summary in the server log.
+Your own characters that you added log out with you whenever they are out of the party and have no new player in charge.
 
 </details>
 

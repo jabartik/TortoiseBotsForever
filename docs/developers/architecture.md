@@ -144,6 +144,8 @@ The `.bot dungeon` trip checks pending summons on the world thread. Automatic po
 
 `.bot uninvite` uses the core's group hooks for commander bindings and leaves instance eviction to the core.
 It clears the removed bot's master in both the host record and the AI.
+The session remembers who added the bot so a masterless alt of that player can use the same logout path.
+Binding another player or returning the bot to the pool clears that record.
 
 ## Lifecycle and shutdown
 

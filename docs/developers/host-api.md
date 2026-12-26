@@ -96,7 +96,8 @@ Rules the manager enforces:
 - **A masterless bot that keeps dying is moved out.** On the dead-to-alive transition `BotMgr::TrackLife` calls `relocate::PostRevive` (`host/TbHostRelocate.cpp`, rules in `ai/playerbot/policy/death/RelocationPolicy.h`): a pool or otherwise free bot, with no master and no real player in its group, standing where the validated area level exceeds its own by more than five (or in a guarded hostile town, an isolated start zone or a town death loop) after the deaths the rule needs, is teleported once to a validated level-fitting zone; a sub-10 bot woken outside its band is sent home instead. `AiPlayerbot.RelocateHopelessDeaths = 0` turns both off.
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
-  out. An owned (`.bot add`) bot leaves with its owner. A quest buddy returns to the pool without using master grace.
+  out. A player’s own `.bot add` alt leaves without grace when that player logs out, even if the alt has no master.
+  A quest buddy returns to the pool without using master grace.
 - **Party removal.** A successful `.bot uninvite` clears the master in the bot manager and the AI.
 - **Creation during shutdown.** A shutdown countdown pauses new bot characters, including hires. Cancelling it allows them again.
 - **Pool during shutdown.** A creation refusal removes the name claim and preserves the job's races and retries.

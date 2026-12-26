@@ -99,7 +99,7 @@ public:
     // HandlePartyInviteOpcode / HandlePartyInviteResponseOpcode, without the packets). The bot's host master becomes `master`.
     // Empty string = done, else the reason it was refused. A party holds MAX_GROUP_SIZE (5) members, the master among them; with
     // TortoiseBots.Raid.Enable a sixth member turns it into a raid, which holds MAX_RAID_SIZE (40).
-    std::string GroupWith(ObjectGuid botGuid, ObjectGuid masterGuid, bool allowRaid = false);
+    std::string GroupWith(ObjectGuid botGuid, ObjectGuid masterGuid, bool allowRaid = false, bool rememberAdder = false);
     // `.tb ungroup <bot>`: the bot leaves its party and has no master afterwards. Empty string = done, else the reason.
     std::string Ungroup(ObjectGuid botGuid);
 
@@ -129,8 +129,13 @@ public:
     // mode without being a pool bot (IsFreePoolBot).
     bool IsOwnedBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.owned; }
     // D-3: the Battle.net account that logged the bot in as its alt (0 when it was not an owned login). The alt-bot session's
-    // owner: `.bot alts`, the owner's logout and taking it back all key on it.
+    // owner for `.bot alts` and taking the alt back.
     uint32 AddingOwnerBnetOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? 0 : itr->second.ownerBnet; }
+    ObjectGuid AddedBy(ObjectGuid characterGuid) const
+    {
+        auto const itr = _bots.find(characterGuid);
+        return itr == _bots.end() ? ObjectGuid::Empty : itr->second.addedBy;
+    }
     // The game account the bot's session logs in on (0 when the guid is not a bot). The legacy record view
     // (host/TbHostBotManager.cpp FindBot) reports it as the character's account, which is what a legacy ownership check
     // compares a whisperer's account against.
@@ -373,6 +378,7 @@ private:
     {
         std::shared_ptr<BotSession> session;
         ObjectGuid master;
+        ObjectGuid addedBy;
         ObjectGuid chasing;          // the unit the bot was last sent after
         bool following = false;
         bool placed = false;         // moved next to the master after login
