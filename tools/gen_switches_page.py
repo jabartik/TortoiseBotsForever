@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REASONS = "forever/data/switch-reasons.tsv"
+PLAYER_SWITCHES = "forever/data/player-switches.tsv"
 PAGE = "docs/server/switches.md"
 CONF_FILES = ("forever/conf/tortoisebots.conf.dist", "forever/conf/aiplayerbot.conf.dist")
 GROUPS = ("dungeon", "combat", "group", "world")
@@ -64,45 +65,80 @@ def read_reasons(root):
     return rows
 
 
-def read_values(root, keys):
+def read_player_switches(root):
+    rows = {}
+    columns = ["key", "group", "since", "shipped", "notice", "why"]
+    with (root / PLAYER_SWITCHES).open(encoding="utf-8", newline="") as source:
+        reader = csv.reader(source, delimiter="\t", quoting=csv.QUOTE_NONE)
+        if next(reader, None) != columns:
+            raise ValueError(f"{PLAYER_SWITCHES}: expected {', '.join(columns)} columns")
+        for fields in reader:
+            location = f"{PLAYER_SWITCHES}:{reader.line_num}"
+            if len(fields) != len(columns) or not all(field.strip() for field in fields):
+                raise ValueError(f"{location}: fill in all six columns")
+            key, group, since, shipped, notice, why = (field.strip() for field in fields)
+            if group not in ("group", "world") or since not in ("0.4.1", "1.0"):
+                raise ValueError(f"{location}: invalid group or release for {key}")
+            if key in rows:
+                raise ValueError(f"{location}: duplicate key {key}")
+            rows[key] = (group, since, shipped, notice, why)
+    return rows
+
+
+def read_values(root, keys=None):
     values = {}
     for name in CONF_FILES:
         for line in (root / name).read_text(encoding="utf-8").splitlines():
+            if line.lstrip().startswith(";"):
+                continue
             key, separator, value = line.partition("#")[0].partition("=")
             key = key.strip()
-            if separator and key in keys:
+            if separator and (keys is None or key in keys):
                 if key in values:
                     raise ValueError(f"{name}: duplicate setting for {key}")
                 values[key] = value.strip()
-    for key in sorted(keys - values.keys()):
-        raise ValueError(f"{REASONS}: unknown key {key} in the shipped configuration")
+    if keys is not None:
+        for key in sorted(keys - values.keys()):
+            raise ValueError(f"unknown key {key} in the shipped configuration")
     return values
+
+
+def is_enabled(key, value):
+    try:
+        number = Decimal(value)
+    except InvalidOperation as error:
+        raise ValueError(f"{key}: expected a numeric shipped value, found {value!r}") from error
+    if not number.is_finite():
+        raise ValueError(f"{key}: expected a finite shipped value, found {value!r}")
+    return number != 0
 
 
 def render(reasons, values):
     tables = {(group, enabled): [] for group in GROUPS for enabled in (True, False)}
     for key, (group, notice, why) in sorted(reasons.items()):
         value = values[key]
-        try:
-            number = Decimal(value)
-        except InvalidOperation as error:
-            raise ValueError(f"{key}: expected a numeric shipped value, found {value!r}") from error
-        if not number.is_finite():
-            raise ValueError(f"{key}: expected a finite shipped value, found {value!r}")
-        enabled = number != 0
+        enabled = is_enabled(key, value)
         change = "Set `0`." if enabled else "Set `1`."
         if key == "AiPlayerbot.DungeonRunMaxMinutes":
             change = "Set `180` for the previous three-hour limit."
         elif key == "AiPlayerbot.HunterSummonHawk":
             change = "Leave at `0` until the fix is tested."
-        cells = (f"`{key}`", f"`{value}`", notice, why, change)
+        elif key == "TortoiseBots.Run.CastPushbackBound":
+            change = "Set a positive count and number of seconds, separated by a comma."
+        elif key == "AiPlayerbot.PoolBotTradeMode":
+            change = "Set `2` to let strangers give, `3` to let them take, or `4` for both."
+        cells = (f"`{key}`", f"`{value}`", notice, why.removeprefix("approved:").strip(), change)
         row = " | ".join(cell.replace("|", r"\|") for cell in cells)
         tables[group, enabled].append(f"| {row} |")
 
     lines = [INTRO.rstrip()]
     for group in GROUPS:
+        if not (tables[group, True] or tables[group, False]):
+            continue
         lines.extend(("", f"## {group.title()}"))
         for enabled, label in ((True, "On"), (False, "Off")):
+            if not tables[group, enabled]:
+                continue
             lines.extend((
                 "", f"### {label}", "",
                 "| Key | Shipped value | What you notice | Why | How to change it |",
@@ -119,6 +155,10 @@ def main():
     args = parser.parse_args()
     try:
         reasons = read_reasons(args.root)
+        for key, (group, _, _, notice, why) in read_player_switches(args.root).items():
+            if key in reasons:
+                raise ValueError(f"{PLAYER_SWITCHES}: {key} is already listed in {REASONS}")
+            reasons[key] = (group, notice, why)
         generated = render(reasons, read_values(args.root, reasons.keys())).encode("utf-8")
         output = args.root / PAGE
         if args.check:

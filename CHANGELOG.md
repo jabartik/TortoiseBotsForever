@@ -519,6 +519,10 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Server owners
 
 - Added a page showing which behaviour switches ship on or off in 1.0, why, and how to change them.
+- The release check flags switches that were off in 0.4.1 and now ship on without a reason or a dungeon exception.
+- New nonzero numeric settings need a classification so a percentage or timer cannot hide a player feature.
+- The release check lists new switches that ship on in the switches page's dungeon and other reference tables.
+- The switches page explains confirmed fixes and identifies the six defaults still being decided.
 - The server log guide shows each message's level and explains when a bot's run entry is dropped at login.
 - The group dummy test logs which distant bots stay in place and clears their dummy attack orders if they are still active.
 - Administrators can run a timed test with up to ten free test or pool bots fighting one training dummy together.
