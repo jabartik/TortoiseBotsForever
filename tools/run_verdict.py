@@ -84,6 +84,7 @@ BOSS_WALKED_AWAY = re.compile(
 NEAREST_LEFT = re.compile(r"\bnearest of its units left: (\d+) 0x\S+ (\d+(?:\.\d+)?) yd from the centre"
                           r"[^;()]*\(([^()]+)\)")
 WINDOW_MS = 1500
+MAX_WALK_RISE_RATIO = 1.2
 LIMIT = 3
 EVIDENCE = {
     1: "complete events",
@@ -380,6 +381,15 @@ def trace_frames(paths, map_id, secs):
                         if speed is not None and (not math.isfinite(speed) or speed < 0):
                             raise ValueError("bad ghost speed")
                         run_speed = 7 * (1.6 if bot.get("speed_boost") in (True, 1) else 1) if alive else 0
+                        if alive and "run_speed" in bot:
+                            raw_speed = bot["run_speed"]
+                            try:
+                                run_speed = float(raw_speed)
+                            except (TypeError, ValueError, OverflowError):
+                                run_speed = 0
+                            if isinstance(raw_speed, bool) or not math.isfinite(run_speed) or run_speed <= 0:
+                                trace.problems.append(place(t / 1000, None, "bad run speed"))
+                                continue
                         sample = Sample(position, run_speed, speed, ghost and bot.get("mv") in (True, 1))
                         guid = bot["g"]
                         if samples.setdefault(guid, sample) != sample:
@@ -456,12 +466,14 @@ def movement(events, rows, trace, secs):
                         samples.clear()
                 if sample.run_speed and previous.run_speed:
                     walk_limit = max(sample.run_speed, previous.run_speed) * dt + 0.2
-                    if distance <= walk_limit:
+                    prev_x, prev_y, prev_z = previous.position
+                    pair_flat = math.hypot(x - prev_x, y - prev_y)
+                    if distance <= walk_limit and z - prev_z <= MAX_WALK_RISE_RATIO * pair_flat:
                         walked_since = previous_walked_since
             for earlier, old_sample, _ in samples:
                 old_x, old_y, old_z = old_sample.position
                 flat, up = math.hypot(x - old_x, y - old_y), z - old_z
-                walked = walked_since <= earlier < samples[-1][0]
+                walked = walked_since <= earlier < samples[-1][0] and up <= MAX_WALK_RISE_RATIO * flat
                 if (flat <= 12 and up <= 6) or walked:
                     continue
                 reason = f"jump {flat:.1f} yd flat, {up:+.1f} yd up in {(t - earlier) / 1000:g} s"

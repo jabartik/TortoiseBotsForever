@@ -11,6 +11,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - A regroup pauses and names the companion when an incomplete path stops it from getting closer to the lead bot.
 - Refreshed the offline findings for four dungeon routes and documented the remaining pull risks.
 - Run verdicts accept steady ramp walks, explain missing jump evidence, list combat drops for units the party cannot kill, and name missing inputs on the last line.
+- Run traces record living bots' run speeds other than 7 yards per second and keep the boost flag for older readers.
+- Jump checks use the recorded run speed when available and keep the old speed allowance for older traces.
+- A climb counts as walking only if it rises at most 1.2 yards per horizontal yard for each sample pair and the full window.
 - In player-led five-player dungeons, the bot tank helps a non-tank leader below 60% health or under attack by at least three enemies, with first priority for a healer below 40% health.
 - The tank can leave its current enemies to help up to 40 yards away on a clear route, while keeping any boss it already holds and avoiding idle packs.
 - When distance, sight or pathfinding rules out emergency help, the tank can still pick that enemy normally.
