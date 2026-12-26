@@ -1258,7 +1258,8 @@ namespace ai
                 route.insert(route.end(), path.begin(), path.begin() + (nearestSegment - 1));
                 route.push_back(spot);
             }
-            bool const moved = ledge ? MoveTo2(spot, false, false, false, false, nullptr, "move_reach", &route) :
+            bool const moved = ledge ?
+                MoveTo2(spot, false, false, false, false, nullptr, "move_reach", &route, false, false, true) :
                 MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false,
                     "move_reach");
             launchGuard = nullptr;

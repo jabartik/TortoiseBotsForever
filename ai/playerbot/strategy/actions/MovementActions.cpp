@@ -2073,7 +2073,8 @@ static void StandLeashRecordHandoffLaunch(Player* bot, LastMovement& lastMove, c
         routeEnd.getX(), routeEnd.getY(), routeEnd.getZ());
 }
 
-bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored)
+bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute,
+    bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored, bool fixedSpline)
 {
     MotionMaster& mm = *bot->GetMotionMaster();
     LastMovement& dispatchMove = AI_VALUE(LastMovement&, "last movement");
@@ -2157,7 +2158,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     }
     bool singlePointMove = !noRouteFallback && path.size() == 1 && path.front().GetMapId() == botPos.GetMapId() &&
         path.front().distance(botPos) >= sPlayerbotAIConfig.targetPosRecalcDistance;
-    if (path.size() < 2 && (!singlePointMove || (exactRoute && launchGuard)))
+    if (path.size() < 2 && (!singlePointMove || fixedSpline))
     {
         AI_VALUE(LastMovement&, "last movement").moveFailReason = MOVE_FAIL_DISPATCH_SHORT;
         return false;
@@ -2668,7 +2669,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         dispatchMove.setPath(TravelPath());
         return false;
     }
-    if (exactRoute && launchGuard)
+    if (fixedSpline)
     {
         // A point generator can replace the checked spline with a new path on a speed change.
         mm.Clear(MOTION_SLOT_DEFAULT);
@@ -3365,7 +3366,9 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 }
 
  
- bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite, std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart)
+bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath,
+    bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite,
+    std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart, bool fixedSpline)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     // TortoiseBots.Run.FollowShutDoorWaitSec: only a "move_follow" point walk is a follow walk for the periodic check.
@@ -3535,7 +3538,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
 
     WorldPosition flyMovePosition;
-    if (!(exactRoute && launchGuard) && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
+    if (!fixedSpline && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
         return true;
 
 
@@ -3903,7 +3906,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     bool const prevShaftSet = lastMove.shaftRefusal.set;
     uint32 const prevShaftSinceMs = lastMove.shaftRefusal.sinceMs;
     if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,
-            castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0, walkStartRestored))
+            castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0, walkStartRestored, fixedSpline))
     {
         // DispatchMovement stamps its own site (dispatch-short / hazard-short).
         // If it refused at a shaft, index the refusal by the requested endPos
@@ -3915,7 +3918,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         }
         lastMove.setPath(TravelPath());
         // A dispatch-short with a NOPATH route feeds the navmesh-island clock (flag-gated inside).
-        if (!(exactPath && launchGuard))
+        if (!fixedSpline)
             TryPlaceUnstick(lastMove);
         return false; // nowhere to go: let the caller retry later or drop the target
     }

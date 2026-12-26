@@ -318,8 +318,10 @@ public:
         return Launch(path);
     }
     bool MoveTo2(WorldPosition const&, bool, bool, bool, bool, std::nullptr_t, char const*,
-        std::vector<WorldPosition> const* route)
+        std::vector<WorldPosition> const* route, bool, bool, bool fixedSpline)
     {
+        if (!fixedSpline)
+            return false;
         std::vector<G3D::Vector3> path;
         for (auto const& p : *route)
             path.push_back({p.getX(), p.getY(), p.getZ()});

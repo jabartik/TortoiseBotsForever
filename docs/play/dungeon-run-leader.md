@@ -621,6 +621,7 @@ Members keep their target and can still attack it from where they stand when in 
   their floor and at least 2 yd inside the line, with a route clear of the edge, sleeping groups and shut doors. With
   no spot, they retry after 3 seconds.
 - Melee damage dealers can walk into reach of a held enemy on their side if they stop at least 0.5 yd inside the line.
+- A pack-guarded walk out of a ground effect can resume after a root expires, even with ledge hold off.
 
 Ledge hold v3 (same key), added after Lower Blackrock Spire's bridge (step 55 and 58: the fight at the stand lost the party over the bridge into the pit):
 - **No release on a ledge row.** The stand pull's 20 s give-up (`stand-pull-hold-released`) still logs, but on a row whose leash step has a ledge line it frees neither the tank nor the members: the tank keeps its hold and the fight tether's anchor stays the stand or fight point, so nobody follows the tank over the bridge. Without the key, or on a row without a line, the give-up works as before.

@@ -94,7 +94,7 @@ class LedgeFightMovement(unittest.TestCase):
         walk = body(reach, r"bool WalkIntoSight\(")
         self.assertEqual(walk.count("SelectHealSightPoint("), 1)
         self.assertEqual(walk.count("getPathStepFrom("), 1)
-        self.assertIn('MoveTo2(spot, false, false, false, false, nullptr, "move_reach", &route)', walk)
+        self.assertIn('MoveTo2(spot, false, false, false, false, nullptr, "move_reach", &route, false, false, true)', walk)
         for gate in ("LedgeHoldSightGoal(", "LedgeHoldSightFloor(", "LedgeHoldBeyond(", "LINEOFSIGHT_CHECK_GOBJECT",
                      "HealSightWalkWakes(", "LedgeHoldRouteRefused("):
             self.assertIn(gate, walk)
