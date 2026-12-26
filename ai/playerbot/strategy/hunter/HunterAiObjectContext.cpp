@@ -228,6 +228,7 @@ namespace ai
                 creators["disengage on attacker"] = [](PlayerbotAI* ai) { return new HunterDisengageTrigger(ai); };
                 creators["hunter dead zone step out"] = [](PlayerbotAI* ai) { return new HunterDeadZoneStepOutTrigger(ai); };
                 creators["hunter stuck melee"] = [](PlayerbotAI* ai) { return new HunterStuckMeleeTrigger(ai); };
+                creators["hunter close in"] = [](PlayerbotAI* ai) { return new HunterCloseInTrigger(ai); };
                 creators["feign death"] = [](PlayerbotAI* ai) { return new FeignDeathTrigger(ai); };
                 creators["scatter shot on snare target"] = [](PlayerbotAI* ai) { return new ScatterShotSnareTrigger(ai); };
                 creators["scatter shot interrupt"] = [](PlayerbotAI* ai) { return new ScatterShotInterruptTrigger(ai); };
@@ -305,6 +306,7 @@ namespace ai
                 creators["hunter step out"] = [](PlayerbotAI* ai) { return new HunterStepOutAction(ai); };
                 creators["freeze trap step"] = [](PlayerbotAI* ai) { return new HunterFreezeTrapStepAction(ai); };
                 creators["hunter stuck melee"] = [](PlayerbotAI* ai) { return new HunterStuckMeleeAction(ai); };
+                creators["hunter close in"] = [](PlayerbotAI* ai) { return new HunterCloseInAction(ai); };
                 creators["hunter kite step out"] = [](PlayerbotAI* ai) { return new HunterStepOutAction(ai, "hunter kite step out", "closest attacker targeting me", false); };
                 creators["disengage"] = [](PlayerbotAI* ai) { return new CastDisengageAction(ai); };
                 creators["feed pet"] = [](PlayerbotAI* ai) { return new FeedPetAction(ai); };
