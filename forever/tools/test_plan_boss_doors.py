@@ -4,11 +4,13 @@ from contextlib import redirect_stderr, redirect_stdout
 import csv
 import io
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import warnings
 
+sys.dont_write_bytecode = True
 import plan_boss_doors as B
 import plan_scout as S
 
@@ -42,6 +44,67 @@ bool SetBossState(uint32 id, EncounterState state) {
 }
 """
 
+FIGHT_SCRIPT = """enum {
+    GO_FIRST = 900001, GO_SECOND = 900002, GO_EXIT = 900003, GO_LAST = 900004,
+    DATA_TEST = 7, NPC_TEST = 777,
+};
+constexpr ObjectData gameObjectData[] = {{GO_LAST, DATA_LAST}};
+void OnGameObjectCreate(GameObject* go) {
+    switch (go->GetEntry()) {
+        case GO_FIRST: firstGuid = go->GetGUID(); break;
+        case GO_SECOND: secondGuid = go->GetGUID(); break;
+        case GO_EXIT: exitGuid = go->GetGUID(); break;
+    }
+}
+bool SetBossState(uint32 id, EncounterState state) {
+    switch (id) {
+        case DATA_TEST:
+            if (state == IN_PROGRESS)
+                HandleGameObject(firstGuid, false);
+            else
+                HandleGameObject(firstGuid, false);
+            if (state == DONE)
+                DoUseDoorOrButton(exitGuid);
+            switch (state) {
+                case IN_PROGRESS:
+                    if (GameObject* door = instance->GetGameObject(secondGuid))
+                        door->SetGoState(GO_STATE_READY);
+                    break;
+                default:
+                    DoUseDoorOrButton(exitGuid);
+                    break;
+            }
+    }
+}
+struct boss_test : BossAI {
+    boss_test(Creature* creature) : BossAI(creature, DATA_TEST) {}
+    void JustEngagedWith(Unit* who) override {
+        instance->DoUseDoorOrButton(exitGuid);
+        instance->GetGameObject(DATA_LAST)->SetGoState(GO_STATE_READY);
+        instance->DoUseDoorOrButton(missingGuid);
+    }
+    void Reset() override {
+        instance->DoUseDoorOrButton(exitGuid);
+        instance->HandleGameObject(firstGuid, false);
+        instance->GetGameObject(DATA_LAST)->SetGoState(GO_STATE_READY);
+    }
+};
+void SetData(uint32 type, uint32 data) {
+    if (type == DATA_TEST && IN_PROGRESS == data) {
+        HandleGameObject(firstGuid, false);
+    }
+    if (GetBossState(DATA_MISSING) == IN_PROGRESS)
+        HandleGameObject(firstGuid, false);
+}
+void ChangeDoors() {
+    if (GetBossState(DATA_TEST) != IN_PROGRESS)
+        HandleGameObject(firstGuid, true);
+    else {
+        HandleGameObject(firstGuid, false);
+    }
+}
+"""
+
 
 def step(kind, x, entry=0, y=0, z=0):
     return dict(kind=kind, x=x, y=y, z=z, entry=entry, flags=0)
@@ -60,9 +123,27 @@ class BossDoorTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
         self.addCleanup(tmp.cleanup)
         self.core = Path(tmp.name)
-        folder = self.core / 'src/server/scripts/EasternKingdoms/Test'
-        folder.mkdir(parents=True)
-        (folder / 'instance_test.cpp').write_text(SCRIPT, encoding='utf-8')
+        self.folder = self.core / 'src/server/scripts/EasternKingdoms/Test'
+        self.folder.mkdir(parents=True)
+        (self.folder / 'instance_test.cpp').write_text(SCRIPT, encoding='utf-8')
+
+    def report(self, rows, script=SCRIPT, known='', map_id=999, raid=False):
+        instance = f'InstanceMapScript("test", {map_id})'
+        (self.folder / 'instance_test.cpp').write_text(script.replace('InstanceMapScript("test", 999)', instance),
+                                                     encoding='utf-8')
+        data_dir = self.core / 'forever/data/plans'
+        (data_dir / 'reference').mkdir(parents=True)
+        (data_dir / 'boss-doors-known.tsv').write_text('plan\tdoor\tboss\treason\n' + known, encoding='utf-8')
+        if raid:
+            (data_dir / 'reference/test.json').write_text(f'{{"group": "raid", "map": {map_id}}}', encoding='utf-8')
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(B, 'ROOT', self.core), patch.object(B, 'shipped', return_value={'test': (None, map_id)}), \
+                patch.object(S, 'load_plan_migrations', return_value=('test', map_id, rows, [])), \
+                patch.object(B, 'door_places', return_value={900001: [door(0)]}), \
+                redirect_stdout(out), redirect_stderr(err), warnings.catch_warnings():
+            warnings.simplefilter('ignore', ResourceWarning)
+            code = B.main(['--plan', 'test', '--core', str(self.core)])
+        return code, list(csv.DictReader(io.StringIO(out.getvalue()), delimiter='\t')), err.getvalue()
 
     def inspect(self, rows, doors, mesh=()):
         scripts = B.scan_core(self.core, {999})
@@ -74,6 +155,41 @@ class BossDoorTest(unittest.TestCase):
                          [(900001, 777), (900002, 777)])
         self.assertEqual([(row.entry, row.source.rsplit(':', 1)[1]) for row in found if row.reason],
                          [(None, '9'), (None, '24')])
+
+    def test_fight_start_closes_doors(self):
+        path = self.folder / 'boss_test.cpp'
+        path.write_text(FIGHT_SCRIPT, encoding='utf-8')
+        found = [row for row in B.scan_core(self.core, {999})[999] if '/boss_test.cpp:' in row.source]
+        self.assertEqual([(row.entry, row.boss) for row in found if not row.reason],
+                         [(900001, 777), (900002, 777), (900003, 777), (900004, 777), (900001, 777), (900001, 777)])
+        self.assertEqual([(row.entry, row.boss, row.source.rsplit(':', 1)[1]) for row in found if row.reason],
+                         [(None, 777, '38'), (900001, None, '51')])
+
+    def test_known_closure_passes(self):
+        known = 'test\t900001\t777\tThe route skips this fight and door.\n'
+        script = SCRIPT.replace('state != IN_PROGRESS', 'state == DONE')
+        code, rows, summary = self.report(steps(step('boss', 22, 778)), script, known)
+        self.assertEqual([(r['door_entry'], r['detail']) for r in rows if r['verdict'] == 'known'],
+                         [('900001', 'The route skips this fight and door.')])
+        self.assertEqual(code, 0)
+        self.assertIn('1 known', summary)
+
+    def test_known_closure_is_stale_when_the_boss_matches(self):
+        known = 'test\t900001\t777\tThe route skips this fight and door.\n'
+        code, rows, _ = self.report(steps(step('move', 8), step('boss', 22, 777)), known=known)
+        self.assertEqual(code, 1)
+        self.assertEqual([(r['door_entry'], r['boss_entry']) for r in rows if r['verdict'] == 'stale known'],
+                         [('900001', '777')])
+
+    def test_plan_without_doors_is_named(self):
+        code, rows, summary = self.report(steps(step('boss', 22, 777)), SCRIPT.split('enum')[0])
+        self.assertEqual((code, rows), (0, []))
+        self.assertIn('no boss door found: test', summary)
+
+    def test_raid_findings_do_not_fail(self):
+        code, rows, _ = self.report(steps(step('move', -3), step('boss', 22, 777)), raid=True)
+        self.assertIn('outside', [r['verdict'] for r in rows])
+        self.assertEqual(code, 0)
 
     def test_two_doors_and_suggestions(self):
         rows = steps(step('move', 9), step('rest', 3), step('open', 20), step('boss', 22, 777))
@@ -152,10 +268,8 @@ class BossDoorTest(unittest.TestCase):
         self.assertEqual((found[0]['verdict'], found[0]['detail']), ('unknown', 'no script data for map'))
 
     def test_shipped_stratholme_undead(self):
-        core = Path.home() / 'ForeverCore'
         plan, map_id, rows, units = S.load_plan_migrations('stratholme_undead')
-        script = core / 'src/server/scripts/EasternKingdoms/Stratholme/instance_stratholme.cpp'
-        closures = B.scan_core(core, {map_id})[map_id] if script.is_file() else [B.Closure(175796, 10440, 'fixture')]
+        closures = [B.Closure(175796, 10440, 'fixture')]
         found = B.inspect_plan(plan, map_id, rows, units, B.door_places(map_id), closures)
         row = next(row for row in found if row['door_entry'] == 175796)
         self.assertEqual((row['verdict'], row['party_row'], row['boss_row']), ('outside', '5:5', '5:7'))

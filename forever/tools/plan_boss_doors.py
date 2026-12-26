@@ -13,16 +13,20 @@ sys.dont_write_bytecode = True
 import plan_doors as D
 import plan_scout as S
 from plan_rows_forever import read_objects
+from plan_scout_all import raid_maps
 from test_plan_rows_forever import shipped
 
 
 ROOT = Path(D.DEFAULT_ROOT)
 CLOSING = 'EncounterDoorBehavior::OpenWhenNotInProgress'
-HANDLE = re.compile(r'\bHandleGameObject\s*\(')
+DOOR_CALL = re.compile(r'\b(HandleGameObject|SetGoState|DoUseDoorOrButton)\s*\(')
 INSTANCE = re.compile(r'\bInstanceMapScript\s*\([^,()]*,\s*(\w+)\s*\)')
 STATE = r'(?:Get(?:BossState|Data)\s*\(\s*\w+\s*\)|\w+)'
 IN_PROGRESS = r'(?:EncounterState\s*::\s*)?IN_PROGRESS'
 COMPARISON = re.compile(rf'({STATE})\s*(!=|==)\s*{IN_PROGRESS}|{IN_PROGRESS}\s*(!=|==)\s*({STATE})')
+STATE_METHOD = re.compile(
+    r'\bSet(?:BossState|Data)\s*\(\s*\w+\s+(\w+)\s*,\s*\w+\s+(\w+)\s*\)[^{;]*\{')
+BOSS_AI = re.compile(r'\b(\w+)\s*\([^;{}]*?\)\s*:\s*BossAI\s*\([^,]+,\s*(\w+)\s*\)')
 FIELDS = (
     'plan', 'map', 'faction', 'boss_row', 'boss_entry', 'boss_point', 'door_entry', 'door_point',
     'party_row', 'party_kind', 'party_point', 'side', 'door_yd', 'verdict', 'suggestion', 'suggestion_source',
@@ -86,18 +90,103 @@ def arguments(text, start, end):
     return fields + [text[start:end].strip()]
 
 
+def switch_labels(text, start, end):
+    depth = 0
+    tokens = re.compile(r'[{}]|\b(?:case\s+([\w:]+)|default)\s*:')
+    for token in tokens.finditer(text, start, end):
+        if token[0] == '{':
+            depth += 1
+        elif token[0] == '}':
+            depth -= 1
+        elif depth == 0:
+            yield token
+
+
 def boss_case(text, offset, state):
-    for method in re.finditer(r'\bSetBossState\s*\(\s*\w+\s+(\w+)\s*,\s*EncounterState\s+(\w+)\s*\)[^{;]*\{',
-                              text[:offset]):
-        if method[2] != state or closing_at(text, method.end() - 1, '{', '}') < offset:
-            continue
-        switch = re.search(rf'\bswitch\s*\(\s*{method[1]}\s*\)\s*\{{', text[method.end():offset])
-        if switch:
-            start = method.end() + switch.end()
-            if offset < closing_at(text, start - 1, '{', '}'):
-                labels = re.findall(r'\b(?:case\s+(\w+)|default)\s*:', text[start:offset])
-                return labels[-1] if labels else ''
+    for method in STATE_METHOD.finditer(text, 0, offset):
+        if method[2] == state and offset < closing_at(text, method.end() - 1, '{', '}'):
+            switches = re.compile(rf'\bswitch\s*\(\s*{method[1]}\s*\)\s*\{{')
+            for switch in switches.finditer(text, method.end(), offset):
+                if offset < closing_at(text, switch.end() - 1, '{', '}'):
+                    labels = list(switch_labels(text, switch.end(), offset))
+                    if labels:
+                        return labels[-1][1] or ''
+            for branch, positive in enclosing_ifs(text, offset, method.end()):
+                if not positive or '||' in branch:
+                    continue
+                match = re.search(rf'\b{method[1]}\s*==\s*(\w+)|(\w+)\s*==\s*{method[1]}\b', branch)
+                if match:
+                    return match[1] or match[2]
     return ''
+
+
+def statement_end(text, start):
+    if text[start:start + 1] == '{':
+        return closing_at(text, start, '{', '}') + 1
+    nested = re.compile(r'if\s*\(').match(text, start)
+    if nested:
+        end = closing_at(text, nested.end() - 1)
+        body = re.compile(r'\s*').match(text, end + 1).end()
+        close = statement_end(text, body)
+        alternate = re.compile(r'\s*else\b\s*').match(text, close)
+        return statement_end(text, alternate.end()) if alternate else close
+    delimiter = re.compile(r'[;{}]').search(text, start)
+    return delimiter.end() if delimiter and delimiter[0] == ';' else start
+
+
+def enclosing_ifs(text, offset, start=0):
+    for branch in re.compile(r'\bif\s*\(').finditer(text, start, offset):
+        end = closing_at(text, branch.end() - 1)
+        if end >= offset:
+            continue
+        body = re.compile(r'\s*').match(text, end + 1).end()
+        close = statement_end(text, body)
+        if body <= offset < close:
+            yield text[branch.end():end], True
+        elif close > body:
+            alternate = re.compile(r'\s*else\b\s*').match(text, close)
+            if alternate and alternate.end() <= offset < statement_end(text, alternate.end()):
+                yield text[branch.end():end], False
+
+
+def encounter_for_state(text, offset, state):
+    getter = re.fullmatch(r'Get(?:BossState|Data)\((\w+)\)', re.sub(r'\s+', '', state))
+    return getter[1] if getter else boss_case(text, offset, state)
+
+
+def fight_encounter(text, offset):
+    encounters = set()
+    for branch, positive in enclosing_ifs(text, offset):
+        terms = branch.split('&&')
+        if '||' in branch or '?' in branch or (not positive and len(terms) != 1):
+            continue
+        for term in terms:
+            term = term.strip()
+            while term.startswith('(') and closing_at(term, 0) == len(term) - 1:
+                term = term[1:-1].strip()
+            match = COMPARISON.fullmatch(term)
+            if match and ((match[2] or match[3]) == '==') == positive:
+                encounters.add(encounter_for_state(text, offset, match[1] or match[4]))
+    for switch in re.compile(rf'\bswitch\s*\(\s*({STATE})\s*\)\s*\{{').finditer(text, 0, offset):
+        if offset < closing_at(text, switch.end() - 1, '{', '}'):
+            labels = list(switch_labels(text, switch.end(), offset))
+            if labels and (labels[-1][1] or '').split('::')[-1] == 'IN_PROGRESS':
+                encounters.add(encounter_for_state(text, offset, switch[1]))
+    if encounters:
+        resolved = encounters - {''}
+        return next(iter(resolved)) if len(resolved) == 1 else ''
+    engaged = re.compile(r'\b(?:(\w+)::)?JustEngagedWith\s*\([^;{}]*\)[^{;]*\{')
+    for method in engaged.finditer(text, 0, offset):
+        if offset < closing_at(text, method.end() - 1, '{', '}'):
+            name = method[1]
+            if not name:
+                classes = re.compile(r'\b(?:struct|class)\s+(\w+)[^{;]*\{')
+                enclosing = [ai[1] for ai in classes.finditer(text, 0, method.start())
+                             if method.start() < closing_at(text, ai.end() - 1, '{', '}')]
+                name = enclosing[-1] if enclosing else None
+            tokens = {ctor[2] for ctor in BOSS_AI.finditer(text) if ctor[1] == name}
+            return next(iter(tokens)) if len(tokens) == 1 else ''
+    return None
 
 
 def handle_encounter(text, offset, condition):
@@ -142,8 +231,8 @@ def boss_entries(text, constants):
                 if number(entry, constants):
                     entries[token].add(number(entry, constants))
     ai_entries = defaultdict(set)
-    for match in re.finditer(r'\b(boss_\w+)\s*\([^;{}]*?\)\s*:\s*BossAI\s*\([^,]+,\s*(\w+)\s*\)', text):
-        name = match[1][5:].upper()
+    for match in BOSS_AI.finditer(text):
+        name = match[1].removeprefix('boss_').upper()
         while name:
             if 'NPC_' + name in constants:
                 ai_entries[match[2]].add(constants['NPC_' + name])
@@ -152,6 +241,26 @@ def boss_entries(text, constants):
     for token, candidates in ai_entries.items():
         entries.setdefault(token, candidates)
     return entries
+
+
+def door_argument(text, offset):
+    before = text[:offset]
+    variable = re.search(r'\b(\w+)\s*->\s*$', before)
+    prefix = rf'\b{variable[1]}\s*=\s*(?:\w+\s*(?:->|::)\s*)?' if variable else ''
+    lookups = set()
+    for match in re.finditer(rf'{prefix}\bGetGameObject\s*\(', before):
+        end = closing_at(before, match.end() - 1)
+        rest = before[end + 1:]
+        if not variable and rest.strip() != '->':
+            continue
+        depth = 0
+        for brace in re.findall(r'[{}]', rest):
+            depth += 1 if brace == '{' else -1
+            if depth < 0:
+                break
+        if depth >= 0 and end < offset:
+            lookups.add(arguments(before, match.end(), end)[-1])
+    return next(iter(lookups)) if len(lookups) == 1 else ''
 
 
 def closures_in(core, map_id, texts, root, use_openers, map_npcs):
@@ -163,23 +272,40 @@ def closures_in(core, map_id, texts, root, use_openers, map_npcs):
         for guid in re.findall(r'\b(\w+)\s*=\s*\w+\s*->\s*GetGUID\s*\(\s*\)', case[2]):
             if number(case[1], constants):
                 guids[guid].add(number(case[1], constants))
+    for table in re.finditer(r'\bObjectData\b([^;{}=]*)=\s*\{(.*?)\};', combined, re.S):
+        if not re.search(r'object|door', table[1], re.I) or re.search(r'creature|boss', table[1], re.I):
+            continue
+        for entry, token in re.findall(r'\{\s*(\w+)\s*,\s*(\w+)\s*\}', table[2]):
+            if number(entry, constants):
+                guids[token].add(number(entry, constants))
+    for token, guid in re.findall(r'\bcase\s+(\w+)\s*:\s*return\s+(\w+)\s*;', combined):
+        guids[token].update(guids.get(guid, ()))
+
+    def door_entry(arg):
+        token = re.sub(r'^.*?(?:GetGuidData\s*\(\s*(\w+)\s*\)|(?:->|::)\s*(\w+))$', r'\1\2', arg)
+        entries = guids.get(token)
+        if entries:
+            return next(iter(entries)) if len(entries) == 1 else None
+        return number(token, constants) if token.startswith('GO_') or token.isdigit() else None
 
     def resolve(door, encounter, path, offset, detail=''):
         source = f'{path.relative_to(root)}:{texts[path].count(chr(10), 0, offset) + 1}'
-        if not door:
-            return Closure(None, None, source, detail or 'cannot read the door entry')
+        if not encounter:
+            detail = detail or ('cannot read the encounter' if door else 'cannot read the door entry')
+            return Closure(door, None, source, detail)
         entries = bosses[encounter]
         suffix = re.sub(r'^(?:DATA|BOSS|TYPE)_', '', encounter)
         npc = 'NPC_' + suffix
         if not entries:
             entries = {constants[npc]} if npc in constants else map_npcs.get(npc, set())
-        if not entries and use_openers and encounter:
+        if not entries and use_openers and door:
             opener = core.openers(map_id, [door]).get(door, {})
             if opener.get('tokens') == [encounter]:
                 entries = {entry for entry, _, _ in opener.get('kills', ())}
-        if len(entries) == 1:
-            return Closure(door, next(iter(entries)), source)
-        return Closure(door, None, source, detail or 'cannot read the boss entry')
+        boss = next(iter(entries)) if len(entries) == 1 else None
+        if not door or not boss:
+            detail = detail or ('cannot read the boss entry' if door else 'cannot read the door entry')
+        return Closure(door, boss, source, detail)
 
     for path, text in texts.items():
         for marker in re.finditer(rf'\b{CLOSING}\b', text):
@@ -189,16 +315,26 @@ def closures_in(core, map_id, texts, root, use_openers, map_npcs):
                 yield resolve(number(fields[1], constants), fields[2], path, start)
             else:
                 yield resolve(None, '', path, marker.start(), 'cannot read the DoorData row')
-        for call in HANDLE.finditer(text):
+        for call in DOOR_CALL.finditer(text):
             end = closing_at(text, call.end() - 1)
             args = arguments(text, call.end(), end)
-            if len(args) < 2 or not re.search(r'\bIN_PROGRESS\b', args[1]):
+            if call[1] == 'HandleGameObject':
+                if len(args) < 2:
+                    continue
+                if re.search(r'\bIN_PROGRESS\b', args[1]):
+                    encounter, reason = handle_encounter(text, call.start(), args[1])
+                    if encounter or reason:
+                        yield resolve(door_entry(args[0]), encounter, path, call.start(),
+                                      reason if not encounter else '')
+                    continue
+                if args[1] != 'false':
+                    continue
+            if call[1] == 'SetGoState' and args[0] not in ('GO_STATE_READY', 'GOState::GO_STATE_READY'):
                 continue
-            encounter, reason = handle_encounter(text, call.start(), args[1])
-            if encounter or reason:
-                entries = guids[args[0]]
-                door = next(iter(entries)) if len(entries) == 1 else None
-                yield resolve(door, encounter, path, call.start(), reason if not encounter else '')
+            encounter = fight_encounter(text, call.start())
+            if encounter is not None:
+                arg = door_argument(text, call.start()) if call[1] == 'SetGoState' else args[0]
+                yield resolve(door_entry(arg), encounter, path, call.start())
 
 
 def scan_core(core_dir, maps):
@@ -420,6 +556,25 @@ def inspect_plan(plan, map_id, steps, units, doors, closures, mesh=()):
     return found
 
 
+def read_known(path):
+    known = {}
+    with path.open(encoding='utf-8', newline='') as handle:
+        rows = csv.DictReader(handle, delimiter='\t')
+        if rows.fieldnames != ['plan', 'door', 'boss', 'reason']:
+            raise ValueError(f'{path}: expected plan, door, boss and reason columns')
+        for row in rows:
+            try:
+                key = row['plan'], int(row['door']), int(row['boss'])
+                if not key[0] or min(key[1:]) <= 0 or not (row['reason'] or '').strip() or None in row:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise ValueError(f'{path}:{rows.line_num}: invalid known entry') from None
+            if key in known:
+                raise ValueError(f'{path}:{rows.line_num}: duplicate known entry')
+            known[key] = row['reason']
+    return known
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plan', help='one shipped plan (default: all)')
@@ -429,10 +584,20 @@ def main(argv=None):
     if args.plan and args.plan not in plans:
         parser.error(f'unknown shipped plan: {args.plan}')
     names = [args.plan] if args.plan else sorted(plans)
+    data = ROOT / 'forever/data/plans'
+    raids = raid_maps(data)
+    try:
+        known = read_known(data / 'boss-doors-known.tsv')
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    known = {key: reason for key, reason in known.items() if not args.plan or key[0] == args.plan}
     scripts = scan_core(args.core.expanduser(), {plans[name][1] for name in names})
     writer = csv.DictWriter(sys.stdout, FIELDS, delimiter='\t', lineterminator='\n')
     writer.writeheader()
     counts = Counter()
+    used = set()
+    no_doors = []
+    failed = False
 
     def write(row):
         writer.writerow(row)
@@ -446,11 +611,26 @@ def main(argv=None):
     for name in names:
         plan, map_id, steps, units = S.load_plan_migrations(name)
         closures = scripts.get(map_id)
+        if not any(closure.entry for closure in closures or ()):
+            no_doors.append(name)
         for row in inspect_plan(plan, map_id, steps, units, door_places(map_id), closures, list(mesh_points(plan))):
+            key = name, row.get('door_entry'), row.get('boss_entry')
+            if map_id not in raids:
+                if row['verdict'] == 'not checked' and key in known:
+                    row.update(verdict='known', detail=known[key])
+                    used.add(key)
+                failed |= row['verdict'] in ('outside', 'not checked')
             write(row)
-    summary = ', '.join(f'{counts[v]} {v}' for v in ('outside', 'margin', 'ok', 'unknown', 'not read', 'not checked'))
-    print(f'{len(names)} plans, {summary}', file=sys.stderr)
-    return int(bool(counts['outside'] or counts['not checked']))
+    path = 'forever/data/plans/boss-doors-known.tsv'
+    for name, door, boss in sorted(known.keys() - used):
+        detail = 'raid plans cannot have known entries' if name in plans and plans[name][1] in raids else (
+            'no matching unchecked boss door')
+        write(dict(plan=name, door_entry=door, boss_entry=boss, source=path, verdict='stale known', detail=detail))
+    verdicts = ('outside', 'margin', 'ok', 'unknown', 'not read', 'not checked', 'known', 'stale known')
+    summary = ', '.join(f'{counts[v]} {v}' for v in verdicts)
+    empty = f'; no boss door found: {", ".join(no_doors)}' if no_doors else ''
+    print(f'{len(names)} plans, {summary}{empty}', file=sys.stderr)
+    return int(failed or bool(counts['stale known']))
 
 
 if __name__ == '__main__':
