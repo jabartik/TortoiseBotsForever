@@ -503,6 +503,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- Bots using the `behind` strategy chase to evenly spaced group spots within 50 degrees of straight behind, even when the enemy turns.
+- The bot the enemy is attacking uses its normal chase.
 - After a boss resets threat, bots leave it with a tank who already holds it.
 - Bots with older saved settings keep using mana potions and runes when potions are enabled.
 - Mage bots grouped with a player in a dungeon or raid skip Blink when the landing has no readable floor or is more than 5 yards above or below them. Floating, falling and swimming skip the check.

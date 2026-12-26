@@ -455,9 +455,11 @@ namespace ai
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
-        bool GuardedChase(Unit* target, float distance, float angle);
+        bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
+        ObjectGuid behindChaseTarget;
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true);
         float GetFollowAngle();
+        float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);
         bool Follow(Unit* target, float distance, float angle);
         bool FollowOutsideCloud(Unit* target, float x, float y, float z);
@@ -506,7 +508,7 @@ namespace ai
         // melee chase: the core picks a random attack point on a ring around
         // the target, so HoldMeleeChaseOutOfMagma decides. True when it
         // handled the chase this tick; false to chase normally.
-        bool HoldChaseOutOfMagma(WorldObject* target, float distance, float angle);
+        bool HoldChaseOutOfMagma(WorldObject* target, float distance, float angle, bool behind = false, bool melee = false);
         // The zero-offset chase: the core paths to a random attack point on
         // the melee ring around the target, so the ring is sampled at eight
         // bearings (MagmaHazardPolicy.h: ai::PlanMeleeRing). All dry: the

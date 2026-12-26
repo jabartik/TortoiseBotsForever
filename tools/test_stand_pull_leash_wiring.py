@@ -861,24 +861,28 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # every branch that starts, keeps or re-targets a chase, spline or jump is behind the gate (the far branch before it is a MoveTo,
         # guarded by MoveTo2's own judge)
         for branch in ("if (!ownSide && HoldChaseOutOfMagma(", "init.MovebyPath(pointsArray);",
-                       "GuardedChase((Unit*)obj, distance, angle)",
+                       "GuardedChase(chased, distance, angle, behind)",
                        'DoSpecificAction("jump::chase"',
                        "if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)\n    {\n        if (!bot->IsStopped()"):
             self.assertIn(branch, chase, branch)
             self.assertGreater(chase.index(branch), gate, branch)
         far = chase.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);")
         self.assertLess(far, gate)
-        # The guarded paths share one native chase entry.
+        # Both native overloads stay inside GuardedChase.
         import re
         for name in ("MovementActions.cpp", "ReachTargetActions.cpp", "ReachTargetActions.h", "AttackAction.cpp", "FollowActions.cpp"):
             text = (ROOT / "ai/playerbot/strategy/actions" / name).read_text()
-            calls = len(re.findall(r"\bMoveChaseCompat\(|\.MoveChase\(|->MoveChase\(", text))
-            self.assertEqual(calls, {"MovementActions.cpp": 1}.get(name, 0), name)
+            if name == "MovementActions.cpp":
+                guarded = body(text, "bool MovementAction::GuardedChase(", "\n}\n")
+                self.assertIn("->MoveChase(", guarded)
+                self.assertIn("MoveChaseCompat(", guarded)
+                text = text.replace(guarded, "")
+            self.assertIsNone(re.search(r"\bMoveChaseCompat\(|\.MoveChase\(|->MoveChase\(", text), name)
         magma = body(self.MOVE, "bool MovementAction::HoldMeleeChaseOutOfMagma(")
         self.assertIn("GuardedChase(chased, offset, chaseAngle)", magma)
         # The fixed walk may ask the outdoor hold before the core gate. That hold never starts a chase.
         self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))", chase[:gate])
-        self.assertEqual(self.MOVE.count("HoldChaseOutOfMagma(obj, distance, angle)"), chase.count("HoldChaseOutOfMagma(obj, distance, angle)"))
+        self.assertEqual(self.MOVE.count("HoldChaseOutOfMagma(obj,"), chase.count("HoldChaseOutOfMagma(obj,"))
 
     def test_guarded_chase_walks_the_checked_route_not_a_core_chase(self):
         fn = body(self.MOVE, "bool MovementAction::StandLeashGuardedChase(WorldObject* obj, float distance, StandLeashSource source)", "\n}\n")

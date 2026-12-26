@@ -512,7 +512,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertIn("obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle))", chase[hook:slot])
         moveto = chase.index("if (MoveTo(obj->GetMapId(), destX, destY, destZ))")
         refused = chase.index("ai::LedgeHoldWalkRefused(ai, bot, destX, destY, destZ)")
-        chased = chase.index("GuardedChase((Unit*)obj, distance, angle)")
+        chased = chase.index("GuardedChase(chased, distance, angle, behind)")
         self.assertLess(hook, moveto)
         self.assertLess(slot, moveto)
         self.assertLess(moveto, refused)
