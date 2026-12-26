@@ -225,6 +225,19 @@ Groups are kept separate by map and direction. A hit joins a group when both end
 corresponding endpoints of its first hit. `--json` gives the same fields and uses `null` for a vertical slope.
 Exit 0 means the traces were read, even if there are no hits. Exit 2 identifies an empty, cut, frameless or duplicate trace.
 
+## Combat idle report
+
+```bash
+python3 tools/fight_idle.py TRACE [TRACE ...] [--min-seconds 15] [--top 20] [--json]
+```
+
+- Read plain or gzip traces and number them in command-line order. Each stretch covers consecutive samples of a living member in combat. A cast, landed hit, successful non-movement action, or displacement of more than 3 yd from the start ends it. Movement orders marked `OK` count only through recorded displacement. Death, a missing member, leaving combat, changing maps, or a frame gap longer than twice the interval also ends it.
+- Each line shows the step when known, role and class, start time and length, map and coordinates, target distance and entry at the start, and lowest observed party health during the stretch. It lists up to three failed actions with their result and count. Counts for merged action records use evenly spaced times between the first and last attempt.
+- A healer goes under `nothing to heal` when every traced party member stays at or above 90% throughout. A member goes under `cannot act` when recorded stun, fear, sleep, or absence of an enemy within 60 yd on the same map covers the whole stretch. This takes priority over `nothing to heal`. Missing evidence is marked `not recorded`.
+- The current recorder samples casts in progress and a limited set of hostiles. It does not record landed hits, control effects on bots, or step changes in the trace. The report uses explicit evidence when present. It reads `hit` events with the attacker in `a`, bot fields `stunned`, `feared`, `asleep`, and `enemy_within_60`, and `step` on a header, frame, or step event. The `hits` and `crowd_control` capabilities indicate coverage even when there are no hits or control effects to record. The `nearby_enemies` capability indicates complete enemy coverage for the 60 yd check. The ordinary hostile samples can show an enemy nearby but cannot prove there is none.
+- The report selects the longest `--top` stretches across the input and lists them longest first within each text section. Role totals count all qualifying stretches and seconds by category. JSON gives the selected stretches in length order and the same totals.
+- Exit 0 means the report was produced, including when the list is empty. Exit 2 identifies the input number and reason for an empty, cut, doubled, duplicate, or foreign file.
+
 ## Cost and limits
 
 - **Off, or no run active:** one atomic check per world tick, nothing else.
