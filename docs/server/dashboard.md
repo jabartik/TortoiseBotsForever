@@ -62,6 +62,10 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 | `TortoiseBots.Dashboard.Behaviour` | 1 | Count bot deaths, trips and item uses next to the players' published shares for the Server tab. Engine build only. In memory, no database; lost on restart. 0 stops counting and hides the panels. |
 | `TortoiseBots.Dashboard.TraceDir` | empty | Folder the auto-started daemon reads for run summaries. Empty = `<LogsDir>/runs`. |
 
+`.reload config` applies what the server sends: `Enable`, `Host`, `Port`, `IntervalMs`, `Runs`, `LiveHits`, `PathCapture`,
+`RunSummaryDir` and `Behaviour`. A change to how the server starts the dashboard program needs a server restart: `AutoStart`,
+`HttpPort`, `HttpHost`, `Bin`, `DataDir`, `ArtDir`, `Ui3D`, the data table files, `TraceDir`, whether `Enable` starts it and which `Port` it listens on.
+
 Point the daemon's `-trace-dir` (`TBDASH_TRACE_DIR`) at the same folder when you start it by hand.
 
 The live fight stream (`COMBAT_EVENTS`) carries a `hit` event for floating combat numbers when `TortoiseBots.Dashboard.LiveHits = 1`: sources are the group's bots, the commander binding's real player, and hostile units hitting a member; `h` separates healing from damage, `c` flags any merged crit, `s`/`sid`/`sc` name the biggest single hit's spell and school, and `hn` counts the hits merged per source, target and heal flag during the 100 ms drain. At most 48 hit events go out per group per drain (the biggest totals stay), and hits are live-only: they are never written into the finished `COMBAT_FIGHT` record.
