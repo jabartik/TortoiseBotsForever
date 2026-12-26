@@ -2,7 +2,7 @@
 id: play-dungeons-hall-of-thanes
 title: Hall of Thanes Guide
 category: play
-summary: "The Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the north-room ramp walk, the level-16 full run, its keys and its limits."
+summary: "The Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the way round by the north room, its keys and its limits. Full run to repeat."
 tags: [guide, dungeon, hall-of-thanes, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,32 +15,32 @@ dungeon: The Hall of Thanes
 order: 10
 reference_order: 12
 level: 16
-proof: "full run"
-proof_date: "2026-12-23"
-proof_note: "passed once on core 0.1.44: 78 of 78 steps, 59 of 59 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
-players_blurb: "The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 run's limits."
-guide_blurb: "the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, run to the end at level 16"
+status: "Proof to repeat: the route changed on 2026-12-26 to go round the shut Iron Door, level 16"
+players_blurb: "The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room. Full run to repeat."
+guide_blurb: "the five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room, with a new full run still pending"
 ---
 
 # Hall of Thanes Guide
 
-**PROOF:** passed once, on 23 December 2026, at level 16 on core 0.1.44: all 78 steps, all 59 pulls and all four bosses,
-with no deaths, no wipes, no pauses and no help, in 31 minutes.
+**PROOF:** to repeat. The order of leg 0 changed on 26 December 2026 and no full run has played it yet. The full run of
+23 December played the old order, which crossed the shut Iron Door, so it does not prove this route.
 
-The Hall of Thanes is a Forever custom five-man on map 3065. The `hall_of_thanes` plan has been run end to end: a full
-self-driven run at level 16 finished all 78 steps and all 59 pulls, killed Faldrim Anvilmar, Magmatus, Plunder and
-Durgen Dirgehammer, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 31 minutes. The tank never died.
+The Hall of Thanes is a Forever custom five-man on map 3065. The `hall_of_thanes` plan has four bosses: Faldrim
+Anvilmar, Magmatus, Plunder and Durgen Dirgehammer.
 
-- **Recommended level:** 16, the dungeon's top level (trash is 13-16). The proof ran a level-16 party.
+- **Recommended level:** 16, the dungeon's top level (trash is 13-16). The earlier runs used a level-16 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The run of 14 December had a warrior tank with a priest,
   a mage, a rogue and a hunter.
-- **Plan:** `hall_of_thanes` (5 legs, 78 steps, 59 pulls, 117 unit rows, 4 bosses).
+- **Plan:** `hall_of_thanes` (5 legs, 80 steps, 59 pulls, 117 unit rows, 4 bosses).
 
 ## If you lead yourself
 
 - Gather your four bots at the entrance before you go in. Wait until everyone is out of combat.
-- Walk the whole party down the west ramp before pulling the north-room packs. Kill **Faldrim Anvilmar** and wait for both
-  **Portcullises** into the southern hall. Watch for Anvilmar's Curse and Mind Blast.
+- The **Iron Door** across the entrance hall is shut. Clear the near side, then take the whole party down the stairs
+  through the open portcullis into the north room.
+- Clear the north room, climb the east ramp and clear the rest of the hall from its east end. Then kill
+  **Faldrim Anvilmar** and wait for both **Portcullises** into the southern hall. Watch for Anvilmar's Curse and Mind
+  Blast.
 - Pull the standing Dark Iron Summoner away from the boss first. Shoot the first patrolling Summoner on the half of
   its walk farthest from the boss. Clear the corridor patrol and its pair, then shoot the second patrolling Summoner
   from the standing Summoner's spot.
@@ -65,7 +65,7 @@ for GameMasters. Bind the party to its tank first, then start the plan:
 
 `AiPlayerbot.DungeonSelfClear` must be on (default `1`). The plan needs no key and no player hand: Faldrim's death
 opens the two Portcullises, Plunder's death opens the Iron Door, and the plan opens the Vault Door itself. The
-78 steps are 59 pulls, 4 boss steps, 10 moves, one `rest`, three `wait_object` waits and one `open` row.
+80 steps are 59 pulls, 4 boss steps, 12 moves, one `rest`, three `wait_object` waits and one `open` row.
 
 ## The route
 
@@ -73,7 +73,7 @@ The plan is five legs and the run plays them in order. Steps and pulls are the p
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `faldrim_anvilmar` | 24 | 18 | The entrance hall and Anvilmar's Rest (groups 0-13), the west-ramp walk to the north room (groups 14-17), Faldrim Anvilmar and the two Portcullis waits. |
+| 0 | `faldrim_anvilmar` | 26 | 18 | The near side of the entrance hall (groups 0-3), the north room (groups 17 and 14-16), the east ramp, the rest of the hall from its east end (groups 10 down to 4, then 13, 12 and 11), Faldrim Anvilmar and the two Portcullis waits. |
 | 1 | `magmatus` | 33 | 27 | The southern hall and side rooms (groups 0-12), the Summoner sequence, a full rest, Magmatus, then eight pulls around and behind him. |
 | 2 | `plunder` | 10 | 7 | The climb and packs on the way to the vault, Plunder and the Iron Door wait. |
 | 3 | `vault_approach` | 5 | 3 | The east hallway past the Iron Door, its three pulls and the Vault Door open row. |
@@ -125,8 +125,12 @@ The exact stand points are plan rows; the party walks to them itself and shoots 
 
 ## The doors and the waits
 
-The plan has no gossip, loot or event hold. Three `wait_object` rows wait for doors that a death opens, and one `open`
-row opens the last door:
+The plan has no gossip, loot or event hold. One door in the entrance hall stays shut and the route goes round it, three
+`wait_object` rows wait for doors that a death opens, and one `open` row opens the last door:
+
+- **Iron Door 645392** (leg 0): it stands across the entrance hall and opens only with the Ancient Switch in the last
+  room. The plan goes round it: down through Portcullis 642858, through the north room and Portcullis 648668, and up the
+  east ramp through Portcullis 642026. All three are open from the start. Portcullis 642027 on the other ramp is shut.
 
 - **Portcullis 642024 and Portcullis 642025** (leg 0): Faldrim Anvilmar's death opens both out of Anvilmar's Rest.
   The plan waits for each door active after the boss; a shut door keeps the way to Magmatus closed.
@@ -134,21 +138,26 @@ row opens the last door:
   waits for it active after Plunder.
 - **Vault Door 645393** (leg 3): the plan's `open` row opens it on the way to the last room.
 
-## The north-room ramp walk
+## The way round by the north room
 
-In leg 0 the upper hall stands at z 500 and the north room below it at z 489.6. An earlier full run stopped at pull
-group 14: part of the party stayed on the upper hall while the tank pulled the north room below, and the fight tether
-walked three members toward the tank in a straight line and off the edge into the pit between the ramps.
+In leg 0 the upper hall stands at z 500 and the north room below it at z 489.6. The shut Iron Door divides the upper
+hall, so the plan pulls the north room before the far side of the hall:
 
-The plan now walks the whole party down before those pulls. After pull group 13 it gathers at M_A at the head of the
-west ramp (26.5, 33.0, 500.2), walks down the ramp and gathers on the north-room floor at M_B (22.0, 64.0, 489.5),
-and only then runs pull groups 14-17. The two move rows are leg 0 steps 15 and 16. Both points stay off the pit and on
-the navmesh.
+- After pull group 3 it moves to (-14.1, 15.2, 500.2), before Portcullis 642858, and then to the foot of the stairs
+  (-12.0, 52.0, 489.5), where the party gathers on the north-room floor (leg 0 steps 5 and 6).
+- It runs pull groups 17 and 14-16 eastward along the north room.
+- It moves to the foot of the east ramp (81.8, 64.0, 489.5) and then to its head (82.0, 33.0, 500.2), off the pit
+  between the ramps (leg 0 steps 11 and 12).
+- It runs the hall pulls from the east end back toward the door.
+
+The party changes floor together at the two pairs of move rows. An earlier full run stopped when part of the party
+stayed on the upper hall while the tank pulled the north room below, and three members walked off the edge into the
+pit.
 
 ## Known spots
 
-- **The north-room ramp walk.** Two authored move rows put the party on the north-room floor before pull groups 14-17;
-  see above. A run that stops there is naming a walk row, not a party problem.
+- **The way round by the north room.** Two move rows take the party down before the north-room pulls and two take it up
+  the east ramp before the hall pulls; see above. A run that stops there is naming a walk row, not a party problem.
 - **The Magmatus Summoner stands.** The static Summoner is pulled first; both patrolling Summoners are no-walk stand
   pulls from S_A and S_B, and Magmatus is pulled from S_MB after a full rest. Do not move the stands closer to
   Magmatus's group: the shot windows and the 30.3-yard clearance from every other live pack are what keep him out of
@@ -180,6 +189,8 @@ the navmesh.
   the run. A pause is not a wipe: that run had none.
 
 ## The proof runs
+
+Both runs played the old order of leg 0, so neither proves the current route.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
