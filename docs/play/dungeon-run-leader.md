@@ -1000,12 +1000,12 @@ c++ -std=c++17 -O2 -I"$DETOUR" -I"$MAP_HEADERS" -I"$CORE/src/common" \
 Run `python3 forever/tools/plan_boss_doors.py` for all shipped plans, or pass `--plan NAME` for one plan.
 It reads the local core source at `~/ForeverCore` by default, or from `--core DIR`.
 
-- The check covers door rules that open while a fight is inactive and door calls that compare the fight state to in progress. A rule it cannot read shows `not read` with its source line. Plans with no rules of these two forms still count in the summary.
-- The check matches boss rows and hold rows that list the boss. A door with no matching row or a boss row with no entry shows `not checked`.
+- The check covers doors that open outside a fight and calls that close or toggle a door at the start of a fight. A door or boss it cannot identify shows `not read` with the script file and line.
+- The check matches boss rows and hold rows that list the boss. A door with no matching row or a boss row with no entry shows `not checked`. An unchecked dungeon door listed in `forever/data/plans/boss-doors-known.tsv` shows `known` with the reason the route skips both the fight and the door. An entry that no longer matches shows `stale known`.
 - Each finding lists the door, the last party point, and its distance from the door line. If the final move crosses the doorway, the check uses the point before that move.
 - `outside` includes the door line, `margin` means inside by less than 6 yd, and `ok` means at least 6 yd inside. `unknown` gives the reason. The check estimates the line from the approach when the door angle is missing.
 - For `outside` and `margin`, the check suggests the nearest recorded mesh or route point 6–12 yd inside and its distance to the boss, or says that no point is known.
-- The report prints TSV to standard output and one summary line to standard error. Any `outside` or `not checked` row exits 1. Read the TSV for `unknown` and `not read` findings even on exit 0. The check reads local files.
+- The TSV lists findings for every selected plan. The summary on standard error names plans where the check found no boss door. The check exits 1 for `outside` or `not checked` in a dungeon, or for any `stale known` entry. Raid findings are printed for review. Read the TSV for `unknown` and `not read` even on exit 0.
 
 - Export flee scripts and spawn overrides with `python3 forever/tools/plan_runners.py --export-from "mysql world"`. The read-only export writes `runners.tsv` and `runner-spawn-overrides.tsv` in `forever/data/plans`. Both files are required. Spawn scripts replace entry scripts, and health percent is recorded when the flee action uses a health event.
 - Check one route with `python3 forever/tools/plan_runners.py --plan blackrock_depths` or every route with `--all`. Use `--faction` to select the route's faction, which defaults to Horde.
