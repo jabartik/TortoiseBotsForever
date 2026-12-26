@@ -282,7 +282,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Startup only clears overlapping core hire brokers when bots and hiring are enabled.
 - Removed two unused jump settings. Existing configuration files can keep those lines.
 - Docs: corrected three statements: players start a run with `.bot run`, hired companions' pets train too, and the hire gear list is from the Turtle era
-- Update step 1 (config): check old config files for `= 0` on new dungeon defaults, `AiPlayerbot.DungeonRunAutoCc = 1`, or `AiPlayerbot.DungeonRunMaxMinutes = 180`, which keep old behaviour; delete them or set the new values.
+- A read-only report compares your settings with the release templates, and the update guide lists corrected dungeon defaults.
 - Update step 2 (guide & preflight): follow [the update and rollback guide](docs/server/install.md#updating); `module_update_preflight.py --world stopped` checks SQL with `--source-dir` and returns `NOT CHECKED` (exit 3) otherwise.
 - Update step 3 (core & WorkerThreads): build against ForeverCore 0.1.44 (`forever/PINNED_CORE`, `a7675fb9b7`) and update core DB files together; keep `CharacterDatabase.WorkerThreads = 1` for the offline AH buyer (refuses `> 1`).
 - Update step 4 (buyout table): the AH buyer renames `tortoise_bots_ahbot_buyout` to `tortoise_bots_ahbot_buyout_old`; unfinished rows are settled once at the server's start, unclear ones stay for a game master (`tb_settled = 3`).
