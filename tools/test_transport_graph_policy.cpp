@@ -226,8 +226,95 @@ static void TestADockThatGetsItsWalkLaterIsUpgradedThen()
     TestASecondRunChangesNothing(later, rides);
 }
 
+// The rider leaves by the second point of a saved ride, where the stopped ship must be within 5 yd.
+static void TestASavedRideIsCheckedAtThePointTheRiderLeavesBy()
+{
+    ai::MapPoint const dock{0, 0.0f, 0.0f, 0.0f}, stop{1, 500.0f, 0.0f, 6.0f};
+    auto const whole = [&](std::vector<ai::MapPoint> const& route)
+    {
+        return ai::RideReachesShipStop(route, stop, [](ai::MapPoint const& point) { return point; });
+    };
+    assert(whole({dock, stop}));
+    assert(whole({dock, {1, 504.9f, 0.0f, 6.0f}}));
+    assert(!whole({dock, {1, 505.0f, 0.0f, 6.0f}}));
+    assert(!whole({dock, {1, 520.0f, 0.0f, 6.0f}}));      // 20 yd off
+    assert(!whole({dock, {1, 500.0f, 0.0f, 12.0f}}));     // height counts
+    assert(!whole({dock, {0, 500.0f, 0.0f, 6.0f}}));      // the other map
+    assert(!whole({dock, {1, 300.0f, 0.0f, 6.0f}, stop})); // a wrong middle point, though the end is right
+    assert(!whole({dock}));
+    assert(!whole({}));
+
+    for (bool good : {true, false})
+    {
+        auto saved = OldShip(41, 0, 2);
+        std::size_t const ride = saved.size();
+        ai::MapPoint const end = good ? stop : ai::MapPoint{1, 520.0f, 0.0f, 6.0f};
+        saved.push_back({20, 21, 41, 0, 1, true, whole({dock, end})});
+        auto const plan = ai::PlanShipUpgrade(saved, NewShip(41, 0, {0, 1}));
+        // A good ride is left alone; a broken one is written again.
+        assert(plan.replace[ride] == !good && plan.write[0] == !good);
+        assert(plan.replacedRides == (good ? 0u : 1u) && !plan.kept && !plan.keptOld);
+    }
+}
+
+// Node 1 and node 2 are ship docks, node 10 is land.
+static bool IsTestDock(int node)
+{
+    return node < 10;
+}
+
+static void TestADockNeedsAWalkToLandInTheDirectionAsked()
+{
+    ai::WalkMap<int> const none;
+    ai::WalkMap<int> const straight = {{1, {10}}};
+    ai::WalkMap<int> const overADock = {{1, {2}}, {2, {1, 10}}};
+    ai::WalkMap<int> const island = {{1, {2}}, {2, {1}}};
+    assert(!ai::WalkReachesLand(none, 1, IsTestDock));
+    assert(ai::WalkReachesLand(straight, 1, IsTestDock));
+    assert(!ai::WalkReachesLand(straight, 2, IsTestDock));
+    assert(ai::WalkReachesLand(overADock, 1, IsTestDock));
+    assert(!ai::WalkReachesLand(island, 1, IsTestDock));
+}
+
+static void TestARideNeedsAWayInToBoardAndAWayOutToLand()
+{
+    ai::DockWays const both{true, true}, noIn{false, true}, noOut{true, false};
+    assert(ai::CanRide(both, both));
+    assert(!ai::CanRide(noIn, both));    // nobody can walk to the boarding dock
+    assert(!ai::CanRide(both, noOut));   // nobody can walk away from the landing dock
+    assert(ai::CanRide(noOut, both));    // boarding needs no way out
+    assert(ai::CanRide(both, noIn));     // landing needs no way in
+
+    // Nobody can walk to the first dock: only the ride that lands there is written, and the other keeps its old link.
+    auto const saved = OldShip(41, 0, 2);
+    auto rides = NewShip(41, 0, {0, 1});
+    rides[0].usable = ai::CanRide(noIn, both);
+    rides[1].usable = ai::CanRide(both, noIn);
+    auto const plan = ai::PlanShipUpgrade(saved, rides);
+    assert(!plan.write[0] && plan.write[1]);
+    assert(!plan.replace[0] && plan.replace[3] && plan.keptOld == saved.size() - 1);
+}
+
+// A broken full ride whose new ride cannot be used stays, and is not counted as an old link.
+static void TestKeptOldLinksDoNotCountFullRides()
+{
+    auto saved = OldShip(41, 0, 2);
+    std::size_t const old = saved.size();
+    saved.push_back({20, 21, 41, 0, 1, true, false});
+    auto rides = NewShip(41, 0, {0, 1});
+    for (ai::NewShipRide& ride : rides)
+        ride.usable = false;
+    auto const plan = ai::PlanShipUpgrade(saved, rides);
+    assert(!Count(plan.replace) && !plan.replacedRides);
+    assert(plan.kept == old + 1 && plan.keptOld == old);
+}
+
 int main()
 {
+    TestASavedRideIsCheckedAtThePointTheRiderLeavesBy();
+    TestADockNeedsAWalkToLandInTheDirectionAsked();
+    TestARideNeedsAWayInToBoardAndAWayOutToLand();
+    TestKeptOldLinksDoNotCountFullRides();
     TestASavedRideWithoutItsRouteIsWrittenAgain();
     TestASavedRideThatCannotBeUsedDeletesNothing();
     TestADockThatGetsItsWalkLaterIsUpgradedThen();

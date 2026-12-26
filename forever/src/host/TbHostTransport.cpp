@@ -16,6 +16,7 @@
 #include "TransportMgr.h"
 #include "VMapDefinitions.h"
 #include "VehicleDefines.h"
+#include "playerbot/policy/travel/TransportGraphPolicy.h"
 #include "playerbot/policy/travel/TransportWaitPolicy.h"
 #include "runtime/policy/movement/TransportFollowPolicy.h"
 
@@ -706,8 +707,9 @@ void TickRide(Player* bot, uint32_t diffMs)
         if (rs.destinationDock)
         {
             WorldLocation const& dock = *rs.destinationDock;
-            atDestinationDock = found.obj->GetMapId() == dock.GetMapId() &&
-                dock.GetExactDist(found.obj->GetPositionX(), found.obj->GetPositionY(), found.obj->GetPositionZ()) < 5.0f;
+            atDestinationDock = ai::IsShipAtArrival(
+                {found.obj->GetMapId(), found.obj->GetPositionX(), found.obj->GetPositionY(), found.obj->GetPositionZ()},
+                {dock.GetMapId(), dock.GetPositionX(), dock.GetPositionY(), dock.GetPositionZ()});
         }
         else
         {

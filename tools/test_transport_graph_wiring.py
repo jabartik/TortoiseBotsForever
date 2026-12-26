@@ -214,18 +214,32 @@ class TransportGraphWiring(unittest.TestCase):
     def test_a_saved_ride_counts_only_with_its_route_and_a_walk_at_both_docks(self):
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
         route = upgrade.split("auto const hasRoute = ", 1)[1].split("};", 1)[0]
-        self.assertIn("points.size() > 1", route)
-        self.assertIn("points.front().distance(*from->getPosition()) <= kSavedDockReach", route)
-        self.assertIn("points.back().distance(*to->getPosition()) <= ai::kShipStopReach", route)
-        self.assertIn("!path->isLegacyTransport(), hasRoute(node, to, *path)});", upgrade)
-        self.assertRegex(upgrade, r"if \(!hasWalkLink\(dockNodes\.at\(dock\)\)\)\s+unjoined\.insert\(dock\);")
+        policy = (ROOT / "ai/playerbot/policy/travel/TransportGraphPolicy.h").read_text()
+        self.assertIn("return route.size() > 1 && IsShipAtArrival(shipStop, at(route[1]));", policy)
+        self.assertIn("points.empty()", route)
+        self.assertRegex(route, r"points\.front\(\)\.distance\(\*from->getPosition\(\)\) > kSavedDockReach\)\s+return false;")
+        # The point the rider leaves by is checked against the ship's stop, not the last point against the dock.
+        self.assertIn("ai::RideReachesShipStop(points, mapPoint(ride.path.getPathView().back()), mapPoint)", route)
+        self.assertNotIn("kShipStopReach", route)
+        self.assertNotIn("points.back()", route)
+        self.assertIn("!path->isLegacyTransport(), hasRoute(node, to, entry, *path)});", upgrade)
+        self.assertIn("ai::WalkReachesLand(walksTo, node, isDock), ai::WalkReachesLand(walksFrom, node, isDock)",
+                      upgrade)
+        self.assertIn("walksFrom[node].push_back(target);", upgrade)
+        self.assertIn("walksTo[target].push_back(node);", upgrade)
+        self.assertIn("ai::CanRide(ways.at(dock), ways.at(target))", upgrade)
+
+    def test_the_rider_and_the_saved_ride_check_share_one_arrival_limit(self):
+        self.assertIn("atDestinationDock = ai::IsShipAtArrival(", RIDE)
+        self.assertNotRegex(RIDE, r"dock\.GetExactDist\(")
 
     def test_a_new_dock_walk_never_ends_at_another_dock(self):
         # Both ends of every ride are dock nodes, so no anchor can share a node pair with a ship link.
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
         start = upgrade.index("docks.insert(")
         end = upgrade.index("LinkTravelNodesDetour(")
-        self.assertIn("if (!hasWalkLink(candidate) || docks.count(candidate))", upgrade[start:end])
+        self.assertIn("if (!hasWalkLink(candidate) || !walksTo.count(candidate) || docks.count(candidate))",
+                      upgrade[start:end])
 
     def test_the_upgrade_updates_the_incremental_save_baseline(self):
         upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")

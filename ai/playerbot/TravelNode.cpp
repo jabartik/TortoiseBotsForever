@@ -4931,7 +4931,8 @@ void SaveTravelNodeLink(TravelStoreRows& rows, uint32 from, uint32 to, TravelNod
     }
 }
 
-void LogShipUpgrade(TransportShips const& ships, std::size_t added, std::size_t kept, bool changed)
+void LogShipUpgrade(TransportShips const& ships, std::size_t added, std::size_t kept, std::size_t replacedRides,
+    bool changed)
 {
     std::string missing;
     std::size_t count = 0;
@@ -4950,8 +4951,10 @@ void LogShipUpgrade(TransportShips const& ships, std::size_t added, std::size_t 
         missing += " and " + std::to_string(count - 10) + " more";
     if (!missing.empty())
         missing += ".";
-    sLog.outString("TortoiseBots: stored ship routes: " SIZEFMTD " new links, " SIZEFMTD " old links kept.%s%s",
-        added, kept, changed ? "" : " Nothing to change.", missing.c_str());
+    // Saved full rides that were written again are part of the new links: tools/start_verdict.py tells them apart.
+    std::string const replaced = replacedRides ? " " + std::to_string(replacedRides) + " full rides replaced." : "";
+    sLog.outString("TortoiseBots: stored ship routes: " SIZEFMTD " new links, " SIZEFMTD " old links kept.%s%s%s",
+        added, kept, replaced.c_str(), changed ? "" : " Nothing to change.", missing.c_str());
 }
 }
 
@@ -5039,23 +5042,36 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         docks.insert(dockNodes.at(dock));
     }
 
+    // The saved walk links by their start and by their end.
+    ai::WalkMap<TravelNode*> walksFrom;
+    ai::WalkMap<TravelNode*> walksTo;
+    for (TravelNode* node : m_nodes)
+        for (auto const& [target, path] : *node->GetLinks())
+            if (path->getPathType() == TravelNodePathType::walk)
+            {
+                walksFrom[node].push_back(target);
+                walksTo[target].push_back(node);
+            }
+    auto const isDock = [&](TravelNode* node) { return docks.count(node) != 0; };
+
     std::vector<Link> dockWalks;
-    std::unordered_set<TravelNode*> unjoined;
+    std::unordered_map<TravelNode*, ai::DockWays> ways;
     for (TravelNode* dock : staged.m_nodes)
     {
         if (dockNodes.at(dock) != dock)
         {
-            // A dock saved earlier can have lost its walk. Its rides wait for a later start that finds one.
-            if (!hasWalkLink(dockNodes.at(dock)))
-                unjoined.insert(dock);
+            // A dock saved earlier can have lost a walk. Its rides wait for a later start that finds one.
+            TravelNode* node = dockNodes.at(dock);
+            ways[dock] = {ai::WalkReachesLand(walksTo, node, isDock), ai::WalkReachesLand(walksFrom, node, isDock)};
             continue;
         }
         bool joined = false;
         uint32 attempts = 0;
         for (TravelNode* candidate : getNodes(*dock->getPosition(), 4000.0f))
         {
-            // Not another dock: one added by this run would be a new anchor for the next run.
-            if (!hasWalkLink(candidate) || docks.count(candidate))
+            // Not another dock: one added by this run would be a new anchor for the next run. A walk must lead to
+            // the anchor too, or nobody gets from it to the dock.
+            if (!hasWalkLink(candidate) || !walksTo.count(candidate) || docks.count(candidate))
                 continue;
             if (++attempts > 8)
                 break;
@@ -5070,9 +5086,9 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
             joined = true;
             break;
         }
+        ways[dock] = {joined, joined};
         if (!joined)
         {
-            unjoined.insert(dock);
             sLog.outDebug("TortoiseBots: the new dock on map %u at (%.1f, %.1f) has no walking route to it",
                 dock->GetMapId(), dock->getX(), dock->getY());
         }
@@ -5094,7 +5110,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
             TravelNode* to = dockNodes.at(target);
             uint64 const entry = path->getPathObject();
             TransportShip const& ship = ships.at(entry);
-            bool const usable = !unjoined.count(dock) && !unjoined.count(target) &&
+            bool const usable = ai::CanRide(ways.at(dock), ways.at(target)) &&
                 (!from->hasLinkTo(to) || from->getPathTo(to)->getPathType() == TravelNodePathType::transport);
             newRides.push_back({ids.at(from), ids.at(to), entry, stopOfDock(ship, dock), stopOfDock(ship, target), usable});
             TravelNodePath ride = *path;
@@ -5116,14 +5132,23 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
             return stopOfDock(ship->second, ship->second.docks[*stop]);
         return stop;
     };
-    // A saved ride has its route: it starts at its own dock and ends by the other one.
-    auto const hasRoute = [](TravelNode* from, TravelNode* to, TravelNodePath const& path)
+    auto const mapPoint = [](WorldPosition const& point)
+    {
+        return ai::MapPoint{point.GetMapId(), point.getX(), point.getY(), point.getZ()};
+    };
+    // A saved ride has its route: it starts at its own dock, and the point the rider leaves by is where this ship
+    // stops for that ride, which is where the new ride ends.
+    auto const hasRoute = [&](TravelNode* from, TravelNode* to, uint64 entry, TravelNodePath const& path)
     {
         auto const& points = path.getPathView();
-        return points.size() > 1 && points.front().GetMapId() == from->GetMapId() &&
-            points.front().distance(*from->getPosition()) <= kSavedDockReach &&
-            points.back().GetMapId() == to->GetMapId() &&
-            points.back().distance(*to->getPosition()) <= ai::kShipStopReach;
+        if (points.empty() || points.front().GetMapId() != from->GetMapId() ||
+            points.front().distance(*from->getPosition()) > kSavedDockReach)
+            return false;
+        return std::any_of(rides.begin(), rides.end(), [&](Link& ride)
+        {
+            return ride.from == from && ride.to == to && ride.path.getPathObject() == entry &&
+                ai::RideReachesShipStop(points, mapPoint(ride.path.getPathView().back()), mapPoint);
+        });
     };
     std::vector<std::pair<TravelNode*, TravelNode*>> oldLinks;
     std::vector<ai::SavedShipLink> saved;
@@ -5135,7 +5160,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
                 continue;
             uint64 const entry = path->getPathObject();
             saved.push_back({ids.at(node), ids.at(to), entry, savedStop(entry, node), savedStop(entry, to),
-                !path->isLegacyTransport(), hasRoute(node, to, *path)});
+                !path->isLegacyTransport(), hasRoute(node, to, entry, *path)});
             oldLinks.emplace_back(node, to);
         }
     }
@@ -5165,7 +5190,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
     }
     if (writes.empty() && removed.empty())
     {
-        LogShipUpgrade(ships, 0, plan.kept, false);
+        LogShipUpgrade(ships, 0, plan.keptOld, 0, false);
         return true;
     }
     // A new dock is added only with a ride that is written.
@@ -5267,7 +5292,7 @@ bool TravelNodeMap::upgradeStoredTransportLinks()
         ride.from->setPathTo(ride.to, std::move(ride.path));
 
     m_mapIsolated.clear();
-    LogShipUpgrade(ships, writes.size(), plan.kept, true);
+    LogShipUpgrade(ships, writes.size(), plan.keptOld, plan.replacedRides, true);
     return true;
 }
 

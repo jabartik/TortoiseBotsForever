@@ -10,6 +10,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - The startup check now accepts a smaller saved ship link total after an update when the ship upgrade only removed old links, with no new links and no "Nothing to change." line, while the saved full rides are kept.
 
+- The boat and zeppelin update now rebuilds a saved ride that would not let a bot off at the stop, asks for a walk to and from the docks, and its startup check counts old links and full rides separately.
+
 - After a fight a bot no longer stands still in the combat state because a healer of its own party had walked to it; it follows you again at once.
 
 - Bots: an order with an unusable number is ignored and logged (#1319).
