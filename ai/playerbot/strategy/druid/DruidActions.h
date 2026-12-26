@@ -863,6 +863,10 @@ namespace ai
     public:
         CastBashOnCastingEnemyAction(PlayerbotAI* ai) : CastSpellAction(ai, "bash") {}
         bool Execute(Event& event) override;
+        bool StopsCastOf(Unit* target) const override
+        {
+            return ai->IsInterruptableSpellCasting(target, GetSpellName(), true, true);
+        }
 
     protected:
         std::string GetTargetName() override { return "bear stun target"; }

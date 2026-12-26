@@ -8,6 +8,7 @@ live code reaches them. The last four pin that a hold, a stand pull and a line-o
 Run: python3 -m unittest forever/tools/test_tank_fast_wiring.py
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -93,8 +94,8 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
     def test_stun_pull_holds_the_opener_until_a_damaging_ability(self):
         # 15:55:42: Taunt and stun by +2.5 s, then a different enemy, first damage at +5.3 s.
         spell = SCRIPTS.split("void OnDamageSpell(", 1)[1].split("\n    }", 1)[0]
-        self.assertIn("if (damage && spellInfo)\n            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);",
-                      spell)
+        self.assertIn("if (damage && spellInfo && !IsAnswerDamage(spellInfo))\n"
+                      "            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);", spell)
         feed = HIT.split("void NoteDungeonPullHit(", 1)[1].split("\n}", 1)[0]
         self.assertLess(feed.index("if (ability)"), feed.index("botAI->NotePlayerPullHit(victim)"))
 
@@ -105,6 +106,28 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
         self.assertLess(decide.index("PlayerOpeningAllowsAction("), decide.index("actionNode->getPrerequisites()"))
         pick = ENGINE.split("Unit* PlayerbotAI::PlayerPullPriorityTarget()", 1)[1].split("\n}", 1)[0]
         self.assertIn('GetValue<Unit*>("tank target")->Get() == opened', pick)
+
+    def test_the_opening_lets_interrupt_rows_and_the_paladin_taunt_through(self):
+        def body(path, head):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            text = text[text.index(head):]
+            return text[:re.search(r"\n\s*};", text).start()]
+
+        actions = "ai/playerbot/strategy/actions/GenericSpellActions.h"
+        for path, head, call in (
+                (actions, "class CastInterruptSpellAction :", "GetSpellName(), true);"),
+                (actions, "class CastSpellOnEnemyHealerAction :", "GetSpellName(), true);"),
+                ("ai/playerbot/strategy/druid/DruidActions.h", "class CastBashOnCastingEnemyAction :",
+                 "GetSpellName(), true, true);"),
+                ("ai/playerbot/strategy/paladin/PaladinActions.h", "class CastHammerOfJusticeOnCastingEnemyAction :",
+                 "GetSpellName(), true, true);")):
+            with self.subTest(head=head):
+                own = body(path, head)
+                self.assertIn("bool StopsCastOf(Unit* target) const override", own)
+                self.assertIn("return ai->IsInterruptableSpellCasting(target, " + call, own)
+        paladin = (ROOT / "ai/playerbot/strategy/paladin/PaladinActions.h").read_text(encoding="utf-8")
+        for name in ("fury judgement", "fury swift judgement"):
+            self.assertIn('return "%s"; }\n\t\tbool IsTaunt() const override { return true; }' % name, paladin)
 
     def test_the_leaders_damage_names_the_enemy_until_the_tank_lands_a_damaging_ability(self):
         damage = SCRIPTS.split("void OnDamage(Unit* attacker, Unit* victim, uint32& damage)", 1)[1].split("\n    }", 1)[0]

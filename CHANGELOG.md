@@ -123,6 +123,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - In dungeons you lead, the tank faces your opening enemy and starts swinging as soon as it reaches melee range.
 - The tank aims its first damaging ability at that enemy before taking on loose enemies, for up to eight seconds.
 - The tank uses an opening taunt only if the enemy is attacking someone else.
+- During that opening the tank can still taunt an enemy off a healer or player and interrupt a cast from where it stands.
+- Damage from a damage shield or a block no longer ends the tank's opening priority.
 - The tank gives an enemy attacking a healer priority over a different opening target that threatens no healer.
 - Bot-led dungeon parties gather inside the marked boss door before pulling and wait while the door is shut.
 - At marked boss doors, the lead bot gathers within 1.5 yards of the point and the other bots within 3.5 yards.
