@@ -300,7 +300,11 @@ def shipped():
 def _unguarded(stmt):
     """(the VALUES form, the guard text) of a guarded one-row insert (_GUARDED_INSERT), else (stmt, None)."""
     m = _GUARDED_INSERT.match(stmt) or _GUARDED_NEED_INSERT.match(stmt)
-    return (f"{m.group(1)} VALUES ({m.group(2)})", m.group(3)) if m else (stmt, None)
+    if not m:
+        return stmt, None
+    columns = m.group(1).replace('\n', ' ')
+    values = ', '.join(_split_outside(m.group(2), ','))
+    return f"{columns} VALUES ({values})", m.group(3)
 
 
 def _compound_guard(rows, units, expr, vars_map, source, stmt):
@@ -39960,6 +39964,7 @@ def main():
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
                       ('gnomeregan patrol splits', test_gnomeregan_patrol_splits),
+                      ('blackrock_depths strict full run route', test_blackrock_depths_route_1226),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
                       ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
@@ -43037,6 +43042,44 @@ def test_gnomeregan_patrol_splits():
         kept, kept_units = apply_migration(owner_rows, owner_units, text, plan, source=name)
         if kept != owner_rows or sorted(kept_units, key=_unit_key) != sorted(owner_units, key=_unit_key):
             problems.append("the migration changes an owner's edited route")
+    return problems
+
+
+def test_blackrock_depths_route_1226():
+    """Replay the shipped route and pin the stored rows from the strict full run."""
+    plan = 'blackrock_depths'
+    name = '2026_12_26_04_tortoisebots_plan_blackrock_depths_route_1226.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.exists(path):
+        return [f'{name} is missing']
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    changed = sorted(k for k in before.keys() | rows.keys() if before.get(k) != rows.get(k))
+    problems = []
+    if changed != [(1, 97), (1, 98), (1, 282), (1, 283), (3, 73), (3, 74), (5, 7), (5, 8), (5, 9), (5, 10)]:
+        problems.append(f'changed steps are {changed}')
+    counts = (len({leg for leg, _ in rows}), len(rows), sum(r['kind'] == 'pull' for r in rows.values()), len(units))
+    if counts != (10, 965, 247, 918) or header_counts(path, plan) != counts:
+        problems.append(f'wrong route counts or header: {counts}')
+    for table, old, new, guard, played in (
+            ('ai_dungeon_step', before.values(), rows.values(), '965:2138090751362', '965:2175641959539'),
+            ('ai_dungeon_step_unit', before_units, units, '928:2017185252964', '918:1913832327700')):
+        scope = {'plan': plan}
+        if route_guard.checksum(table, scope, old) != guard:
+            problems.append(f'{table} differs from the shipped route before the migration')
+        if route_guard.checksum(table, scope, new, exact_floats=True) != played:
+            problems.append(f'{table} differs from the played route')
+
+    text = open(path, encoding='utf-8').read()
+    edited = {key: dict(row) for key, row in before.items()}
+    edited[(1, 97)]['x'] += 1
+    edited_units = [dict(u) for u in before_units]
+    next(u for u in edited_units if (u['leg'], u['seq'], u['idx']) == (1, 96, 3))['comment'] = 'local edit'
+    for old_rows, old_units, label in ((rows, units, 'a second apply'), (edited, before_units, 'a step edit'),
+                                      (before, edited_units, 'a unit edit')):
+        kept, kept_units = apply_migration(old_rows, old_units, text, plan, source=name)
+        if kept != old_rows or sorted(kept_units, key=_unit_key) != sorted(old_units, key=_unit_key):
+            problems.append(f'{label} should leave the route unchanged')
     return problems
 
 

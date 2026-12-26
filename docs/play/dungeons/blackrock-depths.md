@@ -15,19 +15,17 @@ dungeon: "Blackrock Depths"
 order: 30
 reference_order: 5
 level: 60
-status: "Not proven yet: the full run of 2026-12-24 at level 60 does not count (the bots crossed a shut door); to be repeated"
+status: "Proven: the strict full run completed 965 of 965 steps and defeated all 11 bosses without a death"
 players_blurb: "Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning."
 guide_blurb: "level 60, ten parts, eleven boss steps"
 ---
 
 # Blackrock Depths Guide
 
-**Not proven yet.** A full run on 24 December 2026, at level 60 on core 0.1.44, reached the end of the plan of that day
-(959 steps, 248 pulls, all eleven bosses) in 4 hours and 23 minutes. It does not count: the bots crossed a door that was
-shut. The run is to be repeated. It used a resting limit of 120 seconds, and the lowest health in it was 33 %.
+**Proven.** The strict full run completed 965 of 965 steps and defeated all 11 bosses without a death.
 
 Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 965 steps
-and 248 pulls. The 24 December run played the earlier 959-step rows.
+and 247 pulls.
 
 ## Level and party
 
