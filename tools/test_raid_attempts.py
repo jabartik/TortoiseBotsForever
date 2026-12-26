@@ -90,7 +90,7 @@ class RaidAttempts(unittest.TestCase):
                   "%28entry%20103%2C%20guid%200xa3%29%20at%203.0%204.0%205.0\n"
                   "#2 t=5 death why=private-3 killed by private-killer (entry 103, guid 0xa3) at unknown\n")
         report = self.report(records, events=events, zipped=True)
-        self.assertIn("not provable", report["notes"][0])
+        self.assertIn("cannot tell", report["notes"][0])
         wipe, reset, kill = report["attempts"]
         self.assertEqual([(a["result"], a["length_s"]) for a in (wipe, reset, kill)],
                          [("WIPE", 2), ("RESET", 12), ("KILL", 2)])
@@ -111,14 +111,16 @@ class RaidAttempts(unittest.TestCase):
             self.assertLessEqual(len(section.splitlines()), 25)
 
     def test_event_pairing(self):
-        records = trace() + [frame(t, first(100), dead=(2,) if t >= 6 else ()) for t in range(10)] + [end(9)]
-        pulls = [f"event seq={i} t={i} kind=pull unit={{entry}}\n" for i in range(1, 6)]
-        death = "event seq=6 t=4 kind=death why=private-2%20killed%20by%20the%20environment%20at%201%202%203\n"
-        events = "".join(pulls).format(entry=101) + death
+        samples = [frame(t, first(100), dead=(2,) if t >= 6 else ()) for t in range(10)]
+        samples[5]["mobs"].append({"g": "0xa3", "hp": 100, "cb": True})
+        records = trace() + samples + [end(9)]
+        events = ("event seq=1 t=0 kind=pull unit=101\n"
+                  "event seq=2 t=3 kind=pull unit=103\n"
+                  "event seq=3 t=4 kind=death why=private-2%20killed%20by%20the%20environment%20at%201%202%203\n")
         report = self.report(records, "--events-offset", "2", events=events)
         self.assertEqual(report["attempts"][0]["deaths"][0]["place"], [1, 2, 3])
-        self.assertNotIn("notes", report)
-        status, output = self.run_case(records, "--json", events="".join(pulls).format(entry=999) + death)
+        self.assertIn("shift used: 2 s", report["notes"][0])
+        status, output = self.run_case(records, "--json", events=events.replace("unit=103", "unit=999"))
         self.assertEqual(status, 2)
         self.assertIn("other run", output)
         self.assertEqual(len(output.splitlines()), 1)

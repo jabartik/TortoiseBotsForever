@@ -103,7 +103,7 @@ class TraceClimbs(unittest.TestCase):
         filtered = self.report(trace, events=[START, LIFT_END])
         self.assertEqual(filtered["places"], [])
         self.assertEqual(len(filtered["notes"]), 2)
-        self.assertIn("not provable", filtered["notes"][0])
+        self.assertIn("cannot tell", filtered["notes"][0])
         self.assertEqual(filtered["notes"][1], "Steps excluded by events: 4")
         report = self.report(trace)
         self.assertEqual(len(report["places"]), 1)
@@ -112,31 +112,42 @@ class TraceClimbs(unittest.TestCase):
     def test_event_pairing(self):
         pulls = [f"event seq={i + 2} t={t} kind=pull unit={101 + i}" for i, t in enumerate(range(20, 101, 20))]
         events = [START, *pulls]
+        onsets = [(t, 101 + i) for i, t in enumerate(range(20, 101, 20))]
+        shifted = [(t + 40, entry) for t, entry in onsets]
+        close_pulls = [pulls[0], pulls[1].replace("t=40", "t=22")]
         cases = [
-            ("fit", range(20, 101, 20), events, None, 0, ""),
-            ("80 percent", range(25, 86, 20), events, None, 0, ""),
-            ("other run", range(20, 61, 20), events, None, 2, "other run"),
-            ("other map", range(20, 101, 20), [START.replace("why=start", "why=ragefire_chasm"), *pulls],
-             None, 2, "map"),
-            ("shift", [56, 84, 96, 124, 136], events, None, 2, "shifted by 40 s"),
-            ("offset", [56, 84, 96, 124, 136], events, 40, 0, ""),
-            ("four pulls", range(20, 101, 20), events[:-1], None, 0, "not provable"),
-            ("gaps", range(19, 100, 20), events, None, 0, "not provable"),
-            ("many offsets", range(120, 181), [START, *(row.rsplit("=", 1)[0] + "=101" for row in pulls)],
+            ("fit", onsets, events, None, 0, ""),
+            ("missing unit", onsets[:-1], events, None, 2, "other run"),
+            ("other map", onsets, [START.replace("why=start", "why=ragefire_chasm"), *pulls], None, 2, "map"),
+            ("shift", shifted, events, None, 2, "shifted by 40 s"),
+            ("offset", shifted, events, 40, 0, "shift used: 40 s"),
+            ("starts late", [(t - 30, entry) for t, entry in onsets[1:]], events, None, 2, "shifted by -30 s"),
+            ("early trace", [(t - 10, entry) for t, entry in onsets], events, None, 2, "shifted by -10 s"),
+            ("seven second delay", [(t + 7, entry) for t, entry in onsets], events, None, 2, "shifted by 7 s"),
+            ("two pulls", onsets, events[:3], None, 0, ""),
+            ("one pull", onsets, events[:2], None, 0, "cannot tell"),
+            ("gaps", onsets, events, None, 0, "cannot tell"),
+            ("reversed order", [(20, 102), (22, 101)], close_pulls, None, 2, "other run"),
+            ("three seconds", [(20, 101), (28, 102)], close_pulls, None, 2, "shifted by 3 s"),
+            ("no constant shift", [(20, 101), (29, 102)], close_pulls, None, 2, "other run"),
+            ("several fitting shifts", shifted + [(t + 140, entry) for t, entry in onsets],
+             events, None, 2, "shifted by 40 s"),
+            ("one sighting", [(0, 101)], [START, *(row.rsplit("=", 1)[0] + "=101" for row in pulls)],
              None, 2, "other run"),
+            ("damaged file", [], ["event seq=1 kind=pull unit=101"], None, 2, "damaged"),
             ("missing file", [], False, None, 2, "cannot read events"),
         ]
-        for case, hostile_times, rows, offset, expected, message in cases:
+        for case, appearances, rows, offset, expected, message in cases:
             with self.subTest(case=case):
-                times = list(range(181))
+                times = range(0, 261000, 500)
                 if case == "gaps":
-                    times = [t for t in times if t not in range(20, 101, 20)]
-                trace = frames([(0, 0)] * len(times), times=[t * 1000 for t in times])
-                entries = {t: 101 if case == "many offsets" else 101 + i for i, t in enumerate(hostile_times)}
-                trace[2:2] = [{"k": "mobs", "g": str(entry), "entry": entry} for entry in sorted(set(entries.values()))]
+                    times = range(500, 261000, 2000)
+                trace = frames([(0, 0)] * len(times), times=times)
+                trace[2:2] = [{"k": "mobs", "g": str(i), "entry": entry} for i, (_, entry) in enumerate(appearances)]
                 for row in trace:
-                    if row["k"] == "frame" and (entry := entries.get(row["t"] // 1000)):
-                        row["mobs"] = [{"g": str(entry)}]
+                    if row["k"] == "frame":
+                        row["mobs"] = [{"g": str(i)} for i, (t, _) in enumerate(appearances)
+                                       if t * 1000 <= row["t"] < (t + 20) * 1000]
                 code, output, error = self.run_case(trace, events=rows, offset=offset)
                 self.assertEqual(code, expected, output + error)
                 if expected == 2:
@@ -146,7 +157,10 @@ class TraceClimbs(unittest.TestCase):
                 else:
                     self.assertEqual(error, "")
                     notes = json.loads(output)["notes"]
-                    self.assertEqual(sum("not provable" in note for note in notes), int(bool(message)))
+                    if message:
+                        self.assertEqual(sum(message in note for note in notes), 1)
+                    else:
+                        self.assertFalse(notes)
 
     def test_crossing_and_skip_events_are_matched_by_step(self):
         for kind in ("ride-place", "portal-bring", "move-skip"):

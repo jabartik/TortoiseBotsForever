@@ -224,7 +224,7 @@ roles and known steps for the place.
 Groups are kept separate by map and direction. A hit joins a group when both endpoints are within 5 yards of the
 corresponding endpoints of its first hit. `--json` gives the same fields and uses `null` for a vertical slope.
 Exit 0 means the traces were read, even if there are no hits. Exit 2 identifies an empty, cut, frameless or duplicate trace.
-With `--events`, the climb report checks pulls against recorded enemies, warns if there are too few pulls to check, and stops on a mismatch or a time shift you can apply with `--events-offset N`.
+With `--events`, the climb report checks whether one time shift puts the pulls within three seconds of the matching enemy appearances in order, stops on damaged event files or mismatches, and suggests `--events-offset N` if the times need shifting.
 
 ## Cost and limits
 

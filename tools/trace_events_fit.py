@@ -8,11 +8,36 @@ from urllib.parse import unquote
 from run_verdict import EVENT, OLD_EVENT, WINDOW_MS, fields, load_plan_migrations, number, read_events, read_status
 
 
+TOLERANCE_MS = 3000
+SEARCH_SECONDS = 600
+
+
+def covered(times, time):
+    i = bisect_left(times, time)
+    return i < len(times) and (times[i] == time or i > 0 and times[i] - times[i - 1] <= WINDOW_MS)
+
+
+def alignment_error(pulls, sightings):
+    previous = 0
+    used = {}
+    error = 0
+    for time, entry in pulls:
+        samples = sightings.get(entry, ())
+        i = bisect_left(samples, max(previous, time - TOLERANCE_MS), lo=used.get(entry, 0))
+        if i == len(samples) or samples[i] > time + TOLERANCE_MS:
+            return None
+        previous = samples[i]
+        used[entry] = i + 1
+        error += abs(previous - time)
+    return error
+
+
 @dataclass
 class RunEvents:
     events: list
     units: dict
     map_id: int | None
+    offset: int = 0
 
     def check(self, trace_map, frames, registry):
         if trace_map is not None and self.map_id is not None and trace_map != self.map_id:
@@ -20,49 +45,44 @@ class RunEvents:
 
         times = []
         sightings = defaultdict(list)
+        visible = set()
         for time, mobs in frames:
             times.append(time)
-            for entry in {registry.get(mob["g"], {}).get("entry") for mob in mobs} - {None}:
+            current = {mob["g"] for mob in mobs}
+            # A hostile that's still visible doesn't supply a new pull time.
+            for entry in {registry.get(guid, {}).get("entry") for guid in current - visible} - {None}:
                 sightings[entry].append(time)
-        pulls = [(event.t, self.units[event.seq]) for event in self.events
+            visible = current
+        pulls = [(event.t * 1000, self.units[event.seq]) for event in self.events
                  if event.kind == "pull" and event.seq in self.units]
 
-        def matches(offset):
-            checked = matched = 0
-            for time, entry in pulls:
-                time = (time + offset) * 1000
-                i = bisect_left(times, time)
-                if i == len(times):
+        shift_note = f"Event pairing shift used: {self.offset} s" if self.offset else None
+        most_checked = 0
+        best = None
+        if len(pulls) >= 2:
+            for shift in (0, *range(-SEARCH_SECONDS, 0), *range(1, SEARCH_SECONDS + 1)):
+                shift_ms = shift * 1000
+                compared = [(time + shift_ms, entry) for time, entry in pulls if covered(times, time + shift_ms)]
+                count = len(compared)
+                most_checked = max(most_checked, count)
+                if count < 2 or (error := alignment_error(compared, sightings)) is None:
                     continue
-                if times[i] != time and (i == 0 or times[i] - times[i - 1] > WINDOW_MS):
-                    continue
-                checked += 1
-                samples = sightings.get(entry, ())
-                j = bisect_left(samples, time - 5000)
-                matched += j < len(samples) and samples[j] <= time + 5000
-            return checked, matched
+                if shift == 0 and count == len(pulls):
+                    return shift_note
+                candidate = (-count, shift != 0, error, abs(shift), shift)
+                if best is None or candidate < best:
+                    best = candidate
 
-        checked, matched = matches(0)
-        if checked < 5:
-            return f"Event pairing not provable: only {checked} recorded pulls with unit entries (need at least 5)."
-        if matched * 5 >= checked * 4:
-            return None
-
-        first = last = None
-        for offset in range(-600, 601):
-            count, hits = matches(offset)
-            if count < 5 or hits * 10 < count * 9:
-                continue
-            if first is None:
-                first = offset
-            elif offset != last + 1 or offset - first > 2:
-                break
-            last = offset
-        else:
-            if first is not None:
-                shift = (first + last) // 2
-                raise ValueError(f"events shifted by {shift} s (add --events-offset {shift})")
-        raise ValueError(f"other run: only {matched} of {checked} recorded pulls match the trace")
+        if most_checked < 2:
+            note = "Event pairing cannot tell whether this is the same run (fewer than two comparable pulls)."
+            return f"{note} {shift_note}." if shift_note else note
+        if best is None:
+            raise ValueError("other run: no single time shift lines up the recorded pulls in order within 3 s")
+        shift = best[-1]
+        if shift == 0:
+            return shift_note
+        offset = self.offset + shift
+        raise ValueError(f"events shifted by {offset} s (use --events-offset {offset})")
 
 
 def load_events(path, offset):
@@ -99,4 +119,4 @@ def load_events(path, offset):
                 pass
 
     return RunEvents([replace(event, t=event.t + offset) for event in events],
-                     {seq: next(iter(entries)) for seq, entries in units.items() if len(entries) == 1}, map_id)
+                     {seq: next(iter(entries)) for seq, entries in units.items() if len(entries) == 1}, map_id, offset)

@@ -85,7 +85,7 @@ No raid is proven by a live run. Raid work comes after 1.0. Use this checklist a
 
 - [ ] Run `python3 tools/raid_attempts.py TRACE [--events FILE] [--json]` with the saved party trace (plain JSONL or gzip).
   See the [trace format](run-trace.md). Use `--events` for saved run events whose time zero matches the trace. A death within one second can supply the cause and place.
-  The report checks saved pulls against the trace, warns if there are too few pulls to check, and stops on a mismatch or a time shift you can apply with `--events-offset N`.
+  The report checks whether one time shift puts the pulls within three seconds of the matching enemy appearances in order, warns when fewer than two pulls can be compared, and stops if the pulls mismatch or the times need shifting with `--events-offset N`.
 - An attempt starts when a recorded boss enters combat. Bosses fighting at the same time share an attempt, which continues through phases with adds.
 - The result is KILL when all involved bosses die, WIPE when no bot lives, or RESET after ten seconds out of combat for all living bots.
 - Review the duration, lowest health of each boss, roster, and mean mana percentages at the first, nearest midpoint, and last samples.
