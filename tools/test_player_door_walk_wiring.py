@@ -19,6 +19,7 @@ ACTIONS = read("ai/playerbot/strategy/actions/ReachTargetActions.h")
 MOVEMENT = read("ai/playerbot/strategy/actions/MovementActions.cpp")
 POSSIBLE = read("ai/playerbot/strategy/values/PossibleAttackTargetsValue.cpp")
 AI = read("ai/playerbot/PlayerbotAI.cpp")
+CHOOSE = read("ai/playerbot/strategy/actions/ChooseTargetActions.cpp")
 
 
 def body(text, start, end="\n}\n"):
@@ -71,6 +72,25 @@ class PlayerDoorWalkWiringTest(unittest.TestCase):
             self.assertIn(word, said)
         action = body(ACTIONS, "class ReachPartyMemberToResurrectAction", "class ReachPartyMemberForTotemAction")
         self.assertIn("ai->PartyRaiseSayNoWayOnce(target, false, true)", action)
+
+    def test_the_tanks_rescue_walk_is_checked_too(self):
+        walk = body(MOVEMENT, "bool MovementAction::MoveTo2(")
+        self.assertRegex(walk, re.compile(r'enemyWalk = [^;]*?"tank assist"[^;]*?;', re.S))
+        assist = body(CHOOSE, "bool TankAssistAction::Execute(")
+        ask = assist.index("ai::PlayerDungeonEnemyBehindDoor(ai, bot, target)")
+        self.assertLess(ask, assist.index("TryWarriorRescueGapCloser("))
+        self.assertLess(ask, assist.index('"tank assist");'))
+
+    def test_no_leap_crosses_a_shut_door(self):
+        leap = body(REACH, "bool ai::PlayerDungeonLeapShut(")
+        self.assertIn("PlayerDungeonShutDoorOnWay(ai, bot, {WorldPosition(bot), WorldPosition(target)})", leap)
+        spell = body(ACTIONS, "class CastReachTargetSpellAction", "class ReachMeleeAction")
+        self.assertIn("ai::PlayerDungeonLeapShut(ai, bot, target)", spell)
+        closer = read("ai/playerbot/strategy/warrior/WarriorGapCloser.cpp")
+        self.assertIn("PlayerDungeonLeapShut(ai, bot, landing)", closer)
+        self.assertIn("PlayerDungeonLeapShut(ai, bot, unit)", closer)
+        actions = read("ai/playerbot/strategy/warrior/WarriorActions.h")
+        self.assertEqual(actions.count("PlayerDungeonLeapShut(ai, bot, GetTarget())"), 2)
 
     def test_a_walk_up_to_an_enemy_is_checked_at_its_start_and_while_it_runs(self):
         walk = body(MOVEMENT, "bool MovementAction::MoveTo2(")

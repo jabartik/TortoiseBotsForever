@@ -229,6 +229,19 @@ class PartyReturnWiring(unittest.TestCase):
         start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
         self.assertIn("healer == bot && PartyRaiseBlocked(player)", start)
 
+    def test_a_healer_claims_after_a_usable_part_of_the_way_and_a_refusal_releases_it(self):
+        header = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
+        useful = body(header, "class ReachPartyMemberToResurrectAction :", "virtual bool MoveIntoRange")
+        walk = useful.index("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)")
+        self.assertLess(useful.index("StartPartyRaiseCompany(target, false)"), walk)
+        claim = useful.index("if (leg.hasLeg && !ai->StartPartyRaiseCompany(target))")
+        self.assertLess(useful.index("if (leg.unreachable)"), claim)
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        noted = body(ai, "void PlayerbotAI::PartyRaiseNoteBlocked", "\n}\n")
+        self.assertIn("raiseCompanyRefused_ = true;", noted)
+        start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
+        self.assertIn("PartyRaiseCompanyHealer(true)", start)
+
     def test_player_order_ends_company_wait_but_keeps_checked_raise_walk(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")

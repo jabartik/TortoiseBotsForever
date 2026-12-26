@@ -26,7 +26,7 @@ class PlayerDoorWalkPlay(unittest.TestCase):
     def test_the_real_door_rules(self):
         cpp = text(REACH)
         names = ("PlayerDungeonFollowLeader", "PlayerDungeonGates", "HasNearbyShutDoor", "PlayerDungeonHasShutDoor",
-                 "PlayerDungeonShutDoorOnWay", "WayToFiringPoint", "PlayerDungeonEnemyBehindDoor",
+                 "PlayerDungeonShutDoorOnWay", "PlayerDungeonLeapShut", "WayToFiringPoint", "PlayerDungeonEnemyBehindDoor",
                  "PlayerDungeonFollowRouteBlocked", "PlayerDungeonFollowDoorNet")
         code = [definition(cpp, name) for name in names]
         for name, found in zip(names, code):

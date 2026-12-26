@@ -3626,7 +3626,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
             charmer.IsPlayer(), damageBreakCharm))
         return;
 
-    if (raiseCompanyOrder_.first || raiseCompanyWait_.Started() || partyRaiseSpline_)
+    if (raiseCompanyOrder_.first || raiseCompanyBody_.first || raiseCompanyWait_.Started() || partyRaiseSpline_)
     {
         if (Player* const player = GetLiveMaster(); player && player->IsAlive())
         {
@@ -8346,6 +8346,12 @@ void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector
     if (target)
         raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs,
             PartyRaiseScene(target, packs), stoppedWalk);
+    // A refused way releases the claim at once, so a second healer can go. The others follow this one until then.
+    if (target && target == PartyRaiseCompanyPlayer())
+    {
+        raiseCompanyBody_ = PartyRaiseDeathKey(target);
+        raiseCompanyRefused_ = true;
+    }
 }
 
 TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs)
@@ -8698,13 +8704,14 @@ Player* PlayerbotAI::PartyRaiseCompanyPlayer()
     return player;
 }
 
-Player* PlayerbotAI::PartyRaiseCompanyHealer()
+Player* PlayerbotAI::PartyRaiseCompanyHealer(bool claimOnly)
 {
     using namespace TortoiseBots;
     Player* const player = PartyRaiseCompanyPlayer();
     if (!player || !bot->IsAlive() || bot->IsInCombat())
         return nullptr;
     bool const ordered = raiseCompanyOrder_.first && raiseCompanyOrder_ == PartyRaiseDeathKey(player);
+    Player* refused = nullptr;
     for (Player* member : LiveGroupMembers(bot->GetGroup()))
     {
         if (!member || !member->IsAlive() || !member->IsInWorld() || member->IsBeingTeleported() || member->IsInCombat())
@@ -8714,10 +8721,14 @@ Player* PlayerbotAI::PartyRaiseCompanyHealer()
         bool const hasRaiser = other && other->raiseCompanyBody_.first && other->GetLiveMaster() == player &&
             other->raiseCompanyBody_ == other->PartyRaiseDeathKey(player) && other->PartyRaiseCanRaise() &&
             !other->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
-        if (partyreturn::RaiseCompanyApplies(partyraise::RaiseScope::Dungeon, true, sameInstance, ordered, hasRaiser))
+        if (!partyreturn::RaiseCompanyApplies(partyraise::RaiseScope::Dungeon, true, sameInstance, ordered, hasRaiser))
+            continue;
+        if (!other->raiseCompanyRefused_)
             return member;
+        if (!refused)
+            refused = member;
     }
-    return nullptr;
+    return claimOnly ? nullptr : refused;
 }
 
 bool PlayerbotAI::PartyRaiseCompanyFollowNeeded(Player const* healer) const
@@ -8732,7 +8743,7 @@ bool PlayerbotAI::UsesPartyRaiseRoute(Unit* target)
     return target && !target->IsAlive() && player && (target == player || PartyRaiseCompanyHealer() == bot);
 }
 
-bool PlayerbotAI::StartPartyRaiseCompany(Unit* target)
+bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
 {
     Player* const player = PartyRaiseCompanyPlayer();
     if (!player)
@@ -8747,9 +8758,13 @@ bool PlayerbotAI::StartPartyRaiseCompany(Unit* target)
     auto const death = PartyRaiseDeathKey(target);
     if (raiseCompanyOrder_ == death)
         return true;
-    if (Player* const healer = PartyRaiseCompanyHealer(); healer && healer != bot)
+    if (Player* const healer = PartyRaiseCompanyHealer(true); healer && healer != bot)
         return false;
-    if (raiseCompanyBody_ != death)
+    if (!claim)
+        return true;
+    bool const fresh = raiseCompanyBody_ != death || raiseCompanyRefused_;
+    raiseCompanyRefused_ = false;
+    if (fresh)
     {
         raiseCompanyBody_ = death;
         uint32 const now = WorldTimer::getMSTime();

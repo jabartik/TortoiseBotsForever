@@ -34,6 +34,8 @@ namespace ai
     bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr);
     // A player's dungeon group: whether these points cross a shut door. False without a shut door near.
     bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
+    // A player's dungeon group: whether the straight line of a leap to this unit crosses a shut door.
+    bool PlayerDungeonLeapShut(PlayerbotAI* ai, Player* bot, Unit* target);
     // Whether the way to this enemy goes through a shut door: then it is not walked to. `notedOnly`, for the target list:
     // only an enemy whose way was already found shut, and only while the bot cannot hit or cast on it from where it stands.
     // `reach` is the asking walk's range: for a bot that fights from range the way counts only up to where that walk ends.

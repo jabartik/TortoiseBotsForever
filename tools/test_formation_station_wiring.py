@@ -52,6 +52,9 @@ class FormationStationWiringTest(unittest.TestCase):
         scope = body(REACH, "Player* PlayerDungeonFollowLeader(", "\n}\n")
         for check in ("IsNonRaidDungeon()", "isRaidGroup()", "IsRealPlayer(leader)", "OwnerRunRole::BotLed"):
             self.assertIn(check, scope)
+        # The real master, not the group's leader: a bot with the crown does not switch the door rules off.
+        self.assertIn("ai->GetLiveMaster()", scope)
+        self.assertNotIn("GetLeaderGUID()", scope)
         net = body(REACH, "void PlayerDungeonFollowDoorNet(", "\n}\n")
         self.assertLess(net.index("HasNearbyShutDoor("), net.index("world.Running("))
         spots = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFollowSpot(", "\n}\n")

@@ -213,6 +213,7 @@ public:
     LastMovement memory;
     std::vector<std::string> said;
 
+    Player* GetLiveMaster() { return real; }
     bool IsRealPlayer() const { return false; }
     bool IsRealPlayer(Player const* player) const { return player == real; }
     uint64 GetTransitionGeneration() const { return 1; }

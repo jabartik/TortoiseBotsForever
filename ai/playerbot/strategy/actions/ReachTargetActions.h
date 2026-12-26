@@ -1885,6 +1885,9 @@ namespace ai
                 ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
                     target->GetPositionZ(), GetSpellName().c_str()))
                 return false;
+            // In a group a real player leads, no leap whose line crosses a shut door.
+            if (ai::PlayerDungeonLeapShut(ai, bot, target))
+                return false;
             return !(sPlayerbotAIConfig.avoidCreatureAuras && GapCloserIntoKeepout());
 		}
 
@@ -2511,7 +2514,7 @@ namespace ai
                 RaiseWalkLeg leg;
                 if (!seen || bot->GetDistance(target) > stopYd)
                 {
-                    if (!ai->StartPartyRaiseCompany(target))
+                    if (!ai->StartPartyRaiseCompany(target, false))
                         return false;
                     // A leg for this body a moment ago: a refusal now stops a walk already begun.
                     bool const walking = raiseLegTarget_ == target->GetGUID() &&
@@ -2548,6 +2551,9 @@ namespace ai
                             ai->StopMoving();
                         return false;
                     }
+                    // The claim only now: a refused healer never keeps a second one back.
+                    if (leg.hasLeg && !ai->StartPartyRaiseCompany(target))
+                        return false;
                 }
                 ai->PartyRaiseClearUnreachable(target);
                 if (ai->PartyRaiseManaShort(target))

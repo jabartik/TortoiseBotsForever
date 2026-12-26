@@ -33,6 +33,9 @@ bool TankAssistAction::Execute(Event& event)
         return false;
     if (bot->IsWithinMeleeRange(target) || !ai->CanMove() || BossOwnerHoldsMeleeReach(ai, bot, target))
         return changed;
+    // A player's dungeon group: no walk through a shut door, and the enemy behind it is set aside for another.
+    if (ai::PlayerDungeonEnemyBehindDoor(ai, bot, target))
+        return changed;
 
     if (bot->GetClass() == CLASS_WARRIOR && TryWarriorRescueGapCloser(ai, target, event))
         return true;
