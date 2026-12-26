@@ -90,6 +90,8 @@ A bot counts as active if its mana or health rose in the last five seconds and i
 Checks and waits leave the idle timer running.
 Periodic damage (`spell_periodic_damage`) counts toward the tank check. The idle check uses direct hits and heals.
 Keep recording through releases and raises. Record a release as a combat event or a client `ghost` or `released` flag.
-The client records its own player's raise offers as `resurrect_request` events with the caster. A death with no verified
-outcome and missing release information is `NOT SEEN`.
+The check accepts a raise request (`resurrect_request`) for the player or a completed Resurrection, Redemption,
+Ancestral Spirit, or Rebirth cast (`spell_go`) targeting the player. Both forms require a living party bot.
+A request with no recorded target is for the player. Both records for one raise count once.
+A death with no verified outcome and missing release information is `NOT SEEN`.
 Quick enemy deaths come from combat death events or matched server boss kills. The server trace follows visible living enemies between boss kills.

@@ -22,6 +22,12 @@ RAISE_LIMIT = 360_000
 SHORT_SILENCE = 2_500
 LONG_SILENCE = 6_000
 NON_RAISING_CLASSES = {'hunter', 'mage', 'rogue', 'warlock', 'warrior'}
+RESURRECTION_SPELL_IDS = {
+    2006, 2010, 10880, 10881, 20770,
+    7328, 10322, 10324, 20772, 20773,
+    2008, 20609, 20610, 20776, 20777,
+    20484, 20739, 20742, 20747, 20748,
+}
 DEATH_EVENTS = {'death', 'unit_died', 'unit_death', 'party_kill'}
 RELEASE_EVENTS = {'release', 'release_spirit', 'spirit_release'}
 ITEM_ACTIONS = {
@@ -627,15 +633,18 @@ class ClientCombat:
                 life.append((when, target, False))
             if kind in RELEASE_EVENTS and 'player' in (source, target):
                 evidence.release = when if evidence.release is None else min(evidence.release, when)
-            offer = kind == 'resurrect_request'
-            if offer and source and source != 'player' and (target == 'player' or not (target_name or target_guid)):
+            request = kind == 'resurrect_request'
+            completed_raise = kind == 'spell_go' and row.get('spell_id') in RESURRECTION_SPELL_IDS
+            offer = (target == 'player' and (request or completed_raise)
+                     or request and not (target_name or target_guid))
+            if offer and source and source != 'player':
                 caster = before_bots if previous is not None and when < at else bots
                 if bot_dead(caster.get(source, {})) is False:
                     evidence.cast = when
             attack = is_attack(kind) and not kind.startswith('environmental_')
             direct_hit = (attack and row.get('amount', 0) > 0 and not kind.endswith('_missed')
                           and not kind.startswith(('periodic_', 'spell_periodic_')))
-            active = direct_hit or offer or kind in ('spell_heal', 'heal', 'spell_start', 'spell_go')
+            active = direct_hit or request or kind in ('spell_heal', 'heal', 'spell_start', 'spell_go')
             if source and active:
                 acted.add(source)
             if attack and bool(source) != bool(target) and row.get('party') is True:
