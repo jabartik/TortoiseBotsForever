@@ -7,6 +7,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - Party bots reclaiming outdoors choose spots clear of enemy patrol routes and wandering areas.
 - After reclaiming outdoors, a party bot more than 100 yards from you waits in place and skips the usual 10-second catch-up wait.
 - A party bot that reclaims while you are dead or a ghost stays where it revived and defends itself for up to 60 seconds.
+- A healer waiting after reviving outdoors can still take a checked route to raise a party member and only reports a stall
+  when it can move.
+- Party bots that use a soulstone or ankh on their own outdoors wait under the same rules as bots that reclaim their bodies.
+- Waiting party bots can still follow you through a nearby dungeon portal when the entry checks pass.
 - A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.

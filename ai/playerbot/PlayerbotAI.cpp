@@ -7818,7 +7818,7 @@ bool PlayerbotAI::ReturnHeld()
 
 bool PlayerbotAI::CanMove(bool ignoreReturnHold)
 {
-    if (!ignoreReturnHold && PartyReclaimHeld())
+    if (!ignoreReturnHold && PartyReclaimHeld() && !PartyRaiseOwnsWalk())
         return false;
 
     // No follow, walk, chase or pull while the run brings the bot back: it fights from where it stands. The mark is

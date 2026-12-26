@@ -54,7 +54,7 @@ class PartyGhostWiring(unittest.TestCase):
             self.assertIn("PartyFoeMovementAround(", check)
             self.assertIn("PartySpotClear(", check)
 
-    def test_only_a_successful_body_reclaim_starts_the_movement_hold(self):
+    def test_a_successful_body_reclaim_starts_the_movement_hold(self):
         src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
         reclaim = between(src, "bool ReviveFromCorpseAction::Execute", "bool FindCorpseAction::PartyGhost")
         self.assertLess(reclaim.index("if (!reclaimed)"), reclaim.index("ai->StartPartyReclaimHold()"))
@@ -65,8 +65,18 @@ class PartyGhostWiring(unittest.TestCase):
         hold = between(ai, "bool PlayerbotAI::PartyReclaimHeld()", "bool PlayerbotAI::PartyHoldFollow(")
         self.assertIn("PlayerPartyRaiseScope()", hold)
         self.assertIn("PLAYER_FLAGS_GHOST", hold)
+
+    def test_the_hold_allows_a_raise_walk_and_stops_ordinary_movement(self):
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
         movement = between(ai, "bool PlayerbotAI::CanMove(", "bool PlayerbotAI::StopForObjectCast(")
-        self.assertIn("PartyReclaimHeld()", movement)
+        self.assertRegex(movement, r"if \(!ignoreReturnHold && PartyReclaimHeld\(\) && !PartyRaiseOwnsWalk\(\)\)"
+                                   r"\s+return false;")
+
+    def test_disallowed_raise_movement_resets_the_stall_watch(self):
+        src = read(ACTIONS + "ReachTargetActions.h")
+        action = between(src, "class ReachPartyMemberToResurrectAction", "class ReachPartyMemberForTotemAction")
+        guard = r"if \(ai->PartyRaiseWalkPaused\(target\) \|\| !ai->CanMove\(\)\)\s*\{\s*raiseStall_\.Reset\(\);"
+        self.assertRegex(action[:action.index("raiseStall_.Watch(")], guard + r"\s*return false;")
 
     def test_catch_up_bypasses_only_the_sight_wait_and_ends_on_success(self):
         src = read("forever/src/TbBotMgr.cpp")
@@ -127,6 +137,8 @@ class PartyGhostWiring(unittest.TestCase):
         self_res = between(src, "class SelfResurrectAction", "bool isPossible() override")
         self.assertIn("!event.GetOwner() && TortoiseBots::partyghost::Applies", self_res)
         self.assertIn("!PartyReviveSafeHere(bot)", self_res)
+        self.assertRegex(self_res, r"session->HandleSelfResOpcode\(packet\);\s*"
+                                   r"if \(bot->IsAlive\(\) && !event.GetOwner\(\)\)\s*ai->StartPartyReclaimHold\(\);")
 
     def test_the_line_names_revive_when_it_works_for_any_dead_bot(self):
         src = read(ACTIONS + "ReviveFromCorpseAction.cpp")

@@ -3785,7 +3785,7 @@ void BotMgr::Think(Bot& bot, Player* me)
         else if (masterInInstance)
         {
             // Use the portal's checked entry. The engine that could have walked in is dropped below on another map.
-            if (!reclaimHeld && !inInstance && FollowThroughPortal(bot, me, master))
+            if (!inInstance && FollowThroughPortal(bot, me, master))
                 return;
             reason = "commander in an instance (a bot enters one by its own entry or a console command)";
         }

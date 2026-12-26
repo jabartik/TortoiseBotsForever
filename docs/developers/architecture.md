@@ -140,9 +140,9 @@ The bot manager records the source instance when a catch-up teleport takes a bot
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
 
-An outdoor corpse reclaim in a player's party starts a movement hold of up to 60 seconds. The bot manager keeps the
-engine running for defense and skips the sight wait for catch-up. A successful catch-up, an order or a living player
-within 100 yards clears the hold.
+An outdoor corpse reclaim or automatic self-resurrection in a player's party starts a movement hold of up to 60 seconds.
+The bot manager keeps the engine running for defense and skips the sight wait for catch-up. A successful catch-up, an
+order or a living player within 100 yards clears the hold. Raise walks and checked portal entry can proceed during the hold.
 
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
