@@ -735,10 +735,15 @@ def write_or_check(out, text, check):
 
 
 def build_reference(path):
-    lines = pathlib.Path(path).read_text().splitlines()
+    lines = []
     seen = set()
-    for number, line in enumerate(lines, 1):
+    core = None
+    for number, line in enumerate(pathlib.Path(path).read_text().splitlines(), 1):
+        # Double-hash comments document the source file without changing the compiled header.
+        if line.startswith("##"):
+            continue
         literal_cell(path, number, "row", line)
+        lines.append(line)
         if line.startswith("#"):
             continue
         cells = line.split("\t")
@@ -773,6 +778,13 @@ def build_reference(path):
         if key in seen:
             raise RowError(f"{location}: spell {key[0]} effect {key[1]} twice")
         seen.add(key)
+        version = cells[-1]
+        if not version.strip():
+            raise RowError(f"{location}: empty core version")
+        if core is None:
+            core = version
+        elif version != core:
+            raise RowError(f"{location}: mixed core versions: {core!r} and {version!r}")
     # A comment keeps the C++ array nonempty when the input file is empty.
     rows_ = "".join('    "%s",\n' % line.replace("\t", "\\t") for line in lines or ["#"])
     return ("// GENERATED FILE: do not edit. Written by forever/tools/gen_data_tables.py from forever/data/spell-reference.tsv.\n"
