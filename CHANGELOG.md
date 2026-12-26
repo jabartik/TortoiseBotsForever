@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The Blackrock Depths group 11 trial rests before the boss, clears the lower-floor groups on their own pulls, and approaches group 11 from the west.
 - A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
 - An offline trace report counts steep climbs and drops by place, shows recording gaps, and lists steps excluded by run events.
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
