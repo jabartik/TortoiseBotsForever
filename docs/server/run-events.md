@@ -20,7 +20,7 @@ relates_to:
 - `why` carries detail and may be empty. Long text is cut at 400 bytes before encoding and marked `trunc=yes`.
 - `step` is a zero-based plan row, and `leg` is its plan leg when known. **Current** means the row when the event was recorded.
 - **Plan entry** means the pull or boss row's entry, or the first of its entries. A dash means the field is omitted.
-- **Normal** records expected behavior. **Look at it** can explain a delay, refusal, or unexpected result.
+- **Normal** records expected behavior. **Look at it** can explain a delay, refusal, or unexpected result. **The run did not pass** marks a shut-door crossing that fails a proof run even if the party kept going.
 - **The run helped** marks moves or combat changes a player cannot do through ordinary play. For attempts, check `why` for the result.
 
 ## Progress
@@ -28,7 +28,7 @@ relates_to:
 | Kind | What happened | `why` | `step` | `unit` | How to read it |
 | --- | --- | --- | --- | --- | --- |
 | `start` | A run started. | Plan name and, for a player-led run or guide, its mode and commander. | Starting row | Plan entry | Normal |
-| `step` | The run advanced, or recorded a row it left uncleared. | Previous row's end note or a `not-cleared` reason. | Entered row, or row left uncleared | Plan entry | Normal |
+| `step` | The run advanced, or recorded a row it left uncleared. | Previous row's end note or a `not-cleared` reason. | Entered row, or row left uncleared | Plan entry | Normal. Look at it if a row was left uncleared |
 | `replan` | The run reloaded its plan and restarted. | Change count and restart step. | Restart row | — | Normal |
 | `pause` | The run paused. | Pause code or the run's reason. | Current | Plan entry | Look at it |
 | `resume` | The run returned to running. | Empty. | Current | Plan entry | Normal |
@@ -54,7 +54,7 @@ relates_to:
 | `fight-end` | A fight's record closed. | Enemies sampled, health, party or pet victims, lowest party health, kills, and any step fight record. | Current | Plan entry | Normal |
 | `boss-rose` | A boss stood up again before the run could count it dead. | Boss entry and that the fight continues. | Current | Plan entry | Normal |
 | `clawbert-eat` | A boss began the encounter cast that eats another creature. | Boss entry `247207`, creature entry `247996`, and spell `1245095`. | Current | Plan entry | Normal |
-| `los-pull-end` | A line-of-sight pull hold ended. | Reason the party left cover or stopped waiting. | Current | Plan entry | Normal |
+| `los-pull-end` | A line-of-sight pull hold ended. | Reason the party left cover or stopped waiting. | Current | Plan entry | Normal. Look at it if the move was refused or the party could not reach cover |
 | `respawned-pack-cleared` | A respawn the row already saw die was allowed to stay behind. | Row, spawn ID, entry, handle, respawn time, and when it was seen dead. | Current | Plan entry | Look at it |
 
 ## Stand pulls
@@ -139,14 +139,14 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `buy` | A buy task ended or was cancelled. | `done`, `failed`, or `cancelled`, with task detail. | Current | Vendor entry | Look at it if failed or cancelled |
 | `quest` | A quest task ended or was cancelled. | `done`, `failed`, or `cancelled`, with task detail. | Current | Target entry | Look at it if failed or cancelled |
 | `loot` | A loot task ended or was cancelled. | `done`, `failed`, or `cancelled`, with task detail. | Current | Loot source entry | Look at it if failed or cancelled |
-| `loot-ahead` | The run reported an attempt to collect an item needed later. | Item or corpse and the action, outcome, or reason it was left. | Current | Plan entry | Normal |
+| `loot-ahead` | The run reported an attempt to collect an item needed later. | Item or corpse and the action, outcome, or reason it was left. | Current | Plan entry | Normal. Look at it if the run could not get the item |
 | `ritual` | The run accepted a ritual, sent its use, or recorded the result. | Gathering or instance-event status, member, or success or failure. | Current | Object entry | Look at it if failed |
 | `guide-act` | The player-tank guide tried to have a bot open an object. | Open order, refusal, or task failure. | Guide's object row | — | Look at it if refused or failed |
 | `deferred-open-return` | The run turned back for a postponed open task. | Object, its row, needed item, return count, target row, and row to resume. | Current | Plan entry | Normal |
 | `deferred-open-done` | A postponed open task was settled. | Object, its row, needed item, return count, and how it finished. | Current | Plan entry | Normal |
 | `deferred-open-given-up` | An attempt at a postponed open ended without opening the object. | Object, its row, needed item, return count, and why it stopped. | Current | Plan entry | Look at it |
 | `door-veto` | A shut door blocked a movement action. | Door entry, member, row, and refused action. | Current | Plan entry | Look at it |
-| `door-walked-through` | The party was seen past a door that had been read as shut. | Door entry and row, plus either the crossing member and distance or the reason the run tried to pass. | Current | — or plan entry | Look at it |
+| `door-walked-through` | The party was seen past a door that had been read as shut. | Door entry and row, plus either the crossing member and distance or the reason the run tried to pass. | Current | — or plan entry | The run did not pass |
 | `gate-wait` | A wait behind a shut door was reported. | Member, door, wait time, and outcome. | Current | Plan entry | Look at it |
 | `return-gate` | A door affected the choice of where to return after a wipe. | Door entry, return points, and whether the gate blocked the way. | Current | Plan entry | Look at it |
 
@@ -179,9 +179,9 @@ For the rows that say **Movement details**, `why` gives the bot, start and end c
 | `ride-place` | A bot leaving a transport was teleported to its leader. | Movement details. | Current | — | The run helped |
 | `catch-up` | A bot making no headway was teleported to the player it follows. | Movement details. | Current | — | The run helped |
 | `bring` | The run's bring order was accepted. | Member, distance from the lead bot when known, and any recovery reason. | Current | Plan entry | The run helped |
-| `member-floor-rescue` | The run tried to teleport a member from a floor with no way back. | Member, height difference, and whether the move started or was refused. | Current | Plan entry | The run helped if moved |
-| `revive-teleport` | The run considered or tried a teleport for a revived member that could not walk back. | Member, lack of progress or path refusal, and whether the teleport started or what held it back. | Current | Plan entry | The run helped if moved |
-| `revive` | A revive order was accepted, or the run reported a special recovery for a body or ghost. | Order, teleport or resurrection progress, or the reason the body or ghost stayed put. | Current | Plan entry | Normal for an order, the run helped for a direct move or raise |
+| `member-floor-rescue` | The run tried to teleport a member from a floor with no way back. | Member, height difference, and whether the move started or was refused. | Current | Plan entry | The run helped if moved. Look at it if refused |
+| `revive-teleport` | The run considered or tried a teleport for a revived member that could not walk back. | Member, lack of progress or path refusal, and whether the teleport started or what held it back. | Current | Plan entry | The run helped if moved. Look at it if held back or refused |
+| `revive` | A revive order was accepted, or the run reported a special recovery for a body or ghost. | Order, teleport or resurrection progress, or the reason the body or ghost stayed put. | Current | Plan entry | Normal for an order. The run helped for a direct move or raise. Look at it if recovery failed |
 | `combat-drop` | The run forcibly cleared combat with held or unattackable enemies. | Units and why the party could not finish the fight. | Current | Plan entry | The run helped |
 | `far-combat-dropped` | The run cleared a bot's combat with faraway enemies so it could return after a wipe. | Bot and the wipe-return reason. | Current | Plan entry | The run helped |
 

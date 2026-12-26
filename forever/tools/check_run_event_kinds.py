@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Check the kinds printed by .tb run events against docs/server/run-events.md.
 
+The check compares kind names only. Review the documented meaning when behavior changes.
+When adding a writer, register it in WRITERS or event_arguments and include its source in read_sources.
+
 Ring writers: AddEvent, Note, NoteWithUnit, NoteStepEvent and NoteTaskEvent.
 NoteRunBotMoved forwards movement notices through BotRunNoteMoved to NoteTaskEvent.
 The policy queues Run::EventNote records in runEvents, directly or through
