@@ -306,6 +306,12 @@ int main()
         CHECK(!MeshHopRepeats(100.0f, 100.0f, 100.0f, 1000, 100.0f, 100.0f, 100.0f, 1000 + kMeshHopRepeatSeconds));
     }
     std::cout << "  [PASS] a repeated mesh hop is no step\n";
+    // An empty pick: the quest errand waits ten minutes, unless the search only ended because its centre walked on.
+    CHECK(ai::TravelEmptyPickParkSeconds(true, false) == 10 * 60);
+    CHECK(ai::TravelEmptyPickParkSeconds(true, true) == ai::TRAVEL_FUTURE_INVALID_PARK_SECONDS);
+    CHECK(ai::TravelEmptyPickParkSeconds(false, false) == ai::TRAVEL_FUTURE_INVALID_PARK_SECONDS);
+    CHECK(ai::TravelEmptyPickParkSeconds(false, true) == ai::TRAVEL_FUTURE_INVALID_PARK_SECONDS);
+    std::cout << "  [PASS] a search that ended \"moved\" parks shortly\n";
     std::cout << "travel repick policy: OK\n";
     return 0;
 }

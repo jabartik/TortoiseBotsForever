@@ -128,6 +128,9 @@ bool FollowAction::Execute(Event& event)
             return false;
         if (leashVerdict.move == StandLeashMove::ToEdge)
         {
+            if (ai::OwnStepShutDoorPathVetoed(ai, bot, leashVerdict.x, leashVerdict.y,
+                    leashVerdict.z, "follow stand edge"))
+                return false;
             LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
             // TortoiseBots.Run.FollowShutDoorWaitSec: a follow walk, so the periodic shut-door check sees it.
             if (TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0 && !bot->GetMap()->IsRaid() &&
@@ -763,6 +766,11 @@ bool FollowAction::RescueStalledOpenFollow(Unit* followTarget, bool& moved)
         if (!groundAt(botX + sdx * t, botY + sdy * t, stepT * t, sampleZ))
             return true;
     }
+    std::vector<WorldPosition> const route{
+        WorldPosition(bot), WorldPosition(bot->GetMapId(), step.x, step.y, stepGroundZ)};
+    if (ai::OwnStepShutDoorVetoed(ai, bot, route, "follow rescue"))
+        return true;
+
     float const startDist = bot->GetDistance(followTarget);
     bot->GetMotionMaster()->MovePoint(bot->GetMapId(), step.x, step.y, stepGroundZ, false, {}, {},
         MovementWalkRunSpeedSelectionMode::ForceRun);

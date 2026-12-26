@@ -129,6 +129,7 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
     JudgementPaladin paladins[kMaxJudgementPaladins];
     std::size_t paladinCount = 0;
     bool tankTarget = false;
+    uint8 lowestCasterMana = 100;
     for (Player* member : LiveGroupMembers(group))
     {
         if (!member || !sServerFacade.IsAlive(member))
@@ -146,12 +147,18 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
                 tankTarget = member->GetTarget() == target->GetGUID();
         }
 
+        bool const inReach = member == bot || (member->GetMapId() == bot->GetMapId() && bot->GetDistance(member) <= 100.0f);
+        if (member != bot && inReach && member->GetMaxPower(POWER_MANA) > 0)
+            lowestCasterMana = LowestCasterManaPct(lowestCasterMana,
+                static_cast<uint8>(uint64(member->GetPower(POWER_MANA)) * 100 / member->GetMaxPower(POWER_MANA)),
+                PlayerbotAI::IsHeal(member) || (member->GetClass() != CLASS_HUNTER && ai->IsRanged(member)));
+
         if (member->GetClass() != CLASS_PALADIN || paladinCount >= kMaxJudgementPaladins)
             continue;
         PlayerbotAI* paladinAi = member == bot ? ai : PlayerbotAIStorage::Instance().GetAI(member);
         if (!paladinAi)
             continue; // a player paladin: not ours to assign
-        if (member != bot && (member->GetMapId() != bot->GetMapId() || bot->GetDistance(member) > 100.0f))
+        if (!inReach)
             continue;
         JudgementPaladin& entry = paladins[paladinCount++];
         entry.id = GuidKeyCompat(member->GetGUID());
@@ -164,8 +171,14 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
     if (!IsJudgementUpkeepTarget(true, eliteOrBoss, tankTarget && inInstance, (uint8)target->GetHealthPct()))
         return state;
 
+    // Remembered per bot, so the two mana lines do not swap the Seal to and fro.
+    Value<bool>* const wanted = context->GetValue<bool>("manual bool", "wisdom wanted");
+    wanted->Set(WisdomWanted(wanted->Get(), lowestCasterMana));
+
     bool const tankMayOwnWisdom = sPlayerbotAIConfig.protPaladinDungeonWisdom && inFiveMan;
-    state.kind = JudgementKindFor(GuidKeyCompat(bot->GetGUID()), paladins, paladinCount, tankMayOwnWisdom);
+    state.kind = JudgementWorthKeeping(
+        JudgementKindFor(GuidKeyCompat(bot->GetGUID()), paladins, paladinCount, tankMayOwnWisdom),
+        healer, ai->IsTank(bot), wanted->Get());
     if (state.kind == JudgementKind::None)
         return state;
 
@@ -190,13 +203,26 @@ bool JudgementUpkeepTrigger::IsActive()
     if (step == Step::Judge)
         return ShouldCastUpkeepJudgement(state.kind, state.wantedSealUp, state.needsRefresh);
 
-    // A Seal step fires only for the owner of its own debuff. A tank does not
-    // refill an empty slot with Wisdom (it would lose Righteousness threat on
-    // a boss long before the judgement is due); it swaps only for a refresh.
-    bool const refillEmptySlot = !ai->IsTank(bot);
+    // A Seal step fires only for the owner of its own debuff. A tank and a
+    // damage paladin do not refill an empty slot with it (their own Seal goes
+    // there); they swap only for a refresh.
+    bool const refillEmptySlot = JudgementRefillsEmptySlot(ai->IsHeal(bot), ai->IsTank(bot));
     JudgementKind const mine = step == Step::SealWisdom ? JudgementKind::Wisdom : JudgementKind::Light;
     return state.kind == mine &&
         ShouldCastUpkeepSeal(state.kind, state.anySealUp, state.wantedSealUp, state.needsRefresh, state.judgementReady, refillEmptySlot);
+}
+
+bool DamageSealBackTrigger::IsActive()
+{
+    using namespace TortoiseBots;
+    JudgementKind const up = ai->HasAura("seal of wisdom", bot) ? JudgementKind::Wisdom
+        : ai->HasAura("seal of light", bot) ? JudgementKind::Light : JudgementKind::None;
+    if (up == JudgementKind::None || PlayerSealHeld(ai, bot) || !AI_VALUE2(bool, "combat", "self target"))
+        return false;
+
+    JudgementUpkeepState const state = ReadJudgementUpkeep(ai, bot, up == JudgementKind::Wisdom, up == JudgementKind::Light);
+    return ShouldRestoreDamageSeal(ai->IsHeal(bot), ai->IsTank(bot), up, AI_VALUE2(uint8, "mana", "self target"),
+        static_cast<uint8>(sPlayerbotAIConfig.mediumMana), state.kind, state.needsRefresh);
 }
 
 bool BlessingTrigger::IsActive()
@@ -630,6 +656,8 @@ bool SwiftJudgementTrigger::IsActive()
     if (!SpellCanBeCastedTrigger::IsActive())
         return false;
 
+    // This is the damage row. Seal of Fury is left out on purpose: its judgement is the taunt, so with that Seal Swift
+    // Judgement waits for a lost enemy ("fury swift judgement" on the "lose aggro" and "party member attacked" rows).
     if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", NULL))
         return false;
 

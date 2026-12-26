@@ -1087,7 +1087,8 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # Codex r14 medium
         fn = body(self.MOVE, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)", "\n}\n")
         launch = fn.index("init.Launch();")
-        self.assertIn("if (ai::StandLeashRouteGuardOn(ai, bot, leashSource))\n        ai::StandLeashRouteRemember(bot, leashSource);", fn[launch:launch + 600])
+        self.assertIn("if (ai::StandLeashRouteGuardOn(ai, bot, leashSource))\n"
+                      "        ai::StandLeashRouteRemember(bot, leashSource);", fn[launch:fn.index("WaitForReach(")])
 
     def test_host_walk_backs_take_the_idle_pack_guard(self):
         # Codex r15 high 1: the leash's and the tether's walk backs are guarded walks.

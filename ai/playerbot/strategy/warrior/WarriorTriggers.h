@@ -21,6 +21,14 @@ namespace ai
     BUFF_TRIGGER_A(DefensiveStanceTrigger, "defensive stance");
     BUFF_TRIGGER_A(BerserkerStanceTrigger, "berserker stance");
     BUFF_TRIGGER_A(ShieldBlockTrigger, "shield block");
+    // The same block, asked for before the threat builders (ShouldShieldBlockFirst).
+    class UrgentShieldBlockTrigger : public BuffTrigger
+    {
+    public:
+        UrgentShieldBlockTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "shield block") {}
+        std::string getName() override { return "urgent shield block"; }
+        bool IsActive() override;
+    };
     DEBUFF_TRIGGER(RendDebuffTrigger, "rend");
 
     class SunderArmorDebuffTrigger : public DebuffTrigger
@@ -128,6 +136,14 @@ namespace ai
     };
     SNARE_TRIGGER(ThunderClapSnareTrigger, "thunder clap");
     DEBUFF_TRIGGER(ThunderClapTrigger, "thunder clap");
+    // Enough enemies inside the clap's radius for it to be cast whenever it is ready (ShouldThunderClapPack).
+    class ThunderClapOnPackTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        ThunderClapOnPackTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "thunder clap") {}
+        std::string getName() override { return "thunder clap on pack"; }
+        bool IsActive() override;
+    };
     SNARE_TRIGGER(TauntSnareTrigger, "taunt");
     // The gap closer DecideWarriorGapCloser picks this tick is `kind`.
     class WarriorGapCloserTrigger : public Trigger
@@ -143,7 +159,15 @@ namespace ai
     SNARE_TRIGGER(InterceptSnareTrigger, "intercept");
     CD_TRIGGER(InterceptCanCastTrigger, "intercept");
     BOOST_TRIGGER(DeathWishTrigger, "death wish");
-    BOOST_TRIGGER(RecklessnessTrigger, "recklessness");
+
+    class RecklessnessTrigger : public BoostTrigger
+    {
+    public:
+        RecklessnessTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "recklessness") {}
+
+    protected:
+        bool IsBonusTarget(Unit* target) const override;
+    };
     INTERRUPT_HEALER_TRIGGER(ShieldBashInterruptEnemyHealerSpellTrigger, "shield bash");
     INTERRUPT_TRIGGER(ShieldBashInterruptSpellTrigger, "shield bash");
     INTERRUPT_HEALER_TRIGGER(PummelInterruptEnemyHealerSpellTrigger, "pummel");
@@ -160,7 +184,6 @@ namespace ai
         virtual Value<Unit*>* GetTargetValue() override { return context->GetValue<Unit*>("current target"); }
     };
     HAS_AURA_TRIGGER(SuddenDeathTrigger, "sudden death");
-    HAS_AURA_TRIGGER(SlamInstantTrigger, "slam!");
     HAS_AURA_TRIGGER(TasteForBloodTrigger, "taste for blood");
 
     class BattleShoutTrigger : public Trigger
@@ -303,5 +326,23 @@ namespace ai
                 return false;
             return bot->GetWeaponForAttack(BASE_ATTACK, true) != nullptr;
         }
+    };
+
+    class FuryHeroicStrikeTrigger : public HeroicStrikeTrigger
+    {
+    public:
+        FuryHeroicStrikeTrigger(PlayerbotAI* ai) : HeroicStrikeTrigger(ai) {}
+        std::string getName() override { return "fury heroic strike"; }
+        bool IsActive() override;
+    };
+
+    class FuryDeathWishTrigger : public DeathWishTrigger
+    {
+    public:
+        FuryDeathWishTrigger(PlayerbotAI* ai) : DeathWishTrigger(ai) {}
+        std::string getName() override { return "fury death wish"; }
+
+    protected:
+        bool IsBonusTarget(Unit* target) const override;
     };
 }

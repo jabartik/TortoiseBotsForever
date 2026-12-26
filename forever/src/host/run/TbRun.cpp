@@ -2362,13 +2362,25 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
 {
     // TortoiseBots.Run.FollowShutDoorWaitSec: a wait still active at the run's end writes its `gate-wait` event now,
     // before the party binding goes back and the record's own end gates the note queues.
-    for (auto const& entry : rec.bound)
+    auto const endDoorWait = [&](ObjectGuid guid)
     {
-        if (Player* bot = ObjectAccessor::FindPlayer(entry.first))
-        {
+        if (Player* bot = ObjectAccessor::FindConnectedPlayer(guid))
             for (std::string const& text : ai::FollowShutDoorEndRun(bot, nowMs))
                 Note(rec, nowMs, "gate-wait", int32(rec.run.step), text);
-        }
+    };
+    endDoorWait(rec.leader);
+    for (auto const& entry : rec.bound)
+        endDoorWait(entry.first);
+    rec.doorVetoEvents.clear();
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        auto const discard = [&](auto& notes)
+        {
+            notes.erase(std::remove_if(notes.begin(), notes.end(), [&](auto const& note)
+                { return note.member == rec.leader || rec.bound.count(note.member); }), notes.end());
+        };
+        discard(PendingDoorVetoNotes());
+        discard(PendingDoorWaitNotes());
     }
     rec.ghostRescuePending.clear(); // Review r4 H2: a pending entrance recovery never outlives the run
     rec.ghostRescueDoor = 0;

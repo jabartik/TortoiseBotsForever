@@ -194,6 +194,9 @@ namespace ai
             creators["panic"] = [](PlayerbotAI* ai) { return new PanicTrigger(ai); };
             creators["outnumbered"] = [](PlayerbotAI* ai) { return new OutNumberedTrigger(ai); };
             creators["critical health no master"] = [](PlayerbotAI* ai) { return new CriticalHealthNoMasterTrigger(ai); };
+            creators["solo pack"] = [](PlayerbotAI* ai) { return new SoloPackTrigger(ai); };
+            creators["solo pack fear"] = [](PlayerbotAI* ai) { return new SoloPackFearTrigger(ai); };
+            creators["solo pack escape"] = [](PlayerbotAI* ai) { return new SoloPackEscapeTrigger(ai); };
             creators["behind target"] = [](PlayerbotAI* ai) { return new IsBehindTargetTrigger(ai); };
             creators["not behind target"] = [](PlayerbotAI* ai) { return new IsNotBehindTargetTrigger(ai); };
             creators["rear flank needed"] = [](PlayerbotAI* ai) { return new RearFlankNeededTrigger(ai); };

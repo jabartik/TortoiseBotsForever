@@ -1531,6 +1531,13 @@ void DumpActionCounts()
     ai::botdiag::DumpActionCounts();
 }
 
+std::vector<std::string> TakeTurnCostLines()
+{
+    if (!g_configReady || !sPlayerbotAIConfig.turnCostLog)
+        return {};
+    return ai::turncost::globalRecorder.TakeLines(ai::turncost::Clock::now(), sPlayerbotAIConfig.turnCostLog);
+}
+
 std::vector<std::string> TakeReactionMetricLines()
 {
     if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
@@ -1657,6 +1664,7 @@ bool IsGuardedHostileTownFor(Player const*, uint32, float, float, float, float) 
 bool RunAction(Player*, char const*, char const*) { return false; }
 bool RaiseTrigger(Player*, char const*, WorldPacket const&) { return false; }
 void DumpActionCounts() {}
+std::vector<std::string> TakeTurnCostLines() { return {}; }
 std::vector<std::string> TakeReactionMetricLines() { return {}; }
 void NoteHazardDamage(Player*, uint32, uint32) {}
 std::vector<std::string> TakeHazardStayLines() { return {}; }

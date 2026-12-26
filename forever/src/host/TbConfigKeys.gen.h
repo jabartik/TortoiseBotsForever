@@ -176,6 +176,7 @@ inline constexpr char const* kConfigKeys[] = {
     "TortoiseBots.Run.MoveHealerGather",
     "TortoiseBots.Run.NoPathStepBack",
     "TortoiseBots.Run.OwnStepsShutDoors",
+    "TortoiseBots.Run.OwnStepsShutDoorsRaid",
     "TortoiseBots.Run.PackMopUp",
     "TortoiseBots.Run.PatrolGateDirection",
     "TortoiseBots.Run.PatrolGateEndPull",

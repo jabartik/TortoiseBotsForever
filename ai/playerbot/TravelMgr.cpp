@@ -1981,8 +1981,11 @@ TravelState TravelTarget::GetTravelState() {
 
 void TravelMgr::Clear()
 {
+    AdvanceTravelDestinationGeneration();
+    InvalidateTravelPickResumes();
     for (auto const& entry : ObjectAccessor::GetPlayers())
         TravelMgr::SetNullTravelTarget(entry.second);
+    std::unique_lock<std::shared_mutex> writeLock(destinationReloadMutex);
     ClearData();
 }
 
@@ -3304,6 +3307,8 @@ DestinationList TravelMgr::GetDestinationsLocked(const PlayerTravelInfo& info, u
 
                 for (auto& dest : it->second)
                 {
+                    if (!dest)
+                        continue;
                     if (!allMaps)
                     {
                         float const dist = dest->DistanceTo(center);
@@ -3324,6 +3329,8 @@ DestinationList TravelMgr::GetDestinationsLocked(const PlayerTravelInfo& info, u
             {
                 for (auto& dest : dests)
                 {
+                    if (!dest)
+                        continue;
                     if (!allMaps)
                     {
                         float const dist = dest->DistanceTo(center);
@@ -3658,7 +3665,8 @@ namespace
 
         uint32 ClosestPartition(Destination dest, std::vector<Point>& points) const
         {
-            if (!dest || !center || !partitions)
+            lastPartition = 0;
+            if (!dest || !center || !partitions || partitions->empty())
                 return 0;
             std::pair<uint32, std::vector<WorldPosition*>> pointRange = dest->GetClosestPartition(*center, *partitions);
             lastPartition = pointRange.first;
@@ -3680,7 +3688,7 @@ namespace
 
         bool PointAllowed(Point point, float distance) const
         {
-            if (!point || !job || !info)
+            if (!point || !point->GetMapEntry() || distance == FLT_MAX || !job || !info)
                 return false;
             if (job->maxDistance > 0 && distance > job->maxDistance)
             {
@@ -3755,7 +3763,7 @@ namespace
 
         bool PointWithinDistance(float distance) const
         {
-            if (!job || !info)
+            if (distance == FLT_MAX || !job || !info)
                 return false;
             if (job->maxDistance > 0 && distance > job->maxDistance)
                 return false;
@@ -3780,7 +3788,7 @@ namespace
 
         bool PointAllowed(Destination dest, Point position, float) const
         {
-            if (!dest || !position || !info || !job)
+            if (!dest || !position || !position->GetMapEntry() || !info || !job)
                 return false;
             std::optional<tbhost::travel::KeptAreaPosition> kept;
             WorldPosition const* judged = position;
@@ -3837,7 +3845,8 @@ namespace
             if (!dest || !center)
                 return nullptr;
             std::list<uint8> chancesToGoFar = { 10, 50, 90 }; //Closest map, grid, cell.
-            return dest->GetNextPoint(*center, chancesToGoFar);
+            Point const point = dest->GetNextPoint(*center, chancesToGoFar);
+            return point && point->GetMapEntry() ? point : nullptr;
         }
 
         float PointDistance(Point point) const
@@ -3847,10 +3856,19 @@ namespace
 
         void Emit(Destination dest, Point point, float distance) const
         {
-            if (out)
+            if (out && distance != FLT_MAX)
                 (*out)[0].emplace_back(dest, point, distance);
         }
     };
+
+    void LogEmptyPartitionProbe(PartitionedTravelList const& points, TravelSearchJob const& job,
+        PlayerTravelInfo const& info, PartitionScanHooks const& used)
+    {
+        if (points.empty() && used.probeTotal && (job.purposeFlag & (uint32)TravelDestinationPurpose::QuestTaker))
+            sLog.outBasic("PARTPROBE: level %u, %u taker destinations, none survived - %u had no partition, %u no usable point; points rejected: %u by level, %u by distance (max allowed %.0f, farthest seen %u)",
+                info.GetLevel(), used.probeTotal, used.probeNoPartition, used.probeNoPoint,
+                used.probeRejectLevel, used.probeRejectDistance, job.maxDistance, used.probeFarthest);
+    }
 }
 
 DestinationList TravelMgr::SnapshotDestinationsLocked(uint32 purposeFlag, const std::vector<int32>& entries) const
@@ -3900,11 +3918,7 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
     {
     }
 
-    PartitionScanHooks const& used = scan.HooksRef();
-    if (pointMap.empty() && used.probeTotal && (purposeFlag & (uint32)TravelDestinationPurpose::QuestTaker))
-        sLog.outBasic("PARTPROBE: level %u, %u taker destinations, none survived - %u had no partition, %u no usable point; points rejected: %u by level, %u by distance (max allowed %.0f, farthest seen %u)",
-            info.GetLevel(), used.probeTotal, used.probeNoPartition, used.probeNoPoint,
-            used.probeRejectLevel, used.probeRejectDistance, maxDistance, used.probeFarthest);
+    LogEmptyPartitionProbe(pointMap, job, info, scan.HooksRef());
 
     sTravelMgr.GetPartitionsLock(false);
 
@@ -3928,6 +3942,8 @@ public:
         auto overBudget = [&] { return TravelPickOverBudget(visitStart, budgetUs); };
         auto finishJob = [&]()
         {
+            if (scan_)
+                LogEmptyPartitionProbe(jobResult_, *activeJob_, info_, scan_->HooksRef());
             if (activeJob_->filter)
                 activeJob_->filter(jobResult_);
             for (auto& [partition, points] : jobResult_)
@@ -4063,6 +4079,8 @@ TravelPartitionTask::Status TravelPartitionTask::Step(std::chrono::steady_clock:
 
 PartitionedTravelList TravelPartitionTask::TakeResult()
 {
+    if (generation_ != TravelDestinationGeneration())
+        return {};
     return impl_->TakeResult();
 }
 

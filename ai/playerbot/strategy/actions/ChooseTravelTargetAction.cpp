@@ -498,6 +498,7 @@ namespace
         PartitionedTravelList list;
         ChooseTravelTargetAction::TravelPickScan scan;
         uint32_t botMap = 0;
+        uint32_t deathSerial = 0;
         int32_t cellX = 0;
         int32_t cellY = 0;
         std::string purpose;
@@ -548,6 +549,8 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     WorldPosition const botPos(bot);
     int32_t const botCellX = ai::TravelPickCellCoord(botPos.getX());
     int32_t const botCellY = ai::TravelPickCellCoord(botPos.getY());
+    auto const generation = TravelDestinationGeneration();
+    bool const hasResumable = futureDestinations->hasResumable();
     bool resuming = false;
     {
         std::lock_guard<std::mutex> lock(sTravelPickMutex);
@@ -556,9 +559,11 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         if (resumeIt != sTravelPickScans.end() && resumeIt->second.purpose == futureTravelPurpose)
         {
             TravelPickResume& resume = resumeIt->second;
-            if (!TravelPickGenerationCurrent(resume.destinationGeneration, TravelDestinationGeneration()))
+            if (!TravelPickGenerationCurrent(resume.destinationGeneration, generation) ||
+                resume.botMap != botPos.GetMapId() || resume.deathSerial != ai->DeathSerial() ||
+                !bot->IsAlive() || hasResumable || futureDestinations->valid())
                 sTravelPickScans.erase(resumeIt);
-            else if (resume.botMap == botPos.GetMapId() && resume.cellX == botCellX && resume.cellY == botCellY)
+            else if (resume.cellX == botCellX && resume.cellY == botCellY)
                 resuming = true;
             else
             {
@@ -575,7 +580,6 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         }
     }
 
-    bool const hasResumable = futureDestinations->hasResumable();
     // A spread search is dropped when the bot died or left the map it asked from. The search centre is no measure: it is the
     // master's place, so an alt outside keeps its search while its player is in a dungeon.
     bool const resumableFresh = hasResumable &&
@@ -718,11 +722,12 @@ bool ChooseTravelTargetAction::Execute(Event& event)
             resume.list = scanList;
             resume.scan = scan;
             resume.botMap = botPos.GetMapId();
+            resume.deathSerial = ai->DeathSerial();
             resume.cellX = botCellX;
             resume.cellY = botCellY;
             resume.purpose = futureTravelPurpose;
             resume.storedAt = time(nullptr);
-            resume.destinationGeneration = TravelDestinationGeneration();
+            resume.destinationGeneration = generation;
         }
         return true;
     }
@@ -792,8 +797,9 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         else
         {
             SET_AI_VALUE2(bool, "no active travel destinations", purposeKey, true);
+            // "moved": the centre walked on while the search ran over several turns, so ask again soon.
             SET_AI_VALUE2(time_t, "manual time", "no travel purpose until::" + purposeKey,
-                time(0) + ((questErrand && !beginnerRepark) ? 10 * MINUTE : MINUTE));
+                time(0) + ai::TravelEmptyPickParkSeconds(questErrand && !beginnerRepark, lastRejectReasons == "moved"));
         }
         ai->TellDebug(ai->GetMaster(), "No target set", "debug travel");
         // A workshop with no reachable destination fails the order; an
@@ -1874,6 +1880,9 @@ ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(Player* requ
                 break;
             }
 
+            if (!destination || !position || !position->GetMapEntry())
+                continue;
+
             // Fast-forward: already rejected on an earlier visit. The reject
             // was counted then, so replay it silently to keep the tallies and
             // the order identical to an uninterrupted scan.
@@ -1886,7 +1895,8 @@ ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(Player* requ
             if (!scan.cursor.distanceChecked) //Check if we have moved significantly after getting the destinations.
             {
                 WorldPosition center(requester ? requester : bot);
-                if (position->distance(center) > distance * 2 && position->distance(center) > 100)
+                float const currentDistance = position->distance(center);
+                if (currentDistance > distance * 2 && currentDistance > 100)
                 {
                     ai->TellDebug(requester, "We had some destinations but we moved too far since. Trying to get a new list.", "debug travel");
                     lastRejectReasons = "moved";

@@ -27,15 +27,30 @@ class PickSearchSlice(unittest.TestCase):
         self.assertIn("TravelPartitionScan<PartitionScanHooks>", body)
         self.assertIn("SnapshotDestinationsLocked(", MGR)
         self.assertIn("TravelPartitionScanPolicy.h", MGR)
+        policy = (ROOT / "ai/playerbot/policy/travel/TravelPartitionScanPolicy.h").read_text(encoding="utf-8")
+        scan = policy.split("class TravelOrderZoneScan", 1)[0]
+        self.assertLess(scan.index("if (!point)"), scan.index("hooks_.PointDistance(point)"))
 
     def test_resumable_task_checks_generation_and_resumes(self):
         self.assertIn("class TravelPartitionTask", MGR_H)
         self.assertIn("std::uint64_t generation() const", MGR_H)
         body = function(MGR, "TravelPartitionTask::Status TravelPartitionTask::Step(")
-        self.assertIn("TravelDestinationGeneration()", body)
-        self.assertIn("destinationReloadMutex", body)
-        self.assertIn("impl_->Step(", body)
+        lock = body.index("destinationReloadMutex")
+        self.assertLess(lock, body.rindex("TravelDestinationGeneration()"))
+        self.assertLess(body.rindex("TravelDestinationGeneration()"), body.index("impl_->Step("))
         self.assertIn("Status::Stale", body)
+        take = function(MGR, "PartitionedTravelList TravelPartitionTask::TakeResult()")
+        self.assertLess(take.index("TravelDestinationGeneration()"), take.index("impl_->TakeResult()"))
+
+    def test_resumed_pick_checks_generation_and_skips_missing_points(self):
+        chooser = function(CHOOSER, "bool ChooseTravelTargetAction::Execute(Event& event)")
+        self.assertLess(chooser.index("TravelPickGenerationCurrent(resume.destinationGeneration, generation)"),
+                        chooser.index("scanList = resumeIt->second.list;"))
+        self.assertIn("resume.deathSerial != ai->DeathSerial()", chooser)
+        self.assertIn("resume.destinationGeneration = generation;", chooser)
+        pick = function(CHOOSER, "ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(")
+        self.assertLess(pick.index("!destination || !position || !position->GetMapEntry()"),
+                        pick.index("position->distance(center)"))
 
     def test_future_destinations_holds_the_task_and_clears_on_reload(self):
         self.assertIn("SetResumable(", VALUES)
@@ -58,7 +73,7 @@ class PickSearchSlice(unittest.TestCase):
         self.assertIn("SetBestTargetSliced(", body)
         self.assertIn("TravelPickOverBudget", (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8"))
 
-    def test_resumable_search_is_dropped_on_death_map_change_reset_or_new_order(self):
+    def test_resumable_search_is_dropped_on_death_map_change_or_full_reset(self):
         body = CHOOSER[CHOOSER.index("bool ChooseTravelTargetAction::Execute(Event& event)"):]
         body = body[:body.index("bool ChooseTravelTargetAction::isUseful()")]
         self.assertIn("bot->IsAlive()", body)
@@ -71,12 +86,36 @@ class PickSearchSlice(unittest.TestCase):
         self.assertIn("void ClearResumableTravelSearch(AiObjectContext* context)", ai)
         self.assertIn("destinations->ClearResumable();", ai)
         self.assertIn("ClearResumableTravelSearch(aiObjectContext);", ai)
-        self.assertIn("ClearResumableTravelSearch(context);", ai)
-        # Reset (teleport, new order, reset command) and OnDeath both drop it.
-        reset = ai[ai.index("void PlayerbotAI::Reset(bool full)"):]
-        self.assertIn("ClearResumableTravelSearch(context);", reset)
+        # A full reset drops it with the other travel state (the assignment resets the task); OnDeath drops it too.
+        reset = function(ai, "void PlayerbotAI::Reset(bool full)")
+        self.assertIn('*AI_VALUE(FutureDestinations*, "future travel destinations") = FutureDestinations();',
+                      reset[reset.index("if (full)"):])
         death = ai[ai.index("void PlayerbotAI::OnDeath()"):]
         self.assertIn("ClearResumableTravelSearch(aiObjectContext);", death)
+
+    def test_a_spread_search_is_not_counted_as_failed_between_two_slices(self):
+        chooser = function(CHOOSER, "bool ChooseTravelTargetAction::Execute(Event& event)")
+        # Between two slices there is no finished search: that alone must not park the purpose.
+        self.assertIn("if (!resuming && !futureDestinations->valid() && !resumableFresh)", chooser)
+        self.assertLess(chooser.index("Status::Pending"), chooser.index("scanList = task->TakeResult();"))
+        # A partial reset (teleport ack, chat order) keeps the target in PREPARE, so it keeps the search too.
+        ai = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text(encoding="utf-8")
+        reset = function(ai, "void PlayerbotAI::Reset(bool full)")
+        self.assertNotIn("ClearResumable", reset[:reset.index("if (full)")])
+        # The remembered failed walk (TravelRefusedGoalPolicy.h) is no part of it: a bot whose target is still
+        # prepared walks nowhere, so it neither asks nor remembers a path between two slices.
+        move = (ROOT / "ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp").read_text(encoding="utf-8")
+        walk = function(move, "bool MoveToTravelTargetAction::Execute(Event& event)")
+        gate = walk.index("if (target->GetStatus() != TravelStatus::TRAVEL_STATUS_TRAVEL)")
+        self.assertLess(gate, walk.index("refusedGoals.Remember("))
+        self.assertLess(gate, walk.index('MoveTo(mapId, x, y, z, false, false, false, false, "move_travel")'))
+        self.assertNotIn("refusedGoals", MGR + CHOOSER)
+
+    def test_a_search_that_ended_moved_is_asked_again_soon(self):
+        chooser = function(CHOOSER, "bool ChooseTravelTargetAction::Execute(Event& event)")
+        self.assertIn('ai::TravelEmptyPickParkSeconds(questErrand && !beginnerRepark, lastRejectReasons == "moved")',
+                      chooser)
+        self.assertIn('lastRejectReasons = "moved";', CHOOSER)
 
     def test_spread_search_runs_on_the_world_thread_not_a_worker(self):
         task = MGR[MGR.index("class TravelPartitionTask::Impl"):MGR.index("PartitionedTravelList TravelMgr::GetOrderZonePartitions")]

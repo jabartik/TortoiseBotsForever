@@ -130,7 +130,7 @@ class Glue(unittest.TestCase):
         watch = read("forever/src/host/run/TbRunDoorWatch.cpp")
         gates = function_body(watch, r"void CollectNearGates\(Player\* bot, std::vector<DoorWatch::NearDoor>& out\)\s*\{")
         self.assertNotIn("ShutWithModel", gates)
-        self.assertIn("if (tuning::FollowShutDoorWaitSec() > 0)", watch)
+        self.assertIn("if (tuning::FollowShutDoorWaitSec() > 0 ||", watch)
         self.assertIn("movespline->_Spline()", reach)
         self.assertIn("RunRoleOf(bot) != ai::OwnerRunRole::BotLed", gate)
         self.assertIn("BotLedRunLeadOfParty(bot)", gate)

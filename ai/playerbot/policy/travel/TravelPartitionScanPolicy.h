@@ -126,6 +126,8 @@ namespace ai
                     if (overBudget())
                         return false;
                     Point const& point = currentPoints_[pointIndex_++];
+                    if (!point)
+                        continue;
                     float const distance = hooks_.PointDistance(point);
                     if (!hooks_.PointAllowed(point, distance))
                         continue;

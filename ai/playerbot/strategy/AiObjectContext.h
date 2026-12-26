@@ -28,7 +28,13 @@ namespace ai
         virtual std::set<std::string> GetSiblingStrategy(const std::string& name) { return strategyContexts.GetSiblings(name); }
         virtual Trigger* GetTrigger(std::string_view name) { return triggerContexts.GetObject(name, ai); }
         virtual Action* GetAction(std::string_view name) { return actionContexts.GetObject(name, ai); }
-        virtual UntypedValue* GetUntypedValue(std::string_view name) { return valueContexts.GetObject(name, ai); }
+        virtual UntypedValue* GetUntypedValue(std::string_view name)
+        {
+            return valueContexts.GetObject(name, ai, turnCost);
+        }
+
+        turncost::Turn* TurnCost() const { return turnCost; }
+        turncost::Turn*& TurnCostSlot() { return turnCost; }
 
         template<class T>
         Value<T>* GetValue(std::string_view name)
@@ -121,6 +127,7 @@ namespace ai
         std::vector<std::string> performanceStack;
     private:
         uint32 triggerContextGeneration = 0;
+        turncost::Turn* turnCost = nullptr;
     protected:
         NamedObjectContextList<Strategy> strategyContexts;
         NamedObjectContextList<Action> actionContexts;

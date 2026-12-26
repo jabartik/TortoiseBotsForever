@@ -49,7 +49,6 @@ void TestRouteTable()
     Gate const on{true, true};
     Gate const off{false, true};
     Gate const playerLed{true, false};
-    Gate const raid{true, true, true};
     struct Row
     {
         const char* name;
@@ -68,7 +67,15 @@ void TestRouteTable()
         {"two doors, both shut", on, {Shut(true, true), Shut(true, true)}, true},
         {"key 0 is exactly the base", off, {Shut(true, true)}, false},
         {"not a bot-led run", playerLed, {Shut(true, true)}, false},
-        {"a raid map", raid, {Shut(true, true)}, false},
+        {"dungeon, both settings off", {false, true, false, false}, {Shut(true, true)}, false},
+        {"dungeon, raid setting only", {false, true, false, true}, {Shut(true, true)}, false},
+        {"dungeon, own steps setting only", {true, true, false, false}, {Shut(true, true)}, true},
+        {"dungeon, both settings on", {true, true, false, true}, {Shut(true, true)}, true},
+        {"raid, both settings off", {false, true, true, false}, {Shut(true, true)}, false},
+        {"raid, raid setting only", {false, true, true, true}, {Shut(true, true)}, false},
+        {"raid, own steps setting only", {true, true, true, false}, {Shut(true, true)}, false},
+        {"raid, both settings on", {true, true, true, true}, {Shut(true, true)}, true},
+        {"player-led raid, both settings on", {true, false, true, true}, {Shut(true, true)}, false},
     };
     for (Row const& row : rows)
     {
@@ -125,6 +132,11 @@ void TestLogAndEventTable()
     CHECK(VetoEventDue(seen, other, 175353, 117));       // another member
     CHECK(VetoEventText(175353, "Tanky", 117, "reach target") ==
         "door 175353 Tanky step 117: vetoed (reach target)");
+    seen.clear();
+    for (std::size_t step = 0; step < kMaxVetoEvents; ++step)
+        CHECK(VetoEventDue(seen, member, 175353, step));
+    CHECK(!VetoEventDue(seen, member, 175353, kMaxVetoEvents));
+    CHECK(seen.size() == kMaxVetoEvents);
 }
 }
 

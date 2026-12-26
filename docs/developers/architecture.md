@@ -82,12 +82,19 @@ The `isBot` flag is read by generic mechanics that must treat a socketless actor
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shut-door check samples the remainder of a running round before those actions. A stopped round can retry once the
 bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
+The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
+
+Sliced destination searches hold the destination read lock for each visit. They check the destination generation before
+reusing saved positions. A reload retires earlier searches and picks, and the picker skips missing points and unknown maps.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
 The one exception is the travel path workers (`host/travel/TbAsyncTravelPath.h`, `runtime/PathJobGate.h`, `AiPlayerbot.TravelPathWorkers`). A free bot's long travel route (`TravelNodeMap::getFullPath`, asked by `MovementAction::ResolveMovePath`) is queued instead of built in its turn. `BotMgr::Update` opens a slice before the pool turns, while the map threads are idle and the world thread waits, and only inside it do the workers read the bot, its map, the terrain and the travel graph. Nothing is unloaded or freed during a slice. A route longer than a slice parks its thread between two navmesh searches (`WorldPosition::getPathStepFrom` is the checkpoint) and resumes in a later slice; before each slice the world thread checks every parked search's bot (still in the world, same map and instance, not teleporting, not grouped) and ends the ones that fail. The navmesh searches of several workers run at once, each with its own Detour query and the core's read lock; the code between searches (the graph walk, the bot's values, the shared leg cache) runs under one token, one worker at a time. The route is handed back on a later turn on the world thread. Grouped bots and bots on transports build their route inline, as before.
 
 The dashboard run feed takes step coordinates from the run’s in-memory dungeon plan. The 3D viewer uses the reported world height to choose a floor, so the sender needs no terrain query.
+
+When turn cost logging is enabled, engine turns write to per-thread counters. The host tick switches those counters to a new
+interval and collects the previous interval once its last turn has finished.
 
 Player-facing entry points:
 

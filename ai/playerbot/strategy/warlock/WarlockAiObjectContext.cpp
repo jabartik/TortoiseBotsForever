@@ -258,12 +258,15 @@ namespace ai
                 creators["choice curse curse of exhaustion"] = [](PlayerbotAI* ai) { return new ChoiceCurseTrigger(ai, "curse of exhaustion"); };
                 creators["inferno"] = [](PlayerbotAI* ai) { return new InfernoTrigger(ai); };
                 creators["life tap"] = [](PlayerbotAI* ai) { return new LifeTapTrigger(ai); };
+                creators["affliction medium health"] = [](PlayerbotAI* ai) { return new AfflictionMediumHealthTrigger(ai); };
+                creators["drain life for tap"] = [](PlayerbotAI* ai) { return new DrainLifeForTapTrigger(ai); };
                 creators["life tap top-up"] = [](PlayerbotAI* ai) { return new LifeTapTopUpTrigger(ai); };
                 creators["drain soul"] = [](PlayerbotAI* ai) { return new DrainSoulTrigger(ai); };
                 creators["health funnel"] = [](PlayerbotAI* ai) { return new HealthFunnelTrigger(ai); };
                 creators["no soul shard"] = [](PlayerbotAI* ai) { return new NoSoulShardTrigger(ai); };
                 creators["too many soul shards"] = [](PlayerbotAI* ai) { return new TooManySoulShardsTrigger(ai); };
                 creators["no curse"] = [](PlayerbotAI* ai) { return new NoCurseTrigger(ai); };
+                creators["destruction agony"] = [](PlayerbotAI* ai) { return new DestructionAgonyTrigger(ai); };
                 creators["no curse on attacker"] = [](PlayerbotAI* ai) { return new NoCurseOnAttackerTrigger(ai); };
                 creators["conflagrate"] = [](PlayerbotAI* ai) { return new ConflagrateTrigger(ai); };
                 creators["bane of havoc"] = [](PlayerbotAI* ai) { return new BaneOfHavocTrigger(ai); };

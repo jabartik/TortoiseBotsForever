@@ -46,7 +46,7 @@ All specs: *Divine Shield*, *Divine Protection* and a self-cast *Lay on Hands* s
 - Keeps *Holy Shield* active on cooldown for block rating and reflective holy damage, down to `AiPlayerbot.MediumMana` (40 % default); below it the mana is kept for the taunt and the stun.
 - With a mana user among the attackers, keeps *Hammer of Justice* for a cast and spends none on the walk to a pull or on a runner; below the low-health line it still stuns at once. Without one, as before.
 - On Forever, presses *Hammer of the Righteous* on cooldown while the target is in melee and mana is at or above the low-mana floor: a class-line holy-damage hit on the target and the enemies around it, the tank's threat button. It shares its client cooldown category with *Holy Strike*: the hammer row is the only one offered once the bot knows it, so the cheap strike can never spend the category cooldown in the hammer's face. *Holy Strike* covers a bot without the hammer (below level 40, or before the class line teaches it).
-- On Forever, adds *Swift Judgement* beside *Judgement* in the same 10-yard band, listed first so it wins the tie: a second judgement on its own cooldown that needs a Seal up but neither shares Judgement's cooldown nor spends the Seal.
+- On Forever, adds *Swift Judgement* beside *Judgement* in the same 10-yard band, listed first so it wins the tie: a second judgement on its own cooldown that needs a Seal up but neither shares Judgement's cooldown nor spends the Seal. With *Seal of Fury* up it is the tank's second taunt: it is not used for damage, only on an enemy that left the tank or hits another party member while *Judgement* is on cooldown.
 - On Forever, *Templar's Bulwark* replaces *Bulwark of the Righteous*: below the low-health line in combat it casts the self absorb (a share of max health) and stands down while *Forbearance* is up, so the paladin never queues a cast the core will refuse. *Bulwark of the Righteous* is not on Forever.
 - Heals itself in the emergency bands the way Retribution does: *Lay on Hands* first at critical health (the base row), then *Divine Shield* with *Flash of Light* and *Holy Light* behind it, and *Holy Shock*, *Flash of Light*, *Holy Light* through the low band (20–50%). *Divine Shield* gives *Forbearance*, so when *Templar's Bulwark* has just applied it the bubble stands down and the row falls through to the heals. *Templar's Bulwark* keeps its absorb slot above the low-band heals, so the absorb still lands before the cast.
 - Casts *Blessing of Protection* on a non-tank party member in trouble, from the class kit every spec runs: never the tank, never a target under *Forbearance*, and the cached pick is rechecked at cast time.
@@ -54,7 +54,7 @@ All specs: *Divine Shield*, *Divine Protection* and a self-cast *Lay on Hands* s
 - Judges *Seal of Righteousness* on the primary target for sustained threat.
 
 ### Retribution (Melee DPS)
-- Maintains *Seal of Command* (falling back to *Seal of Righteousness*) and unleashes *Judgement* on cooldown.
+- Maintains *Seal of Command* (falling back to *Seal of Righteousness*) and unleashes *Judgement* on cooldown. After a Wisdom or Light judgement, or once its own mana is back, it puts that Seal up again. A Seal a player ordered (`do seal of ...` or `cast seal of ...`) stays for as long as it lasts, and an ordered *Judgement* is cast below medium mana too.
 - Uses *Holy Strike* as its melee strike. *Crusader Strike* is not on Forever (no class can learn the client's 2537), so the strike row and its action node are compiled out; without that node's melee fallback, *Holy Strike* gets the tick.
 - Fires *Exorcism* instantly upon *Art of War* procs (procced Exorcism hits any enemy; unprocced Exorcism only hits Undead and Demon targets).
 - Casts *Hammer of Wrath* as an execute when targets drop below 20% health.
@@ -64,7 +64,7 @@ All specs: *Divine Shield*, *Divine Protection* and a self-cast *Lay on Hands* s
 <summary>Judgement upkeep in groups</summary>
 
 When enabled, paladin bots coordinate to maintain *Judgement of Wisdom* and *Judgement of Light* on bosses or elite targets:
-- **Assignment:** Retribution paladins maintain *Judgement of Wisdom*; Holy paladins maintain *Judgement of Light*. A second non-tank paladin takes the unassigned debuff.
+- **Assignment:** Retribution paladins maintain *Judgement of Wisdom* while a healer or caster of the group is short of mana (from below 70% until all are above 85%; otherwise they judge their damage Seal); Holy paladins maintain *Judgement of Light*. A second non-tank paladin takes the unassigned debuff.
 - **Protection Exemption:** Protection tanks never upkeep group judgements, keeping *Seal of Righteousness* for threat.
 - **Timing:** Debuffs are refreshed when 4 seconds or fewer remain.
 - **Mana Gates:** Everyone needs at least medium mana; a healing paladin needs 50% mana and judges only while nobody is below the medium-health line (see [Combat settings](../server/settings/combat.md#aiplayerbotmediumhealth)).

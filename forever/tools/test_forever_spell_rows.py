@@ -136,7 +136,11 @@ class ForeverTriggerGatesTest(unittest.TestCase):
     """The new active rows keep their spell's own limits: cooldown, mana, the bot's own stack and its state."""
 
     def test_prayer_of_mending_waits_for_a_fight_out_of_combat(self):
-        fn = function(read('ai/playerbot/strategy/priest/PriestTriggers.cpp'), 'bool PrayerOfMendingTrigger::IsActive()')
+        source = read('ai/playerbot/strategy/priest/PriestTriggers.cpp')
+        # The gates live in the check that both rows ask: the plain one and the one before the direct heals.
+        for row in ('PrayerOfMendingTrigger', 'PrayerOfMendingFirstTrigger'):
+            self.assertIn('TankCanTakePrayer()', function(source, 'bool %s::IsActive()' % row), row)
+        fn = function(source, 'bool PrayerOfMendingTrigger::TankCanTakePrayer()')
         self.assertIn('IsStateActive(BotState::BOT_STATE_NON_COMBAT)', fn)
         self.assertIn('tank->IsInCombat()', fn)
         self.assertIn('HealTopUpAllowedFor(ai, bot, tank)', fn)

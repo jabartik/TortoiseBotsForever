@@ -12,6 +12,7 @@
 #include <typeindex>
 #include <vector>
 #include "playerbot/ChatLinkScan.h"
+#include "host/TbTurnCostPure.h"
 
 namespace ai
 {
@@ -265,7 +266,7 @@ namespace ai
 
         // By string_view with a single map lookup on the hit path: this runs once per context for every
         // by-name lookup of every bot turn, so a by-value std::string and three map walks per call add up.
-        T* Create(std::string_view name, PlayerbotAI* ai)
+        T* Create(std::string_view name, PlayerbotAI* ai, turncost::Turn* turnCost = nullptr)
         {
             auto it = created.find(name);
             if (it != created.end())
@@ -273,6 +274,8 @@ namespace ai
 
             T* object = NamedObjectFactory<T>::Create(name, ai);
             created.emplace(std::string(name), object);
+            if (turnCost && object)
+                ++turnCost->counts.lookupNew;
             return object;
         }
 
@@ -366,14 +369,16 @@ namespace ai
         // The result is the same object: the contexts before the winner have cached their miss (a null entry in
         // `created`) and keep answering null until Erase, which drops the remembered answer too. Objects of a shared
         // context are never remembered: another bot's Erase may delete them without passing through this list.
-        T* GetObject(std::string_view name, PlayerbotAI* ai)
+        T* GetObject(std::string_view name, PlayerbotAI* ai, turncost::Turn* turnCost = nullptr)
         {
+            if (turnCost)
+                ++turnCost->counts.lookups;
             auto const hit = lookupCache.find(name);
             if (hit != lookupCache.end())
                 return hit->second;
             for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
             {
-                T* object = (*i)->Create(name, ai);
+                T* object = (*i)->Create(name, ai, turnCost);
                 if (object)
                 {
                     if (!(*i)->IsShared())

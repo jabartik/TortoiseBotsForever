@@ -314,6 +314,7 @@ namespace ai
                 creators["cat form"] = [](PlayerbotAI* ai) { return new CastCatFormAction(ai); };
                 creators["tree form"] = [](PlayerbotAI* ai) { return new CastTreeFormAction(ai); };
                 creators["travel form"] = [](PlayerbotAI* ai) { return new CastTravelFormAction(ai); };
+                creators["solo pack travel form"] = [](PlayerbotAI* ai) { return new CastSoloPackTravelFormAction(ai); };
                 creators["aquatic form"] = [](PlayerbotAI* ai) { return new CastAquaticFormAction(ai); };
                 creators["caster form"] = [](PlayerbotAI* ai) { return new CastCasterFormAction(ai); };
                 creators["mangle (bear)"] = [](PlayerbotAI* ai) { return new CastMangleBearAction(ai); };

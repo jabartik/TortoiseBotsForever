@@ -135,6 +135,14 @@ namespace ai
         return rage >= HeroicStrikeRageFloor(level);
     }
 
+    constexpr uint32_t WARRIOR_FURY_HEROIC_STRIKE_FLOOR_HIGH = 50;
+
+    inline bool ShouldHeroicStrikeForFury(uint8_t level, uint32_t rage)
+    {
+        return level < 20 ? ShouldHeroicStrike(level, rage)
+            : rage > (level < 40 ? WARRIOR_HEROIC_STRIKE_FLOOR_MID : WARRIOR_FURY_HEROIC_STRIKE_FLOOR_HIGH);
+    }
+
     // Rend (10 rage) re-applied on every new target kept the bar below the
     // main strike's 30 for the whole fight (walk 15: Mortal Strike 0-3
     // casts a run while Rend fired 41 times). A dps warrior that knows the
@@ -186,6 +194,30 @@ namespace ai
         if (moving || targetHealth < 20)
             return false;
         return !knowsMortalStrike || (mortalStrikeLeftMs >= busyMs && rage >= WARRIOR_SLAM_RAGE_WITH_MORTAL_STRIKE);
+    }
+
+    // Protection's Thunder Clap on a pack: with 3 or more enemies inside its radius it is cast whenever it is ready and paid,
+    // also on a target that still has the debuff - it is the tank's threat on all of them, and the "lost the debuff" rule
+    // alone leaves it unused for as long as the debuff lasts. Below 3 that rule stays the only one. Five-man parties only:
+    // raids, battlegrounds and lone bots keep the old behaviour. Beside a second tank only the one who holds the pack
+    // (most of those enemies attack him) uses it.
+    constexpr float WARRIOR_THUNDER_CLAP_RADIUS_YD = 8.0f;
+    constexpr std::uint32_t WARRIOR_THUNDER_CLAP_PACK = 3;
+    inline bool ShouldThunderClapPack(std::uint32_t enemiesInRadius, std::uint32_t onThisTank, bool fiveManParty,
+        bool secondTank)
+    {
+        return fiveManParty && enemiesInRadius >= WARRIOR_THUNDER_CLAP_PACK &&
+            (!secondTank || onThisTank * 2 > enemiesInRadius);
+    }
+
+    // Protection's Shield Block goes before Sunder Armor and Shield Slam only while something hits him in melee and he is
+    // hurt (under 80 % health) or two or more do. Otherwise its row stays below them, so that threat does not fall.
+    // Five-man parties only, like the rule above.
+    constexpr std::uint8_t WARRIOR_URGENT_BLOCK_HEALTH_PCT = 80;
+    inline bool ShouldShieldBlockFirst(std::uint32_t meleeAttackers, std::uint8_t healthPct, bool fiveManParty)
+    {
+        return fiveManParty && meleeAttackers >= 1 &&
+            (healthPct < WARRIOR_URGENT_BLOCK_HEALTH_PCT || meleeAttackers >= 2);
     }
 
 } // namespace ai

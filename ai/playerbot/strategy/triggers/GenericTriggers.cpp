@@ -9,6 +9,7 @@
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/BoostReadinessPolicy.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/ThreatCapPolicy.h"
 #include "playerbot/strategy/values/ThreatValues.h"
 #include "playerbot/GroupMembers.h"
@@ -29,6 +30,8 @@
 #include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "GenericTriggers.h"
+#include "playerbot/strategy/generic/FleeStrategy.h"   // #1317: the solo pack reader
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
 #include "playerbot/policy/combat/RunRecallPolicy.h"
 #include "Group.h"
@@ -36,6 +39,7 @@
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/SellAction.h"
 #include "playerbot/strategy/generic/ThreatStrategy.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
@@ -528,6 +532,39 @@ bool CriticalHealthNoMasterTrigger::IsActive()
     if (TortoiseBots::BotCommands::IsRunTankInInstance(bot))
         return false;
     return !ai->IsInPvp();
+}
+
+bool SoloPackTrigger::IsActive()
+{
+    return SoloPackHoldsAdd(ai);
+}
+
+bool SoloPackFearTrigger::IsActive()
+{
+    SoloPackFight fight;
+    int const health = static_cast<int>(bot->GetHealthPct());
+    if (!ReadSoloPackFight(ai, fight) || !SoloPackFleeDue(fight, health))
+        return false;
+    bool inReach = false;
+    for (Unit* attacker : bot->getAttackers())
+        inReach = inReach || (attacker && attacker->IsAlive() && bot->IsWithinDist(attacker, kSoloPackFearReachYd));
+    if (!inReach)
+        return false;
+    std::vector<StandPullIdlePack> packs;
+    ai::CollisionIdlePacksRead(ai, bot, packs);
+    return SoloPackFearDue(fight, health,
+        SoloPackSleeperNear(bot->GetPositionX(), bot->GetPositionY(), packs.data(), packs.size()), inReach);
+}
+
+bool SoloPackEscapeTrigger::IsActive()
+{
+    SoloPackFight fight;
+    if (!ReadSoloPackFight(ai, fight) || !SoloPackFleeDue(fight, static_cast<int>(bot->GetHealthPct())))
+        return false;
+    if (SoloPackHoldsAsHealer(bot->GetClass(), AI_VALUE2(bool, "has mana", "self target"),
+            AI_VALUE2(uint8, "mana", "self target"), sPlayerbotAIConfig.lowMana))
+        return false;
+    return !SoloFleeTimeSpent(AI_VALUE(LastMovement&, "last movement").soloFlee, WorldTimer::getMSTime());
 }
 
 bool OutNumberedTrigger::IsActive()
@@ -1075,6 +1112,12 @@ bool NoThreatTrigger::IsActive()
     return true;
 }
 
+bool AoeTrigger::HoldCheck()
+{
+    // Two reads of the bot's own state: nothing is searched for here.
+    return ai::AreaCheckHeld(bot->IsNonMeleeSpellCast(false, false, true), ai->SpellGlobalCooldownRemainingMs());
+}
+
 bool AoeTrigger::IsActive()
 {
     // The count is for the spell the row casts (the trigger's qualifier): a unit immune to it or to its school does not
@@ -1270,28 +1313,45 @@ std::string TwoTriggers::getName()
     return name;
 }
 
+static bool OffensiveBoostHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    constexpr BotState combat = BotState::BOT_STATE_COMBAT;
+    if (ai->HasStrategy("passive", combat) || WaitForAttackStrategy::ShouldWait(ai) || IsDpsHeld(ai, bot, target))
+        return true;
+
+    // These self-buffs carry no threat type, so the action multiplier cannot hold them for the tank.
+    AiObjectContext* context = ai->GetAiObjectContext();
+    if (!bot->GetGroup() || !ai->HasStrategy("threat", combat) || AI_VALUE(bool, "neglect threat"))
+        return false;
+    return AI_VALUE2(bool, "trigger active", "high threat") || ThreatResetHolds(ai, bot, target) ||
+        (sPlayerbotAIConfig.dungeonRunThreatSuccessorStrict &&
+            ai->SuccessorWhiteCap().stopped && StrictThreatSuccessorRow(target));
+}
+
+bool BoostTrigger::IsBonusTarget(Unit* target) const
+{
+    return IsBossUnit(target);
+}
+
 bool BoostTrigger::IsActive()
 {
-    if (ai->IsStateActive(BotState::BOT_STATE_COMBAT) && BuffTrigger::IsActive())
-    {
-        // BuffTrigger proves the spell is trained, not that it is ready:
-        // while the cooldown runs the aura is always missing, so the row
-        // would be armed (and the cast refused) every tick without this.
-        uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
-        if (!ai::BoostReady(spellId != 0, spellId && sServerFacade.IsSpellReady(bot, spellId)))
-            return false;
+    if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) || !BuffTrigger::IsActive())
+        return false;
 
-        if (!ai->HasRealPlayerMaster())
-        {
-            return AI_VALUE(uint8, "balance") <= balance;
-        }
-        else
-        {
-            return true;
-        }
-    }
+    uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
+    if (!ai::BoostReady(spellId != 0, spellId && sServerFacade.IsSpellReady(bot, spellId)))
+        return false;
 
-    return false;
+    if (ai->HasRealPlayerMaster())
+        return true;
+    uint8 const fightBalance = AI_VALUE(uint8, "balance");
+    if (BoostSituationReady(false, fightBalance, balance))
+        return true;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return target && target->IsAlive() && target->IsInCombat() &&
+        BoostSituationReady(false, fightBalance, balance, IsBonusTarget(target), target->GetHealthPct()) &&
+        !OffensiveBoostHeld(ai, bot, target);
 }
 
 bool GenericBoostTrigger::IsActive()
@@ -1311,11 +1371,17 @@ bool GenericBoostTrigger::IsActive()
         return false;
 
     Unit* target = AI_VALUE(Unit*, "current target");
-    return ai::RacialBoostSituationReady(
-        target && target->IsPlayer(),
-        ai->HasRealPlayerMaster(),
-        AI_VALUE(uint8, "balance"),
-        AI_VALUE2(uint8, "health", "self target"));
+    if (ai->HasRealPlayerMaster() || (target && target->IsPlayer()))
+        return true;
+
+    uint8 const fightBalance = AI_VALUE(uint8, "balance");
+    uint8 const selfHealth = AI_VALUE2(uint8, "health", "self target");
+    if (RacialBoostSituationReady(false, false, fightBalance, selfHealth))
+        return true;
+
+    return target && target->IsAlive() && target->IsInCombat() &&
+        RacialBoostSituationReady(false, false, fightBalance, selfHealth, IsBossUnit(target), target->GetHealthPct()) &&
+        !OffensiveBoostHeld(ai, bot, target);
 }
 
 bool ItemCountTrigger::IsActive()

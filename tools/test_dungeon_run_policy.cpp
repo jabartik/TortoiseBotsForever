@@ -1,6 +1,7 @@
 // Standalone check for runtime/DungeonRunPolicy.h (the run leader's step machine):
 //   g++ -std=c++17 -I. -Iruntime -Wall -Wextra tools/test_dungeon_run_policy.cpp -o /tmp/test_dungeon_run_policy && /tmp/test_dungeon_run_policy
 #include "../runtime/DungeonRunPolicy.h"
+#include "../runtime/OwnStepDoorVetoPolicy.h"
 #include "../runtime/RemoteCommanderPolicy.h"
 #include "../ai/playerbot/BossTacticsPolicy.h"
 #include "../ai/playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: an idle pack's waking range (the route guards)
@@ -123749,6 +123750,50 @@ static void TestHazardRestExitKeepsToTheLedgeLine()
     CHECK(kept.size() == 2 && pick == 0);
 }
 
+static void TestHazardRestShutDoorChoices()
+{
+    using TortoiseBots::DoorVeto::Sighting;
+    using TortoiseBots::DoorVeto::SightCrossesShutDoor;
+    Sighting const shutAcross{true, true, true};
+    Sighting const openAcross{false, true, true};
+    Sighting const besideDoor{true, false, false};
+    struct Row
+    {
+        std::vector<Sighting> sightings;
+        int pick;
+    };
+    Row const rows[] = {
+        {{shutAcross, besideDoor}, 1},
+        {{openAcross, besideDoor}, 0},
+        {{besideDoor}, 0},
+        {{shutAcross, shutAcross}, -1},
+    };
+    for (Row const& row : rows)
+        for (float const routeSlack : {kHazardRestAggroMarginYd, -1.0f})
+        {
+            std::vector<HazardRestCandidate> points;
+            for (std::size_t i = 0; i < row.sightings.size(); ++i)
+            {
+                points.push_back(LedgeExit(4.0f + float(i), 0.0f));
+                points.back().pathOk = false;
+                points.back().pathLenYd = points.back().x;
+                points.back().routeSlackYd = routeSlack;
+            }
+            std::size_t next = 0;
+            std::vector<std::uint32_t> readMs(points.size(), 0);
+            auto const read = [&](std::size_t i)
+            {
+                points[i].pathOk = !SightCrossesShutDoor(row.sightings[i]);
+                return true;
+            };
+            auto const recheck = [](std::size_t) {};
+            bool pending = false, owed = false;
+            int const pick = HazardRestScanTick(points, next, readMs, 1000, true, 0, read, recheck, pending, owed, nullptr);
+            CHECK(pick == row.pick);
+            CHECK(!pending && !owed);
+        }
+}
+
 // No exit on this side is clear of the effect: the point farthest from it that is farther than where he stands.
 static void TestHazardRestFarthestPointOnTheAllowedSide()
 {
@@ -131275,6 +131320,7 @@ int main()
     TestHazardRestWalkOutTickFeedsTheStillWatch();
     TestHazardRestCloudEndsEarly();
     TestHazardRestExitKeepsToTheLedgeLine();
+    TestHazardRestShutDoorChoices();
     TestHazardRestFarthestPointOnTheAllowedSide();
     TestHazardRestLedgeRowBefore();
     TestHazardRestScanReadsTheNearEdgeWithALine();

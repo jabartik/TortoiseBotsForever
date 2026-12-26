@@ -32,11 +32,12 @@ namespace ai
         return true;
     }
 
-    // Rotation mana floor: Earth Shock is the filler after Stormstrike and
-    // Flame Shock, so it waits above 40% mana and leaves the rest for them.
+    // Rotation mana reserve: Earth Shock is the filler after Stormstrike and
+    // Flame Shock, so it must leave the mana for one Flame Shock (more damage
+    // per mana). Costs are the known ranks' own; 0 when Flame Shock is unknown.
     // Cast interrupts use their own triggers and actions and stay exempt.
-    inline bool EarthShockManaAllows(uint8_t manaPercent, bool interrupt = false)
+    inline bool EarthShockManaAllows(uint32_t mana, uint32_t earthShockCost, uint32_t flameShockCost, bool interrupt = false)
     {
-        return interrupt || manaPercent > 40;
+        return interrupt || uint64_t(mana) >= uint64_t(earthShockCost) + flameShockCost;
     }
 }

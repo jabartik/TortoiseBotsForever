@@ -7,6 +7,8 @@
 #include "playerbot/policy/item/MissingReagentPolicy.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "forever/src/host/TbSpellTargetingPure.h"
+#include "forever/src/host/TbSpellHelpers.h"
+#include "playerbot/strategy/paladin/PlayerSealOrder.h"
 
 #include "GameObject.h"
 
@@ -143,12 +145,21 @@ bool CastCustomSpellAction::Execute(Event& event)
         bot->SetStandState(UNIT_STAND_STATE_STAND);
 
     Spell const* const channelBefore = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    Player* const owner = event.GetOwner();
+    bool const ordered = ai::IsPlayerOrder(owner != nullptr, owner == bot,
+        owner && (!owner->GetSession() || owner->GetSession()->IsBot()), event.getSource() == "tb run order");
+    // `cast seal of ...` from a player: no rule of the bot replaces that Seal while it lasts.
+    if (ordered)
+        if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+        {
+            std::string name = TbSpellHelpers::SpellName(info);
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+            ai::NotePlayerSealOrder(ai, name);
+        }
     if (ai->CastSpell(spellId, target))
     {
         // `cast volley` from a player: the channel it started is an ordered one.
-        Player* const owner = event.GetOwner();
-        if (ai::IsPlayerOrder(owner != nullptr, owner == bot,
-                owner && (!owner->GetSession() || owner->GetSession()->IsBot()), event.getSource() == "tb run order"))
+        if (ordered)
             ai->NoteOrderedChannel(channelBefore);
         return true;
     }

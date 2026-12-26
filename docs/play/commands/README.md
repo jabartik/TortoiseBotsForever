@@ -143,7 +143,9 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 The full row-by-row list, with every argument and refusal, is `forever/docs/TB-COMMANDS.md`. `.tb plan` and `.tb run` are documented on the [Dungeon Run Leader](../dungeon-run-leader.md) page; `.tb los` (the server line-of-sight query) is on the [Line of Sight Query](los-query.md) page; `.tb snapshot` (talents, worn items, enchants and item source as data) is on the [Bot Snapshot](bot-snapshot.md) page.
 
 In bot-led dungeons, followers can retry an interrupted route round a shut door. During combat they go round for a
-target behind the door and give enemies on their side priority. See
+target behind the door and give enemies on their side priority. The door check also covers hunter steps to shooting
+range or Freezing Trap range and rogue walks to Sap. Bots also check for shut doors before taking a straight
+rescue step, walking to the edge of their stand area, escaping after revival, or walking to raise a party member. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 
 Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`) and `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.
@@ -169,5 +171,9 @@ The words a bot obeys by whisper or party chat, their tiers and their parameters
 The party action, commander and hiring pages describe the full design. Where a page describes a command you cannot find in this index, this page is the current list for the ForeverCore build.
 
 Servers can let ranged bots and healers hold their casting position when their target turns. See [Ranged chase settings](../../server/settings/combat.md#aiplayerbotrangedchaseownside).
+
+In dungeons, bots step over a checked ledge edge and then down to the checked landing.
+Only a step that starts moving counts toward the limit on ledge steps.
+When chasing around dangerous ground, bots follow the checked detour.
 
 Placement order lifetime: any newer per-bot movement order ends that bot's claim before it runs (`guard`, `stay`, `free`, `follow`; a new `stay` is kept, the row's old one is not). A successful `guard` cancels queued automatic walk-backs and replaces the hold; a failed guard keeps it. A refused slot or a failed order leaves that bot's previous hold exactly as it was: it keeps walking back to the slot it already had. A fall back holds its bots passive until they reach their slots, and that hold never delays the walk itself. `resume` waits for its own follow result; once that follow ran the row is cleared on the next tick even when another order is queued. A failed follow keeps the placement and tells the connected commander. Automatic walk-backs and row-release follows do not supersede a pending minimap ping; explicit commands still do. A slot is 3D: a bot knocked onto a ledge or balcony is walked back even while its X/Y still match. A minimap ping from another map or instance answers `other-map` and moves nothing.

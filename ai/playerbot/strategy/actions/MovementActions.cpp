@@ -8,6 +8,7 @@
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
+#include "playerbot/policy/combat/OwnSideReachPolicy.h"
 #include "playerbot/CastCancelLog.h"
 #include "BossTacticsActions.h"
 #include "playerbot/BossStandPolicy.h"
@@ -59,6 +60,7 @@
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/PoolFleePolicy.h"
+#include "playerbot/strategy/generic/FleeStrategy.h"   // #1317: the solo pack reader
 #include <optional>
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/JumpPolicy.h"
@@ -1494,7 +1496,8 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk)
 }
 
 
-bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto const* veto, bool supportWalkRouteGuard)
+bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto const* veto, bool supportWalkRouteGuard,
+    char const* ownStep)
 {
     if (!target)
         return false;
@@ -1533,6 +1536,8 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto c
             continue;
         // #947: the flee to a member lands only on a point that wakes no unpulled pack.
         if (veto && veto->Wakes(x, y))
+            continue;
+        if (ownStep && ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, ownStep))
             continue;
         bool moved = MoveTo(target->GetMapId(), x, y, z, false, false, false, false, nullptr, supportWalkRouteGuard);
         if (moved)
@@ -5988,9 +5993,12 @@ bool MovementAction::StandLeashGuardedFollow(float slotX, float slotY, float slo
 
 bool MovementAction::UsesOwnSideReach(float distance) const
 {
-    return sPlayerbotAIConfig.rangedChaseOwnSide && distance > 0.0f &&
-        (ai->IsRanged(bot) || ai->IsHeal(bot)) && !ai->IsTank(bot) &&
-        !ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT);
+    if (!sPlayerbotAIConfig.rangedChaseOwnSide || !(distance > 0.0f))
+        return false;
+    bool const rangedOrHealer = ai->IsRanged(bot) || ai->IsHeal(bot);
+    bool const tank = rangedOrHealer && ai->IsTank(bot);
+    bool const behind = rangedOrHealer && !tank && ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT);
+    return ai::OwnSideReachEligible(rangedOrHealer, tank, behind);
 }
 
 bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
@@ -6097,7 +6105,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 
     if (ownSide)
     {
-        if (bot->GetDistance(obj) <= distance)
+        if (ai::OwnSideReachStepFor(true, true, bot->GetDistance(obj) <= distance, false) == ai::OwnSideReachStep::Stop)
             return true;
         if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE && !bot->IsStopped())
             return false;
@@ -6234,7 +6242,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         const G3D::Vector3 hazardPoint = hazardPosition.first.GetVector3();
         const float hazardRangeOffset = hazardPosition.second * 1.5f;
         // A hazard centred on the fixed slot supplies no bearing for a sideways step.
-        G3D::Vector3 const dodgeFrom = ownSide && endPoint.x == hazardPoint.x && endPoint.y == hazardPoint.y ? botPoint : endPoint;
+        G3D::Vector3 const dodgeFrom =
+            ownSide && ai::OwnSideDodgeFromBot(endPoint.x, endPoint.y, hazardPoint.x, hazardPoint.y) ? botPoint : endPoint;
 
         if (anchored)
         {
@@ -6265,9 +6274,29 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
                 return false;
             endPosition = WorldPosition(obj->GetMapId(), dodgeX, dodgeY, dodgeZ);
         }
+        else if (ownSide)
+        {
+            auto const readDodge = [&](bool left, ai::ApproachPoint& point)
+            {
+                auto const dodge = CalculatePerpendicularPoint(dodgeFrom, hazardPoint, hazardRangeOffset, left).GetVector3();
+                point = {dodge.x, dodge.y, dodge.z};
+                if (!chaseFloorExempt && !SameLevelFloorHeight(bot->GetMap(), point.x, point.y, endPoint.z, point.z))
+                    return false;
+                return IsValidPosition(WorldPosition(bot->GetMapId(), point.x, point.y, point.z), botPosition);
+            };
+            ai::ApproachPoint left, right;
+            bool const leftClear = readDodge(true, left);
+            bool const rightClear = !leftClear && readDodge(false, right);
+            ai::OwnSideDodgeChoice const dodge = ai::OwnSideDodgeFor(left, leftClear, right, rightClear);
+            if (dodge.step == ai::OwnSideReachStep::Hold)
+                return false;
+            endPosition.setX(dodge.point.x);
+            endPosition.setY(dodge.point.y);
+            endPosition.setZ(dodge.point.z);
+        }
         else
         {
-            float const floorReferenceZ = ownSide ? endPoint.z : botPoint.z;
+            float const floorReferenceZ = botPoint.z;
             // Generate point translated to the left
             G3D::Vector3 possibleEndPoint = CalculatePerpendicularPoint(dodgeFrom, hazardPoint, hazardRangeOffset, true).GetVector3();
             float leftFloorZ = possibleEndPoint.z;
@@ -6289,8 +6318,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
                 float rightFloorZ = possibleEndPoint.z;
                 bool const rightOnFloor = chaseFloorExempt ||
                     SameLevelFloorHeight(bot->GetMap(), possibleEndPoint.x, possibleEndPoint.y, floorReferenceZ, rightFloorZ);
-                if (rightOnFloor && (!ownSide || IsValidPosition(
-                    WorldPosition(bot->GetMapId(), possibleEndPoint.x, possibleEndPoint.y, rightFloorZ), botPosition)))
+                if (rightOnFloor)
                 {
                     endPosition.x = possibleEndPoint.x;
                     endPosition.y = possibleEndPoint.y;
@@ -6346,7 +6374,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             float distance = botPosition.GetPathLength(path);
             mm.Clear();
             mm.Clear(MOTION_SLOT_DEFAULT);
-            mm.MoveIdle(); // A raw spline does not restore the default movement generator.
+            mm.MoveIdle();
+            mm.Update(0); // Idle initialization calls StopMoving, so run it before launching the spline.
 
             std::vector<G3D::Vector3> pointsArray = WorldPosition().toPointsArray(path);
             Movement::MoveSplineInit init(bot);
@@ -7194,6 +7223,10 @@ void MovementAction::NoteFleeDispatch(Unit* target, float heading, float startDi
     lm.fleeFailures.BeginAttempt(tbhost::GuidKey(target->GetGUID()),
         target->GetMapId(), heading, startDistance, nowMs, bot->movespline->GetId());
     lm.lastSpreadStepMs = WorldTimer::getMSTime();
+    // #1317: a solo bot's run from a pack is timed (SoloPackPolicy.h).
+    SoloPackFight fight;
+    if (ai::ReadSoloPackFight(ai, fight))
+        SoloFleeNoteStep(lm.soloFlee, nowMs);
     fleeIdleRefusedMs = 0;
 }
 
@@ -7487,8 +7520,6 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
             return false;
         }
     }
-    ledgeStepDown.Probed(nowMs, LedgeProbeResult::Stepped);
-
     bot->SetEmoteState(EMOTE_ONESHOT_NONE);
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
         bot->SetStandState(UNIT_STAND_STATE_STAND);
@@ -7507,7 +7538,10 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
     float const ly = choice.point.y - choice.edge.y;
     float const lz = choice.point.z - choice.edge.z;
     if (ex * ex + ey * ey < 0.01f || lx * lx + ly * ly + lz * lz < 0.01f)
+    {
+        ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
         return false;
+    }
     std::vector<G3D::Vector3> legs;
     legs.push_back(G3D::Vector3(from.x, from.y, from.z));
     legs.push_back(G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z));
@@ -7516,11 +7550,18 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.Clear();
     mm.Clear(MOTION_SLOT_DEFAULT);
-    mm.MoveIdle(); // A raw spline does not restore the default movement generator.
+    mm.MoveIdle();
+    mm.Update(0); // Idle initialization calls StopMoving, so run it before launching the spline.
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(legs);
     init.SetWalk(false);
-    init.Launch();
+    int32 const launchMs = init.Launch();
+    if (launchMs <= 0)
+    {
+        ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
+        return false;
+    }
+    ledgeStepDown.Probed(nowMs, LedgeProbeResult::Stepped);
     // Codex r14: the step's spline is a guarded route like any other: recorded, the supervision reads it again against the live idle packs
     // (a patrol that walks into a leg after the launch check).
     if (ai::StandPullPlayerOrdered(ai, leashOrderedTarget))

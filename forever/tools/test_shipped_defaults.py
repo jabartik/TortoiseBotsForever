@@ -434,6 +434,7 @@ UNPROVEN = (
     'TortoiseBots.Run.IgnoreUnattackable', 'TortoiseBots.Run.JunkAtRests',
     'TortoiseBots.Run.LeashLivePath', 'TortoiseBots.Run.LedgeLetGo',
     'TortoiseBots.Run.MemberFloorRescue', 'TortoiseBots.Run.MoveHealerGather',
+    'TortoiseBots.Run.OwnStepsShutDoorsRaid',
     'TortoiseBots.Run.PlayerTankGuide', 'TortoiseBots.Run.PullStepCapSec',
     'TortoiseBots.Run.QuestLootTooFarNext', 'TortoiseBots.Run.RangedWalkForSight',
     'TortoiseBots.Run.TankTakesReachEnemy',

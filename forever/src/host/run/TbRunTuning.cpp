@@ -189,6 +189,11 @@ bool OwnStepsShutDoorsOn()
     return tbhost::livekeys::Get().ownStepsShutDoors;
 }
 
+bool OwnStepsShutDoorsRaidOn()
+{
+    return DungeonRun::Tuning().ownStepsShutDoorsRaid;
+}
+
 bool IdlePackFloorOn()
 {
     return tbhost::livekeys::Get().idlePackFloor;
@@ -219,6 +224,7 @@ void LoadConfig()
     chaseSlotFloor = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChaseSlotFloor", false, true);
     RunTuning const defaults{};
     RunTuning tuning = defaults;
+    tuning.ownStepsShutDoorsRaid = tbhost::livekeys::Get().ownStepsShutDoorsRaid;
     std::string clamped;
     followShutDoorWaitSec = Bounded<std::int32_t>("TortoiseBots.Run.FollowShutDoorWaitSec",
         sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 30, true), 0, 600, clamped);

@@ -94,8 +94,10 @@ class QuestTravelReload(unittest.TestCase):
     def test_chooser_rejects_scans_and_futures_from_a_previous_generation(self):
         chooser = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
         values = (ROOT / "ai/playerbot/strategy/values/TravelValues.h").read_text(encoding="utf-8")
-        self.assertIn("TravelPickGenerationCurrent(resume.destinationGeneration, TravelDestinationGeneration())", chooser)
-        self.assertIn("resume.destinationGeneration = TravelDestinationGeneration();", chooser)
+        execute = function(chooser, "bool ChooseTravelTargetAction::Execute(Event& event)")
+        check = execute.index("TravelPickGenerationCurrent(resume.destinationGeneration, generation)")
+        self.assertLess(execute.index("generation = TravelDestinationGeneration();"), check)
+        self.assertLess(check, execute.index("resume.destinationGeneration = generation;"))
         self.assertIn("void InvalidateTravelPickResumes();", (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.h").read_text(encoding="utf-8"))
         self.assertIn("sTravelPickScans.clear();", chooser)
         self.assertIn("generation_ = TravelDestinationGeneration();", values)
@@ -158,7 +160,7 @@ class QuestSearchesStayOffWorkers(unittest.TestCase):
         self.assertIn("eligible searches can collect candidates on a worker thread", setting)
         self.assertIn("Searches for quest givers, objectives and takers", setting)
         self.assertIn("stay on the world thread", setting)
-        self.assertIn("`TravelPickBudgetUs` only limits the scoring pass", setting)
+        self.assertIn("`TravelPickBudgetUs` limits the split searches on the world thread", setting)
 
     def test_the_quest_request_is_never_launched_on_a_worker(self):
         start = self.CHOOSER.index("bool RequestQuestTravelTargetAction::Execute(")

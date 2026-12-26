@@ -83,6 +83,12 @@ void RetributionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
         "seal",
         NextAction::array(0, new NextAction("seal of command", ACTION_NORMAL + 3), NULL)));
 
+    // A damage paladin goes back to his damage Seal after a Wisdom judgement, or
+    // once nobody needs the mana; "seal" alone stays quiet while any Seal is up.
+    triggers.push_back(new TriggerNode(
+        "damage seal back",
+        NextAction::array(0, new NextAction("seal of command", ACTION_NORMAL + 3), NULL)));
+
     triggers.push_back(new TriggerNode(
         "judgement",
         NextAction::array(0, new NextAction("judgement", ACTION_NORMAL + 2), NULL)));

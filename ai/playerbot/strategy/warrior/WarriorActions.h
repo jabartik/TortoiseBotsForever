@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/WarriorWwStancePolicy.h"
 #include "playerbot/WarriorRageGatePolicy.h"
 #include "playerbot/BattleShoutPolicy.h"
@@ -232,16 +233,40 @@ namespace ai
         }
         bool isUseful() override
         {
+            return StanceAndSpecAllow() && CastMeleeDebuffSpellAction::isUseful();
+        }
+
+    protected:
+        bool StanceAndSpecAllow()
+        {
             if (!ThunderClapStanceAvailable(ai->HasAura("battle stance", bot), ai->HasAura("defensive stance", bot)))
                 return false;
             Group* group = bot->GetGroup();
-            if (ShouldSkipThunderClapForArms(ai->IsTank(bot),
+            return !ShouldSkipThunderClapForArms(ai->IsTank(bot),
                 ai->HasStrategy("arms", BotState::BOT_STATE_COMBAT),
                 group && !group->isBGGroup(),
-                bot->InBattleground() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
-                return false;
-            return CastMeleeDebuffSpellAction::isUseful();
+                bot->InBattleground() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT));
         }
+    };
+    // The Protection pack row: the same clap without the "target lost the debuff" rule (ShouldThunderClapPack). These
+    // extra casts also hold for an idle enemy in the blast, which a tank's own area is otherwise not judged for, and they
+    // never walk the tank anywhere. A sheeped or sleeping one stops every clap (CastSpellAction::isUseful).
+    class CastThunderClapOnPackAction : public CastThunderClapAction
+    {
+    public:
+        CastThunderClapOnPackAction(PlayerbotAI* ai) : CastThunderClapAction(ai) {}
+        std::string getName() override { return "thunder clap on pack"; }
+        bool isUseful() override
+        {
+            if (!StanceAndSpecAllow() || !CastSpellAction::isUseful())
+                return false;
+            return playerOrder || !CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(),
+                bot->GetPositionZ(), WARRIOR_THUNDER_CLAP_RADIUS_YD + kAreaUninvolvedMarginYd,
+                sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE));
+        }
+
+    protected:
+        std::string GetReachActionName() override { return ""; }
     };
     class CastThunderClapSnareAction : public CastSnareSpellAction
     {

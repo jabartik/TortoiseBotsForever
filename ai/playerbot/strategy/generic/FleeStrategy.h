@@ -1,6 +1,7 @@
 #pragma once
 #include "playerbot/strategy/Strategy.h"
 #include "playerbot/strategy/Multiplier.h"
+#include "playerbot/policy/combat/SoloPackPolicy.h"
 
 namespace ai
 {
@@ -27,6 +28,39 @@ namespace ai
             return "This strategy will make the bot flee when it is in danger.";
         }
         virtual std::vector<std::string> GetRelatedStrategies() { return { "flee from adds" }; }
+#endif
+    private:
+        void InitCombatTriggers(std::list<TriggerNode*> &triggers) override;
+        void InitCombatMultipliers(std::list<Multiplier*> &multipliers) override;
+    };
+
+    // #1317: the enemies on a solo bot, or false when the pack rule is not for this fight (one attacker, a real player,
+    // a party, an instance, an enemy player).
+    bool ReadSoloPackFight(PlayerbotAI* ai, SoloPackFight& fight);
+    // A solo bot threatened by a pack: its tool rows fire and its crowd control may take one of the mobs on it.
+    bool SoloPackHoldsAdd(PlayerbotAI* ai);
+
+    // A solo bot with more than one enemy does not flee when its run is out of time or the fight is nearly won.
+    class SoloPackFleeMultiplier : public Multiplier
+    {
+    public:
+        SoloPackFleeMultiplier(PlayerbotAI* ai) : Multiplier(ai, "solo pack flee") {}
+
+    public:
+        float GetValue(Action* action) override;
+    };
+
+    class SoloPackStrategy : public Strategy
+    {
+    public:
+        SoloPackStrategy(PlayerbotAI* ai) : Strategy(ai) {}
+        std::string getName() override { return "solo pack"; };
+#ifdef GenerateBotHelp
+        virtual std::string GetHelpName() { return "solo pack"; } //Must equal iternal name
+        virtual std::string GetHelpDescription() {
+            return "A bot alone in the open world uses crowd control against a pack and runs while it still can.";
+        }
+        virtual std::vector<std::string> GetRelatedStrategies() { return { "flee", "cc" }; }
 #endif
     private:
         void InitCombatTriggers(std::list<TriggerNode*> &triggers) override;

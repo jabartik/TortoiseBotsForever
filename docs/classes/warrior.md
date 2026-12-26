@@ -29,11 +29,11 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 - **Automatic pull-back:** In a dungeon, when the tank starts a pull on its own, it opens from range and then walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
 - **Healer Rescue:** In combat, a mob hitting the healer or another non-tank member 8-25 yards away gets *Intercept* (a Berserker Stance swap and back) when the rage left after the swap pays for it; otherwise the tank runs in and taunts.
 - **Threat Generation:**
-  - Maintains *Shield Block* on cooldown, which opens up *Revenge*.
+  - Maintains *Shield Block* on cooldown, which opens up *Revenge*. While something hits the tank in melee and it is under 80% health, or two or more do, the block goes before *Sunder Armor* and *Shield Slam* (five-player parties only; raids, battlegrounds and solo bots keep the old order).
   - Uses *Revenge* as soon as a block, dodge or parry opens it, before *Sunder Armor* and *Shield Slam*.
   - Stacks *Sunder Armor* to 5 stacks, refreshing before expiry. With [`AiPlayerbot.AnnounceSunderStacks`](../server/settings/class-behaviour.md#aiplayerbotannouncesunderstacks) on (off by default), says "5 Sunders on <target>" once per elite or boss target when a real player is in the group; damage-dealing warriors do the same.
   - Casts *Shield Slam* on cooldown (or when procced by Improved Shield Slam).
-  - Uses *Thunder Clap* against 2 or more melee attackers. On Forever the spell needs Battle or Defensive Stance; the tank stays in Defensive, so it can cast it.
+  - Uses *Thunder Clap* against 2 or more melee attackers, again once the target lost it. With 3 or more enemies within its 8 yards it is cast whenever it is ready and paid; those extra casts are held back when an idle enemy stands in the blast. They happen in five-player parties only (not in raids, battlegrounds or solo), and beside a second tank only for the tank whom most of those enemies attack. On Forever the spell needs Battle or Defensive Stance; the tank stays in Defensive, so it can cast it.
   - Opens with *Shield Slam* when it is ready and treats *Sunder Armor* as the filler while the stack builds.
   - On Forever, presses *Victory Rush* whenever a killing blow opens its window: a free hit that also heals the warrior and builds threat, above the plain rotation while *Shield Block* and *Revenge* keep their higher band. The core grants the window aura (402975) on the killing blow, so the row fires inside it; bots learn the spell at level 20 with the rest of the class trainer's list. The row exists only in the Forever build.
 - **Mitigation & Taunts:**
@@ -46,6 +46,8 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 - **Buffs:** Keeps *Battle Shout* on the party like the other specs, under the same *Blessing of Might* and 10-rage checks, and applies a sharpening or weight stone to its weapons between fights. It adds *Demoralizing Shout* on top.
 
 ### Arms & Fury (Melee DPS)
+- *Death Wish* and *Recklessness* can fire in hard fights or against [healthy bosses](overview.md#shared-bot-behaviors).
+  The extra chance to use *Recklessness* against a boss is for damage dealers.
 - **Opening (both specs):** With `AiPlayerbot.WarriorGapCloser` on (off by default), out of combat and with the target 8-25 yards away, opens with *Charge* (Fury swaps to Battle Stance for it and back to Berserker Stance after); a crowd-controlled mob is never charged, and in a dungeon only a mob already in the fight is.
 - **Arms:**
   - Fights in Battle Stance, maintaining *Rend*, casting *Mortal Strike* on cooldown and *Overpower* on dodges. It swaps to Berserker Stance for *Pummel* and *Intercept*, then back to Battle Stance, but never dances for anything else — and never casts *Thunder Clap* in a group (a tank-only spell; solo Arms keeps it).
@@ -55,10 +57,11 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - Cleaves packs with *Sweeping Strikes* (Battle Stance, 3 or more attackers in melee) and *Whirlwind* (only while already in Berserker Stance). *Sweeping Strikes* and its rage spenders agree on the pack size, so on two targets Arms keeps its single-target cycle instead of holding damage back for a buff that never fires. *Sweeping Strikes* is never started, and is dropped, beside a mob under the party's crowd control.
 - **Fury:**
   - Fights in Berserker Stance, centering rage spend on *Bloodthirst* and *Whirlwind*. The build takes Dual-Wield Specialization.
-  - Saves *Heroic Strike* for spare rage, with a minimum of 25 below level 20, 30 at levels 20–39, and 40 from level 40.
+  - Queues *Heroic Strike* from 25 rage below level 20, above 30 from levels 20 to 39, and above 50 from level 40.
   - Once Fury can dual wield, `.tb gearup` fits a one-handed weapon in each hand when available. In each quality tier, it favors a slower main hand among weapons within five percent of the best score.
   - Skips *Thunder Clap* on Forever: the spell needs Battle or Defensive Stance, and the Fury kit is pinned to Berserker Stance. A Battle swap would keep only the Tactical Mastery rage while the Berserker upkeep row pulls it straight back, so the row stands down instead of failing a cast every time.
-  - Activates *Death Wish* and *Recklessness* in hard fights; uses *Retaliation* at high health against 2 or more melee attackers.
+  - Also uses *Death Wish* on an elite in melee above 60% health when fighting without a real player as master.
+  - Uses *Retaliation* at high health against 2 or more melee attackers.
   - Rests in Berserker Stance between fights, so there is no Battle/Berserker swap per pull.
 - **Feared:** breaks the fear with *Berserker Rage*, falling back to *Death Wish* when *Berserker Rage* cannot be cast (on cooldown, or not learned). Protection reads the same fear row.
 - **Snaring:** *Piercing Howl* is cast on the runner the snare pick names and only lands on a mob inside its own 10-yard radius (in a raid, only a runner beside the warrior, whatever the current target); a refused Howl falls back to *Hamstring* on that tick in a dungeon, and in a raid no Hamstring chase follows, not even when the Howl itself fails after it was picked.
@@ -82,7 +85,10 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - *Arms:* Uses *Pummel* first (stepping into Berserker Stance and back to Battle), falling back to *Shield Bash* without stance dancing.
   - Interrupts only fire on active cast bars or channels; delayed instants never trigger interrupts.
 - **Shouts:** Maintains *Battle Shout* on party members (skipping if an equal or stronger *Blessing of Might* is active, or below 10 rage). Protection also maintains *Demoralizing Shout*. *Intimidating Shout* is off in dungeons, raids, and real-player groups unless that bot holds the `aoe fear` strategy ([`.bot strategy`](../play/commands/party-actions.md#strategies) `+aoe fear`; `-aoe fear` restores the default).
-- **Rage gates:** *Disarm* is only cast on a target that carries a weapon and only with the 20 rage it costs; *Bloodrage* is used on every cooldown while the warrior is in combat, above 50% health (the spell costs health) and under 30 rage, so the pull's opening cast stays and a rage-thin tank keeps its bar filled. *Heroic Strike* keeps its rage until the best builder the level has is also affordable: 25 rage below level 20 (Thunder Clap's 20), 30 from 20 to 39 (Whirlwind's 25 at 36), and 40 from 40 (Bloodthirst, Mortal Strike and Shield Slam cost 30). Unusable rows are skipped, so low-rage ticks go to *Sunder Armor* and *Revenge* instead.
+- **Rage gates:** *Disarm* needs a target that carries a weapon and 20 rage.
+  *Bloodrage* is used on cooldown in combat above 50% health and under 30 rage.
+  Arms and Protection queue *Heroic Strike* from 25 rage below level 20, 30 from level 20 to 39 and 40 from level 40.
+  Unusable rows are skipped, so low-rage ticks can go to *Sunder Armor* or *Revenge*.
 
 ---
 

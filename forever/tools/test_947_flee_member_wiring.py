@@ -58,7 +58,7 @@ class Flee947WiringTest(unittest.TestCase):
         flee_mgr = (ROOT / "ai/playerbot/FleeManager.cpp").read_text()
         self.assertIn("truncated = PoolFleeKeepNearest(relevant,", flee_mgr)   # the 16 nearest are kept; Saturated() only when a relevant one was cut
         self.assertLess(flee_mgr.index("PoolFleeMobInReach(toBot, radius, stepLength)"), flee_mgr.index("PoolFleeKeepNearest(relevant,"))
-        move_near = body(MOVEMENT, "bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto const* veto, bool supportWalkRouteGuard)", "\n}\n")
+        move_near = body(MOVEMENT, "bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto const* veto,", "\n}\n")
         self.assertIn("veto && veto->Wakes(x, y)", move_near)
         self.assertLess(move_near.index("veto->Wakes(x, y)"), move_near.index("MoveTo(target->GetMapId(), x, y, z, false, false, false, false, nullptr, supportWalkRouteGuard)"))
 

@@ -31,7 +31,9 @@ struct MotionMaster {
     // F core: the default generator (_defaultGenerator) and the active stack (_generators) are
     // separate slots: Clear() empties the active stack, Clear(MOTION_SLOT_DEFAULT) drops the
     // default generator, MoveIdle adds the idle one back (MotionMaster::DirectClear*).
+    bool& moving;
     bool defaultGenerator = true;
+    bool idlePending = false;
     std::vector<int> generators{1};  // the active stack: the chase generator
     void Clear() {
         generators.clear();
@@ -42,13 +44,20 @@ struct MotionMaster {
     }
     void MoveIdle() {
         defaultGenerator = true;
+        idlePending = true;
     }
-    void UpdateMotion(unsigned) { assert(defaultGenerator || !generators.empty()); }
+    void Update(unsigned) {
+        assert(defaultGenerator || !generators.empty());
+        if (idlePending) {
+            idlePending = false;
+            moving = false;
+        }
+    }
 };
 struct Transport { unsigned GetGUIDLow() const { return 1; } };
 struct Unit {
-    MotionMaster motion;
     bool launchSucceeds = true, moving = false;
+    MotionMaster motion{moving};
     Transport* GetTransport() { return nullptr; }
     std::string GetName() const { return "fixture"; }
     bool IsStopped() const { return !moving; }
@@ -112,7 +121,8 @@ int main() {
             // MoveIdle restored the default generator, so the next core tick is not empty.
             assert(bot.motion.defaultGenerator);
             // This is the next core movement tick, after ChaseTo returned.
-            bot.motion.UpdateMotion(50);
+            bot.motion.Update(50);
+            assert(bot.moving == succeeds);
             assert(bot.motion.generators.empty());
             assert(bot.motion.defaultGenerator);
         }

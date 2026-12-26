@@ -2937,17 +2937,10 @@ void PlayerbotAI::MarkDeathSpotAvoided(uint32 mapId, float x, float y, uint32 no
         ai::DeathAvoidDurationMs(botLevel), ai::DeathAvoidRadiusYd(botLevel));
 }
 
-// Death-cluster escape (OnDeath): how many deaths inside one hunting ground,
-// within how long, before the bot leaves it, and for how long the
-// destination/kind stays blacklisted. Calibrated on the cycle-3 pool's 769
-// deaths: a bot's consecutive deaths sit a median 142 s and 142 yd apart (p90
-// 492 yd), so a tight camp radius catches almost nothing (60 yd: 6 clusters) -
-// 300 yd is the hunting-ground size that matters, where 3 deaths in 15 minutes
-// covers 109 of the 769 deaths (14%) across 25 bots. Half an hour off matches
-// the lethal-kind rule's cooldown.
 namespace
 {
-    // Drop a multi-turn travel search when the bot dies, resets, teleports or takes a new order.
+    // Drops a travel search that is spread over turns: the bot died. A full Reset drops it with the other travel state.
+    // A partial Reset (teleport ack, chat order) leaves the target in PREPARE, so the search stays.
     void ClearResumableTravelSearch(AiObjectContext* context)
     {
         if (!context)
@@ -2958,6 +2951,14 @@ namespace
     }
 }
 
+// Death-cluster escape (OnDeath): how many deaths inside one hunting ground,
+// within how long, before the bot leaves it, and for how long the
+// destination/kind stays blacklisted. Calibrated on the cycle-3 pool's 769
+// deaths: a bot's consecutive deaths sit a median 142 s and 142 yd apart (p90
+// 492 yd), so a tight camp radius catches almost nothing (60 yd: 6 clusters) -
+// 300 yd is the hunting-ground size that matters, where 3 deaths in 15 minutes
+// covers 109 of the 769 deaths (14%) across 25 bots. Half an hour off matches
+// the lethal-kind rule's cooldown.
 static constexpr uint32 kDeathClusterDeaths = 3;
 static constexpr uint32 kDeathClusterWindowMs = 15 * MINUTE * IN_MILLISECONDS;
 static constexpr float kDeathClusterRadiusYd = 300.0f;
@@ -3693,7 +3694,6 @@ void PlayerbotAI::Reset(bool full)
     recoveringPets.clear();
     TortoiseBots::perfguard::ScopedStep perfStep("reset");
     AiObjectContext* context = aiObjectContext;
-    ClearResumableTravelSearch(context);
 
     if (bot->IsInFlight())
         return;
@@ -4539,7 +4539,13 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
 
     SC_PHASE("DoNextAction.engineDoNextAction", bot ? bot->GetName().c_str() : "(null)");
-    currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
+    if (sPlayerbotAIConfig.turnCostLog)
+    {
+        ai::turncost::TurnScope turnCost(aiObjectContext->TurnCostSlot());
+        currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
+    }
+    else
+        currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
     SC_PHASE("DoNextAction.afterEngine", bot ? bot->GetName().c_str() : "(null)");
 
     if (!bot->IsInWorld()) //Teleport out of bg

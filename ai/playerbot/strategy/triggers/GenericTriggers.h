@@ -1,4 +1,5 @@
 #pragma once
+#include "playerbot/BoostReadinessPolicy.h"
 #include "playerbot/PlayerbotAI.h"
 #include "host/TbLiveKeys.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
@@ -412,6 +413,8 @@ namespace ai
         AoeTrigger(PlayerbotAI* ai, int amount = 3, float range = 40.0f) : AttackerCountTrigger(ai, amount), range(range) {}
         std::string getName() override { return "aoe"; }
         bool IsActive() override;
+        // A check that falls into an own cast, channel or global cooldown waits for the first tick the bot can cast.
+        bool HoldCheck() override;
 
     private:
         float range;
@@ -707,22 +710,18 @@ namespace ai
         virtual bool IsActive() override;
     };
 
-	class BoostTrigger : public BuffTrigger
-	{
-	public:
-		BoostTrigger(PlayerbotAI* ai, std::string spell, float balance = 50) : BuffTrigger(ai, spell, 3), balance(balance) {}
-		virtual bool IsActive() override;
+    class BoostTrigger : public BuffTrigger
+    {
+    public:
+        BoostTrigger(PlayerbotAI* ai, std::string spell, float balance = kBoostBalanceLimit)
+            : BuffTrigger(ai, spell, 3), balance(balance) {}
+        bool IsActive() override;
 
-	protected:
-		float balance;
-	};
+    protected:
+        virtual bool IsBonusTarget(Unit* target) const;
+        float balance;
+    };
 
-    // Difficulty-gated cooldown trigger (mod-playerbots parity, CD-2):
-    // fires in combat when the fight is hard enough (balance <= 50, i.e.
-    // not a trivial pull), always against a PvP target, or always for a
-    // player-owned bot (local master bypass, same as BoostTrigger).
-    // Rewires only the generic racial/trinket rows; per-class
-    // BoostTrigger consumers keep their own gates.
     class GenericBoostTrigger : public Trigger
     {
     public:
@@ -1040,6 +1039,33 @@ namespace ai
     {
     public:
         CriticalHealthNoMasterTrigger(PlayerbotAI* ai) : Trigger(ai, "critical health no master") {}
+
+        virtual bool IsActive() override;
+    };
+
+    // #1317: a solo bot with a pack on it (its crowd control rows).
+    class SoloPackTrigger : public Trigger
+    {
+    public:
+        SoloPackTrigger(PlayerbotAI* ai) : Trigger(ai, "solo pack") {}
+
+        virtual bool IsActive() override;
+    };
+
+    // #1317: a losing fight against a pack with no sleeper near (its area fear).
+    class SoloPackFearTrigger : public Trigger
+    {
+    public:
+        SoloPackFearTrigger(PlayerbotAI* ai) : Trigger(ai, "solo pack fear") {}
+
+        virtual bool IsActive() override;
+    };
+
+    // #1317: and below the pack's flee line, with run time left (its way out and the run).
+    class SoloPackEscapeTrigger : public Trigger
+    {
+    public:
+        SoloPackEscapeTrigger(PlayerbotAI* ai) : Trigger(ai, "solo pack escape") {}
 
         virtual bool IsActive() override;
     };

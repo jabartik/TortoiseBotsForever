@@ -104,7 +104,10 @@ namespace
             return false;
 
         FleeManager manager(bot, TortoiseBots::kReviveEscapeYd, 0.0f, true, WorldPosition(bot));
-        return manager.CalculateDestination(&x, &y, &z);
+        return manager.CalculateDestination(&x, &y, &z, nullptr, 0, [ai, bot](float px, float py, float pz)
+        {
+            return ai::OwnStepShutDoorPathVetoed(ai, bot, px, py, pz, "revive escape");
+        });
     }
 
     // Alive units near an arbitrary point, the same set "possible targets no

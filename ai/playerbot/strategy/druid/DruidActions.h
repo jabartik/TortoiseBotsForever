@@ -446,6 +446,17 @@ namespace ai
 		}
 	};
 
+	// #1317: Travel Form for a solo druid's run from a pack. Its own action: no "caster form" prerequisite, and useful only
+	// when it can be cast and was not already for this run (SoloPackTravelFormAllowed).
+	class CastSoloPackTravelFormAction : public CastTravelFormAction
+	{
+	public:
+		CastSoloPackTravelFormAction(PlayerbotAI* ai) : CastTravelFormAction(ai) {}
+		std::string getName() override { return "solo pack travel form"; }
+		bool isUseful() override;
+		bool Execute(Event& event) override;
+	};
+
 	class CastCasterFormAction : public CastBuffSpellAction
 	{
 	public:
