@@ -62718,9 +62718,9 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     }
     r.walkPastHeld = walkPastHeld;
     // Beside a held bystander the grace judges the other units as without it. A member's own fight there is a real one:
-    // the grace starts at 0 again after it.
+    // the grace starts at 0 again after it, and after a walk past, which skips it.
     bool const ownFight = HasHeldBystander(r, in) && MemberFightsOwnEnemy(in);
-    if (ownFight)
+    if (ownFight || r.walkPastHeld)
     {
         r.unattackableSet.clear();
         r.unattackableMs = 0;
