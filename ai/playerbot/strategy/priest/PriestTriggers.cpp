@@ -2,16 +2,89 @@
 #include "PriestTriggers.h"
 #include "PriestActions.h"
 #include "PriestMultipliers.h"
+#include "playerbot/policy/class/PriestCombatPolicy.h"
 #include "playerbot/policy/heal/ShadowformHealPolicy.h"
 #include "playerbot/strategy/values/AoeHealReach.h"
 #include "playerbot/strategy/values/HealerCoverage.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "../../../runtime/policy/class/PriestFadePolicy.h"
 #include "playerbot/policy/class/PriestHealLinePolicy.h"
+#include "CombatManager.h"
+#include "Map.h"
 
 #include <algorithm>
 
 using namespace ai;
+
+bool ai::PriestHolyNovaInPlace(PlayerbotAI* ai)
+{
+    Player* const bot = ai->GetBot();
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    uint32 const spellId = AI_VALUE2(uint32, "spell id", "holy nova");
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    bool atTarget = false;
+    float radius = 0.0f;
+    if (!EnemyAreaOf(info, atTarget, radius) || atTarget || radius <= 0.0f)
+        return false;
+
+    CcGuard guard(ai);
+    unsigned nearby = 0;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* enemy = ai->GetUnit(guid);
+        if (!enemy || !enemy->IsAlive() || enemy->FindMap() != bot->FindMap() ||
+            !CcAreaCylinderContains(enemy->GetExactDist2d(bot), enemy->GetPositionZ() - bot->GetPositionZ(), radius) ||
+            !guard.FightsGroup(enemy))
+            continue;
+        if (++nearby == PriestHolyNovaMinEnemies)
+            return PriestHolyNovaAllowed(nearby, guard.BreakableCcNear(bot, radius));
+    }
+    return false;
+}
+
+bool PriestHolyNovaTrigger::IsActive()
+{
+    return HealerShouldAttackTrigger::IsActive() && PriestHolyNovaInPlace(ai);
+}
+
+bool ai::PriestPartyBuffAllowed(PlayerbotAI* ai)
+{
+    Player* const bot = ai->GetBot();
+    if (!bot->IsInCombat() && !ai->IsStateActive(BotState::BOT_STATE_COMBAT))
+        return true;
+
+    float const manaPct = bot->GetPowerPct(POWER_MANA);
+    if (manaPct < PriestCombatBuffMinMana)
+        return false;
+
+    auto const hasElite = [](Player* member)
+    {
+        for (auto const& [guid, ref] : member->GetCombatManager().GetPvECombatRefs())
+        {
+            Unit const* enemy = ref && !ref->IsSuppressedFor(member) ? ref->GetOther(member) : nullptr;
+            Creature const* creature = enemy ? enemy->ToCreature() : nullptr;
+            if (creature && creature->IsAlive() && creature->IsElite())
+                return true;
+        }
+        return false;
+    };
+
+    Map const* map = bot->FindMap();
+    bool const inInstance = map && (map->IsDungeon() || map->IsRaid());
+    bool eliteEngaged = inInstance && hasElite(bot);
+    float lowestHealthPct = bot->GetHealthPct();
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (member == bot)
+            continue;
+        lowestHealthPct = std::min(lowestHealthPct, member->IsAlive() ? member->GetHealthPct() : 0.0f);
+        eliteEngaged = eliteEngaged || (inInstance && member->FindMap() == map && hasElite(member));
+    }
+
+    return PriestCombatPartyBuffAllowed(manaPct, lowestHealthPct, inInstance, eliteEngaged);
+}
 
 bool TankRenewTrigger::IsActive()
 {

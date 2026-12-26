@@ -36,8 +36,19 @@ namespace ai
         }
     };
     // disc
+    class PriestPartyBuffAction : public BuffOnPartyAction
+    {
+    public:
+        using BuffOnPartyAction::BuffOnPartyAction;
+        bool isUseful() override;
+    };
+
     BUFF_ACTION(CastPowerWordFortitudeAction, "power word: fortitude");
-    BUFF_PARTY_ACTION(CastPowerWordFortitudeOnPartyAction, "power word: fortitude");
+    class CastPowerWordFortitudeOnPartyAction : public PriestPartyBuffAction
+    {
+    public:
+        CastPowerWordFortitudeOnPartyAction(PlayerbotAI* ai) : PriestPartyBuffAction(ai, "power word: fortitude") {}
+    };
     GREATER_BUFF_PARTY_ACTION(CastPrayerOfFortitudeOnPartyAction, "prayer of fortitude", "power word: fortitude");
     // Tells the Fortitude-first hold (PriestMultipliers) whether a Fortitude cast went out or was refused.
     template <class Cast>
@@ -146,7 +157,11 @@ namespace ai
     SPELL_ACTION_U(CastManaBurnAction, "mana burn", AI_VALUE2(uint8, "mana", "self target") < 50 && AI_VALUE2(uint8, "mana", "current target") >= 20);
     BUFF_ACTION(CastLevitateAction, "levitate");
     BUFF_ACTION(CastDivineSpiritAction, "divine spirit");
-    BUFF_PARTY_ACTION(CastDivineSpiritOnPartyAction, "divine spirit");
+    class CastDivineSpiritOnPartyAction : public PriestPartyBuffAction
+    {
+    public:
+        CastDivineSpiritOnPartyAction(PlayerbotAI* ai) : PriestPartyBuffAction(ai, "divine spirit") {}
+    };
     GREATER_BUFF_PARTY_ACTION(CastPrayerOfSpiritOnPartyAction, "prayer of spirit", "divine spirit");
 
     // disc talents
@@ -318,7 +333,19 @@ namespace ai
     AOE_HEAL_ACTION(CastLightwellAction, "lightwell");
 
     SPELL_ACTION(CastSmiteAction, "smite");
-    SPELL_ACTION(CastHolyNovaAction, "holy nova");
+    class CastHolyNovaAction : public CastSpellAction
+    {
+    public:
+        CastHolyNovaAction(PlayerbotAI* ai, bool requirePack = false)
+            : CastSpellAction(ai, "holy nova"), requirePack(requirePack) {}
+        bool isPossible() override;
+
+    protected:
+        std::string GetReachActionName() override { return ""; }
+
+    private:
+        bool const requirePack;
+    };
 
     RESS_ACTION(CastResurrectionAction, "resurrection");
 
