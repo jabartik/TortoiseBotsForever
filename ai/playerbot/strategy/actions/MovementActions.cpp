@@ -4863,9 +4863,11 @@ std::optional<bool> MovementAction::TrySwimLeg(WorldPosition const& end, char co
         flags = kLiquidTypeWater;
         return SwimApproachWaterAt(terrain, x, y, z, bodyHeight, allowAboveSurface) ? kLiquidInWater : kLiquidNoWater;
     };
+    float const startSightZ = start.getZ() + 0.5f;
+    float const endSightZ = end.getZ() + 0.5f;
     if (!SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt) ||
-        !MapLineOfSight(map, start.getX(), start.getY(), start.getZ() + 0.5f, end.getX(), end.getY(), end.getZ() + 0.5f) ||
-        !map->isInLineOfSight(bot->GetPhaseShift(), start.x, start.y, start.z, end.x, end.y, end.z,
+        !MapLineOfSight(map, start.getX(), start.getY(), startSightZ, end.getX(), end.getY(), endSightZ) ||
+        !map->isInLineOfSight(bot->GetPhaseShift(), start.x, start.y, startSightZ, end.x, end.y, endSightZ,
             LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing) ||
         RunLeadLineBlocked(ai, bot, false, start, end))
         return std::nullopt;
@@ -8490,6 +8492,8 @@ bool AvoidAoeAction::Execute(Event& event)
     // change (the CC-discipline passive gate in CanPetAttack is untouched).
     RecallPetFromHazard(radius, center);
     AoeStepOutcome outcome = AoeStepOutcome::None;
+    bool const ownedBefore = OwnsHazardWalk();
+    AoeKeptStep previousStep = std::move(keptStep);
     keptStep = AoeKeptStep{};
     ledgeStepExempt = false;
     uint32 const splineBefore = bot->movespline->GetId();
@@ -8503,11 +8507,15 @@ bool AvoidAoeAction::Execute(Event& event)
         bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot);
         if (keepLanding)
             SetDuration(sPlayerbotAIConfig.reactDelay);
-        if (((keepLanding && fromEffect) || ai->PartyReclaimHeld()) && bot->movespline->Initialized() &&
-            !bot->movespline->Finalized() && bot->movespline->GetId() != splineBefore)
+        uint32 const splineId = bot->movespline->GetId();
+        bool const keptWalk = ownedBefore && splineId == splineBefore;
+        bool const newWalk = splineId != splineBefore && ((keepLanding && fromEffect) || ai->PartyReclaimHeld());
+        if ((keptWalk || newWalk) && bot->movespline->Initialized() && !bot->movespline->Finalized())
         {
+            if (keptWalk)
+                keptStep = std::move(previousStep);
             G3D::Vector3 const to = bot->movespline->FinalDestination();
-            keptStep.splineId = bot->movespline->GetId();
+            keptStep.splineId = splineId;
             keptStep.landing = { to.x, to.y, to.z };
             keptStep.last = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
             keptStep.movedMs = WorldTimer::getMSTime();

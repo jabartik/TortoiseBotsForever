@@ -16,6 +16,7 @@ FIXTURE = r"""
 #include <functional>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 using namespace ai;
 using uint32 = std::uint32_t;
@@ -27,10 +28,17 @@ struct Map
 {
     TerrainInfo terrain;
     bool clear = true;
+    bool unevenBottom = false;
+    mutable std::pair<float, float> staticSight, phasedSight;
     TerrainInfo const* GetTerrain() const { return &terrain; }
-    bool isInLineOfSight(int, float, float, float, float, float, float, int, VMAP::ModelIgnoreFlags) const
+    bool ClearsBottom(float startZ, float endZ) const
     {
-        return clear;
+        return !unevenBottom || (startZ >= -53.5f && endZ >= -69.5f);
+    }
+    bool isInLineOfSight(int, float, float, float startZ, float, float, float endZ, int, VMAP::ModelIgnoreFlags) const
+    {
+        phasedSight = {startZ, endZ};
+        return clear && ClearsBottom(startZ, endZ);
     }
 };
 struct Spline { uint32 GetId() const { return 0; } };
@@ -136,7 +144,11 @@ bool SwimApproachWaterAt(TerrainInfo const*, float, float, float z, float, bool 
 {
     return z >= -80.0f && z <= -50.0f;
 }
-bool MapLineOfSight(Map const*, float, float, float, float, float, float) { return true; }
+bool MapLineOfSight(Map const* map, float, float, float startZ, float, float, float endZ)
+{
+    map->staticSight = {startZ, endZ};
+    return map->ClearsBottom(startZ, endZ);
+}
 bool RunLeadLineBlocked(PlayerbotAI*, Unit*, bool, WorldPosition const&, WorldPosition const&) { return false; }
 bool FightTetherAllowsPoint(PlayerbotAI*, Unit*, float, float, float) { return true; }
 
@@ -215,6 +227,14 @@ int main()
     assert(reach.firstSwimMs && *reach.firstSwimMs <= 2000);
     assert(reach.swimEnd.z < bot.z && reach.swimEnd.x > 50.0f);
     assert(reach.walks == 0);
+
+    map.unevenBottom = true;
+    MovementAction aboveBottom(&brain, &bot, &leader);
+    assert(aboveBottom.TrySwimLeg(WorldPosition(&leader), "replay", true) == true);
+    assert(map.staticSight == map.phasedSight);
+    assert(map.phasedSight == std::make_pair(bot.z + 0.5f, leader.z + 0.5f));
+    assert(aboveBottom.firstSwimMs && aboveBottom.walks == 0);
+    map.unevenBottom = false;
 
     ReachLeaderFightAction outOfBreath(&brain, &bot, &leader);
     brain.breathHold = true;
