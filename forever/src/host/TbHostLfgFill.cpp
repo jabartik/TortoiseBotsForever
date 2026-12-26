@@ -645,6 +645,16 @@ std::uint32_t XpMobLevel(Entry const& entry, Player* player)
 
 void Fill(Entry& entry, Player* player, std::uint32_t& budget)
 {
+    // GroupWith and SetBotRole below run heavy machinery on this same thread; if one ever drops this listing,
+    // writing through the stale reference corrupts the queue. Capture the identity up front, re-check after.
+    std::uint64_t const entryKey = entry.player.GetCounter();
+    Entry const* const entryAddr = &entry;
+    auto entryIntact = [&]()
+    {
+        auto itr = S().entries.find(entryKey);
+        return itr != S().entries.end() && &itr->second == entryAddr;
+    };
+
     Group* group = player->GetGroup();
     if (group && lfgfill::PartyComplete(group->GetMembersCount()))
     {
@@ -681,6 +691,8 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
 
     while (budget)
     {
+        if (!entryIntact())
+            return;
         std::vector<std::uint8_t> const missing = lfgfill::MissingSlots(entry.role, FilledRoles(entry, player));
         if (missing.empty())
             break;
@@ -689,7 +701,7 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
         // (Classic.DungeonCarryXpBlock); the cap is dropped only when the player is past the dungeon's highest mobs.
         lfgfill::Choice const choice =
             lfgfill::PickCandidate(facts, need, player->GetLevel(), playerTeam, S().allowBorrow, XpMobLevel(entry, player));
-        if (choice.index < 0)
+        if (choice.index < 0 || std::size_t(choice.index) >= facts.size() || std::size_t(choice.index) >= pool.size())
         {
             if (entry.reported.insert(need).second)
                 LogLine("no free " + std::string(lfgfill::RoleName(need)) + " candidate for " + entry.playerName + " (" +
@@ -722,11 +734,19 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
             facts.erase(facts.begin() + std::ptrdiff_t(index));
             continue;
         }
+        if (!entryIntact())
+            return;
         group = player->GetGroup();
         if (group)
         {
             group->SetLfgRoles(botGuid, lfgfill::CoreRoleBits(need));
             group->SetLfgRoles(entry.player, lfgfill::CoreRoleBits(entry.role) | lfgfill::CoreRoleLeader);
+        }
+        // A claims vector whose finish pointer sits outside its allocation must never be written through.
+        if (entry.claims.begin() > entry.claims.end() || entry.claims.end() > entry.claims.begin() + entry.claims.capacity())
+        {
+            LogLine("fill claims for " + entry.playerName + " are corrupt; pass skipped");
+            return;
         }
         entry.claims.push_back(Claim{ botGuid, need, facts[index].owned });
         entry.complete = false;
