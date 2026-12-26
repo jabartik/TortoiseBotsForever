@@ -257,6 +257,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Debug builds flag misordered input to the fast decision comparison. Release builds compare that input by field name.
 - Bots avoid shut doors when choosing a way out of a harmful ground effect between fights.
 - If every way out is blocked, a bot inside the effect stays put and waits for it to clear or the run to pause.
+- Bots now follow both legs of a checked step down from a ledge.
+- Only a ledge step that starts moving counts toward the step limit.
+- Bots keep moving around dangerous ground when they detour during a chase.
 - The plan scout excludes the default pack-clear band from estimated patrol waits.
 - The plan scout explains that a run can try a pull before it pauses for a patrol.
 - The plan scout still flags missing pull targets after a door or event that does not name those targets.
