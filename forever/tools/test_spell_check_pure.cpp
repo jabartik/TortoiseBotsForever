@@ -128,6 +128,33 @@ int main()
     CHECK(Record(dot, half));
     CHECK(Judge(dot, why) == Verdict::Fail && why == "dot");
 
+    CHECK(CastHealth(601, false) == 601);
+    CHECK(CastHealth(601, true) == 300 && CastHealth(1, true) == 1);
+
+    {
+        ChannelAttempt channel{ 4500 };
+        channel.Observe(500, 3000);
+        channel.Observe(1500, 2000);
+        CHECK(channel.CutReason(1500) == "channel-cut channel-ms=1000");
+        CHECK(channel.CutReason(2000).empty());
+        CHECK(channel.CutReason(3500).empty());
+        CHECK(ChannelAttempt{ 3000 }.CutReason(500) == "channel-cut channel-ms=0");
+
+        SpellResult channeled;
+        channeled.dot = true;
+        channeled.tick = Range{ 100.0, 100.0, 100.0 };
+        channeled.ticks = 3;
+        std::vector<std::uint32_t> const tickSpells{ 900004 };
+        CHECK(IsTriggeredTick(tickSpells, 900004));
+        CHECK(!IsTriggeredTick(tickSpells, 900005) && !IsTriggeredTick({}, 900004));
+        Attempt ticks;
+        for (std::uint32_t id : { 900003u, 900004u, 900005u, 900004u })
+            if (id == 900003 || IsTriggeredTick(tickSpells, id))
+                ticks.application += NormalTick(100.0, channeled);
+        CHECK(Record(channeled, ticks) && channeled.applications.Avg() == 300.0);
+        CHECK(Judge(channeled, why) == Verdict::Pass);
+    }
+
     // A self-heal is held to the same data sum: base roll plus healing power at the coefficient.
     SpellResult heal;
     heal.heal = heal.direct = true;

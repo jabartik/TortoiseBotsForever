@@ -166,6 +166,38 @@ struct Attempt
     double application = 0.0;
 };
 
+inline std::uint64_t CastHealth(std::uint64_t full, bool heal)
+{
+    return heal ? std::max<std::uint64_t>(1, full / 2) : full;
+}
+
+struct ChannelAttempt
+{
+    std::uint32_t durationMs = 0;
+    std::uint32_t startMs = 0;
+    bool started = false;
+
+    void Observe(std::uint32_t nowMs, std::uint32_t remainingMs)
+    {
+        if (started)
+            return;
+        started = true;
+        startMs = nowMs;
+        durationMs = remainingMs;
+    }
+
+    std::string CutReason(std::uint32_t nowMs) const
+    {
+        std::uint32_t const elapsedMs = started ? nowMs - startMs : 0;
+        return 2ull * elapsedMs < durationMs ? "channel-cut channel-ms=" + std::to_string(elapsedMs) : std::string();
+    }
+};
+
+inline bool IsTriggeredTick(std::vector<std::uint32_t> const& tickSpells, std::uint32_t spellId)
+{
+    return std::find(tickSpells.begin(), tickSpells.end(), spellId) != tickSpells.end();
+}
+
 // Every cast missed and nothing landed: the command casts once more with double casts before judging.
 inline bool AllMissed(SpellResult const& r)
 {
