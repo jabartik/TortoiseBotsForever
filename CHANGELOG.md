@@ -12,6 +12,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - When a dungeon run pauses because the party did not gather, a member standing on another floor close to the lead bot is now named.
 
+- In a group led by a bot, shamans and hunters no longer lay Magma Totem or Explosive Trap beside a party member a creature has charmed (`AiPlayerbot.DungeonRunCharmYield` on, or a charm that breaks on damage).
+
 - A dungeon run that leaves a living enemy alone as friendly now records why in its run events: factions, reactions and unit flags.
 
 - A good server start no longer logs errors that Group Finder, its fill and bot LFG wait for the engine configuration; those lines now come only when it is still not loaded at the end of the start.

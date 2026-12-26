@@ -23,6 +23,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/ThreatValues.h"
+#include "host/TbGridHelpers.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbSpellTargetingPure.h"
 #include "host/run/TbRunGuidePure.h"
@@ -105,6 +106,8 @@ constexpr std::uint64_t kNoDamageBreakMechanicMask =
     (1ull << MECHANIC_INTERRUPT) | (1ull << MECHANIC_SAPPED);
 // How far a standing Searing Totem picks its own targets.
 constexpr float kSearingTotemRangeYd = 20.0f;
+// How far from the shaman the core sets the totem (a totem summon with no radius of its own).
+constexpr float kSearingTotemDropYd = 3.0f;
 // The player-tank guide's control-spell check still counts a pure snare (no damage), as before the damage-break mask
 // dropped MECHANIC_SNARE for Frostbolt.
 constexpr std::uint64_t kGuideControlMechanicMask = kNoDamageBreakMechanicMask | (1ull << MECHANIC_SNARE);
@@ -296,6 +299,20 @@ const CharmedAllyCache& CharmedAllies(PlayerbotAI* ai, Player* bot)
 bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, bool explicitDst,
     float dstX, float dstY, float dstZ);
 
+// A totem or trap laid where the bot stands, with a charmed member inside its blast (bot-led groups; `charmed.members`
+// is empty in a player-led one).
+bool StandingAreaReachesCharmed(Player* bot, CharmedAllyCache const& charmed, bool keyOn, uint32 spellId)
+{
+    for (std::size_t i = 0; i < charmed.count; ++i)
+    {
+        Player* const member = charmed.members[i];
+        if (member && member->GetMapId() == bot->GetMapId() &&
+            CharmedAllyStandingAreaVeto(keyOn, charmed.breakBelowPct[i] != 0, spellId, bot->GetDistance(member)))
+            return true;
+    }
+    return false;
+}
+
 // Whether this action stands down because a creature-charmed group member would take it: a hostile ally is healable
 // damage for the duration, while an ally's blast or bolt on it is not. A single-target attack, damage, interrupt or CC
 // cast aimed at the member is refused by identity. An area action (class area damage, thrown explosives, a tank area
@@ -338,6 +355,15 @@ bool CharmedAllyVeto(PlayerbotAI* ai, Player* bot, Action* action)
         return false;
     }
     bool const keyOn = sPlayerbotAIConfig.dungeonRunCharmYield;
+    // Magma Totem and Explosive Trap aim at the bot itself, so no test below refuses them; refused here, the bot takes its
+    // next row instead of trying a refused cast again and again.
+    if (CastSpellAction* const cast = dynamic_cast<CastSpellAction*>(action))
+    {
+        AiObjectContext* context = ai->GetAiObjectContext();
+        uint32 const spellId = AI_VALUE2(uint32, "spell id", cast->GetSpellName());
+        if (StandingAreaReachesCharmed(bot, charmed, keyOn, spellId))
+            return true;
+    }
     if (!cleave && !area)
     {
         Unit* const aimed = action->GetTarget();
@@ -591,6 +617,18 @@ bool GuideHoldsSpell(PlayerbotAI* ai, uint32 spellId, Unit* target, float const*
     return GuideHoldsArea(ai, bot, player, x, y, z, reach);
 }
 
+// A held bystander within a new Searing Totem's reach. Read from the grid, as the bot's target list is cut by its own attack
+// range: one visit of the cells around the bot, and only when this totem's cast is asked.
+bool HeldBystanderInTotemReach(Player* bot)
+{
+    if (!bot->IsInWorld())
+        return false;
+    std::list<Unit*> units;
+    TortoiseBots::units::VisitUnfriendlyUnits(bot, kSearingTotemRangeYd + kSearingTotemDropYd, units);
+    return std::any_of(units.begin(), units.end(),
+        [bot](Unit* unit) { return TortoiseBots::run::AvoidHeldTarget(bot, unit); });
+}
+
 bool HeldBystanderBlocksSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, float const* dest)
 {
     if (TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
@@ -598,12 +636,11 @@ bool HeldBystanderBlocksSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* inf
     if (TortoiseBots::spelltarget::TargetsEnemy(info->Id, info->IsPositive()) &&
         TortoiseBots::run::AvoidHeldTarget(bot, target))
         return true;
-    // A standing Searing Totem picks its next target by itself, so none is set while a held bystander is in its range
-    // (plus the margin: the totem lands a step from the shaman). A totem already standing is not followed.
+    // A standing Searing Totem picks its next target by itself, so none is set while a held bystander is in its range.
+    // A totem already standing is not followed.
     char const* const name = TbSpellHelpers::SpellName(info);
     if (name && std::string_view(name) == "Searing Totem")
-        return ai->HeldRunTargetNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-            kSearingTotemRangeYd + kCcAreaGuardMarginYd);
+        return HeldBystanderInTotemReach(bot);
     bool atTarget = false;
     float radius = 0.0f, reach = 0.0f;
     if (SpellIsCleaveToggle(info->Id, TbSpellHelpers::SpellName(info)))
@@ -636,6 +673,11 @@ bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* 
     const CharmedAllyCache& charmed = CharmedAllies(ai, bot);
     if (charmed.count == 0)
         return false;
+
+    // A totem or trap stands at the caster's feet, whatever target flags its summon cast has (CharmYieldPolicy.h
+    // CharmedAllyStandingAreaVeto). A player-led group asks GuardedAreaOf below, which knows these spells.
+    if (!charmed.playerLed && CharmedAllyStandingAreaYd(info->Id) > 0.0f)
+        return StandingAreaReachesCharmed(bot, charmed, keyOn, info->Id);
 
     char const* const spellName = TbSpellHelpers::SpellName(info);
     bool const cleave = SpellIsCleaveToggle(info->Id, spellName);

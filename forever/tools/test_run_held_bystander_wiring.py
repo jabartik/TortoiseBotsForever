@@ -1,5 +1,9 @@
 """Source checks for a bot-led run leaving a scripted bystander alone."""
 from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,8 +45,9 @@ class HeldBystanderWiring(unittest.TestCase):
         veto = source("forever/src/slice/SliceCharmYield.cpp", "bool HeldBystanderBlocksSpell(")
         rule = veto[veto.find('== "Searing Totem"'):veto.find("bool atTarget")]
         self.assertIn('== "Searing Totem"', rule)
-        self.assertIn("return ai->HeldRunTargetNear(bot->GetPositionX()", rule)
-        self.assertIn("kSearingTotemRangeYd + kCcAreaGuardMarginYd", rule)
+        self.assertIn("return HeldBystanderInTotemReach(bot);", rule)
+        reach = source("forever/src/slice/SliceCharmYield.cpp", "bool HeldBystanderInTotemReach(")
+        self.assertIn("VisitUnfriendlyUnits(bot, kSearingTotemRangeYd + kSearingTotemDropYd, units);", reach)
         # Only a bot-led run asks: the early return for every other group stands above.
         self.assertLess(veto.index("BotLedRunLeadOfParty(bot).IsEmpty()"), veto.index('== "Searing Totem"'))
 
@@ -69,6 +74,150 @@ class HeldBystanderWiring(unittest.TestCase):
         self.assertNotIn("Bystander", watch)
         self.assertNotIn("HpHeldLow", source(POLICY, "bool AvoidHeldTarget("))
 
+
+# The totem rule as it stands in the source, played: what the bot's target list holds and what the grid finds.
+TOTEM_STUBS = r'''
+#include "playerbot/policy/combat/CcAreaGuardPolicy.h"
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <list>
+#include <string_view>
+#include <vector>
+using namespace ai;
+using uint32 = std::uint32_t;
+using ObjectGuid = int;
+constexpr uint32 TARGET_FLAG_DEST_LOCATION = 0x40;
+struct Unit
+{
+    int guid = 0; float x = 0; bool held = false;
+    bool IsAlive() const { return true; }
+    float GetDistance(float px, float, float) const { return std::fabs(x - px); }
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return 0; }
+    float GetPositionZ() const { return 0; }
+};
+using WorldObject = Unit;
+struct Pet : Unit { bool HasSpell(uint32) const { return false; } };
+struct Map { bool IsDungeon() const { return true; } };
+struct Player : Unit
+{
+    Map map;
+    bool IsInWorld() const { return true; }
+    Map* GetMap() { return &map; }
+    Pet* GetPet() const { return nullptr; }
+};
+struct SpellInfo { uint32 Id = 0; uint32 Targets = 0; bool IsPositive() const { return false; } };
+std::vector<Unit*> world;
+float attackRange = 0;       // the bot's own "range attack": 0 cuts nothing
+bool botLed = true;
+struct Context
+{
+    struct Value
+    {
+        std::list<ObjectGuid> Get()     // PossibleTargetsValue drops what CanFreeAttack puts out of reach
+        {
+            std::list<ObjectGuid> seen;
+            for (Unit* unit : world)
+                if (!attackRange || unit->x < attackRange)
+                    seen.push_back(unit->guid);
+            return seen;
+        }
+    } value;
+    template <class T> Value* GetValue(char const*) { return &value; }
+};
+struct PlayerbotAI
+{
+    Player* bot;
+    Context context;
+    Context* aiObjectContext = &context;
+    Unit* GetUnit(ObjectGuid guid)
+    {
+        for (Unit* unit : world)
+            if (unit->guid == guid)
+                return unit;
+        return nullptr;
+    }
+    bool HeldRunTargetNear(float x, float y, float z, float radius);
+};
+namespace TortoiseBots
+{
+namespace run
+{
+    struct Lead { bool IsEmpty() const { return !botLed; } };
+    Lead BotLedRunLeadOfParty(Player*) { return {}; }
+    bool AvoidHeldTarget(Player*, Unit const* unit) { return unit && unit->held; }
+}
+namespace spelltarget { bool TargetsEnemy(uint32, bool) { return false; } }
+namespace units
+{
+    void VisitUnfriendlyUnits(Player* bot, float range, std::list<Unit*>& out)
+    {
+        for (Unit* unit : world)
+            if (std::fabs(unit->x - bot->x) <= range)
+                out.push_back(unit);
+    }
+}
+}
+namespace TbSpellHelpers { char const* SpellName(SpellInfo const*) { return "Searing Totem"; } }
+bool SpellIsCleaveToggle(uint32, char const*) { return false; }
+bool GuardedAreaOf(SpellInfo const*, bool&, float&, float&) { return false; }
+WorldObject* OwnAreaCentre(Player* bot, SpellInfo const*) { return bot; }
+float ChainJumpsReach(SpellInfo const*, float, float reach) { return reach; }
+float UninvolvedReach(uint32, float, float reach) { return reach; }
+namespace ai { bool AreaSpellGroundPoint(PlayerbotAI*, SpellInfo const*, Unit*, float&, float&, float&) { return false; } }
+'''
+
+TOTEM_CASES = r'''
+static bool Blocks(float yd, bool held, float range)
+{
+    Player bot;
+    Unit unit;
+    unit.guid = 1;
+    unit.x = yd;
+    unit.held = held;
+    world = { &unit };
+    attackRange = range;
+    PlayerbotAI brain{ &bot };
+    SpellInfo totem;
+    return HeldBystanderBlocksSpell(&brain, &bot, &totem, nullptr, nullptr);
+}
+
+int main()
+{
+    assert(Blocks(15.0f, true, 10.0f));     // outside the bot's attack range, inside the totem's
+    assert(Blocks(15.0f, true, 0.0f));
+    assert(Blocks(22.9f, true, 10.0f));     // 20 yd totem range and the 3 yd the totem stands from the shaman
+    assert(!Blocks(23.1f, true, 0.0f));
+    assert(!Blocks(15.0f, false, 10.0f));   // an enemy that can die
+    botLed = false;
+    assert(!Blocks(15.0f, true, 10.0f));    // a group led by a player, and every group outside a run
+}
+'''
+
+
+class HeldBystanderTotemReach(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
+    def test_a_short_attack_range_does_not_hide_the_bystander_from_the_totem(self):
+        slice_cpp = "forever/src/slice/SliceCharmYield.cpp"
+        source_code = [TOTEM_STUBS]
+        source_code += re.findall(r"^constexpr float kSearingTotem\w+ = [\d.]+f;", (ROOT / slice_cpp).read_text(), re.M)
+        for path, signature in (("ai/playerbot/PlayerbotAI.cpp", "bool PlayerbotAI::HeldRunTargetNear("),
+                                (slice_cpp, "bool HeldBystanderInTotemReach("),
+                                (slice_cpp, "bool HeldBystanderBlocksSpell(")):
+            function = source(path, signature)
+            if function:
+                source_code.append(function + "\n}")
+        source_code.append(TOTEM_CASES)
+        with tempfile.TemporaryDirectory(prefix="totem-reach-") as folder:
+            cpp, exe = Path(folder) / "test.cpp", Path(folder) / "test"
+            cpp.write_text("\n".join(source_code))
+            build = subprocess.run(["g++", "-std=c++17", "-I", str(ROOT / "ai"), str(cpp), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr[:6000])
+            run = subprocess.run([str(exe)], capture_output=True, text=True, cwd=folder)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 if __name__ == "__main__":
     unittest.main()
