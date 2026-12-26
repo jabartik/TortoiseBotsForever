@@ -196,7 +196,7 @@ bool TryWipeTaunt(PlayerbotAI* ai, Creature* boss, ThreatWipeState const& state)
     if (!state.open || state.lostTank != bot->GetGUID().GetCounter() || TargetTauntImmune(boss))
         return false;
     Unit* const victim = boss->GetVictim();
-    if (victim == bot)
+    if (victim == bot || TauntTargetHeldByOtherTank(bot, boss))
         return false;
     char const* spell = nullptr;
     switch (bot->GetClass())

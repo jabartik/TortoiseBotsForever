@@ -1000,7 +1000,7 @@ public:
     void ClearMasterPointer() { this->master = nullptr; }
     struct AddonBagState
     {
-        std::optional<uint32> freeSlots;
+        bool checked = false;
         TortoiseBots::gift::Offer offer;
         ObjectGuid recipient;
         ObjectGuid item;

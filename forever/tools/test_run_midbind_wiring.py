@@ -23,6 +23,12 @@ def func(text_, signature, end_signature):
 
 
 class MidBindWiring(unittest.TestCase):
+    def test_gossip_requires_an_open_door_regardless_of_later_waits(self):
+        source = text('forever/src/host/run/TbRunMidBind.cpp')
+        gossip = func(source, 'case PlanStepKind::Gossip:', 'case PlanStepKind::WaitClear:')
+        self.assertIn('step.kind == PlanStepKind::Gossip ? 1u : step.objectState', gossip)
+        self.assertNotIn('GossipDoorTarget', source)
+
     def test_the_key_is_read_with_default_true_at_each_start(self):
         cmd = text("forever/src/host/player/TbPlayerCmdRun.cpp")
         self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.MidBindResume", true)', cmd)

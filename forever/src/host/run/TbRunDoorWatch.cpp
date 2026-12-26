@@ -277,7 +277,8 @@ void RefreshNearDoors(RunRec& rec, std::uint32_t nowMs)
     {
         auto const collectGates = [&](Player* bot)
         {
-            if (!raidVeto || !bot || !bot->IsInWorld() || !bot->GetMap() || !bot->GetMap()->IsRaid())
+            if (DungeonRun::Tuning().hazardRest || !raidVeto || !bot || !bot->IsInWorld() ||
+                !bot->GetMap() || !bot->GetMap()->IsRaid())
                 CollectNearGates(bot, state.nearGates);
         };
         collectGates(ObjectAccessor::FindPlayer(rec.leader));

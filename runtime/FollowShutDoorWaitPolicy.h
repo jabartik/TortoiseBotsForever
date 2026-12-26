@@ -144,6 +144,7 @@ struct Entry
     bool round = false;        // sent round on the lead's track; startMs is then the last progress on it
     float best = 0.0f;         // the walk's length to the lead at that progress
     Point mark;                // the lead's place then: his walking on is not this member's progress
+    Point markSelf;
     std::optional<std::uint32_t> pausedMs;
     std::uint32_t fightPauseMs = 0;
     std::optional<std::uint32_t> fightPauseSinceMs;
@@ -1040,34 +1041,27 @@ bool WalkRoundAt(Memory& memory, std::string const& member, DoorWatch::NearDoor 
     bool const waiting = e.waiting;
     std::uint32_t const waited = waiting ? WaitedMs(e, nowMs) : 0;
     Point const self = world.Self();
-    bool const arrived = follow && (length <= kRoundArrivedYd ||
-        (!route->viaPath && Yd(self, lead) <= kRoundArrivedYd && !world.Crosses(door, self, lead)));
+    bool const arrived = follow && !world.Crosses(door, self, lead) &&
+        (length <= kRoundArrivedYd || (!route->viaPath && Yd(self, lead) <= kRoundArrivedYd));
     if (!way.empty())
         way.resize(std::min(way.size(), world.SafePoints(way)));
-    if (way.size() < 2)
-    {
-        way.clear();
-        if ((waiting || lastTry || route->viaPath) && !arrived)
-            return false;
-    }
-    else if (route->viaPath && !world.Walkable(self, way[1]))
+    if (way.size() < 2 && !arrived)
         return false;
-    bool const progress = !e.round || length - Yd(e.mark, lead) <= e.best - kRoundProgressYd;
+    if (way.size() >= 2 && route->viaPath && !world.Walkable(self, way[1]))
+        return false;
+    bool const progress = arrived || !e.round || (Yd(e.markSelf, self) >= kRoundProgressYd &&
+        length - Yd(e.mark, lead) <= e.best - kRoundProgressYd);
     if (lastTry && !progress)
         return false;
+    if (progress)
+    {
+        e.startMs = e.pausedMs.value_or(nowMs);
+        e.best = arrived ? kRoundMaxYd + kRoundProgressYd : length;
+        e.mark = lead;
+        e.markSelf = self;
+    }
     if (arrived)
-    {
-        e.startMs = e.pausedMs.value_or(nowMs);
-        e.best = kRoundMaxYd + kRoundProgressYd; // whatever way comes next starts its own count
-        e.mark = lead;
         way.clear();
-    }
-    else if (progress)
-    {
-        e.startMs = e.pausedMs.value_or(nowMs);
-        e.best = length;
-        e.mark = lead;
-    }
     if (!e.round || waiting)
         out.push_back(Ending{door.entry, waited, Why::Round});
     e.round = true;

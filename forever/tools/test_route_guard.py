@@ -40,7 +40,7 @@ EXCEPTIONS = os.path.join(ROOT, 'forever', 'tools', 'route_guard_exceptions.txt'
 LAST_EXCEPTION = '2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql'
 # The migration that creates ai_route_skip: a file that writes there comes after it.
 SKIP_TABLE = '2026_12_25_09_tortoisebots_route_skips.sql'
-# These four files already have their place in the updater's order, before the skip table exists.
+# These four files shipped before they recorded their results in the skip table.
 EARLY_ROUTES = {
     f'2026_12_25_{number}_tortoisebots_plan_{plan}_route_1225.sql': (plan, map_id, steps)
     for number, plan, map_id, steps in (
@@ -465,9 +465,10 @@ class Replay:
                 if outside is not None:
                     outside.add((name, line, ' '.join(statement.split()[:5])))
                 return
-        if (content := G.parse(statement)) is not None:
+        exact_floats = 'HEX(ST_AsWKB(POINT(' in statement
+        if (content := G.parse(statement, exact_floats=exact_floats)) is not None:
             var, narrows, table, count, where, want = content
-            got = G.checksum(table, where, self.rows(table), count)
+            got = G.checksum(table, where, self.rows(table), count, exact_floats=exact_floats)
             if got != want:
                 wrong.append(f'{name}:{line}: the guard expects {want} in `{table}`, the earlier files leave {got}')
             variables[var] = int(got == want and (not narrows or variables.get(var) == 1))
@@ -585,6 +586,49 @@ class Repository(unittest.TestCase):
                 changes = replay.db.total_changes
                 replay.apply(name, sql)
                 self.assertEqual(replay.db.total_changes, changes, 'a second apply must make no writes')
+
+    def test_routes_already_shipped_clear_only_false_skips(self):
+        replay = Replay(schema_ready=False)
+        self.addCleanup(replay.db.close)
+        edited = Replay(schema_ready=False)
+        self.addCleanup(edited.db.close)
+        for path in sorted(glob.glob(os.path.join(SQL_DIR, '*.sql'))):
+            name = os.path.basename(path)
+            with open(path, encoding='utf-8') as handle:
+                sql = handle.read()
+            replay.apply(name, sql)
+            if name in EARLY_ROUTES:
+                replay.db.execute('DELETE FROM ai_route_skip WHERE file = ?', (name,))
+                replay.apply(name, sql)
+            if name == LAST_EXCEPTION:
+                replay.db.backup(edited.db)
+                for plan, _, _ in EARLY_ROUTES.values():
+                    if plan == 'lower_blackrock_spire':
+                        row_id, x = edited.db.execute('SELECT rowid, x FROM ai_dungeon_step WHERE plan = ? '
+                                                      'AND x BETWEEN 1 AND 100 ORDER BY rowid LIMIT 1', (plan,)).fetchone()
+                        # Stay within the old guard's thousandth while changing the stored float.
+                        new_x = _f32(x + (0.0001 if x * 1000 < round(x * 1000) else -0.0001))
+                        self.assertNotEqual(x, new_x)
+                        self.assertEqual(round(x * 1000), round(new_x * 1000))
+                        edited.db.execute('UPDATE ai_dungeon_step SET x = ? WHERE rowid = ?', (new_x, row_id))
+                    else:
+                        edited.db.execute('UPDATE ai_dungeon_step SET comment = ? WHERE rowid = '
+                                          '(SELECT MIN(rowid) FROM ai_dungeon_step WHERE plan = ?)', ('Local edit', plan))
+            if name > LAST_EXCEPTION:
+                edited.apply(name, sql)
+
+        for name, (plan, _, _) in EARLY_ROUTES.items():
+            with self.subTest(file=name):
+                self.assertEqual(replay.db.execute('SELECT skipped FROM ai_route_skip WHERE file = ?', (name,))
+                                 .fetchone()[0], 0)
+                self.assertEqual(edited.db.execute('SELECT skipped FROM ai_route_skip WHERE file = ?', (name,))
+                                 .fetchone()[0], 1)
+                if plan == 'lower_blackrock_spire':
+                    self.assertEqual(edited.db.execute('SELECT x FROM ai_dungeon_step WHERE rowid = ?', (row_id,))
+                                     .fetchone()[0], new_x)
+                else:
+                    self.assertEqual(edited.db.execute('SELECT COUNT(*) FROM ai_dungeon_step WHERE plan = ? '
+                                                       'AND comment = ?', (plan, 'Local edit')).fetchone()[0], 1)
 
     def test_new_migrations_compare_content(self):
         known = set(exceptions())

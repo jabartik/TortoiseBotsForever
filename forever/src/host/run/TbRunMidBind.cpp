@@ -244,14 +244,6 @@ bool PointLoaded(Map* map, PlanStep const& step)
     return !map || map->IsGridLoaded(step.x, step.y);
 }
 
-std::uint32_t GossipDoorTarget(ai::DungeonPlan const& plan, std::size_t index, PlanStep const& step)
-{
-    for (std::size_t j = index + 1; j < plan.steps.size(); ++j)
-        if (plan.steps[j].kind == PlanStepKind::WaitObject && plan.steps[j].entry == step.door)
-            return plan.steps[j].param;
-    return 1;
-}
-
 midbind::StepState LootState(Map* map, PlanStep const& step, Player* lead, Group* group)
 {
     if (step.item && PartyCarries(lead, group, step.item))
@@ -356,7 +348,7 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
                     break;
                 }
                 float const radius = step.kind == PlanStepKind::Gossip ? ai::kPlanDoorSearchYd : ai::kQuestDoorSearchYd;
-                std::uint32_t const target = step.kind == PlanStepKind::Gossip ? GossipDoorTarget(plan, i, step) : step.objectState;
+                std::uint32_t const target = step.kind == PlanStepKind::Gossip ? 1u : step.objectState;
                 GameObject* const go = ObjectNear(map, step.door, step.x, step.y, step.z, radius);
                 o.state = go && ObjectState(go) == static_cast<int>(target) ? midbind::StepState::Done : midbind::StepState::Live;
                 break;

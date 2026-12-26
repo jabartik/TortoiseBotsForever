@@ -99,6 +99,8 @@ inline std::string FormatStrategies(std::vector<std::string> const& strategies)
 // TB's baseline guards years-old snapshots; this table is new and kit changes
 // invalidate snapshots on the role/spec path, so verbatim replace is exact.
 // A bot with no saved rows gets an empty plan: its kit stands untouched.
+inline constexpr char CombatPotionsKey[] = "combat_potions";
+
 struct LoadOp
 {
     std::string key;    // one of co, nc, dead, react
@@ -276,7 +278,7 @@ inline std::string BuildResetSql(uint32_t guid, std::string preset, std::functio
 inline std::string BuildInvalidateStrategySnapshotsSql(uint32_t guid)
 {
     return "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = " + std::to_string(guid) +
-        " AND `key` IN ('co','nc','dead','react')";
+        " AND `key` IN ('co','nc','dead','react','" + CombatPotionsKey + "')";
 }
 
 inline std::string BuildSelectValueOnlySql(uint32_t guid, std::string preset,

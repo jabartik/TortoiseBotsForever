@@ -6,6 +6,11 @@ from test_own_step_door_veto_wiring import DOOR, REACH, function_body, read
 
 
 class HazardRestDoors(unittest.TestCase):
+    def test_raid_members_contribute_gates_when_hazard_escape_uses_them(self):
+        refresh = function_body(read(DOOR), r"void RefreshNearDoors\(")
+        self.assertRegex(refresh, r"if \(DungeonRun::Tuning\(\).hazardRest \|\| !raidVeto[^;]+?\)\s+"
+                         r"CollectNearGates\(bot, state.nearGates\);")
+
     def test_every_pick_uses_the_budgeted_door_read(self):
         facts = read("forever/src/host/run/TbRunFacts.cpp")
         walk = function_body(facts, r"void ReadHazardWalk\(")

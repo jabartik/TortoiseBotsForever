@@ -8,6 +8,8 @@ columns, computed by the database. The result is the same on MySQL 8 and MariaDB
 * strings go through QUOTE(), so NULL, '' and a comma inside a text cannot be taken for one another;
 * a float is compared in thousandths, as FLOOR(value * 1000 + 0.5), never as the text a client prints.
 
+The skip reconciliation uses exact stored coordinates so it can distinguish smaller edits.
+
 Use it in a new route file, whose name sorts after 2026_12_25_09_tortoisebots_route_skips.sql:
 
     import route_guard as G
@@ -62,19 +64,23 @@ FIRST_COUNT = {'ai_dungeon_plan': 9, 'ai_dungeon_leg': 4, 'ai_dungeon_leg_need':
                'ai_dungeon_step_unit': 10, 'ai_dungeon_boss': 3, 'ai_boss_stand': 21, 'ai_boss_tactic': 20}
 
 
-def row_expr(table, count=None):
+def row_expr(table, count=None, *, exact_floats=False):
     """The SQL text of one row of `table`, from its first `count` columns (all of them by default)."""
     parts = []
     for name, kind, nullable in COLUMNS[table][:count]:
         if kind == 's':
             parts.append(f'QUOTE(`{name}`)')
         else:
-            value = f'CAST(FLOOR(`{name}` * 1000 + 0.5) AS SIGNED)' if kind == 'f' else f'`{name}`'
+            value = f'`{name}`'
+            if kind == 'f':
+                # WKB encodes the exact double representation of the stored float.
+                value = (f'HEX(ST_AsWKB(POINT(`{name}`, 0)))' if exact_floats
+                         else f'CAST(FLOOR(`{name}` * 1000 + 0.5) AS SIGNED)')
             parts.append(f"IFNULL({value}, 'N')" if nullable else value)
     return "CONCAT_WS(',', " + ', '.join(parts) + ')'
 
 
-def row_text(table, row, count=None):
+def row_text(table, row, count=None, *, exact_floats=False):
     """What `row_expr` gives in the database for this row (a dict; a column that may be NULL may be left out)."""
     parts = []
     for name, kind, nullable in COLUMNS[table][:count]:
@@ -89,7 +95,8 @@ def row_text(table, row, count=None):
             parts.append('N')
         elif kind == 'f':
             stored = struct.unpack('<f', struct.pack('<f', float(value)))[0]   # the columns are 4-byte floats
-            parts.append(str(math.floor(stored * 1000 + 0.5)))
+            parts.append(struct.pack('<BIdd', 1, 1, stored, 0).hex().upper() if exact_floats
+                         else str(math.floor(stored * 1000 + 0.5)))
         else:
             parts.append(str(int(value)))
     return ','.join(parts)
@@ -103,10 +110,13 @@ def _in_scope(row, where):
     return True
 
 
-def checksum(table, where, rows, count=None):
+def checksum(table, where, rows, count=None, *, exact_floats=False):
     """'<rows>:<sum>' of the rows in scope, as the database computes it."""
-    crcs = [zlib.crc32(hashlib.sha256(row_text(table, r, count).encode('utf-8')).hexdigest().encode('ascii'))
-            for r in rows if _in_scope(r, where)]
+    crcs = []
+    for row in rows:
+        if _in_scope(row, where):
+            data = row_text(table, row, count, exact_floats=exact_floats).encode('utf-8')
+            crcs.append(zlib.crc32(hashlib.sha256(data).hexdigest().encode('ascii')))
     return f'{len(crcs)}:{sum(crcs)}'
 
 
@@ -165,7 +175,7 @@ _STATEMENT = re.compile(
 _TERM = re.compile(r"`(\w+)` (?:= ('(?:[^']|'')*'|-?\d+)|IN \((-?\d+(?:,-?\d+)*)\))")
 
 
-def parse(statement):
+def parse(statement, *, exact_floats=False):
     """(var, narrows, table, column count, where, expected) of one statement of guard_sql, else None. A statement
     whose row expression is not the full one of its table, in order, is not a content guard."""
     statement = statement.strip()
@@ -176,7 +186,8 @@ def parse(statement):
     if not m or m.group(4) not in COLUMNS:
         return None
     table = m.group(4)
-    counts = [n for n in range(FIRST_COUNT[table], len(COLUMNS[table]) + 1) if row_expr(table, n) == m.group(3)]
+    counts = [n for n in range(FIRST_COUNT[table], len(COLUMNS[table]) + 1)
+              if row_expr(table, n, exact_floats=exact_floats) == m.group(3)]
     if not counts:
         return None
     where = {}

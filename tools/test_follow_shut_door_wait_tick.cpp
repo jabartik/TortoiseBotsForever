@@ -446,6 +446,27 @@ void TestTheLastSearchBeforePassingTheDoor()
     }
 }
 
+void TestMovingLeaderDoesNotRenewABlockedDetour()
+{
+    ++cases;
+    Follower member = Lagging("member", 0.0f, 6.0f);
+    World& world = member.world;
+    Door::Memory& memory = member.memory;
+    world.track = {{0.0f, 6.0f}, {8.0f, 6.0f}, {8.0f, -2.0f}, {7.0f, -8.0f}, {0.0f, -10.0f}};
+    CHECK(Door::GoRound(memory, Key(30), member.name, world.door, false, 1000, world, member.ended) ==
+        Door::Action::WalkRound);
+    world.safe = 1;
+    for (std::uint32_t now = 2000; now < 31000; now += 1000)
+    {
+        world.track.back().x = now % 2000 == 0 ? 5.0f : 0.0f;
+        CHECK(Door::GoRound(memory, Key(30), member.name, world.door, false, now, world, member.ended) ==
+            Door::Action::Wait);
+    }
+    CHECK(Door::GoRound(memory, Key(30), member.name, world.door, false, 31000, world, member.ended) ==
+        Door::Action::Follow);
+    CHECK(member.ended.size() == 2 && member.ended.back().why == Door::Why::TimeUp);
+}
+
 void TestTheFightCannotHoldTheDoorForever()
 {
     constexpr std::uint32_t chosen = 1000, waitMs = 30000, due = chosen + 2 * waitMs;
@@ -1046,6 +1067,7 @@ int main()
     TestTheWaitRunsOut();
     TestShadowfangCourtyardRound();
     TestTheLastSearchBeforePassingTheDoor();
+    TestMovingLeaderDoesNotRenewABlockedDetour();
     TestTheFightCannotHoldTheDoorForever();
     TestAPatrolCutsTheRunningRound();
     TestTheRunTimeLimitClearsADeferredRound();

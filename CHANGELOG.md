@@ -4,6 +4,18 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Four dungeon route updates clear false skip notices when the database already has the shipped routes.
+- A player order given before a guide's door-opening walk takes priority over the walk.
+- A bot opening a door for the player-tank guide waits if a party member starts fighting.
+- After a boss resets threat, bots leave it with a tank who already holds it.
+- The install guide explains which dungeon route skips the server reports.
+- A follower beside the leader keeps waiting if its formation spot is across a shut door. A stalled detour can still time out.
+- Bots with older saved settings keep using mana potions and runes when potions are enabled.
+- A closed door no longer completes the conversation that opens it, even if a later step waits for it to close.
+- Raid bots check for shut doors when choosing where to escape a hazard.
+- The dungeon teleport service clears completed orders when pending trips no longer need them.
+- The addon shows the current free bag slot count when it refreshes a bot's status.
+
 - Warrior tank bots delay Demoralizing Shout and Sunder Armor if spending the rage would leave too little to interrupt a nearby cast with Shield Bash.
 - Bots: while its own Blizzard, Volley, Rain of Fire or Hurricane runs over 3 or more enemies, a bot no longer cuts it with its own damage spell or debuff; Disengage and other threat drops, kicks, enemy dispels, roots, stuns and sheep, shields and heals, a cast a player ordered and a bot under low health still break it, and so does a sheeped or sapped enemy in the area
 - Bots: an area damage spell (Blizzard, Flamestrike, Volley, Rain of Fire and the others) that comes due while the bot is casting or on the global cooldown is now asked again as soon as the bot can cast, instead of being passed over for the next single-target spell

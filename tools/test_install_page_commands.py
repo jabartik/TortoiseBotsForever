@@ -48,6 +48,11 @@ class InstallPageCommands(unittest.TestCase):
             if any(CHANGING.search(line) for line in block.split("\n")):
                 self.assertTrue(block.startswith("( set -eu"), block)
 
+    def test_the_first_four_guarded_route_skips_are_reported(self):
+        routes = self.text.split('### Dungeon routes you changed', 1)[1].split('\n### ', 1)[0]
+        self.assertIn('The server names those four updates when they skip.', routes)
+        self.assertNotIn('before the list of skipped files exists', routes)
+
 
 if __name__ == "__main__":
     unittest.main()
