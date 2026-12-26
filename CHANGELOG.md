@@ -6,11 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
-- Asking a travelling bot where it is no longer crashes the server.
-- The debug area command no longer crashes when no area entry exists for the bot's position.
-- The debug npc command no longer crashes when no area entry exists for the target.
-- The debug go command no longer crashes when the linked game object has no template.
-- The doquest command now reads every quest id in a list and ignores a number too large to read.
+- Several questions and orders to a bot no longer stop the server when the data they need is missing.
+- The doquest command now reads every quest id in a list.
 
 - A dungeon run waiting at a shut boss door now gives the door a full 30 seconds again after the party has revived a member who died there.
 
