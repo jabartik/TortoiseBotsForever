@@ -56,6 +56,9 @@ CROSSING_KINDS = {"ride", "lift", "move_hop_exact", "portal"}
 OPTIONAL_BOSS = 4096  # kPlanFlagSkipUnreachable
 OPTIONAL_SUMMON = re.compile(r"\bcannot be summoned here\b.*\bthe run\b.*\bgoes on\.?$")
 WAIVED_BOSS = re.compile(r"\bboss (\d+) \(step (\d+), waived(?:: ([^)]*))?\)")
+SKIPPED_PACK = re.compile(r"\bpack skipped, not cleared: [^;]+")
+NEAREST_LEFT = re.compile(r"\bnearest of its units left: (\d+) 0x\S+ (\d+(?:\.\d+)?) yd from the centre"
+                          r"[^;()]*\(([^()]+)\)")
 WINDOW_MS = 1500
 LIMIT = 3
 
@@ -416,6 +419,30 @@ def movement(events, rows, trace, secs, gaps):
     return rule(5, "jumps", failures, missing + list(gaps), explained)
 
 
+def enemies_left(events, gaps):
+    skipped, nearby = defaultdict(list), defaultdict(list)
+    for event in events:
+        for match in SKIPPED_PACK.findall(event.why):
+            skipped[event.step].append((event.t, match))
+        if "the row's own pack is dead" not in event.why:
+            for entry, yards, why in NEAREST_LEFT.findall(event.why):
+                nearby[event.step].append((event.t, f"entry {entry} {yards} yd ({why})"))
+
+    failures = []
+    for step, notes in skipped.items():
+        t, reason = notes[0]
+        if len(notes) > 1:
+            rest = "; ".join(f"t={time}: {note}" for time, note in notes[1:])
+            reason = f"{len(notes)} notes: {reason}; {rest}"
+        failures.append(place(t, step, reason))
+    result = rule(6, "steps with enemies left", failures, gaps)
+    for step, notes in nearby.items():
+        count = f"{len(notes)} notes: " if len(notes) > 1 else ""
+        reason = "; ".join(note for _, note in notes)
+        result["places"].append(place(notes[0][0], step, f"LOOK {count}{reason}"))
+    return result
+
+
 def evaluate(lines, status, paths, requested_plan):
     events, last, gaps = read_events(lines)
     starts = [event for event in events if event.kind == "start"]
@@ -451,6 +478,7 @@ def evaluate(lines, status, paths, requested_plan):
         *incidents(events, rows, status if final_status else {}, gaps, final_status, trace.tanks),
         bosses(rows, status, end, final_status),
         movement(events, rows, trace, secs, gaps),
+        enemies_left(events, gaps),
     ]
     states = {entry["verdict"] for entry in rules}
     verdict = "FAIL" if "FAIL" in states else "INCOMPLETE" if "NOT SEEN" in states else "PASS"
@@ -488,8 +516,17 @@ def main(argv=None):
         print(json.dumps(report))
     else:
         for result in report["rules"]:
-            places = [f"t={display(p['t'])} step={display(p['step'])} reason={p['reason']}" for p in result["places"]]
+            places, looks = [], []
+            for p in result["places"]:
+                location = f"t={display(p['t'])} step={display(p['step'])}"
+                reason = p["reason"]
+                if result["number"] == 6 and reason.startswith("LOOK "):
+                    looks.append(f"LOOK {location} reason={reason.removeprefix('LOOK ')}")
+                else:
+                    places.append(f"{location} reason={reason}")
             print(" | ".join([f"{result['number']} {result['verdict']} {result['name']}", *places]))
+            for line in looks:
+                print(line)
         summary = " ".join(f"{key}={display(report[key])}" for key in ("plan", "steps", "deaths", "secs"))
         print(f"RUN-VERDICT {report['verdict']} {summary}")
     return {"PASS": 0, "FAIL": 1, "INCOMPLETE": 3}[report["verdict"]]

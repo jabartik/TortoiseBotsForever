@@ -171,12 +171,20 @@ It is also `NOT SEEN` if the trace extends beyond the run by more than the large
 5. Bot positions over 12 yd apart flat or over 6 yd up within 1.5 seconds count as jumps, including for dead bots.
    A move between released-ghost samples is exempt when movement is active and the distance fits the recorded speed.
    Plan rides, lifts, marked hops and portal crossings explain jumps.
+6. Steps with enemies left fail on `pack skipped, not cleared`, with the event's step, elapsed time and any named entries.
+   The run excludes units owned by later rows from the list of enemies left alive when the step ends.
+   `nearest of its units left` adds a `LOOK` line with step, entry, yards and reason without changing the verdict.
+   The nearest unit can share an entry with a pack that died in an earlier fight.
+   The tool omits nearest-unit notes when they name another formation or say the row's own pack is dead.
+   Repeated notices of the same kind at a step are grouped with a count.
+   Separate `not-cleared:` events add no report to this rule.
 
-Each rule shows up to three places with elapsed time, the zero-based step and a reason.
+Each rule shows up to three places with elapsed time, the zero-based step and a reason, plus any `LOOK` lines.
 Missing evidence shows as `NOT SEEN` on the affected rule, and known failures still count. The last line always shows total party deaths.
 The last line is `RUN-VERDICT PASS|FAIL|INCOMPLETE plan= steps= deaths= secs=` with unknown values shown as `-`.
-The exits are 0 for five passing rules, 1 for a failure and 3 for incomplete evidence.
-Use `--json` for the same result as a JSON object. The tool reads files and writes its report to standard output.
+The exits are 0 for six passing rules, 1 for a failure and 3 for incomplete evidence.
+Use `--json` for the same result as a JSON object, with `LOOK` in the reason for each advisory place.
+The tool reads files and writes its report to standard output.
 
 ## Cost and limits
 
