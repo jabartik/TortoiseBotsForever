@@ -3,6 +3,7 @@
 #include <ctime>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <unordered_map>
 #include "WorldPosition.h"
@@ -272,6 +273,11 @@ namespace ai
         }
 
         bool hasLinkTo(TravelNode* node) { return links.find(node) != links.end(); }
+        bool hasTransportLinkTo(TravelNode* node) const
+        {
+            auto const link = links.find(node);
+            return link != links.end() && link->second->getPathType() == TravelNodePathType::transport;
+        }
         bool HasLinkTo(TravelNode* node) { return hasLinkTo(node); }
         float linkCostTo(TravelNode* node) { return paths.find(node)->second.getDistance(); }
         float LinkCostTo(TravelNode* node) { return linkCostTo(node); }
@@ -571,7 +577,7 @@ namespace ai
         void generateHelperNodes(uint32 mapId, BarGoLink* bar);   //For all nodes, objects and creatures, that can't be directly reached from one of the 5 nearby nodes, place a node on one of the paths of the nearby nodes so they can be reached or else place a node at the object. Also generate walkPaths for each node and the entire map again afterwards.
         void generateHelperNodes();               //Call above method for all maps async.
 
-        void removeLowNodes();                    //Remove any overworld node in a cluster below the walk-network bound, except a race start.
+        void removeLowNodes();                    //Prune small overworld clusters while keeping race starts and ship docks.
         void removeUselessPathMap(uint32 mapId, uint32& lastLogMs);
         void removeUselessPaths();
         void calculatePathCosts();                //Calculate distance, swim distance and expected max alliance, horde and mob level along the path.
@@ -606,6 +612,7 @@ namespace ai
         std::shared_timed_mutex m_nMapMtx;
     private:
         bool upgradeStoredTransportLinks();
+        void reportShipRoutes() const;
         bool acceptTravelMap(uint32 mapId, bool countSkipped = true);
         void reportSkippedMaps();
         void buildPortalExits();
@@ -632,6 +639,13 @@ namespace ai
         uint32 nextStoredNodeId = 0;
         bool transportUpgradeFailed = false;
         bool transportWriteUnconfirmed = false;
+        struct ShipRouteDocks
+        {
+            std::size_t found = 0;
+            std::size_t possible = 0;
+            bool hasPaths = false;
+        };
+        std::optional<ShipRouteDocks> shipRouteDocks;
 
         bool hasToSave = false;
         bool hasToGen = false;

@@ -21,6 +21,8 @@
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 #include "WeightedShufflePolicy.h"
 
+class dtNavMeshQuery;
+
 namespace G3D
 {
     class Vector2;
@@ -448,6 +450,8 @@ namespace ai
         // Land navmesh by default; includeWater probes the water polygons instead (swimming path turns and drift).
         // includeFlagsOverride replaces the default include flags when nonzero (e.g. ground plus road polygons).
         bool ClosestCorrectPoint(float maxRange, float maxHeight = 5.0f, uint32 instanceId = 0, bool includeWater = false, uint16 includeFlagsOverride = 0);
+        bool ClosestCorrectPoint(float maxRange, float maxHeight, dtNavMeshQuery const& query,
+            bool includeWater = false, uint16 includeFlagsOverride = 0);
         bool GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange = true); //Generic terrain.
         std::vector<WorldPosition> ComputePathToRandomPoint(const Player* bot, const float radius, const bool randomRange = true); //For use with transports.
 

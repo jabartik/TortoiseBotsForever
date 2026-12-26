@@ -1608,7 +1608,10 @@ bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y
         hasMmap = isMmapLoaded(mapId, instanceId, x, y);
 
     if (hasMmap)
+    {
+        tbhost::travel::GenTileTouched(mapId, x, y);
         return true;
+    }
 
     if (sTravelMgr.IsBadMmap(mapId, x, y))
         return false;
@@ -2031,16 +2034,10 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
     return fullPath;
 }
 
-bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId, bool includeWater, uint16 includeFlagsOverride)
+bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, dtNavMeshQuery const& query,
+    bool includeWater, uint16 includeFlagsOverride)
 {
     ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
-
-    dtNavMeshQuery const* query = NavMeshQuery(getMapId(), instanceId);
-
-    // isMmapLoaded only tests that the mesh is loaded, not that a query object exists for the map: no query means no corrected point (R9: this was a
-    // MANGOS_ASSERT, which aborts the server on both cores when the query is missing).
-    if (!query || !query->getAttachedNavMesh())
-        return false;
 
     float curPoint[VERTEX_SIZE] = {y, z, x };
     float extend[VERTEX_SIZE] = { maxRange, maxHeight, maxRange };
@@ -2056,7 +2053,7 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
     filter.setIncludeFlags(includeFlags);
     filter.setExcludeFlags(excludeFlags);
 
-    dtStatus dtResult = query->findNearestPoly(curPoint, extend, &filter, &polyRef, newPoint);
+    dtStatus dtResult = query.findNearestPoly(curPoint, extend, &filter, &polyRef, newPoint);
 
     // Refuse before the copy: findNearestPoly leaves newPoint uninitialized when it fails or finds no polygon, and every caller
     // that kept the object on false must keep its own point, not garbage.
@@ -2068,6 +2065,14 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
     x = newPoint[2];
 
     return true;
+}
+
+bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId,
+    bool includeWater, uint16 includeFlagsOverride)
+{
+    dtNavMeshQuery const* query = NavMeshQuery(getMapId(), instanceId);
+    return query && query->getAttachedNavMesh() &&
+        ClosestCorrectPoint(maxRange, maxHeight, *query, includeWater, includeFlagsOverride);
 }
 
 bool WorldPosition::GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange)

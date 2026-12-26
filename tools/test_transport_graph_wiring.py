@@ -36,6 +36,48 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertIn("ride.seconds", generation)
         self.assertIn("travelPath.setComplete(true);", generation)
 
+    def test_dock_probe_uses_a_query_created_after_loading_the_tiles(self):
+        generation = body(NODES, "void TravelNodeMap::generateTransportNodes(")
+        load = generation.index("dock.loadMapAndVMaps(dock, 0)")
+        query = generation.index("NavMeshQueryScope dockMesh")
+        snap = generation.index("dock.ClosestCorrectPoint(20.0f, 1.0f, *dockMesh.Query())")
+        self.assertLess(load, query)
+        self.assertLess(query, snap)
+
+    def test_loading_a_dock_neighbour_refreshes_only_a_tile_the_build_owns(self):
+        load = body(POSITION, "bool WorldPosition::loadMapAndVMap(")
+        self.assertIn("GenTileTouched(mapId, x, y);", load.split("if (hasMmap)", 1)[1].split("return true;", 1)[0])
+        touch = body(TILE_CORE, "inline void GenTileTouched(")
+        self.assertIn("GenTileCache().Touch(", touch)
+        self.assertNotIn("GenTileCache().Insert(", touch)
+
+    def test_cleanup_keeps_both_docks_and_does_not_crop_the_reverse_ship_link(self):
+        prune = body(NODES, "void TravelNodeMap::removeLowNodes(")
+        self.assertIn("dockNodes.insert(node)", prune)
+        self.assertIn("dockNodes.insert(target)", prune)
+        self.assertIn("dockNodes.count(member)", prune)
+        crop = body(NODES, "bool TravelNode::cropUselessLinks(")
+        self.assertLess(crop.index("hasTransportLinkTo(farNode) || farNode->hasTransportLinkTo(this)"),
+                        crop.index("removeLinkTo("))
+
+    def test_other_special_routes_do_not_replace_a_ship_link(self):
+        for name in ("generatePortalNodes", "generateTaxiPaths"):
+            with self.subTest(name=name):
+                generation = body(NODES, f"void TravelNodeMap::{name}(")
+                self.assertIn("hasTransportLinkTo(", generation)
+
+    def test_only_full_ship_scans_report_the_final_route_count(self):
+        generation = body(NODES, "void TravelNodeMap::generateTransportNodes(")
+        self.assertIn("if (!allowedCustomOnly)\n        shipRouteDocks = dockStats;", generation)
+        upgrade = body(NODES, "bool TravelNodeMap::upgradeStoredTransportLinks(")
+        self.assertIn("shipRouteDocks = staged.shipRouteDocks;", upgrade)
+        report = body(NODES, "void TravelNodeMap::reportShipRoutes(")
+        self.assertIn("!path->isLegacyTransport()", report)
+        self.assertIn('" links, " SIZEFMTD " of " SIZEFMTD " docks"', report)
+        self.assertIn("if (!links && shipRouteDocks->hasPaths)", report)
+        generate = body(NODES, "void TravelNodeMap::generateAll(")
+        self.assertLess(generate.rindex("generateTaxiPaths();"), generate.index("reportShipRoutes();"))
+
     def test_custom_refresh_keeps_a_ride_at_the_same_stored_cost(self):
         generation = body(NODES, "void TravelNodeMap::generateTransportNodes(")
         self.assertIn("savedCost <= cost || ai::TravelStoreFloatsMatch(savedCost, cost)", generation)
@@ -176,6 +218,26 @@ class TransportStoreSql(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.refresh(conflict=True)
         self.assertEqual(self.snapshot(), old)
+
+    def test_first_save_stores_ship_arrivals_as_dock_rides(self):
+        save = body(NODES, "void TravelNodeMap::saveNodeStore(")
+        insert_node = self.statement(save, "REPLACE INTO ai_playerbot_travelnode ")
+        insert_link = self.statement(save, "REPLACE INTO ai_playerbot_travelnode_link ")
+        insert_point = self.statement(save, "REPLACE INTO ai_playerbot_travelnode_path ")
+        dock_ride = int(re.search(r"kStoredDockRide = (\d+);", NODES)[1])
+        fresh = sqlite3.connect(":memory:")
+        self.addCleanup(fresh.close)
+        fresh.executescript(re.sub(r" ENGINE=InnoDB DEFAULT CHARSET=utf8mb3", "", SCHEMA.replace("`world`.", "")))
+        with fresh:
+            fresh.execute(insert_node % (1, "first dock", 0, 0, 0, 0, 1))
+            fresh.execute(insert_node % (2, "second dock", 1, 100, 0, 0, 1))
+            fresh.execute(insert_link % (1, 2, dock_ride, 176310, 12, 0, 8, 1, 0, 0, 0))
+            fresh.execute(insert_point % (1, 2, 0, 0, 0, 0, 0))
+            fresh.execute(insert_point % (1, 2, 1, 1, 112, 0, 0))
+        types = fresh.execute("SELECT type, COUNT(*) FROM ai_playerbot_travelnode_link GROUP BY type").fetchall()
+        points = fresh.execute("SELECT nr,map_id,x FROM ai_playerbot_travelnode_path ORDER BY nr").fetchall()
+        self.assertEqual(types, [(7, 1)])
+        self.assertEqual(points, [(0, 0, 0), (1, 1, 112)])
 
 
 if __name__ == "__main__":

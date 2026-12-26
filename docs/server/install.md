@@ -424,6 +424,10 @@ The database commands read the user, password and host from your MySQL option fi
     routes or without current ship routes. The setting defaults to `0` and requires `AiPlayerbot.GenerateTravelNodes = 1`.
     The update uses the server's paths and keeps the walking map intact. If it fails, startup logs why and uses the old routes.
 
+    The ship route count is for current links in the travel map. The dock count shows how many of the stops checked had
+    walkable docks. If transport paths exist but there are no current ship links, the first build still saves the map.
+    Check the extracted `mmaps` and restart with `AiPlayerbot.UpgradeStoredShipRoutes = 1` to retry.
+
     | Log line | Meaning |
     | :--- | :--- |
     | `Updating World database...` (and the other databases) | The updater is at work. |
@@ -435,6 +439,8 @@ The database commands read the user, password and host from your MySQL option fi
     | `TortoiseBots: AhBot seller paused: sell round table missing, apply the characters migrations` | Apply the seller migration in step 7. |
     | `TortoiseBots: building the bot travel map; it can take several minutes.` | The server is building a travel map from scratch. |
     | `TortoiseBots: removing useless travel paths on map <map>, pass <pass>: <done>/<total> nodes done.` | The bot travel map is still building. |
+    | `TortoiseBots: ship routes: N links, D of P docks` | The ship route report after a build or update. |
+    | `TortoiseBots: bots will not use boats in their travel routes.` | There are no current ship links. |
     | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |
     | `World initialized in ...` | The server is up. |
 
