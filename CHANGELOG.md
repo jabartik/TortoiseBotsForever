@@ -890,6 +890,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Kept the access check that allows the decisions command to check access to its own results.
 - Kept the patrol clearance check that uses the shipped exceptions for two known joins.
 
+- Repository checks run observability vet and tests before the standalone C++ build, with at most `JOBS` packages at once.
+- The Go check uses the version in `go.mod` and reports a skip if local Go is missing or too old.
+- Offline A/B tool tests run with the other Python checks.
 - Python test files run in parallel with `--jobs` or `JOBS` (default four), report in file order, and retry failures alone.
 - Engine checks use the same runner and compare the number of tests run with the count from unittest discovery.
 - Compiler fixtures use private temporary paths for binaries and results.

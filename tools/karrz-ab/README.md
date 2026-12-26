@@ -45,9 +45,9 @@ Comparability caveats:
   Side B must expose the same Classic encounter-index contract; its live compatibility
   has not been exercised by these offline fixtures.
 
-Tests (standard library only):
+`tools/verify_all.sh` runs these offline tests with the other Python checks. To run just this suite:
 
-    python3 -m unittest discover -s tools/karrz-ab -p 'test_*.py'
+    python3 forever/tools/run_tools_tests.py --dir tools/karrz-ab
 
 ## Extended dungeon catalogue
 

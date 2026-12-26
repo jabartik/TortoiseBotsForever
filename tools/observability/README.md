@@ -296,7 +296,16 @@ The viewer pauses drawing in hidden tabs. Active animation runs at display speed
 
 Boss panel phase cycles: a phase re-entered after another records its new entry and marks that phase repeated, restarting its `from=` timers (the repeated-phase exception to the first-entry behavior), while the first report showing a phase keeps casts already observed in that cycle; the panel's previous phase is remembered apart from the map's latch and both use fight-relative milliseconds (`bosspanel_check.js`, `bossui_check.js`).
 
-No host Go toolchain is assumed: `docker run --rm -v "$PWD/tools/observability:/src" -w /src golang:1.22-alpine sh -c 'go vet ./... && go test ./...'`. Live check: the server logs `Observability telemetry active`, and `/metrics` (default port 8095) shows `mangos_server_online 1` and a rising `tortoisebots_snapshots_total`.
+`tools/verify_all.sh` runs Go vet and tests before the standalone C++ build, with at most `JOBS` packages at once.
+It uses `GOTOOLCHAIN=local` and reports a skip if Go is missing or older than the version in `go.mod`.
+To run the checks in Docker from the repository root:
+
+```sh
+docker run --rm -v "$PWD/tools/observability:/src" -w /src golang:1.22-alpine sh -c 'go vet ./... && go test ./...'
+```
+
+Live telemetry is active when the server logs `Observability telemetry active` and `/metrics` (default port 8095)
+shows `mangos_server_online 1` and a rising `tortoisebots_snapshots_total`.
 
 The GitLab release job builds `tortoise-observability-linux-amd64` and `tortoise-observability-windows-amd64.exe`
 after running `go vet` and `go test`. It publishes both programs with `tortoise-observability-sha256.txt`.
