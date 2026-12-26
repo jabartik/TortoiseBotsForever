@@ -21,6 +21,22 @@
 
 namespace ai
 {
+    struct PlayerLedCharmParty
+    {
+        bool playerInCopy = false;
+        bool leaderReturning = false;
+        bool damageBreakCharm = false;
+    };
+
+    template <class ReadParty, class BotLedRun>
+    inline bool PlayerLedCharmProtectionFor(bool fivePlayerDungeon, ReadParty const& readParty, BotLedRun const& botLedRun)
+    {
+        if (!fivePlayerDungeon)
+            return false;
+        PlayerLedCharmParty const party = readParty();
+        return !party.damageBreakCharm && (party.playerInCopy || party.leaderReturning) && !botLedRun();
+    }
+
     // The area radius a charmed group member keeps clear: Corrupted Blood 24328 splashes 10 yd, and one ally's blast
     // on a 5.8 k hp charmed tank is what the veto exists for.
     constexpr float kCharmedAllyAreaYd = 10.0f;

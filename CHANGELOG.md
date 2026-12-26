@@ -30,6 +30,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 - Added player-led routes for 17 dungeons, with boss order, doors, events and places to stop for mana.
 - Added routes for players leading four bots through fourteen dungeons and wings.
+- In five-player dungeons outside bot-led runs, bots protect mind-controlled allies when a player is in the same instance or the player leader is returning after release.
 - Removed the cast-time dodge for the instant Smite Stomp in the Deadmines.
 - Removed the cast-time dodge for the instant Fire Nova in Uldaman.
 - A dungeon run leader can walk into opening range on the near side of a shut key door when the way is clear.

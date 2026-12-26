@@ -1579,10 +1579,32 @@ void BotMgr::EndDungeonReleaseWaits(Player* master)
     }
 }
 
-bool BotMgr::HoldsDungeonExit(Player const* me) const
+tbhost::dungeonwait::Copy BotMgr::DungeonReleaseCopy(Player* leader, Map* source)
+{
+    Map* const current = leader->FindMap();
+    Group* const group = leader->GetGroup();
+    if (!current || current->Instanceable() || !leader->HasPlayerFlag(PLAYER_FLAGS_GHOST) || !leader->HasCorpse() ||
+        !group || group->isRaidGroup() || group->isBGGroup() || group->isBFGroup() || !group->IsLeader(leader->GetGUID()))
+        return {};
+
+    uint32 const corpseMap = leader->GetCorpseLocation().GetMapId();
+    uint32 const copy = group->GetRecentInstanceId(corpseMap);
+    tbhost::dungeonwait::Copy const release{corpseMap, copy};
+    if (!release)
+        return {};
+    if (!source)
+        source = sMapMgr->FindMap(release.map, release.instance);
+    if (!source || !release.Matches(source->GetId(), source->GetInstanceId()) || !source->IsDungeon() || source->IsRaid() ||
+        !source->GetCorpseByPlayer(leader->GetGUID()))
+        return {};
+    return release;
+}
+
+bool BotMgr::HoldsDungeonExit(Player const* me, ObjectGuid leader) const
 {
     auto const itr = _bots.find(me->GetGUID());
     return itr != _bots.end() && itr->second.dungeonWait.Holding() &&
+        (leader.IsEmpty() || itr->second.master == leader) &&
         itr->second.dungeonWait.copy.Matches(me->GetMapId(), me->GetInstanceId());
 }
 

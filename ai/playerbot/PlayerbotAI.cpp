@@ -8197,21 +8197,38 @@ bool PlayerbotAI::PlayerLedCharmProtection() const
     if (!group || bot->duel || !bot->IsInWorld() || bot->InBattleground() || bot->GetCharmerGUID().IsPlayer())
         return false;
     Map* const map = bot->FindMap();
-    if (!map || !map->IsNonRaidDungeon())
-        return false;
-    Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
-    bool const playerLed = leader && leader->IsInWorld() && leader->FindMap() == map &&
-        HasNetworkTransportCompat(leader->GetSession()) &&
-        TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
-    if (!playerLed)
-        return false;
-    // Keep the existing damage-break rules for casts in flight and pet holds as well as direct attacks.
-    for (Player* member : LiveGroupMembers(group))
-        if (member->IsInWorld() && member->IsAlive() && member->FindMap() == map &&
-            member->GetCharmerGUID().IsCreatureOrVehicle() &&
-            ai::HeldCharmBreakBelowPct([member](std::uint32_t spellId) { return member->HasAura(spellId); }) != 0)
-            return false;
-    return true;
+    auto const readParty = [&]
+    {
+        ai::PlayerLedCharmParty party;
+        ObjectGuid const leaderGuid = group->GetLeaderGUID();
+        Player* const leader = ObjectAccessor::FindPlayer(leaderGuid);
+        Map* const leaderMap = leader && leader->IsInWorld() ? leader->FindMap() : nullptr;
+        bool const leaderOutside = leaderMap && !leaderMap->Instanceable() &&
+            HasNetworkTransportCompat(leader->GetSession());
+        auto const& manager = TortoiseBots::BotMgr::Instance();
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member->IsInWorld() || member->FindMap() != map)
+                continue;
+            // Casts in flight and pet holds also need the party-wide damage-break exception.
+            if (member->IsAlive() && member->GetCharmerGUID().IsCreatureOrVehicle() &&
+                ai::HeldCharmBreakBelowPct([member](std::uint32_t spellId) { return member->HasAura(spellId); }) != 0)
+            {
+                party.damageBreakCharm = true;
+                return party;
+            }
+            party.playerInCopy = party.playerInCopy || HasNetworkTransportCompat(member->GetSession());
+            if (leaderOutside && !party.playerInCopy && !party.leaderReturning)
+                party.leaderReturning = manager.HoldsDungeonExit(member, leaderGuid);
+        }
+        if (leaderOutside && !party.playerInCopy && !party.leaderReturning)
+            party.leaderReturning = static_cast<bool>(manager.DungeonReleaseCopy(leader, map));
+        return party;
+    };
+    return ai::PlayerLedCharmProtectionFor(map && map->IsNonRaidDungeon(), readParty, [&]
+    {
+        return !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
+    });
 }
 
 bool PlayerbotAI::InPlayerLedOutdoors() const
