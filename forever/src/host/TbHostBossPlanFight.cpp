@@ -1,3 +1,4 @@
+#include "playerbot/FollowShutDoorGlue.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbHostBossPlanFight.h"
 
@@ -783,7 +784,7 @@ bool BossPlanTankSpotAction::Execute(Event&)
         return false;
     }
     motion.Clear();
-    motion.MovePoint(0, own.spot.x, own.spot.y, own.spot.z, true, {}, {}, MovementWalkRunSpeedSelectionMode::ForceRun);
-    return true;
+    return ai::RunDoorPoint(ai, bot, 0, own.spot.x, own.spot.y, own.spot.z, true,
+        getName().c_str(), MovementWalkRunSpeedSelectionMode::ForceRun);
 }
 }

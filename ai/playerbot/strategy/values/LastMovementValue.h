@@ -191,7 +191,7 @@ namespace ai
             idleClear = other.idleClear;
             sideRoom = other.sideRoom;
             followShutDoor = other.followShutDoor;
-            ownStepDoorAsk = other.ownStepDoorAsk;
+            runDoorAction = other.runDoorAction;
             ownStepDoorLog = other.ownStepDoorLog;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
@@ -464,7 +464,7 @@ namespace ai
         // TortoiseBots.Run.FollowShutDoorWaitSec: this bot's follow wait clocks per door and its check memos
         // (FollowDoorWait::Memory). clear() leaves it alone (a move's clear must not stop a wait).
         TortoiseBots::FollowDoorWait::Memory followShutDoor;
-        TortoiseBots::DoorVeto::Ask ownStepDoorAsk;
+        std::string runDoorAction = "move";
         std::map<std::uint64_t, std::uint32_t> ownStepDoorLog;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).
         // clear() leaves it alone so a move's clear cannot reset the throttle.

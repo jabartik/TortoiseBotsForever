@@ -63,14 +63,14 @@ ObjectGuid BotLedRunLeadOfParty(Player* bot);
 // The shut DOOR game objects with a collision model near a member of the bot's running bot-led run, as the
 // door watch cached them once a second (null: none, not a bot-led running run). World thread only.
 std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot);
-// Every DOOR with a model near such a run, open or shut, listed once a second while FollowShutDoorWaitSec is above 0:
-// the reader asks each door itself whether it is shut. World thread only.
+// Loaded doors with collision models in the run's instance, including open doors, cached for one second.
+// The reader checks the door's live state. World thread only.
 std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot);
 // The lead bot's own recent way in such a run, oldest first (Run::gateTrail; null: none): the walk round a shut door.
 std::vector<ai::ApproachPoint> const* RunLeadTrail(Player* bot);
-// A bot's own step was vetoed at a shut door: the run's next tick writes one `door-veto` event per member, door and step.
+// A shut door blocked a bot's route. The run writes at most one `door-veto` event per member every 5 s.
 // Safe from a map thread; nothing in no run.
-void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action);
+void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action, float yd);
 // A bot fired an area trigger: the run that armed it disarms it for good.
 void NoteRunAreaTriggerFired(Player* bot, uint32_t id);
 // The bot AI teleported a bot (kind: place-unstick | ride-place | catch-up): a bot of a live run gets a run event of that

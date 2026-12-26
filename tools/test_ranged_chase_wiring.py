@@ -111,7 +111,7 @@ class RangedChaseWiring(unittest.TestCase):
     def test_core_walks_to_the_slot_the_guards_judged(self):
         # One `angle` for the leash gate, the magma guard and the core chase: no launch without it at a distance.
         self.assertNotIn("ChaseRange(", CHASE)
-        self.assertIn("if (distance <= 0.0f) mm.MoveChase((Unit*)obj); else mm.MoveChase((Unit*)obj, distance, angle);", CHASE)
+        self.assertIn("GuardedChase((Unit*)obj, distance, angle)", CHASE)
         self.assertIn("angle = GetFollowAngle() / 3 + obj->GetOrientation() + M_PI;", CHASE)
 
     def test_old_chase_is_cleared_before_an_own_side_walk(self):
@@ -148,7 +148,7 @@ class ChaseSlotFloorWiring(unittest.TestCase):
 
     def setUp(self):
         self.start = CHASE.index("if (chaseSlotSinks(target, slot))")
-        self.launch = CHASE.index("if (distance <= 0.0f) mm.MoveChase((Unit*)obj);")
+        self.launch = CHASE.index("GuardedChase((Unit*)obj, distance, angle)")
         self.block = CHASE[self.start:self.launch]
         start = CHASE.index("auto const chaseSlotSinks")
         self.rule = CHASE[start:CHASE.index("const G3D::Vector3 directionToTarget", start)]

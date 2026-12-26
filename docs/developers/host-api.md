@@ -111,7 +111,7 @@ Bot scheduling and the per-tick budget are described in [Strategy Engine & Actio
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
 
-The shut-door check runs before the bot's actions. A walk round deferred by that check can retry after ordinary actions
+The shut-door check runs at movement launch and on active run splines before the maps update. A walk round deferred by that check can retry after ordinary actions
 have run, so an order they send takes priority. The run drains round endings through the same `gate-wait` event queue
 as wait endings. Each round ending includes the spline ID, start time and position, and the replacement spline ID if
 another movement took over.

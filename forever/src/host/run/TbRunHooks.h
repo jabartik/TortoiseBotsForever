@@ -68,12 +68,12 @@ ObjectGuid BotLedRunLead(Player* bot);                          // BotCommands::
 ObjectGuid BotLedRunLeadOfParty(Player* bot);                   // BotCommands::BotLedRunLeadOfParty
 // BotCommands::RunNearShutDoors: the door watch's cached shut DOOR list near the run (null: none).
 std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
-// BotCommands::RunNearGates: the same watch's list of every DOOR near the run, open or shut (null: none).
+// BotCommands::RunNearGates: the watch's list of loaded doors in the run's instance, open or shut (null: none).
 std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot);
 // BotCommands::RunLeadTrail: the run's recorded way of its lead bot (null: none).
 std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot);
-// BotCommands::NoteDoorVeto: queues one `door-veto` event for the member's run (once per member, door and step).
-void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action);
+// BotCommands::NoteDoorVeto: queues a rate-limited `door-veto` event for the member's run.
+void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action, float yd);
 // TortoiseBots.Run.ChaseSlotFloor fired: queues one `chase-floor` event for the member's run (once per member, target and fight).
 void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ);
 // BotCommands::NoteRunBotMoved: the run event of a teleport the bot AI did (nothing for a bot of no live run).

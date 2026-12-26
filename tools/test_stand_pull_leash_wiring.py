@@ -32,7 +32,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         fn = body(ORDERS, "bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)")
         cast = fn.index("bot->IsNonMeleeSpellCast(false, false, true)")
         call = fn.index("ai::StandPullLeashSupervise(ai, bot, wx, wy, wz)")
-        move = fn.index("MovePointCompat(", call)  # the walk back (the ring step-out before it is its own)
+        move = fn.index("RunDoorPoint(", call)  # the walk back (the ring step-out before it is its own)
         self.assertLess(cast, call)  # every member, not only healers, and before the throttle stamps
         self.assertLess(call, move)
 
@@ -41,7 +41,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         heal = fn.index("PlayerbotAI::IsHeal(bot, true)")
         self.assertIn('ai->GetRange("spell")', fn[heal:])
         self.assertIn("IsInLineOfSightCompat(", fn[heal:])
-        self.assertLess(heal, fn.index("MovePointCompat(", heal))
+        self.assertLess(heal, fn.index("RunDoorPoint(", heal))
 
     def test_engine_tick_runs_the_supervision(self):
         fn = body(ORDERS, "void BeforeEngineTick(Player* bot, PlayerbotAI* ai)", "\n}\n")
@@ -496,12 +496,12 @@ class ProximityMineWiringTest(unittest.TestCase):
         self.assertLess(exact, mto2.index("ResolveMovePath(startPos, endPos, mover, lastMove, routePending)"))
         self.assertIn("movePath.addPath(*exactRoute);", mto2)
         # no shortcut, no clip, no swim hand-off over it
-        self.assertIn("if (!exactPath && !bot->GetTransport())", mto2)
+        self.assertIn("if (!exactPath && !leadTrackPath && !bot->GetTransport())", mto2)
         self.assertIn("if (!exactPath)\n        movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold);", mto2)
         dispatch = body(move, "bool MovementAction::DispatchMovement(", "\n}\n")
         # no hazard rewrite and no stored-leg replay over it either
         self.assertIn("bool const hazardRewrote = exactRoute ? false : GeneratePathAvoidingHazards(path);", dispatch)
-        self.assertIn("if (!exactRoute && !hazardRewrote && ai::RouteReplayApplies(", dispatch)
+        self.assertIn("!exactRoute && !leadTrackPath && !hazardRewrote && ai::RouteReplayApplies(", dispatch)
 
 
 class PullWindowWiringTest(unittest.TestCase):
@@ -644,7 +644,8 @@ class PullWindowWiringTest(unittest.TestCase):
         # supportWalkRouteGuard, so the support-walk flag stays last and defaults off.
         header = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
         self.assertIn("bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, "
-                      "bool exactRoute = false, bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false);", header)
+                      "bool exactRoute = false,", header)
+        self.assertIn("bool leadTrackPath = false);", header)
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         self.assertEqual(move.count("DispatchMovement("), 2)  # the definition and MoveTo2's one call
         self.assertIn("DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,", move)
@@ -672,7 +673,7 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertLess(swim.index("SwimHandoffSupportWalkVetoed(ai, bot, supportWalkRouteGuard, leadLine, leashSource)"),
                         swim.index("init.MovebyPath(pointPath);"))
         self.assertLess(swim.index("SwimHandoffSupportWalkVetoed(ai, bot, supportWalkRouteGuard, linePoints, leashSource)"),
-                        swim.index("mm.MovePoint(endPos.GetMapId()"))
+                        swim.index("RunDoorPoint(ai, bot, endPos.GetMapId()"))
         # The core's own re-path (0x81/0x11 MovePoint) has no route to check, so it takes the unstated-route rule: a guarded hand-off is
         # refused only while an idle pack stands in the member's read (test_dungeon_run_policy.cpp covers both read states). An empty read
         # is nothing to wake, and refusing it stranded a leashed healer in the water with the nearby packs long cleared.
@@ -857,22 +858,22 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertLess(chase.index("obj->GetNearPoint("), gate)
         # every branch that starts, keeps or re-targets a chase, spline or jump is behind the gate (the far branch before it is a MoveTo,
         # guarded by MoveTo2's own judge)
-        for branch in ("if (!ownSide && HoldChaseOutOfMagma(", "init.MovebyPath(pointsArray);", "mm.MoveChase((Unit*)obj);", "mm.MoveChase((Unit*)obj, distance, angle);",
+        for branch in ("if (!ownSide && HoldChaseOutOfMagma(", "init.MovebyPath(pointsArray);",
+                       "GuardedChase((Unit*)obj, distance, angle)",
                        'DoSpecificAction("jump::chase"',
                        "if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)\n    {\n        if (!bot->IsStopped()"):
             self.assertIn(branch, chase, branch)
             self.assertGreater(chase.index(branch), gate, branch)
         far = chase.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);")
         self.assertLess(far, gate)
-        # no other site in the guarded actions starts a core chase: the only MoveChase calls are ChaseTo's two and the magma ring chase's two
-        # (which ChaseTo reaches only behind the gate)
+        # The guarded paths share one native chase entry.
         import re
         for name in ("MovementActions.cpp", "ReachTargetActions.cpp", "ReachTargetActions.h", "AttackAction.cpp", "FollowActions.cpp"):
             text = (ROOT / "ai/playerbot/strategy/actions" / name).read_text()
-            calls = len(re.findall(r"\bmm\.MoveChase\(|GetMotionMaster\(\)->MoveChase\(", text))
-            self.assertEqual(calls, {"MovementActions.cpp": 4}.get(name, 0), name)
+            calls = len(re.findall(r"\bMoveChaseCompat\(|\.MoveChase\(|->MoveChase\(", text))
+            self.assertEqual(calls, {"MovementActions.cpp": 1}.get(name, 0), name)
         magma = body(self.MOVE, "bool MovementAction::HoldMeleeChaseOutOfMagma(")
-        self.assertIn("mm.MoveChase(chased, offset, chaseAngle)", magma)
+        self.assertIn("GuardedChase(chased, offset, chaseAngle)", magma)
         # The fixed walk may ask the outdoor hold before the core gate. That hold never starts a chase.
         self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))", chase[:gate])
         self.assertEqual(self.MOVE.count("HoldChaseOutOfMagma(obj, distance, angle)"), chase.count("HoldChaseOutOfMagma(obj, distance, angle)"))
@@ -921,7 +922,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # Codex r19: the gate asks the route to the follow slot the core walks to, not to the target's position
         self.assertIn("StandLeashFollowDestination(target, bot, distance, angle, slotX, slotY, slotZ)", follow)
         self.assertLess(follow.index("StandLeashFollowDestination("), gate)
-        self.assertLess(gate, follow.index("mm.MoveFollow(target, distance, ChaseAngle(angle));"))
+        self.assertLess(gate, follow.index("GuardedFollow(target, distance, angle)"))
         # a running follow ends too (the formation guard above has a stop of its own, before the gate)
         self.assertIn("GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE", follow[gate:])
         sup = body(REACH, "void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)")
@@ -1095,9 +1096,9 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         for start in ("bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)", "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)"):
             fn = body(ORDERS, start, "\n}\n")
             veto = fn.index("ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)")
-            self.assertLess(veto, fn.index("MovePointCompat("))
+            self.assertLess(veto, fn.index("RunDoorPoint("))
             remember = fn.index("ai::StandLeashWalkBackRemember(ai, bot)")
-            self.assertLess(fn.index("MovePointCompat(", veto), remember)
+            self.assertLess(fn.index("RunDoorPoint(", veto), remember)
             # Codex r18: the launched route is read first (a failing one holds the member in place), and only then is the walk recorded
             self.assertLess(remember, fn.index("RecordGuardedPartyWalk(bot, wx, wy, wz);", remember))
             self.assertIn("if (!ai::StandLeashWalkBackRemember(ai, bot))", fn)
@@ -1117,7 +1118,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         single = dispatch[dispatch.index("if (singlePointMove)\n    {"):dispatch.index("bool const hazardRewrote")]
         self.assertEqual(single.count("ai::StandLeashRouteRemember(bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource);"), 2)
-        self.assertLess(single.index("mm.MovePoint("), single.index("StandLeashRouteRemember"))
+        self.assertLess(single.index("RunDoorPoint("), single.index("StandLeashRouteRemember"))
         self.assertLess(single.index("WalkChecked(movePosition"), single.rindex("StandLeashRouteRemember"))
 
     def test_run_code_branch_carries_no_plan_sql(self):
@@ -1618,7 +1619,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
                         fn.index("MoveTo(obj->GetMapId(), chosen.getX(), chosen.getY(), chosen.getZ(),"))
         self.assertIn("WorldObject* leashFallbackLandingTarget = nullptr;", self.HEADER)
         self.assertIn("struct LeashFallbackLandingScope", self.HEADER)
-        dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored)", "\n}\n")
+        dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         final = dispatch.index("pointPath.back().x, pointPath.back().y, pointPath.back().z, leashReachYd")
         self.assertGreater(final, dispatch.index("std::vector<G3D::Vector3> pointPath = WorldPosition().toPointsArray(path);"))
         self.assertLess(final, dispatch.index("int32 const launchMs = init.Launch();"))
@@ -1663,8 +1664,9 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         mto2 = body(self.MOVE, "bool MovementAction::MoveTo2(const WorldPosition& endPosRequested,", "\n}\n")
         self.assertIn("bool const walkStartRestored = keepWalkStart && supportWalkRouteGuard && pathSizeBeforeClip == 2 && movePath.getPath().size() == 1;", mto2)
         self.assertIn("if (walkStartRestored)\n        movePath.getPath().insert(movePath.getPath().begin(), PathNodePoint{startPos, PathNodeType::NODE_PATH, 0});", mto2)
-        self.assertIn("castCancelSite && std::strcmp(castCancelSite, \"move_travel\") == 0, walkStartRestored)", mto2)
-        dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored)", "\n}\n")
+        self.assertIn('castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0, '
+                      'walkStartRestored, leadTrackPath)', mto2)
+        dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         check = dispatch.index("if (walkStartRestored &&")
         block = dispatch[check:dispatch.index("int32 const launchMs = init.Launch();")]
         self.assertIn("ai::StandLeashJudgeDestination(ai, bot, exactRoute ? ai::StandLeashSource::Hazard : leashSource,", block)
@@ -1692,7 +1694,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("bool StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route);", reach_h)
         helper = body(self.REACH, "bool ai::StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route)", "\n}\n")
         self.assertIn("StandPullWalkPathEntersMineRing(bot, walkPath, farYd)", helper)
-        dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored)", "\n}\n")
+        dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         self.assertIn("if (leashFallbackLandingTarget && ai::StandPullWalkRouteEntersMineRing(bot, walkedRoute))", dispatch)
         swim = body(self.MOVE, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(")
         self.assertIn("ai::StandPullWalkRouteEntersMineRing(bot, leadLine)", swim)
@@ -1739,7 +1741,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("StandLeashChaseFallbackAllowed(", self.POLICY)
         self.assertIn("StandLeashFollowWalkSettles(", self.POLICY)
         # DispatchMovement records whether the pre-height-clamp tail still matches the full planned route end in 3D.
-        dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored)", "\n}\n")
+        dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         self.assertIn("dispatchMove.plannedRouteEndFull = false;", dispatch)
         self.assertIn("bool const routeEndFull = dispatchMove.plannedRouteEndSet &&", dispatch)
         self.assertIn("path.back().getX(), path.back().getY(), path.back().getZ(),", dispatch)
@@ -1797,7 +1799,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
     def test_dispatched_guard_reads_the_route_the_launch_walks(self):
         # MoveSplineInit::Launch overwrites the first supplied vertex with the mover's position; the guard must read the
         # actual geometry bot -> pointPath[1] -> ..., not the shortcut-missing bot -> pointPath[0] -> pointPath[1].
-        dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored)", "\n}\n")
+        dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         # The turn smoothing's own length loop comes first; the route loop is the one after the start point is pushed.
         loop = dispatch.index("for (std::size_t i = 1; i < pointPath.size(); ++i)", dispatch.index("walkedRoute.push_back(botPos);"))
         self.assertLess(loop, dispatch.index("if (leashFallbackLandingTarget && ai::StandPullWalkRouteEntersMineRing(bot, walkedRoute))"))

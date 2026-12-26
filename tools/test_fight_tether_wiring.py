@@ -79,7 +79,7 @@ class FightTetherWiringTest(unittest.TestCase):
         self.assertLess(leash, tether)
         sup = body(ORDERS, "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)")
         self.assertLess(sup.index("leashWalked"), sup.index("FightTetherSupervise"))
-        self.assertLess(sup.index("FightTetherSupervise"), sup.index("MovePointCompat("))
+        self.assertLess(sup.index("FightTetherSupervise"), sup.index("RunDoorPoint("))
 
     def test_walk_back_has_no_count_only_a_throttle(self):
         # the throttle (one walk per member per kFightTetherWalkBackMs, no count) and the backoff are the gate's, tested in the
@@ -90,7 +90,7 @@ class FightTetherWiringTest(unittest.TestCase):
 
     def test_target_hold_is_committed_only_after_the_walk_checks_pass(self):
         tether = body(ORDERS, "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)")
-        move = tether.index("MovePointCompat(")
+        move = tether.index("RunDoorPoint(")
         for check in ("PartyWalkAllowed(ai, wx, wy, wz)", "ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)"):
             self.assertLess(tether.index(check), move)
         remember = tether.index("ai::StandLeashWalkBackRemember(ai, bot)")
@@ -215,7 +215,7 @@ class FightTetherWiringTest(unittest.TestCase):
         leash = body(ORDERS, "bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)")
         tether = body(ORDERS, "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)")
         for fn in (leash, tether):
-            self.assertLess(fn.index("PartyWalkAllowed(ai, wx, wy, wz)"), fn.index("MovePointCompat("))
+            self.assertLess(fn.index("PartyWalkAllowed(ai, wx, wy, wz)"), fn.index("RunDoorPoint("))
 
     def test_the_leash_walk_gives_way_to_a_keepout_ring(self):
         # #1088 r3 (Maraudon orange step 285): the party's leash walks are refused on an end point inside a creature keep-out ring
@@ -309,9 +309,9 @@ class FightTetherWiringTest(unittest.TestCase):
         tick = body(ORDERS, "void BeforeEngineTick(Player* bot, PlayerbotAI* ai)")
         self.assertLess(tick.index("RecheckGuardedPartyWalk(bot, ai);"), tick.index("bool const leashWalked = SuperviseStandLeash(bot, ai);"))
         leash = body(ORDERS, "bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)")
-        self.assertLess(leash.index("MovePointCompat("), leash.index("RecordGuardedPartyWalk("))
+        self.assertLess(leash.index("RunDoorPoint("), leash.index("RecordGuardedPartyWalk("))
         tether = body(ORDERS, "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)")
-        self.assertLess(tether.index("MovePointCompat("), tether.index("RecordGuardedPartyWalk("))
+        self.assertLess(tether.index("RunDoorPoint("), tether.index("RecordGuardedPartyWalk("))
         self.assertIn("thread_local std::unordered_map<uint64, GuardedWalk>", ORDERS)
         self.assertIn("TortoiseBots::guid::Key(bot->GetGUID())", ORDERS)
         self.assertIn("if (walks.size() > 4096)", ORDERS)
