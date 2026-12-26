@@ -4,6 +4,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The hazard chase test supplies the cloud and door checks needed to reach the movement update.
+- The delayed chat test supplies the player and raid warning checks used when a queued command runs.
+- The hazard scan test checks the object type masks with the current search radius.
+- The shared creator test can find the bot turn timing header.
 - Boats and zeppelins on older saved travel maps drop bots off at the intended stop with the startup upgrade off.
 - A bot removed with `.bot uninvite` stays online and stops following its former master.
 - A bot sent by the player-tank guide waits to open a door if the tank or a party bot dies.

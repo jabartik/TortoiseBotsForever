@@ -84,7 +84,7 @@ int main()
 class ScanMasks(unittest.TestCase):
     def test_each_scan_passes_its_type_mask(self):
         values = text(VALUES)
-        self.assertIn("VisitGridObjects(bot, targets, u_check, range, GRID_MAP_TYPE_MASK_DYNAMICOBJECT);", values)
+        self.assertIn("VisitGridObjects(bot, targets, u_check, scanRange, GRID_MAP_TYPE_MASK_DYNAMICOBJECT);", values)
         self.assertRegex(values, r"VisitGridObjectsAt\(x, y, map, targets, u_check, kTrapScanRangeYd,\s*GRID_MAP_TYPE_MASK_DYNAMICOBJECT\);")
         rings = text(RINGS)
         self.assertEqual(len(re.findall(r"searcher\([^;]*check,\s*GRID_MAP_TYPE_MASK_AREATRIGGER\);", rings)), 2)
