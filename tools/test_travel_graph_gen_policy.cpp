@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -583,16 +584,77 @@ int main()
         for (auto const& row : cases)
         {
             Table stored = saved;
+            Table current = row.current;
             std::vector<ai::TravelStoreKey> erased, written;
-            auto const changed = ai::VisitChangedTravelRows(saved, row.current,
+            auto const changed = ai::VisitChangedTravelRows(saved, current,
                 [&](auto const& key) { erased.push_back(key); stored.erase(key); },
                 [&](auto const& key, auto const& point) { written.push_back(key); stored[key] = point; });
             CHECK(erased == row.erased && written == row.written);
             CHECK(changed == erased.size() + written.size());
             CHECK(stored == row.current);
-            CHECK(ai::VisitChangedTravelRows(stored, row.current,
+            CHECK(ai::VisitChangedTravelRows(stored, current,
                 [](auto const&) { CHECK(false); }, [](auto const&, auto const&) { CHECK(false); }) == 0);
         }
+    }
+
+    {
+        using Point = ai::TravelStoreRows::Point;
+        Point const saved{0, -8835.76f, 0.f, 0.f};
+        struct PointCase { Point current; bool same; };
+        PointCase const cases[] = {
+            { {0, -8835.7607f, 0.f, 0.f}, true },
+            { {0, -8835.765f, 0.01f, -0.01f}, true },
+            { {0, -8835.78f, 0.f, 0.f}, false },
+            { {0, -8835.76f, 0.0101f, 0.f}, false },
+            { {0, -8835.76f, 0.f, -0.0101f}, false },
+            { {1, -8835.76f, 0.f, 0.f}, false },
+        };
+        for (auto const& row : cases)
+            CHECK(ai::TravelStoreRowsMatch(saved, row.current) == row.same);
+    }
+
+    {
+        auto const roundTrip = [](float value) {
+            char text[32];
+            std::snprintf(text, sizeof(text), "%.9g", value);
+            std::snprintf(text, sizeof(text), "%.6g", std::strtof(text, nullptr));
+            return std::strtof(text, nullptr);
+        };
+        using Link = ai::TravelStoreRows::Link;
+        ai::TravelStoreKey const edge{4, 9, 0}, last{4, 9, 1};
+        float const endpoint = -8835.7607f, waypoint = -7382.1234f;
+        auto const buildFlight = [&](float start) {
+            ai::TravelStoreRows rows;
+            rows.links.emplace(edge, Link{ai::travel_graph::kFlightPath, 42, 0.1f, 0.f,
+                ai::GetTaxiRouteCost(std::abs(waypoint - start)), true, 0, 0, 0});
+            rows.points.emplace(edge, ai::TravelStoreRows::Point{0, start, 20.f, 30.f});
+            rows.points.emplace(last, ai::TravelStoreRows::Point{0, waypoint, 20.f, 30.f});
+            return rows;
+        };
+        auto const first = buildFlight(endpoint);
+        auto stored = first;
+        for (auto& entry : stored.points)
+            std::get<1>(entry.second) = roundTrip(std::get<1>(entry.second));
+        std::get<4>(stored.links.at(edge)) = roundTrip(std::get<4>(stored.links.at(edge)));
+        CHECK(stored.points != first.points && stored.links != first.links);
+
+        auto rebuilt = buildFlight(roundTrip(endpoint));
+        auto const unexpected = [](auto const&...) { CHECK(false); };
+        CHECK(ai::VisitChangedTravelRows(stored.points, rebuilt.points, unexpected, unexpected) == 0);
+        CHECK(ai::VisitChangedTravelRows(stored.links, rebuilt.links, unexpected, unexpected) == 0);
+        CHECK(rebuilt.points == stored.points && rebuilt.links == stored.links);
+
+        Link changed = first.links.at(edge);
+        std::get<1>(changed) = 43;
+        CHECK(!ai::TravelStoreRowsMatch(stored.links.at(edge), changed));
+        changed = first.links.at(edge);
+        std::get<4>(changed) += 0.01f;
+        CHECK(!ai::TravelStoreRowsMatch(stored.links.at(edge), changed));
+        Link walk = first.links.at(edge);
+        std::get<0>(walk) = ai::travel_graph::kWalk;
+        changed = walk;
+        std::get<4>(changed) = roundTrip(std::get<4>(walk));
+        CHECK(!ai::TravelStoreRowsMatch(walk, changed));
     }
 
     // First-boot notice policy: reuse is promised only when an empty-store build persisted >= 1 node.

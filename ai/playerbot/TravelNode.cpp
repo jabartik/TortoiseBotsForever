@@ -4403,9 +4403,7 @@ void TravelNodeMap::generateAll()
     sTravelMgr.LoadMapTransfers();
 
     // The bundled graph can use flight IDs from a different DBC layout.
-    // Refresh native IDs AND geometry before coverage/route queries, not
-    // only when generating walking paths. This does not dirty the SQL cache
-    // or reset bots; the small native flight pass runs once per startup.
+    // Refresh native IDs and geometry before coverage and route queries.
     sLog.outString("-Generating taxi paths");
     generateTaxiPaths();
     reportSkippedMaps();

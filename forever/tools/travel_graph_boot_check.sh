@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runtime check of the travel graph loader against the run2 test server (forever/docs/W4-A1-NOTES.md, section 7).
 #
-# It boots the INSTALLED worldserver four times and reads its log. It installs nothing: put the build you want to test in
+# It boots the installed worldserver and reads its log. Put the build you want to test in
 # $FOREVER_RUN_DIR/bin/worldserver first, hold the server lock (FOREVER-RUN2.md, "One live test at a time"), and have the
 # lock free the server again afterwards.
 #
@@ -16,7 +16,7 @@
 #   a  no travel tables        the guard refuses the queries (never sends one to a missing table), the graph stays empty,
 #                              one line; travel has no graph and the destination build still runs
 #   b  empty tables            one line "dataset is empty", then the first-boot generation builds and saves the graph; a
-#                              second boot loads the saved rows and does not generate again
+#                              second and third boot load the same graph without writes
 #   c  two-continent graph     five nodes on maps 0 and 1: a link to a missing node, a "walk" between the two maps (both refused
 #                              at load and counted), a zeppelin (loaded, not a route); the log line of what each node reaches
 #                              shows no continent reaching the other; the server stays up
@@ -152,6 +152,8 @@ scenario_b() {
     if [ "${nodes:-0}" -gt 0 ]; then pass "the generated nodes were saved ($nodes rows)"; else fail "no node row was saved"; fi
     local links; links=$(sql "SELECT COUNT(*) FROM ai_playerbot_travelnode_link")
     if [ "${links:-0}" -gt 0 ]; then pass "the generated links were saved ($links rows)"; else fail "no link row was saved"; fi
+    local flights; flights=$(sql "SELECT COUNT(*) FROM ai_playerbot_travelnode_link WHERE type=4")
+    if [ "${flights:-0}" -gt 0 ]; then pass "the saved graph includes flights"; else fail "no flight link was saved"; fi
     stop_server
     # Second boot: the saved graph loads, nothing regenerates.
     if ! boot; then fail "the second boot did not come up"; tail -5 "$LOG"; return; fi

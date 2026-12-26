@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / "ai/playerbot/TravelNode.cpp").read_text()
 GRAPH = (ROOT / "ai/playerbot/policy/travel/TravelGraphPolicy.h").read_text()
+STORE = (ROOT / "ai/playerbot/policy/travel/TravelNodeStorePolicy.h").read_text()
 
 
 class TravelStoreWiring(unittest.TestCase):
@@ -23,6 +24,10 @@ class TravelStoreWiring(unittest.TestCase):
         self.assertNotRegex(save, r'DELETE FROM ai_playerbot_travelnode(?:_link|_path)?"')
         self.assertLess(save.index("if (!writing)"), save.index("tbhost::travel::DbBegin()"))
         self.assertLess(save.index("tbhost::travel::DbBegin()"), save.index("tbhost::travel::NodeExecute("))
+
+    def test_store_delta_uses_row_comparison_for_rebuilt_flights(self):
+        delta = STORE.split("std::size_t VisitChangedTravelRows(", 1)[1]
+        self.assertIn("TravelStoreRowsMatch(previous->second, row)", delta)
 
     def test_pruning_logs_elapsed_progress_and_indexes_discovery(self):
         prune = SOURCE.split("void TravelNodeMap::removeUselessPathMap(", 1)[1].split(
