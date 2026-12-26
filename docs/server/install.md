@@ -16,7 +16,7 @@ relates_to:
 TortoiseBots compiles as an in-tree module for **ForeverCore**, a TrinityCore-based server. Unlike the Turtle WoW build, the module has two layers:
 
 - the session, host services, pool and `.tb` commands, which always build;
-- the legacy bot engine, which builds only with `TORTOISEBOTS_SLICE1=ON`. Without it bots have no brain and `.bot` is unknown to the core.
+- the legacy bot engine, which builds only with `TORTOISEBOTS_SLICE1=ON`. Without it, bots use simple follow and assist, and the module does not register `.bot`.
 
 The pinned core commit is in `forever/PINNED_CORE`. The module does not patch the core: it uses the public game API and `ScriptMgr` hooks.
 
@@ -199,7 +199,7 @@ Route points and refreshed flight or custom ship costs are compared at the datab
 | Server log | `TortoiseBots: engine configuration loaded in <n> ms` in a `TORTOISEBOTS_SLICE1` build; a warning naming the reason when it is missing. |
 | Server log | `>> Loaded <n> fish locations (<m> with a fishable zone)` after `Loading Fish locations.`; `<m>` must be non-zero. `No persisted fish locations` means the fish rows could not be read. A zero fishable count and `none of the ... fish rows maps to a fishing zone` mean the area data does not match the rows. |
 | Server log | The first `not ported yet` line, when the engine reaches one of the unported services. |
-| Server log | `TortoiseBots: id check: <n> tables, <m> ids missing ...` once at startup, naming the hardcoded portal, mount, pet-rank, auction-group and camp ids this core lacks. The Swift Riding Turtle is allowed only when the check finds both its spell and item; camp stays off when its tent item or spell is missing. |
+| Server log | `TortoiseBots: id check: <n> tables, <m> ids missing ...` once at startup, naming the hardcoded portal, mount, pet-rank, auction-group and camp ids this core lacks. The Swift Riding Turtle is allowed only when the check finds both its spell and item; the camp check covers Forever campfire and rest spells. |
 | `.tb status` | `TortoiseBots: enabled, <n> bot session(s).` |
 | `.bot version` | `TortoiseBots: version: <version> (commit <module commit>, core <core commit>)`, the addon line `TBM:VERSION|<version>`, and the author line. |
 | `.tb version` | The same first line, also from the server console. |
@@ -405,7 +405,7 @@ The database commands read the user, password and host from your MySQL option fi
      python3 tools/conf_compare.py --old <(git show "v0.4.1:$template") --new "$template" --markdown
    done
    ```
-9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. Without them it says `NOT CHECKED`.
+9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. If it cannot read the databases, it says `NOT CHECKED` and exits with code 3.
    ```bash
    python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \
      --db-defaults ~/.my.cnf --source-dir "${SRC:?}" --worldserver-conf "${CONF:?}/worldserver.conf" \

@@ -102,9 +102,9 @@ Every setting is documented in a settings page:
 | [Combat & reaction thresholds](settings/combat.md) | `aiplayerbot.conf` | Health and mana lines, follow distances, casting pacing, and commanded pulls. |
 | [World population & immersion](settings/world-population.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Pool sizing, wander limits, greetings, guilds, trading and gear upkeep. |
 | [Economy & auction house](settings/economy.md) | `aiplayerbot.conf` | The bot-run Auction House market, the offline seller’s tick budget, vendor trips, mounts and gear upkeep. |
-| [Guild orders](settings/guild-orders.md) | `tortoisebots.conf` | The shared bot rank and guild bank access. |
+| [Guild orders](settings/guild-orders.md) | `aiplayerbot.conf` + `tortoisebots.conf` | The shared bot rank and guild bank access. |
 | [Group Finder & battlegrounds](settings/queues.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Group Finder fill, bot-led listings and battleground queues. |
-| [Performance & tick budget](settings/performance.md) | `aiplayerbot.conf` + `worldserver.conf` | Per-tick AI turn limits and self-tuning tick controllers. |
+| [Performance & tick budget](settings/performance.md) | `aiplayerbot.conf`, `tortoisebots.conf` and `worldserver.conf` | Per-tick AI turn limits and self-tuning tick controllers. |
 | [Diagnostic logging](settings/logging.md) | Both files | Module verbosity, telemetry, CSV logs and action logs. |
 
 Set [`AiPlayerbot.TurnCostLog`](settings/logging.md#aiplayerbotturncostlog) to a positive interval in seconds to log bot engine turn costs.
@@ -153,7 +153,7 @@ Off by default and meant for test servers: it writes every tick of a running run
 | `AiPlayerbot.DecisionCapture.Dir` | `decisions` | Output folder, relative to `LogsDir` unless it is an absolute path. |
 | `AiPlayerbot.DecisionCapture.SegmentMiB` | `32` | A segment rotates past this many MiB (1..256). |
 | `AiPlayerbot.DecisionCapture.CaptureMiB` | `512` | Per capture: segments past this many MiB go oldest first, never the open one. |
-| `AiPlayerbot.DecisionCapture.TotalMiB` | `4096` | Per folder: the oldest ended captures go past this many MiB, never a running one. |
+| `AiPlayerbot.DecisionCapture.TotalMiB` | `4096` | Per folder: when usage passes this many MiB, the oldest finished captures are deleted first. If running captures alone exceed the cap, the largest stops and its files are kept. |
 | `AiPlayerbot.DecisionCapture.RecordKiB` | `512` | A larger record becomes a stub (64..4096). |
 | `AiPlayerbot.DecisionCapture.KeyframeEvery` | `60` | A full keyframe every this many records (1..600). |
 | `AiPlayerbot.DecisionCapture.LastRunMinutes` | `5` | How long `.tb run decisions` reads the latest finished run's rows (0..1440; `0` = none). |

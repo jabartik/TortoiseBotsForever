@@ -551,7 +551,7 @@ The watchdog reads atomics and the marker (a seqlock) only. It takes no lock, re
 </details>
 
 ### `AiPlayerbot.FarTeleportAcksPerPass`
-How many bot far-teleport acknowledgments one module pass may run.
+How many bots can finish a teleport to another map in one world tick.
 **Default:** `0` (no per-pass limit) · **Values:** `0` or `1..20` · **Restart:** needed
 
 <details>

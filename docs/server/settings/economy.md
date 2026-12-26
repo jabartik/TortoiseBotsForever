@@ -90,7 +90,7 @@ Free bots standing at a faction auctioneer buy upgrades there with their own gol
 <details>
 <summary>How it works in detail</summary>
 
-The buyer itself never walks or teleports: only a free, idle, ungrouped bot already within interact range of a faction auctioneer is considered. (The bot walks there through the ordinary auction-house travel errand when it has empty/white slots and spare gold, or loot to post.) It pages the house, examines every item of the page cheaply, and probes up to eight affordable uncommon-or-better weapons and armour pieces that fit the bot: usable now (effective required level and proficiency), item level no higher than the bot's level plus `AiPlayerbot.AhMarketBuyMaxItemLevelAboveLevel` (default 5: a green usually sits about five item levels above its required level), not PvP or raid gear, and an upgrade for its class/role and slot (an empty slot, or clearly better than the worn piece). It skips its own and its account's listings. The price ceiling is the highest of three times the item's unit value, four times the vendor buy price and ten times the vendor sell price; the bot's purse, `AiPlayerbot.AhMarketMaxSpendPercent` of its current gold and `AiPlayerbot.AhMarketMaxSpendPerBot` bound it. Purchases go through the native buyout, are equipped at once, and log `[W8] ah-market-buy bot=... item=... price=... slot=... old_ilvl=...->...`.
+The buyer itself never walks or teleports: only a free, idle, ungrouped bot already within interact range of a faction auctioneer is considered. (The bot walks there through the ordinary auction-house travel errand when it has empty/white slots and spare gold, or loot to post.) It pages the house, examines every item of the page cheaply, and probes up to eight affordable uncommon-or-better weapons and armour pieces that fit the bot: usable now (effective required level and proficiency), item level no higher than the bot's level plus `AiPlayerbot.AhMarketBuyMaxItemLevelAboveLevel` (default 5: a green usually sits about five item levels above its required level), not PvP or raid gear, and an upgrade for its class/role and slot (an empty slot, or clearly better than the worn piece). It skips its own and its account's listings. The price ceiling is the highest of three times the item's unit value, four times the vendor buy price and ten times the vendor sell price, or one gold if none of those prices is available. The bot's purse, `AiPlayerbot.AhMarketMaxSpendPercent` of its current gold and `AiPlayerbot.AhMarketMaxSpendPerBot` bound it. Purchases go through the native buyout, are equipped at once, and log `[W8] ah-market-buy bot=... item=... price=... slot=... old_ilvl=...->...`.
 
 </details>
 
@@ -123,7 +123,7 @@ Maximum item probes in one buyer page scan.
 <details>
 <summary>How it works in detail</summary>
 
-A hard ceiling even when time remains within `AhMarketBudgetUs`. The expensive item-usage probe also never runs on more than eight candidates per page; every item id on the page is still examined against the cheap filters.
+A hard ceiling even when time remains within `AhMarketBudgetUs`. The expensive item-usage probe also never runs on more than eight candidates per page; items that the scan reaches are checked for eligibility before an upgrade check.
 
 </details>
 
@@ -149,7 +149,7 @@ Maximum percentage of a bot's current gold one buyer purchase may cost.
 <details>
 <summary>How it works in detail</summary>
 
-The buyer computes `current gold × percent / 100` when it evaluates an offer and skips any listing above it; the gold is read at purchase time. Together with the three-times-unit-value price ceiling and `AiPlayerbot.AhMarketMaxSpendPerBot`, it keeps a bot from spending its whole purse on one piece.
+The buyer computes `current gold × percent / 100` when it evaluates an offer and skips any listing above it; the gold is read at purchase time. Together with the per-item price ceiling and `AiPlayerbot.AhMarketMaxSpendPerBot`, it keeps a bot from spending its whole purse on one piece.
 
 </details>
 
@@ -390,6 +390,6 @@ Multiplier on the buyer's fair value.
 
 ### Unused economy keys
 
-`AiPlayerbot.AhMarketBuyValue` and `AiPlayerbot.AhMarketVariance` are read into the settings object and appear in the shipped template, but have no effect on ForeverCore. The organic buyer prices with the fixed three-times-unit-value ceiling above.
+`AiPlayerbot.AhMarketBuyValue` and `AiPlayerbot.AhMarketVariance` are read into the settings object and appear in the shipped template, but have no effect on ForeverCore. The free-bot buyer uses the per-item price ceiling described above.
 
 Legacy synthetic-supply keys (`AiPlayerbot.AhMarketSyntheticSupply`, `AhMarketChanceSell`, `AhMarketMaxQuality`, `AhMarketMaxLevel`, `AhMarketDynamicLevel`, `AhMarketLevelRefresh`, `AhMarketBidMin`, `AhMarketBidMax`, `AhMarketTimeMin`, `AhMarketTimeMax`) are not read by any build here; the config reader ignores unknown keys, so old lines load cleanly and do nothing.

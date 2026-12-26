@@ -13,6 +13,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Corrected the server and world guides to match the shipped settings, commands and bot behaviour.
+
 ### Raid hiring
 
 - The addon shows Raid Hire when hiring, hiring away from a recruiter, and raid groups are enabled.

@@ -28,7 +28,7 @@ The same as TortoiseBots: the server should feel like a living, populated server
 player levels and gears up at their own pace, and bots fill the world and their group the way real players would.
 
 - **Organic living world:** Pool bots quest, grind and travel by foot, flight path and boat.
-- **Progression:** Bots can equip better gear they loot. New pool bots at level 5 or higher start with a gear kit.
+- **Progression:** Bots can equip better gear they loot. By default, new pool bots starting at level 5 or higher get a gear kit.
 - **Player control first:** Give your party direct orders through chat or the addon.
 - **Modern AI standard:** Gameplay and class AI adapt modern mod-playerbots behavior.
 
