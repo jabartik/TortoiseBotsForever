@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Blackrock Depths uses the route that finished all 965 steps and defeated all 11 bosses without a death.
 - Followers keep walking around a shut dungeon door or retry the route before resuming ordinary follow or stay returns.
+- The dashboard keeps up to 20 older boss fights beyond the latest 50 and drops gap marks before deaths.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - A player order given before a guide's door-opening walk takes priority over the walk.
 - A bot opening a door for the player-tank guide waits if a party member starts fighting in the same instance.

@@ -14,9 +14,10 @@ import (
 	"time"
 )
 
-// maxFightsPerCommander bounds memory: a raid night is a handful of fights,
-// and the daemon never pages this to disk.
-const maxFightsPerCommander = 50
+const (
+	maxRecentFightsPerCommander = 50
+	maxOlderBossesPerCommander  = 20
+)
 
 // keptFight is one filed fight: provisional marks a filing made without the
 // fight's COMBAT_FIGHT (the replacement and expiry paths file the live row as
@@ -122,15 +123,9 @@ func (s *Store) AddSummary(session uint64, f Fight) (FightSummary, bool) {
 func (s *Store) AddFiled(session uint64, f Fight) (FightSummary, Fight, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.addLocked(session, f, false) {
+	stored, ok := s.addLocked(session, f, false)
+	if !ok {
 		return FightSummary{}, Fight{}, false
-	}
-	stored := keptFight{session: session, fight: f}
-	for _, k := range s.fights[f.Commander] {
-		if k.session == session && k.fight.ID == f.ID {
-			stored = k
-			break
-		}
 	}
 	return s.summaryLocked(f.Commander, stored), stored.fight, true
 }
@@ -139,7 +134,7 @@ func (s *Store) AddFiled(session uint64, f Fight) (FightSummary, Fight, bool) {
 // filing made without the fight's own COMBAT_FIGHT (the replacement and
 // expiry paths); a COMBAT_FIGHT arriving for a provisional (session, id)
 // replaces the stored entry and keeps its log instead of being dropped.
-func (s *Store) addLocked(session uint64, f Fight, provisional bool) bool {
+func (s *Store) addLocked(session uint64, f Fight, provisional bool) (keptFight, bool) {
 	seen := s.seenIDs[f.Commander]
 	if seen == nil {
 		seen = make(map[string]bool)
@@ -147,10 +142,7 @@ func (s *Store) addLocked(session uint64, f Fight, provisional bool) bool {
 	}
 	key := strconv.FormatUint(session, 10) + "\x00" + f.ID
 	if seen[key] && !provisional {
-		if s.replaceLocked(f.Commander, session, f) {
-			return true
-		}
-		return false
+		return s.replaceLocked(f.Commander, session, f)
 	}
 	seen[key] = true
 	if lf := s.live[f.Commander]; lf != nil && lf.session == session && lf.id == f.ID {
@@ -159,22 +151,35 @@ func (s *Store) addLocked(session uint64, f Fight, provisional bool) bool {
 		f.Log, f.LogDropped = lf.logForFile()
 		s.dropLiveLocked(f.Commander)
 	}
-	list := append([]keptFight{{session: session, fight: f, provisional: provisional}}, s.fights[f.Commander]...)
-	if len(list) > maxFightsPerCommander {
-		for _, dropped := range list[maxFightsPerCommander:] {
-			delete(seen, strconv.FormatUint(dropped.session, 10)+"\x00"+dropped.fight.ID)
-		}
-		list = list[:maxFightsPerCommander]
+	stored := keptFight{session: session, fight: f, provisional: provisional}
+	s.fights[f.Commander] = append([]keptFight{stored}, s.fights[f.Commander]...)
+	s.trimLocked(f.Commander)
+	return stored, true
+}
+
+func (s *Store) trimLocked(commander string) {
+	list := s.fights[commander]
+	if len(list) <= maxRecentFightsPerCommander {
+		return
 	}
-	s.fights[f.Commander] = list
-	return true
+	kept := list[:maxRecentFightsPerCommander]
+	for _, older := range list[maxRecentFightsPerCommander:] {
+		// Pack pulls can also have a name in BossName.
+		if older.fight.Boss != 0 && len(kept) < maxRecentFightsPerCommander+maxOlderBossesPerCommander {
+			kept = append(kept, older)
+		} else {
+			delete(s.seenIDs[commander], strconv.FormatUint(older.session, 10)+"\x00"+older.fight.ID)
+		}
+	}
+	clear(list[len(kept):])
+	s.fights[commander] = kept
 }
 
 // replaceLocked swaps a provisional entry for the fight's own COMBAT_FIGHT,
 // keeping the provisional entry's retained log. Called with the lock held.
 // False when no provisional entry of this (session, id) is stored: the
 // COMBAT_FIGHT is the module's second take and stays a duplicate.
-func (s *Store) replaceLocked(commander string, session uint64, f Fight) bool {
+func (s *Store) replaceLocked(commander string, session uint64, f Fight) (keptFight, bool) {
 	for i, k := range s.fights[commander] {
 		if k.session != session || k.fight.ID != f.ID || !k.provisional {
 			continue
@@ -182,13 +187,15 @@ func (s *Store) replaceLocked(commander string, session uint64, f Fight) bool {
 		if len(f.Log) == 0 && f.LogDropped == 0 {
 			f.Log, f.LogDropped = k.fight.Log, k.fight.LogDropped
 		}
-		s.fights[commander][i] = keptFight{session: session, fight: f}
+		stored := keptFight{session: session, fight: f}
+		s.fights[commander][i] = stored
+		s.trimLocked(commander)
 		if lf := s.live[commander]; lf != nil && lf.session == session && lf.id == f.ID {
 			s.dropLiveLocked(commander)
 		}
-		return true
+		return stored, true
 	}
-	return false
+	return keptFight{}, false
 }
 
 // List returns the newest-first summaries of a commander's kept fights, the
