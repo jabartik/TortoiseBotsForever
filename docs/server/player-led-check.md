@@ -24,8 +24,8 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
   when present, then from player samples, then from the trace header. The report gives the start time for each trace or
   the observed map if the trace never enters.
 - Use `--from HH:MM:SS --to HH:MM:SS` to select a time range using the first combat timestamp's UTC offset. An end time earlier than the start is on the next day.
-  An earlier `--from` still exposes missing coverage when the trace starts late inside the dungeon. Wipes recorded before
-  `--from` still count if the party had entered the dungeon.
+  An earlier `--from` still exposes missing coverage when the trace starts late inside the dungeon.
+  Wipes before `--from` still count after dungeon entry, including when party members die in different samples.
   Once a player sample passes the end time, unreadable client lines do not affect the verdict.
 - Pass `--openers openers.jsonl` to use the driver's enemy positions. A server sighting must be within 10 yards and 2 seconds of the recorded position to link a server boss kill to a client enemy.
 - Use `--json` for a JSON report with the same verdict line in its `summary` field.
@@ -39,6 +39,7 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
    A release or return to the entrance before the last death still counts toward that fight's single wipe.
    Zero health counts as dead even when the death flag is false.
    A member with neither health nor a death flag has unknown life status.
+   A missing party member during a possible wipe leaves the wipe unconfirmed.
    A confirmed wipe fails even when other samples are missing. With gaps and no confirmed wipe, the rule says `NOT SEEN`.
    Each example gives the first recorded attacker and target, who joined, and the healer's mana when recorded.
    The report uses party roles and enemy numbers.

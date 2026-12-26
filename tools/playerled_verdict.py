@@ -478,6 +478,7 @@ class Fight:
     joined: dict = field(default_factory=dict)
     enemies: dict = field(default_factory=dict)
     deaths: set = field(default_factory=set)
+    roster: set = field(default_factory=set)
 
     def label(self, unit):
         if isinstance(unit, str):
@@ -760,9 +761,13 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
             if member in fighters:
                 combat.fight.join(member)
         before_units = {**before_bots, 'player': before_me} if previous else {}
+        combat.fight.roster.update(before_units, units)
         combat.fight.deaths.update(member for member, dead in states.items()
                                    if dead and bot_dead(before_units.get(member, {})) is not True)
-        if at >= wipe_from and known_party and not fighters and not wiping and states.keys() <= combat.fight.deaths:
+        has_death = True in states.values()
+        missing_member = has_death and not combat.fight.roster <= units.keys()
+        if (at >= wipe_from and known_party and has_death and not missing_member and not fighters and not wiping
+                and combat.fight.roster <= combat.fight.deaths):
             wipes.add(at, 'party', combat.fight.describe(bots, members))
             wiping = True
         was_fighting = any(unit.get('c') and bot_dead(unit) is False for unit in before_units.values())
@@ -770,11 +775,12 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
             combat.fight = Fight(combat.party)
 
         if not in_window:
+            previous = at, me, bots
             continue
         saw_sample = True
         combat_deaths.update((bot, when) for when, bot, _ in life_changes)
-        raises.observe(at, me, previous, recovery)
-        if not known_party and not missing_bots.count:
+        raises.observe(at, me, previous if before >= low else None, recovery)
+        if (not known_party or missing_member) and not missing_bots.count:
             missing_bots.add(at, 'party', 'missing party samples or life state')
         player_pos = xyz(me) if player_alive else None
         player_step = 0

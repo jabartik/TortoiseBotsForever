@@ -174,10 +174,12 @@ class PlayerLedVerdict(unittest.TestCase):
                 row['bots'][TANK]['hp'] = 0 if elapsed in (1, 7) else 100
                 row['bots'][HEAL]['hp'] = 0 if elapsed >= 4 else 100
 
-        report = self.check(self.recording(end=110, sample=sample), 1, 1)
-        self.assertEqual(report['rules'][0]['wipes'], 2)
-        self.assertEqual([place['time'] for place in report['rules'][0]['places']],
-                         [(START + timedelta(seconds=t)).isoformat(timespec='milliseconds') for t in (85, 100)])
+        for after in (None, '00:01:01'):
+            with self.subTest(after=after):
+                report = self.check(self.recording(end=110, sample=sample, after=after), 1, 1)
+                self.assertEqual(report['rules'][0]['wipes'], 2)
+                self.assertEqual([place['time'] for place in report['rules'][0]['places']],
+                                 [(START + timedelta(seconds=t)).isoformat(timespec='milliseconds') for t in (85, 100)])
 
     def test_wipe_needs_death_evidence_for_every_member(self):
         for health in ('alive', 'unknown'):
@@ -192,6 +194,18 @@ class PlayerLedVerdict(unittest.TestCase):
                 status = 'PASS' if health == 'alive' else 'NOT SEEN'
                 report = self.check(self.recording(sample=sample), 0 if health == 'alive' else 3, 1, status)
                 self.assertEqual(report['rules'][0]['wipes'], 0)
+
+    def test_missing_survivor_sample_does_not_make_a_wipe(self):
+        def sample(t, row):
+            if 88 <= t <= 90 and t != 89:
+                row['bots']['fixture-c'] = unit(hp=100)
+            if t == 89:
+                row['me'].update(dead=True, ghost=True)
+                for bot in row['bots'].values():
+                    bot['hp'] = 0
+
+        report = self.check(self.recording(sample=sample), 3, 1, 'NOT SEEN')
+        self.assertEqual(report['rules'][0]['wipes'], 0)
 
     def test_deaths_in_separate_fights_do_not_make_a_wipe(self):
         def sample(t, row):
