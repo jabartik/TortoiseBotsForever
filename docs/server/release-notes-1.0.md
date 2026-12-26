@@ -31,6 +31,7 @@ Raid routes remain experimental and are off by default.
   longer](install.md#first-start-after-an-update).
 - Without the updater, [apply the new SQL by hand](install.md#applying-a-file-by-hand) in file-name order before starting the server.
 - All three databases get updates: world, characters and hotfixes.
+- The update removes the two dodge rules for the instant Smite Stomp and Fire Nova. A rule row you changed is kept.
 - Your configuration files keep their values. Missing settings use built-in defaults. See [Defaults that changed since the last release](install.md#defaults-that-changed-since-the-last-release) for the template comparison.
 - Remove an old `AiPlayerbot.AvoidAoeKeepLanding = 0` line to let bots finish a selected escape move in five-man dungeon runs.
 - If you use the offline auction buyer, set `CharacterDatabase.WorkerThreads = 1` in `worldserver.conf`. If the old buyer table exists and the archive name is free, the migration renames it to `tortoise_bots_ahbot_buyout_old`. Review any archived purchases marked `tb_settled = 3`.

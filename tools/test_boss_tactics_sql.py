@@ -13,6 +13,7 @@ import glob
 import json
 import os
 import re
+import sqlite3
 import unittest
 
 if __package__:
@@ -56,7 +57,11 @@ DELETE = re.compile(
     r"(?:\s+AND `boss_entry`(?: IN \(([\d, ]+)\)| = (\d+)))?"
     r"(?:\s+AND `kind`(?: IN \('([\w', ]+)'\)| = '(\w+)'))?"
     r"(?:\s+AND `target_entry` = (\d+)(?:\s+AND `spell_id` = (\d+))?)?"
-    r"(?:\s+AND `hp_min` = (\d+)\s+AND `hp_max` = (\d+))?|`map` IN \(([\d, ]+)\));?$"
+    r"(?:\s+AND `hp_min` = (\d+)\s+AND `hp_max` = (\d+))?"
+    # A value guard that keeps a row the owner changed. The replay holds shipped rows only, so it matches them.
+    r"(?:\s+AND (?:ABS\(`\w+`(?: - [\d.]+)?\) < [\d.]+"
+    r"|`(?:priority|burn_order|bot_aura|tactic_mode|cycle_spell|healers|comment)` = (?:\d+|'(?:[^']|'')*')))*"
+    r"|`map` IN \(([\d, ]+)\));?$"
 )
 DELETE_LINE = re.compile(r"DELETE\s+FROM\s+`?ai_boss_tactic`?(?=\s|;|$)", re.IGNORECASE)
 INSERT = re.compile(
@@ -2382,6 +2387,32 @@ class ForeverBossTacticsData(unittest.TestCase):
     def test_five_man_instant_spell_rows_are_gone(self):
         avoid_spells = {row["spell_id"] for row in self.rows if row["kind"] == "avoid_cast"}
         self.assertEqual(set(), avoid_spells & {6432, 11969})
+
+    def test_five_man_instant_delete_keeps_an_edited_row(self):
+        def statements(pattern):
+            path, = glob.glob(os.path.join(ROOT, "forever/sql/world", pattern))
+            with open(path, encoding="utf-8") as handle:
+                return [statement.strip() for statement in _sql_statements(handle.read())]
+
+        insert, = [s for s in statements("2026_11_29_00_*five_mans.sql") if INSERT.match(s)]
+        deletes = [s for s in statements("*five_mans_instant.sql") if DELETE_LINE.match(s)]
+        defaults = dict(INSERT_COLUMNS, burn_order="")
+        columns = ", ".join("`%s` DEFAULT %r" % item for item in defaults.items())
+        edits = {"priority": 1, "param": 20, "burn_order": "1,2", "bot_aura": 5, "tactic_mode": "all", "window_s": 3,
+                 "cycle_spell": 5, "cycle_s": 4, "spot_x": 1, "spot_y": 1, "spot_z": 1, "healers": 1,
+                 "comment": "my own note"}
+        for column, value in [(None, None)] + list(edits.items()):
+            database = sqlite3.connect(":memory:")
+            self.addCleanup(database.close)
+            database.execute("CREATE TABLE ai_boss_tactic (%s)" % columns)
+            database.execute(insert)
+            if column:
+                database.execute("UPDATE ai_boss_tactic SET `%s` = ? WHERE spell_id IN (6432, 11969)" % column,
+                                 (value,))
+            for delete in deletes:
+                database.execute(delete)
+            left = database.execute("SELECT COUNT(*) FROM ai_boss_tactic WHERE spell_id IN (6432, 11969)").fetchone()
+            self.assertEqual(2 if column else 0, left[0], column)
 
     def test_five_man_avoid_spells_have_a_cast_time(self):
         path = gen_boss_cast_facts.OUTPUT

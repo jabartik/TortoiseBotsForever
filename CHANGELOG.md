@@ -177,7 +177,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - Raid bots check for shut doors when choosing where to escape a hazard.
 - Bots keep walking out of hazards while waiting for a raise and check swim routes half a yard above their feet.
 - The dungeon teleport service clears completed orders when pending trips no longer need them.
-- The addon shows the current free bag slot count when it refreshes a bot's status.
 
 - Plain patrol pulls with a set wait keep waiting for listed enemies that are alive or whose spawn could not be read.
 - A listed follower counts even when it walks outside the pull radius with another enemy.
@@ -344,7 +343,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
 - Route updates preserve custom plans in Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps.
 - The route update test reports all four cases and checks owner edits, shipped rows, and repeat applications.
-- Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss. Five level-60 bots passed one full run on 25 December, with a live pull correction and no deaths, wipes, pauses or outside help.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Removed the unused setting that promised to reserve assigned enemies for their raid tanks.
@@ -367,7 +365,6 @@ All notable changes to TortoiseBotsForever are documented here.
   and events, and the guide tells you what to use and what follows (#1318).
 - Bots wait again at a shut door after a minute without checking it, even within 10 yards. Refused walk timeouts say why.
 - `TortoiseBots.Run.ChaseSlotFloor` (off): in a run, a chase whose spot beside the target lies on a floor far below is not started; the bot walks at the target's height and no longer sinks through a street
-- A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
 - Dungeon runs: a bot can walk around a shut door on the leader's track, even in a fight, if the route stays clear of sleeping groups. The wait ends if the bot makes no progress before the timer expires. With `OwnStepsShutDoors` on, the bot still refuses to walk through the shut door.
 - Dungeon runs: the wait at a shut gate stays on when a player in the party of a bot-led run is its group leader
 - Dungeon runs: a bot walking to its formation station now waits at a shut gate like a follower, and is counted as waiting
@@ -830,7 +827,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - Death reports within five seconds can update the same mark, and another death after a revive gets a new mark.
 - Answers and recordings without server time keep their previous timing.
 - The 3D fight view still displays times in the reader's local time.
-- Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - The install guide explains which dungeon route skips the server reports.
 - Bot character creation pauses during shutdown, and pending saves get up to five seconds before bots are logged out.
 - A shutdown refusal frees the pool name and preserves the job's races and retries. Cancelling shutdown lets it resume.
