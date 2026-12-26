@@ -63,6 +63,10 @@ void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     ClassStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
+        "hunter close in",
+        NextAction::array(0, new NextAction("hunter close in", ACTION_MOVE - 1.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "switch to ranged",
         NextAction::array(0, new NextAction("switch to ranged", ACTION_INTERRUPT + 3), NULL)));
 
@@ -88,9 +92,7 @@ void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "disengage on attacker",
         NextAction::array(0, new NextAction("disengage", static_cast<float>(ACTION_HIGH) - 1.0f), NULL)));
 
-    // Pet- or tank-held mob inside the dead zone: one step out per mob
-    // (HunterSwitchPolicy.h), then shots. If the step cannot get the hunter
-    // out, "switch to melee" takes over instead of fleeing again.
+    // A party-held target in the dead zone gets its outward attempts before the fallback.
     triggers.push_back(new TriggerNode(
         "hunter dead zone step out",
         NextAction::array(0, new NextAction("hunter step out", ACTION_MOVE), NULL)));

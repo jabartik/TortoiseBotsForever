@@ -15,6 +15,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Corrected the README feature and build notes, documentation links, and database setup steps.
 - The economy guide explains who trades by default, how offline sales resume, and when bidders get refunds.
 - The offline hard-fight report shows skipped packs, counts copies once, and warns when pulls have no recorded fights.
+- With the optional stuck melee setting, hunters in bot-led dungeons can walk up to 8 yd into melee reach after three failed attempts to reach shooting range.
+- Hunters wait 3 s before retrying a walk blocked by a shut door, an idle pack, a ledge line, the fight boundary, or a harmful ground effect.
+- Hunters stop closing in when their target moves into shooting range or turns on them, and try stepping out again 10 s after the first attempt.
 - A dungeon portal message groups followers still outside after combat and shows how to summon them one at a time.
 - An offline trace report counts steep climbs and drops by place, shows recording gaps, and lists steps excluded by run events.
 - Bots use linked travel routes for trips beyond 300 yards and refuse long walks without a link.

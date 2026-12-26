@@ -39,6 +39,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <tuple>
 #include <vector>
 
@@ -166,6 +167,8 @@ namespace ai
     // Step length bounds: never a shuffle, never a run across the map.
     inline constexpr float kHunterStepOutMinYd = 4.0f;
     inline constexpr float kHunterStepOutMaxYd = 20.0f;
+    inline constexpr float kHunterCloseInMaxYd = 8.0f;
+    inline constexpr uint32_t kHunterCloseInRetryMs = 3000;
 
     inline constexpr uint32_t kHunterLosMeleeFallbackMs = 10000;
 
@@ -184,6 +187,9 @@ namespace ai
         // kHunterStepOutRetryGapMs when HunterStepOutRealRange is on.
         bool stepOutFailed = false;
         uint32_t stepOutFailedMs = 0;
+        std::optional<uint32_t> closeInRefusedMs;
+        uint64_t closeInTarget = 0;
+        uint32_t closeInSplineId = 0;
         // Out-of-LOS melee fallback episode (per target).
         uint64_t losMeleeTarget = 0;
         uint32_t losMeleeStartMs = 0;
@@ -251,6 +257,7 @@ namespace ai
             state.stepOutTarget = target;
             state.stepOutStartMs = stamp;
             state.stepOutAttempt = 1;
+            state.closeInRefusedMs.reset();
         }
         state.stepOutAttemptMs = stamp;
     }
@@ -292,6 +299,11 @@ namespace ai
     {
         return state.stepOutFailed && state.stepOutFailedMs != 0 &&
             nowMs - state.stepOutFailedMs < kHunterStepOutRetryGapMs;
+    }
+
+    inline bool HunterCloseInRetryWait(HunterKitState const& state, uint32_t nowMs)
+    {
+        return state.closeInRefusedMs && nowMs - *state.closeInRefusedMs < kHunterCloseInRetryMs;
     }
 
     // Straight-back step from edgeDistYd that lands kHunterStepOutTargetYd
@@ -371,9 +383,8 @@ namespace ai
     }
 
     // The dead-zone decision: shoot (out of the zone, or the mob is on the hunter: other rows own it),
-    // step out, wait (a step under way, the 1 s failed-attempt gap, or no safe step/melee), or melee
-    // (HunterStuckMelee: three attempts stuck, the mob in melee reach and already held by the tank/party).
-    enum class HunterStepOutChoice { Shoot, StepOut, Melee, Wait };
+    // step out, wait, or after three attempts under HunterStuckMelee, melee or close in on a party-held mob.
+    enum class HunterStepOutChoice { Shoot, StepOut, Melee, Wait, CloseIn };
 
     struct HunterStepOutChoiceFacts
     {
@@ -387,6 +398,7 @@ namespace ai
         bool stuckMeleeAllowed = false;
         bool inMeleeReach = false;
         bool targetInFight = false;
+        bool targetControlled = false;
     };
 
     inline HunterStepOutChoice DecideHunterStepOut(HunterStepOutChoiceFacts const& f)
@@ -399,8 +411,8 @@ namespace ai
             return HunterStepOutChoice::Wait;
         if (f.attempts < kHunterStepOutMaxAttempts)
             return f.retryBlocked ? HunterStepOutChoice::Wait : HunterStepOutChoice::StepOut;
-        if (f.stuckMeleeAllowed && f.inMeleeReach && f.targetInFight)
-            return HunterStepOutChoice::Melee;
+        if (f.stuckMeleeAllowed && f.targetInFight && !f.targetControlled)
+            return f.inMeleeReach ? HunterStepOutChoice::Melee : HunterStepOutChoice::CloseIn;
         return HunterStepOutChoice::Wait;
     }
 

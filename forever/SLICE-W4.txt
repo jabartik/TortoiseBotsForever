@@ -249,6 +249,7 @@ ai/playerbot/strategy/hunter/BeastMasteryHunterStrategy.cpp
 ai/playerbot/strategy/hunter/GenericHunterNonCombatStrategy.cpp
 ai/playerbot/strategy/hunter/GenericHunterStrategy.cpp
 ai/playerbot/strategy/hunter/HunterActions.cpp
+ai/playerbot/strategy/hunter/HunterCloseIn.cpp
 ai/playerbot/strategy/hunter/HunterAiObjectContext.cpp
 ai/playerbot/strategy/hunter/HunterBuffStrategies.cpp
 ai/playerbot/strategy/hunter/HunterMultipliers.cpp
