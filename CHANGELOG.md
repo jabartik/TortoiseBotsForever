@@ -837,6 +837,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Pool checks share a simulated shutdown refusal for character creation.
 - The spell audit checks rescue leaps against warrior spells.
+- The dungeon policy test supports `--list` and one-based `--shard i/n` and reports how many cases ran.
+- `--times` reports dungeon policy case durations in milliseconds.
+- Repository checks run four dungeon policy shards from one build and verify each case runs once.
 - Pool tests cover shutdown refusals at the first character and during a job, and recovery when shutdown is cancelled.
 - The player-led dungeon check keeps ghost run-backs and counts wipes before the selected start time. It shows missing coverage when the recording starts late inside the dungeon, tolerates skipped combat record numbers without lost time, recognizes recovery during breaks, and describes what the player did when a bot was idle or left behind.
 - The all-plan scout reports hits without a spawn or entry as moved in row order when their new and gone counts match within a leg and check.
