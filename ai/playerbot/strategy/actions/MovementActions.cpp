@@ -4805,7 +4805,7 @@ std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, 
     if (!SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt) ||
         !MapLineOfSight(map, start.getX(), start.getY(), start.getZ() + 0.5f, end.getX(), end.getY(), end.getZ() + 0.5f) ||
         RunLeadLineBlocked(ai, bot, false, start, end))
-        return false;
+        return std::nullopt;
 
     std::vector<WorldPosition> const leg{start, end};
     bool const moved = MoveTo2(end, false, false, true, false, nullptr, site, &leg, false, false, nullptr, true, true);
@@ -5104,7 +5104,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         // to let the native generator continue; repeatedly replacing it while
         // following causes jitter and defeats the follow dead-zone.
         if (currentTarget && currentTarget->GetGUID() == target->GetGUID())
-            return (InWaterForApproach(bot) || InWaterForApproach(target)) && WaterMovementLive(target, true);
+            return InWaterForApproach(bot) && WaterMovementLive(target, true);
     }
 
     // A follower stranded on a dungeon navmesh island (a dais the core follow

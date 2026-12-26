@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - A reach or follow in water leaves other actions a turn when it cannot start or continue moving.
 - Swimmers can take checked straight legs toward allies in deep water when there is no ground route.
+- Swimmers try ordinary routes when a straight swim is blocked.
+- Followers on land keep their usual waits when the party leader is in water.
 - Healers can cast as soon as their patient is in spell range and in sight under water.
 - Bots finish coming up for air before they resume swimming to a party member.
 - The three Blackrock Depths trials can be loaded and undone in any order, with step ranges for solo or combined runs.

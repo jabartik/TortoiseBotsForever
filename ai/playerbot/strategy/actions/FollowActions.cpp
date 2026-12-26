@@ -76,7 +76,7 @@ namespace
 bool FollowAction::Execute(Event&)
 {
     Unit* const followTarget = AI_VALUE(Unit*, "follow target");
-    if (!InWaterForApproach(bot) && !InWaterForApproach(followTarget))
+    if (!InWaterForApproach(bot))
         return ExecuteFollow(followTarget);
     if (SurfacingForBreath(ai))
         return false;
@@ -514,7 +514,7 @@ bool FollowAction::isUseful()
         sServerFacade.GetChaseTarget(bot) &&
         sServerFacade.GetChaseTarget(bot)->GetGUID() == followTarget->GetGUID())
     {
-        if ((InWaterForApproach(bot) || InWaterForApproach(followTarget)) && !WaterMovementLive(followTarget, true))
+        if (InWaterForApproach(bot) && !WaterMovementLive(followTarget, true))
             return true;
         // Not beside an instance exit: Follow() replaces it there (the radius covers the widest formation spot).
         if (ai::FollowNearExit(bot, followTarget, ai->GetRange("follow") + kExitFollowSlackYd))

@@ -70,6 +70,28 @@ class WaterReachWiring(unittest.TestCase):
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
         self.assertIn("TrySwimApproach(", follow)
 
+    def test_dry_follower_keeps_ordinary_follow_even_when_the_target_is_wet(self):
+        execute = body(FOLLOW, "bool FollowAction::Execute(")
+        self.assertRegex(execute, r"if \(!InWaterForApproach\(bot\)\)\s+return ExecuteFollow\(followTarget\);")
+        useful = body(FOLLOW, "bool FollowAction::isUseful(")
+        self.assertIn("InWaterForApproach(bot) && !WaterMovementLive(followTarget, true)", useful)
+        follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        self.assertIn("return InWaterForApproach(bot) && WaterMovementLive(target, true);", follow)
+
+    def test_blocked_swim_leg_leaves_ordinary_follow_and_reach_available(self):
+        swim = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
+        self.assertIn("!InWaterForApproach(bot) || !InWaterForApproach(target)", swim)
+        self.assertRegex(swim, r"if \(!SwimLineInWater\([^;]+!MapLineOfSight\([^;]+"
+                               r"RunLeadLineBlocked\(ai, bot, false, start, end\)\)\s+return std::nullopt;")
+        follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        reach = body(REACH, "bool MoveIntoRange(Unit* target, float distance)")
+        for action, fallback in ((follow, "return GuardedFollow(target, distance, angle);"),
+                                 (reach, "if (MoveIntoRangeAlongPath(target, distance, check))")):
+            with self.subTest(fallback=fallback):
+                dispatch = re.search(r"if \(auto const swim = TrySwimApproach\([^;]+\)\)\s+return \*swim;", action)
+                self.assertIsNotNone(dispatch)
+                self.assertIn(fallback, action[dispatch.end():])
+
     def test_swim_requires_two_wet_endpoints_and_a_clear_line(self):
         swim = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
         self.assertIn("!InWaterForApproach(bot) || !InWaterForApproach(target)", swim)
