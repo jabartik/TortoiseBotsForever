@@ -537,6 +537,33 @@ int main()
         CHECK(CharmedAllyAreaActionVeto(true, false, false, 9.0f, 50.0f, false));
     }
 
+    // Magma Totem and Explosive Trap only summon: the blast comes from the totem or trap where the caster stands. A charmed
+    // member within 8 yd (totem) or 10 yd (trap) + 2 yd of the caster stands the cast down.
+    {
+        for (std::uint32_t id : {8190u, 10585u, 10586u, 10587u})
+        {
+            CHECK(CharmedAllyStandingAreaYd(id) == 8.0f);
+            CHECK(CharmedAllyStandingAreaVeto(true, false, id, 9.9f));
+            CHECK(!CharmedAllyStandingAreaVeto(true, false, id, 10.1f));
+            CHECK(CharmedAllyStandingAreaVeto(false, true, id, 9.9f));   // a damage-break charm, key off
+            CHECK(!CharmedAllyStandingAreaVeto(false, false, id, 1.0f)); // no charm rule at all
+        }
+        for (std::uint32_t id : {13813u, 14316u, 14317u})
+        {
+            CHECK(CharmedAllyStandingAreaYd(id) == 10.0f);
+            CHECK(CharmedAllyStandingAreaVeto(true, false, id, 11.9f));
+            CHECK(!CharmedAllyStandingAreaVeto(true, false, id, 12.1f));
+            CHECK(CharmedAllyStandingAreaVeto(false, true, id, 11.9f));
+            CHECK(!CharmedAllyStandingAreaVeto(false, false, id, 1.0f));
+        }
+        // Fire Nova (judged at the fire totem), Frost Trap (no damage), Frostbolt and Blizzard are not judged here.
+        for (std::uint32_t id : {408341u, 408345u, 13809u, 116u, 10u})
+        {
+            CHECK(CharmedAllyStandingAreaYd(id) == 0.0f);
+            CHECK(!CharmedAllyStandingAreaVeto(true, true, id, 1.0f));
+        }
+    }
+
     // Replay: at 29 % two bots ask in turn every 100 ms while one holds a running Shoot (pending 15 for the other).
     // The old pause denied the sole attacker on every ask; the new rule allows the sole attacker every time.
     {

@@ -117,6 +117,35 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertNotIn("SUMMON_SLOT_TOTEM", CHARM)
         self.assertIn("WorldObject* OwnAreaCentre(Player* bot, SpellInfo const* spellInfo);", ENEMY_AREA)
 
+    def test_the_charm_veto_judges_a_totem_or_trap_at_the_caster(self):
+        # Magma Totem and Explosive Trap only summon, so no spell data shows their area. A bot-led group asks by the
+        # caster's place; a player-led group keeps GuardedAreaOf, which knows them.
+        helper = body(CHARM, "bool StandingAreaReachesCharmed(")
+        self.assertIn("CharmedAllyStandingAreaVeto(keyOn, charmed.breakBelowPct[i] != 0, spellId,", helper)
+        self.assertIn("bot->GetDistance(member)", helper)
+        self.assertIn("member->GetMapId() == bot->GetMapId()", helper)
+        veto = body(CHARM, CHARM_AREA_VETO)
+        self.assertIn("if (!charmed.playerLed && CharmedAllyStandingAreaYd(info->Id) > 0.0f)", veto)
+        ask = veto.index("return StandingAreaReachesCharmed(bot, charmed, keyOn, info->Id);")
+        self.assertLess(veto.index("if (charmed.count == 0)"), ask)
+        self.assertLess(ask, veto.index("ai::AreaSpellGroundPoint("))
+
+    def test_the_charm_hold_refuses_the_totem_action_itself(self):
+        # The action aims at the shaman, so neither the area test nor the aimed test would refuse it, and the shaman would
+        # try the refused cast again and again.
+        action = body(CHARM, "bool CharmedAllyVeto(")
+        read = 'uint32 const spellId = AI_VALUE2(uint32, "spell id", cast->GetSpellName());'
+        ask = action.index("StandingAreaReachesCharmed(bot, charmed, keyOn, spellId)")
+        player_led_end = action.index("bool const keyOn = sPlayerbotAIConfig.dungeonRunCharmYield;")
+        self.assertLess(player_led_end, ask)
+        self.assertIn(read, action[player_led_end:ask])
+        self.assertLess(ask, action.index("if (!cleave && !area)", player_led_end))
+
+    def test_the_guide_hold_reads_the_area_action_as_before(self):
+        # The guide's hold reads IsAreaDamageAction too: the totem and trap are not added there.
+        self.assertNotIn("StandingArea", body(CHARM, "bool IsAreaDamageAction("))
+        self.assertNotIn("StandingArea", body(CHARM, "bool GuideHoldVeto("))
+
     def test_the_charm_veto_counts_every_jump_of_a_chain(self):
         # Chain Lightning and a mind-controlled ally two jumps from the target.
         helper = body(ENEMY_AREA, "inline float ChainJumpsReach(", "\n    }\n")

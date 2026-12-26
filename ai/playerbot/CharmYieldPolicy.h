@@ -657,6 +657,24 @@ namespace ai
         return allyToPointYd <= radius + kCcAreaGuardMarginYd;
     }
 
+    // Magma Totem and Explosive Trap show no enemy area either: the cast only summons, and the totem or trap deals the blast
+    // where the caster stands. Fire Nova is judged at the standing fire totem (FiresFromFireTotem) and Frost Trap (13809)
+    // does no damage: 0 yd for both, and for any other spell.
+    inline float CharmedAllyStandingAreaYd(std::uint32_t spellId)
+    {
+        if (!AreaStandsByCaster(spellId) || FiresFromFireTotem(spellId) || spellId == 13809u)
+            return 0.0f;
+        return AreaGuardRadius(spellId, 0.0f);
+    }
+
+    inline bool CharmedAllyStandingAreaVeto(bool keyOn, bool damageBreakCharm, std::uint32_t spellId, float allyToBotYd)
+    {
+        float const radius = CharmedAllyStandingAreaYd(spellId);
+        if ((!keyOn && !damageBreakCharm) || radius <= 0.0f)
+            return false;
+        return allyToBotYd <= radius + kCcAreaGuardMarginYd;
+    }
+
     // An already-active swing-copy buff (Sweeping Strikes, Blade Flurry) must be cancelled when a protected member
     // stands within proc reach so melee swings on another enemy cannot copy onto it.
     inline bool CharmedAllyShouldCancelCleaveBuff(bool keyOn, bool damageBreakCharm, bool hasCleaveBuff,

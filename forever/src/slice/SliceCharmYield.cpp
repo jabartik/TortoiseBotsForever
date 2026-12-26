@@ -296,6 +296,20 @@ const CharmedAllyCache& CharmedAllies(PlayerbotAI* ai, Player* bot)
 bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, bool explicitDst,
     float dstX, float dstY, float dstZ);
 
+// A totem or trap laid where the bot stands, with a charmed member inside its blast (bot-led groups; `charmed.members`
+// is empty in a player-led one).
+bool StandingAreaReachesCharmed(Player* bot, CharmedAllyCache const& charmed, bool keyOn, uint32 spellId)
+{
+    for (std::size_t i = 0; i < charmed.count; ++i)
+    {
+        Player* const member = charmed.members[i];
+        if (member && member->GetMapId() == bot->GetMapId() &&
+            CharmedAllyStandingAreaVeto(keyOn, charmed.breakBelowPct[i] != 0, spellId, bot->GetDistance(member)))
+            return true;
+    }
+    return false;
+}
+
 // Whether this action stands down because a creature-charmed group member would take it: a hostile ally is healable
 // damage for the duration, while an ally's blast or bolt on it is not. A single-target attack, damage, interrupt or CC
 // cast aimed at the member is refused by identity. An area action (class area damage, thrown explosives, a tank area
@@ -338,6 +352,15 @@ bool CharmedAllyVeto(PlayerbotAI* ai, Player* bot, Action* action)
         return false;
     }
     bool const keyOn = sPlayerbotAIConfig.dungeonRunCharmYield;
+    // Magma Totem and Explosive Trap aim at the bot itself, so no test below refuses them; refused here, the bot takes its
+    // next row instead of trying a refused cast again and again.
+    if (CastSpellAction* const cast = dynamic_cast<CastSpellAction*>(action))
+    {
+        AiObjectContext* context = ai->GetAiObjectContext();
+        uint32 const spellId = AI_VALUE2(uint32, "spell id", cast->GetSpellName());
+        if (StandingAreaReachesCharmed(bot, charmed, keyOn, spellId))
+            return true;
+    }
     if (!cleave && !area)
     {
         Unit* const aimed = action->GetTarget();
@@ -636,6 +659,11 @@ bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* 
     const CharmedAllyCache& charmed = CharmedAllies(ai, bot);
     if (charmed.count == 0)
         return false;
+
+    // A totem or trap stands at the caster's feet, whatever target flags its summon cast has (CharmYieldPolicy.h
+    // CharmedAllyStandingAreaVeto). A player-led group asks GuardedAreaOf below, which knows these spells.
+    if (!charmed.playerLed && CharmedAllyStandingAreaYd(info->Id) > 0.0f)
+        return StandingAreaReachesCharmed(bot, charmed, keyOn, info->Id);
 
     char const* const spellName = TbSpellHelpers::SpellName(info);
     bool const cleave = SpellIsCleaveToggle(info->Id, spellName);
