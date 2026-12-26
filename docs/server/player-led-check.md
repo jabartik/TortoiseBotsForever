@@ -35,9 +35,13 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 
 ## Rules
 
-1. **No wipe.** Every wipe fails the check, even if the player caused it. A wipe starts when a sample shows the player
-   and all bots dead. Use the first recorded attacker and target to judge how the fight started. Each example also
-   lists who joined and the healer's mana at the wipe when recorded. The report uses party roles and enemy numbers.
+1. **No wipe.** A wipe counts when every party member dies in the same fight and no living member is still fighting.
+   A release or return to the entrance before the last death still counts toward that fight's single wipe.
+   Zero health counts as dead even when the death flag is false.
+   A member with neither health nor a death flag has unknown life status.
+   A confirmed wipe fails even when other samples are missing. With gaps and no confirmed wipe, the rule says `NOT SEEN`.
+   Each example gives the first recorded attacker and target, who joined, and the healer's mana when recorded.
+   The report uses party roles and enemy numbers.
 2. **All bosses.** The trace records a kill for every boss in the shipped plan. An unrecorded kill is `NOT SEEN` if there is a trace gap.
 3. **Tank.** The tool matches the trace's tank by name. A player hit starts a measurement after four seconds with no party damage to that enemy. Passing requires at least ten measured openers, a median of at most four seconds, and a tank hit on every measured enemy. Enemies that die within five seconds are counted separately.
    If combat coverage ends less than five seconds after an opener and no quick death is recorded, the check for
@@ -54,8 +58,8 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
    silence and this rule says `NOT SEEN` unless there is a failure. The report lists each long silence with its start time
    and duration. For silences from 2.5 through six seconds, it prints the count and total duration.
    A bot without a position is `NOT SEEN` for that sample. Its timers restart and other bots are still checked.
-   Dead bots are excluded from both checks. After a combat log death, movement checks resume if a later client sample
-   and the server trace both show the bot alive.
+   Dead bots, including bots recorded with zero health, are excluded from both checks.
+   After a combat log death, movement checks resume if a later client sample and the server trace both show the bot alive.
    The healer's idle timer is held when two consecutive samples show the healer within 40 yards of the player and
    the whole party alive with each member at 90% health or higher. A dead party member, a health percentage below 90%,
    or a missing health value leaves the usual idle rules in place. Samples can label health percentages with
@@ -71,6 +75,9 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 5. **Raise.** A player who stays unreleased must receive a raise offer from a bot and return to life within six minutes
    of dying. A recorded release followed by a return to life is counted separately as a `runback` when no bot raise
    followed the release. With no death that needs a raise, the rule is `NOT NEEDED`.
+   A raise offer needs a sample showing the caster alive.
+   Six minutes of samples showing the player dead and unreleased prove a failure even with missing combat events.
+   A gap in those samples interrupts the check.
    The rule also says `NOT NEEDED` when the trace identifies every bot's class and none is a priest, paladin, shaman, or druid.
 
 Each rule gives up to three examples with a time, role or boss entry, and reason. The final verdict is `PASS` (exit 0), `FAIL` (exit 1), or `INCOMPLETE` (exit 3). A proved failure takes precedence over missing evidence.

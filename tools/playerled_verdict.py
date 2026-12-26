@@ -58,7 +58,12 @@ def bot_position(unit):
 
 
 def bot_dead(unit):
-    return unit['dead'] or unit.get('hp_pct') == 0 or unit.get('hp') == 0
+    health = unit.get('hp_pct'), unit.get('hp')
+    if unit.get('dead') or unit.get('ghost') or unit.get('released') or 0 in health:
+        return True
+    if unit.get('dead') is False or any(value is not None for value in health):
+        return False
+    return None
 
 
 def player_sample(row):
@@ -127,7 +132,8 @@ def client_context(path):
         map_id = me.get('map')
         if map_id is not None and (not maps or maps[-1][1] != map_id):
             maps.append((at, map_id))
-        if me.get('c') or any(bot.get('c') for bot in row.get('bots', {}).values() if isinstance(bot, dict)):
+        if any(unit.get('c') and bot_dead(unit) is False
+               for unit in (me, *row.get('bots', {}).values()) if isinstance(unit, dict)):
             fighting.append(at)
     return first, sorted(maps), sorted(fighting)
 
@@ -471,6 +477,7 @@ class Fight:
     first: tuple | None = None
     joined: dict = field(default_factory=dict)
     enemies: dict = field(default_factory=dict)
+    deaths: set = field(default_factory=set)
 
     def label(self, unit):
         if isinstance(unit, str):
@@ -494,7 +501,7 @@ class Fight:
         joined = ', '.join(label for unit, label in self.joined.items() if unit not in (self.first or ()))
         mana = ', '.join(f"{unit['mp']:g}%" for bot, unit in bots.items()
                          if members.get(bot, (0, ''))[1] == 'heal' and unit.get('mp') is not None)
-        return (f"player and all bots dead ({opening}, joined {joined or 'none recorded'}, "
+        return (f"player and all bots died ({opening}, joined {joined or 'none recorded'}, "
                 f"healer mana {mana or 'not seen'})")
 
 
@@ -526,7 +533,10 @@ class Raises:
         self.unknown = Findings()
 
     def observe(self, at, me, previous, evidence):
-        dead = me['dead']
+        dead = bot_dead(me)
+        if dead is None:
+            self.interrupt()
+            return
         if self.death is None and dead:
             self.death = Death(at, previous is not None)
         death = self.death
@@ -547,7 +557,7 @@ class Raises:
             self.raised += 1
         elif not dead or at >= death.start + RAISE_LIMIT:
             if not death.expired and not death.released_in_time():
-                if death.observed and death.known_release and not recovery.gap:
+                if death.known_release and (dead or (death.observed and not recovery.gap)):
                     self.failed.add(death.start, 'player', 'no bot raise within six minutes')
                 else:
                     self.unknown.add(death.start, 'player', 'no confirmed bot raise and release evidence is incomplete')
@@ -592,7 +602,7 @@ class ClientCombat:
             self.guids[guid] = unit
         return unit
 
-    def through(self, at, previous):
+    def through(self, at, previous, bots, before_bots):
         acted = set()
         life = []
         evidence = Recovery()
@@ -617,7 +627,9 @@ class ClientCombat:
                 evidence.release = when if evidence.release is None else min(evidence.release, when)
             offer = kind == 'resurrect_request'
             if offer and source and source != 'player' and (target == 'player' or not (target_name or target_guid)):
-                evidence.cast = when
+                caster = before_bots if previous is not None and when < at else bots
+                if bot_dead(caster.get(source, {})) is False:
+                    evidence.cast = when
             attack = is_attack(kind) and not kind.startswith('environmental_')
             direct_hit = (attack and row.get('amount', 0) > 0 and not kind.endswith('_missed')
                           and not kind.startswith(('periodic_', 'spell_periodic_')))
@@ -640,7 +652,7 @@ def party_health(me, bots):
     healthy = True
     for unit in (me, *bots.values()):
         percent = unit.get('hp_pct')
-        if unit['dead'] or (percent is None and unit.get('hp') is None):
+        if bot_dead(unit) or (percent is None and unit.get('hp') is None):
             return False
         if percent is None or not 0 <= percent <= 100:
             healthy = None
@@ -729,26 +741,32 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
             inactive.clear()
         before, before_me, before_bots = previous or (at, me, {})
         bots = {name(bot): unit for bot, unit in row['bots'].items() if isinstance(unit, dict)}
-        anyone_alive = not me['dead'] or any(not bot['dead'] for bot in bots.values())
-        if wiping and anyone_alive:
-            combat.fight = Fight(combat.party)
-        acted, recovery, attacked, life_changes = combat.through(at, before if previous else None)
+        units = {**bots, 'player': me}
+        states = {member: bot_dead(unit) for member, unit in units.items()}
+        player_alive = states['player'] is False
+        before_player_alive = bot_dead(before_me) is False
         ready = {bot for bot, (joined, _) in members.items() if joined <= at}
         full_party = bool(bots) and ready <= bots.keys()
-        player_fighting = not me['dead'] and me['c']
-        fighting = player_fighting
-        if player_fighting:
-            combat.fight.join('player')
-        for bot, unit in bots.items():
-            if not unit['dead'] and unit['c']:
-                combat.fight.join(bot)
-                fighting = True
-        if anyone_alive:
+        known_party = full_party and None not in states.values()
+        fighters = {member for member, unit in units.items() if states[member] is False and unit.get('c')}
+        player_fighting = 'player' in fighters
+        if wiping and (fighters or (known_party and all(dead is False for dead in states.values()))):
             wiping = False
-        elif at >= wipe_from and full_party and not wiping:
+            combat.fight = Fight(combat.party)
+        if previous is None:
+            combat.fight.deaths.clear()
+        acted, recovery, attacked, life_changes = combat.through(at, before if previous else None, bots, before_bots)
+        for member in ('player', *bots):
+            if member in fighters:
+                combat.fight.join(member)
+        before_units = {**before_bots, 'player': before_me} if previous else {}
+        combat.fight.deaths.update(member for member, dead in states.items()
+                                   if dead and bot_dead(before_units.get(member, {})) is not True)
+        if at >= wipe_from and known_party and not fighters and not wiping and states.keys() <= combat.fight.deaths:
             wipes.add(at, 'party', combat.fight.describe(bots, members))
             wiping = True
-        if not fighting and not attacked and not wiping and not me['dead']:
+        was_fighting = any(unit.get('c') and bot_dead(unit) is False for unit in before_units.values())
+        if not fighters and not attacked and not wiping and (player_alive or was_fighting):
             combat.fight = Fight(combat.party)
 
         if not in_window:
@@ -756,11 +774,11 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         saw_sample = True
         combat_deaths.update((bot, when) for when, bot, _ in life_changes)
         raises.observe(at, me, previous, recovery)
-        if not full_party and not missing_bots.count:
-            missing_bots.add(at, 'party', 'missing bot samples')
-        player_pos = xyz(me) if not me['dead'] else None
+        if not known_party and not missing_bots.count:
+            missing_bots.add(at, 'party', 'missing party samples or life state')
+        player_pos = xyz(me) if player_alive else None
         player_step = 0
-        if player_pos is not None and not before_me['dead'] and me.get('map') == before_me.get('map'):
+        if player_alive and before_player_alive and me.get('map') == before_me.get('map'):
             player_step = math.dist(player_pos, xyz(before_me))
         player_activity.observe(at, player_step, player_fighting)
 
@@ -770,7 +788,7 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                 life_changes.append((when, bot, alive))
             server_alive[bot] = alive
         for bot, unit in bots.items():
-            if bot_dead(unit):
+            if states[bot] is not False:
                 continue
             recovered = bot in before_bots and bot_dead(before_bots[bot])
             unconfirmed_death = bot in combat_deaths and combat_deaths[bot] < at and server_alive.get(bot) is True
@@ -787,7 +805,7 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
             inactive.pop(bot, None)
 
         positions = {bot: bot_position(unit) for bot, unit in bots.items()
-                     if bot not in dead_bots and server_alive.get(bot) is not False and not bot_dead(unit)}
+                     if bot not in dead_bots and server_alive.get(bot) is not False and states[bot] is False}
         if not position_gaps.count and any(pos is None for pos in positions.values()):
             position_gaps.add(at, 'party', 'missing bot position')
         crossed_silence = False
@@ -815,7 +833,7 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         trace_missing = bool(holes) and holes[0][0] < at
         if (trace_missing or recovery.gap) and not action_gaps.count:
             action_gaps.add(at, 'party', 'gap in bot activity records')
-        if (me['dead'] or before_me['dead'] or me.get('map') != before_me.get('map')
+        if (not player_alive or not before_player_alive or me.get('map') != before_me.get('map')
                 or trace_missing or server_silent or crossed_silence or recovery.gap):
             inactive.clear()
             pause_anchor = None
@@ -872,7 +890,7 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                 prior = before_bots.get(bot, {})
                 prior_pos = bot_position(prior)
                 recovering_before = (prior.get('sit') or rested_before) and before - last_gain <= 5_000
-                if not prior.get('dead') and any(
+                if bot_dead(prior) is False and any(
                     prior.get(bar) is not None and unit.get(bar) is not None and unit[bar] > prior[bar]
                     for bar in ('mp', 'hp', 'hp_pct')
                 ):
@@ -906,7 +924,7 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                 inactive[bot] = (start, origin, flagged, last_gain, last_activity, health, held_for_health,
                                  health_unknown_until)
 
-        if previous and not me['dead'] and not before_me['dead'] and before_bots.keys() & bots.keys():
+        if previous and player_alive and before_player_alive and before_bots.keys() & bots.keys():
             living_seconds = True
         still = next_still
         previous = at, me, bots
