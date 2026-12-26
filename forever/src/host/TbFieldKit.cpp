@@ -16,11 +16,13 @@
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
 #include "runtime/HireLifecycle.h"
+#include "runtime/policy/fieldkit/HireThrownPolicy.h"
 #endif
 
 #include <chrono>
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -55,15 +57,15 @@ bool IsThrown(Item const* item)
 }
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-Item* FindBaggedThrown(Player* bot)
+std::vector<Item*> FindBaggedThrown(Player* bot, bool rangedEmpty)
 {
-    Item* found = nullptr;
+    std::vector<Item*> found;
     bot->ForEachItem(ItemSearchLocation::Inventory, [&](Item* item)
     {
         if (!IsThrown(item))
             return ItemSearchCallbackResult::Continue;
-        found = item;
-        return ItemSearchCallbackResult::Stop;
+        found.push_back(item);
+        return rangedEmpty ? ItemSearchCallbackResult::Continue : ItemSearchCallbackResult::Stop;
     });
     return found;
 }
@@ -97,13 +99,15 @@ std::uint32_t Grant(Player* bot, KitSlot const& slot)
     {
         if (!bot->IsAlive() || bot->IsInCombat())
             return 0;
-        if (Item* thrown = FindBaggedThrown(bot))
+        bool const rangedEmpty = !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+        auto const bagged = FindBaggedThrown(bot, rangedEmpty);
+        auto const choice = ChooseHireThrown(rangedEmpty, bagged.size(), [&](std::size_t index)
         {
-            if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
-                freeammo::EquipHireThrown(bot, thrown->GetGUID().GetCounter());
-            return 0;
-        }
-        return freeammo::GiveStarterThrown(bot, slot.itemId) ? 1 : 0;
+            return freeammo::CanEquipHireThrown(bot, bagged[index]);
+        }, rangedEmpty && freeammo::HasStarterThrownRefusal(bot));
+        if (choice.action == HireThrownAction::EquipBagged)
+            freeammo::EquipHireThrown(bot, bagged[choice.baggedIndex]->GetGUID().GetCounter());
+        return choice.action == HireThrownAction::GiveStarter && freeammo::GiveStarterThrown(bot, slot.itemId) ? 1 : 0;
     }
 #endif
     std::uint32_t const have = bot->GetItemCount(slot.itemId, false);
