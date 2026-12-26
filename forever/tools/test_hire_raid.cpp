@@ -3,10 +3,11 @@
 // happen before a character exists (forever/src/host/hire/TbHireRaidPure.h).
 //
 // Build and run (from the repository root):
-//   g++ -std=c++17 -Wall -Wextra -I. -Iforever/src forever/tools/test_hire_raid.cpp runtime/HireCost.cpp -o /tmp/test_hire_raid
+//   g++ -std=c++17 -O1 -Wall -Wextra -Iforever/src -I. forever/tools/test_hire_raid.cpp -o /tmp/test_hire_raid
 //   /tmp/test_hire_raid
 
 #include "host/hire/TbHireRaidPure.h"
+#include "runtime/HireCost.cpp"
 
 #include <cstdint>
 #include <cstdio>
