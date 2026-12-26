@@ -663,6 +663,12 @@ bool ai::TankPlayerRescueHandlesIntervene(PlayerbotAI* ai)
     return value && value->PlayerRescueHandlesIntervene();
 }
 
+bool ai::TankPlayerRescueKeepsBoss(PlayerbotAI* ai)
+{
+    TankTargetValue* const value = TankRescueValue(ai);
+    return value && value->PlayerRescueKeepsBoss();
+}
+
 bool ai::TankPlayerRescueRefuses(PlayerbotAI* ai, Unit* unit, bool outsideScan)
 {
     TankTargetValue* const value = TankRescueValue(ai);
@@ -722,6 +728,12 @@ bool TankTargetValue::PlayerRescueHandlesIntervene()
 {
     Get();
     return rescueActive;
+}
+
+bool TankTargetValue::PlayerRescueKeepsBoss()
+{
+    Get();
+    return !rescueBossLeader.IsEmpty();
 }
 
 Unit* TankTargetValue::PlayerRescueTarget()

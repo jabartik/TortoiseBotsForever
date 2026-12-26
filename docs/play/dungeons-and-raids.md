@@ -40,6 +40,7 @@ In a player-led five-player dungeon, the bot tank can leave enemies it already h
 When distance, sight or pathfinding rules out emergency help, the tank can still pick that enemy normally.
 While holding a boss in that emergency, the tank can use a ready taunt on an enemy attacking the healer or leader.
 The tank keeps attacking the boss and skips taunts that require moving or target an enemy already ruled out for rescue.
+Warrior tanks holding the boss during that emergency skip Charge and Intercept.
 
 | You want | Order | What happens |
 | :--- | :--- | :--- |

@@ -38,6 +38,13 @@ class TankPlayerRescueWiringTest(unittest.TestCase):
         self.assertLess(action.index('"charge"'), action.index("MoveTo("))
         self.assertIn("return !HealSightWalkWakes(ai, bot, end, &path)", action)
 
+    def test_both_warrior_gap_closers_guard_the_shared_taunt_pick(self):
+        source = (STRATEGY / "warrior/WarriorGapCloser.cpp").read_text()
+        decision = source.split("WarriorGapCloser ai::DecideWarriorGapCloser(", 1)[1]
+        before_pick = decision[:decision.index('"attacker of non-tank target"')]
+        self.assertRegex(before_pick,
+                         r"if \(isTank && TankPlayerRescueKeepsBoss\(ai\)\)\s+return WarriorGapCloser::None;")
+
 
 if __name__ == "__main__":
     unittest.main()
