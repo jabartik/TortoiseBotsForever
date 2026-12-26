@@ -31,10 +31,12 @@
 #include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
+#include "playerbot/policy/combat/SpellReachIdlePolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/BossTacticsStand.h"
+#include "playerbot/BossPlanTarget.h"
 #include "host/run/TbRunHooks.h"   // BotInLiveRun
 #include "host/run/TbRunTuning.h"   // RangedWalkForSightOn
 #include "CreatureAI.h"
@@ -148,6 +150,24 @@ namespace ai
         ObjectGuid arrivalTarget;
 
     private:
+        struct SpellReachWalkCheck
+        {
+            Player* bot;
+            std::vector<StandPullIdlePack> packs;
+            bool refused = false;
+            bool retrying = false;
+
+            bool Clear(WorldPosition const& spot)
+            {
+                if (packs.empty() || !ai::WalkWakesIdlePack(bot, WorldPosition(bot), spot, packs))
+                    return true;
+                refused = true;
+                return false;
+            }
+        };
+
+        virtual bool CheckSpellReachIdle(Unit*) const { return false; }
+
         // Give-up bookkeeping for a hostile target that is out of line of sight (see Execute).
         ObjectGuid noLosTarget;
         uint32 noLosSinceMs = 0;
@@ -670,7 +690,22 @@ namespace ai
         // a firing position (see ReachPullAction and issue #389).
         virtual bool MoveIntoRange(Unit* target, float distance)
         {
-            if (sPlayerbotAIConfig.rangedReachHoverTarget && MoveIntoRangeUnderHover(target, distance))
+            SpellReachWalkCheck check{bot, {}};
+            SpellReachRetry* retry = nullptr;
+            SpellReachRetry attempt;
+            if (CheckSpellReachIdle(target))
+            {
+                retry = &AI_VALUE(LastMovement&, "last movement").spellReachRetry;
+                attempt = {GuidKeyCompat(target->GetGUID()),
+                    {target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()}, WorldTimer::getMSTime()};
+                if (!SpellReachSearchDue(*retry, attempt.target, attempt.position, attempt.refusedMs))
+                    return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
+                check.retrying = retry->target != 0;
+                *retry = {};
+                ai::CollisionIdlePacksRead(ai, bot, check.packs);
+            }
+
+            if (sPlayerbotAIConfig.rangedReachHoverTarget && MoveIntoRangeUnderHover(target, distance, check))
                 return true;
 
             // On a run a healer out of sight of a hurt friend walks until he sees him, or holds; never the walks below.
@@ -687,10 +722,10 @@ namespace ai
             if (sight != HealSightStep::Other)
                 return sight == HealSightStep::Walk;
 
-            if (MoveIntoRangeAlongPath(target, distance))
+            if (MoveIntoRangeAlongPath(target, distance, check))
                 return true;
 
-            if (MoveIntoRangeToLos(target, distance))
+            if (MoveIntoRangeToLos(target, distance, check))
                 return true;
 
             // The core chase is a walk like the others: a hostile unit the member would have to leave the fight tether's bound for is
@@ -732,6 +767,28 @@ namespace ai
                 }
             }
 
+            if (!check.packs.empty())
+            {
+                if (!ai->IsSafe(target))
+                    return false;
+                ApproachPoint const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+                ApproachPoint const stop = SpellReachStopPoint(from, attempt.position, distance);
+                WorldPosition const destination(bot->GetMapId(), stop.x, stop.y, stop.z);
+                // ChaseTo can replace the checked stop with the target's position when it is far away or out of sight.
+                if (distance > 0.0f && ApproachDistanceSq(from, stop) > 0.0f && check.Clear(destination) &&
+                    MoveTo(destination.getMapId(), stop.x, stop.y, stop.z, false, false, false, false, "move_reach"))
+                    return true;
+                if (check.refused)
+                {
+                    *retry = attempt;
+                    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
+                        sServerFacade.GetChaseTarget(bot) == target)
+                        ai->StopMoving();
+                    return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
+                }
+                return false;
+            }
+
             return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
         }
 
@@ -748,7 +805,7 @@ namespace ai
         // point-move there. False leaves the move to the chase:
         // outside dungeons, within melee distance, no usable path
         // or point, a hazard at the point, or a move that does not start.
-        bool MoveIntoRangeAlongPath(Unit* target, float distance)
+        bool MoveIntoRangeAlongPath(Unit* target, float distance, SpellReachWalkCheck& check)
         {
             Map* map = bot->GetMap();
             if (!map || !target || bot->GetTransport())
@@ -775,14 +832,14 @@ namespace ai
             uint64 const targetRaw = GuidKeyCompat(target->GetGUID());
             uint32 const nowMs = WorldTimer::getMSTime();
             LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
-            if (RangedPathApproachFailCooldownActive(lm.rangedLosSearch, targetRaw, nowMs))
+            if (!check.retrying && RangedPathApproachFailCooldownActive(lm.rangedLosSearch, targetRaw, nowMs))
                 return false;
 
             // Out of sight the chase would walk to the target's own spot and
             // no tick stops it on the way (casts are refused while moving),
             // so the path point below is picked without sight as well.
             bool const startInSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
-            if (RangedPathApproachOnCooldown(lm.rangedLosSearch, targetRaw, nowMs, startInSight))
+            if (!check.retrying && RangedPathApproachOnCooldown(lm.rangedLosSearch, targetRaw, nowMs, startInSight))
                 return false;
 
             auto failApproach = [&]() -> bool
@@ -910,12 +967,13 @@ namespace ai
             // if the out-of-sight path point landed inside the dead zone, step
             // back along the path to an earlier in-LOS point outside it, or let
             // MoveIntoRangeToLos search for a lateral firing spot / close to melee.
+            float minCenterDist = 0.0f;
             if (bot->GetClass() == CLASS_HUNTER && !sServerFacade.IsFriendlyTo(bot, target))
             {
                 float shotMax = 0.0f, shotMin = 0.0f;
                 if (ai->GetSpellRange("auto shot", &shotMax, &shotMin) && shotMin > 0.0f)
                 {
-                    float const minCenterDist = shotMin + bot->GetCombatReach() + target->GetCombatReach();
+                    minCenterDist = shotMin + bot->GetCombatReach() + target->GetCombatReach();
                     if (!RangedApproachPointOutsideMinRange(choice.point, goal, minCenterDist))
                     {
                         auto const outsideDeadZone = [this, &goal, minCenterDist](ApproachPoint const& point)
@@ -931,6 +989,20 @@ namespace ai
                             return failApproach();
                     }
                 }
+            }
+
+            if (!check.packs.empty())
+            {
+                auto const clear = [&](ApproachPoint const& point)
+                {
+                    WorldPosition const spot(bot->GetMapId(), point.x, point.y, point.z);
+                    return RangedApproachPointOutsideMinRange(point, goal, minCenterDist) &&
+                        FightTetherAllowsPoint(ai, bot, point.x, point.y, point.z) &&
+                        !IsHazardNearPosition(spot) && check.Clear(spot);
+                };
+                choice = SelectClearSpellReachPoint(points, choice, goal, stop, seesTarget, clear);
+                if (!choice.valid)
+                    return false;
             }
 
             WorldPosition const destination(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
@@ -1146,7 +1218,7 @@ namespace ai
         // the target and stop where the centre distance reaches the trigger's own measure, combat
         // reaches included. The BossReachHover row names the step that decided, so a walk can tell
         // "no floor to aim at" from "no point on the path" from "a hazard".
-        bool MoveIntoRangeUnderHover(Unit* target, float distance)
+        bool MoveIntoRangeUnderHover(Unit* target, float distance, SpellReachWalkCheck& check)
         {
             Map* map = bot->GetMap();
             if (!map || !target || bot->GetTransport())
@@ -1256,6 +1328,8 @@ namespace ai
                 HoverReachRow(HoverReachResult::Hazard, target, distance, groundZ, path.size());
                 return false;
             }
+            if (!check.Clear(destination))
+                return false;
 
             bool const moved = MoveTo(destination.getMapId(), destination.getX(), destination.getY(), destination.getZ());
             HoverReachRow(moved ? (noLos ? HoverReachResult::MovedNoLos : HoverReachResult::Moved)
@@ -1304,7 +1378,7 @@ namespace ai
         // paths): probes nearby navmesh points (rate-limited) for the nearest
         // walkable spot with LOS in range; hunters close to melee after a few
         // failed tries (or on the first try when already close).
-        bool MoveIntoRangeToLos(Unit* target, float distance)
+        bool MoveIntoRangeToLos(Unit* target, float distance, SpellReachWalkCheck& check)
         {
             if (range <= ATTACK_DISTANCE || RequiresAttackableTarget())
                 return false;
@@ -1349,15 +1423,16 @@ namespace ai
                 return true;
             };
 
+            bool const canFallbackMelee = isRangedHunter && check.packs.empty();
             RangedLosStep const step = DecideRangedLosStep(lm.rangedLosSearch, targetRaw, nowMs,
-                false, moving, isRangedHunter, targetClose);
+                false, moving, canFallbackMelee, targetClose);
             if (step == RangedLosStep::HoldMoving)
                 return true;
             if (step == RangedLosStep::FallbackMelee)
                 return triggerHunterMeleeFallback();
-            if (step == RangedLosStep::HoldCooldown)
-                return isRangedHunter || (map->IsDungeon() && bot->GetGroup());
-            if (step != RangedLosStep::Search)
+            if (step == RangedLosStep::HoldCooldown && !check.retrying)
+                return check.packs.empty() && (isRangedHunter || (map->IsDungeon() && bot->GetGroup()));
+            if (step != RangedLosStep::Search && step != RangedLosStep::HoldCooldown)
                 return false;
 
             WorldPosition const botPos(bot);
@@ -1476,6 +1551,8 @@ namespace ai
                     ++radiusPathChecks;
                     if (!CanShootAndPathToLosCandidate(map, botPos, targetPos, cand, botHeight, targetHeight))
                         continue;
+                    if (!check.Clear(cand))
+                        continue;
 
                     foundSafe = true;
                     safeCand = cand;
@@ -1493,6 +1570,8 @@ namespace ai
                     ++pathChecks;
                     if (!CanShootAndPathToLosCandidate(map, botPos, targetPos, cand, botHeight, targetHeight))
                         continue;
+                    if (!check.Clear(cand))
+                        continue;
                     hasChoice = true;
                     chosen = cand;
                     break;
@@ -1506,15 +1585,16 @@ namespace ai
                     false, false, false, false, "move_reach");
             }
 
-            NoteRangedLosSearchResult(lm.rangedLosSearch, targetRaw, nowMs, moved);
+            if (moved || !check.refused)
+                NoteRangedLosSearchResult(lm.rangedLosSearch, targetRaw, nowMs, moved);
             if (moved)
                 return true;
 
-            if (isRangedHunter && DecideRangedLosStep(lm.rangedLosSearch, targetRaw, nowMs,
+            if (canFallbackMelee && DecideRangedLosStep(lm.rangedLosSearch, targetRaw, nowMs,
                     false, false, true, targetClose) == RangedLosStep::FallbackMelee)
                 return triggerHunterMeleeFallback();
 
-            return isRangedHunter;
+            return canFallbackMelee;
         }
 
         // True for reach actions whose target is always meant to be attacked
@@ -1834,6 +1914,18 @@ namespace ai
             if (BossSeatVetoesReach(ai, bot))
                 return false;
             return ReachTargetAction::MoveIntoRange(target, distance);
+        }
+
+    private:
+        bool CheckSpellReachIdle(Unit* target) const override
+        {
+            bool const playerLedDungeon = target && ai->InPlayerLedDungeon();
+            if (!playerLedDungeon)
+                return false;
+            bool const ordered = context->GetValue<ObjectGuid>("explicit attack target")->Get() == target->GetGUID() &&
+                ai::TargetOrderedByPlayer(ai, bot);
+            return SpellReachIdleApplies(playerLedDungeon, ai->IsRanged(bot), ai->IsHeal(bot),
+                sServerFacade.IsHostileTo(bot, target), ordered, target->GetVictim() == bot);
         }
     };
 

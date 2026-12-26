@@ -578,6 +578,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- In player-led dungeon parties, ranged bots and healers avoid waking idle groups when they move into spell range. They keep their target and try again after two seconds if there is no clear route.
 - `.tb spellcheck` restores full bot health before each damage cast.
 - `.tb spellcheck` waits for channels, counts their triggered ticks, and reports channels cut before half their duration.
 - `.bot summon` checks all nine nearby spots before using your position, which needs no line of sight.

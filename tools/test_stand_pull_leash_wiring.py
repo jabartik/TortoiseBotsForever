@@ -625,7 +625,7 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertIn("ai::StandLeashRouteUnstated(", single)                        # ... which is no walk only with an idle unit in the read
         self.assertIn("!detailedMove && !supportWalkRouteGuard", move)               # no hop around the checked route
         # The reach hands nothing to the guard: the move funnel asks the policy for every source.
-        path = REACH_H[REACH_H.index("bool MoveIntoRangeAlongPath(Unit* target, float distance)"):
+        path = REACH_H[REACH_H.index("bool MoveIntoRangeAlongPath("):
                        REACH_H.index("bool MoveIntoRangeUnderHover(")]
         self.assertNotIn("StandLeashRouteVetoed", path)
         self.assertNotIn("StandPullHealerPassesWaitFor", path)
