@@ -44756,6 +44756,7 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
 constexpr std::uint32_t kBossDoorGatherMs = 90000;
 constexpr float kBossDoorFollowerYd = 3.5f;
 constexpr std::uint32_t kBossDoorWalkStillMs = 3000;
+constexpr std::uint32_t kBossDoorWalkCastMs = 9000; // still this long: a gather order goes out although he casts
 
 inline bool BossDoorOpen(const Facts& f)
 {
@@ -44923,13 +44924,19 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
         if (held || !open || botsReady)
             return true;
 
+        // A move order ends a cast (a heal in the boss's aura): a member who is casting is left to finish it.
+        auto const mayFinishCast = [&](const MemberFact& m)
+        {
+            auto const still = r.still.find(m.name);
+            return m.casting && (still == r.still.end() || still->second.ms < kBossDoorWalkCastMs);
+        };
         auto walker = r.still.end();
         if (leadReady && r.phase == Phase::Gather)
         {
             for (const MemberFact& m : f.members)
             {
                 if (m.name.empty() || m.name == f.carrier || m.held || m.frozen || !botPositionUsable(m) ||
-                    distanceToPoint(m.x, m.y, m.z) <= kBossDoorFollowerYd)
+                    distanceToPoint(m.x, m.y, m.z) <= kBossDoorFollowerYd || mayFinishCast(m))
                     continue;
                 auto const still = r.still.find(m.name);
                 if (still != r.still.end() && still->second.ms >= kBossDoorWalkStillMs &&
@@ -44944,6 +44951,20 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
             {
                 Pause(r, "the gathering point inside boss door " + std::to_string(boss->door) + " is in aggro range");
                 return true;
+            }
+            // The retry for the whole party would end a cast too: it waits while every other member who is not at the
+            // point may finish one. phaseMs runs on, so it goes out on the first tick that is no longer so.
+            if (walker == r.still.end() && r.phase == Phase::Gather && leadReady && !f.unreadMemberSlots &&
+                f.members.size() == f.alive)
+            {
+                auto const away = [&](const MemberFact& m)
+                {
+                    return (m.name.empty() || m.name != f.carrier) && !botAtPoint(m);
+                };
+                if (std::any_of(f.members.begin(), f.members.end(), away) &&
+                    std::all_of(f.members.begin(), f.members.end(),
+                        [&](const MemberFact& m) { return !away(m) || mayFinishCast(m); }))
+                    return true;
             }
             EnterPhase(r, Phase::Gather);
             if (walker != r.still.end())
