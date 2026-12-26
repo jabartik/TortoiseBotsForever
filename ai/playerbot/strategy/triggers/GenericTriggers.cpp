@@ -922,6 +922,9 @@ bool HighThreatTrigger::IsActive()
 
     if (relativeThreat >= kThreatHighLinePct)
     {
+        if (ThreatIgnoresLooseTrash(bot, target, false))
+            return false;
+
         // The back-off protects a tank's hold: an enemy no tank has or could take soon reads 100 % all the same, and
         // holding damage on it only leaves it on whoever it hits.
         if (!ThreatTankHasClaim(ai, target))
