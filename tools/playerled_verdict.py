@@ -107,6 +107,7 @@ class Trace:
     start: int
     end: int
     cadence: float
+    entered_from_outside: bool = False
     party: list = field(default_factory=list)
     kills: list = field(default_factory=list)
     gaps: list = field(default_factory=list)
@@ -168,20 +169,26 @@ def read_trace(path, map_id, sightings, times, client_maps):
         if kind == 'party':
             trace.party.append((at, name(row['name']), row['role'], row['g'], str(row.get('class', '')).casefold()))
             member_guids.add(row['g'])
-        map_now = header_map
-        for changes in (server_maps, client_maps):
-            index = bisect_right(changes, at, key=lambda change: change[0])
-            if index:
-                map_now = changes[index - 1][1]
-                break
-        if kind == 'frame' and map_now is not None:
-            seen_maps.add(map_now)
-        if map_now != map_id:
-            continue
+        if previous_frame is None:
+            map_now = header_map
+            for changes in (server_maps, client_maps):
+                index = bisect_right(changes, at, key=lambda change: change[0])
+                if index:
+                    map_now = changes[index - 1][1]
+                    break
+            if kind == 'frame' and map_now is not None:
+                seen_maps.add(map_now)
+            if map_now != map_id:
+                continue
         last_record = max(last_record, at)
         if kind == 'frame':
             if previous_frame is None:
                 trace.start = at
+                client_map_until = min(at, server_maps[0][0]) if server_maps else at
+                trace.entered_from_outside = (bool(seen_maps - {map_id}) or any(
+                    start <= when < until and observed_map != map_id
+                    for changes, until in ((server_maps, at), (client_maps, client_map_until))
+                    for when, observed_map in changes))
             elif at - previous_frame > trace.cadence:
                 trace.gaps.append((previous_frame, at))
             previous_frame = at
@@ -666,7 +673,7 @@ class PlayerActivity:
         return 'player fought' if fought else 'player stood'
 
 
-def score_client(path, members, combat, activity, trace_holes, silences, life, no_raise, low, high, max_gap):
+def score_client(path, members, combat, activity, trace_holes, silences, life, no_raise, wipe_from, low, high, max_gap):
     wipes, left, gaps, missing_bots = Findings(), Findings(), Findings(), Findings()
     stalled, action_gaps, health_gaps, position_gaps = Findings(), Findings(), Findings(), Findings()
     raises = Raises()
@@ -689,6 +696,7 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
     last_player_active = -math.inf
     player_activity = PlayerActivity()
     player_resting = False
+    scan_from = min(low, wipe_from)
     for row in rows(path):
         if row is None:
             if not past_window and previous is not None:
@@ -704,14 +712,14 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         if past_window:
             continue
         at = ms(row['t'])
-        if at < low:
+        if at < scan_from:
             continue
         if at > high:
             past_window = True
             continue
-        saw_sample = True
+        in_window = at >= low
         me = row['me']
-        if previous is None and at - low > max_gap and not gaps.count:
+        if in_window and previous is None and at - low > max_gap and not gaps.count:
             gaps.add(low, 'client log', 'missing initial player samples')
         if previous is not None and not 0 < at - previous[0] <= max_gap:
             gaps.add(previous[0], 'client log', 'gap in player samples')
@@ -725,19 +733,9 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
         if wiping and anyone_alive:
             combat.fight = Fight(combat.party)
         acted, recovery, attacked, life_changes = combat.through(at, before if previous else None)
-        combat_deaths.update((bot, when) for when, bot, _ in life_changes)
-        raises.observe(at, me, previous, recovery)
         ready = {bot for bot, (joined, _) in members.items() if joined <= at}
         full_party = bool(bots) and ready <= bots.keys()
-        if not full_party:
-            if not missing_bots.count:
-                missing_bots.add(at, 'party', 'missing bot samples')
         player_fighting = not me['dead'] and me['c']
-        player_pos = xyz(me) if not me['dead'] else None
-        player_step = 0
-        if player_pos is not None and not before_me['dead'] and me.get('map') == before_me.get('map'):
-            player_step = math.dist(player_pos, xyz(before_me))
-        player_activity.observe(at, player_step, player_fighting)
         fighting = player_fighting
         if player_fighting:
             combat.fight.join('player')
@@ -747,11 +745,24 @@ def score_client(path, members, combat, activity, trace_holes, silences, life, n
                 fighting = True
         if anyone_alive:
             wiping = False
-        elif full_party and not wiping:
+        elif at >= wipe_from and full_party and not wiping:
             wipes.add(at, 'party', combat.fight.describe(bots, members))
             wiping = True
         if not fighting and not attacked and not wiping and not me['dead']:
             combat.fight = Fight(combat.party)
+
+        if not in_window:
+            continue
+        saw_sample = True
+        combat_deaths.update((bot, when) for when, bot, _ in life_changes)
+        raises.observe(at, me, previous, recovery)
+        if not full_party and not missing_bots.count:
+            missing_bots.add(at, 'party', 'missing bot samples')
+        player_pos = xyz(me) if not me['dead'] else None
+        player_step = 0
+        if player_pos is not None and not before_me['dead'] and me.get('map') == before_me.get('map'):
+            player_step = math.dist(player_pos, xyz(before_me))
+        player_activity.observe(at, player_step, player_fighting)
 
         while life and life[0][0] <= at:
             when, bot, alive = life.popleft()
@@ -955,7 +966,15 @@ def judge(args):
     start = traces[0].start if traces else ms(first_client.get('t', 0))
     end = max(trace.end for trace in traces) if traces else start
     low, high = time_window(start, end, zone, args.after, args.before)
-    low = max(low, start)
+    entered_from_outside = bool(traces and traces[0].entered_from_outside)
+    if entered_from_outside:
+        low = max(low, start)
+    wipe_from = low
+    if args.after:
+        client_entry = next((at for at, client_map in client_maps if client_map == map_id), start)
+        if not client_maps:
+            client_entry = ms(first_client.get('t', start / 1000))
+        wipe_from = start if entered_from_outside else min(start, client_entry)
     tanks = {bot for trace in traces if trace.start <= high and trace.end >= low
              for at, bot, role, _, _ in trace.party if at <= high and role == 'tank'}
     holes = sorted(trace_gaps(traces, any(trace is None for trace, _ in reads), low, high))
@@ -963,14 +982,14 @@ def judge(args):
     bosses = score_bosses(expected, traces, gap, low, high)
     tank, missing_numbers = score_tank(args.events, player, guid, next(iter(tanks)) if len(tanks) == 1 else None,
                                        members.keys(), deaths, start, low, high, fighting)
-    combat = ClientCombat(args.events, player, guid, members, low, fighting)
+    combat = ClientCombat(args.events, player, guid, members, min(low, wipe_from), fighting)
     silences = list(server_silences(traces, low, high)) if traces else []
     long_silences = [(start, end) for start, end in silences if end - start > LONG_SILENCE]
     short_silences = [end - start for start, end in silences if end - start <= LONG_SILENCE]
     no_raise = bool(party_classes) and all(classes <= NON_RAISING_CLASSES for classes in party_classes.values())
     wipes, left, raises, skipped = score_client(
         args.client, members, combat, {bot: sorted(times) for bot, times in activity.items()},
-        holes, long_silences, sorted(life), no_raise, low, high, ms(args.max_gap))
+        holes, long_silences, sorted(life), no_raise, wipe_from, low, high, ms(args.max_gap))
     diagnostics = dict(
         trace_windows=[dict(start=datetime.fromtimestamp(max(low, trace.start) / 1000, zone)
                             .isoformat(timespec='milliseconds')) if trace else dict(maps=maps)

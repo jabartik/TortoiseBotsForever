@@ -19,10 +19,13 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
 ```
 
 - Start the [party trace](run-trace.md) and client recording before the first pull. Keep the client samples and combat events through the end of the run and through any wait for a raise.
-- Pass successive plain or gzip traces together. The check starts at the first frame inside the dungeon and uses trace
-  records on that map. It takes the map from trace frames or map events when present, then from player samples, then
-  from the trace header. The report gives the start time for each trace or the observed map if the trace never enters.
+- Pass successive plain or gzip traces together. The judge uses the trace from the first frame inside the dungeon and keeps later
+  records through the end of the trace, including ghost run-backs. It takes the entry map from trace frames or map events
+  when present, then from player samples, then from the trace header. The report gives the start time for each trace or
+  the observed map if the trace never enters.
 - Use `--from HH:MM:SS --to HH:MM:SS` to select a time range using the first combat timestamp's UTC offset. An end time earlier than the start is on the next day.
+  An earlier `--from` still exposes missing coverage when the trace starts late inside the dungeon. Wipes recorded before
+  `--from` still count if the party had entered the dungeon.
   Once a player sample passes the end time, unreadable client lines do not affect the verdict.
 - Pass `--openers openers.jsonl` to use the driver's enemy positions. A server sighting must be within 10 yards and 2 seconds of the recorded position to link a server boss kill to a client enemy.
 - Use `--json` for a JSON report with the same verdict line in its `summary` field.

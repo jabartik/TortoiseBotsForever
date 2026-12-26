@@ -82,7 +82,7 @@ class PlayerLedVerdict(unittest.TestCase):
                   gap=(), split=False, openers=False, extra_events=(), window=False, json_output=True,
                   lost_event=False, sample=None, missed=(), actions=(), client_gap=(), max_gap=None, combat_cut=None,
                   classes=(None, None), server_alive=None, chat=(), trace_rows=None, client_cut=False,
-                  event_rows=None):
+                  event_rows=None, after=None):
         kills = [(10, BOSSES[0], 'server-enemy'), (81, BOSSES[1], 'server-boss')]
         if missing_boss:
             kills.pop()
@@ -124,6 +124,8 @@ class PlayerLedVerdict(unittest.TestCase):
                 stream.write('{"t":')
         if window:
             args += ['--from', '23:59:32', '--to', '00:01:08']
+        if after:
+            args += ['--from', after]
         if openers:
             args += ['--openers', self.write('openers.jsonl', [dict(t=EPOCH + 6, mob='client-enemy',
                                                                      mobpos=[5, 0, 0])])]
@@ -581,13 +583,57 @@ class PlayerLedVerdict(unittest.TestCase):
                         for unit in (row['me'], *row['bots'].values()):
                             unit['dead'] = True
 
-                report = self.check(self.recording(trace_rows=trace_rows, sample=sample), 0)
+                report = self.check(self.recording(trace_rows=trace_rows, sample=sample, after='23:59:30'), 0)
                 entry = 4 if map_source == 'client' else 4.5
                 timestamp = (START + timedelta(seconds=entry)).isoformat(timespec='milliseconds')
                 self.assertEqual(report['trace_windows'][0]['start'], timestamp)
                 if map_source == 'client':
                     result = self.recording(trace_rows=trace_rows, sample=sample, json_output=False)
                     self.assertIn(f'trace 1 judged from {timestamp}', result.stdout)
+
+    def test_ghost_runback_preserves_trace_coverage(self):
+        def sample(t, row):
+            if 78 <= t < 86:
+                row['me'].update(map=1, ghost=True)
+
+        report = self.check(self.recording(deaths=range(78, 86), sample=sample), 0)
+        self.assertEqual(report['rules'][1]['killed'], 2)
+        self.assertEqual(report['rules'][4]['runbacks'], 1)
+        self.assertEqual(report['server_silences'], [])
+
+    def test_wipe_after_release_without_return_fails(self):
+        def sample(t, row):
+            if t >= 78:
+                row['me'].update(map=1, ghost=True)
+            if t >= 89:
+                for bot in row['bots'].values():
+                    bot['dead'] = True
+
+        report = self.check(self.recording(deaths=range(77, 101), sample=sample), 1, 1)
+        self.assertEqual(report['rules'][0]['wipes'], 1)
+        self.assertEqual(report['rules'][1]['killed'], 2)
+
+    def test_explicit_start_exposes_late_trace_and_keeps_earlier_wipe(self):
+        def late_trace(rows):
+            kept = [row for row in rows if row['k'] == 'header' or row['t'] >= 4000 or row['k'] == 'party']
+            kept[0]['start_unix'] += 4
+            for row in kept[1:]:
+                row['t'] = max(0, row['t'] - 4000)
+            kept[-1]['counters']['records'] = len(kept) - 1
+            return kept
+
+        for dead_at in ((), (1,), (1, 2, 3)):
+            with self.subTest(dead_at=dead_at):
+                def sample(t, row):
+                    if t in dead_at:
+                        for unit in (row['me'], *row['bots'].values()):
+                            unit['dead'] = True
+
+                report = self.check(self.recording(trace_rows=late_trace, after='23:59:32', sample=sample),
+                                    1 if dead_at else 3, 4, 'NOT SEEN')
+                self.assertEqual(report['rules'][0]['wipes'], int(bool(dead_at)))
+                if dead_at:
+                    self.assertEqual(report['rules'][0]['status'], 'FAIL')
 
     def test_wrong_empty_and_cut_traces_are_incomplete(self):
         for label, trace_rows in (
