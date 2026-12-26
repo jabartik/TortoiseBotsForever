@@ -48602,6 +48602,44 @@ static void TestRouteReturnNoTeleportOntoALeadOffTheFloor()
     CHECK(r.note.find("no safe landing") != std::string::npos);
 }
 
+static void TestRouteReturnCompletePathUsesNormalHelpAfterStall()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 110), PullStep(110, {1})};
+    Run r = Start(&plan, 2);
+    r.waitFor.insert("Member");
+    r.runMs = kTickMs;
+    Facts f = Party(110);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    f.routeReturnStallMs = 2 * kRouteReturnResendMs;
+    f.members = {MemberAt("Member", 0, 0, 0, 110)};
+    f.maxMemberYd = 110;
+    std::string order;
+    CHECK(RouteReturnTick(r, f, kTickMs, order));
+    CHECK(order == "walk Member 110.0 0.0 0.0");
+    CHECK(!r.routeReturn.at("Member").partialWalk);
+    NoteMovePathType(r, order, RemoteCommander::kPathIncomplete);
+    CHECK(r.routeReturn.at("Member").partialWalk);
+
+    NoteMovePathType(r, "summon Member", RemoteCommander::kPathNormal);
+    CHECK(r.routeReturn.at("Member").partialWalk);
+
+    r.runMs += kRouteReturnResendMs;
+    order.clear();
+    CHECK(RouteReturnTick(r, f, kTickMs, order));
+    CHECK(order == "walk Member 110.0 0.0 0.0");
+    NoteMovePathType(r, order, RemoteCommander::kPathNormal);
+
+    r.runMs += kRouteReturnResendMs;
+    order.clear();
+    CHECK(RouteReturnTick(r, f, kTickMs, order));
+    CHECK(order == "bring Member");
+    CHECK(r.state == State::Running);
+    CHECK(!r.routeReturn.at("Member").partialWalk);
+    CHECK(r.note.find("incomplete path") == std::string::npos);
+}
+
 static void TestRouteReturnPartialPathPausesAfterNoProgress()
 {
     DungeonPlan plan;
@@ -48614,7 +48652,7 @@ static void TestRouteReturnPartialPathPausesAfterNoProgress()
     f.reviveRouteReturn = true;
     f.moveReachYd = 150.0f;
     f.routeReturnStallMs = 60000;
-    f.members = {Mem("Hunter", 110)};
+    f.members = {MemberAt("Hunter", 0, 0, 0, 110)};
     f.maxMemberYd = 110;
     std::string order;
     CHECK(RouteReturnTick(r, f, kTickMs, order));
@@ -48629,13 +48667,53 @@ static void TestRouteReturnPartialPathPausesAfterNoProgress()
         order.clear();
         RouteReturnTick(r, f, 10000, order);
         CHECK(order.empty() || order == "walk Hunter 110.0 0.0 0.0");
+        if (!order.empty())
+            NoteMovePathType(r, order, RemoteCommander::kPathIncomplete);
         if (r.runMs - kTickMs < 70000)
             CHECK(r.state == State::Running);
     }
     CHECK(r.state == State::Paused);
     CHECK(r.note.find("Hunter made no way to the lead bot") != std::string::npos);
+    CHECK(r.note.find("90.0 yd from it") != std::string::npos);
     CHECK(r.note.find("on an incomplete path") != std::string::npos);
     CHECK(r.routeReturnResume.count("Hunter") == 1);
+}
+
+static void TestSummonRouteReturnCapsStalledPartialWalks()
+{
+    DungeonPlan plan;
+    for (int x = 0; x <= 110; x += 10)
+        plan.steps.push_back(Step(PlanStepKind::Move, x));
+    plan.steps.push_back(PullStep(110, {1}));
+    Run r = Start(&plan, plan.steps.size() - 1);
+    r.runMs = kTickMs;
+    Facts f = Party(110);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 100.0f;
+    f.routeReturnStallMs = kRouteReturnResendMs;
+    f.players = {PlayerFact()};
+    f.members = {MemberAt("Member", 0, 0, 0, 110)};
+    f.maxMemberYd = 110;
+    OrderRefused(r, "summon Member",
+        "too-far: The point is more than 100 yd (AiPlayerbot.ReactDistance) from the lead bot. Move in shorter legs.");
+    CHECK(r.summonRouteDue.count("Member") == 1);
+    std::uint32_t walks = 0;
+    for (int attempt = 0; attempt < 10; ++attempt)
+    {
+        std::string order;
+        if (!RouteReturnTick(r, f, kTickMs, order))
+            break;
+        CHECK(order.rfind("walk Member ", 0) == 0);
+        CHECK(r.routeReturn.at("Member").fromSummon);
+        CHECK(r.routeReturn.at("Member").passes == walks);
+        NoteMovePathType(r, order, RemoteCommander::kPathIncomplete);
+        ++walks;
+        r.runMs += kRouteReturnResendMs;
+    }
+    CHECK(walks == kRouteReturnPasses + 1);
+    CHECK(r.routeReturn.count("Member") == 0);
+    CHECK(r.routeReturnFailed.count("Member") == 1);
+    CHECK(r.state == State::Running);
 }
 
 // Codex on batch i: every route return's teleport lands on the lead bot's own spot, so it takes the stuck gather's safe
@@ -48694,17 +48772,21 @@ static void TestRouteReturnProgressKeepsWalking()
     healer.x = -100.0f;
     f.members = {tanky, healer};
     f.maxMemberYd = 140.0f;
-    CHECK(Tick(r, f) == "walk Healer 40.0 0.0 0.0");
-    // 120 s of walking, 10 yd closer every 20 s: no teleport, the walk goes on.
-    for (int i = 0; i < 12; ++i)
+    std::string order = Tick(r, f);
+    CHECK(order == "walk Healer 40.0 0.0 0.0");
+    // Ten incomplete walks each bring the member 10 yd closer.
+    for (int i = 0; i < 10; ++i)
     {
-        if (i % 2 == 1)
-        {
-            healer.yd -= 10.0f;
-            f.members[1] = healer;
-        }
-        CHECK(Tick(r, f, 10000).rfind("bring", 0) != 0);
+        NoteMovePathType(r, order, RemoteCommander::kPathIncomplete);
+        healer.x += 10.0f;
+        healer.yd -= 10.0f;
+        f.members[1] = healer;
+        f.maxMemberYd = healer.yd;
+        order = Tick(r, f, kRouteReturnResendMs);
+        CHECK(order == "walk Healer 40.0 0.0 0.0");
         CHECK(r.state == State::Running);
+        CHECK(r.routeReturn.at("Healer").bestYd == healer.yd);
+        CHECK(r.routeReturn.at("Healer").ms == r.runMs);
     }
     CHECK(r.routeReturn.count("Healer") == 1);
     CHECK(r.routeReturn["Healer"].brings == 0);
@@ -131601,7 +131683,9 @@ int main()
     TestRouteReturnTeleportsToTheLeadAfterTheStall();
     TestRouteReturnProgressKeepsWalking();
     TestRouteReturnNoTeleportOntoALeadOffTheFloor();
+    TestRouteReturnCompletePathUsesNormalHelpAfterStall();
     TestRouteReturnPartialPathPausesAfterNoProgress();
+    TestSummonRouteReturnCapsStalledPartialWalks();
     TestRouteReturnTeleportNeedsASafeLanding();
     TestRouteReturnNeverTeleportsWithAPlayerInTheParty();
     TestRouteReturnEndsAtTheLeadBot();

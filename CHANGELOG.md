@@ -14,7 +14,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Missing or unreadable client samples before the selected start no longer make the player-led result inconclusive.
 - The player-led check counts a fully dead party even if a member died in an earlier fight, and fails after six sampled minutes dead without release.
 - Before a straight crossing, nearby companions walk to the lead bot when they cannot join it, and the pause explains which check failed.
-- A regroup pauses and names the companion when an incomplete path stops it from getting closer to the lead bot.
+- A stalled return pauses and names the companion and distance when its last walk used an incomplete path.
+- A stalled return uses the usual help again after a walk with a complete path.
 - Refreshed the offline findings for four dungeon routes and documented the remaining pull risks.
 - Run verdicts accept steady ramp walks, explain missing jump evidence, list combat drops for units the party cannot kill, and name missing inputs on the last line.
 - Run traces record living bots' run speeds other than 7 yards per second and keep the boost flag for older readers.

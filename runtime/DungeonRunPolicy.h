@@ -5969,7 +5969,7 @@ struct Run
         std::uint32_t sentMs = 0;     // ... of the last `walk` sent
         float bestYd = 0.0f;          // the closest the member came to it
         bool fromSummon = false;      // true when fallback from a summon walk refused beyond ReactDistance
-        bool partialWalk = false;     // a walk to the lead bot had an incomplete route
+        bool partialWalk = false;     // the last checked walk to the lead bot had an incomplete route
         std::size_t stopIdx = 0;      // for fromSummon: stop once past the lead bot's route point
         std::uint32_t passes = 0;     // for fromSummon: points passed over without a way to them (kRouteReturnPasses, then the gather)
         std::uint32_t brings = 0;     // `bring` teleports sent (kRouteReturnBringTries, then the regroup's gather)
@@ -20203,7 +20203,7 @@ TB_RUN_FN void NoteMovePathType(Run& r, const std::string& order, std::uint32_t 
     {
         auto it = r.routeReturn.find(order.substr(5, order.find(' ', 5) - 5));
         if (it != r.routeReturn.end() && !it->second.fromSummon && it->second.sentMs == r.runMs)
-            it->second.partialWalk |= (pathType & kStallPathIncomplete) != 0;
+            it->second.partialWalk = (pathType & kStallPathIncomplete) != 0;
         return;
     }
     if (order.compare(0, 5, "move ") != 0)
