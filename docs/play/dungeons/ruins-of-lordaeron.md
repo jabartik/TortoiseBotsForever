@@ -27,6 +27,7 @@ guide_blurb: "the five legs, 141 pulls and 4 boss steps, run to the end at level
 
 **PROOF:** passed once, on 23 December 2026, at level 60 on core 0.1.44: all 183 steps, all 141 pulls, all four bosses and
 the Abandoned hold, with no deaths, no wipes, no pauses and no help, in 55 minutes.
+That full run used the pull radii from before the 26 December trials.
 
 The Ruins of Lordaeron is a Forever-only dungeon on map 2999. The `ruins_of_lordaeron` plan has been run end to end at level 60 on its first full run.
 
@@ -70,6 +71,12 @@ The plan's first step stands at 1804.150 149.174 71.596. It needs no key and no 
 ## The route
 
 The plan is five legs, and the run plays them in order. Steps and pulls are the plan's own rows.
+
+On 26 December, the two pulls in leg 1 at seq 7 and 8 (run steps 26 and 27) changed from 10 to 6 yards
+and from 15.5 to 39 yards. Both live attempts with the old rows and all five with the new rows finished without
+a death. The second wait for the wanderer went away, and the trial took 115 to 125 seconds with the new
+rows, down from 136 to 141 seconds. In two of the five trials the wanderer joined the next pack for a
+four-enemy fight. The lowest party health was 95%.
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |

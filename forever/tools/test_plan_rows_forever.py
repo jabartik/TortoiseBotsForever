@@ -39965,6 +39965,8 @@ def main():
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
                       ('gnomeregan patrol splits', test_gnomeregan_patrol_splits),
                       ('blackrock_depths strict full run route', test_blackrock_depths_route_1226),
+                      ('dire_maul_east patrol split', test_dire_maul_east_route_1226),
+                      ('ruins_of_lordaeron pull radii', test_ruins_of_lordaeron_route_1226),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
                       ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
@@ -43043,6 +43045,115 @@ def test_gnomeregan_patrol_splits():
         if kept != owner_rows or sorted(kept_units, key=_unit_key) != sorted(owner_units, key=_unit_key):
             problems.append("the migration changes an owner's edited route")
     return problems
+
+
+def _check_reach_route(plan, name, before, after, expected, counts):
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    rows, units = after
+    expected_rows, expected_units = expected
+    problems = []
+    changed = sorted(key for key in expected_rows.keys() | rows.keys() if expected_rows.get(key) != rows.get(key))
+    if changed:
+        problems.append(f'steps differ from the trial at {changed}')
+    if sorted(units, key=_unit_key) != sorted(expected_units, key=_unit_key):
+        problems.append('unit rows differ from the trial')
+    actual = (len({leg for leg, _ in rows}), len(rows), sum(row['kind'] == 'pull' for row in rows.values()), len(units))
+    if actual != counts or header_counts(path, plan) != counts:
+        problems.append(f'expected counts {counts}, found {actual}')
+
+    with open(path, encoding='utf-8') as handle:
+        sql = handle.read()
+    old_rows, old_units = before
+    first = min(old_rows)
+    edited_rows = dict(old_rows)
+    edited_rows[first] = dict(old_rows[first], comment='owner edit')
+    edited_units = [dict(old_units[0], comment='owner edit'), *old_units[1:]]
+    for label, state in (('second apply', after), ('edited step', (edited_rows, old_units)),
+                         ('edited unit', (old_rows, edited_units))):
+        kept, kept_units = apply_migration(*state, sql, plan, source=name)
+        if kept != state[0] or sorted(kept_units, key=_unit_key) != sorted(state[1], key=_unit_key):
+            problems.append(f'{label} changes the route')
+    return problems
+
+
+def _check_reach_scout(plan, map_id, before, after, movement):
+    import plan_scout as scout
+
+    spawns = scout.read_spawns_tsv(scout.DATA, map_id)
+    paths = scout.read_paths_tsv(scout.DATA, map_id)
+    formations = scout.read_formations_tsv(scout.DATA, map_id)
+    thresholds = dict(scout.thresholds_from_args(scout.make_parser().parse_args([])), movement=movement)
+
+    def hits(state, updated):
+        findings, _ = scout.scout(plan, map_id, *state, spawns, paths, formations, thresholds)
+        result = collections.Counter()
+        for finding in findings:
+            if finding.severity != 'hit':
+                continue
+            seq, detail = finding.seq, finding.detail
+            if updated and map_id == 429 and finding.leg == 0 and seq >= 59:
+                if seq > 59 and finding.check == 'C8':
+                    detail = detail.replace(f'(seq {seq - 1}:', f'(seq {seq - 2}:', 1)
+                seq -= 1
+            result[finding.check, finding.leg, seq, detail] += 1
+        return result
+
+    new_hits = hits(after, True) - hits(before, False)
+    return [f'new offline route hit: {hit}' for hit in sorted(new_hits)]
+
+
+def test_dire_maul_east_route_1226():
+    import plan_scout as scout
+
+    plan = 'dire_maul_east'
+    name = '2026_12_26_05_tortoisebots_plan_dire_maul_east_route_1226.sql'
+    if not os.path.isfile(os.path.join(ROOT, 'sql', 'world', name)):
+        return [f'{name} is missing']
+    before = final_plan(plan, skip=name, upto=name)
+    after = final_plan(plan, upto=name)
+
+    def shifted(leg, seq):
+        return seq + int(leg == 0 and seq > 58)
+
+    old_rows, old_units = before
+    rows = {(leg, shifted(leg, seq)): dict(row, seq=shifted(leg, seq)) for (leg, seq), row in old_rows.items()}
+    rows[0, 58].update(entries='13196', comment='Reach try: phase lasher on its own')
+    patrol = dict(plan=plan, leg=0, seq=59, kind='pull', x=-46.639, y=-347.672, z=-4.053, radius=13,
+                  entries='11464,11462', comment='Reach try: tangler patrol and its two treants', patrol_wait_s=141)
+    _fill_schema_defaults(patrol, STEP_COLUMNS, name, '')
+    rows[0, 59] = patrol
+    units = []
+    for unit in old_units:
+        leg, seq, idx = (unit[c] for c in ('leg', 'seq', 'idx'))
+        if (leg, seq) == (0, 58) and idx > 0:
+            units.append(dict(unit, seq=59, idx=idx - 1))
+        else:
+            units.append(dict(unit, seq=shifted(leg, seq)))
+    problems = _check_reach_route(plan, name, before, after, (rows, units), (4, 381, 95, 304))
+    movement = scout.read_movement_tsv('')
+    movement['formations'] = [(20300938, member, 512) for member in (20300936, 20300937)]
+    movement['speeds'][11464] = (1.0, 1.14286)
+    return problems + _check_reach_scout(plan, 429, before, after, movement)
+
+
+def test_ruins_of_lordaeron_route_1226():
+    import plan_scout as scout
+
+    plan = 'ruins_of_lordaeron'
+    name = '2026_12_26_06_tortoisebots_plan_ruins_of_lordaeron_route_1226.sql'
+    if not os.path.isfile(os.path.join(ROOT, 'sql', 'world', name)):
+        return [f'{name} is missing']
+    before = final_plan(plan, skip=name, upto=name)
+    after = final_plan(plan, upto=name)
+    old_rows, units = before
+    rows = dict(old_rows)
+    rows[1, 7] = dict(rows[1, 7], radius=6)
+    rows[1, 8] = dict(rows[1, 8], radius=39)
+    problems = _check_reach_route(plan, name, before, after, (rows, units), (5, 183, 141, 259))
+    movement = scout.read_movement_tsv('')
+    movement['wander'].update({43000410: 5, 43000411: 3, 43000412: 36})
+    movement['speeds'][250735] = (1.0, 1.14286)
+    return problems + _check_reach_scout(plan, 2999, before, after, movement)
 
 
 def test_blackrock_depths_route_1226():
