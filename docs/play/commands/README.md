@@ -147,8 +147,10 @@ target behind the door and give enemies on their side priority. Hunters check up
 prefer a different direction after a shut door blocks a route. For Freezing Trap, they stop after three blocked routes
 and can try every spot if no shut door blocks a route. The door check also covers rogue walks to Sap. Bots also check
 for shut doors before taking a straight rescue step, walking to the edge of their stand area, escaping after revival, or
-walking to raise a party member. See
-[Shut-door waits](../../server/configuration.md#shut-door-waits).
+walking to raise a party member.
+After revival, a bot checks up to three escape routes and uses the first one clear of shut doors.
+After a blocked route, it prefers a direction at least 60 degrees from every blocked direction.
+See [Shut-door waits](../../server/configuration.md#shut-door-waits).
 
 Healers in bot-led dungeon and raid runs attack from their current position.
 See [healer combat behavior](../../classes/overview.md#healer-off-dps-offdps).
