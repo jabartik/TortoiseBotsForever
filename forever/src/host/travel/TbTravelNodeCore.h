@@ -300,6 +300,9 @@ public:
     GenTileScope(GenTileScope const&) = delete;
     GenTileScope& operator=(GenTileScope const&) = delete;
 
+    void BeginTracking() { _tracking = true; }
+    bool TracksTiles() const { return _tracking; }
+
     static GenTileScope*& Active()
     {
         static GenTileScope* scope = nullptr;
@@ -316,6 +319,7 @@ public:
     }
 
 private:
+    bool _tracking = false;
     std::unordered_map<uint32, std::shared_ptr<TerrainInfo>> _terrains;
 };
 
@@ -323,7 +327,8 @@ private:
 // the build holds is unloaded, so a pass over a whole continent never keeps more than kTravelGenTileCacheLimit tiles.
 inline void GenTileOpened(uint32 mapId, int gridX, int gridY)
 {
-    if (!GenTileScope::Active())
+    auto const* scope = GenTileScope::Active();
+    if (!scope || !scope->TracksTiles())
         return;
     if (std::optional<std::uint64_t> evicted = GenTileCache().Insert(ai::TravelGenTileKey(mapId, gridX, gridY)))
         GenTileUnload(*evicted);

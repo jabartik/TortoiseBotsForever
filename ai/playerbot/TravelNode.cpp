@@ -3056,7 +3056,9 @@ void TravelNodeMap::generateTransportNodes(bool allowedCustomOnly)
                 dock.setZ(dock.getZ() + 4.88f);
 
             dock.loadMapAndVMaps(dock, 0);
-            if (!dock.ClosestCorrectPoint(20.0f, 1.0f, 0) || dock.fDist(pos) > 20.0f)
+            // The mesh tiles can be ready before the core has an instance query.
+            tbhost::travel::NavMeshQueryScope dockMesh(dock.GetMapId(), 0);
+            if (!dockMesh.Ready() || !dock.ClosestCorrectPoint(20.0f, 1.0f, *dockMesh.Query()) || dock.fDist(pos) > 20.0f)
             {
                 sLog.outDebug("TortoiseBots: transport %u path %u map %u has no walkable dock at (%.1f, %.1f)",
                     entry, pathId, pos.GetMapId(), pos.getX(), pos.getY());

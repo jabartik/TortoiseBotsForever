@@ -13,6 +13,7 @@ TRAVEL_CORE = (ROOT / "forever/src/host/travel/TbTravelCore.cpp").read_text()
 TILE_CORE = (ROOT / "forever/src/host/travel/TbTravelNodeCore.h").read_text()
 CONFIG = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
 DIST = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
+RELEASE_NOTES = (ROOT / "docs/server/release-notes-1.0.md").read_text()
 MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
 RIDE = (ROOT / "forever/src/host/TbHostTransport.cpp").read_text()
 SCHEMA = (ROOT / "forever/sql/world/2026_11_23_00_tortoisebots_travelnodes.sql").read_text()
@@ -29,6 +30,29 @@ class TransportGraphWiring(unittest.TestCase):
         self.assertIn("point->Delay", generation)
         self.assertLess(generation.index("ai::TransportStopDelay("), generation.index("ClosestCorrectPoint("))
         self.assertLess(generation.index("ClosestCorrectPoint("), generation.index("addNode("))
+
+    def test_dock_search_queries_the_mesh_after_loading_nearby_tiles(self):
+        generation = body(NODES, "void TravelNodeMap::generateTransportNodes(")
+        load = "dock.loadMapAndVMaps(dock, 0);"
+        query = "tbhost::travel::NavMeshQueryScope dockMesh(dock.GetMapId(), 0);"
+        snap = "dock.ClosestCorrectPoint(20.0f, 1.0f, *dockMesh.Query())"
+        for step in (load, query, snap):
+            self.assertIn(step, generation)
+        self.assertLess(generation.index(load), generation.index(query))
+        self.assertLess(generation.index(query), generation.index(snap))
+        self.assertIn("if (!dockMesh.Ready() ||", generation)
+        correct = body(POSITION, "bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, dtNavMeshQuery")
+        self.assertIn("query.findNearestPoly(", correct)
+
+    def test_saved_graph_upgrade_tile_loads_stay_out_of_the_rebuild_cache(self):
+        startup = body(TRAVEL_CORE, "void LoadGraph()")
+        self.assertIn("tileScope.BeginTracking();", startup)
+        track = startup.index("tileScope.BeginTracking();")
+        self.assertLess(startup.index("sTravelNodeMap.loadNodeStore();"), track)
+        self.assertLess(track, startup.index("sTravelNodeMap.generateAll();"))
+        self.assertIn("bool _tracking = false;", TILE_CORE)
+        opened = body(TILE_CORE, "inline void GenTileOpened(")
+        self.assertLess(opened.index("!scope->TracksTiles()"), opened.index("GenTileCache().Insert("))
 
     def test_generation_links_one_lap_with_ride_cost(self):
         generation = body(NODES, "void TravelNodeMap::generateTransportNodes(")
@@ -73,6 +97,10 @@ class TransportGraphWiring(unittest.TestCase):
             initialize.index(setting),
             initialize.index("sTravelMgr.LoadQuestTravelTable();"),
         )
+
+    def test_release_notes_tell_admins_to_enable_the_opt_in_upgrade(self):
+        note = next((item for item in RELEASE_NOTES.split("\n- ") if "AiPlayerbot.UpgradeStoredShipRoutes" in item), "")
+        self.assertRegex(note, r"`AiPlayerbot\.UpgradeStoredShipRoutes` ships as `0`\.\s+Set it to `1`")
 
     def test_startup_keeps_terrain_until_direct_navmesh_tiles_are_released(self):
         startup = body(TRAVEL_CORE, "void LoadGraph()")

@@ -26,8 +26,8 @@ Raid routes remain experimental and are off by default.
 - To go back, [restore your backup](install.md#going-back). You will lose all play since the backup.
 - Compare both installed configuration files with the new templates using the read-only [`tools/conf_compare.py`](../../tools/conf_compare.py).
 - If you use the database updater, it applies pending SQL on the first start, including eligible dungeon route updates. The module can also carry saved boss plans over to known replacement boss entries.
-- With `AiPlayerbot.UpgradeStoredShipRoutes = 1`, startup can refresh old or missing boat and zeppelin links. This is
-  off by default. If the refresh fails, the server keeps the old links. [A travel map rebuild can take
+- `AiPlayerbot.UpgradeStoredShipRoutes` ships as `0`. Set it to `1` in `aiplayerbot.conf` to refresh old or missing
+  boat and zeppelin links at startup. If the refresh fails, the server keeps the old links. [A travel map rebuild can take
   longer](install.md#first-start-after-an-update).
 - Without the updater, [apply the new SQL by hand](install.md#applying-a-file-by-hand) in file-name order before starting the server.
 - Your configuration files keep their values. Missing settings use built-in defaults. See [Defaults that changed since the last release](install.md#defaults-that-changed-since-the-last-release) for the template comparison.
