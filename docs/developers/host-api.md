@@ -327,6 +327,8 @@ The host reads the navmesh, enemy waking ranges and sight lines. The run policy 
 The host launches the checked points through the core's movement spline API. A refused return pauses the run
 and releases the party's attack hold.
 
+The host returns the path type for an accepted member walk so the run can detect an incomplete return path.
+
 ### Instance-data holds and combat
 
 The existing unit damage hook forwards the party leader's opening hit and the tank's hit on the same enemy.
