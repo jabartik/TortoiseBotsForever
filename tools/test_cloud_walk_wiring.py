@@ -41,6 +41,30 @@ class CloudWalkWiringTest(unittest.TestCase):
         chase = body("bool MovementAction::ChaseTo(")
         self.assertLess(chase.index("CloudWalkVerdict("), chase.index("mm.MoveChase("))
 
+    def test_cloud_blocked_follow_keeps_the_leader_in_heal_range_and_sight(self):
+        follow = body("bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        self.assertIn("FollowOutsideCloud(target, x, y, z)", follow)
+        self.assertIn("FollowOutsideCloud(target, fx, fy, clampedSlotZ)", follow)
+        move = body("bool MovementAction::MoveTo2(")
+        self.assertIn("FindCloudFollowRoute(*clouds, followTarget, endPos)", move)
+        route = body("MovementAction::FindCloudFollowRoute(")
+        self.assertIn('ai->GetRange("heal")', route)
+        self.assertIn("target->IsWithinLOS(", route)
+        self.assertIn("FirstCloudFollowSpot(", route)
+        self.assertLess(route.index("usable(from)"), route.index("getPathStepFrom("))
+        follow_actions = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
+        for action in ("RescueStalledDungeonFollow", "FollowHoldingBeforePacks"):
+            self.assertIn("nullptr, false, false, followTarget", body(f"FollowAction::{action}(", follow_actions))
+        self.assertIn("nullptr, false, false, anchor", body("ReachLeaderFightAction::Execute(", follow_actions))
+
+    def test_follow_can_see_a_cloud_by_a_leader_40_yards_away(self):
+        near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
+        scan = body("float GroundEffectScanRange(", near)
+        self.assertIn("hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot)", scan)
+        self.assertIn("std::max(range, 50.0f)", scan)
+        for sensor in ("NearestDynamicObjects::Calculate(", "NearestAreaTriggers::Calculate("):
+            self.assertIn("GroundEffectScanRange(bot, range)", body(sensor, near))
+
     def test_the_heal_walk_reads_its_patient(self):
         verdict = body("CloudWalk MovementAction::CloudWalkVerdict(")
         self.assertIn('getName() == "reach party member to heal"', verdict)

@@ -106,13 +106,22 @@ std::list<ObjectGuid> NearestGameObjects::Calculate()
     return result;
 }
 
+static float GroundEffectScanRange(Player* bot, float range)
+{
+    // A follow slot can be in a cloud while the leader is still 40 yards away.
+    if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot))
+        return std::max(range, 50.0f);
+    return range;
+}
+
 std::list<ObjectGuid> NearestDynamicObjects::Calculate()
 {
     std::list<WorldObject*> targets;
-    DynamicObjectsInRangeCheck u_check(bot, range);
+    float const scanRange = lineOfSight == LOS_IGNORE ? GroundEffectScanRange(bot, range) : range;
+    DynamicObjectsInRangeCheck u_check(bot, scanRange);
     // A dynamic object lives only in the grid container; the world containers
     // (players, creatures, corpses) never hold one, so visit the grid only.
-    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, range);
+    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, scanRange);
 
     std::list<ObjectGuid> result;
     for (std::list<WorldObject*>::iterator tIter = targets.begin(); tIter != targets.end(); ++tIter)
@@ -146,7 +155,7 @@ std::list<ObjectGuid> NearestAreaTriggers::Calculate()
     // A live ground ring lives in the grid containers too; this is the
     // dynamic-object scan's twin.
     std::vector<TortoiseBots::hazards::LiveAreaTrigger> infos;
-    TortoiseBots::hazards::CollectAreaTriggers(bot, range, infos);
+    TortoiseBots::hazards::CollectAreaTriggers(bot, GroundEffectScanRange(bot, range), infos);
 
     std::list<ObjectGuid> result;
     for (TortoiseBots::hazards::LiveAreaTrigger const& info : infos)

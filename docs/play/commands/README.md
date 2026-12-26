@@ -158,6 +158,8 @@ returns require the raid setting too. Fresh run orders can send bots to a new po
 
 Healers in bot-led dungeon and raid runs attack from their current position.
 See [healer combat behavior](../../classes/overview.md#healer-off-dps-offdps).
+When firm hazard avoidance and keeping the dodge landing are active, followers with a slot inside a hostile
+cloud stop on clear ground within reach and sight of the leader. Healers use healing range.
 
 Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`) and `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.
 

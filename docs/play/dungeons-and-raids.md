@@ -60,9 +60,11 @@ The addon's `interrupt` action picks one party member that can interrupt the cur
 Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardEvasionDistance` (12 yards) and `AiPlayerbot.AvoidCreatureAuras` (on) apply. With `AiPlayerbot.AvoidAoePackGuard` on (off by default) that step never leads into another group of enemies: a bot with no free way out goes towards a party member who stands clear, or else stays in the effect and goes on casting. This is a general reaction, not per-boss scripting: a boss mechanic that needs a specific movement (a kite, a jump, a lineup) is still your call. The same goes for Gnomeregan's Dark Iron Land Mines: every bot but a pack-holding tank steps out of a mine's ring; the tank waits until the walk out fits in the arming time left (about 2.5 seconds at normal speed), then steps out before the mine can fire, dragging its target along. Neither the stand-pull leash nor the fight tether walks anyone into one, follow and chase hold outside a live mine's ring when the bot or its goal stands on that mine's level, and the stand-pull walk is judged by the route it really takes (the navmesh path, or the straight line when none is found), so a walk out of a ring is never refused. A leash or tether walk already under way is checked again twice a second: a mine that appears on its way, or a re-path after a root, stops the walk.
 
 - When firm hazard avoidance and keeping the dodge landing both apply, a bot outside a hostile ground cloud skips ordinary walks that would end inside one.
-- At dispatch, the rule lets a tank in combat, a melee bot facing a target too deep to reach from clear ground, or a healer reaching a party member below 35% health walk into the cloud.
+- If a follow slot is inside a cloud, the follower stops at the first clear spot on its route within reach and sight of the leader. Healers use healing range.
+- At dispatch, the rule lets a tank in combat, a melee bot facing a target too deep to reach from clear ground, or a healer reaching a party member below 35% health walk into the cloud. A patient standing in the cloud still blocks the healer's dedicated reach action.
 - A melee walk aimed into a cloud tries up to four clear positions within reach of its target.
-- Ordinary walks share one nearby cloud check per bot update.
+- A melee bot that can already hit its target from clear ground stays there if its flank or rear position is in a cloud.
+- Ordinary walks share one cloud check per bot update, covering ground effects up to 50 yards away.
 
 ## Following and catching up
 

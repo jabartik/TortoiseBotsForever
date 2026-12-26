@@ -3531,9 +3531,45 @@ CloudWalk MovementAction::CloudWalkVerdict(std::vector<AoeHazardCircle> const* c
     return CloudWalkFor(true, tankFighting, health, *clouds, {}, 0.0f);
 }
 
+std::vector<WorldPosition> MovementAction::FindCloudFollowRoute(std::vector<AoeHazardCircle> const& clouds,
+    Unit* target, WorldPosition const& destination)
+{
+    if (!target->IsInWorld() || !target->IsAlive() || target->GetMap() != bot->GetMap())
+        return {};
+
+    AoePoint const leader{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()};
+    float const reach = PlayerbotAI::IsHeal(bot, true) ? ai->GetRange("heal") :
+        (ai->IsRanged(bot) ? ai->GetRange("spell") : bot->GetMeleeRange(target));
+    auto const usable = [&](AoePoint const& spot)
+    {
+        return CloudFollowSpotUsable(clouds, spot, leader, reach, [&](AoePoint const& point)
+        {
+            return target->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
+        });
+    };
+    AoePoint const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    if (usable(from))
+        return {};
+
+    auto route = destination.getPathStepFrom(WorldPosition(bot), bot);
+    for (std::size_t i = 1; i < route.size(); ++i)
+    {
+        WorldPosition const& a = route[i - 1];
+        WorldPosition const& b = route[i];
+        auto spot = FirstCloudFollowSpot({a.getX(), a.getY(), a.getZ()}, {b.getX(), b.getY(), b.getZ()}, usable);
+        if (spot)
+        {
+            route.resize(i);
+            route.emplace_back(bot->GetMapId(), spot->x, spot->y, spot->z);
+            return route;
+        }
+    }
+    return {};
+}
+
 bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath,
     bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite,
-    std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart)
+    std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart, Unit* followTarget)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     // TortoiseBots.Run.FollowShutDoorWaitSec: only a "move_follow" point walk is a follow walk for the periodic check.
@@ -3632,7 +3668,16 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     CloudWalk const cloudWalk = CloudWalkVerdict(clouds, endPos.getX(), endPos.getY(), endPos.getZ());
     std::vector<WorldPosition> cloudRoute;
     uint32 cloudPathType = 0;
-    if (cloudWalk == CloudWalk::FindMeleePoint)
+    if (cloudWalk == CloudWalk::Refuse && followTarget)
+    {
+        cloudRoute = FindCloudFollowRoute(*clouds, followTarget, endPos);
+        if (!cloudRoute.empty())
+        {
+            endPos = cloudRoute.back();
+            cloudPathType = WorldPosition::LastPathStepType();
+        }
+    }
+    else if (cloudWalk == CloudWalk::FindMeleePoint)
     {
         Unit* const target = CloudWalkMeleeTarget();
         if (!target)
@@ -3642,6 +3687,13 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         }
         AoePoint const centre{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()};
         float const reach = bot->GetMeleeRange(target);
+        bool const flank = getName() == "set behind" || getName() == "rear flank";
+        if (flank && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target) &&
+            !LandingInsideHazard(*clouds, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), true))
+        {
+            lastMove.moveFailReason = MOVE_FAIL_GROUND_CLOUD;
+            return false;
+        }
         FindCloudMeleePoint(*clouds, centre, {endPos.getX(), endPos.getY(), endPos.getZ()}, reach,
             [&](AoePoint const& point)
             {
@@ -4706,19 +4758,6 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     if (bot->IsMounted() && !bot->IsInCombat() && bot->GetMap() && !bot->GetMap()->IsDungeon())
         distance += kMountedFollowSpacing;
 
-    auto const* clouds = CloudsForWalk();
-    if (clouds)
-    {
-        float x, y, z;
-        StandLeashFollowDestination(target, bot, distance, angle, x, y, z);
-        if (CloudWalkVerdict(clouds, x, y, z) != CloudWalk::Allow)
-        {
-            if (mm.GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
-                ai->StopMoving();
-            return false;
-        }
-    }
-
     UpdateMovementState();
 
     if (FollowOnTransport(target))
@@ -4737,6 +4776,15 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                 ai->StopMoving();
             return true;
         }
+    }
+
+    auto const* clouds = CloudsForWalk();
+    if (clouds)
+    {
+        float x, y, z;
+        StandLeashFollowDestination(target, bot, distance, angle, x, y, z);
+        if (CloudWalkVerdict(clouds, x, y, z) != CloudWalk::Allow)
+            return FollowOutsideCloud(target, x, y, z);
     }
 
     //Move to target corpse if alive.
@@ -4981,20 +5029,28 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                 float const destX = slotSameFloor ? fx : target->GetPositionX();
                 float const destY = slotSameFloor ? fy : target->GetPositionY();
                 float const destZ = slotSameFloor ? slotFloorZ : target->GetPositionZ();
-                return MoveTo(target->GetMapId(), destX, destY, destZ,
-                    false, false, false, false, "move_follow");
+                return MoveTo2(WorldPosition(target->GetMapId(), destX, destY, destZ),
+                    false, false, false, false, nullptr, "move_follow", nullptr, false, false, target);
             }
             if (slotSameFloor)
                 return true;
         }
         if (CloudWalkVerdict(clouds, fx, fy, clampedSlotZ) != CloudWalk::Allow)
-            return false;
+            return FollowOutsideCloud(target, fx, fy, clampedSlotZ);
     }
 
     mm.Clear();
     if (target)
         mm.MoveFollow(target, distance, ChaseAngle(angle));
     return true;
+}
+
+bool MovementAction::FollowOutsideCloud(Unit* target, float x, float y, float z)
+{
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+        ai->StopMoving();
+    return MoveTo2(WorldPosition(target->GetMapId(), x, y, z),
+        false, false, false, false, nullptr, "move_follow", nullptr, false, false, target);
 }
 
 bool MovementAction::HoldFollowOutOfExit(Unit* target, float distance, float angle)

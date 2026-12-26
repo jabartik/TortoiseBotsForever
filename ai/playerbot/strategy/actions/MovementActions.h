@@ -421,7 +421,8 @@ namespace ai
         // the clip and the hazard rewrite (the mine step-out scores the route it will walk).
         // keepWalkStart: a guarded leg the clip shortened to its destination keeps the member's own origin point.
         bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
-            std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
+            std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
+            bool keepWalkStart = false, Unit* followTarget = nullptr);
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         // A chase to a unit walks through the same interrupt: the site names the reason there too.
@@ -438,6 +439,9 @@ namespace ai
         float GetFollowAngle();
         bool Follow(Unit* target, float distance = 0);
         bool Follow(Unit* target, float distance, float angle);
+        bool FollowOutsideCloud(Unit* target, float x, float y, float z);
+        std::vector<WorldPosition> FindCloudFollowRoute(std::vector<AoeHazardCircle> const& clouds,
+            Unit* target, WorldPosition const& destination);
         float MoveDelay(float distance);
         void HoldTransportFollow();
         bool FollowOnTransport(Unit* target);

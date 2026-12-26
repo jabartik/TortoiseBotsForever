@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -392,6 +393,30 @@ namespace ai
                 AoeHazardDistance(cloud, target.x, target.y, target.z) + reach <= CloudContactRadius(cloud))
                 return CloudWalk::Allow;
         return CloudWalk::FindMeleePoint;
+    }
+
+    template <class InSight>
+    inline bool CloudFollowSpotUsable(const std::vector<AoeHazardCircle>& clouds, AoePoint spot, AoePoint leader,
+        float reach, InSight inSight)
+    {
+        return std::hypot(spot.x - leader.x, spot.y - leader.y, spot.z - leader.z) <= reach &&
+            !LandingInsideHazard(clouds, spot.x, spot.y, spot.z, true) && inSight(spot);
+    }
+
+    template <class Usable>
+    inline std::optional<AoePoint> FirstCloudFollowSpot(AoePoint from, AoePoint to, Usable usable)
+    {
+        constexpr float sampleSpacing = 0.5f;
+        float const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        int const steps = static_cast<int>(std::ceil(std::hypot(dx, dy, dz) / sampleSpacing));
+        for (int step = 1; step <= steps; ++step)
+        {
+            float const fraction = float(step) / float(steps);
+            AoePoint const point{from.x + dx * fraction, from.y + dy * fraction, from.z + dz * fraction};
+            if (usable(point))
+                return point;
+        }
+        return std::nullopt;
     }
 
     template <class TryPoint>

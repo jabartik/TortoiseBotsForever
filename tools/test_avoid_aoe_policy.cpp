@@ -107,6 +107,36 @@ static void TestCloudWalk()
     CHECK(reads == 4);
 }
 
+static void TestCloudFollow()
+{
+    std::vector<AoeHazardCircle> clouds{{0, 0, 0, 8}};
+    clouds.front().landOutYd = 1.5f;
+    AoePoint const tank{}, far{40, 0, 0}, slot{4, 0, 0}, edge{10, 0, 0};
+    auto canHealFrom = [&](AoePoint point)
+    {
+        return ai::CloudFollowSpotUsable(clouds, point, tank, 30.0f, [](AoePoint) { return true; });
+    };
+    CHECK(ai::CloudWalkEnters(true, clouds, far, slot));
+    CHECK(!canHealFrom(far));
+    auto spot = ai::FirstCloudFollowSpot(far, slot, canHealFrom);
+    CHECK(spot && spot->x <= 30.0f && spot->x >= 29.5f);
+    CHECK(canHealFrom(edge));
+    CHECK(!canHealFrom({9, 0, 0}));
+
+    auto canHealAroundCorner = [&](AoePoint point)
+    {
+        return ai::CloudFollowSpotUsable(clouds, point, tank, 30.0f,
+            [](AoePoint inSight) { return inSight.x <= 12.0f; });
+    };
+    CHECK(!canHealAroundCorner({25, 0, 0}));
+    spot = ai::FirstCloudFollowSpot({25, 0, 0}, slot, canHealAroundCorner);
+    CHECK(spot && spot->x <= 12.0f && spot->x >= 11.5f);
+    CHECK(!ai::FirstCloudFollowSpot(far, slot, [&](AoePoint point)
+    {
+        return ai::CloudFollowSpotUsable(clouds, point, tank, 5.0f, [](AoePoint) { return true; });
+    }));
+}
+
 // #1265: the ledge hold over the step out of a ground effect or a mine. The line runs along y = 115, the near side is north of it.
 static ai::LedgeHold LedgeLine()
 {
@@ -1552,6 +1582,7 @@ int main()
     TestPackLaunch();
     TestPackLastResort();
     TestCloudWalk();
+    TestCloudFollow();
 
     std::cout << "All avoid-aoe policy tests passed.\n";
     // #1265 the way the bot came: a 5 yd cloud at 0 0, bot in its middle.
