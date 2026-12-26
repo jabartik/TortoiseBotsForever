@@ -13,6 +13,7 @@ ORDERS = ROOT / "forever" / "src" / "host" / "run" / "TbRunOrders.cpp"
 LIQUID_H = ROOT / "forever" / "src" / "host" / "run" / "TbRunLiquid.h"
 POLICY = ROOT / "runtime" / "DungeonRunPolicy.h"
 MOVEMENT = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "MovementActions.cpp"
+CHASE_MAGMA = "MovementAction::ChaseMagmaResult MovementAction::HoldChaseOutOfMagma("
 
 
 def body(text, start, end):
@@ -184,9 +185,15 @@ class RoundTwoPins(unittest.TestCase):
         self.assertNotIn("MoveFollow(target, 0.0f", follow)              # the leader's own spot is not the goal: dry floor beside him is
 
     def test_the_rest_bars_ranged_chases_and_move_to_too(self):
-        chase = self.body("bool MovementAction::HoldChaseOutOfMagma")
-        self.assertNotIn("return !(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased);", chase)
-        self.assertIn("MagmaRouteResting(MagmaMeshRoute(bot, chased->GetPositionX()", chase)
+        chase = body(self.body(CHASE_MAGMA), "if (!MagmaGuardOn(bot))", "\n    }\n")
+        self.assertIn("if (rearSlot || !(distance > 0.0f))\n"
+                      "            return HoldMeleeChaseRoute(chased) ? ChaseMagmaResult::Handled : ChaseMagmaResult::Allow;",
+                      chase)
+        self.assertIn("!MagmaRouteResting(MagmaMeshRoute(bot, chased->GetPositionX(), chased->GetPositionY(), "
+                      "chased->GetPositionZ())))\n"
+                      "            return ChaseMagmaResult::Allow;\n"
+                      "        ai->StopMoving();\n"
+                      "        return ChaseMagmaResult::Handled;", chase)
         move = self.body("bool MovementAction::MoveTo2(")
         self.assertIn("MagmaRouteResting(route)", move)
         self.assertIn("!orderedNow && !lastMove.exitLatch.own && lastMove.magmaTurnBacks.Resting(", move)
@@ -206,26 +213,25 @@ class RoundTwoPins(unittest.TestCase):
             self.assertIn(call, self.body(signature), signature)
 
     def test_no_route_is_calculated_before_the_rest_is_asked(self):
-        for signature, route in (("bool MovementAction::HoldChaseOutOfMagma", "MagmaMeshRoute("),
-                                 ("bool MovementAction::MoveTo2(", "MagmaRouteResting(route)")):
-            text = self.body(signature)
-            self.assertIn("magmaTurnBacks.Resting(", text, signature)
-            self.assertLess(text.index("magmaTurnBacks.Resting("), text.index(route), signature)
+        chase = body(self.body(CHASE_MAGMA), "if (!MagmaGuardOn(bot))", "\n    }\n")
+        self.assertLess(chase.index("magmaTurnBacks.Resting("), chase.index("MagmaMeshRoute("))
+        move = self.body("bool MovementAction::MoveTo2(")
+        self.assertLess(move.index("magmaTurnBacks.Resting("), move.index("MagmaRouteResting(route)"))
 
     def test_a_rejected_exit_is_asked_again_once_a_search_runs_out(self):
         execute = self.body("bool LeaveMagmaAction::Execute")
         self.assertIn("if (next == 0)\n                leaveRejects.Clear();", execute)
 
     def test_the_personal_chase_wait_is_not_limited_to_instances(self):
-        chase = self.body("bool MovementAction::HoldChaseOutOfMagma")
-        self.assertNotIn("if (!MagmaGuardOn(bot))\n        return false;", chase)
-        self.assertIn("HoldMeleeChaseRoute(chased)", chase)
+        chase = body(self.body(CHASE_MAGMA), "if (!MagmaGuardOn(bot))", "\n    }\n")
+        self.assertNotIn("if (!MagmaGuardOn(bot))\n        return ChaseMagmaResult::Allow;", chase)
+        self.assertIn("return HoldMeleeChaseRoute(chased) ? ChaseMagmaResult::Handled : ChaseMagmaResult::Allow;", chase)
         hold = self.body("bool MovementAction::HoldMeleeChaseRoute")
         self.assertNotIn("!MagmaGuardOn(bot)", hold)
         self.assertIn("MagmaChaseRouteReadApplies(personal || resting, bot->GetMap()->IsDungeon(),", hold)
         # the far or hidden target's walk is held by the same check before it is handed to MoveTo
         chase_to = self.body("bool MovementAction::ChaseTo(")
-        self.assertLess(chase_to.index("HoldMeleeChaseRoute(chased)"),
+        self.assertLess(chase_to.index("if (melee && HoldMeleeChaseRoute(chased))\n            return true;"),
                         chase_to.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);"))
 
     def test_fire_immune_bots_and_riders_are_exempt(self):
