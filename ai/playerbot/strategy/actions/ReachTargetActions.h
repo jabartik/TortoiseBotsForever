@@ -693,9 +693,11 @@ namespace ai
             SpellReachWalkCheck check{bot, {}};
             SpellReachRetry* retry = nullptr;
             SpellReachRetry attempt;
+            bool pathCooling = false;
             if (CheckSpellReachIdle(target))
             {
-                retry = &AI_VALUE(LastMovement&, "last movement").spellReachRetry;
+                LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+                retry = &lm.spellReachRetry;
                 attempt = {GuidKeyCompat(target->GetGUID()),
                     {target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()}, WorldTimer::getMSTime()};
                 if (!SpellReachSearchDue(*retry, attempt.target, attempt.position, attempt.refusedMs))
@@ -703,6 +705,9 @@ namespace ai
                 check.retrying = retry->target != 0;
                 *retry = {};
                 ai::CollisionIdlePacksRead(ai, bot, check.packs);
+                // A path failure on this tick should still get one try at the fallback.
+                pathCooling = !check.packs.empty() && !check.retrying &&
+                    RangedPathApproachFailCooldownActive(lm.rangedLosSearch, attempt.target, attempt.refusedMs);
             }
 
             if (sPlayerbotAIConfig.rangedReachHoverTarget && MoveIntoRangeUnderHover(target, distance, check))
@@ -767,29 +772,42 @@ namespace ai
                 }
             }
 
-            if (!check.packs.empty())
+            bool chase = check.packs.empty();
+            if (!chase && ai->IsSafe(target))
             {
-                if (!ai->IsSafe(target))
-                    return false;
-                ApproachPoint const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-                ApproachPoint const stop = SpellReachStopPoint(from, attempt.position, distance);
-                WorldPosition const destination(bot->GetMapId(), stop.x, stop.y, stop.z);
-                // ChaseTo can replace the checked stop with the target's position when it is far away or out of sight.
-                if (distance > 0.0f && ApproachDistanceSq(from, stop) > 0.0f && check.Clear(destination) &&
-                    MoveTo(destination.getMapId(), stop.x, stop.y, stop.z, false, false, false, false, "move_reach"))
-                    return true;
-                if (check.refused)
+                WorldPosition const targetPosition(target);
+                bool const handOff = WorldPosition(bot).distance(targetPosition) > sPlayerbotAIConfig.sightDistance ||
+                    !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+                // The far or hidden chase walks to the target itself. A visible chase can move past a checked stop.
+                if (handOff)
+                    chase = !check.refused && check.Clear(targetPosition);
+                else if (distance > 0.0f && !pathCooling)
                 {
-                    *retry = attempt;
-                    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
-                        sServerFacade.GetChaseTarget(bot) == target)
-                        ai->StopMoving();
-                    return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
+                    ApproachPoint const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+                    ApproachPoint const stop = SpellReachStopPoint(from, attempt.position, distance);
+                    WorldPosition const destination(bot->GetMapId(), stop.x, stop.y, stop.z);
+                    if (ApproachDistanceSq(from, stop) > 0.0f && check.Clear(destination))
+                    {
+                        if (MoveTo(destination.getMapId(), stop.x, stop.y, stop.z,
+                                false, false, false, false, "move_reach"))
+                            return true;
+                        LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+                        NoteRangedPathApproachResult(lm.rangedLosSearch, attempt.target, attempt.refusedMs, false);
+                    }
                 }
-                return false;
             }
 
-            return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
+            if (chase && !check.refused)
+                return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
+            if (check.refused)
+            {
+                *retry = attempt;
+                if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
+                    sServerFacade.GetChaseTarget(bot) == target)
+                    ai->StopMoving();
+                return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
+            }
+            return false;
         }
 
         // Inside a dungeon the core's chase generator refuses a destination
@@ -1002,7 +1020,7 @@ namespace ai
                 };
                 choice = SelectClearSpellReachPoint(points, choice, goal, stop, seesTarget, clear);
                 if (!choice.valid)
-                    return false;
+                    return failApproach();
             }
 
             WorldPosition const destination(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
@@ -1423,15 +1441,14 @@ namespace ai
                 return true;
             };
 
-            bool const canFallbackMelee = isRangedHunter && check.packs.empty();
             RangedLosStep const step = DecideRangedLosStep(lm.rangedLosSearch, targetRaw, nowMs,
-                false, moving, canFallbackMelee, targetClose);
+                false, moving, isRangedHunter && !check.refused, targetClose);
             if (step == RangedLosStep::HoldMoving)
-                return true;
+                return !check.refused;
             if (step == RangedLosStep::FallbackMelee)
                 return triggerHunterMeleeFallback();
             if (step == RangedLosStep::HoldCooldown && !check.retrying)
-                return check.packs.empty() && (isRangedHunter || (map->IsDungeon() && bot->GetGroup()));
+                return !check.refused && (isRangedHunter || (map->IsDungeon() && bot->GetGroup()));
             if (step != RangedLosStep::Search && step != RangedLosStep::HoldCooldown)
                 return false;
 
@@ -1590,11 +1607,11 @@ namespace ai
             if (moved)
                 return true;
 
-            if (canFallbackMelee && DecideRangedLosStep(lm.rangedLosSearch, targetRaw, nowMs,
+            if (isRangedHunter && !check.refused && DecideRangedLosStep(lm.rangedLosSearch, targetRaw, nowMs,
                     false, false, true, targetClose) == RangedLosStep::FallbackMelee)
                 return triggerHunterMeleeFallback();
 
-            return canFallbackMelee;
+            return isRangedHunter && !check.refused;
         }
 
         // True for reach actions whose target is always meant to be attacked

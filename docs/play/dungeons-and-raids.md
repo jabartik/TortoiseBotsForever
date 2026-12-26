@@ -36,7 +36,7 @@ The pull waits are `AiPlayerbot.PullDpsJoinDelay` (10 seconds before damage deal
 
 While it waits, a bot moves out to casting distance on its own side of the enemy, never to a spot or along a way that would wake an enemy that is not fighting yet, and not through the enemy it is waiting on. With no such spot it stays put.
 
-In a five-player dungeon you lead outside a dungeon run, ranged bots and healers look for a firing spot they can reach without waking an idle group. If every route they try would wake a group, they stay put, keep their target, and try again after two seconds, or sooner if the target changes or moves more than three yards. Your attack orders and enemies attacking that bot bypass this check.
+In a five-player dungeon you lead outside a dungeon run, ranged bots and healers look for a firing spot they can reach without waking an idle group. If a walk is refused and no clear spot is available, they stay put, keep their target, and try again after two seconds, or sooner if the target changes or moves more than three yards. A hunter who cannot see the target can still switch to melee if no walk was refused. Your attack orders and enemies attacking that bot bypass this check.
 
 ## Fleeing enemies
 

@@ -51,6 +51,29 @@ class SpellReachIdleWiring(unittest.TestCase):
         self.assertIn("return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);", move)
         self.assertIn("return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);", move)
 
+    def test_hunter_without_a_refused_walk_keeps_the_melee_fallback(self):
+        los = section(REACH, "bool MoveIntoRangeToLos(", "virtual bool RequiresAttackableTarget()")
+        self.assertNotIn("check.packs.empty()", los)
+        self.assertEqual(los.count("isRangedHunter && !check.refused"), 3)
+        self.assertIn("return !check.refused && (isRangedHunter || (map->IsDungeon() && bot->GetGroup()));", los)
+
+    def test_hidden_chase_checks_its_actual_destination(self):
+        move = section(REACH, "virtual bool MoveIntoRange(Unit* target, float distance)",
+                       "bool MoveIntoRangeAlongPath(")
+        self.assertIn("if (handOff)\n                    chase = !check.refused && check.Clear(targetPosition);", move)
+        self.assertLess(move.index("check.Clear(targetPosition)"), move.index("return ChaseTo(target, distance"))
+        self.assertIn("if (chase && !check.refused)", move)
+
+    def test_failed_path_and_fallback_walks_record_the_normal_cooldown(self):
+        path = section(REACH, "bool MoveIntoRangeAlongPath(", "bool WalkIntoSight(")
+        self.assertIn("if (!choice.valid)\n                    return failApproach();",
+                      path[path.index("SelectClearSpellReachPoint("):])
+        move = section(REACH, "virtual bool MoveIntoRange(Unit* target, float distance)",
+                       "bool MoveIntoRangeAlongPath(")
+        self.assertLess(move.index("RangedPathApproachFailCooldownActive("), move.index("MoveIntoRangeAlongPath("))
+        self.assertLess(move.index("else if (distance > 0.0f && !pathCooling)"), move.index("MoveTo(destination.getMapId()"))
+        self.assertLess(move.index("MoveTo(destination.getMapId()"), move.index("NoteRangedPathApproachResult("))
+
 
 if __name__ == "__main__":
     unittest.main()
