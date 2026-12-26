@@ -15,6 +15,7 @@ def source(path, start, end="\n}"):
 
 POLICY = "runtime/DungeonRunPolicy.h"
 RUN = "forever/src/host/run/TbRun.cpp"
+FACTS = "forever/src/host/run/TbRunFacts.cpp"
 
 
 class HeldBystanderWiring(unittest.TestCase):
@@ -44,6 +45,18 @@ class HeldBystanderWiring(unittest.TestCase):
         self.assertIn("kSearingTotemRangeYd + kCcAreaGuardMarginYd", rule)
         # Only a bot-led run asks: the early return for every other group stands above.
         self.assertLess(veto.index("BotLedRunLeadOfParty(bot).IsEmpty()"), veto.index('== "Searing Totem"'))
+
+    def test_a_members_own_fight_is_read_without_bystanders_and_units_that_cannot_die(self):
+        facts = source(FACTS, "void ReadEngaged(Ctx& c, Facts& f)", "\n// ---- the guard reads")
+        start = facts.index("ownEnemy = ownEnemy ||")
+        own = facts[start:facts.index("return visit(unit);", start)]
+        for needle in ("!IsAmbientCritter(unit)", "bot->IsValidAttackTarget(unit)", "!AvoidHeldTarget(*c.rec, *unit)",
+                       "!DungeonRun::CannotDieNow(c.rec->run, c.H(unit->GetGUID()))"):
+            self.assertIn(needle, own)
+        self.assertIn("m.attackablePartner = !read || ownEnemies.count(bot) != 0;", facts)
+        self.assertIn("budget, controlledAttackable, &c)", facts)
+        controlled = source(FACTS, "bool ControlledUnitsHaveAttackablePartner(")
+        self.assertIn("DungeonRun::CannotDieNow(rec.run, held->H(unit->GetGUID()))", controlled)
 
     def test_plan_units_are_no_bystanders(self):
         avoid = source(POLICY, "bool AvoidHeldTarget(")

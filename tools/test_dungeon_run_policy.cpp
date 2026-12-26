@@ -85145,6 +85145,125 @@ static void TestHeldBystanderWithAPlayerInCombatIsLetGo()
     CHECK(HeldCombatSweepNames(d, f) == std::vector<std::string>{"Tanky"});
 }
 
+// Beside the bystander a member fights an add the lead cannot target but the member can attack: a real fight. The party
+// stays in it and no drop ends it. Once only the bystander, who cannot die, is left, the party walks on.
+static void TestHeldBystanderWithAMembersOwnFightStays()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 500)};
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    bystander.health = bystander.maxHealth = 500;
+    UnitFact add = Engaged(Unit(2, 3853, 20));
+    add.attackable = false; // the lead's view
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {bystander, add};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = {bystander};
+    MemberFact mage = Mem("Ann", 3);
+    mage.inCombat = mage.engagedRead = true;
+    mage.engaged = {add};
+    mage.attackablePartner = true; // the member's own view
+    f.members = {tank, mage};
+
+    Run r = Start(&plan);
+    Run sweep = r;
+    for (std::uint32_t ms = kTickMs; ms <= kHeldWalkDropMs + kUnattackableGraceMs; ms += kTickMs)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && !r.walkPastHeld && !CombatLetGo(r));
+        CHECK(!r.heldCombatDue && r.combatDrops.empty());
+        CHECK(!HeldCombatDropTick(sweep, f, kTickMs));
+        sweep.runMs += kTickMs;
+    }
+
+    f.engagedUnits = {bystander};
+    f.members[1].engaged = {bystander};
+    f.members[1].attackablePartner = false; // the glue leaves the bystander out of the member's own check
+    Tick(r, f);
+    CHECK(r.walkPastHeld && CombatLetGo(r));
+}
+
+// The bystander and an add the watch proved held: the fight is judged without the bystander, so the add's own rules apply.
+static void TestHeldBystanderBesideAUnitThatCannotDieNow()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 500)};
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    bystander.health = bystander.maxHealth = 500;
+    UnitFact add = Engaged(Unit(3, 3853, 5));
+    add.health = 1;
+    add.maxHealth = 500;
+    add.partyHits = true;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {bystander, add};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+
+    Run r = Start(&plan);
+    r.fighting = true;
+    r.hpWatch[add.guid] = Run::HpWatch{add.entry, add.health, kHpHeldMs};
+    r.hpWatchLeg = Current(r) ? Current(r)->leg : 0;
+    Tick(r, f);
+    CHECK(!r.walkPastHeld && r.heldCombatDue); // the watch is proven: due at once
+    CHECK((HeldCombatSweepNames(r, f) == std::vector<std::string>{"Tanky"}));
+    for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs; ms += kTickMs)
+        Tick(r, f);
+    CHECK(r.state == State::Running && CombatLetGo(r));
+}
+
+// The grace starts at 0 again after a real fight beside the bystander, whoever can attack the add.
+static void TestUnattackableGraceStartsAgainAfterARealFight()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 9)};
+    UnitFact stuck = Engaged(Unit(2, 10000, 4));
+    stuck.attackable = false;
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    bystander.health = bystander.maxHealth = 500;
+    UnitFact add = Engaged(Unit(3, 3853, 5));
+    add.health = add.maxHealth = 500;
+    add.partyHits = true;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {stuck};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+
+    for (bool const ownView : {false, true})
+    {
+        Facts real = f;
+        real.engagedUnits = {bystander, stuck, add};
+        real.members[0].engaged = real.engagedUnits;
+        real.members[0].attackablePartner = ownView;
+        Run r = Start(&plan);
+        for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs; ms += kTickMs)
+            Tick(r, f);
+        CHECK(!CombatLetGo(r));
+        Tick(r, real);
+        CHECK(!CombatLetGo(r));
+        for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs; ms += kTickMs)
+        {
+            Tick(r, f);
+            CHECK(!CombatLetGo(r));
+        }
+        Tick(r, f);
+        CHECK(CombatLetGo(r));
+    }
+}
+
 static void TestUnattackablePlanPackUnitIsLeft()
 {
     DungeonPlan plan;
@@ -130667,6 +130786,30 @@ static void TestBossDeathDuringDoorGatherRestoresIdleCeiling()
     CHECK(Has(r.note, "out of combat"));
 }
 
+// A dead member in front of a shut boss door: the revive comes first, then the door again, as at a follower's gate.
+static void TestDeadMemberAtAShutBossDoorIsRevivedFirst()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 0;
+    f.dead = 1;
+    f.alive = 4;
+    Run r = Start(&plan, 1);
+    int revives = 0;
+    for (int i = 0; i < 40; ++i) // longer than the door's own pause (kGatherCapMs)
+        revives += Tick(r, f) == "revive party" ? 1 : 0;
+    CHECK(revives >= 1 && r.state == State::Running && r.step == 1);
+
+    f.dead = 0;
+    f.alive = 5;
+    std::string const order = Tick(r, f);
+    CHECK(order.empty() || order == "stay");
+    CHECK(r.state == State::Running && Has(r.note, "waiting for boss door 300 to open"));
+}
+
 static void TestBossDoorGatherOnMoveRow()
 {
     DungeonPlan plan;
@@ -130897,6 +131040,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestClosingBossDoorGather)
     RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
     RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)
+    RUN_CASE(TestDeadMemberAtAShutBossDoorIsRevivedFirst)
     RUN_CASE(TestBossDoorGatherOnMoveRow)
     RUN_CASE(TestBossDoorGatherArrivalDistances)
     RUN_CASE(TestBossDoorGatherWalksOneStillFollowerPerTick)
@@ -133032,6 +133176,9 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHeldCombatDropRefusesAMemberFightingAnAttackableUnit)
     RUN_CASE(TestHeldCombatDropWaitsTheRearmAfterAReAggro)
     RUN_CASE(TestShadowfangBystanderWalksBeforeAnyCombatDrop)
+    RUN_CASE(TestHeldBystanderWithAMembersOwnFightStays)
+    RUN_CASE(TestHeldBystanderBesideAUnitThatCannotDieNow)
+    RUN_CASE(TestUnattackableGraceStartsAgainAfterARealFight)
     RUN_CASE(TestHeldBystanderWithAPlayerInCombatIsLetGo)
     RUN_CASE(TestUnattackablePlanPackUnitIsLeft)
     RUN_CASE(TestHeldCombatDropWaitsForAReadableParty)

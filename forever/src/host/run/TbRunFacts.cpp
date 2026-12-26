@@ -2473,10 +2473,16 @@ bool ReadPassedLeftAliveUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& out)
 // or totem is this member's too, so the veto read scans the same controlled units SelfDefenceTarget recognizes, under
 // the shared budget. A cut read fails the scan and keeps the drop unread (no drop).
 bool ControlledUnitsHaveAttackablePartner(RunRec const& rec, Player* bot, Pet* pet, fx::CombatBudget& budget,
-    bool& attackable)
+    bool& attackable, Ctx* held = nullptr)
 {
     if (!bot || attackable)
         return true;
+    // `held`: the bystander rules' read, where a unit that cannot die now is no fight the bot can win either.
+    auto const winnable = [&](Unit* unit)
+    {
+        return bot->IsValidAttackTarget(unit) && !AvoidHeldTarget(rec, *unit) &&
+            !(held && DungeonRun::CannotDieNow(rec.run, held->H(unit->GetGUID())));
+    };
     bool ok = true;
     TortoiseBots::units::ForEachControlledUnit(bot, [&](Unit* controlled)
     {
@@ -2492,7 +2498,7 @@ bool ControlledUnitsHaveAttackablePartner(RunRec const& rec, Player* bot, Pet* p
                 ok = false;
                 return;
             }
-            if (bot->IsValidAttackTarget(unit) && !AvoidHeldTarget(rec, *unit))
+            if (winnable(unit))
                 attackable = true;
         };
         for (Unit* attacker : controlled->getAttackers())
@@ -2511,7 +2517,7 @@ bool ControlledUnitsHaveAttackablePartner(RunRec const& rec, Player* bot, Pet* p
                 break;
             }
             Unit* other = ref.second ? ref.second->GetOther(controlled) : nullptr;
-            if (other && bot->IsValidAttackTarget(other) && !AvoidHeldTarget(rec, *other))
+            if (other && winnable(other))
                 attackable = true;
         }
     });
@@ -2548,6 +2554,9 @@ void ReadEngaged(Ctx& c, Facts& f)
     // (detection, visibility and reputation), and the run never drops a member from a fight the member can win.
     std::unordered_map<Player*, bool> attackablePartners;
     attackablePartners.reserve(c.bots.size());
+    // For the bystander rules only: the members who, with their pet, attack or are attacked by a unit they can win
+    // against (no held bystander, no critter, no unit that cannot die now).
+    std::unordered_set<Player*> ownEnemies;
     auto visit = [&](Unit* unit) -> bool
     {
         if (!unit)
@@ -2578,9 +2587,12 @@ void ReadEngaged(Ctx& c, Facts& f)
                     attackablePartner = true;
             }
         };
+        bool ownEnemy = false;
         auto visitPartner = [&](Unit* unit, bool petSide) -> bool
         {
             note(unit, petSide);
+            ownEnemy = ownEnemy || (unit && !IsAmbientCritter(unit) && bot->IsValidAttackTarget(unit) &&
+                !AvoidHeldTarget(*c.rec, *unit) && !DungeonRun::CannotDieNow(c.rec->run, c.H(unit->GetGUID())));
             return visit(unit);
         };
         bool ok = true;
@@ -2647,6 +2659,8 @@ void ReadEngaged(Ctx& c, Facts& f)
         read.allAmbient = !botReal && !petReal;
         partners.push_back(std::move(read));
         attackablePartners[bot] = attackablePartner;
+        if (ownEnemy)
+            ownEnemies.insert(bot);
         if (!ok)
             break;
     }
@@ -2683,12 +2697,13 @@ void ReadEngaged(Ctx& c, Facts& f)
         m.attackablePartner = ownAttack != attackablePartners.end() && ownAttack->second;
         // For the bystander rules only (LeavableHeldFight): a guardian or totem in a fight it can win. A cut scan
         // counts as such a fight.
-        if (c.rec->run.walkPastHeld ||
-            std::any_of(obs.begin(), obs.end(), [](fx::EngagedObs const& e) { return e.heldFromStart; }))
+        bool const bystanderRead = c.rec->run.walkPastHeld ||
+            std::any_of(obs.begin(), obs.end(), [](fx::EngagedObs const& e) { return e.heldFromStart; });
+        if (bystanderRead)
         {
             bool controlledAttackable = false;
             m.attackableControlledPartner = !ControlledUnitsHaveAttackablePartner(
-                *c.rec, bot, bot->GetPet(), budget, controlledAttackable) || controlledAttackable;
+                *c.rec, bot, bot->GetPet(), budget, controlledAttackable, &c) || controlledAttackable;
         }
         std::unordered_set<ObjectGuid> mseen;
         std::vector<fx::EngagedObs> mobs;
@@ -2739,6 +2754,9 @@ void ReadEngaged(Ctx& c, Facts& f)
             if (!fx::AmbientUnit(e) && m.engaged.size() < fx::kMaxListed)
                 m.engaged.push_back(fx::EngagedFact(e));
         m.engagedRead = read;
+        // The bystander rules ask the member's own check: a cut list counts as a fight it can win.
+        if (bystanderRead)
+            m.attackablePartner = !read || ownEnemies.count(bot) != 0;
         if (budgetOut)
             break;
     }
