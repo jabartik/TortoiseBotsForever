@@ -107913,6 +107913,138 @@ static void TestCreatureLootRefusedWithPartyKey()
     }
 }
 
+static void TestRememberedLootAsksParty()
+{
+    PlanStep loot = Step(PlanStepKind::Loot, 100);
+    loot.entry = 11622;
+    loot.item = 13873;
+    DungeonPlan plan;
+    plan.steps = {loot, Step(PlanStepKind::Move, 100)};
+    for (bool immediate : {false, true})
+        for (bool playerTurn : {false, true})
+        {
+            Run r = Start(&plan);
+            r.corpses[loot.entry] = {116, 104, 0, 0};
+            Facts f = Party(100);
+            f.carrier = "carrier";
+            f.members = {Mem("carrier", 0), Mem("second", 2), Mem("third", 4)};
+            f.taskBagsRow = 0;
+            f.taskBagsComplete = true;
+            auto tick = [&]
+            {
+                std::string order;
+                TaskStep(r, f, loot, order);
+                return order;
+            };
+            auto refuse = [&](const std::string& order)
+            {
+                if (immediate)
+                    OrderRefused(r, order, kLootItemAbsentText, &f);
+                else
+                {
+                    f.taskReply = 2;
+                    f.taskText = kLootItemAbsentText;
+                    CHECK(tick().empty());
+                    f.taskReply = 0;
+                }
+                CHECK(r.state == State::Running && r.step == 0);
+            };
+            std::string const stem = "loot " + GuidArg(116) + " ";
+            std::string order = tick();
+            CHECK(order == stem + "carrier 13873" && r.lootOrderCorpseGuid == 0);
+            refuse(order);
+            f.corpseChecked = true;
+            f.corpseHasItem = true;
+            f.lootTurn = playerTurn ? "player" : "third";
+            if (playerTurn)
+            {
+                PlayerFact player;
+                player.name = f.lootTurn;
+                f.players = {player};
+                f.lootTurnPlayer = player.name;
+            }
+            std::string const next = playerTurn ? "second" : "third";
+            std::string const last = playerTurn ? "third" : "second";
+            order = tick();
+            CHECK(order == stem + next + " 13873" && r.lootOrderCorpseGuid == 0);
+            f.carrier = next;
+            refuse(order);
+
+            Run held = r;
+            Facts taken = f;
+            taken.partyHasItem = true;
+            taken.itemHolder = last;
+            taken.corpseHasItem = false;
+            std::string afterPickup;
+            TaskStep(held, taken, loot, afterPickup);
+            CHECK(afterPickup.empty() && held.step == 1 && held.state == State::Running);
+
+            order = tick();
+            CHECK(order == stem + last + " 13873");
+            f.carrier = last;
+            refuse(order);
+            CHECK(tick().empty() && r.state == State::Paused && r.step == 0);
+            CHECK(r.note.find("tried carrier " + next + " " + last) != std::string::npos);
+            if (playerTurn)
+                CHECK(r.note.find("it is player's turn") != std::string::npos);
+        }
+}
+
+static void TestRememberedLootKeepsGoneAndEmptyOutcomes()
+{
+    PlanStep loot = Step(PlanStepKind::Loot, 100);
+    loot.entry = 11622;
+    loot.item = 13873;
+    DungeonPlan plan;
+    plan.steps = {loot, Step(PlanStepKind::Move, 100)};
+    for (bool immediate : {false, true})
+        for (bool gone : {false, true})
+        {
+            Run r = Start(&plan);
+            r.corpses[loot.entry] = {116, 104, 0, 0};
+            r.lootCorpseSeen.insert(loot.entry);
+            Facts f = Party(100);
+            f.members = {Mem(f.carrier, 0), Mem("second", 2)};
+            f.taskBagsRow = 0;
+            f.taskBagsComplete = true;
+            std::string order;
+            TaskStep(r, f, loot, order);
+            CHECK(order == "loot " + GuidArg(116) + " " + f.carrier + " 13873" && !r.lootOrderCorpseGuid);
+            f.taskLootCorpse = true;
+            f.taskReply = 2;
+            f.taskText = kLootItemAbsentText;
+            order.clear();
+            TaskStep(r, f, loot, order);
+            CHECK(order.empty() && r.state == State::Running);
+            f.taskReply = 0;
+            f.corpseChecked = true;
+            f.corpseHasItem = true;
+            TaskStep(r, f, loot, order);
+            CHECK(order == "loot " + GuidArg(116) + " second 13873" && !r.lootOrderCorpseGuid);
+            f.carrier = "second";
+            f.corpseHasItem = false;
+            std::string const answer = gone ? "invalid-target: The object is gone." : "Nothing is left to loot.";
+            if (immediate)
+                OrderRefused(r, order, answer, &f);
+            else
+            {
+                f.taskReply = 2;
+                f.taskText = answer;
+                order.clear();
+                TaskStep(r, f, loot, order);
+                CHECK(order.empty());
+                f.taskReply = 0;
+            }
+            order.clear();
+            f.corpseChecked = !gone;
+            if (r.state == State::Running)
+                TaskStep(r, f, loot, order);
+            CHECK(order.empty() && r.step == 0 && r.state == State::Paused && r.lootRejected.empty());
+            CHECK(r.note.find(gone ? "its corpse decayed" : "Nothing is left to loot") != std::string::npos);
+            CHECK(r.corpses.count(loot.entry) == (gone ? 0u : 1u));
+        }
+}
+
 static void TestLootAheadRetriesOnceAfterCombat()
 {
     PlanStep loot = Step(PlanStepKind::Loot, 100);
@@ -107920,7 +108052,13 @@ static void TestLootAheadRetriesOnceAfterCombat()
     loot.item = 13873;
     DungeonPlan plan;
     plan.steps = {Step(PlanStepKind::Move, 100), loot};
-    for (bool immediate : {false, true})
+    struct Case
+    {
+        bool immediate;
+        int remain;
+    };
+    Case const cases[] = {{false, 270}, {true, 270}, {false, 20}, {true, 10}, {false, 10}, {false, -1}};
+    for (Case const c : cases)
     {
         Run r = Start(&plan);
         Facts f = Party(100);
@@ -107928,7 +108066,7 @@ static void TestLootAheadRetriesOnceAfterCombat()
         f.lootAheadCarrier = f.carrier;
         f.lootAheadRead = true;
         f.lootAheadBodyState = LootAheadBodyState::Present;
-        f.lootAheadBodyRemainSec = 30;
+        f.lootAheadBodyRemainSec = 270;
         f.rescueRead = true;
         f.rescueReadX = 100;
         OwnUnitFact body;
@@ -107936,7 +108074,7 @@ static void TestLootAheadRetriesOnceAfterCombat()
         body.entry = loot.entry;
         body.state = OwnUnitState::Dead;
         body.x = 100;
-        body.corpseRemainSec = 30;
+        body.corpseRemainSec = 270;
         CHECK(NoteLootAheadDeath(r, f, body));
         std::string order;
         CHECK(LootAheadTick(r, f, order) && !order.empty());
@@ -107944,7 +108082,7 @@ static void TestLootAheadRetriesOnceAfterCombat()
         std::string const refusal = "in-combat: The bot is in combat and stopped.";
         auto refuse = [&]
         {
-            if (immediate)
+            if (c.immediate)
                 OrderRefused(r, first, refusal, &f);
             else
             {
@@ -107959,6 +108097,12 @@ static void TestLootAheadRetriesOnceAfterCombat()
         f.anyInCombat = true;
         CHECK(!LootAheadTick(r, f, order) && order.empty() && r.step == 0);
         f.anyInCombat = false;
+        f.lootAheadBodyRemainSec = c.remain;
+        if (c.remain < 20)
+        {
+            CHECK(!LootAheadTick(r, f, order) && order.empty() && !r.lootAhead.active && r.step == 0);
+            continue;
+        }
         CHECK(LootAheadTick(r, f, order) && order == first && r.step == 0);
         order.clear();
         refuse();
@@ -131919,6 +132063,8 @@ int main()
     TestLootCandidatesOfTheFacts();
     TestLootRowDecisionThroughTheRun();
     TestCreatureLootRefusedWithPartyKey();
+    TestRememberedLootAsksParty();
+    TestRememberedLootKeepsGoneAndEmptyOutcomes();
     TestLootAheadRetriesOnceAfterCombat();
     TestLootAheadAndDecayedPause();
     TestLootAheadOnDeath();

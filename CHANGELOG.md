@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- When one bot cannot take an item from a remembered corpse, the run asks the other bots in loot order and names those it tried if it pauses.
+- An early loot order stopped by combat is tried once after the fight if the corpse has at least 20 seconds left.
 - The three Blackrock Depths trials can be loaded and undone in any order, with step ranges for solo or combined runs.
 - The offline boss door report checks more fight-start closures, recognizes reviewed dungeon doors outside the route, and names plans where it found no boss door.
 - The player-led check judges bots again when both recordings show them alive after a combat log death and ignores cut client lines after the selected time range.
