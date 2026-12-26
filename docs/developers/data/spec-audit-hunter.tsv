@@ -263,6 +263,7 @@ survival	condition	HasSpell(1543)	live	spell id 1543 is in a known row	ai/player
 -	forever-only	bestial swiftness	not-cast	sources line,talent; ids 19596	forever/data/spell-audit/class-spells.csv:205
 -	forever-only	bite	not-cast	sources line; ids 17254;17262;17263;17264;17265;17266;17267;17268	forever/data/spell-audit/class-spells.csv:207
 -	forever-only	black arrow	not-cast	sources line; ids 3674;14296	forever/data/spell-audit/class-spells.csv:208
+-	forever-only	charge	not-cast	sources line; ids 7370;26184;26185;26186;26202;28343	forever/data/spell-audit/class-spells.csv:212
 -	forever-only	chimera shot	not-cast	sources line; ids 409433	forever/data/spell-audit/class-spells.csv:213
 -	forever-only	chimera shot - scorpid	not-cast	sources line; ids 409495	forever/data/spell-audit/class-spells.csv:214
 -	forever-only	chimera shot - serpent	not-cast	sources line; ids 409493	forever/data/spell-audit/class-spells.csv:215
