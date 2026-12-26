@@ -16,6 +16,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - A bot doing the roleplay enchant action for a player without a bot AI no longer stops the server; it does nothing instead.
 
+- Several questions and orders to a bot no longer stop the server when the data they need is missing.
+- The doquest command now reads every quest id in a list.
+
 - A dungeon run waiting at a shut boss door now gives the door a full 30 seconds again after the party has revived a member who died there.
 
 - A dungeon run gathering the party inside a boss door no longer uses up its 90 seconds while a fallen member is being revived.
