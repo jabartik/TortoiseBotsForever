@@ -43,6 +43,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_26_10_tortoisebots_plan_alcaz_prison_doors.sql` | Alcaz Prison: walk rows before the cell doors and gates, two pulls split for the two enemies in shut cells, and door rows so the run's lead bot opens the doors. Guarded and safe to rerun. Not played yet. | 80 to 91 steps, 34 to 36 pull groups, 81 unit rows, 4 leg_need rows |
 | `world/2026_12_26_08_tortoisebots_boss_tactics_five_mans_instant.sql` | The Deadmines and Uldaman: removes the rows that told the party to step away while Mr. Smite casts Smite Stomp and Galgann Firehammer casts Fire Nova. Both spells land at once, so there is no time to move. Safe to rerun. | 2 tactic rows removed |
 | `world/2026_12_26_08_tortoisebots_plan_shadowfang_keep_rat_walks.sql` | Shadowfang Keep: walks past the level 1 rats on three steps. Guarded and safe to rerun. | 309 steps unchanged, 64 to 61 pull groups, 138 to 135 unit rows |
 | `world/2026_12_26_07_tortoisebots_plan_stratholme_undead_pet_approach.sql` | Stratholme undead side: changes the destination of the move on leg 5, step 5. Guarded and safe to rerun. | 1 step row updated, none added or removed |

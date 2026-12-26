@@ -1008,6 +1008,7 @@ struct Facts
     int doorNeedState = 0;
     float doorNeedX = 0.0f, doorNeedY = 0.0f, doorNeedZ = 0.0f;
     std::string doorNeedPicker;
+    std::string doorNeedCarrier;
     struct LegDoor
     {
         uint32 object = 0;

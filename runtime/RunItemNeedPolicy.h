@@ -108,7 +108,7 @@ inline std::vector<NeedItem> NeedsFrom(const ai::DungeonPlan& plan, std::size_t 
         std::uint8_t const fromLeg = plan.steps[fromStep].leg;
         for (const ai::PlanLegNeed& need : plan.needs)
         {
-            if (need.leg < fromLeg)
+            if (need.leg < fromLeg || !need.item) // item 0: a hand door needs nothing
                 continue;
             bool seen = false;
             for (const NeedItem& have : out)

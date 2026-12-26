@@ -267,7 +267,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26.
 - [Dire Maul West](dungeons/dire-maul-west.md): level 60, six parts, five bosses, run to the end at level 60.
 - [Dire Maul North](dungeons/dire-maul-north.md): five legs and four boss steps, proven once at level 60.
-- [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 34 pulls and five bosses, proven at level 55.
+- [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 36 pulls and five bosses, proven at level 55 before the door rows.
 - [The Drowned City](dungeons/the-drowned-city.md): the five legs, 59 pulls and five bosses, run to the end at levels 40 and 60.
 - [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, run to the end at level 60.
 - [City of Dalaran Sewers](dungeons/city-of-dalaran-sewers.md): the eight legs, 34 pulls and eight bosses, proven at level 33.

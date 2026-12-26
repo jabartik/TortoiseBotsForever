@@ -273,6 +273,50 @@ static void TestLegFacts()
     CHECK(f4.doorNeedCarrier.empty());
 }
 
+// A hand door (item 0, pick 0) needs nothing: it is never listed, given, asked for or refused at the start.
+static void TestHandDoorNeedsNothing()
+{
+    ai::DungeonPlan plan;
+    plan.name = "hand_plan";
+    plan.map = 2994;
+    ai::PlanStep move;
+    move.leg = 2;
+    move.kind = ai::PlanStepKind::Move;
+    plan.steps.push_back(move);
+    ai::PlanLegNeed hand;
+    hand.leg = 2;
+    hand.mode = ai::LegNeedMode::Door;
+    hand.object = 652329;
+    plan.needs.push_back(hand);
+    ai::PlanLegNeed key = hand;
+    key.item = 263992;
+    key.pick = 250;
+    key.object = 649547;
+    plan.needs.push_back(key);
+
+    CHECK(PlanNeedItems(plan, 0) == (std::vector<std::uint32_t>{263992}));
+    Run const run = DungeonRun::Start(&plan, 0);
+    CHECK(LegNeedItems(run) == (std::vector<std::uint32_t>{263992}));
+
+    StartVerdict const give = CheckStart(plan, 0, { Bot("tank", {}) }, true);
+    CHECK(!give.refuse && give.give.size() == 1 && give.give[0].item == 263992);
+    StartVerdict const warn = CheckStart(plan, 0, { Bot("tank", {}), Player("lead", {}) }, false);
+    CHECK(!warn.refuse && warn.warn.find("263992") != std::string::npos);
+    CHECK(warn.warn.find("item 0 ") == std::string::npos && warn.warn.find("item 0)") == std::string::npos);
+
+    // Only hand doors: nothing is read from the bags and no carrier comes from them.
+    ai::DungeonPlan only = plan;
+    only.needs.pop_back();
+    CHECK(PlanNeedItems(only, 0).empty());
+    Run const onlyRun = DungeonRun::Start(&only, 0);
+    CHECK(LegNeedItems(onlyRun).empty());
+    CHECK(CheckStart(only, 0, { Bot("tank", {}), Player("lead", {}) }, false).warn.empty());
+    CHECK(CheckStart(only, 0, { Bot("tank", {}) }, true).give.empty());
+    Facts f;
+    FillLegNeedFacts(onlyRun, { Bot("tank", {}) }, f);
+    CHECK(f.legNeedRead && f.legNeedHolders.empty() && f.doorNeedCarrier.empty());
+}
+
 int main()
 {
     TestNeedsFrom();
@@ -281,6 +325,7 @@ int main()
     TestPlayerWarn();
     TestGiveTick();
     TestLegFacts();
+    TestHandDoorNeedsNothing();
     std::printf("test_run_item_need: %d checks OK\n", checks);
     return 0;
 }
