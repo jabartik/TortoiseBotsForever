@@ -8,9 +8,9 @@
 
 using namespace ai;
 
-bool CastHolyNovaAction::isPossible()
+Unit* CastHolyNovaAction::GetTarget()
 {
-    return (!requirePack || PriestHolyNovaInPlace(ai)) && CastSpellAction::isPossible();
+    return PriestHolyNovaTarget(ai, requirePack, range);
 }
 
 bool PriestPartyBuffAction::isUseful()

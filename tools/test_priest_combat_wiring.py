@@ -29,16 +29,13 @@ class PriestCombatWiringTest(unittest.TestCase):
         self.assertRegex(CONTEXT, r'creators\["healer holy nova"\].*new PriestHolyNovaTrigger\(ai\)')
         trigger = body(TRIGGERS, "bool PriestHolyNovaTrigger::IsActive()")
         self.assertIn("HealerShouldAttackTrigger::IsActive()", trigger)
-        self.assertIn("PriestHolyNovaInPlace(ai)", trigger)
-        position = body(TRIGGERS, "bool ai::PriestHolyNovaInPlace(")
+        self.assertIn("PriestHolyNovaTarget(ai, true, radius)", trigger)
+        position = body(TRIGGERS, "Unit* ai::PriestHolyNovaTarget(")
         self.assertIn("EnemyAreaOf(", position)
         self.assertIn("enemy->GetExactDist2d(bot)", position)
         self.assertIn("guard.FightsGroup(enemy)", position)
         self.assertIn("BreakableCcNear(bot, radius)", position)
         self.assertIn("PriestHolyNovaAllowed(", position)
-        cast = body(ACTIONS, "bool CastHolyNovaAction::isPossible()")
-        self.assertIn("PriestHolyNovaInPlace(ai)", cast)
-        self.assertIn("CastSpellAction::isPossible()", cast)
 
     def test_only_the_two_party_buffs_use_the_combat_gate(self):
         combat = body(STRATEGY, "void PriestBuffStrategy::InitCombatTriggers")
@@ -57,13 +54,18 @@ class PriestCombatWiringTest(unittest.TestCase):
                 self.assertIn("PriestPartyBuffAllowed(ai)", TRIGGER_HEADER.split(f"class {trigger}", 1)[1].split("};", 1)[0])
         self.assertEqual(TRIGGER_HEADER.count("PriestPartyBuffAllowed(ai)"), 2)
 
-    def test_nova_targets_the_priest(self):
+    def test_nova_resolves_an_enemy_in_its_blast_radius(self):
         nova = ACTION_HEADER.split("class CastHolyNovaAction", 1)[1].split("};", 1)[0]
-        self.assertIn('GetTargetName() override { return "self target"; }', nova)
+        self.assertIn(": public CastSpellAction", nova)
+        self.assertIn("Unit* GetTarget() override;", nova)
+        self.assertNotIn("isPossible() override", nova)
+        self.assertNotIn('"self target"', nova)
+        target = body(ACTIONS, "Unit* CastHolyNovaAction::GetTarget()")
+        self.assertIn("PriestHolyNovaTarget(ai, requirePack, range)", target)
 
     def test_nova_counts_enemies_whose_combat_reach_overlaps_the_blast(self):
-        position = body(TRIGGERS, "bool ai::PriestHolyNovaInPlace(")
-        self.assertRegex(position, r"SpellHitsUnit\(enemy->GetExactDist2d\(bot\),.*\s+radius, enemy->GetCombatReach\(\)\)")
+        position = body(TRIGGERS, "Unit* ai::PriestHolyNovaTarget(")
+        self.assertIn("SpellHitsUnit(distance, height, radius, enemy->GetCombatReach())", position)
 
     def test_combat_buff_gate_checks_live_party_and_instance_combat(self):
         self.assertIn("playerOrder || PriestPartyBuffAllowed(ai)", body(ACTIONS, "bool PriestPartyBuffAction::isUseful()"))

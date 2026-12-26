@@ -338,10 +338,9 @@ namespace ai
     public:
         CastHolyNovaAction(PlayerbotAI* ai, bool requirePack = false)
             : CastSpellAction(ai, "holy nova"), requirePack(requirePack) {}
-        bool isPossible() override;
 
     protected:
-        std::string GetTargetName() override { return "self target"; }
+        Unit* GetTarget() override;
         std::string GetReachActionName() override { return ""; }
 
     private:

@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
-- Healing priests cast Holy Nova from where they stand when the blast can hit at least three enemies fighting the party without breaking crowd control.
+- Healing priests cast Holy Nova in place when it can hit three or more engaged enemies and leave crowd control intact.
 - In combat, priests buff party members with Fortitude and Divine Spirit only at 80% mana or more, with everyone at 90% health or higher, and with no elite fighting the group in a dungeon or raid.
 - Threat wipe hold checks for an active hold on the target before checking whether the target is a boss.
 - With `AiPlayerbot.DungeonRunLooseTrash = 1`, damage dealers in bot-only dungeon runs can attack loose normal enemies without the usual threat limit. A hurt caster still holds back area spells if a loose enemy is attacking them. The setting defaults to off and changes apply on `.reload config`.

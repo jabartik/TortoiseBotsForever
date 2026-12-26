@@ -18,36 +18,51 @@
 
 using namespace ai;
 
-bool ai::PriestHolyNovaInPlace(PlayerbotAI* ai)
+Unit* ai::PriestHolyNovaTarget(PlayerbotAI* ai, bool requirePack, float& radius)
 {
     Player* const bot = ai->GetBot();
     AiObjectContext* const context = ai->GetAiObjectContext();
     uint32 const spellId = AI_VALUE2(uint32, "spell id", "holy nova");
     SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     bool atTarget = false;
-    float radius = 0.0f;
     if (!EnemyAreaOf(info, atTarget, radius) || atTarget || radius <= 0.0f)
-        return false;
+        return nullptr;
 
     CcGuard guard(ai);
     unsigned nearby = 0;
+    Unit* nearest = nullptr;
+    float nearestDistanceSquared = 0.0f;
     for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
     {
         Unit* enemy = ai->GetUnit(guid);
-        if (!enemy || !enemy->IsAlive() || enemy->FindMap() != bot->FindMap() ||
-            !SpellHitsUnit(enemy->GetExactDist2d(bot), enemy->GetPositionZ() - bot->GetPositionZ(),
-                radius, enemy->GetCombatReach()) ||
-            !guard.FightsGroup(enemy))
+        if (!enemy || !enemy->IsAlive() || enemy->FindMap() != bot->FindMap())
             continue;
-        if (++nearby == PriestHolyNovaMinEnemies)
-            return PriestHolyNovaAllowed(nearby, guard.BreakableCcNear(bot, radius));
+
+        float const distance = enemy->GetExactDist2d(bot);
+        float const height = enemy->GetPositionZ() - bot->GetPositionZ();
+        if (!SpellHitsUnit(distance, height, radius, enemy->GetCombatReach()) || !guard.FightsGroup(enemy))
+            continue;
+
+        ++nearby;
+        float const distanceSquared = distance * distance + height * height;
+        if (!nearest || distanceSquared < nearestDistanceSquared)
+        {
+            nearest = enemy;
+            nearestDistanceSquared = distanceSquared;
+        }
     }
-    return false;
+
+    if (!requirePack)
+        return nearest;
+
+    bool const breakableCc = nearby >= PriestHolyNovaMinEnemies && guard.BreakableCcNear(bot, radius);
+    return PriestHolyNovaAllowed(nearby, breakableCc) ? nearest : nullptr;
 }
 
 bool PriestHolyNovaTrigger::IsActive()
 {
-    return HealerShouldAttackTrigger::IsActive() && PriestHolyNovaInPlace(ai);
+    float radius = 0.0f;
+    return HealerShouldAttackTrigger::IsActive() && PriestHolyNovaTarget(ai, true, radius);
 }
 
 bool ai::PriestPartyBuffAllowed(PlayerbotAI* ai)

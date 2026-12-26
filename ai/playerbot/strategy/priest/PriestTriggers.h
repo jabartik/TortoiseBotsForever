@@ -21,7 +21,7 @@ namespace ai
     BUFF_TRIGGER_A(ShadowformTrigger, "shadowform");
     BUFF_TRIGGER(InnerFocusTrigger, "inner focus");
 
-    bool PriestHolyNovaInPlace(PlayerbotAI* ai);
+    Unit* PriestHolyNovaTarget(PlayerbotAI* ai, bool requirePack, float& radius);
     bool PriestPartyBuffAllowed(PlayerbotAI* ai);
 
     class PriestHolyNovaTrigger : public HealerShouldAttackTrigger
