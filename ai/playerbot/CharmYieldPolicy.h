@@ -662,7 +662,7 @@ namespace ai
     // does no damage: 0 yd for both, and for any other spell.
     inline float CharmedAllyStandingAreaYd(std::uint32_t spellId)
     {
-        if (!AreaStandsByCaster(spellId) || FiresFromFireTotem(spellId) || spellId == 13809u)
+        if (!AreaStandsByCaster(spellId) || FiresFromFireTotem(spellId) || spellId == kFrostTrapSpellId)
             return 0.0f;
         return AreaGuardRadius(spellId, 0.0f);
     }
