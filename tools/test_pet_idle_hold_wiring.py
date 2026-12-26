@@ -128,9 +128,14 @@ class PetHoldWiring(unittest.TestCase):
                       (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text())
         self.assertIn("ai::StandPullIdlePackFloorAllowed(true,", gate)
         self.assertIn("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, bot->GetMap()->IsRaid()", gate)
-        walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(")
-        self.assertIn("FormationPackSeen(bot, ", walk)
-        self.assertIn("ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack)", walk)
+        walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,")
+        # The walk builds its whole route, to the end point, and the route helper answers for it.
+        self.assertLess(walk.index("route.push_back(StandPullWalkPoint{to.getX(), to.getY(), to.getZ()});"),
+                        walk.index("return WalkWakesIdlePack(bot, route, allPacks);"))
+        judge = body(REACH_CPP, "bool ai::WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,")
+        self.assertIn("for (StandPullIdlePack const& pack : packs)", judge)
+        self.assertLess(judge.index("return ai::FormationPackSeen(bot, point.x, point.y, point.z, pack);"),
+                        judge.index("if (seen && !ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack))"))
         # The crowd sidestep uses the one walk helper too, not a second route copy.
         execute = body(MOVEMENT_CPP, "bool MoveOutOfCollisionAction::Execute(Event& event)")
         self.assertIn("WalkWakesIdlePack(", execute)
