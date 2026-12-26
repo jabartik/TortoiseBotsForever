@@ -215,7 +215,7 @@ A bot takes part in a group the way a player does:
 - When ghosts offer `.bot revive all here` in party chat, they include the longest summon wait still active for an eligible
   dead party member, in seconds.
 - A raised bot is marked `practice` in `.tb state` until its next combat ends (the same mark `.tb revive` sets), so test scoring knows the raise.
-- Test mode is off by default. With `TortoiseBots.Player.ReviveTestMode = 1`, a non-GameMaster caller may raise while dead, in combat and without the revive wait. Ownership, the run, hardcore and battleground rules still apply. `here` still checks whether the caller is alive and whether the summon wait has ended. `TortoiseBots.Player.Revive = 0` leaves revive to GameMasters.
+- Test mode is off by default and for test servers only. With `TortoiseBots.Player.ReviveTestMode = 1`, a non-GameMaster caller may raise while dead, in combat and without the revive wait. Ownership, the run, hardcore and battleground rules still apply. `here` still checks whether the caller is alive and whether the summon wait has ended. `TortoiseBots.Player.Revive = 0` leaves revive to GameMasters.
 - This is not `.bot cmd revive` (release and run back to the corpse) and not the whisper `revive` (the spirit healer, with resurrection sickness): it is the instant raise.
 
 ## Go to

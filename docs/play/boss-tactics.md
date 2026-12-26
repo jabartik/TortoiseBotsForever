@@ -224,7 +224,7 @@ Viscidus spread is a fallback for unseated ranged bots: a valid 18-yard stand se
 
 Naxxramas supplies add priorities, Loatheb's spore gather, Patchwerk threat roles, Gluth tank swaps, Grobbulus runout, Sapphiron spread, Kel'Thuzad add/post/runout rules and never-dispel Horsemen marks. It does not supply Heigan dance/platform seats, Thaddius polarity/platform/pet routing, Sapphiron ice-block hide seats, Horsemen corner seats or Razuvious mind control.
 
-The shipped raid settings leave the rules that take over a bot’s movement off. The aura rules need `AiPlayerbot.DungeonRunRaidAuraTactics = 1` in a raid.
+The shipped raid settings leave the rules that take over a bot's movement off. The aura rules need `AiPlayerbot.DungeonRunRaidAuraTactics = 1` in a raid.
 
 The rows do not move a bot along a scripted path or pick a side from a charge. Heigan's section walk, Thaddius' polarity
 side by charge and balcony descent, Sapphiron hiding behind an ice block, Razuvious' mind control of an understudy, and
