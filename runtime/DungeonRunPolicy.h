@@ -4581,7 +4581,7 @@ struct Run
     std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
     std::uint32_t pullOrders = 0;
-    // Dispatch callers read these counters on the send tick, before an interrupted or refused order can refund them.
+    // Dispatch callers read these counters on the send tick. A fight with only adds can refund them.
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
     struct PullTarget
     {
@@ -8032,7 +8032,7 @@ inline void RefundSentPull(Run& r, std::uint64_t guid, bool countedPull)
         --r.pulls;
 }
 
-inline void RefundInterruptedRowPull(Run& r)
+inline void RefundAddInterruptedPull(Run& r)
 {
     std::uint64_t const guid = r.rowPull.target.guid;
     RefundSentPull(r, guid, r.rowPull.countedPull);
@@ -8052,7 +8052,7 @@ inline void InterruptRowPull(Run& r)
 {
     if (!r.pullGuid || r.rowPull.target.guid != r.pullGuid)
         return;
-    RefundInterruptedRowPull(r);
+    CountFruitlessRowPull(r);
     r.pullGuid = 0;
     r.pullLosFailedGuid = 0;
     r.pullEntry = 0;
@@ -19735,8 +19735,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         r.unreachable.insert(guid);
         if (r.pullGuid == guid)
         {
-            if (guid && r.rowPull.target.guid == guid)
-                RefundInterruptedRowPull(r);
+            r.rowPull = {};
             r.pullGuid = 0;
             r.pullLosFailedGuid = 0;
         }
@@ -19941,9 +19940,6 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // TortoiseBots.Run.RetryRefusedMove: the walk ordered again a few times, before the pause.
     if (MoveRetryRefused(r, order, answer, facts))
         return;
-    if (r.rowPull.target.guid && r.rowPull.target.guid == r.pullGuid && (rangedPullOrder || bodyPullOrder) &&
-        r.rowPull.target.guid == std::strtoull(order.c_str() + (rangedPullOrder ? 9 : 5), nullptr, 10))
-        RefundInterruptedRowPull(r);
     PauseRefusedOrder(r, order, answer);
 }
 
@@ -31627,7 +31623,7 @@ inline bool PullbackRefusedUnreachable(Run& r, const std::string& order, const s
     if (body && (r.bodyPullOrder.empty() || order != r.bodyPullOrder))
         return false;
     // Only a navigation refusal says the target or the firing position cannot be reached: a busy tank, no tank or a
-    // pull policy failure (ranged or body) takes the generic pause.
+    // pull policy failure (ranged or body) takes the generic pause and rewrites no pull counter.
     if (answer.compare(0, 11, "unreachable") != 0)
         return false;
     std::uint64_t const guid = std::strtoull(order.c_str() + (ranged ? 9 : 5), nullptr, 10);
@@ -66875,7 +66871,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             r.fightShape.record += (r.fightShape.record.empty() ? "" : "; ") + joinerStand;
         r.fightShapeReady = true;
         if (r.rowPull.target.guid && !r.rowPull.engaged && !r.fightShape.units.empty() && !RowPullRecordedDeath(r, f))
-            RefundInterruptedRowPull(r);
+            RefundAddInterruptedPull(r);
         else
             FinishRowPull(r, f);
         r.fighting = false;
