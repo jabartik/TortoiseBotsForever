@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""Find added C++ uses of names removed on the other side of a merge.
+
+This text check cannot expand macros, resolve overloads or template
+instantiations, or tell which scope a use refers to. It reads common
+declaration forms and compares names without their qualifiers.
+"""
+
+import argparse
+import ast
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from collections import defaultdict
+from dataclasses import dataclass
+from functools import lru_cache
+
+ROOTS = ("runtime", "ai", "forever/src")
+SUFFIXES = ("h", "hh", "hpp", "hxx", "c", "cc", "cpp", "cxx", "inl", "ipp", "tpp")
+VENDOR_DIRS = ("third_party", "third-party", "thirdparty", "3rd_party", "3rd-party", "3rdparty",
+               "vendor", "vendors", "vendored", "external", "extern", "deps")
+PATHS = [f":(glob,icase){root}/**/*.{suffix}" for root in ROOTS for suffix in SUFFIXES]
+PATHS += [":(exclude,glob,icase)**/*.gen.h"]
+PATHS += [f":(exclude,glob,icase)**/{directory}/**" for directory in VENDOR_DIRS]
+
+HUNK = re.compile(rb"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+NON_CODE = re.compile(
+    r"""(?P<skip>^[ \t]*\#(?:\\\r?\n|[^\n])*|//(?:\\\r?\n|[^\n])*|/\*.*?\*/)
+      | (?P<literal>(?:u8|[uUL])?R"(?P<delim>[^()\s\\]{0,16})\(.*?\)(?P=delim)"
+        | (?:u8|[uUL])?"(?:\\(?:\r?\n|.)|[^"\\\n])*"
+        | (?:u8|[uUL])?'(?:\\(?:\r?\n|.)|[^'\\\n])*')
+      | \b\d[\w.]*'(?:\w|\.(?=\w)|'(?=\w))+""",
+    re.MULTILINE | re.DOTALL | re.VERBOSE,
+)
+TOKEN = re.compile(r'""|(?:\d|\.\d)(?:[\w.]|\x27(?=\w)|(?<=[eEpP])[+-])*|[^\W\d]\w*|::|->|&&|\.\.\.|\S')
+TYPE_WORDS = {"class", "struct", "union", "enum"}
+NOT_FUNCTIONS = {"alignas", "decltype", "noexcept", "sizeof", "static_assert", "typeid", "requires"}
+BLOCKS = {"if", "else", "for", "while", "switch", "do", "try", "catch"}
+CLOSES = {")": "(", "]": "[", "}": "{"}
+GIT_ENV = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
+
+
+def run_git(options, args, input_data=None, allow_no_match=False):
+    result = subprocess.run(
+        ["git", "--no-pager", *options, *args], input=input_data, capture_output=True, env=GIT_ENV,
+    )
+    if result.returncode and not (allow_no_match and result.returncode == 1):
+        raise ValueError(result.stderr.decode(errors="replace").strip() or f"git {args[0]} failed")
+    return result.stdout
+
+
+@lru_cache(maxsize=1)
+def git_directory():
+    return os.fsdecode(run_git((), ("rev-parse", "--absolute-git-dir")).removesuffix(b"\n"))
+
+
+def git(*args, input_data=None, allow_no_match=False):
+    return run_git(("--bare", f"--git-dir={git_directory()}"), args, input_data, allow_no_match)
+
+
+def patch_path(label):
+    label = label.rstrip(b"\t")
+    if label == b"/dev/null":
+        return None
+    if label.startswith(b'"'):
+        label = ast.literal_eval("b" + label.decode("ascii"))
+    return os.fsdecode(label[2:])
+
+
+def changed_lines(base, side):
+    patch = git(
+        "-c", "core.quotePath=true", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
+        "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=0", "--inter-hunk-context=0",
+        base, side, "--", *PATHS,
+    )
+    files = {}
+    in_header = False
+    for line in patch.split(b"\n"):
+        if line.startswith(b"diff --git "):
+            in_header = True
+        elif in_header and line.startswith(b"--- "):
+            old = patch_path(line[4:])
+        elif in_header and line.startswith(b"+++ "):
+            added = files.setdefault(patch_path(line[4:]) or old, [])
+            in_header = False
+        elif match := HUNK.match(line):
+            start = int(match[1])
+            count = int(match[2]) if match[2] is not None else 1
+            if count:
+                added.append((start, start + count))
+    return files
+
+
+@lru_cache(maxsize=3)
+def blobs(revision):
+    files = {}
+    for entry in git("ls-tree", "-rlz", revision, "--", *ROOTS).split(b"\0"):
+        if entry:
+            info, path = entry.split(b"\t", 1)
+            mode, _, oid, size = info.split()
+            if mode.startswith(b"100"):
+                files[os.fsdecode(path)] = (oid.decode("ascii"), int(size))
+    return files
+
+
+def read_files(revision, paths):
+    tree = blobs(revision)
+    files = [(path, *tree[path]) for path in sorted(paths) if path in tree]
+    # Git prints raw blobs in order. Their sizes let us read a batch without starting Git for each file.
+    for offset in range(0, len(files), 256):
+        batch = files[offset:offset + 256]
+        contents = git("show", *(oid for _, oid, _ in batch))
+        position = 0
+        for path, _, size in batch:
+            yield path, contents[position:position + size].decode("utf-8", errors="replace")
+            position += size
+
+
+def mask(match):
+    if match.lastgroup is None:
+        return match[0]
+    placeholder = ' "" ' if match.lastgroup == "literal" else " "
+    return placeholder + "\n" * match[0].count("\n")
+
+
+def tokenize(source):
+    tokens = []
+    lines = []
+    for number, line in enumerate(NON_CODE.sub(mask, source).split("\n"), 1):
+        words = TOKEN.findall(line)
+        tokens.extend(words)
+        lines.extend([number] * len(words))
+    return tokens, lines
+
+
+@dataclass(frozen=True)
+class Symbol:
+    index: int
+    defined: bool = True
+    parameters: tuple = ()
+
+
+class Declarations:
+    def __init__(self, tokens):
+        self.tokens = tokens
+        self.groups = {}
+        stack = []
+        for index, token in enumerate(tokens):
+            if token in ("(", "[", "{"):
+                stack.append(index)
+            elif token in CLOSES and stack and tokens[stack[-1]] == CLOSES[token]:
+                self.groups[stack.pop()] = index
+
+    def angle_end(self, start, end):
+        depth = 1
+        for index in self.top(start + 1, end):
+            if self.tokens[index] == "<":
+                depth += 1
+            elif self.tokens[index] == ">":
+                depth -= 1
+                if depth == 0:
+                    return index
+        return start
+
+    def top(self, start, end, angles=False):
+        index = start
+        while index < end:
+            yield index
+            close = self.groups.get(index, index)
+            if angles and self.tokens[index] == "<" and index > start and self.tokens[index - 1].isidentifier():
+                close = self.angle_end(index, end)
+            index = close + 1
+
+    def parts(self, start, end):
+        part = []
+        for index in self.top(start, end, angles=True):
+            if self.tokens[index] == ",":
+                yield part
+                part = []
+            else:
+                part.append(index)
+        if part:
+            yield part
+
+    def arity(self, start, end):
+        if start == end or self.tokens[start:end] == ["void"]:
+            return 0, 0
+        params = [[self.tokens[i] for i in part] for part in self.parts(start, end)]
+        required = sum("=" not in part and "..." not in part for part in params)
+        return len(params), required
+
+    def function(self, head, owner):
+        tokens = self.tokens
+        for index in head:
+            if tokens[index] == "=":
+                break
+            if tokens[index] != "(" or index not in self.groups or index == head[0]:
+                continue
+            name = tokens[index - 1]
+            if not name.isidentifier() or name in NOT_FUNCTIONS:
+                continue
+            prefix = tokens[head[0]:index - 1]
+            constructor = name == owner or prefix[-2:] == [name, "::"]
+            if prefix or constructor:
+                first_arg = tokens[index + 1]
+                if first_arg == '""' or first_arg[0].isdigit():
+                    return None
+                return index - 1, index
+        return None
+
+    def variables(self, start, end, field, declarators_only=False):
+        tokens = self.tokens
+        head = list(self.top(start, end, angles=True))
+        words = [tokens[i] for i in head]
+        if not words:
+            return
+        if words[0] == "using":
+            if len(head) >= 3 and words[2] == "=":
+                yield Symbol(head[1])
+            return
+        if not (declarators_only or field or "typedef" in words or "const" in words or "constexpr" in words):
+            return
+        if words[0] in TYPE_WORDS and len(words) == 2:
+            return
+        if "extern" in words and "=" not in words and "{" not in words:
+            return
+        for position, part in enumerate(self.parts(start, end)):
+            names = []
+            for index in part:
+                if tokens[index] in ("=", "{", ":"):
+                    break
+                if tokens[index].isidentifier():
+                    names.append(index)
+            if len(names) >= (1 if position or declarators_only else 2):
+                yield Symbol(names[-1])
+
+    def type_body(self, head, start, end):
+        words = [self.tokens[i] for i in head]
+        offset = int(words[:1] == ["typedef"])
+        if words[:2] == ["template", "<"]:
+            offset = 2
+        if offset == len(words) or words[offset] not in TYPE_WORDS:
+            return None
+        kind = words[offset]
+        name_index = offset + 1
+        if kind == "enum" and words[name_index:name_index + 1] in (["class"], ["struct"]):
+            name_index += 1
+        if words[name_index:name_index + 1] == ["["]:
+            name_index += 1
+        name = None
+        if name_index < len(words):
+            if words[name_index].isidentifier():
+                name = head[name_index]
+                name_index += 1
+            if name_index < len(words) and words[name_index] not in {":", "final", "<"}:
+                return None
+        return self.type_members(kind, name, start, end)
+
+    def type_members(self, kind, name, start, end):
+        if name is not None:
+            yield Symbol(name)
+        if kind == "enum":
+            for part in self.parts(start, end):
+                if self.tokens[part[0]].isidentifier():
+                    yield Symbol(part[0])
+        else:
+            yield from self.scope(start, end, self.tokens[name] if name is not None else None, field=True)
+
+    def scope(self, start, end, owner=None, field=False, local=False):
+        tokens = self.tokens
+        index = start
+        while index < end:
+            token = tokens[index]
+            if index == start and token in ("public", "protected", "private") and tokens[index + 1:index + 2] == [":"]:
+                start = index = index + 2
+                continue
+            if token in (";", "{"):
+                head = list(self.top(start, index, angles=True))
+                words = [tokens[i] for i in head]
+                close = self.groups.get(index, index)
+                function = None if local else self.function(head, owner)
+                type_body = self.type_body(head, index + 1, close) if token == "{" else None
+                if function:
+                    name, paren = function
+                    tail = tokens[self.groups[paren] + 1:index]
+                    # A constructor can open a member initializer before it opens its body.
+                    if token == "{" and tail[:1] == [":"] and (tail[-1].isidentifier() or tail[-1] == ">"):
+                        index = close + 1
+                        continue
+                    defined = token == "{" or tail[-2:] in (["=", "default"], ["=", "delete"])
+                    if tokens[name - 1] != "~":
+                        yield Symbol(name, defined, self.arity(paren + 1, self.groups[paren]))
+                    if token == "{":
+                        yield from self.scope(index + 1, close, local=True)
+                elif token == ";":
+                    yield from self.variables(start, index, field)
+                elif "namespace" in words or words == ["extern", '""']:
+                    yield from self.scope(index + 1, close)
+                elif type_body is not None:
+                    yield from type_body
+                    if words[0] == "typedef" or field:
+                        terminator = next((i for i in self.top(close + 1, end) if tokens[i] == ";"), close + 1)
+                        yield from self.variables(close + 1, terminator, field, declarators_only=True)
+                        close = terminator
+                elif local and (not words or words[0] in BLOCKS):
+                    yield from self.scope(index + 1, close, local=True)
+                else:
+                    index = close + 1
+                    continue
+                start = index = close + 1
+            else:
+                index = self.groups.get(index, index) + 1
+
+
+def declarations(tokens):
+    return list(Declarations(tokens).scope(0, len(tokens)))
+
+
+def symbols_in_files(revision, paths, names=None):
+    found = defaultdict(list)
+    for path, source in read_files(revision, paths):
+        tokens, lines = tokenize(source)
+        for symbol in declarations(tokens):
+            name = tokens[symbol.index]
+            if len(name) > 3 and (names is None or name in names):
+                found[name].append((path, lines[symbol.index], symbol))
+    return found
+
+
+def unchanged_symbols(revision, names, changed):
+    patterns = "\n".join(sorted(names)).encode()
+    paths = git(
+        "grep", "-lz", "-I", "-w", "-F", "-f", "-", revision, "--", *PATHS,
+        input_data=patterns, allow_no_match=True,
+    )
+    matching = (os.fsdecode(entry.split(b":", 1)[1]) for entry in paths.split(b"\0") if entry)
+    return symbols_in_files(revision, (path for path in matching if path not in changed), names)
+
+
+def added_uses(revision, changed, names):
+    results = defaultdict(dict)
+    for path, source in read_files(revision, (path for path, spans in changed.items() if spans)):
+        starts = iter(changed[path])
+        lower, upper = next(starts)
+        tokens, lines = tokenize(source)
+        declared = {symbol.index for symbol in declarations(tokens)}
+        for index, (name, line) in enumerate(zip(tokens, lines)):
+            while line >= upper:
+                lower, upper = next(starts, (sys.maxsize, sys.maxsize))
+            if lower <= line and name in names and index not in declared:
+                call = tokens[index + 1:index + 2] == ["("]
+                location = (path, line)
+                results[name][location] = call or results[name].get(location, False)
+    return results
+
+
+def required_by_total(sites):
+    by_total = {}
+    for _, _, symbol in sites:
+        if symbol.parameters:
+            total, required = symbol.parameters
+            by_total[total] = min(by_total.get(total, required), required)
+    return by_total
+
+
+def first_definition(sites):
+    return next((site for site in sites if site[2].defined), None)
+
+
+def compare(base, side, other, changed, other_changed):
+    if not changed or not any(other_changed.values()):
+        return
+    before = symbols_in_files(base, changed)
+    if not before:
+        return
+    after = symbols_in_files(side, changed, before)
+    candidates = {
+        name for name, sites in before.items()
+        if (first_definition(sites) and not first_definition(after[name]))
+        or required_by_total(sites) != required_by_total(after[name])
+    }
+    if not candidates:
+        return
+
+    uses = added_uses(other, other_changed, candidates)
+    if not uses:
+        return
+    # A name can survive in another file. Unchanged files contribute the same symbols to both revisions.
+    unchanged = unchanged_symbols(base, uses, changed)
+    for name, locations in sorted(uses.items()):
+        old_sites = before[name] + unchanged[name]
+        new_sites = after[name] + unchanged[name]
+        old_definition = first_definition(old_sites)
+        removed = old_definition and not first_definition(new_sites)
+        if removed:
+            details = {"kind": "BROKEN"}
+            old_path, old_line, _ = old_definition
+        else:
+            old_counts = set(required_by_total(old_sites).values())
+            new_counts = set(required_by_total(new_sites).values())
+            if len(old_counts) != 1 or len(new_counts) != 1 or old_counts == new_counts:
+                continue
+            old_path, old_line, _ = next(site for site in old_sites if site[2].parameters)
+            details = {"kind": "CHANGED", "old_required": old_counts.pop(), "new_required": new_counts.pop()}
+        for (path, line), call in sorted(locations.items()):
+            if removed or call:
+                yield {
+                    **details, "name": name, "side": side, "old_file": old_path, "old_line": old_line,
+                    "other_side": other, "file": path, "line": line,
+                }
+
+
+def print_report(findings, elapsed):
+    for finding in findings:
+        broken = finding["kind"] == "BROKEN"
+        action = "removed" if broken else "changed"
+        count = "" if broken else f"  required parameters {finding['old_required']} -> {finding['new_required']}"
+        print(
+            f"{finding['kind']} {finding['name']}  {action} by {finding['side']}"
+            f" ({finding['old_file']}:{finding['old_line']})"
+            f"  used by {finding['other_side']} ({finding['file']}:{finding['line']}){count}"
+        )
+    print(f"Time: {elapsed:.3f} s")
+
+
+def main():
+    started = time.monotonic()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ours", metavar="OURS")
+    parser.add_argument("theirs", metavar="THEIRS")
+    parser.add_argument("--base", metavar="REV")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+
+    try:
+        revs = [args.ours, args.theirs] + ([args.base] if args.base is not None else [])
+        ours, theirs, *bases = [git("rev-parse", "--verify", "--end-of-options", rev + "^{commit}").decode().strip()
+                                for rev in revs]
+        base = bases[0] if bases else git("merge-base", ours, theirs).decode().strip()
+        ours_changed = changed_lines(base, ours)
+        theirs_changed = changed_lines(base, theirs)
+        findings = []
+        for side, other, changed, other_changed, side_label, other_label in (
+            (ours, theirs, ours_changed, theirs_changed, args.ours, args.theirs),
+            (theirs, ours, theirs_changed, ours_changed, args.theirs, args.ours),
+        ):
+            for finding in compare(base, side, other, changed, other_changed):
+                finding.update(side=side_label, other_side=other_label)
+                findings.append(finding)
+    except (OSError, ValueError) as error:
+        print(f"merge_symbol_check: {error}", file=sys.stderr)
+        print(f"Time: {time.monotonic() - started:.3f} s", file=sys.stderr)
+        return 2
+
+    elapsed = time.monotonic() - started
+    if args.json:
+        print(json.dumps({"findings": findings, "elapsed_seconds": round(elapsed, 3)}, indent=2))
+    else:
+        print_report(findings, elapsed)
+    return int(any(finding["kind"] == "BROKEN" for finding in findings))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

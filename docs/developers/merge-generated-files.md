@@ -57,6 +57,17 @@ them with `python3 forever/tools/test_run_knobs.py --fix` and then validates the
   without reporting it. Resolve and stage the conflict, then `tools/regen-after-merge.sh` rebuilds the
   generated blocks (the guide rows and the reference tables) from the per-dungeon front matter and plan SQL.
 
+## Before a merge
+
+Run `python3 tools/merge_symbol_check.py OURS THEIRS` to check whether either branch adds a C++ use of
+a name the other branch removed from `runtime/`, `ai/`, or `forever/src/`. The check reads committed
+revisions and uses their merge base unless you pass `--base REV`. It skips generated headers, third-party
+folders, comments, strings, and names shorter than four characters. `BROKEN` reports a removed name and
+its new use with file and line numbers, and exits 1. `CHANGED` warns when a new call uses a function whose
+required parameter count changed. Warnings and clean checks exit 0, and bad revisions exit 2. Every run
+reports elapsed time. Pass `--json` for structured results. The check compares names as text and cannot
+resolve scopes, macros, overloads, or template instantiations.
+
 ## One-time setup
 
 The `tbf-regen` driver has to be configured in each clone where you merge (worktrees of the same
