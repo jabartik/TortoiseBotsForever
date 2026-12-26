@@ -68,6 +68,9 @@ public:
     // character reads the database (the pool's registry does; see host/pool/TbPoolCreate.cpp).
     std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender,
         std::string const& surname = {});
+    void PauseCharacterCreation(bool paused) { _characterCreationPaused = paused; }
+    char const* CharacterCreationRefusal() const;
+    void DrainCharacterCreations();
     // Batch-writes surnames to `characters.surname` via CHAR_UPD_CHAR_SURNAME and updates CharacterCache.
     // No-op when updates is empty or Classic.CharacterSurnames is off.
     void ApplyCharacterSurnames(std::vector<std::pair<uint64, std::string>> const& updates);
@@ -514,6 +517,7 @@ private:
     struct PendingCreation;
     void ConfirmCreations();
     std::vector<std::shared_ptr<PendingCreation>> _creating;
+    bool _characterCreationPaused = false;
 
     struct QuestGroupEntry
     {

@@ -533,6 +533,8 @@ Step MakeOne(State& s)
             }
             case Stage::CreateCharacter:
             {
+                if (BotMgr::Instance().CharacterCreationRefusal())
+                    return Step::Waiting;
                 std::string why;
                 if (VerifyAccount(chosen.id, chosen.username, why) != world::PoolAccountCheck::Trusted)
                 {
@@ -1028,6 +1030,11 @@ namespace
 CreateStart StartJob(std::uint32_t count, LineageCreate const* lineage)
 {
     CreateStart start;
+    if (char const* refusal = BotMgr::Instance().CharacterCreationRefusal())
+    {
+        start.message = refusal;
+        return start;
+    }
     if (!Reset::PoolAvailable())
     {
         start.message = "a pool reset is in progress or failed: nothing is created until it finishes";
@@ -1676,6 +1683,8 @@ void CreateUpdate(std::uint32_t diff)
         return;
     if (!s.work.active)
     {
+        if (BotMgr::Instance().CharacterCreationRefusal())
+            return;
         if (s.nextMs > diff)
         {
             s.nextMs -= diff;

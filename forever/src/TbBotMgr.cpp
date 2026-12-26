@@ -40,6 +40,7 @@
 #include "host/TbHostSocial.h"
 #include "runtime/GuildOrderStore.h"
 #include "runtime/RunReleaseHold.h"
+#include "runtime/policy/infra/CharacterCreationPolicy.h"
 #include "TbBotSession.h"
 #include "AccountMgr.h"
 #include "AreaTriggerDataStore.h"
@@ -1254,6 +1255,8 @@ void RollAppearance(WorldSession& session, uint8 race, uint8 playerClass, uint8 
 std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender,
     std::string const& surname)
 {
+    if (char const* refusal = CharacterCreationRefusal())
+        return refusal;
     if (!_enabled)
         return "TortoiseBots.Enable is 0";
     if (!accountId)
@@ -1358,6 +1361,11 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     TC_LOG_INFO("tortoisebots", "BotMgr: creating {} ({}) on account {}: its saves are queued", name, player->GetGUID().ToString(), accountId);
     _creating.push_back(std::move(pending));
     return {};
+}
+
+char const* BotMgr::CharacterCreationRefusal() const
+{
+    return creation::Refusal(_characterCreationPaused);
 }
 
 bool BotMgr::CreationInFlight(std::string const& name) const
@@ -2794,6 +2802,24 @@ void BotMgr::GhostRescue(Bot& bot, Player* me)
     TC_LOG_INFO("tortoisebots", "[W1] rescue bot={} reason={} secs={} yd={:.1f}", me->GetName(),
         overdue ? "dead-too-long" : "ghost-stuck",
         overdue ? deadSecs : long(TortoiseBots::GHOST_RESCUE_STALL_MS / 1000), corpseYd);
+}
+
+void BotMgr::DrainCharacterCreations()
+{
+    auto const deadline = creation::SaveDeadline(creation::Clock::now());
+    for (auto const& pending : _creating)
+    {
+        if (!creation::MayWaitForSave(creation::Clock::now(), deadline))
+            break;
+        if (pending->commit.valid())
+            pending->commit.wait_until(deadline);
+    }
+
+    ConfirmCreations();
+    // A queued character write can still finish after its future is released.
+    for (auto const& pending : _creating)
+        TC_LOG_WARN("tortoisebots", "BotMgr: stopped waiting for the character save of {} during shutdown", pending->name);
+    _creating.clear();
 }
 
 void BotMgr::ConfirmCreations()

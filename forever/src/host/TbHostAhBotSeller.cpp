@@ -325,6 +325,9 @@ void Seller::Prepare()
 
 void Seller::Update(std::uint32_t diff)
 {
+    if (TortoiseBots::BotMgr::Instance().CharacterCreationRefusal())
+        return;
+
     m_nowMs += diff;
     if (m_retryMs > 0)
     {
