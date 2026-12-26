@@ -379,6 +379,60 @@ int main()
         Check(FarMembersLine({"Ab", "Cd"}) == "waiting for Ab, Cd (over 150 yd away)", "one line names them");
     }
 
+    {
+        using TortoiseBots::PortalOutsideBatch;
+        using TortoiseBots::PortalOutsideLine;
+        PortalOutsideBatch<unsigned> batch;
+        struct Candidate
+        {
+            unsigned id;
+            bool fighting;
+            bool stays;
+        };
+        auto const missedDoor = [&batch](unsigned copy, unsigned now, Candidate bot)
+        {
+            if (FollowsThroughPortal(true, true, true, false, true, bot.fighting, bot.stays, false, 0.0f))
+                batch.Add(copy, now, bot.id);
+        };
+        for (unsigned id : {1u, 2u, 3u, 4u})
+            missedDoor(7, 100, {id, false, false});
+        Check(!batch.Due(7, 2099), "four bots wait for the collection window");
+        Check(batch.Due(7, 2100) && batch.bots == std::vector<unsigned>{1, 2, 3, 4}, "four bots share one line");
+        batch.bots.clear();
+        batch.Finish(true, 2100);
+
+        missedDoor(8, 3000, {1, false, false});
+        missedDoor(8, 3001, {2, false, false});
+        missedDoor(8, 3002, {3, true, false});
+        missedDoor(8, 3003, {4, false, true});
+        Check(batch.Due(8, 5000) && batch.bots == std::vector<unsigned>{1, 2},
+            "the first line omits the fighting bot and the bot told to stay");
+        batch.bots.clear();
+        batch.Finish(true, 5000);
+        missedDoor(8, 6000, {3, false, false});
+        Check(batch.Due(8, 8000) && batch.bots == std::vector<unsigned>{3}, "the finished fight gets a second line");
+        batch.bots.clear();
+        batch.Finish(true, 8000);
+        missedDoor(8, 9000, {4, false, false});
+        Check(!batch.Due(8, 11000), "no third line in the same copy");
+
+        missedDoor(9, 12000, {1, false, false});
+        Check(!batch.Due(0, 13000) && !batch.Due(9, 14000), "leaving in the window cancels the line even on return");
+        missedDoor(10, 14500, {1, false, false});
+        missedDoor(11, 14600, {2, false, false});
+        Check(batch.Due(11, 16600) && batch.bots == std::vector<unsigned>{2}, "a second copy uses its own batch");
+        batch.bots.clear();
+        batch.Finish(true, 16600);
+        missedDoor(8, 17000, {4, false, false});
+        Check(!batch.Due(8, 19000), "returning to a copy does not reset its limit");
+        Check(PortalOutsideLine({}).empty(), "an empty batch has no line");
+        Check(PortalOutsideLine({"Bot1"}) == "Bot1 is still outside. Bring it with .bot summon Bot1.",
+            "one bot gets its own name");
+        Check(PortalOutsideLine({"Bot1", "Bot2", "Bot3"}) ==
+            "Bot1, Bot2 and Bot3 are still outside. Bring them with .bot summon Bot1 (one name at a time).",
+            "one line names the bots and takes one name in the example command");
+    }
+
     // A party that formed inside a dungeon has no copy written down (args: a real player in the party, the copy is the party's own,
     // the copy's id, the id the party has): its copy is recorded, and nobody else's ever.
     Check(RemembersCopy(true, true, 3, 0), "formed inside: record the copy");

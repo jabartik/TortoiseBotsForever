@@ -452,6 +452,9 @@ private:
     // The player went through a dungeon portal the bot stands by: start its entry job there. True when it started.
     void NoteBehind(Bot& bot, Player* me, Player* master);
     std::map<ObjectGuid, uint32> _behindTold;   // per player: when he was last told his bots are behind
+    std::map<ObjectGuid, PortalOutsideBatch<ObjectGuid>> _portalOutside;
+    bool PortalStaysOutside(Bot const& bot, Player* me) const;
+    void TellPortalOutside();
     bool FollowThroughPortal(Bot& bot, Player* me, Player* master);
     void Think(Bot& bot, Player* me);
 public:

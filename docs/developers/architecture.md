@@ -138,6 +138,7 @@ instance, normal portal follow gets the rest of the wait.
 
 The bot manager records the source instance when a catch-up teleport takes a bot outside. It clears the record on instance
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
+The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
 
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
