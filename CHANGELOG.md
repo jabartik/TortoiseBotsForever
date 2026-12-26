@@ -297,6 +297,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- Blackfathom Deeps trial clears the nearer murlocs first and fights the next two groups farther from the boss.
 - In bot-led dungeons, followers keep moving around a shut door and still stop if a door closes ahead.
 - Followers check once more for a clear route before a shut-door wait expires.
 - In bot-led dungeons and raids with shut-door checks enabled, bots returning to a stay place they reached can wait at a shut door. Five-man members can also go around it. Fresh orders can move right away.
