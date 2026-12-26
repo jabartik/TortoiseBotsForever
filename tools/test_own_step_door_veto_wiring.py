@@ -333,11 +333,11 @@ class OwnStepsAsk(unittest.TestCase):
         self.assertLess(rescue.index("if (!groundAt(botX"), rescue.index(veto))
         self.assertLess(rescue.index(veto), rescue.index("openFollowStallWatch.Walked("))
         self.assertRegex(rescue, r"ForceRun\)\)\s+return true;")
-        execute = function_body(follow, r"bool FollowAction::Execute\(")
+        execute = function_body(follow, r"bool FollowAction::ExecuteFollow\(")
         self.assertLess(execute.index("FollowShutDoorWaitBeforeFollow("), execute.index("RescueStalledOpenFollow("))
 
     def test_follow_stand_edge_is_checked_before_either_walk(self):
-        execute = function_body(read(FOLLOW), r"bool FollowAction::Execute\(")
+        execute = function_body(read(FOLLOW), r"bool FollowAction::ExecuteFollow\(")
         edge = function_body(execute, r"if \(leashVerdict.move == StandLeashMove::ToEdge\)")
         self.assertIn('leashVerdict.z, "follow stand edge"))\n                return false;', edge)
         self.assertEqual(edge.count("return MoveTo("), 2)
@@ -366,9 +366,9 @@ class OwnStepsAsk(unittest.TestCase):
 
     def test_raise_walk_refusal_precedes_all_reach_movement(self):
         raise_action = function_body(self.reach_h, r"class ReachPartyMemberToResurrectAction : public ReachTargetAction")
-        execute = function_body(raise_action, r"bool Execute\(")
+        execute = function_body(raise_action, r"bool ExecuteReach\(")
         self.assertIn('target->GetPositionZ(), "raise walk"))\n                return false;', execute)
-        self.assertLess(execute.index("OwnStepShutDoorPathVetoed("), execute.index("ReachTargetAction::Execute(event)"))
+        self.assertLess(execute.index("OwnStepShutDoorPathVetoed("), execute.index("ReachTargetAction::ExecuteReach(event)"))
 
 
 if __name__ == "__main__":

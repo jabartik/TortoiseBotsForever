@@ -149,7 +149,7 @@ class OneChaseHelper(unittest.TestCase):
         self.assertLess(call, base.index("MoveNear(target, chaseDist)"))
         for cls in ("ReachMeleeAction", "ReachSpellAction"):
             exe = body(REACH_H, rf"class {cls} : public ReachTargetAction")
-            self.assertIn("return ReachTargetAction::Execute(event);", exe)
+            self.assertIn("return ReachTargetAction::ExecuteReach(event);", exe)
 
     def test_charge_intercept_and_feral_charge_ask_the_helper(self):
         header = text(REACH_H)

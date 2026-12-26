@@ -23,7 +23,7 @@ def body(text, start, end="\n}"):
 
 class RangedReachStopWiringTest(unittest.TestCase):
     def test_hostile_ranged_reach_remembers_the_walk_it_launched(self):
-        execute = body(REACH_H, "virtual bool Execute(Event& event) override", "\n        }\n\n        // How a reach")
+        execute = body(REACH_H, "virtual bool ExecuteReach(Event& event)", "\n        }\n\n        // How a reach")
         self.assertIn("!isFriend && range > ATTACK_DISTANCE && !RequiresAttackableTarget();", execute)
         # Ranged is asked after the move: the hunter's melee fallback walks from inside it.
         self.assertLess(execute.index("MoveIntoRange(target, chaseDist)"), execute.index("ai->IsRanged(bot)"))

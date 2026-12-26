@@ -367,7 +367,8 @@ public:
     ReachTargetAction(PlayerbotAI* ai, char const*, float range) : MovementAction(ai), range(range) {}
     virtual Unit* GetTarget() { return gTarget; }
     virtual bool isUseful() { return true; }
-    virtual bool Execute(Event&) { return false; }
+    bool Execute(Event& event) { return ExecuteReach(event); }
+    virtual bool ExecuteReach(Event&) { return false; }
     uint32 healSightFailMs = 0;
     float range;
     @WALK@

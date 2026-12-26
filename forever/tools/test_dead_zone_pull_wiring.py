@@ -63,7 +63,7 @@ class DeadZonePullWiringTest(unittest.TestCase):
 
     def test_a_cancelled_pull_is_not_opened(self):
         reach = body(REACH, "class ReachPullAction", "\n    };")
-        execute = body(reach, "bool Execute(Event& event) override", "return ReachTargetAction::Execute(event);")
+        execute = body(reach, "bool ExecuteReach(Event& event) override", "return ReachTargetAction::ExecuteReach(event);")
         self.assertIn("if (deadZone == DeadZonePull::Cancel)", execute)
         self.assertIn("strategy->CancelDeadZonePull();", execute[execute.index("DeadZonePull::Cancel"):])
         self.assertIn("return 0.0f;", body(STRATEGY, "float PullStrategy::GetRange() const"))

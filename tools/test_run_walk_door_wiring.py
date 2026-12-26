@@ -150,12 +150,12 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_orders_use_the_checked_walk(self):
         for order, path, signature, call in (
-            ("follow", FOLLOW, r"bool FollowAction::Execute\(", "Follow("),
+            ("follow", FOLLOW, r"bool FollowAction::ExecuteFollow\(", "Follow("),
             ("reach leader", FOLLOW, r"bool ReachLeaderFightAction::Execute\(", "MoveTo2("),
             ("formation station", FOLLOW, r"bool FormationStationAction::Execute\(", "MoveTo("),
-            ("reach spell", REACH_H, r"class ReachSpellAction :", "ReachTargetAction::Execute(event)"),
-            ("reach melee", REACH_H, r"class ReachMeleeAction :", "ReachTargetAction::Execute(event)"),
-            ("reach heal", REACH_H, r"class ReachPartyMemberToHealAction :", "ReachTargetAction::Execute(event)"),
+            ("reach spell", REACH_H, r"class ReachSpellAction :", "ReachTargetAction::ExecuteReach(event)"),
+            ("reach melee", REACH_H, r"class ReachMeleeAction :", "ReachTargetAction::ExecuteReach(event)"),
+            ("reach heal", REACH_H, r"class ReachPartyMemberToHealAction :", "ReachTargetAction::ExecuteReach(event)"),
             ("loot walk", MOVES, r"bool MoveToLootAction::Execute\(", "MoveTo("),
             ("catch-up", FOLLOW, r"bool FollowAction::RescueStalledOpenFollow\(", "RunDoorPoint("),
             ("rest walk", ORDERS, r"std::string RunVerb\(", "RunDoorPoint("),

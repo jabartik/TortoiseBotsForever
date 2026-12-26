@@ -132,7 +132,7 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
 
     def test_the_follow_action_walks_the_steps_and_jumps(self):
         self.assertIn("bool FollowOwnerSteps(Unit* followTarget, bool& moved);", FOLLOW_H)
-        execute = body(FOLLOW, "bool FollowAction::Execute(Event& event)")
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)")
         self.assertIn("FollowOwnerSteps(followTarget, moved)", execute)
         # before the hold and the stall rescues, so the normal follow cannot pull the bot off the way
         self.assertLess(execute.index("FollowOwnerSteps("), execute.index("FollowHoldingBeforePacks("))

@@ -4,6 +4,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- A reach or follow in water leaves other actions a turn when it cannot start or continue moving.
+- Swimmers can take checked straight legs toward allies in deep water when there is no ground route.
+- Healers can cast as soon as their patient is in spell range and in sight under water.
+- Bots finish coming up for air before they resume swimming to a party member.
 - The three Blackrock Depths trials can be loaded and undone in any order, with step ranges for solo or combined runs.
 - The offline boss door report checks more fight-start closures, recognizes reviewed dungeon doors outside the route, and names plans where it found no boss door.
 - The player-led check judges bots again when both recordings show them alive after a combat log death and ignores cut client lines after the selected time range.

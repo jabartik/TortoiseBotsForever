@@ -99,7 +99,7 @@ class HeldTankStays(unittest.TestCase):
 
     def test_every_melee_hold_comes_before_the_walk_up(self):
         melee = REACH[REACH.index("class ReachMeleeAction"):REACH.index("class ReachSpellAction")]
-        walk = melee.index("ReachTargetAction::Execute(event)")
+        walk = melee.index("ReachTargetAction::ExecuteReach(event)")
         for hold in ("BossOwnerHoldsMeleeReach(", "LedgeHoldReachHeld(", "StandPullLeashVerdict("):
             self.assertLess(melee.index(hold), walk)
 

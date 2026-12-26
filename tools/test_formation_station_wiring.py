@@ -50,7 +50,7 @@ class FormationStationWiringTest(unittest.TestCase):
                     "ai::FormationPlayerLedApplies(ai, bot)", "ai::FormationStationDistance(loc.x, loc.y",
                     "sServerFacade.GetDistance2d(bot, followTarget)", "ai::FormationStationStopsPlayerLedFollow("):
             self.assertIn(key, helper)
-        execute = body(FOLLOW, "bool FollowAction::Execute(Event& event)", "\n}\n")
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)", "\n}\n")
         at = execute.index("if (stationStop)")
         block = execute[at:at + 300]
         self.assertIn("FOLLOW_MOTION_TYPE", block)
@@ -70,7 +70,7 @@ class FormationStationWiringTest(unittest.TestCase):
         self.assertIn("FormationStationStopHoldsFollow(", block)
         self.assertIn("PlayerLedFormationStop(ai, bot, followTarget, formation)", block)
         self.assertIn("FOLLOW_MOTION_TYPE", block)
-        execute = body(FOLLOW, "bool FollowAction::Execute(Event& event)", "\n}\n")
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)", "\n}\n")
         self.assertIn("bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation);", execute)
         self.assertLess(execute.index("FormationStationStandsForFollow("),
                         execute.index("SetStandState(UNIT_STAND_STATE_STAND)"))

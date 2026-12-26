@@ -646,7 +646,7 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertIn("bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, "
                       "bool exactRoute = false,\n            bool supportWalkRouteGuard = false,", header)
         self.assertIn("std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, "
-                      "bool fixedSpline = false);", header)
+                      "bool fixedSpline = false,\n            bool swimLeg = false);", header)
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         self.assertEqual(move.count("DispatchMovement("), 2)  # the definition and MoveTo2's one call
         self.assertIn("DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,", move)
@@ -772,7 +772,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertIn("StandLeashSource leashSource = StandLeashSource::PointMove;", self.MOVE_H)  # no unnamed source: the default is a point move
 
     def test_follow_family_is_asked_once_at_the_action(self):
-        fn = body(self.FOLLOW, "bool FollowAction::Execute(Event& event)", "\n}\n")
+        fn = body(self.FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)", "\n}\n")
         ask = fn.index("StandLeashJudgeDestination(ai, bot, StandLeashSource::Follow,")
         self.assertLess(ask, fn.index("FollowOwnerSteps(followTarget, moved)"))  # every follow path below it
         self.assertIn("if (leashVerdict.move == StandLeashMove::Hold)\n            return false;", fn)
@@ -1344,7 +1344,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # while the run's own order keeps the leash (its automated mark makes the two orders distinguishable).
         reach = self.MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         header = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
-        reach_h = body(header, "bool Execute(Event& event) override", "MoveIntoRange(Unit* target, float distance)")
+        reach_h = body(header, "bool ExecuteReach(Event& event)", "MoveIntoRange(Unit* target, float distance)")
         self.assertIn("StandPullPlayerOrdered(ai, target->GetGUID())", reach_h)
         self.assertIn("LeashOrderScope const leashOrderScope(*this, orderedTarget);", reach_h)
         self.assertLess(reach_h.index("LeashOrderScope const leashOrderScope"), reach_h.index("StepDownOffLedge(target, "))
@@ -1669,8 +1669,8 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         mto2 = body(self.MOVE, "bool MovementAction::MoveTo2(const WorldPosition& endPosRequested,", "\n}\n")
         self.assertIn("bool const walkStartRestored = keepWalkStart && supportWalkRouteGuard && pathSizeBeforeClip == 2 && movePath.getPath().size() == 1;", mto2)
         self.assertIn("if (walkStartRestored)\n        movePath.getPath().insert(movePath.getPath().begin(), PathNodePoint{startPos, PathNodeType::NODE_PATH, 0});", mto2)
-        self.assertIn('castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0, '
-                      'walkStartRestored, clouds, leadTrackPath, fixedSpline)', mto2)
+        self.assertIn('bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;', mto2)
+        self.assertIn('travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline, swimLeg)', mto2)
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         check = dispatch.index("if (walkStartRestored &&")
         block = dispatch[check:dispatch.index("int32 const launchMs = init.Launch();")]

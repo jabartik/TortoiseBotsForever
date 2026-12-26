@@ -17,6 +17,8 @@ namespace ai
         virtual bool CanDeadFollow(Unit* target);
 
     private:
+        bool ExecuteFollow(Unit* followTarget);
+
         // Lead-trail catch-up (AiPlayerbot.RaidFollowWedge): a far follower
         // walks the leader's recorded positions (PlayerbotAI::GetLeadTrail)
         // instead of cutting at its slot.
