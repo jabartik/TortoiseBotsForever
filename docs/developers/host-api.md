@@ -146,15 +146,9 @@ With portal return enabled, both door picks use the copy the bot manager recorde
 
 Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
-<<<<<<< HEAD
 Hire restock uses the guarded equip path for bagged thrown weapons. It logs each lasting equip refusal once per hire and result code until the log cache clears above 4096 pairs.
 A failed swap after a successful equip check logs once per hire in the same cache.
-||||||| 6881f26f7b
-Hire restock uses the guarded equip path for bagged thrown weapons and logs an equip refusal once per hire.
-=======
-Hire restock uses the guarded equip path for bagged thrown weapons and logs an equip refusal once per hire.
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
->>>>>>> gitlab/fu/ahbot-slices-1226
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
