@@ -82,6 +82,10 @@ feature branch, see above), never `main`.
 
 ## Pull requests
 
+Run `python3 tools/tests_for_change.py --list` while editing to find tests that mention changed code, settings or files.
+Use `--run` to run the matches and `--base REF` to compare against a specific revision.
+Run the full checks before submitting the change.
+
 The description is for a person who has not seen your code. Keep it short and
 plain, and fill in the template:
 

@@ -69,6 +69,19 @@ class MergeSymbolCheckTest(unittest.TestCase):
         self.assertIn(f"BROKEN PlaneCrossed  removed by ours ({door}:3)  used by theirs ({wait}:3)", output)
         self.assertRegex(output, r"Time: \d+\.\d+ s")
 
+    def test_removed_definition_used_by_tools(self):
+        source = "runtime/Door.h"
+        paths = ["tools/test_door.cpp", "tools/Door.h", "forever/tools/test_door.cpp", "forever/tools/Door.h"]
+        self.branches(
+            {source: "int ResolveDoor() { return 1; }\n"},
+            {source: "", "tools/Helper.h": "int ResolveDoor() { return 1; }\n"},
+            {path: "int UseDoor() { return ResolveDoor(); }\n" for path in paths}
+            | {"tools/nested/test_door.cpp": "int UseDoor() { return ResolveDoor(); }\n"},
+        )
+        report = json.loads(self.check(1, "--json"))
+        self.assertEqual({(row["file"], row["name"]) for row in report["findings"]},
+                         {(path, "ResolveDoor") for path in paths})
+
     def test_both_directions_and_definition_kinds(self):
         self.branches(
             {
