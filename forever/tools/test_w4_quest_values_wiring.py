@@ -114,6 +114,13 @@ class Adapted(unittest.TestCase):
     def test_the_objectmgr_subclass_is_gone_from_the_header(self):
         self.assertNotIn("QuestObjectMgr", read(HEADER))
 
+    def test_missing_quest_template_returns_false(self):
+        source = read(SOURCE)
+        start = source.index("bool NeedQuestRewardValue::Calculate()")
+        body = source[start:source.index("\n}\n", start)]
+        self.assertRegex(body, r"if \(!pQuest\)\s+return false;")
+        self.assertLess(body.index("if (!pQuest)"), body.index("GetAllowableClasses"))
+
 
 if __name__ == "__main__":
     unittest.main()

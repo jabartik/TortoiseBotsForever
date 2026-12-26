@@ -567,7 +567,10 @@ void PlayerbotAI::TickReactionHazard()
             continue;
         ai::reaction::HazardAura<ObjectGuid> seen{ aura->GetId(), aura->GetId(), dyn->GetGUID(), dyn->GetPositionX(),
             dyn->GetPositionY(), dyn->GetRadius() };
-        for (SpellEffectInfo const& effect : aura->GetSpellInfo()->GetEffects())
+        SpellInfo const* const spellInfo = aura->GetSpellInfo();
+        if (!spellInfo)
+            continue;
+        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
             if (effect.TriggerSpell)
             {
                 seen.tickSpellId = effect.TriggerSpell;
