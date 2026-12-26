@@ -4287,14 +4287,17 @@ bool FocusTravelTargetAction::Execute(Event& event)
     }
 
     std::set<uint32> questIds = ChatHelper::ExtractAllQuestIds(text);
+    bool unusable = false;
 
     if (questIds.empty() && !text.empty())
     {
         if (Qualified::isValidNumberString(text))
         {
             int32 questId = 0;
-            if (ai::chatlink::ParseSigned(text, questId))
+            if (ai::chatlink::ParseSigned(text, questId) && questId > 0)
                 questIds.insert(uint32(questId));
+            else
+                unusable = true;
         }
         else
         {
@@ -4302,11 +4305,23 @@ bool FocusTravelTargetAction::Execute(Event& event)
 
             for (auto& qualifier : qualifiers)
             {
+                if (!Qualified::isValidNumberString(qualifier))
+                    continue;
+
                 int32 questId = 0;
-                if (Qualified::isValidNumberString(qualifier) && ai::chatlink::ParseSigned(qualifier, questId))
+                if (ai::chatlink::ParseSigned(qualifier, questId) && questId > 0)
                     questIds.insert(uint32(questId));
+                else
+                    unusable = true;
             }
         }
+    }
+
+    if (questIds.empty() && unusable)
+    {
+        ai->TellPlayerNoFacing(requester, "I cannot read that quest number; my choice stays as it is.",
+                               PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        return false;
     }
 
     SET_AI_VALUE(focusQuestTravelList, "focus travel target", questIds);

@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- A doquest with a quest number the bot cannot read keeps its present quest choice instead of choosing all quests.
+
 ## Unreleased (1.0)
 
 - Setting a bot value that cannot be set does nothing.
