@@ -5,6 +5,8 @@ Build server checks
     python3 -B -m unittest forever/tools/test_rogue_dagger_wiring.py
     python3 -B -m unittest tools/test_rogue_shank_wiring.py
     python3 -B -m unittest forever/tools/test_forever_spell_rows.py
+    python3 -B -m unittest forever/tools/test_spell_targeting_wiring.py
+    python3 -B forever/tools/spec_audit.py --check
     python3 -B tools/verify_okf.py
 Build with BUILD_TORTOISEBOTS=1 and TORTOISEBOTS_SLICE1 set to ON and OFF in separate builds.
 
@@ -24,8 +26,10 @@ CLASS = "SubtletyRogueStrategy"
 
 
 def play(level=60, behind=True, dagger=True, combo=0, energy=100, health=100, lifetime=30,
-         slicebuff=False, bleed=False, ghostly_ready=False, hemorrhage_ready=True, death_mark=False, off_hand=True):
+         slicebuff=False, bleed=False, ghostly_ready=False, hemorrhage_ready=True, death_mark=False,
+         off_hand=True, knows_backstab=True):
     knows_hemorrhage = level >= 31
+    backstab_position = knows_backstab and behind and dagger
     active = {
         "subtlety slice and dice": 1 <= combo <= 3 and health > 40 and not slicebuff and energy >= 25,
         "subtlety rupture": combo >= 4 and lifetime >= 8 and not bleed and energy >= 25,
@@ -35,7 +39,8 @@ def play(level=60, behind=True, dagger=True, combo=0, energy=100, health=100, li
         "shank": off_hand and 5 <= energy <= 65,
         "ghostly strike": level >= 26 and ghostly_ready and energy >= 40,
         "hemorrhage": knows_hemorrhage and hemorrhage_ready and energy >= 35,
-        "subtlety backstab": not knows_hemorrhage and behind and dagger and energy >= 60,
+        "subtlety backstab": not knows_hemorrhage and backstab_position and energy >= 60,
+        "subtlety sinister strike": energy >= 45 and (knows_hemorrhage or not backstab_position),
         "sinister strike": energy >= 45,
         # Play the old rows as well so the table can be checked against the starting tree.
         "eviscerate": combo >= 4,
@@ -51,7 +56,7 @@ def play(level=60, behind=True, dagger=True, combo=0, energy=100, health=100, li
         "eviscerate": energy >= 35,
         "ghostly strike": active["ghostly strike"] and combo < 5,
         "hemorrhage": active["hemorrhage"] and combo < 5,
-        "backstab": behind and dagger and energy >= 60 and combo < 5,
+        "backstab": backstab_position and energy >= 60 and combo < 5,
         "sinister strike": active["sinister strike"] and combo < 5,
         "shank": True,
         "death mark": True,
@@ -63,7 +68,7 @@ def play(level=60, behind=True, dagger=True, combo=0, energy=100, health=100, li
             for spell in old_nodes.get(action, (action,)):
                 if castable[spell]:
                     return spell
-    return "melee"
+    return "wait"  # Auto-attacks continue while energy regenerates.
 
 
 class SubtletyRotation(unittest.TestCase):
@@ -73,10 +78,12 @@ class SubtletyRotation(unittest.TestCase):
             ("25 front dagger", dict(level=25, behind=False), "sinister strike"),
             ("25 rear sword", dict(level=25, dagger=False), "sinister strike"),
             ("25 front sword", dict(level=25, behind=False, dagger=False), "sinister strike"),
-            ("25 too little energy for Backstab", dict(level=25, energy=50, off_hand=False), "sinister strike"),
+            ("25 too little energy for Backstab", dict(level=25, energy=50, off_hand=False), "wait"),
+            ("25 Backstab unlearned", dict(level=25, energy=50, off_hand=False, knows_backstab=False), "sinister strike"),
             ("28 Ghostly Strike ready from behind", dict(level=28, ghostly_ready=True), "ghostly strike"),
             ("30 rear dagger", dict(level=30), "backstab"),
             ("31 rear dagger", dict(level=31), "hemorrhage"),
+            ("31 Hemorrhage blocked", dict(level=31, energy=45, off_hand=False, hemorrhage_ready=False), "sinister strike"),
             ("40 rear dagger", dict(level=40), "hemorrhage"),
             ("40 front sword", dict(level=40, behind=False, dagger=False), "hemorrhage"),
             ("40 Ghostly Strike ready from front", dict(level=40, behind=False, ghostly_ready=True), "ghostly strike"),
@@ -106,21 +113,39 @@ class SubtletyRotation(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(play(**state), expected)
 
+    def test_builders_from_full_energy_through_regeneration(self):
+        costs = {"backstab": 60, "hemorrhage": 35, "sinister strike": 45}
+        for level, expected in ((30, ["backstab"] * 3), (32, ["hemorrhage"] * 3)):
+            with self.subTest(level=level):
+                energy = 100
+                casts = []
+                # Isolate builders and use small energy gains so the 45-energy threshold is crossed first.
+                for _ in range(100):
+                    action = play(level=level, energy=energy, combo=len(casts), slicebuff=True, off_hand=False)
+                    if action in costs:
+                        casts.append(action)
+                        energy -= costs[action]
+                        if len(casts) == 3:
+                            break
+                    energy = min(100, energy + 1)
+                self.assertEqual(casts, expected)
+
     def test_full_energy_has_an_attack_or_finisher(self):
         for level in (25, 40, 60):
             for behind in (False, True):
                 for dagger in (False, True):
                     for combo in range(6):
                         with self.subTest(level=level, behind=behind, dagger=dagger, combo=combo):
-                            self.assertNotEqual(play(level=level, behind=behind, dagger=dagger, combo=combo), "melee")
+                            self.assertNotEqual(play(level=level, behind=behind, dagger=dagger, combo=combo), "wait")
 
     def test_trigger_gates_are_wired(self):
         triggers = read(ROGUE / "RogueTriggers.cpp")
         header = read(ROGUE / "RogueTriggers.h")
         context = read(ROGUE / "RogueAiObjectContext.cpp")
         for spell, name in (("slice and dice", "SliceAndDice"), ("rupture", "Rupture"),
-                            ("eviscerate", "Eviscerate"), ("backstab", "Backstab")):
-            self.assertRegex(context, rf'creators\["subtlety {spell}"\].*new Subtlety{name}Trigger')
+                            ("eviscerate", "Eviscerate"), ("backstab", "Backstab"),
+                            ("sinister strike", "SinisterStrike")):
+            self.assertRegex(context, rf'creators\["subtlety {spell}"\][^;]*new Subtlety{name}Trigger')
         self.assertRegex(context, r'creators\["ghostly strike"\][^;]+new SpellCanBeCastedTrigger\(ai, "ghostly strike"\)')
         ghostly = body(read(ROGUE / "RogueActions.h"), "class CastGhostlyStrikeAction")
         self.assertNotIn("GetClass()", ghostly)
@@ -138,6 +163,12 @@ class SubtletyRotation(unittest.TestCase):
         backstab = body(triggers, "bool SubtletyBackstabTrigger::IsActive()")
         self.assertIn('!ai->HasSpell("hemorrhage")', backstab)
         self.assertIn("BackstabTrigger::IsActive()", backstab)
+        sinister = body(triggers, "bool SubtletySinisterStrikeTrigger::IsActive()")
+        for check in ('!ai->HasSpell("hemorrhage")', 'ai->HasSpell("backstab")',
+                      'RogueBackstabCastable(', 'EQUIPMENT_SLOT_MAINHAND', 'ITEM_SUBCLASS_WEAPON_DAGGER',
+                      '!target->HasInArc(M_PI_F, bot)', 'SpellCanBeCastedTrigger::IsActive()'):
+            self.assertIn(check, sinister)
+        self.assertNotIn("BackstabTrigger::IsActive()", sinister)
 
     def test_finishers_cannot_bypass_the_rows_through_a_fallback(self):
         strategy = read(STRATEGY)

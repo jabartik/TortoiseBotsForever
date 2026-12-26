@@ -508,7 +508,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - In PvE parties with a tank, Demonology damage dealers summon a Succubus or Imp and keep either one while it is out.
 - Subtlety rogue bots refresh Slice and Dice at one to three combo points against healthy targets.
 - Subtlety rogue bots use Ghostly Strike when ready and build with Hemorrhage from any side.
-- Before learning Hemorrhage, Subtlety rogue bots Backstab from behind with a dagger or use Sinister Strike.
+- Before learning Hemorrhage, Subtlety rogue bots save energy for Backstab from behind with a dagger instead of spending it on Sinister Strike.
 - Subtlety rogue bots use Rupture from four combo points if the target is expected to live at least eight seconds.
 - Subtlety rogue bots wait for five combo points for Eviscerate and spend any banked points on nearly dead targets.
 - Warrior tank bots delay Demoralizing Shout and Sunder Armor if spending the rage would leave too little to interrupt a nearby cast with Shield Bash.

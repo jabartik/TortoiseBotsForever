@@ -226,6 +226,10 @@ namespace ai
                 creators["shank"] = [](PlayerbotAI* ai) { return new RogueShankTrigger(ai); };
                 creators["backstab"] = [](PlayerbotAI* ai) { return new BackstabTrigger(ai); };
                 creators["subtlety backstab"] = [](PlayerbotAI* ai) { return new SubtletyBackstabTrigger(ai); };
+                creators["subtlety sinister strike"] = [](PlayerbotAI* ai)
+                {
+                    return new SubtletySinisterStrikeTrigger(ai);
+                };
                 creators["no dagger in main hand"] = [](PlayerbotAI* ai) { return new NoDaggerMainHandTrigger(ai); };
                 creators["envenom"] = [](PlayerbotAI* ai) { return new EnvenomTrigger(ai); };
                 creators["shadow of death"] = [](PlayerbotAI* ai) { return new ShadowOfDeathTrigger(ai); };

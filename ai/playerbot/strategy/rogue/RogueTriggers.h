@@ -164,6 +164,13 @@ namespace ai
         bool IsActive() override;
     };
 
+    class SubtletySinisterStrikeTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        SubtletySinisterStrikeTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "sinister strike") {}
+        bool IsActive() override;
+    };
+
     // Almost-dead finisher dump (mod-playerbots DpsRogueStrategy "target with
     // combo points almost dead" -> eviscerate HIGH+2, no CP gate): a leveling
     // mob that will die in the next swing should eat whatever combo points

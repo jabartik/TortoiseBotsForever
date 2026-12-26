@@ -63,7 +63,7 @@ void SubtletyRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 
     // A rogue can stand at full energy when neither Hemorrhage nor Backstab can be cast.
     triggers.push_back(new TriggerNode(
-        "sinister strike",
+        "subtlety sinister strike",
         NextAction::array(0, new NextAction("sinister strike", ACTION_NORMAL), NULL)));
 }
 

@@ -85,6 +85,22 @@ bool SubtletyBackstabTrigger::IsActive()
     return !ai->HasSpell("hemorrhage") && BackstabTrigger::IsActive();
 }
 
+bool SubtletySinisterStrikeTrigger::IsActive()
+{
+    if (!ai->HasSpell("hemorrhage") && ai->HasSpell("backstab"))
+    {
+        Unit* target = GetTarget();
+        Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+        ItemTemplate const* proto = weapon ? weapon->GetTemplate() : nullptr;
+        bool const dagger = proto && proto->GetClass() == ITEM_CLASS_WEAPON &&
+            proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_DAGGER;
+        // Sinister Strike would spend the energy before Backstab could fire.
+        if (RogueBackstabCastable(dagger, target && !target->HasInArc(M_PI_F, bot)))
+            return false;
+    }
+    return SpellCanBeCastedTrigger::IsActive();
+}
+
 bool RogueShankTrigger::IsActive()
 {
     // On by default; refreshed on `.reload config` through TbLiveKeys.
