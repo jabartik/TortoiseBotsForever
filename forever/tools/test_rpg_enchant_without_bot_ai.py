@@ -55,6 +55,14 @@ class RpgEnchantWithoutBotAi(unittest.TestCase):
     def test_every_value_read_of_another_player_is_checked(self):
         self.assertEqual(unguarded(read(SUB_ACTIONS)), [])
 
+    def test_every_read_of_the_targets_trade_is_checked(self):
+        code = read(SUB_ACTIONS)
+        enchant = code[code.index("bool RpgEnchantAction::Execute("):code.index("bool RpgDuelAction::isUseful(")]
+        uses = re.findall(r"([^;{}]*)player->GetTradeData\(\)->HasItem", enchant)
+        self.assertEqual(len(uses), 2)
+        for before in uses:
+            self.assertRegex(before, r"player->GetTradeData\(\) (&&|\|\|) !?$")
+
     def test_the_scan_sees_an_unchecked_read(self):
         unchecked = """
 void F()

@@ -509,7 +509,9 @@ bool RpgEnchantAction::Execute(Event& event)
 
         if (isTrading)
         {
-            if (player->GetTradeData()->HasItem(item->GetGUID())) //Did we manage to add the item to the trade?
+            // Did we manage to add the item to the trade? The bot can be trading with somebody else: the target then
+            // has no trade of its own.
+            if (player->GetTradeData() && player->GetTradeData()->HasItem(item->GetGUID()))
             {
                 uint32 duration;
                 Unit* target = nullptr;
