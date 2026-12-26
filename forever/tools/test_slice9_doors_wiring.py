@@ -56,7 +56,7 @@ class TaskModule(unittest.TestCase):
         act = look[look.index('case Do::BeginAct:'):]
         self.assertIn('guideOpen && (GuideFightInInstance(guidePlayer)', act)
         self.assertLess(act.index('GuideFightInInstance('), act.index('BeginObjectAct('))
-        self.assertIn('GuideFightInInstance(player)', func(RUNCPP, 'void GuideStepAct('))
+        self.assertIn('GuideFightInInstance(player, group)', func(RUNCPP, 'void GuideStepAct('))
 
     def test_item_point_rechecks_the_live_proof_on_each_act(self):
         act = TASKS[TASKS.index("case Do::BeginAct:"):TASKS.index("if (result.how == ActStart::Done)")]
