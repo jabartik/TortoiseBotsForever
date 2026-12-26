@@ -3233,7 +3233,9 @@ struct TaskView
     int reply = 0;                                  // the task module's answer since the order: 0 none, 1 ACK, 2 ERR
     std::string replyText;
     std::string taskOrder;                          // the raw order the newest task answer belongs to (empty: unknown)
+    bool lootCorpse = false;
     bool complete = true;                           // every group member resolved and read (false: unresolved/truncated)
+    bool loading = false;
     std::size_t row = static_cast<std::size_t>(-1); // the run step the bags were read for (-1: unset)
     std::vector<std::uint64_t> unresolvedGuids;     // group member guid keys the read could not resolve
     CorpseObs corpse;
@@ -3250,6 +3252,7 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
     for (BagObs const& b : v.bags)
         bags.push_back(b.fact);
     f.taskBagsComplete = v.complete;
+    f.taskBagsLoading = v.loading;
     f.taskBagsRow = v.row;
     f.taskBagsUnresolved = v.unresolvedGuids;
     f.taskCarrierPinned = false;
@@ -3357,6 +3360,7 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
         {
             f.taskReply = v.reply;
             f.taskText = v.replyText;
+            f.taskLootCorpse = v.lootCorpse;
         }
     }
     if (step.item)
@@ -4310,11 +4314,13 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             if (!w.TaskBags(*step, view))
             {
                 f.taskBagsComplete = false;
-                f.taskBagsRow = run.step;
+                if (step->kind != ai::PlanStepKind::Loot)
+                    f.taskBagsRow = FactStepIndex(run);
                 f.taskCarrierPinned = false;
                 f.taskItemHolders.clear();
                 break;
             }
+            view.row = FactStepIndex(run);
             // An order whose bot is gone is retired and the step is read again from a fresh pick (a policy that retires keeps no stale answer).
             if (ReadTaskFacts(f, run, *step, lead.name, view))
             {
@@ -4322,7 +4328,10 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
                 f.itemsSplit.clear();
                 TaskView again;
                 if (w.TaskBags(*step, again))
+                {
+                    again.row = view.row;
                     ReadTaskFacts(f, run, *step, lead.name, again);
+                }
             }
             break;
         }

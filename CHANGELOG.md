@@ -13,6 +13,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The settings documentation check catches unknown settings in single-key rows and checks developer guides too.
 - The guild supply guide names the functions that provide the enchant catalogue and reagent lists.
 - Dungeon run notes show the state of listed pack spawns on clear and locate open units when three pulls kill nothing.
+- Dungeon runs credit a party member who holds a wanted item, wait up to 10 seconds for a member who is loading, skip offline bag checks, and retry early loot once after combat.
 - The settings documentation check counts table rows with no default to compare and lists their locations on request.
 - The settings documentation check reports unknown keys in grouped rows, and the population guide identifies legacy settings that have no effect.
 - The test selector reports files skipped because too many tests read them and says when the comparison starts at the branch's pushed tip.

@@ -3479,6 +3479,7 @@ struct Facts
     // Task bag read (loot/open/use_item): the row it was for, its completeness, the member GUIDs it could not resolve,
     // the outstanding-order pin, and every holder of the step's item with its guid and remaining lifetime.
     bool taskBagsComplete = true;       // every group member was resolved and read this tick
+    bool taskBagsLoading = false;       // a connected member was out of the world during the loot read
     std::size_t taskBagsRow = static_cast<std::size_t>(-1); // the run step the bags were read for (-1: unset)
     std::vector<std::uint64_t> taskBagsUnresolved; // unresolved member guid keys
     bool taskCarrierPinned = false;     // an outstanding order pinned the carrier
@@ -3488,6 +3489,7 @@ struct Facts
     bool corpseChecked = false;         // the remembered corpse (by guid) was looked at
     bool corpseHasItem = false;         // ... and is in the map, still holding the step's item (not looted)
     int taskReply = 0;                  // the carrier's task answer since the run's order: 0 none, 1 ACK, 2 ERR
+    bool taskLootCorpse = false;        // the host resolved the loot target to a creature corpse
     std::string taskText;
     // Loot-ahead (Run::LootAhead): the read of the party's bags and the task answer for the later loot row the
     // fight's dead unit matched, kept apart from the current step's fields.
@@ -5372,6 +5374,7 @@ struct Run
     // no eligible pair is left.
     std::vector<std::pair<std::string, std::uint64_t>> lootAsked;
     bool lootRights = false;            // the refusal was the loot rules (another member's turn ...)
+    bool lootTryParty = false;          // a creature loot reply said the item was absent for its bot
     bool lootQuestOnly = false;         // the refusal was a chest of quest items only (#1008): the next bot is asked, done when none is left
     std::vector<std::string> lootQuestRefused; // the bots that answered quest-only (each confirmed, none assumed)
     // #1064: the bots that answered bags-full on a quest-only chest (no item): the bag has no room, so the bot cannot take the
@@ -5456,6 +5459,7 @@ struct Run
         std::uint32_t scanWaitMs = 0; // ticks the handoff's hostile scan has been owed (kRescueScanWaitMs bound)
         bool vetoed = false;         // set if an unpulled pack or nearby hostile ever vetoed this mark
         bool fromDeath = false;      // the mark was promoted from a death record (LootAheadDeath): the 60 yd bound, the nearest bot
+        bool retriedAfterCombat = false;
         std::int32_t deathRemainSec = -1; // a fromDeath mark's record remain and age, kept so a vetoed mark goes back as a record
         std::uint32_t deathAgeMs = 0;
         // Host task retirement request set when an in-flight loot-ahead order is abandoned before the host replies.
@@ -5537,6 +5541,7 @@ struct Run
     };
     TorchRefresh torchRefresh;
     std::size_t taskBagsRetryStep = static_cast<std::size_t>(-1); // Open's one retry for an unreadable negative
+    std::uint64_t lootBagsWaitUntilMs = 0;
     // Loot entries whose corpse was seen this run (or a loot-ahead mark existed): the pause names decay when it is gone.
     std::unordered_set<std::uint32_t> lootCorpseSeen;
     std::unordered_set<std::uint32_t> missing;       // items the run did not get (a skipped loot or use)
@@ -8317,6 +8322,7 @@ inline void ClearLootAheadMark(Run& r)
     r.lootAhead.scanWaitMs = 0;
     r.lootAhead.vetoed = false;
     r.lootAhead.fromDeath = false;
+    r.lootAhead.retriedAfterCombat = false;
     r.lootAhead.deathRemainSec = -1;
     r.lootAhead.deathAgeMs = 0;
 }
@@ -8742,6 +8748,7 @@ TB_RUN_FN void ResetStep(Run& r)
     if (r.step != r.lootStepCorpse.step)
         r.lootStepCorpse = LootStepCorpse{};
     r.taskBagsRetryStep = static_cast<std::size_t>(-1);
+    r.lootBagsWaitUntilMs = 0;
     r.torchRefresh = Run::TorchRefresh{};
     r.lootStepScanWanted = false;
     if (!r.rescueScanWanted)
@@ -8820,6 +8827,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.lootTried.clear();
     r.lootRefusal.clear();
     r.lootRights = false;
+    r.lootTryParty = false;
     r.lootQuestOnly = false;
     r.lootQuestRefused.clear();
     r.lootBagsFull.clear();
@@ -15653,6 +15661,22 @@ inline bool LootCutByFightText(const std::string& text)
     return text.compare(0, 10, "in-combat:") == 0;
 }
 
+inline bool RetryLootAheadAfterCombat(Run& r, const std::string& text)
+{
+    if (r.lootAhead.retriedAfterCombat || !LootCutByFightText(text))
+        return false;
+    r.lootAhead.retriedAfterCombat = true;
+    auto const tried = std::find(r.lootAhead.tried.begin(), r.lootAhead.tried.end(), r.lootAhead.bot);
+    if (tried != r.lootAhead.tried.end())
+        r.lootAhead.tried.erase(tried);
+    r.lootAhead.ordered = false;
+    r.lootAhead.bot.clear();
+    r.lootAhead.order.clear();
+    r.lootAhead.orderMs = 0;
+    r.lootAhead.scanWanted = true;
+    return true;
+}
+
 // #940: a loot step whose order meets a chest that is open already counts as looted when the step names no item (or a bot
 // carries it now). Whoever opened it: Zul'Farrak's graves are opened by the step's own order, which releases their dead;
 // the answer is "already open" either after the fight cut the order (r.lootFightCutStep == r.step, the order sent again)
@@ -15684,11 +15708,12 @@ inline std::string LootAlreadyOpenNote(const Run& r, const PlanStep& s)
 // answer (#1127) is recorded apart as one that never read the chest: the rest
 // are asked, and the row pauses at the end instead of counting it looted.
 // A too-far refusal under TortoiseBots.Run.QuestLootTooFarNext is the same.
-inline void LootRefused(Run& r, const PlanStep& s, const std::string& text)
+inline void LootRefused(Run& r, const PlanStep& s, const std::string& text, bool itemAbsent = false)
 {
     r.lootRefusal = text;
-    r.lootRights = text.find(kLootRightsText) != std::string::npos || LootWindowEmptyText(text) ||
-        (r.lootOrderCorpseGuid && text.find(kLootItemAbsentText) != std::string::npos);
+    r.lootRights = itemAbsent || text.find(kLootRightsText) != std::string::npos || LootWindowEmptyText(text);
+    if (itemAbsent && !r.lootOrderCorpseGuid)
+        r.lootTryParty = true;
     bool const bagsFull = LootBagsFullRefusal(s, text);
     bool const unreached = LootUnreachedRefusal(r, s, text) || LootTooFarRefusal(r, s, text); // read before lootQuestOnly is reassigned
     r.lootQuestOnly = LootQuestOnlyText(text) || bagsFull || unreached;
@@ -15906,6 +15931,7 @@ inline void LootForgetAnswers(Run& r)
     r.lootOrderCorpseGuid = 0;
     r.lootRefusal.clear();
     r.lootRights = false;
+    r.lootTryParty = false;
     r.lootQuestOnly = false;
     r.lootQuestRefused.clear();
     r.lootBagsFull.clear();
@@ -17762,7 +17788,8 @@ inline bool TaskBagsUnclean(Facts const& f, Run const& r);
 inline void NoteTaskBagsLog(Run& r, Facts const& f, PlanStep const& s, std::string const& event);
 inline bool TorchChainRow(PlanStep const& s);
 inline bool CurrentVerifiedHolder(Run const& r, Facts const& f, PlanStep const& s, std::string& holder);
-inline void TorchChainUnreadable(Run& r, Facts const& f, PlanStep const& s);
+inline bool CreditLootHolder(Run& r, Facts const& f, PlanStep const& s, const char* logEvent);
+inline void LootBagsUnreadable(Run& r, Facts const& f, PlanStep const& s, bool keepOrder = false);
 inline bool TorchChainGoneHandled(Run& r, Facts const& f, PlanStep const& s, const std::string& answer,
     const char* logEvent);
 
@@ -18655,9 +18682,15 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         return;
     }
     // A loot-ahead order refused: on the loot rules (another member's turn) the corpse mark stays and the next tick asks
-    // the turn holder or the next untried bot; any other refusal (busy bot, target gone) forgets the mark and goes on.
+    // the turn holder or the next untried bot.
     if (r.lootAhead.active && r.lootAhead.ordered && !r.lootAhead.order.empty() && order == r.lootAhead.order)
     {
+        if (RetryLootAheadAfterCombat(r, answer))
+        {
+            LootAheadNote(r, facts && facts->lootAheadOnDeath, "loot-ahead: item " + std::to_string(r.lootAhead.item) +
+                " refused in combat: trying once after the fight");
+            return;
+        }
         if (LootGuidRetryableText(answer))
         {
             r.lootAhead.ordered = false;
@@ -19664,6 +19697,14 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     if (s && facts && order.compare(0, 5, "loot ") == 0 &&
         TorchChainGoneHandled(r, *facts, *s, answer, "loot credit (refusal)"))
         return;
+    if (s && facts && order.compare(0, 5, "loot ") == 0 && CreditLootHolder(r, *facts, *s, "loot credit (refusal)"))
+        return;
+    if (s && s->kind == PlanStepKind::Loot && order.compare(0, 5, "loot ") == 0 && r.lootTryParty)
+    {
+        r.pendingMissing = s->item;
+        LootRefused(r, *s, "cmd " + order + " refused: " + answer);
+        return;
+    }
     // A loot order that named the row's own unit's corpse and was refused because that body is gone (its guid no longer
     // resolves) or empty: the plan's own entry@point target is tried before gone-is-done counts the row or it pauses.
     // (`open` orders never carry the fact guid.)
@@ -46515,6 +46556,8 @@ inline void LootGivenUp(Run& r, const Facts& f, const PlanStep& s)
         text += "; " + name + "'s bags were full: not looted by it, and its need for them was not read";
     if (!r.lootBagsFull.empty())
         text += " (free bag space, then .bot run resume)";
+    if (r.lootTryParty && (!f.corpseChecked || f.corpseHasItem))
+        text += "; if a loot roll is still open, finish it and resume";
     // A player took the item a later step needs on a bot: he hands it over.
     if (s.item && !f.itemPlayer.empty())
         text += "; " + f.itemPlayer + " carries item " + std::to_string(s.item) + ": trade it to " +
@@ -46644,11 +46687,13 @@ inline bool LootFfaStep(Run& r, const Facts& f, const PlanStep& s, std::string& 
                 r.note = "loot: free-for-all did not take: looking for another bot to take it";
                 return false;
             }
-            if (f.carrierHasItem || f.partyHasItem)
+            bool const bagsUnclean = TaskBagsUnclean(f, r);
+            if (bagsUnclean || f.carrierHasItem || f.partyHasItem)
             {
                 r.lootFfa = LootFfa::Restoring;
                 order = LootRestoreOrder(r);
-                r.note = "loot: the item is in a bag already: the loot method goes back";
+                r.note = bagsUnclean ? "loot: the bag read is incomplete: the loot method goes back" :
+                    "loot: the item is in a bag already: the loot method goes back";
                 return true;
             }
             if (f.carrierBusy)
@@ -47401,6 +47446,7 @@ inline bool NoteLootAheadDeath(Run& r, const Facts& f, const OwnUnitFact& u)
     if (!LootAheadWanted(r, f, u, step))
         return false;
     r.lootAhead.pending = true;
+    r.lootAhead.retriedAfterCombat = false;
     r.lootAhead.usedThisFight = true;
     r.lootAhead.bot.clear();
     r.lootAhead.tried.clear();
@@ -47840,7 +47886,7 @@ inline void LootAheadHandleWait(Run& r, bool event, const std::string& skip)
 // the run goes on. True when the tick is held.
 inline bool LootAheadDeathScanHolds(Run& r, bool event, const std::string& skip, std::uint32_t dt)
 {
-    if (!r.lootAhead.fromDeath || skip != "waiting for live hostile read")
+    if (!(r.lootAhead.fromDeath || r.lootAhead.retriedAfterCombat) || skip != "waiting for live hostile read")
         return false;
     // A cooldown after a live-hostile veto has no scan outstanding: keep the mark and its scan budget, but let the plan
     // progress as it does on the veto tick itself.
@@ -48034,7 +48080,7 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
         if (f.lootAheadRead && f.lootAheadItemHeld)
         {
             std::string const holder = f.lootAheadHolder;
-            if (!r.lootAhead.tried.empty())
+            if (r.lootAhead.retriedAfterCombat || !r.lootAhead.tried.empty())
                 NoteLootedAhead(r, r.lootAhead.step, r.lootAhead.guid);
             r.heldItems.insert(row.item);
             DropLootAheadDeathsOfItem(r, row.item);
@@ -48088,6 +48134,12 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
     if (f.lootAheadReply != 0)
     {
         std::string const text = f.lootAheadText;
+        if (f.lootAheadReply == 2 && RetryLootAheadAfterCombat(r, text))
+        {
+            LootAheadNote(r, f.lootAheadOnDeath, "loot-ahead: item " + std::to_string(row.item) +
+                " refused in combat: trying once after the fight");
+            return true;
+        }
         if (f.lootAheadReply == 2 && LootGuidRetryableText(text) && !NextLootAheadBot(r, f).empty())
         {
             r.lootAhead.ordered = false;
@@ -48608,6 +48660,23 @@ inline bool TaskBagsUnclean(Facts const& f, Run const& r)
     return !f.taskBagsComplete || (f.taskBagsRow != static_cast<std::size_t>(-1) && f.taskBagsRow != r.step);
 }
 
+inline bool LootBagsNeedRead(Facts const& f, Run const& r)
+{
+    return f.taskBagsRow == static_cast<std::size_t>(-1) ? !f.taskBagsComplete : f.taskBagsRow != r.step;
+}
+
+inline bool LootBagsWaitForLoading(Run& r, Facts const& f)
+{
+    if (!f.taskBagsLoading)
+        return false;
+    if (!r.lootBagsWaitUntilMs)
+        r.lootBagsWaitUntilMs = r.runMs + 10000;
+    if (r.runMs >= r.lootBagsWaitUntilMs)
+        return false;
+    r.note = "loot: waiting for a party member to finish loading";
+    return true;
+}
+
 inline std::string TaskBagsDetail(Facts const& f, Run const& r, PlanStep const& s, std::string const& event)
 {
     std::string out = event + ": step " + std::to_string(r.step + 1) + " " + ai::PlanStepKindName(s.kind);
@@ -48676,11 +48745,11 @@ TB_RUN_FN bool TorchRowNotNeeded(const Run& r, const PlanStep& s)
             [&](Run::DeferredOpen const& d) { return d.item == s.item; });
 }
 
-// A party bot that carries the row's item NOW: a complete read for this row that shows a holder. A historic hold
+// A party bot that carries the row's item NOW: a read for this row that shows a holder. A historic hold
 // (Run::heldItems, the last sighting, a corpse seen) never counts.
 inline bool CurrentVerifiedHolder(Run const& r, Facts const& f, PlanStep const& s, std::string& holder)
 {
-    if (!s.item || TaskBagsUnclean(f, r))
+    if (!s.item || LootBagsNeedRead(f, r))
         return false;
     if (!f.partyHasItem && !f.carrierHasItem && f.taskItemHolders.empty())
         return false;
@@ -48699,9 +48768,33 @@ inline bool CurrentVerifiedHolder(Run const& r, Facts const& f, PlanStep const& 
     return true;
 }
 
-// An unclean bag read on the torch loot row (before its order goes out, or at its gone reply): the first one waits a
-// tick for a fresh read, the second reports the read unreadable. Never a missing-item verdict.
-inline void TorchChainUnreadable(Run& r, Facts const& f, PlanStep const& s)
+inline bool CreditLootHolder(Run& r, Facts const& f, PlanStep const& s, const char* logEvent)
+{
+    std::string holder;
+    if (s.kind != PlanStepKind::Loot || !CurrentVerifiedHolder(r, f, s, holder))
+        return false;
+    r.heldItems.insert(s.item);
+    NoteTaskBagsLog(r, f, s, logEvent);
+    std::string role = "a party bot";
+    for (MemberFact const& m : f.members)
+        if (m.name == holder)
+        {
+            role = m.tank ? "the tank" : m.healer ? "the healer" : "a damage dealer";
+            break;
+        }
+    if (role == "a party bot")
+        for (auto const& m : f.rezMembers)
+            if (m.name == holder)
+            {
+                role = m.tank ? "the tank" : m.healer ? "the healer" : "a damage dealer";
+                break;
+            }
+    NextStep(r, "loot: " + role + " already carries item " + std::to_string(s.item));
+    return true;
+}
+
+// A missing read gets one more tick before the run can give a missing-item verdict.
+inline void LootBagsUnreadable(Run& r, Facts const& f, PlanStep const& s, bool keepOrder)
 {
     NoteTaskBagsLog(r, f, s, "loot read (unclean)");
     if (r.taskBagsRetryStep == r.step)
@@ -48713,8 +48806,11 @@ inline void TorchChainUnreadable(Run& r, Facts const& f, PlanStep const& s)
         return;
     }
     r.taskBagsRetryStep = r.step;
-    r.orderSent = false;
-    EnterPhase(r, Phase::Begin);
+    if (!keepOrder)
+    {
+        r.orderSent = false;
+        EnterPhase(r, Phase::Begin);
+    }
     r.note = "loot: party bag read for item " + std::to_string(s.item) +
         " is incomplete or for another row: retrying once next tick";
 }
@@ -48736,9 +48832,9 @@ inline bool TorchChainGoneHandled(Run& r, Facts const& f, PlanStep const& s, con
             " already carries item " + std::to_string(s.item));
         return true;
     }
-    if (TaskBagsUnclean(f, r))
+    if (LootBagsNeedRead(f, r))
     {
-        TorchChainUnreadable(r, f, s);
+        LootBagsUnreadable(r, f, s);
         return true;
     }
     return false;
@@ -48973,6 +49069,14 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         NextStep(r, "loot " + std::to_string(s.entry) + ": no brazier still needs it");
         return;
     }
+    bool const itemLoot = s.kind == PlanStepKind::Loot && s.item;
+    if (itemLoot && !r.orderSent && LootBagsNeedRead(f, r) && r.lootFfa == LootFfa::Idle)
+    {
+        LootBagsUnreadable(r, f, s);
+        return;
+    }
+    if (itemLoot && !LootBagsNeedRead(f, r))
+        r.taskBagsRetryStep = static_cast<std::size_t>(-1);
     UpdateItemSighting(r, f, s);
     if (s.kind == PlanStepKind::Loot && r.lootFfa != LootFfa::Idle && LootFfaStep(r, f, s, order))
         return;
@@ -48988,20 +49092,13 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             openHasItem = true;
         }
     }
-    // An unsent torch chain row with an unclean bag read waits for a fresh read before a stale positive flag can credit
-    // the row, record the hold or send a fresh pickup (#1265 step 843).
-    if (TorchChainRow(s) && !r.orderSent && TaskBagsUnclean(f, r))
-    {
-        TorchChainUnreadable(r, f, s);
-        return;
-    }
-    if (s.kind == PlanStepKind::Loot && s.item && (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
+    if (itemLoot && !TaskBagsUnclean(f, r) && (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
         r.heldItems.insert(s.item);
     // The later keeper loot secured the deferred open's item: return to the deferred stand + open via cleared ground.
     // TortoiseBots.Run.DeferredOpenAnyStep on: no way back from here, the row is credited and DeferredOpenReturnTick decides.
     if (!Tuning().deferredOpenAnyStep && r.deferredOpen.active && !r.deferredOpen.returning && s.kind == PlanStepKind::Loot &&
         s.item == r.deferredOpen.item && r.step > r.deferredOpen.openStep &&
-        (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
+        !TaskBagsUnclean(f, r) && (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
     {
         std::string const holder = f.itemHolder.empty() ? f.carrier : f.itemHolder;
         ReturnToDeferredOpen(r, r.step + 1, "loot " + std::to_string(s.entry) + ": item " +
@@ -49012,21 +49109,13 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     {
         if (TryFreshTorchPickup(r, f, s, order))
             return;
-        if ((s.kind == PlanStepKind::Loot || s.kind == PlanStepKind::UseItem) && s.item && f.carrierHasItem)
-        {
-            if (s.kind == PlanStepKind::Loot)
-                NoteTaskBagsLog(r, f, s, "loot credit (carrier)");
-            NextStep(r, kind + ": " + f.carrier + " already carries item " + std::to_string(s.item));
+        if (CreditLootHolder(r, f, s, f.carrierHasItem ? "loot credit (carrier)" : "loot credit (party)"))
             return;
-        }
-        // A loot step is done when any party bot has the item (the quest item of
-        // one member is looted by that member, or already was: Uldaman 19z13,
-        // Revelosh 7741), before the order and after a refusal.
-        if (s.kind == PlanStepKind::Loot && s.item && f.partyHasItem)
+        if (itemLoot && LootBagsWaitForLoading(r, f))
+            return;
+        if (s.kind == PlanStepKind::UseItem && s.item && f.carrierHasItem)
         {
-            NoteTaskBagsLog(r, f, s, "loot credit (party)");
-            NextStep(r, kind + ": " + (f.itemHolder.empty() ? f.carrier : f.itemHolder) + " already carries item " +
-                std::to_string(s.item));
+            NextStep(r, kind + ": " + f.carrier + " already carries item " + std::to_string(s.item));
             return;
         }
         // A loot row for a quest-only item (every corpse that holds it drops it only for members with its quest). When no living
@@ -49076,23 +49165,6 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
                     r.taskBot = takers.front();
             }
         }
-        // The torch chain row (#1265 step 843): a complete read that shows a holder credits the row; an unclean read is
-        // retried once before the order goes out, then reported unreadable.
-        if (TorchChainRow(s))
-        {
-            std::string holder;
-            if (CurrentVerifiedHolder(r, f, s, holder))
-            {
-                NoteTaskBagsLog(r, f, s, "loot credit (holder)");
-                NextStep(r, kind + ": " + holder + " already carries item " + std::to_string(s.item));
-                return;
-            }
-            if (TaskBagsUnclean(f, r))
-            {
-                TorchChainUnreadable(r, f, s);
-                return;
-            }
-        }
         // ... or a player of the party took it (his round-robin turn, his quest item).
         if (s.kind == PlanStepKind::Loot && s.item && !f.itemPlayer.empty() && !LaterStepNeedsItem(r, s.item))
         {
@@ -49104,16 +49176,23 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             // The refused order named a candidate corpse that the facts now read spent (its item taken by another member, its
             // loot gone, the body vanished): that is no answer about the next bot but about the corpse. It is dropped and the row
             // decides again, so another corpse of the entry (the plan's point) that still holds the item is walked to.
-            if (r.lootOrderCorpseGuid && LootCandidateSpent(f, r.lootOrderCorpseGuid))
+            bool const itemAbsent = r.lootRights && r.lootRefusal.find(kLootItemAbsentText) != std::string::npos;
+            if (!r.lootTryParty && r.lootOrderCorpseGuid && LootCandidateSpent(f, r.lootOrderCorpseGuid))
             {
-                LootCorpseRejected(r, s, std::string(r.lootRefusal), false);
-                return;
+                if (!itemAbsent || !NextLootCandidateBot(r, f, s, 0).empty())
+                {
+                    LootCorpseRejected(r, s, std::string(r.lootRefusal), false);
+                    return;
+                }
+                r.lootTryParty = true;
             }
             std::string next;
             // The item gone from the corpse (and in no bag): no bot can take it.
-            if ((r.lootRights || r.lootQuestOnly) && !(s.item && f.corpseChecked && !f.corpseHasItem))
+            if (r.lootTryParty)
+                next = NextLootBot(r, f, s);
+            else if ((r.lootRights || r.lootQuestOnly) && !(s.item && f.corpseChecked && !f.corpseHasItem))
             {
-                if (r.lootRights && LootFfaWanted(r, f, s))
+                if (r.lootRights && !itemAbsent && LootFfaWanted(r, f, s))
                 {
                     LootFfaStart(r, f, order);
                     return;
@@ -49135,8 +49214,15 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
                 else
                     next = NextLootBot(r, f, s);
             }
+            if (next.empty() && itemAbsent)
+            {
+                r.lootTryParty = true;
+                next = NextLootBot(r, f, s);
+            }
             if (next.empty())
             {
+                if (r.lootTryParty && f.corpseHasItem && LootFfaWanted(r, f, s))
+                    return LootFfaStart(r, f, order);
                 if (LootQuestOnlyAllAnswered(r, s))
                 {
                     NextStep(r, LootQuestOnlyNote(r, s));
@@ -49454,6 +49540,24 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         // row, and an unclean read is retried once, before the missing-item and decay verdicts below.
         if (TorchChainGoneHandled(r, f, s, f.taskText, "loot credit (failure)"))
             return;
+        if (CreditLootHolder(r, f, s, "loot credit (failure)"))
+            return;
+        if (itemLoot && LootBagsNeedRead(f, r))
+        {
+            LootBagsUnreadable(r, f, s, true);
+            return;
+        }
+        if (itemLoot && LootBagsWaitForLoading(r, f))
+            return;
+        bool const itemAbsent = (f.taskLootCorpse || r.lootOrderCorpseGuid) &&
+            f.taskText.find(kLootItemAbsentText) != std::string::npos;
+        bool const taskCanResend = TaskResendable(f.taskText) && r.taskResends < kTaskResends;
+        if (s.kind == PlanStepKind::Loot && (itemAbsent || (r.lootTryParty && !taskCanResend)))
+        {
+            r.pendingMissing = s.item;
+            LootRefused(r, s, kind + " failed: " + f.taskText, itemAbsent);
+            return;
+        }
         // The order named the row's own unit's corpse and the answer says that body is gone or empty (it despawned on the
         // walk, or its loot was taken): the plan's own entry@point target is tried before gone-is-done counts the row, the
         // item is counted missing or the row given up. A gone-is-done row is done when that search finds nothing.
@@ -49477,15 +49581,14 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         if (s.kind == PlanStepKind::Loot &&
             (LootRefusalOpen(f.taskText) || LootQuestOnlyRefusal(s, f.taskText) || LootBagsFullRefusal(s, f.taskText) ||
                 LootUnreachedRefusal(r, s, f.taskText) || LootTooFarRefusal(r, s, f.taskText) ||
-                LootWindowEmptyText(f.taskText) ||
-                (r.lootOrderCorpseGuid && f.taskText.find(kLootItemAbsentText) != std::string::npos)))
+                LootWindowEmptyText(f.taskText)))
         {
             LootRefused(r, s, kind + " failed: " + f.taskText);
             return;
         }
         if (s.kind == PlanStepKind::Loot && LootCutByFightText(f.taskText))
             r.lootFightCutStep = r.step;
-        if (TaskResendable(f.taskText) && r.taskResends < kTaskResends)
+        if (taskCanResend)
         {
             // An interrupted cast or an in-combat answer: the run leader fights first (it already does), then the
             // same order goes out again, to the same bot (taskBot stays).
@@ -49518,12 +49621,14 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     }
     if (f.carrierBusy)
     {
-        if (r.phaseMs >= kTaskCapMs)
+        if (r.phaseMs >= kTaskCapMs && !CreditLootHolder(r, f, s, "loot credit (timeout)"))
             Pause(r, kind + ": " + f.carrier + " did not finish in " + std::to_string(kTaskCapMs / 1000) + " s");
         return;
     }
     if (s.kind != PlanStepKind::Open && s.item && !f.carrierHasItem && !(s.kind == PlanStepKind::Loot && f.partyHasItem))
     {
+        if (itemLoot && LootBagsWaitForLoading(r, f))
+            return;
         if (consequence)
         {
             r.missing.insert(s.item);

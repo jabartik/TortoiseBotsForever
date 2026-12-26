@@ -1741,6 +1741,7 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     rt.state.reply = 0;
     rt.state.text.clear();
     rt.state.order = order.sourceOrder;
+    rt.state.lootCorpse = task.rec.corpse;
     BotTaskState& bts = rt.lastByBot[task.bot];
     bts.bot = task.bot;
     bts.botName = task.botName;

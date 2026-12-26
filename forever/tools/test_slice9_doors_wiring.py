@@ -241,7 +241,11 @@ static Player* g_player = nullptr;
 inline Player* FindPlayerByName(std::string const&) { return g_player; }
 }
 namespace DungeonRun {
-struct Facts { bool carrierHasItem = false; bool partyHasItem = false; std::string carrier = "tank"; };
+struct Facts {
+    bool carrierHasItem = false, partyHasItem = false, taskBagsComplete = true;
+    std::size_t taskBagsRow = 0;
+    std::string carrier = "tank";
+};
 static bool g_torchNotNeeded = false;
 template <typename R> bool TorchRowNotNeeded(R const&, ai::PlanStep const&) { return g_torchNotNeeded; }
 }
@@ -250,6 +254,7 @@ struct RunRec {
         ai::DungeonPlan const* plan = nullptr;
         std::size_t step = 0;
         bool orderSent = false;
+        std::string lootRefusal;
     } run;
 };
 
@@ -286,6 +291,12 @@ int main()
     int const before = bot.storeCalls;
     assert(!BagsFullForStep(rec, f, why));
     assert(bot.storeCalls == before);
+
+    rec.run.lootRefusal = "failed";
+    bot.freeSlots = 1;
+    assert(!BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == before);
+    rec.run.lootRefusal.clear();
 
     // #1265: a torch row no brazier still needs is passed with no order, so full bags do not pause it.
     DungeonRun::g_torchNotNeeded = true;
