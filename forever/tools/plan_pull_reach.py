@@ -13,7 +13,8 @@ STEP_OFF_YD = 8.0  # DungeonRunPolicy.h: kStandPullStepOffYd
 PLAIN_LIMIT_YD = 60.0  # DungeonRunPolicy.h: kSeeYd, the read distance used for this offline check
 PACK_RADIUS_YD = 15.0  # DungeonPlanPolicy.h: kPlanDefaultPackRadius
 STEALTH_BAIT = 2147483648  # DungeonPlanPolicy.h: kPlanFlagStealthBait
-VERDICTS = ('far', 'sometimes', 'nobody', 'walks', 'ok')
+VERDICTS = ('far', 'check', 'sometimes', 'nobody', 'walks', 'ok')
+WANDER_NOT_RECORDED = 'wander distance not recorded'
 
 
 def point_text(point):
@@ -84,6 +85,8 @@ def enemy_reach(spawn, walks, origin, limit):
         return nearest, farthest, gap, report
     mover = walker or spawn
     if int(mover.get('move') or 0) == 1:
+        if not mover.get('wander_recorded', True) and int(mover['guid']) not in walks.movement['wander']:
+            return home, home, None, WANDER_NOT_RECORDED
         wander = walks.wander(mover)
         return max(0, home - wander), home + wander, None, 'random movement, no fixed round'
     note = 'waypoints missing, home only' if int(mover.get('move') or 0) == 2 else ''
@@ -130,6 +133,8 @@ def pull_reach(plan, steps, units, spawns, paths, formations, movement):
             verdict = 'walks'
         elif closest[0][0] <= limit:
             verdict = 'sometimes'
+        elif any(note == WANDER_NOT_RECORDED for _, _, _, note in reach):
+            verdict = 'check'
         else:
             verdict = 'far'
         waits = [gap for _, _, gap, _ in reach if gap is not None]

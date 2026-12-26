@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - Added an offline report that shows when a pull has no enemy in reach, even as its patrols move.
+- The pull reach report marks a distant pull for review when a wandering enemy has no recorded wander distance.
 - Route tests replay a full run with 5, 20 and 40 bots and cover late arrivals, deaths and low healer mana.
 - Hunters stepping back to shooting range in bot-led dungeons check up to three spots for a route that avoids shut doors.
 - Hunters check for shut doors before stepping into Freezing Trap range in bot-led dungeons.
@@ -261,6 +262,8 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Server owners
 
 - Added a page showing which behaviour switches ship on or off in 1.0, why, and how to change them.
+- The server log guide shows each message's level and explains when a bot's run entry is dropped at login.
+- The group dummy test logs which distant bots stay in place and clears their dummy attack orders if they are still active.
 - Administrators can run a timed test with up to ten free test or pool bots fighting one training dummy together.
 - The bot engine build option names the source list it uses.
 - On Windows, the dashboard and its map art install beside the server in the folder chosen when you configure the build.

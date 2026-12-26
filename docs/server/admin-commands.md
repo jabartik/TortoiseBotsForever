@@ -146,6 +146,8 @@ form a temporary party or raid at one passive boss dummy. They use their current
 The default is 60 seconds and the range is 10 to 600. The server log has `[BENCH] group start` and `[BENCH] group end`
 around the usual `[BENCH] result` and per-spell lines for each bot. If a bot cannot join, the refusal names it and
 gives the reason. The fight starts only after everyone arrives.
+If a bot ends the test more than 60 yards from the dummy, the log names it and says it was left in place. The test
+clears a remaining attack order on the dummy unless a player or dungeon run has taken over the bot.
 
 | Command | What it does |
 | :--- | :--- |
