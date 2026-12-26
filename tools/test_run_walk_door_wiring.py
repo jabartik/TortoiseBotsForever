@@ -48,7 +48,7 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_inventory_of_direct_engine_launches(self):
         checked = {
-            MOVES: {"Launch": 8, "LaunchMoveSpline": 1, "MovePoint": 2, "MoveFollow": 1,
+            MOVES: {"Launch": 7, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
                     "MoveJump": 1, "MoveChaseCompat": 1},
             REACH: {"Launch": 1},
             FOLLOW: {"MoveJump": 1},
@@ -87,9 +87,36 @@ class RunWalkDoorWiring(unittest.TestCase):
                  if (hits := Counter(direct or compat for direct, compat in MOTION.findall(read(path.relative_to(ROOT)))))}
         self.assertEqual(found, checked)
 
+    def test_clear_point_keeps_native_path_fallbacks(self):
+        point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(")
+        self.assertIn("RunNearGates(", point)
+        self.assertLess(point.index("RunNearGates("), point.index("CalculatePath("))
+        self.assertRegex(point, r"if \(path.CalculatePath\(x, y, z\) && !\(path.GetPathType\(\) & PATHFIND_NOPATH\)\)")
+        self.assertNotRegex(point, r"PATHFIND_(NORMAL|INCOMPLETE|SHORTCUT)")
+        self.assertEqual(point.count("return false;"), 1)
+        self.assertRegex(point, r"if \(RunWalkDoorVetoed\([^;]+\)\)\s*return false;")
+        self.assertRegex(point, r"mm\.MovePoint\(id, x, y, z, generatePath, \{\}, \{\}, mode\);\s*return true;")
+        self.assertNotIn("init.Launch(", point)
+
+    def test_clear_dispatched_point_keeps_core_relaunch(self):
+        moves = read(MOVES)
+        generator = function_body(moves, r"class DispatchedPathPointGenerator\s*:")
+        self.assertNotRegex(generator, r"bool (Update|Reset)\(")
+        self.assertNotIn("doorChecked", generator)
+        self.assertIn("!HasFlag(MOVEMENTGENERATOR_FLAG_SPEED_UPDATE_PENDING)", generator)
+        self.assertIn("return PointMovementGenerator::Initialize(owner);", generator)
+        for name in ("LaunchLandWalk", "DispatchMovement"):
+            self.assertNotIn("RunWalkDoorGate(",
+                             function_body(moves, rf"MovementAction::{name}\("))
+
+    def test_jump_queues_clear_point_runs(self):
+        jump = function_body(read(MOVES), r"JumpAction::DoJump\(")
+        self.assertRegex(jump, r"under != CHASE_MOTION_TYPE && under != FOLLOW_MOTION_TYPE &&\s*"
+                               r"ai::RunDoorPoint\(ai, bot, 0, end.x, end.y, end.z, true, getName\(\).c_str\(\)\)")
+
     def test_point_and_spline_launches(self):
         for path, name, launch in (
-            (MOVES, "ai::RunDoorPoint", "init.Launch("),
+            (MOVES, "ai::RunDoorPoint", "mm.MovePoint("),
             (MOVES, "MovementAction::LaunchLandWalk", "init.Launch("),
             (MOVES, "MovementAction::DispatchMovement", "init.Launch("),
             (MOVES, "MovementAction::SwimHandoff", "init.Launch("),

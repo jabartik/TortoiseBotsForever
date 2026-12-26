@@ -1203,10 +1203,8 @@ void MovementAction::CreateWp(Player* wpOwner, float x, float y, float z, float 
 class DispatchedPathPointGenerator : public PointMovementGenerator
 {
 public:
-    DispatchedPathPointGenerator(uint32 id, float x, float y, float z, MovementWalkRunSpeedSelectionMode mode,
-        bool doorChecked)
-        : PointMovementGenerator(id, x, y, z, true, {}, {}, nullptr, nullptr, mode),
-          _x(x), _y(y), _z(z), _doorChecked(doorChecked) { }
+    DispatchedPathPointGenerator(uint32 id, float x, float y, float z, MovementWalkRunSpeedSelectionMode mode)
+        : PointMovementGenerator(id, x, y, z, true, {}, {}, nullptr, nullptr, mode), _x(x), _y(y), _z(z) { }
 
     bool Initialize(Unit* owner) override
     {
@@ -1218,8 +1216,7 @@ public:
             float const dz = dest.z - _z;
             // A speed change pending since launch falls through to the core relaunch below: the reuse branch
             // would clear the pending flag (it rides in TRANSITORY) without ever applying the new speed.
-            if (dx * dx + dy * dy + dz * dz < 0.01f &&
-                (_doorChecked || !HasFlag(MOVEMENTGENERATOR_FLAG_SPEED_UPDATE_PENDING)))
+            if (dx * dx + dy * dy + dz * dz < 0.01f && !HasFlag(MOVEMENTGENERATOR_FLAG_SPEED_UPDATE_PENDING))
             {
                 RemoveFlag(MOVEMENTGENERATOR_FLAG_INITIALIZATION_PENDING | MOVEMENTGENERATOR_FLAG_TRANSITORY | MOVEMENTGENERATOR_FLAG_DEACTIVATED);
                 AddFlag(MOVEMENTGENERATOR_FLAG_INITIALIZED);
@@ -1239,63 +1236,38 @@ public:
                     sPlayerbotAIConfig.logEvent(botAi, "WalkSplineRelaunch", std::to_string((int)std::sqrt(dx * dx + dy * dy + dz * dz)),
                         std::to_string((int)(bot->movespline->timeRemaining())));
         }
-        return !_doorChecked && PointMovementGenerator::Initialize(owner);
-    }
-
-    bool Reset(Unit* owner) override
-    {
-        return _doorChecked ? Initialize(owner) : PointMovementGenerator::Reset(owner);
-    }
-
-    bool Update(Unit* owner, uint32 diff) override
-    {
-        // The core would regenerate a path after a root or speed change. The next movement order
-        // must make that path through the door gate again.
-        if (_doorChecked &&
-            (HasFlag(MOVEMENTGENERATOR_FLAG_INTERRUPTED) || HasFlag(MOVEMENTGENERATOR_FLAG_SPEED_UPDATE_PENDING)))
-        {
-            owner->StopMoving();
-            return false;
-        }
-        return PointMovementGenerator::Update(owner, diff);
+        return PointMovementGenerator::Initialize(owner);
     }
 
 private:
     float _x, _y, _z;
-    bool _doorChecked;
 };
+
 bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y, float z, bool generatePath,
     char const* action, MovementWalkRunSpeedSelectionMode mode)
 {
+    if (RunWalkDoorGate(ai, bot))
+    {
+        if (TortoiseBots::BotCommands::RunNearGates(bot))
+        {
+            // Match the core's point path, including partial paths and its straight fallback.
+            std::vector<G3D::Vector3> points{{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, z}};
+            if (generatePath)
+            {
+                PathGenerator path(bot);
+                if (path.CalculatePath(x, y, z) && !(path.GetPathType() & PATHFIND_NOPATH))
+                    points.assign(path.GetPath().begin(), path.GetPath().end());
+            }
+            if (RunWalkDoorVetoed(ai, bot, points, action))
+                return false;
+        }
+        else
+            ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().runDoorAction =
+                action && *action ? action : "move";
+    }
     MotionMaster& mm = *bot->GetMotionMaster();
-    if (!RunWalkDoorGate(ai, bot))
-    {
-        mm.MovePoint(id, x, y, z, generatePath, {}, {}, mode);
-        return true;
-    }
-
-    std::vector<G3D::Vector3> points{{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, {x, y, z}};
-    if (generatePath)
-    {
-        PathGenerator path(bot);
-        if (!path.CalculatePath(x, y, z))
-            return false;
-        uint32 const type = path.GetPathType();
-        if (!(type & PATHFIND_NORMAL) || (type & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORTCUT)))
-            return false;
-        auto const& pathPoints = path.GetPath();
-        points.assign(pathPoints.begin(), pathPoints.end());
-    }
-    if (points.size() < 2 || RunWalkDoorVetoed(ai, bot, points, action))
-        return false;
-
-    G3D::Vector3 const& end = points.back();
-    mm.Add(new DispatchedPathPointGenerator(id, end.x, end.y, end.z, mode, true));
-    Movement::MoveSplineInit init(bot);
-    init.MovebyPath(points);
-    if (mode != MovementWalkRunSpeedSelectionMode::Default)
-        init.SetWalk(mode == MovementWalkRunSpeedSelectionMode::ForceWalk);
-    return init.Launch() > 0;
+    mm.MovePoint(id, x, y, z, generatePath, {}, {}, mode);
+    return true;
 }
 
 // A rounded-corner point must still be on walkable ground: nearest navmesh polygon within a short offset, at roughly
@@ -1516,8 +1488,7 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bo
         return false;
 
     bot->GetMotionMaster()->Add(new DispatchedPathPointGenerator(endPos.GetMapId(), reachedX, reachedY, reachedZ,
-        walk ? MovementWalkRunSpeedSelectionMode::ForceWalk : MovementWalkRunSpeedSelectionMode::ForceRun,
-        ai::RunWalkDoorGate(botAi, bot)));
+        walk ? MovementWalkRunSpeedSelectionMode::ForceWalk : MovementWalkRunSpeedSelectionMode::ForceRun));
     LogMovementReason(botAi, bot, actionName, "MovePoint", endPos.GetMapId(), reachedX, reachedY, reachedZ);
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(points);
@@ -2742,7 +2713,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     auto const mode = moveMode == FORCED_MOVEMENT_WALK
         ? MovementWalkRunSpeedSelectionMode::ForceWalk : MovementWalkRunSpeedSelectionMode::ForceRun;
     mm.Add(new DispatchedPathPointGenerator(path.back().GetMapId(), pointPath.back().x, pointPath.back().y,
-        pointPath.back().z, mode, ai::RunWalkDoorGate(ai, bot)));
+        pointPath.back().z, mode));
 
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(pointPath);
@@ -10785,9 +10756,9 @@ bool JumpAction::DoJump(const WorldPosition &dest, const WorldPosition& highestP
         // flight watcher sees a bot about once a second, far too late to restart it without a stop). A chase or a follow
         // already waits there and goes on after its target: it is kept, not replaced by a run to a fixed point.
         MovementGeneratorType const under = bot->GetMotionMaster()->GetCurrentMovementGeneratorType();
-        if (under != CHASE_MOTION_TYPE && under != FOLLOW_MOTION_TYPE && !ai::RunWalkDoorGate(ai, bot))
+        if (under != CHASE_MOTION_TYPE && under != FOLLOW_MOTION_TYPE &&
+            ai::RunDoorPoint(ai, bot, 0, end.x, end.y, end.z, true, getName().c_str()))
         {
-            bot->GetMotionMaster()->MovePoint(0, end.x, end.y, end.z, true);
             LogMovementReason(ai, bot, getName().c_str(), "MovePoint", bot->GetMapId(), end.x, end.y, end.z);
         }
     }

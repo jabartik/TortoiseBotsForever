@@ -358,7 +358,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: the wait at a shut gate stays on when a player in the party of a bot-led run is its group leader
 - Dungeon runs: a bot walking to its formation station now waits at a shut gate like a follower, and is counted as waiting
 - Dungeon bots check every walk for shut doors, also while moving. Followers try the lead’s recent route when the first route is blocked by a door, unavailable, or much longer. They still refuse a shut door after the wait. Refusal events name the order, door and distance.
-- Follow and melee chase keep tracking moving targets on clear routes. Step checks look for shut doors within 60 yards and remember refused destinations for two seconds.
+- Follow and melee chase keep tracking moving targets on clear routes. Clear point walks keep their usual path, resume after interruptions and adjust when speed changes. Step checks look for shut doors within 60 yards and remember refused destinations for two seconds.
 - `TortoiseBots.Run.FightBackPassIdle` (off): an enemy that only stands no longer pauses a fight-back return; after 10 s without a fight the run goes on (#1265)
 - Now on, bot-led runs only: `TortoiseBots.Run.OwnStepsShutDoors`, `SideRoomGates`, `HoldClearOfIdle`, `IdlePackFloor`, `StandPullLeaveLaterRow`, `RetryRefusedMove`, `FollowShutDoorWaitSec` = 30.
 - Dungeon runs: with `OwnStepsShutDoors` and `FollowShutDoorWaitSec` a healer is no longer walked through a shut gate to get sight of the fighting tank; he waits and goes when it opens
