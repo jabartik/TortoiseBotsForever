@@ -60,7 +60,7 @@ class RunHealerReachWiringTest(unittest.TestCase):
                 self.assertIn(registration, slice_context)
                 self.assertIn(registration, full_context)
                 self.assertEqual(action.count("RunHealerReachHeld(ai, bot, target)"), 2)
-                execute = action[action.index("bool Execute(Event& event) override"):]
+                execute = action[action.index("bool ExecuteReach(Event& event) override"):]
                 self.assertLess(execute.index("RunHealerReachHeld("), execute.index("StandPullLeashVerdict("))
 
     def test_guard_uses_bot_led_run_and_existing_exceptions(self):

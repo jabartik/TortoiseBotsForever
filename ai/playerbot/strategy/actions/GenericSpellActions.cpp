@@ -10,6 +10,7 @@
 #include "host/TbSpellHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbUnitFacts.h"
+#include "host/bg/TbBgObjective.h"
 #include "playerbot/CastCancelLog.h"
 #include "FankrissFocusActions.h"
 #include "playerbot/BossTacticsMgr.h"
@@ -31,6 +32,7 @@
 #include "UseItemAction.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/policy/combat/AreaChannelKeepPolicy.h"
@@ -540,9 +542,21 @@ bool CastSpellAction::isPossible()
     // action keeps the name probe: it resolves the current top rank on each
     // call and applies the CC-permission check.
     SpellCastResult result = SPELL_CAST_OK;
-    bool const castable = spellIdOverride
-        ? ai->CanCastSpell(spellId, spellTarget, 0, true, nullptr, true, false, false, &result)
-        : ai->CanCastSpell(spellName, spellTarget, 0, nullptr, true, false, false, &result);
+    auto const checkCast = [&]()
+    {
+        return spellIdOverride
+            ? ai->CanCastSpell(spellId, spellTarget, 0, true, nullptr, true, false, false, &result)
+            : ai->CanCastSpell(spellName, spellTarget, 0, nullptr, true, false, false, &result);
+    };
+    bool castable = checkCast();
+    if (!castable && result == SPELL_FAILED_MOVING && spellTarget != bot && InWaterForApproach(bot) &&
+        GetReachActionName() == "reach party member to heal" && SightCastSees(bot, spellTarget) &&
+        !ai->IsJumping() && !bot->IsFalling() && !SurfacingForBreath(ai) && !ai::ExitLatchBlocks(ai, bot) &&
+        !TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+    {
+        ai->StopMoving();
+        castable = checkCast();
+    }
     if (!castable)
     {
         // NOT_READY (GCD / cast in flight) is every tick's normal answer

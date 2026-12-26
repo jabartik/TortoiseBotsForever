@@ -24,6 +24,7 @@
 #include <atomic>
 #include <functional>
 #include <cstdint>
+#include <optional>
 #include <set>
 
 class Pet;
@@ -31,6 +32,7 @@ class Pet;
 namespace ai
 {
     class MovementAction;
+    bool InWaterForApproach(Unit* unit);
     class IdleMobVeto;
 
     // The move body of a carrier's escape (DungeonActions.cpp): the universal bomb runout and the flee_on_aura row
@@ -70,6 +72,9 @@ namespace ai
 
     // True while SurfaceForBreath owns the bot's movement: other movement orders wait until the surfacing ends.
     bool SurfacingForBreath(PlayerbotAI* ai);
+
+    // Both the movement ray and the cast's line of sight from the target.
+    bool SightCastSees(Player* bot, Unit* target);
 
     // Whether `target` is this bot's explicit attack target and the order is not the run's own (its automated mark is different or
     // empty): player control first. The reach, chase dispatch and route supervision carry this identity so only movement serving
@@ -377,7 +382,8 @@ namespace ai
         // replay (which both re-path it) are skipped.
         bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false,
             bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
-            std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false);
+            std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false,
+            bool swimLeg = false);
         std::vector<AoeHazardCircle> const* CloudsForWalk();
         CloudWalk CloudWalkVerdict(std::vector<AoeHazardCircle> const* clouds, float x, float y, float z,
             Unit* target = nullptr);
@@ -388,6 +394,13 @@ namespace ai
         bool ledgeStepRefused = false;
         // Set by DispatchMovement: false when the core dropped the walk it was to launch (Launch() returned 0).
         bool dispatchLaunched = false;
+        ObjectGuid waterMovementTarget;
+        uint32 waterMovementSplineId = 0;
+        bool WaterMovementLive(Unit* target, bool following = false);
+        bool WaterMovementResult(bool moved, uint32 splineBefore, Unit* target, bool following = false);
+        // No result when ordinary movement owns the approach.
+        std::optional<bool> TrySwimApproach(Unit* target, float stopYd, char const* site, bool following = false,
+            std::function<bool(WorldPosition const&)> const& clear = {});
         // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
         // under way and breaks a cast only once launched.
         LaunchGuard launchGuard;
@@ -422,7 +435,7 @@ namespace ai
         bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false,
             bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
-            bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false);
+            bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false);
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         // A chase to a unit walks through the same interrupt: the site names the reason there too.

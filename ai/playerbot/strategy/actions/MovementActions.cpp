@@ -202,6 +202,15 @@ namespace
         return RunSwimWaterOfData(data);
     }
 
+    bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float bodyHeight)
+    {
+        LiquidData liquid{};
+        ZLiquidStatus const status = const_cast<TerrainInfo*>(terrain)->GetLiquidStatus(
+            PhasingHandler::GetEmptyPhaseShift(), terrain->GetId(), x, y, z, {}, &liquid, bodyHeight);
+        return status != LIQUID_MAP_NO_WATER && ai::SwimApproachSample(status, ClassicLiquidFlags(liquid.type_flags),
+            z, liquid.level, liquid.depth_level, bodyHeight);
+    }
+
     // Whether every sample of the line from -> to lies in the run's swim water (at most 1.5 yd apart, both ends included): the
     // lead's line a member follows when its own core route is clipped (SwimHandoffLeadRouteAllowed).
     bool RunSwimLineInWater(TerrainInfo const* terrain, WorldPosition const& from, WorldPosition const& to)
@@ -2119,7 +2128,7 @@ static void StandLeashRecordHandoffLaunch(Player* bot, LastMovement& lastMove, c
 
 bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute,
     bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored,
-    std::vector<AoeHazardCircle> const* clouds, bool leadTrackPath, bool fixedSpline)
+    std::vector<AoeHazardCircle> const* clouds, bool leadTrackPath, bool fixedSpline, bool swimLeg)
 {
     MotionMaster& mm = *bot->GetMotionMaster();
     LastMovement& dispatchMove = AI_VALUE(LastMovement&, "last movement");
@@ -2138,7 +2147,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // magma verdict no longer accepts as-is, always falls through to a fresh checked dispatch below. (A
     // swim-exit takeover dispatches a different destination than the swim spline's, so it never matches here.)
     // A guarded walk keeps no spline under way: it was not judged.
-    if (!launchGuard && !movePath.GetPath().empty() && bot->movespline && dispatchMove.splineId != 0 &&
+    if (!swimLeg && !launchGuard && !movePath.GetPath().empty() && bot->movespline && dispatchMove.splineId != 0 &&
         dispatchMove.splineWalk == desiredWalk &&
         bot->movespline->Initialized() && !bot->movespline->Finalized() &&
         bot->movespline->GetId() == dispatchMove.splineId)
@@ -2390,7 +2399,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     std::size_t const airAt = ai::FirstAirborneIndex(path.size(), [&](std::size_t i)
     {
         float surface = INVALID_HEIGHT;
-        bool const airborne = DispatchPointAirborne(bot, path[i], surface);
+        bool const airborne = !swimLeg && DispatchPointAirborne(bot, path[i], surface);
         if (airborne)
             airSurface = surface;
         return airborne;
@@ -2399,7 +2408,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // logic (MoveToTravelTargetAction::TryMesaLift) or a re-route takes it from there.
     // Live navmesh segments (< navmeshPointCount) allow short spiral-stair steps up to
     // kNavmeshStairMaxDzYd while sheer floor drops and stored lift shafts still stop.
-    bool const shaftCheck = !bot->IsFlying() && !bot->IsInFlight() && !bot->GetTransport() && !bot->IsInWater() &&
+    bool const shaftCheck = !swimLeg && !bot->IsFlying() && !bot->IsInFlight() &&
+        !bot->GetTransport() && !bot->IsInWater() &&
         !bot->IsUnderWater() && !bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
     std::size_t const shaftAt = !shaftCheck ? path.size() : ai::FirstShaftIndex(path.size(), [&](std::size_t i, float& x, float& y, float& z)
         { x = path[i].getX(); y = path[i].getY(); z = path[i].getZ(); }, navmeshPointCount);
@@ -2483,7 +2493,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             p.z = world.GetPositionZ();
         }
         float const navmeshZ = p.z;
-        bot->UpdateAllowedPositionZ(p.x, p.y, p.z);
+        if (!swimLeg)
+            bot->UpdateAllowedPositionZ(p.x, p.y, p.z);
         // ORIGINAL clamp, before either restore path below: the magma/slime
         // classification must see what the core produced, not what the stair
         // workaround already restored.
@@ -2634,7 +2645,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             dryWaypointSeen = !WorldPosition(bot->GetMapId(), p.x, p.y, p.z).isInMagma(dispatchTerrain);
     }
 
-    SmoothGroundPathTurns(bot, pointPath);
+    if (!swimLeg)
+        SmoothGroundPathTurns(bot, pointPath);
     if (CloudWalkVerdict(clouds, pointPath.back().x, pointPath.back().y, pointPath.back().z) != CloudWalk::Allow)
     {
         dispatchMove.moveFailReason = MOVE_FAIL_GROUND_CLOUD;
@@ -2743,10 +2755,15 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             pointPath.back().z, speedMode));
     }
 
+    bool const enteredSwim = swimLeg && !bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
+    if (enteredSwim)
+        bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_SWIMMING);
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(pointPath);
     init.SetWalk(moveMode == FORCED_MOVEMENT_WALK);
     int32 const launchMs = init.Launch();
+    if (launchMs <= 0 && enteredSwim)
+        bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
     dispatchLaunched = launchMs > 0;
     if (launchMs > 0 && bot->movespline)
     {
@@ -3064,6 +3081,12 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     TravelPath& movePath, LastMovement& lastMove, PackHoldResult* packHold, bool ignoreEnemyTargets,
     bool supportWalkRouteGuard)
 {
+    auto const launchFailed = [&]()
+    {
+        lastMove.moveFailReason = MOVE_FAIL_DISPATCH_SHORT;
+        lastMove.setPath(TravelPath());
+        return SwimHandoffResult::Refused;
+    };
     if (!(bot->IsInWater() || bot->IsUnderWater() || bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING)))
         return SwimHandoffResult::NotTaken;
     // Round 1 (a): a follow that holds before packs keeps the old behaviour: never hand off.
@@ -3232,8 +3255,9 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
                         init.MovebyPath(pointPath);
                         init.SetWalk(false);
                         int32 const launchMs = init.Launch();
-                        if (launchMs > 0)
-                            StandLeashRecordHandoffLaunch(bot, lastMove, leadPos, false);
+                        if (launchMs <= 0)
+                            return launchFailed();
+                        StandLeashRecordHandoffLaunch(bot, lastMove, leadPos, false);
                         if (supportWalkRouteGuard)
                             ai::StandLeashRouteRemember(bot, leashSource);
                         lastMove.setPath(TravelPath());
@@ -3394,14 +3418,18 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         init.MovebyPath(pointPath);
         init.SetWalk(false);
         int32 const launchMs = init.Launch();
-        if (launchMs > 0)
-            StandLeashRecordHandoffLaunch(bot, lastMove, linePoints.back(), !handoffClipped);
+        if (launchMs <= 0)
+            return launchFailed();
+        StandLeashRecordHandoffLaunch(bot, lastMove, linePoints.back(), !handoffClipped);
     }
     else if (kind == ai::SwimHandoff::CoreLine)
     {
+        uint32 const splineBefore = bot->movespline->GetId();
         if (!ai::RunDoorPoint(ai, bot, endPos.GetMapId(), endPos.getX(), endPos.getY(), endPos.getZ(),
                 true, getName().c_str(), MovementWalkRunSpeedSelectionMode::ForceRun))
             return SwimHandoffResult::Refused;
+        if (bot->movespline->GetId() == splineBefore || bot->movespline->Finalized())
+            return launchFailed();
         StandLeashRecordHandoffLaunch(bot, lastMove, endPos, !handoffClipped);
         length = !path.GetPath().empty() ? path.GetPathLength() : f.endFromBot;
     }
@@ -3418,8 +3446,9 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         init.MovebyPath(points);
         init.SetWalk(false);
         int32 const launchMs = init.Launch();
-        if (launchMs > 0)
-            StandLeashRecordHandoffLaunch(bot, lastMove, linePoints.back(), !handoffClipped);
+        if (launchMs <= 0)
+            return launchFailed();
+        StandLeashRecordHandoffLaunch(bot, lastMove, linePoints.back(), !handoffClipped);
     }
     if (supportWalkRouteGuard)
         ai::StandLeashRouteRemember(bot, leashSource); // the guarded hand-off's spline is its checked route (a core re-path with an idle pack in the read was refused above)
@@ -3519,7 +3548,8 @@ std::vector<WorldPosition> MovementAction::FindCloudFollowRoute(std::vector<AoeH
 
 bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath,
     bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite,
-    std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart, Unit* followTarget, bool fixedSpline)
+    std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart, Unit* followTarget,
+    bool fixedSpline, bool swimLeg)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     // TortoiseBots.Run.FollowShutDoorWaitSec: only a "move_follow" point walk is a follow walk for the periodic check.
@@ -3614,8 +3644,9 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
         return true;
 
-    auto const* clouds = react || exactRoute || endPos.GetMapId() != bot->GetMapId() ? nullptr : CloudsForWalk();
-    bool const castCutWaits = supportWalkRouteGuard || ledgeStep || static_cast<bool>(launchGuard) || clouds;
+    bool const checkClouds = !react && (!exactRoute || swimLeg) && endPos.GetMapId() == bot->GetMapId();
+    auto const* clouds = checkClouds ? CloudsForWalk() : nullptr;
+    bool const castCutWaits = supportWalkRouteGuard || ledgeStep || static_cast<bool>(launchGuard) || clouds || swimLeg;
     CloudWalk const cloudWalk = CloudWalkVerdict(clouds, endPos.getX(), endPos.getY(), endPos.getZ());
     std::vector<WorldPosition> cloudRoute;
     uint32 cloudPathType = 0;
@@ -3628,7 +3659,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
             cloudPathType = WorldPosition::LastPathStepType();
         }
     }
-    else if (cloudWalk == CloudWalk::FindMeleePoint)
+    else if (cloudWalk == CloudWalk::FindMeleePoint && !swimLeg)
     {
         Unit* const target = CloudWalkMeleeTarget();
         if (!target)
@@ -3718,7 +3749,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     Unit* mover = GetMover(bot);
 
     bool detailedMove = ai->AllowActivity(DETAILED_MOVE_ACTIVITY, true);
-    if (!detailedMove && lastMove.nextTeleport)
+    if (!swimLeg && !detailedMove && lastMove.nextTeleport)
     {
         time_t now = time(0);
         if (lastMove.nextTeleport > now)
@@ -3973,7 +4004,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         return false;
     }
 
-    if (movePath.GetFront().GetMapId() == endPos.GetMapId() && !endPos.isUnderWater())
+    if (!swimLeg && movePath.GetFront().GetMapId() == endPos.GetMapId() && !endPos.isUnderWater())
     {
         for (auto& p : movePath.GetPath())
         {
@@ -4021,7 +4052,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     TravelTarget* tbTarget = AI_VALUE(TravelTarget*, "travel target");
     bool const suppressShortcutTeleport = tbTarget && ai::TbTravelSuppressesShortcutTeleport(tbTarget->IsTbPinned());
     if (totalDistance > sPlayerbotAIConfig.reactDistance && !detailedMove && !supportWalkRouteGuard &&
-        !launchGuard && !suppressShortcutTeleport)
+        !launchGuard && !suppressShortcutTeleport && !swimLeg)
     {
         WorldPosition teleportPosition = movePath.GetBack();
         // Only skip the walk animation via a hard teleport if nobody is
@@ -4158,8 +4189,9 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
 
     bool const prevShaftSet = lastMove.shaftRefusal.set;
     uint32 const prevShaftSinceMs = lastMove.shaftRefusal.sinceMs;
+    bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;
     if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,
-            castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0, walkStartRestored, clouds, leadTrackPath, fixedSpline))
+            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline, swimLeg))
     {
         // DispatchMovement stamps its own site (dispatch-short / hazard-short).
         // If it refused at a shaft, index the refusal by the requested endPos
@@ -4178,7 +4210,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
 
     // A path that collapsed to the mover's own spot is dropped by the core (Launch() returns 0): a ledge row's step out is then no
     // step, so the search may take another landing; no walk that waits with its cast break breaks one for it.
-    if ((ledgeStep || launchGuard) && !dispatchLaunched)
+    if ((swimLeg || ledgeStep || launchGuard) && !dispatchLaunched)
     {
         lastMove.moveFailReason = MOVE_FAIL_DISPATCH_SHORT;
         lastMove.setPath(TravelPath());
@@ -4678,6 +4710,109 @@ void MovementAction::UpdateMovementState()
 
 }
 
+bool ai::InWaterForApproach(Unit* unit)
+{
+    if (!unit || !unit->IsInWorld() || unit->GetTransport() || unit->IsFlying() || unit->IsInFlight())
+        return false;
+    if (unit->IsInWater() || unit->IsUnderWater())
+        return true;
+    if (Player* const player = unit->ToPlayer(); player && player->GetLiquidStatus() == LIQUID_MAP_NO_WATER)
+        return false;
+    Map const* const map = unit->FindMap();
+    TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
+    return terrain && SwimApproachWaterAt(terrain, unit->GetPositionX(), unit->GetPositionY(),
+        unit->GetPositionZ(), unit->GetCollisionHeight());
+}
+
+bool MovementAction::WaterMovementLive(Unit* target, bool following)
+{
+    if (!target || bot->IsStopped() || !bot->movespline->Initialized() || bot->movespline->Finalized())
+        return false;
+    uint32 const splineId = bot->movespline->GetId();
+    if (splineId == waterMovementSplineId && target->GetGUID() == waterMovementTarget)
+        return true;
+    if (following && splineId != 0 && splineId == AI_VALUE(LastMovement&, "last movement").directFollowerSplineId)
+        return true;
+    auto const motion = bot->GetMotionMaster()->GetCurrentMovementGeneratorType();
+    return motion == (following ? FOLLOW_MOTION_TYPE : CHASE_MOTION_TYPE) && sServerFacade.GetChaseTarget(bot) == target;
+}
+
+bool MovementAction::WaterMovementResult(bool moved, uint32 splineBefore, Unit* target, bool following)
+{
+    if (!moved || !bot->movespline->Initialized() || bot->movespline->Finalized())
+        return false;
+    uint32 const splineId = bot->movespline->GetId();
+    if (splineId == splineBefore)
+        return WaterMovementLive(target, following);
+    waterMovementSplineId = splineId;
+    waterMovementTarget = target ? target->GetGUID() : ObjectGuid();
+    return true;
+}
+
+std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, char const* site, bool following,
+    std::function<bool(WorldPosition const&)> const& clear)
+{
+    if (!ai->IsSafe(target) || target == bot || !bot->FindMap() || target->FindMap() != bot->FindMap() ||
+        bot->GetTransport() || target->GetTransport() || bot->IsInFlight() || target->IsInFlight() ||
+        bot->IsFlying() || target->IsFlying())
+        return std::nullopt;
+    if (!InWaterForApproach(bot) || !InWaterForApproach(target))
+        return std::nullopt;
+
+    Map const* const map = bot->GetMap();
+    TerrainInfo const* const terrain = map->GetTerrain();
+    WorldPosition const start(bot), goal(target);
+    float const bodyHeight = bot->GetCollisionHeight();
+    auto const waterAt = [&](float x, float y, float z) { return SwimApproachWaterAt(terrain, x, y, z, bodyHeight); };
+    if (!terrain || !waterAt(start.getX(), start.getY(), start.getZ()) ||
+        !waterAt(goal.getX(), goal.getY(), goal.getZ()))
+        return std::nullopt;
+
+    if (SurfacingForBreath(ai) || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot))
+        return false;
+    if (WaterMovementLive(target, following))
+        return true;
+
+    auto const path = goal.getPathStepFrom(start, bot, true);
+    if (WorldPosition::LastPathStepType() == kPathTypeNormal && path.size() >= 2 && goal.isPathTo(path, 2.0f, 3.0f))
+        return std::nullopt;
+
+    float const distance = start.distance(goal);
+    float const maxLeg = std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd);
+    auto const pointAt = [&](float fraction)
+    {
+        return WorldPosition(start.GetMapId(), start.getX() + (goal.getX() - start.getX()) * fraction,
+            start.getY() + (goal.getY() - start.getY()) * fraction,
+            start.getZ() + (goal.getZ() - start.getZ()) * fraction);
+    };
+    auto const seesTarget = [&](WorldPosition const& point)
+    {
+        return MapLineOfSight(map, point.getX(), point.getY(), point.getZ() + bodyHeight,
+            goal.getX(), goal.getY(), goal.getZ() + target->GetCollisionHeight());
+    };
+    WorldPosition end = pointAt(SwimApproachFraction(distance, stopYd, maxLeg));
+    if (!following && end.distance(goal) <= stopYd + 0.05f && !seesTarget(end))
+        end = pointAt(SwimApproachFraction(distance, 0.0f, maxLeg));
+    if (start.distance(end) < sPlayerbotAIConfig.targetPosRecalcDistance || (clear && !clear(end)) ||
+        (!sServerFacade.IsFriendlyTo(bot, target) && !FightTetherAllowsPoint(ai, bot, end.getX(), end.getY(), end.getZ())))
+        return false;
+
+    auto const liquidAt = [&](float x, float y, float z, uint32, uint32& flags)
+    {
+        flags = kLiquidTypeWater;
+        return waterAt(x, y, z) ? kLiquidInWater : kLiquidNoWater;
+    };
+    if (!SwimLineInWater(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), liquidAt) ||
+        !MapLineOfSight(map, start.getX(), start.getY(), start.getZ() + 0.5f, end.getX(), end.getY(), end.getZ() + 0.5f) ||
+        RunLeadLineBlocked(ai, bot, false, start, end))
+        return std::nullopt;
+
+    std::vector<WorldPosition> const leg{start, end};
+    bool const moved = MoveTo2(end, false, false, true, false, nullptr, site, &leg, false, false, nullptr, true, true);
+    SetDuration(sPlayerbotAIConfig.reactDelay);
+    return moved;
+}
+
 // Where the core's follow generator paths to (FollowMovementGenerator::Update): the member's current bearing when it already stands
 // within the requested angle's tolerance, else the nearer bound, at the target's near point (both combat reaches + `distance`). The
 // leash's idle-pack gate asks the route to THIS point: a follow's destination is a formation slot, not the target's own position.
@@ -4812,6 +4947,10 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     }
 
     float tDist = botPos.fDist(tarPos);
+
+    if (auto const swim = TrySwimApproach(target, distance + target->GetCombatReach() + bot->GetCombatReach(),
+            "move_follow", true))
+        return *swim;
 
     if (tDist > sPlayerbotAIConfig.sightDistance || (target->IsFlying() && !bot->IsFlying()) || target->IsInFlight())
     {
@@ -4965,7 +5104,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         // to let the native generator continue; repeatedly replacing it while
         // following causes jitter and defeats the follow dead-zone.
         if (currentTarget && currentTarget->GetGUID() == target->GetGUID())
-            return false;
+            return InWaterForApproach(bot) && WaterMovementLive(target, true);
     }
 
     // A follower stranded on a dungeon navmesh island (a dais the core follow

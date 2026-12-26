@@ -22,6 +22,15 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - Bring a tank and a healer. A bot picks its role from its talents; a protection warrior, a protection paladin or a bear druid tanks, a holy/restoration bot heals.
 - Everything in the instance, including the loot rules below, applies to bots in your group. A free bot that is not grouped with you is not yours to order.
 
+## Swimming with the party
+
+- When a reach or follow in water cannot move, the bot can try other actions.
+- With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
+- If the straight swim is blocked, bots try their usual follow or reach route.
+- Followers on land keep their usual waits when the party leader is in water.
+- Healers cast from the water as soon as the patient is in spell range and in sight.
+- A bot coming up for air finishes that move before it resumes the approach.
+
 ## Pulling
 
 | You want | Order | What happens |

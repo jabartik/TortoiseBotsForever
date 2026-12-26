@@ -113,6 +113,25 @@ namespace ai
         return (typeFlags & (kLiquidTypeWater | kLiquidTypeOcean)) && !(typeFlags & (kLiquidTypeMagma | kLiquidTypeSlime));
     }
 
+    inline bool SwimApproachSample(std::uint32_t status, std::uint32_t flags, float z, float level, float floor,
+        float bodyHeight)
+    {
+        if (BotSwimPolicy::UnderGround(z, floor))
+            return false;
+        if ((status == kLiquidAboveWater || status == kLiquidWaterWalk) && !BotSwimPolicy::IsDeep(level, floor, bodyHeight))
+            return false;
+        // A swimmer can start a leg at the breath watchdog's landing.
+        if (status == kLiquidAboveWater && z <= level + BotSwimPolicy::kSurfaceAbove + BotSwimPolicy::kRouteLowerSlack)
+            status = kLiquidWaterWalk;
+        return SwimSampleInWater(status, flags);
+    }
+
+    inline float SwimApproachFraction(float distance, float stopYd, float legYd)
+    {
+        float const stop = std::max(stopYd, 0.0f);
+        return distance > stop ? std::min(distance - stop, legYd) / distance : 0.0f;
+    }
+
     // How many samples a line of `length` yd takes (both ends included), at most
     // kSwimSampleYd apart.
     inline std::uint32_t SwimSampleCount(float length)

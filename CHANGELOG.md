@@ -9,6 +9,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bot character creation pauses during shutdown, and pending saves get up to five seconds before bots are logged out.
 - Use `.bot uninvite <bot>` or **Kick from group** to remove a bot you control from your party and keep it online.
 - The offline boss door report checks more combat rows, verifies recorded door distances, and explains estimated crossings and floor differences.
+- A reach or follow in water leaves other actions a turn when it cannot start or continue moving.
+- Swimmers can take checked straight legs toward allies in deep water when there is no ground route.
+- Swimmers try ordinary routes when a straight swim is blocked.
+- Followers on land keep their usual waits when the party leader is in water.
+- Healers can cast as soon as their patient is in spell range and in sight under water.
+- Bots finish coming up for air before they resume swimming to a party member.
 - The three Blackrock Depths trials can be loaded and undone in any order, with step ranges for solo or combined runs.
 - Dungeon runs can use free-for-all loot and return to a postponed door while someone is offline or loading. Pack notes clarify counts, pause chat omits internal IDs and coordinates, and the event log records when the tank may still be moving at rest.
 - The offline boss door report checks more fight-start closures, recognizes reviewed dungeon doors outside the route, and names plans where it found no boss door.

@@ -138,13 +138,14 @@ class ChaseOnlyWiring(unittest.TestCase):
         move = body(header, r"virtual bool MoveIntoRange\(Unit\* target, float distance\)")
         self.assertLess(move.index("LedgeHoldReachHeld(ai, bot, target)"),
                         move.index("FightTetherReachHeld(ai, bot, target, range)"))
-        execute = body(header, r"class ReachTargetAction : public MovementAction[\s\S]*?virtual bool Execute\(Event& event\) override")
+        execute = body(header, r"class ReachTargetAction : public MovementAction[\s\S]*?"
+                       r"virtual bool ExecuteReach\(Event& event\)")
         self.assertIn("!isFriend && LedgeHoldReachHeld(ai, bot, target)", execute)
         self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("StepDownOffLedge(target, "))
         self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("MoveNear(target, chaseDist)"))
         self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("MoveIntoRange(target, chaseDist)"))
         for cls in ("ReachMeleeAction", "ReachSpellAction"):
-            exe = body(header, rf"class {cls} : public ReachTargetAction[\s\S]*?bool Execute\(Event& event\) override")
+            exe = body(header, rf"class {cls} : public ReachTargetAction[\s\S]*?bool ExecuteReach\(Event& event\) override")
             self.assertLess(exe.index("LedgeHoldReachHeld(ai, bot, GetTarget())"),
                             exe.index("FightTetherReachHeld(ai, bot, GetTarget()"))
             self.assertLess(exe.index("LedgeHoldReachHeld(ai, bot, GetTarget())"),
@@ -351,7 +352,7 @@ class HazardStepOut(unittest.TestCase):
         self.assertIn("dispatchLaunched = true;", dispatch)
         self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index("dispatchLaunched = launchMs > 0;"))
         move = body(moves, r"bool MovementAction::MoveTo2\(")
-        veto = move.index("if ((ledgeStep || launchGuard) && !dispatchLaunched)")   # the pack guard's walks too
+        veto = move.index("if ((swimLeg || ledgeStep || launchGuard) && !dispatchLaunched)")
         self.assertLess(move.index("if (!DispatchMovement("), veto)
         self.assertLess(veto, move.index("if (castCutWaits && dispatchLaunched && bot == mover"))
         self.assertIn("return false;", move[veto:veto + 250])
