@@ -3215,13 +3215,21 @@ ai::FormationSlotRead ai::PlayerDungeonFollowSpot(PlayerbotAI* ai, Player* bot, 
     }
 
     WorldPosition const self(bot), playerSpot(leader);
-    if (read && nowMs - read->ms < (station ? 2u : 1u) * kPlayerDungeonDoorRetryMs)
+    if (read)
     {
-        if (goal.distance(read->asked) > 1.0f || playerSpot.distance(read->player) > 1.0f ||
-            FirstShutDoorOnRoute(bot, gates, {playerSpot}, &read->result))
-            return FormationSlotRead::Waiting;
-        goal = read->result;
-        return read->read;
+        bool const moved = goal.distance(read->asked) > 1.0f || playerSpot.distance(read->player) > 1.0f;
+        auto const cached = PlayerDungeonCachedDoorRead(nowMs - read->ms, (station ? 2u : 1u) * kPlayerDungeonDoorRetryMs,
+            read->read, moved, [&] {
+                auto const& point = !moved && read->read == FormationSlotRead::Replaced ? read->result : goal;
+                return FirstShutDoorOnRoute(bot, gates, {playerSpot}, &point) ||
+                    (moved && FirstShutDoorOnRoute(bot, gates, {self}, &point));
+            });
+        if (cached)
+        {
+            if (*cached == FormationSlotRead::Replaced)
+                goal = read->result;
+            return *cached;
+        }
     }
     WorldPosition const asked = goal;
     FollowDoorWorld const world{bot, movement, nullptr, nullptr};

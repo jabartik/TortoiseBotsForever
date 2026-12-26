@@ -642,7 +642,7 @@ namespace ai
                     sServerFacade.isMoving(bot), WorldTimer::getMSTime()))
             {
                 WorldPosition spot(followTarget);
-                if (doorNearby && PlayerDungeonFollowSpot(ai, bot, spot, true) != FormationSlotRead::Clear)
+                if (doorNearby && PlayerDungeonFollowSpot(ai, bot, spot, false) != FormationSlotRead::Clear)
                     return false;
                 memory.slotX = leaderX;
                 memory.slotY = leaderY;

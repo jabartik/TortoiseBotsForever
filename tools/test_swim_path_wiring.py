@@ -167,13 +167,15 @@ class SwimHandoffWiringTest(unittest.TestCase):
 
     def test_moveto2_asks_after_the_route_and_in_the_collapse(self):
         resolve = self.move2.index("movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending);")
-        first = self.move2.index("switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))")
+        call = ("switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets,\n"
+                "            supportWalkRouteGuard, playerDungeonDoor))")
+        first = self.move2.index(call)
         empty = self.move2.index("lastMove.moveFailReason = doorHeld ?")
         self.assertLess(resolve, first)
         self.assertLess(first, empty)
         # an exact route (the mine step-out's scored path) is never handed off: the hand-off replaces it
         self.assertIn("if (!exactPath)\n    {\n        switch (SwimHandoff(", self.move2)
-        second = self.move2.index("switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))", first + 1)
+        second = self.move2.index(call, first + 1)
         self.assertLess(self.move2.index("movePath.makeShortCut(startPos, sPlayerbotAIConfig.reactDistance, bot);"), second)
         # Collapsed route with no swim counts as a failure (MoveFailReason
         # shortcut-empty), so the travel budget fills and the drop/rescue
@@ -218,7 +220,7 @@ class SwimHandoffWiringTest(unittest.TestCase):
         self.assertIn("clipped.ClipPath(ai, bot, ignoreEnemyTargets, packHold);", h)
         self.assertIn("Movement::MoveSplineInit init(bot);", h)
         # The 0x1 branch launches the validated spline only (no MovePoint recompute beside the 0x81 line).
-        core = h[h.index('if (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal)'):h.index('else if (kind == ai::SwimHandoff::CoreLine)')]
+        core = h[h.index("if (splineCoreLine)"):h.index("else if (kind == ai::SwimHandoff::CoreLine)")]
         self.assertIn("Movement::MoveSplineInit init(bot);", core)
         # Round 1 (c): the 0x81 line and the swim-out legs run the same ClipPath, segment by
         # segment; a cut refuses. packHold is threaded (a hold clips too).

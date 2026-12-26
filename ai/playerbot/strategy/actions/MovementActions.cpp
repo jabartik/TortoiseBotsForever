@@ -3402,11 +3402,13 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
     // TortoiseBots.Run.ChasePathCache: the fallback landing is judged on the point the swim hand-off launches, and a
     // launched line's mines are judged on the points it swims, not only on a fresh path to its endpoint.
-    bool const lineLaunched = kind == ai::SwimHandoff::SwimOut ||
-        (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal);
+    // A core re-path could take a different line after the door check.
+    bool const splineCoreLine = kind == ai::SwimHandoff::CoreLine &&
+        (f.coreType == ai::kPathTypeNormal || playerDungeonDoor);
+    bool const lineLaunched = kind == ai::SwimHandoff::SwimOut || splineCoreLine;
     WorldPosition const fallbackEnd = lineLaunched ? linePoints.back() : endPos;
-    if (playerDungeonDoor && (!lineLaunched ||
-        ai::PlayerDungeonFollowRouteBlocked(ai, bot, WorldPosition().toPointsArray(linePoints), fallbackEnd)))
+    if (playerDungeonDoor &&
+        ai::PlayerDungeonFollowRouteBlocked(ai, bot, WorldPosition().toPointsArray(linePoints), fallbackEnd))
         return SwimHandoffResult::Refused;
     if (leashFallbackLandingTarget &&
         ((lineLaunched && ai::StandPullWalkRouteEntersMineRing(bot, linePoints)) ||
@@ -3423,10 +3425,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.Clear();
     float length = 0.0f;
-    if (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal)
+    if (splineCoreLine)
     {
-        // Launch exactly the validated (and clipped) path: the module's own spline over those
-        // points, as DispatchMovement walks an ordinary route (no fresh core recompute).
         std::vector<G3D::Vector3> pointPath = WorldPosition().toPointsArray(linePoints);
         length = WorldPosition().GetPathLength(linePoints);
         if (ai::RunWalkDoorVetoed(ai, bot, pointPath, getName().c_str()))
@@ -3595,7 +3595,6 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
             playerDoorBlocked = ai::PlayerDungeonFollowRouteBlocked(ai, bot, points, endPosRequested);
             return !playerDoorBlocked && (!guard.previous || guard.previous(points));
         };
-        fixedSpline = true;
     }
     // TortoiseBots.Run.FollowShutDoorWaitSec: only a "move_follow" point walk is a follow walk for the periodic check.
     lastMove.followShutDoor.pointSplineId = 0;
@@ -3825,7 +3824,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     }
 
     WorldPosition flyMovePosition;
-    if (!fixedSpline && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
+    if (!fixedSpline && !playerDungeonDoor && FlyDirect(startPos, endPos, flyMovePosition, lastMove.lastPath))
         return true;
 
 
@@ -4254,7 +4253,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     uint32 const prevShaftSinceMs = lastMove.shaftRefusal.sinceMs;
     bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;
     if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,
-            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline, swimLeg))
+            travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg))
     {
         if (playerDoorBlocked)
             lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;

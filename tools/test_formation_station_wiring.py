@@ -57,6 +57,29 @@ class FormationStationWiringTest(unittest.TestCase):
         spots = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFollowSpot(", "\n}\n")
         self.assertLess(spots.index("kPlayerDungeonDoorRetryMs"), spots.index("RoundPathTo("))
 
+    def test_moving_spot_uses_live_door_rays_until_the_route_read_expires(self):
+        spots = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFollowSpot(", "\n}\n")
+        cache = spots[spots.index("bool const moved"):spots.index("WorldPosition const asked")]
+        self.assertIn("PlayerDungeonCachedDoorRead(", cache)
+        self.assertIn("FirstShutDoorOnRoute(bot, gates, {playerSpot}, &point)", cache)
+        self.assertIn("moved && FirstShutDoorOnRoute(bot, gates, {self}, &point)", cache)
+
+    def test_other_floor_checks_the_players_spot_without_using_the_formation_read(self):
+        station = body(TRIGGERS, "if (leaderStillSinceSettle && FormationStationWalksToLeader(", "memory.slotX")
+        self.assertIn("PlayerDungeonFollowSpot(ai, bot, spot, false)", station)
+
+    def test_shut_door_checks_the_swim_line_instead_of_refusing_all_core_shortcuts(self):
+        swim = body(MOVEMENT, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(", "\n}\n")
+        self.assertIn("bool const splineCoreLine = kind == ai::SwimHandoff::CoreLine &&\n"
+                      "        (f.coreType == ai::kPathTypeNormal || playerDungeonDoor);", swim)
+        self.assertLess(swim.index("toPointsArray(linePoints), fallbackEnd"), swim.index("if (splineCoreLine)"))
+
+    def test_door_dispatch_does_not_disable_the_place_unstick_check(self):
+        walk = body(MOVEMENT, "bool MovementAction::MoveTo2(", "\n}\n")
+        self.assertNotIn("fixedSpline = true;", walk)
+        self.assertIn("fixedSpline || playerDungeonDoor, swimLeg)", walk)
+        self.assertIn("if (!fixedSpline)\n            TryPlaceUnstick(lastMove);", walk)
+
     def test_a_sight_wait_does_not_become_a_checked_place(self):
         current = body(POLICY, "inline bool FormationStationCheckCurrent(", "\n    }\n")
         self.assertNotIn("check->read == FormationSlotRead::Waiting", current)

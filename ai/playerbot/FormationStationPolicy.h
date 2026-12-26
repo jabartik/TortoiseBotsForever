@@ -80,6 +80,17 @@ namespace ai
     // and the next tick goes on. NoSpot: refused and no spot takes its place, the follow action keeps him by the leader.
     enum class FormationSlotRead : std::uint8_t { Clear, Replaced, Waiting, NoSpot };
 
+    template<class CrossesShutDoor>
+    inline std::optional<FormationSlotRead> PlayerDungeonCachedDoorRead(std::uint32_t ageMs, std::uint32_t retryMs,
+        FormationSlotRead cached, bool moved, CrossesShutDoor crosses)
+    {
+        if (ageMs >= retryMs)
+            return std::nullopt;
+        if (crosses())
+            return FormationSlotRead::Waiting;
+        return moved ? FormationSlotRead::Clear : cached;
+    }
+
     using FormationStationShutDoors = std::vector<std::pair<std::uint64_t, std::uint64_t>>;
 
     struct FormationStationLeader
