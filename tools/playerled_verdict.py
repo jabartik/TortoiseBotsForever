@@ -532,7 +532,8 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
     wiping = False
     living_seconds = False
     walked = 0.0
-    last_player_move = low
+    pause_anchor = None
+    last_player_active = -math.inf
     for row in rows(path):
         if row is None:
             if previous is not None:
@@ -603,19 +604,30 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
             action_gaps.add(at, 'party', 'gap in bot activity records')
         if me['dead'] or before_me['dead'] or me.get('map') != before_me.get('map') or trace_missing or recovery.gap:
             inactive.clear()
-            walked = 0.0
-            last_player_move = at
+            pause_anchor = None
         else:
-            if previous is None:
-                walked = 0.0
-                last_player_move = at
             player_pos = xyz(me)
-            step = math.dist(player_pos, xyz(before_me))
-            if step:
-                last_player_move = at
-                walked += step
-            elif at - last_player_move >= 3_000:
+            if previous is None or pause_anchor is None:
+                pause_anchor, last_progress, furthest = player_pos, at, 0.0
+                last_player_active = -math.inf
                 walked = 0.0
+            distance = math.dist(player_pos, pause_anchor)
+            if furthest is not None:
+                walked += math.dist(player_pos, xyz(before_me))
+            if distance > 3:
+                if furthest is None:
+                    walked = distance
+                pause_anchor, last_progress, furthest = player_pos, at, 0.0
+            elif furthest is not None:
+                # New ground within the radius can still be part of a slow walk.
+                if distance > furthest:
+                    last_progress, furthest = at, distance
+                elif at - last_progress >= 3_000:
+                    walked = 0.0
+                    furthest = None
+            player_active = walked > 15 or player_fighting
+            if player_active:
+                last_player_active = at
             for bot in inactive.keys() - bots.keys():
                 del inactive[bot]
             for bot, unit in bots.items():
@@ -635,10 +647,13 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
                 recovering = unit.get('sit') and at - last_gain <= 5_000
                 if bot not in before_bots or bot in acted or acted_in_trace or recovering or math.dist(pos, origin) > 3:
                     start, origin, flagged = at, pos, False
-                if walked <= 15 and not player_fighting and math.dist(pos, player_pos) <= 15:
+                distance_to_player = math.dist(pos, player_pos)
+                if not player_active and distance_to_player <= 15:
                     start = at
                 if not flagged and at - start > IDLE_WINDOW:
-                    stalled.add(at, combat.party.get(bot, 'bot'), 'idle for over 20 s while the player walked or fought')
+                    reason = ('idle for over 20 s while the player walked or fought' if last_player_active > start
+                              else f'idle for over 20 s, {distance_to_player:g} yd away from the player')
+                    stalled.add(at, combat.party.get(bot, 'bot'), reason)
                     flagged = True
                 inactive[bot] = start, origin, flagged, last_gain
 

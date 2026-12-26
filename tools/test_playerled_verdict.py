@@ -168,6 +168,21 @@ class PlayerLedVerdict(unittest.TestCase):
                 self.assertEqual(report['rules'][3]['left'], 0)
                 self.assertEqual(report['rules'][3]['idle'], 1 if walks else 2)
                 self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
+                self.assertEqual(report['rules'][3]['places'][0]['reason'],
+                                 'idle for over 20 s while the player walked or fought')
+
+    def test_idle_bot_at_a_distance_reports_what_happened_during_the_window(self):
+        for fought in (False, True):
+            with self.subTest(fought=fought):
+                def sample(t, row):
+                    row['me']['c'] = fought and t == 10
+                    row['bots'][HEAL]['x'] = 23
+
+                report = self.check(self.recording(sample=sample), 1, 4)
+                self.assertEqual(report['rules'][3]['idle'], 1)
+                reason = ('idle for over 20 s while the player walked or fought' if fought
+                          else 'idle for over 20 s, 23 yd away from the player')
+                self.assertEqual(report['rules'][3]['places'][0]['reason'], reason)
 
     def test_idle_bot_fails_when_player_walks_38_yards_then_stops(self):
         def sample(t, row):
@@ -177,6 +192,41 @@ class PlayerLedVerdict(unittest.TestCase):
         self.assertEqual(report['rules'][3]['left'], 0)
         self.assertEqual(report['rules'][3]['idle'], 1)
         self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
+
+    def test_one_idle_bot_fails_when_player_stops_twice_while_walking(self):
+        def sample(t, row):
+            walking = t - min(5, max(0, t - 6)) - min(5, max(0, t - 17))
+            row['me']['x'] = row['bots'][TANK]['x'] = min(walking, 20) * 1.9
+
+        report = self.check(self.recording(sample=sample), 1, 4)
+        self.assertEqual(report['rules'][3]['idle'], 1)
+        self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
+
+    def test_idle_bot_fails_when_player_walks_one_yard_every_two_seconds(self):
+        def sample(t, row):
+            row['me']['x'] = row['bots'][TANK]['x'] = min(t // 2, 38)
+
+        report = self.check(self.recording(sample=sample), 1, 4)
+        self.assertEqual(report['rules'][3]['idle'], 1)
+
+    def test_bots_follow_after_a_break_with_a_step_every_two_seconds(self):
+        for pause in (12, 18, 60):
+            for delay in (3, 10):
+                with self.subTest(pause=pause, delay=delay):
+                    departure = 4 + pause
+
+                    def route(seconds):
+                        step = max(0, seconds) % 10
+                        return 7 * min(step, 10 - step)
+
+                    def sample(t, row):
+                        start = 7 * min(t, 4)
+                        shuffle = (max(0, min(t, departure - 1) - 4) // 2) % 2
+                        row['me']['x'] = start + shuffle + route(t - departure)
+                        for bot in row['bots'].values():
+                            bot['x'] = start - min(t, 5) + route(t - departure - delay)
+
+                    self.check(self.recording(sample=sample), 0, 4, 'PASS')
 
     def test_bots_follow_after_a_break_with_small_shuffles(self):
         for pause, delay in ((18, 3), (18, 10), (18, 21), (60, 3), (60, 10), (60, 20), (60, 21)):
