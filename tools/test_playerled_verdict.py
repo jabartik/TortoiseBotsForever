@@ -161,7 +161,7 @@ class PlayerLedVerdict(unittest.TestCase):
         for walks in (True, False):
             with self.subTest(walks=walks):
                 def sample(t, row):
-                    row['me'].update(x=min(t, 20) * 1.9 if walks else 0, c=not walks)
+                    row['me'].update(x=(20 - abs(20 - min(t, 40))) * 1.9 if walks else 0, c=not walks)
                     row['bots'][HEAL]['x'] = 0 if walks else 39
 
                 report = self.check(self.recording(sample=sample), 1, 4)
@@ -169,14 +169,23 @@ class PlayerLedVerdict(unittest.TestCase):
                 self.assertEqual(report['rules'][3]['idle'], 1 if walks else 2)
                 self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
 
-    def test_bots_follow_after_a_sixty_second_break(self):
-        departure = 62
-        for delay in (3, 10, 20, 21):
-            with self.subTest(delay=delay):
+    def test_bots_follow_after_a_break_with_small_shuffles(self):
+        for pause, delay in ((18, 3), (18, 10), (18, 21), (60, 3), (60, 10), (60, 20), (60, 21)):
+            with self.subTest(pause=pause, delay=delay):
+                departure = 2 + pause
+                last_not_going = departure + 2
+                # Measure the 20-second boundary from the last sample before the player passes 15 yards.
+                bot_departure = (departure if delay < 20 else last_not_going) + delay
+                shuffle = (pause - 1) // 15
+
+                def route(seconds):
+                    step = max(0, seconds) % 10
+                    return 7 * min(step, 10 - step)
+
                 def sample(t, row):
-                    row['me']['x'] = 7 * (min(t, 2) + max(0, min(t - departure, 5)))
+                    row['me']['x'] = 7 * min(t, 2) + min(shuffle, max(0, t - 2) // 15) + route(t - departure)
                     for bot in row['bots'].values():
-                        bot['x'] = 7 * max(0, min(t - (departure + delay), 7))
+                        bot['x'] = 7 * min(t, 2) + route(t - bot_departure)
 
                 late = delay > 20
                 report = self.check(self.recording(sample=sample), int(late), 4, 'FAIL' if late else 'PASS')
@@ -184,7 +193,7 @@ class PlayerLedVerdict(unittest.TestCase):
                 if late:
                     self.assertGreater(report['rules'][3]['idle'], 0)
                     self.assertEqual(report['rules'][3]['places'][0]['time'],
-                                     (START + timedelta(seconds=departure + 21)).isoformat(timespec='milliseconds'))
+                                     (START + timedelta(seconds=last_not_going + 21)).isoformat(timespec='milliseconds'))
 
     def test_successful_item_use_keeps_stationary_bot_active(self):
         def sample(t, row):
@@ -201,7 +210,7 @@ class PlayerLedVerdict(unittest.TestCase):
         for bar, sitting in (('mp', True), ('hp', True), (None, True), ('mp', None)):
             with self.subTest(bar=bar, sitting=sitting):
                 def sample(t, row):
-                    row['me']['x'] = 1.5 * max(0, min(t, 50) - 25)
+                    row['me']['x'] = min(18, 7 * max(0, t - 25)) + max(0, min(t, 49) - 28)
                     healer = row['bots'][HEAL]
                     healer.update(x=7 * max(0, min(t, 53) - 48), mp=100, hp=100)
                     if sitting is not None:
@@ -358,11 +367,15 @@ class PlayerLedVerdict(unittest.TestCase):
         self.check(result, 3, 5, 'NOT SEEN')
 
     def test_idle_needs_more_than_twenty_seconds_of_combat(self):
-        def sample(t, row):
-            row['me']['c'] = 60 <= t <= 80
-            row['bots'][HEAL]['x'] = t / 10 if t < 60 else 6
+        for duration in (20, 21):
+            with self.subTest(duration=duration):
+                def sample(t, row):
+                    row['me']['c'] = 60 <= t < 60 + duration
+                    row['bots'][HEAL]['x'] = min(t, 60) / 10
 
-        self.check(self.recording(sample=sample), 0, 4, 'PASS')
+                idle = int(duration > 20)
+                report = self.check(self.recording(sample=sample), idle, 4, 'FAIL' if idle else 'PASS')
+                self.assertEqual(report['rules'][3]['idle'], idle)
 
 
 if __name__ == '__main__':
