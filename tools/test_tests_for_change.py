@@ -114,6 +114,23 @@ class TestsForChangeTest(unittest.TestCase):
         self.assertNotIn("test_0.py", output)
         self.assertNotIn("test_other.py", output)
 
+    def test_common_file_requires_a_name_or_another_file(self):
+        path = "forever/conf/tortoisebots.conf.dist"
+        read_config = "assert 'tortoisebots.conf.dist'\n"
+        tests = {f"tools/test_{i}.py": read_config for i in range(40)}
+        self.commit(tests | {
+            path: "TortoiseBots.TestSelector.Door = 0\n",
+            "runtime/Door.cpp": "int ResolveDoor() { return 1; }\n",
+            "tools/test_key.py": read_config + "assert 'TortoiseBots.TestSelector.Door'\n",
+            "tools/test_other.py": read_config + "assert 'Door.cpp'\n",
+        })
+        self.write(path, "TortoiseBots.TestSelector.Door = 1\n")
+        self.write("runtime/Door.cpp", "int ResolveDoor() { return 2; }\n")
+        output = self.check()
+        self.assertIn("tools/test_key.py: names TortoiseBots.TestSelector.Door", output)
+        self.assertIn("tools/test_other.py: reads Door.cpp", output)
+        self.assertNotIn("test_0.py", output)
+
     def test_no_matches_for_macros_or_generated_headers(self):
         self.commit({
             "runtime/Door.h": "int ResolveDoor() {\n#define DOOR_DELAY 1\n    return DOOR_DELAY;\n}\n",
@@ -129,16 +146,63 @@ class TestsForChangeTest(unittest.TestCase):
     def test_upstream_merge_base_and_explicit_base(self):
         path = "runtime/Door.cpp"
         self.commit({path: "int ResolveDoor() { return 1; }\n", "tools/test_door.py": "assert 'ResolveDoor'\n"})
+        common = self.git("rev-parse", "HEAD")
         self.git("checkout", "-qb", "feature")
         self.commit({path: "int ResolveDoor() { return 2; }\n"})
         self.git("branch", "--set-upstream-to=main")
         self.git("checkout", "-q", "main")
         self.commit({"tools/other.txt": "upstream\n"})
         self.git("checkout", "-q", "feature")
-        self.assertIn("test_door.py", self.check())
-        self.assertIn("No matching tests", self.check("--base", "HEAD"))
+        output = self.check()
+        self.assertIn(f"Base: {common}", output)
+        self.assertIn("test_door.py", output)
+        head = self.git("rev-parse", "HEAD")
+        output = self.check("--base", "HEAD", expected_status=2)
+        self.assertIn(f"Base: {head}", output)
+        self.assertIn("NOT COMPARED", output)
         self.git("checkout", "--detach", "-q")
-        self.assertIn("No matching tests", self.check())
+        self.assertIn("NOT COMPARED", self.check(expected_status=2))
+
+    def test_pushed_branch_prefers_gitlab_dev_then_origin_dev(self):
+        path = "runtime/Door.cpp"
+        self.commit({path: "int ResolveDoor() { return 1; }\n", "tools/test_door.py": "print('ResolveDoor check')\n"})
+        origin = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/dev", origin)
+        self.commit({path: "int ResolveDoor() { return 2; }\n"})
+        gitlab = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/gitlab/dev", gitlab)
+        self.commit({path: "int ResolveDoor() { return 3; }\n"})
+        head = self.git("rev-parse", "HEAD")
+        self.git("remote", "add", "origin", ".")
+        self.git("update-ref", "refs/remotes/origin/main", head)
+        self.git("branch", "--set-upstream-to=origin/main")
+
+        output = self.check("--run")
+        self.assertIn(f"Base: {gitlab}", output)
+        self.assertIn("PASS tools/test_door.py", output)
+        self.git("update-ref", "refs/remotes/origin/main", origin)
+        self.assertIn(f"Base: {origin}", self.check())
+        self.git("checkout", "--detach", "-q")
+        self.assertIn(f"Base: {gitlab}", self.check())
+        self.git("update-ref", "-d", "refs/remotes/gitlab/dev")
+        self.assertIn(f"Base: {origin}", self.check())
+
+    def test_unrelated_upstream_falls_back_and_clean_head_is_not_compared(self):
+        self.commit({"tools/test_door.py": "assert 'ResolveDoor'\n"})
+        common = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/dev", common)
+        unrelated = self.git("commit-tree", "HEAD^{tree}", "-m", "unrelated fixture")
+        self.git("branch", "unrelated", unrelated)
+        self.git("branch", "--set-upstream-to=unrelated")
+        self.commit({"runtime/Door.cpp": "int ResolveDoor() { return 1; }\n"})
+        output = self.check()
+        self.assertIn(f"Base: {common}", output)
+        self.assertIn("names ResolveDoor", output)
+        self.git("update-ref", "-d", "refs/remotes/origin/dev")
+        output = self.check("--run", expected_status=2)
+        self.assertIn(f"Base: {self.git('rev-parse', 'HEAD')}", output)
+        self.assertIn("NOT COMPARED", output)
+        self.assertIn("--base REF", output)
 
     def compiler_path(self):
         bindir = self.root / "bin"

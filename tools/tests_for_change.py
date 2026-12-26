@@ -24,6 +24,7 @@ DOTTED = rf"{KEY_PART}(?:\.{KEY_PART})+"
 SETTING = re.compile(rf"(?<![\w.])(?:AiPlayerbot|TortoiseBots)(?:\.{KEY_PART})+")
 CONFIG_ROW = re.compile(rf"^\s*#?\s*({DOTTED})\s*=", re.MULTILINE)
 CONFIG_READ = re.compile(rf'\bGet\w*Default\(\s*"({DOTTED})"')
+COMMON_MATCH_LIMIT = 40
 DIFF_OPTIONS = (
     "-c", "core.quotePath=true", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
     "--no-relative", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=0", "--inter-hunk-context=0",
@@ -56,13 +57,19 @@ def git(*args, allow_no_match=False):
 def base_revision(ref):
     if ref is not None:
         return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
+    head = git("rev-parse", "--verify", "HEAD").decode().strip()
     branch = git("symbolic-ref", "-q", "HEAD", allow_no_match=True).decode().strip()
-    if not branch:
-        return "HEAD"
-    upstream = git("for-each-ref", "--format=%(upstream)", branch).decode().strip()
-    if upstream and git("rev-parse", "--verify", "-q", upstream, allow_no_match=True):
-        return git("merge-base", "HEAD", upstream, allow_no_match=True).decode().strip() or "HEAD"
-    return "HEAD"
+    upstream = git("for-each-ref", "--format=%(upstream)", branch).decode().strip() if branch else ""
+    for index, candidate in enumerate((upstream, "refs/remotes/gitlab/dev", "refs/remotes/origin/dev")):
+        if not candidate:
+            continue
+        revision = git("rev-parse", "--verify", "-q", candidate + "^{commit}", allow_no_match=True).decode().strip()
+        if not revision or (index == 0 and revision == head):
+            continue
+        base = git("merge-base", head, revision, allow_no_match=True).decode().strip()
+        if base:
+            return base
+    return head
 
 
 def git_paths(output):
@@ -166,12 +173,13 @@ def select_tests(paths, names, keys):
             matches[test.as_posix()] = symbols, files
             popularity.update(symbols)
 
+    file_popularity = Counter(file for _, files in matches.values() for file in files)
     selected = []
     for path, (symbols, files) in matches.items():
-        reasons = [(3, 0, f"reads {Path(file).name}") for file in files]
+        reasons = [(3, 0, f"reads {Path(file).name}") for file in files if file_popularity[file] <= COMMON_MATCH_LIMIT]
         for name in symbols:
             count = popularity[name]
-            if count <= 40:
+            if count <= COMMON_MATCH_LIMIT:
                 reasons.append((0 if name in keys else 1, count, f"names {name}"))
             else:
                 for file in files.intersection(keys.get(name, ()) or names[name]):
@@ -225,7 +233,7 @@ def run_tests(tests, scratch):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", metavar="REF", help="compare against REF instead of the upstream merge base")
+    parser.add_argument("--base", metavar="REF", help="compare against REF instead of choosing a base automatically")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true", help="list matching tests (default)")
     mode.add_argument("--run", action="store_true", help="run matching tests")
@@ -234,7 +242,14 @@ def main():
     try:
         root = os.fsdecode(git("rev-parse", "--show-toplevel").removesuffix(b"\n"))
         os.chdir(root)
-        tests = select_tests(*changes(base_revision(args.base)))
+        base = base_revision(args.base)
+        print(f"Base: {base}", flush=True)
+        paths, names, keys = changes(base)
+        if not paths:
+            print(f"NOT COMPARED: no changes to compare against {base}. Use --base REF to choose a different base.")
+            print("Tests not run")
+            return 2
+        tests = select_tests(paths, names, keys)
         if not tests:
             print("No matching tests")
         if args.run and tests:
@@ -246,7 +261,7 @@ def main():
                 print(f"{path}: {reason}")
             passed, failed, skipped = 0, 0, len(tests)
     except (OSError, ValueError) as error:
-        print(error, file=sys.stderr, flush=True)
+        print(f"NOT COMPARED: {error}", file=sys.stderr, flush=True)
         print("Tests not run")
         return 2
     print(f"{passed} passed, {failed} failed, {skipped} not run")
