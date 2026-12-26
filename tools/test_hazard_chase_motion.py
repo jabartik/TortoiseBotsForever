@@ -54,21 +54,16 @@ struct MotionMaster {
         }
     }
 };
-struct Transport { unsigned GetGUIDLow() const { return 1; } };
 struct Unit {
     bool launchSucceeds = true, moving = false;
     MotionMaster motion{moving};
-    Transport* GetTransport() { return nullptr; }
     std::string GetName() const { return "fixture"; }
-    bool IsStopped() const { return !moving; }
     float GetSpeed(int) const { return 7; }
 };
-using GenericTransport = Transport;
-// The both-core helpers of ai/cmangos-compat-unported.h and TbEngineGlue.h (T bodies, same text).
-inline GenericTransport* TransportOfCompat(Unit* unit) { return unit->GetTransport(); }
-template <class Init>
-inline void SplineSetTransportCompat(Init& init, GenericTransport* transport) { init.SetTransport(transport->GetGUIDLow()); }
 struct WorldPosition {
+    float getX() const { return 0; }
+    float getY() const { return 0; }
+    float getZ() const { return 0; }
     float GetPathLength(const std::vector<WorldPosition>&) const { return 10; }
     std::vector<G3D::Vector3> toPointsArray(const std::vector<WorldPosition>& path) const {
         return std::vector<G3D::Vector3>(path.size());
@@ -79,7 +74,6 @@ struct MoveSplineInit {
     Unit& unit;
     MoveSplineInit(Unit* unit) : unit(*unit) {}
     void MovebyPath(const std::vector<G3D::Vector3>&) {}
-    void SetTransport(unsigned) {}
     int Launch() {
         // Core spline launch changes the spline, not the generator stack.
         unit.moving = unit.launchSucceeds;
@@ -87,21 +81,29 @@ struct MoveSplineInit {
     }
 };
 }
-// The both-core helpers (ai/cmangos-compat-r4a.h): on Turtle each is the old call, so the mock forwards to the old mock call.
-inline void MotionClearCompat(MotionMaster& mm, bool /*reset*/, bool all) { mm.Clear(); if (all) mm.Clear(MOTION_SLOT_DEFAULT); }
-using MoveSplineInitCompat = Movement::MoveSplineInit;
-inline const char* CStrCompat(const char* text) { return text; }
+struct AoeHazardCircle {};
+enum class CloudWalk { Allow, Refuse, FindMeleePoint };
+struct PlayerbotAI {};
+namespace ai {
+bool RunWalkDoorVetoed(PlayerbotAI*, Unit*, const std::vector<G3D::Vector3>&, const char*) { return false; }
+}
 struct Log { template<class... T> void outDetail(const char*, T...) {} } sLog;
 struct MovementAction {
     Unit* bot;
+    PlayerbotAI* ai;
     bool waited = false;
+    std::string getName() const { return "chase"; }
+    CloudWalk CloudWalkVerdict(const std::vector<AoeHazardCircle>*, float, float, float, Unit*) {
+        return CloudWalk::Allow;
+    }
     void WaitForReach(float) { waited = true; }
     bool ExecuteHazardBranch(Unit* obj) {
         MotionMaster& mm = bot->motion;
         WorldPosition botPosition;
         std::vector<WorldPosition> path(3);
         const float distanceToTarget = 20;
-        [[maybe_unused]] auto traceChase = [](const char*, int) {};
+        const std::vector<AoeHazardCircle>* clouds = nullptr;
+        Unit* const chased = obj;
 '''
         harness += branch + r'''
     }
@@ -112,7 +114,8 @@ int main() {
             Unit bot, target;
             bot.launchSucceeds = succeeds;
             if (idleOnly) bot.motion.generators.clear();  // idle only: no active chase generator
-            MovementAction action{&bot};
+            PlayerbotAI ai;
+            MovementAction action{&bot, &ai};
             assert(action.ExecuteHazardBranch(&target));
             assert(action.waited);
             assert(bot.moving == succeeds);

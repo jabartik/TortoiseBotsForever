@@ -132,6 +132,11 @@ namespace ai
         return gLiquidRead;
     }
     static void LogMovementReason(PlayerbotAI*, Player*, char const*, char const*, uint32, float, float, float) {}
+    static bool RunDoorPoint(PlayerbotAI*, Player* bot, uint32 id, float x, float y, float z, bool generatePath, char const*)
+    {
+        bot->GetMotionMaster()->MovePoint(id, x, y, z, generatePath);
+        return true;
+    }
     bool SurfaceForBreath(PlayerbotAI* ai, Player* bot);
     bool SurfacingForBreath(PlayerbotAI* ai);
 }

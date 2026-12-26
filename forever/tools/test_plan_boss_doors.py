@@ -11,6 +11,7 @@ from unittest.mock import patch
 import warnings
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plan_boss_doors as B
 import plan_scout as S
 

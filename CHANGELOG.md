@@ -85,6 +85,17 @@ All notable changes to TortoiseBotsForever are documented here.
 - An absent patrol stops holding a pull when the run cannot reach it, gave up on reaching it, or has proof it respawned with respawn clearing enabled.
 - The boss-door gather and absent patrol wait show who is missing and how many seconds are left.
 - During dungeon runs, damage from an idle boss's aura no longer starts a self-defense attack.
+- The log guide quotes the current travel map startup message.
+- The resurrection test supplies the base action's current reach method.
+- The surfacing test records movement through the current point movement helper.
+- The boss door report test loads when run by file path.
+- The Blackrock Depths group 11 trial test loads when run by file path.
+- The combined Blackrock Depths trials test loads when run by file path.
+- The Blackrock Depths throne trial test loads when run by file path.
+- The hazard chase test supplies the cloud and door checks needed to reach the movement update.
+- The delayed chat test supplies the player and raid warning checks used when a queued command runs.
+- The hazard scan test checks the object type masks with the current search radius.
+- The shared creator test can find the bot turn timing header.
 - Boats and zeppelins on older saved travel maps drop bots off at the intended stop with the startup upgrade off.
 - A bot removed with `.bot uninvite` stays online and stops following its former master.
 - A bot sent by the player-tank guide waits to open a door if the tank or a party bot dies.
