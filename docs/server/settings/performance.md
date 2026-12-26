@@ -285,10 +285,14 @@ clusters. The ordinary pass looks within 400 yards on the same map and stops aft
 nodes already processed as starting points, already linked transport destinations, pairs with a direct link or complete path,
 and pairs with an existing route shorter than 1.5 times the direct distance.
 
-Before removing small groups, the build tries up to eight nearby pairs for each separate outdoor group,
-with a maximum gap of 1,000 yards. It follows walkable ground in steps when a path search reaches its limit.
-The repair starts no new searches after spending one tenth of the ordinary walk-build time. A search already in progress
-can finish. The startup log lists the nodes in each remaining group and the distance to the nearest other group.
+Before removing small groups, the build tries to join each separate outdoor group to the main part of its continent.
+The main part is the largest walking group with a capital city. A group tries up to eight pairs with it, nearest first,
+each with a different node outside the group. If all fail, it tries up to four pairs with other groups. No pair is more
+than 1,000 yards apart in a straight line. Larger groups go first. This repeats while a group was joined, at most five times.
+The repair follows walkable ground in steps when a path search reaches its limit. It starts no new searches after spending
+one tenth of the ordinary walk-build time, and the continents share that time. A search already in progress can finish.
+The startup log lists each remaining group with at least five nodes or a start node, with its nodes and the distance to
+the nearest other group.
 A race's start node survives pruning. The module tries to walk-link isolated start nodes to surviving clusters
 and retries on the next start if it finds no connection. It also adds missing start nodes to saved maps at startup.
 

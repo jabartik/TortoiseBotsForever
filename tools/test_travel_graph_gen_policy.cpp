@@ -49,6 +49,28 @@ namespace
         }
     };
 
+    // Walk groups on a line for the outdoor repair: each group is a chain of nodes 1 yd apart that starts at its own place.
+    struct WalkLine
+    {
+        std::vector<float> x;
+        std::vector<int> group;
+        std::vector<std::pair<std::size_t, std::size_t>> links;
+
+        void Add(float at, std::size_t size)
+        {
+            int const id = group.empty() ? 0 : group.back() + 1;
+            for (std::size_t i = 0; i < size; ++i)
+            {
+                if (i)
+                    links.emplace_back(x.size() - 1, x.size());
+                x.push_back(at + float(i));
+                group.push_back(id);
+            }
+        }
+
+        float DistanceSq(std::size_t from, std::size_t to) const { return (x[from] - x[to]) * (x[from] - x[to]); }
+    };
+
     // Minimal faithful mirror of TravelNode + TravelNodeMap::removeLowNodes / removeNode to prove under ASan / _GLIBCXX_DEBUG
     // that overlapping directed reachability components (< 5 nodes) and link-only / path-only edges are pruned without a
     // use-after-free or double delete.
@@ -245,6 +267,7 @@ int main()
         std::map<std::size_t, float> isolated;
         ai::TravelGenRepairWalkGroups(points.size(), links,
             [&](auto from, auto to) { return points[from].sqDistance(points[to]); },
+            [](auto node) { return node == 0; },
             [](auto, auto) { return true; },
             [&](auto from, auto to)
             {
@@ -269,11 +292,112 @@ int main()
         std::vector<std::size_t> tried;
         ai::TravelGenRepairWalkGroups(11, links,
             [](auto, auto to) { return 100.0f - float(to); },
+            [](auto node) { return node == 0; },
             [](auto, auto) { return true; },
             [&](auto, auto to) { tried.push_back(to); return false; },
             [] { return false; },
             [](auto const&, float) {});
         CHECK(tried == (std::vector<std::size_t>{9, 8, 7, 6, 5, 4, 3, 2}));
+    }
+
+    {
+        // One unlinked node 300 yd from a group of 15 is nearer than the main part at 439 yd; the group is still joined.
+        WalkLine line;
+        line.Add(439.0f, 20);
+        line.Add(-14.0f, 15);
+        line.Add(-314.0f, 1);
+        std::vector<std::pair<std::size_t, std::size_t>> tried;
+        std::vector<int> isolated;
+        ai::TravelGenRepairWalkGroups(line.x.size(), line.links,
+            [&](auto from, auto to) { return line.DistanceSq(from, to); },
+            [](auto node) { return node == 0; },
+            [](auto, auto) { return true; },
+            [&](auto from, auto to)
+            {
+                tried.emplace_back(from, to);
+                return line.group[from] == 1 && line.group[to] == 0;
+            },
+            [] { return false; },
+            [&](auto const& group, float) { isolated.push_back(line.group[group.front()]); });
+        CHECK(line.DistanceSq(20 + 14, 0) == 439.0f * 439.0f);
+        CHECK(line.DistanceSq(20, 35) == 300.0f * 300.0f);
+        CHECK(!tried.empty() && tried.front() == (std::pair<std::size_t, std::size_t>{34, 0}));
+        CHECK(isolated == std::vector<int>{2});
+    }
+
+    {
+        // 8 tries go to the main part and only then 4 to other groups, each to another outside node.
+        WalkLine line;
+        line.Add(0.0f, 10);
+        line.Add(500.0f, 2);
+        for (int single = 0; single < 6; ++single)
+            line.Add(600.0f + 2.0f * float(single), 1);
+        std::vector<std::size_t> mainTargets, otherTargets;
+        ai::TravelGenRepairWalkGroups(line.x.size(), line.links,
+            [&](auto from, auto to) { return line.DistanceSq(from, to); },
+            [](auto node) { return node == 0; },
+            [](auto, auto) { return true; },
+            [&](auto from, auto to)
+            {
+                if (line.group[from] == 1)
+                {
+                    CHECK(line.group[to] == 0 ? otherTargets.empty() : mainTargets.size() == 8);
+                    (line.group[to] == 0 ? mainTargets : otherTargets).push_back(to);
+                }
+                return false;
+            },
+            [] { return false; },
+            [](auto const&, float) {});
+        CHECK(mainTargets == (std::vector<std::size_t>{9, 8, 7, 6, 5, 4, 3, 2}));
+        CHECK(otherTargets == (std::vector<std::size_t>{12, 13, 14, 15}));
+    }
+
+    {
+        // The main part is the group of the capital (node 0) even when it is small. A group out of its reach joins a
+        // group between the two, and that one then reaches the capital.
+        WalkLine line;
+        line.Add(0.0f, 2);
+        line.Add(1800.0f, 6);
+        line.Add(900.0f, 3);
+        std::size_t isolated = 0;
+        ai::TravelGenRepairWalkGroups(line.x.size(), line.links,
+            [&](auto from, auto to) { return line.DistanceSq(from, to); },
+            [](auto node) { return node == 0; },
+            [](auto, auto) { return true; },
+            [&](auto from, auto to)
+            {
+                CHECK(line.group[from] != 0);
+                return line.group[from] + line.group[to] != 1;
+            },
+            [] { return false; },
+            [&](auto const&, float) { ++isolated; });
+        CHECK(isolated == 0);
+    }
+
+    {
+        // Groups 1 to 6 can each be joined only after the one before. The larger ones are tried first, so one is joined
+        // in each pass, and the passes stop at five.
+        WalkLine line;
+        line.Add(0.0f, 2);
+        for (std::size_t group = 1; group <= 6; ++group)
+            line.Add(20.0f * float(group), group + 1);
+        int next = 1;
+        std::vector<int> isolated;
+        ai::TravelGenRepairWalkGroups(line.x.size(), line.links,
+            [&](auto from, auto to) { return line.DistanceSq(from, to); },
+            [](auto node) { return node == 0; },
+            [](auto, auto) { return true; },
+            [&](auto from, auto)
+            {
+                if (line.group[from] != next)
+                    return false;
+                ++next;
+                return true;
+            },
+            [] { return false; },
+            [&](auto const& group, float) { isolated.push_back(line.group[group.front()]); });
+        CHECK(next == 6);
+        CHECK(isolated == std::vector<int>{6});
     }
 
     WalkPath const empty;

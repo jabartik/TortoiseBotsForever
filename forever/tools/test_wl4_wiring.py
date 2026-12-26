@@ -402,6 +402,8 @@ class Generator(unittest.TestCase):
         repair_map = func(TRAVEL, "void TravelNodeMap::repairOutdoorWalkGroups(")
         self.assertIn("map->IsContinent() && !map->Instanceable()", repair_map)
         self.assertIn("LinkOutdoorWalkBridge(", repair_map)
+        self.assertIn("IsCapitalZoneId(", repair_map)
+        self.assertIn("nodes[from], nodes[to], mapDeadline", repair_map)
         self.assertIn("hasToSave = true;", repair_map)
 
 

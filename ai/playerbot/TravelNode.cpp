@@ -11,6 +11,7 @@
 #include "playerbot/policy/travel/TravelZonePolicy.h"
 #include "playerbot/policy/travel/TravelWalkLegCachePolicy.h"
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
+#include "playerbot/policy/world/CapitalErrandPolicy.h"
 #include "playerbot/policy/world/PoolCompositionPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
 
@@ -4462,7 +4463,6 @@ void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
 
     auto const start = std::chrono::steady_clock::now();
     auto const deadline = start + std::chrono::milliseconds(budgetMs);
-    auto const overBudget = [deadline] { return std::chrono::steady_clock::now() >= deadline; };
     std::vector<uint32> continents, exclusionMaps;
     for (auto const& entry : m_map_nodes)
     {
@@ -4476,19 +4476,29 @@ void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
     std::sort(continents.begin(), continents.end());
 
     uint32 joined = 0, tried = 0, isolated = 0;
-    for (uint32 mapId : continents)
+    for (std::size_t continent = 0; continent < continents.size(); ++continent)
     {
+        uint32 const mapId = continents[continent];
+        // An equal share of the time left, so hopeless groups on one continent cannot use up the time of the next.
+        auto const mapStart = std::chrono::steady_clock::now();
+        auto const mapDeadline = mapStart + (deadline - mapStart) / std::ptrdiff_t(continents.size() - continent);
+        auto const overBudget = [mapDeadline] { return std::chrono::steady_clock::now() >= mapDeadline; };
+
         std::vector<TravelNode*> nodes;
+        std::vector<bool> capitals;
         std::unordered_map<TravelNode*, std::size_t> index;
         bool const checkExclusion = std::find(exclusionMaps.begin(), exclusionMaps.end(), mapId) != exclusionMaps.end();
         {
-            tbhost::travel::TerrainHoldScope terrains(checkExclusion ? std::vector<uint32>{mapId} : std::vector<uint32>{});
+            tbhost::travel::TerrainHoldScope terrains(std::vector<uint32>{mapId});
             for (TravelNode* node : m_map_nodes.at(mapId))
             {
                 if (node->isTransport() || (checkExclusion && isExcludedZoneNode(node)))
                     continue;
+                AreaTableEntry const* area = node->getPosition()->GetArea();
                 index.emplace(node, nodes.size());
                 nodes.push_back(node);
+                capitals.push_back(area && TortoiseBots::world::IsCapitalZoneId(
+                    area->ParentAreaID ? area->ParentAreaID : area->ID));
             }
         }
 
@@ -4515,6 +4525,7 @@ void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
             {
                 return nodes[from]->getPosition()->sqDistance(*nodes[to]->getPosition());
             },
+            [&](std::size_t node) { return bool(capitals[node]); },
             [&](std::size_t from, std::size_t to)
             {
                 return !hasOtherLink(nodes[from], nodes[to]) && !hasOtherLink(nodes[to], nodes[from]);
@@ -4522,7 +4533,7 @@ void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
             [&](std::size_t from, std::size_t to)
             {
                 ++tried;
-                if (!LinkOutdoorWalkBridge(nodes[from], nodes[to], deadline))
+                if (!LinkOutdoorWalkBridge(nodes[from], nodes[to], mapDeadline))
                     return false;
                 ++joined;
                 hasToSave = true;
@@ -4530,6 +4541,10 @@ void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
             }, overBudget,
             [&](std::vector<std::size_t> const& group, float nearestSq)
             {
+                // A smaller group without a start node is left to removeLowNodes and is not logged.
+                if (group.size() < ai::kTravelGenPruneComponentSize &&
+                    std::none_of(group.begin(), group.end(), [&](std::size_t node) { return isStartNode(nodes[node]); }))
+                    return;
                 ++isolated;
                 std::string names;
                 for (std::size_t node : group)

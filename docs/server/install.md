@@ -443,7 +443,7 @@ The database commands read the user, password and host from your MySQL option fi
     | `World initialized in ...` | Core initialization finished. The bot travel map loads or builds next. |
     | `TortoiseBots: building the bot travel map; it can take several minutes.` | The server is building a travel map from scratch. |
     | `TortoiseBots: removing useless travel paths on map <map>, pass <pass>: <done>/<total> nodes done.` | The bot travel map is still building. |
-    | `TortoiseBots: outdoor walk repair added ...` | The server reports bridges added, separate groups and time spent. Each remaining group has a log line with its nodes and nearest distance. |
+    | `TortoiseBots: outdoor walk repair added ...` | The server reports bridges added, separate groups and time spent. Each of those groups (five or more nodes, or a start node) has a log line with its nodes and nearest distance. |
     | `TortoiseBots: ship routes: N links, D of P docks` | A build or update report. Shows any old links kept. |
     | `TortoiseBots: bots will not use boats in their travel routes.` | Paths exist and there are zero ship links. |
     | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |

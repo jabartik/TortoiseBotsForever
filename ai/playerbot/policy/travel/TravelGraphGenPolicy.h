@@ -43,12 +43,16 @@ namespace ai
     constexpr float kTravelGenLinkRadius = 400.0f;
     constexpr float kTravelGenExistingRouteMaxRatio = 1.5f;
 
+    // The outdoor walk repair: per group and pass 8 pairs to the main part, then 4 to other groups.
     constexpr std::size_t kTravelGenBridgePairs = 8;
+    constexpr std::size_t kTravelGenBridgeOtherPairs = 4;
+    constexpr std::size_t kTravelGenBridgePasses = 5;
     constexpr float kTravelGenBridgeRadius = 1000.0f;
 
-    template <typename DistanceSq, typename CanTry, typename Link, typename OverBudget, typename Report>
+    template <typename DistanceSq, typename IsCapital, typename CanTry, typename Link, typename OverBudget,
+        typename Report>
     void TravelGenRepairWalkGroups(std::size_t count, std::vector<std::pair<std::size_t, std::size_t>> const& walks,
-        DistanceSq distanceSq, CanTry canTry, Link link, OverBudget overBudget, Report report)
+        DistanceSq distanceSq, IsCapital isCapital, CanTry canTry, Link link, OverBudget overBudget, Report report)
     {
         if (!count)
             return;
@@ -74,61 +78,95 @@ namespace ai
                 groups[root(node)].push_back(node);
             return groups;
         };
-        auto const groups = collectGroups();
-        std::size_t const main = std::max_element(groups.begin(), groups.end(), [](auto const& a, auto const& b)
-            { return a.size() < b.size(); })->front();
-        if (groups[root(main)].size() == count)
-            return;
+        // A node of the main part: the largest group with a capital city, or the largest group where there is none.
+        auto const mainNode = [&isCapital](std::vector<std::vector<std::size_t>> const& groups)
+        {
+            std::pair<bool, std::size_t> best{false, 0};
+            std::size_t node = 0;
+            for (auto const& group : groups)
+            {
+                std::pair<bool, std::size_t> const rank{std::any_of(group.begin(), group.end(), isCapital),
+                    group.size()};
+                if (rank > best)
+                {
+                    best = rank;
+                    node = group.front();
+                }
+            }
+            return node;
+        };
 
         using Candidate = std::tuple<float, std::size_t, std::size_t>;
         std::set<std::pair<std::size_t, std::size_t>> tried;
-        for (auto const& group : groups)
+        bool joinedAny = true;
+        for (std::size_t pass = 0; pass < kTravelGenBridgePasses && joinedAny && !overBudget(); ++pass)
         {
-            if (overBudget())
-                break;
-            if (group.empty() || root(group.front()) == root(main))
-                continue;
+            joinedAny = false;
+            auto groups = collectGroups();
+            std::size_t const mainPart = mainNode(groups);
+            // Larger groups first, so the small ones cannot use up the time.
+            std::stable_sort(groups.begin(), groups.end(), [](auto const& a, auto const& b)
+                { return a.size() > b.size(); });
 
-            std::vector<Candidate> nearest;
-            for (std::size_t from : group)
+            for (auto const& group : groups)
             {
                 if (overBudget())
                     break;
-                for (std::size_t to = 0; to < count; ++to)
-                {
-                    if (root(from) == root(to))
-                        continue;
-                    float const sq = distanceSq(from, to);
-                    Candidate const candidate{sq, from, to};
-                    if (sq > kTravelGenBridgeRadius * kTravelGenBridgeRadius ||
-                        (nearest.size() == kTravelGenBridgePairs && candidate >= nearest.back()) ||
-                        tried.count(std::minmax(from, to)) || !canTry(from, to))
-                        continue;
-                    nearest.insert(std::lower_bound(nearest.begin(), nearest.end(), candidate), candidate);
-                    if (nearest.size() > kTravelGenBridgePairs)
-                        nearest.pop_back();
-                }
-            }
-
-            for (auto const& [sq, from, to] : nearest)
-            {
-                if (overBudget() || root(from) == root(main))
-                    break;
-                if (root(from) == root(to))
+                if (group.empty() || root(group.front()) == root(mainPart))
                     continue;
-                tried.emplace(std::minmax(from, to));
-                if (link(from, to))
-                    parent[root(from)] = root(to);
+
+                // Nearest first, at most one pair for each node outside the group. True when a pair joined it.
+                auto const tryPairs = [&](bool toMain, std::size_t limit)
+                {
+                    std::vector<Candidate> nearest;
+                    for (std::size_t to = 0; to < count && !overBudget(); ++to)
+                    {
+                        if (root(to) == root(group.front()) || (root(to) == root(mainPart)) != toMain)
+                            continue;
+                        std::optional<Candidate> best;
+                        for (std::size_t from : group)
+                        {
+                            float const sq = distanceSq(from, to);
+                            Candidate const candidate{sq, from, to};
+                            if (sq > kTravelGenBridgeRadius * kTravelGenBridgeRadius ||
+                                (best && candidate >= *best) ||
+                                tried.count(std::minmax(from, to)) || !canTry(from, to))
+                                continue;
+                            best = candidate;
+                        }
+                        if (best)
+                            nearest.push_back(*best);
+                    }
+                    std::sort(nearest.begin(), nearest.end());
+                    if (nearest.size() > limit)
+                        nearest.resize(limit);
+
+                    for (auto const& [sq, from, to] : nearest)
+                    {
+                        if (overBudget())
+                            break;
+                        tried.emplace(std::minmax(from, to));
+                        if (link(from, to))
+                        {
+                            parent[root(from)] = root(to);
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                if (tryPairs(true, kTravelGenBridgePairs) || tryPairs(false, kTravelGenBridgeOtherPairs))
+                    joinedAny = true;
             }
         }
 
         auto const finalGroups = collectGroups();
+        std::size_t const mainPart = mainNode(finalGroups);
         std::vector<std::size_t> memberships(count);
         for (std::size_t node = 0; node < count; ++node)
             memberships[node] = root(node);
         for (auto const& group : finalGroups)
         {
-            if (group.empty() || memberships[group.front()] == memberships[main])
+            if (group.empty() || memberships[group.front()] == memberships[mainPart])
                 continue;
             float nearestSq = std::numeric_limits<float>::infinity();
             for (std::size_t from : group)
