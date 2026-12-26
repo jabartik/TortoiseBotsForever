@@ -254,7 +254,7 @@ def check_action_keeps_the_base_gates(s):
     assert "return cast != kSchoolStepAside;" in body, "an immune main school with no replacement stands the slot down"
 
     for method, following in (("isUseful", "if (FankrissBlocksAoe"),
-                              ("isPossible", 'if (spellName == "mount")'),
+                              ("isPossible", "if (HasTankAreaPoint())"),
                               ("Execute", "if (bot->GetMapId() == 533")):
         fn = function_body(s["spells_cpp"], "bool CastSpellAction::%s(" % method)
         # isUseful first drops the area pack of the last check, so that a refused slot leaves no old point behind
