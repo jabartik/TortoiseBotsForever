@@ -111,16 +111,23 @@ class RaidAttempts(unittest.TestCase):
             self.assertLessEqual(len(section.splitlines()), 25)
 
     def test_event_pairing(self):
-        samples = [frame(t, first(100), dead=(2,) if t >= 6 else ()) for t in range(10)]
-        samples[5]["mobs"].append({"g": "0xa3", "hp": 100, "cb": True})
-        records = trace() + samples + [end(9)]
-        events = ("event seq=1 t=0 kind=pull unit=101\n"
-                  "event seq=2 t=3 kind=pull unit=103\n"
-                  "event seq=3 t=4 kind=death why=private-2%20killed%20by%20the%20environment%20at%201%202%203\n")
+        samples = [frame(t, first(100), dead=(2,) if t >= 6 else ()) for t in range(15)]
+        for time, guid in [(5, "0xa3"), (8, "0xa2"), (11, "0xa3"), (14, "0xa2")]:
+            samples[time]["mobs"].append({"g": guid, "hp": 100, "cb": True})
+        records = trace() + samples + [end(14)]
+        short_events = ("event seq=1 t=0 kind=pull unit=101\n"
+                        "event seq=2 t=3 kind=pull unit=103\n"
+                        "event seq=3 t=4 kind=death why=private-2%20killed%20by%20the%20environment%20at%201%202%203\n")
+        events = short_events + ("event seq=4 t=6 kind=pull unit=102\n"
+                                 "event seq=5 t=9 kind=pull unit=103\n"
+                                 "event seq=6 t=12 kind=pull unit=102\n")
         report = self.report(records, "--events-offset", "2", events=events)
         self.assertEqual(report["attempts"][0]["deaths"][0]["place"], [1, 2, 3])
         self.assertIn("shift used: 2 s", report["notes"][0])
-        status, output = self.run_case(records, "--json", events=events.replace("unit=103", "unit=999"))
+        report = self.report(records, "--events-offset", "2", events=short_events)
+        self.assertIn("cannot tell", report["notes"][0])
+        self.assertIn("shift used: 2 s", report["notes"][0])
+        status, output = self.run_case(records, "--json", events=events.replace("unit=103", "unit=999", 1))
         self.assertEqual(status, 2)
         self.assertIn("other run", output)
         self.assertEqual(len(output.splitlines()), 1)

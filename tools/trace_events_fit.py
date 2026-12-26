@@ -10,6 +10,7 @@ from run_verdict import EVENT, OLD_EVENT, WINDOW_MS, fields, load_plan_migration
 
 TOLERANCE_MS = 3000
 SEARCH_SECONDS = 600
+MIN_PULLS = 5
 
 
 def covered(times, time):
@@ -17,19 +18,27 @@ def covered(times, time):
     return i < len(times) and (times[i] == time or i > 0 and times[i] - times[i - 1] <= WINDOW_MS)
 
 
-def alignment_error(pulls, sightings):
-    previous = 0
-    used = {}
-    error = 0
+def alignment_score(pulls, sightings):
+    max_misses = len(pulls) // 10
+    states = {(0, frozenset()): (0, 0)}
     for time, entry in pulls:
         samples = sightings.get(entry, ())
-        i = bisect_left(samples, max(previous, time - TOLERANCE_MS), lo=used.get(entry, 0))
-        if i == len(samples) or samples[i] > time + TOLERANCE_MS:
+        # Keep both choices because an early match can block later pulls.
+        following = {state: (misses + 1, error) for state, (misses, error) in states.items()
+                     if misses < max_misses}
+        for (previous, used_here), (misses, error) in states.items():
+            i = bisect_left(samples, max(previous + (entry in used_here), time - TOLERANCE_MS))
+            if i == len(samples) or samples[i] > time + TOLERANCE_MS:
+                continue
+            seen = samples[i]
+            state = (seen, (used_here if seen == previous else frozenset()) | {entry})
+            score = (misses, error + abs(seen - time))
+            following[state] = min(score, following.get(state, score))
+        if not following:
             return None
-        previous = samples[i]
-        used[entry] = i + 1
-        error += abs(previous - time)
-    return error
+        states = following
+    misses, error = min(states.values())
+    return len(pulls) - misses, error
 
 
 @dataclass
@@ -56,33 +65,36 @@ class RunEvents:
         pulls = [(event.t * 1000, self.units[event.seq]) for event in self.events
                  if event.kind == "pull" and event.seq in self.units]
 
-        shift_note = f"Event pairing shift used: {self.offset} s" if self.offset else None
-        most_checked = 0
-        best = None
-        if len(pulls) >= 2:
-            for shift in (0, *range(-SEARCH_SECONDS, 0), *range(1, SEARCH_SECONDS + 1)):
-                shift_ms = shift * 1000
-                compared = [(time + shift_ms, entry) for time, entry in pulls if covered(times, time + shift_ms)]
-                count = len(compared)
-                most_checked = max(most_checked, count)
-                if count < 2 or (error := alignment_error(compared, sightings)) is None:
-                    continue
-                if shift == 0 and count == len(pulls):
-                    return shift_note
-                candidate = (-count, shift != 0, error, abs(shift), shift)
-                if best is None or candidate < best:
-                    best = candidate
+        def comparable(shift):
+            shift_ms = shift * 1000
+            return [(time + shift_ms, entry) for time, entry in pulls if covered(times, time + shift_ms)]
 
-        if most_checked < 2:
-            note = "Event pairing cannot tell whether this is the same run (fewer than two comparable pulls)."
-            return f"{note} {shift_note}." if shift_note else note
-        if best is None:
-            raise ValueError("other run: no single time shift lines up the recorded pulls in order within 3 s")
-        shift = best[-1]
-        if shift == 0:
+        shift_note = f"Event pairing shift used: {self.offset} s" if self.offset else None
+        aligned = comparable(0)
+        if len(aligned) >= MIN_PULLS and alignment_score(aligned, sightings) is not None:
             return shift_note
-        offset = self.offset + shift
-        raise ValueError(f"events shifted by {offset} s (use --events-offset {offset})")
+
+        candidates = []
+        if len(pulls) >= MIN_PULLS:
+            for shift in range(-SEARCH_SECONDS, SEARCH_SECONDS + 1):
+                if shift == 0:
+                    continue
+                compared = comparable(shift)
+                if len(compared) >= MIN_PULLS and (score := alignment_score(compared, sightings)) is not None:
+                    matches, error = score
+                    candidates.append((-matches, error, abs(shift), shift))
+        if candidates:
+            first, last = candidates[0][-1], candidates[-1][-1]
+            # A single set of sightings supports offsets across both sides of the tolerance.
+            if last - first + 1 != len(candidates) or (last - first) * 1000 > 2 * TOLERANCE_MS:
+                raise ValueError("other run: the recorded pulls do not identify one time shift")
+            offset = self.offset + min(candidates)[-1]
+            raise ValueError(f"events shifted by {offset} s (use --events-offset {offset})")
+        if len(aligned) < MIN_PULLS:
+            note = ("Event pairing cannot tell whether this is the same run "
+                    f"(only {len(aligned)} of {len(pulls)} pulls compared).")
+            return f"{note} {shift_note}." if shift_note else note
+        raise ValueError("other run: no single time shift matches at least 90% of comparable pulls in order within 3 s")
 
 
 def load_events(path, offset):

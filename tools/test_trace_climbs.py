@@ -114,26 +114,47 @@ class TraceClimbs(unittest.TestCase):
         events = [START, *pulls]
         onsets = [(t, 101 + i) for i, t in enumerate(range(20, 101, 20))]
         shifted = [(t + 40, entry) for t, entry in onsets]
-        close_pulls = [pulls[0], pulls[1].replace("t=40", "t=22")]
+        close_pulls = [pulls[0], pulls[1].replace("t=40", "t=22"), *pulls[2:]]
+        long_onsets = onsets + [(t, 106 + i) for i, t in enumerate(range(120, 201, 20))]
+        long_events = [START, *(f"event seq={i + 2} t={t} kind=pull unit={entry}"
+                                for i, (t, entry) in enumerate(long_onsets))]
+        crowded_events = [*long_events[:2], long_events[2].replace("t=40", "t=21"),
+                          long_events[3].replace("t=60", "t=22"), *long_events[4:]]
+        short_run = [START.replace("why=start", "why=lower_blackrock_spire map=229"),
+                     "event seq=2 t=21 kind=pull unit=101", "event seq=3 t=39 kind=pull unit=102"]
+        partial_run = [START, "event seq=2 t=10 kind=pull unit=101", "event seq=3 t=111 kind=pull unit=103"]
+        partial_run += [f"event seq={i + 4} t={400 + i * 300} kind=pull unit={104 + i}" for i in range(5)]
+        repeated_entry = [START, *(row.rsplit("=", 1)[0] + "=101" for row in pulls)]
         cases = [
             ("fit", onsets, events, None, 0, ""),
             ("missing unit", onsets[:-1], events, None, 2, "other run"),
             ("other map", onsets, [START.replace("why=start", "why=ragefire_chasm"), *pulls], None, 2, "map"),
             ("shift", shifted, events, None, 2, "shifted by 40 s"),
             ("offset", shifted, events, 40, 0, "shift used: 40 s"),
-            ("starts late", [(t - 30, entry) for t, entry in onsets[1:]], events, None, 2, "shifted by -30 s"),
+            ("starts late", [(t - 30, entry) for t, entry in long_onsets[1:6]],
+             long_events[:7], None, 2, "shifted by -30 s"),
             ("early trace", [(t - 10, entry) for t, entry in onsets], events, None, 2, "shifted by -10 s"),
             ("seven second delay", [(t + 7, entry) for t, entry in onsets], events, None, 2, "shifted by 7 s"),
-            ("two pulls", onsets, events[:3], None, 0, ""),
+            ("two runs of the same plan", onsets[:2], short_run, None, 0, "cannot tell"),
+            ("four pulls", onsets, events[:-1], None, 0, "cannot tell"),
             ("one pull", onsets, events[:2], None, 0, "cannot tell"),
             ("gaps", onsets, events, None, 0, "cannot tell"),
-            ("reversed order", [(20, 102), (22, 101)], close_pulls, None, 2, "other run"),
-            ("three seconds", [(20, 101), (28, 102)], close_pulls, None, 2, "shifted by 3 s"),
-            ("no constant shift", [(20, 101), (29, 102)], close_pulls, None, 2, "other run"),
+            ("reversed order", [(20, 102), (22, 101), *onsets[2:]], close_pulls, None, 2, "other run"),
+            ("three seconds", [(20, 101), (28, 102), *((t + 3, entry) for t, entry in onsets[2:])],
+             close_pulls, None, 2, "shifted by 3 s"),
+            ("no constant shift", [(20, 101), (29, 102), *onsets[2:]], close_pulls, None, 2, "other run"),
+            ("90 percent", long_onsets[1:], long_events, None, 0, ""),
+            ("skip an out of order pull", [(23, 101), (20, 102), (21, 103), *long_onsets[3:]],
+             crowded_events, None, 0, ""),
+            ("80 percent", long_onsets[2:], long_events, None, 2, "other run"),
+            ("90 percent shifted", [(t + 40, entry) for t, entry in long_onsets[1:]],
+             long_events, None, 2, "shifted by 40 s"),
+            ("two pulls after shifting", [(60, 101), (110, 102), (161, 103)], partial_run, None, 0, "cannot tell"),
+            ("two pulls with offset", [(60, 101), (110, 102), (161, 103)], partial_run, 50, 0, "cannot tell"),
             ("several fitting shifts", shifted + [(t + 140, entry) for t, entry in onsets],
-             events, None, 2, "shifted by 40 s"),
-            ("one sighting", [(0, 101)], [START, *(row.rsplit("=", 1)[0] + "=101" for row in pulls)],
-             None, 2, "other run"),
+             events, None, 2, "other run"),
+            ("many offsets", [(t, 101) for t in range(120, 241)], repeated_entry, None, 2, "other run"),
+            ("one sighting", [(0, 101)], repeated_entry, None, 2, "other run"),
             ("damaged file", [], ["event seq=1 kind=pull unit=101"], None, 2, "damaged"),
             ("missing file", [], False, None, 2, "cannot read events"),
         ]
