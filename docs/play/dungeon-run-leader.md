@@ -975,6 +975,16 @@ c++ -std=c++17 -O2 -I"$DETOUR" -I"$MAP_HEADERS" -I"$CORE/src/common" \
     forever/tools/plan_mesh_holes.cpp "$DETOUR"/../Source/*.cpp -o plan_mesh_holes
 ```
 
+- Export flee scripts and spawn overrides with `python3 forever/tools/plan_runners.py --export-from "mysql world"`. The read-only export writes `runners.tsv` and `runner-spawn-overrides.tsv` in `forever/data/plans`. Both files are required. Spawn scripts replace entry scripts, and health percent is recorded when the flee action uses a health event.
+- Check one route with `python3 forever/tools/plan_runners.py --plan blackrock_depths` or every route with `--all`. Use `--faction` to select the route's faction, which defaults to Horde, and `--tsv-out` to save the findings.
+- The check uses the fight-back point, firing stand, or nearest home of a living enemy in the pulled pack, in that order.
+  It looks for groups still alive in the scout's simulation at the start of the pull.
+- The report gives the fleeing entries, fight point, nearby group entries, distance and planned pull step.
+  A group less than 30 yd from the fight is a `hit`. Other groups up to 35 yd from the fight or a fleeing enemy's
+  home are `info`. Both checks allow a height difference of up to 6 yd. Hit totals by dungeon follow the report
+  and go to standard error when findings go to standard output.
+- The check judges a fleeing enemy from its estimated starting position only.
+
 ### Cost
 
 A running run ticks once per second with at most one local grid search near the lead bot, within 60 yd (a `wait_clear` row's own scan reaches past its radius, up to 120 yd, so a standing guard that walked off is still found by its spawn point).
