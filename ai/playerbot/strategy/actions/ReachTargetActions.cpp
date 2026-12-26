@@ -2187,7 +2187,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         out.pending = out.deferred = true;
         return out;
     }
-    bool const companyWay = target == ai->PartyRaiseCompanyPlayer();
+    bool const companyWay = ai->UsesPartyRaiseRoute(target);
     bool reaches = !route.empty() && to.isPathTo(route, std::max(5.0f, stopYd + 2.0f));
     if (reaches)
     {

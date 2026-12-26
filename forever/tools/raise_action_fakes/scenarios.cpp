@@ -14,6 +14,7 @@
 
 #include "playerbot/policy/combat/BuffWalkPolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/policy/death/PartyWayPolicy.h"
 
 using uint32 = std::uint32_t;
@@ -51,6 +52,7 @@ struct World
 
 struct Unit;
 struct Player;
+class PlayerbotAI;
 
 struct WorldPosition
 {
@@ -111,21 +113,25 @@ struct Unit
 enum PlayerFlags { PLAYER_FLAGS_GHOST = 16 };
 enum DeathState { CORPSE = 2 };
 struct Group { std::vector<Player*> members; };
-static std::vector<Player*> const& LiveGroupMembers(Group* group) { return group->members; }
+static std::vector<Player*> LiveGroupMembers(Group* group) { return group ? group->members : std::vector<Player*>{}; }
 
 struct Player : Unit
 {
     Group* group = nullptr;
     bool realPlayer = false;
     Group* GetGroup() const { return group; }
+    bool IsBeingTeleported() const { return false; }
     bool HasPlayerFlag(PlayerFlags) const { return false; }
     bool IsResurrectRequested() const { return false; }
     bool IsVisible() const { return true; }
     Map map;
     Map* GetMap() { return &map; }
+    Map* FindMap() { return &g_map; }
     int GetPhaseShift() const { return 0; }
     bool IsInCombat() const { return false; }
     bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
+    PlayerbotAI* ai = nullptr;
+    inline static Map g_map;
 };
 
 Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
@@ -190,8 +196,6 @@ static bool Crosses(std::vector<WorldPosition> const& path, Pack const& pack)
     return false;
 }
 
-class PlayerbotAI;
-
 static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI*, Player*, std::vector<WorldPosition> const& route,
     std::vector<ObjectGuid> const*)
 {
@@ -239,6 +243,13 @@ template <class Ways> auto NewTick(Ways& ways, int) -> decltype(ways.NewTick(), 
 template <class Ways> void NewTick(Ways&, long) {}
 
 enum class PlayerbotSecurityLevel { PLAYERBOT_SECURITY_ALLOW_ALL };
+enum class BotState { BOT_STATE_NON_COMBAT };
+
+struct PlayerbotAIStorage
+{
+    static PlayerbotAIStorage Instance() { return {}; }
+    PlayerbotAI* GetAI(Player* member) const { return member->ai; }
+};
 
 struct RaiseContext
 {
@@ -266,6 +277,9 @@ public:
     bool canMove = true;
     TortoiseBots::partyraise::Ways partyWays_;
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
+    TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{};
+    TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
+    TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
     Player* master = nullptr;
     uint64 deaths = 1;
@@ -313,11 +327,20 @@ public:
         saidNoWay += line.find("I find no way there.") != std::string::npos;
     }
     void PartyRaiseManaHoldReset() {}
-    bool PartyRaiseWalkPaused(Unit*) { return walkPaused; }
+    bool PartyRaiseWalkPaused(Unit* target)
+    {
+        return walkPaused || TortoiseBots::partyraise::RaiseWalkPaused(raiseFollow_, PartyRaiseDeathKey(target), g_now);
+    }
     bool InPlayerLedDungeon() const { return inPlayerLedDungeon; }
-    Player* PartyRaiseCompanyPlayer() { return inPlayerLedDungeon && !master->IsAlive() ? master : nullptr; }
-    bool StartPartyRaiseCompany(Unit*) { return true; }
-    bool PartyRaiseCompanyWait(Unit*) { return false; }
+    bool HasStrategy(char const*, BotState) const { return false; }
+    Player* PartyRaiseCompanyPlayer();
+    Player* PartyRaiseCompanyHealer();
+    bool UsesPartyRaiseRoute(Unit* target);
+    bool StartPartyRaiseCompany(Unit* target);
+    bool PartyRaiseCompanyWait(Unit* target);
+    void NotePartyRaiseCompanyOrder();
+    void StopPartyRaiseMove() { StopMoving(); }
+    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
     bool InPlayerLedOutdoors() const { return false; }
     void StopMoving() { ++stopped; }
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
@@ -352,7 +375,7 @@ public:
 
 struct Walk
 {
-    bool checked = false, unchecked = false;
+    bool checked = false, unchecked = false, exact = false;
     float x = 0.0f, y = 0.0f;
 } g_walk;
 
@@ -384,7 +407,7 @@ namespace ai
         virtual ~ReachTargetAction() = default;
         virtual std::string GetTargetName() { return ""; }
         virtual bool Execute(Event&) { return false; }
-        virtual bool ExecuteReach(Event&) { return false; }
+        virtual bool ExecuteReach(Event&) { return MoveIntoRange(target, range); }
         virtual bool isUseful() { return true; }
         virtual bool StepDownOffLedge(Unit*, bool = false) { return false; }
         virtual bool MoveIntoRange(Unit*, float) { g_walk.unchecked = true; return true; }
@@ -397,7 +420,10 @@ namespace ai
         }
         bool WalkPartyRaiseLeg(std::vector<WorldPosition> const& path, std::vector<ObjectGuid>* = nullptr)
         {
-            return !path.empty() && MoveTo(path.back().map, path.back().x, path.back().y, path.back().z);
+            if (path.empty())
+                return false;
+            g_walk.exact = true;
+            return MoveTo(path.back().map, path.back().x, path.back().y, path.back().z);
         }
         Unit* target = nullptr;
         Unit* GetTarget() { return target; }
@@ -432,6 +458,7 @@ struct Stage
         body.x = g_world.bodyX = bodyX;
         player.name = "Mnopqrstuvwx";
         player.realPlayer = true;
+        bot.ai = &ai;
         ai.bot = &bot;
         ai.master = &player;
         action = new ai::ReachPartyMemberToResurrectAction(&ai);
@@ -468,8 +495,9 @@ struct Stage
         NewTick(ai.partyWays_, 0);
         int const before = g_world.searches;
         g_walk = Walk();
-        if (action->isUseful() && ai.CanMove() && bot.GetDistance(action->target) > 30.0f - 0.5f)
-            action->MoveIntoRange(action->target, 30.0f);
+        ai::Event event;
+        if (action->isUseful() && action->target && ai.CanMove() && bot.GetDistance(action->target) > 30.0f - 0.5f)
+            action->ExecuteReach(event);
         worstTick = std::max(worstTick, g_world.searches - before);
         if (!g_walk.checked)
             return;
@@ -855,6 +883,74 @@ static void ADeadPlayersWayIsReadAgainInFifteenSeconds()
     CHECK(s.WalksWithin(4));
 }
 
+static void ABlockedPlayerDoesNotStopRaisesOnClearWays()
+{
+    Stage s(100.0f);
+    Player other;
+    other.guid.id = 4;
+    other.y = 65.0f;
+    other.alive = false;
+    s.player.guid.id = 3;
+    s.player.x = s.body.x;
+    s.player.alive = false;
+    Group group{{&s.bot, &s.player, &other}};
+    s.bot.group = &group;
+    s.action->target = &s.player;
+    g_world.packs.push_back(Pack{60.0f, 0.0f, 5.0f, 9});
+    s.StandsStill(1);
+    CHECK(s.ai.PartyRaiseCompanyHealer() == &s.bot);
+    CHECK(s.ai.saidEnemies == 1);
+
+    PartyMemberToResurrect value;
+    value.ai = &s.ai;
+    value.bot = &s.bot;
+    s.action->target = value.Calculate();
+    CHECK(s.action->target == &other);
+    CHECK(s.WalksWithin(4));
+    CHECK(g_walk.exact && s.bot.y > 0.0f);
+    CHECK(s.ai.PartyRaiseCompanyHealer() == &s.bot);
+}
+
+static void AnOrderEndsCompanyButTheHealerResumesAfterFollowPause()
+{
+    Stage s(100.0f);
+    PlayerbotAI companionAI;
+    Player companion;
+    companion.ai = &companionAI;
+    companion.x = -40.0f;
+    companionAI.bot = &companion;
+    companionAI.master = &s.player;
+    s.player.guid.id = 3;
+    s.player.x = s.body.x;
+    s.player.alive = false;
+    Group group{{&s.bot, &companion, &s.player}};
+    s.bot.group = companion.group = &group;
+    s.action->target = &s.player;
+    s.StandsStill(1);
+    CHECK(s.ai.PartyRaiseCompanyHealer() == &s.bot);
+    CHECK(companionAI.PartyRaiseCompanyHealer() == &s.bot);
+
+    companionAI.NotePartyRaiseCompanyOrder();
+    s.Act();
+    CHECK(g_walk.checked); // the order was given to the companion, so the healer has no follow pause
+    CHECK(!companionAI.PartyRaiseCompanyHealer());
+
+    s.ai.NotePartyRaiseCompanyOrder();
+    s.ai.raiseFollow_.key = s.ai.PartyRaiseDeathKey(&s.player);
+    TortoiseBots::partyraise::RaiseFollowEnd(s.ai.raiseFollow_, g_now);
+    CHECK(!s.ai.PartyRaiseCompanyWait(&s.player));
+    g_now += TortoiseBots::partyraise::kFollowAgainMs - 1;
+    s.Act();
+    CHECK(!g_walk.checked && !g_walk.unchecked);
+    ++g_now;
+    s.Act();
+    CHECK(g_walk.exact);
+    CHECK(!s.ai.PartyRaiseCompanyHealer());
+    g_world.packs.push_back(Pack{60.0f, 0.0f, 5.0f, 9});
+    s.StandsStill(1);
+    CHECK(s.ai.saidEnemies == 1);
+}
+
 static void BuffWalkCannotPullTheHealerBack()
 {
     Stage s(550.0f);
@@ -1039,6 +1135,8 @@ int main()
     AHealerNearRaisesWithoutAWalk();
     TheReasonIsSaidInWords();
     ADeadPlayersWayIsReadAgainInFifteenSeconds();
+    ABlockedPlayerDoesNotStopRaisesOnClearWays();
+    AnOrderEndsCompanyButTheHealerResumesAfterFollowPause();
     BuffWalkCannotPullTheHealerBack();
     AStalledHealerSpeaksOnceAndKeepsTrying();
     AHealerPreventedFromMovingDoesNotReportAStall();

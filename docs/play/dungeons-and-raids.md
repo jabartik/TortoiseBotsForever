@@ -128,7 +128,9 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - The healer gives the bots up to 60 seconds per death to come within 30 yd before walking on.
 - Both the healer and the bots following her check whether their route would wake a sleeping enemy, including around corners. An enemy out of waking range, on another floor outside that range, or with a wall blocking sight along the route does not stop the walk.
 - If the healer's way is blocked, the bots gather beside her. The healer checks again within 15 seconds and names the nearest enemy blocking the way and its distance in the same party message, once per place.
-- Your order ends the group walk for that death.
+- If your path is blocked, the healer can take a clear path to another fallen member while living bots follow her.
+- Your order ends the group walk for that death. After a follow order, the healer can resume raising alone
+  after one minute if the path is clear.
 - **Release inside a dungeon:** the bot comes back at the instance entrance. In Scarlet Monastery and Uldaman it comes back at the door nearest its body, so a wipe in the Library does not raise the party in the Graveyard wing. A party's bots all use the same door: the first bot to release fixes it, nearest the party leader's body, for that party and instance for that wipe (at most 90 seconds, and dropped as soon as a member is alive and out of combat for 10 seconds; a disband drops it too, while a member leaving or a new leader does not change it); other dungeons keep the instance's own entrance. City of Dalaran, the Drowned City, Blackmaw Hold, Alcaz Prison, Ruins of Lordaeron, the Shaper's Terrace, Krol'dok Stronghold and the Hall of Thanes name no entrance in the game's own data; a party you command releases there at the dungeon's own way-in landing.
 - **Body in a dungeon, ghost outside:** the ghost walks to the door on its own map whose destination lies nearest its body and steps into the instance.
 - **Five minutes in an instance without reaching the body:** the bot revives at the dungeon entrance (and is alive when it arrives, not a ghost).

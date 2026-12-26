@@ -2469,7 +2469,7 @@ namespace ai
                 ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
                     target->GetPositionZ(), "raise walk"))
                 return false;
-            if (target && target == ai->PartyRaiseCompanyPlayer())
+            if (ai->UsesPartyRaiseRoute(target))
                 return MoveIntoRange(target, range);
             return ReachTargetAction::ExecuteReach(event);
         }
@@ -2574,9 +2574,10 @@ namespace ai
         {
             bool const checked = target && raiseLeg_.hasLeg && raiseLegTarget_ == target->GetGUID() &&
                 static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
-            if (target && target == ai->PartyRaiseCompanyPlayer())
+            if (ai->UsesPartyRaiseRoute(target))
             {
-                if (!checked || !ai->StartPartyRaiseCompany(target) || ai->PartyRaiseCompanyWait(target))
+                if (!checked || ai->PartyRaiseWalkPaused(target) || !ai->StartPartyRaiseCompany(target) ||
+                    ai->PartyRaiseCompanyWait(target))
                     return false;
                 std::vector<ObjectGuid> blockers;
                 bool const moved = WalkPartyRaiseLeg(raiseLeg_.route, &blockers);

@@ -224,6 +224,21 @@ class PartyRaiseWiring(unittest.TestCase):
 
 
 class PartyReturnWiring(unittest.TestCase):
+    def test_company_leader_can_walk_to_another_body_when_player_way_is_blocked(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
+        self.assertIn("healer == bot && PartyRaiseBlocked(player)", start)
+
+    def test_player_order_ends_company_wait_but_keeps_checked_raise_walk(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
+        self.assertRegex(start, r"if \(raiseCompanyOrder_ == death\)\s*return true;")
+        wait = body(ai, "bool PlayerbotAI::PartyRaiseCompanyWait", "void PlayerbotAI::StopPartyRaiseMove")
+        self.assertLess(wait.index("raiseCompanyOrder_"), wait.index("LiveGroupMembers"))
+        update = body(ai, "if (raiseCompanyOrder_.first ||", "UpdateEvadeProbe();")
+        self.assertIn("solo = player && raiseCompanyOrder_ == PartyRaiseDeathKey(player)", update)
+        self.assertIn("(!solo && !PartyRaiseCompanyHealer())", update)
+
     def test_unreleased_players_get_a_checked_raise_company(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         company = body(ai, "Player* PlayerbotAI::PartyRaiseCompanyPlayer()", "bool PlayerbotAI::PartyHoldFollow")

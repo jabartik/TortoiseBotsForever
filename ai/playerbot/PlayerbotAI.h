@@ -931,6 +931,7 @@ public:
     Player* PartyRaiseCompanyPlayer();
     Player* PartyRaiseCompanyHealer();
     bool PartyRaiseCompanyFollowNeeded(Player const* healer) const;
+    bool UsesPartyRaiseRoute(Unit* target);
     bool StartPartyRaiseCompany(Unit* target);
     bool PartyRaiseCompanyWait(Unit* target);
     void NotePartyRaiseMove(uint32 splineId) { raiseCompanySpline_ = splineId; }

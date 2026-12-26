@@ -3568,8 +3568,13 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
             raiseCompanyBody_ = raiseCompanyOrder_ = {};
             raiseCompanyWait_.Reset();
         }
-        if (raiseCompanySpline_ && (bot->movespline->Finalized() || bot->IsInCombat() || !PartyRaiseCompanyHealer()))
-            StopPartyRaiseMove();
+        if (raiseCompanySpline_)
+        {
+            Player* const player = PartyRaiseCompanyPlayer();
+            bool const solo = player && raiseCompanyOrder_ == PartyRaiseDeathKey(player);
+            if (bot->movespline->Finalized() || bot->IsInCombat() || (!solo && !PartyRaiseCompanyHealer()))
+                StopPartyRaiseMove();
+        }
     }
 
     // Observation only (see BotDiagnostics.h): no action, value or movement is touched.
@@ -8513,15 +8518,27 @@ bool PlayerbotAI::PartyRaiseCompanyFollowNeeded(Player const* healer) const
         bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE);
 }
 
+bool PlayerbotAI::UsesPartyRaiseRoute(Unit* target)
+{
+    Player* const player = PartyRaiseCompanyPlayer();
+    return target && !target->IsAlive() && player && (target == player || PartyRaiseCompanyHealer() == bot);
+}
+
 bool PlayerbotAI::StartPartyRaiseCompany(Unit* target)
 {
-    if (target != PartyRaiseCompanyPlayer())
-        return !PartyRaiseCompanyHealer();
+    Player* const player = PartyRaiseCompanyPlayer();
+    if (!player)
+        return true;
+    if (target != player)
+    {
+        Player* const healer = PartyRaiseCompanyHealer();
+        return !healer || (healer == bot && PartyRaiseBlocked(player));
+    }
     if (!PartyRaiseCanRaise() || HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
         return false;
     auto const death = PartyRaiseDeathKey(target);
     if (raiseCompanyOrder_ == death)
-        return false;
+        return true;
     if (Player* const healer = PartyRaiseCompanyHealer(); healer && healer != bot)
         return false;
     if (raiseCompanyBody_ != death)
@@ -8538,14 +8555,17 @@ bool PlayerbotAI::StartPartyRaiseCompany(Unit* target)
 
 bool PlayerbotAI::PartyRaiseCompanyWait(Unit* target)
 {
-    if (target != PartyRaiseCompanyPlayer())
+    if (!target || target != PartyRaiseCompanyPlayer())
+        return false;
+    auto const death = PartyRaiseDeathKey(target);
+    if (raiseCompanyOrder_ == death)
         return false;
     float farthestYd = 0.0f;
     for (Player* member : LiveGroupMembers(bot->GetGroup()))
         if (member && member != bot && member->IsAlive() && member->IsInWorld() && member->FindMap() == bot->FindMap() &&
             PlayerbotAIStorage::Instance().GetAI(member))
             farthestYd = std::max(farthestYd, bot->GetExactDist(member));
-    bool const waiting = raiseCompanyWait_.Waiting(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), farthestYd);
+    bool const waiting = raiseCompanyWait_.Waiting(death, WorldTimer::getMSTime(), farthestYd);
     if (waiting)
         StopPartyRaiseMove();
     return waiting;
