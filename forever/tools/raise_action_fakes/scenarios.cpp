@@ -58,6 +58,7 @@ struct World
     std::vector<float> bodyReadStarts;
     int standReads = 0;
     int floorReads = 0;
+    float farthestStandAskYd = 0.0f; // from how far off a place to cast from was last asked, at most
     int noWayLogs = 0;
     bool door = false; // a shut door: the line x = doorX, doorHalf yd to each side of y = 0
     bool doorShut = true;
@@ -236,7 +237,10 @@ std::vector<WorldPosition> WorldPosition::Search(WorldPosition end, bool refused
         g_world.bodyReadStarts.push_back(x);
     }
     else if (byBody)
+    {
         ++g_world.standReads;
+        g_world.farthestStandAskYd = std::max(g_world.farthestStandAskYd, length);
+    }
     if (refused)
     {
         LastPathStepType() = 0;
@@ -390,7 +394,7 @@ public:
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{};
     bool raiseCompanyRefused_ = false;
     TortoiseBots::partyraise::RaiseClaimStall raiseClaimStall_;
-    float raiseClaimWayYd_ = 0.0f;
+    std::vector<TortoiseBots::partyraise::RaiseSpot> raiseClaimWay_;
     TortoiseBots::partyraise::RaiseTargetKey raiseYieldBody_{};
     uint32 raiseYieldMs_ = 0;
     TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
@@ -457,7 +461,7 @@ public:
     bool StartPartyRaiseCompany(Unit* target, bool claim = true);
     bool PartyRaiseCompanyWait(Unit* target);
     void PartyRaiseStallCheck();
-    void NotePartyRaiseWay(float wayYd) { raiseClaimWayYd_ = wayYd; }
+    void NotePartyRaiseWay(std::vector<TortoiseBots::partyraise::RaiseSpot> way) { raiseClaimWay_ = std::move(way); }
     bool PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const;
     bool PartyRaiseOtherCanGo(Player* player);
     void NotePartyRaiseCompanyOrder();
@@ -1497,7 +1501,7 @@ static void TwoHealersBothReachOneBody()
 struct HealersOfPlayer
 {
     Stage a, b;
-    HealersOfPlayer(float bY) : a(100.0f), b(100.0f)
+    HealersOfPlayer(float bY, float bodyX = 100.0f) : a(bodyX), b(bodyX)
     {
         b.bot.guid.id = 4;
         b.bot.y = bY;
@@ -1623,120 +1627,167 @@ static void ASoloOrBusyHealerKeepsTheClaim()
     CHECK(!far.a.ai.raiseCompanyRefused_);
 }
 
-// The way a claim measures from follows a new part or a new way: a bend away from the body is no stall while she walks.
-static void AClaimInANewPartThatShrinksIsNoStall()
+using ClaimWay = std::vector<TortoiseBots::partyraise::RaiseSpot>;
+
+// The way still ahead of her on the line through `corners`, when she has walked `doneYd` of it: where she stands first.
+static ClaimWay WayAhead(ClaimWay const& corners, float doneYd)
+{
+    for (std::size_t i = 1; i < corners.size(); ++i)
+    {
+        float const leg = TortoiseBots::partyraise::RaiseSpotYd(corners[i - 1], corners[i]);
+        if (doneYd < leg)
+        {
+            float const t = doneYd / leg;
+            ClaimWay ahead = { { corners[i - 1].x + (corners[i].x - corners[i - 1].x) * t,
+                corners[i - 1].y + (corners[i].y - corners[i - 1].y) * t, 0.0f } };
+            ahead.insert(ahead.end(), corners.begin() + i, corners.end());
+            return ahead;
+        }
+        doneYd -= leg;
+    }
+    return { corners.back() };
+}
+
+// Round a corner the straight distance to the body grows for a while: she walks, so the claim stays.
+static void AClaimRoundACornerIsNoStall()
 {
     using namespace TortoiseBots::partyraise;
     RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    ClaimWay const corners = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 60.0f, 0.0f }, { 80.0f, 60.0f, 0.0f },
+        { 80.0f, 0.0f, 0.0f } };
     RaiseClaimStall claim;
     std::uint32_t now = 100000;
-    float way = 60.0f;
-    CHECK(!claim.Stalled(death, 30.0f, way, false, now));
-    while (way > 20.0f)
+    for (int second = 0; second <= 60; ++second)
     {
+        ClaimWay const ahead = WayAhead(corners, 3.0f * second);
+        CHECK(!claim.Stalled(death, ahead.front(), ahead, false, now));
         now += 1000;
-        way = std::max(20.0f, way - 7.0f);
-        CHECK(!claim.Stalled(death, 30.0f, way, false, now));
-    }
-    // A new part starts at 120 yd and shrinks 7 yd a second while the straight distance grows from 30 to 60 yd.
-    way = 120.0f;
-    for (int second = 0; second <= 10; ++second)
-    {
-        now += 1000;
-        if (second > 0)
-            way -= 7.0f;
-        float const straight = 30.0f + 3.0f * second;
-        CHECK(!claim.Stalled(death, straight, way, false, now));
     }
 }
 
-// A new part sets a new way to measure from but does not start the clock again: standing still there still stalls.
+// The next part of a long way, from the end of the first: she walks on, and the claim stays.
+static void AClaimOverPartsOfAWayIsNoStall()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    ClaimWay const first = { { 0.0f, 0.0f, 0.0f }, { 50.0f, 0.0f, 0.0f } };
+    ClaimWay const next = { { 50.0f, 0.0f, 0.0f }, { 50.0f, 80.0f, 0.0f } };
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    for (int second = 0; second <= 10; ++second)
+    {
+        ClaimWay const ahead = WayAhead(first, 5.0f * second);
+        CHECK(!claim.Stalled(death, ahead.front(), ahead, false, now));
+        now += 1000;
+    }
+    for (int second = 1; second <= 16; ++second)
+    {
+        ClaimWay const ahead = WayAhead(next, 5.0f * second);
+        CHECK(!claim.Stalled(death, ahead.front(), ahead, false, now));
+        now += 1000;
+    }
+}
+
+// A new part sets a new way to measure on but does not start the clock again: standing still there still stalls.
 static void AClaimStandingStillInANewPartStallsAfterTheLastStep()
 {
     using namespace TortoiseBots::partyraise;
     RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    ClaimWay const first = { { 0.0f, 0.0f, 0.0f }, { 25.0f, 0.0f, 0.0f } };
     RaiseClaimStall claim;
     std::uint32_t now = 100000;
-    float way = 60.0f;
-    CHECK(!claim.Stalled(death, 30.0f, way, false, now));
-    while (way > 20.0f)
+    for (int second = 0; second <= 5; ++second)
     {
+        ClaimWay const ahead = WayAhead(first, 5.0f * second);
+        CHECK(!claim.Stalled(death, ahead.front(), ahead, false, now));
         now += 1000;
-        way = std::max(20.0f, way - 7.0f);
-        CHECK(!claim.Stalled(death, 30.0f, way, false, now));
     }
-    way = 120.0f;
+    RaiseSpot const at{ 25.0f, 0.0f, 0.0f };
+    ClaimWay const next = { at, { 25.0f, 120.0f, 0.0f } };
     for (int second = 1; second <= 7; ++second)
     {
+        CHECK(!claim.Stalled(death, at, next, false, now));
         now += 1000;
-        CHECK(!claim.Stalled(death, 30.0f, way, false, now));
     }
-    now += 1000;
-    CHECK(claim.Stalled(death, 30.0f, way, false, now));
+    CHECK(claim.Stalled(death, at, next, false, now));
 }
 
-// A new way of another length every second without a step is still no step closer: the claim stalls after 8 s.
+// Another way every second (a new part, another stop distance) without a step: the claim stalls after 8 s.
 static void AClaimWithANewWayEverySecondStillStalls()
 {
     using namespace TortoiseBots::partyraise;
     RaiseTargetKey const death = RaiseKeyFor(7, 1000);
     RaiseClaimStall claim;
+    RaiseSpot const at{ 0.0f, 0.0f, 0.0f };
     std::uint32_t now = 100000;
-    CHECK(!claim.Stalled(death, 30.0f, 120.0f, false, now));
+    CHECK(!claim.Stalled(death, at, { at, { 120.0f, 0.0f, 0.0f } }, false, now));
     for (int second = 1; second <= 7; ++second)
     {
         now += 1000;
-        CHECK(!claim.Stalled(death, 30.0f, 120.0f + 10.0f * second, false, now));
+        float const yd = second % 2 ? 90.0f : 120.0f + 10.0f * second;
+        CHECK(!claim.Stalled(death, at, { at, { yd, 0.0f, 0.0f } }, false, now));
     }
     now += 1000;
-    CHECK(claim.Stalled(death, 30.0f, 120.0f + 10.0f * 8, false, now));
+    CHECK(claim.Stalled(death, at, { at, { 60.0f, 0.0f, 0.0f } }, false, now));
 }
 
-// A way left of 0 (not read) changes neither way baseline and never counts as a step closer.
-static void AReadWayOfZeroNeverCountsAsCloser()
+// Less than 2 yd since the clock's mark is no step, and neither is anything while no way was read.
+static void AStepUnderTwoYardsOrWithoutAWayNeverCounts()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    ClaimWay const way = { { 0.0f, 0.0f, 0.0f }, { 60.0f, 0.0f, 0.0f } };
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    for (int second = 0; second <= 7; ++second)
+    {
+        CHECK(!claim.Stalled(death, { 0.2f * second, 0.0f, 0.0f }, way, false, now));
+        now += 1000;
+    }
+    CHECK(claim.Stalled(death, { 1.6f, 0.0f, 0.0f }, way, false, now));
+    now += 1000;
+    CHECK(!claim.Stalled(death, { 2.1f, 0.0f, 0.0f }, way, false, now));
+
+    claim.Reset();
+    now = 200000;
+    for (int second = 0; second <= 7; ++second)
+    {
+        CHECK(!claim.Stalled(death, { 5.0f * second, 0.0f, 0.0f }, {}, false, now));
+        now += 1000;
+    }
+    CHECK(claim.Stalled(death, { 40.0f, 0.0f, 0.0f }, {}, false, now));
+}
+
+// Taken back past where the clock started and walking up to it again, over and over: no way gained, so it stalls.
+static void AClaimDraggedBackBehindItsMarkStalls()
 {
     using namespace TortoiseBots::partyraise;
     RaiseTargetKey const death = RaiseKeyFor(7, 1000);
     RaiseClaimStall claim;
     std::uint32_t now = 100000;
-    CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
-    for (int second = 1; second <= 7; ++second)
+    float const at[4] = { 20.0f, 10.0f, 15.0f, 20.0f };
+    for (int second = 0; second <= 8; ++second)
     {
+        RaiseSpot const spot{ at[second % 4], 0.0f, 0.0f };
+        bool const stalled = claim.Stalled(death, spot, { spot, { 200.0f, 0.0f, 0.0f } }, false, now);
+        CHECK(stalled == (second == 8));
         now += 1000;
-        CHECK(!claim.Stalled(death, 30.0f, 0.0f, false, now));
     }
-    now += 1000;
-    CHECK(claim.Stalled(death, 30.0f, 0.0f, false, now));
-    now += 1000;
-    CHECK(claim.Stalled(death, 30.0f, 0.0f, false, now));
-
-    claim.Reset();
-    now = 200000;
-    CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
-    for (int second = 1; second <= 4; ++second)
-    {
-        now += 1000;
-        CHECK(!claim.Stalled(death, 30.0f, 0.0f, false, now));
-    }
-    now += 1000;
-    CHECK(!claim.Stalled(death, 30.0f, 59.0f, false, now)); // one yard off 60 starts the clock again
-    now += 7000;
-    CHECK(!claim.Stalled(death, 30.0f, 59.0f, false, now));
-    now += 1000;
-    CHECK(claim.Stalled(death, 30.0f, 59.0f, false, now));
 }
 
-// A way that only shrinks keeps the claim; another body starts anew; a fight in between starts the clock again.
+// A way walked keeps the claim; another body starts anew; a fight in between starts the clock again.
 static void RaiseClaimStallGuards()
 {
     using namespace TortoiseBots::partyraise;
     RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    ClaimWay const way = { { 0.0f, 0.0f, 0.0f }, { 200.0f, 0.0f, 0.0f } };
+    RaiseSpot const at{ 0.0f, 0.0f, 0.0f };
     {
         RaiseClaimStall claim;
         std::uint32_t now = 100000;
         for (int second = 0; second <= 20; ++second)
         {
-            CHECK(!claim.Stalled(death, 30.0f, 200.0f - 3.0f * second, false, now));
+            CHECK(!claim.Stalled(death, { 3.0f * second, 0.0f, 0.0f }, way, false, now));
             now += 1000;
         }
     }
@@ -1744,49 +1795,120 @@ static void RaiseClaimStallGuards()
         RaiseClaimStall claim;
         RaiseTargetKey const nextDeath = RaiseKeyFor(7, 2000);
         std::uint32_t now = 100000;
-        CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+        CHECK(!claim.Stalled(death, at, way, false, now));
         for (int second = 1; second <= 7; ++second)
         {
             now += 1000;
-            CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+            CHECK(!claim.Stalled(death, at, way, false, now));
         }
         now += 1000;
-        CHECK(claim.Stalled(death, 30.0f, 60.0f, false, now));
+        CHECK(claim.Stalled(death, at, way, false, now));
         now += 1000;
-        CHECK(!claim.Stalled(nextDeath, 30.0f, 60.0f, false, now));
+        CHECK(!claim.Stalled(nextDeath, at, way, false, now));
         for (int second = 1; second <= 7; ++second)
         {
             now += 1000;
-            CHECK(!claim.Stalled(nextDeath, 30.0f, 60.0f, false, now));
+            CHECK(!claim.Stalled(nextDeath, at, way, false, now));
         }
         now += 1000;
-        CHECK(claim.Stalled(nextDeath, 30.0f, 60.0f, false, now));
+        CHECK(claim.Stalled(nextDeath, at, way, false, now));
     }
     {
         RaiseClaimStall claim;
         std::uint32_t now = 100000;
-        CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+        CHECK(!claim.Stalled(death, at, way, false, now));
         for (int second = 1; second <= 7; ++second)
         {
             now += 1000;
-            CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+            CHECK(!claim.Stalled(death, at, way, false, now));
         }
         now += 1000;
-        CHECK(!claim.Stalled(death, 30.0f, 60.0f, true, now)); // a fight
+        CHECK(!claim.Stalled(death, at, way, true, now)); // a fight
         for (int second = 1; second <= 7; ++second)
         {
             now += 1000;
-            CHECK(!claim.Stalled(death, 30.0f, 60.0f, false, now));
+            CHECK(!claim.Stalled(death, at, way, false, now));
         }
         now += 1000;
-        CHECK(claim.Stalled(death, 30.0f, 60.0f, false, now));
+        CHECK(claim.Stalled(death, at, way, false, now));
     }
     {
         RaiseClaimStall claim;
-        claim.Stalled(death, 30.0f, 60.0f, false, 100000);
+        claim.Stalled(death, at, way, false, 100000);
         claim.Reset();
-        CHECK(claim.lastWayYd == 0.0f && claim.bestWayYd == 0.0f && claim.sinceMs == 0);
+        CHECK(claim.way.empty() && claim.sinceMs == 0);
     }
+}
+
+// Sight comes and goes every 2 s, so the walk's stop moves 29 yd each time; she takes not a step: the second one goes.
+static void AHealerStandingWhileSightChangesHandsTheClaimOver()
+{
+    HealersOfPlayer two(15.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    CHECK(a.WalksWithin(8));
+    int bWalkedAt = 0;
+    for (int tick = 1; tick <= 40 && !bWalkedAt; ++tick)
+    {
+        g_now += 500;
+        g_world.sight = (tick / 4) % 2 != 0;
+        a.Act(0.0f);
+        b.Act();
+        if (g_walk.checked)
+            bWalkedAt = tick;
+    }
+    CHECK(bWalkedAt >= 16 && bWalkedAt <= 20);
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
+}
+
+// A long way walked in parts keeps the claim from the start to the body.
+static void AHealerWalkingALongWayInPartsKeepsTheClaim()
+{
+    HealersOfPlayer two(15.0f, 400.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    for (int tick = 0; tick < 300 && a.bot.GetDistance(&a.player) > 29.5f; ++tick)
+    {
+        g_now += 500;
+        a.Act();
+        CHECK(!a.ai.raiseCompanyRefused_);
+        b.Act();
+        CHECK(!g_walk.checked && !g_walk.unchecked);
+    }
+    CHECK(a.bot.GetDistance(&a.player) <= 29.5f);
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
+}
+
+// A claims, falls (or fights), B takes over, A is back: B keeps the claim. A claims anew only when nobody holds one.
+static void ATakeoverEndsTheOldClaimForGood(bool fell)
+{
+    // While a member fights, only a body within sight (60 yd) is offered.
+    HealersOfPlayer two(15.0f, fell ? 100.0f : 55.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    CHECK(a.WalksWithin(8));
+    if (fell)
+        a.bot.alive = false;
+    else
+        a.bot.inCombat = true;
+    CHECK(b.WalksWithin(8));
+    CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+    a.bot.alive = true;
+    a.bot.inCombat = false;
+    for (int round = 0; round < 5; ++round)
+    {
+        a.Tick();
+        CHECK(!g_walk.checked && !g_walk.unchecked);
+        b.Tick();
+        CHECK(g_walk.checked);
+    }
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
+    CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+    b.bot.alive = false;
+    CHECK(a.WalksWithin(8));
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
 }
 
 // A player's dungeon group: a body behind a shut door. No walk, the line once a death; the door opens and she goes.
@@ -1883,6 +2005,30 @@ static void AFarDeadPlayerIsWalkedTo()
     CHECK(g_world.noWayLogs == 0);
     CHECK(s.worstTick <= 3);
     CHECK(g_world.farSearches > 0);
+}
+
+// Zul'Farrak (#1319): the way to the body ends 40 yd short and no place to cast from can be searched past 300 yd. She
+// walks toward the body first, and looks for a place only from within that.
+static void AFarBodyWithNoDirectWayIsWalkedToFirst(float awayYd)
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    float const scale = awayYd / s.bot.GetDistance(&s.body);
+    s.body.x = s.player.x = g_world.bodyX = s.bot.x + (s.body.x - s.bot.x) * scale;
+    s.body.y = s.player.y = g_world.bodyY = s.bot.y + (s.body.y - s.bot.y) * scale;
+    g_world.sight = false;
+    g_world.shortOfBodyYd = 40.0f;
+    g_world.standsFromSeenSpot = 1;
+    CHECK(s.WalksWithin(1)); // at once, not after the places have all failed
+    for (int i = 0; i < 400 && s.bot.GetDistance(&s.player) > kArrivedYd; ++i)
+        s.Tick();
+    CHECK(s.bot.GetDistance(&s.player) <= kArrivedYd);
+    CHECK(g_world.standReads > 0);
+    CHECK(g_world.farthestStandAskYd <= 300.0f);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.noWayLogs == 0);
+    CHECK(s.worstTick <= 3);
 }
 
 // The long search ends 200 yd along the way: she walks that part, then the rest.
@@ -2048,11 +2194,19 @@ int main()
     AStuckHealerHandsTheClaimOver();
     AStuckHealerStaysOffForAWhile();
     ASoloOrBusyHealerKeepsTheClaim();
-    AClaimInANewPartThatShrinksIsNoStall();
+    AClaimRoundACornerIsNoStall();
+    AClaimOverPartsOfAWayIsNoStall();
     AClaimStandingStillInANewPartStallsAfterTheLastStep();
     AClaimWithANewWayEverySecondStillStalls();
-    AReadWayOfZeroNeverCountsAsCloser();
+    AStepUnderTwoYardsOrWithoutAWayNeverCounts();
+    AClaimDraggedBackBehindItsMarkStalls();
     RaiseClaimStallGuards();
+    AHealerStandingWhileSightChangesHandsTheClaimOver();
+    AHealerWalkingALongWayInPartsKeepsTheClaim();
+    ATakeoverEndsTheOldClaimForGood(true);
+    ATakeoverEndsTheOldClaimForGood(false);
+    AFarBodyWithNoDirectWayIsWalkedToFirst(517.0f);
+    AFarBodyWithNoDirectWayIsWalkedToFirst(790.0f);
     ABlockedPlayerDoesNotStopRaisesOnClearWays();
     AnOrderEndsCompanyButTheHealerResumesAfterFollowPause();
     BuffWalkCannotPullTheHealerBack();

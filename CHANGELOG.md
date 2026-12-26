@@ -26,6 +26,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - A bot's quest list no longer counts a quest it cannot show (#1319).
 
+- When healers come to raise you after a wipe, one who stands still now lets another go and does not take the walk back, and one far away starts walking at once (#1319).
+
 - Changing a bot's formation is safe also when the new one looks at the present place.
 
 - The startup check now accepts a smaller saved ship link total after an update when the ship upgrade only removed old links, with no new links and no "Nothing to change." line, while the saved full rides are kept.

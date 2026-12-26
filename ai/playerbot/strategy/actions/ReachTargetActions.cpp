@@ -55,6 +55,7 @@
 #include "PointMovementGenerator.h"
 #include "host/run/TbRunHooks.h"       // BotInLiveRun
 #include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "host/run/TbRunPlan.h"
 #include "host/run/TbRunTuning.h"     // RangedWalkForSightOn
 #include "../../../../runtime/CommandedGroupQuery.h"
@@ -2342,7 +2343,24 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
             if (companyWay && !arrives)
                 reaches = reaches && endSees && route.back().distance(to) <= stopYd;
         }
-        if (!reaches)
+        // Part of a long way, walked before the next search.
+        auto const startPart = [&]
+        {
+            partial = true;
+            read->progress.Start();
+            for (auto const& point : route)
+                read->part.push_back(RaiseWayPoint(point));
+            read->partLeft = from.getPathLength(route);
+            read->partProgressMs = now;
+            read->partAskedMs = now;
+        };
+        // Farther by way than a search for a place to cast from goes: she walks toward the body first.
+        if (!reaches && read && route.size() >= 2 &&
+            from.getPathLength(route) + route.back().distance(to) > ai::kMaxTravelPathSearchYd &&
+            read->progress.CanStart(from.distance(to), route.back().distance(to)) &&
+            !ai::PlayerDungeonShutDoorOnWay(ai, bot, route))
+            startPart();
+        else if (!reaches)
         {
             auto const [stand, stands] = RaiseStand(ai, bot, target, to, route, dry, keepSearches);
             if (stand == StandAnswer::Pending)
@@ -2386,13 +2404,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
                     return out;
                 }
                 out.unreachable = false;
-                partial = true;
-                read->progress.Start();
-                for (auto const& point : route)
-                    read->part.push_back(RaiseWayPoint(point));
-                read->partLeft = from.getPathLength(route);
-                read->partProgressMs = now;
-                read->partAskedMs = now;
+                startPart();
             }
             stopYd = 0.0f;
         }
@@ -2510,6 +2522,8 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     out.hasLeg = true;
     out.partial = partial;
     out.wayYd = from.distance(prefix.front()) + from.getPathLength(prefix);
+    for (WorldPosition const& point : route)
+        out.way.push_back({ point.getX(), point.getY(), point.getZ() });
     out.x = legEnd.getX();
     out.y = legEnd.getY();
     out.z = legEnd.getZ();
@@ -3443,7 +3457,7 @@ bool WayToFiringPoint(Player* bot, Unit* enemy, std::vector<WorldPosition> const
             float const t = static_cast<float>(step) / steps;
             WorldPosition const point(bot->GetMapId(), start.x + t * (end.x - start.x),
                 start.y + t * (end.y - start.y), start.z + t * (end.z - start.z));
-            if (point.distance(spot) <= within && !part.empty() && part.back().distance(spot) > within)
+            if (point.distance(spot) < within && !part.empty() && part.back().distance(spot) > within)
             {
                 // Halve the step until the point where the way comes into range.
                 WorldPosition out = part.back(), in = point;

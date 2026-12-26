@@ -12,6 +12,8 @@
 // The glue owns the world reads (master, group, map, spells, packs).
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -207,52 +209,89 @@ namespace partyraise
         void Reset() { *this = {}; }
     };
 
+    struct RaiseSpot
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+
+    inline float RaiseSpotYd(RaiseSpot const& a, RaiseSpot const& b)
+    {
+        float const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z;
+        return std::sqrt(x * x + y * y + z * z);
+    }
+
+    // How far along `way` its point nearest to `at` lies. False: `at` is more than offYd from the way.
+    inline bool RaiseAlongWay(std::vector<RaiseSpot> const& way, RaiseSpot const& at, float offYd, float& alongYd)
+    {
+        float walked = 0.0f, best = offYd;
+        bool on = false;
+        for (std::size_t i = 1; i < way.size(); ++i)
+        {
+            RaiseSpot const& a = way[i - 1];
+            float const x = way[i].x - a.x, y = way[i].y - a.y, z = way[i].z - a.z;
+            float const length = x * x + y * y + z * z;
+            float t = length > 0.0f ? ((at.x - a.x) * x + (at.y - a.y) * y + (at.z - a.z) * z) / length : 0.0f;
+            t = std::clamp(t, 0.0f, 1.0f);
+            float const off = RaiseSpotYd(at, RaiseSpot{ a.x + x * t, a.y + y * t, a.z + z * t });
+            if (off < best || (!on && off <= best))
+            {
+                best = off;
+                alongYd = walked + std::sqrt(length) * t;
+                on = true;
+            }
+            walked += std::sqrt(length);
+        }
+        return on;
+    }
+
     // A claimed walk that gets no step closer for this long gives the body to another healer, and she does not take it
     // again for a while.
     inline constexpr std::uint32_t kClaimStallMs = 8000;
     inline constexpr std::uint32_t kClaimYieldMs = 15000;
 
+    inline constexpr float kClaimStepYd = 2.0f;
+    inline constexpr float kClaimOffWayYd = 3.0f;
+
+    // Only her own steps start the clock again: she has gone kClaimStepYd along her way since it last started. A way
+    // read anew, a new part, another stop distance or a change of sight does not.
     struct RaiseClaimStall
     {
         RaiseTargetKey key{};
-        float bestYd = 0.0f;
-        float bestWayYd = 0.0f;
-        float lastWayYd = 0.0f;
+        RaiseSpot mark;
+        std::vector<RaiseSpot> way; // the one the steps from the mark are measured on
         std::uint32_t sinceMs = 0;
         std::uint32_t lastMs = 0;
 
-        // yd: the straight distance to the body; wayYd: the way left as last read (a way may lead away from the body
-        // first), 0 when not read. A yard off either is a step closer; a way more than 5 yd longer than the last
-        // check starts a new part and a fresh way to measure from, without restarting the clock. A long gap between
-        // checks starts anew.
-        bool Stalled(RaiseTargetKey const& body, float yd, float wayYd, bool stands, std::uint32_t nowMs)
+        // at: where she stands; ahead: her way to the body as last read, empty when none was. A long gap between checks
+        // starts anew.
+        bool Stalled(RaiseTargetKey const& body, RaiseSpot const& at, std::vector<RaiseSpot> const& ahead, bool stands,
+            std::uint32_t nowMs)
         {
             if (key != body || stands || nowMs - lastMs > RaiseStallWatch::kMaxCheckGapMs)
             {
                 key = body;
-                bestYd = yd;
-                bestWayYd = wayYd;
-                lastWayYd = wayYd;
+                mark = at;
+                way = ahead;
                 sinceMs = nowMs;
             }
             else
             {
-                bool closer = yd <= bestYd - 1.0f;
-                if (wayYd > 0.0f)
+                float here = 0.0f, then = 0.0f;
+                if (RaiseAlongWay(way, at, kClaimOffWayYd, here) && RaiseAlongWay(way, mark, kClaimOffWayYd, then))
                 {
-                    if (bestWayYd <= 0.0f || wayYd > lastWayYd + 5.0f)
-                        bestWayYd = wayYd;
-                    else if (wayYd <= bestWayYd - 1.0f)
+                    if (here - then >= kClaimStepYd && RaiseSpotYd(mark, at) >= kClaimStepYd)
                     {
-                        bestWayYd = wayYd;
-                        closer = true;
+                        mark = at;
+                        way = ahead;
+                        sinceMs = nowMs;
                     }
-                    lastWayYd = wayYd;
                 }
-                if (closer)
+                // Off that way: the next steps are measured from here, the clock goes on. Not when the mark still lies
+                // ahead of her: she went back, and has those steps to make up first.
+                else if (!RaiseAlongWay(ahead, mark, kClaimOffWayYd, then) || then <= kClaimOffWayYd)
                 {
-                    bestYd = yd;
-                    sinceMs = nowMs;
+                    mark = at;
+                    way = ahead;
                 }
             }
             lastMs = nowMs;
@@ -278,11 +317,6 @@ namespace partyraise
             return straightYd > kBlindNearYd || wayYd <= kBlindWayYd;
         return seesFromEnd;
     }
-
-    struct RaiseSpot
-    {
-        float x = 0.0f, y = 0.0f, z = 0.0f;
-    };
 
     struct RaisePackSeen
     {
