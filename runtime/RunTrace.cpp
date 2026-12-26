@@ -1049,6 +1049,7 @@ void RunTraceSession::Sample()
         s.ghost = !alive && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
         if (s.ghost)
             s.ghostSpeed = bot->GetSpeed(MOVE_RUN);
+        s.speedBoost = alive && (bot->IsMounted() || bot->GetSpeedRate(MOVE_RUN) > 1.0f);
         s.inCombat = inCombat;
         s.state = StateLetter(ai, bot);
         s.hp = bot->GetHealth();
