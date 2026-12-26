@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the setting names in the 1.0 release notes against the two settings templates."""
+"""Checks the 1.0 release notes' setting names against the templates, and the change list for doubles."""
 import re
 import unittest
 from pathlib import Path
@@ -41,6 +41,12 @@ class ReleaseNotes(unittest.TestCase):
         found = NAME.findall(switched_off())
         for name in ("TortoiseBots.Player.HunterDeadZone", "TortoiseBots.Run.HoldLeashTankOnly"):
             self.assertIn(name, found)
+
+    def test_no_change_is_listed_twice_for_1_0(self):
+        changes = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        section = changes.split("\n## Unreleased (1.0)\n", 1)[1].split("\n## ", 1)[0]
+        points = [line for line in section.splitlines() if line.startswith("- ")]
+        self.assertEqual([], sorted({point for point in points if points.count(point) > 1}))
 
 
 if __name__ == "__main__":
