@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Judge the live door and entrance checks. Repeat --door BOX EVENTS TRACE STATES LEAF for each try.
 Use --entrance EVENTS TRACE for the four-bot Stockade walk. Supply all five boxes for exit 0.
+Supply both Cathedral arms and five distinct Shadowfang tries. A key arm needs a trace header
+or TRACE_STEM.arm.json with the trace run id, arm and the observed item 7146 count.
 
 EVENTS is the .tb run events transcript with the start reply (including warn=) for Cathedral.
 TRACE is bt-trace JSONL. STATES is one row per second on the trace clock, starting at zero:
@@ -28,11 +30,13 @@ import sys
 from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from run_verdict import fields, read_events, sequence_gaps  # noqa: E402
-from trace_score import load_trace  # noqa: E402
+from live_evidence import checked_tries  # noqa: E402
+from run_verdict import fields  # noqa: E402
 
-DOORS = {"key-yes": (104591, 189, 4, 24), "key-no": (104591, 189, 4, 24),
-         "uldaman": (141869, 70, 5, 134), "shadowfang": (18895, 33, 5, 0)}
+DOORS = {"key-yes": (104591, 189, "scarlet_cathedral", 4, 24),
+         "key-no": (104591, 189, "scarlet_cathedral", 4, 24),
+         "uldaman": (141869, 70, "uldaman", 5, 134),
+         "shadowfang": (18895, 33, "shadowfang_keep", 5, 0)}
 CLASSES = {"death knight", "demon hunter", "druid", "evoker", "hunter", "mage", "monk",
            "paladin", "priest", "rogue", "shaman", "warlock", "warrior"}
 ENTRY_CODES = {"already-on-map", "bad-id", "dead", "duplicate", "group-changed", "in-combat", "leader-refused",
@@ -99,15 +103,9 @@ def near_leaf(leaf, point):
 
 def crossings(trace, leaf, times, states, roster):
     shut, uncertain, approach = 0, False, False
-    previous, gaps = {}, False
-    last_stamp = None
-    max_gap = 2 * trace.interval_ms
+    previous, missing_bots = {}, False
     for frame in trace.frames:
         stamp = frame["t"]
-        if last_stamp is not None and stamp - last_stamp > max_gap:
-            previous.clear()
-            gaps = True
-        last_stamp = stamp
         active = {}
         for bot in frame["bots"]:
             guid = bot["g"]
@@ -134,9 +132,9 @@ def crossings(trace, leaf, times, states, roster):
             state = state_at(times, states, origin_time + fraction * (stamp - origin_time))
             shut += state == "shut"
             uncertain |= state == "unknown"
-        gaps |= not roster.issubset(bot["g"] for bot in frame["bots"])
+        missing_bots |= not roster.issubset(bot["g"] for bot in frame["bots"])
         previous = active
-    return shut, uncertain, gaps, approach
+    return shut, uncertain, missing_bots, approach
 
 
 def cathedral(box, lines, events, states):
@@ -163,34 +161,25 @@ def cathedral(box, lines, events, states):
     return "FAIL", "held without the required progress"
 
 
-def door(box, event_path, trace_path, state_path, leaf_path):
-    entry, map_id, count, start_step = DOORS[box]
+def door(box, attempt, state_path, leaf_path):
+    entry, _, _, count, start_step = DOORS[box]
+    events, trace = attempt.events, attempt.trace
     try:
-        lines = event_path.read_text(encoding="utf-8").splitlines()
-        events, last, problems = read_events(lines)
         if any(e.kind == "door-walked-through" and re.match(rf"door {entry}\b", e.why) for e in events):
             return "FAIL", "at least 1 reported shut-door crossing"
-        trace = load_trace(trace_path)
         times, states = read_states(state_path)
         leaf = tuple(map(float, leaf_path.read_text(encoding="utf-8").split()))
         if (len(leaf) != 7 or not all(math.isfinite(v) for v in leaf)
                 or leaf[:2] == leaf[3:5] or leaf[-1] <= 0):
             raise ValueError
-        if trace.header.get("map") != map_id or not trace.frames:
-            return "NOT SEEN", "missing frames for this map"
         roster = set(trace.party)
         if len(roster) != count:
             return "NOT SEEN", f"{len(roster)} of {count} bot identities"
         count_crossed, uncertain, missing_bots, approach = crossings(trace, leaf, times, states, roster)
         if count_crossed:
             return "FAIL", f"{count_crossed} shut-door position crossings"
-        end = trace.end or {}
-        counters = end.get("counters", {})
         frame_times = [f["t"] for f in trace.frames]
-        cadence = trace.interval_ms
-        if (uncertain or trace.bad_lines or not end or counters.get("truncated") or counters.get("dropped")
-                or missing_bots or frame_times[0] > 2 * cadence or end["t"] - frame_times[-1] > 2 * cadence
-                or problems or any(sequence_gaps(events, last))):
+        if uncertain or missing_bots:
             return "NOT SEEN", "incomplete crossing evidence"
         if (not times or times[0] > frame_times[0] or times[-1] < frame_times[-1]
                 or any(b - a > 1000 for a, b in zip(times, times[1:]))):
@@ -200,7 +189,7 @@ def door(box, event_path, trace_path, state_path, leaf_path):
         if not any(e.kind == "start" and e.step == start_step for e in events):
             return "NOT SEEN", "no run start at the required row"
         if box.startswith("key-"):
-            return cathedral(box, lines, events, states)
+            return cathedral(box, attempt.lines, events, states)
         if box == "uldaman" and (not any(e.step == 138 for e in events)
                                  or not any(a == "open" and b == "shut" for a, b in zip(states, states[1:]))
                                  or not any(e.kind == "step" and e.step == 140 for e in events)
@@ -218,14 +207,10 @@ def door(box, event_path, trace_path, state_path, leaf_path):
         return "NOT SEEN", "missing or unreadable inputs"
 
 
-def entrance(event_path, trace_path):
-    try:
-        events, last, problems = read_events(event_path.read_text(encoding="utf-8").splitlines())
-        trace = load_trace(trace_path)
-    except (OSError, ValueError):
-        return "NOT SEEN", "missing or unreadable inputs"
+def entrance(attempt):
+    events, trace = attempt.events, attempt.trace
     players = [e.t for e in events if e.kind == "player-entered"]
-    if problems or any(sequence_gaps(events, last)) or len(players) != 1 or trace.bad_lines or len(trace.party) != 4:
+    if len(players) != 1 or len(trace.party) != 4:
         return "NOT SEEN", "missing player entry or four-bot roster"
     start = players[0]
     by_slot = defaultdict(list)
@@ -273,13 +258,34 @@ def main(argv=None):
                         metavar=("BOX", "EVENTS", "TRACE", "STATES", "LEAF"))
     parser.add_argument("--entrance", nargs=2, type=Path, metavar=("EVENTS", "TRACE"))
     args = parser.parse_args(argv)
-    tries = defaultdict(list)
+    specs = defaultdict(list)
     for box, *paths in args.door:
         if box not in DOORS:
             parser.error(f"unknown door box {box}")
-        tries[box].append(door(box, *map(Path, paths)))
+        specs[box].append(tuple(map(Path, paths)))
     if args.entrance:
-        tries["entrance"].append(entrance(*args.entrance))
+        specs["entrance"].append(args.entrance)
+    checked, evidence = {}, []
+    for box, paths in specs.items():
+        _, map_id, plan, _, _ = DOORS.get(box, (0, 34, "stormwind_stockade", 0, 0))
+        arm = box if box.startswith("key-") else None
+        attempts = checked_tries([path[:2] for path in paths], map_id, plan, arm,
+                                 minimum=5 if box == "shadowfang" else 1, previous=evidence)
+        if isinstance(attempts, str):
+            for name, limit in LIMITS.items():
+                detail = attempts if name == box else f"{box} evidence not accepted"
+                print(f"BOX {name} NOT SEEN {detail} | limit {limit}")
+            return 3
+        checked[box] = attempts
+        evidence.extend(attempts)
+    if {"key-yes", "key-no"}.intersection(checked) and not {"key-yes", "key-no"} <= checked.keys():
+        for name, limit in LIMITS.items():
+            print(f"BOX {name} NOT SEEN both Cathedral key arms are required | limit {limit}")
+        return 3
+    tries = defaultdict(list)
+    for box, attempts in checked.items():
+        for attempt, (_, _, *extra) in zip(attempts, specs[box]):
+            tries[box].append(entrance(attempt) if box == "entrance" else door(box, attempt, *extra))
     statuses = []
     for box, limit in LIMITS.items():
         results = tries[box]
@@ -289,8 +295,6 @@ def main(argv=None):
             status, detail = "FAIL", f"{len(failures)} failed: {failures[0]}"
         elif missing or not results:
             status, detail = "NOT SEEN", missing[0] if missing else "no try supplied"
-        elif box == "shadowfang" and len(results) < 5:
-            status, detail = "NOT SEEN", f"{len(results)} clean tries"
         else:
             status, detail = "PASS", f"{len(results)} {'try' if len(results) == 1 else 'tries'}; {results[0][1]}"
         statuses.append(status)

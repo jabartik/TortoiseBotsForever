@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "live-checks"))
 import rest_walk
+from live_evidence import event_batches
+from run_verdict import read_events
 
 ROWS = {(0, 0): {"kind": "pull"}, (0, 1): {"kind": "rest", "x": 10, "y": 0, "z": 0}}
 EVENTS = [
@@ -23,13 +25,13 @@ class RestWalkTests(unittest.TestCase):
     def trial(self, directory, tag, *, x=10, events=EVENTS, meals=True, enemy_at=(), ready=False):
         event_path = directory / f"{tag}.ev"
         trace_path = directory / f"{tag}-1.jsonl"
-        lines = []
+        lines = [f"capture run={tag} map=1 plan=example"]
         for seq, (time, kind, step, why) in enumerate(events, 1):
             step = "" if step is None else f" step={step}"
             lines.append(f"event seq={seq} t={time} kind={kind}{step} why={why}")
-        event_path.write_text("\n".join(lines), encoding="utf-8")
+        event_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         records = [
-            {"k": "header", "map": 1, "scope": "party", "interval_ms": 500},
+            {"k": "header", "schema": "bt-trace", "map": 1, "scope": "party", "interval_ms": 500},
             {"k": "party", "g": "tank", "role": "tank", "name": "private-tank", "t": 0},
             {"k": "party", "g": "heal", "role": "heal", "name": "private-healer", "t": 0},
             {"k": "mobs", "g": "enemy", "entry": 123, "name": "private-enemy"},
@@ -47,7 +49,11 @@ class RestWalkTests(unittest.TestCase):
                 "mobs": [{"g": "enemy", "cb": True}] if time in enemy_at else [],
             })
         records.append({"k": "end", "t": end, "counters": {}})
-        trace_path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+        payload = "".join(json.dumps(dict(run=tag, **record)) + "\n" for record in records)
+        trace_path.write_text(payload, encoding="utf-8")
+        arm = "on" if tag == "on" else "off"
+        note = dict(run=tag, arm=arm, conf=f"TortoiseBots.Run.RestWalksToPoint = {int(arm == 'on')}")
+        trace_path.with_suffix(".arm.json").write_text(json.dumps(note), encoding="utf-8")
         return str(event_path), str(trace_path)
 
     def verdict(self, off=None, on=None, rows=ROWS, *, on_extra=()):
@@ -133,7 +139,7 @@ class RestWalkTests(unittest.TestCase):
             second, _ = self.trial(directory, "second", events=EVENTS[:-1] + [(10, "done", None, "")])
             path = directory / "combined.ev"
             path.write_text(Path(first).read_text() + "\n" + Path(second).read_text(), encoding="utf-8")
-            groups = rest_walk.event_tries(path)
+            groups = [read_events(batch.decode().splitlines()) for batch in event_batches(path)]
         self.assertEqual([events[-1].t for events, _, _ in groups], [8, 10])
 
 

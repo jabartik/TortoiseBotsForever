@@ -43,7 +43,7 @@ class LivePlayerTank(unittest.TestCase):
         ]
         self.combat = [self.hit(1, 'player', 'enemy'), self.hit(2, 'mage', 'enemy'),
                        self.event(119, 'resurrect_request', 'healer', target='player')]
-        self.trace = [dict(k='header', schema='bt-trace', map=129, start_unix=EPOCH, interval_ms=500)]
+        self.trace = [dict(k='header', schema='bt-trace', scope='party', map=129, start_unix=EPOCH, interval_ms=500)]
         self.trace += [dict(k='party', g=b, name=b, role=role) for b, role in BOTS.items()]
         self.frames = [dict(k='frame', t=t, bots=[dict(g=b, al=True) for b in BOTS],
                             mobs=[dict(g='enemy', tg='healer', cb=True)] if 1000 <= t <= 4000 else [])
@@ -80,17 +80,21 @@ class LivePlayerTank(unittest.TestCase):
         return self.write(name, ''.join(json.dumps(row) + '\n' for row in rows))
 
     def check(self, *expected, code, missing=None):
-        trace = self.trace + self.frames
-        trace += [dict(k='end', t=160000, counters=dict(records=len(trace)))]
         args = [
-            '--trace', self.jsonl('trace.jsonl', trace), '--client', self.jsonl('client.jsonl', self.client),
+            '--client', self.jsonl('client.jsonl', self.client),
             '--combat', self.jsonl('combat.jsonl', sorted(self.combat, key=lambda row: row['time'])),
             '--points', self.write('points.txt', ''.join(f'{EPOCH + t} {point}\n' for t, point in self.points)),
             '--chat', self.write('chat.txt', ''.join(f'{EPOCH + t} {line}\n' for t, line in self.chat)),
         ]
         for label, events in self.run_events.items():
-            start = self.run_event(1, 'start', 'plan (player-tank guide: player)')
-            args += ['--events', f'{label}={self.write(label + ".ev", start + "".join(events))}']
+            start = self.run_event(1, 'start', 'razorfen_downs (player-tank guide: slot)')
+            capture = f'capture run={label} map=129 plan=razorfen_downs\n'
+            end = self.run_event(len(events) + 2, 'stop', ENDS['stop']) if label == 'doors' else ''
+            args += ['--events', f'{label}={self.write(label + ".ev", capture + start + "".join(events) + end)}']
+            frames = self.frames if label == 'doors' else self.frames[:11]
+            trace = self.trace + frames + [dict(k='end', t=frames[-1]['t'], counters=dict(frames=len(frames)))]
+            trace_path = self.jsonl(f'{label}.jsonl', [dict(run=label, **row) for row in trace])
+            args += ['--trace', trace_path if label == 'doors' else f'{label}={trace_path}']
         if missing:
             args[args.index(missing) + 1] = str(self.directory / 'missing')
         result = subprocess.run([sys.executable, '-B', str(TOOL), *args], capture_output=True, text=True)

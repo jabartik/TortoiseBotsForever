@@ -36,12 +36,14 @@ class PatrolRows(unittest.TestCase):
                 notes = [event(2, 1, "hold", 0, "start: pack-spawns 9 spawn 17"), event(3, 2, "hold", 0, "end")]
             lines = [event(1, 0, "start", 0, "example"), *notes,
                      event(4, 4, "step", 1, clear), event(5, 7, "done", 2, "until step 3")]
-            events.write_text("\n".join(lines), encoding="utf-8")
+            events.write_text("capture run=try map=1 plan=example\n" + "\n".join(lines) + "\n", encoding="utf-8")
             capture = root / "try-1.jsonl"
-            records = [{"k": "header", "scope": "party", "map": 1}, *frames,
+            samples = {f["t"]: f for f in frames}
+            records = [{"k": "header", "schema": "bt-trace", "scope": "party", "map": 1, "interval_ms": 500},
+                       *(samples.get(t, {"k": "frame", "t": t, "bots": [], "mobs": []}) for t in range(0, 7001, 500)),
                        {"k": "end", "t": 7000, "counters": {}}]
             if trace:
-                capture.write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+                capture.write_text("".join(json.dumps(dict(run="try", **row)) + "\n" for row in records), encoding="utf-8")
             output = io.StringIO()
             with patch.object(patrol_rows, "load_plan_migrations", return_value=("example", 1, ROWS, [])):
                 with redirect_stdout(output):

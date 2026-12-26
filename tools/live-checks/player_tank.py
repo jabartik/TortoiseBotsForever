@@ -2,9 +2,10 @@
 """Judge the player-tank guide from one manual dungeon walk and the end checks.
 
 Run with --trace party.jsonl --client samples.jsonl --combat combat.jsonl
---chat chat.txt --points points.txt. Repeat --events LABEL=FILE for console
-event reads from each separate run. Use labels stop, done, leave, logout,
-wipe and, when tested, doors. Keep seq=1 through the end in each file.
+--chat chat.txt --points points.txt. Repeat --events LABEL=FILE and --trace
+LABEL=FILE for stop, done, leave, logout and wipe. The bare --trace is the
+main walk's trace, paired with --events doors=FILE. Keep seq=1 through the
+end in each event file. Use --plan for a plan other than Razorfen Downs.
 Client samples and combat events use the player-led check's formats. Keep
 the player's name or GUID in me and use trace names for bots. Include pet
 hits with the bot's name in source_owner if recording pets. Include stunned
@@ -46,8 +47,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playerled_verdict import (CLIENT_STEP, DEATH_EVENTS, RAISE_LIMIT, is_damage, ms, name, rows,
                                timed_combat, xyz)
-from run_verdict import read_events, sequence_gaps
-from trace_score import load_trace
+from live_evidence import checked_tries
+from run_verdict import load_plan_migrations
 
 
 SKIP_LINE = 'TortoiseBots: what you walked past counts as passed. .bot run skip goes on past any step by hand.'
@@ -196,9 +197,7 @@ def hostile_holds(trace, samples, start, end):
             longest = max(longest, duration)
         held, previous = observed, at
     times = [ms(trace.header['start_unix']) + frame['t'] for frame in trace.frames]
-    counters = trace.end.get('counters', {}) if trace.end else {}
-    complete = (bool(trace.end) and not trace.bad_lines and not counters.get('dropped')
-                and not counters.get('truncated') and continuous(times, start, end, cadence))
+    complete = continuous(times, start, end, cadence)
     return longest, seen, complete
 
 
@@ -380,33 +379,44 @@ def chat_box(points, chat):
     return box(status, f'{counted} counted pack lines, {repeats} repeats, {malformed} malformed', limit)
 
 
-def read_run(path):
-    events, last, problems = read_events(Path(path).read_text(encoding='utf-8').splitlines())
-    if (events and events[0].kind == 'start' and ' (player-tank guide: ' in events[0].why
-            and not problems and not any(sequence_gaps(events, last))):
-        return events
-    return []
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ('trace', 'client', 'combat', 'chat', 'points'):
+    for arg in ('client', 'combat', 'chat', 'points'):
         parser.add_argument('--' + arg, required=True)
+    parser.add_argument('--plan', default='razorfen_downs')
+    parser.add_argument('--trace', action='append', default=[], metavar='[LABEL=]FILE')
     parser.add_argument('--events', action='append', default=[], metavar='LABEL=FILE')
     args = parser.parse_args(argv)
+    labels = (*END_REASONS, 'doors')
+    paths = {}
+    traces = {}
+    for option, values, files in (('--events', args.events, paths), ('--trace', args.trace, traces)):
+        for item in values:
+            label, sep, path = item.partition('=')
+            if option == '--trace' and not sep:
+                label, path = 'doors', item
+            if not path or label not in labels or label in files:
+                parser.error(f'use one {option} LABEL=FILE per run label')
+            files[label] = path
+    map_id = 129 if args.plan == 'razorfen_downs' else load_plan_migrations(args.plan)[1]
+    attempts = (checked_tries([(paths[label], traces[label]) for label in paths], map_id, args.plan,
+                              minimum=len(labels)) if paths.keys() == traces.keys()
+                else 'each run label needs an event file and a trace')
+    if not isinstance(attempts, str) and any(' (player-tank guide: ' not in attempt.events[0].why
+                                             for attempt in attempts):
+        attempts = 'player-tank guide start missing'
+    if isinstance(attempts, str):
+        for key in ('threat', 'follow', 'skipped-pack', 'passed-boss', 'wipe', 'doors', 'roles-back', 'chat'):
+            print(f'BOX {key} NOT SEEN {attempts}')
+        return 3
+    by_label = dict(zip(paths, attempts))
+    trace = by_label['doors'].trace
+    runs = {label: attempt.events for label, attempt in by_label.items()}
     points = available(lambda: points_of(args.points), {})
     chat = available(lambda: timed_text(args.chat), None)
     samples = available(lambda: samples_of(args.client), [])
     combat = available(lambda: list(timed_combat(args.combat)), [])
-    trace = available(lambda: load_trace(args.trace), None)
-    runs = {}
-    for item in args.events:
-        label, sep, path = item.partition('=')
-        if not sep or label not in (*END_REASONS, 'doors') or label in runs:
-            parser.error('use one --events LABEL=FILE per run label')
-        runs[label] = available(lambda: read_run(path), [])
-    map_id = trace.header.get('map') if trace and trace.header.get('schema') == 'bt-trace' else None
-    party = trace.party.values() if map_id is not None else []
+    party = trace.party.values()
     members = {name(member.get('name')) for member in party} - {''}
     healers = {name(member.get('name')) for member in party if member.get('role') == 'heal'}
     healer = next(iter(healers)) if len(healers) == 1 else None

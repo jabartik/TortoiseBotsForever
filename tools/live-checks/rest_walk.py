@@ -4,6 +4,7 @@
 Use: rest_walk.py PLAN --off EVENTS TRACE [LEAD_MS] --on EVENTS TRACE [LEAD_MS]
 Repeat either arm's option in try order. For the driver's combined .ev file,
 repeat its path for each trace in that file, in the same order as the tries.
+Each trace needs proof of the setting in its header or TRACE_STEM.arm.json.
 Full-run event/trace pairs work too. Start the trace just before the run and
 supply LEAD_MS if trace time zero precedes run time zero by a known amount.
 Run event times have one-second precision. Use the same setup in both arms.
@@ -36,12 +37,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "forever" / "tools")]
 from plan_scout import load_plan_migrations
-from run_verdict import parse_event, read_events, sequence_gaps
-from trace_score import load_trace
+from live_evidence import TERMINAL, checked_tries, event_batches
 
 LIMIT = "joins/deaths/pauses <= off, seating <= 15 yd, added rest <= 15 s"
 MEALS = {"food", "eat", "drink"}
-ENDS = {"done", "until", "stop", "abort"}
 
 
 @dataclass
@@ -60,21 +59,6 @@ class Trial:
     rests: list = field(default_factory=list)
     deaths: int = 0
     pauses: int = 0
-    complete: bool = False
-    problem: str = ""
-
-
-def event_tries(path):
-    groups = [[]]
-    ended = False
-    for line in path.read_text(encoding="utf-8").splitlines():
-        event = parse_event(line)
-        if event and event.seq == 1 and event.kind == "start" and ended:
-            groups.append([])
-            ended = False
-        groups[-1].append(line)
-        ended |= bool(event and event.kind in ENDS)
-    return [read_events(lines) for lines in groups]
 
 
 def rest_visits(events, points):
@@ -96,7 +80,7 @@ def rest_visits(events, points):
                 entered, rest, before_row = event, [], fight_end
         if entered is None:
             continue
-        if event.kind in ENDS or event.kind == "replan":
+        if event.kind in TERMINAL or event.kind == "replan":
             if entered.step in points:
                 yield entered, rest, before_row, event
             entered = None
@@ -214,49 +198,26 @@ def measure(samples, point, entered, events, fight_end, left, lead_ms, enabled):
     return Rest(entered.step, walk, members, sip, duration, joined, covered)
 
 
-def trial(trace_path, event_group, map_id, plan, points, lead_ms, enabled):
-    events, last, problems = event_group
-    if not events or events[0].kind != "start" or events[0].why != plan:
-        return Trial(problem="run start for this plan missing")
-    trace = load_trace(trace_path)
-    if trace.header.get("map") != map_id or trace.header.get("scope") != "party":
-        return Trial(problem="trace map or party scope differs")
+def trial(attempt, points, lead_ms, enabled):
+    events, trace = attempt.events, attempt.trace
     samples = Samples(trace)
-    counters = (trace.end or {}).get("counters", {})
     rests = []
     for entered, rest, fight_end, left in rest_visits(events, points):
         measured = measure(samples, points[entered.step], entered, rest, fight_end, left, lead_ms, enabled)
         measured.joined = {(guid, trace.mobs.get(guid, {}).get("entry")) for guid in measured.joined}
         rests.append(measured)
-    complete = (not problems and not any(sequence_gaps(events, last)) and events[-1].kind in ENDS
-                and not trace.bad_lines and trace.complete and not counters.get("truncated")
-                and not counters.get("dropped") and bool(samples.times)
-                and samples.times[0] <= lead_ms + trace.interval_ms
-                and samples.times[-1] + 1000 + trace.interval_ms >= events[-1].t * 1000 + lead_ms
-                and sum(event.kind == "start" for event in events) == 1
-                and not any(event.kind == "replan" for event in events))
-    return Trial(rests, sum(e.kind == "death" for e in events), sum(e.kind == "pause" for e in events), complete,
-                 "" if complete else "incomplete event or trace coverage")
+    return Trial(rests, sum(e.kind == "death" for e in events), sum(e.kind == "pause" for e in events))
 
 
-def arms(specs, map_id, plan, points, enabled):
+def arm_pairs(specs):
     counts = Counter(Path(spec[0]) for spec in specs)
-    groups = {}
-    next_try = Counter()
-    for spec in specs:
-        path, trace = map(Path, spec[:2])
-        try:
-            if path not in groups:
-                groups[path] = event_tries(path)
-            if len(groups[path]) != counts[path]:
-                attempts = Trial(problem="event file needs one matching trace for each try")
-            else:
-                lead_ms = int(spec[2]) if len(spec) == 3 else 0
-                attempts = trial(trace, groups[path][next_try[path]], map_id, plan, points, lead_ms, enabled)
-        except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError):
-            attempts = Trial(problem="event or trace file missing or unreadable")
-        next_try[path] += 1
-        yield attempts
+    groups = {path: list(event_batches(path)) for path in counts}
+    if any(len(groups[path]) != count for path, count in counts.items()):
+        raise ValueError
+    next_batch = {path: iter(batches) for path, batches in groups.items()}
+    pairs = [(next(next_batch[Path(path)]), trace) for path, trace, *_ in specs]
+    offsets = [int(spec[2]) if len(spec) == 3 else 0 for spec in specs]
+    return pairs, offsets
 
 
 def value(number):
@@ -268,14 +229,11 @@ def row_list(rows, keys):
 
 
 def report(plan, keys, points, off, on):
-    missing = not points or not off or not on or len(off) != len(on)
+    missing = not points
     rests = [{row: [] for row in points} for _ in range(2)]
     totals = [Counter(), Counter()]
     for arm, trials in enumerate((off, on)):
         for attempt, result in enumerate(trials, 1):
-            if result.problem:
-                print(f"arm {arm} try {attempt} {result.problem}")
-                missing = True
             totals[arm].update(deaths=result.deaths, pauses=result.pauses)
             for rest in result.rests:
                 rests[arm][rest.row].append(rest)
@@ -307,10 +265,9 @@ def report(plan, keys, points, off, on):
             distances.extend(yd for _, _, yd in rest.members if yd is not None)
     max_delta, max_distance = max(deltas, default=None), max(distances, default=None)
     failed = (any(yd > 15 for yd in distances) or any(delta > 15 for delta in deltas))
-    if off and len(off) == len(on) and all(attempt.complete for attempt in off + on):
-        failed |= any(totals[1][kind] > totals[0][kind] for kind in ("deaths", "pauses"))
-        if all(rest.trace_covered for matches in rests[0].values() for rest in matches):
-            failed |= totals[1]["joins"] > totals[0]["joins"]
+    failed |= any(totals[1][kind] > totals[0][kind] for kind in ("deaths", "pauses"))
+    if all(rest.trace_covered for matches in rests[0].values() for rest in matches):
+        failed |= totals[1]["joins"] > totals[0]["joins"]
     counts = " ".join(f"{kind}={totals[0][kind]}/{totals[1][kind]}" for kind in ("joins", "deaths", "pauses"))
     status = "FAIL" if failed else "NOT SEEN" if missing else "PASS"
     detail = "no rest rows" if not points else f"{counts}, seat={value(max_distance)} yd, added={value(max_delta)} s"
@@ -330,9 +287,25 @@ def main(argv=None):
     plan, map_id, rows, _ = load_plan_migrations(args.plan)
     keys = sorted(rows)
     points = {i: rows[key] for i, key in enumerate(keys) if rows[key]["kind"] == "rest"}
-    off = list(arms(args.off, map_id, plan, points, False))
-    on = list(arms(args.on, map_id, plan, points, True))
-    return report(plan, keys, points, off, on)
+    try:
+        off_pairs, off_offsets = arm_pairs(args.off)
+        on_pairs, on_offsets = arm_pairs(args.on)
+    except (OSError, ValueError):
+        print(f"BOX {plan} NOT SEEN event file missing or unreadable, or without a trace for each try | {LIMIT}")
+        return 3
+    validated, previous = [], []
+    for arm, pairs, offsets, other_count in (("off", off_pairs, off_offsets, len(on_pairs)),
+                                             ("on", on_pairs, on_offsets, len(off_pairs))):
+        attempts = checked_tries(pairs, map_id, plan, arm, minimum=max(1, other_count), previous=previous,
+                                 offsets=dict(enumerate(offsets, 1)))
+        if isinstance(attempts, str):
+            print(f"BOX {plan} NOT SEEN {arm} {attempts} | {LIMIT}")
+            return 3
+        validated.append((arm, attempts, offsets))
+        previous.extend(attempts)
+    results = [[trial(attempt, points, offset, arm == "on") for attempt, offset in zip(attempts, offsets)]
+               for arm, attempts, offsets in validated]
+    return report(plan, keys, points, *results)
 
 
 if __name__ == "__main__":

@@ -35,8 +35,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from run_verdict import parse_event, read_events, sequence_gaps
-from trace_score import load_trace
+from live_evidence import checked_tries, event_batches
 from plan_scout import MOVE_KINDS, STAND_POINT_KINDS, load_plan_migrations
 from test_plan_rows_forever import apply_migration
 
@@ -123,26 +122,6 @@ def check_points(sources, plan_name):
             failed |= not known
             print(f"  {leg}/{seq} {kind} {point}: {'recorded point nearby' if known else 'not known to be walkable'}")
     return int(failed)
-
-
-def event_batches(paths):
-    batches = []
-    for path in paths:
-        try:
-            lines = path.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            batches.append([])
-            continue
-        batch, advanced = [], False
-        for line in lines:
-            event = parse_event(line)
-            if event and event.kind == "start" and advanced:
-                batches.append(batch)
-                batch, advanced = [], False
-            batch.append(line)
-            advanced |= bool(event and event.seq > 1)
-        batches.append(batch)
-    return batches
 
 
 def step_windows(events):
@@ -246,38 +225,34 @@ def spawn_result(step, spawn, point, entries, exits, events, trace, guid, offset
 
 
 def judge(args, map_id, steps, rows, mappings, offsets):
-    batches = event_batches(args.events)
+    try:
+        batches = [batch for path in args.events for batch in event_batches(path)]
+        if len(batches) == len(args.traces):
+            attempts = checked_tries(list(zip(batches, args.traces)), map_id, args.plan, minimum=args.tries, offsets=offsets)
+        else:
+            attempts = "each event batch needs a matching trace"
+    except (OSError, ValueError):
+        attempts = "event file missing or unreadable"
+    if isinstance(attempts, str):
+        for step in rows:
+            print(f"BOX row-{step} NOT SEEN {attempts}")
+        return 3
     results = defaultdict(list)
-    for index in range(max(args.tries, len(batches), len(args.traces))):
-        events, last, problems = read_events(batches[index] if index < len(batches) else [])
+    for index, attempt in enumerate(attempts):
+        events, trace = attempt.events, attempt.trace
         entries, exits = step_windows(events)
-        clean = (not problems and not any(sequence_gaps(events, last))
-                 and sum(event.kind == "start" for event in events) == 1
-                 and events[0].why.partition(" (")[0] == args.plan
-                 and events[-1].kind in ("done", "stop"))
-        trace = None
-        try:
-            trace = load_trace(args.traces[index])
-        except (IndexError, OSError, ValueError, TypeError):
-            pass
-        if trace and (trace.header.get("map") != map_id or trace.header.get("scope") != "party"):
-            trace = None
-        trace_clean = (trace and trace.complete and trace.frames and not trace.bad_lines and
-                       not any(trace.end.get("counters", {}).get(key) for key in ("dropped", "truncated")))
         links = guid_links(events, mappings[index + 1])
         for step, spawns in rows.items():
             for spawn in sorted(spawns):
                 verdict, detail = spawn_result(step, spawn, xyz(steps[step]), entries, exits, events,
                                                trace, links.get(spawn), offsets.get(index + 1, 0))
-                if (not trace_clean or not clean) and verdict == "PASS":
-                    verdict = "NOT SEEN"
                 results[step].append(verdict)
                 print(f"try {index + 1} row {step} spawn {spawn}: {detail} ({verdict})")
     boxes = []
     for step, results_for_row in rows.items():
         statuses = results[step]
         met = statuses.count("PASS")
-        need = args.tries * len(results_for_row)
+        need = len(attempts) * len(results_for_row)
         verdict = "FAIL" if "FAIL" in statuses else "PASS" if met == need == len(statuses) else "NOT SEEN"
         boxes.append(verdict)
         print(f"BOX row-{step} {verdict} {met}/{len(statuses)} spawn-tries met {need}/{need} required")
@@ -289,7 +264,7 @@ def main(argv=None):
     parser.add_argument("--plan")
     parser.add_argument("--trial")
     parser.add_argument("--row", action="append", default=[])
-    parser.add_argument("--events", type=Path, nargs="+")
+    parser.add_argument("--events", type=Path, nargs="+", default=[])
     parser.add_argument("--traces", type=Path, nargs="+", default=[])
     parser.add_argument("--tries", type=int, default=5)
     parser.add_argument("--guid", action="append", default=[])
@@ -299,8 +274,8 @@ def main(argv=None):
     try:
         if args.check_points:
             return check_points(args.check_points, args.plan)
-        if not (args.plan and args.row and args.events and args.tries > 0):
-            parser.error("use --check-points or give --plan, --row, --events and a positive try count")
+        if not (args.plan and args.row and args.tries > 0):
+            parser.error("use --check-points or give --plan, --row and a positive try count")
         _, map_id, steps, units = load_plan_migrations(args.plan)
         if args.trial:
             steps = trial_rows(args.plan, args.trial, steps, units)

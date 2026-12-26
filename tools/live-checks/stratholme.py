@@ -45,8 +45,8 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from run_verdict import END_KINDS, read_events, sequence_gaps
-from trace_score import load_trace
+from live_evidence import checked_tries
+from run_verdict import END_KINDS
 
 ABOMINATIONS = frozenset({
     20053969, 20054002, 20054018, 20054019, 20054020, 20054021, 20054022,
@@ -327,19 +327,11 @@ def riflemen(events, trace, evidence=None):
     return MISSING
 
 
-def judge(stem, check):
-    if stem is None:
+def judge(stem, check, attempt):
+    if attempt is None:
         return MISSING
+    events, trace = attempt.events, attempt.trace
     try:
-        with open(f"{stem}.ev", encoding="utf-8") as stream:
-            events, last, problems = read_events(stream)
-        if problems or list(sequence_gaps(events, last)) or sum(e.kind == "start" for e in events) != 1:
-            return "NOT SEEN", "run event sequence incomplete"
-        trace = load_trace(f"{stem}.jsonl")
-        counters = (trace.end or {}).get("counters", {})
-        if (trace.header.get("map") != 329 or trace.header.get("scope") == "bot" or trace.bad_lines
-                or not trace.complete or counters.get("dropped") or counters.get("truncated")):
-            return "NOT SEEN", "party trace missing, incomplete or on another map"
         path = Path(f"{stem}.setup.json")
         evidence = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         if evidence and evidence.get("instance") != trace.header.get("instance"):
@@ -356,9 +348,17 @@ def main(argv=None):
     for name in checks:
         parser.add_argument(f"--{name}", metavar="STEM")
     args = parser.parse_args(argv)
+    stems = {name: getattr(args, name.replace("-", "_")) for name in checks}
+    supplied = {name: stem for name, stem in stems.items() if stem is not None}
+    attempts = checked_tries([(f"{stem}.ev", f"{stem}.jsonl") for stem in supplied.values()], 329, "stratholme_undead")
+    if isinstance(attempts, str):
+        for name, limit in LIMITS.items():
+            print(f"BOX {name} NOT SEEN {attempts} {limit}")
+        return 3
+    by_box = dict(zip(supplied, attempts))
     statuses = set()
     for name, check in checks.items():
-        status, measured = judge(getattr(args, name.replace("-", "_")), check)
+        status, measured = judge(stems[name], check, by_box.get(name))
         print(f"BOX {name} {status} {measured} {LIMITS[name]}")
         statuses.add(status)
     if "FAIL" in statuses:

@@ -6,11 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
-- The patrol trial check reports which row met each patrol, catches live patrols left at clear, and checks changed walk points against recorded floor points.
-- Added live checks for the Scarlet Cathedral key and door, Stockade entrance following, and shut doors in Uldaman and Shadowfang Keep.
-- Added an offline comparison of dungeon rest walks, including positions, timing, joined enemies, and rest row coverage.
-- The Stratholme live check reports bait timing, repeated patrol fights, courtyard waves, knockback joins and riflemen cleanup.
-- The player-tank live check scores combat, following, guide messages, wipe recovery, object use and restored roles.
+- Dungeon live checks for patrols, doors, rest walks, Stratholme and player tanks require complete, matching recordings from separate tries and proof of each test setting.
 
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
