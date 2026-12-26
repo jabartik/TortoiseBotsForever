@@ -167,8 +167,24 @@ static void EveryDoorOfTheLegIsRead()
     EXPECT(two.doorNeedRead && two.doorNeedX == 5.0f, "the present door's own read changed");
 }
 
+// A door the lead's walk found shut is the door read, not the nearest of its entry, and the leg's need is asked for it.
+static void TheBlockedDoorIsTheDoorRead()
+{
+    World w;
+    DungeonRun::LegWatchedDoorsStore() = { 170560u, 999u };
+    DungeonRun::Facts f;
+    ReadNeedFacts(w.rec, w.lead, f, &w.farDoor);
+    EXPECT(RunItemNeed::FilledDoorObject() == 170560, "the item facts were not asked for the blocked door");
+    EXPECT(f.doorNeedRead && f.doorNeedX == 20.0f, "the blocked door was not the one read");
+    EXPECT(!f.legDoorsRead && f.legDoors.empty(), "a blocked door still read the leg's door list");
+    DungeonRun::Facts other;
+    ReadNeedFacts(w.rec, w.lead, other, &w.otherEntry);
+    EXPECT(!other.doorNeedRead && other.doorNeedPicker.empty(), "a blocked door the leg has no need for was read");
+}
+
 int main()
 {
+    TheBlockedDoorIsTheDoorRead();
     TheNearestDoorsLockAndALivingRogueBotOnTheLeadsMapPicks();
     APausedRunReadsItsDoorOn();
     EveryDoorOfTheLegIsRead();
