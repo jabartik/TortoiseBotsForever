@@ -291,16 +291,16 @@ class OwnStepsAsk(unittest.TestCase):
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, exitX, exitY, exitZ, "leave magma")', magma)
         self.assertIn('"leave magma"))\n    {\n        leaveRejects.Add(exitX, exitY);', magma)
 
-    def test_hunter_step_out_tries_up_to_three_candidates(self):
+    def test_hunter_step_out_keeps_the_legacy_limit_and_can_exhaust_the_fan(self):
         step = function_body(read(HUNTER), r"bool HunterStepOutAction::Execute\(")
-        self.assertIn("std::min<std::size_t>(candidates.size(), 3)", step)
+        self.assertIn("realRange ? candidates.size() : std::min<std::size_t>(candidates.size(), 3)", step)
         loop = function_body(step, r"for \(std::size_t i = 0; i < checks; \+\+i\)")
-        self.assertEqual(step.count("OwnStepShutDoorPathVetoed("), 1)
         self.assertIn("std::size_t const pick = ChooseShootingSpot(candidates);", loop)
         self.assertIn("WorldPosition const& chosen = positions[pick];", loop)
         self.assertRegex(loop, r'OwnStepShutDoorPathVetoed\(ai, bot, chosen.getX\(\), chosen.getY\(\), '
-                               r'chosen.getZ\(\), "step out"\)\)\s*\{\s*candidates\[pick\].refused = true;'
-                               r'\s*continue;\s*\}\s*moved = MoveTo\([^;]+;\s*break;')
+                               r'chosen.getZ\(\), "step out"\)\)\s*\{\s*\+\+refused.door;'
+                               r'\s*candidates\[pick\].refused = true;\s*continue;\s*\}')
+        self.assertIn("if (moved || !realRange)", loop)
         self.assertLess(step.index("moved = MoveTo("), step.index("NoteHunterStepOutResult(*state, moved"))
 
     def test_hunter_trap_step_checks_the_move_near_destination(self):

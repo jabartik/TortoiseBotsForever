@@ -36,6 +36,7 @@
 // answered with a melee trade for a mob that is not on the hunter.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -156,6 +157,9 @@ namespace ai
     inline constexpr uint8_t kHunterStepOutMaxAttempts = 3;
     // After an attempt that did not move, the next one waits this long (HunterStepOutRealRange).
     inline constexpr uint32_t kHunterStepOutRetryGapMs = 1000;
+    inline constexpr uint32_t kHunterStepOutRingGapMs = 3000;
+    inline constexpr float kHunterStepOutRingMaxYd = 25.0f;
+    inline constexpr std::size_t kHunterStepOutRingPointCount = 24;
     // The step aims this far from the target (edge to edge): well clear of
     // the 8 yd dead zone, so a small move of the mob or the tank does not put
     // the hunter straight back inside (#1018; it used to aim edge + 3 yd).
@@ -187,6 +191,7 @@ namespace ai
         // kHunterStepOutRetryGapMs when HunterStepOutRealRange is on.
         bool stepOutFailed = false;
         uint32_t stepOutFailedMs = 0;
+        std::optional<uint32_t> stepOutRingMs;
         std::optional<uint32_t> closeInRefusedMs;
         uint64_t closeInTarget = 0;
         uint32_t closeInSplineId = 0;
@@ -299,6 +304,54 @@ namespace ai
     {
         return state.stepOutFailed && state.stepOutFailedMs != 0 &&
             nowMs - state.stepOutFailedMs < kHunterStepOutRetryGapMs;
+    }
+
+    inline bool TryHunterStepOutRing(HunterKitState& state, bool realRange, uint32_t nowMs)
+    {
+        if (!realRange || (state.stepOutRingMs && nowMs - *state.stepOutRingMs < kHunterStepOutRingGapMs))
+            return false;
+        state.stepOutRingMs = nowMs;
+        return true;
+    }
+
+    inline std::array<StandPullWalkPoint, kHunterStepOutRingPointCount> HunterStepOutRingPoints(
+        StandPullWalkPoint const& target, float minCenterRange)
+    {
+        constexpr float angleStep = 3.14159265358979323846f / 6;
+        std::array<StandPullWalkPoint, kHunterStepOutRingPointCount> points;
+        std::size_t index = 0;
+        for (float const margin : {1.5f, 5.0f})
+        {
+            float const radius = minCenterRange + margin;
+            for (int angle = 0; angle < 12; ++angle)
+                points[index++] = {target.x + radius * std::cos(angle * angleStep),
+                    target.y + radius * std::sin(angle * angleStep), target.z};
+        }
+        return points;
+    }
+
+    inline bool HunterStepOutRingWalkWithinLimit(float length)
+    {
+        return length > 0.0f && length <= kHunterStepOutRingMaxYd;
+    }
+
+    inline std::vector<std::size_t> HunterStepOutRingOrder(std::array<float, kHunterStepOutRingPointCount> const& lengths)
+    {
+        std::vector<std::size_t> order;
+        for (std::size_t i = 0; i < lengths.size(); ++i)
+            if (HunterStepOutRingWalkWithinLimit(lengths[i]))
+                order.push_back(i);
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return lengths[a] < lengths[b]; });
+        return order;
+    }
+
+    inline bool HunterStepOutRingCrossesMelee(std::vector<StandPullWalkPoint> const& route,
+        StandPullWalkPoint const& enemy, float reach)
+    {
+        for (std::size_t i = 1; i < route.size(); ++i)
+            if (StandPullSegmentDistanceYd(route[i - 1], route[i], enemy) < reach)
+                return true;
+        return false;
     }
 
     inline bool HunterCloseInRetryWait(HunterKitState const& state, uint32_t nowMs)
@@ -416,7 +469,6 @@ namespace ai
         return HunterStepOutChoice::Wait;
     }
 
-    // One counter per check that refused a candidate point; the log line and run trace carry all six.
     struct HunterStepOutRefusals
     {
         uint32_t idlePack = 0;
@@ -425,6 +477,10 @@ namespace ai
         uint32_t tether = 0;
         uint32_t floor = 0;
         uint32_t tooNear = 0;
+        uint32_t tooFar = 0;
+        uint32_t melee = 0;
+        uint32_t door = 0;
+        uint32_t move = 0;
     };
 
     // Evaluates whether a candidate shooting spot is outside an active enemy's dead zone

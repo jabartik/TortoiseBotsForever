@@ -1985,9 +1985,9 @@ TortoiseBots.Run.LootAheadOnDeath = 1
 #                     refused (idle pack, sight, path, tether, floor, too near) in its log line and the run trace.
 #                     With 1, it also judges unpulled sleepers by their real waking range in 3D, their floor height
 #                     and line of sight along the whole walk instead of a flat 22 yd, and waits 1 s before the next
-#                     attempt after a step that did not move. Only in a dungeon, never a raid, in a run led by bots;
-#                     solo hunters, parties with a real player and raids stay as they are. Read at config load, so
-#                     `.reload config` applies it.
+#                     attempt after a step that did not move. If every step back is refused, it tries points around
+#                     the enemy with walks up to 25 yd, at most once every 3 s. It logs why a hunter cannot move at
+#                     most once every 5 s. Applies to bot-led dungeon runs. Read at config load, so `.reload config` applies it.
 #        Default:     0
 #
 
