@@ -89,16 +89,16 @@ class PullReachTest(unittest.TestCase):
         paths = S.read_paths_tsv(S.DATA, map_id)
         formations = S.read_formations_tsv(S.DATA, map_id)
         movement = S.read_movement_tsv('')
-        self.assertEqual((sorted(steps)[181], steps[(1, 71)]['kind']), ((1, 71), 'move'))
+        self.assertEqual((sorted(steps)[181], steps[(1, 66)]['kind']), ((1, 66), 'pull'))
         rows = R.pull_reach(plan, steps, units, spawns, paths, formations, movement)
-        pull, = [row for row in rows if (row['leg'], row['seq']) == (1, 57)]
-        self.assertEqual((pull['step'], pull['verdict']), (167, 'ok'))
+        pull, = [row for row in rows if (row['leg'], row['seq']) == (1, 66)]
+        self.assertEqual((pull['step'], pull['verdict']), (181, 'ok'))
         self.assertAlmostEqual(pull['home_yd'], 2.05, places=2)
 
-        pack = [u for u in units if (u['leg'], u['seq']) == (1, 57)]
+        pack = [u for u in units if (u['leg'], u['seq']) == (1, 66)]
         stand = step('move', pack[0]['x'], pack[0]['y'] + 63, pack[0]['z'])
-        flagged = dict(steps[(1, 57)], flags=S.FLAG_STAND_PULL)
-        far, = self.report({(1, 56): stand, (1, 57): flagged}, pack, spawns, paths, movement)
+        flagged = dict(steps[(1, 66)], flags=S.FLAG_STAND_PULL)
+        far, = self.report({(1, 65): stand, (1, 66): flagged}, pack, spawns, paths, movement)
         self.assertEqual(far['verdict'], 'far')
         self.assertAlmostEqual(far['home_yd'], 63, places=2)
 

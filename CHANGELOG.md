@@ -181,6 +181,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dire Maul East pulls a Phase Lasher and a nearby three-enemy patrol separately.
 - Ruins of Lordaeron adjusts two pulls so the party can fight a wandering enemy without a second wait.
 - In Shadowfang Keep, the party walks past the level 1 rats on three steps.
+- The undead side of Stratholme follows a new route that opens its locked gates.
 - The undead side of Stratholme keeps custom edits to the final boss approach and door steps when applying those updates.
 - Added a draft guide for the undead side of Stratholme, including its gates and courtyard waves.
 - Documented the migration that moves the final boss approach on the undead side of Stratholme.

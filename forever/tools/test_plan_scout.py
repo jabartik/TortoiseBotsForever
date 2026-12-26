@@ -302,12 +302,12 @@ class C12Tests(unittest.TestCase):
         t = dict(S.DEFAULTS, assist_radius=10.0)
         findings, _ = S.scout(plan, map_id, steps, units, spawns, {}, [], t)
         guards = [f for f in by_check(findings, 'C12') if 'entry 10394' in f.detail]
-        self.assertEqual({(f.leg, f.seq) for f in guards}, {(4, 30)})
+        self.assertEqual({(f.leg, f.seq) for f in guards}, {(4, 32)})
         f, = [f for f in guards if 'tank row point' in f.detail]
         self.assertEqual((f.severity, f.spawns), ('hit', ''))
         self.assertAlmostEqual(f.value_yd, 8.4, places=1)
         self.assertIn('summoned after this fight', f.detail)
-        self.assertIn('planned pull at leg 4 seq 32', f.detail)
+        self.assertIn('planned pull at leg 4 seq 34', f.detail)
 
     def test_cli_limits_and_summary(self):
         args = S.make_parser().parse_args(['--fight-tank-yd', '9', '--fight-seat-yd', '7', '--fight-warn-yd', '3'])
