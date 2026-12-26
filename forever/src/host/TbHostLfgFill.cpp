@@ -93,12 +93,43 @@ struct State
     bool logged = false;
     bool loggedOn = false;
     std::map<std::uint64_t, Entry> entries;
+    std::uint64_t passKey = 0;     // the entry Update is filling or bringing (PassGuard); 0 = none
+    bool passTakenDown = false;    // that entry's listing came down, or its player left the queue, during the pass
+    bool passErase = false;        // and today's rule would erase it: Update does so after the pass
 };
 
 State& S()
 {
     static State state;
     return state;
+}
+
+// Joining and bringing a bot run core code that can take the listing down on this same thread while the pass still holds
+// a reference to its entry. So that entry is never erased under the pass: it is only marked, and erased afterwards.
+struct PassGuard
+{
+    explicit PassGuard(std::uint64_t key)
+    {
+        S().passKey = key;
+        S().passTakenDown = false;
+        S().passErase = false;
+    }
+    ~PassGuard() { S().passKey = 0; }
+    PassGuard(PassGuard const&) = delete;
+    PassGuard& operator=(PassGuard const&) = delete;
+};
+
+// False when `itr` is not the pass's entry, and the caller erases as usual. `erase` says today's rule would.
+bool TakeDownInPass(std::map<std::uint64_t, Entry>::iterator itr, bool erase)
+{
+    State& s = S();
+    if (itr->first != s.passKey)
+        return false;
+    itr->second.listing = false;
+    groupfinder::CancelTimer(itr->second.timer);
+    s.passTakenDown = true;
+    s.passErase = s.passErase || erase;
+    return true;
 }
 } // namespace
 
@@ -645,16 +676,6 @@ std::uint32_t XpMobLevel(Entry const& entry, Player* player)
 
 void Fill(Entry& entry, Player* player, std::uint32_t& budget)
 {
-    // GroupWith and SetBotRole below run heavy machinery on this same thread; if one ever drops this listing,
-    // writing through the stale reference corrupts the queue. Capture the identity up front, re-check after.
-    std::uint64_t const entryKey = entry.player.GetCounter();
-    Entry const* const entryAddr = &entry;
-    auto entryIntact = [&]()
-    {
-        auto itr = S().entries.find(entryKey);
-        return itr != S().entries.end() && &itr->second == entryAddr;
-    };
-
     Group* group = player->GetGroup();
     if (group && lfgfill::PartyComplete(group->GetMembersCount()))
     {
@@ -689,10 +710,9 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
         facts.push_back(BotFacts(bot, ClaimedByAnother(guid, entry), owned));
     }
 
-    while (budget)
+    // A takedown during a join leaves that bot its claim, so the release rules let it go later; no further bot is asked.
+    while (budget && !S().passTakenDown)
     {
-        if (!entryIntact())
-            return;
         std::vector<std::uint8_t> const missing = lfgfill::MissingSlots(entry.role, FilledRoles(entry, player));
         if (missing.empty())
             break;
@@ -734,19 +754,11 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
             facts.erase(facts.begin() + std::ptrdiff_t(index));
             continue;
         }
-        if (!entryIntact())
-            return;
         group = player->GetGroup();
         if (group)
         {
             group->SetLfgRoles(botGuid, lfgfill::CoreRoleBits(need));
             group->SetLfgRoles(entry.player, lfgfill::CoreRoleBits(entry.role) | lfgfill::CoreRoleLeader);
-        }
-        // A claims vector whose finish pointer sits outside its allocation must never be written through.
-        if (entry.claims.begin() > entry.claims.end() || entry.claims.end() > entry.claims.begin() + entry.claims.capacity())
-        {
-            LogLine("fill claims for " + entry.playerName + " are corrupt; pass skipped");
-            return;
         }
         entry.claims.push_back(Claim{ botGuid, need, facts[index].owned });
         entry.complete = false;
@@ -829,11 +841,17 @@ void Update(std::uint32_t diff)
         // fill, so a full party outside the instance is not left with bots above the listing's cap.
         if (entry.listing)
             ReleaseClaimsAboveCap(entry, player, XpMobLevel(entry, player));
-        // A posted listing waits its timer out, so a real player who applies meanwhile takes the seat first.
-        if (budget && groupfinder::TimerDue(entry.timer))
-            Fill(entry, player, budget);
-        BringClaimsIntoPlayerInstance(entry, player);
-        ++itr;
+        {
+            PassGuard const pass(itr->first);
+            // A posted listing waits its timer out, so a real player who applies meanwhile takes the seat first.
+            if (budget && groupfinder::TimerDue(entry.timer))
+                Fill(entry, player, budget);
+            BringClaimsIntoPlayerInstance(entry, player);
+        }
+        if (s.passErase && entry.claims.empty())
+            itr = s.entries.erase(itr);
+        else
+            ++itr;
     }
 }
 
@@ -878,7 +896,8 @@ public:
 
     void OnShutdown() override
     {
-        S().entries.clear();
+        for (auto itr = S().entries.begin(); itr != S().entries.end();)
+            itr = TakeDownInPass(itr, true) ? std::next(itr) : S().entries.erase(itr);
     }
 };
 } // namespace
@@ -968,6 +987,9 @@ ListingFill StartListingFill(Player* player, std::uint32_t activity, std::string
     {
         Entry& entry = itr->second;
         bool const listed = entry.listing;
+        // Posted again while its pass runs: the entry stays.
+        if (itr->first == S().passKey)
+            S().passErase = false;
         // A re-post carries the new listing: the pending fill keeps its timer but follows the newest dungeon and its
         // bands, so a switch to a lower-level dungeon cannot leave the old floors in place (#1079).
         entry.dungeon = activity;
@@ -1038,7 +1060,8 @@ void CancelListingFill(Player* player)
         return;
     itr->second.listing = false;
     groupfinder::CancelTimer(itr->second.timer);
-    if (itr->second.claims.empty())
+    bool const unused = itr->second.claims.empty();
+    if (!TakeDownInPass(itr, unused) && unused)
     {
         S().entries.erase(itr);
         return;
@@ -1146,7 +1169,8 @@ LeaveResult Leave(Player* player)
     for (Claim const& claim : itr->second.claims)
         result.released.push_back(BotName(claim.bot));
     ReleaseClaims(itr->second, "player left");
-    S().entries.erase(itr);
+    if (!TakeDownInPass(itr, true))
+        S().entries.erase(itr);
     return result;
 }
 
