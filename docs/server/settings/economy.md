@@ -313,8 +313,12 @@ The seller builds its item pool at startup and sends routine database reads and 
 Each batch saves the remaining listing count with its auction changes, so a restart resumes the unfinished sell round.
 After an unconfirmed write, the seller waits 60 seconds and reads the affected listings and saved round before resuming.
 It restores any held listings still in the database before counting listings for the resumed round.
-Missing sell round migrations and database read failures are reported in `seller-stopped=` in `.tb ahbot status`.
-If earlier writes are still being saved or checked, `.tb ahbot empty` reports the reason and must be run again later.
+`.tb ahbot status` shows `seller=off` when disabled or when the core auction bot is enabled, and
+`seller=stopped` when the seller has an error or its characters are still getting ready. Both show the reason
+in `seller-stopped=[...]`. A pending write, sell round read, or listing check shows `seller=busy` with the reason
+in `seller-busy=[...]`. Otherwise the seller is `on`. Each reason field shows `no` when it does not apply.
+If earlier writes block `.tb ahbot empty`, a busy seller asks you to try again in a minute.
+An off or stopped seller reports `AH bot did not remove anything: <reason>.` if the write check blocks removal.
 Seller cancellations with bids include a refund in the same transaction.
 A later read can confirm a cancellation without sending another refund.
 If the seller cannot refund safely, the listing is left to expire.
