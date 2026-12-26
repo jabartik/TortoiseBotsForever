@@ -298,6 +298,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - More optional run switches (default off): `TortoiseBots.Run.BlinkIdleGuard`, `StandPullShotLosAhead`, `PatrollerShotGate`, `PullShotStop`, `JunkAtRests`, `ReplanWalkToStand`, `RescueArrivalCancel`, `FleeFinishJoinerPct`, `StallShortStepOff`.
 - Additional optional run switches (default off): `TortoiseBots.Run.CrewSweepInsideRadius`, `GossipWaitCountsFight`, `QuestLootTooFarNext`, `TetherHoldAfterChecks`, `LeashLivePath`, `RestFightIdleMates`, `ReviveStandRead`, `HeldLeadJoinsOwnRow`.
 - Plan authors can now mark priority kill-first targets with step flag `32768`.
+- In bot-led five-player runs, the tank stays on a boss marked to die first, such as the cannon boss in living Stratholme, and only taunts another enemy within reach if it is attacking a healer below half health.
 - With `TortoiseBots.Run.TankHoldsKillFirstBoss` on (off by default), a tank holding the first boss on the kill list
   stays with that boss in a bot-led five-player run. The tank can still pick up adds already fighting at melee
   range or assigned by the plan.

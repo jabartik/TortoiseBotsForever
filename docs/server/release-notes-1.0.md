@@ -62,6 +62,8 @@ Raid routes remain experimental and are off by default.
 - The party waits for stragglers before sneaking or crossing drops, and healers have more time to drink and renew buffs at rests.
 - Bots take safer steps on ramps and out of fire or poison, and healers can step around corners to reach injured companions.
 - Bots take turns interrupting dangerous casts and respond to some boss effects. Your own skull mark stays in place.
+- In bot-led five-player runs, the tank stays on a boss marked to die first, such as the cannon boss in living Stratholme,
+  and only taunts another enemy within reach if it is attacking a healer below half health.
 - Run reports count wipes, skipped walks, enemies left alive and crossings through shut doors so you can see where the run fell short.
 - A run continues after you open a locked door it was waiting at. It can open several locked doors in one part and
   return to postponed steps or loot when the party is ready.
@@ -108,6 +110,7 @@ Raid routes remain experimental and are off by default.
 - Use `.bot tactics` or the addon to set your party's boss tactics, including kill order and tank positions.
 - The addon refreshes free bag slots, keeps roster details and behaviour settings, lists crafting spells, and reports
   the result of mailing from a bot's bag.
+- Bots that refuse an equipment swap during combat now say “I can't do that in combat”.
 - Your alts, hires and claimed bots refuse duels from strangers. Client party invitations explain refusals, and invites
   leave hires in their existing party.
 - A new order or combat cancels a saved jump order. Bots left outdoors while you enter an instance defend themselves.
@@ -198,7 +201,8 @@ Raid routes remain experimental and are off by default.
 - Pool resets and purges stop if the database does not answer. A reset protects bots in a player's party, even while the player is offline.
 - You can run a group training-dummy test or check bot spell damage against reference data. Dummy reports count misses and critical hits.
 - The 3D fight view shows which enemies a pull expects and why a bot is holding back. Bot paths are off by default. Set `TortoiseBots.Dashboard.PathCapture = 1` to show them.
-- Saved fight replays keep bot decisions across dashboard restarts, and `.tb trace` can record several runs at once.
+- Saved fight replays keep bot decisions on disk across dashboard restarts. The dashboard can keep, open and delete
+  replays. The default limits are 50 files, 200 MiB and 14 days. `.tb trace` can record several runs at once.
 - The live list keeps up to 20 older boss fights in addition to the latest 50 fights. If the watcher list fills up,
   reporting gaps are dropped before death markers.
 - The route checker points out pulls with enemies that may never come into reach and distinguishes patrols that may or may not spawn.

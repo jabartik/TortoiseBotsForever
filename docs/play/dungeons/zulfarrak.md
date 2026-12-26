@@ -59,8 +59,9 @@ later full run lost its tank and healer to a second pack.
 - Clear the packs by the gong and move on. It takes the Mallet of Zul'Farrak to summon Gahz'rilla, and this version has no mallet.
 - Cross the courtyard to the grave field. Open Shallow Graves yourself if you need them, and clear their zombies before Zum'rah.
 - Kill the Executioner and loot the Executioner's Key to open the prisoners' door. A bot may take it without telling you.
-  If it does, clear your target, stand by the door and type `.bot use`. Fight the first two waves at the top of the ramp
-  with the prisoners. Keep Weegli alive and stay off the stairs until it's time to fight the last wave at the foot.
+  If it does, clear your target, stand by the door and type `.bot use` after the fight.
+  Fight the first two waves at the top of the ramp with the prisoners.
+  Keep Weegli alive and stay off the stairs until it's time to fight the last wave at the foot.
 - At the foot, fight Sezz'ziz and Nekrum with the last wave. Interrupt Renew or Psychic Scream if you can.
 - Talk to Weegli to blast open the End Door. Talk to Bly when ready to fight his crew, then go through to Ukorz and Ruuzlu.
   Take Ruuzlu first and stay out of Ukorz's front if you aren't tanking. The bots won't start these events for you.
