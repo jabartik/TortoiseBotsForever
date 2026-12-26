@@ -323,17 +323,18 @@ Cost: when off (`0`), adds a single boolean check on accepted casts, interrupt p
 
 Set a positive interval in seconds to write two lines to the `tortoisebots` log. The default is `0` (off). Restart to apply a change.
 
-- The first line totals regular engine turns across threads and reports their mean and maximum elapsed time in microseconds.
+- The first line counts outermost turns across threads and reports their mean and maximum time in microseconds. `nested` counts turns inside them, and their work still contributes to the other counters.
 - Value lookups count each request by name. New lookups count values created to answer those requests.
 - Queue pushes count each request sent to the queue. Merged pushes count requests folded into an existing entry.
 - Trigger counts cover checks and queue rechecks. Hits count checks that return an event or rechecks that find the trigger active.
 - Actions tried counts candidates examined. Actions run counts calls that reached the action itself, including failed attempts.
 - The second line lists up to ten triggers by total sampled time, with each trigger's name, sampled calls and total microseconds.
 - Trigger timing samples every 16th engine turn on each thread. The totals in the first line cover all turns in the interval.
-- Each report waits for turns still finishing in that interval. The next report counts work from the new interval.
+- A report appears after the last turn in its interval finishes. The next report counts work from the new interval.
+- When logging is turned back on, a new interval starts and any earlier counts are discarded.
 
 ```text
-[TURNCOST] secs= turns= lookups= lookup_new= pushes= push_merged= triggers= trigger_hits= actions_tried= actions_run= turn_us_mean= turn_us_max=
+[TURNCOST] secs= turns= lookups= lookup_new= pushes= push_merged= triggers= trigger_hits= actions_tried= actions_run= turn_us_mean= turn_us_max= nested=
 [TURNCOST] top_triggers name="..." calls= total_us= ...
 ```
 
