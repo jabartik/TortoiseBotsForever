@@ -2850,7 +2850,8 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
                 CURRENT_AUTOREPEAT_SPELL, CURRENT_CHANNELED_SPELL})
             if (Spell* spell = attacker->GetCurrentSpell(type))
             {
-                Unit* target = spell->m_targets.GetUnitTarget();
+                // By guid: the run ticks before the maps, so the spell's cached pointer can name a unit that is gone.
+                Unit* target = ObjectAccessor::GetUnit(*attacker, spell->m_targets.GetUnitTargetGUID());
                 if ((target && AvoidHeldTarget(rec, *target)) ||
                     (rec.run.walkPastHeld && !spell->m_spellInfo->IsPositive()))
                     attacker->InterruptSpell(type);

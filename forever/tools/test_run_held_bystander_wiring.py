@@ -126,6 +126,12 @@ class HeldBystanderWiring(unittest.TestCase):
         self.assertIn("AvoidHeldTarget(bot, target)", source("ai/playerbot/strategy/actions/PullActions.cpp",
                                                             "bool PullAction::Execute("))
 
+    def test_a_casts_target_is_looked_up_by_guid(self):
+        # The run ticks before the maps update: the spell's cached target pointer can name a freed unit.
+        stop = source(RUN, "void StopAttackingHeldTargets(")
+        self.assertIn("ObjectAccessor::GetUnit(*attacker, spell->m_targets.GetUnitTargetGUID())", stop)
+        self.assertNotIn("m_targets.GetUnitTarget()", stop)
+
     def test_no_searing_totem_is_set_beside_a_held_bystander(self):
         # The standing totem picks its next target by itself and can hit entry 4444: it is not set in its range.
         text = (ROOT / "forever/src/slice/SliceCharmYield.cpp").read_text()
