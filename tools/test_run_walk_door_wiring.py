@@ -82,6 +82,7 @@ class RunWalkDoorWiring(unittest.TestCase):
             "forever/src/host/bg/TbBgObjective.cpp": {"Launch": 1},
             "forever/src/host/bg/TbBgQueue.cpp": {"MovePoint": 1},
             "forever/src/host/pool/TbPoolDayRhythm.cpp": {"MovePoint": 3},
+            "forever/src/host/run/TbRunOrders.cpp": {"Launch": 1},
         }
         sources = (p for tree in ("ai/playerbot", "forever/src") for p in (ROOT / tree).rglob("*")
                    if p.suffix in (".cpp", ".h"))
