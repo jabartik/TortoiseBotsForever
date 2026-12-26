@@ -9,6 +9,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - The ranged check rejects repeated trace files and copies.
 - The ranged check reports gaps in the samples.
 - The ranged check verifies each recorded switch setting and prints the try count per setting.
+- The ranged check requires a run ID and an end record for that run.
+- The ranged check reports missing samples at the start or end of a trace.
+- The ranged check requires at least three tries per switch setting.
 
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.

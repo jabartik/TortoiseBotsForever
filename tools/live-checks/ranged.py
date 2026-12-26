@@ -6,8 +6,9 @@ Use the JSONL party traces. The driver's table gives the separate run safety ver
 Each trace must be from Blackrock Depths (header map 230). In a copy of each
 trace, add the integer header field ranged_chase_own_side from the tester's
 recorded AiPlayerbot.RangedChaseOwnSide config line (0 for off, 1 for on).
-Use distinct files and run IDs for all tries. A frame gap over 1.5 sample intervals makes
-the comparison incomplete. The judge prints the try count and switch per arm.
+Use at least three distinct traces per arm, each with a run ID and its matching
+end record. A gap over 1.5 sample intervals between frames or at either end of
+the recording makes the comparison incomplete. The judge prints the try count and switch per arm.
 
 The movement checks use consecutive frames. Fight time is living bot time in
 combat, excluding stun and fear. Circling counts walking with the same target
@@ -318,7 +319,11 @@ def checked_trace(path, switch, seen_paths, seen_hashes, seen_runs):
     trace = load_trace(path)
     if not trace.header or not trace.complete or trace.bad_lines or not trace.frames:
         raise ValueError("incomplete trace")
-    if trace.run and trace.run in seen_runs:
+    if not trace.run.strip():
+        raise ValueError("missing run ID")
+    if trace.end.get("run") != trace.run:
+        raise ValueError("missing end record for run")
+    if trace.run in seen_runs:
         raise ValueError("duplicate trace run")
     if trace.header.get("map") != 230:
         raise ValueError("wrong map or missing map (expected 230)")
@@ -328,13 +333,17 @@ def checked_trace(path, switch, seen_paths, seen_hashes, seen_runs):
     counters = trace.end.get("counters", {})
     if counters.get("dropped") or counters.get("truncated"):
         raise ValueError("trace dropped records or was truncated")
-    for left, right in zip(trace.frames, trace.frames[1:]):
-        if right["t"] - left["t"] > trace.interval_ms * 1.5:
-            raise ValueError(f"frame gap from {left['t']} to {right['t']} ms")
+    samples = [trace.header, *trace.frames, trace.end]
+    max_gap = trace.interval_ms * 1.5
+    for left, right in zip(samples, samples[1:]):
+        start, stop = left.get("t"), right.get("t")
+        if type(start) is not int or type(stop) is not int:
+            raise ValueError("missing or invalid sample time")
+        if not 0 <= stop - start <= max_gap:
+            raise ValueError(f"frame gap from {start} to {stop} ms")
     seen_paths.add(resolved)
     seen_hashes.add(digest)
-    if trace.run:
-        seen_runs.add(trace.run)
+    seen_runs.add(trace.run)
     return trace
 
 
@@ -362,6 +371,10 @@ def main(argv=None):
             movement(trace, moves)
             channel_counts(trace, channels)
     print(f"Tries used: off={len(args.off)} (switch=0) on={len(args.on)} (switch=1)")
+    if min(len(args.off), len(args.on)) < 3:
+        for name, _, _ in checks:
+            print(f"BOX {name} NOT SEEN need at least three tries per arm")
+        return 3
     statuses = []
     for name, check, data in checks:
         status, value, limit = check(data)
