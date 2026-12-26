@@ -179,6 +179,28 @@ class StartVerdictTest(unittest.TestCase):
         self.check(self.run_case(log, links="3\t0\n7\t38\n", mode="update", before="3\t6\n7\t36\n"), "PASS",
                    "PASS Ship links", "38 ship links", "42 before", "(2 new, 0 kept)")
 
+    def test_old_links_removed_with_no_new_links_pass(self):
+        for name, before, after, kept in (("no kept", "3\t4\n7\t30\n", "7\t30\n", 0),
+                                          ("two kept", "3\t6\n7\t30\n", "3\t2\n7\t30\n", 2)):
+            with self.subTest(name=name):
+                line = f"TortoiseBots: stored ship routes: 0 new links, {kept} old links kept.\n"
+                result = self.run_case(AGAIN.removesuffix(READY) + line + READY, links=after,
+                                       mode="update", before=before)
+                self.check(result, "PASS", "PASS Ship links", f"{30 + kept} ship links",
+                           f"the ship upgrade removed old links (0 new, {kept} kept)")
+
+    def test_old_links_removed_guards(self):
+        line = "TortoiseBots: stored ship routes: 0 new links, 2 old links kept.\n"
+        unchanged = "TortoiseBots: stored ship routes: 0 new links, 2 old links kept. Nothing to change.\n"
+        for name, extra, before, after in (
+                ("nothing to change", unchanged, "3\t6\n7\t30\n", "3\t2\n7\t30\n"),
+                ("lost full ride", line, "3\t6\n7\t30\n", "3\t2\n7\t29\n")):
+            with self.subTest(name=name):
+                log = AGAIN.removesuffix(READY) + extra + READY
+                result = self.run_case(log, links=after, mode="update", before=before)
+                self.check(result, "FAIL", "FAIL Ship links", "36 before", "does not explain the drop")
+        self.check(self.update_case(UPGRADE), "PASS", "PASS Ship links", "(30 new, 4 kept)")
+
     def test_last_ship_upgrade_line_of_the_start_counts(self):
         self.check(self.update_case(UNCHANGED, UPGRADE), "PASS", "PASS Ship links", "(30 new, 4 kept)")
         self.check(self.update_case(UPGRADE, UNCHANGED), "FAIL", "FAIL Ship links", "at log 1:5")
@@ -195,8 +217,17 @@ class StartVerdictTest(unittest.TestCase):
         source = SCRIPT.parents[1].joinpath("ai/playerbot/TravelNode.cpp").read_text()
         written = re.search(r'"(TortoiseBots: stored ship routes: )" SIZEFMTD "([^"%]*)" SIZEFMTD "([^"%]*)%s%s"', source)
         self.assertIsNotNone(written)
-        line = f"{written[1]}30{written[2]}4{written[3]}\n"
-        self.check(self.update_case(line), "PASS", "(30 new, 4 kept)")
+        unchanged = re.search(r'changed \? "" : "( Nothing to change\.)"', source)
+        self.assertIsNotNone(unchanged)
+        self.assertIn(" Stops without a walkable dock: ", source)
+        base = f"{written[1]}30{written[2]}4{written[3]}"
+        stops = " Stops without a walkable dock: Test Boat map 0 (10, -20)."
+        self.check(self.update_case(base + "\n"), "PASS", "(30 new, 4 kept)")
+        self.check(self.update_case(base + stops + "\n"), "PASS", "(30 new, 4 kept)")
+        for suffix in (unchanged[1], unchanged[1] + stops):
+            with self.subTest(suffix=suffix):
+                result = self.update_case(base + suffix + "\n")
+                self.check(result, "FAIL", "FAIL Ship links", "does not explain the drop")
 
     def test_failed_ship_upgrade_fails_travel_check(self):
         log = AGAIN.removesuffix(READY) + (

@@ -19,7 +19,8 @@ BUILD = re.compile(r"TortoiseBots: building the bot travel map; it can take seve
 SAVE = re.compile(r"TortoiseBots: travel map saved \(([0-9]+) nodes\)\. Later starts reuse the saved map\.")
 SAVED_CHANGES = re.compile(r">> Saved changes to ([0-9]+) travel nodes, [0-9]+ links and [0-9]+ points\.")
 LOAD = re.compile(r">> Loaded ([0-9]+) travelNodes\.")
-SHIP_UPGRADE = re.compile(r"TortoiseBots: stored ship routes: ([0-9]+) new links, ([0-9]+) old links kept\.")
+SHIP_UPGRADE = re.compile(
+    r"TortoiseBots: stored ship routes: ([0-9]+) new links, ([0-9]+) old links kept\.( Nothing to change\.)?")
 SKIP = re.compile(r"TortoiseBots: skipped ([0-9]+) travel points\. Maps missing from loaded client data: "
                   r"([0-9]+ \([0-9]+\)(?:, [0-9]+ \([0-9]+\))*)\.")
 STABILITY_ERRORS = re.compile(
@@ -118,7 +119,10 @@ def check_ships(args, upgrades):
                 raise MissingEvidence(f"{evidence}. Update mode needs --before for comparison")
             before, location, before_rides = ship_count(args.before, "before")
             evidence += f", {before} before at {location}"
-            new, kept = map(int, upgrades[-1][1].groups()) if upgrades else (0, 0)
+            new, kept, unchanged = 0, 0, False
+            if upgrades:
+                upgrade = upgrades[-1][1]
+                new, kept, unchanged = int(upgrade[1]), int(upgrade[2]), upgrade[3] is not None
             # Saved full rides stay. When old links were upgraded, the new rides come on top of them.
             upgraded = new if count - dock_rides < before - before_rides else 0
             rides_kept = dock_rides >= before_rides + upgraded
@@ -127,8 +131,10 @@ def check_ships(args, upgrades):
                 if not upgrades:
                     return "FAIL", evidence
                 line_location, upgrade = upgrades[-1]
-                if new and rides_kept and count >= new + kept:
-                    return "PASS", f"{evidence}, the ship upgrade replaced old links ({new} new, {kept} kept)"
+                if not unchanged and rides_kept and count >= new + kept and dock_rides > 0:
+                    if new:
+                        return "PASS", f"{evidence}, the ship upgrade replaced old links ({new} new, {kept} kept)"
+                    return "PASS", f"{evidence}, the ship upgrade removed old links ({new} new, {kept} kept)"
                 return "FAIL", (f"{evidence}, the ship upgrade does not explain the drop at {line_location} {upgrade[0]} "
                                 f"({dock_rides} rows of type 7, {before_rides} before)")
             if not rides_kept:
