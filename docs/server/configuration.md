@@ -5,6 +5,7 @@ category: server
 summary: Configuration files, restart rules, a starting preset, the settings index, and keys the Forever build does not read.
 tags: [config, server, administration]
 relates_to:
+  - server-switches
   - server-settings-party
   - server-settings-hiring
   - server-settings-class-behaviour
@@ -74,6 +75,8 @@ AiPlayerbot.AhMarketBuyer = 1
 The shipped defaults already give this preset: the first start creates the characters toward `TargetOnline = 20` and `.tb pool start` (or the automatic start) keeps them online. Bots level from play; raise `TargetOnline` or use `.tb pool population high` for a busier world.
 
 ## Settings index
+
+See [1.0 behaviour switches](switches.md) for the release defaults and why they were chosen.
 
 Every setting is documented in a settings page:
 

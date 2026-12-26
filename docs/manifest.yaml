@@ -322,6 +322,10 @@ nodes:
     path: server/configuration.md
     category: server
     summary: Configuration files, restart rules, a starting preset, the settings index, and keys the Forever build does not read.
+  - id: server-switches
+    path: server/switches.md
+    category: server
+    summary: Behaviour switches that ship on or off in 1.0, why, and how to change them.
   - id: server-log-messages
     path: server/log-messages.md
     category: server

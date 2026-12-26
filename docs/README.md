@@ -156,6 +156,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | :--- | :--- |
 | [Installation](server/install.md) | CMake build for ForeverCore, config and SQL delivery, version checks. |
 | [Configuration](server/configuration.md) | Config files, templates, restart and reload rules, presets. |
+| [1.0 behaviour switches](server/switches.md) | Which switches ship on or off, why, and how to change them. |
 | [Server log messages](server/log-messages.md) | Common module messages, what they mean, and what to do. |
 | [Admin commands](server/admin-commands.md) | `.tb` commands for the pool, fill, battlegrounds, guild orders, runs and diagnostics. |
 | [Bot pool](server/bot-pool.md) | Registry, scheduler, pruning and the startup reset. |

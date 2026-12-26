@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Check the release switches page and its generator."""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+TOOL = REPO / "tools/gen_switches_page.py"
+
+
+def run_tool(root, *args):
+    return subprocess.run(
+        [sys.executable, str(TOOL), "--root", str(root), *args],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+
+
+class SwitchesPageTest(unittest.TestCase):
+    def make_fixture(self):
+        scratch = tempfile.TemporaryDirectory(prefix="switches-page-", dir=REPO)
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        (root / "docs/server").mkdir(parents=True)
+        (root / "forever/conf").mkdir(parents=True)
+        (root / "forever/data").mkdir(parents=True)
+        (root / "forever/conf/tortoisebots.conf.dist").write_text(
+            "TortoiseBots.Run.Zebra = 1\n"
+            "TortoiseBots.Run.Yards = 12.50\n"
+            "TortoiseBots.Run.Zero = 0.0\n",
+            encoding="utf-8",
+        )
+        (root / "forever/conf/aiplayerbot.conf.dist").write_text(
+            "# AiPlayerbot.Alpha = 1\n"
+            "AiPlayerbot.Alpha = 0\n"
+            "AiPlayerbot.Beta = 1\n",
+            encoding="utf-8",
+        )
+        (root / "forever/data/switch-reasons.tsv").write_text(
+            "key\tgroup\tnotice\twhy\n"
+            "TortoiseBots.Run.Zero\tdungeon\tBots wait.\tThey can rest.\n"
+            "TortoiseBots.Run.Zebra\tdungeon\tBots walk.\tThey stay close.\n"
+            "TortoiseBots.Run.Yards\tdungeon\tBots follow.\tThey stay close.\n"
+            "AiPlayerbot.Alpha\tdungeon\tBots stop.\tThey can rest.\n"
+            "AiPlayerbot.Beta\tdungeon\tBots run.\tThey stay close.\n",
+            encoding="utf-8",
+        )
+        return root
+
+    def test_page_is_fresh(self):
+        result = run_tool(REPO, "--check")
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_unknown_key_is_refused(self):
+        root = self.make_fixture()
+        with (root / "forever/data/switch-reasons.tsv").open("a", encoding="utf-8") as reasons:
+            reasons.write("AiPlayerbot.Missing\tcombat\tBots stop.\tThey can rest.\n")
+        result = run_tool(root)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("unknown key AiPlayerbot.Missing", result.stdout)
+
+    def test_changed_conf_value_makes_check_fail(self):
+        root = self.make_fixture()
+        result = run_tool(root)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        page = root / "docs/server/switches.md"
+        original = page.read_text(encoding="utf-8")
+        conf = root / "forever/conf/tortoisebots.conf.dist"
+        conf.write_text(conf.read_text(encoding="utf-8").replace("12.50", "15"), encoding="utf-8")
+        result = run_tool(root, "--check")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("docs/server/switches.md is stale", result.stdout)
+        self.assertEqual(page.read_text(encoding="utf-8"), original)
+
+    def test_on_and_off_are_sorted_by_key(self):
+        root = self.make_fixture()
+        result = run_tool(root)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        page = (root / "docs/server/switches.md").read_text(encoding="utf-8")
+        dungeon = page.split("## Dungeon\n", 1)[1].split("\n## Combat\n", 1)[0]
+        on, off = dungeon.split("\n### Off\n")
+        self.assertIn("### On\n", on)
+        self.assertEqual(self.keys_in(on), ["AiPlayerbot.Beta", "TortoiseBots.Run.Yards", "TortoiseBots.Run.Zebra"])
+        self.assertEqual(self.keys_in(off), ["AiPlayerbot.Alpha", "TortoiseBots.Run.Zero"])
+        self.assertIn("| `TortoiseBots.Run.Yards` | `12.50` |", on)
+        self.assertIn("| `TortoiseBots.Run.Zero` | `0.0` |", off)
+
+    def test_missing_reason_is_refused(self):
+        root = self.make_fixture()
+        reasons = root / "forever/data/switch-reasons.tsv"
+        reasons.write_text(reasons.read_text(encoding="utf-8").replace("They can rest.", "  ", 1), encoding="utf-8")
+        result = run_tool(root)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("missing reason for TortoiseBots.Run.Zero", result.stdout)
+
+    @staticmethod
+    def keys_in(table):
+        return [line.split("`")[1] for line in table.splitlines() if line.startswith("| `")]
+
+
+if __name__ == "__main__":
+    unittest.main()

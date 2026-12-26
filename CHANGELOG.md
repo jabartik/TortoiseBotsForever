@@ -248,6 +248,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- Added a page showing which behaviour switches ship on or off in 1.0, why, and how to change them.
 - Administrators can run a timed test with up to ten free test or pool bots fighting one training dummy together.
 - The bot engine build option names the source list it uses.
 - On Windows, the dashboard and its map art install beside the server in the folder chosen when you configure the build.
