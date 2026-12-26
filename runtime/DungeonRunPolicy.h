@@ -42948,6 +42948,44 @@ inline bool StandPullOwnSpawnsDead(const Run& r, const Facts& f, const PlanStep&
     return scanOk;
 }
 
+inline bool PatrolPullPending(const Run& r, const Facts& f, const PlanStep& s)
+{
+    if (s.kind != PlanStepKind::Pull || !s.patrolWaitS.value_or(0) || (s.flags & ai::kPlanFlagStandPull))
+        return false;
+    // A named patrol pull can have no exact spawn match. Its empty scan is only conclusive after a recorded kill.
+    if (f.stepPackSpawns.empty())
+    {
+        bool const singleTarget = s.entry ? s.entries.empty() : s.entries.size() == 1;
+        return singleTarget && !StepFightRowDeath(r, f, s);
+    }
+    bool pending = false;
+    for (const PackSpawnFact& spawn : f.stepPackSpawns)
+    {
+        if (spawn.role != "patrol" && !spawn.walksPath)
+            return false;
+        pending = pending || spawn.unread || (spawn.alive && spawn.hostile);
+    }
+    return pending;
+}
+
+inline bool WaitForAbsentPatroller(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt)
+{
+    if (f.anyInCombat || !PatrolPullPending(r, f, s) || StepFightUnitsHold(r, f))
+        return false;
+    std::uint32_t const capMs = PatrolWaitCapMs(s);
+    if (r.patrolWaitMs >= capMs)
+    {
+        r.notCleared.insert(r.step);
+        NextStep(r, "patrol skipped: still out of reach after " + std::to_string(capMs / 1000) + " s");
+        return true;
+    }
+    r.patrolWaitMs += std::min(dt, capMs - r.patrolWaitMs);
+    r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
+    r.note = "waiting for the patroller (" + std::to_string(r.patrolWaitMs / 1000) + " of " +
+        std::to_string(capMs / 1000) + " s)";
+    return true;
+}
+
 // `spawnHold` false: the end rule without the unfought-spawn hold. The own-fight exit reads it that way: an unrelated
 // enemy that keeps the party in combat must not keep the row's fight open on a body the party never engaged (the spawn
 // bound would then never run), and out of combat the pull path holds the row for its spawn as usual.
@@ -42961,6 +42999,8 @@ inline FightEnd FightStepEnd(const Run& r, const Facts& f, const PlanStep& s, bo
         return FightEnd::NotYet;
     if (s.kind == PlanStepKind::Boss && BossDownEvidence(r, f))
         return FightEnd::BossDown;
+    if (spawnHold && PatrolPullPending(r, f, s))
+        return FightEnd::NotYet;
     if (UnitsOutOfReach(r, f))
         return FightEnd::OutOfReach;
     for (const UnitFact& u : f.units)
@@ -42978,7 +43018,7 @@ inline FightEnd FightStepEnd(const Run& r, const Facts& f, const PlanStep& s, bo
         // alive until the map says it died. Without this a survivor that leashed home out of the pull read
         // (Gnomeregan's wall: 6234 at 8 %) and a pack that was never engaged but stands behind geometry both read as
         // an empty row. A unit or spawn the run gave up on (passed, unreachable, left for the step, a patroller that
-        // did not come, a patrol-role spawn or one the read lists as Left) never holds it, and a spawn the fight never
+        // did not come, a patrol-role spawn or one the read lists as Left) never holds it here, and a spawn the fight never
         // engaged holds only within kSpawnHoldMs: a row the earlier rules clear still clears.
         if (spawnHold ? StepFightHolds(r, f) : StepFightUnitsHold(r, f))
             return FightEnd::NotYet;
@@ -45123,6 +45163,8 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         }
         std::string timedOut;
         if (WaitForPatroller(r, f, s, dt, order, timedOut))
+            return;
+        if (timedOut.empty() && WaitForAbsentPatroller(r, f, s, dt))
             return;
         // Not cleared on an empty read alone: the row's own fight record and its own spawns are positive evidence, and
         // the hold pulls a survivor the read lists nowhere again (bounded by the pack-clear repulls) before it pauses

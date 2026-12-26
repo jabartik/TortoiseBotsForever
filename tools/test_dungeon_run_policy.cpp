@@ -51898,6 +51898,65 @@ static void TestPatrollerOutsideTheRadiusIsWaitedForThenPulled()
     CHECK(r.step == 1 && r.note == "pack cleared");
 }
 
+static void TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut()
+{
+    DungeonPlan plan = StewardPlan(3);
+    PlanStep& pull = plan.steps[0];
+    pull.patrolWaitS = 175;
+    Facts f = Party();
+    Run waiting = Start(&plan);
+    CHECK(FightStepEnd(waiting, f, pull) == FightEnd::NotYet);
+    f.stepPackSpawns = {Spawn(9, 4860, false, "patrol")};
+    f.stepPackSpawns[0].guid = 0;
+    f.stepPackSpawns[0].unread = true;
+    f.stepPackSpawns[0].hostile = false;
+    f.stepPackSpawns[0].attackable = false;
+    CHECK(FightStepEnd(waiting, f, pull) == FightEnd::NotYet);
+    CHECK(Tick(waiting, f).empty());
+    CHECK(waiting.step == 0 && Has(waiting.note, "waiting for the patroller"));
+
+    f.units = {Unit(9, 4860, 28.0f)};
+    f.units[0].hostile = false;
+    CHECK(FightStepEnd(waiting, f, pull) == FightEnd::NotYet);
+    CHECK(Tick(waiting, f).empty());
+    CHECK(waiting.step == 0);
+
+    Run friendly = Start(&plan);
+    f.stepPackSpawns[0] = Spawn(9, 4860, true, "patrol");
+    f.stepPackSpawns[0].hostile = false;
+    CHECK(FightStepEnd(friendly, f, pull) == FightEnd::Friendly);
+    CHECK(Tick(friendly, f).empty());
+    CHECK(friendly.step == 1 && !friendly.notCleared.count(0));
+    CHECK(Has(friendly.note, "friendly to this party"));
+
+    Run returning = waiting;
+    f.units[0].hostile = true;
+    f.stepPackSpawns[0].hostile = true;
+    CHECK(Tick(returning, f).compare(0, 9, "pullback ") == 0);
+    f.units.clear();
+    f.stepPackSpawns[0].alive = false;
+    returning.phase = Phase::Begin;
+    Tick(returning, f);
+    CHECK(returning.step == 1 && returning.note == "pack cleared");
+
+    f.stepPackSpawns[0].unread = true;
+    Tick(waiting, f);
+    CHECK(waiting.step == 0);
+    Tick(waiting, f);
+    CHECK(waiting.step == 1 && waiting.notCleared.count(0));
+    CHECK(Has(waiting.note, "patrol skipped") && Has(waiting.note, "3 s"));
+
+    f.stepPackSpawns[0].role = "pack";
+    Run pack = Start(&plan);
+    CHECK(FightStepEnd(pack, f, pull) == FightEnd::Cleared);
+    f.units = {Unit(9, 4860, 28.0f)};
+    f.units[0].hostile = false;
+    CHECK(FightStepEnd(pack, f, pull) == FightEnd::Friendly);
+    pull.patrolWaitS.reset();
+    f = Party();
+    CHECK(FightStepEnd(pack, f, pull) == FightEnd::Cleared);
+}
+
 // A hostile unit that joins a pull step's fight is the step's fight even when the step's own reads never listed it
 // (a neighbour pack's unit, a row's spawn whose plan row resolved elsewhere): the record is what the pull read asks
 // back ("did this step fight it"), so a survivor of the fight is the row's own wherever it stands. A unit that cannot
@@ -58242,6 +58301,23 @@ static void TestStragglerPullWalksToAPackUnitAndPullsIt()
     f.anyInCombat = true;
     CHECK(Tick(r, f).empty());
     CHECK(r.stragglerGuid == 0 && r.stragglerTry == 0);
+}
+
+static void TestVisiblePatrolWithASetWaitIsFetched()
+{
+    DungeonPlan plan = StragglerPlan();
+    PlanStep& pull = plan.steps[0];
+    pull.patrolWaitS = 3;
+    Run r = Start(&plan);
+    Facts f = StragglerFacts();
+    f.patrollers = {StragglerUnit()};
+    f.stepPackSpawns = {Spawn(0xd001, 11365, true, "patrol")};
+    r.patrolWaitMs = PatrolWaitCapMs(pull);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 0 && r.stragglerPathWanted == 0xd001);
+    StragglerWayClear(f, 0xd001, f.carrier);
+    CHECK(Tick(r, f) == "attack 53249 " + f.carrier);
+    CHECK(r.step == 0);
 }
 
 static void TestStragglerPullPausesWhenTheWayPassesAnotherPack()
@@ -97962,10 +98038,12 @@ static void TestCcOnlyFightIsBrokenOneAtATime()
 // 14826 (respawning every 10 s) kept the party in combat. Nothing of the row's own was engaged any more, yet the
 // run held the step to the 180 s ceiling and paused 14 min later with 20 dead. Once the row's own units are dead
 // and only unrelated units still fight, the step ends: those are the bots' own combat's, not the step's.
-static void TestClearedPullEndsWhileUnrelatedUnitsFight()
+static void TestClearedPullEndsWhileUnrelatedUnitsFight(bool absentPatrol = false)
 {
     DungeonPlan plan;
     plan.steps = {PullStep(50, {14825}), Step(PlanStepKind::Move, 60)};
+    if (absentPatrol)
+        plan.steps[0].patrolWaitS = 60;
     Run r = Start(&plan);
     Facts f = Party(0);
     f.units = {Unit(0x101, 14825, 20)};
@@ -97988,6 +98066,12 @@ static void TestClearedPullEndsWhileUnrelatedUnitsFight()
     f.ownFightUnits = {{0x101, OwnUnitState::Dead}};
     f.stepFightRead = true;
     f.stepFightUnits = {{0x101, OwnUnitState::Dead}};
+    if (absentPatrol)
+    {
+        f.stepPackSpawns = {Spawn(0x102, 14825, true, "patrol")};
+        CHECK(FightStepEnd(r, f, plan.steps[0]) == FightEnd::NotYet);
+        CHECK(FightStepEnd(r, f, plan.steps[0], false) == FightEnd::Cleared);
+    }
     r.fightMs = kFightCapMs + 5000;
     Tick(r, f);
     CHECK(r.state == State::Running && r.step == 1 && r.note == "pack cleared");
@@ -129872,6 +129956,7 @@ int main()
     TestAutoCcBudget();
     TestCcOnlyFightIsBrokenOneAtATime();
     TestClearedPullEndsWhileUnrelatedUnitsFight();
+    TestClearedPullEndsWhileUnrelatedUnitsFight(true);
     TestOwnPullAliveKeepsTheFightCeiling();
     TestFightWithoutOwnUnitsKeepsTheCeiling();
     TestLaterRowsUnitKeepsItsFight();
@@ -129900,6 +129985,7 @@ int main()
     TestLinkedDeathStateNotesOncePerChange();
     TestRunArmsAMoveTriggerUntilItFired();
     TestPatrollerOutsideTheRadiusIsWaitedForThenPulled();
+    TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut();
     TestPatrollerWaitIsBounded();
     TestPatrollerGiveUpIsRunWide();
     TestPatrollerOwnedByALaterStepIsLeftToIt();
@@ -130010,6 +130096,7 @@ int main()
     TestPassedResidueIsNamed();
     TestSpawnOwnedPatrollerCapPauses();
     TestStragglerPullWalksToAPackUnitAndPullsIt();
+    TestVisiblePatrolWithASetWaitIsFetched();
     TestStragglerPullLeavesTheInShotWaitAlone();
     TestStragglerPullPausesWhenTheWayPassesAnotherPack();
     TestStragglerPullFallsBackToTheOffTank();
