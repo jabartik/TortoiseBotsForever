@@ -183,6 +183,33 @@ class EquipPath(unittest.TestCase):
         self.assertIn("!TortoiseBots::BotMgr::Instance().IsOwnedBot(bot->GetGUID())", slots[:slots.index(gate)])
 
 
+class BagsAndRetiredItems(unittest.TestCase):
+    def setUp(self):
+        self.text = read(HANDLER)
+
+    def test_empty_bag_slots_are_filled_before_the_gear_goes_on(self):
+        # The replaced pieces go into the bags, so the bags come first. Never for the sender's own character.
+        command = self.text.partition("bool HandleGearup(")[2]
+        self.assertIn("if (target != sender && IsHostBot(target))\n            tally.bags = poolbags::FillEmptySlots(target);",
+                      command)
+        self.assertLess(command.index("poolbags::FillEmptySlots(target)"), command.index("GearUpTarget(&reply, target, role"))
+        self.assertIn("total.bags += tally.bags;", command)
+        self.assertIn('if (total.bags)\n        end.N("bags", total.bags);', command)
+
+    def test_a_retired_item_is_no_candidate(self):
+        gear = self.text.partition("void GearUpTarget(")[2].partition("} // namespace")[0]
+        loop = gear.partition("gear::SlotCandidates(slot)")[2].partition("pool.push_back(entry);")[0]
+        self.assertIn("if (gear::GearItemIsRetired(candidate.itemId))\n                continue;", loop)
+        # The same question the source gate asks; its holiday rule is separate and not part of gearup.
+        source = read(ROOT / "forever/src/host/gear/TbGearSourceTier.cpp")
+        self.assertIn("record.retired = GearItemIsRetired(itemId) || holiday;", source)
+        question = source.partition("bool GearItemIsRetired(uint32 itemId)")[2].partition("\n}")[0]
+        self.assertIn("ITEM_FLAG_DEPRECATED", question)
+        self.assertIn("GearNameLooksRetired(name)", question)
+        self.assertNotIn("Holiday", question)
+        self.assertNotIn("SourceGateAllows", gear)
+
+
 class ReplacedPiece(unittest.TestCase):
     """`replace` destroys the one piece the swap displaced, on a test or run bot only (#827)."""
 

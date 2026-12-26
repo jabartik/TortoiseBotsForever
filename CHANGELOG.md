@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased (1.0)
 
 - Corrected the server and world guides to match the shipped settings, commands and bot behaviour.
+- `.tb gearup` gives your own bots bags for their empty bag slots and no longer picks retired items; the first hour guide is corrected.
 
 - Arena and spell check distinguish unknown names, offline characters, and players, and show how to start a bot's engine when it is off.
 

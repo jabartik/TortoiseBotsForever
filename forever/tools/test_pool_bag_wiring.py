@@ -1,8 +1,9 @@
 """Wiring pins for the pool/hire bag upkeep.
 
 The pure picker is runtime/PoolBagPolicy.h (tools/test_pool_bag_policy.cpp); these pins prove where the live half
-(forever/src/host/TbPoolBags.cpp) is reached, that only pool bots and hired companions are touched, and that the
-catalog is an in-memory pass over the item store rather than a database query.
+(forever/src/host/TbPoolBags.cpp) is reached, that the upkeep touches only pool bots and hired companions, that an
+owned bot gets bags into empty slots from `.tb gearup` alone, and that the catalog is an in-memory pass over the item
+store rather than a database query.
 
 Run:
   python3 forever/tools/test_pool_bag_wiring.py
@@ -59,6 +60,22 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("mgr.IsOwnedBot(guid)", eligible)
         self.assertIn("mgr.IsPoolBot(guid)", eligible)
         self.assertIn("HireLifecycle::Instance().IsHired(guid)", eligible)
+
+    def test_gearup_fills_only_the_empty_slots_of_an_owned_bot(self):
+        fill = body(HOST, "std::uint32_t FillEmptySlots(Player* bot)\n", "} // namespace poolbags")
+        early = "if (!BotMgr::Instance().IsOwnedBot(guid) || HireLifecycle::Instance().IsHired(guid))\n        return 0;"
+        self.assertIn(early, fill)
+        self.assertLess(fill.index(early), fill.index("BuildCatalog()"))
+        # An occupied slot (a bag, a quiver, a pouch) is passed over before anything is tried.
+        skip = "if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))\n            continue;"
+        self.assertIn(skip, fill)
+        self.assertLess(fill.index(skip), fill.index("EquipBag(bot, slot, option->itemId, true)"))  # bound
+        # The one picker the upkeep and the hires use.
+        self.assertIn("AddBagOptions(options, PickPlainBag(level, catalog.plain), catalog.plain, level, 0);", fill)
+        for word in ("EvacuateBag", "DestroyItem", "SwapItem", "RemoveItem", "PickAmmoBag"):
+            self.assertNotIn(word, fill)
+        self.assertIn("std::uint32_t FillEmptySlots(Player* bot);", HEADER)
+        self.assertIn("std::uint32_t FillEmptySlots(Player* /*bot*/) { return 0; }", HOST)
 
     def test_catalog_is_not_a_database_read(self):
         for needle in ("CharacterDatabase", "WorldDatabase", "Query(", "TbCharStore", "SELECT "):

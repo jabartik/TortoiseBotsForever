@@ -1,13 +1,13 @@
 #pragma once
 
-// The four bag slots of pool bots and hired companions.
+// The four bag slots of pool bots and hired companions, and the empty ones of an owner's bot under `.tb gearup`.
 //
 // Baseline (owner's contract): every bag slot is filled, a plain bag holds
 // sixteen slots or more, a hunter's one ammo slot holds the quiver/ammo pouch
 // that matches its ranged weapon, and a bag is upgraded when the bot's level
 // unlocks a bigger one. The pure picker is runtime/PoolBagPolicy.h; this is the
-// live half. Only pool bots and hired companions are touched: never a real
-// player's bags and never an owned alt's.
+// live half. The upkeep touches pool bots and hired companions only: never a real
+// player's bags. An owned alt gets bags from FillEmptySlots alone, on an admin's order.
 
 #include <cstdint>
 #include <vector>
@@ -32,6 +32,10 @@ void BuildCatalog();
 // Fills and upgrades the bot's bag slots. Returns how many items were
 // equipped. `why` labels the log line ("login", "level", "audit").
 std::uint32_t Sync(Player* bot, char const* why);
+
+// `.tb gearup` on a player's own bot (never a pool bot or a hire): a bound plain bag of its level into each EMPTY bag
+// slot. No bag is swapped, emptied or destroyed. Returns how many bags were put on.
+std::uint32_t FillEmptySlots(Player* bot);
 
 // Binds everything a freshly provisioned HIRE holds to it (saved with the character), a second lock the core enforces
 // (#1314). Nothing for a bot that is not a hire.

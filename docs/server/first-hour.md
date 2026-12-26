@@ -37,7 +37,9 @@ With the updater, check for the copied files under `<SourceDirectory>/sql/tortoi
 
 Start `worldserver` and watch its console. With the updater on, it shows which new SQL files it applies.
 Look for `Bot configuration read from` with the path you set up, and `TortoiseBots: engine configuration loaded in`.
-If it says the configuration did not load, check the path, file access and `AiPlayerbot.Enabled = 1`.
+The `loaded in` line comes only after the travel map is built, which takes minutes on a first start.
+Until then up to three lines can say that the engine configuration `is not loaded`. That is normal while the map is building.
+If the world is ready and there is no `loaded in` line, check the path, file access and `AiPlayerbot.Enabled = 1`.
 
 An empty travel map logs `TortoiseBots: building the bot travel map; it can take several minutes.`
 It reports progress while removing unused paths. Leave the server running until the map is saved and
@@ -77,8 +79,9 @@ If the settings did not take effect, check the live file.
 ## 5. Play with one bot
 
 Use the worldserver console to create a Battle.net account with the core's account creation command.
-Use the syntax shown by the console help. For Ragefire Chasm, make five Undead characters on that account.
-Make a warrior, a warlock, a priest, a mage and a rogue. Log into the warrior first.
+Use the syntax shown by the console help. The console makes the account only.
+For Ragefire Chasm, sign in with it in the game client and make five Undead characters there:
+a warrior, a warlock, a priest, a mage and a rogue. Log into the warrior first.
 If sign-in fails, check the login server and the account creation reply.
 
 With the shipped `TortoiseBots.Player.Commands = 1`, anyone can use these chat commands on their
@@ -99,7 +102,10 @@ Use `.bot add <alt>` once each for the warrior, priest, mage and rogue. The ship
 For each online bot, enter `tb level <alt> 16` in the console and check the same level reply.
 In chat, use `.bot role <warrior> protection` and `.bot role <priest> holy`. Check for `ok` with the tank and healer roles.
 The mage and rogue deal damage alongside you. In the console, use `tb gearup <alt>` for each bot.
-Check the `gearup-end` equipped count and keep 12 ordinary bag slots free on each bot.
+It also puts plain bags into the bot's empty bag slots. Check the `gearup-end` equipped count; `bags=` counts the new bags.
+A run needs 12 free bag slots on each bot. If the start is refused for bags, the reply names the bot and its free slots.
+Whisper that bot `t <item>` to take an item in a trade, or `destroy <item>` to destroy it; `c` lists what it carries
+([whisper words](../play/commands/whispers.md#words-that-work)).
 If a command fails, check that all four alts are online in your party and out of combat, then read the reply.
 See the [Ragefire Chasm guide](../play/dungeons/ragefire-chasm.md) for the route.
 
@@ -107,6 +113,7 @@ See the [Ragefire Chasm guide](../play/dungeons/ragefire-chasm.md) for the route
    Wait for all four, then walk through the portal together. If the trip is refused, check the
    [group and travel rules](../play/commands/roster-and-hiring.md#dungeon).
 2. Near the entrance inside, type `.bot run start ragefire_chasm`. The bots lead the run.
+   Stay close to the lead bot: a pull or boss waits while you are more than 60 yards from it.
    The reply shows the plan, state and step. If refused, check that everyone is in the same instance
    and `AiPlayerbot.DungeonSelfClear = 1`. See [Run commands](../play/commands/commander.md#player-runs-bot-run)
    for other refusals.
@@ -114,7 +121,10 @@ See the [Ragefire Chasm guide](../play/dungeons/ragefire-chasm.md) for the route
 ## 7. Check the dashboard and log
 
 If the dashboard program was installed, open `http://localhost:8095/dashboard` on the server.
-Use the address in the startup log if the port differs. Sign in with a game account of GM rank 2 or higher.
+Use the address in the startup log if the port differs.
+Sign in with the Battle.net e-mail and password, not the game account name. Its game account needs GM rank 2 or higher.
+To give the rank, enter `account set seclevel <game account> 2 -1` in the worldserver console.
+The game account made with a Battle.net account has a name like `1#1`.
 Look for the bot roster. If the page does not open or stays empty, see [Dashboard help](dashboard.md#sign-in-problems).
 
 Read the worldserver console or `Server.log` in `LogsDir` from `worldserver.conf`.
