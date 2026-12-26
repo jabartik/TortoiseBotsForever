@@ -5,7 +5,7 @@
 # Install as aiplayerbot.conf next to worldserver.conf, or set AiPlayerbot.ConfigFile in worldserver.conf.
 # Most settings need a restart. Keys marked for .reload config are read again by that command.
 # The GameMaster command .tb ahbot reload re-reads the auction-house cycle, item pool and price settings.
-# 693 keys, 681 with a literal default, 12 computed; 18 reads build the key name in the code.
+# 694 keys, 682 with a literal default, 12 computed; 18 reads build the key name in the code.
 # The world buff examples and the gear progression table below show keys of this kind.
 # The loader reads 78 additional settings. See docs/server/config-keys.md for their names and status.
 
@@ -450,8 +450,8 @@ AiPlayerbot.DungeonRunPlayerLedAwayMinutes = 10
 #   a living key holder, else a living rogue with enough Lockpicking, only on a walk that crosses the door with no live pack
 #   near it (a walk already under way is stopped first); a pack behind the door that is the next pull is opened by the tank,
 #   and with other enemies near it the party waits clear of the door, up to 60 s, before it is opened. Up to three open
-#   orders 20 s apart; still shut or with no living opener the run goes on, and once the lead bot is behind the shut door it
-#   records one door-walked-through event and counts it in the status and done note (a HELP in a proof run)
+#   orders 20 s apart. Still shut or with no living opener, the run goes on. A bot's track through the solid shut door counts
+#   in the run result
 #   Re-read on .reload config.
 AiPlayerbot.DungeonRunGiveItems = 1
 
@@ -1917,6 +1917,9 @@ AiPlayerbot.UpdateCheck = 1
 
 # AiPlayerbot.DebugFilter  (string, PlayerbotAIConfig.cpp:1457)
 AiPlayerbot.DebugFilter = add gathering loot,check values,emote,check mount state,jump
+
+# AiPlayerbot.TurnCostLog  (int, PlayerbotAIConfig.cpp:1458)
+AiPlayerbot.TurnCostLog = 0
 
 # AiPlayerbot.RandomBotAccountPrefix  (string, PlayerbotAIConfig.cpp:1486)
 AiPlayerbot.RandomBotAccountPrefix = RNDBOT
