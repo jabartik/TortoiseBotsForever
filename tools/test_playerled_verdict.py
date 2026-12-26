@@ -1,6 +1,7 @@
 """Run the player-led checker against small, made-up recordings."""
 
 from contextlib import redirect_stdout
+import csv
 from datetime import datetime, timedelta, timezone
 import gzip
 from io import StringIO
@@ -1007,6 +1008,70 @@ class PlayerLedVerdict(unittest.TestCase):
                     del offer['target_guid']
                 report = self.check(self.recording(deaths=range(20, 35), extra_events=[offer]), 0, 5, 'PASS')
                 self.assertEqual(report['rules'][4]['raises'], 1)
+
+    def test_resurrection_spell_ids_match_spell_audit(self):
+        families = {('priest', 'resurrection'), ('paladin', 'redemption'),
+                    ('shaman', 'ancestral spirit'), ('druid', 'rebirth')}
+        audit = TOOL.resolve().parents[1] / 'forever/data/spell-audit/class-spells.csv'
+        with audit.open(encoding='utf-8', newline='') as data:
+            next(data)
+            ranks = {(row['class'], row['name']): row['spell_ids'] for row in csv.DictReader(data)}
+        self.assertEqual(verdict.RESURRECTION_SPELL_IDS,
+                         {int(spell_id) for family in families for spell_id in ranks[family].split(';')})
+
+    def test_recorded_resurrection_completions_count_as_raises(self):
+        for start, death, cast_start, cast_go, alive, target_guid, target in (
+            ('10:46:15', 20.98, 29.1, 39.1, 40, 'client-player', None),
+            ('11:27:55', 20.5, 23.0, 33.0, 34, None, 'Player'),
+        ):
+            with self.subTest(start=start, target_guid=target_guid):
+                clock = datetime.fromisoformat(f'2026-01-01T{start}+01:00')
+                with patch.multiple(sys.modules[__name__], START=clock, EPOCH=clock.timestamp()):
+                    events = [
+                        combat(death, 'unit_died', target_guid='client-player'),
+                        combat(cast_start, 'spell_start', HEAL, target_guid, target=target, spell_id=2010),
+                        combat(cast_go, 'spell_go', HEAL, target_guid, target=target, spell_id=2010),
+                    ]
+                    recorded = self.recording(deaths=range(21, alive), extra_events=events,
+                                              sample=lambda _, row: row['me'].update(released=False))
+                report = self.check(recorded, 0, 5, 'PASS')
+                self.assertEqual(report['rules'][4]['raises'], 1)
+
+    def test_unverified_resurrection_casts_do_not_count(self):
+        for kind, source, target, dead, spell in (
+            ('spell_start', HEAL, 'client-player', False, 2010),
+            ('spell_cast_failed', HEAL, 'client-player', False, 2010),
+            ('spell_interrupt', HEAL, 'client-player', False, 2010),
+            ('spell_go', HEAL, f'client-{TANK}', False, 2010),
+            ('spell_go', HEAL, None, False, 2010),
+            ('spell_go', HEAL, 'client-player', True, 2010),
+            ('spell_go', 'fixture-outsider', 'client-player', False, 2010),
+            ('spell_go', HEAL, 'client-player', False, 10),
+        ):
+            with self.subTest(kind=kind, source=source, target=target, dead=dead, spell=spell):
+                def sample(t, row):
+                    row['me']['released'] = False
+                    row['bots'][HEAL]['dead'] = dead and 30 <= t < 35
+
+                start = combat(29, 'spell_start', HEAL, 'client-player', spell_id=2010)
+                event = combat(33, kind, source, target, spell_id=spell)
+                recorded = self.recording(deaths=range(20, 35), extra_events=[start, event], sample=sample)
+                report = self.check(recorded, 1, 5)
+                self.assertEqual(report['rules'][4]['raises'], 0)
+                self.assertEqual(report['rules'][4]['places'][0]['reason'], 'no bot raise within six minutes')
+
+    def test_resurrection_request_and_completion_count_once(self):
+        events = [combat(32, 'spell_go', HEAL, 'client-player', spell_id=2010),
+                  combat(33, 'resurrect_request', HEAL, 'client-player')]
+        report = self.check(self.recording(deaths=range(20, 35), extra_events=events), 0, 5, 'PASS')
+        self.assertEqual(report['rules'][4]['raises'], 1)
+
+    def test_resurrection_completion_after_release_counts(self):
+        events = [combat(30, 'release', 'Player'),
+                  combat(33, 'spell_go', HEAL, 'client-player', spell_id=2010)]
+        report = self.check(self.recording(deaths=range(20, 35), extra_events=events), 0, 5, 'PASS')
+        self.assertEqual(report['rules'][4]['raises'], 1)
+        self.assertEqual(report['rules'][4]['runbacks'], 0)
 
     def test_raise_offer_from_zero_health_bot_does_not_confirm_raise(self):
         def sample(t, row):

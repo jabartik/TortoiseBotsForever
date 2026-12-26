@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- The player-led check counts completed resurrection casts from living party bots when the player returns to life in time.
 - The dungeon picker receives long plan lists in one system message.
 - Lists over 4,000 bytes omit whole entries from the end, report the count sent, and warn once in the server log.
 - The player-led check counts a wipe when a member dies after a sample with unknown life state and someone returns before the last death.
