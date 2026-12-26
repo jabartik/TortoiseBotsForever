@@ -73,7 +73,7 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 
 **Bot sample** (in `frame.bots`): always `g`, `al` (alive), `cb` (in combat), `st` (engine state: `c` combat, `n` non-combat, `d` dead, `r` reaction), `hp`, `mhp`, `pw`, `mpw`, `pt` (power type: 0 mana, 1 rage, 2 focus, 3 energy), `x`, `y`, `z`, `mv` (movement generator active). When set: `tg` (target), `fa` (facing in degrees), `cs` (spell being cast), `fr` (harmful ground aura spell id), `act` (last executed action), `strat` (strategies, only when they changed).
 Released ghosts also have `ghost: true` and `ghost_speed` (run speed in yards per second).
-Living bots have `speed_boost: true` when mounted or when their run speed exceeds its normal rate.
+Living bots have `speed_boost: true` when mounted or when their run speed exceeds its normal rate. The trace records `run_speed` in yards per second when it differs from 7.
 
 **Hostile sample** (in `frame.mobs`): `g`, `hp` (% of max), `x`, `y`, `z`, `cb`, and when set `tg`, `cs`, `ev` (evading), `cc` (controlled), `thr` (top three threat entries). Hostiles are what the bots fight, target or are attacked by (at most 24 per frame).
 

@@ -297,7 +297,7 @@ Only your own bot (an owned character) or a hire is summoned; pool bots never ar
 | `AiPlayerbot.OwnedBotSummonRevive` | `0` | with the key above, the bot is raised at once (never inside a fight unless `AllowInCombat` is on) |
 | `AiPlayerbot.OwnedBotSummonRepair` | `0` | the bot is fully repaired after it arrives (never inside a fight unless `AllowInCombat` is on) |
 
-`.bot summon` applies the same six switches, so a server that turns them on gets them for the command and the invite alike.
+`.bot summon` uses the five settings in the table for bots you own or hired. `OwnedBotSummonWhenGroup` controls only summons on invite.
 
 </details>
 

@@ -516,7 +516,7 @@ Pool bots never run the exclusive quest chains that players use to pick a specia
 
 ### Free-bot party and guild switches in `aiplayerbot.conf`
 
-A free bot runs a small social kit of its own: it can invite a nearby player, invite a guildmate, leave a dead party, and buy its guild tabard. These keys in `aiplayerbot.conf` decide the invites; `.reload config` re-reads them.
+A free bot runs a small social kit of its own: it can invite a nearby player, invite a guildmate, leave a dead party, and buy its guild tabard. These keys in `aiplayerbot.conf` control the invites. Restart the server to apply changes.
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
@@ -601,7 +601,7 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.AmmoStacksNonHunter` | ForeverCore's run and companion ammo refills use their own stack counts. |
 | `AiPlayerbot.RandomBotFormGuild` | Founding guilds is `TortoiseBots.World.GuildForming`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |
-| `AiPlayerbot.TradeActionExcludedPrefixes` | No chat line opens a trade window on this build: add-on language chat is dropped before it reaches a bot, and the only word-driven trade window stays owner tier. The list has nothing to filter, so `AiPlayerbot.PoolBotTradeMode` above is the switch that matters. |
+| `AiPlayerbot.TradeActionExcludedPrefixes` | The engine reads the list but never uses it to filter trade requests. Use `AiPlayerbot.PoolBotTradeMode` above to control trades with free pool bots. |
 | `AiPlayerbot.BotInstantFlight` | The instant-arrival shortcut it switched on is not implemented; a bot flies the real route. |
 | `AiPlayerbot.AutoLearnQuestSpells` | Class-quest spells are `TortoiseBots.ClassQuestSpells`. |
 | `AiPlayerbot.AutoLearnQuestSpellsAlts` | See `AutoLearnQuestSpells`. |
