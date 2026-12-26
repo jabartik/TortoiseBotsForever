@@ -4,6 +4,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The settings documentation check counts table rows with no default to compare and lists their locations on request.
+- The settings documentation check reports unknown keys in grouped rows, and the population guide identifies legacy settings that have no effect.
+- The test selector reports files skipped because too many tests read them and says when the comparison starts at the branch's pushed tip.
+- The 1.0 update notes name the previous release, link to backup restoration, and explain the offline auction buyer's settings and pending purchases.
+- Six dungeon guides clarify that the stand-before-pull search setting has no effect.
 - Threat wipe hold checks for an active hold on the target before checking whether the target is a boss.
 - With `AiPlayerbot.DungeonRunLooseTrash = 1`, damage dealers in bot-only dungeon runs can attack loose normal enemies without the usual threat limit. A hurt caster still holds back area spells if a loose enemy is attacking them. The setting defaults to off and changes apply on `.reload config`.
 - Hires with an empty ranged slot use the first thrown weapon they can equip from their bags, or try a starter weapon.

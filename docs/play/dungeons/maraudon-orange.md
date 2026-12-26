@@ -119,8 +119,8 @@ Run steps 504 to 508 no longer wait for a patrol that stands still. The full run
 - **No crowd control on the dryad pair.** The plan's `cc_priority` names the Celebrian Dryad (11793) and the Sister of
   Celebrian (11794), but automatic crowd control was off in the run of 14 December (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line) and the plan has no crowd-control role row for either of them. The run code does not add one yet, so until
   that run-code fix lands the pair is fought with no crowd control.
-- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
-  its value in that run (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
+- **The stand-before-pull search setting has no effect** (`AiPlayerbot.DungeonRunStandPullPreCc`). The approach row of a
+  stand pull walks to the plan's point.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. That run had none.
 - **The sight pull was on in the run of 14 December** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
@@ -144,7 +144,7 @@ Run steps 504 to 508 no longer wait for a patrol that stands still. The full run
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | This setting has no effect. The approach row walks to the plan's point. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `280` | That run's time cap; it took about 187 minutes. The default is `720` since 1.0, so there is nothing to set. |

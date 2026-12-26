@@ -21,14 +21,15 @@ Raid support is outside the scope of 1.0.
 
 ## Before you update
 
-- Follow the [update steps](install.md#updating) to update the module, core and core database files together.
+- The last release was 0.4.1. Follow the [update steps](install.md#updating) to update the module, core and core database files together.
 - Stop the server and back up all four databases, configuration, server program folder and SQL folder before updating.
+- To go back, [restore your backup](install.md#going-back). You will lose all play since the backup.
 - Compare both installed configuration files with the new templates using the read-only [`tools/conf_compare.py`](../../tools/conf_compare.py).
 - If you use the database updater, it applies new SQL on the first start. It can update dungeon routes and move saved plans for renumbered bosses.
 - Without the updater, [apply the new SQL by hand](install.md#applying-a-file-by-hand) in file-name order before starting the server.
 - Your configuration files keep their values. Missing settings use the built-in values in [Defaults that changed since the last release](install.md#defaults-that-changed-since-the-last-release).
 - Remove an old `AiPlayerbot.AvoidAoeKeepLanding = 0` line to let bots finish stepping out of fire and poison in five-man dungeon runs.
-- If you use the offline auction buyer, set `CharacterDatabase.WorkerThreads = 1`. The update renames its old table to `tortoise_bots_ahbot_buyout_old`.
+- If you use the offline auction buyer, set `CharacterDatabase.WorkerThreads = 1` in `worldserver.conf`. The update renames its old table to `tortoise_bots_ahbot_buyout_old`, where unclear purchases marked `tb_settled = 3` wait for a game master.
 - If you edited dungeon routes, check [how to keep your changes](install.md#dungeon-routes-you-changed) before updating.
 
 ## New

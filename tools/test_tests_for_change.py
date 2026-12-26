@@ -143,6 +143,15 @@ class TestsForChangeTest(unittest.TestCase):
         self.assertIn("No matching tests", output)
         self.assertNotIn("test_none.py", output)
 
+    def test_common_file_only_matches_are_reported(self):
+        path = "forever/conf/tortoisebots.conf.dist"
+        tests = {f"tools/test_{i}.py": "assert 'tortoisebots.conf.dist'\n" for i in range(41)}
+        self.commit(tests | {path: "# old comment\n"})
+        self.write(path, "# new comment\n")
+        output = self.check("--list")
+        self.assertIn(f"Skipped file-only matches for {path} (41 tests)", output)
+        self.assertNotIn("No matching tests", output)
+
     def test_upstream_merge_base_and_explicit_base(self):
         path = "runtime/Door.cpp"
         self.commit({path: "int ResolveDoor() { return 1; }\n", "tools/test_door.py": "assert 'ResolveDoor'\n"})
@@ -180,12 +189,30 @@ class TestsForChangeTest(unittest.TestCase):
         output = self.check("--run")
         self.assertIn(f"Base: {gitlab}", output)
         self.assertIn("PASS tools/test_door.py", output)
+        self.assertNotIn("only unpushed commits", output)
         self.git("update-ref", "refs/remotes/origin/main", origin)
         self.assertIn(f"Base: {origin}", self.check())
         self.git("checkout", "--detach", "-q")
         self.assertIn(f"Base: {gitlab}", self.check())
         self.git("update-ref", "-d", "refs/remotes/gitlab/dev")
         self.assertIn(f"Base: {origin}", self.check())
+
+    def test_pushed_tip_base_reports_unpushed_scope(self):
+        self.commit({"runtime/Door.cpp": "int ResolveDoor() { return 1; }\n"})
+        self.git("update-ref", "refs/remotes/gitlab/dev", "HEAD")
+        self.git("remote", "add", "origin", ".")
+        self.git("checkout", "-qb", "feature")
+        self.commit({"runtime/Door.cpp": "int ResolveDoor() { return 2; }\n"})
+        pushed = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/feature", pushed)
+        self.git("branch", "--set-upstream-to=origin/feature")
+        self.commit({"runtime/Door.cpp": "int ResolveDoor() { return 3; }\n"})
+
+        note = "only unpushed commits are compared; use --base gitlab/dev for the whole branch"
+        for args in ((), ("--base", "origin/feature")):
+            output = self.check(*args)
+            self.assertIn(f"Base: {pushed}\n{note}\n", output)
+        self.assertNotIn(note, self.check("--base", "gitlab/dev"))
 
     def test_unrelated_upstream_falls_back_and_clean_head_is_not_compared(self):
         self.commit({"tools/test_door.py": "assert 'ResolveDoor'\n"})

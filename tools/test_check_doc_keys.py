@@ -27,11 +27,11 @@ class DocKeysTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding='utf-8')
 
-    def check(self, status, *faults):
+    def check(self, status, *lines, skipped=0, list_rows=False):
         output = StringIO()
         with redirect_stdout(output):
-            self.assertEqual(main(self.root), status)
-        self.assertEqual(output.getvalue().splitlines(), list(faults))
+            self.assertEqual(main(self.root, list_rows=list_rows), status)
+        self.assertEqual(output.getvalue().splitlines(), [*lines, f'{skipped} setting rows had no default to compare'])
 
     def test_exists_for_live_commented_and_listed_keys(self):
         self.write('forever/conf/aiplayerbot.conf.dist', 'AiPlayerbot.Live = 1\n# AiPlayerbot.Computed =\n')
@@ -91,10 +91,19 @@ class DocKeysTest(unittest.TestCase):
         self.write('docs/server/guide.md', TABLE + '| `AiPlayerbot.Bar` | `other` | Text. |\n')
         self.check(1, "docs/server/guide.md:3: AiPlayerbot.Bar has default 'other' but ships as 'some text'.")
 
-    def test_proof_values_are_not_defaults(self):
+    def test_unrecognized_default_headers_are_reported_without_faults(self):
         self.write('forever/conf/aiplayerbot.conf.dist', 'AiPlayerbot.Foo = 1\n')
-        self.write('docs/play/guide.md', TABLE.replace('Default', 'Value') + '| `AiPlayerbot.Foo` | 0 | Test. |\n')
-        self.check(0)
+        for header in ('Standard', 'Value'):
+            with self.subTest(header=header):
+                self.write('docs/play/guide.md', TABLE.replace('Default', header) + '| `AiPlayerbot.Foo` | 0 | Test. |\n')
+                self.check(0, skipped=1)
+                self.check(0, 'docs/play/guide.md:3: no default to compare', skipped=1, list_rows=True)
+
+    def test_grouped_row_reports_unknown_short_keys_and_allows_plain_words(self):
+        self.write('forever/conf/aiplayerbot.conf.dist', 'AiPlayerbot.A = 0\n')
+        self.write('docs/play/guide.md', TABLE + '| `AiPlayerbot.A` / `Typo` / `wrong.Option` / on / off | 0 | Test. |\n')
+        self.check(1, 'docs/play/guide.md:3: unknown setting Typo in a grouped row',
+                   'docs/play/guide.md:3: unknown setting wrong.Option in a grouped row')
 
     def test_each_key_in_a_group_needs_a_matching_default(self):
         self.write('forever/conf/aiplayerbot.conf.dist', 'AiPlayerbot.A = 0\nAiPlayerbot.B = 1\nAiPlayerbot.C = 2\n')

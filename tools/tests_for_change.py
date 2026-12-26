@@ -55,21 +55,28 @@ def git(*args, allow_no_match=False):
 
 
 def base_revision(ref):
-    if ref is not None:
-        return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
-    head = git("rev-parse", "--verify", "HEAD").decode().strip()
     branch = git("symbolic-ref", "-q", "HEAD", allow_no_match=True).decode().strip()
-    upstream = git("for-each-ref", "--format=%(upstream)", branch).decode().strip() if branch else ""
-    for index, candidate in enumerate((upstream, "refs/remotes/gitlab/dev", "refs/remotes/origin/dev")):
-        if not candidate:
-            continue
-        revision = git("rev-parse", "--verify", "-q", candidate + "^{commit}", allow_no_match=True).decode().strip()
-        if not revision or (index == 0 and revision == head):
-            continue
-        base = git("merge-base", head, revision, allow_no_match=True).decode().strip()
+    tracking = git("for-each-ref", "--format=%(upstream)%09%(upstream:remoteref)", branch).decode() if branch else ""
+    upstream, _, remote_branch = tracking.rstrip("\n").partition("\t")
+    upstream_tip = git("rev-parse", "--verify", "-q", upstream + "^{commit}",
+                       allow_no_match=True).decode().strip() if upstream else ""
+    pushed_tip = upstream_tip if upstream.startswith("refs/remotes/") and remote_branch == branch else ""
+    if ref is not None:
+        base = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
+        return base, base == pushed_tip
+
+    head = git("rev-parse", "--verify", "HEAD").decode().strip()
+    if upstream_tip and upstream_tip != head:
+        base = git("merge-base", head, upstream_tip, allow_no_match=True).decode().strip()
         if base:
-            return base
-    return head
+            return base, base == pushed_tip
+    for candidate in ("refs/remotes/gitlab/dev", "refs/remotes/origin/dev"):
+        revision = git("rev-parse", "--verify", "-q", candidate + "^{commit}", allow_no_match=True).decode().strip()
+        if revision:
+            base = git("merge-base", head, revision, allow_no_match=True).decode().strip()
+            if base:
+                return base, base == pushed_tip
+    return head, head == pushed_tip
 
 
 def git_paths(output):
@@ -143,8 +150,6 @@ def words_pattern(words, boundary, prefix=""):
 
 
 def select_tests(paths, names, keys):
-    if not paths:
-        return []
     by_filename = defaultdict(set)
     for path in paths:
         by_filename[Path(path).name].add(path)
@@ -186,7 +191,8 @@ def select_tests(paths, names, keys):
                     reasons.append((2, count, f"names {name} and reads {Path(file).name}"))
         if reasons:
             selected.append((min(reasons), path))
-    return [(path, reason) for (_, _, reason), path in sorted(selected)]
+    skipped_files = {path: count for path, count in file_popularity.items() if count > COMMON_MATCH_LIMIT}
+    return [(path, reason) for (_, _, reason), path in sorted(selected)], skipped_files
 
 
 def run_cpp(path, compiler, scratch):
@@ -242,15 +248,20 @@ def main():
     try:
         root = os.fsdecode(git("rev-parse", "--show-toplevel").removesuffix(b"\n"))
         os.chdir(root)
-        base = base_revision(args.base)
+        base, at_pushed_tip = base_revision(args.base)
         print(f"Base: {base}", flush=True)
+        if at_pushed_tip:
+            print("only unpushed commits are compared; use --base gitlab/dev for the whole branch")
         paths, names, keys = changes(base)
         if not paths:
             print(f"NOT COMPARED: no changes to compare against {base}. Use --base REF to choose a different base.")
             print("Tests not run")
             return 2
-        tests = select_tests(paths, names, keys)
-        if not tests:
+        tests, skipped_files = select_tests(paths, names, keys)
+        if not tests and skipped_files:
+            for path, count in sorted(skipped_files.items()):
+                print(f"Skipped file-only matches for {path} ({count} tests)")
+        elif not tests:
             print("No matching tests")
         if args.run and tests:
             run_tools_tests.ROOT = root
