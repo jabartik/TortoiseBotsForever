@@ -73,6 +73,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 ### Threat drops
 - When the mob the hunter is fighting is on the hunter itself (or about to be) and stands in melee reach, and a living tank is in the group, the hunter casts *Disengage* to drop off the mob's threat list so the tank can take it back. *Disengage* does not move the hunter and is not used as an escape.
 - Drops threat more heavily with *Feign Death* upon reaching medium threat. Every Feign Death the bot casts in combat (this one and the boss victim's escape) is held back while any enemy that has the hunter on its threat list has no other living group member on it, and no pet of one or of the hunter: the enemy would evade and the fight would reset. It needs no victim for that (a training dummy counts). This holds for a hunter without a group too, and there is no exception for a lost fight.
+- In a dungeon a player leads, a ranged hunter that stood up from its own *Feign Death* less than 4 seconds ago does not walk to the fighting leader while the leader is in *Auto Shot* range and in sight: it stays and picks a target from where it stands.
 - When two or more mobs are on the hunter itself, it stops trading: *Wing Clip* on the nearest attacker and a step back out to shooting range, then shoots the mobs chasing it (repeating until the tank takes them back or they die).
 
 <details>

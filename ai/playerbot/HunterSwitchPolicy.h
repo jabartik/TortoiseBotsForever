@@ -198,6 +198,8 @@ namespace ai
         // Out-of-LOS melee fallback episode (per target).
         uint64_t losMeleeTarget = 0;
         uint32_t losMeleeStartMs = 0;
+        // When he last stood up from his own Feign Death (LeaderFightJoinPolicy.h: the approach waits a moment).
+        std::optional<uint32_t> feignStandMs;
     };
 
     inline void BeginHunterLosMeleeFallback(HunterKitState& state, uint64_t target, uint32_t nowMs)

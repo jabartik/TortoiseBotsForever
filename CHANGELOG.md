@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- In a dungeon a player leads, a hunter that just stood up from Feign Death no longer runs to the leader when it can already shoot from where it stands.
 - Dungeon policy builds report lock waits immediately and every minute, and fail after 45 minutes by default.
 - Removed the sample settings and two old integration reports from the repository root.
 - Git ignores local bot settings and report files in the repository root.

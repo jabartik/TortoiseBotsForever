@@ -1,7 +1,9 @@
 #include "../ai/playerbot/policy/combat/LeaderFightJoinPolicy.h"
 
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -13,8 +15,10 @@
 using ai::GroupMemberAttackersInRange;
 using ai::GroupMemberAttackersRange;
 using ai::HealTargetPickRange;
+using ai::kFeignStandHoldMs;
 using ai::LeaderFightAnchorEligible;
 using ai::LeaderFightApproachWanted;
+using ai::LeaderFightFeignStandHolds;
 using ai::LeaderFightJoinAllowed;
 
 int main()
@@ -82,6 +86,39 @@ int main()
     CHECK(!LeaderFightApproachWanted(true, true, false, true, true, false, 50.0f, react));    // other map/instance
     CHECK(!LeaderFightApproachWanted(true, true, false, true, true, true, -1.0f, react));     // invalid distance
     std::cout << "  [PASS] in-combat approach wanted only for a targetless bot joining a nearby fight\n";
+
+    // A ranged hunter who stood up from his own Feign Death keeps his place for a moment: the approach does not walk
+    // him while the anchor is within Auto Shot's maximum range (35 yd here) and in sight.
+    int rangeReads = 0, sightReads = 0;
+    auto holds = [&](bool playerLed, bool rangedHunter, std::optional<std::uint32_t> standMs, std::uint32_t nowMs,
+        float distance, bool sight)
+    {
+        return LeaderFightFeignStandHolds(playerLed, rangedHunter, standMs, nowMs, distance,
+            [&] { ++rangeReads; return 35.0f; }, [&] { ++sightReads; return sight; });
+    };
+    std::uint32_t const stood = 100000u;
+    CHECK(kFeignStandHoldMs == 4000u);
+    CHECK(holds(true, true, stood, stood + 1000u, 14.0f, true));                  // up for 1 s: no walk
+    CHECK(holds(true, true, stood, stood + 3999u, 35.0f, true));                  // at maximum range: no walk
+    CHECK(!holds(true, true, stood, stood + 5000u, 14.0f, true));                 // up for 5 s: walk
+    CHECK(!holds(true, true, stood, stood + kFeignStandHoldMs, 14.0f, true));     // the hold is over at 4 s
+    CHECK(!holds(true, true, stood, stood + 1000u, 45.0f, true));                 // anchor out of range: walk
+    CHECK(!holds(true, true, stood, stood + 1000u, 14.0f, false));                // no sight: walk
+    CHECK(rangeReads == 4);
+    CHECK(sightReads == 3);
+    rangeReads = sightReads = 0;
+    CHECK(!holds(false, true, stood, stood + 1000u, 14.0f, true));                // not player-led: walk
+    CHECK(!holds(true, false, stood, stood + 1000u, 14.0f, true));                // other class or melee hunter: walk
+    CHECK(!holds(true, true, std::nullopt, stood + 1000u, 14.0f, true));          // never stood up from a feign
+    CHECK(!holds(true, true, stood, stood + 5000u, 14.0f, true));                 // too long ago
+    CHECK(rangeReads == 0);                                                       // range and sight are not read then
+    CHECK(sightReads == 0);
+    // The 32 bit millisecond clock wraps.
+    CHECK(holds(true, true, 0xFFFFFF00u, 0x00000300u, 14.0f, true));              // 1024 ms later
+    CHECK(!holds(true, true, 0xFFFFFF00u, 0x00001300u, 14.0f, true));             // 5120 ms later
+    CHECK(!LeaderFightFeignStandHolds(true, true, stood, stood + 1000u, 14.0f,    // no Auto Shot: walk
+        [] { return 0.0f; }, [] { return true; }));
+    std::cout << "  [PASS] a hunter who just stood up from Feign Death keeps his place in shot range and sight\n";
 
     std::cout << "All leader fight join policy tests passed.\n";
     return 0;

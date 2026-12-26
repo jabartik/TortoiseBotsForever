@@ -106,6 +106,36 @@ class InCombatApproachWiring(unittest.TestCase):
         self.assertIn('new NextAction("reach leader", 88.0f)', combat_strategy)
 
 
+class FeignStandWiring(unittest.TestCase):
+    """A ranged hunter who just stood up from his own Feign Death is not walked to the fight."""
+
+    def test_reach_leader_asks_the_feign_stand_rule(self):
+        follow = read("ai/playerbot/strategy/actions/FollowActions.cpp")
+        useful = follow[follow.index("bool ReachLeaderFightAction::isUseful()"):
+                        follow.index("bool ReachLeaderFightAction::Execute(")]
+        self.assertIn("ai::LeaderFightFeignStandHolds(", useful)
+        self.assertIn("ai->InPlayerLedDungeon()", useful)
+        self.assertIn("bot->GetClass() == CLASS_HUNTER", useful)
+        self.assertIn('ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT)', useful)
+        self.assertIn('ai->GetSpellRange("auto shot",', useful)
+        self.assertIn("bot->IsWithinLOSInMap(anchor, LINEOFSIGHT_ALL_CHECKS)", useful)
+        self.assertIn("feignStandMs", useful)
+
+    def test_the_stamp_is_written_where_he_stands_up(self):
+        # The remove row and a trap that stands him up both end the aura through PlayerbotAI::RemoveAura.
+        spells = read("ai/playerbot/PlayerbotAISpells.cpp")
+        body = spells[spells.index("bool PlayerbotAI::RemoveAura("):
+                      spells.index("bool PlayerbotAI::IsInterruptableSpellCasting(")]
+        self.assertIn('name == "feign death"', body)
+        self.assertIn("feignStandMs = WorldTimer::getMSTime();", body)
+        self.assertLess(body.index("RemoveAurasDueToSpell(spellId)"), body.index("feignStandMs ="))
+        generic = read("ai/playerbot/strategy/actions/GenericSpellActions.cpp")
+        remove = generic[generic.index("bool RemoveBuffAction::Execute("):]
+        self.assertIn("ai->RemoveAura(name);", remove[:remove.index("\n}")])
+        hunter = read("ai/playerbot/strategy/hunter/HunterActions.h")
+        self.assertIn('REMOVE_BUFF_ACTION(RemoveFeignDeathAction, "feign death");', hunter)
+
+
 class StayOrderWiring(unittest.TestCase):
     def test_reach_still_blocks_stay(self):
         reach = read("ai/playerbot/strategy/actions/ReachTargetActions.h")
