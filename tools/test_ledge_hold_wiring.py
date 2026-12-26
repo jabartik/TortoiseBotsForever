@@ -503,7 +503,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
 
     def test_r2_chase_to_tests_the_walk_before_the_sinking_floor_move_and_the_core_chase(self):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
-        chase = body(moves, r"bool MovementAction::ChaseTo\(")
+        chase = body(moves, r"bool MovementAction::ChaseNearTarget\(")
         hook = chase.index("ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX()")
         self.assertRegex(chase[hook - 120:hook], r"\(!playerOrdered &&\s*$")
         self.assertIn("return false;", chase[hook:hook + 200])

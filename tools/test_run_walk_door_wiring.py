@@ -140,7 +140,7 @@ class RunWalkDoorWiring(unittest.TestCase):
             (MOVES, "MovementAction::LaunchLandWalk", "init.Launch("),
             (MOVES, "MovementAction::DispatchMovement", "init.Launch("),
             (MOVES, "MovementAction::SwimHandoff", "init.Launch("),
-            (MOVES, "MovementAction::ChaseTo", "init.Launch("),
+            (MOVES, "MovementAction::ChaseNearTarget", "init.Launch("),
             (MOVES, "MovementAction::StepDownOffLedge", "init.Launch("),
             (MOVES, "MovementAction::GuardedFollow", "->MoveFollow("),
             (MOVES, "MovementAction::GuardedChase", "MoveChaseCompat("),
@@ -181,7 +181,9 @@ class RunWalkDoorWiring(unittest.TestCase):
             with self.subTest(order=order):
                 self.assertIn(call, function_body(read(path), signature))
         self.assertIn("ChaseTo(", function_body(read(REACH_H), r"class ReachTargetAction :"))
-        self.assertIn("GuardedChase(", function_body(read(MOVES), r"bool MovementAction::ChaseTo\("))
+        moves = read(MOVES)
+        self.assertIn("ChaseNearTarget(", function_body(moves, r"bool MovementAction::ChaseTo\("))
+        self.assertIn("GuardedChase(", function_body(moves, r"bool MovementAction::ChaseNearTarget\("))
         follow = function_body(read(MOVES), r"MovementAction::Follow\(Unit\* target, float distance, float angle\)")
         self.assertIn("GuardedFollow(", follow)
 

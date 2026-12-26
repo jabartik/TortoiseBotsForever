@@ -32,6 +32,7 @@ class Pet;
 namespace ai
 {
     class MovementAction;
+    struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
     class IdleMobVeto;
 
@@ -320,7 +321,7 @@ namespace ai
         friend bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float radius,
                                     bool requireHealer);
 
-        bool ChaseTo(WorldObject *obj, float distance = 0.0f, float angle = 0.0f, bool allowBehind = true);
+        bool ChaseTo(WorldObject *obj, float distance = 0.0f, float angle = 0.0f);
         bool UsesOwnSideReach(float distance) const;
         // dmn-r10 (Codex r10): ChaseTo's one branch while StandLeashCoreChaseHeld: no core chase, the guarded walk to the chase goal.
         bool StandLeashGuardedChase(WorldObject* obj, float distance, StandLeashSource source = StandLeashSource::HostileReach);
@@ -456,6 +457,8 @@ namespace ai
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
         bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
+        bool ChaseNearTarget(Unit* chased, float distance, float angle, bool ownSide, bool behind, bool rearSlot,
+            bool playerOrdered, BossAnchorCircle const* activeAnchor);
         ObjectGuid behindChaseTarget;
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true);
         float GetFollowAngle();
@@ -509,7 +512,7 @@ namespace ai
         // the target, so HoldMeleeChaseOutOfMagma decides.
         enum class ChaseMagmaResult { Allow, Handled, RearSlotRefused };
         ChaseMagmaResult HoldChaseOutOfMagma(WorldObject* target, float distance, float angle,
-            bool behind = false, bool melee = false);
+            bool behind = false, bool rearSlot = false);
         // The zero-offset chase: the core paths to a random attack point on
         // the melee ring around the target, so the ring is sampled at eight
         // bearings (MagmaHazardPolicy.h: ai::PlanMeleeRing). All dry: the

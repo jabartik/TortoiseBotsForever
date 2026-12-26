@@ -39,7 +39,7 @@ class CloudWalkWiringTest(unittest.TestCase):
         follow = body("bool MovementAction::Follow(Unit* target, float distance, float angle)")
         self.assertLess(follow.index("CloudWalkVerdict("), follow.index("return GuardedFollow("))
         self.assertIn("->MoveFollow(", body("bool MovementAction::GuardedFollow("))
-        chase = body("bool MovementAction::ChaseTo(")
+        chase = body("bool MovementAction::ChaseNearTarget(")
         self.assertLess(chase.index("CloudWalkVerdict("), chase.index("if (!GuardedChase("))
         self.assertIn("MoveChaseCompat(", body("bool MovementAction::GuardedChase("))
 

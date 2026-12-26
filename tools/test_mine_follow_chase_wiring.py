@@ -89,8 +89,7 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         chase = body(MOVEMENT, "bool MovementAction::ChaseTo(")
         chase_guard = chase.index("if (sPlayerbotAIConfig.avoidCreatureAuras && HoldChaseOutsideKeepout(obj, distance))")
         self.assertLess(chase_guard, chase.index("return MoveTo(targetPosition.GetMapId()"))
-        self.assertLess(chase_guard, chase.index("GuardedChase("))
-        self.assertLess(chase_guard, chase.index("MoveTo(obj->GetMapId(), destX, destY, destZ)"))
+        self.assertLess(chase_guard, chase.index("ChaseNearTarget("))
 
     FOLLOW_GUARD = "if (sPlayerbotAIConfig.avoidCreatureAuras && HoldFollowOutsideKeepout(target, distance, angle))"
     CHASE_GUARD = "if (sPlayerbotAIConfig.avoidCreatureAuras && HoldChaseOutsideKeepout(obj, distance))"
