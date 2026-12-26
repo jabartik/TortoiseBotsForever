@@ -169,14 +169,22 @@ class PlayerLedVerdict(unittest.TestCase):
                 self.assertEqual(report['rules'][3]['idle'], 1 if walks else 2)
                 self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
 
+    def test_idle_bot_fails_when_player_walks_38_yards_then_stops(self):
+        def sample(t, row):
+            row['me']['x'] = min(t, 20) * 1.9
+
+        report = self.check(self.recording(end=95, sample=sample), 1, 4)
+        self.assertEqual(report['rules'][3]['left'], 0)
+        self.assertEqual(report['rules'][3]['idle'], 1)
+        self.assertEqual(report['rules'][3]['places'][0]['who'], 'healer')
+
     def test_bots_follow_after_a_break_with_small_shuffles(self):
         for pause, delay in ((18, 3), (18, 10), (18, 21), (60, 3), (60, 10), (60, 20), (60, 21)):
             with self.subTest(pause=pause, delay=delay):
                 departure = 2 + pause
-                last_not_going = departure + 2
-                # Measure the 20-second boundary from the last sample before the player passes 15 yards.
-                bot_departure = (departure if delay < 20 else last_not_going) + delay
                 shuffle = (pause - 1) // 15
+                last_not_going = departure + (15 - shuffle) // 7
+                bot_departure = (departure if delay < 20 else last_not_going) + delay
 
                 def route(seconds):
                     step = max(0, seconds) % 10
@@ -211,6 +219,7 @@ class PlayerLedVerdict(unittest.TestCase):
             with self.subTest(bar=bar, sitting=sitting):
                 def sample(t, row):
                     row['me']['x'] = min(18, 7 * max(0, t - 25)) + max(0, min(t, 49) - 28)
+                    row['bots'][TANK]['x'] = row['me']['x']
                     healer = row['bots'][HEAL]
                     healer.update(x=7 * max(0, min(t, 53) - 48), mp=100, hp=100)
                     if sitting is not None:
@@ -233,7 +242,7 @@ class PlayerLedVerdict(unittest.TestCase):
 
     def test_checks_waits_and_failed_item_use_leave_stationary_bot_idle(self):
         def sample(t, row):
-            row['me']['x'] = min(t, 38)
+            row['me']['x'] = row['bots'][TANK]['x'] = min(t, 38)
 
         for action, outcome in [('check values', 'OK'), ('check mount state', 'OK'),
                                 ('wait for attack keep safe distance', 'OK'), ('use trinket', 'FAILED')]:

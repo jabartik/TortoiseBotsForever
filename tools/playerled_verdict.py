@@ -532,7 +532,7 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
     wiping = False
     living_seconds = False
     walked = 0.0
-    last_player_move = last_player_pause = low
+    last_player_move = low
     for row in rows(path):
         if row is None:
             if previous is not None:
@@ -604,19 +604,18 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
         if me['dead'] or before_me['dead'] or me.get('map') != before_me.get('map') or trace_missing or recovery.gap:
             inactive.clear()
             walked = 0.0
-            last_player_move = last_player_pause = at
+            last_player_move = at
         else:
             if previous is None:
                 walked = 0.0
-                last_player_move = last_player_pause = at
-            step = math.dist(xyz(me), xyz(before_me))
+                last_player_move = at
+            player_pos = xyz(me)
+            step = math.dist(player_pos, xyz(before_me))
             if step:
                 last_player_move = at
                 walked += step
             elif at - last_player_move >= 3_000:
                 walked = 0.0
-            if walked <= 15 and not player_fighting:
-                last_player_pause = at
             for bot in inactive.keys() - bots.keys():
                 del inactive[bot]
             for bot, unit in bots.items():
@@ -636,7 +635,9 @@ def score_client(path, members, combat, activity, trace_holes, low, high):
                 recovering = unit.get('sit') and at - last_gain <= 5_000
                 if bot not in before_bots or bot in acted or acted_in_trace or recovering or math.dist(pos, origin) > 3:
                     start, origin, flagged = at, pos, False
-                if not flagged and at - max(start, last_player_pause) > IDLE_WINDOW:
+                if walked <= 15 and not player_fighting and math.dist(pos, player_pos) <= 15:
+                    start = at
+                if not flagged and at - start > IDLE_WINDOW:
                     stalled.add(at, combat.party.get(bot, 'bot'), 'idle for over 20 s while the player walked or fought')
                     flagged = True
                 inactive[bot] = start, origin, flagged, last_gain
