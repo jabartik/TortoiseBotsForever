@@ -43965,7 +43965,7 @@ ALCAZ_TIMED_DOORS = '2026_12_27_00_tortoisebots_plan_alcaz_prison_timed_doors.sq
 
 
 def test_alcaz_prison_timed_doors():
-    """Only six walk destinations change, and local edits make the whole migration skip."""
+    """Six walks move at timed doors and a new walk crosses the second gate; live edits and reruns stay put."""
     sys.modules.setdefault('test_plan_rows_forever', sys.modules[__name__])
     import test_route_guard as R
 
@@ -43981,16 +43981,53 @@ def test_alcaz_prison_timed_doors():
         (2, 18): {'y': 2984.0},
         (2, 20): {'x': -8841.7, 'y': 2984.0, 'z': 6.2},
     }
-    expected = {key: {**row, **changes.get(key, {})} for key, row in before.items()}
+    shift = {31: 32, 32: 33, 33: 34, 34: 35}
+    unit_shift = {31: 32, 32: 33, 34: 35}
+    expected = {}
+    for (leg, seq), row in before.items():
+        if (leg, seq) in changes:
+            expected[(leg, seq)] = {**row, **changes[(leg, seq)]}
+        elif leg == 0 and seq in shift:
+            expected[(0, shift[seq])] = {**row, 'seq': shift[seq]}
+        else:
+            expected[(leg, seq)] = row
+    expected[(0, 31)] = {**before[(0, 27)], 'seq': 31, 'kind': 'move', 'entry': 0, 'x': -8763.0, 'y': 2865.6,
+                         'z': 13.3, 'radius': 0, 'item': 0, 'param': 0, 'flags': 0, 'timeout_s': 0, 'entries': '',
+                         'comment': 'through Prison Gate 649552 before the bow pull'}
     problems = []
     for key in sorted(after.keys() | expected.keys()):
         if after.get(key) != expected.get(key):
-            problems.append(f'leg {key[0]} seq {key[1]}: expected only these changes: {changes.get(key, {})}')
-    if after_units != before_units:
-        problems.append('unit rows changed')
+            problems.append(f'leg {key[0]} seq {key[1]}: unexpected row, only these changes are allowed: '
+                            f'{changes.get(key, {})}')
+    expected_units = sorted(
+        ({**u, 'seq': unit_shift.get(u['seq'], u['seq'])} if u['leg'] == 0 and u['seq'] in unit_shift else u
+         for u in before_units), key=lambda u: (u['leg'], u['seq'], u['idx']))
+    if sorted(after_units, key=lambda u: (u['leg'], u['seq'], u['idx'])) != expected_units:
+        problems.append('the unit rows are not the old ones moved one seq up')
+    legs = collections.Counter(leg for leg, _seq in after)
+    pulls = sum(1 for row in after.values() if row['kind'] == 'pull')
+    if [legs[leg] for leg in range(4)] != [36, 14, 35, 7] or len(after) != 92:
+        problems.append(f'steps a leg: {dict(sorted(legs.items()))}, total {len(after)}')
+    if (pulls, len(after_units)) != (36, 81):
+        problems.append(f'{pulls} pulls and {len(after_units)} units')
+    new = after.get((0, 31))
+    if (not new or new['kind'] != 'move' or new['entry'] != 0 or new['radius'] != 0 or new['entries'] != ''
+            or any(abs(float(new[c]) - value) > 0.01
+                   for c, value in (('x', -8763.0), ('y', 2865.6), ('z', 13.3)))):
+        problems.append(f'leg 0 seq 31 is not the walk through Prison Gate 649552: {new}')
+    neighbours = ((30, 'pull', '', '255377'), (32, 'pull', '', '255271'), (33, 'pull', '', '255271'),
+                  (34, 'move', '', ''), (35, 'boss', '256236', ''))
+    for seq, kind, entry, entries in neighbours:
+        row = after.get((0, seq))
+        if row is None or (row['kind'], row['entries']) != (kind, entries) or (entry and row['entry'] != int(entry)):
+            problems.append(f'leg 0 seq {seq} is not the {kind} neighbour {entry} {entries}')
+    near_units = sorted((u['leg'], u['seq'], u['idx'], u['entry']) for u in after_units
+                        if u['leg'] == 0 and 30 <= u['seq'] <= 35)
+    if near_units != [(0, 30, 0, 255377), (0, 32, 0, 255271), (0, 33, 0, 255271), (0, 35, 0, 256236)]:
+        problems.append(f'leg 0 units near the new row: {near_units}')
     if not os.path.isfile(path):
         return problems + [f'{ALCAZ_TIMED_DOORS} is missing']
-    if header_counts(path, plan) != (4, 91, 36, 81):
+    if header_counts(path, plan) != (4, 92, 36, 81):
         problems.append('the migration header counts differ from the shipped route')
 
     tables = ('ai_dungeon_step', 'ai_dungeon_step_unit', 'ai_dungeon_leg_need', 'ai_dungeon_plan', 'ai_dungeon_leg')
@@ -44007,24 +44044,54 @@ def test_alcaz_prison_timed_doors():
             replay.apply_path(name)
     edited = R.Replay(schema_ready=False)
     replay.db.backup(edited.db)
+    live = R.Replay(schema_ready=False)
+    replay.db.backup(live.db)
     shipped = state(replay)
     wrong = replay.apply_path(path)
     applied = state(replay)
     if wrong or skipped(replay) != [(2994, 0)]:
         problems.append(f'first run: {wrong}, skip records {skipped(replay)}')
-    for table in tables[1:]:
+    for table in tables[2:]:
         if applied[table] != shipped[table]:
             problems.append(f'{table} changed')
+    if (len(applied['ai_dungeon_step']), len(applied['ai_dungeon_step_unit'])) != (92, 81):
+        problems.append(f'first run leaves {len(applied["ai_dungeon_step"])} steps and '
+                        f'{len(applied["ai_dungeon_step_unit"])} units')
     replay.apply_path(path)
     if state(replay) != applied or skipped(replay) != [(2994, 0)]:
         problems.append('a second run changes rows or records a skip')
     replay.db.close()
 
+    # The live files applied by hand leave the same plan rows; the shipped-only guard changes nothing.
+    live.db.execute("UPDATE ai_dungeon_step SET y = 2878.5 WHERE plan = 'alcaz_prison' AND leg = 0 AND seq = 29")
+    live.db.execute("UPDATE ai_dungeon_step SET y = 2864.3, z = 14.3 WHERE plan = 'alcaz_prison' "
+                    'AND leg = 1 AND seq = 0')
+    live.db.execute("UPDATE ai_dungeon_step SET x = -8754.0 WHERE plan = 'alcaz_prison' AND leg = 0 AND seq = 27")
+    live.db.execute("UPDATE ai_dungeon_step SET y = 2878.5 WHERE plan = 'alcaz_prison' AND leg = 1 AND seq = 1")
+    live.db.execute("UPDATE ai_dungeon_step SET y = 2984.0 WHERE plan = 'alcaz_prison' AND leg = 2 AND seq = 18")
+    live.db.execute("UPDATE ai_dungeon_step SET x = -8841.7, y = 2984.0, z = 6.2 WHERE plan = 'alcaz_prison' "
+                    'AND leg = 2 AND seq = 20')
+    for table in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+        live.db.execute(f"UPDATE {table} SET seq = seq + 100 WHERE plan = 'alcaz_prison' AND leg = 0 "
+                        'AND seq BETWEEN 31 AND 34')
+        live.db.execute(f"UPDATE {table} SET seq = seq - 99 WHERE plan = 'alcaz_prison' AND leg = 0 "
+                        'AND seq BETWEEN 131 AND 134')
+    live.db.execute("INSERT INTO ai_dungeon_step (plan, leg, seq, kind, entry, x, y, z, radius, item, param, flags, "
+                    "timeout_s, entries, comment) VALUES ('alcaz_prison', 0, 31, 'move', 0, -8763.0, 2865.6, 13.3, "
+                    "0, 0, 0, 0, 0, '', 'through Prison Gate 649552 before the bow pull')")
+    live_state = state(live)
+    if live_state != applied:
+        problems.append('the hand-edited live rows differ from the migrated rows')
+    live.apply_path(path)
+    if state(live) != live_state or skipped(live) != [(2994, 1)]:
+        problems.append(f'live-edited rows: rows changed {state(live) != live_state}, skip records {skipped(live)}')
+    live.db.close()
+
     edited.db.execute("UPDATE ai_dungeon_step SET x = x + 0.5 WHERE plan = 'alcaz_prison' AND leg = 0 AND seq = 13")
     local = state(edited)
     edited.apply_path(path)
     if state(edited) != local or skipped(edited) != [(2994, 1)]:
-        problems.append('a local edit outside the six points must preserve the route and record a skip')
+        problems.append('a local edit outside the changed rows must preserve the route and record a skip')
     edited.db.close()
     return problems
 

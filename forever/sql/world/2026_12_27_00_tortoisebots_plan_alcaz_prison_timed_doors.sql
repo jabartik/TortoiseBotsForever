@@ -1,5 +1,6 @@
--- alcaz_prison: map 2994, 4 legs, 91 steps, 36 pull groups, 81 unit rows
--- Stop farther from the timed doors before opening them, and walk farther past them when crossing back.
+-- alcaz_prison: map 2994, 4 legs, 92 steps, 36 pull groups, 81 unit rows
+-- Stop farther from the timed doors before opening them, walk farther past them when crossing back, and add a walk
+-- through Prison Gate 649552 before the bow pull.
 --
 -- All or nothing: one content guard over the shipped plan (forever/tools/route_guard.py).
 -- A second run or a different route leaves the plan rows alone. One transaction.
@@ -301,5 +302,20 @@ UPDATE `ai_dungeon_step` SET `y` = 2984.0
   WHERE @g_alcaz = 1 AND `plan` = 'alcaz_prison' AND `leg` = 2 AND `seq` = 18;
 UPDATE `ai_dungeon_step` SET `x` = -8841.7, `y` = 2984.0, `z` = 6.2
   WHERE @g_alcaz = 1 AND `plan` = 'alcaz_prison' AND `leg` = 2 AND `seq` = 20;
+
+-- the rows after the new walk move up one seq (the key is plan, leg, seq)
+UPDATE `ai_dungeon_step` SET `seq` = `seq` + 100
+  WHERE @g_alcaz = 1 AND `plan` = 'alcaz_prison' AND `leg` = 0 AND `seq` BETWEEN 31 AND 34;
+UPDATE `ai_dungeon_step` SET `seq` = `seq` - 99
+  WHERE @g_alcaz = 1 AND `plan` = 'alcaz_prison' AND `leg` = 0 AND `seq` BETWEEN 131 AND 134;
+UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` + 100
+  WHERE @g_alcaz = 1 AND `plan` = 'alcaz_prison' AND `leg` = 0 AND `seq` BETWEEN 31 AND 34;
+UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` - 99
+  WHERE @g_alcaz = 1 AND `plan` = 'alcaz_prison' AND `leg` = 0 AND `seq` BETWEEN 131 AND 134;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`,
+  `timeout_s`, `entries`, `comment`)
+  SELECT 'alcaz_prison', 0, 31, 'move', 0, -8763.0, 2865.6, 13.3, 0, 0, 0, 0, 0, '',
+    'through Prison Gate 649552 before the bow pull' FROM DUAL WHERE @g_alcaz = 1;
 
 COMMIT;
