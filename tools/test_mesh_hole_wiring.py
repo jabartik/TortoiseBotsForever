@@ -1,5 +1,8 @@
 """The measured Shadowfang Keep hole policy and its movement entry points."""
+import csv
+import math
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -7,11 +10,26 @@ ACTIONS = ROOT / "ai/playerbot/strategy/actions"
 MOVEMENT = (ACTIONS / "MovementActions.cpp").read_text()
 REACH = (ACTIONS / "ReachTargetActions.h").read_text()
 TRACE = (ROOT / "runtime/RunTrace.cpp").read_text()
+POLICY = (ROOT / "runtime/MeshHolePolicy.h").read_text()
+PULL = (ACTIONS.parent / "triggers/PullTriggers.cpp").read_text()
+PULL_ACTION = (ACTIONS / "PullActions.cpp").read_text()
+PREPARE = "std::optional<bool> PrepareMeshHoleWalk("
 
 
 def body(source, signature):
     first = source.index(signature)
     return source[first:source.index("\n}", first)]
+
+
+def box(number):
+    low, high, *exits = re.findall(r"\{([-\d.f]+, [-\d.f]+, [-\d.f]+)\}",
+                                  POLICY.split(f"    {{{number}, ", 1)[1].split("},\n    {", 1)[0])
+    return [tuple(float(coord.rstrip("f")) for coord in point.split(", ")) for point in (low, high, *exits)]
+
+
+def inside(point, number):
+    low, high, *_ = box(number)
+    return all(lo <= value <= hi for lo, value, hi in zip(low, point, high))
 
 
 class MeshHoleWiringTest(unittest.TestCase):
@@ -27,7 +45,7 @@ class MeshHoleWiringTest(unittest.TestCase):
                 self.assertEqual(body(MOVEMENT, signature).count("PrepareMeshHoleWalk("), 1)
         self.assertNotIn("PrepareMeshHoleWalk(", body(MOVEMENT, "bool MovementAction::DispatchMovement("))
         point = body(MOVEMENT, "bool ai::RunDoorPoint(")
-        self.assertIn("ResumeMeshHolePoint(", point)
+        self.assertRegex(point, r"if \(\*result && bot->movespline->GetId\(\) != before\)\s+ResumeMeshHolePoint\(")
         resume = body(MOVEMENT, "static void ResumeMeshHolePoint(")
         self.assertIn("owner->MovementEpoch() == epoch", resume)
         self.assertIn("bot->movespline->GetId() != spline", resume)
@@ -56,6 +74,86 @@ class MeshHoleWiringTest(unittest.TestCase):
             self.assertIn(check, escape)
         self.assertNotIn("PathGenerator", escape)
         self.assertIn('e.ev = "mesh-hole"', TRACE)
+
+    def test_escape_checks_the_door_and_the_callers_guard_before_launching(self):
+        escape = body(MOVEMENT, "std::optional<bool> MeshHoleEscape(")
+        launch = escape.index("init.Launch()")
+        for guard in ("(*launchGuard)(points)", "ai::RunWalkDoorVetoed(ai, bot, points, action)"):
+            self.assertLess(escape.index(guard), launch)
+
+    def test_the_edge_probe_is_followed_by_an_exit_check(self):
+        escape = body(MOVEMENT, "std::optional<bool> MeshHoleEscape(")
+        self.assertLess(escape.index("memo.hole == &hole && memo.edge"), escape.index("memo = {"))
+        self.assertLess(escape.index("ExitForBot(hole, from, goal, clear)"), escape.index("else if (!triedEdge)"))
+        prepare = body(MOVEMENT, PREPARE)
+        self.assertRegex(prepare, r"if \(memo\.edge && memo\.hole && from\.Distance\(memo\.end\) < 0\.1f\)\s+"
+                                  r"source = memo\.hole;")
+
+    def test_box_five_fixed_point_prefers_the_nearer_free_exit(self):
+        goal = (-186.8, 2223.6, 79.8)
+        _, _, _, west, east = box(5)
+        self.assertTrue(inside(goal, 5))
+        self.assertAlmostEqual(math.dist(east, goal), 11.24, places=2)
+        self.assertAlmostEqual(math.dist(west, goal), 3.32, places=2)
+
+        prepare = body(MOVEMENT, PREPARE)
+        self.assertIn("fixedPoint ? mesh::ExitForBot(*goalHole, goal, goal, free)", prepare)
+        self.assertIn("end.isPathTo(path)", prepare)
+        self.assertIn("!ai::RouteCrossesShutDoor(bot, path, end)", prepare)
+        self.assertIn("nearest ? *nearest : mesh::ExitForGoal(*goalHole, enemy ? goal : from, goal)", prepare)
+
+    def test_box_five_pull_returns_at_the_selected_exit(self):
+        goal = (-186.8, 2223.6, 79.8)
+        _, _, _, west, east = box(5)
+        self.assertLess(math.dist(west, goal), 5)
+        self.assertGreater(math.dist(east, goal), 5)
+        move = body(MOVEMENT, "bool MovementAction::MoveTo2(")
+        pull = body(PULL, "bool PullEndTrigger::IsActive(")
+        self.assertIn("meshHolePullExit", move[move.index("if (redirected)"):])
+        self.assertIn("meshHolePullExit.reset()", body(PULL_ACTION, "bool PullRequestAction::Execute("))
+        self.assertIn("bot->GetDistance(pullPosition.x, pullPosition.y, pullPosition.z) <= followRange", pull)
+        self.assertIn("bot->GetDistance(exit->x, exit->y, exit->z) <= followRange", pull)
+
+    def test_leg_one_step_nine_ranged_approach_depends_on_where_caster_stands(self):
+        fixture = ROOT / "forever/tools/testdata/shadowfang_keep-1225-units.tsv"
+        with fixture.open() as source:
+            row = next(row for row in csv.DictReader(source, delimiter="\t")
+                       if (row["key"], row["entry"], row["idx"]) == ("1:9", "3853", "1"))
+        target = tuple(float(row[axis]) for axis in "xyz")
+        outside, within = (-175.0, 2226.0, 80.1), (-180.0, 2223.0, 80.1)
+        self.assertTrue(inside(target, 7))
+        self.assertAlmostEqual(min(math.dist(target, exit) for exit in box(7)[2:]), 1.93, places=2)
+        self.assertFalse(any(inside(outside, number) for number in range(1, 11)))
+        self.assertTrue(inside(within, 5))
+        self.assertGreater(math.dist(outside, target), 8)
+        self.assertGreater(math.dist(within, target), 8)
+
+        prepare = body(MOVEMENT, PREPARE)
+        ranged = "if (enemy && range >= 8.0f && !source)\n        return std::nullopt;"
+        self.assertIn("source = mesh::FindHole(map, from);", prepare)
+        self.assertLess(prepare.index(ranged), prepare.index("MeshHoleEscape("))
+        self.assertLess(REACH.index("MeshHoleUnitWalk(target"), REACH.index("MoveIntoRange(target, chaseDist)"))
+
+    def test_healer_flee_refuses_the_box_before_walking(self):
+        healer, landing, attacker = (-175.0, 2226.0, 80.1), (-186.8, 2223.6, 79.8), (-172.0, 2220.5, 79.76)
+        self.assertTrue(inside(landing, 5))
+        self.assertFalse(any(inside(healer, number) for number in range(1, 11)))
+        self.assertAlmostEqual(math.dist(attacker, box(5)[4]), 4.0)
+
+        flee = body(MOVEMENT, "bool MovementAction::Flee(")
+        self.assertRegex(flee, r"if \(mesh::FindHole\(bot->GetMapId\(\), .*\) &&\s+MeshHoleRun\(bot\)\)\s+return false;")
+        self.assertIn("if (fleeMeshHoleRefused)\n            return false;", flee)
+        for name in ("FleeAlongLeadTrail", "FleeStepAway"):
+            walk = body(MOVEMENT, f"bool MovementAction::{name}(")
+            self.assertLess(walk.index("if (fleeMeshHoleRefused)"), walk.index("NoteFleeDispatch("))
+        move = body(MOVEMENT, "bool MovementAction::MoveTo(uint32 mapId")
+        self.assertLess(move.index("fleeMeshHoleRefused = true;"), move.index("return MoveTo2("))
+
+    def test_inside_escape_keeps_its_original_exit_selection(self):
+        prepare = body(MOVEMENT, PREPARE)
+        escape = body(MOVEMENT, "std::optional<bool> MeshHoleEscape(")
+        self.assertLess(prepare.index("MeshHoleEscape("), prepare.index("fixedPoint ? mesh::ExitForBot("))
+        self.assertIn("ExitForBot(hole, from, goal, clear)", escape)
 
 
 if __name__ == "__main__":

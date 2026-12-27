@@ -43,6 +43,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The routes of the Hall of Thanes and Alcaz Prison were changed on 26 December so that nobody walks through a shut door.
 - Bot-only parties open locked doors with a key or a rogue, and open doors again that shut in front of them.
 - Bot-led parties reopen a timed gate that shuts between the whole party and the enemies they are fighting.
+- Timed gate recovery tries another available walker when needed and records a reopening once confirmed.
+- In bot-led Shadowfang Keep runs, bots choose exits closer to their goal, use normal ranged approaches from outside gaps, and skip flees that start or end in a gap.
 - Bots respect shut doors: they wait, walk round or tell you, and do not walk, charge or cast their way through.
 - The run report counts crossings through a shut door (`door-walked-through`).
 - Bots gather inside a boss door before the fight starts.

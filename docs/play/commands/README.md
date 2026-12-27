@@ -128,6 +128,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - **Place verbs** (`place`, `rally`, `fallback`, `resume`) address the bots you command (your `.tb master` binding), with the same check as the whisper and party-chat form: a player who commands no bots, even a member of the same group, is refused `not-bound`. During a dungeon run they still move the bots and the run pauses itself (`outside-order`), as in chat.
 - **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then player orders such as `.tb order`, `.tb role` and `.bot strategy` can reach eligible bots. A tactical order causes a bot-led run to pause with the outside-order note.
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
+- When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
 - Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
   dungeons led by a player.
@@ -227,5 +228,10 @@ In dungeons, bots step over a checked ledge edge and then down to the checked la
 Only a step that starts moving counts toward the limit on ledge steps.
 When chasing around dangerous ground, bots follow the checked detour.
 Bot-led Shadowfang Keep runs avoid ten gaps in the upper floor's walking map. <!-- #WIKI Dungeon runs -->
+
+- Fixed walks into a gap prefer the reachable exit closest to the goal. A tank can finish returning from a pull there.
+- Saved plan points keep their coordinates, including those inside gaps.
+- Ranged bots outside the gaps use their usual firing positions and sight checks for approaches at eight yards or more.
+- Bots try their next action if a flee would start or end in a gap.
 
 Placement order lifetime: any newer per-bot movement order ends that bot's claim before it runs (`guard`, `stay`, `free`, `follow`; a new `stay` is kept, the row's old one is not). A successful `guard` cancels queued automatic walk-backs and replaces the hold; a failed guard keeps it. A refused slot or a failed order leaves that bot's previous hold exactly as it was: it keeps walking back to the slot it already had. A fall back holds its bots passive until they reach their slots, and that hold never delays the walk itself. `resume` waits for its own follow result; once that follow ran the row is cleared on the next tick even when another order is queued. A failed follow keeps the placement and tells the connected commander. Automatic walk-backs and row-release follows do not supersede a pending minimap ping; explicit commands still do. A slot is 3D: a bot knocked onto a ledge or balcony is walked back even while its X/Y still match. A minimap ping from another map or instance answers `other-map` and moves nothing.

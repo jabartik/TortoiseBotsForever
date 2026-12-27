@@ -585,7 +585,8 @@ void ReopenFightGate(ClickGate& gate, Player* lead, GameObject* door, uint32 now
         {
             gate.lastClick = nowMs;
             ClearGateFight(gate);
-            NoteTaskEvent(rec, nowMs, "open", int32(door->GetEntry()), "opened for a fight behind it");
+            if (door->GetGoState() != GO_STATE_READY && !door->m_model->IsCollisionEnabled())
+                NoteTaskEvent(rec, nowMs, "open", int32(door->GetEntry()), "opened for a fight behind it");
             return;
         }
 
@@ -597,8 +598,10 @@ void ReopenFightGate(ClickGate& gate, Player* lead, GameObject* door, uint32 now
         {
             auto const stand = DoorWatch::GatePoint(box, AtGate(*bot), GateSide(box, *lead) * 2.0f, 0.0f);
             if (tasks::WalkHeldGate(bot, door, box, stand, false))
+            {
                 gate.fightWalk = std::pair{bot->GetGUID(), bot->movespline->GetId()};
-            break;
+                return;
+            }
         }
 }
 

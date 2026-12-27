@@ -24,6 +24,15 @@ WATCH_POLICY = "runtime/RunDoorWatchPolicy.h"
 
 
 class ClickedGateRecovery(unittest.TestCase):
+    def test_fight_reopen_event_requires_an_open_gate(self):
+        reopen = function_body(read(DOOR), r"void ReopenFightGate\(")
+        self.assertRegex(reopen, r"if \(door->GetGoState\(\) != GO_STATE_READY && "
+                                 r"!door->m_model->IsCollisionEnabled\(\)\)\s+NoteTaskEvent\(")
+
+    def test_fight_gate_walk_search_ends_after_a_walk_starts(self):
+        reopen = function_body(read(DOOR), r"void ReopenFightGate\(")
+        self.assertRegex(reopen, r"if \(tasks::WalkHeldGate\([^\n]+\)\)\s*\{\s+gate\.fightWalk = [^\n]+;\s+return;")
+
     def test_veto_is_shared_by_bot_and_player_led_parties(self):
         reach = read(REACH)
         for signature in (r"void NoteRunRouteDoorVeto\(", r"void PlayerDungeonFollowDoorNet\(",
