@@ -206,6 +206,10 @@ namespace TortoiseBots { namespace run
         return box;
     }
 } }
+namespace TortoiseBots { namespace BotCommands
+{
+    static std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot) { return run::BotRunNearGates(bot, false); }
+} }
 
 struct LastMovement
 {
