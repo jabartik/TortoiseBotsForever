@@ -62,6 +62,18 @@ can let the party fight them separately. The later rows are “patrol after grou
 The scout counts three level 1 rats as living enemies near walks at leg and step 0/1, 3/1, 3/2 and 7/4.
 The rats do not fight back, and the supplied run with the three rat walks reached all 309 steps.
 
+## Uldaman leg 9, first pull at the Keepers' door
+
+In the 27 December run, `uld.ev` lines 391–395 record two kills, blocked sight to spawn 20027508 from
+`(13.125, 268.000, -35.784)`, a brief hold for that spawn, and a skip on the transition to step 114. The event
+reports three fruitless pulls. The last logged pull order is event 385, before the two kills. The trace shows
+the spawn enter combat at 2524.5 seconds on the walk to `(13.000, 247.500, -34.400)`. Lines 396–397 report one
+kill, and the trace shows the same enemy dead at 2535 seconds. The 23 December proof records all 63 pulls clear
+and gives no details for this spawn.
+
+The first pull now uses the closer stand. On a live run, confirm that spawn 20027508 dies by the end of the first
+pull, the south pack stays separate, and the party opens the door without a skip, pause, or player help.
+
 ## Baseline scope
 
 The route evidence comes from the shipped Blackrock Depths migration dated 2026-12-26 (04) and the Gnomeregan

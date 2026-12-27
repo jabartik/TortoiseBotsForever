@@ -15434,6 +15434,7 @@ ULD_ARCHAEDAS_SPOT = (102.0, 271.0, -51.7)
 ULD_ARCHAEDAS_ENTRIES = '2748,7309,7077,7076,10120'
 # uldaman leg 9, the Keeper's-door pack as two stand pulls, with the three Stonevault elites the plan never listed.
 ULD_KEEPERS = os.path.join(ROOT, 'sql', 'world', '2026_12_10_17_tortoisebots_plan_uldaman_keepers_door_split.sql')
+ULD_KEEPERS_NORTH_STAND = '2026_12_28_00_tortoisebots_plan_uldaman_keepers_north_stand.sql'
 ULD_KEEPERS_HAND = {(9, s) for s in range(9, 15)}      # the rows the migration writes (the old seq 10-12 and two more)
 ULD_KEEPERS_OLD_PULL = (13.0, 243.27)                  # the shipped step 113 pull point the wiped run used
 ULD_OWN_TOL_YD = 0.6                                   # a unit row owns the spawn it stands on this close
@@ -17427,8 +17428,8 @@ def test_uldaman_keepers_door_split():
     if not os.path.exists(ULD_KEEPERS):
         return [f'{os.path.basename(ULD_KEEPERS)} is missing']
     text = open(ULD_KEEPERS, encoding='utf-8').read()
-    rows, units = final_plan('uldaman')
-    base, base_units = final_plan('uldaman', skip='keepers_door_split')
+    rows, units = final_plan('uldaman', upto=ULD_KEEPERS)
+    base, base_units = final_plan('uldaman', skip=ULD_KEEPERS, upto=ULD_KEEPERS)
     # 5. idempotent: a second run of the same file writes the same rows
     again, again_units = apply_migration(rows, units, text, 'uldaman', source=os.path.basename(ULD_KEEPERS))
     as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
@@ -17516,14 +17517,38 @@ def test_uldaman_keepers_door_split():
         if not any(int(u['leg']) == 9 and int(u['entry']) == s['entry']
                    and math.hypot(float(u['x']) - s['x'], float(u['y']) - s['y']) <= ULD_OWN_TOL_YD for u in pulls):
             problems.append(f'spawn {s["guid"]} (entry {s["entry"]}, {s["x"]:g} {s["y"]:g}) is unowned by any leg 9 pull row')
-    # 4. the header's counts are the plan this file writes (a later uldaman migration adds a step of its own)
+    # 4. the header's counts are the plan as it is after this migration
     counts = re.search(r'^-- uldaman: map 70, (\d+) legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text, re.M)
-    at_file, at_file_units = final_plan('uldaman', skip=('corner_stand_lane_steward', 'plan_uldaman_core0143'))
-    want = (len({k[0] for k in at_file}), len(at_file), sum(1 for r in at_file.values() if r['kind'] == 'pull'), len(at_file_units))
+    want = (len({k[0] for k in rows}), len(rows), sum(1 for r in rows.values() if r['kind'] == 'pull'), len(units))
     if not counts:
         problems.append('the header line "-- uldaman: map 70, N legs, N steps, N pull groups, N unit rows" is missing')
     elif tuple(int(g) for g in counts.groups()) != want:
         problems.append(f'the header counts {counts.groups()} do not match the plan {want}')
+    return problems
+
+
+def test_uldaman_keepers_north_stand():
+    """Use the closer stand where spawn 20027508 joined combat, with the same two pull groups."""
+    rows, units = final_plan('uldaman')
+    before, before_units = final_plan('uldaman', skip=ULD_KEEPERS_NORTH_STAND)
+    stand = (9, 9)
+    if uld_same_row(rows[stand], before[stand]):
+        return ['the north pull still uses the stand that could not see spawn 20027508']
+
+    problems = []
+    expected = dict(before[stand])
+    expected.update({axis: before[9, 11][axis] for axis in ('x', 'y', 'z')})
+    if not uld_same_row(rows[stand], expected):
+        problems.append('the north pull must use the next stand position')
+    if {**before, stand: rows[stand]} != rows or units != before_units:
+        problems.append('only the north stand position may change')
+
+    text = _sql_text(os.path.join(ROOT, 'sql', 'world', ULD_KEEPERS_NORTH_STAND))
+    if apply_migration(rows, units, text, 'uldaman') != (rows, units):
+        problems.append('reapplying the stand migration changed the route')
+    custom = {**before, stand: dict(before[stand], x=14.0)}
+    if apply_migration(custom, before_units, text, 'uldaman') != (custom, before_units):
+        problems.append('the stand migration replaced an edited position')
     return problems
 
 
@@ -39128,6 +39153,11 @@ def main():
     bad += bool(problems)
     problems = test_uldaman_keepers_door_split()
     print('uldaman keepers door split:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_uldaman_keepers_north_stand()
+    print('uldaman keepers north stand:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
