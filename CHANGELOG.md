@@ -4,8 +4,6 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
-- A doquest with a quest number the bot cannot read keeps its present quest choice instead of choosing all quests.
-
 ## Unreleased (1.0)
 
 ### Before you update
@@ -90,7 +88,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Server and settings
 
 - The module is more robust against orders it cannot use.
-- Short freezes of the whole server are gone, and bots take less server time and memory.
+- Most causes of short freezes of the whole server are removed, and bots take less server time and memory.
 - Restarts, shutdowns, pool resets and database faults are handled more safely.
 - Bots skip creatures and objects whose data is missing.
 - `.bot version` shows which version you run, so you can name it when you report a fault.
