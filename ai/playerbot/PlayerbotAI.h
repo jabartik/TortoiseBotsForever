@@ -940,7 +940,6 @@ public:
     bool UsesPartyRaiseRoute(Unit* target);
     // claim false only asks: the claim is made once a usable part of the way is found.
     bool StartPartyRaiseCompany(Unit* target, bool claim = true);
-    void ClearPartyRaiseClaim();
     bool PartyRaiseCompanyWait(Unit* target);
     // The claim of a walk that gets no step closer is given back to a healer who can go.
     void PartyRaiseStallCheck();
@@ -1343,6 +1342,7 @@ public:
     std::map<uint64, uint32> partyMemberDeadSinceMs_;
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{}, raiseEnemyLineDeath_{};
+    std::optional<std::pair<uint32, uint32>> raiseClaimLocation_;
     // Her way to the player was refused: no claim. The others follow her only while nobody holds one.
     bool raiseCompanyRefused_ = false;
     TortoiseBots::partyraise::RaiseClaimStall raiseClaimStall_;

@@ -132,7 +132,6 @@ creatures stay in the world when their spawn records are removed.
 | `tortoisebots_unit` | `OnDamageSpell`, `OnHealOutcome`, `OnUnitDeath` | Death and fight numbers. Cancel a dying TortoiseBots character's pending pet load before the core clears the active pet slot. |
 | `tortoisebots_group` | group hooks | Group bookkeeping used by the host services. |
 | `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Marks bots to wait when their leader releases outside a five-player dungeon. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
-| `tortoisebots_player` | `PlayerScript::OnMapChanged` | Clears the moving bot's raise claim, refused mark and stall timer. |
 | `tortoisebots_server` | `OnPacketReceive` | Reads the minimap-ping packet for a pending commander placement; a real player's `use` of a summoning object for the ritual fill and the summon routes; the core's handlers still run. |
 | `tortoisebots_commands` | `CommandScript` table | The `.tb` GM/console commands. |
 | Player command script | `PlayerScript::OnCommand` | Claims `.bot` before the core's lookup; without the engine or with the module off it declines and the core answers. |

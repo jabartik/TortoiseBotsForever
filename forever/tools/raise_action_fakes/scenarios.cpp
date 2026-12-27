@@ -8,6 +8,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -142,6 +143,7 @@ struct Unit
     std::string name;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     uint32 mapId = 0;
+    uint32 instanceId = 1;
     bool alive = true;
     ObjectGuid GetGUID() const { return guid; }
     std::string const& GetName() const { return name; }
@@ -151,7 +153,7 @@ struct Unit
     float GetPositionZ() const { return z; }
     float GetCollisionHeight() const { return 2.0f; }
     uint32 GetMapId() const { return mapId; }
-    uint32 GetInstanceId() const { return 1; }
+    uint32 GetInstanceId() const { return instanceId; }
     bool IsInWorld() const { return true; }
     bool IsAlive() const { return alive; }
     bool IsInCombat() const { return false; }
@@ -182,7 +184,7 @@ struct Player : Unit
     bool IsVisible() const { return true; }
     Map map;
     Map* GetMap() { return &map; }
-    Map* FindMap() { return mapId ? &g_otherMap : &g_map; }
+    Map* FindMap() { return mapId || instanceId != 1 ? &g_otherMap : &g_map; }
     int GetPhaseShift() const { return 0; }
     bool inCombat = false;
     bool IsInCombat() const { return inCombat; }
@@ -394,6 +396,7 @@ public:
     TortoiseBots::partyraise::Ways partyWays_;
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{};
+    std::optional<std::pair<uint32, uint32>> raiseClaimLocation_;
     bool raiseCompanyRefused_ = false;
     TortoiseBots::partyraise::RaiseClaimStall raiseClaimStall_;
     std::vector<TortoiseBots::partyraise::RaiseSpot> raiseClaimWay_;
@@ -461,7 +464,6 @@ public:
     Player* PartyRaiseCompanyHealer(bool claimOnly = false);
     bool UsesPartyRaiseRoute(Unit* target);
     bool StartPartyRaiseCompany(Unit* target, bool claim = true);
-    void ClearPartyRaiseClaim();
     bool PartyRaiseCompanyWait(Unit* target);
     void PartyRaiseStallCheck();
     void NotePartyRaiseWay(std::vector<TortoiseBots::partyraise::RaiseSpot> way) { raiseClaimWay_ = std::move(way); }
@@ -485,9 +487,6 @@ public:
 
 #include "walk.inc"
 #include "members.inc"
-
-namespace TortoiseBots::h3 { void ForgetMapAnchors(Player*) {} }
-#include "map_change.inc"
 
 // The target value, as far as its own code goes: the party is the fake group.
 struct IsTargetOfResurrectSpell {};
@@ -1917,7 +1916,7 @@ static void ATakeoverEndsTheOldClaimForGood(bool fell)
     CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
 }
 
-static void AHealerWhoReturnsToTheMapLeavesTheSecondClaimInPlace()
+static void AHealerWhoReturnsLeavesTheSecondClaimInPlace(bool changeInstance)
 {
     HealersOfPlayer two(15.0f);
     Stage& a = two.a;
@@ -1926,12 +1925,16 @@ static void AHealerWhoReturnsToTheMapLeavesTheSecondClaimInPlace()
     CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
     a.ai.raiseClaimStall_.key = a.ai.raiseCompanyBody_;
     a.ai.raiseClaimStall_.sinceMs = g_now;
-    a.bot.mapId = 1;
-    OnMapChanged(&a.bot);
+    a.ai.raiseCompanyRefused_ = changeInstance;
+    if (changeInstance)
+        a.bot.instanceId = 2;
+    else
+        a.bot.mapId = 1;
+    a.Tick();
+    CHECK(!a.ai.raiseCompanyBody_.first && !a.ai.raiseCompanyRefused_ && !a.ai.raiseClaimStall_.sinceMs);
     CHECK(b.WalksWithin(8));
     a.bot.mapId = 0;
-    OnMapChanged(&a.bot);
-    CHECK(!a.ai.raiseCompanyBody_.first && !a.ai.raiseCompanyRefused_ && !a.ai.raiseClaimStall_.sinceMs);
+    a.bot.instanceId = 1;
     a.Tick();
     CHECK(!g_walk.checked && !g_walk.unchecked);
     CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
@@ -2233,7 +2236,8 @@ int main()
     AHealerWalkingALongWayInPartsKeepsTheClaim();
     ATakeoverEndsTheOldClaimForGood(true);
     ATakeoverEndsTheOldClaimForGood(false);
-    AHealerWhoReturnsToTheMapLeavesTheSecondClaimInPlace();
+    AHealerWhoReturnsLeavesTheSecondClaimInPlace(false);
+    AHealerWhoReturnsLeavesTheSecondClaimInPlace(true);
     AFarBodyWithNoDirectWayIsWalkedToFirst(517.0f);
     AFarBodyWithNoDirectWayIsWalkedToFirst(790.0f);
     ABlockedPlayerDoesNotStopRaisesOnClearWays();

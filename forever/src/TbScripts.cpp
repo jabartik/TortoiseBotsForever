@@ -66,8 +66,6 @@
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "ai/playerbot/BotActionLog.h"
 #include "ai/playerbot/HunterHawkPolicy.h"
-#include "ai/playerbot/PlayerbotAI.h"
-#include "PlayerbotAIStorage.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
@@ -977,8 +975,6 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     void OnMapChanged(Player* player) override
     {
-        if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(player))
-            ai->ClearPartyRaiseClaim();
         TortoiseBots::h3::ForgetMapAnchors(player);
     }
 #endif

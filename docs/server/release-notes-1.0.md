@@ -105,7 +105,7 @@ Raid routes remain experimental and are off by default.
 - In a dungeon you lead, ranged bots and healers avoid walks that would draw in another pack.
 - A low-mana healer can finish drinking while you stay nearby. An order to follow, attack or summon gets the healer moving again.
 - Healers can walk to raise fallen party members when the path is clear and explain when they cannot reach a body.
-- A healer who leaves the map gives up her raise claim, so another healer can continue when she returns.
+- A healer who updates on another map or dungeon copy gives up her claim, so the second healer can keep raising.
 - After a wipe in a dungeon you lead, a healer can walk part of a long way to a dead player and check again from there.
   She says once that she is still looking if the search takes long, and tells you when she cannot get there.
 - In five-player dungeons with you, outside bot-led runs, bots do not hurt a group member that an enemy has mind-controlled.

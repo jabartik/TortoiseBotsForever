@@ -129,6 +129,8 @@ Lasting refusals are remembered for the hire's level and thrown skill. The cache
 
 Long rest walks request route reads on the world thread before moving and after each 40 yd gained toward the point.
 
+A healer's party raise check clears her claim, refused mark and stall timer when the map or instance changes.
+
 Player-facing entry points:
 
 | Entry | Thread and handling |
@@ -136,7 +138,6 @@ Player-facing entry points:
 | `.bot` command | `PlayerScript::OnCommand`, inline on the world thread (chat opcodes are thread-unsafe and run there). It refuses without the engine or with the module off, and the core then answers the word normally. |
 | TBM addon request | `PlayerScript::OnAddonMessageSent` and the supported `.bot` fallback commands copy the requester key and text into the same bounded queue. A separate world `OnUpdate` script drains it. Bots cannot drive the channel. |
 | Bot chat (whispers/party) | `PlayerScript::OnChat` (`host/chat/TbChatIn.cpp`) hands a copy to the bot's inbox; the world tick drains the arrivals before the bot pass and the engine reads them on its next turn. |
-| Raise claim | `PlayerScript::OnMapChanged` clears the moving bot's own claim. Other healers keep their claims in their own maps. |
 | Player text emote at a bot | `PlayerScript::OnTextEmote` (`host/TbEmoteIn.cpp`) keeps a targeted emote within emote range and raises the bot's `receive text emote` trigger with the packet a client would receive; the engine's `emote` action answers. |
 | Failed buy/equip | `BotSession::SendPacket` copies the core's `SMSG_BUY_FAILED` / `SMSG_INVENTORY_CHANGE_FAILURE` into a bounded queue; the default strategy's tell triggers read it on the world thread (`host/TbFeedback.h`) and whisper the master. |
 | `.tb` console/GM command | `CommandScript` table in `forever/src/TbScripts.cpp`; each handler validates the caller and reads live state through the public API. |
