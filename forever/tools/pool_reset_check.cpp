@@ -1174,6 +1174,7 @@ void TestResetChecksTheRemovedRowAndRetriesVerification()
 {
     Reset();
     SeedPoolCharacter(TortoiseBots::world::PoolAccountName(1), 1, std::string(6, 'A'), 101, kStampOne);
+    auto const coreCharacter = CharacterDatabase.coreCharacters.front();
     pool::Reset::PlanAtStartup("once:t-registry-cleanup");
     pool::Reset::Update(1000);
     CharacterDatabase.coreCharacters.clear();
@@ -1183,8 +1184,10 @@ void TestResetChecksTheRemovedRowAndRetriesVerification()
     CHECK(CharacterDatabase.characters.size() == 1);
     CHECK(!HasStateRow("t-registry-cleanup"));
     CharacterDatabase.failDeletes = false;
+    CharacterDatabase.coreCharacters.push_back(coreCharacter);
     pool::Reset::PlanAtStartup("once:t-registry-cleanup");
     pool::Reset::Update(1000);
+    CharacterDatabase.coreCharacters.clear();
     pool::Reset::Update(1000);
     CHECK(pool::Reset::StatusLine().find("phase=verifying") != std::string::npos);
     CHECK(CharacterDatabase.characters.empty());
