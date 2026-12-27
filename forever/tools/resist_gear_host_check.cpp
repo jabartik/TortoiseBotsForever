@@ -32,6 +32,7 @@
 #include "host/TbItemTemplateHelpers.h"
 #include "host/data/TbResistData.gen.h"
 #include "ai/playerbot/policy/raid/ResistArmPolicy.h"
+#include "ai/playerbot/policy/raid/ResistHoldPolicy.h"
 
 #include <cstdio>
 #include <memory>
