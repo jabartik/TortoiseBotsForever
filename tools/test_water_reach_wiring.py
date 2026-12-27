@@ -182,6 +182,11 @@ class WaterReachWiring(unittest.TestCase):
         swim = body(MOVE, "std::optional<bool> MovementAction::TrySwimApproach(")
         self.assertLess(swim.index("SurfacingForBreath(ai)"), swim.index("WaterMovementLive("))
 
+    def test_breath_holds_following_the_healer_to_a_dead_member(self):
+        execute = body(FOLLOW, "bool FollowAction::Execute(")
+        self.assertRegex(execute, r"^\{\s*if \(SurfacingForBreath\(ai\)\)\s+return false;\s*"
+                                  r"if \(Player\* const healer = ai->PartyRaiseCompanyHealer\(\)\)")
+
     def test_heal_reach_yields_to_a_cast_in_range_and_sight(self):
         useful = body(REACH, "virtual bool isUseful() override")
         self.assertIn("waterSupport ? SightCastSees(bot, target)", useful)

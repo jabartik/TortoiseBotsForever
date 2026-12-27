@@ -17,6 +17,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon followers can retrace your swim and follow it ashore where the breath watch runs. They briefly resume ordinary follow after five seconds waiting more than 8 yards behind on your route, stop for packs with a clear line of sight along it, and finish escaping damaging liquid first. The water-track setting is off by default.
 - Nearby party bots stop eating or drinking to follow you through a dungeon portal.
 - Dungeon followers can retrace your swim and follow it ashore where the breath watch runs. They try ordinary follow immediately if the route gives them no move, and can swim back down once their breath is full. Water tracking is off by default.
+- Bots coming up for air wait for a full breath before following a healer to a dead party member.
 - Nearby party bots stop eating or drinking for the portal into a five-player dungeon you lead.
 - A bot attacked outside a dungeon can try the portal again after combat.
 - The outside notice explains which followers are too far from the entrance, including bots away on errands.

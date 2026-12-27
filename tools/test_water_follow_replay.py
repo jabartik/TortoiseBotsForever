@@ -143,6 +143,7 @@ struct PlayerbotAI
     Formation formation;
     LastMovement lastMove;
     Unit* target = nullptr;
+    Player* raiseCompanyHealer = nullptr;
     bool combat = false;
     bool breathHold = false;
     bool shoreReady = false;
@@ -161,7 +162,7 @@ struct PlayerbotAI
     {
         return unit && unit == target && unit->map->IsDungeon() && !botLed ? &swimTrail : nullptr;
     }
-    Player* PartyRaiseCompanyHealer() { return nullptr; }
+    Player* PartyRaiseCompanyHealer() { return raiseCompanyHealer; }
     bool PartyReturnHoldsMovement(bool) const { return false; }
     uint32 GetAIInternalUpdateDelay() const { return 100; }
     void StopPartyRaiseMove() {}
@@ -219,7 +220,10 @@ void PlayerbotAI::UpdateSwimClock(Unit* bot, Unit* leader)
     PlayerSwimTrail& playerSwimTrail = swimTrail;
 SWIM_CLOCK
 }
-std::vector<WorldPosition> RaiseCompanyLegFor(PlayerbotAI*, Unit*, Unit*) { return {}; }
+std::vector<WorldPosition> RaiseCompanyLegFor(PlayerbotAI*, Unit* bot, Unit* healer)
+{
+    return {WorldPosition(bot), WorldPosition(healer)};
+}
 bool BotLiquidRead(Unit* unit, float& level, float& floor, bool& hazard)
 {
     level = unit->wading ? unit->z + 0.2f : unit->map->terrain.surface;
@@ -307,7 +311,12 @@ struct FollowAction : MovementAction
     Unit* GetMaster() { return leader; }
     bool RescueStalledDungeonFollow(Unit*, bool&);
     bool FollowPlayerSwim(Unit*, PlayerSwimTrail&, bool);
-    bool WalkPartyRaiseLeg(std::vector<WorldPosition> const&) { return false; }
+    bool WalkPartyRaiseLeg(std::vector<WorldPosition> const& route)
+    {
+        walkEnd = route.back();
+        ++walks;
+        return true;
+    }
     bool Execute(Event&);
     bool ExecuteFollow(Unit* target)
     {
@@ -424,6 +433,21 @@ static void TestSwimAfterBreathWhenTrackYields()
     WorldTimer::now = 1100;
     assert(follow.Execute(event) && follow.firstSwimMs == 1100 && follow.followCalls == 1);
     assert(follow.swimEnd.z < bot.z);
+}
+
+static void TestFollowingHealerToDeadMemberWaitsForBreath()
+{
+    Map map;
+    Unit bot{&map, 0, 0, -49.75f}, healer{&map, 8, 0, -56};
+    PlayerbotAI brain;
+    brain.raiseCompanyHealer = &healer;
+    brain.breathHold = true;
+    FollowAction follow(&brain, &bot, &healer);
+    Event event;
+    assert(!follow.Execute(event) && follow.walks == 0);
+
+    brain.breathHold = false;
+    assert(follow.Execute(event) && follow.walks == 1 && follow.walkEnd.z == healer.z);
 }
 
 int main()
@@ -582,6 +606,7 @@ int main()
 
     TestDryLedge();
     TestSwimAfterBreathWhenTrackYields();
+    TestFollowingHealerToDeadMemberWaitsForBreath();
 }
 """
 
