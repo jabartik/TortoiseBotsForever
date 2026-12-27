@@ -469,7 +469,8 @@ namespace ai
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
         bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
-        std::optional<bool> MeshHoleUnitWalk(Unit* target, float range, bool follow = false,
+        virtual float MeshHoleSpellRange() const { return 0.0f; }
+        std::optional<bool> MeshHoleUnitWalk(Unit* target, float stopDistance, float spellRange, bool follow = false,
             std::function<bool()> const& inReach = {});
         bool ChaseNearTarget(Unit* chased, float distance, float angle, bool ownSide, bool behind, bool rearSlot,
             bool playerOrdered, BossAnchorCircle const* activeAnchor);

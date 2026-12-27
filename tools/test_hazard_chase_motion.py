@@ -99,7 +99,8 @@ struct MovementAction {
         return CloudWalk::Allow;
     }
     void WaitForReach(float) { waited = true; }
-    std::optional<bool> MeshHoleUnitWalk(Unit*, float) { return std::nullopt; }
+    float MeshHoleSpellRange() const { return 0; }
+    std::optional<bool> MeshHoleUnitWalk(Unit*, float, float) { return std::nullopt; }
     bool ExecuteHazardBranch(Unit* obj) {
         MotionMaster& mm = bot->motion;
         WorldPosition botPosition;
