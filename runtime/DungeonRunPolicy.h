@@ -2862,6 +2862,7 @@ struct Facts
     // decided and nothing held on it), its state (doorNeedState: 0 closed/other,
     // 1 open) and its position (the hold fires only near it, DoorNear).
     bool doorNeedRead = false;
+    std::string doorNeedName;
     std::uint32_t doorNeedState = 0;
     float doorNeedX = 0.0f, doorNeedY = 0.0f, doorNeedZ = 0.0f;
     // A leg with two or more watched doors (LegWatchedDoors): every one of them found near the lead bot this tick, each
@@ -15308,10 +15309,8 @@ inline void DoorLetGoTick(Run& r, const Facts& f)
 
 // A real player's own opener: he carries the key (FillLegNeedFacts names a player holder first), or his Lockpicking
 // reaches the lock's pick.
-inline bool DoorPlayerQualified(const Facts& f, const ai::PlanLegNeed& door)
+inline bool DoorPlayerHasKey(const Facts& f, const ai::PlanLegNeed& door)
 {
-    if (ai::PlanNeedIsHandDoor(door))
-        return !f.players.empty();
     for (const auto& have : f.legNeedHolders)
         if (have.first == door.item && !have.second.empty())
         {
@@ -15320,7 +15319,18 @@ inline bool DoorPlayerQualified(const Facts& f, const ai::PlanLegNeed& door)
                     return true;
             break;
         }
-    return door.pick > 0 && f.doorNeedLockpick >= door.pick;
+    return false;
+}
+
+inline bool DoorPlayerQualified(const Facts& f, const ai::PlanLegNeed& door)
+{
+    return ai::PlanNeedIsHandDoor(door) ? !f.players.empty() :
+        DoorPlayerHasKey(f, door) || (door.pick > 0 && f.doorNeedLockpick >= door.pick);
+}
+
+inline bool PlayerOpensKeyDoor(const Facts& f, const ai::PlanLegNeed& door)
+{
+    return !f.players.empty() && !f.botKeysForPlayers && !ai::PlanNeedIsHandDoor(door) && DoorPlayerQualified(f, door);
 }
 
 // A qualified opener in the party. With DungeonRunBotKeysForPlayers = 1 an earlier plan row that makes the key does
@@ -15416,7 +15426,8 @@ TB_RUN_FN bool LeadDoorCanApproach(const Run& r, const Facts& f, std::uint32_t o
     return step && door && r.state == State::Running && r.phase == Phase::Walk &&
         !f.dead && !r.regroup && !WipeReturnInFlight(r) && !r.legNeedDecided.count(step->leg) &&
         r.doorLetGo.object != object &&
-        f.doorNeedRead && f.doorNeedState == 0 && DoorDueWalkCrosses(r, f, *step) && !DoorBot(f, *door).empty() &&
+        f.doorNeedRead && f.doorNeedState == 0 && DoorDueWalkCrosses(r, f, *step) &&
+        (PlayerOpensKeyDoor(f, *door) || !DoorBot(f, *door).empty()) &&
         (!DoorNear(r, f) || (openingYd < kDoorNearYd && DoorAheadYd(r, f, *step) > openingYd));
 }
 
@@ -15463,7 +15474,8 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
     if (!door)
         return false;
     RecordDoorSpot(r, *door, f);
-    if (DoorQualified(r, f, *door))
+    bool const playerOpens = PlayerOpensKeyDoor(f, *door);
+    if (!playerOpens && DoorQualified(r, f, *door))
     {
         // The same key and lock skill can cover several doors. Other doors still need their own opener.
         if (!ai::PlanNeedIsHandDoor(*door) && !f.raid.on && OtherDoorNeedsItsOwnOpener(r, *door))
@@ -15481,6 +15493,17 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
     }
     if (!DoorNear(r, f))
         return false;
+    if (playerOpens)
+    {
+        std::string const name = f.doorNeedName.empty() ? "door " + std::to_string(door->object) : f.doorNeedName;
+        bool const hasKey = DoorPlayerHasKey(f, *door);
+        std::string const ask = "open " + name;
+        std::string const holder = hasKey ? "A player in the party has " +
+            (door->name.empty() ? "the key" : door->name) : "A player in the party can pick the lock";
+        r.say = name + " is locked. " + holder + ". Please open it.";
+        PauseDoor(r, s->leg, ask, r.say + " The bots will continue once it opens.");
+        return true;
+    }
     if (f.botKeysForPlayers)
     {
         // A bot may open it: the order goes out only on the due crossing walk with a clear pack read.

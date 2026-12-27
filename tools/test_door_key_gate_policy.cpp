@@ -3,9 +3,9 @@
 // x (bot has key | player has key | rogue bot can pick | nobody)
 // x (earlier loot row makes the key | none).
 //
-// With a real player in the party and DungeonRunBotKeysForPlayers = 0 the party behaves as in dev: no bot opens
+// With a real player in the party and DungeonRunBotKeysForPlayers = 0 no bot opens
 // the door (neither with the key nor with its own Lockpicking), a player carrying the key or enough Lockpicking
-// opens it himself, an earlier loot/use_item row of the key decides the leg (dev DoorQualified), else the hold
+// opens it himself after the party waits at it, an earlier loot/use_item row of the key decides the leg, else the hold
 // asks the player. With the switch on (or a bots-only party) a living bot with the key goes first, else a living
 // rogue bot whose Lockpicking reaches the lock, unless the player opens it himself; else the hold asks.
 #include "../runtime/DungeonRunPolicy.h"
@@ -169,8 +169,7 @@ struct Answer
     bool hold;
 };
 
-// The player + 0 answers are the dev DoorQualified/DoorNeedHold answers on the same facts: DevDoorQualified true
-// decides the leg (no hold); a bot never opens the door.
+// With the switch off, a player with the key still needs to open the door. A bot never opens it.
 Answer Expected(PartyMode mode, Holder holder, bool earlierLoot, const Run& devRun, const Facts& devFacts,
     const ai::PlanLegNeed& door)
 {
@@ -183,7 +182,7 @@ Answer Expected(PartyMode mode, Holder holder, bool earlierLoot, const Run& devR
     if (mode == PartyMode::Player0)
     {
         a.qualified = DevDoorQualified(devRun, devFacts, door);
-        a.hold = DevDoorHold(devRun, devFacts, door);
+        a.hold = holder == Holder::PlayerKey || DevDoorHold(devRun, devFacts, door);
         return a;
     }
     if (mode == PartyMode::BotsOnly)

@@ -1,4 +1,4 @@
-// The door watch of a bot-led dungeon run: see TbRunDoorWatch.cpp and runtime/RunDoorWatchPolicy.h.
+// The dungeon run door watch: see TbRunDoorWatch.cpp and runtime/RunDoorWatchPolicy.h.
 #pragma once
 
 #include "Define.h"
@@ -18,7 +18,10 @@ namespace run
 {
 struct RunRec;
 
-// One watch sample for a live run (called from run::Update at most every 250 ms, on the world thread).
+bool GuardPausedRunDoors(RunRec const& rec);
+void ResetBlockedRunPositions(RunRec& rec, uint32 nowMs);
+
+// One world-thread sample on pause and every 250 ms from run::Update.
 // Reports a run `door-walked-through` event for every shut door a bot of the run walked through; it changes
 // no run decision and no order.
 void DoorWatchTick(RunRec& rec, uint32 nowMs);

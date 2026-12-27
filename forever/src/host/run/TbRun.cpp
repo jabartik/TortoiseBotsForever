@@ -2254,13 +2254,15 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
             ++rec.pauses;
             CancelRunWork(rec, true);       // R6: a paused run has no order in flight and no pull hold nobody is fighting (the order of this very tick included)
             ReleaseHopStays(rec, true);     // #1265: a mid-chain pause keeps the holds; skip/end/stop still release them
+            ResetBlockedRunPositions(rec, nowMs);
             Note(rec, nowMs, "pause", current, rec.pauseCode.empty() ? run.note : rec.pauseCode);
             if (!playerwait::PauseIsHisOwn(rec.pauseCode))
                 TellPlayer(rec, nowMs, playerwait::Told::Pause, rec.pauseCode == "lead-dead"
                     ? playerwait::DeadLeadPausedLine(rec.leaderName, uint32(cmd::store::LeadDeadGraceMs() / 60000))
                     : playerwait::PauseLine(TortoiseBots::player::cmdr::PlayerStepNumbers(
                           DungeonRun::PlayerPackPauseNote(run.note)),
-                          rec.pauseCode == "lead-off-map" || rec.pauseCode == partyplayers::kJoinPauseCode || run.playerHoldPaused));
+                          rec.pauseCode == "lead-off-map" || rec.pauseCode == partyplayers::kJoinPauseCode ||
+                              run.playerHoldPaused || run.doorPaused));
         }
         else if (run.state == State::Running)
             Note(rec, nowMs, "resume", current);
@@ -4042,6 +4044,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
             if (!BotMgr::Instance().IsBot(slot.guid))
                 realPlayer = true;
     partyplayers::PartyVerdict const party = realPlayer ? JudgeRunParty(rec.leader, group) : partyplayers::PartyVerdict();
+    rec.hasRealPlayer = realPlayer;
     bool const pauseForPlayer = partyplayers::Waits(party);
     rec.pausedForPlayer = SystemRun::JoinFlagAfterScan(run.state == State::Running, pauseForPlayer, rec.pausedForPlayer);
     bool const itemsTaken = TickGiven(rec, lead, realPlayer);   // item-leg skip: a bot that left, a joined player, a give again
@@ -5378,7 +5381,7 @@ void Update(uint32 diffMs)
         perfguard::ScopedWork perfTasks("pass", "run", "tasks");
         tasks::Update(diffMs);
     }
-    // The door watch (TbRunDoorWatch): each live bot-led run, at most every 250 ms.
+    // The door watch samples at most every 250 ms.
     static uint32 doorWatchMs = 0;
     doorWatchMs += diffMs;
     bool const doorWatchTick = doorWatchMs >= TortoiseBots::DoorWatch::kSampleMs;
@@ -5395,7 +5398,8 @@ void Update(uint32 diffMs)
             DoorWatchTick(rec, doorNowMs);
             NoteLeadTrail(rec);
         }
-        if (!tuning::OwnStepsShutDoorsOn() || rec.run.state != State::Running || IsPlayerLed(rec) ||
+        if (!tuning::OwnStepsShutDoorsOn() ||
+            (!GuardPausedRunDoors(rec) && (rec.run.state != State::Running || IsPlayerLed(rec))) ||
             rec.doorWatch.nearGates.empty())
             continue;
         auto const check = [](ObjectGuid guid)
@@ -6796,11 +6800,15 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot)
     return rec->doorWatch.nearDoors.empty() ? nullptr : &rec->doorWatch.nearDoors;
 }
 
-std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot)
+std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot, bool allowPaused)
 {
     RunRec* rec = bot ? RunOfBot(bot) : nullptr;
-    if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
+    if (!rec || !rec->run.plan)
         return nullptr;
+    if (rec->run.state != State::Running || IsPlayerLed(*rec))
+        if (!allowPaused || !GuardPausedRunDoors(*rec) ||
+            (rec->leader != bot->GetGUID() && !rec->bound.count(bot->GetGUID())))
+            return nullptr;
     return rec->doorWatch.nearGates.empty() ? nullptr : &rec->doorWatch.nearGates;
 }
 

@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -211,7 +212,8 @@ inline bool MadeEarlier(const ai::DungeonPlan& plan, std::size_t fromStep, const
 }
 
 inline StartVerdict CheckStart(const ai::DungeonPlan& plan, std::size_t fromStep, const std::vector<Member>& party,
-    bool giveOn, bool botKeysForPlayers = false)
+    bool giveOn, bool botKeysForPlayers = false,
+    const std::function<std::string(std::uint32_t)>& doorName = {})
 {
     StartVerdict v;
     std::vector<NeedItem> const needs = NeedsFrom(plan, fromStep);
@@ -280,19 +282,34 @@ inline StartVerdict CheckStart(const ai::DungeonPlan& plan, std::size_t fromStep
             continue;
         if (n.mode == ai::LegNeedMode::Door)
         {
-            bool playerCarries = false, rogue = false, anyoneCarries = false;
+            const Member* carrier = nullptr;
+            const Member* picker = nullptr;
+            bool anyoneCarries = false;
             for (const Member& m : party)
             {
                 if (Carries(m, n.item))
                 {
                     anyoneCarries = true;
-                    if (!m.bot)
-                        playerCarries = true;
+                    if (!m.bot && !carrier)
+                        carrier = &m;
                 }
-                if (!m.bot && n.pick > 0 && m.lockpick >= n.pick)
-                    rogue = true;
+                if (!m.bot && !picker && n.pick > 0 && m.lockpick >= n.pick)
+                    picker = &m;
             }
-            if (playerCarries || rogue || MadeEarlier(plan, fromStep, n))
+            if (carrier || picker)
+            {
+                if (!botKeysForPlayers)
+                    for (const ai::PlanLegNeed& door : plan.needs)
+                        if (door.leg == n.leg && door.item == n.item && door.mode == ai::LegNeedMode::Door)
+                        {
+                            std::string const name = doorName ? doorName(door.object) : std::string();
+                            std::string const label = name.empty() ? "door " + std::to_string(door.object) : name;
+                            warn += std::string(warn.empty() ? "" : " ") + label + " needs " + NeedDisplay(n) + ". " +
+                                (carrier ? carrier->name + " carries the key." : picker->name + " can pick the lock.");
+                        }
+                continue;
+            }
+            if (MadeEarlier(plan, fromStep, n))
                 continue;
             std::string const pickText = n.pick > 0 ? " or has Lockpicking " + std::to_string(n.pick) : "";
             std::string const howText =
@@ -361,9 +378,9 @@ struct StartPlan
 };
 
 inline StartPlan PlanStart(const ai::DungeonPlan& plan, std::size_t fromStep, const std::vector<Member>& party,
-    bool giveOn, bool botKeysForPlayers)
+    bool giveOn, bool botKeysForPlayers, const std::function<std::string(std::uint32_t)>& doorName = {})
 {
-    StartVerdict const v = CheckStart(plan, fromStep, party, giveOn, botKeysForPlayers);
+    StartVerdict const v = CheckStart(plan, fromStep, party, giveOn, botKeysForPlayers, doorName);
     StartPlan p;
     p.refuse = v.refuse;
     p.refusal = v.refuse ? v.text : std::string();

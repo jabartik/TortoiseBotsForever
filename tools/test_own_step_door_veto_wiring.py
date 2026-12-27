@@ -310,7 +310,7 @@ class OwnStepsAsk(unittest.TestCase):
              r"\s*if \(moved\)\s*return true;"),
             ("no nearby shut door in a run", path, r"\|\| !HasNearbyShutDoor\(bot\)\)\s*return false;"),
             ("outside a bot-led run", path,
-             r"if \(!RunWalkDoorGate\(ai, bot\) \|\|"),
+             r"if \(!RunWalkDoorGate\(ai, bot, action\) \|\|"),
         ):
             with self.subTest(case=case):
                 self.assertRegex(source, rule)
