@@ -2,7 +2,7 @@
 id: play-dungeons-hall-of-thanes
 title: Hall of Thanes Guide
 category: play
-summary: "The Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the way round by the north room, its keys and its limits. Full run to repeat."
+summary: "The Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the way round by the north room, its keys and its limits."
 tags: [guide, dungeon, hall-of-thanes, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,15 +15,15 @@ dungeon: The Hall of Thanes
 order: 10
 reference_order: 12
 level: 16
-status: "Proof to repeat: the route changed on 2026-12-26 to go round the shut Iron Door, level 16"
-players_blurb: "The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room. Full run to repeat."
-guide_blurb: "the five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room, with a new full run still pending"
+status: "Route changed on 2026-12-26 so that nobody walks through a shut door, level 16"
+players_blurb: "The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room."
+guide_blurb: "the five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room"
 ---
 
 # Hall of Thanes Guide
 
-**PROOF:** to repeat. The order of leg 0 changed on 26 December 2026 and no full run has played it yet. The full run of
-23 December played the old order, which crossed the shut Iron Door, so it does not prove this route.
+**ROUTE CHANGED.** The order of leg 0 was changed on 26 December 2026 so that nobody walks through a shut door. The full
+run of 23 December played the old order, which crossed the shut Iron Door, so it does not prove this route.
 
 The Hall of Thanes is a Forever custom five-man on map 3065. The `hall_of_thanes` plan has four bosses: Faldrim
 Anvilmar, Magmatus, Plunder and Durgen Dirgehammer.

@@ -44,20 +44,24 @@ Raid routes remain experimental and are off by default.
 
 ### Dungeons led by bots
 
-- Bots passed full runs on 33 routes, counting wings separately. See the [route reference](../play/dungeon-reference.md#shipped-plans)
+- Bots passed full runs on 32 routes, counting wings separately. See the [route reference](../play/dungeon-reference.md#shipped-plans)
   for run details and exceptions.
 
   Ragefire Chasm, Wailing Caverns, The Deadmines, Blackfathom Deeps, Blackrock Depths, Blackmaw Hold, City of Dalaran,
-  Dire Maul (East), Dire Maul (North), Gnomeregan, Krol'dok Stronghold, The Hall of Thanes, Lower Blackrock Spire, The
+  Dire Maul (East), Dire Maul (North), Gnomeregan, Krol'dok Stronghold, Lower Blackrock Spire, The
   Shaper's Terrace, Maraudon (orange side), Maraudon (purple side), Razorfen Downs, Razorfen Kraul, Scarlet Monastery:
   Armory, Scarlet Monastery: Graveyard, Scarlet Monastery: Library, Scholomance, The Stockade, Stratholme (live side),
-  Shadowfang Keep, Uldaman, Sunken Temple, Dire Maul (West), Scarlet Monastery: Cathedral, Zul'Farrak, Ruins of
-  Lordaeron, Alcaz Prison, and The Drowned City.
+  Stratholme (undead side), Shadowfang Keep, Uldaman, Sunken Temple, Dire Maul (West), Scarlet Monastery: Cathedral, Zul'Farrak, Ruins of
+  Lordaeron, and The Drowned City.
 - Blackrock Depths ships the 247-pull route that passed on 26 December on core 0.1.44. The party finished 965 of 965 steps
   in 4 hours 3 minutes and killed all 11 bosses, with no deaths, wipes, pauses or shut-door crossings. One pack at step 27
   was skipped because it was out of reach.
-- The [Stratholme undead guide](../play/dungeons/stratholme-undead.md) covers the shipped route, which still needs a full
-  test run. Upper Blackrock Spire has no shipped plan.
+- The [undead side of Stratholme](../play/dungeons/stratholme-undead.md) passed a full run on core 0.1.44: 446 of 446
+  steps and 6 of 6 bosses in 2 hours 30 minutes, with 2 deaths, no wipe, no pause, no outside help and nobody through a
+  shut door.
+- The routes of The Hall of Thanes and Alcaz Prison were changed on 26 December so that nobody walks through a shut
+  door. Their older full runs do not prove the new routes.
+- Upper Blackrock Spire has no shipped plan.
 - Start with [`.bot run start`](../play/dungeon-run-leader.md#run-leader). Partway through a dungeon, the run can pick up at the first step that still needs doing.
 - Bot-only parties can open supported locked doors with a key or a rogue who can pick the lock. The run can skip a key's loot step if a party member already carries it. Followers can wait or look for a clear way around shut doors.
 - Tanks can fight nearby pull targets in melee, draw casters around corners and wait for approaching patrols before pulling.
@@ -139,7 +143,7 @@ Raid routes remain experimental and are off by default.
 - A party bot explains when your follow order would wake enemies. A stealthed rogue or prowling druid takes its
   formation place while you lead.
 - `.bot summon` can raise a distant ghost outdoors when revive rules allow it. A dungeon summon stops if you leave
-  before it finishes. A delayed command from someone who logged out is dropped.
+  before it finishes.
 - With raid chat enabled (`TortoiseBots.RaidChat.Enable`, off by default), bots announce dungeon boss deaths in player
   groups. With party chat enabled, healers share a limit on drink and readiness messages.
 
@@ -218,6 +222,7 @@ Raid routes remain experimental and are off by default.
 
 ### Tools for server owners
 
+- The module is more robust against orders it cannot use.
 - At startup the module reports explicit dungeon settings that differ from the tested values. The [switches guide](switches.md) explains selected shipped values.
 - `.bot version` and `.tb version` show which module and core build is running when you report a fault.
 - Pool resets and purges stop if the database does not answer. A reset protects bots in a player's party, even while the player is offline.
@@ -232,8 +237,7 @@ Raid routes remain experimental and are off by default.
 - During shutdown, bot character creation stops and pending saves get up to five seconds before bots log out.
 - Startup can recover verified pool bots when both pool registry tables are empty. Old pool settings cannot force fixed
   race and class counts.
-- Reloading quests while the module is disabled no longer leaves bots using old quest data after it is enabled. Missing
-  creature or object data no longer stops the server.
+- Bots skip creatures and objects whose data is missing.
 - Startup removes overlapping hire brokers when bots and hiring are enabled. If a reload enables hiring while they
   overlap, the server asks for a restart.
 - The configured module log level applies at startup and on reload. Missing settings are summarized once, and resistance
@@ -296,7 +300,7 @@ These settings have a value of `0` in the 1.0 templates. See the [switches guide
 - Companion bots need you to lead them through a dungeon unless you start a route. Check the [dungeon reference](../play/dungeon-reference.md) for route status and exceptions.
 - Bots can follow across up to 15 yards of magma in a dungeon or raid if the path ends on dry ground and they have
   enough health.
-- Summon Hawk is off by default for hunter bots because it can crash the core.
+- Summon Hawk is off by default for hunter bots until the core has a fix for it.
 - Bots can fill supported battlegrounds on their own faction's side. Arena fill is unavailable.
 - Bots answer orders and a limited set of questions. Free bots living in the world do not hold general conversations.
 - The pool creates its own bots. It cannot adopt old bot accounts or turn the character you are playing into a bot.

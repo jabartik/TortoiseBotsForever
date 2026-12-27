@@ -2,7 +2,7 @@
 id: play-dungeons-alcaz-prison
 title: Alcaz Prison Guide
 category: play
-summary: The proven Alcaz Prison route for the run leader on map 2994, with its level, four legs, 36 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows, the level-55 full-run proof and its known limits.
+summary: The Alcaz Prison route for the run leader on map 2994, with its level, four legs, 36 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows, the level-55 full run of the older route and its known limits.
 tags: [guide, dungeon, alcaz-prison, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,19 +16,18 @@ reference_name: Alcaz Prison
 order: 15
 reference_order: 32
 level: 55
-proof: "full run"
-proof_date: "2026-12-23"
-proof_note: "passed once on core 0.1.44 before the door rows: 80 of 80 steps, 34 of 34 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
+status: "Route changed on 2026-12-26 so that nobody walks through a shut door; the full run of 2026-12-23 played the older route, level 55"
 group: dungeon
 players_blurb: "The route, its four legs, 36 pulls, five bosses with Ca'zass first, and its known limits."
-guide_blurb: "the four legs, 36 pulls and five bosses, proven at level 55 before the door rows"
+guide_blurb: "the four legs, 36 pulls and five bosses at level 55, with a route changed so that nobody walks through a shut door"
 ---
 
 # Alcaz Prison Guide
 
-**PROOF:** passed once, on 23 December 2026, at level 55 on core 0.1.44: all 80 steps, all 34 pulls and all five bosses,
-with no deaths, no wipes, no pauses and no help, in 27.7 minutes. The plan changed after that run: it now opens the
-cell doors and gates and has 91 steps and 36 pulls. These rows are not played yet, so the proof has to be repeated.
+**ROUTE CHANGED.** The older route passed once, on 23 December 2026, at level 55 on core 0.1.44: all 80 steps, all 34 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help, in 27.7 minutes. The route was changed on 26 December so that
+nobody walks through a shut door: it now opens the cell doors and gates and has 91 steps and 36 pulls. The run of 23
+December does not prove the changed route.
 
 Alcaz Prison is a Forever-only five-man dungeon on map 2994. The `alcaz_prison` plan has four legs, 91 steps, 36
 pull groups, five boss steps and 81 unit rows. Its `ai_dungeon_plan` row is marked `plan v1, draft (not
@@ -147,7 +146,7 @@ groups 4 and 5 for the enemy in a shut cell and adds the door rows, giving 91 st
 
 ## Known limits
 
-- **The door rows are not played.** Play leg 0 and leg 2 three times each, then one full run.
+- **The route changed on 26 December.** The door rows were added so that nobody walks through a shut door.
 - **Two full runs before the door rows.** The 80-step plan has been run end to end twice, once on core 0.1.43 and once on 0.1.44, both at level 55, with `DungeonRunAutoCc = 0`, the sight
   pull and stall guards on and `DeferredOpenAnyStep = 1`.
 - **No boss tactic rows on map 2994.** All five bosses are fought by the general class AI; the plan has no

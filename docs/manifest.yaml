@@ -180,7 +180,7 @@ nodes:
   - id: play-dungeons-hall-of-thanes
     path: play/dungeons/hall-of-thanes.md
     category: play
-    summary: The Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the way round by the north room, its keys and its limits. Full run to repeat.
+    summary: The Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the way round by the north room, its keys and its limits.
   - id: play-dungeons-maraudon-purple
     path: play/dungeons/maraudon-purple.md
     category: play
@@ -200,7 +200,7 @@ nodes:
   - id: play-dungeons-alcaz-prison
     path: play/dungeons/alcaz-prison.md
     category: play
-    summary: The proven Alcaz Prison route for the run leader on map 2994, with its level, four legs, 36 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows, the level-55 full-run proof and its known limits.
+    summary: The Alcaz Prison route for the run leader on map 2994, with its level, four legs, 36 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows, the level-55 full run of the older route and its known limits.
   - id: play-dungeons-the-drowned-city
     path: play/dungeons/the-drowned-city.md
     category: play
@@ -220,7 +220,7 @@ nodes:
   - id: play-dungeons-stratholme-undead
     path: play/dungeons/stratholme-undead.md
     category: play
-    summary: The undead-side route through Stratholme, with its gates, courtyard waves and six boss steps at level 60. Full run pending.
+    summary: The undead-side route through Stratholme, with its gates, courtyard waves and six boss steps at level 60.
   - id: play-dungeons-ragefire-chasm
     path: play/dungeons/ragefire-chasm.md
     category: play

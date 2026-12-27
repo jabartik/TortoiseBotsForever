@@ -2,7 +2,7 @@
 id: "play-dungeons-stratholme-undead"
 title: "Stratholme Undead Guide"
 category: "play"
-summary: "The undead-side route through Stratholme, with its gates, courtyard waves and six boss steps at level 60. Full run pending."
+summary: "The undead-side route through Stratholme, with its gates, courtyard waves and six boss steps at level 60."
 tags: [guide, dungeon, stratholme-undead, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,14 +15,19 @@ dungeon: "Stratholme (undead side)"
 order: 18
 reference_order: 28
 level: 60
-status: "Draft (not live-checked)"
-players_blurb: "Six legs, 91 pulls and six boss steps at level 60. Full run pending."
-guide_blurb: "six legs, 91 pulls and six boss steps at level 60, with a full run still pending"
+proof: "full run"
+proof_date: "2026-12-26"
+proof_note: >-
+  core 0.1.44, 446 of 446 steps in 2 hours 30 minutes, six boss steps, 2 deaths, 0 wipes, 0 pauses, 0 helps,
+  nobody through a shut door
+players_blurb: "Six legs, 91 pulls and six boss steps at level 60, with one full run."
+guide_blurb: "six legs, 91 pulls and six boss steps at level 60, proven once"
 ---
 
 # Stratholme Undead Guide
 
-**Draft.** A full run of the shipped route has yet to be verified.
+**PROOF.** On core 0.1.44 a full run of the shipped route passed: 446 of 446 steps and 6 of 6 bosses in 2 hours 30
+minutes, with 2 deaths, no wipe, no pause, no outside help and nobody through a shut door.
 
 This guide covers the undead side of Stratholme (map 329). The `stratholme_undead` plan has six legs, 446 steps,
 91 pulls and 315 unit rows.
@@ -116,7 +121,7 @@ The interrupt spells below are the ones named in the shipped tactics rows.
 - A party member still outside the final gate when combat starts can be shut out until the boss dies or the fight resets.
 - The lead bot gathers within 1.5 yd of the point inside the gate and the other bots within 3.5 yd.
   If the boss is already down, the run ends the door gather even on the approach step.
-- The full route still needs a completed run with all six boss kills and the party together through the last gate.
+- The route has passed one full run. Other runs can go differently.
 
 If the run pauses, use `.tb run status <LeadBot>` to see why. `.tb run resume <LeadBot>` retries the step, and
 `.tb run stop <LeadBot>` ends the run. See the [run leader guide](../dungeon-run-leader.md) for the full commands.
