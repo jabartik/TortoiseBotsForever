@@ -42,6 +42,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+ - Bots in arenas, battlegrounds or test fights skip automatic dungeon entry and catch-up teleports.
  - The install and update guides name the SQL file that lets cleanup finish so guild orders and bot spending can resume.
  - The startup warning names the SQL file when the cleanup table is missing and names the table when it is incomplete.
  - The SQL catalog lists every shipped characters database update.

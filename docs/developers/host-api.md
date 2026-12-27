@@ -262,6 +262,7 @@ With portal return enabled, both door picks use the copy the bot manager recorde
 The bot manager reports followers outside portal reach, including bots away on errands, through the existing system chat.
 The portal entry job stands a follower up before walking into a player-led five-player dungeon.
 It gives the follower its movement back if a fight starts outside.
+Bots in arenas, battlegrounds or test fights skip automatic portal entry and catch-up summons.
 
 `.bot uninvite` and the matching addon verb use the same owner check as invite and delegate removal to the bot manager.
 

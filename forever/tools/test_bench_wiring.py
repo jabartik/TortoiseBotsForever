@@ -213,6 +213,17 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn("bool Holds(ObjectGuid bot)", engine)
         self.assertIn("bool Holds(ObjectGuid /*bot*/)", stubs)
 
+    def test_catch_up_does_not_walk_to_the_portal_during_a_fight(self):
+        mgr = read("forever/src/TbBotMgr.cpp")
+        update = mgr.split("bot.landing.pending = false;\n        }", 1)[1].split("bot.thinkMs +=", 1)[0]
+        think = mgr.split("void BotMgr::Think(", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(update, r"if \(bot\.entry\.active && !bot\.entry\.portal\)\s*\{[^}]*UpdateEntry\(")
+        gate = think[think.index("if (me->InBattleground()"):think.index("UpdateEntry(")]
+        self.assertIn("me->GetMap()->IsBattlegroundOrArena()", gate)
+        self.assertEqual(think.count("TortoiseBots::arena::Holds(me->GetGUID())"), 1)
+        self.assertIn("TortoiseBots::arena::Holds(me->GetGUID())", gate)
+        self.assertIn("return;\n    }", gate)
+
     def test_the_ready_slot_is_checked_before_the_dummy_spawns(self):
         arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
         tick = arena_cpp[arena_cpp.index("void TickFight("):arena_cpp.index("bool Launch(")]
