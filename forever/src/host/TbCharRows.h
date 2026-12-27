@@ -48,7 +48,9 @@ inline constexpr Table kTables[] = {
 
 // The deletes that clear one character number. False: the database did not say which tables and columns are there, so
 // nothing may be deleted (a statement naming a missing one stops the core).
-inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements, bool includeGuildOrders = true)
+// guildOrdersMayWait: no answer about a guild order table leaves out that table only. The guild store then clears its rows
+// when it can read again.
+inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements, bool guildOrdersMayWait = false)
 {
     statements.clear();
     // No character has number 0, and custom strategies of owner 0 are everybody's.
@@ -56,15 +58,19 @@ inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements,
         return false;
     for (Table const& table : kTables)
     {
-        if (table.guildOrder && !includeGuildOrders)
-            continue;
+        bool const mayWait = table.guildOrder && guildOrdersMayWait;
         bool answered = false;
         bool const there = TbCharStore::HasColumns(table.table, { table.column }, &answered);
         if (!answered)
+        {
+            if (mayWait)
+                continue;
             return false;
+        }
         if (!there)
             continue;
         std::string statement = std::string("DELETE FROM `") + table.table + "` WHERE `" + table.column + "` = " + std::to_string(guid);
+        bool complete = true;
         for (char const* held : { table.held, table.alsoHeld })
         {
             if (!held)
@@ -72,11 +78,17 @@ inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements,
             // An older table without the column holds nothing in it.
             bool const column = TbCharStore::HasColumns(table.table, { held }, &answered);
             if (!answered)
-                return false;
+            {
+                if (!mayWait)
+                    return false;
+                complete = false;
+                break;
+            }
             if (column)
                 statement += std::string(" AND `") + held + "` = 0";
         }
-        statements.push_back(std::move(statement));
+        if (complete)
+            statements.push_back(std::move(statement));
     }
     return true;
 }
