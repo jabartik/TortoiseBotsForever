@@ -13,7 +13,6 @@
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
-#include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/ThreatValues.h"
@@ -379,6 +378,9 @@ uint8 AoeCountValue::Calculate()
 
 bool HasAreaDebuffValue::Calculate()
 {
+    if (!GetTarget())
+        return false;
+
     Unit* checkTarget = GetTarget();
     if (!checkTarget)
         return false;
@@ -389,7 +391,7 @@ bool HasAreaDebuffValue::Calculate()
         for (std::list<ObjectGuid>::iterator i = nearestDynObjects.begin(); i != nearestDynObjects.end(); ++i)
         {
             DynamicObject* go = checkTarget->GetMap()->GetDynamicObject(*i);
-            if (!go || !go->IsInWorld() || go->GetCasterGUID().IsEmpty())
+            if (!go)
                 continue;
 
             // A seek_aura row's cloud is no debuff to step out of: the raid stands in it for the poison.
@@ -397,7 +399,7 @@ bool HasAreaDebuffValue::Calculate()
                 continue;
 
             SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(go->GetSpellId(), DIFFICULTY_NONE);
-            if (!spellProto || !AreaEffectCanHarm(checkTarget, go->GetCaster(), go->GetCasterGUID(), spellProto))
+            if (!spellProto)
                 continue;
 
             uint8 effIdx = TortoiseBots::hazards::DynamicObjectEffectIndex(go);
@@ -418,10 +420,10 @@ bool HasAreaDebuffValue::Calculate()
     for (std::list<ObjectGuid>::iterator i = nearestRings.begin(); i != nearestRings.end(); ++i)
     {
         TortoiseBots::hazards::LiveAreaTrigger info;
-        if (!TortoiseBots::hazards::AreaTriggerInfo(bot, *i, info) || info.casterGuid.IsEmpty())
+        if (!TortoiseBots::hazards::AreaTriggerInfo(bot, *i, info))
             continue;
         SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(info.spellId, DIFFICULTY_NONE);
-        if (!spellProto || !AreaEffectCanHarm(checkTarget, info.caster, info.casterGuid, spellProto))
+        if (!spellProto)
             continue;
         bool hurting = false;
         for (size_t e = 0, n = std::min<size_t>(3, spellProto->GetEffects().size()); e < n; ++e)
@@ -436,7 +438,9 @@ bool HasAreaDebuffValue::Calculate()
         }
         if (!hurting)
             continue;
-        if (checkTarget->HasAura(info.spellId, info.casterGuid))
+        // Any caster: the ticking aura's caster guid need not match the ring's
+        // (the splash and the ring apply it independently).
+        if (checkTarget->HasAura(info.spellId))
             return true;
     }
 

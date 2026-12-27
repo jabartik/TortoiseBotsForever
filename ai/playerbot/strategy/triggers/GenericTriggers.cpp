@@ -2109,9 +2109,12 @@ bool AoeThreatNearbyTrigger::IsActive()
     }
     // Any one sensor firing is enough; each read is value-cached (dynobj scan,
     // dynobj aura check, 30yd trap scan, 15yd trigger scan).
-    // Use the same circle check as the step-out so it can start before the first tick lands.
+    // The cloud's own centre test, ahead of the aura check: the step must fire
+    // as the cloud forms, before its first 1 s tick lands. Creature-cast clouds
+    // only, the same sensor the step-out uses, so the open world and PvP
+    // against players are unchanged.
     std::vector<AoeHazardCircle> clouds;
-    CollectDamagingDynObjHazards(ai, bot, clouds);
+    CollectDamagingDynObjHazards(ai, bot, clouds, true);
     for (AoeHazardCircle const& cloud : clouds)
     {
         if (InsideAoeHazard(cloud, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))

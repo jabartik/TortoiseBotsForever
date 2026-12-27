@@ -697,7 +697,6 @@ namespace ai
     {
     public:
         FleeFromAreaAction(PlayerbotAI* ai) : FleeAction(ai, sPlayerbotAIConfig.spellDistance, "flee from area") {}
-        bool Execute(Event& event) override;
         virtual bool isUseful() override;
     };
 

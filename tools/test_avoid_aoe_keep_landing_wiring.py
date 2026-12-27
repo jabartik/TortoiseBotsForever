@@ -194,7 +194,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         key = "AoeCircleRadius(radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot))"
         cloud = near[near.index("void PushDynObjHazard("):near.index("void PushAreaTriggerHazard(")]
         self.assertIn("hazard.radius = " + key + ";", cloud)
-        self.assertLess(cloud.index("IsAvoidableAoeRadius(radius)"), cloud.index(key))  # the cap reads the effect's own
+        self.assertLess(cloud.index("DynObjIsHostileHazard("), cloud.index(key))  # the dodge cap reads the effect's own
         ring = near[near.index("void PushAreaTriggerHazard("):]
         self.assertIn("AoeCircleRadius(info.radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot))", ring)
         spin = body("bool AvoidAoeAction::AvoidTriggerNpc(")
