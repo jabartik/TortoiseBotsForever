@@ -20431,6 +20431,167 @@ static void TestDoorCrossedTwiceOpensAgain()
     CHECK(r.legNeedDecided.count(1) == 0 && r.doorsPassed.count(170560) == 0);
 }
 
+static DungeonPlan GateCrossingPlan()
+{
+    DungeonPlan plan = DoorPlan();
+    plan.steps.resize(1);
+    plan.steps.front().x = 75.0f;
+    ai::PlanLegNeed& door = plan.needs.front();
+    door.object = 649552;
+    door.item = 0;
+    door.pick = 0;
+    return plan;
+}
+
+static void TestDoorShutsBeforeLeadCrosses()
+{
+    DungeonPlan plan = GateCrossingPlan();
+    Run r = Start(&plan);
+    Facts f = BotsDoorFacts(false);
+    f.doorNeedCarrier = "Lead";
+    for (int retry = 0; retry < 3; ++retry)
+    {
+        f.doorNeedState = 1;
+        CHECK(Tick(r, f) == "move 75.0 0.0 0.0");
+        const ai::PlanLegNeed* door = LegDoorNeed(r);
+        CHECK(door && door->object == 649552);
+        for (int second = 0; second < 10; ++second)
+        {
+            f.doorNeedState = second < retry ? 1 : 0;
+            CHECK(Tick(r, f).empty());
+        }
+        CHECK(Tick(r, f) == "stay");
+        CHECK(Tick(r, f) == "open entry:649552@55.0,0.0,0.0 Lead");
+        CHECK(r.step == 0 && r.state == State::Running);
+    }
+    f.doorNeedState = 1;
+    CHECK(Tick(r, f) == "move 75.0 0.0 0.0");
+    f.doorNeedState = 0;
+    for (int i = 0; i < 200 && r.state == State::Running; ++i)
+    {
+        std::string const order = Tick(r, f);
+        CHECK(order.empty() || order == "move 75.0 0.0 0.0");
+    }
+    CHECK(r.state == State::Paused && r.note.find("stuck") != std::string::npos);
+}
+
+static void TestDoorShutsWhileLeadMakesSlowProgress()
+{
+    DungeonPlan plan = GateCrossingPlan();
+    Run r = Start(&plan);
+    Facts f = BotsDoorFacts(false);
+    f.doorNeedCarrier = "Lead";
+    CHECK(Tick(r, f) == "move 75.0 0.0 0.0");
+    f.doorNeedState = 0;
+    for (int tick = 1; tick <= 11; ++tick)
+    {
+        f.leadX = 45.0f + 0.1f * tick;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.doorsPassed.count(649552) == 1 && r.phase == Phase::Walk);
+    }
+}
+
+static void TestDoorShutsBeforeLeadCrossesWithBotKeysOff()
+{
+    DungeonPlan plan = DoorPlan();
+    plan.steps.front().x = 75.0f;
+    Run r = Start(&plan);
+    Facts f = DoorFacts("Player", false);
+    CHECK(Tick(r, f) == "move 75.0 0.0 0.0");
+    f.doorNeedState = 0;
+    CHECK(Tick(r, f).empty());
+    for (int second = 1; second < 10; ++second)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(!r.doorPaused);
+    }
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.doorPaused);
+}
+
+static void TestPlayerDoorHoldWaitsForRecovery()
+{
+    DungeonPlan plan = DoorPlan();
+    plan.steps.front().x = 75.0f;
+    Run r = Start(&plan);
+    Facts f = DoorFacts("Player", true);
+    f.dead = 1;
+    f.alive = 4;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.regroup && !r.doorPaused);
+    CHECK(Tick(r, f) == "revive party");
+    f.dead = 0;
+    f.alive = 5;
+    for (int tick = 0; tick < 5 && !r.doorPaused; ++tick)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.doorPaused && !r.regroup);
+
+    Run returning = Start(&plan, 1);
+    returning.walkBack = true;
+    returning.walkBackIdx = returning.step;
+    CHECK(Tick(returning, f).empty());
+    CHECK(!returning.walkBack && !returning.doorPaused);
+    CHECK(returning.note.find("walked back to step") == 0);
+    CHECK(Tick(returning, f).empty());
+    CHECK(returning.doorPaused);
+}
+
+static void TestPlayerKeyLeavesAlcazHandDoorForBots()
+{
+    DungeonPlan plan = TwoDoorPlan();
+    plan.legs.front().leg = 2;
+    plan.steps = {Step(PlanStepKind::Move, 60), Step(PlanStepKind::Move, 85)};
+    for (PlanStep& step : plan.steps)
+        step.leg = 2;
+    ai::PlanLegNeed& key = plan.needs.front();
+    key.leg = 2;
+    key.object = 649547;
+    key.item = 263992;
+    ai::PlanLegNeed& hand = plan.needs.back();
+    hand.leg = 2;
+    hand.object = 652329;
+    hand.item = 0;
+    hand.pick = 0;
+
+    Run r = Start(&plan);
+    Facts f = DoorFacts("Player", true, true);
+    f.legNeedHolders = {{263992, "Player"}};
+    f.legDoorsRead = true;
+    f.legDoors = {{649547, false, 55.0f, 0.0f, 0.0f}};
+    CHECK(Tick(r, f) == "move 60.0 0.0 0.0");
+    CHECK(r.legNeedDecided.count(2) == 0);
+    f.leadX = 60.0f;
+    f.legDoors.front().open = true;
+    f.doorNeedState = 1;
+    CHECK(Tick(r, f).empty() && r.step == 1);
+
+    f.legDoors = {{652329, false, 80.0f, 0.0f, 0.0f}};
+    f.doorNeedX = 80.0f;
+    f.doorNeedState = 0;
+    f.doorNeedCarrier = "Lead";
+    CHECK(Tick(r, f) == "open entry:652329@80.0,0.0,0.0 Lead");
+}
+
+static void TestOpenDoorKeepsEveryWalkOrder()
+{
+    DungeonPlan plan = GateCrossingPlan();
+    Run r = Start(&plan);
+    Run previous = Start(&plan);
+    Facts f = BotsDoorFacts(false);
+    f.doorNeedCarrier = "Lead";
+    std::vector<std::string> orders;
+    for (float x : {45.0f, 49.0f, 54.0f, 58.0f, 63.0f, 68.0f, 75.0f})
+    {
+        f.leadX = x;
+        orders.push_back(Tick(r, f));
+        Facts previousRead = f;
+        previousRead.doorNeedRead = orders.size() == 1;
+        CHECK(orders.back() == Tick(previous, previousRead));
+    }
+    std::vector<std::string> const expected = {"move 75.0 0.0 0.0", "", "", "", "", "", ""};
+    CHECK(orders == expected && r.state == State::Done);
+}
+
 // Spec C3/F11: f.itemPlayer set -> the use_on pause ends with the trade line.
 static void TestUseOnPausesNamingPlayerCarrier()
 {
@@ -132680,6 +132841,12 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestBotsAloneDoorRefusalRetries)
     RUN_CASE(TestDoorStopsWalkBeforeOpen)
     RUN_CASE(TestDoorCrossedTwiceOpensAgain)
+    RUN_CASE(TestDoorShutsBeforeLeadCrosses)
+    RUN_CASE(TestDoorShutsWhileLeadMakesSlowProgress)
+    RUN_CASE(TestDoorShutsBeforeLeadCrossesWithBotKeysOff)
+    RUN_CASE(TestPlayerDoorHoldWaitsForRecovery)
+    RUN_CASE(TestPlayerKeyLeavesAlcazHandDoorForBots)
+    RUN_CASE(TestOpenDoorKeepsEveryWalkOrder)
     RUN_CASE(TestUseOnPausesNamingPlayerCarrier)
     RUN_CASE(TestUseOnWithoutTheItemPauses)
     RUN_CASE(TestUseOnResendsOnceThenPauses)
