@@ -164,17 +164,14 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
 
     def test_a_read_with_no_rows_still_buys_the_first_tab(self):
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
-        # QueryGuarded's nullopt is the column guard's refusal. The characters
-        # pool answers a zero-row query with a null QueryResult
-        # (AdhocStatement.cpp), so the tab read must keep that as "no rows" —
-        # otherwise a fresh guild reads as unreadable and never buys its tab.
-        self.assertIn("std::optional<QueryResult> QueryGuarded(", access)
+        guard = access[access.index("std::optional<QueryResult> QueryGuarded("):]
+        guard = guard[:guard.index("\n}\n")]
+        self.assertIn('"SELECT COUNT(*)"', guard)
+        self.assertRegex(guard, r"if \(!count \|\| count->Fetch\(\)\[0\]\.GetUInt64\(\)\)")
         body = access[access.index("std::optional<std::vector<BankTabState>> ReadBankTabs"):]
         body = body[:body.index("\n}\n")]
-        self.assertRegex(body, r"if \(!result\)\s+return std::nullopt;")
-        self.assertRegex(body, r"if \(\*result\)")
-        self.assertNotRegex(body, r"!\*result\)\s+return std::nullopt")
-        self.assertIn("ClassifyBankTabRead(", access)
+        self.assertEqual(len(re.findall(r"if \(!result\)\s+return std::nullopt;", body)), 2)
+        self.assertIn("if (tabs.empty())", access)
 
     def test_commands_are_dispatched(self):
         orders = read("forever/src/host/TbHostGuildOrders.cpp")

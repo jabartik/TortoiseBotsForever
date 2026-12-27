@@ -187,6 +187,7 @@ public:
     std::vector<CharacterRow> characters;
     std::vector<CoreCharacterRow> coreCharacters;
     std::vector<LineageRow> lineageRows;
+    bool failNextLineageRead = false;
 
     // The startup reset's world: the guild tables, auctions, the module's row tables and the reset's own state table.
     // `extraTables` is the information_schema answer for those (a table absent from the map is missing).
@@ -592,12 +593,19 @@ public:
         if (sql.rfind("SELECT `guid`, `parent_guid`, `founder_guid`, `name`, `race`, `class`, `created_at`, `reached_60_at` FROM `tortoise_bots_lineage`", 0) == 0
             && HasExtraTable("tortoise_bots_lineage"))
         {
+            if (failNextLineageRead)
+            {
+                failNextLineageRead = false;
+                return nullptr;
+            }
             std::vector<std::vector<Field>> out;
             for (LineageRow const& row : lineageRows)
                 out.push_back({ Num(row.guid), Num(row.parentGuid), Num(row.founderGuid), Text(row.name), Num(row.race),
                     Num(row.klass), Num(row.createdAt), Num(row.reached60At) });
             return MakeResult(std::move(out));
         }
+        if (sql == "SELECT COUNT(*) FROM `tortoise_bots_lineage`" && HasExtraTable("tortoise_bots_lineage"))
+            return MakeResult({ { Num(lineageRows.size()) } });
         // The recovery's two marks of a pool character.
         if (sql.rfind("SELECT COUNT(*) FROM `tortoise_bots_player_flag` f JOIN `characters` c", 0) == 0)
         {

@@ -131,6 +131,17 @@ int main()
     store::Load();
     CHECK(store::Ready() && store::Count(6000).alts == 2 && store::LastCreatedAt() == 5000);
 
+    CharacterDatabase.failNextLineageRead = true;
+    store::Load();
+    CHECK(!store::Ready());
+    CHECK(!store::Record(alt));
+    CHECK(CharacterDatabase.lineageRows.size() == 2);
+    store::Load();
+    CHECK(store::Ready() && store::FounderOf(201) == 200);
+    CHECK(store::LastCreatedAt() == alt.createdAt && store::LineageSize(200) == 4);
+    CHECK(store::AltClassMask(200) == ((1u << 0) | (1u << 1) | (1u << 3)));
+    CHECK(CharacterDatabase.lineageRows.size() == 3);
+
     if (g_fail)
     {
         std::printf("RESULT: FAIL (%d of %d checks)\n", g_fail, g_checks);
