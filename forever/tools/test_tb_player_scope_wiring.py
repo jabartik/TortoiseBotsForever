@@ -92,7 +92,7 @@ class TbPlayerScopeWiring(unittest.TestCase):
         self.assertIn("ParseTbVerb(", body)
         self.assertIn("JudgeTbScope(", body)
         self.assertIn("TbGmOnlyReply(", body)
-        self.assertIn("CallerVerdict(sender, bot, Tier::Tactical)", body)
+        self.assertIn("CallerVerdict(sender, bot, tier)", body)
         self.assertIn("IsPoolBot(guid)", body)
         self.assertIn("IsHired(guid)", body)
         self.assertIn("IsClaimed(", body)

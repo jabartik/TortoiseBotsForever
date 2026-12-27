@@ -109,6 +109,9 @@ Every setting is documented in a settings page:
 
 Set [`AiPlayerbot.TurnCostLog`](settings/logging.md#aiplayerbotturncostlog) to a positive interval in seconds to log bot engine turn costs.
 
+`AiPlayerbot.HireMinAccountSecurity = 0` lets every player hire, and `AiPlayerbot.HireFreeMinSecurity = 0` turns off free hiring.
+[`AiPlayerbot.PoolBotTradeMode`](settings/world-population.md#aiplayerbotpoolbottrademode) controls stranger trades with masterless pool bots.
+
 `AiPlayerbot.DungeonRunRespawnNest` and `AiPlayerbot.ClassRace.UseFixedClassRaceCounts` have no effect in this version.
 `TortoiseBots.LogLevel` defaults to `2` and applies at startup and on `.reload config` in builds with the bot engine.
 

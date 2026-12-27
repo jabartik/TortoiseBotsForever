@@ -275,6 +275,10 @@ bool HandleFormation(Player* player, std::string_view tail)
 
 bool HandleStrategy(Player* player, std::string_view tail)
 {
+    auto const maySave = [player](Player* bot)
+    {
+        return player::CallerVerdict(player, bot, player::Tier::OwnedMaster, false) == player::Verdict::Allowed;
+    };
     std::string const input = Trim(tail);
     if (Lower(input) == "reset")
     {
@@ -287,8 +291,14 @@ bool HandleStrategy(Player* player, std::string_view tail)
             return true;
         }
         uint32 reset = 0;
+        bool denied = false;
         for (Player* bot : scope)
         {
+            if (!maySave(bot))
+            {
+                denied = true;
+                continue;
+            }
             PlayerbotAI* ai = AiOf(bot);
             if (!ai)
                 continue;
@@ -299,7 +309,10 @@ bool HandleStrategy(Player* player, std::string_view tail)
         }
         if (!reset)
         {
-            player::Refuse(player, "strategy", "no-engine", "No scoped bot has a running engine.");
+            if (denied)
+                player::Refuse(player, "strategy", "not-yours", "Only the bot's owner or hirer may reset its strategies.");
+            else
+                player::Refuse(player, "strategy", "no-engine", "No scoped bot has a running engine.");
             return true;
         }
         player::Say(player, "TortoiseBots: strategy: ok reset (" + std::to_string(reset) + " bot(s))");
@@ -377,6 +390,8 @@ bool HandleStrategy(Player* player, std::string_view tail)
     }
 
     uint32 applied = 0;
+    uint32 temporary = 0;
+    bool denied = false;
     for (Player* bot : scope)
     {
         PlayerbotAI* ai = AiOf(bot);
@@ -384,20 +399,36 @@ bool HandleStrategy(Player* player, std::string_view tail)
             continue;
         if (!RoleMatches(ai, bot, role))
             continue;
-        ai->ChangeStrategy(change, BotState::BOT_STATE_ALL);
-        sPlayerbotDbStore.Save(ai);
+        if (maySave(bot))
+        {
+            ai->ClearGroupStrategyChanges();
+            ai->ChangeStrategy(change, BotState::BOT_STATE_ALL);
+            sPlayerbotDbStore.Save(ai);
+        }
+        else if (ai->ChangeGroupStrategy(change))
+            ++temporary;
+        else
+        {
+            denied = true;
+            continue;
+        }
         tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false, tbhost::downtime::HandBack::ToOrder);
         ++applied;
     }
     if (!applied)
     {
-        player::Refuse(player, "strategy", "no-engine", "No scoped bot has a running engine.");
+        if (denied)
+            player::Refuse(player, "strategy", "not-yours", "You can only change another player's bot in its group.");
+        else
+            player::Refuse(player, "strategy", "no-engine", "No scoped bot has a running engine.");
         return true;
     }
+    std::string const note = !temporary ? "" : temporary == applied ? " This change is for this group only." :
+        " Some changes are for this group only.";
     if (scope.size() == 1)
-        player::Say(player, "TortoiseBots: strategy " + scope.front()->GetName() + ": ok " + change);
+        player::Say(player, "TortoiseBots: strategy " + scope.front()->GetName() + ": ok " + change + note);
     else
-        player::Say(player, "TortoiseBots: strategy: ok " + change + " (" + std::to_string(applied) + " bot(s))");
+        player::Say(player, "TortoiseBots: strategy: ok " + change + " (" + std::to_string(applied) + " bot(s))" + note);
     return true;
 }
 

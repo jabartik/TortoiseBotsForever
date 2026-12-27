@@ -73,6 +73,7 @@ struct Player
     std::string const& GetName() const { return name; }
     Session* GetSession() { return &session; }
 };
+struct Event { Event(char const*, char const*, Player*) {} };
 static std::map<int, Player*> online;
 namespace ObjectAccessor
 {
@@ -82,7 +83,7 @@ static std::vector<std::string> ran;
 struct ExternalEventHelper
 {
     ExternalEventHelper(int) {}
-    bool ParseChatCommand(std::string const& order, Player*)
+    bool ParseChatCommand(std::string const& order, Player*, bool)
     {
         ran.push_back(order);
         if (order == "broken value")
@@ -115,7 +116,10 @@ struct PlayerbotAI
     Player* bot = nullptr;
     std::queue<ChatCommandHolder> chatCommands;
     std::string lastOrderWord;
-    bool IsRealPlayer(Player* player) { return !player->GetSession()->IsBot(); }
+    std::vector<int> groupStrategyChanges;
+    void ClearGroupStrategyChanges() { groupStrategyChanges.clear(); }
+    bool CheckQueuedChatCommand(Player&, std::string const&, uint32) { return true; }
+    void DoSpecificAction(std::string const&, Event) {}
     void ClearPartyReclaimHold() {}
     void TellPlayer(Player*, char const*) {}
     void HandleCommands();

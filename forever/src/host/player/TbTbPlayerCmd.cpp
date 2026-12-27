@@ -15,7 +15,6 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
-#include "host/cmd/TbTestTargetPure.h"
 #include "host/player/TbPlayerCmd.h"
 #include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
@@ -29,6 +28,7 @@
 #include "SharedDefines.h"
 #include "WorldSession.h"
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,8 +49,7 @@ void Refuse(ChatHandler& handler, std::string_view subcommand, TbScopeResult con
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-// The `.bot` ownership facts (TbPlayerAuthPure Decide, Tier::Tactical) plus the extra facts that give the refusal its code.
-TbBotCheck CheckOf(Player* sender, Player* bot)
+TbBotCheck CheckOf(Player* sender, Player* bot, Tier tier = Tier::Tactical)
 {
     TbBotCheck check;
     if (!bot)
@@ -62,9 +61,10 @@ TbBotCheck CheckOf(Player* sender, Player* bot)
         return check;
     }
     ObjectGuid const guid = bot->GetGUID();
-    check.verdict = CallerVerdict(sender, bot, Tier::Tactical);
+    check.verdict = CallerVerdict(sender, bot, tier);
     check.poolUnowned = BotMgr::Instance().IsPoolBot(guid) && !BotMgr::Instance().IsOwnedBot(guid) &&
         !HireLifecycle::Instance().IsHired(guid) && !ClaimLifecycle::Instance().IsClaimed(std::uint32_t(guid.GetCounter()));
+    check.ownerRequired = tier == Tier::OwnedMaster && IsOwnedForOrders(bot);
     ObjectGuid const binding = h3::CommanderGuid(guid);
     ObjectGuid const master = BotMgr::Instance().MasterOf(guid);
     check.foreignCommander = (!binding.IsEmpty() && binding != sender->GetGUID()) ||
@@ -72,16 +72,20 @@ TbBotCheck CheckOf(Player* sender, Player* bot)
     return check;
 }
 
-void AddBots(std::vector<TbBotCheck>& checks, Player* sender, std::vector<Player*> const& bots, Player* skip = nullptr)
+void AddBots(std::vector<TbBotCheck>& checks, Player* sender, std::vector<Player*> const& bots,
+    Tier tier = Tier::Tactical)
 {
     for (Player* bot : bots)
-        if (bot && bot != skip)
-            checks.push_back(CheckOf(sender, bot));
+        if (bot)
+            checks.push_back(CheckOf(sender, bot, tier));
 }
 
 // True when the player-level scope allows the command; otherwise it has answered with the refusal line.
 bool ScopeAllows(Player* player, ChatHandler& handler, TbVerb verb, std::string_view word, std::string_view rest)
 {
+    if (verb == TbVerb::Order || verb == TbVerb::Role)
+        return true;
+
     TbScopeInput input;
     input.subcommand = std::string(word);
 
@@ -128,7 +132,6 @@ bool ScopeAllows(Player* player, ChatHandler& handler, TbVerb verb, std::string_
     h3::Words const args = h3::Split(rest);
     size_t pos = 0;
     bool const partyWord = !args.w.empty() && h3::Lower(args.w[0]) == "party";
-    Player* const partyNext = partyWord && args.w.size() >= 2 ? h3::FindOnline(args.w[1]) : nullptr;
 
     if (verb == TbVerb::Pet)
     {
@@ -144,38 +147,6 @@ bool ScopeAllows(Player* player, ChatHandler& handler, TbVerb verb, std::string_
         if (who.ok())
             AddBots(input.bots, player, who.bots);
     }
-    else if (verb == TbVerb::Order)
-    {
-        if (args.w.empty())
-            return true;
-        bool const leaderFollows = partyNext != nullptr;
-        h3::Address const who = h3::ResolveAddress(args, pos, player, leaderFollows, false, false);
-        if (who.ok())
-        {
-            if (who.leader && !h3::IsHostBot(who.leader) && who.leader != player)
-            {
-                input.foreignLead = true;
-                input.leaderName = who.leader->GetName();
-            }
-            AddBots(input.bots, player, who.bots);
-        }
-    }
-    else if (verb == TbVerb::Role)
-    {
-        if (args.w.empty() || h3::target::IsRoleWord(h3::Lower(args.w[0])))
-            return true;   // the handler's self form
-        bool const leaderFollows = args.w.size() >= 3 && partyWord;
-        h3::Address const who = h3::ResolveAddress(args, pos, player, leaderFollows, true, false);
-        if (who.ok())
-        {
-            if (who.leader && !h3::IsHostBot(who.leader) && who.leader != player)
-            {
-                input.foreignLead = true;
-                input.leaderName = who.leader->GetName();
-            }
-            AddBots(input.bots, player, who.bots, player);
-        }
-    }
     else if (verb == TbVerb::Master)
     {
         if (args.w.empty())
@@ -189,7 +160,7 @@ bool ScopeAllows(Player* player, ChatHandler& handler, TbVerb verb, std::string_
                 input.foreignLead = true;
                 input.leaderName = who.leader->GetName();
             }
-            AddBots(input.bots, player, who.bots);
+            AddBots(input.bots, player, who.bots, Tier::OwnedMaster);
         }
         if (pos < args.w.size() && h3::Lower(args.w[pos]) != "none")
         {
@@ -283,6 +254,37 @@ public:
     }
 };
 }
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+bool ScopeOrderTargets(Player* sender, ChatHandler& handler, std::string_view word, h3::Address& who, player::Tier tier)
+{
+    using namespace player;
+    std::string code, detail;
+    if (who.leader && !h3::CheckPartyLeadAccess(sender, who.leader, code, detail))
+    {
+        Refuse(handler, word, {false, code, detail});
+        return false;
+    }
+
+    auto const refused = [&](Player* bot)
+    {
+        if (bot == sender)
+            return false;
+        TbScopeResult const result = JudgeTbBotScope(CheckOf(sender, bot, tier));
+        if (!result.allowed)
+        {
+            Refuse(handler, word, result);
+            return true;
+        }
+        if (h3::CheckBotAccess(sender, bot->GetGUID(), code, detail))
+            return false;
+        Refuse(handler, word, {false, code, detail});
+        return true;
+    };
+    who.bots.erase(std::remove_if(who.bots.begin(), who.bots.end(), refused), who.bots.end());
+    return !who.bots.empty();
+}
+#endif
 
 void AddScripts()
 {

@@ -203,6 +203,7 @@ bool TacticsToggleVerb(std::string_view key, std::string& verb)
 // when the tactics table refused; the caller re-reads the state either way.
 bool WriteBehavior(Player* bot, PlayerbotAI* ai, BehaviorToggle const& toggle, bool enable, std::string& code, std::string& detail)
 {
+    ai->ClearGroupStrategyChanges();
     std::string verb;
     if (!TacticsToggleVerb(toggle.key, verb))
     {

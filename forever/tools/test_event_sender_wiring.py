@@ -24,8 +24,10 @@ class EventSenderWiring(unittest.TestCase):
 
     def test_chat_queue_checks_sender_before_handoff(self):
         commands = function(AI / "PlayerbotAI.cpp", "void PlayerbotAI::HandleCommands()")
-        self.assert_guard_before(commands, r"if \(!ownerGuid.IsEmpty\(\) && !owner\)\s+continue;",
-                                 "holder.GetOwnerGuid()", "helper.ParseChatCommand(command, owner)")
+        guard = r"if \(!ownerGuid.IsEmpty\(\) && !owner\)\s+continue;"
+        for handoff in ("DoSpecificAction(", "helper.ParseChatCommand("):
+            with self.subTest(handoff=handoff):
+                self.assert_guard_before(commands, guard, "holder.GetOwnerGuid()", handoff)
 
     def test_trigger_drops_order_after_sender_leaves(self):
         for path in ("Trigger.h", "triggers/ChatCommandTrigger.h", "triggers/WorldPacketTrigger.h"):

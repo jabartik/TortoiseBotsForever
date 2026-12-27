@@ -854,6 +854,7 @@ std::string FirstUnknownStrategy(PlayerbotAI* ai, std::vector<StrategyChange> co
 void ApplyStrategyLine(Reply& reply, Player* bot, StrategyLine const& line, uint32& applied, uint32& refused)
 {
     PlayerbotAI* ai = AiOf(bot);
+    ai->ClearGroupStrategyChanges();
     for (StrategyChange const& item : line.items)
     {
         // `~` takes the state the bot is in now: remove when the strategy is held there, add when it is not.

@@ -79,6 +79,7 @@ REBUILD = r'''
 #include <memory>
 #include <sstream>
 #include <string_view>
+#include <utility>
 #include "runtime/policy/OrderGuardPolicy.h"
 #include "forever/src/slice/SliceDbStorePure.h"
 enum class BotState : uint8 { BOT_STATE_COMBAT, BOT_STATE_NON_COMBAT, BOT_STATE_DEAD, BOT_STATE_REACTION, BOT_STATE_ALL };
@@ -92,12 +93,22 @@ struct Engine
     bool HasStrategy(std::string const& name) { return strategies.count(name) != 0; }
     void Init() { activeTriggers = strategies.size(); }
 };
-struct ObjectGuid { unsigned GetCounter() const { return 5; } };
+struct ObjectGuid
+{
+    unsigned id = 5;
+    static ObjectGuid const Empty;
+    unsigned GetCounter() const { return id; }
+    bool operator!=(ObjectGuid other) const { return id != other.id; }
+};
+ObjectGuid const ObjectGuid::Empty{0};
+struct Group { ObjectGuid GetGUID() const { return ObjectGuid{10}; } };
 struct Player
 {
     std::string name = "Bot";
+    Group* group = nullptr;
     std::string const& GetName() const { return name; }
     ObjectGuid GetGUID() const { return ObjectGuid(); }
+    Group* GetGroup() const { return group; }
     int GetClass() const { return 8; }
     bool InBattleground() const { return false; }
 };
@@ -259,6 +270,9 @@ struct PlayerbotAI
     uint8 m_forcedRole = 1;
     std::string movement;
     int released = 0;
+    struct GroupStrategyChange { BotState state; std::string name; bool wasEnabled; };
+    ObjectGuid groupStrategyGroup = ObjectGuid::Empty;
+    std::vector<GroupStrategyChange> groupStrategyChanges;
     bool playerRelated = true;
     uint32 defaultValuesReadGuid = 0;
     uint32 GetDefaultValuesReadGuid() const { return defaultValuesReadGuid; }
@@ -273,6 +287,9 @@ struct PlayerbotAI
     void EndPullWindow(char const*) {}
     void DropSightHold() {}
     void SightHoldSnapshot(BotState, std::vector<std::string>&) {}
+    bool ChangeGroupStrategy(std::string const& change);
+    void ClearGroupStrategyChanges();
+    void GroupStrategySnapshot(BotState state, std::vector<std::string>& names) const;
     bool RunHoldActive() { return false; }
     bool HasPlayerRelation() { return playerRelated; }
     bool HasRealPlayerMaster() { return playerRelated; }
@@ -299,9 +316,19 @@ struct PlayerbotAI
     {
         if (names.find("broken") != std::string::npos)
             throw std::invalid_argument("unusable strategy");
+        if (state == BotState::BOT_STATE_ALL)
+        {
+            for (uint8 i = 0; i < uint8(BotState::BOT_STATE_ALL); ++i)
+                ChangeStrategy(names, BotState(i));
+            return;
+        }
         for (std::string const& name : split(names, ','))
-            if (name != "+unknown")
+        {
+            if (name[0] == '-')
+                own[uint8(state)].strategies.erase(name.substr(1));
+            else if (name != "+unknown")
                 own[uint8(state)].addStrategy(name.substr(1));
+        }
     }
 };
 namespace ai { namespace slice {
@@ -368,6 +395,17 @@ int main()
     assert(!saved("value", "manual saved int::middle>not a number"));
     assert(saved("co", "+default,+potions,+stored,+tank"));
     assert(saved("nc", "+default,+tank"));                           // never an empty list
+
+    Group group;
+    bot.group = &group;
+    assert(ai.ChangeGroupStrategy("-potions,+temporary"));
+    assert(ai.own[0].HasStrategy("temporary") && !ai.own[0].HasStrategy("potions"));
+    sPlayerbotDbStore.Save(&ai);
+    assert(saved("co", "+default,+potions,+stored,+tank"));
+    assert(!saved("combat_potions", "off"));
+    bot.group = nullptr;
+    ai.ClearGroupStrategyChanges();
+    assert(ai.own[0].HasStrategy("potions") && !ai.own[0].HasStrategy("temporary"));
 
     ai.ResetStrategies(false);                                       // "reset strats": the kit, and nothing comes back
     sPlayerbotDbStore.Save(&ai);
@@ -1055,17 +1093,83 @@ int main()
 '''
 
 
+ORDER_SCOPE = r'''
+#include "host/player/TbTbPlayerScopePure.h"
+namespace player = TortoiseBots::player;
+using namespace player;
+struct Player
+{
+    int GetGUID() const { return id; }
+    int id;
+    BotFacts facts;
+};
+struct ChatHandler { std::vector<std::string> replies; };
+
+namespace h3
+{
+struct Address
+{
+    std::vector<Player*> bots;
+    Player* leader;
+};
+bool CheckPartyLeadAccess(Player* sender, Player* leader, std::string&, std::string&) { return sender == leader; }
+bool CheckBotAccess(Player*, int, std::string&, std::string&) { return true; }
+}
+
+TbBotCheck CheckOf(Player* sender, Player* bot, player::Tier tier)
+{
+    TbBotCheck check;
+    check.name = bot->facts.owned ? "Owned bot" : "Pool bot";
+    check.verdict = Decide({false, 0, static_cast<std::uint64_t>(sender->id)}, bot->facts, tier);
+    check.ownerRequired = bot->facts.owned && tier == Tier::OwnedMaster;
+    return check;
+}
+
+void Refuse(ChatHandler& handler, std::string_view word, TbScopeResult const& result)
+{
+    handler.replies.push_back(TbScopeRefusalLine(word, result));
+}
+'''
+
+ORDER_SCOPE_PLAY = r'''
+int main()
+{
+    Player leader{1, {}};
+    Player pool{2, {}};
+    pool.facts.isBot = true;
+    pool.facts.groupLeader = leader.id;
+    Player owned{3, pool.facts};
+    owned.facts.owned = true;
+    owned.facts.account = 4;
+    for (bool role : {false, true})
+    {
+        ChatHandler handler;
+        h3::Address who{{&owned, &pool}, &leader};
+        Tier const tier = role ? Tier::OwnedMaster : TbOrderTier("co");
+        assert(ScopeOrderTargets(&leader, handler, role ? "role" : "order", who, tier));
+        assert(who.bots == std::vector<Player*>{&pool});
+        assert(handler.replies.size() == 1);
+        assert(handler.replies.front().find("Owned bot") != std::string::npos);
+    }
+}
+'''
+
+
 @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
 class OrderRecovery(unittest.TestCase):
     def play(self, program):
         with tempfile.TemporaryDirectory() as tmp:
             src, exe = Path(tmp) / "h.cpp", Path(tmp) / "h"
             src.write_text(program)
-            build = subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), str(src), "-o", str(exe)],
-                                   capture_output=True, text=True)
+            build = subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), "-I", str(ROOT / "forever/src"),
+                                    str(src), "-o", str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([str(exe)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_party_order_keeps_allowed_targets(self):
+        source = read("forever/src/host/player/TbTbPlayerCmd.cpp")
+        self.play(HEAD + ORDER_SCOPE + function(source, "bool ScopeOrderTargets(") + ORDER_SCOPE_PLAY)
 
     def test_an_unreadable_row_costs_no_other_row(self):
         self.play(self.store_program() + REBUILD_PLAY)
@@ -1076,13 +1180,17 @@ class OrderRecovery(unittest.TestCase):
                   + function(context, "bool AiObjectContext::Load(std::list<std::string> data)"))
         store = read("forever/src/slice/SliceDbStore.cpp")
         load_and_save = store[store.index("void LoadValues("):store.index("void ResetAll(")]
-        rebuild = function(read("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::ResetStrategies(bool autoLoad)\n")
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        strategies = "".join(function(ai, name) for name in (
+            "void PlayerbotAI::ResetStrategies(bool autoLoad)\n", "bool PlayerbotAI::ChangeGroupStrategy(",
+            "void PlayerbotAI::GroupStrategySnapshot(", "void PlayerbotAI::ClearGroupStrategyChanges(",
+        ))
         wrappers = store[store.index("void PlayerbotDbStore::Load("):store.index("void PlayerbotDbStore::Reset(")]
         positions = read("ai/playerbot/strategy/values/PositionValue.cpp")
         position_methods = (function(positions, "std::string PositionValue::Save()")
                             + function(positions, "bool PositionValue::Load("))
         return (HEAD + "#include <cmath>\n#include <limits>\n#include <sstream>\n" + POSITION + REBUILD + position_methods
-                + REBUILD_STORE + load_and_save + REBUILD_MAIN + wrappers + values + rebuild)
+                + REBUILD_STORE + load_and_save + REBUILD_MAIN + wrappers + values + strategies)
 
     def test_strategy_replay_keeps_good_rows_or_restores_the_kit(self):
         helpers = REBUILD_PLAY[:REBUILD_PLAY.index("int main()")]

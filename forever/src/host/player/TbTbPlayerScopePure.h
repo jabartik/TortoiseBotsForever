@@ -1,7 +1,7 @@
 // The non-GM `.tb` path without the core (TBF #1292): which `.tb` words a player may type, the GM-only reply, and the
 // scope rule over the addressed bots. No core header and no legacy type; tested standalone by
 // forever/tools/test_tb_scope.cpp. The host half is forever/src/host/player/TbTbPlayerCmd.cpp (PlayerScript::OnCommand),
-// which reads the live verdicts with player::CallerVerdict (TbPlayerAuthPure.h Decide, Tier::Tactical).
+// which reads the live verdicts with player::CallerVerdict.
 #pragma once
 
 #include "host/player/TbPlayerAuthPure.h"
@@ -101,11 +101,25 @@ inline TbVerb ParseTbVerb(std::string_view word)
     return TbVerb::GmOnly;
 }
 
+inline Tier TbOrderTier(std::string_view word)
+{
+    constexpr std::string_view tactical[] = {
+        "follow", "stay", "come", "attack", "pull", "endpull", "end", "hold", "free", "assist", "release",
+        "stop", "flee", "guard", "freemove", "stance", "engage", "rebuff", "interrupt", "aoe", "autocc",
+        "sap", "loot", "corpserun", "ride", "repair",
+    };
+    for (std::string_view verb : tactical)
+        if (word == verb)
+            return Tier::Tactical;
+    return Tier::OwnedMaster;
+}
+
 inline std::vector<std::string> TbPlayerHelpLines()
 {
     return {
-        "TortoiseBots: .tb help: .tb order <bot|party [leader]> <verb> [arg] - order your party's bots, or the bots you master or command",
-        "TortoiseBots: .tb role <bot|party> <tank|healer|dps|none> - set a bot's role",
+        "TortoiseBots: .tb help: .tb order <bot|party [leader]> <verb> [arg] - party tactics, or other orders for your "
+        "own, hired or unowned bots",
+        "TortoiseBots: .tb role <bot|party> <tank|healer|dps|none> - set the role of your own, hired or unowned bots",
         "TortoiseBots: .tb lfg join <dungeon id> <tank|healer|dps> | status | leave - the dungeon fill for your own character",
         "TortoiseBots: .tb party <leader> - read your party (forming a party is GameMaster-only)",
         "TortoiseBots: .tb master <bot|party> <your character|none> - bind or release your own bots",
@@ -121,14 +135,13 @@ inline std::string TbGmOnlyReply(std::string_view word)
         ": GameMaster-only; use .bot or .tb order for your own bots (update the TBF Manager addon)";
 }
 
-// One addressed bot's answer: the verdict of player::Decide(Tier::Tactical) with the host's extra facts that give the
-// refusal its clear code. A GM (or the console) always passes in the player-level surface.
 struct TbBotCheck
 {
     std::string name;
     Verdict verdict = Verdict::NotYours;
     bool poolUnowned = false;       // BotMgr::IsPoolBot and not owned/hired/claimed (FactsOf poolUnowned)
     bool foreignCommander = false;  // bound to another commander, or mastered by another real player
+    bool ownerRequired = false;
 };
 
 struct TbScopeInput
@@ -153,9 +166,30 @@ inline TbScopeResult RefuseScope(char const* code, std::string text)
     return TbScopeResult{ false, code, std::move(text) };
 }
 
-// The player-level scope rule: GM/console always pass; otherwise every addressed bot must pass the `.bot` Tactical
-// ownership rule (owner, master, commander, own party), and a named leader must be the caller's own party. A refusal
-// names the first offending bot (or the foreign leader) with a clear code and text.
+inline TbScopeResult JudgeTbBotScope(TbBotCheck const& bot)
+{
+    std::string const name = bot.name.empty() ? std::string("that bot") : bot.name;
+    switch (bot.verdict)
+    {
+        case Verdict::Allowed:
+            return {};
+        case Verdict::NotABot:
+            return RefuseScope("not-a-bot", name + " is not a logged-in host bot");
+        case Verdict::NotYours:
+            if (bot.ownerRequired)
+                return RefuseScope("not-yours", "Only the owner or hirer of " + name + " may give that order.");
+            if (bot.foreignCommander)
+                return RefuseScope("foreign-bot", name + " is owned by another commander");
+            if (bot.poolUnowned)
+                return RefuseScope("pool-bot",
+                    name + " is a pool bot; its party leader, master, commander or a GameMaster may order it");
+            return RefuseScope("not-yours", name + " is not in your party and you do not master or command it");
+        case Verdict::InRun:
+            return RefuseScope("in-run", name + " is in a running dungeon run; pause it first");
+    }
+    return {};
+}
+
 inline TbScopeResult JudgeTbScope(TbScopeInput const& in)
 {
     if (in.gm || in.console)
@@ -164,22 +198,9 @@ inline TbScopeResult JudgeTbScope(TbScopeInput const& in)
         return RefuseScope("foreign-lead", in.leaderName + " is another player's party or character; only its owner or a GameMaster may address it");
     for (TbBotCheck const& bot : in.bots)
     {
-        std::string const name = bot.name.empty() ? std::string("that bot") : bot.name;
-        switch (bot.verdict)
-        {
-            case Verdict::Allowed:
-                continue;
-            case Verdict::NotABot:
-                return RefuseScope("not-a-bot", name + " is not a logged-in host bot");
-            case Verdict::NotYours:
-                if (bot.foreignCommander)
-                    return RefuseScope("foreign-bot", name + " is owned by another commander");
-                if (bot.poolUnowned)
-                    return RefuseScope("pool-bot", name + " is a pool bot; only a GameMaster may order it");
-                return RefuseScope("not-yours", name + " is not in your party and you do not master or command it");
-            case Verdict::InRun:
-                return RefuseScope("in-run", name + " is in a running dungeon run; pause it first");
-        }
+        TbScopeResult result = JudgeTbBotScope(bot);
+        if (!result.allowed)
+            return result;
     }
     return {};
 }

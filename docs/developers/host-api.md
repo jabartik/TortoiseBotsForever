@@ -191,7 +191,10 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 `.tb` provides the server operator's test and administration commands. The console may use most command table rows.
 `.tb create` needs the account-creation permission. `.tb pool prune` needs GM permission, and its `confirm` form also
 needs the account-deletion permission. Players can use `.tb los` and the scope-checked subset in
-`host/player/TbTbPlayerCmd.cpp`. `.bot` is the main player command.
+`host/player/TbTbPlayerCmd.cpp`. Party leaders, masters and commanders can give tactical orders. Other orders and bot roles
+require the owner or hirer, as does changing the master of an owned bot. `.bot` is the main player command.
+
+Temporary party strategy edits affect the live engine. Saving other settings excludes those edits, and leaving the group ends them.
 
 The chat fallback requires a TBM message from the same character during the current server run.
 The observation is kept in memory even when the one-time addon hint is off.
@@ -220,7 +223,7 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
 | Pool | `pool/TbPoolCreate`, `TbPoolRegistry`, `TbPoolReset`, `TbPoolScheduler`, `TbPoolDayRhythm` | Pool accounts/characters, the registry, reset, the login/logout scheduler, and the day rhythm: the world clock, the real-player snapshot, the busy fact, the walking departures and the stored logout points. |
-| Commander/orders | `cmd/TbCmdBinding`, `TbCmdOrders`, `TbCmdFeeds`, `TbPlace`, `TbOrders` | Commander bindings, party orders, position feeds, placement, stored orders. |
+| Commander/orders | `cmd/TbCmdBinding`, `TbCmdOrders`, `TbCmdFeeds`, `TbPlace`, `TbOrders` | Commander bindings, party orders, position feeds, placement, stored orders. Player scope separates ownership from the running-run gate and checks each target before queuing an order. |
 | Guild | `TbHostGuild`, `TbHostGuildJoin`, `TbHostAltGuild`, `TbHostCharterSign`, `TbHostGuildMail`, `TbHostGuildOrders*`, `TbHostGuildOrder*` | Guild participation, the player-asked invite into a bot-run guild, the owner's invite and charter for an owned alt, the security-checked charter answer of every other bot (pool/free and hired), mail, order board, farm/craft/enchant/disenchant/fish services. |
 | Auction house | `TbHostAuction`, `TbHostAhMarket*`, `TbHostAhBot` | Market reads and supply, with a shared tick budget for the offline seller and buyer. |
 | Errands/professions | `TbHostCapitalErrands`, `TbHostDowntime`, `TbHostProfession`, `TbHostFishing`, `TbHostThievery` | Capital errands, the player-ordered downtime town errand (walk to a class trainer, vendor, repair NPC and back; the engine and Think stand down while the window walks the bot), profession travel/craft, fishing, pickpocketing. |
