@@ -3139,7 +3139,7 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
             held = vars_map.get(var) == 1 if narrows else True
             among = rows.values() if tbl == 'ai_dungeon_step' else units if tbl == 'ai_dungeon_step_unit' else None
             if among is not None:   # the overlay holds step and unit rows only; the other tables are taken as committed
-                held = held and route_guard.checksum(tbl, where, among, count) == want
+                held = held and route_guard.compare(tbl, where, among, count, want)[0]
             vars_map[var] = int(held)
             continue
         if re.match(r"^(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):

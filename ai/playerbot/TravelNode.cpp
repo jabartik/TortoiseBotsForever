@@ -23,6 +23,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <regex>
 
 #include "ObjectMgr.h"
@@ -4353,8 +4354,12 @@ void TravelNodeMap::generateTaxiPaths(bool countSkipped)
     }
 }
 
-void TravelNodeMap::removeLowNodes()
+void TravelNodeMap::removeLowNodes(std::optional<uint32> onlyMap)
 {
+    auto const mayPrune = [&](TravelNode* node)
+    {
+        return (!onlyMap || node->GetMapId() == *onlyMap) && !pendingOutdoorWalkRepair.count(node->GetMapId());
+    };
     std::unordered_set<TravelNode*> dockNodes;
     for (TravelNode* node : m_nodes)
     {
@@ -4371,7 +4376,7 @@ void TravelNodeMap::removeLowNodes()
     std::vector<TravelNode*> remNodes;
     for (auto& node : sTravelNodeMap.GetNodes())
     {
-        if (!node->getPosition()->IsOverworld())
+        if (!node->getPosition()->IsOverworld() || !mayPrune(node))
             continue;
 
         if (std::find(goodNodes.begin(), goodNodes.end(), node) != goodNodes.end())
@@ -4385,7 +4390,7 @@ void TravelNodeMap::removeLowNodes()
         if (nodes.size() < ai::kTravelGenPruneComponentSize)
         {
             std::vector<TravelNode*> removable = ai::TravelGenPrunableComponentMembers(nodes,
-                [this, &dockNodes](TravelNode* member) { return isStartNode(member) || dockNodes.count(member); });
+                [&](TravelNode* member) { return !mayPrune(member) || isStartNode(member) || dockNodes.count(member); });
             ai::TravelGenAppendUniqueRemovals(remNodes, removable);
         }
         else
@@ -4481,144 +4486,250 @@ void TravelNodeMap::calculatePathCosts()
         sLog.outString(">> Calculated cost for %u paths.", calculated);
 }
 
-void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs)
+void TravelNodeMap::repairOutdoorWalkGroups(uint32 budgetMs, bool building)
 {
     if (filteredSavedMaps || transportWriteUnconfirmed)
         return;
 
-    auto const start = std::chrono::steady_clock::now();
-    auto const deadline = start + std::chrono::milliseconds(budgetMs);
-    std::vector<uint32> continents, exclusionMaps;
-    for (auto const& entry : m_map_nodes)
+    using Clock = std::chrono::steady_clock;
+    using Edge = std::pair<std::size_t, std::size_t>;
+    struct MapWork
     {
-        MapEntry const* map = sMapStore.LookupEntry(entry.first);
-        if (map && map->IsContinent() && !map->Instanceable())
-            continents.push_back(entry.first);
-    }
+        std::vector<TravelNode*> nodes;
+        std::vector<bool> capitals, allianceCapitals, startAlliance;
+        std::vector<std::size_t> starts, stuck;
+        std::vector<Edge> walks;
+        std::set<Edge> failed;
+        bool deferred = false;
+    };
+
+    auto const started = Clock::now();
+    auto const deadline = started + std::chrono::milliseconds(budgetMs);
+    auto const previous = std::exchange(pendingOutdoorWalkRepair, {});
+    std::map<uint32, MapWork> maps;
+    std::set<uint32> exclusionMaps;
     for (uint32 areaId : sPlayerbotAIConfig.excludedZoneIds)
         if (AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId))
-            exclusionMaps.push_back(area->ContinentID);
-    std::sort(continents.begin(), continents.end());
+            exclusionMaps.insert(area->ContinentID);
 
-    uint32 joined = 0, tried = 0, isolated = 0;
-    for (std::size_t continent = 0; continent < continents.size(); ++continent)
+    auto const findStuck = [](MapWork const& work)
     {
-        uint32 const mapId = continents[continent];
-        // An equal share of the time left, so hopeless groups on one continent cannot use up the time of the next.
-        auto const mapStart = std::chrono::steady_clock::now();
-        auto const mapDeadline = mapStart + (deadline - mapStart) / std::ptrdiff_t(continents.size() - continent);
-        auto const overBudget = [mapDeadline] { return std::chrono::steady_clock::now() >= mapDeadline; };
+        return ai::TravelGenStuckStarts(work.nodes.size(), work.walks, work.starts,
+            [&](std::size_t which, std::size_t node)
+            {
+                return work.capitals[node] && work.allianceCapitals[node] == work.startAlliance[which];
+            });
+    };
 
-        std::vector<TravelNode*> nodes;
-        std::vector<bool> capitals, allianceCapitals;
+    for (auto const& [mapId, mapNodes] : m_map_nodes)
+    {
+        MapEntry const* map = sMapStore.LookupEntry(mapId);
+        if (!map || !map->IsContinent() || map->Instanceable() ||
+            (!building && !previous.empty() && !previous.count(mapId)))
+            continue;
+
+        MapWork& work = maps[mapId];
         std::unordered_map<TravelNode*, std::size_t> index;
-        bool const checkExclusion = std::find(exclusionMaps.begin(), exclusionMaps.end(), mapId) != exclusionMaps.end();
         {
             tbhost::travel::TerrainHoldScope terrains(std::vector<uint32>{mapId});
-            for (TravelNode* node : m_map_nodes.at(mapId))
+            for (TravelNode* node : mapNodes)
             {
-                if (node->isTransport() || (checkExclusion && isExcludedZoneNode(node)))
+                if (node->isTransport() || (exclusionMaps.count(mapId) && isExcludedZoneNode(node)))
                     continue;
                 AreaTableEntry const* area = node->getPosition()->GetArea();
-                index.emplace(node, nodes.size());
-                nodes.push_back(node);
+                index.emplace(node, work.nodes.size());
+                work.nodes.push_back(node);
                 uint32 const zoneId = !area ? 0 : area->ParentAreaID ? area->ParentAreaID : area->ID;
-                capitals.push_back(TortoiseBots::world::IsCapitalZoneId(zoneId));
-                allianceCapitals.push_back(TortoiseBots::world::IsAllianceCapitalZoneId(zoneId));
+                work.capitals.push_back(TortoiseBots::world::IsCapitalZoneId(zoneId));
+                work.allianceCapitals.push_back(TortoiseBots::world::IsAllianceCapitalZoneId(zoneId));
             }
         }
 
-        std::vector<std::pair<std::size_t, std::size_t>> walks;
-        for (std::size_t from = 0; from < nodes.size(); ++from)
-        {
-            for (auto const& [target, path] : *nodes[from]->GetLinks())
+        for (std::size_t from = 0; from < work.nodes.size(); ++from)
+            for (auto const& [target, path] : *work.nodes[from]->GetLinks())
             {
                 if (!path || path->getPathType() != TravelNodePathType::walk || !path->getComplete() ||
                     path->getPathView().size() < 2)
                     continue;
-                auto const to = index.find(target);
-                if (to != index.end())
-                    walks.emplace_back(from, to->second);
+                if (auto const to = index.find(target); to != index.end())
+                    work.walks.emplace_back(from, to->second);
             }
-        }
 
-        auto const hasOtherLink = [](TravelNode* from, TravelNode* to)
-        {
-            return from->hasLinkTo(to) && from->getPathTo(to)->getPathType() != TravelNodePathType::walk;
-        };
-        std::set<std::pair<std::size_t, std::size_t>> failed;
-        auto const distanceSq = [&](std::size_t from, std::size_t to)
-        {
-            return nodes[from]->getPosition()->sqDistance(*nodes[to]->getPosition());
-        };
-        auto const canBridge = [&](std::size_t from, std::size_t to)
-        {
-            return !failed.count(std::minmax(from, to)) && !hasOtherLink(nodes[from], nodes[to]) &&
-                !hasOtherLink(nodes[to], nodes[from]);
-        };
-        auto const bridge = [&](std::size_t from, std::size_t to)
-        {
-            ++tried;
-            if (!LinkOutdoorWalkBridge(nodes[from], nodes[to], mapDeadline))
-            {
-                failed.emplace(std::minmax(from, to));
-                return false;
-            }
-            ++joined;
-            hasToSave = true;
-            walks.emplace_back(from, to);
-            walks.emplace_back(to, from);
-            return true;
-        };
-
-        // A start first: the group repair counts a walk in one direction as joined, a bot must also get out again.
-        std::vector<std::size_t> starts;
-        std::vector<bool> startAlliance;
         for (auto const& [node, alliance] : m_startSides)
-        {
-            auto const found = index.find(node);
-            if (found == index.end() || !isStartNode(node))
-                continue;
-            starts.push_back(found->second);
-            startAlliance.push_back(alliance);
-        }
-        auto const ownCapital = [&](std::size_t which, std::size_t node)
-        {
-            return capitals[node] && allianceCapitals[node] == startAlliance[which];
-        };
-        ai::TravelGenRepairStartExits(nodes.size(), walks, starts, distanceSq, ownCapital, canBridge, bridge,
-            overBudget);
+            if (auto const found = index.find(node); found != index.end())
+            {
+                work.starts.push_back(found->second);
+                work.startAlliance.push_back(alliance);
+            }
 
-        ai::TravelGenRepairWalkGroups(nodes.size(), walks, distanceSq,
-            [&](std::size_t node) { return bool(capitals[node]); }, canBridge, bridge, overBudget,
+        if (auto const prior = previous.find(mapId); prior != previous.end())
+            for (auto const& [a, b] : prior->second.failed)
+            {
+                auto const from = index.find(a), to = index.find(b);
+                if (from != index.end() && to != index.end())
+                    work.failed.emplace(std::minmax(from->second, to->second));
+            }
+        work.stuck = findStuck(work);
+        WorldPosition::unloadMapAndVMaps(mapId);
+        tbhost::travel::GenCollectTerrain();
+    }
+
+    auto const hasOtherLink = [](TravelNode* from, TravelNode* to)
+    {
+        return from->hasLinkTo(to) && from->getPathTo(to)->getPathType() != TravelNodePathType::walk;
+    };
+    auto const distanceSq = [](MapWork const& work, std::size_t from, std::size_t to)
+    {
+        return work.nodes[from]->getPosition()->sqDistance(*work.nodes[to]->getPosition());
+    };
+    enum class Pass { Priority, All, StartExits };
+    uint32 joined = 0, tried = 0, isolated = 0;
+    auto const runPass = [&](Pass pass, Clock::time_point end)
+    {
+        std::size_t remaining = std::count_if(maps.begin(), maps.end(), [&](auto const& map)
+            { return pass != Pass::StartExits || !map.second.stuck.empty(); });
+        for (auto& [mapId, work] : maps)
+        {
+            bool const extra = pass == Pass::StartExits;
+            if (extra && work.stuck.empty())
+                continue;
+
+            auto const now = Clock::now();
+            auto const mapDeadline = now + (end - now) / std::ptrdiff_t(remaining--);
+            bool expired = false;
+            auto const overBudget = [&]
+            {
+                expired = Clock::now() >= mapDeadline;
+                return expired;
+            };
+            auto const distance = [&](std::size_t from, std::size_t to) { return distanceSq(work, from, to); };
+            auto const ownCapital = [&](std::size_t which, std::size_t node)
+            {
+                return work.capitals[node] && work.allianceCapitals[node] == work.startAlliance[which];
+            };
+            auto const canBridge = [&](std::size_t from, std::size_t to)
+            {
+                return !work.failed.count(std::minmax(from, to)) && !hasOtherLink(work.nodes[from], work.nodes[to]) &&
+                    !hasOtherLink(work.nodes[to], work.nodes[from]);
+            };
+            auto const bridge = [&](std::size_t from, std::size_t to)
+            {
+                ++tried;
+                if (!LinkOutdoorWalkBridge(work.nodes[from], work.nodes[to], mapDeadline))
+                {
+                    if (!overBudget())
+                        work.failed.emplace(std::minmax(from, to));
+                    return false;
+                }
+                ++joined;
+                hasToSave = true;
+                work.walks.emplace_back(from, to);
+                work.walks.emplace_back(to, from);
+                return true;
+            };
+
+            uint32 before;
+            do
+            {
+                before = tried;
+                ai::TravelGenRepairStartExits(work.nodes.size(), work.walks, work.starts, distance,
+                    ownCapital, canBridge, bridge, overBudget);
+                work.stuck = findStuck(work);
+                if (extra && work.stuck.empty())
+                    break;
+
+                std::vector<bool> priority(work.nodes.size());
+                if (extra)
+                {
+                    for (std::size_t which : work.stuck)
+                    {
+                        priority[work.starts[which]] = true;
+                        for (std::size_t node = 0; node < work.nodes.size(); ++node)
+                            if (ownCapital(which, node))
+                                priority[node] = true;
+                    }
+                }
+                else
+                {
+                    priority = work.capitals;
+                    for (std::size_t node : work.starts)
+                        priority[node] = true;
+                }
+
+                uint32 const joinedBefore = joined;
+                auto const stop = [&] { return overBudget() || (extra && joined != joinedBefore); };
+                ai::TravelGenRepairWalkGroups(work.nodes.size(), work.walks, distance,
+                    [&](std::size_t node) { return bool(work.capitals[node]); }, canBridge, bridge, stop, nullptr,
+                    priority, pass != Pass::All);
+                work.stuck = findStuck(work);
+            } while (extra && !work.stuck.empty() && tried != before && !overBudget());
+
+            if (pass == Pass::All)
+                work.deferred = expired;
+            else if (extra)
+                work.deferred |= expired && !work.stuck.empty();
+            WorldPosition::unloadMapAndVMaps(mapId);
+            tbhost::travel::GenCollectTerrain();
+        }
+    };
+
+    runPass(Pass::Priority, deadline);
+    runPass(Pass::All, deadline);
+    bool const timedOut = std::any_of(maps.begin(), maps.end(), [](auto const& map) { return map.second.deferred; });
+    bool const startsStuck = std::any_of(maps.begin(), maps.end(), [](auto const& map)
+        { return !map.second.stuck.empty(); });
+    if (timedOut && startsStuck)
+    {
+        sLog.outString("TortoiseBots: outdoor walk repair will spend up to 120 more seconds on start areas.");
+        runPass(Pass::StartExits, Clock::now() + std::chrono::seconds(120));
+    }
+
+    std::vector<uint32> prune;
+    for (auto const& [mapId, work] : maps)
+    {
+        auto const prior = previous.find(mapId);
+        bool const needsPrune = building || (prior != previous.end() && prior->second.prune);
+        if (work.deferred)
+        {
+            auto& saved = pendingOutdoorWalkRepair[mapId];
+            saved.prune = needsPrune;
+            for (auto const& [from, to] : work.failed)
+                saved.failed.emplace_back(work.nodes[from], work.nodes[to]);
+        }
+        else if (needsPrune && !building)
+            prune.push_back(mapId);
+
+        ai::TravelGenRepairWalkGroups(work.nodes.size(), work.walks,
+            [&](std::size_t from, std::size_t to) { return distanceSq(work, from, to); },
+            [&](std::size_t node) { return bool(work.capitals[node]); },
+            [](auto, auto) { return false; }, [](auto, auto) { return false; }, [] { return true; },
             [&](std::vector<std::size_t> const& group, float nearestSq)
             {
-                // A smaller group without a start node is left to removeLowNodes and is not logged.
                 if (group.size() < ai::kTravelGenPruneComponentSize &&
-                    std::none_of(group.begin(), group.end(), [&](std::size_t node) { return isStartNode(nodes[node]); }))
+                    std::none_of(group.begin(), group.end(),
+                        [&](std::size_t node) { return isStartNode(work.nodes[node]); }))
                     return;
                 ++isolated;
                 std::string names;
                 for (std::size_t node : group)
-                    names += (names.empty() ? "" : ", ") + nodes[node]->getName();
+                    names += (names.empty() ? "" : ", ") + work.nodes[node]->getName();
                 sLog.outString("TortoiseBots: separate outdoor walk group on map %u, nearest other group %.1f yd: %s",
                     mapId, std::sqrt(nearestSq), names.c_str());
             });
-        for (std::size_t which : ai::TravelGenStuckStarts(nodes.size(), walks, starts, ownCapital))
+        for (std::size_t which : work.stuck)
             sLog.outString("TortoiseBots: no walk from %s on map %u to a capital of its side.",
-                nodes[starts[which]]->getName().c_str(), mapId);
-        WorldPosition::unloadMapAndVMaps(mapId);
-        tbhost::travel::GenCollectTerrain();
+                work.nodes[work.starts[which]]->getName().c_str(), mapId);
     }
 
     if (joined)
         for (TravelNode* node : m_nodes)
             node->clearRoutes();
+    for (uint32 mapId : prune)
+        removeLowNodes(mapId);
 
-    auto const elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    auto const elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started);
     sLog.outString("TortoiseBots: outdoor walk repair added %u bridges from %u pairs, %u groups remain "
-        "(%lld ms, budget %u ms).",
-        joined, tried, isolated, static_cast<long long>(elapsed.count()), budgetMs);
+        "(%lld ms, budget %u ms).", joined, tried, isolated, static_cast<long long>(elapsed.count()), budgetMs);
 }
 
 void TravelNodeMap::generatePaths(bool helpers)
@@ -4666,7 +4777,7 @@ void TravelNodeMap::generatePaths(bool helpers)
     removeUselessPaths();
 
     // Path pruning can substitute a ride for a walk. Repair after it, while all the small groups still have nodes.
-    repairOutdoorWalkGroups(walkMs / 10);
+    repairOutdoorWalkGroups(walkMs / 10, true);
 
     sLog.outString("-Removing useless nodes");
     removeLowNodes();
@@ -4737,7 +4848,8 @@ void TravelNodeMap::generateAll()
         classifyTravelZoneNodes();
         bridgeWalkZoneNodes();
         ensureStartNodes();
-        if (!generateWalkGraph && sPlayerbotAIConfig.upgradeStoredShipRoutes)
+        if (!generateWalkGraph &&
+            (sPlayerbotAIConfig.upgradeStoredShipRoutes || !pendingOutdoorWalkRepair.empty()))
             repairOutdoorWalkGroups(30000);
         calculatePathCosts();
     }
@@ -5312,6 +5424,15 @@ void TravelNodeMap::saveNodeStore()
     if (filteredSavedMaps || transportWriteUnconfirmed)
         return;
 
+    if (!outdoorWalkRepairTable && !pendingOutdoorWalkRepair.empty())
+    {
+        tbhost::travel::NodeExecute("CREATE TABLE IF NOT EXISTS ai_playerbot_travelnode_repair ("
+            "map_id int unsigned NOT NULL, node_id mediumint unsigned NOT NULL, to_node_id mediumint unsigned NOT NULL, "
+            "`prune` tinyint unsigned NOT NULL, PRIMARY KEY (map_id, node_id, to_node_id)) ENGINE=InnoDB");
+        outdoorWalkRepairTable = WorldSchemaHasCompat("ai_playerbot_travelnode_repair",
+            {"map_id", "node_id", "to_node_id", "prune"});
+    }
+
     TravelStoreRows current;
     current.nodes.reserve(m_nodes.size());
     current.links.reserve(storedRows.links.size());
@@ -5416,12 +5537,37 @@ void TravelNodeMap::saveNodeStore()
                 "VALUES (%u,%u,%u,%u,%.9g,%.9g,%.9g)", key[0], key[1], key[2], map, x, y, z);
         });
 
+    bool const saveRepair = outdoorWalkRepairTable && (outdoorWalkRepairStored || !pendingOutdoorWalkRepair.empty());
+    if (saveRepair)
+    {
+        execute("DELETE FROM ai_playerbot_travelnode_repair");
+        char const* const insert = "INSERT INTO ai_playerbot_travelnode_repair (map_id, node_id, to_node_id, `prune`) "
+            "VALUES (%u,%u,%u,%u)";
+        for (auto const& [mapId, repair] : pendingOutdoorWalkRepair)
+        {
+            // Equal IDs mark the map as pending even when time ran out before its first search.
+            execute(insert, mapId, 0u, 0u, unsigned(repair.prune));
+            for (auto const& [from, to] : repair.failed)
+            {
+                auto const a = storedNodeIds.find(from), b = storedNodeIds.find(to);
+                if (a != storedNodeIds.end() && b != storedNodeIds.end())
+                    execute(insert, mapId, a->second, b->second, 0u);
+            }
+        }
+    }
+
     if (writing)
     {
         tbhost::travel::DbCommit();
         storedRows = std::move(current);
         sLog.outString(">> Saved changes to " SIZEFMTD " travel nodes, " SIZEFMTD " links and " SIZEFMTD " points.",
             nodes, links, points);
+        if (saveRepair)
+        {
+            outdoorWalkRepairStored = !pendingOutdoorWalkRepair.empty();
+            if (outdoorWalkRepairStored)
+                sLog.outString("TortoiseBots: outdoor walk repair saved its progress and will continue at the next start.");
+        }
     }
 
     switch (ai::DecideTravelGenPersistNotice(builtFromEmptyStore, writable, m_nodes.size()))
@@ -5461,6 +5607,9 @@ void TravelNodeMap::loadNodeStore()
     filteredSavedMaps = false;
     transportUpgradeFailed = false;
     transportWriteUnconfirmed = false;
+    pendingOutdoorWalkRepair.clear();
+    outdoorWalkRepairStored = false;
+    outdoorWalkRepairTable = false;
     shipRouteDocks.reset();
     skippedMaps.clear();
     auto const clearGraph = [this]
@@ -5759,6 +5908,34 @@ void TravelNodeMap::loadNodeStore()
                 path.setPath(newPath);
             }
         }
+    }
+    if (sPlayerbotAIConfig.generateTravelNodes)
+    {
+        outdoorWalkRepairTable = WorldSchemaHasCompat("ai_playerbot_travelnode_repair",
+            {"map_id", "node_id", "to_node_id", "prune"});
+        if (outdoorWalkRepairTable)
+            if (auto result = tbhost::travel::NodeQuery("SELECT `map_id`, `node_id`, `to_node_id`, `prune` "
+                "FROM `ai_playerbot_travelnode_repair` ORDER BY `map_id`, `node_id`, `to_node_id`"))
+            {
+                outdoorWalkRepairStored = true;
+                do
+                {
+                    Field* fields = result->Fetch();
+                    uint32 const mapId = fields[0].GetUInt32();
+                    uint32 const a = fields[1].GetUInt32(), b = fields[2].GetUInt32();
+                    if (!a && !b)
+                    {
+                        if (m_map_nodes.count(mapId))
+                            pendingOutdoorWalkRepair[mapId].prune = fields[3].GetBool();
+                        continue;
+                    }
+                    auto const map = pendingOutdoorWalkRepair.find(mapId);
+                    auto const from = saveNodes.find(a), to = saveNodes.find(b);
+                    if (a != b && map != pendingOutdoorWalkRepair.end() && from != saveNodes.end() &&
+                        to != saveNodes.end() && from->second->GetMapId() == mapId && to->second->GetMapId() == mapId)
+                        map->second.failed.emplace_back(from->second, to->second);
+                } while (result->NextRow());
+            }
     }
     // Runs at every start with the setting on: a saved ride says nothing about the others. With nothing left to do it
     // builds the ship docks in memory, finds the saved ones again and returns before any database write.

@@ -326,6 +326,46 @@ int main()
     }
 
     {
+        WalkLine line;
+        line.Add(0.0f, 2);
+        line.Add(100.0f, 5);
+        line.Add(200.0f, 1);
+        line.Add(300.0f, 1);
+        std::vector<bool> priority(line.x.size());
+        priority[0] = priority[7] = priority[8] = true;
+        using Edge = std::pair<std::size_t, std::size_t>;
+        std::set<Edge> failed;
+        std::vector<Edge> probes;
+        auto const repair = [&](std::size_t seconds, bool priorityOnly)
+        {
+            ai::TravelGenRepairWalkGroups(line.x.size(), line.links,
+                [&](auto from, auto to) { return line.DistanceSq(from, to); },
+                [](auto node) { return node == 0 || node == 8; },
+                [&](auto from, auto to) { return !failed.count(std::minmax(from, to)); },
+                [&](auto from, auto to)
+                {
+                    --seconds;
+                    probes.emplace_back(from, to);
+                    failed.emplace(std::minmax(from, to));
+                    return false;
+                },
+                [&] { return seconds == 0; },
+                [](auto const&, float) {}, priority, priorityOnly);
+        };
+        repair(1, false);
+        CHECK(probes == (std::vector<Edge>{{7, 1}}));
+        repair(1, true);
+        CHECK(probes == (std::vector<Edge>{{7, 1}, {7, 0}}));
+        auto const checkpoint = failed;
+        probes.clear();
+        failed = checkpoint;
+        repair(3, false);
+        CHECK(!probes.empty() && probes.front().first == 7);
+        CHECK(std::none_of(probes.begin(), probes.end(), [&](auto pair)
+            { return checkpoint.count(std::minmax(pair.first, pair.second)); }));
+    }
+
+    {
         // 8 tries go to the main part and only then 4 to other groups, each to another outside node.
         WalkLine line;
         line.Add(0.0f, 10);

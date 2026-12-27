@@ -16,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -52,7 +53,8 @@ namespace ai
     template <typename DistanceSq, typename IsCapital, typename CanTry, typename Link, typename OverBudget,
         typename Report>
     void TravelGenRepairWalkGroups(std::size_t count, std::vector<std::pair<std::size_t, std::size_t>> const& walks,
-        DistanceSq distanceSq, IsCapital isCapital, CanTry canTry, Link link, OverBudget overBudget, Report report)
+        DistanceSq distanceSq, IsCapital isCapital, CanTry canTry, Link link, OverBudget overBudget, Report report,
+        std::vector<bool> const& priority = {}, bool priorityOnly = false)
     {
         if (!count)
             return;
@@ -104,15 +106,24 @@ namespace ai
             joinedAny = false;
             auto groups = collectGroups();
             std::size_t const mainPart = mainNode(groups);
-            // Larger groups first, so the small ones cannot use up the time.
-            std::stable_sort(groups.begin(), groups.end(), [](auto const& a, auto const& b)
-                { return a.size() > b.size(); });
+            std::vector<bool> priorityGroup(count);
+            if (!priority.empty())
+                for (auto const& group : groups)
+                    if (!group.empty())
+                        priorityGroup[group.front()] = std::any_of(group.begin(), group.end(),
+                            [&](std::size_t node) { return priority[node]; });
+            auto const important = [&](auto const& group)
+            {
+                return !group.empty() && priorityGroup[group.front()];
+            };
+            std::stable_sort(groups.begin(), groups.end(), [&](auto const& a, auto const& b)
+                { return std::make_pair(important(a), a.size()) > std::make_pair(important(b), b.size()); });
 
             for (auto const& group : groups)
             {
                 if (overBudget())
                     break;
-                if (group.empty() || root(group.front()) == root(mainPart))
+                if (group.empty() || (priorityOnly && !important(group)) || root(group.front()) == root(mainPart))
                     continue;
 
                 // Nearest first, at most one pair for each node outside the group. True when a pair joined it.
@@ -159,21 +170,24 @@ namespace ai
             }
         }
 
-        auto const finalGroups = collectGroups();
-        std::size_t const mainPart = mainNode(finalGroups);
-        std::vector<std::size_t> memberships(count);
-        for (std::size_t node = 0; node < count; ++node)
-            memberships[node] = root(node);
-        for (auto const& group : finalGroups)
+        if constexpr (!std::is_same_v<Report, std::nullptr_t>)
         {
-            if (group.empty() || memberships[group.front()] == memberships[mainPart])
-                continue;
-            float nearestSq = std::numeric_limits<float>::infinity();
-            for (std::size_t from : group)
-                for (std::size_t to = 0; to < count; ++to)
-                    if (memberships[from] != memberships[to])
-                        nearestSq = std::min(nearestSq, distanceSq(from, to));
-            report(group, nearestSq);
+            auto const finalGroups = collectGroups();
+            std::size_t const mainPart = mainNode(finalGroups);
+            std::vector<std::size_t> memberships(count);
+            for (std::size_t node = 0; node < count; ++node)
+                memberships[node] = root(node);
+            for (auto const& group : finalGroups)
+            {
+                if (group.empty() || memberships[group.front()] == memberships[mainPart])
+                    continue;
+                float nearestSq = std::numeric_limits<float>::infinity();
+                for (std::size_t from : group)
+                    for (std::size_t to = 0; to < count; ++to)
+                        if (memberships[from] != memberships[to])
+                            nearestSq = std::min(nearestSq, distanceSq(from, to));
+                report(group, nearestSq);
+            }
         }
     }
 

@@ -100,6 +100,7 @@ reusing saved positions. A reload retires earlier searches and picks, and the pi
 Boat and zeppelin graph nodes sit on walkable docks at timed stops, with directed ride costs for one lap.
 The world-thread ride tick checks the bot's movement spline before starting the walk onto the deck.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
+Outdoor walk repair saves its unfinished maps and failed pairs by node ID in the same transaction as the graph changes.
 During startup, the travel graph tracks the navigation tiles it opens, including during the saved ship upgrade.
 It releases those tiles before dropping its terrain references.
 

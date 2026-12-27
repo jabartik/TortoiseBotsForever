@@ -239,6 +239,7 @@ The database commands read the user, password and host from your MySQL option fi
 
 1. **Stop the server.** In the worldserver console type `server shutdown 10`, then stop bnetserver.
 2. **Back up the databases**, all four. Keep about 8 GB free for the whole backup. The block refuses a folder that already exists, so an older backup is never written over.
+   It also saves the ship link counts before the update for the startup check in step 11.
    ```bash
    ( set -eu
      umask 077
@@ -248,6 +249,11 @@ The database commands read the user, password and host from your MySQL option fi
        mysqldump --single-transaction --routines --events --hex-blob --databases "$db" > "${BACKUP:?}/db/$db.part"
        mv "${BACKUP:?}/db/$db.part" "${BACKUP:?}/db/$db.sql"
      done
+     mysql --batch "${WORLD_DB:?}" > "${BACKUP:?}/before.tsv" <<'SQL'
+   SELECT 3 AS type, COUNT(*) AS `count` FROM ai_playerbot_travelnode_link WHERE type = 3
+   UNION ALL
+   SELECT 7 AS type, COUNT(*) AS `count` FROM ai_playerbot_travelnode_link WHERE type = 7;
+   SQL
      echo "Step 2 done: ${BACKUP:?}"
    )
    ```
@@ -407,7 +413,7 @@ The database commands read the user, password and host from your MySQL option fi
    ```
    A file from 0.4.1 has no line for `AiPlayerbot.UpgradeStoredShipRoutes`. To get the new boat and zeppelin routes and
    the missing walking routes on your saved travel map, add `AiPlayerbot.UpgradeStoredShipRoutes = 1` to
-   `aiplayerbot.conf` now. After the first good start, set it back to `0`. Step 10 has the details.
+   `aiplayerbot.conf` now. Step 10 shows the messages to expect.
 9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. If it cannot read the databases, it says `NOT CHECKED` and exits with code 3.
    ```bash
    python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \
@@ -427,7 +433,9 @@ The database commands read the user, password and host from your MySQL option fi
 
     To add missing outdoor walking routes to a saved map, set `AiPlayerbot.UpgradeStoredShipRoutes = 1` in `aiplayerbot.conf`
     with `AiPlayerbot.GenerateTravelNodes = 1` and restart. The same setting updates old or missing boat and zeppelin routes.
-    The server saves the new links in the existing tables. After checking the startup log, set the upgrade option back to `0`.
+    The repair tries groups with a start area or capital first. If time runs out while a start area still has no walk
+    to a capital of its side, the server gives those routes up to 120 more seconds and logs that once. The server saves
+    its progress and resumes unfinished work at the next start. No action is needed.
 
     The ship upgrade decides each link on its own. An old link of a ship is replaced only when the new map has a ride of
     the same ship between the same two stops in the same direction. A boarding link between a stop and its dock goes when
@@ -437,8 +445,7 @@ The database commands read the user, password and host from your MySQL option fi
     bot to the place where the ship stops; otherwise it is written again, or the old links stay. A later start with the
     setting still at `1` checks each ride again. It adds the rides of a dock that has got its walk since, and changes
     nothing when all are saved.
-    This check builds the ship docks in memory and searches again for a walk to each new dock that had none,
-    so switch the setting off when you are done.
+    This check builds the ship docks in memory and searches again for a walk to each new dock that had none.
 
     The ship route count includes any old links kept. The dock count shows how many of the stops checked had walkable
     docks. When checking a new build, look for an incoming and an outgoing walk link at each dock.
@@ -457,7 +464,9 @@ The database commands read the user, password and host from your MySQL option fi
     | `World initialized in ...` | Core initialization finished. The bot travel map loads or builds next. |
     | `TortoiseBots: building the bot travel map; it can take several minutes.` | The server is building a travel map from scratch. |
     | `TortoiseBots: removing useless travel paths on map <map>, pass <pass>: <done>/<total> nodes done.` | The bot travel map is still building. |
+    | `TortoiseBots: outdoor walk repair will spend up to 120 more seconds on start areas.` | At least one start area still needs a walk to a capital of its side. The server continues the search. |
     | `TortoiseBots: outdoor walk repair added ...` | The server reports bridges added, separate groups and time spent. Each of those groups (five or more nodes, or a start node) has a log line with its nodes and nearest distance. A start with no walk to a capital of its side has its own line. |
+    | `TortoiseBots: outdoor walk repair saved its progress and will continue at the next start.` | The remaining work resumes on its own at the next start. |
     | `TortoiseBots: stored ship routes: N new links, M old links kept.` | The ship upgrade is done. It can name stops without a walkable dock: there is nothing to do, bots use the other stops, and trying again does not help. `Nothing to change.` means the routes were already saved. `R full rides replaced.` means that R saved rides could not be followed; their new ones are part of the N new links. |
     | `TortoiseBots: could not upgrade the stored ship routes: ...` | The old ship links are kept. Fix the reason in the line, then start again with the setting at `1`. Unknown maps: extract the client data again. Missing travel tables: apply the module SQL. No usable ship routes: check the extracted `mmaps`. The database did not confirm: look for database errors earlier in the log. No free travel node IDs: empty the three travel tables, as above, so the map is built again. |
     | `>> Dropped N walk links ...` | Normal on the first start after an update: these saved links cannot be walked, because their path stays at one point, or starts or ends more than 20 yards from the place it should join. |
@@ -467,19 +476,26 @@ The database commands read the user, password and host from your MySQL option fi
     | `(worldserver-daemon) ready...` | Server startup finished. |
 
 11. **Check that it worked.** Go through [Checking the build](#checking-the-build). If you use the updater, rerun
-    step 9 with `--world running` and verify it reports `ALLOW` with no module SQL files pending. Then log in and
-    check one character and one bot.
+    step 9 with `--world running` and verify it reports `ALLOW` with no module SQL files pending. Export `links.tsv`
+    as shown below and compare it with the counts saved in step 2. Then log in and check one character and one bot.
+    ```bash
+    python3 "${CORE:?}/src/modules/TortoiseBots/tools/start_verdict.py" --log startup.log --links links.tsv --mode update \
+      --before "${BACKUP:?}/before.tsv"
+    ```
 
 ### Checking startup and saved ship links
 
 Keep a worldserver log from before `Updating World database...` through `(worldserver-daemon) ready...` or failure.
-After the start, run this query in the world database with MySQL batch output (`--batch`) and save it as `links.tsv`.
-The query includes a row even when a ship type has zero links.
+After the start, export the counts to `links.tsv`. The query includes a row even when a ship type has zero links.
 
-```sql
+```bash
+( set -eu
+  mysql --batch "${WORLD_DB:?}" > links.tsv <<'SQL'
 SELECT 3 AS type, COUNT(*) AS `count` FROM ai_playerbot_travelnode_link WHERE type = 3
 UNION ALL
 SELECT 7 AS type, COUNT(*) AS `count` FROM ai_playerbot_travelnode_link WHERE type = 7;
+SQL
+)
 ```
 
 ```bash
@@ -487,9 +503,9 @@ python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first
 ```
 
 - Use `first` for a new travel map that must build and save, and `again` for a start that must load a saved map.
-- For `update`, save the query below before and after the update and add `--before before.tsv`. The map can load or rebuild.
-  A smaller total passes only when the log says that the upgrade replaced old links.
-  The verdict checks each direction between docks. Replacing a row with no ship assigned counts as one ride for that pair.
+- For `update`, use the counts saved in step 2 with `--before`, as shown in step 11. The map can load or rebuild.
+  To check each direction between docks, use the detailed query below for both files. Save the first file before the
+  update. A smaller total passes only when the log says the upgrade replaced old links.
 - Repeat `--log` for consecutive parts of a capture, in order. If it contains several starts, select one with `--start N`
   and use the link counts from that start.
 - The tool reads only the supplied files. It reports readiness, crashes, SQL failures, travel map evidence, and ship counts.
@@ -521,6 +537,7 @@ a capital of its faction. It identifies starts and capitals by their saved node 
 This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `ai_boss_tactic`).
 
 - **Newer route files check the rows they expect to replace.** If those rows differ, the file skips its route changes. Later updates skip if their own checks find differences. The server logs recorded skips at startup, one line per file: `dungeon <map>: rows differ from the shipped ones (your edit, or another core than the pinned one), so the update <file> was not applied`. You can also run `SELECT * FROM ai_route_skip WHERE skipped = 1;` in the world database.
+  Route updates with a 0.01 tolerance on decimal values accept small rounding changes from a database dump.
 - The route files of 25 December 2026 for Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps
   compare the rows too. The server names those four updates when they skip. If the rows already match the shipped
   routes, the updater clears the skip notice. This includes Lower Blackrock Spire and Scholomance with their
