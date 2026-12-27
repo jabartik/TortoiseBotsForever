@@ -18,6 +18,7 @@ namespace ai
 
     private:
         bool ExecuteFollow(Unit* followTarget);
+        bool FollowOwnerShore(Unit* followTarget);
         bool FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim);
 
         // Lead-trail catch-up (AiPlayerbot.RaidFollowWedge): a far follower

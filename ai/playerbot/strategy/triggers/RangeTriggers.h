@@ -458,6 +458,8 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            if (ai->OwnerShoreReady())
+                return true;
             if (!NotNearMasterTrigger::IsActive())
                 return false;
             if (ai->IsFollowDrinkHold())

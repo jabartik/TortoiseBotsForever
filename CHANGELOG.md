@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- With owner steps enabled, swimming dungeon followers can take your recorded route out of the water where the breath watch runs.
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
 - Orders and refund debts of permanently deleted bots are cleared together and logged before a new bot can take guild orders.
 - Bot purchases, paid repairs and training wait for both guild order and refund records to be read.
