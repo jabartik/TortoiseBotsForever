@@ -59,7 +59,8 @@ class HealerWandSleepWiringTest(unittest.TestCase):
     def test_large_pull_damage_hold_requires_a_real_party_member(self):
         fn = body(TRIGGERS, "bool ai::HealerHoldsDungeonDamage(")
         self.assertRegex(fn,
-                         r'for \(Player\* member : LiveGroupMembers\(group\)\)\s*{\s*if \(ai->IsRealPlayer\(member\)\)')
+                         r'for \(Player\* member : LiveGroupMembers\(group\)\)\s*{\s*'
+                         r'if \(member->IsInWorld\(\) && member->FindMap\(\) == map && ai->IsRealPlayer\(member\)\)')
         self.assertRegex(fn, r'if \(!hasRealPlayer\)\s*return false;')
 
     def test_wand_mana_multiplier_is_registered_in_combat(self):
