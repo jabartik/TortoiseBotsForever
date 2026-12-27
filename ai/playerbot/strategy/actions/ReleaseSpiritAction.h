@@ -30,6 +30,7 @@
 #include "playerbot/policy/rpg/GroupHygienePolicy.h"
 #include "playerbot/policy/death/DeathReleasePausePolicy.h"
 #include "playerbot/policy/death/PartyGhostPolicy.h"
+#include "TbBotMgr.h"
 
 namespace ai
 {
@@ -118,7 +119,12 @@ namespace ai
                 session->HandleRepopRequest(packet);
                 released = bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
                 if (released)
+                {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+                    TortoiseBots::BotMgr::Instance().NoteDungeonWipeBotReleased(bot);
+#endif
                     RelocateDungeonRevive(script ? script->GetEntranceLocation() : 0);
+                }
             }
             else
                 released = RepopAtHomebind(bot);
@@ -323,6 +329,24 @@ namespace ai
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
             }
 
+            bool const comingToRaise = ai->PartyPlayerComingToRaise();
+            bool const playerLed = ai->InPlayerLedDungeon();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            auto const& manager = TortoiseBots::BotMgr::Instance();
+            Player* const leader = playerLed ? manager.DungeonWipeLeader(bot) : nullptr;
+            bool const wipeReady = manager.DungeonWipeReleaseReady(bot);
+            if ((leader || wipeReady) &&
+                (comingToRaise || manager.MovementOrderOf(bot->GetGUID()).On(bot->GetMapId()) == "stay"))
+                return false;
+            if (wipeReady)
+            {
+                return !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && !bot->IsResurrectRequested() &&
+                    InstanceEntranceKnown() && !tbhost::pet::PetLoadPending(bot) && RepopZoneSafe(bot) &&
+                    !TortoiseBots::RunReleaseHold::HeldByRun(bot);
+            }
+#else
+            Player* const leader = nullptr;
+#endif
             if (bot->GetCorpse())
             {
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
@@ -355,22 +379,21 @@ namespace ai
             // below decide again (runtime/RunReleaseHold.h).
             bool const livingRezzer = DungeonCrewHasLivingResurrecter();
             bool const crewCombat = DungeonCrewInCombat();
-            bool const playerLed = ai->InPlayerLedDungeon();
             uint32 const deadMs = deathClock_.DeadMs(nowMs);
             bool const raiserOnWay = playerLed && ai->PartyRaiserOnWay();
             Player* const master = ai->GetLiveMaster();
-            bool const playerIsBody = playerLed && master && !master->IsAlive() &&
-                !master->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST));
-            bool const playerReleased = playerLed && master && (master->IsAlive() ||
-                master->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST)));
+            Group* const group = bot->GetGroup();
+            Player* const player = leader ? leader : master;
+            bool const playerIsBody = playerLed && player && !player->IsAlive() &&
+                !player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+            bool const playerReleased = playerLed && !leader && master &&
+                (master->IsAlive() || master->HasPlayerFlag(PLAYER_FLAGS_GHOST));
             bool const crewCanCastNow = playerIsBody && livingRezzer && DungeonCrewHasManaResurrecter();
-            // A complete wipe is latched once every live member is dead at one moment;
-            // after it, no raised class at the entrance counts as a raiser for the dead.
             // A dead player's body with no living member able to cast a raise now runs the
             // same 60 s clock (a healer who knows the spell but has no mana still counts as a
             // raiser for Decide and only runs this clock).
             bool allGroupDead = false;
-            if (Group* const group = bot->GetGroup())
+            if (group)
             {
                 allGroupDead = true;
                 int seen = 0;
@@ -388,9 +411,11 @@ namespace ai
                 if (!seen)
                     allGroupDead = false;
             }
+            if (leader && wipeClock_.Complete() && !allGroupDead && (!playerIsBody || livingRezzer || crewCombat))
+                wipeClock_.Reset();
             uint32 const wipeMs = wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, crewCanCastNow, crewCombat);
             bool const wipeComplete = wipeClock_.Complete();
-            bool const playerComing = playerLed && ai->PartyPlayerComingToRaise();
+            bool const playerComing = playerLed && comingToRaise;
             TortoiseBots::RunReleaseHold::AutoRelease const verdict = TortoiseBots::RunReleaseHold::Decide(
                 TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()),
                 TortoiseBots::RunReleaseHold::HeldByRun(bot), livingRezzer, crewCombat,
@@ -400,6 +425,8 @@ namespace ai
                 return false;
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)
                 return true;
+            if (leader && (livingRezzer || crewCombat))
+                return false;
             if (DeadAtGraveyardBesidePlayer())
                 return true;
 

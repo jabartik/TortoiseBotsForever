@@ -309,6 +309,12 @@ public:
     static tbhost::dungeonwait::Copy DungeonReleaseCopy(Player* leader, Map* source = nullptr);
     bool HoldsDungeonExit(Player const* bot, ObjectGuid leader = ObjectGuid::Empty) const;
     Corpse* DungeonCorpseForReturn(Player* bot, Player* master) const;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    static Player* DungeonWipeLeader(Player* member);
+    void NoteDungeonWipeRelease(Player* leader);
+    void NoteDungeonWipeBotReleased(Player* bot);
+    bool DungeonWipeReleaseReady(Player* bot) const;
+#endif
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)
     // `.tb order <bot> release` and the release rule read this: false while the instance the bot is in has NO entrance (no script or no trigger target),
@@ -506,6 +512,17 @@ private:
     void EnsureEntrance(Bot const& bot, Player* me);
     bool IsCommandedHere(Bot const& bot, Player* me) const;
     void DeadBackstop(Bot& bot, Player* me);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    void UpdateDungeonWipeReleases();
+    struct DungeonWipeRelease
+    {
+        ObjectGuid leader;
+        tbhost::dungeonwait::Copy copy;
+        std::unordered_set<ObjectGuid> bodies;
+        std::unordered_set<ObjectGuid> released;
+    };
+    std::unordered_map<ObjectGuid, DungeonWipeRelease> _dungeonWipeReleases;
+#endif
     void RepopDoorWatch(Bot& bot, Player* me);
     void DropBrain(Bot& bot);
     void GiveMovementBack(Bot& bot, Player* me);

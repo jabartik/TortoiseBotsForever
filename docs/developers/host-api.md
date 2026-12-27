@@ -189,6 +189,7 @@ creatures stay in the world when their spawn records are removed.
 | `tortoisebots_group` | group hooks | Group bookkeeping used by the host services. |
 | `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Marks bots to wait when their leader releases outside a five-player dungeon. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
 | `tortoisebots_server` | `OnPacketReceive` | Reads the minimap-ping packet for a pending commander placement; a real player's `use` of a summoning object for the ritual fill and the summon routes; the core's handlers still run. |
+| `tortoisebots_server` | `OnPacketReceive` | Records the real dungeon leader's release request so the bot pass can confirm the release and check for survivors in that copy. |
 | `tortoisebots_commands` | `CommandScript` table | The `.tb` GM/console commands. |
 | Player command script | `PlayerScript::OnCommand` | Claims `.bot` before the core's lookup; without the engine or with the module off it declines and the core answers. |
 | Addon script | `PlayerScript::OnAddonMessageSent` | TBM addon channel; queues requester key + text for a separate world `OnUpdate` drain, and records that the character's client has the add-on (which stops the one-time add-on hint). |

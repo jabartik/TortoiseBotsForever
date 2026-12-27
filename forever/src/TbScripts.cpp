@@ -1,4 +1,6 @@
 #include "AuctionHouseMgr.h"
+#include "Opcodes.h"
+#include "WorldPacket.h"
 #include "host/TbLiveKeys.h"
 #include "host/TbOnyxia.h"
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
@@ -1363,6 +1365,8 @@ public:
     {
         TortoiseBots::place::OnPacket(session, packet);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (session && !session->IsBot() && packet.GetOpcode() == CMSG_REPOP_REQUEST)
+            BotMgr::Instance().NoteDungeonWipeRelease(session->GetPlayer());
         // #14: a real player's use of a multi-user object; the packet is only read here (host/TbHostRitualFill.h).
         tbhost::ritualfill::OnPacket(session, packet);
         TortoiseBots::run::OnPlayerGateClick(session, packet);

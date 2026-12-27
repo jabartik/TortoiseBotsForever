@@ -19,6 +19,12 @@ struct Copy
     }
 };
 
+inline bool WipeRelease(bool leaderRequestedRelease, bool leaderAlive, bool leaderGhost,
+    bool livingMemberHere, bool encounter)
+{
+    return leaderRequestedRelease && (leaderAlive || leaderGhost) && !livingMemberHere && !encounter;
+}
+
 struct Wait
 {
     Copy copy;
