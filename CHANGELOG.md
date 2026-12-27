@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- Bots no longer flee their own or friendly ground spells.
+- Bots step out of hostile ground spells during a channel, including in duels and battlegrounds.
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
 - Startup records each saved row it removes for a permanently deleted character in the same transaction as the removal.
 - Character deletion clears cached gear settings and contract kills while keeping the saved rows for startup cleanup.

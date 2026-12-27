@@ -8833,16 +8833,20 @@ bool FleeAction::isUseful()
     return !(sPlayerbotAIConfig.bossStandWholeRaid && FleeYieldsToStand(true, FindBossStand(ai, bot).valid));
 }
 
+bool FleeFromAreaAction::Execute(Event& event)
+{
+    return AI_VALUE2(bool, "has area debuff", "self target") && FleeAction::Execute(event);
+}
+
 bool FleeFromAreaAction::isUseful()
 {
     if (!MovementAction::isUseful())
         return false;
     // The step-out (avoid aoe) owns a hostile ground cloud over the bot: a
     // plain flee runs in one straight line and ignores the landing filter, so
-    // it can carry the bot into the next cloud. Creature-cast clouds only, the
-    // same sensor the step-out uses.
+    // it can carry the bot into the next cloud.
     std::vector<AoeHazardCircle> clouds;
-    CollectDamagingDynObjHazards(ai, bot, clouds, true);
+    CollectDamagingDynObjHazards(ai, bot, clouds);
     for (AoeHazardCircle const& cloud : clouds)
     {
         if (InsideAoeHazard(cloud, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
@@ -8911,7 +8915,7 @@ bool AvoidAoeAction::ShouldReactionInterruptMovement() const
     {
         G3D::Vector3 const to = bot->movespline->FinalDestination();
         std::vector<AoeHazardCircle> clouds;
-        CollectDamagingDynObjHazards(ai, bot, clouds, true);
+        CollectDamagingDynObjHazards(ai, bot, clouds);
         if (!LandingInsideHazard(clouds, to.x, to.y, to.z))
             return false;
     }
@@ -9119,12 +9123,10 @@ bool AvoidAoeAction::AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& ou
     // Consecration) whose circle covers the bot starts the step as soon as the
     // cloud appears, before its first 1 s tick lands. The old "has area debuff"
     // gate only saw the cloud after the aura was already on the bot.
-    // Creature-cast clouds only: a player's (or a pet's) ground effect is left
-    // to the normal engines, so the open world and PvP stay unchanged.
     hazardFlat = false;
     stepFromCloud = false;
     std::vector<AoeHazardCircle> clouds;
-    CollectDamagingDynObjHazards(ai, bot, clouds, true);
+    CollectDamagingDynObjHazards(ai, bot, clouds);
     for (AoeHazardCircle const& circle : clouds)
     {
         if (!InsideAoeHazard(circle, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))

@@ -80,16 +80,14 @@ namespace ai
     void CollectDamagingTrapHazardsAt(PlayerbotAI* ai, Player* bot, float x, float y, float z,
         std::vector<AoeHazardCircle>& out);
 
+    bool AreaEffectCanHarm(Unit const* target, Unit const* caster, ObjectGuid const& casterGuid, SpellInfo const* spell);
+
     // Every listed hostile ground circle around the bot as a hazard circle: a
     // persistent-area-aura dynamic object (Poison Cloud, Blizzard, Rain of
     // Fire, Consecration), or a live damaging area trigger (a
     // CREATE_AREATRIGGER ring such as Flamestrike, which leaves no dynamic
-    // object). A positive effect's circle is skipped, and so is a
-    // player-controlled caster's friendly circle (a group mage's Blizzard),
-    // while a creature's damaging circle stays a hazard whatever its faction.
-    // With `creatureCastersOnly` a player-controlled caster is skipped
-    // altogether: the step-out and the hold leave the open world and PvP
-    // against players unchanged.
+    // object). A damaging circle counts if its caster can attack the bot or
+    // if it has no caster. `creatureCastersOnly` limits the read to PvE effects.
     // #1265 TortoiseBots.Run.HazardWalkOutFirm: the bot stands inside a creature's ground cloud: no meal, drink or bandage starts.
     bool StandsInGroundCloud(PlayerbotAI* ai, Player* bot);
     std::vector<AoeHazardCircle> const& CreatureGroundCloudsThisTurn(PlayerbotAI* ai, Player* bot);

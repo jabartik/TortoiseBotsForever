@@ -1306,6 +1306,16 @@ int main()
     CHECK(!DynObjIsHostileHazard(false, false, false, 30.0f)); // past the dodge cap
     CHECK(!DynObjIsHostileHazard(false, false, false, 0.0f));  // no radius
     std::cout << "  [PASS] friendly or positive ground effects are no hazard\n";
+
+    // A matching aura can belong to the bot's own channel or another caster's spell.
+    CHECK(!ai::AreaCasterCanHarm(true, false, true));    // own Blizzard
+    CHECK(!ai::AreaCasterCanHarm(false, false, false));  // a friend's Rain of Fire
+    AoeHazardCircle const fire{0.0f, 0.0f, 0.0f, 8.0f};
+    // Enemy fire starts a step under the caster even during a channel.
+    CHECK(ai::AreaCasterCanHarm(false, false, true) && InsideAoeHazard(fire, 0.0f, 0.0f, 0.0f));
+    CHECK(ai::AreaCasterCanHarm(false, false, true));   // a hostile duelist or battleground player
+    CHECK(ai::AreaCasterCanHarm(false, true, false));   // a trap with no caster
+
     // A live ground ring (CREATE_AREATRIGGER, e.g. Flamestrike 8422: school
     // damage, a create-areatrigger effect and a periodic-dummy aura) marks a
     // hazard through its hurting effects only: the school-damage effect and a
