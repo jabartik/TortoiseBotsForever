@@ -43526,12 +43526,6 @@ def test_shadowfang_keep_yard_door():
                         if label == 'mixed precision':
                             where += ' AND NOT (leg = 1 AND seq = 0)'
                         case.db.execute(f'UPDATE `{table}` SET ' + ', '.join(floats) + where, (plan,))
-                    if old_floor:
-                        before = state(case)
-                        case.apply_path(os.path.join(ROOT, 'sql', 'world', floor))
-                        record = case.db.execute('SELECT skipped FROM ai_route_skip WHERE file = ?', (floor,)).fetchone()
-                        if record is None or record[0] != 1 or state(case) != before:
-                            problems.append(f'{label}: expected 01 to skip and leave the route untouched')
                 elif label == 'seven old and one new':
                     case.db.execute('UPDATE ai_dungeon_step SET x = -177.0, z = 79.76 '
                                     'WHERE plan = ? AND leg = 4 AND seq = 17', (plan,))
@@ -43546,6 +43540,11 @@ def test_shadowfang_keep_yard_door():
                                     'WHERE plan = ? AND leg = 0 AND seq = 2 AND idx = 0', (plan,))
 
                 before = state(case)
+                if old_floor and (rounded or skip):
+                    case.apply_path(os.path.join(ROOT, 'sql', 'world', floor))
+                    record = case.db.execute('SELECT skipped FROM ai_route_skip WHERE file = ?', (floor,)).fetchone()
+                    if record is None or record[0] != 1 or state(case) != before:
+                        problems.append(f'{label}: expected 01 to skip and leave the route untouched')
                 held = case.db.execute(f'SELECT {step_coordinates}').fetchone()[0]
                 if held != int(not skip or label == 'owner unit edit'):
                     problems.append(f'{label}: SQL step coordinate guard returned {held}')
@@ -43566,12 +43565,16 @@ def test_shadowfang_keep_yard_door():
                             matches = route_guard.compare(table, scope, rows, count, want)[0]
                         if not matches:
                             problems.append(f'{label}: {table} differs from the played rows')
+                want_floor = [] if old_floor and not skip else [(33, int(old_floor))]
                 for run in (1, 2):
                     if run == 2:
                         case.apply_path(path)
                     records = [(r['map'], r['skipped']) for r in case.rows('ai_route_skip') if r['file'] == name]
                     if state(case) != after or records != [(33, skip)]:
                         problems.append(f'{label}, run {run}: unexpected route or skip records {records}')
+                    floor_records = [(r['map'], r['skipped']) for r in case.rows('ai_route_skip') if r['file'] == floor]
+                    if floor_records != want_floor:
+                        problems.append(f'{label}, run {run}: unexpected 01 skip records {floor_records}')
     return problems
 
 
