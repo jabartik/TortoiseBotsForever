@@ -81,6 +81,8 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 
 `area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
 
+`mesh-hole` gives the bot in `a`, the decision in `s`, and the gap number in `s2`. Repeated decisions can each appear.
+
 **Action outcomes** (`res`): `OK`, `FAILED`, `IMPOSSIBLE`, `USELESS`, `PREREQ`, `VETOED`, `BACKOFF`. `rel` is the relevance after multipliers. A bot repeating the same action with the same outcome and trigger within one second is one record: `t` is the first, `tl` the last, `n` how many.
 
 **End counters**: `frames`, `events`, `actions`, `party`, `mobs`, `deaths`, `loops`, `records`, `bytes`, `dropped`, `truncated`.

@@ -45,7 +45,7 @@ class MeshHoleWiringTest(unittest.TestCase):
                 self.assertEqual(body(MOVEMENT, signature).count("PrepareMeshHoleWalk("), 1)
         self.assertNotIn("PrepareMeshHoleWalk(", body(MOVEMENT, "bool MovementAction::DispatchMovement("))
         point = body(MOVEMENT, "bool ai::RunDoorPoint(")
-        self.assertIn("ResumeMeshHolePoint(", point)
+        self.assertRegex(point, r"if \(\*result && bot->movespline->GetId\(\) != before\)\s+ResumeMeshHolePoint\(")
         resume = body(MOVEMENT, "static void ResumeMeshHolePoint(")
         self.assertIn("owner->MovementEpoch() == epoch", resume)
         self.assertIn("bot->movespline->GetId() != spline", resume)
@@ -74,6 +74,20 @@ class MeshHoleWiringTest(unittest.TestCase):
             self.assertIn(check, escape)
         self.assertNotIn("PathGenerator", escape)
         self.assertIn('e.ev = "mesh-hole"', TRACE)
+
+    def test_escape_checks_the_door_and_the_callers_guard_before_launching(self):
+        escape = body(MOVEMENT, "std::optional<bool> MeshHoleEscape(")
+        launch = escape.index("init.Launch()")
+        for guard in ("(*launchGuard)(points)", "ai::RunWalkDoorVetoed(ai, bot, points, action)"):
+            self.assertLess(escape.index(guard), launch)
+
+    def test_the_edge_probe_is_followed_by_an_exit_check(self):
+        escape = body(MOVEMENT, "std::optional<bool> MeshHoleEscape(")
+        self.assertLess(escape.index("memo.hole == &hole && memo.edge"), escape.index("memo = {"))
+        self.assertLess(escape.index("ExitForBot(hole, from, goal, clear)"), escape.index("else if (!triedEdge)"))
+        prepare = body(MOVEMENT, PREPARE)
+        self.assertRegex(prepare, r"if \(memo\.edge && memo\.hole && from\.Distance\(memo\.end\) < 0\.1f\)\s+"
+                                  r"source = memo\.hole;")
 
     def test_box_five_fixed_point_prefers_the_nearer_free_exit(self):
         goal = (-186.8, 2223.6, 79.8)

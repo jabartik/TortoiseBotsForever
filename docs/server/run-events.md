@@ -164,7 +164,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 
 | Kind | What happened | `why` | `step` | `unit` | How to read it |
 | --- | --- | --- | --- | --- | --- |
-| `open` | An open task ended or was cancelled. | `done`, `failed`, or `cancelled`, with task detail. | Current | Object entry | Look at it if failed or cancelled |
+| `open` | Open task ended or gate confirmed open. | Outcome or reason. | Current | Object entry | Check failures |
 | `object` | A row finished after an object state check. | Entry and observed state. | Finished row | Object or door entry | Normal |
 | `item` | A wait-for-item row found the item in a member's bags. | Item ID and holder. | Finished row | Plan row's entry | Normal |
 | `gossip` | An NPC conversation task ended or was cancelled. | `done`, `failed`, or `cancelled`, with task detail. | Current | Target entry | Look at it if failed or cancelled |

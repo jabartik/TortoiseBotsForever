@@ -128,6 +128,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - **Place verbs** (`place`, `rally`, `fallback`, `resume`) address the bots you command (your `.tb master` binding), with the same check as the whisper and party-chat form: a player who commands no bots, even a member of the same group, is refused `not-bound`. During a dungeon run they still move the bots and the run pauses itself (`outside-order`), as in chat.
 - **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then player orders such as `.tb order`, `.tb role` and `.bot strategy` can reach eligible bots. A tactical order causes a bot-led run to pause with the outside-order note.
 - At a gate that closes after a plain click, bots gather on their side, reopen it, and cross together. Run status names the gate if the [wait expires](../../server/configuration.md#shut-door-waits).
+- When a timed gate cuts a bot-led party off from its fight, the run can try another bot if the first cannot walk to it.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
 - Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
   dungeons led by a player.
@@ -228,7 +229,8 @@ Only a step that starts moving counts toward the limit on ledge steps.
 When chasing around dangerous ground, bots follow the checked detour.
 Bot-led Shadowfang Keep runs avoid ten gaps in the upper floor's walking map. <!-- #WIKI Dungeon runs -->
 
-- A walk to a point in a gap uses the reachable exit closest to that point. A tank can finish returning from a pull there.
+- Fixed walks into a gap prefer the reachable exit closest to the goal. A tank can finish returning from a pull there.
+- Saved plan points keep their coordinates, including those inside gaps.
 - Ranged bots outside the gaps use their usual firing positions and sight checks for approaches at eight yards or more.
 - Bots try their next action if a flee would start or end in a gap.
 
