@@ -136,7 +136,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 <span id="closed-doors"></span>
 
 - In a five-player dungeon you lead, bots move a blocked formation or follow spot toward you, using your spot if needed.
-- If stuck out of combat, a follower can take a short, clear step onto nearby floor with a walkable route to you.
+- A stuck follower can step onto nearby floor with a clear route to you if the step avoids waking enemies.
 - If separated by a shut door, bots take a clear route around it or wait and tell you once. You can use `.bot summon`.
 - Bots resume following when the door opens.
 - A healer does not walk through a shut door to raise somebody. She takes a clear way if there is one.

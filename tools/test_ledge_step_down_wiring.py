@@ -13,15 +13,26 @@ class RawSplineWiring(unittest.TestCase):
     def test_mesh_side_step_is_a_player_follow_fallback_before_the_vetoes(self):
         ledge_search = "SelectLedgeStepDownPoint(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);"
         side_search = "SelectMeshSideStep(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);"
-        self.assertRegex(LEDGE, r"SelectLedgeStepDownPoint\([^;]+;\s*"
-                         r'bool const sideStep = !choice\.valid && getName\(\) == "follow" &&\s*'
+        self.assertRegex(LEDGE, r"if \(!ledgeStepDown\.Due\([^\n]+\)\s*return false;")
+        self.assertLess(LEDGE.index("if (beingHit)"), LEDGE.index("ledgeStepDown.Due("))
+        self.assertRegex(LEDGE, r"bool const ledge = UseLedgeStepDown\(true, incomplete, partialEndDistance, beingHit\);\s*"
+                         r'bool const followSideStep = incomplete && getName\(\) == "follow" &&\s*'
                          r"map->IsNonRaidDungeon\(\) && !bot->IsInCombat\(\) &&\s*"
-                         r"!ai->IsStateActive\(BotState::BOT_STATE_COMBAT\) && ai::PlayerDungeonRealPlayer\(ai, bot\) &&\s*"
-                         r"TortoiseBots::run::RunRoleOf\(bot\) != ai::OwnerRunRole::BotLed;\s*"
-                         r"if \(sideStep\)\s*choice = SelectMeshSideStep\(")
+                         r"!ai->IsStateActive\(BotState::BOT_STATE_COMBAT\) &&\s*"
+                         r"target == ai::PlayerDungeonRealPlayer\(ai, bot\) &&\s*"
+                         r"TortoiseBots::run::RunRoleOf\(bot\) != ai::OwnerRunRole::BotLed;")
+        self.assertNotIn("if (!ledge)", LEDGE[:LEDGE.index(side_search)])
+        self.assertIn("SelectLedgeRecovery(ledge, followSideStep,", LEDGE)
         self.assertLess(LEDGE.index(ledge_search), LEDGE.index(side_search))
+        self.assertRegex(LEDGE[LEDGE.index(side_search):], r"if \(!choice\.valid\)\s*\{\s*"
+                         r"ledgeStepDown\.Probed\(nowMs, ledge \? LedgeProbeResult::NoFloor : LedgeProbeResult::NotStuck\);")
         for veto in ("ai::StandLeashRouteVetoed(", "ai::PlayerDungeonFollowRouteBlocked(", "ai::RunWalkDoorVetoed("):
             self.assertLess(LEDGE.index(side_search), LEDGE.index(veto))
+
+    def test_door_vetoes_stamp_the_probe_clock(self):
+        self.assertRegex(LEDGE, r"ai::PlayerDungeonFollowRouteBlocked\([^;]+\|\|\s*"
+                         r"ai::RunWalkDoorVetoed\([^\n]+\)\s*\{\s*"
+                         r"ledgeStepDown\.Probed\(nowMs, LedgeProbeResult::NotStuck\);\s*return false;")
 
     def test_ledge_event_marks_the_side_step(self):
         self.assertRegex(LEDGE, r'logEvent\(ai, "LedgeStepDown",[^;]+\(sideStep \? "\|side=1" : ""\)\);')

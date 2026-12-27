@@ -23,6 +23,7 @@ using ai::LedgeProbeResult;
 using ai::LedgeStepDownCandidates;
 using ai::LedgeStepDownChoice;
 using ai::LedgeStepDownClock;
+using ai::SelectLedgeRecovery;
 using ai::SelectLedgeStepDownPoint;
 using ai::SelectMeshSideStep;
 using ai::UseLedgeStepDown;
@@ -171,11 +172,34 @@ int main()
             return probe;
         };
         auto const noWake = [](LedgePoint const&, LedgePoint const&) { return false; };
-        CHECK(!SelectLedgeStepDownPoint(from, target, strip, safeAll, clearAll, stripPaths).valid);
-        LedgeStepDownChoice const choice = SelectMeshSideStep(from, target, strip, safeAll, clearAll, stripPaths, noWake);
-        CHECK(choice.valid);
-        CHECK(Near(choice.point, P(1901.323f, 1274.962f, 41.5f)));
-        CHECK(Near(choice.edge, P((from.x + choice.point.x) * 0.5f, (from.y + choice.point.y) * 0.5f, from.z)));
+        int ledgeSearches = 0;
+        auto const choose = [&](bool incomplete, float partialEndDistance, bool playerFollow, auto pathFromLanding)
+        {
+            return SelectLedgeRecovery(UseLedgeStepDown(true, incomplete, partialEndDistance, false),
+                incomplete && playerFollow,
+                [&]
+                {
+                    ++ledgeSearches;
+                    return SelectLedgeStepDownPoint(from, target, strip, safeAll, clearAll, pathFromLanding);
+                },
+                [&] { return SelectMeshSideStep(from, target, strip, safeAll, clearAll, pathFromLanding, noWake); });
+        };
+        CHECK(!stripPaths(from).normal);
+        LedgeStepDownChoice choice;
+        // Raw and clamped ends of the partial path, measured horizontally.
+        for (float const endDistance : { 20.7f, 3.16f })
+        {
+            CHECK(!UseLedgeStepDown(true, true, endDistance, false));
+            choice = choose(true, endDistance, true, stripPaths);
+            CHECK(choice.valid);
+            CHECK(Near(choice.point, P(1901.323f, 1274.962f, 41.5f)));
+            CHECK(Near(choice.edge, P((from.x + choice.point.x) * 0.5f, (from.y + choice.point.y) * 0.5f, from.z)));
+            CHECK(!choose(true, endDistance, false, stripPaths).valid);
+            CHECK(!choose(false, endDistance, true, stripPaths).valid);
+        }
+        CHECK(ledgeSearches == 0);
+        CHECK(choose(true, 1.0f, true, stripPaths).valid);
+        CHECK(ledgeSearches == 1);
 
         auto const groundGap = [&](float x, float y, float z, float& outZ)
         {
@@ -188,6 +212,7 @@ int main()
             CHECK(!SelectMeshSideStep(from, target, wrongHeight, safeAll, clearAll, stripPaths, noWake).valid);
         }
 
+        // A route cut at the path length limit stays partial from every point in reach.
         auto const partialPath = [&](LedgePoint const& point)
         {
             LedgePathProbe probe = pathsAll(point);
@@ -201,7 +226,17 @@ int main()
             return probe;
         };
         auto const missingStart = [](LedgePoint const&) { return LedgePathProbe{ true, false, {} }; };
-        CHECK(!SelectMeshSideStep(from, target, strip, safeAll, clearAll, partialPath, noWake).valid);
+        CHECK(!partialPath(from).normal);
+        CHECK(!choose(true, 20.7f, true, partialPath).valid);
+        CHECK(!choose(true, 1.0f, true, partialPath).valid);
+        int landingPaths = 0;
+        auto const countPartialPaths = [&](LedgePoint const& point)
+        {
+            ++landingPaths;
+            return partialPath(point);
+        };
+        CHECK(!choose(true, 20.7f, true, countPartialPaths).valid);
+        CHECK(landingPaths == 8);
         CHECK(!SelectMeshSideStep(from, target, strip, safeAll, clearAll, snappedPath, noWake).valid);
         CHECK(!SelectMeshSideStep(from, target, strip, safeAll, clearAll, missingStart, noWake).valid);
 

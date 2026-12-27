@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -8,8 +9,8 @@
 // Dungeon navmeshes have islands: raised daises, ledges and roofs that the
 // mesh does not connect to the floor around them (Uldaman's Hall of the
 // Keepers has 17 of them, about 4 yd above the floor). A bot that lands on one
-// (a summon, a teleport, a jump) gets only a partial path to its target, and
-// the partial end lies about a yard from where it stands. The core's chase
+// (a summon, a teleport, a jump) gets only a partial path to its target,
+// which can end about a yard from where it stands. The core's chase
 // and follow stand still on such a path in sight of the target, the module's
 // MoveTo walks the yard and stops, and the bot waited out the whole fight.
 // A player simply steps off the edge, so the bot does too: it looks for floor
@@ -161,7 +162,7 @@ namespace ai
     // inner ring. z is the bot's own height; the caller replaces it with the
     // ground height found under the point.
     inline std::vector<LedgePoint> LedgeStepDownCandidates(LedgePoint const& bot, LedgePoint const& target,
-        float outerRadius = kLedgeStepOuterRadius, float innerRadius = kLedgeStepInnerRadius)
+        float outerRadius = kLedgeStepOuterRadius, float innerRadius = kLedgeStepInnerRadius, std::size_t maxCandidates = 14)
     {
         float const dx = target.x - bot.x;
         float const dy = target.y - bot.y;
@@ -171,11 +172,13 @@ namespace ai
         float const radii[] = { outerRadius, innerRadius };
 
         std::vector<LedgePoint> candidates;
-        candidates.reserve(14);
+        candidates.reserve(maxCandidates);
         for (float const radius : radii)
         {
             for (float const offset : offsets)
             {
+                if (candidates.size() == maxCandidates)
+                    return candidates;
                 LedgePoint point;
                 point.x = bot.x + radius * std::cos(bearing + offset);
                 point.y = bot.y + radius * std::sin(bearing + offset);
@@ -250,7 +253,7 @@ namespace ai
         {
             return groundAt(x, y, bot.z, z) && bot.z - z < kLedgeStepMinDrop && z - bot.z <= kLedgeEdgeMaxRise;
         };
-        for (LedgePoint candidate : LedgeStepDownCandidates(bot, target, 2.5f, 1.5f))
+        for (LedgePoint candidate : LedgeStepDownCandidates(bot, target, 2.5f, 1.5f, 8))
         {
             if (!groundInBand(candidate.x, candidate.y, candidate.z))
                 continue;
@@ -280,6 +283,17 @@ namespace ai
             return { true, candidate, edge };
         }
         return {};
+    }
+
+    template <typename LedgeFn, typename SideFn>
+    inline LedgeStepDownChoice SelectLedgeRecovery(bool ledge, bool side, LedgeFn searchLedge, SideFn searchSide)
+    {
+        LedgeStepDownChoice choice;
+        if (ledge)
+            choice = searchLedge();
+        if (!choice.valid && side)
+            choice = searchSide();
+        return choice;
     }
 
     enum class LedgeProbeResult
