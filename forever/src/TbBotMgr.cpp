@@ -114,6 +114,10 @@
 #include "playerbot/strategy/Event.h"
 #include "PlayerbotAIStorage.h"
 #include "SpellAuraDefines.h"
+// The action uses BotLog, but the core's TC_LOG macros need sLog to convert to Log*.
+#pragma push_macro("sLog")
+#include "playerbot/strategy/actions/ReleaseSpiritAction.h"
+#pragma pop_macro("sLog")
 #endif
 #include <limits>
 #include <cmath>
@@ -2544,8 +2548,11 @@ void BotMgr::NoteDungeonWipeRelease(Player* leader)
 {
     // The world-thread repop handler can revive the player before the bots see the ghost flag.
     if (!leader || !leader->IsInWorld() || leader->IsAlive() || leader->HasPlayerFlag(PLAYER_FLAGS_GHOST) ||
-        leader->IsBeingTeleported() || leader->HasCorpse() || leader->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION) ||
-        DungeonWipeLeader(leader) != leader || !run::BotLedRunLeadOfParty(leader).IsEmpty())
+        leader->IsBeingTeleported() || leader->HasCorpse() || leader->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION))
+        return;
+    Map const* const map = leader->FindMap();
+    if (!map || !tbhost::dungeonwait::WipeReleaseScope(map->IsDungeon(), map->IsRaid(), map->IsBattlegroundOrArena(),
+        PlayerLeadsDungeonParty(leader, leader), !run::BotLedRunLeadOfParty(leader).IsEmpty()))
         return;
     _dungeonWipeReleases[leader->GetGroup()->GetGUID()] = {
         leader->GetGUID(), {leader->GetMapId(), leader->GetInstanceId()}, {}, {}};
@@ -2578,7 +2585,7 @@ void BotMgr::UpdateDungeonWipeReleases()
             std::vector<Player*> bodies;
             for (Player* member : LiveGroupMembers(group))
             {
-                if (member == leader || !release.copy.Matches(member->GetMapId(), member->GetInstanceId()))
+                if (!release.copy.Matches(member->GetMapId(), member->GetInstanceId()))
                     continue;
                 livingMemberHere |= member->IsAlive();
                 fighting |= member->IsAlive() && member->IsInCombat();
@@ -2628,9 +2635,15 @@ bool BotMgr::DungeonWipeReleaseReady(Player* bot) const
     if (release.leader != group->GetLeaderGUID() || !release.copy.Matches(bot->GetMapId(), bot->GetInstanceId()) ||
         !release.bodies.contains(bot->GetGUID()))
         return false;
+    Player* const leader = DungeonWipeLeader(bot);
+    if (!leader || (!leader->IsAlive() && !leader->HasPlayerFlag(PLAYER_FLAGS_GHOST)) ||
+        !run::BotLedRunLeadOfParty(leader).IsEmpty())
+        return false;
+    if (InstanceScript* const script = bot->GetInstanceScript(); script && script->IsEncounterInProgress())
+        return false;
     // A self-resurrection between bot turns can still provide a raiser.
     for (Player* member : LiveGroupMembers(group))
-        if (member->IsAlive() && member->FindMap() == bot->FindMap() && member->GetGUID() != release.leader &&
+        if (member->IsAlive() && member->FindMap() == bot->FindMap() &&
             !release.released.contains(member->GetGUID()))
             return false;
     return true;
@@ -2719,9 +2732,10 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
     // #1265: or the player's own party, his bots' master (his run cannot raise a body by a live pack, and he may fight on).
     Player* master = nullptr;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    if (DungeonWipeReleaseReady(me))
-        return;
-    if (!commanded && !bot.master.IsEmpty())
+    bool const wipeReady = DungeonWipeReleaseReady(me);
+    if (wipeReady)
+        master = DungeonWipeLeader(me);
+    else if (!commanded && !bot.master.IsEmpty())
     {
         master = ObjectAccessor::FindPlayer(bot.master);
         Group* const group = me->GetGroup();
@@ -2746,20 +2760,28 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
         tbhost::pet::PetLoadPending(me) || RunReleaseHold::HeldByRun(me)) // #1265: the run's entrance way has it
         return;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    PlayerbotAI* releaseAI = nullptr;
     if (master)
     {
-        // The engine's own release: only it completes the move to the entrance (#1296).
-        if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(me))
+        releaseAI = PlayerbotAIStorage::Instance().GetAI(me);
+        if (wipeReady && (!RepopZoneSafe(me) || me->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION)))
+            return;
+        if ((wipeReady || (releaseAI && releaseAI->InPlayerLedDungeon() && DungeonWipeLeader(me))) &&
+            (bot.move.On(me->GetMapId()) == "stay" || (releaseAI && releaseAI->PartyPlayerComingToRaise())))
+            return;
+        if (PlayerbotAI* const ai = releaseAI)
         {
-            if (ai->InPlayerLedDungeon() && DungeonWipeLeader(me) &&
-                (ai->PartyPlayerComingToRaise() || bot.move.On(me->GetMapId()) == "stay"))
-                return;
             TC_LOG_INFO("tortoisebots", "BotMgr: {} has lain dead for {} s in {}'s party: it releases (the bounded wait)",
                 me->GetName(), bot.deadMs / 1000, master->GetName());
-            ai->DoSpecificAction("release", Event("tb order", std::string(), master), true);
-            bot.deadMs = 0;
+            bool const released = ai->DoSpecificAction("release", Event("tb order", std::string(), master), true);
+            if (!wipeReady || released)
+            {
+                bot.deadMs = 0;
+                return;
+            }
         }
-        return;
+        if (!wipeReady)
+            return;
     }
 #endif
     TC_LOG_INFO("tortoisebots", "BotMgr: {} has lain dead for {} s in map {} (instance {}) with nothing raising it: it releases (the bounded wait); it comes back at the entrance",
@@ -2777,11 +2799,18 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
         ? ai::PickRepopEntrance(me, map->GetId(), bodyX, bodyY, bodyZ) : 0;
     if (!door && script)
         door = ai::MapEntranceFallbackDoor(me);   // a fresh instance with no entrance of its own (#1272)
+    if (wipeReady && me->HasCorpse() && me->GetCorpseLocation().GetMapId() == map->GetId())
+        me->SpawnCorpseBones();
     if (door)
         script->SetTemporaryEntranceLocation(door);
 #endif
     me->GetSession()->HandleRepopRequest(packet);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (wipeReady && (me->IsAlive() || me->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
+    {
+        NoteDungeonWipeBotReleased(me);
+        ai::ReleaseSpiritAction::RelocateDungeonRevive(script ? script->GetEntranceLocation() : 0, me, releaseAI);
+    }
     if (door)
         script->SetTemporaryEntranceLocation(0);
 #endif

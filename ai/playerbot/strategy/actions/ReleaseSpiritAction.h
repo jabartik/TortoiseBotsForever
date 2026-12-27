@@ -123,7 +123,7 @@ namespace ai
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
                     TortoiseBots::BotMgr::Instance().NoteDungeonWipeBotReleased(bot);
 #endif
-                    RelocateDungeonRevive(script ? script->GetEntranceLocation() : 0);
+                    RelocateDungeonRevive(script ? script->GetEntranceLocation() : 0, bot, ai);
                 }
             }
             else
@@ -134,14 +134,15 @@ namespace ai
             return released;
         }
 
+    public:
         // #1296: a dungeon release revives the bot at once (RepopAtGraveyard teleports with TELE_REVIVE_AT_TELEPORT), but live
         // the bot stayed on its body, inside the pack that had killed it, and died again every few seconds (BFD, 2026-12-18). When
         // the bot is alive, no teleport is under way and it is still away from the entrance, send it there with a plain teleport
         // (the path `.tb tele` takes, which lands). The log line says which case it was.
-        void RelocateDungeonRevive(uint32 entranceId)
+        static void RelocateDungeonRevive(uint32 entranceId, Player* bot, PlayerbotAI* ai)
         {
             // R3: a bot revived by a release in a player-led five-man party waits at the entrance.
-            if (ai->InPlayerLedDungeon() && bot->IsAlive())
+            if (ai && ai->InPlayerLedDungeon() && bot->IsAlive())
                 ai->SetPartyReturnWait();
             Map const* const map = bot->FindMap();
             if (!entranceId || !map || !map->IsDungeon() || !bot->IsAlive())
@@ -157,7 +158,7 @@ namespace ai
                 WorldPackets::Movement::MoveTeleportAck ack{ WorldPacket(CMSG_MOVE_TELEPORT_ACK) };
                 ack.MoverGUID = bot->GetGUID();
                 bot->GetSession()->HandleMoveTeleportAck(ack);
-                if (EnemyScanForgetsAtDirectAck(sPlayerbotAIConfig.sharedEnemyScan))
+                if (ai && EnemyScanForgetsAtDirectAck(sPlayerbotAIConfig.sharedEnemyScan))
                     ai->NoteTeleportAcked();
             }
             float const dist = bot->GetDistance(loc->Loc);
@@ -168,6 +169,7 @@ namespace ai
                 bot->TeleportTo(loc->Loc);
         }
 
+    protected:
         // A dead, non-ghost player with a corpse on its own map cannot release (BuildPlayerRepop refuses it): wake it as bones.
         // The door pick runs first: SpawnCorpseBones clears the corpse and its location, so the body's position is only
         // readable here.
