@@ -68,6 +68,7 @@
 #include "host/TbBotAppearancePure.h"
 #include "host/player/TbAddedAltPure.h"
 #include "host/cmd/TbArena.h"      // arena::Holds
+#include "host/TbHostPartyChat.h"
 #include "host/cmd/TbPlace.h"       // place::IsPlaced
 #include "behavior/PlayerConvenience.h"
 #include "host/TbEngineMapPure.h"
@@ -1002,7 +1003,7 @@ void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
     if (auto itr = bot ? _bots.find(bot->GetGUID()) : _bots.end(); itr != _bots.end())
     {
         itr->second.move.Given(verb, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-        if (verb == "summon")
+        if (verb == "summon" || verb == "follow")
             itr->second.dungeonWait.Override();
     }
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -2665,8 +2666,8 @@ void BotMgr::NoteDungeonWipeRelease(Player* leader)
         PlayerLeadsDungeonParty(leader, leader), !run::BotLedRunLeadOfParty(leader).IsEmpty()))
         return;
     _dungeonWipeReleases[leader->GetGroup()->GetGUID()] = {
-        leader->GetGUID(), {leader->GetMapId(), leader->GetInstanceId()}, uint32(GameTime::GetGameTimeMS()),
-        false, {}, {}, {}};
+        leader->GetGUID(), {leader->GetMapId(), leader->GetInstanceId()},
+        {uint32(GameTime::GetGameTimeMS()), {}}, {}, {}, {}};
 }
 
 void BotMgr::UpdateDungeonWipeReleases()
@@ -2697,14 +2698,27 @@ void BotMgr::UpdateDungeonWipeReleases()
             continue;
         }
 
-        uint32 const elapsed = now - release.requestedAt;
-        bool const ghost = leader->HasPlayerFlag(PLAYER_FLAGS_GHOST);
-        if (!release.confirmed)
+        if (release.window.Expired(now))
         {
+            it = _dungeonWipeReleases.erase(it);
+            continue;
+        }
+        bool const leaderInside = map && release.copy.Matches(map->GetId(), map->GetInstanceId()) &&
+            !leader->IsBeingTeleported();
+        bool const ghost = leader->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        if (!release.window.confirmedAt)
+        {
+            if (leaderInside && leader->IsAlive())
+            {
+                it = _dungeonWipeReleases.erase(it);
+                continue;
+            }
             release.bodies.clear();
             release.outside.clear();
             bool memberHolds = false;
             bool encounter = false;
+            bool recovered = false;
+            uint32 const elapsed = now - release.window.requestedAt;
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
             {
                 // The repop packet already saw the leader dead. The core can revive that leader before this tick.
@@ -2721,17 +2735,26 @@ void BotMgr::UpdateDungeonWipeReleases()
                 auto const managed = _bots.find(slot.guid);
                 bool const isBot = managed != _bots.end() && session->IsBot();
                 bool const here = release.copy.Matches(member->GetMapId(), member->GetInstanceId());
-                if (here && isBot && !member->IsAlive())
+                if (here && !member->IsAlive())
                 {
-                    release.bodies.insert(slot.guid);
-                    InstanceScript const* const script = member->GetInstanceScript();
-                    encounter |= script && script->IsEncounterInProgress();
-                    memberHolds |= WipeMemberHolds(false, SelfResurrectPossibleCompat(member), elapsed);
+                    memberHolds |= !member->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
+                        WipeSelfRaiseHolds(SelfResurrectPossibleCompat(member), elapsed);
+                    if (isBot)
+                    {
+                        release.bodies.insert(slot.guid);
+                        InstanceScript const* const script = member->GetInstanceScript();
+                        encounter |= script && script->IsEncounterInProgress();
+                    }
                     continue;
                 }
                 if (!member->IsAlive())
                     continue;
 
+                if (here && !member->IsInCombat() && partychat::MemberKnowsRaiseSpell(member))
+                {
+                    recovered = true;
+                    break;
+                }
                 if (isBot)
                 {
                     PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(member);
@@ -2753,12 +2776,17 @@ void BotMgr::UpdateDungeonWipeReleases()
                 }
                 memberHolds = true;
             }
-            release.confirmed = WipeRelease(true, leader->IsAlive(), ghost, memberHolds, encounter);
-            if (!release.confirmed)
+            if (recovered)
             {
-                it = elapsed >= kWipeReleaseMs ? _dungeonWipeReleases.erase(it) : std::next(it);
+                it = _dungeonWipeReleases.erase(it);
                 continue;
             }
+            if (!WipeRelease(true, leader->IsAlive(), ghost, memberHolds, encounter))
+            {
+                ++it;
+                continue;
+            }
+            release.window.confirmedAt = now;
         }
 
         std::erase_if(release.bodies, [&](ObjectGuid guid)
@@ -2780,13 +2808,13 @@ void BotMgr::UpdateDungeonWipeReleases()
                     WaitForDungeonReturn(guid, release.copy, release.leader);
                 return true;
             }
-            if (elapsed < kWipeReleaseMs)
+            if (release.window.CanRetry(now))
                 return false;
             TellStaysOutside(leader, bot, std::string(reason) + ". Use .bot summon to regroup");
             return true;
         });
 
-        if (map && release.copy.Matches(map->GetId(), map->GetInstanceId()) && !leader->IsBeingTeleported())
+        if (leaderInside)
         {
             if (!release.insideSince)
                 release.insideSince = now;
@@ -2815,8 +2843,7 @@ void BotMgr::UpdateDungeonWipeReleases()
                 }
                 if (!leader->IsAlive() || !member->IsAlive() || !member->IsInWorld() || member->IsBeingTeleported())
                     return false;
-                if (member->InBattleground() || member->GetMap()->IsBattlegroundOrArena() ||
-                    TortoiseBots::arena::Holds(guid))
+                if (!AutomaticCatchUp(member).allowCatchUp)
                     return false;
                 bot.portalTriedInstance = 0;
                 return FollowThroughPortal(bot, member, leader, release.insideSince) ||
@@ -4129,6 +4156,12 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master, std::opti
     return false;
 }
 
+tbhost::catchup::CatchUpMovement BotMgr::AutomaticCatchUp(Player const* bot, bool portalWalk)
+{
+    bool const inPvPMap = bot->InBattleground() || bot->GetMap()->IsBattlegroundOrArena();
+    return tbhost::catchup::PlanCatchUpMovement(portalWalk, inPvPMap, TortoiseBots::arena::Holds(bot->GetGUID()));
+}
+
 void BotMgr::Think(Bot& bot, Player* me)
 {
     uint32 const elapsed = std::exchange(bot.thinkMs, 0u);
@@ -4166,14 +4199,10 @@ void BotMgr::Think(Bot& bot, Player* me)
     // in its bags on the same hourly cadence (TbFieldKit gates and throttles).
     fieldkit::TickTopUp(me);
 
-    bool inPvPMap = false;
-    if (me->InBattleground() || me->GetMap()->IsBattlegroundOrArena())
-        inPvPMap = true;
     Player* const master = bot.free || bot.master.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(bot.master);
     bool const sameMap = master && me->GetMap() == master->GetMap();
-    bool const arenaHeld = (master || bot.entry.portal) &&
-        !tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID()));
-    auto const movement = tbhost::catchup::PlanCatchUpMovement(bot.entry.portal, inPvPMap, arenaHeld);
+    auto const movement = (master || bot.entry.portal) ? AutomaticCatchUp(me, bot.entry.portal)
+        : tbhost::catchup::CatchUpMovement{false, true};
     if (movement.cancelPortal)
     {
         bot.entry = Entry();
@@ -4313,12 +4342,12 @@ void BotMgr::Think(Bot& bot, Player* me)
             wanted = false;
             bot.followBlocked = false;
         }
-        else if (arenaHeld)
+#endif
+        else if (!movement.allowCatchUp)
         {
             wanted = false;
             bot.followBlocked = false;
         }
-#endif
         else if (me->IsInCombat() || master->IsInCombat())
             reason = "in combat";
         else if (!me->IsAlive() || !master->IsAlive() || (reclaimHeld && master->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
@@ -4375,8 +4404,6 @@ void BotMgr::Think(Bot& bot, Player* me)
         }
         else if (bot.catchUpCooldownMs > 0)
             reason = "catch-up cooldown";
-        else if (!movement.allowCatchUp)
-            reason = "bot in a battleground or arena";
 
         if (wanted && reason.empty())
         {

@@ -189,7 +189,7 @@ creatures stay in the world when their spawn records are removed.
 | `tortoisebots_group` | group hooks | Group bookkeeping used by the host services. |
 | `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Preserves the wait when the leader releases outside a five-player dungeon and can still be linked to its copy. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
 | `tortoisebots_server` | `OnPacketReceive` | Reads the minimap-ping packet for a pending commander placement; a real player's `use` of a summoning object for the ritual fill and the summon routes; the core's handlers still run. |
-| `tortoisebots_server` | `OnPacketReceive` | Records the real dungeon leader's release request and copy. The world tick confirms the wipe, releases the bots at the entrance, and uses checked portal entry for bots already alive outside. |
+| `tortoisebots_server` | `OnPacketReceive` | Records the real dungeon leader's release request and copy. The world tick waits up to 15 minutes for a wipe or recovery, releases the bots at the entrance after confirmation, and uses checked portal entry for bots already alive outside. |
 | `tortoisebots_commands` | `CommandScript` table | The `.tb` GM/console commands. |
 | Player command script | `PlayerScript::OnCommand` | Claims `.bot` before the core's lookup; without the engine or with the module off it declines and the core answers. |
 | Addon script | `PlayerScript::OnAddonMessageSent` | TBM addon channel; queues requester key + text for a separate world `OnUpdate` drain, and records that the character's client has the add-on (which stops the one-time add-on hint). |
@@ -263,7 +263,7 @@ The bot manager reports followers outside portal reach, including bots away on e
 The portal entry job stands a follower up before walking into a player-led five-player dungeon.
 It gives the follower its movement back if a fight starts outside.
 The post-wipe entry job preserves a returning bot's knockback motion if combat starts.
-Bots in arenas, battlegrounds or test fights cancel automatic portal walks and skip catch-up summons and post-wipe entry.
+One check blocks automatic portal walks, dungeon catch-up summons and post-wipe entry in arenas, battlegrounds and test fights.
 The bot manager still checks the party and starts the engine when the bot reaches its player there.
 
 `.bot uninvite` and the matching addon verb use the same owner check as invite and delegate removal to the bot manager.

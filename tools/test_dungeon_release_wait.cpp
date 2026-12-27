@@ -104,11 +104,33 @@ static void TestLastBotWinsTheFight()
     assert(WipeRelease(true, false, true, false, false));
 }
 
+static void TestWipeReleaseWindowStartsWhenTheLastBotDies()
+{
+    tbhost::dungeonwait::WipeReleaseWindow window{1000, {}};
+    assert(!WipeRelease(true, false, true, true, true));
+    assert(!window.Expired(21000) && !window.CanRetry(21000));
+    assert(WipeRelease(true, false, true, false, false));
+    window.confirmedAt = 21000;
+    assert(window.CanRetry(21000));
+    assert(window.CanRetry(22999));
+    assert(!window.CanRetry(23000));
+    assert(!window.Expired(900999));
+    assert(window.Expired(901000));
+}
+
 static void TestTwoRealPlayers()
 {
     assert(!WipeRelease(false, false, false, false, false));
     assert(!WipeRelease(true, false, true, true, false));
     assert(WipeRelease(true, false, true, false, false));
+}
+
+static void TestSecondPlayerCanUseOwnRaise()
+{
+    using tbhost::dungeonwait::WipeSelfRaiseHolds;
+    assert(!WipeRelease(true, false, true, WipeSelfRaiseHolds(true, 29999), false));
+    assert(WipeRelease(true, false, true, WipeSelfRaiseHolds(true, 30000), false));
+    assert(WipeRelease(true, false, true, WipeSelfRaiseHolds(false, 1000), false));
 }
 
 static void TestWipeReleaseDispatch()
@@ -147,7 +169,7 @@ static void TestLeaderReturnsOnFootOrByResurrection()
     assert(wait.LeaderEndsWait(true, 209, 17, false, true));
 }
 
-static void TestReleasedLeaderBodyComesBeforeNearestBotWhenRaisable()
+static void TestUnreleasedPlayerComesBeforeNearestBotWhenRaisable()
 {
     using namespace TortoiseBots::partyraise;
     RaiseFacts facts;
@@ -199,11 +221,13 @@ int main()
     TestPlayerLogsOutAfterRelease();
     TestBotHealerUsesSoulstone();
     TestLastBotWinsTheFight();
+    TestWipeReleaseWindowStartsWhenTheLastBotDies();
     TestTwoRealPlayers();
+    TestSecondPlayerCanUseOwnRaise();
     TestWipeReleaseDispatch();
     TestLivingTankAndHealerStayAfterRelease();
     TestLeaderReturnsOnFootOrByResurrection();
-    TestReleasedLeaderBodyComesBeforeNearestBotWhenRaisable();
+    TestUnreleasedPlayerComesBeforeNearestBotWhenRaisable();
     TestTownWaitEndsAfterTenMinutesAlive();
     TestSummonEndsWaitThroughLaterOutdoorMapChange();
 

@@ -12,6 +12,7 @@
 #include "runtime/AdaptiveBudget.h"          // the tick-budget controller, shared with the Turtle build
 #include "runtime/BotTurnScheduler.h"        // when a pool bot is due its next turn, shared with the Turtle build
 #include "host/TbEngineBrain.h"                 // the engine brain: opaque here, no legacy header
+#include "host/TbHostCatchUpPure.h"
 #include "host/MovementOrderPure.h"             // the player's last movement order (core-free)
 #include "ai/playerbot/policy/death/GhostRescuePolicy.h"   // W1: when a ghost may be rescued (core-free)
 #include "ai/playerbot/policy/world/FreeMapCapPolicy.h"     // F-population: the per-map free-bot cap (core-free)
@@ -41,6 +42,7 @@ class BotMgr
 {
 public:
     static BotMgr& Instance();
+    static tbhost::catchup::CatchUpMovement AutomaticCatchUp(Player const* bot, bool portalWalk = false);
 
     void LoadConfig();
     bool Enabled() const { return _enabled; }
@@ -527,8 +529,7 @@ private:
     {
         ObjectGuid leader;
         tbhost::dungeonwait::Copy copy;
-        uint32 requestedAt;
-        bool confirmed = false;
+        tbhost::dungeonwait::WipeReleaseWindow window;
         std::optional<uint32> insideSince;
         std::unordered_set<ObjectGuid> bodies;
         std::unordered_set<ObjectGuid> outside;

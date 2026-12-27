@@ -187,7 +187,7 @@ bool AddKill(uint32 guidLow, uint32 encounter)
 
 std::vector<uint32> RecordedKills(uint32 guidLow)
 {
-    if (!guidLow)
+    if (!LoadKills(guidLow))
         return {};
     std::vector<uint32> out;
     std::lock_guard<std::mutex> lock(g_killMutex);
@@ -250,6 +250,7 @@ void FilterContractQuests(Player* player, Creature* recruiter)
 
 void ShowContractsCounterMenu(Player* player, Creature* recruiter, uint32 creditEntry)
 {
+    SyncContracts(player);
     for (UnlockCounter const& counter : kUnlockCounters)
     {
         if (counter.creditEntry != creditEntry)

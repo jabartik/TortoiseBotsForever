@@ -182,12 +182,13 @@ bool PartyMemberValue::Check(Unit* player)
     return bot->IsWithinDistInMap(player, sPlayerbotAIConfig.sightDistance, false);
 }
 
-bool PartyMemberValue::IsTargetOfSpellCast(Unit* target, SpellEntryPredicate &predicate, ObjectGuid corpseGuid)
+bool PartyMemberValue::IsTargetOfSpellCast(Unit* target, SpellEntryPredicate &predicate)
 {
     std::list<ObjectGuid> nearestPlayers = AI_VALUE(std::list<ObjectGuid>, "nearest friendly players");
     ObjectGuid targetGuid = target ? target->GetGUID() : bot->GetGUID();
     Player* targetPlayer = target && target->GetTypeId() == TYPEID_PLAYER ? static_cast<Player*>(target) : nullptr;
-    if (corpseGuid.IsEmpty() && targetPlayer)
+    ObjectGuid corpseGuid;
+    if (targetPlayer)
         if (Corpse* const corpse = targetPlayer->GetCorpse())
             corpseGuid = corpse->GetGUID();
 

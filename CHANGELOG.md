@@ -4,6 +4,13 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- Dungeon wipe recovery waits for the fight to end and gives bots two seconds to release once the wipe is confirmed.
+- Bots still follow their own living player inside the dungeon, and a follow order ends the wait before leaving.
+- A second player with a self-resurrection ready gets up to 30 seconds before the bots release together.
+- Bots skip automatic dungeon summons during battlegrounds, arenas and test fights.
+- Hire contracts show saved boss kills as soon as you open them after cleanup.
+- After you release, walk back into the dungeon while the healer raises fallen bots inside.
+
 - The switch list includes the optional dungeon swim-follow setting.
 - The movement checks account for the swim-follow launch and verify that it checks for shut doors first.
 - The swim replay covers ordinary swimming with shore tracking off.

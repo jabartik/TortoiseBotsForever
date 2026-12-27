@@ -21,6 +21,47 @@ AI = read("ai/playerbot/PlayerbotAI.cpp")
 
 
 class DungeonReleaseWait(unittest.TestCase):
+    def test_pending_wipe_survives_a_long_fight_and_ends_on_recovery_or_timeout(self):
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        policy = read("forever/src/host/TbDungeonReleaseWaitPolicy.h")
+        self.assertIn("kWipeRequestMs = 15 * 60 * 1000", policy)
+        self.assertRegex(release, r"if \(release.window.Expired\(now\)\)\s*\{\s*"
+                         r"it = _dungeonWipeReleases.erase\(it\);")
+        self.assertRegex(release, r"if \(leaderInside && leader->IsAlive\(\)\)\s*\{\s*"
+                         r"it = _dungeonWipeReleases.erase\(it\);")
+        self.assertRegex(release, r"if \(here && !member->IsInCombat\(\) && partychat::MemberKnowsRaiseSpell\(member\)\)"
+                         r"\s*\{\s*recovered = true;")
+        self.assertRegex(release, r"if \(recovered\)\s*\{\s*it = _dungeonWipeReleases.erase\(it\);")
+        self.assertRegex(release, r"if \(!WipeRelease\([^\n]+\)\)\s*\{\s*\+\+it;\s*continue;\s*\}"
+                         r"\s*release.window.confirmedAt = now;")
+        self.assertIn("release.window.CanRetry(now)", release)
+
+    def test_a_living_owner_can_lead_their_bot_inside_and_follow_ends_the_exit_hold(self):
+        hold = body(AI, "bool PlayerbotAI::PartyHoldFollow(", "bool PlayerbotAI::PartyReturnMarkActive(")
+        self.assertIn("followTarget->FindMap() != bot->FindMap()", hold)
+        self.assertIn("HoldsDungeonExit(bot)", hold)
+        order = body(MGR, "void BotMgr::NoteMovementOrder(", "void BotMgr::GiveMovementBack(")
+        self.assertRegex(order, r'if \(verb == "summon" \|\| verb == "follow"\)\s*itr->second.dungeonWait.Override\(\);')
+
+    def test_a_second_player_with_a_self_raise_delays_the_wipe_for_up_to_thirty_seconds(self):
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
+        policy = read("forever/src/host/TbDungeonReleaseWaitPolicy.h")
+        self.assertIn("kWipeSelfRaiseMs = 30 * 1000", policy)
+        self.assertIn("elapsed < kWipeSelfRaiseMs", policy)
+        self.assertRegex(release, r"if \(here && !member->IsAlive\(\)\)\s*\{\s*"
+                         r"memberHolds \|= !member->HasPlayerFlag\(PLAYER_FLAGS_GHOST\) &&\s*"
+                         r"WipeSelfRaiseHolds\(SelfResurrectPossibleCompat\(member\), elapsed\);"
+                         r"\s*if \(isBot\)")
+
+    def test_a_released_player_is_skipped_so_the_healer_can_raise_other_members(self):
+        pick = read("ai/playerbot/strategy/values/PartyMemberToResurrect.cpp")
+        cast = read("ai/playerbot/strategy/actions/GenericSpellActions.cpp")
+        self.assertIn("member->HasPlayerFlag(PLAYER_FLAGS_GHOST) || member->IsResurrectRequested()", pick)
+        self.assertNotIn("ReleasedDungeonLeaderCorpse", pick)
+        self.assertNotIn("TARGET_FLAG_CORPSE_ALLY", cast)
+        docs = read("docs/play/dungeons-and-raids.md")
+        self.assertIn("After you release, walk back into the dungeon", docs)
+
     def test_living_tank_and_healer_keep_the_death_copy_after_release(self):
         scripts = read("forever/src/TbScripts.cpp")
         self.assertIn("NoteDungeonLeaderDeath(player)", scripts)
@@ -32,25 +73,14 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertIn("EndDungeonReleaseWaits(player)", MAP_CHANGE)
         self.assertIn("bot.dungeonWait.LeaderEndsWait(", THINK)
 
-    def test_released_leader_is_raised_at_the_body_by_a_normal_spell(self):
-        pick = read("ai/playerbot/strategy/values/PartyMemberToResurrect.cpp")
-        reach = read("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        cast = read("ai/playerbot/strategy/actions/GenericSpellActions.cpp")
-        self.assertIn("ReleasedDungeonLeaderCorpse", pick)
-        self.assertIn("PartyRaiseBody(target)", reach)
-        self.assertIn("packet.Cast.Target.Flags = TARGET_FLAG_CORPSE_ALLY", cast)
-        self.assertIn("packet.Cast.Target.Unit = corpse->GetGUID()", cast)
-        self.assertIn("HandleCastSpellOpcode(packet)", cast)
-
     def test_living_leader_in_town_has_ten_minutes(self):
         policy = read("forever/src/host/TbDungeonReleaseWaitPolicy.h")
         self.assertIn("kAliveGraceMs = 10 * 60 * 1000", policy)
         self.assertIn("now - *aliveSince >= kAliveGraceMs", policy)
 
-    def test_only_summon_overrides_the_wait_as_a_movement_order(self):
+    def test_movement_orders_override_the_wait(self):
         order = body(MGR, "void BotMgr::NoteMovementOrder(", "void BotMgr::GiveMovementBack(")
-        self.assertIn('if (verb == "summon")', order)
-        self.assertLess(order.index('if (verb == "summon")'), order.index("dungeonWait.Override()"))
+        self.assertLess(order.index('if (verb == "summon" || verb == "follow")'), order.index("dungeonWait.Override()"))
         summon = read("forever/src/host/TbHostSummon.cpp")
         self.assertLess(summon.index("if (!tele)"), summon.index('NoteMovementOrder(bot, "summon")'))
         leave = body(MGR, "void BotMgr::NoteTeleportStarted(", "void BotMgr::MarkPractice(")
@@ -63,7 +93,7 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertIn("bot->IsAlive()", release)
         self.assertIn("ReleaseSpiritAction::ReleaseAtDungeonEntrance(bot, ai, reason)", release)
         self.assertNotIn("ClearActionClock()", release)
-        self.assertIn("kWipeReleaseMs", release)
+        self.assertIn("release.window.CanRetry(now)", release)
 
     def test_repop_uses_the_inside_portal_landing_without_a_graveyard(self):
         source = read("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")

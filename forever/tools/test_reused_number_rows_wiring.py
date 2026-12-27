@@ -89,6 +89,17 @@ class SavedRows(unittest.TestCase):
         add = func(tiers, "bool AddKill(")
         self.assertRegex(add, r"\{\s*if \(!LoadKills\(guidLow\)\)\s*return false;")
 
+    def test_contract_menu_loads_saved_kills_after_cleanup_even_without_a_new_login(self):
+        tiers = (SRC / "host/hire/TbHireTiers.cpp").read_text()
+        for name in ("void ShowContractsMenuImpl(", "void ShowContractsCounterMenu(", "void SyncContracts("):
+            entry = func(tiers, name)
+            self.assertIn("RecordedKills(GuidLow(player))", entry)
+            if name != "void SyncContracts(":
+                self.assertLess(entry.index("SyncContracts(player)"), entry.index("CounterHave(player, counter)"))
+        recorded = func(tiers, "std::vector<uint32> RecordedKills(")
+        self.assertRegex(recorded, r"if \(!LoadKills\(guidLow\)\)\s*return \{\};")
+        self.assertLess(recorded.index("LoadKills(guidLow)"), recorded.index("lock(g_killMutex)"))
+
     def test_rolled_back_deletion_keeps_presets_and_kills(self):
         hook = func(SCRIPTS, "void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override")
         kills = (SRC / "host/hire/TbHireTiers.cpp").read_text()
@@ -159,8 +170,9 @@ class SavedRows(unittest.TestCase):
         self.assertIn("SavedKey(player->GetGUID().GetCounter())", func(kills, "uint32 GuidLow("))
         self.assertIn("SavedKey(slot.guid.GetCounter())", func(kills, "void OnCreatureKill("))
         self.assertIn("SavedKey(guid.GetCounter())", func(kills, "void OnDelete("))
-        for signature in ("bool LoadKills(", "std::vector<uint32> RecordedKills(", "void DropKills("):
+        for signature in ("bool LoadKills(", "void DropKills("):
             self.assertIn("if (!guidLow", func(kills, signature), signature)
+        self.assertIn("if (!LoadKills(guidLow))", func(kills, "std::vector<uint32> RecordedKills("))
 
     def test_failed_startup_retries_on_config_load(self):
         config = func(SCRIPTS, "void OnConfigLoad(bool reload) override")
@@ -489,8 +501,9 @@ int main()
     CharacterDatabase.answer = false;
     assert(!AddKill(2, 101) && RecordedKills(2).empty());
     CharacterDatabase.answer = true;
-    assert(!AddKill(2, 101));
+    assert(RecordedKills(2) == std::vector<uint32>{101});
     assert(CharacterDatabase.killReads == 2 && RecordedKills(2) == std::vector<uint32>{101});
+    assert(!AddKill(2, 101));
     assert(CharacterDatabase.singles == 0);
     assert(AddKill(1, 202));
     assert(CharacterDatabase.singles == 1 && rows.size() == 5);

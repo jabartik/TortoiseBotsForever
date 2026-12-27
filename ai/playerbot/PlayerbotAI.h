@@ -47,7 +47,6 @@
 #include "playerbot/policy/death/PartyWayPolicy.h"
 #include "../../runtime/BotManager.h"
 
-class Corpse;
 class Player;
 class Pet;
 class Group;
@@ -909,7 +908,6 @@ public:
     bool InPlayerLedOutdoors() const;
     // R1: raise a dead party member far from the fight.
     bool PartyRaiseCanRaise() const;
-    Corpse* ReleasedDungeonLeaderCorpse(Unit* target) const;
     WorldObject* PartyRaiseBody(Unit* target) const;
     // Pure read: no key, no timer (the release side asks it for each dead body).
     bool PartyRaiseManaShort(Unit* target) const;

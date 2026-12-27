@@ -174,8 +174,7 @@ bool MemberCanRaiseForChat(Player* member)
 {
     if (!member || !member->IsAlive() || member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
         return false;
-    bool const knowsSpell = IsBotPlayer(member) ? h3::MemberKnowsOocResurrection(member) : RealPlayerKnowsRaiseSpell(member);
-    return knowsSpell || CarriesResurrectItem(member);
+    return MemberKnowsRaiseSpell(member) || CarriesResurrectItem(member);
 }
 
 std::uint8_t ManaPct(Player* player)
@@ -497,6 +496,12 @@ public:
     }
 };
 } // namespace
+
+bool MemberKnowsRaiseSpell(Player* member)
+{
+    return !member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION) &&
+        (IsBotPlayer(member) ? h3::MemberKnowsOocResurrection(member) : RealPlayerKnowsRaiseSpell(member));
+}
 
 void LoadConfig()
 {
