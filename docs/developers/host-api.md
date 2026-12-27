@@ -149,6 +149,11 @@ creatures stay in the world when their spawn records are removed.
 
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
 
+Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry
+for reconciliation. It marks a pool character ready after verifying its matching ready account row.
+
+Pool reset checks the target's ownership by character ID and verifies registry removal after sending the delete.
+
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.

@@ -105,6 +105,10 @@ It releases those tiles before dropping its terrain references.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
+The pool checks both registry lists against their counts before loading the roster. Reconciliation, pruning and reset
+verification use the same complete read. The account limit uses a fresh, complete read of the account list.
+Reset verification counts active characters by ID and checks that their registry entries are gone.
+
 When a trigger check throws, the engine clears every pending trigger order before the next tick.
 The reaction engine releases a popped action node even when its check throws.
 

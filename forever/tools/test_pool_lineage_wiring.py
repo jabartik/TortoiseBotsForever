@@ -132,7 +132,7 @@ class Wiring(unittest.TestCase):
         # An old table gets the columns from the migration or from the guarded ALTER of the schema check.
         self.assertIn("ALTER TABLE `tb_pool_character` ADD COLUMN", REGISTRY)
         # ...and the reconciliation writes the row from that claim, beside the live confirmation path.
-        reconcile = func(CREATE, "void Reconcile()")
+        reconcile = func(CREATE, "bool ReconcileRegistry(")
         finish = reconcile.index("RecordLineage(claim, guid);")
         self.assertLess(reconcile.index("CharacterOwner(claim.name, found, guid, owner)"), finish)
         self.assertEqual(CREATE.count("RecordLineage("), 3)   # definition + reconcile + completion
