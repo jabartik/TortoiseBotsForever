@@ -25,6 +25,7 @@
 #include "Player.h"
 
 #include "host/TbCharStore.h"
+#include "host/TbCharStoreRead.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/data/TbResistData.gen.h"
@@ -41,6 +42,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -122,9 +124,9 @@ bool storeCreated = false;   // this process ran the CREATE (only with the featu
 bool storeAvailable = false;
 bool storeWarned = false;
 bool storeShapeWarned = false;   // the pre-state table (five columns): one line whatever the key, never repeated
+TbCharStore::ReadRetry storedRead;
 
-// The rows read at startup whose bots have not logged in yet. A login takes its hold from here and never asks the
-// database, and the scan that hands one to a bot already in the world reads only this map.
+// The rows from the last complete scan, waiting for their bots to enter the world.
 std::map<uint64, Hold> storedHolds;
 // Holds a logout had to leave in the store (written after startup, so not in the startup read): kept for the next login
 // of the same character, which is the only reader (a dying Player is never handed its own hold back).
@@ -281,7 +283,13 @@ bool EnsureStore(bool mayCreate)
             storeCreated = true;
         }
         static std::set<std::string> const columns = { "guid", "slot", "school", "boss_entry", "own_guid", "resist_guid", "releasing" };
-        uint64 const present = TbCharStore::ColumnCount(kHoldTable, columns);
+        bool answered = false;
+        uint64 const present = TbCharStore::ColumnCount(kHoldTable, columns, &answered);
+        if (!answered)
+        {
+            storeProbed = false;
+            return false;
+        }
         storeAvailable = present == columns.size();
         storeProbed = true;
         if (!storeAvailable && present > 0 && !storeShapeWarned)
@@ -302,14 +310,28 @@ bool EnsureStore(bool mayCreate)
     return storeAvailable;
 }
 
-// The stored pieces of one character (empty when the store has none or cannot answer).
-Hold ReadStoredHold(uint64 playerKey)
+std::optional<QueryResult> ReadHoldRows(std::string const& columns, std::string const& filter, char const* order)
+{
+    std::string const from = " FROM `" + std::string(kHoldTable) + "`" + filter;
+    QueryResult result = TbCharStore::Query("SELECT " + columns + from + order);
+    if (result)
+        return result;
+    QueryResult const count = TbCharStore::Query("SELECT COUNT(*)" + from);
+    if (!count || count->Fetch()[0].GetUInt64() != 0)
+        return std::nullopt;
+    return QueryResult{};
+}
+
+std::optional<Hold> ReadStoredHold(uint64 playerKey)
 {
     Hold hold;
     if (!playerKey || !EnsureStore(config.enabled))
-        return hold;
-    QueryResult result = TbCharStore::Query("SELECT `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
-        + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey) + " ORDER BY `slot`");
+        return std::nullopt;
+    auto const read = ReadHoldRows("`slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing`",
+        " WHERE `guid` = " + std::to_string(playerKey), " ORDER BY `slot`");
+    if (!read)
+        return std::nullopt;
+    QueryResult const& result = *read;
     if (!result)
         return hold;
     do
@@ -337,12 +359,16 @@ bool PersistHold(uint64 playerKey, Hold const& hold)
     if (hold.pieces.empty() || !EnsureStore(true))
         return false;
     int const releasing = hold.state == ai::HoldState::Releasing ? 1 : 0;
-    std::vector<std::string> statements;
-    statements.push_back("DELETE FROM `" + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey));
-    std::string insert = "INSERT INTO `" + std::string(kHoldTable) + "` (`guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing`) VALUES ";
+    std::string const table = "`" + std::string(kHoldTable) + "`";
+    std::string insert = "INSERT INTO " + table
+        + " (`guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing`) VALUES ";
     bool first = true;
+    std::set<uint8> slots;
     for (HeldPiece const& piece : hold.pieces)
     {
+        if (piece.resist.IsEmpty() || piece.own == piece.resist || piece.slot >= EQUIPMENT_SLOT_END
+            || !slots.insert(piece.slot).second)
+            return false;
         insert += first ? "(" : ",(";
         insert += std::to_string(playerKey) + "," + std::to_string(piece.slot) + "," + std::to_string(hold.school) + ","
             + std::to_string(hold.bossEntry) + ","
@@ -350,18 +376,20 @@ bool PersistHold(uint64 playerKey, Hold const& hold)
             + "," + std::to_string(releasing) + ")";
         first = false;
     }
-    statements.push_back(insert);
-    TbCharStore::Transaction(statements);
+    TbCharStore::Transaction({ "DELETE FROM " + table + " WHERE `guid` = " + std::to_string(playerKey), std::move(insert) });
 
     // A one-way transaction cannot answer, so the rows are read back (the commander binding store does the same): the
     // swap happens only after the database really holds every piece it is about to put on.
-    Hold const stored = ReadStoredHold(playerKey);
-    if (stored.pieces.size() != hold.pieces.size())
+    auto const stored = ReadStoredHold(playerKey);
+    if (!stored)
+        return storedRead.Finish(false, kHoldTable);
+    if (stored->pieces.size() != hold.pieces.size() || stored->school != hold.school
+        || stored->bossEntry != hold.bossEntry || stored->state != hold.state)
         return false;
     for (HeldPiece const& piece : hold.pieces)
-        if (std::none_of(stored.pieces.begin(), stored.pieces.end(), [&](HeldPiece const& row)
+        if (std::none_of(stored->pieces.begin(), stored->pieces.end(), [&](HeldPiece const& row)
             {
-                return row.slot == piece.slot && row.resist == piece.resist;
+                return row.slot == piece.slot && row.own == piece.own && row.resist == piece.resist;
             }))
             return false;
     return true;
@@ -387,7 +415,7 @@ void MarkReleasing(uint64 playerKey, Hold& hold)
 // Forgets the given slots (the pieces that went back or that the slot no longer holds); no slots means the whole hold.
 void ForgetPieces(uint64 playerKey, std::vector<uint8> const& slots)
 {
-    if (!playerKey || !EnsureStore(config.enabled))
+    if (!storedRead.Ready() || !playerKey || !EnsureStore(config.enabled))
         return;
     std::string sql = "DELETE FROM `" + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey);
     if (!slots.empty())
@@ -400,17 +428,16 @@ void ForgetPieces(uint64 playerKey, std::vector<uint8> const& slots)
     TbCharStore::Execute(sql);
 }
 
-// Every row at startup (one query, O(rows)): the bot may already be in the world when the module starts, and a login
-// takes its own hold from this map instead of asking again.
-void LoadStoredHolds()
+bool LoadStoredHolds()
 {
+    auto const read = ReadHoldRows("`guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing`",
+        "", " ORDER BY `guid`, `slot`");
+    if (!read)
+        return false;
     storedHolds.clear();
-    if (!EnsureStore(config.enabled))
-        return;
-    QueryResult result = TbCharStore::Query("SELECT `guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
-        + std::string(kHoldTable) + "` ORDER BY `guid`, `slot`");
+    QueryResult const& result = *read;
     if (!result)
-        return;
+        return true;
     uint32 rows = 0;
     do
     {
@@ -432,6 +459,7 @@ void LoadStoredHolds()
     } while (result->NextRow());
     if (rows)
         LogAt("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots resist gear: loaded {} stored piece(s) in {} hold(s)", rows, uint32(storedHolds.size()));
+    return true;
 }
 
 // Gives a stored hold to a bot that is in the world now and starts the restore.
@@ -452,8 +480,10 @@ void RecoverHold(Player* bot, Hold hold, char const* why)
     int const school = hold.school;
     uint32 const pieces = uint32(hold.pieces.size());
     holds.emplace(bot->GetGUID(), std::move(hold));
-    LogAt("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots resist gear: {} recovered a stored {} set ({} piece(s))", bot->GetName(), SchoolWord(school), pieces);
-    Restore(bot, why);
+    LogAt("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots resist gear: {} recovered a stored {} set ({} piece(s))",
+        bot->GetName(), SchoolWord(school), pieces);
+    if (ai::ShouldRetryRestore(bot->IsAlive(), bot->IsInCombat()))
+        Restore(bot, why);
 }
 
 // A module start with bots already in the world: every stored hold whose bot is online is restored now.
@@ -790,6 +820,10 @@ bool Apply(Player* bot, int school, uint32 bossEntry)
 {
     if (!config.enabled || !bot || school < 1 || school > 6 || !bossEntry)
         return false;
+    if (!storedRead.Ready() && !storedRead.Waiting())
+        LoadAtStartup();
+    if (!storedRead.Ready())
+        return false;
     // Mid-cast (or channelling) the swap waits for the next tick: moving a piece must not interrupt a spell.
     if (!bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false) || Holding(bot))
         return false;
@@ -894,13 +928,14 @@ bool Apply(Player* bot, int school, uint32 bossEntry)
     {
         auto const resistIt = guidOf.find(swap.resistGuid);
         if (resistIt == guidOf.end())
-            continue;
+            return false;
         ObjectGuid own;
         if (swap.wornGuid != 0)
         {
             auto const ownIt = guidOf.find(swap.wornGuid);
-            if (ownIt != guidOf.end())
-                own = ownIt->second;
+            if (ownIt == guidOf.end())
+                return false;
+            own = ownIt->second;
         }
         planned.push_back(HeldPiece{ swap.slot, own, resistIt->second });
     }
@@ -911,13 +946,29 @@ bool Apply(Player* bot, int school, uint32 bossEntry)
     // then leaves rows the next login reconciles (a slot that did not get its piece is stale and forgotten), and a bot
     // never wears a resist piece the store has no row for. No recovery record, no swap.
     uint64 const key = bot->GetGUID().GetCounter();
+    auto previous = ReadStoredHold(key);
+    if (!previous)
+        return storedRead.Finish(false, kHoldTable);
+    // Only records for pieces that never went on or already came off may be replaced by this transaction.
+    for (HeldPiece const& piece : previous->pieces)
+    {
+        Item const* worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, piece.slot);
+        if (worn && worn->GetGUID() == piece.resist)
+        {
+            RecoverHold(bot, std::move(*previous), "before swap");
+            return false;
+        }
+    }
     Hold record;
     record.school = school;
     record.bossEntry = bossEntry;
     record.pieces = planned;
     if (!PersistHold(key, record))
     {
-        LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {}: the {} set's recovery record could not be written, so no piece was swapped", bot->GetName(), SchoolWord(school));
+        if (storedRead.Ready())
+            LogAt("tortoisebots", LOG_LEVEL_WARN,
+                "TortoiseBots resist gear: {}: the {} set's record could not be written, so no piece was swapped",
+                bot->GetName(), SchoolWord(school));
         return false;
     }
 
@@ -979,12 +1030,12 @@ bool Restore(Player* bot, char const* why)
     // The restore was asked for: the hold is RELEASING (and the row says so) from now on, so the tick retries a pass
     // that could not finish and a restart finishes it. A plain Held hold is never touched by the tick.
     MarkReleasing(key, it->second);
+    if (!storedRead.Ready())
+        return false;
 
     std::string const reason = why ? why : "restore";
     uint32 const pieces = uint32(it->second.pieces.size());
-    // A dead bot's hold is not touched: every piece stays recorded (and stored) for a later, living retry. A logout is
-    // the one caller whose Player is about to go, so the memory entry moves to the startup snapshot, from which the
-    // next login restores it without asking the database.
+    // On logout, keep the unresolved hold for the next login because the Player is about to go away.
     if (!ai::MayRestoreHold(bot->IsAlive()))
     {
         LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {} could not put its own pieces back ({}): it is dead, {} piece(s) stay on and the hold is kept", bot->GetName(), reason, pieces);
@@ -1102,39 +1153,47 @@ bool Restore(Player* bot, char const* why)
     return restored > 0;
 }
 
-// The module start (OnWorldInitialized): one existence question, then one read of every stored hold (only when the
-// table is really there), then a restore for a bot already in the world. With the feature off a server that never used
-// it stops after the question: no CREATE, no read, no warning.
 void LoadAtStartup()
 {
-    if (!BotMgr::Instance().Enabled())
+    if (!BotMgr::Instance().Enabled() || storedRead.Ready() || !storedRead.Due())
         return;
     if (!EnsureStore(config.enabled))
+    {
+        if (!storeProbed)
+            storedRead.Finish(false, kHoldTable);
+        else
+            storedRead = {};
         return;
-    LoadStoredHolds();
+    }
+    if (!storedRead.Finish(LoadStoredHolds(), kHoldTable))
+        return;
     RecoverStoredForOnline();
 }
 
-// A bot entered the world: put back a stored set (a crash, or a logout that could not finish) when no hold is in memory.
-// The startup snapshot and the holds left by a logout answer, never a query: a server with the feature off pays nothing
-// at any login.
 void RecoverLogin(Player* bot)
 {
-    if (!bot || !BotMgr::Instance().IsBot(bot->GetGUID()))
+    if (!bot || !BotMgr::Instance().IsBot(bot->GetGUID()) || !storeAvailable)
         return;
     if (Holding(bot))
         return;
     uint64 const key = bot->GetGUID().GetCounter();
-    auto stored = storedHolds.find(key);
-    auto left = leftHolds.find(key);
-    if (stored == storedHolds.end() && left == leftHolds.end())
+    auto stored = ReadStoredHold(key);
+    if (!stored)
+    {
+        if (!storedRead.Waiting())
+            storedRead.Finish(false, kHoldTable);
         return;
-    Hold hold = stored != storedHolds.end() ? std::move(stored->second) : std::move(left->second);
+    }
+    if (!storedRead.Ready())
+        return;
+    auto left = leftHolds.find(key);
+    if (stored->pieces.empty() && left != leftHolds.end())
+        *stored = std::move(left->second);
     storedHolds.erase(key);
     leftHolds.erase(key);
-    if (!ai::RecoverOnLogin(!hold.pieces.empty(), false))
+    if (!ai::RecoverOnLogin(!stored->pieces.empty(), false))
         return;
-    RecoverHold(bot, std::move(hold), "login");
+    RecoverHold(bot, std::move(*stored), "login");
 }
 
 // The world tick: a stored hold whose bot has come online since the module start, and the retry of an unfinished
@@ -1143,7 +1202,9 @@ void RecoverLogin(Player* bot)
 void Update(uint32 diff)
 {
     clockMs += diff;
-    if (!storedHolds.empty() && clockMs - lastStoredScanMs >= uint64(ai::kRetrySeconds) * 1000)
+    if (storedRead.Waiting())
+        LoadAtStartup();
+    if (storedRead.Ready() && !storedHolds.empty() && clockMs - lastStoredScanMs >= uint64(ai::kRetrySeconds) * 1000)
     {
         lastStoredScanMs = clockMs;
         RecoverStoredForOnline();
@@ -1152,7 +1213,7 @@ void Update(uint32 diff)
         return;
     lastSweepMs = clockMs;
     PruneListedBossCaches();
-    if (holds.empty())
+    if (!storedRead.Ready() || holds.empty())
         return;
 
     // A set was armed to be worn in a raid group on a raid map (issue #314). A bot that lost one of those conditions --
@@ -1242,6 +1303,11 @@ uint32 HeldCount(Player* bot)
 }
 
 #if defined(TB_RESIST_GEAR_TEST)
+void MakeStoredReadDueForTest()
+{
+    storedRead.Finish(false, kHoldTable, std::chrono::seconds(0));
+}
+
 void ResetForTest()
 {
     holds.clear();
@@ -1252,6 +1318,7 @@ void ResetForTest()
     storeAvailable = false;
     storeWarned = false;
     storeShapeWarned = false;
+    storedRead = {};
     clockMs = 0;
     lastSweepMs = 0;
     lastStoredScanMs = 0;

@@ -84,6 +84,9 @@ account's real session begins loading, so an owner reclaiming the character keep
 
 ## 4. One world thread
 
+The resistance-gear host checks recovery records before moving gear and replaces stale slot rows in one transaction.
+The world tick retries an unanswered startup scan. See [the host tick](host-api.md#5-world-tick).
+
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shared shut-door check reads the final launch vertices and the remaining vertices of running movement before the maps update.
 A stopped round can retry once the bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.

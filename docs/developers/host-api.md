@@ -154,6 +154,9 @@ for reconciliation. It marks a pool character ready after verifying its matching
 
 Pool reset checks the target's ownership by character ID and verifies registry removal after sending the delete.
 
+The resistance-gear tick retries unanswered scans and recovers records for bots already online. Login reads the bot's
+own records when the table is available. See [resistance gear recovery](../play/resist-gear.md#surviving-a-crash-or-a-restart).
+
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.

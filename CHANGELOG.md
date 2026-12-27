@@ -74,6 +74,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Your own bots and hired bots no longer accept duels from strangers.
 - Hired bots get bags and your raid keys, keep their own gold, and sending one away keeps your others.
 - Changing a bot's bag no longer destroys what is inside, and bots do not swap to a bow or gun without ammunition.
+- Bots keep their gear on when recovery records cannot be read and finish restoring it before starting another resistance swap.
 - With party chat switched on, bots say when they drink, are ready or need somebody raised.
 - The addon shows more: free bag slots, more spells and the result of mailing. It still gets your lists when its own channel is lost.
 - You can hire a whole raid with a price quote first, also from the addon, if your server allows it.

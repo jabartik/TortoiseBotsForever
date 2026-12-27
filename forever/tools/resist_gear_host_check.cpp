@@ -97,6 +97,7 @@ void Reset()
     CharacterDatabase.availableColumns = 7;
     TbCharStore::ForgetColumnCounts();
     CharacterDatabase.failWrites = false;
+    CharacterDatabase.failScan = false;
     CharacterDatabase.selects = 0;
     CharacterDatabase.probes = 0;
     CharacterDatabase.holdReads = 0;
@@ -333,7 +334,7 @@ void MissingStoreRefusesTheSwap()
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == nullptr);
     CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
     CHECK(CharacterDatabase.rows.empty());
-    CHECK(CountLogs("could not be written") == 1);
+    CHECK(CountLogs("swaps are skipped") == 1);
 
     // The migration was applied and the config reloaded: the one more probe sees it.
     CharacterDatabase.availableColumns = 7;
@@ -366,6 +367,70 @@ void RefusedWriteBlocksTheSwap()
     CharacterDatabase.failWrites = false;
     CHECK(ArmFire(bot));
     CHECK(R::HeldCount(bot) == 1);
+}
+
+void FailedScanKeepsGearAndRecords()
+{
+    Reset();
+    Enable(1);
+    Item* own = NewItem(5000, NeckTemplate());
+    Item* resist = NewItem(kFireNeckEntry, NeckTemplate());
+    CharacterDatabase.rows.push_back(
+        HoldRow{ 311, 1, 2, 0, own->GetGUID().GetCounter(), resist->GetGUID().GetCounter(), true });
+    CharacterDatabase.failScan = true;
+    R::LoadAtStartup();
+
+    Player* bot = MakeBot(311, "Stored");
+    JoinGroup(bot);
+    bot->Place(resist, INVENTORY_SLOT_BAG_0, 1);
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 23);
+    R::RecoverLogin(bot);
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == resist);
+    CHECK(CharacterDatabase.rows.size() == 1);
+
+    Player* other = MakeBot(312, "Other");
+    JoinGroup(other);
+    ResistNeck(other, 23);
+    CHECK(!ArmFire(other));
+    CHECK(other->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == nullptr);
+    CHECK(CountLogs("read is unknown") == 1);
+
+    CharacterDatabase.failScan = false;
+    R::MakeStoredReadDueForTest();
+    Tick(1);
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
+    CHECK(CharacterDatabase.rows.empty());
+    CHECK(ArmFire(other));
+}
+
+void LoginFindsAnOpenRecovery()
+{
+    Reset();
+    Enable(1);
+    R::LoadAtStartup();
+
+    Player* bot = MakeBot(321, "Recovering");
+    JoinGroup(bot);
+    Item* own = NewItem(5000, NeckTemplate());
+    Item* resist = NewItem(kFireNeckEntry, NeckTemplate());
+    bot->Place(resist, INVENTORY_SLOT_BAG_0, 1);
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 50);
+    ResistNeck(bot, 23);
+    CharacterDatabase.rows.push_back(
+        HoldRow{ 321, 1, 2, 0, own->GetGUID().GetCounter(), resist->GetGUID().GetCounter(), true });
+
+    R::RecoverLogin(bot);
+    CHECK(R::Releasing(bot));
+    CHECK(!ArmFire(bot));
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == resist);
+    CHECK(CharacterDatabase.rows.size() == 1);
+
+    bot->Remove(own);
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 24);
+    Tick(ai::kRetrySeconds);
+    CHECK(!R::Holding(bot));
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
+    CHECK(CharacterDatabase.rows.empty());
 }
 
 // A full bag outlasts the fast retries: the hold waits, and the bag row that frees up later still gets the set back.
@@ -552,8 +617,7 @@ void DisabledWithoutAStoreDoesNothing()
     CHECK(!R::Holding(bot));
 }
 
-// A hold stored while the feature was on is still restored with the feature off: one startup read, then the login
-// takes the snapshot (never a query of its own) and puts the bot's pieces back.
+// A hold stored while the feature was on is still verified and restored with the feature off.
 void DisabledStillRestoresAStoredHold()
 {
     Reset();
@@ -578,13 +642,12 @@ void DisabledStillRestoresAStoredHold()
     CHECK(!R::Holding(bot));
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
     CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
-    CHECK(CharacterDatabase.holdReads == 1);     // the login asked nothing: the snapshot answered
-    CHECK(CharacterDatabase.selects == statements);
+    CHECK(CharacterDatabase.holdReads == 2);
+    CHECK(CharacterDatabase.selects == statements + 1);
     CHECK(CharacterDatabase.rows.empty());
 }
 
-// A hold written after startup whose bot logs out with pieces left is kept for that character's next login, which
-// restores it from memory (never a query). The hold that could not finish is not lost and no login pays a read.
+// A hold written after startup and left by a logout is verified and restored at the next login.
 void ALogoutHandsTheHoldToTheNextLogin()
 {
     Reset();
@@ -615,7 +678,7 @@ void ALogoutHandsTheHoldToTheNextLogin()
     CHECK(!R::Holding(again));
     CHECK(again->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
     CHECK(again->GetItemByGuid(resist->GetGUID()) != nullptr);
-    CHECK(CharacterDatabase.holdReads == reads);   // the login asked nothing
+    CHECK(CharacterDatabase.holdReads == reads + 1);
     CHECK(CharacterDatabase.rows.empty());
 }
 
@@ -1079,6 +1142,8 @@ int main()
     MissingStoreRefusesTheSwap();
     BaselineSwapAndRestore();
     RefusedWriteBlocksTheSwap();
+    FailedScanKeepsGearAndRecords();
+    LoginFindsAnOpenRecovery();
     TheTickLeavesAFreshSetAlone();
     BagSpaceFreesAfterTheRetriesRanOut();
     DisableKeepsAnUnrestorableHold();

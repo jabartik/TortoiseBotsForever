@@ -50,3 +50,6 @@ public:
         LogLines().push_back(LogLine{ logger ? logger : "", level, message ? message : "" });
     }
 };
+
+#define TC_LOG_INFO(logger, ...) Log::instance()->OutMessage(logger, LOG_LEVEL_INFO, __VA_ARGS__)
+#define TC_LOG_WARN(logger, ...) Log::instance()->OutMessage(logger, LOG_LEVEL_WARN, __VA_ARGS__)
