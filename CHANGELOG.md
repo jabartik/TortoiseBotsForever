@@ -59,7 +59,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
-- With `AiPlayerbot.PlayerDungeonTankPickup` enabled, a tank bot in a player-led dungeon takes one reachable attacker off the party after three seconds, with healers first and the tank staying with its boss. The setting is off by default.
+- With `AiPlayerbot.PlayerDungeonTankPickup` enabled, a tank bot in a player-led dungeon takes one reachable attacker off the party after three seconds, with healers first. The tank taunts only the chosen attacker and keeps any boss it holds, even if the player dies. The setting is off by default.
 - Healer bots pause mana-costing damage spells against five or more attackers when a player in their group is in the same
   instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and player attack orders keep their usual rules.
 - Bot-only parties can clear many dungeons by themselves. The dungeon reference in the guides says which routes have passed a full run.

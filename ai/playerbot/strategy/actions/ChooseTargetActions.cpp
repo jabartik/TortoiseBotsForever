@@ -12,6 +12,7 @@
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "playerbot/strategy/values/AttackerOfNonTankTargetValue.h"
 #include "playerbot/strategy/values/TankTargetValue.h"
 #include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "playerbot/strategy/values/GrindTargetValue.h"
@@ -21,23 +22,6 @@
 #include "playerbot/strategy/warrior/WarriorGapCloser.h"
 #include "../../../../runtime/policy/pvp/WorldPvpFightPolicy.h"
 #include <map>
-
-namespace
-{
-bool TryTankLoosePickupTaunt(PlayerbotAI* ai, Event& event)
-{
-    ai->GetAiObjectContext()->GetValue<Unit*>("attacker of non-tank target")->Reset();
-    switch (ai->GetBot()->GetClass())
-    {
-        case CLASS_WARRIOR: return ai->DoSpecificAction("taunt on attacker", event, true);
-        case CLASS_DRUID: return ai->DoSpecificAction("growl on attacker", event, true);
-        case CLASS_PALADIN:
-            return ai->DoSpecificAction("fury judgement on attacker", event, true) ||
-                ai->DoSpecificAction("fury swift judgement on attacker", event, true);
-        default: return false;
-    }
-}
-}
 
 bool TankAssistAction::Execute(Event& event)
 {
@@ -49,8 +33,13 @@ bool TankAssistAction::Execute(Event& event)
     if (changed && !AttackAction::Execute(event))
         return false;
     bool const loosePickup = TankPlayerLoosePickup(ai);
-    if (loosePickup && !ai::PlayerDungeonEnemyBehindDoor(ai, bot, target) && TryTankLoosePickupTaunt(ai, event))
-        return true;
+    if (loosePickup && !ai::PlayerDungeonEnemyBehindDoor(ai, bot, target))
+    {
+        auto* const taunt = dynamic_cast<AttackerOfNonTankTargetValue*>(
+            ai->GetAiObjectContext()->GetValue<Unit*>("attacker of non-tank target"));
+        if (taunt && taunt->TryTankLoosePickupTaunt(target, event))
+            return true;
+    }
     if (bot->IsWithinMeleeRange(target) || !ai->CanMove() || BossOwnerHoldsMeleeReach(ai, bot, target))
         return changed;
     // A player's dungeon group: no walk through a shut door, and the enemy behind it is set aside for another.

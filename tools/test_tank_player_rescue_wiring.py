@@ -18,11 +18,20 @@ class TankPlayerRescueWiringTest(unittest.TestCase):
         self.assertIn("PlayerRescueWay(unit)", pick)
         self.assertIn("TankLoosePickupEnabled(sPlayerbotAIConfig.playerDungeonTankPickup, botLed)", source)
 
+    def test_dead_leader_only_disables_emergency_pickup(self):
+        source = (STRATEGY / "values/TankTargetValue.cpp").read_text()
+        dispatch = source.split("Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot);", 1)[1]
+        self.assertTrue(dispatch.lstrip().startswith("if (leader && !leader->IsBeingTeleported())"))
+        self.assertIn("bool const urgent = leader->IsAlive() && TankPlayerRescueWanted(", dispatch)
+
     def test_sustained_pickup_taunts_in_place_before_using_the_walk(self):
         source = (STRATEGY / "actions/ChooseTargetActions.cpp").read_text()
         assist = source.split("bool TankAssistAction::Execute(Event& event)", 1)[1].split("\nbool ", 1)[0]
-        self.assertIn("TryTankLoosePickupTaunt(ai, event)", assist)
-        self.assertLess(assist.index("TryTankLoosePickupTaunt(ai, event)"), assist.index("MoveTo("))
+        taunt = "TryTankLoosePickupTaunt(target, event)"
+        self.assertIn(taunt, assist)
+        self.assertLess(assist.index(taunt), assist.index("MoveTo("))
+        value = (STRATEGY / "values/AttackerOfNonTankTargetValue.cpp").read_text()
+        self.assertIn("std::exchange(pickupTauntTarget, target->GetGUID())", value)
 
     def test_pick_checks_the_party_boss_and_way_before_the_opening(self):
         source = (STRATEGY / "values/TankTargetValue.cpp").read_text()

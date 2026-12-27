@@ -17,7 +17,13 @@ namespace ai
         AttackerOfNonTankTargetValue(PlayerbotAI* ai) :
             UnitCalculatedValue(ai, "attacker of non-tank target") {}
 
+        Unit* Get() override;
+        bool TryTankLoosePickupTaunt(Unit* target, Event& event);
+
     protected:
         virtual Unit* Calculate() override;
+
+    private:
+        ObjectGuid pickupTauntTarget;
 	};
 }
