@@ -214,7 +214,7 @@ bool ai::IsGroupedHealer(PlayerbotAI* ai)
     return ai->GetBot()->GetGroup() && ai->ContainsStrategy(STRATEGY_TYPE_HEAL);
 }
 
-bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai)
+bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai, Unit* target)
 {
     Player* const bot = ai->GetBot();
     Group* const group = bot->GetGroup();
@@ -237,7 +237,7 @@ bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai)
             for (Unit* attacker : unit->getAttackers())
                 if (attacker && attacker->IsAlive() && attacker->GetVictim() == unit &&
                     !sServerFacade.IsFriendlyTo(bot, attacker) && ++enemies >= 5)
-                    return !NoGroupMemberNear(bot) && !SideRoomCutOff(ai, bot);
+                    return !StandPullPlayerOrdered(ai, target) && !NoGroupMemberNear(bot) && !SideRoomCutOff(ai, bot);
         }
     }
     return false;
@@ -354,9 +354,6 @@ bool HealerShouldAttackTrigger::IsActive()
 
     if (!checkMana)
         return true;
-
-    if (HealerHoldsDungeonDamage(ai) && !StandPullPlayerOrdered(ai, target))
-        return false;
 
     // Balance-scaled reserve (HealerManaPolicy.h): hard fights (low balance)
     // keep 85 %, even and easy ones 70 % - deliberately above the donor's

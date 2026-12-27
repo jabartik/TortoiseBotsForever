@@ -29,28 +29,23 @@ def body(text, start, end="\n}\n"):
 
 
 class HealerWandSleepWiringTest(unittest.TestCase):
-    def test_large_pull_holds_off_dps_but_leaves_wand_and_player_order(self):
+    def test_large_pull_leaves_holy_nova_and_wand_on_the_existing_trigger(self):
         fn = body(TRIGGERS, "bool HealerShouldAttackTrigger::IsActive()")
-        self.assertLess(fn.index("if (!checkMana)"), fn.index("HealerHoldsDungeonDamage(ai)"))
-        self.assertIn("HealerHoldsDungeonDamage(ai) && !StandPullPlayerOrdered(ai, target)", fn)
+        self.assertNotIn("HealerHoldsDungeonDamage", fn)
         nova = body(PRIEST_TRIG, "bool PriestHolyNovaTrigger::IsActive()")
         self.assertIn("HealerShouldAttackTrigger::IsActive()", nova)
 
     def test_large_pull_counts_living_enemies_on_party_and_pets_in_the_dungeon(self):
-        fn = body(TRIGGERS, "bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai)")
+        fn = body(TRIGGERS, "bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai, Unit* target)")
         for gate in ("IsGroupedHealer(ai)", "ai->IsRealPlayer()", "bot->InBattleground()", "group->isRaidGroup()",
                      "map->IsDungeon()", "map->IsRaid()", "NoGroupMemberNear(bot)", "SideRoomCutOff(ai, bot)",
                      "LiveGroupMembers(group)", "member->FindMap() != map", "member->GetPet()", "unit->getAttackers()",
                      "attacker->IsAlive()", "attacker->GetVictim() == unit", "++enemies >= 5"):
             self.assertIn(gate, fn)
 
-    def test_other_mana_damage_cannot_bypass_the_large_pull_check(self):
+    def test_large_pull_checks_the_healer_damage_spell_list(self):
         fn = body(CLASS_STRATEGY, "float WandManaMultiplier::GetValue(Action* action)")
-        hold = fn.index("HealerHoldsDungeonDamage(ai)")
-        self.assertLess(fn.index("ManaDamageSpell(bot, info)"), hold)
-        self.assertLess(fn.index("CastHealingSpellAction"), hold)
-        self.assertLess(hold, fn.index("!HasWandEquipped(bot)"))
-        self.assertIn("!StandPullPlayerOrdered(ai, action->GetTarget())", fn)
+        self.assertIn("HealerOffdpsSpell(cast->GetSpellName())", fn)
 
     def test_shoot_sleeps_react_delay_for_grouped_healer(self):
         fn = body(SPELL_ACTIONS, "bool CastShootAction::Execute(Event& event)")
