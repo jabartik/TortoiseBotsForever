@@ -19,6 +19,7 @@
 #include "host/run/TbRunTuning.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/FollowShutDoorGlue.h"
+#include "runtime/DungeonRunPolicy.h"
 #include "runtime/RunDoorWatchPolicy.h"
 
 #include "Cell.h"
