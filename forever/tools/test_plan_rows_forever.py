@@ -40317,6 +40317,11 @@ def main():
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
+    problems = test_alcaz_prison_timed_doors()
+    print('alcaz_prison timed doors:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
     return 1 if bad else 0
 
 
@@ -43953,6 +43958,74 @@ def test_alcaz_prison_doors():
     edited.apply_path(path)
     if state(edited) != local or skipped(edited) != [1]:
         problems.append(f'one changed row: rows changed {state(edited) != local}, skipped {skipped(edited)}')
+    return problems
+
+
+ALCAZ_TIMED_DOORS = '2026_12_27_00_tortoisebots_plan_alcaz_prison_timed_doors.sql'
+
+
+def test_alcaz_prison_timed_doors():
+    """Only six walk destinations change, and local edits make the whole migration skip."""
+    sys.modules.setdefault('test_plan_rows_forever', sys.modules[__name__])
+    import test_route_guard as R
+
+    plan = 'alcaz_prison'
+    path = os.path.join(ROOT, 'sql', 'world', ALCAZ_TIMED_DOORS)
+    before, before_units = final_plan(plan, upto=ALCAZ_DOORS)
+    after, after_units = final_plan(plan, upto=ALCAZ_TIMED_DOORS)
+    changes = {
+        (0, 27): {'x': -8754.0},
+        (0, 29): {'y': 2878.5},
+        (1, 0): {'y': 2864.3, 'z': 14.3},
+        (1, 1): {'y': 2878.5},
+        (2, 18): {'y': 2984.0},
+        (2, 20): {'x': -8841.7, 'y': 2984.0, 'z': 6.2},
+    }
+    expected = {key: {**row, **changes.get(key, {})} for key, row in before.items()}
+    problems = []
+    for key in sorted(after.keys() | expected.keys()):
+        if after.get(key) != expected.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]}: expected only these changes: {changes.get(key, {})}')
+    if after_units != before_units:
+        problems.append('unit rows changed')
+    if not os.path.isfile(path):
+        return problems + [f'{ALCAZ_TIMED_DOORS} is missing']
+    if header_counts(path, plan) != (4, 91, 36, 81):
+        problems.append('the migration header counts differ from the shipped route')
+
+    tables = ('ai_dungeon_step', 'ai_dungeon_step_unit', 'ai_dungeon_leg_need', 'ai_dungeon_plan', 'ai_dungeon_leg')
+
+    def state(replay):
+        return {table: replay.rows(table) for table in tables}
+
+    def skipped(replay):
+        return [(r['map'], r['skipped']) for r in replay.rows('ai_route_skip') if r['file'] == ALCAZ_TIMED_DOORS]
+
+    replay = R.Replay()
+    for name in R.world_files():
+        if os.path.basename(name) < ALCAZ_TIMED_DOORS and plan in _sql_text(name):
+            replay.apply_path(name)
+    edited = R.Replay(schema_ready=False)
+    replay.db.backup(edited.db)
+    shipped = state(replay)
+    wrong = replay.apply_path(path)
+    applied = state(replay)
+    if wrong or skipped(replay) != [(2994, 0)]:
+        problems.append(f'first run: {wrong}, skip records {skipped(replay)}')
+    for table in tables[1:]:
+        if applied[table] != shipped[table]:
+            problems.append(f'{table} changed')
+    replay.apply_path(path)
+    if state(replay) != applied or skipped(replay) != [(2994, 0)]:
+        problems.append('a second run changes rows or records a skip')
+    replay.db.close()
+
+    edited.db.execute("UPDATE ai_dungeon_step SET x = x + 0.5 WHERE plan = 'alcaz_prison' AND leg = 0 AND seq = 13")
+    local = state(edited)
+    edited.apply_path(path)
+    if state(edited) != local or skipped(edited) != [(2994, 1)]:
+        problems.append('a local edit outside the six points must preserve the route and record a skip')
+    edited.db.close()
     return problems
 
 

@@ -110,6 +110,15 @@ The lead bot opens these doors in a bot-led run. At a plain-click door that shut
 | 2 / seq 13 | Maximum Security Door (649547) | its key (item 263992) or Lockpicking 250 |
 | 2 / seq 19 | Cell Door (652329) | a click |
 
+At doors that close after 3 seconds, the route uses these walk points:
+
+- Leg 0, seq 27 stops farther before the first Prison Gate.
+- Leg 0, seq 29 stops farther before the second Prison Gate.
+- Leg 1, seq 0 stops farther before the second Prison Gate on the way back.
+- Leg 1, seq 1 walks farther past the second Prison Gate on the way back.
+- Leg 2, seq 18 stops farther before the Cell Door.
+- Leg 2, seq 20 walks out past the Cell Door.
+
 The Maximum Security Door is the only way to the second half of leg 2. With `AiPlayerbot.DungeonRunGiveItems = 1` (the
 default) a bot-only run gives the bots the key at the start, if the server has the item; without it only a rogue with
 Lockpicking 250 opens the door.
@@ -143,6 +152,7 @@ pull group 3, and splits that group into two pulls, giving 80 steps and 34 pulls
 harder, and from the old approach point Ca'zass stood 13.5 yards off and joined it.
 `2026_12_26_10_tortoisebots_plan_alcaz_prison_doors.sql` then adds the walk rows at the cell doors and gates, splits pull
 groups 4 and 5 for the enemy in a shut cell and adds the door rows, giving 91 steps and 36 pulls.
+`2026_12_27_00_tortoisebots_plan_alcaz_prison_timed_doors.sql` moves the six walk points listed under [Doors](#doors).
 
 ## Known limits
 
