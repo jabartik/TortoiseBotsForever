@@ -214,7 +214,7 @@ class StoreWiring(unittest.TestCase):
         store = code_only(STORE_CPP.read_text())
         # every statement runs after the schema probe, through the characters-DB guard
         for func in ("LoadValues", "SaveValues", "LoadAll", "SaveAll", "ResetAll", "InvalidateStrategySnapshots",
-                     "QueryValuesOnly", "DeleteAllValues", "QueryDistinctPresets"):
+                     "QueryValuesOnly", "DeleteDefaultValues", "QueryDistinctPresets"):
             m = re.search(r"(?:void|QueryResult) %s\(.*?\)\n\{(.*?)\n\}\n" % func, store, re.S)
             self.assertIsNotNone(m, func)
             body = m.group(1)
