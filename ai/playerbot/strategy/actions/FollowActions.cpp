@@ -79,7 +79,8 @@ namespace
 
 bool FollowAction::Execute(Event&)
 {
-    if (SurfacingForBreath(ai))
+    bool const waterTrack = sPlayerbotAIConfig.followPlayerWaterTrack;
+    if (waterTrack && SurfacingForBreath(ai))
         return false;
 
     if (Player* const healer = ai->PartyRaiseCompanyHealer())
@@ -116,6 +117,9 @@ bool FollowAction::Execute(Event&)
             return WaterMovementResult(true, splineBefore, followTarget, true);
         return false;
     }
+    if (!waterTrack && SurfacingForBreath(ai))
+        return false;
+
     uint32 const splineBefore = bot->movespline->GetId();
     bool const moved = ExecuteFollow(followTarget);
     if (moved && ai->OwnerShoreReady())
@@ -321,9 +325,9 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     else
         moved = Follow(followTarget, 0, 0);
 
-    // An idle follower in deep water settles onto its swim z before it drowns (SettleSwimZ, BotSwimPolicy.h ShouldSettle): the
-    // navmesh holds deep water on its surface and a plan point finds the pool floor.
-    if (!moved && followTarget)
+    // While tracking a swimmer, only the breath watch should send the follower to the surface.
+    if (!moved && followTarget && !(ai->OwnerShoreReady() && ai->GetOwnerShoreTrail().Wet() &&
+        InSwimmableWater(bot, true) && InSwimmableWater(followTarget)))
         moved = SettleSwimZ(ai, bot, followTarget, ai->GetRange("follow"));
 
     // Beyond sight range in a dungeon Follow's MoveTo can fail without a
@@ -342,6 +346,9 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     bool const live = shore.spline == bot->movespline->GetId() && !bot->movespline->Finalized();
     auto const inRange = [&] { return followTarget && bot->IsWithinDistInMap(followTarget, ai->GetRange("follow")); };
     uint32 const now = WorldTimer::getMSTime();
+    bool const wet = shore.Wet();
+    if (wet && !live && FollowWaterDepth(followTarget, shore, now))
+        return true;
     if (!shore.ProbeDue(now))
         return live || inRange();
     shore.lastProbe = now;
@@ -374,7 +381,6 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
         return true;
     }
 
-    bool const wet = shore.Wet();
     if (!wet && !shore.DrySettled(now))
         return false;
     auto const track = shore.ReplayPoints();
@@ -465,6 +471,56 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     shore.goal = {end.x, end.y, end.z};
     AI_VALUE(LastMovement&, "last movement").playerDungeonDoors.splineId = *shore.spline;
     ai::NoteFollowPlace(bot, followTarget, end.x, end.y, end.z, "follow owner shore");
+    return true;
+}
+
+bool FollowAction::FollowWaterDepth(Unit* followTarget, OwnerShoreTrail& shore, uint32 now)
+{
+    if (!ai->IsSafe(followTarget) || !followTarget->IsUnderWater() || ai::ExitLatchBlocks(ai, bot))
+        return false;
+    WorldPosition const start(bot), goal(followTarget);
+    float const stop = std::max(5.0f, ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach());
+    float const distance = start.distance(goal);
+    bool const near = distance <= stop + 0.05f;
+    if ((!near && (start.z <= goal.z || !shore.ProbeDue(now))) ||
+        !InSwimmableWater(bot, true) || !InSwimmableWater(followTarget))
+        return false;
+    if (near)
+    {
+        if (!bot->IsWithinLOSInMap(followTarget, LINEOFSIGHT_ALL_CHECKS))
+            return false;
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+            ai->StopMoving();
+        return true;
+    }
+
+    float const diveYd = distance - stop;
+    int32 const breath = bot->GetMirrorTimerLeft(BREATH_TIMER);
+    float const speed = bot->GetSpeed(MOVE_SWIM);
+    // Leave five seconds at the player's depth before the breath watch takes over.
+    if (breath >= 0 && (speed <= 0.0f || breath < BotSwimPolicy::kBreathLowMs + 5000.0f + 1000.0f * diveYd / speed))
+        return true;
+    if (!SwimLegClear(start, goal, true, true) || ai::PlayerDungeonShutDoorOnWay(ai, bot, {start, goal}, followTarget))
+        return false;
+
+    float const fraction = diveYd / distance;
+    WorldPosition const end(start.GetMapId(), start.x + (goal.x - start.x) * fraction,
+        start.y + (goal.y - start.y) * fraction, start.z + (goal.z - start.z) * fraction);
+    LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
+    uint32 const before = bot->movespline->GetId();
+    if (ai::FormationWalkRefused(ai, bot, end.x, end.y, end.z) ||
+        !TrySwimLeg(end, "move_follow", true, true).value_or(false) || bot->movespline->GetId() == before)
+        return false;
+
+    auto const& landed = bot->movespline->FinalDestination();
+    shore.ResetStall();
+    shore.lastProbe = now;
+    shore.spline = bot->movespline->GetId();
+    shore.swimming = true;
+    shore.resume = shore.nearest = false;
+    shore.goal = {landed.x, landed.y, landed.z};
+    AI_VALUE(LastMovement&, "last movement").playerDungeonDoors.splineId = *shore.spline;
+    ai::NoteFollowPlace(bot, followTarget, landed.x, landed.y, landed.z, "follow-swim-depth");
     return true;
 }
 

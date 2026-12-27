@@ -1679,6 +1679,7 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
         if (ownerShore.spline)
             stop();
         ownerShore.lastProbe.reset();
+        ownerShore.fallbackSince.reset();
     }
     if (ownerShore.spline && (!live || (wet && breath)))
     {
@@ -1686,7 +1687,10 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
         ownerShore.spline.reset();
     }
     ownerShore.ready = ownerShore.Ready(botWet, now, position);
-    ownerShore.UpdateStall(now, position);
+    if (wet && breath)
+        ownerShore.ResetStall();
+    else
+        ownerShore.UpdateStall(now, position);
 }
 
 // The bot's own recent steps: the way back for a step out of a ground effect when no heading is free of packs
