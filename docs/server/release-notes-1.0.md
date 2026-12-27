@@ -44,11 +44,11 @@ Raid routes remain experimental and are off by default.
 
 ### Dungeons led by bots
 
-- Bots passed full runs on 32 routes, counting wings separately. See the [route reference](../play/dungeon-reference.md#shipped-plans)
-  for run details and exceptions.
+- The module ships 34 dungeon routes, counting wings separately. Bots have passed full runs on 33 of them. See the
+  [route reference](../play/dungeon-reference.md#shipped-plans) for run details and exceptions.
 
   Ragefire Chasm, Wailing Caverns, The Deadmines, Blackfathom Deeps, Blackrock Depths, Blackmaw Hold, City of Dalaran,
-  Dire Maul (East), Dire Maul (North), Gnomeregan, Krol'dok Stronghold, Lower Blackrock Spire, The
+  Dire Maul (East), Dire Maul (North), Gnomeregan, Krol'dok Stronghold, The Hall of Thanes, Lower Blackrock Spire, The
   Shaper's Terrace, Maraudon (orange side), Maraudon (purple side), Razorfen Downs, Razorfen Kraul, Scarlet Monastery:
   Armory, Scarlet Monastery: Graveyard, Scarlet Monastery: Library, Scholomance, The Stockade, Stratholme (live side),
   Stratholme (undead side), Shadowfang Keep, Uldaman, Sunken Temple, Dire Maul (West), Scarlet Monastery: Cathedral, Zul'Farrak, Ruins of
@@ -59,8 +59,8 @@ Raid routes remain experimental and are off by default.
 - The [undead side of Stratholme](../play/dungeons/stratholme-undead.md) passed a full run on core 0.1.44: 446 of 446
   steps and 6 of 6 bosses in 2 hours 30 minutes, with 2 deaths, no wipe, no pause, no outside help and nobody through a
   shut door.
-- The routes of The Hall of Thanes and Alcaz Prison were changed on 26 December so that nobody walks through a shut
-  door. Their older full runs do not prove the new routes.
+- The Hall of Thanes route goes round the shut Iron Door by the north room and is proven at level 16.
+- Alcaz Prison's route changed on 26 December so it opens the cell doors and gates; it is a draft, not live-checked yet.
 - Upper Blackrock Spire has no shipped plan.
 - Start with [`.bot run start`](../play/dungeon-run-leader.md#run-leader). Partway through a dungeon, the run can pick up at the first step that still needs doing.
 - Bot-only parties can open supported locked doors with a key or a rogue who can pick the lock. The run can skip a key's loot step if a party member already carries it. Followers can wait or look for a clear way around shut doors.

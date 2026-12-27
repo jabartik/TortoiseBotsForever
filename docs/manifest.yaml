@@ -200,7 +200,7 @@ nodes:
   - id: play-dungeons-alcaz-prison
     path: play/dungeons/alcaz-prison.md
     category: play
-    summary: The Alcaz Prison route for the run leader on map 2994, with its level, four legs, 36 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows, the level-55 full run of the older route and its known limits.
+    summary: The Alcaz Prison route for the run leader on map 2994, not live-checked yet, with its level, four legs, 36 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows and its known limits.
   - id: play-dungeons-the-drowned-city
     path: play/dungeons/the-drowned-city.md
     category: play
