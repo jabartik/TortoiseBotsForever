@@ -116,6 +116,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server and settings
 
+- Bots that cannot load their checked saved data wait outside the world and retry without saving.
 - The module is more robust against orders it cannot use.
 - Most causes of short freezes of the whole server are removed, and bots take less server time and memory.
 - Restarts, shutdowns, pool resets and database faults are handled more safely.

@@ -43,7 +43,7 @@ A bot is a `TortoiseBots::BotSession`, a `WorldSession` subclass created with th
 
 | Aspect | Behaviour |
 | :--- | :--- |
-| Login | `BeginLogin(characterGuid)` builds the core's `LoginQueryHolder` and enters the world through the normal `HandlePlayerLogin` path, on the world thread. |
+| Login | `BeginLogin(characterGuid)` starts the core's `LoginQueryHolder`. It enters the world through `HandlePlayerLogin` on the world thread after the [bot login checks](#bot-login-checks) pass. |
 | Transport | No socket. The core skips socket teardown and the account-level `online` write, and clears only the bot character's online flag. |
 | Server packets | The session reads the packets listed below. |
 | Cast-result queue | Thread-safe; any sending thread may push. The engine drains it on the world thread at the start of the bot's turn. A refusal the engine caused synchronously is counted instead of queued. |
@@ -70,6 +70,58 @@ a short-lived record of the sender. An owned alt signs only offers from its own 
 checks the sender's permissions (`host/TbHostCharterSign`). A request from anybody else can neither sign nor
 clear a stored record. A queued client packet keeps its four opcode bytes at the front of the buffer
 (`WorldSocket::ReadDataHandler`). The hook reads the offer from the packet's read position at the payload.
+
+### Bot login checks
+
+The bot session queues one asynchronous statement after the core batch. It returns one row of counts.
+A missing count row or a positive count with an empty batch result leaves the bot outside the world, with
+no player to save. The session logs the failed check without identifying the character and retries after
+30, 60 and 120 seconds, then every five minutes. A player's bot sends that player one message after the
+third refusal. Client logins use the core path.
+
+The counts cover the following batch statements. `guid`, `owner` and `characterGuid` refer to the character ID.
+The index column lists the leading key used for each lookup. Talents, PvP talents and glyphs cover every
+spec, as their login queries do. Optional inventory joins only supply item fields. The inventory count
+keeps the inner join that determines whether a row loads.
+
+| Character table | Login statement | Rows counted | Index |
+| :--- | :--- | :--- | :--- |
+| `character_inventory` | `CHAR_SEL_CHARACTER_INVENTORY` | `guid` with an existing `item_instance.guid` | `idx_guid(guid)` and item instance `PRIMARY(guid)` |
+| `character_queststatus` | `CHAR_SEL_CHARACTER_QUESTSTATUS` | `guid` and `status <> 0` | `PRIMARY(guid, …)` |
+| `character_queststatus_objectives` | `CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES` | `guid` | `PRIMARY(guid, …)` |
+| `character_queststatus_objectives_criteria` | `CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES_CRITERIA` | `guid` | `PRIMARY(guid, …)` |
+| `character_queststatus_objectives_criteria_progress` | `CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES_CRITERIA_PROGRESS` | `guid` | `PRIMARY(guid, …)` |
+| `character_queststatus_objectives_spawn_tracking` | `CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES_SPAWN_TRACKING` | `guid` | `PRIMARY(guid, …)` |
+| `character_queststatus_rewarded` | `CHAR_SEL_CHARACTER_QUESTSTATUSREW` | `guid` and `active = 1` | `PRIMARY(guid, …)` |
+| `character_queststatus_daily` | `CHAR_SEL_CHARACTER_QUESTSTATUS_DAILY` | `guid` | `idx_guid(guid)` |
+| `character_queststatus_weekly` | `CHAR_SEL_CHARACTER_QUESTSTATUS_WEEKLY` | `guid` | `idx_guid(guid)` |
+| `character_queststatus_monthly` | `CHAR_SEL_CHARACTER_QUESTSTATUS_MONTHLY` | `guid` | `idx_guid(guid)` |
+| `character_queststatus_seasonal` | `CHAR_SEL_CHARACTER_QUESTSTATUS_SEASONAL` | `guid` | `idx_guid(guid)` |
+| `character_talent` | `CHAR_SEL_CHARACTER_TALENTS` | `guid` | `PRIMARY(guid, …)` |
+| `character_pvp_talent` | `CHAR_SEL_CHARACTER_PVP_TALENTS` | `guid` | `PRIMARY(guid, …)` |
+| `character_glyphs` | `CHAR_SEL_CHARACTER_GLYPHS` | `guid` | `PRIMARY(guid, …)` |
+| `character_aura` | `CHAR_SEL_CHARACTER_AURAS` | `guid` | `PRIMARY(guid, …)` |
+| `character_aura_effect` | `CHAR_SEL_CHARACTER_AURA_EFFECTS` | `guid` | `PRIMARY(guid, …)` |
+| `character_aura_stored_location` | `CHAR_SEL_CHARACTER_AURA_STORED_LOCATIONS` | `Guid` | `PRIMARY(Guid, …)` |
+| `character_spell_cooldown` | `CHAR_SEL_CHARACTER_SPELLCOOLDOWNS` | `guid` and `time > UNIX_TIMESTAMP()` | `PRIMARY(guid, …)` |
+| `character_spell_charges` | `CHAR_SEL_CHARACTER_SPELL_CHARGES` | `guid` and `rechargeEnd > UNIX_TIMESTAMP()` | `idx_guid(guid)` |
+| `character_pet` (pets and slots) | `CHAR_SEL_CHAR_PETS` | `owner` | `owner(owner)` |
+| `character_battleground_data` | `CHAR_SEL_CHARACTER_BGDATA` | `guid` | `PRIMARY(guid)` |
+| `character_cuf_profiles` (raid frames) | `CHAR_SEL_CHAR_CUF_PROFILES` | `guid` | `PRIMARY(guid, …)` |
+| `character_bank_tab_settings` | `CHAR_SEL_CHARACTER_BANK_TAB_SETTINGS` | `characterGuid` | `PRIMARY(characterGuid, …)` |
+
+Expiry between reads can reduce a cooldown or charge count. A reduction never causes refusal because the check
+uses positive counts only and the count runs second. The core handles aura expiry after reading the rows.
+
+The login count leaves out the following rows.
+
+| Character table | Login statement and condition | Reason |
+| :--- | :--- | :--- |
+| `mail` | `CHAR_SEL_MAIL`, `receiver` | A delivery between the batch and the count can make a healthy empty result disagree. |
+| `mail_items` | `CHAR_SEL_MAILITEMS`, joined to `mail` by mail ID and filtered by `mail.receiver` | A new delivery can add attachment rows during the same interval. |
+| `character_pet_loyalty` | Separate read joined to `character_pet` by pet ID and filtered by owner | The core reads loyalty inside the stable loader, after the bot gate, without a batch result to compare. |
+| `pet_aura`, `pet_aura_effect`, `pet_spell` | `CHAR_SEL_PET_AURA`, `CHAR_SEL_PET_AURA_EFFECT`, `CHAR_SEL_PET_SPELL` by pet ID | The core reads these when the pet is summoned, in a separate batch. |
+| `pet_spell_cooldown`, `pet_spell_charges` | `CHAR_SEL_PET_SPELL_COOLDOWN`, `CHAR_SEL_PET_SPELL_CHARGES` by pet ID with their expiry filters | The summon batch reads these separately too. |
 
 ## 3. Lifecycle
 

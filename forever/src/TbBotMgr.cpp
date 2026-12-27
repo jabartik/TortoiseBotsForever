@@ -3026,6 +3026,18 @@ void BotMgr::Update(uint32 diff)
             return;
         }
 
+        if (bot.session->LoginFailureNoticePending())
+        {
+            ObjectGuid const recipient = bot.addedBy.IsEmpty() ? bot.master : bot.addedBy;
+            if (Player* player = ObjectAccessor::FindPlayer(recipient);
+                player && player->GetSession() && !player->GetSession()->IsBot())
+            {
+                ChatHandler(player->GetSession()).SendSysMessage(
+                    "Your bot could not load its saved data after three attempts.");
+                bot.session->ClearLoginFailureNotice();
+            }
+        }
+
         // S3: the flight watcher runs before the master-away gate: a bot knocked while its commander is away still flies and
         // lands with the core's fall damage (without a brain it still lands; only the engine's hold is skipped).
         Player* me = bot.session->GetPlayer();
