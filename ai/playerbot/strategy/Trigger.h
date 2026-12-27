@@ -30,12 +30,7 @@ namespace ai
         virtual Event Check();
         virtual void ExternalEvent(std::string param, Player* owner = NULL) {}
         virtual void ExternalEvent(WorldPacket &packet, Player* owner = NULL) {}
-        virtual void ExternalEventForce(std::string param, Player* owner = NULL)
-        {
-            this->param = param;
-            this->owner = owner;
-            this->triggered = true;
-        }
+        virtual void ExternalEventForce(std::string param, Player* owner = nullptr);
         virtual bool IsActive() { return false; }
         std::string const& TurnCostName() const { return name; }
         virtual bool IsAlreadyTriggered() { return triggered; }
@@ -47,7 +42,7 @@ namespace ai
         void SetExternalEvent(bool value) { externalEvent = value; }
         virtual NextAction** getHandlers() { return NULL; }
         void Update() {}  //Nonfunctional see AiObjectContext::Update() to enable.
-        virtual void Reset() { triggered = false; externalEvent = false; }
+        virtual void Reset() { triggered = false; externalEvent = false; ownerGuid = ObjectGuid::Empty; }
         virtual Unit* GetTarget();
         virtual Value<Unit*>* GetTargetValue();
         virtual std::string GetTargetName() { return "self target"; }
@@ -86,7 +81,7 @@ namespace ai
         std::string param;
         bool triggered;
         bool externalEvent = false;
-        Player* owner = nullptr;
+        ObjectGuid ownerGuid;
 	};
 
 
