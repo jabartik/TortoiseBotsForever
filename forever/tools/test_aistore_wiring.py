@@ -117,7 +117,7 @@ class StoreWiring(unittest.TestCase):
         self.assertEqual(load.count("continue;"), 2)
         self.assertRegex(load, r"if \(loaded.empty\(\) && !text.empty\(\)\)\s*return false;\s*value.swap")
         action = code_only((ROOT / "ai/playerbot/strategy/actions/PositionAction.cpp").read_text())
-        self.assertLess(action.index('name.find_first_of("=^,")'), action.index("posMap[name]"))
+        self.assertLess(action.index('name.find_first_of("=^,>")'), action.index("posMap[name]"))
 
     def test_automatic_default_save_requires_read_and_explicit_save_sets_mark(self):
         store = code_only(STORE_CPP.read_text())

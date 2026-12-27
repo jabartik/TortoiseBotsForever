@@ -105,6 +105,10 @@ It releases those tiles before dropping its terrain references.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
+The pool checks both registry lists against their counts before loading the roster. Reconciliation, pruning and reset
+verification use the same complete read. The account limit uses a fresh, complete read of the account list.
+Reset verification counts active characters by ID and checks that their registry entries are gone.
+
 When a trigger check throws, the engine clears every pending trigger order before the next tick.
 The reaction engine releases a popped action node even when its check throws.
 
@@ -228,6 +232,8 @@ Forever raid groups are module-only: the host converts and seats through the cor
 The walk made to open a door ends before the leaf, on the side the opener stands on.
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
+In runs with a player in the party, the watch keeps sampling during pauses and the run moves any blocked stay or return point to that bot's current position.
+During a pause, the live run door check uses the current walk's action, and the player's dungeon door checks cover walks to enemies.
 A refused leader stay walk can use a checked prefix inside its current key door's opening range (10 yd for a door that shut again).
 The run checks for pets to hold before sending the boss-door gather walk, since a bot can still be between AI turns.
 The stand leash and idle-pack hold use the pull hold's saved stance only when they park the same pet number.

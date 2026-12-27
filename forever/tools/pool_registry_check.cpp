@@ -1935,8 +1935,197 @@ void TestAReloadInTheMiddleKeepsTheJobSafe()
 }
 } // namespace
 
+void TestIncompleteRegistryLeavesTheClaimsAndRosterForTheNextRead()
+{
+    for (std::string const table : { "tb_pool_account", "tb_pool_character" })
+    {
+        Reset();
+        std::string const label(6, 'A');
+        SeedAccount(TortoiseBots::world::PoolAccountName(1), 3, kStamp, "creating");
+        SeedRow(label, 3, "creating");
+        SeedDatabaseCharacter(label, 500, 3);
+        CharacterDatabase.refuseRead = [&](std::string const& sql)
+        {
+            return sql.rfind("SELECT ", 0) == 0 && sql.find("FROM `" + table + "`") != std::string::npos;
+        };
+        pool::Reconcile();
+        CHECK(At(CharacterDatabase.accounts, 0).state == "creating");
+        CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+        CHECK(fakeCharacterCache.empty());
+        CHECK(!pool::Prune(true).applied);
+        CHECK(!pool::StartCreate(1).started);
+        CharacterDatabase.refuseRead = {};
+        pool::Reconcile();
+        CHECK(At(CharacterDatabase.accounts, 0).state == "ready");
+        CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+
+        for (bool const detailsOnly : { true, false })
+        {
+            pool::Invalidate();
+            CharacterDatabase.refuseRead = [&](std::string const& sql)
+            {
+                return sql.find("FROM `" + table + "`") != std::string::npos &&
+                    (!detailsOnly || sql.rfind("SELECT COUNT(*)", 0) != 0);
+            };
+            CHECK(pool::Characters().empty());
+            CharacterDatabase.refuseRead = {};
+            CHECK(pool::Characters().size() == 1);
+        }
+    }
+
+    Reset();
+    SeedAccount(TortoiseBots::world::PoolAccountName(1), 3, kStamp, "ready");
+    SeedCharacter(std::string(6, 'A'), 500, 3, "ready");
+    SeedCharacter(std::string(6, 'B'), 501, 3, "ready");
+    CharacterDatabase.shortPoolCharacterRead = true;
+    CHECK(pool::Characters().empty());
+    CHECK(pool::PoolCharacters() == pool::kPoolCountUnknown);
+    CharacterDatabase.shortPoolCharacterRead = false;
+    CHECK(pool::Characters().size() == 2);
+}
+
+void TestPruneRechecksCharacterStateAndRetriesUnreadRows()
+{
+    for (std::string const state : { "ready", "creating", "" })
+    {
+        Reset();
+        std::string const label(6, 'A');
+        SeedAccount(TortoiseBots::world::PoolAccountName(1), 3, kStamp, "failed");
+        SeedCharacter(label, 500, 3, "failed");
+        bool checkingCharacters = false;
+        CharacterDatabase.refuseRead = [&](std::string const& sql)
+        {
+            if (sql.find("`online` FROM `characters` WHERE `account` = ") != std::string::npos)
+            {
+                checkingCharacters = true;
+                if (!state.empty())
+                    CharacterDatabase.characters.front().state = state;
+            }
+            return state.empty() && checkingCharacters && sql.find("FROM `tb_pool_character`") != std::string::npos;
+        };
+        CHECK(pool::Prune(true).accounts == 0);
+        CHECK(fakeAccounts.size() == 1);
+        CHECK(CharacterDatabase.coreCharacters.size() == 1);
+        CharacterDatabase.refuseRead = {};
+        if (!CharacterDatabase.characters.empty())
+            CharacterDatabase.characters.front().state = "failed";
+        CHECK(pool::Prune(true).accounts == 1);
+    }
+}
+
+void TestAnUnansweredAccountNameIsNotAbsence()
+{
+    for (bool const confirm : { false, true })
+    {
+        Reset();
+        std::string const username = TortoiseBots::world::PoolAccountName(1);
+        fakeAccounts.push_back(FakeAccount{ 3, username, kStamp });
+        CharacterDatabase.accounts.push_back(AccountRow(username, false, 0, kStamp, confirm ? "failed" : "creating"));
+        fakeAuthDown = true;
+        if (confirm)
+            CHECK(pool::Prune(true).rows == 0);
+        else
+            pool::Reconcile();
+        CHECK(At(CharacterDatabase.accounts, 0).state == (confirm ? "failed" : "creating"));
+        CHECK(fakeAccounts.size() == 1);
+        fakeAuthDown = false;
+        if (confirm)
+            CHECK(pool::Prune(true).accounts == 1);
+        else
+        {
+            pool::Reconcile();
+            CHECK(At(CharacterDatabase.accounts, 0).state == "failed");
+            CHECK(At(CharacterDatabase.accounts, 0).id == 3);
+        }
+    }
+}
+
+void TestUnansweredConfirmationEndsWithItsClaimIntact()
+{
+    Reset();
+    Name(std::string(6, 'A'));
+    CHECK(pool::StartCreate(1).started);
+    RunUntilCreateCharacter();
+    CharacterDatabase.failCoreReads = true;
+    pool::CreateUpdate(30000);
+    CHECK(!pool::Creating());
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+    CHECK(fakeCharacterCache.empty());
+    CharacterDatabase.failCoreReads = false;
+    pool::Reconcile();
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+}
+
+void TestUnknownAccountCountDefersAllocation()
+{
+    Reset();
+    SeedAccount(TortoiseBots::world::PoolAccountName(1), 3, kStamp, "ready");
+    SeedCharacter(std::string(6, 'A'), 500, 3, "ready");
+    Name(std::string(6, 'B'));
+    CHECK(pool::StartCreate(1).started);
+    int counts = 0;
+    CharacterDatabase.refuseRead = [&](std::string const& sql)
+    {
+        return sql == "SELECT COUNT(*) FROM `tb_pool_account`" && ++counts == 3;
+    };
+    pool::CreateUpdate(1000);
+    CHECK(counts == 3);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(fakeBotMgrState.createCalls == 0);
+    CharacterDatabase.refuseRead = {};
+    RunJob();
+    CHECK(CharacterDatabase.accounts.size() == 2);
+    CHECK(At(CharacterDatabase.characters, 1).state == "ready");
+}
+
+void TestAnUnreadAccountDoesNotPublishTheCharacter()
+{
+    for (bool const queued : { false, true })
+    {
+        Reset();
+        std::string const label(6, 'A');
+        SeedAccount(TortoiseBots::world::PoolAccountName(1), 3, kStamp, "failed");
+        if (queued)
+        {
+            Name(label);
+            CHECK(pool::StartCreate(1).started);
+            RunUntilCreateCharacter();
+            pool::CreateUpdate(1000);
+        }
+        else
+        {
+            SeedRow(label, 3, "creating");
+            SeedDatabaseCharacter(label, 500, 3);
+        }
+        int reads = 0;
+        CharacterDatabase.refuseRead = [&](std::string const& sql)
+        {
+            return sql.rfind("SELECT `username`", 0) == 0 && sql.find("FROM `tb_pool_account`") != std::string::npos &&
+                ++reads == (queued ? 1 : 2);
+        };
+        if (queued)
+            pool::CreateUpdate(1000);
+        else
+            pool::Reconcile();
+        CHECK(At(CharacterDatabase.accounts, 0).state == "failed");
+        CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+        CHECK(fakeCharacterCache.empty());
+        CharacterDatabase.refuseRead = {};
+        pool::Reconcile();
+        CHECK(At(CharacterDatabase.accounts, 0).state == "ready");
+        CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+    }
+}
+
 int main()
 {
+    TestIncompleteRegistryLeavesTheClaimsAndRosterForTheNextRead();
+    TestPruneRechecksCharacterStateAndRetriesUnreadRows();
+    TestAnUnansweredAccountNameIsNotAbsence();
+    TestUnansweredConfirmationEndsWithItsClaimIntact();
+    TestUnknownAccountCountDefersAllocation();
+    TestAnUnreadAccountDoesNotPublishTheCharacter();
     TestIdReuseIsStale();
     TestRenamedRealAccountIsStale();
     TestReusedNameIsStale();

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -250,6 +251,8 @@ public:
     bool failPoolReads = false;      // the pool tables' reads (rows and counts) do not answer
     bool failPoolCharacterReads = false;   // only `tb_pool_character` does not answer
     bool failCoreReads = false;      // the characters database does not answer the pool's authoritative reads
+    std::function<bool(std::string const&)> refuseRead;
+    bool shortPoolCharacterRead = false;
     int updates = 0;
     int creates = 0;
 
@@ -257,6 +260,17 @@ public:
     {
         std::string const sql(text ? text : "");
         ++fakeQueries;
+        if (refuseRead && refuseRead(sql))
+            return nullptr;
+        if (sql.rfind("SELECT COUNT(*) FROM `account` WHERE `username` = ", 0) == 0)
+        {
+            if (fakeAuthDown)
+                return nullptr;
+            std::string const username = WhereValue(sql, "username");
+            auto const count = std::count_if(fakeAccounts.begin(), fakeAccounts.end(),
+                [&](FakeAccount const& account) { return account.name == username; });
+            return MakeResult({ { Num(count) } });
+        }
         std::string const byId = "SELECT `id`, `username` FROM `account` WHERE `id` IN (";
         if (sql.rfind(byId, 0) == 0)
         {
@@ -348,6 +362,19 @@ public:
             out.push_back({ Num(sql.find("account") != std::string::npos ? accounts.size() : characters.size()) });
             return MakeResult(std::move(out));
         }
+        std::string const activeCharacter = " AND (COALESCE(`deleteDate`, 0) = 0 OR COALESCE(`name`, '') <> '')";
+        std::string const targetOwner = "SELECT COUNT(*), MAX(`account`) FROM `characters` WHERE `guid` = ";
+        if (sql.rfind(targetOwner, 0) == 0)
+        {
+            std::size_t const filter = sql.find(activeCharacter, targetOwner.size());
+            if (failCoreReads || filter == std::string::npos || filter + activeCharacter.size() != sql.size())
+                return nullptr;
+            uint64 const guid = std::strtoull(sql.c_str() + targetOwner.size(), nullptr, 10);
+            for (CoreCharacterRow const& row : coreCharacters)
+                if (row.guid == guid && (!row.deleted || !row.name.empty()))
+                    return MakeResult({ { Num(1), Num(row.accountId) } });
+            return MakeResult({ { Num(0), Num(0) } });
+        }
         if (sql.rfind("SELECT COUNT(*) FROM `characters` WHERE ", 0) == 0)
         {
             if (failCoreReads)
@@ -390,8 +417,9 @@ public:
                 std::set<uint64> guids;
                 for (std::string const& part : Split(where.substr(std::string("`guid` IN (").size(), close - std::string("`guid` IN (").size())))
                     guids.insert(uint64(std::strtoull(part.c_str(), nullptr, 10)));
+                bool const activeOnly = where.substr(close + 1) == activeCharacter;
                 for (CoreCharacterRow const& row : coreCharacters)
-                    if (guids.count(row.guid))
+                    if (guids.count(row.guid) && (!activeOnly || !row.deleted || !row.name.empty()))
                         ++count;
             }
             else
@@ -455,6 +483,8 @@ public:
             for (CharacterRow const& row : characters)
                 out.push_back({ Text(row.name), Num(row.hasGuid ? row.guid : 0), Num(row.accountId), Num(row.race), Num(row.klass), Num(row.gender),
                     Text(row.state), Num(uint64(row.created)), Num(uint64(row.lastLogin)), Num(uint64(row.lastLogout)), Num(row.lineageParent), Num(row.lineageFounder) });
+            if (shortPoolCharacterRead && !out.empty())
+                out.pop_back();
             return MakeResult(std::move(out));
         }
 
@@ -715,11 +745,17 @@ public:
         }
         if (sql.rfind("DELETE FROM `tb_pool_character`", 0) == 0)
         {
-            fakePoolEvents.push_back("DELETE tb_pool_character " + WhereValue(sql, "name"));
+            std::string const guid = WhereValue(sql, "guid");
+            std::string const name = WhereValue(sql, "name");
+            fakePoolEvents.push_back("DELETE tb_pool_character " + (guid.empty() ? name : guid));
             if (failDeletes)
                 return false;
-            std::string const name = WhereValue(sql, "name");
-            characters.erase(std::remove_if(characters.begin(), characters.end(), [&](CharacterRow const& row) { return row.name == name; }), characters.end());
+            uint64 const id = std::strtoull(guid.c_str(), nullptr, 10);
+            auto const end = std::remove_if(characters.begin(), characters.end(), [&](CharacterRow const& row)
+            {
+                return guid.empty() ? row.name == name : row.hasGuid && row.guid == id;
+            });
+            characters.erase(end, characters.end());
             return true;
         }
 

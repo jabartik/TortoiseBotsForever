@@ -149,6 +149,11 @@ creatures stay in the world when their spawn records are removed.
 
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
 
+Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry
+for reconciliation. It marks a pool character ready after verifying its matching ready account row.
+
+Pool reset checks the target's ownership by character ID and verifies registry removal after sending the delete.
+
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
 The host tick passes the interval to the recorder, which resets its window at zero and publishes the two [turn cost log lines](../server/settings/logging.md#aiplayerbotturncostlog) after an enabled interval ends.
@@ -240,6 +245,9 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 `TbOnyxiaGround` provides the saved stance to the save and dismissal hooks until the player orders a stance for that pet.
 
 `NoteRunnerGuard` queues casts, holds, and refusals for the active dungeon run's `runner` event, including slow refusals before flight.
+
+The run door watch keeps the cached door models available during pauses with a player in the party, so run-owned movement can check a route against the live door state.
+While paused, a new walk outside the run clears the action remembered by the run's live door check.
 
 For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
 `BotRunDoorOpeningYd` gives how near the run opens a door. `BotRunDoorApproachClear` checks the current key door's opener and reads for idle packs along the shortened leader walk.

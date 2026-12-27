@@ -11,6 +11,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "ai/playerbot/policy/combat/RangedApproachPolicy.h"
@@ -49,11 +50,13 @@ struct World
     float doorX = 25.0f;
     bool sight = false;
     bool botLed = false;
+    bool paused = false;
     bool raid = false;
     int searches = 0;
     int scans = 0;
     int sights = 0;
     int stops = 0;
+    int runDoorChecks = 0;
     std::vector<G3D::Vector3> running; // what is left of the walk under way
 } g_world;
 
@@ -71,6 +74,8 @@ struct GameObject
 struct Map
 {
     bool IsNonRaidDungeon() const { return !g_world.raid; }
+    bool IsDungeon() const { return true; }
+    bool IsRaid() const { return g_world.raid; }
     GameObject* GetGameObject(ObjectGuid guid) const { return g_world.door && guid == g_door.guid ? &g_door : nullptr; }
 } g_map, g_otherMap;
 
@@ -170,16 +175,26 @@ enum class FormationSlotRead : std::uint8_t { Clear };
 
 namespace ai
 {
+    enum class BotState { BOT_STATE_NON_COMBAT };
     enum class OwnerRunRole : std::uint8_t { None, BotLed };
     enum class StandLeashSource : std::uint8_t { SupportWalk, HostileReach, PointMove };
 }
 namespace TortoiseBots { namespace run
 {
     static ai::OwnerRunRole RunRoleOf(Player*) { return g_world.botLed ? ai::OwnerRunRole::BotLed : ai::OwnerRunRole::None; }
+    static bool BotInRunningRun(Player*) { return g_world.botLed && !g_world.paused; }
+    static std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player*, bool allowPaused)
+    {
+        static std::vector<DoorWatch::NearDoor> const gates(1);
+        return g_world.paused && allowPaused ? &gates : nullptr;
+    }
+    namespace tuning { static bool OwnStepsShutDoorsOn() { return true; } }
 } }
 
 struct LastMovement
 {
+    uint32 splineId = 0;
+    std::string runDoorAction = "move";
 #include "memory.inc"
 };
 
@@ -194,8 +209,21 @@ struct PlayerbotAI
     uint64 GetTransitionGeneration() const { return 1; }
     bool IsRanged(Player*) const { return ranged; }
     float GetRange(std::string const&) const { return 30.0f; }
+    bool RunHoldActive() const { return false; }
+    bool HasStrategy(char const*, ai::BotState) const { return false; }
+    PlayerbotAI* GetAiObjectContext() { return this; }
+    template<class T> PlayerbotAI* GetValue(char const*) { return this; }
+    LastMovement& Get() { return movement; }
 };
 
+struct PlayerbotAIStorage
+{
+    PlayerbotAI* active = nullptr;
+    PlayerbotAI* GetAI(Player*) const { return active; }
+    static PlayerbotAIStorage& Instance() { static PlayerbotAIStorage storage; return storage; }
+};
+
+static bool OwnStepDoorGate(bool enabled, bool) { return enabled; }
 static LastMovement* FollowDoorMemoryOf(PlayerbotAI* ai) { return &ai->movement; }
 static bool FollowDoorShut(GameObject* go) { return go && g_world.shut; }
 static GameObject* FollowDoorObject(Player*, DoorWatch::NearDoor const&) { return g_world.door ? &g_door : nullptr; }
@@ -210,6 +238,16 @@ static DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player*, std::vector<Door
                     return &spot;
     return nullptr;
 }
+
+static DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player*, std::vector<WorldPosition> const&)
+{
+    ++g_world.runDoorChecks;
+    return nullptr;
+}
+
+static bool LeadDoorWalkPrefix(Player*, DoorWatch::NearDoor const&, std::vector<WorldPosition> const&,
+    std::vector<G3D::Vector3>&) { return false; }
+static void NoteRunRouteDoorVeto(PlayerbotAI*, Player*, DoorWatch::NearDoor const&, char const*, bool) {}
 
 struct FollowDoorWorld
 {
@@ -234,6 +272,12 @@ static void FollowDoorStop(PlayerbotAI*, Player* bot)
 
 namespace ai
 {
+    bool RunWalkDoorGate(PlayerbotAI*, Player*);
+    bool RunWalkDoorGate(PlayerbotAI*, Player*, char const*);
+    bool RunWalkDoorVetoed(PlayerbotAI*, Player*, std::vector<G3D::Vector3> const&, char const*,
+        bool recover = true, std::vector<G3D::Vector3>* approach = nullptr);
+    void RunWalkDoorNet(Player*);
+    static void FightTetherWalkHeld(Player*) {}
     bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
         WorldPosition const& goal);
     Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot);
@@ -266,6 +310,7 @@ struct Stage
         group.leader = leader.guid;
         bot.group = leader.group = &group;
         ai.master = &leader;
+        PlayerbotAIStorage::Instance().active = &ai;
         ObjectAccessor::g_leader = &leader;
         behind.guid.id = 3;
         behind.x = 50.0f;
@@ -287,7 +332,10 @@ struct Stage
         bool const checked = CheckedWalk(action, site, source);
         if (checked && ai::PlayerDungeonFollowRouteBlocked(&ai, &bot, points, WorldPosition(1, endX, 0.0f, 0.0f)))
             return false;
+        if (ai::RunWalkDoorVetoed(&ai, &bot, points, action.c_str()))
+            return false;
         ++bot.spline.id;
+        ai.movement.splineId = bot.spline.id;
         bot.spline.done = false;
         bot.motion.type = POINT_MOTION_TYPE;
         g_world.running = points;
@@ -301,6 +349,33 @@ struct Stage
         PlayerDungeonFollowDoorNet(&ai, &bot, ai.movement);
     }
 };
+
+static void APausedRunChecksTheNewWalk()
+{
+    Stage s;
+    g_world.botLed = g_world.paused = true;
+    s.ai.ranged = true;
+    s.ai.movement.runDoorAction = "follow";
+    s.beside.x = -34.0f;
+    CHECK(!s.Refused(s.beside, 28.0f));
+    CHECK(s.Walk(-10.0f, "move_reach", ai::StandLeashSource::HostileReach, "reach spell"));
+    ai::RunWalkDoorNet(&s.bot);
+    CHECK(g_world.runDoorChecks == 0);
+    CHECK(!s.bot.spline.done);
+    s.bot.x = g_world.running.back().x;
+    CHECK(s.bot.GetDistance(&s.beside) <= 28.0f && s.beside.IsWithinLOS(s.bot.x, 0.0f, 0.0f, 0));
+    CHECK(s.Refused(s.behind, 28.0f));
+    CHECK(!s.Walk(27.0f, "move_reach", ai::StandLeashSource::HostileReach, "reach spell"));
+    s.ai.movement.runDoorAction = "follow";
+    CHECK(s.Walk(-8.0f, "move_reach", ai::StandLeashSource::SupportWalk, "reach party member to heal"));
+    ai::RunWalkDoorNet(&s.bot);
+    CHECK(g_world.runDoorChecks == 0);
+    CHECK(!s.Walk(27.0f, "move_follow", ai::StandLeashSource::PointMove, "follow"));
+    CHECK(s.Walk(0.0f, "move_follow", ai::StandLeashSource::PointMove, "follow"));
+    g_world.running.back().x = 27.0f;
+    ai::RunWalkDoorNet(&s.bot);
+    CHECK(s.bot.spline.done);
+}
 
 static void NoDoorNearMeansNoSearch()
 {
@@ -638,6 +713,7 @@ int main()
     ADoorThatShutsStopsTheWalkToTheEnemy();
     AnOpenDoorChangesNothing();
     AHealWalkAndABotLedRunAreNotChecked();
+    APausedRunChecksTheNewWalk();
     if (g_fail)
     {
         std::printf("player door walk play: %d checks failed\n", g_fail);

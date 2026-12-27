@@ -210,12 +210,13 @@ class Creation(unittest.TestCase):
         self.assertIn("sCharacterCache->AddCharacterCacheEntry", func(CREATE, "void PublishCharacter("))
         # Both rows are ready before the cache learns of the character.
         finish = func(CREATE, "bool FinishCharacter(")
-        self.assertIn("account.state = world::PoolRowState::Ready;", finish)
-        self.assertLess(finish.index("account.state = world::PoolRowState::Ready;"), finish.index("UpdateCharacter(claim)"))
+        ready = func(CREATE, "bool EnsureReadyAccount(")
+        self.assertLess(ready.index("account.state = world::PoolRowState::Ready;"), ready.index("UpdateAccount(account)"))
+        self.assertLess(finish.index("EnsureReadyAccount("), finish.index("UpdateCharacter(claim)"))
         self.assertLess(finish.index("UpdateCharacter(claim)"), finish.index("PublishCharacter(claim)"))
 
     def test_reconciliation_finishes_or_marks_and_never_deletes(self):
-        body = func(CREATE, "void Reconcile(")
+        body = func(CREATE, "bool ReconcileRegistry(")
         self.assertIn("world::DecidePoolCharacter(", body)
         self.assertIn("world::DecidePoolAccount(", body)
         self.assertNotIn("world::PoolAccountAction::RemoveAccount", body)
@@ -226,11 +227,11 @@ class Creation(unittest.TestCase):
         self.assertIn("world::PoolRowState::Failed", body)
         # At module start and before every create.
         self.assertIn("TortoiseBots::pool::Reconcile();", SCRIPTS)
-        self.assertIn("Reconcile();", func(CREATE, "CreateStart StartJob("))
+        self.assertIn("ReconcileRegistry(rows)", func(CREATE, "CreateStart StartJob("))
         # It runs before the cap check, and never on top of a running job.
         start = func(CREATE, "CreateStart StartJob(")
-        self.assertLess(start.index("if (s.remaining)"), start.index("Reconcile();"))
-        self.assertLess(start.index("Reconcile();"), start.index("MaxCharacters()"))
+        self.assertLess(start.index("if (s.remaining)"), start.index("ReconcileRegistry(rows)"))
+        self.assertLess(start.index("ReconcileRegistry(rows)"), start.index("MaxCharacters()"))
         # No claim is made while a job runs, so a start cannot touch a row its own job is using.
         self.assertIn("if (s.remaining)", start)
 
@@ -273,7 +274,7 @@ class Creation(unittest.TestCase):
         self.assertIn("world::DecideAccountPrune(facts)", body)
         self.assertIn("world::PoolAccountCheck::Trusted", body)
         self.assertIn("AccountCharacters(accountId, characters)", body)
-        self.assertIn("FindCharacterRow(character.name, registryRow)", body)
+        self.assertIn("FindCharacterRow(character.name, registryRow, &complete)", body)
         # Only failed rows are ever touched, and a running job defers the command.
         self.assertIn("world::PoolRowState::Failed", body)
         self.assertIn("if (Creating())", body)
@@ -377,7 +378,7 @@ class Registry(unittest.TestCase):
         self.assertLess(load.index("if (check == world::PoolAccountCheck::NoAccount)"), load.index("account.state = world::PoolRowState::Stale;"))
 
     def test_the_reconciliation_does_not_stale_a_claim_on_an_unanswered_lookup(self):
-        body = func(CREATE, "void Reconcile(")
+        body = func(CREATE, "bool ReconcileRegistry(")
         guard = body.index("account && check == world::PoolAccountCheck::NoAccount")
         self.assertLess(guard, body.index("world::DecidePoolCharacter(check, presence)"))
         self.assertIn("++retained;", body[guard:body.index("world::DecidePoolCharacter(check, presence)")])
@@ -968,8 +969,8 @@ MUTATIONS = {
         "    if (name.empty())",
     ), "create"),
     "empty-account-not-reused": ((
-        "    if (FindReusableAccount(reusable))",
-        "    if (false && FindReusableAccount(reusable))",
+        "    if (FindReusableAccount(reusable, &complete))",
+        "    if (false && FindReusableAccount(reusable, &complete))",
     ), "create"),
     "account-count-not-bounded": ((
         "    if (accountRows >= accountLimit)",
