@@ -104,6 +104,8 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
     // The taunt pick can include a ranged rescue while the tank keeps the boss.
     if (isTank && TankPlayerRescueKeepsBoss(ai))
         return WarriorGapCloser::None;
+    if (isTank && TankPlayerLoosePickup(ai))
+        return WarriorGapCloser::None;
 
     Unit* rescueTarget = isTank ? AI_VALUE(Unit*, "attacker of non-tank target") : nullptr;
     Unit* ownTarget = inCombat ? nullptr : AI_VALUE(Unit*, "current target");

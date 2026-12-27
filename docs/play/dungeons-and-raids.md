@@ -64,6 +64,11 @@ While holding a boss in that emergency, the tank can use a ready taunt on an ene
 The tank keeps attacking the boss and skips taunts that require moving or target an enemy already ruled out for rescue.
 Warrior tanks holding the boss during that emergency skip Charge and Intercept.
 
+With `AiPlayerbot.PlayerDungeonTankPickup = 1`, a tank bot can also take an enemy within 30 yards after it has targeted another party member for three seconds.
+The tank takes one enemy at a time, starting with a healer's attacker, and skips enemies without a clear route.
+The tank taunts if it can do so from where it stands. Otherwise it walks up and hits the enemy, then returns to its earlier target if it can.
+The tank stays with a boss it holds. Existing healer protection still applies. The setting is off by default and applies only in player-led five-player dungeons.
+
 | You want | Order | What happens |
 | :--- | :--- | :--- |
 | Open a pull | `pull` | The tank attacks. With `AiPlayerbot.RangedPull = 1` it opens with a ranged weapon before closing in. |

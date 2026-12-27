@@ -6,6 +6,7 @@
 #include "RtiTargetValue.h"
 #include "TargetChangeNote.h"
 #include "playerbot/policy/combat/TankReachEnemyPolicy.h"
+#include "playerbot/policy/combat/TankPlayerPullPolicy.h"
 
 namespace ai
 {
@@ -19,6 +20,8 @@ namespace ai
     bool TankPlayerRescueHandlesIntervene(PlayerbotAI* ai);
     bool TankPlayerRescueKeepsBoss(PlayerbotAI* ai);
     bool TankPlayerRescueRefuses(PlayerbotAI* ai, Unit* unit, bool outsideScan);
+    bool TankPlayerLoosePickup(PlayerbotAI* ai);
+    void NoteTankPlayerLooseHit(PlayerbotAI* ai, Unit* target);
 
     // The living kill-first boss of the run's row that binds this tank bot (TankBoundToKillFirstBoss), or null: what the
     // tank's target and its taunt pick read, so both keep the same rule.
@@ -39,6 +42,9 @@ namespace ai
         bool PlayerRescueHandlesIntervene();
         bool PlayerRescueKeepsBoss();
         bool PlayerRescueRefuses(Unit* unit, bool outsideScan);
+        bool PlayerLoosePickup();
+        bool PlayerLooseReturnIs(Unit* target) const;
+        void NotePlayerLooseHit(Unit* target);
         // TortoiseBots.Run.TankTakesReachEnemy: whether the assist changes from `current` to `tankTarget` for that rule.
         bool ReachSwitches(Unit* current, Unit* tankTarget);
         // ... and for a melee damage dealer's own value: the enemy he takes instead of the run's `focus` order, or null.
@@ -48,6 +54,8 @@ namespace ai
 
     private:
         Unit* PickPlayerRescue(Player* leader, Unit* heldBoss);
+        Unit* PickLooseEnemy(TankLoosePickup<ObjectGuid> const& previous);
+        bool PlayerRescueWay(Unit* unit, bool rememberRefusal = false);
         // The enemy in melee range taken instead of `picked`, whose walk is refused; null: `picked`.
         Unit* ReachStandIn(Unit* picked);
         bool ReachWalkRefused(Unit* target);
@@ -58,6 +66,10 @@ namespace ai
         bool rescueActive = false;
         ObjectGuid rescueBossLeader;
         std::vector<ObjectGuid> refusedRescues;
+        TankLoosePickup<ObjectGuid> loosePickup;
+        ObjectGuid looseReturn;
+        ObjectGuid looseLeader;
+        std::uint64_t looseTransition = 0;
         TankReachState reach;
         TankReachFollowState follow;
     };

@@ -46,6 +46,8 @@ Use `.reload config` to refresh the module's live settings. The rest take effect
 
 `.reload config` never starts a pool reset; `TortoiseBots.Pool.Reset` is read at startup only.
 
+`AiPlayerbot.PlayerDungeonTankPickup` defaults to `0`. Set it to `1` and reload the config to enable [tank pickup in player-led five-player dungeons](../play/dungeons-and-raids.md#pulling).
+
 [`AiPlayerbot.DungeonRunLooseTrash`](settings/combat.md#aiplayerbotdungeonrunloosetrash) defaults to `0` and applies on `.reload config`.
 
 [`AiPlayerbot.ChaseKeepsSide`](settings/combat.md#aiplayerbotchasekeepsside) defaults to `0` and applies on `.reload config`.
