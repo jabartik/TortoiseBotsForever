@@ -690,6 +690,36 @@ static void TestSwimApproachAllowsTheSurfaceButRequiresWater()
     CHECK(!SwimLineInWater(-481.0f, 147.0f, -55.0f, -453.5f, 142.1f, -68.7f, liquid));
 }
 
+static void TestShoreSwimLine()
+{
+    struct Point { float x, y, z; };
+    Point const ledge{-452.0f, 272.3f, -54.2f}, pool{-446.0f, 263.0f, -58.0f};
+    float const surface = -56.5f;
+    CHECK(!SwimApproachSample(kLiquidAboveWater, kLiquidTypeWater, ledge.z, surface, -56.09f, 2.0f));
+    auto const water = [surface](float, float, float z)
+    {
+        return z <= surface ? ShoreSample::Water : ShoreSample::Dry;
+    };
+    CHECK(ShoreSwimLine(ledge, pool, water));
+    CHECK(!ShoreSwimLine(ledge, Point{-446.0f, 263.0f, -55.0f}, water));
+    auto const alwaysWater = [](float, float, float) { return ShoreSample::Water; };
+    CHECK(!ShoreSwimLine(ledge, Point{-446.0f, 263.0f, -53.0f}, alwaysWater));
+    CHECK(!ShoreSwimLine(Point{0, 0, 0}, Point{24, 0, -1}, [](float x, float, float)
+    {
+        return x < 13.0f ? ShoreSample::Dry : ShoreSample::Water;
+    }));
+    CHECK(!ShoreSwimLine(Point{0, 0, 0}, Point{24, 0, -10}, alwaysWater));
+    CHECK(!ShoreSwimLine(ledge, pool, [&](float x, float y, float z)
+    {
+        return x > -447.1f && x < -446.9f ? ShoreSample::Dry : water(x, y, z);
+    }));
+    auto const magma = [&](float x, float y, float z)
+    {
+        return x > -450.1f && x < -449.9f ? ShoreSample::Refuse : water(x, y, z);
+    };
+    CHECK(!ShoreSwimLine(ledge, pool, magma));
+}
+
 static void TestStalledFollowSwimsToADifferentPointOnRetry()
 {
     float const x = -452.0f, y = 272.3f, z = -54.2f;
@@ -750,6 +780,7 @@ int main()
     TestRouteOverDeepWaterIsLowered();
     TestSwimApproachUsesTheThirdDimension();
     TestSwimApproachAllowsTheSurfaceButRequiresWater();
+    TestShoreSwimLine();
     TestStalledFollowSwimsToADifferentPointOnRetry();
     TestFloatingLeaderSlotKeepsTheShore();
     std::cout << "swim path policy: all tests passed\n";

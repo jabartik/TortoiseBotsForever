@@ -80,6 +80,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.bot summon` works in more places, picks the right dungeon wing and says why when it cannot bring a bot.
 - Bots follow you into dungeons more reliably and do not walk out while you stand near the exit.
 - Dungeon bots that fail to follow you underwater can swim along your recent route after five seconds.
+- Dungeon bots stuck on a bank for five seconds can enter the water along a clear route to your swim trail.
 - Dead bots come back at the right entrance, look for a safe place outdoors and say what they are waiting for.
 - `.bot uninvite` or Kick from group removes a bot and leaves it online.
 - After a lost connection your own bots come back when you log in again within ten minutes.

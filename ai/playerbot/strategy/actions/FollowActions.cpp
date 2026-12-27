@@ -93,7 +93,23 @@ bool FollowAction::Execute(Event&)
     PlayerSwimTrail* const trail = ai->GetPlayerSwimTrail(followTarget);
     bool const swimWater = trail && InSwimmableWater(bot, true);
     if (!InWaterForApproach(bot) && !swimWater)
-        return ExecuteFollow(followTarget);
+    {
+        if (!trail)
+            return ExecuteFollow(followTarget);
+        uint32 const splineBefore = bot->movespline->GetId();
+        if (trail->swimSpline == splineBefore && !bot->movespline->Finalized() &&
+            !bot->IsInCombat() && !followTarget->IsInCombat())
+            return true;
+        bool const moved = ExecuteFollow(followTarget);
+        if (moved || !bot->movespline->Finalized())
+        {
+            trail->ResetProgress();
+            return moved;
+        }
+        if (FollowPlayerSwim(followTarget, *trail, false))
+            return WaterMovementResult(true, splineBefore, followTarget, true);
+        return false;
+    }
     if (SurfacingForBreath(ai))
         return false;
 
@@ -316,8 +332,9 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     if (!ai->IsSafe(followTarget) || !bot->IsAlive() || !followTarget->IsAlive() ||
         !InSwimmableWater(followTarget) || bot->IsInCombat() || followTarget->IsInCombat() ||
         ai->IsStateActive(BotState::BOT_STATE_COMBAT) || ai->HasStrategy("stay", ai->GetState()) ||
-        bot->IsBeingTeleported() || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) ||
-        ai::StandLeashHoldsMember(ai, bot) || (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true)))
+        bot->IsBeingTeleported() || bot->GetTransport() || bot->IsFlying() || !ai->CanMove() ||
+        ai::ExitLatchBlocks(ai, bot) || ai::StandLeashHoldsMember(ai, bot) ||
+        (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true)))
     {
         trail.ResetProgress();
         return false;
@@ -325,6 +342,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     if (continuingSwim)
         return true;
 
+    bool const fromShore = !InWaterForApproach(bot) && !InSwimmableWater(bot, true);
     WorldPosition const start(bot), goal(followTarget);
     float const stop = ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach();
     float const distance = start.distance(goal);
@@ -350,24 +368,27 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         }
         uint32 const before = bot->movespline->GetId();
         if (ai::FormationWalkRefused(ai, bot, end.x, end.y, end.z) ||
-            !TrySwimLeg(end, "move_follow", true, true).value_or(false) || bot->movespline->GetId() == before)
+            !TrySwimLeg(end, "move_follow", true, true, fromShore).value_or(false) || bot->movespline->GetId() == before)
             return false;
         trail.swimSpline = bot->movespline->GetId();
         ai::NoteFollowPlace(bot, followTarget, end.x, end.y, end.z, "follow-swim");
         return true;
     };
 
-    float const cap = std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd);
-    float const fraction = SwimApproachFraction(distance, stop, cap);
-    WorldPosition const direct(start.GetMapId(), start.x + (goal.x - start.x) * fraction,
-        start.y + (goal.y - start.y) * fraction, start.z + (goal.z - start.z) * fraction);
-    if ((distance > cap || SwimLegClear(start, goal, true, true)) && swim(direct))
-        return true;
+    if (!fromShore)
+    {
+        float const cap = std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd);
+        float const fraction = SwimApproachFraction(distance, stop, cap);
+        WorldPosition const direct(start.GetMapId(), start.x + (goal.x - start.x) * fraction,
+            start.y + (goal.y - start.y) * fraction, start.z + (goal.z - start.z) * fraction);
+        if ((distance > cap || SwimLegClear(start, goal, true, true)) && swim(direct))
+            return true;
+    }
 
     auto const position = [&](FollowTrailPoint const& p) { return WorldPosition(start.GetMapId(), p.x, p.y, p.z); };
     float const arrival = std::max(1.0f, sPlayerbotAIConfig.targetPosRecalcDistance);
     auto const* point = trail.Waypoint({start.x, start.y, start.z}, arrival,
-        [&](FollowTrailPoint const& p) { return SwimLegClear(start, position(p), true, true); });
+        [&](FollowTrailPoint const& p) { return SwimLegClear(start, position(p), true, true, fromShore); });
     return point && swim(position(*point));
 }
 

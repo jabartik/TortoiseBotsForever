@@ -383,6 +383,19 @@ class OwnStepsAsk(unittest.TestCase):
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, wo->GetPositionX(), wo->GetPositionY(),', loot)
         self.assertIn('"loot walk"))\n        return false;', loot)
 
+    def test_shore_swim_launch_checks_player_dungeon_doors(self):
+        swim = function_body(read(FOLLOW), r"bool FollowAction::FollowPlayerSwim\(")
+        self.assertIn('TrySwimLeg(end, "move_follow", true, true, fromShore)', swim)
+        leg = function_body(self.moves, r"std::optional<bool> MovementAction::TrySwimLeg\(")
+        self.assertIn("MoveTo2(end, false, false, true, false, nullptr, site, &leg,", leg)
+        move = function_body(self.moves, r"bool MovementAction::MoveTo2\(const WorldPosition&")
+        self.assertIn('std::strcmp(castCancelSite, "move_follow") == 0', move)
+        self.assertIn("ai::PlayerDungeonHasShutDoor(ai, bot)", move)
+        self.assertIn("launchGuard = [&]", move)
+        self.assertIn("ai::PlayerDungeonFollowRouteBlocked(ai, bot, points, endPosRequested)", move)
+        dispatch = function_body(self.moves, r"bool MovementAction::DispatchMovement\(")
+        self.assertLess(dispatch.index("launchGuard && !launchGuard(pointPath)"), dispatch.index("init.Launch()"))
+
     def test_straight_follow_rescue_stays_watching_when_refused(self):
         follow = read(FOLLOW)
         rescue = function_body(follow, r"bool FollowAction::RescueStalledOpenFollow\(")

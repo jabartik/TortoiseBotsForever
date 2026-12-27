@@ -71,9 +71,13 @@ class WaterReachWiring(unittest.TestCase):
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
         self.assertIn("TrySwimApproach(", follow)
 
-    def test_dry_follower_keeps_ordinary_follow_even_when_the_target_is_wet(self):
+    def test_dry_follower_tries_a_shore_leg_only_after_follow_fails_to_move(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(")
-        self.assertRegex(execute, r"if \(!InWaterForApproach\(bot\) && !swimWater\)\s+return ExecuteFollow\(followTarget\);")
+        dry = body(execute, "if (!InWaterForApproach(bot) && !swimWater)")
+        self.assertRegex(dry, r"if \(!trail\)\s+return ExecuteFollow\(followTarget\);")
+        self.assertLess(dry.index("trail->swimSpline == splineBefore"), dry.index("bool const moved = ExecuteFollow("))
+        self.assertRegex(dry, r"if \(moved \|\| !bot->movespline->Finalized\(\)\)\s*\{\s*trail->ResetProgress\(\);")
+        self.assertLess(dry.index("trail->ResetProgress()"), dry.index("FollowPlayerSwim("))
         useful = body(FOLLOW, "bool FollowAction::isUseful(")
         self.assertIn("InWaterForApproach(bot) && !WaterMovementLive(followTarget, true)", useful)
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
@@ -159,6 +163,8 @@ class WaterReachWiring(unittest.TestCase):
         self.assertRegex(sees, r"return MapLineOfSight\([^;]+\) &&\s+map->isInLineOfSight\(")
         self.assertIn("!sees(0.5f) || (playerSwim && !sees(bodyHeight))", clear)
         self.assertIn("SwimLineInWater(", clear)
+        self.assertIn("ShoreSwimLine(", clear)
+        self.assertIn("ShoreSample::Refuse", clear)
         self.assertIn("!RunLeadLineBlocked(", clear)
 
     def test_fixed_swim_leg_keeps_height_and_obeys_doors_and_ledge_lines(self):
