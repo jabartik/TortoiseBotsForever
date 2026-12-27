@@ -28,6 +28,7 @@ static int cases = 0;
 namespace
 {
 constexpr std::uint32_t kGate = 175999;
+constexpr std::uint32_t kOtherGate = 176000; // a second gate, 8 yd east of the first (DoorFactsFor)
 constexpr float kRunYdPerTick = 3.5f; // 7 yd/s over the 500 ms step of the follow side here
 
 NearDoor Spot()
@@ -47,6 +48,7 @@ struct World
     bool listed = true; // the host's door list names the gate, open or shut; false: a shut-only list not read again yet
     Door::Point self;
     Door::Point target;               // the one he follows
+    std::optional<Door::Point> leadPathEnd;
     std::vector<Door::Point> station; // a formation point he is sent to instead (empty: none)
     std::vector<Door::Point> running; // a running follow walk (empty: none)
     NearDoor door = Spot();
@@ -84,8 +86,9 @@ struct World
     std::vector<Door::Point> WayToLead() const
     {
         ++pathQueries;
-        return {self, target};
+        return {self, leadPathEnd.value_or(target)};
     }
+    std::vector<Door::Point> PathTo(Door::Point const& point) const { return {self, point}; }
     std::vector<Door::Point> Running() const { return running; }
     std::vector<Door::Point> track; // the lead's recorded way, his position last (empty: none)
     std::vector<Door::Point> LeadTrack() const { return track; }
@@ -107,7 +110,17 @@ struct Follower
     World world;
     Door::Memory memory;
     std::vector<Door::Ending> ended;
+    std::uint32_t nowMs = 0; // of his last follow
 };
+
+NearDoor OtherSpot()
+{
+    NearDoor d = Spot();
+    d.entry = kOtherGate;
+    d.guidLo = kOtherGate;
+    d.x = 8.0f;
+    return d;
+}
 
 Door::Gate Key(std::uint32_t sec)
 {
@@ -132,6 +145,7 @@ void StepToward(Door::Point& p, Door::Point const& to, float yd, float stopShort
 Door::Action Follow(Follower& f, std::uint32_t sec, bool inFight, std::uint32_t nowMs, Door::Point const& leadAt)
 {
     f.world.target = leadAt;
+    f.nowMs = nowMs;
     Door::Action const a = Door::BeforeFollow(f.memory, Key(sec), f.name, inFight, nowMs, f.world, f.ended);
     if (a == Door::Action::Follow)
         StepToward(f.world.self, leadAt, kRunYdPerTick, 2.0f);
@@ -152,7 +166,9 @@ MemberFact Member(std::string const& name, Door::Point const& at, Door::Point co
 }
 
 // The facts as the glue rolls them up: the lead bot, the others resting beside it, the followers under test.
-Facts FactsFor(Door::Point const& lead, std::vector<Follower> const& followers, std::uint32_t sec, bool fight = false)
+// `ownSteps`: TortoiseBots.Run.OwnStepsShutDoors.
+Facts FactsFor(Door::Point const& lead, std::vector<Follower> const& followers, std::uint32_t sec, bool fight = false,
+    bool ownSteps = true)
 {
     Facts f;
     f.total = 5;
@@ -183,6 +199,22 @@ Facts FactsFor(Door::Point const& lead, std::vector<Follower> const& followers, 
             m.doorWaitY = spot.y;
             m.doorWaitZ = spot.z;
         }
+        else
+        {
+            World world = w.world; // the host's read: he follows the lead bot, whose way ends where it stands
+            world.target = lead;
+            world.track = {lead};
+            if (Door::ShutOutOfGate(w.memory, Key(sec), w.name, ownSteps, w.nowMs, world, &spot))
+            {
+                m.shutOut = true;
+                m.shutOutDoor = spot.entry;
+                m.shutOutX = spot.x;
+                m.shutOutY = spot.y;
+                m.shutOutZ = spot.z;
+            }
+        }
+        if (!w.world.shut && f.gatesSeenOpen.empty())
+            f.gatesSeenOpen.push_back(kGate);
         f.members.push_back(m);
     }
     for (MemberFact const& m : f.members)
@@ -655,8 +687,69 @@ void TestAStationOnHisSideKeepsTheWait()
     ++cases;
     CHECK(Follow(mage, 25, false, 1000, kLead) == Door::Action::Wait);
     mage.world.station = {Door::Point{3.0f, 6.0f, 0.0f}};
-    CHECK(Follow(mage, 25, false, 2500, kLead) == Door::Action::Wait);
+    CHECK(Door::BeforeFollow(mage.memory, Key(25), mage.name, false, 2500, mage.world, mage.ended,
+        mage.world.station.front()) == Door::Action::Wait);
     CHECK(mage.ended.empty() && Door::Waiting(mage.memory.state, "Mage"));
+}
+
+void TestAStationAcrossTheDoorKeepsItsWait()
+{
+    ++cases;
+    Follower member = Lagging("member", 0.0f, 6.0f);
+    World& world = member.world;
+    world.target = {0.0f, 10.0f};
+    world.track = {world.self, world.target};
+    world.station = {{0.0f, -4.0f}};
+    Door::Gate const gate = Key(30);
+    CHECK(Door::BeforeFollow(member.memory, gate, member.name, false, 1000, world, member.ended,
+        world.station.front()) == Door::Action::Wait);
+    world.station.clear();
+    Door::Net(member.memory, gate, member.name, false, 2000, world, member.ended);
+    CHECK(member.ended.empty() && Door::Waiting(member.memory.state, member.name));
+    world.shut = false;
+    Door::Net(member.memory, gate, member.name, false, 2500, world, member.ended);
+    CHECK(member.ended.size() == 1 && member.ended.front().why == Door::Why::Open);
+}
+
+void TestAMovingStationEndsTheWait()
+{
+    ++cases;
+    Follower member = Lagging("member", 0.0f, 6.0f);
+    World& world = member.world;
+    world.target = {0.0f, 10.0f};
+    world.station = {{0.0f, -4.0f}};
+    Door::Gate const gate = Key(30);
+    CHECK(Door::BeforeFollow(member.memory, gate, member.name, false, 1000, world, member.ended,
+        world.station.front()) == Door::Action::Wait);
+
+    world.station = {{3.0f, 6.0f}};
+    CHECK(Door::BeforeFollow(member.memory, gate, member.name, false, 2500, world, member.ended,
+        world.station.front()) == Door::Action::Follow);
+    CHECK(!Door::Waiting(member.memory.state, member.name));
+    CHECK(member.ended.size() == 1 && member.ended.front().why == Door::Why::Through);
+}
+
+void TestADroppedPullSpendsNoAttempts()
+{
+    ++cases;
+    DungeonPlan plan = PullPlan();
+    Follower member = Lagging("member", 0.0f, 6.0f);
+    CHECK(Follow(member, 30, false, 1000, kLead) == Door::Action::Wait);
+    Facts facts = FactsFor(kLead, {member}, 30);
+    facts.leadOnTransport = true;
+    AddPack(facts);
+
+    Run run = Start(&plan);
+    for (std::uint32_t i = 0; i < 2 * kFruitlessPulls; ++i)
+        CHECK(!IsPull(Tick(run, facts)));
+    CHECK(run.pulls == 0 && run.fruitlessPulls == 0 && run.pullTries.empty());
+    CHECK(run.step == 0 && run.state == State::Running);
+
+    facts.members.back().doorWait = false;
+    bool pulled = false;
+    for (int i = 0; i < 6 && !pulled; ++i)
+        pulled = IsPull(Tick(run, facts));
+    CHECK(pulled && run.pulls == 1);
 }
 
 void TestAFightBegins()
@@ -779,7 +872,7 @@ void SetLeadBack(Run const& r, Facts& f, Follower const& w)
     world.track.push_back(Door::Point{f.leadX, f.leadY, f.leadZ});
     Door::Point back;
     for (MemberFact& m : f.members)
-        if (m.name == w.name && m.doorWait && Door::LeadBackPoint(world, Spot(), kGateWaitBackYd, back))
+        if (m.name == w.name && (m.doorWait || m.shutOut) && Door::LeadBackPoint(world, Spot(), kGateWaitBackYd, back))
         {
             m.doorWaitBack = true;
             m.doorWaitBackX = back.x;
@@ -1065,6 +1158,384 @@ void TestNoOpenOrderWithAPackBesideTheLever()
     CHECK(OpenTicks(plan, true, open).empty());
 }
 
+// A follow as the server plays it with OwnStepsShutDoors on: the walk through the shut gate is refused (the veto's clock).
+void RefusedFollow(Follower& f, std::uint32_t sec, std::uint32_t nowMs, Door::Point const& leadAt)
+{
+    f.world.target = leadAt;
+    f.nowMs = nowMs;
+    Door::Action const a = Door::BeforeFollow(f.memory, Key(sec), f.name, false, nowMs, f.world, f.ended);
+    if (a == Door::Action::WalkShort)
+        StepToward(f.world.self, f.memory.stop, kRunYdPerTick, 0.0f);
+    else if (a == Door::Action::Follow && f.world.Crosses(f.world.door, f.world.self, leadAt))
+        Door::VetoHolds(f.memory, f.name, f.world.door, Door::VetoWaitMs(int(sec)), nowMs, f.ended);
+    else if (a == Door::Action::Follow)
+        StepToward(f.world.self, leadAt, kRunYdPerTick, 2.0f);
+}
+
+// The live case: he waits, a long fight has him (his own steps are refused at the gate and use the wait up), the fight ends
+// and the gate is still shut.
+Follower LeftBehind(std::string const& name, Door::Point const& at, Door::Point const& leadAt, std::uint32_t& now,
+    NearDoor const& door = Spot())
+{
+    Follower f = Lagging(name, at.x, at.y);
+    f.world.door = door;
+    now = 1000;
+    CHECK(Follow(f, 25, false, now, leadAt) == Door::Action::Wait);
+    for (int i = 0; i < 20; ++i)
+    {
+        now += 2000;
+        f.world.target = leadAt;
+        Door::BeforeFollow(f.memory, Key(25), f.name, true, now, f.world, f.ended);
+        Door::VetoHolds(f.memory, f.name, f.world.door, Door::VetoWaitMs(25), now, f.ended);
+    }
+    now += 1000;
+    RefusedFollow(f, 25, now, leadAt);
+    CHECK(!Door::Waiting(f.memory.state, name) && Door::Free(f.memory.state, name, door.entry));
+    return f;
+}
+
+Door::Point const kBack{0.0f, -18.0f, 0.0f}; // 25 yd from a mage 7 yd north: past the gather, the gate within reach
+
+// What a number of one-second run ticks did, the followers asking before each.
+struct Held
+{
+    std::vector<std::string> orders;
+    int held = 0;    // ticks the gate hold stood
+    int opens = 0;   // open orders
+};
+
+Held RunTicks(Run& r, std::vector<Follower>& party, Door::Point const& lead, std::uint32_t& now, int ticks,
+    bool ownSteps = true, bool fight = false)
+{
+    Held out;
+    for (int i = 0; i < ticks; ++i)
+    {
+        now += 1000;
+        for (Follower& w : party)
+            RefusedFollow(w, 25, now, lead);
+        Facts f = FactsFor(lead, party, 25, fight, ownSteps);
+        DoorFactsFor(r, f);
+        f.doorNeedState = party[0].world.shut ? 0 : 1;
+        AddPack(f);
+        std::string const order = Tick(r, f);
+        out.orders.push_back(order);
+        out.held += r.gateHeld ? 1 : 0;
+        out.opens += order.compare(0, 5, "open ") == 0 ? 1 : 0;
+    }
+    return out;
+}
+
+// The run opened the gate earlier on this leg and it shut by itself.
+Run OpenedGateRun(DungeonPlan const& plan)
+{
+    Run r = Start(&plan);
+    r.doorsPassed.insert(kGate);
+    return r;
+}
+
+void TestTheRunOpensAGateThatShutHimOut()
+{
+    DungeonPlan plan = PullPlan();
+    plan.needs = {KeyDoor(kGate)};
+    Run r = OpenedGateRun(plan);
+    std::uint32_t now = 0;
+    std::vector<Follower> party{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now)};
+    ++cases;
+    Held const h = RunTicks(r, party, kBack, now, 45);
+    CHECK(h.orders[0] == "stay Tanky");
+    CHECK(h.orders[1].compare(0, 5, "open ") == 0 && h.orders[1].find(" Rogue") != std::string::npos);
+    CHECK(h.opens == 2 && h.held == 45 && Pulls(h.orders) == 0);
+    CHECK(r.state == State::Running); // no gather pause
+    CHECK(r.note.find("waiting for Mage at the shut gate 175999") != std::string::npos);
+    CHECK(party[0].world.self.y > 0.0f); // no walk through the shut leaf
+
+    party[0].world.shut = false; // opened: he follows by himself
+    Held const after = RunTicks(r, party, kBack, now, 10);
+    CHECK(after.held == 0 && party[0].world.self.y < 0.0f);
+    CHECK(party[0].memory.state.entries.empty() && r.shutOutHolds.empty());
+    party[0].world.shut = true; // shut again with him back north: the old entry refuses nothing, a new wait
+    party[0].world.self = {0.0f, 7.0f, 0.0f};
+    CHECK(Follow(party[0], 25, false, now + 1000, kBack) == Door::Action::Wait);
+}
+
+// No Door row for that gate, the key off, or a member on the lead bot's side: tick for tick as before.
+void TestNoHoldWithoutADoorRowOrWithTheKeyOff()
+{
+    for (int row = 0; row < 3; ++row) // none; another gate's; this gate's with OwnStepsShutDoors off
+    {
+        DungeonPlan plan = PullPlan();
+        if (row)
+            plan.needs = {KeyDoor(row == 1 ? 111111u : kGate)};
+        Run base = OpenedGateRun(plan);
+        Run run = OpenedGateRun(plan);
+        std::uint32_t nowBase = 0, now = 0;
+        std::vector<Follower> a{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, nowBase)};
+        std::vector<Follower> b{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now)};
+        ++cases;
+        Held const before = RunTicks(base, a, kBack, nowBase, 60, false);
+        Held const h = RunTicks(run, b, kBack, now, 60, row != 2);
+        CHECK(h.orders == before.orders && h.held == 0 && h.opens == before.opens);
+        CHECK(run.state == base.state && run.note == base.note && run.shutOutHolds.empty());
+    }
+    // Free for him but the lead bot came round to his side: nobody is left behind.
+    std::uint32_t now = 0;
+    Follower mage = LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now);
+    Door::Point const north{0.0f, 12.0f, 0.0f};
+    ++cases;
+    RefusedFollow(mage, 25, now + 1000, north);
+    CHECK(Door::Free(mage.memory.state, "Mage", kGate));
+    Facts const f = FactsFor(north, {mage}, 25);
+    CHECK(!f.members.back().shutOut);
+}
+
+// A gate the run let go (doorsWalkedThrough) gets no open order: a member shut out of it is a straggler like any other,
+// tick for tick as without the shut-out answer.
+void TestNoHoldAtAGateTheRunWalkedThrough()
+{
+    DungeonPlan plan = PullPlan();
+    plan.needs = {KeyDoor(kGate)};
+    Run base = OpenedGateRun(plan);
+    Run run = OpenedGateRun(plan);
+    base.doorsWalkedThrough.insert(kGate);
+    run.doorsWalkedThrough.insert(kGate);
+    std::uint32_t nowBase = 0, now = 0;
+    std::vector<Follower> a{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, nowBase)};
+    std::vector<Follower> b{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now)};
+    ++cases;
+    CHECK(FactsFor(kBack, b, 25).members.back().shutOut); // the answer is there for the run to skip
+    for (int i = 0; i < 60; ++i)
+    {
+        Held const before = RunTicks(base, a, kBack, nowBase, 1, false); // no shut-out answer for him
+        Held const h = RunTicks(run, b, kBack, now, 1);
+        CHECK(h.orders == before.orders && h.held == 0 && h.opens == 0);
+        CHECK(run.state == base.state && run.note == base.note && run.shutOutHolds.empty());
+    }
+}
+
+// The first member is at such a gate, the second at another one: the second is still found, held for, and his gate opened.
+void TestTheSecondShutOutMemberIsHeldForPastAWalkedThroughGate()
+{
+    DungeonPlan plan = PullPlan();
+    plan.needs = {KeyDoor(kGate), KeyDoor(kOtherGate)};
+    Run r = OpenedGateRun(plan);
+    r.doorsPassed.insert(kOtherGate);
+    r.doorsWalkedThrough.insert(kGate);
+    std::uint32_t now = 0;
+    std::vector<Follower> party{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now)};
+    party.push_back(LeftBehind("Priest", {8.0f, 6.0f, 0.0f}, kBack, now, OtherSpot()));
+    ++cases;
+    Held const h = RunTicks(r, party, kBack, now, 20);
+    CHECK(h.held == 20 && h.opens == 2 && Pulls(h.orders) == 0);
+    CHECK(h.orders[1].compare(0, 5, "open ") == 0 && h.orders[1].find("176000") != std::string::npos);
+    CHECK(r.note.find("waiting for Priest at the shut gate 176000") != std::string::npos);
+    CHECK(r.shutOutHolds.size() == 1 && r.shutOutHolds[0].member == "Priest" && r.shutOutHolds[0].door == kOtherGate);
+}
+
+// Guard, green with and without the rule: another gate is the walked-through one, this one holds and opens as before.
+void TestGuardAGateNotWalkedThroughStillHoldsAndOpens()
+{
+    DungeonPlan plan = PullPlan();
+    plan.needs = {KeyDoor(kGate)};
+    Run r = OpenedGateRun(plan);
+    r.doorsWalkedThrough.insert(kOtherGate);
+    std::uint32_t now = 0;
+    std::vector<Follower> party{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now)};
+    ++cases;
+    Held const h = RunTicks(r, party, kBack, now, 20);
+    CHECK(h.orders[0] == "stay Tanky" && h.orders[1].compare(0, 5, "open ") == 0);
+    CHECK(h.held == 20 && h.opens == 2 && r.shutOutHolds.size() == 1);
+}
+
+// Guard, green with and without the rule: a member who WAITS at a walked-through gate keeps his hold and goes first.
+void TestGuardAWaitingMemberAtAWalkedThroughGateStillHolds()
+{
+    DungeonPlan plan = PullPlan();
+    plan.needs = {KeyDoor(kGate), KeyDoor(kOtherGate)};
+    Run r = OpenedGateRun(plan);
+    r.doorsPassed.insert(kOtherGate);
+    r.doorsWalkedThrough.insert(kGate);
+    std::uint32_t now = 0;
+    std::vector<Follower> party{LeftBehind("Mage", {8.0f, 6.0f, 0.0f}, kBack, now, OtherSpot())};
+    party.push_back(Lagging("Priest", 1.0f, 6.0f));
+    ++cases;
+    Held const h = RunTicks(r, party, kBack, now, 20);
+    CHECK(h.held == 20 && h.opens == 0 && Pulls(h.orders) == 0);
+    CHECK(r.note.find("waiting for Priest at the shut gate 175999") != std::string::npos);
+    CHECK(r.shutOutHolds.empty());
+}
+
+// With the run's gate wait off (a player-led run, a raid) a member marked shut out by hand changes nothing: the run does
+// not rest on the follow side alone.
+void TestNoShutOutHoldInAPlayerLedRunOrARaid()
+{
+    for (bool const raid : {false, true})
+    {
+        DungeonPlan plan = PullPlan();
+        plan.needs = {KeyDoor(kGate)};
+        Run base = OpenedGateRun(plan);
+        Run run = OpenedGateRun(plan);
+        base.playerLed = run.playerLed = !raid;
+        std::uint32_t now = 0;
+        std::vector<Follower> const party{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now)};
+        ++cases;
+        for (int i = 0; i < 60; ++i)
+        {
+            Facts without = FactsFor(kBack, party, 25, false, false); // no shut-out answer
+            without.gateWaitOn = false;
+            if (raid)
+            {
+                without.total = without.alive = 40;
+                without.raid.on = true;
+            }
+            else
+            {
+                PlayerFact player;
+                player.name = "Player";
+                player.commander = true;
+                player.x = kBack.x;
+                player.y = kBack.y;
+                without.players = {player};
+            }
+            DoorFactsFor(run, without);
+            AddPack(without);
+            Facts marked = without;
+            MemberFact& mage = marked.members.back();
+            mage.shutOut = true;
+            mage.shutOutDoor = kGate;
+            CHECK(Tick(run, marked) == Tick(base, without));
+            CHECK(run.state == base.state && run.note == base.note && !run.gateHeld && run.shutOutHolds.empty());
+        }
+    }
+}
+
+// The gate never opens: 60 s without a fight, then the old way, and no second hold until the gate was seen open.
+void TestTheShutOutHoldEndsAfterSixtySeconds()
+{
+    DungeonPlan plan = PullPlan();
+    plan.needs = {KeyDoor(kGate)};
+    Run r = OpenedGateRun(plan);
+    std::uint32_t now = 0;
+    std::vector<Follower> party{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now)};
+    ++cases;
+    Held const first = RunTicks(r, party, kBack, now, 20);
+    Held const fight = RunTicks(r, party, kBack, now, 30, true, true);
+    Held const rest = RunTicks(r, party, kBack, now, 40);
+    CHECK(first.held == 20 && fight.held == 0 && rest.held == 40); // fight time is not counted
+    CHECK(first.opens + fight.opens + rest.opens == 2);
+    Held const over = RunTicks(r, party, kBack, now, 1);
+    CHECK(over.held == 0);
+    CHECK(r.shutOutHolds.size() == 1 && r.shutOutHolds[0].heldMs == kGateShutOutMs);
+
+    // Seen open once, then shut with him behind again: the hold starts anew.
+    party[0].world.shut = false;
+    Facts seen = FactsFor(kBack, party, 25);
+    CHECK(seen.gatesSeenOpen.size() == 1 && !seen.members.back().shutOut);
+    AddPack(seen);
+    Tick(r, seen);
+    CHECK(r.shutOutHolds.empty());
+    party[0].world.shut = true;
+    Held const again = RunTicks(r, party, kBack, now, 1);
+    CHECK(again.held == 1);
+
+    // Left alone until the run gets there again: the gather takes him as any straggler.
+    Run late = OpenedGateRun(plan);
+    std::vector<Follower> other{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now)};
+    RunTicks(late, other, kBack, now, 60);
+    Held const old = RunTicks(late, other, kBack, now, 60);
+    bool acted = late.state == State::Paused;
+    for (std::string const& order : old.orders)
+        acted = acted || order.find("Mage") != std::string::npos;
+    CHECK(old.held == 0 && acted);
+}
+
+// The lead bot ran on 40 yd: it comes back first, then the open order.
+void TestTheLeadComesBackForAShutOutMember()
+{
+    DungeonPlan plan = PullPlan();
+    plan.needs = {KeyDoor(kGate)};
+    Run r = OpenedGateRun(plan);
+    std::vector<Follower> const none{};
+    for (float y : {5.0f, -5.0f, -10.0f, -14.0f, -22.0f, -30.0f}) // through the gate, then on
+    {
+        Facts f = FactsFor(Door::Point{0.0f, y, 0.0f}, none, 25);
+        AddPack(f);
+        Tick(r, f);
+    }
+    Door::Point const far{0.0f, -40.0f, 0.0f};
+    std::uint32_t now = 0;
+    std::vector<Follower> party{LeftBehind("Mage", {0.0f, 6.0f, 0.0f}, far, now)};
+    Door::Point lead = far;
+    std::vector<std::string> log;
+    ++cases;
+    for (int i = 0; i < 8; ++i)
+    {
+        now += 1000;
+        RefusedFollow(party[0], 25, now, lead);
+        Facts f = FactsFor(lead, party, 25);
+        DoorFactsFor(r, f);
+        SetLeadBack(r, f, party[0]);
+        AddPack(f);
+        log.push_back(Tick(r, f));
+        if (log.back().compare(0, 5, "walk ") == 0)
+            lead = {0.0f, -14.0f, 0.0f};
+    }
+    CHECK(log[0] == "stay Tanky");
+    CHECK(log[1] == WalkOrder("Tanky", 0.0f, -14.0f, 0.0f));
+    CHECK(log[2].compare(0, 5, "open ") == 0);
+    CHECK(Pulls(log) == 0 && r.state == State::Running);
+}
+
+// One waits and one is shut out: the waiting one goes first, and his two open tries are not the other's.
+void TestAWaitingMemberGoesBeforeAShutOutOne()
+{
+    DungeonPlan plan = PullPlan();
+    plan.needs = {KeyDoor(kGate)};
+    Run r = OpenedGateRun(plan);
+    std::uint32_t now = 0;
+    std::vector<Follower> party{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now)};
+    party.push_back(Lagging("Priest", 1.0f, 6.0f));
+    ++cases;
+    Held const waiting = RunTicks(r, party, kBack, now, 24);
+    CHECK(waiting.opens == 2 && waiting.held == 24);
+    CHECK(r.note.find("waiting for Priest at the shut gate") != std::string::npos);
+    CHECK(r.shutOutHolds.empty()); // no time of the shut-out hold is spent meanwhile
+    Held const both = RunTicks(r, party, kBack, now, 20);
+    CHECK(both.opens == 2 && both.held == 20);
+    CHECK(r.note.find("waiting for Mage, Priest at the shut gate") != std::string::npos);
+}
+
+// The boss door's inside gather runs under the hold too: its clock stands while that hold is for a shut-out member.
+void TestTheBossDoorGatherClockStandsForTheShutOutHold()
+{
+    DungeonPlan plan = PullPlan();
+    PlanStep inside;
+    inside.kind = PlanStepKind::Move;
+    inside.y = -20.0f;
+    ai::NormalizePlanStep(inside);
+    PlanStep boss = inside;
+    boss.kind = PlanStepKind::Boss;
+    boss.door = 5000;
+    boss.entries = {100};
+    ai::NormalizePlanStep(boss);
+    plan.steps = {inside, boss};
+    Run r = Start(&plan);
+    std::uint32_t now = 0;
+    std::vector<Follower> party{LeftBehind("Mage", {0.0f, 7.0f, 0.0f}, kBack, now)};
+    Facts f = FactsFor(kBack, party, 25);
+    f.objectReadable = true;
+    f.objectIsDoor = true;
+    f.objectState = 1;
+    std::string order;
+    ++cases;
+    r.tickNo = 5;
+    r.shutOutHeldTick = 5;
+    CHECK(BossDoorGatherTick(r, f, plan.steps[0], order, kTickMs, true));
+    CHECK(r.bossDoorGatherMs == 0 && r.state == State::Running);
+    r.tickNo = 6; // no such hold this tick: the gather's clock runs as before
+    BossDoorGatherTick(r, f, plan.steps[0], order, kTickMs, true);
+    CHECK(r.bossDoorGatherMs == kTickMs);
+}
+
 // Forty members: the hold loops the members and hard-codes no count.
 void TestFortyMembersHoldForOne()
 {
@@ -1116,8 +1587,146 @@ void TestKeyZeroIsTheBase()
 }
 }
 
+void TestRefusedReturnRetriesTheTrail()
+{
+    ++cases;
+    for (bool const opens : {false, true})
+    {
+        World world;
+        world.door.entry = 18895;
+        world.self = {0.0f, 3.8f, 85.0f};
+        world.target = {0.0f, -1.0f, 81.2f};
+        world.track = {{0.0f, 3.0f, 85.0f}, {0.0f, -1.0f, 81.2f}, world.target};
+        world.leadPathEnd = Door::Point{1.0f, 3.8f, 85.0f};
+        Door::Gate const gate = Key(30);
+        Door::Memory memory;
+        std::vector<Door::Ending> ended;
+        CHECK(!Door::WalkRoundAt(memory, "member", world.door, gate.waitMs, 1000, world, ended, false, true));
+        CHECK(Door::VetoHolds(memory, "member", world.door, gate.waitMs, 1000, ended, 19.1f));
+        Door::WaitForRefusedReturn(memory, gate, "member", world.door, 1000);
+        CHECK(Door::Net(memory, gate, "member", false, 1100, world, ended) == Door::Action::Follow);
+        CHECK(Door::Waiting(memory.state, "member"));
+
+        if (opens)
+            world.shut = false;
+        else
+            world.track = {{0.0f, 3.0f, 85.0f}, {8.0f, 3.0f, 83.0f}, {8.0f, -3.0f, 81.2f}, world.target};
+        CHECK(Door::Net(memory, gate, "member", false, opens ? 1350 : 2500, world, ended) == Door::Action::WalkRound);
+        CHECK(!Door::Waiting(memory.state, "member"));
+        CHECK(memory.round.size() >= 2 && memory.roundForRefusedPath);
+        CHECK(ended.size() == 1 && ended.back().why == Door::Why::Round && ended.back().waitedMs < gate.waitMs);
+        if (!memory.round.empty())
+            CHECK(Door::Yd(memory.round.back(), world.target) <= Door::kRoundStopYd + 0.01f);
+    }
+}
+
+void TestOpenDoorEndsARefusedReturnWithoutATrail()
+{
+    ++cases;
+    World world;
+    Door::Gate const gate = Key(30);
+    Door::Memory memory;
+    std::vector<Door::Ending> ended;
+    Door::WaitForRefusedReturn(memory, gate, "member", world.door, 1000);
+    CHECK(Door::BeforeFollow(memory, gate, "member", false, 1100, world, ended) == Door::Action::Wait);
+
+    world.shut = false;
+    CHECK(Door::Net(memory, gate, "member", false, 1250, world, ended) == Door::Action::Follow);
+    CHECK(!Door::Waiting(memory.state, "member"));
+    CHECK(ended.size() == 1 && ended.back().why == Door::Why::Open && ended.back().waitedMs == 250);
+}
+
+void TestClickedGateExclusions()
+{
+    ++cases;
+    using TortoiseBots::DoorWatch::PlainTimedDoor;
+    CHECK(PlainTimedDoor(true, false, false, true, true));
+    CHECK(!PlainTimedDoor(true, true, false, true, true));
+    CHECK(!PlainTimedDoor(false, false, false, true, true));
+    CHECK(!PlainTimedDoor(true, false, true, true, true));
+    CHECK(!PlainTimedDoor(true, false, false, true, false));
+}
+
+void TestClickGateFallbackAndFight()
+{
+    ++cases;
+    DungeonPlan plan = PullPlan();
+    Run run = Start(&plan);
+    run.doorsWalkedThrough.insert(649552);
+    Facts f = FactsFor({0.0f, -8.0f, 0.0f}, {}, 30);
+    f.clickGateName = "Prison Gate (649552)";
+    f.clickGateWaitMs = 19000;
+    f.doorNeedRead = f.doorReachRead = true;
+    CHECK(Tick(run, f) == "stay " + f.carrier);
+    f.clickGateWaitMs = 20300;
+    f.clickGateReopen = 649552;
+    std::string const open = "open " + EntryArg(649552, 0, 0, 0) + " " + f.carrier;
+    CHECK(Tick(run, f) == open);
+    f.clickGateWaitMs = 29000;
+    CHECK(Tick(run, f).empty());
+    f.clickGateWaitMs = 30000;
+    f.clickGateExpired = true;
+    f.leadHasAttacker = true;
+    CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.leadHasAttacker = false;
+    CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.clickGateWaitMs = 30300;
+    CHECK(Tick(run, f) == open && run.state == State::Running);
+    f.clickGateWaitMs = 33299;
+    CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.clickGateWaitMs = 33300;
+    CHECK(Tick(run, f).empty() && run.state == State::Paused);
+    CHECK(run.note.find("Prison Gate (649552)") != std::string::npos);
+}
+
+void TestClickGateWaitTimeoutAndPlayerControl()
+{
+    ++cases;
+    DungeonPlan plan = PullPlan();
+    Run run = Start(&plan);
+    Facts f = FactsFor({0.0f, -18.0f, 0.0f}, {}, 30);
+    AddPack(f);
+    f.clickGateName = "Prison Gate (649552)";
+    f.clickGateBack = ai::ApproachPoint{0.0f, -12.0f, 0.0f};
+    CHECK(Tick(run, f) == WithStayRange(WalkOrder(f.carrier, 0.0f, -12.0f, 0.0f), kExactStayRangeYd));
+    for (unsigned i = 1; i < 30; ++i)
+        CHECK(Tick(run, f).empty() && run.state == State::Running);
+    f.clickGateExpired = true;
+    CHECK(Tick(run, f).empty());
+    CHECK(run.state == State::Paused && run.note.find("Prison Gate (649552)") != std::string::npos);
+
+    Run player = Start(&plan);
+    Run control = Start(&plan);
+    f.players.emplace_back().name = "Player";
+    Facts clear = f;
+    clear.clickGateName.clear();
+    clear.clickGateBack.reset();
+    clear.clickGateExpired = false;
+    CHECK(Tick(player, f) == Tick(control, clear) && player.state == control.state && !player.clickGateHeld);
+}
+
+void TestGateStaysOpenKeepsEveryOrder()
+{
+    ++cases;
+    DungeonPlan plan = PullPlan();
+    Run watched = Start(&plan);
+    Run control = Start(&plan);
+    Facts open = FactsFor({0.0f, -20.0f, 0.0f}, {}, 30);
+    AddPack(open);
+    Facts base = open;
+    open.gatesSeenOpen = {649552};
+    for (unsigned i = 0; i < 12; ++i)
+        CHECK(Tick(watched, open) == Tick(control, base) && watched.step == control.step && !watched.clickGateHeld);
+}
+
 int main()
 {
+    TestClickedGateExclusions();
+    TestClickGateFallbackAndFight();
+    TestClickGateWaitTimeoutAndPlayerControl();
+    TestGateStaysOpenKeepsEveryOrder();
+    TestRefusedReturnRetriesTheTrail();
+    TestOpenDoorEndsARefusedReturnWithoutATrail();
     TestControlPullsWithoutTheWait();
     TestLaggingMageWaitsAndTheRunGoesOn();
     TestFourWaitingFollowers();
@@ -1131,6 +1740,9 @@ int main()
     TestTheRunTimeLimitClearsADeferredRound();
     TestTheLeadComesBack();
     TestAStationOnHisSideKeepsTheWait();
+    TestAStationAcrossTheDoorKeepsItsWait();
+    TestAMovingStationEndsTheWait();
+    TestADroppedPullSpendsNoAttempts();
     TestAFightBegins();
     TestAWalkFromFartherOutStopsShort();
     TestTheRunningWalkIsStopped();
@@ -1141,6 +1753,17 @@ int main()
     TestOneOpenOrderForALegDoor();
     TestTheWaitedGateGoesBeforeAnEarlierDoor();
     TestNoOpenOrderWithAPackBesideTheLever();
+    TestTheRunOpensAGateThatShutHimOut();
+    TestNoHoldWithoutADoorRowOrWithTheKeyOff();
+    TestNoHoldAtAGateTheRunWalkedThrough();
+    TestTheSecondShutOutMemberIsHeldForPastAWalkedThroughGate();
+    TestGuardAGateNotWalkedThroughStillHoldsAndOpens();
+    TestGuardAWaitingMemberAtAWalkedThroughGateStillHolds();
+    TestNoShutOutHoldInAPlayerLedRunOrARaid();
+    TestTheShutOutHoldEndsAfterSixtySeconds();
+    TestTheLeadComesBackForAShutOutMember();
+    TestAWaitingMemberGoesBeforeAShutOutOne();
+    TestTheBossDoorGatherClockStandsForTheShutOutHold();
     TestFortyMembersHoldForOne();
     TestKeyZeroIsTheBase();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);

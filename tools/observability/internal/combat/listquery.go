@@ -12,6 +12,7 @@ import (
 // /api/v1/combat/history). Every field's zero value means "not asked", so a request without the params answers exactly
 // as before.
 //
+//	key=KEY          only the row with this exact fight key
 //	limit=N          at most N rows (1..MaxListLimit), newest first
 //	                 (a before or since without limit is capped at MaxListLimit)
 //	before=S[,KEY]   only rows older than the cursor: start < S, or start == S and key > KEY (the list order is start
@@ -21,6 +22,7 @@ import (
 //	deaths=1         only fights with at least one death
 //	outcome=a,b      only these outcomes (kill, wipe, ...)
 type ListQuery struct {
+	Key       string
 	Limit     int
 	Before    int64
 	BeforeKey string
@@ -36,7 +38,7 @@ const MaxListLimit = 500
 
 // Active reports whether any param was given.
 func (q ListQuery) Active() bool {
-	return q.Limit > 0 || q.HasBefore || q.Since > 0 || q.Boss || q.Deaths || len(q.Outcomes) > 0
+	return q.Key != "" || q.Limit > 0 || q.HasBefore || q.Since > 0 || q.Boss || q.Deaths || len(q.Outcomes) > 0
 }
 
 // Spans reports whether the query names its own time range (before or since), so a day-bound list may drop the day.
@@ -44,7 +46,7 @@ func (q ListQuery) Spans() bool { return q.HasBefore || q.Since > 0 }
 
 // ParseListQuery reads the params; a malformed one is an error (the routes answer 400).
 func ParseListQuery(v url.Values) (ListQuery, error) {
-	var q ListQuery
+	q := ListQuery{Key: v.Get("key")}
 	if s := v.Get("limit"); s != "" {
 		n, err := strconv.Atoi(s)
 		if err != nil || n < 1 {
@@ -108,6 +110,9 @@ func ParseListQuery(v url.Values) (ListQuery, error) {
 
 // Match reports whether one row passes the filters and the time range (not the limit).
 func (q ListQuery) Match(r FightSummary) bool {
+	if q.Key != "" && r.Key != q.Key {
+		return false
+	}
 	if q.HasBefore && !(r.Start < q.Before || (r.Start == q.Before && q.BeforeKey != "" && r.Key > q.BeforeKey)) {
 		return false
 	}

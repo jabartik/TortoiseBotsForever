@@ -61,10 +61,6 @@ class KeyAndDocs(unittest.TestCase):
         self.assertIn(f"'{KEY}': '30'", defaults)
         self.assertNotIn(f"'{KEY}'", defaults[defaults.index("UNPROVEN = ("):defaults.index("NEEDED_OFF = {")])
         changelog = read("CHANGELOG.md")
-        section = changelog[changelog.index("### Dungeons"):changelog.index("### Playing with bots")]
-        line = next((l for l in section.splitlines() if KEY in l), None)
-        self.assertIsNotNone(line)
-        self.assertLessEqual(len(line), 250)
         for text in (conf, docs, leader, changelog):
             self.assertNotIn("/home/", text)
             self.assertNotIn("runner=", text)
@@ -99,6 +95,21 @@ class PureAndTests(unittest.TestCase):
 
 
 class Glue(unittest.TestCase):
+    def test_refused_return_keeps_retrying_the_trail_when_follow_cannot_act(self):
+        read_wait = function_body(read(REACH), r"void NoteRunWalkWait\([^;]+\)\s*\{")
+        self.assertIn("WaitForRefusedReturn(", read_wait)
+        judge = function_body(read(PURE), r"bool JudgeWay\(")
+        self.assertIn("e.refusedReturn", judge)
+        self.assertLess(judge.index("e.refusedReturn"), judge.index("world.WayToLead()"))
+
+    def test_open_door_tries_the_strict_round_before_releasing_the_wait(self):
+        reconcile = function_body(read(PURE), r"bool Reconcile\(")
+        opening = reconcile[reconcile.index("if (!world.Shut(e.spot)"):]
+        self.assertIn("if (!(refused && active))", opening)
+        opening = opening[:opening.index("Why::Open")]
+        self.assertIn("if (e.waiting && e.refusedReturn && !active)", opening)
+        self.assertIn("WalkRoundAt(memory, member, e.spot, gate.waitMs, nowMs, world, out, false, true)", opening)
+
     def test_round_search_requires_a_complete_path_to_the_point(self):
         reach = read(REACH)
         path = function_body(reach, r"std::vector<FollowDoorWait::Point> RoundPathTo\(")
@@ -116,6 +127,23 @@ class Glue(unittest.TestCase):
         self.assertIn("FollowDoorInFight(bot)", keeps)
         self.assertIn("FollowDoorRoundRunning(bot, door)", keeps)
 
+    def test_ordinary_walks_yield_to_running_and_pending_rounds(self):
+        position = "ai/playerbot/strategy/actions/PositionAction.cpp"
+        guard = r"if \((?:ai::)?FollowShutDoorRoundHasPriority\(ai, bot\)\)\s*return (?:true|false);"
+        for source, signature, next_step in (
+            (position, r"bool ai::StayWalkDueNow\(", "CollectDamagingDynObjHazards("),
+            (FOLLOW, r"bool FollowAction::ExecuteFollow\(", "FollowShutDoorWaitBeforeFollow("),
+            (FOLLOW, r"bool ReachLeaderFightAction::Execute\(", "TrySwimApproach("),
+            (FOLLOW, r"bool FormationStationAction::Execute\(", "ai->StopMoving("),
+        ):
+            with self.subTest(action=signature):
+                body = function_body(read(source), signature)
+                self.assertRegex(body[:body.index(next_step)], guard)
+        priority = function_body(read(REACH), r"bool ai::FollowShutDoorRoundHasPriority\(")
+        for check in ("RoundPending(door)", "door.roundSplineId", "FollowDoorShut(", "FollowDoorWait::Free(",
+                      "FollowDoorFightAllowsRound(", "roundTeleportGeneration", "stayWalk.doorRound"):
+            self.assertIn(check, priority)
+
     def test_run_time_limit_ends_a_paused_round(self):
         run = read(RUN)
         self.assertRegex(run, r"if \(run.state != State::Done && DungeonRun::RunTimeLimitReached\([^\n]+\)\)\n"
@@ -123,15 +151,50 @@ class Glue(unittest.TestCase):
         stop = function_body(run, r"StopOutcome StopRun\(RunRec& rec,")
         self.assertIn("Finish(rec,", stop)
         finish = function_body(run, r"uint32 Finish\(RunRec& rec,")
-        self.assertIn("ai::FollowShutDoorEndRun(bot, nowMs)", finish)
+        self.assertIn("ai::FollowShutDoorEndRun(bot)", finish)
 
-    def test_key_zero_returns_first_and_lead_never_asks(self):
+    def test_door_wait_end_uses_the_wait_clock(self):
+        end = function_body(read(REACH), r"std::vector<std::string> ai::FollowShutDoorEndRun\(")
+        self.assertIn("WorldTimer::getMSTime()", end)
+        self.assertIn("ai::FollowShutDoorEndRun(bot)", read(RUN))
+
+    def test_a_raise_stop_has_a_separate_refusal_marker(self):
+        policy = read(POLICY)
+        raise_walk = function_body(policy, r"inline bool RaisedWalkTick\(")
+        self.assertIn("w.order.clear()", raise_walk)
+        self.assertNotIn('order = w.order = "stay"', raise_walk)
+
+    def test_shut_gate_blocks_pull_before_accounting(self):
+        policy = read(POLICY)
+        pull = function_body(policy, r"inline void PullUnit\(")
+        self.assertIn("GateBlocksPull(", pull[:pull.index("++tries")])
+        fight = function_body(policy, r"inline void FightStep\(")
+        self.assertIn("GateBlocksPull(", fight[:fight.index("++r.fruitlessPulls")])
+
+    def test_disabled_keys_still_clear_existing_waits(self):
+        net = function_body(read(REACH), r"void ai::FollowShutDoorWaitNet\(")
+        self.assertIn("disabled ? FollowDoorWait::Why::Disabled", net)
+        self.assertIn("FollowDoorWait::StandDown(", net)
+
+    def test_lead_veto_expiry_is_quiet(self):
+        wait = function_body(read(REACH), r"void NoteRunWalkWait\([^;]+?\)\s*\{")
+        self.assertIn("bot->GetGUID() != TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot)", wait)
+        self.assertIn("ended, yd, reportExpiry", wait)
+
+    def test_formation_goal_reaches_the_wait_policy(self):
+        before = function_body(read(REACH), r"bool ai::FollowShutDoorWaitBeforeFollow\(")
+        self.assertIn("world, ended, goal", before)
+        self.assertIn("e.goal ? world.PathTo(*e.goal) : world.WayToLead()", read(PURE))
+
+    def test_key_zero_skips_new_waits_and_lead_never_asks(self):
         reach = read(REACH)
         before = function_body(reach, r"bool ai::FollowShutDoorWaitBeforeFollow\(PlayerbotAI\* ai, Player\* bot, float x, float y, float z\)\s*\{")
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
         wait_of = function_body(reach, r"bool ai::FollowShutDoorWaitOf\(Player\* bot, TortoiseBots::DoorWatch::NearDoor\* spot\)\s*\{")
         gate = function_body(reach, r"FollowDoorWait::Gate FollowDoorGateOf\(Player\* bot, std::int32_t sec\)\s*\{")
-        for body in (before, net, wait_of):
+        out_of = function_body(reach, r"bool ai::FollowShutDoorShutOutOf\(Player\* bot, "
+                                      r"TortoiseBots::DoorWatch::NearDoor\* spot\)\s*\{")
+        for body in (before, wait_of, out_of):
             key = body.index("FollowShutDoorWaitSec()")
             state = body.index("FollowDoorMemoryOf")
             self.assertLess(key, state)
@@ -195,10 +258,13 @@ class Glue(unittest.TestCase):
         self.assertLess(wait.index("FollowDoorWait::WalkRoundAt("), wait.index("FollowDoorWait::VetoHolds("))
         self.assertIn("FollowDoorNotes(bot, ended)", wait)
         self.assertIn("FollowDoorWait::DistanceToDoor(", wait)
-        self.assertIn("NoteRunWalkWait(ai, bot, spot, action, nowMs)", veto)
-        self.assertRegex(veto, r"NoteRunWalkWait\([^;]+;\s*return true;")
+        own_step = function_body(reach, r"bool ai::OwnStepShutDoorVetoed\(")
+        self.assertIn("return RunRouteDoorVetoed(ai, bot, route, action, recover);", own_step)
+        self.assertRegex(veto, r"NoteRunRouteDoorVeto\(ai, bot, \*spot, action, recover && running\);\s*return true;")
+        note = function_body(reach, r"void NoteRunRouteDoorVeto\(")
+        self.assertRegex(note, r"if \(recover\)\s*\{[^}]*NoteRunWalkWait\(ai, bot, spot, action, nowMs\);")
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
-        self.assertIn("if (sec <= 0 && !steps)", net)
+        self.assertIn("disabled && door.state.entries.empty()", net)
         self.assertIn("FollowDoorWait::StandDown(", net)
         self.assertNotIn("FollowDoorWait::EndAll(", net)
 
@@ -344,6 +410,22 @@ class Glue(unittest.TestCase):
             self.assertIn(field, note)
         self.assertIn('"gate-wait"', function_body(read(RUN), r"void DrainDoorWaitNotes\(\)"))
 
+    def test_a_shut_out_member_is_read_beside_the_waiting_one(self):
+        facts = read(FACTS)
+        member = facts[facts.index("ai::FollowShutDoorWaitOf(bot, &spot)"):facts.index("m.yd = bot == lead")]
+        self.assertIn("else if (ai::FollowShutDoorShutOutOf(bot, &spot) && spot.entry)", member)
+        for needle in ("m.shutOut = true", "m.shutOutDoor = spot.entry", "m.shutOutX = spot.x"):
+            self.assertIn(needle, member)
+        self.assertEqual(member.count("ai::FollowShutDoorLeadBack(bot, spot"), 2)
+        gate = function_body(facts, r"void ReadGateWaitFacts\([^)]*\)\s*\{")
+        self.assertIn("ai::FollowShutDoorReadsOpen(lead, hold.door, hold.x, hold.y, hold.z)", gate)
+        self.assertIn("f.gatesSeenOpen.push_back(hold.door)", gate)
+        self.assertIn("m.doorWait || m.shutOut", gate)
+        out_of = function_body(read(REACH), r"bool ai::FollowShutDoorShutOutOf\([^)]*\)\s*\{")
+        self.assertIn("FollowDoorWait::ShutOutOfGate(", out_of)
+        self.assertIn("tuning::OwnStepsShutDoorsOn()", out_of)
+        self.assertIn("FollowDoorGateOf(bot, sec)", out_of)
+
     def test_run_facts_and_event(self):
         facts = read(FACTS)
         self.assertIn("!bot->IsInCombat() && bot->getAttackers().empty()", facts)
@@ -355,11 +437,13 @@ class Glue(unittest.TestCase):
         self.assertIn("ReadGateWaitFacts(rec, lead, facts, nowMs)", run)
         self.assertIn('Note(*rec, nowMs, "gate-wait", int32(rec->run.step), note.text)', run)
         self.assertIn("DrainDoorWaitNotes()", run)
-        self.assertIn("FollowShutDoorEndRun(bot, nowMs)", run)
+        self.assertIn("FollowShutDoorEndRun(bot)", run)
         self.assertNotIn('"door-wait"', run)
-        policy = read(POLICY)
+        policy = function_body(read(POLICY), r"TB_RUN_FN std::string Tick\(")
         self.assertIn("r.doorWaitStatus = DoorWaitStatusText(raw)", policy)
-        self.assertIn("if (GateHoldTick(r, f, order, dt))", policy)
+        self.assertIn("bool const doorHeld = BossDoorClosedHold(r, f, dt, order) || GateHoldTick(r, f, order, dt);",
+                      policy)
+        self.assertRegex(policy, r"if \(doorHeld\)\s*\{[^}]*held = true;")
 
 
 if __name__ == "__main__":

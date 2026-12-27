@@ -297,7 +297,7 @@ Only your own bot (an owned character) or a hire is summoned; pool bots never ar
 | `AiPlayerbot.OwnedBotSummonRevive` | `0` | with the key above, the bot is raised at once (never inside a fight unless `AllowInCombat` is on) |
 | `AiPlayerbot.OwnedBotSummonRepair` | `0` | the bot is fully repaired after it arrives (never inside a fight unless `AllowInCombat` is on) |
 
-`.bot summon` applies the same six switches, so a server that turns them on gets them for the command and the invite alike.
+`.bot summon` uses the five settings in the table for bots you own or hired. `OwnedBotSummonWhenGroup` controls only summons on invite.
 
 </details>
 
@@ -436,7 +436,7 @@ The bots' own party chat lines (`TortoiseBots.PartyChat.Enable`, in `tortoisebot
 
 ### `TortoiseBots.PartyChat.Enable`
 Bots tell the real players of their party what they are doing, in party chat. Off by default. With `0` none of these lines is sent (a hand-out and the release are told in the old plain words); the item-leaving loot rule has its own switch, `TortoiseBots.PartyChat.LeaveQuestItems = 1` (off by default); without it a bot takes the item at once.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`); the text rows need a restart
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`), except to switch it on when both this and `TortoiseBots.BotTexts.Enable` were off at start; the text rows need a restart
 
 <details>
 <summary>What is said, when, and the limits</summary>

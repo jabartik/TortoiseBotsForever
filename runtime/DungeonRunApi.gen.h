@@ -12,6 +12,8 @@ std::string FightShapeText(const Run::FightShape& shape);
 
 const PlanStep* Current(const Run& r);
 
+const PlanStep* BossDoorRow(const Run& r);
+
 bool EscortEventOn(const Run& r);
 
 const PlanStep* EventHoldAhead(const Run& r);
@@ -161,9 +163,13 @@ bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt);
 
 void PausePlayer(Run& r, const std::string& why);
 
-const ai::PlanLegNeed* LegDoorNeed(const Run& r);
+const ai::PlanLegNeed* LegDoorNeed(const Run& r, std::uint32_t object = 0);
 
 std::vector<std::uint32_t> LegWatchedDoors(const Run& r);
+
+float LeadDoorOpeningYd(const Run& r, std::uint32_t object);
+
+bool LeadDoorCanApproach(const Run& r, const Facts& f, std::uint32_t object);
 
 std::string TakeSay(Run& r);
 
@@ -188,6 +194,9 @@ void StoreMoveProbe(MoveProbeCache& c, std::size_t step, float lx, float ly, flo
     std::uint64_t nowMs, bool island, bool good);
 
 bool StepNeedsItem(const PlanStep& s, std::uint32_t item);
+
+const PlanStep* OpenPlanStand(const Run& r, std::uint32_t entry, std::uint32_t mapId, float x, float y, float z,
+    float reachYd);
 
 bool WipeSkip(const Run& r);
 
@@ -486,6 +495,11 @@ bool HealerReachHeld(bool botLedRunHealer, bool hostileTarget, bool separated);
 void RevivePartySent(Run& r, const Facts& f);
 
 void DeadLeadRaiseRefused(Run& r, std::string const& why);
+
+bool ScriptHoldsBystander(std::uint32_t map, std::uint32_t entry);
+
+bool AvoidHeldTarget(const Run& r, std::uint32_t entry, std::uint32_t originalEntry, bool heldFromStart,
+    bool encounterUnit);
 
 bool CannotDieNow(const Run& r, std::uint64_t guid);
 

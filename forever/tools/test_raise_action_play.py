@@ -17,6 +17,7 @@ ACTION_H = "ai/playerbot/strategy/actions/ReachTargetActions.h"
 ACTION_CPP = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
 AI_CPP = "ai/playerbot/PlayerbotAI.cpp"
 VALUE_CPP = "ai/playerbot/strategy/values/PartyMemberToResurrect.cpp"
+POSITION_CPP = "ai/playerbot/WorldPosition.cpp"
 
 
 def text(rel):
@@ -46,6 +47,15 @@ def definition(source, name):
 
 
 class RaiseActionPlay(unittest.TestCase):
+    def test_map_change_clears_only_the_departing_healers_claim(self):
+        claim = definition(text(AI_CPP), "PartyRaiseCompanyPlayer")
+        before_master = claim.split("GetLiveMaster()", 1)[0]
+        self.assertIn("bot->GetMapId()", before_master)
+        self.assertIn("bot->GetInstanceId()", before_master)
+        for reset in ("raiseCompanyBody_ = {};", "raiseCompanyRefused_ = false;", "raiseClaimStall_.Reset();"):
+            self.assertIn(reset, before_master)
+        self.assertNotIn("PlayerbotAIStorage", before_master)
+
     def test_the_real_raise_action(self):
         header, cpp, ai = text(ACTION_H), text(ACTION_CPP), text(AI_CPP)
         leg = re.search(r"^ *struct RaiseWalkLeg\s*\{[^}]*\};$", header, re.M)
@@ -54,24 +64,32 @@ class RaiseActionPlay(unittest.TestCase):
         self.assertIsNotNone(declared, "the RaiseWalkLegFor declaration not found")
         value = definition(text(VALUE_CPP), "Calculate")
         self.assertTrue(value, "PartyMemberToResurrect::Calculate not found")
+        search = definition(text(POSITION_CPP), "GetRaisePathTo")
+        self.assertTrue(search, "WorldPosition::GetRaisePathTo not found")
         action = header[header.index("    class ReachPartyMemberToResurrectAction"):
                         header.index("    class ReachPartyMemberForTotemAction")]
         guard = re.search(r"if \(walks && !playerOrder[^;]*return false;", header)
         self.assertIsNotNone(guard, "the automatic buff walk guard not found")
-        walk = [definition(cpp, name) for name in
-                ("PartyWayPath", "HealSightWalkWakes", "PartyWayWakes", "RaiseSees", "RaiseStand", "RaiseWalkLegFor")]
-        for index in (1, 3, 4, 5):
-            self.assertTrue(walk[index], f"walk function {index} not found")
+        walk_names = ("RaiseWayPoint", "RaiseWorldPath", "PartyWayPath", "HealSightWalkWakes", "PartyWayWakes",
+                      "RaiseSees", "RaiseStand", "ContinueRaisePart", "NoteRaiseSearchPending", "LogRaiseNoWay",
+                      "RaiseWalkLegFor")
+        walk = [definition(cpp, name) for name in walk_names]
+        for name, code in zip(walk_names, walk):
+            self.assertTrue(code, f"walk function {name} not found")
         members = [definition(ai, name) for name in
                    ("PartyRaiseNoteBlocked", "PartyRaiseScene", "PartyRaiseBlocked", "PartyRaiseNoteUnreachable",
                     "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes", "PartyRaiseUnreadMs",
-                    "PartyRaiseSayManaOnce", "PartyRaiseSayEnemiesOnce", "PartyRaiseSayNoWayOnce", "PartyRaiseOwnsWalk")]
+                    "PartyRaiseSayManaOnce", "PartyRaiseSayEnemiesOnce", "PartyRaiseSayNoWayOnce", "PartyRaiseOwnsWalk",
+                    "PartyRaiseCompanyPlayer", "PartyRaiseCompanyHealer", "UsesPartyRaiseRoute", "StartPartyRaiseCompany",
+                    "PartyRaiseCompanyWait", "NotePartyRaiseCompanyOrder", "PartyRaiseYields", "PartyRaiseOtherCanGo",
+                    "PartyRaiseStallCheck")]
         self.assertTrue(all(members), "a PlayerbotAI member was not found")
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)
             (folder / "leg.inc").write_text(leg.group(0) + "\n")
             (folder / "declared.inc").write_text(declared.group(0) + "\n")
             (folder / "value.inc").write_text(value)
+            (folder / "raise_search.inc").write_text(search)
             (folder / "walk.inc").write_text("\n".join(walk))
             (folder / "members.inc").write_text("\n".join(members))
             (folder / "action.inc").write_text(action)

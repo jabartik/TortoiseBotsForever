@@ -23,9 +23,49 @@ MOTION = re.compile(
 
 
 class RunWalkDoorWiring(unittest.TestCase):
+    def test_refused_leader_walk_can_use_a_checked_prefix(self):
+        dispatch = function_body(read(MOVES), r"MovementAction::DispatchMovement\(")
+        self.assertIn('getName() == "return to stay position"', dispatch)
+        self.assertLess(dispatch.index("RunWalkDoorVetoed("), dispatch.index("init.MovebyPath(pointPath)"))
+        self.assertLess(dispatch.index("pointPath.swap(doorPrefix)"), dispatch.index("init.MovebyPath(pointPath)"))
+        reach = read(REACH)
+        approach = function_body(reach, r"bool LeadDoorWalkPrefix\(")
+        self.assertIn("LeadDoorApproachPoint(", approach)
+        self.assertIn("FirstShutDoorOnRoute(", approach)
+        self.assertIn("BotRunDoorApproachClear(", approach)
+        self.assertIn("BotRunDoorOpeningYd(bot, door.entry)", approach)
+
+    def test_open_walk_stands_before_the_leaf(self):
+        stand = function_body(read("forever/src/host/run/TbRunTasks.cpp"), r"bool StandPoint\(")
+        self.assertIn("GAMEOBJECT_TYPE_DOOR", stand)
+        self.assertIn("DoorWatch::DoorOpenStand(ReadBossDoorBox(*door)", stand)
+        self.assertLess(stand.index("DoorOpenStand("), stand.index("GetHeightCompat("))
+
+    def test_closing_boss_door_waits_for_the_whole_party(self):
+        policy = read("runtime/DungeonRunPolicy.h")
+        gather = function_body(policy, r"inline bool BossDoorGatherTick\(")
+        self.assertIn("f.unreadMemberSlots", gather)
+        self.assertIn("f.members", gather)
+        self.assertIn("f.players", gather)
+        self.assertLess(gather.index("BossDoorOpen(f)"), gather.index("MoveOrder("))
+        fight = function_body(policy, r"inline void FightStep\(")
+        self.assertLess(fight.index("BossDoorGatherTick("), fight.index("PullUnit("))
+        tick = function_body(policy, r"TB_RUN_FN std::string Tick\(")
+        self.assertLess(tick.index("BossDoorClosedHold("), tick.index("SummonHeldToLead("))
+        body = function_body(policy, r"inline std::string TickBody\([^;]+\)\s*\{")
+        self.assertLess(body.index("BossDoorGatherTick("), body.index("MoveStep("))
+        facts = read("forever/src/host/run/TbRunFacts.cpp")
+        step = function_body(facts, r"void ReadStep\(Ctx& c, Facts& f\)")
+        self.assertRegex(step, r"auto const\* bossDoor = DungeonRun::BossDoorRow\(run\);[\s\S]*?"
+                               r"if \(point && !f\.anyInCombat\)\s*world\.ReadBossDoor\(f, \*bossDoor, \*point\);")
+        door = function_body(facts, r"void ReadBossDoor\(Facts& f, ai::PlanStep const& boss, ai::PlanStep const& point\)")
+        self.assertIn("fx::ReadWaitObject(f, ReadObject(boss.door, boss.x, boss.y, boss.z, "
+                      "ai::kPlanDoorSearchYd, &door));", door)
+
     def test_only_a_shut_door_crossing_replaces_native_target_motion(self):
         for name, point_walk, native in (("Follow", "MoveTo2", "->MoveFollow("),
-                                         ("Chase", "MoveTo", "MoveChaseCompat(")):
+                                         ("Chase", "MoveTo", "MoveChaseCompat("),
+                                         ("Chase", "MoveTo", "->MoveChase(")):
             with self.subTest(name=name):
                 body = function_body(read(MOVES), rf"MovementAction::Guarded{name}\(")
                 self.assertRegex(body, rf"if \(ai::RunTargetWalkCrossesShutDoor\([^;]+\)\)\s*return {point_walk}\(")
@@ -53,9 +93,11 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_inventory_of_direct_engine_launches(self):
         checked = {
-            MOVES: {"Launch": 7, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
-                    "MoveJump": 1, "MoveChaseCompat": 1},
-            REACH: {"Launch": 1},
+            # The eighth launch is the way out of a hole in the walking map; it asks the door check first.
+            MOVES: {"Launch": 8, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
+                    "MoveJump": 1, "MoveChaseCompat": 1, "MoveChase": 1},
+            # The second one is the walk to and through a gate that shuts by itself; it asks the door check first.
+            REACH: {"Launch": 2},
             FOLLOW: {"MoveJump": 1},
             ORDERS: {"Launch": 1},
             RAID_TACTICS: {"MoveCharge": 1},
@@ -95,8 +137,8 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_clear_point_keeps_native_path_fallbacks(self):
         point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(")
-        self.assertIn("RunNearGates(", point)
-        self.assertLess(point.index("RunNearGates("), point.index("CalculatePath("))
+        self.assertIn("BotRunNearGates(bot, true)", point)
+        self.assertLess(point.index("BotRunNearGates("), point.index("CalculatePath("))
         self.assertRegex(point, r"if \(path.CalculatePath\(x, y, z\) && !\(path.GetPathType\(\) & PATHFIND_NOPATH\)\)")
         self.assertNotRegex(point, r"PATHFIND_(NORMAL|INCOMPLETE|SHORTCUT)")
         self.assertEqual(point.count("return false;"), 1)
@@ -126,7 +168,7 @@ class RunWalkDoorWiring(unittest.TestCase):
             (MOVES, "MovementAction::LaunchLandWalk", "init.Launch("),
             (MOVES, "MovementAction::DispatchMovement", "init.Launch("),
             (MOVES, "MovementAction::SwimHandoff", "init.Launch("),
-            (MOVES, "MovementAction::ChaseTo", "init.Launch("),
+            (MOVES, "MovementAction::ChaseNearTarget", "init.Launch("),
             (MOVES, "MovementAction::StepDownOffLedge", "init.Launch("),
             (MOVES, "MovementAction::GuardedFollow", "->MoveFollow("),
             (MOVES, "MovementAction::GuardedChase", "MoveChaseCompat("),
@@ -167,31 +209,24 @@ class RunWalkDoorWiring(unittest.TestCase):
             with self.subTest(order=order):
                 self.assertIn(call, function_body(read(path), signature))
         self.assertIn("ChaseTo(", function_body(read(REACH_H), r"class ReachTargetAction :"))
-        self.assertIn("GuardedChase(", function_body(read(MOVES), r"bool MovementAction::ChaseTo\("))
+        moves = read(MOVES)
+        self.assertIn("ChaseNearTarget(", function_body(moves, r"bool MovementAction::ChaseTo\("))
+        self.assertIn("GuardedChase(", function_body(moves, r"bool MovementAction::ChaseNearTarget\("))
         follow = function_body(read(MOVES), r"MovementAction::Follow\(Unit\* target, float distance, float angle\)")
         self.assertIn("GuardedFollow(", follow)
 
-    def test_only_blocked_follow_and_reach_leader_use_the_recent_track(self):
+    def test_follow_door_policy_receives_the_shortened_path(self):
         moves = read(MOVES)
         move = function_body(moves, r"MovementAction::MoveTo2\(")
-        replacement = move[move.index("bool leadTrackPath = false;"):move.index("if (heldBy && RouteLeadsAwayFrom")]
-        # A cached path ending two yards short, or a partial path, must reach the same dispatch on a clear route.
-        self.assertRegex(replacement, r'^bool leadTrackPath = false;\s*'
-                                      r'if \(!exactPath && !noPath && startPos.GetMapId\(\) == endPos.GetMapId\(\) &&\s*'
-                                      r'\(getName\(\) == "follow" \|\| getName\(\) == "reach leader"\) && [^{]+&&\s*'
-                                      r'ai::RunWalkDoorVetoed\(ai, bot, startPos.toPointsArray\('
-                                      r'movePath.GetPointPath\(\)\), getName\(\).c_str\(\), false\)\)\s*\{')
-        guarded = function_body(replacement, r"ai::RunWalkDoorVetoed\(")
-        self.assertIn("RunLeadTrackWalk(ai, bot, track)", guarded)
-        self.assertIn("leadTrackPath = true;", guarded)
-        self.assertEqual(move.count("RunLeadTrackWalk("), 1)
+        self.assertTrue("RunFollowDoorWalk(" in move)
+        self.assertLess(move.index("makeShortCut("), move.index("RunFollowDoorWalk("))
         self.assertIn("!leadTrackPath && !hazardRewrote",
                       function_body(moves, r"MovementAction::DispatchMovement\("))
 
     def test_failed_land_walk_keeps_its_refusal(self):
         walk = function_body(read(MOVES), r"MovementAction::LaunchLandWalk\(")
         self.assertRegex(walk, r"ai::LandWalkVerdict::Walk\)\s*return false;")
-        self.assertNotIn("RunLeadTrackWalk(", walk)
+        self.assertNotIn("RunFollowDoorWalk(", walk)
 
     def test_unseen_hop_checks_the_route_for_shut_doors(self):
         move = function_body(read(MOVES), r"MovementAction::MoveTo2\(")
@@ -213,9 +248,8 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertIn("FollowDoorStop(", live)
         self.assertIn("RunWalkDoorNet(bot)", function_body(read(RUN), r"void Update\(uint32 diffMs\)"))
         refuse = function_body(reach, r"static bool RunRouteDoorVetoed\(")
-        self.assertIn("RunNearGates(", refuse)
-        self.assertIn("NoteOwnStepDoorVeto(", refuse)
-        self.assertIn("return true;", refuse[refuse.index("NoteOwnStepDoorVeto("):])
+        self.assertIn("FirstShutDoorOnRoute(", refuse)
+        self.assertIn("return true;", refuse[refuse.index("NoteRunRouteDoorVeto("):])
 
     def test_refusal_event_has_distance_and_member_limit(self):
         run = function_body(read(RUN), r"void DrainDoorVetoNotes\(")

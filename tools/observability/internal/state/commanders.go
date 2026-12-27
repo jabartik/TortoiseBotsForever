@@ -110,6 +110,7 @@ type commandersState struct {
 	paths   map[uint32]botPath              // bot guid -> its newest BOT_PATHS record
 	// the server session those records are of
 	pathSession uint64
+	pathOffSeq  uint64
 
 	// A cycle split into parts (more than 8 bindings or 64 bots) is held here until every part is in; see
 	// applyPendingPartialLocked for what an incomplete set becomes.
@@ -161,6 +162,10 @@ func (s *Store) ApplyCommanders(p *model.CommandersPayload) bool {
 		// refused above, whatever its list would have said.
 		st.session, st.seq, st.ts = p.Session, 0, 0
 		st.pending, st.carried = nil, nil
+	}
+	// Any part can withdraw paths even when the full roster's other parts were lost.
+	if p.PathsOff && p.Session >= st.pathSession {
+		st.stopBotPathsLocked(p.Session, p.Seq)
 	}
 	if p.Parts <= 1 {
 		// A whole list of the standing cycle or of an older one is a duplicate or a delayed report, not a newer view:

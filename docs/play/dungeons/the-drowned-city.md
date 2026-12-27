@@ -41,6 +41,21 @@ reached the plan's end with every plan boss dead and 0 wipes. A later segment fr
 - **The shaft pull is gone.** Step 133 at the shaft bottom is a walk point. The old group 13 pull needed the
   tank's bow or gun and ammunition (see the known stops).
 
+## If you lead yourself
+
+- Gather your four bots at the entrance before you go in. Wait until everyone is out of combat.
+- Clear the entrance packs to **Zul'Alai**. Watch for Monstrous Slam, the slow from Rotted Strike and Undying Oath at 35%.
+- Take the ramp from the lower floor and go around through the shallows to the north packs. Give the healer time to drink
+  on dry ground. Fight **Var'Taka** with her two Brinescale Priestesses. Watch for Cleave and Harpoon.
+- Clear the south pack, then fight **Captain Dreadrise** before going north past his adds. Watch for Waterbolt Volley and
+  Embrine.
+- Follow the lower floor along the bottom of the shaft to **Deathless Marrow**. Watch for Bloodbolt and Poisoned Blood.
+  Blood Rite raises more enemies until she dies.
+- Rest before **Min'loth the Serpent**. Watch for Drench and Deluge. She changes into a serpent at full health, then uses
+  Poison Bolt Volley, Fatal Bite and Fear. Lead the bots along this route yourself. Leave out the flooded quarter.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. Bind the party to its tank first, then start the plan:

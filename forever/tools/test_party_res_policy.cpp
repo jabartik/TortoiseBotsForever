@@ -3,6 +3,7 @@
 // forever/tools/test_party_res_wiring.py.
 #include "../../ai/playerbot/policy/death/PartyRaisePolicy.h"
 #include "../../ai/playerbot/policy/death/PartyReturnPolicy.h"
+#include "../../ai/playerbot/policy/death/PartyWayPolicy.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -254,6 +255,71 @@ static void TestRaiseBlockedWay()
 }
 
 // A body close behind a thin wall is not reached by a path that ends on the far side of it.
+static void TestPartialRaiseProgress()
+{
+    using namespace partyraise;
+    RaisePartialProgress progress;
+    progress.Observe(400.0f);
+    CHECK(!progress.CanStart(400.0f, 395.0f));
+    CHECK(progress.CanStart(400.0f, 370.0f));
+    for (int part = 0; part < 3; ++part)
+    {
+        CHECK(progress.CanStart(400.0f, 200.0f));
+        progress.Start();
+        progress.Observe(395.0f);
+    }
+    CHECK(!progress.CanStart(400.0f, 200.0f));
+    progress.Observe(200.0f);
+    CHECK(!progress.CanStart(400.0f, 210.0f));
+    CHECK(progress.CanStart(200.0f, 170.0f));
+    progress.Observe(195.0f);
+    CHECK(!progress.CanStart(400.0f, 170.0f));
+}
+
+// The 30 s of a part count only while it is asked for. A walk lets the bot sleep 3 s between two questions.
+static void TestRaisePartClock()
+{
+    using namespace partyraise;
+    constexpr std::uint32_t kSleepMs = 3000;
+    auto const part = []
+    {
+        RaiseWayRead read;
+        read.partLeft = 200.0f;
+        read.partProgressMs = 1000;
+        read.partAskedMs = 1000;
+        return read;
+    };
+    // Asked every second and no headway: given up after 30 s.
+    RaiseWayRead read = part();
+    for (std::uint32_t now = 2000; now <= 30000; now += 1000)
+        CHECK(AskRaisePart(read, 200.0f, now, kSleepMs));
+    CHECK(!AskRaisePart(read, 200.0f, 31000, kSleepMs));
+    // 40 s of nothing: a new 30 s, the way left as it was.
+    read = part();
+    CHECK(AskRaisePart(read, 205.0f, 41000, kSleepMs));
+    CHECK(read.partLeft == 200.0f);
+    for (std::uint32_t now = 42000; now <= 70000; now += 1000)
+        CHECK(AskRaisePart(read, 200.0f, now, kSleepMs));
+    CHECK(!AskRaisePart(read, 200.0f, 71000, kSleepMs));
+    // Five gaps of 40 s: the part is never given up.
+    read = part();
+    for (std::uint32_t now = 41000; now <= 201000; now += 40000)
+        CHECK(AskRaisePart(read, 200.0f, now, kSleepMs));
+    // One yard of headway starts the 30 s anew; less does not.
+    read = part();
+    for (std::uint32_t now = 2000; now <= 21000; now += 1000)
+        CHECK(AskRaisePart(read, 199.5f, now, kSleepMs));
+    CHECK(AskRaisePart(read, 199.0f, 22000, kSleepMs));
+    for (std::uint32_t now = 23000; now <= 51000; now += 1000)
+        CHECK(AskRaisePart(read, 199.0f, now, kSleepMs));
+    CHECK(!AskRaisePart(read, 199.0f, 52000, kSleepMs));
+    // The sleep of a walk and 2 s more is no pause: the limit stays for a bot that walks and gains nothing.
+    read = part();
+    for (std::uint32_t now = 6000; now <= 26000; now += 5000)
+        CHECK(AskRaisePart(read, 200.0f, now, kSleepMs));
+    CHECK(!AskRaisePart(read, 200.0f, 31000, kSleepMs));
+}
+
 static void TestRaiseWayReaches()
 {
     using namespace partyraise;
@@ -404,6 +470,51 @@ static void TestReturnWaitLine()
         "I stopped on the way, enemies are between us. Come here or use .bot summon.");
 }
 
+static void TestRaiseCompany()
+{
+    using namespace partyreturn;
+    using partyraise::RaiseScope;
+    CHECK(RaiseCompanyApplies(RaiseScope::Dungeon, true, true, false, true));
+    CHECK(!RaiseCompanyApplies(RaiseScope::Dungeon, true, true, true, true)); // player ordered
+    CHECK(!RaiseCompanyApplies(RaiseScope::Dungeon, false, true, false, true)); // released
+    CHECK(!RaiseCompanyApplies(RaiseScope::Dungeon, true, true, false, false)); // no healer
+    CHECK(!RaiseCompanyApplies(RaiseScope::Dungeon, true, false, false, true)); // other instance
+    CHECK(!RaiseCompanyApplies(RaiseScope::Outdoors, true, true, false, true));
+    CHECK(!RaiseCompanyApplies(RaiseScope::None, true, true, false, true)); // bot-led or raid
+    CHECK(Hold(true, false, false));
+    CHECK(!Hold(true, false, false, true)); // only the checked walk to the healer can bypass the entrance hold
+
+    RaiseCompanyWait wait;
+    CHECK(wait.Waiting({ 7, 1 }, 1000, 31.0f));
+    CHECK(wait.Waiting({ 7, 1 }, 60999, 31.0f));
+    CHECK(!wait.Waiting({ 7, 1 }, 61000, 31.0f));
+    CHECK(!wait.Waiting({ 7, 1 }, 62000, 31.0f));
+    CHECK(wait.Waiting({ 7, 2 }, 63000, 31.0f));
+    CHECK(!wait.Waiting({ 7, 2 }, 64000, 30.0f));
+    wait.Start({ 7, 2 }, 95000); // another healer takes over the same death
+    CHECK(!wait.Waiting({ 7, 2 }, 123000, 31.0f));
+}
+
+static void TestRaiseRouteWake()
+{
+    using namespace partyraise;
+    std::vector<ai::StandPullWalkPoint> const route{{0, 0, 0}, {20, 0, 0}};
+    auto const sees = [](ai::StandPullWalkPoint const&) { return true; };
+    auto const wall = [](ai::StandPullWalkPoint const&) { return false; };
+    CHECK(RaiseRouteWakes(route, {10, 3, 4, 0}, sees));
+    CHECK(!RaiseRouteWakes(route, {10, 5, 4, 0}, sees));
+    CHECK(!RaiseRouteWakes(route, {10, 40, 4, 0}, sees));
+    CHECK(!RaiseRouteWakes(route, {10, 0, 20, 8, 0, 5}, sees));
+    CHECK(!RaiseRouteWakes(route, {10, 3, 4, 0}, wall));
+    CHECK(RaiseRouteWakes(route, {10, 3, 4, 0}, [](auto const& p) { return p.x >= 11.0f; }));
+    CHECK(RaiseRouteWakes(route, {0, 1, 4, 0}, [](auto const& p) { return p.x >= 1.0f; }));
+    CHECK(!RaiseRouteWakes(route, {0, 1, 4, 0}, sees)); // walking away from a pack that already sees the bot
+    std::vector<ai::StandPullWalkPoint> const ramp{{0, 0, 0}, {20, 0, 8}};
+    CHECK(RaiseRouteWakes(ramp, {18, 0, 5, 8, 0, 2}, sees));
+    CHECK(RaiseRetryMs(RaiseScope::Dungeon) == 15000);
+    CHECK(RaiseRetryMs(RaiseScope::Outdoors) == 20000);
+}
+
 int main()
 {
     TestRaiseScope();
@@ -411,9 +522,13 @@ int main()
     TestRaisePerDeathAndFollowHold();
     TestRaiseStall();
     TestRaiseBlockedWay();
+    TestPartialRaiseProgress();
+    TestRaisePartClock();
     TestRaiseWayReaches();
     TestReturnPolicy();
     TestReturnWaitLine();
+    TestRaiseCompany();
+    TestRaiseRouteWake();
     std::cout << "party res policy: ok\n";
     return 0;
 }

@@ -1585,6 +1585,8 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         if (PlayerbotAI* const walkAi = AiOf(bot))
             walkAi->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().ClearRoute();
     OrderAnswer answer;
+    answer.movePathRead = check.pathRead;
+    answer.movePathType = check.facts.pathType;
     Commit(ctx, order, nowMs, batch, answer);
     return Accept(answer, "bot:" + NameOf(bot), 1);
 }
@@ -2399,7 +2401,11 @@ OrderAnswer IssueTankFetch(RunRec& rec, std::string const& order)
         ai->DropQueuedMovementOrders();
         bot->AttackStop();
         if (bot == lead && fetch.returning)
+        {
             bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+            if (fetch.interrupted && fetch.shot)
+                bot->InterruptSpell(CURRENT_GENERIC_SPELL);
+        }
         if (path.size() == 1)
             ai->StopMoving();
         else

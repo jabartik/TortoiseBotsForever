@@ -407,7 +407,7 @@ private:
     };
 
     // Stuck in the dead zone with no step out left: a mob in melee reach already held by the tank/party is
-    // swung at in place (key TortoiseBots.Run.HunterStuckMelee, bot-led dungeon only). No kit switch, no walk.
+    // swung at in place (only where HunterStuckMeleeEnabled answers yes). No kit switch, no walk.
     class HunterStuckMeleeTrigger : public Trigger
     {
     public:

@@ -55,6 +55,13 @@ namespace partyghost
         std::vector<Spot> waypoints;
     };
 
+    inline EnemyMovement EnemyOnPath(EnemyMovement path, Spot const& now, float wakeYd, float offsetYd)
+    {
+        path.now = now;
+        path.wakeYd = wakeYd + std::min(offsetYd, 15.0f);
+        return path;
+    }
+
     inline bool EnemyWakesAt(Spot const& spot, EnemyMovement const& enemy)
     {
         auto const square = [](float n) { return n * n; };

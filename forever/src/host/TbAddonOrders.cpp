@@ -248,6 +248,11 @@ AccessView AccessFor(std::uint32_t guildId, Player* requester)
 
 void SendOrderList(Player* requester, std::uint32_t guildId)
 {
+    if (!tbhost::guild_orders::IsOrderStoreAvailable())
+    {
+        addon::Err(requester, kIntent, "store-unavailable", "The order store is not available.");
+        return;
+    }
     std::vector<OrderRecord> const orders = tbhost::guild_orders::ListOrdersForGuild(guildId);
     std::vector<std::string> lines;
     lines.push_back(OrderBegin(static_cast<std::uint32_t>(orders.size())));
@@ -448,6 +453,11 @@ void HandleReassign(Player* requester, std::vector<std::string> const& words)
         addon::Err(requester, kIntent, code, detail);
         return;
     }
+    if (!tbhost::guild_orders::IsOrderStoreAvailable())
+    {
+        addon::Err(requester, kIntent, "store-unavailable", "The order store is not available.");
+        return;
+    }
     if (!tbhost::guild_orders::ReassignOrder(bot->GetGUID().GetCounter(),
             newBot->GetGUID().GetCounter(), code, detail))
     {
@@ -479,6 +489,11 @@ void HandleCancel(Player* requester, std::vector<std::string> const& words)
         return;
     }
     std::uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    if (!tbhost::guild_orders::IsOrderStoreAvailable())
+    {
+        addon::Err(requester, kIntent, "store-unavailable", "The order store is not available.");
+        return;
+    }
     if (!tbhost::guild_orders::FindOrder(botGuidLow))
     {
         addon::Err(requester, kIntent, "not-found", "That bot has no order.");

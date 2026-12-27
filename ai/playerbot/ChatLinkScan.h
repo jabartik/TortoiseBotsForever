@@ -15,6 +15,14 @@ namespace chatlink
 namespace detail
 {
 inline bool IsDigit(char c) { return c >= '0' && c <= '9'; }
+
+// Leading zeros do not count towards a number's digit limit; the last digit stays.
+inline std::string_view WithoutLeadingZeros(std::string_view digits)
+{
+    while (digits.size() > 1 && digits.front() == '0')
+        digits.remove_prefix(1);
+    return digits;
+}
 }
 
 // One numeric qualifier field: 1-9 digits as a value, else 0. Never throws; a longer run is not a field this port reads (and cannot
@@ -33,10 +41,11 @@ inline std::uint32_t FieldValue(std::string_view field)
     return value;
 }
 
-// Plain unsigned decimal chat text as a 32-bit value: 1-10 digits that fit, nothing else (no sign, no space). False for anything
+// Plain unsigned decimal chat text as a 32-bit value: 1-10 digits (leading zeros not counted) that fit, nothing else (no sign, no space). False for anything
 // else, an overflow included; `out` is then untouched. Never throws, so a long digit run in chat cannot raise std::out_of_range.
 inline bool ParseUnsigned(std::string_view text, std::uint32_t& out)
 {
+    text = detail::WithoutLeadingZeros(text);
     if (text.empty() || text.size() > 10)
         return false;
     std::uint64_t value = 0;
@@ -52,7 +61,7 @@ inline bool ParseUnsigned(std::string_view text, std::uint32_t& out)
     return true;
 }
 
-// Signed decimal chat text as a 32-bit value: an optional '+' or '-', then 1-10 digits, and the whole number inside int32. False for
+// Signed decimal chat text as a 32-bit value: an optional '+' or '-', then 1-10 digits (leading zeros not counted), and the whole number inside int32. False for
 // anything else (overflow, a lone sign, any other character); `out` is then untouched. Never throws.
 inline bool ParseSigned(std::string_view text, std::int32_t& out)
 {
@@ -62,6 +71,7 @@ inline bool ParseSigned(std::string_view text, std::int32_t& out)
         negative = text[0] == '-';
         text.remove_prefix(1);
     }
+    text = detail::WithoutLeadingZeros(text);
     if (text.empty() || text.size() > 10)
         return false;
     std::int64_t value = 0;

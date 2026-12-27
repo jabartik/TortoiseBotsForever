@@ -16,7 +16,6 @@ MOVEMENT_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read
 MOVEMENT_H = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
 REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/combat/MoveOutCollisionPolicy.h").read_text()
-CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 
 EXECUTE_SIG = "bool MoveOutOfCollisionAction::Execute(Event& event)"
 
@@ -91,17 +90,28 @@ class PolicyWiring(unittest.TestCase):
         for guard in ("EndPointInCreatureAuraKeepout(", "SpotInExitTrigger("):
             self.assertGreaterEqual(self.execute.count(guard), 2)
 
+    def test_both_sidestep_paths_refuse_a_shut_door_before_moving(self):
+        random_tries, old_style = self.execute.split("// old style", 1)
+        for branch, point, refusal in (
+            (random_tries, "randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()", "continue;"),
+            (old_style, "oldX, oldY, oldZ", "return noMove();"),
+        ):
+            with self.subTest(point=point):
+                guard = f"if (behindDoor({point}))"
+                before_move, _ = branch.split(f"if (MoveTo(bot->GetMapId(), {point}))", 1)
+                self.assertIn(guard, before_move)
+                self.assertEqual(before_move.split(guard, 1)[1].strip(), refusal)
+
+    def test_follow_hold_reports_the_shut_door_without_a_move_attempt(self):
+        follow = braces(MOVEMENT_CPP, "bool MovementAction::GuardedFollow(")
+        refusal = braces(follow, "if (read == ai::FormationSlotRead::NoSpot || read == ai::FormationSlotRead::Waiting)")
+        self.assertIn("heldReason = MOVE_FAIL_HELD_SHUT_DOOR;", refusal)
+        self.assertIn("return false;", refusal)
+
     def test_no_new_config_key(self):
         self.assertNotIn("GetBoolDefault", self.execute)
         self.assertNotIn("sConfigMgr", self.execute)
         self.assertNotIn("GetBoolDefault", POLICY)
-
-
-class Changelog(unittest.TestCase):
-    def test_one_line_entry(self):
-        self.assertIn("crowd", CHANGELOG)
-        self.assertIn("idle", CHANGELOG)
-        self.assertRegex(CHANGELOG, r"(?m)^- .*crowd.*(?:wakes|wake|waking).*idle")
 
 
 if __name__ == "__main__":

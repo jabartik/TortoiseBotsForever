@@ -34,13 +34,13 @@ Runs `<words>` on that one bot through the same path a whisper takes: you must b
 
 ## Permission tiers
 
-Commands fall into three tiers, checked before the bot acts:
+Commands fall into three tiers. The same permissions apply to words typed directly, command links and party orders queued for later. A queued party order requires the sender to be in the bot's party or raid subgroup when it runs.
 
 | Tier | Who may use it | Examples |
 | :--- | :--- | :--- |
 | **Group member** | The bot's master, its commander, or a member of its group | `follow`, `stay`, `attack`, `flee`, `pull`, `rti`, `position`, `who`, `stats`, `spells`, `c`, `help` |
 | **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), a claimed guild bot's claimer or a guild officer whose rank may edit officer notes, or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `keep`, `destroy`, `outfit`, `mail`, `sendmail`, `trade`, `bank`, `gbank`, `gb`, `craft`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `reward`, `r`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
-| **GM only** | A GameMaster | `debug`, `cdebug`, `cs`, `log`, `set value`, `reset ai`, `reset strats`, `reset values` |
+| **GM only** | A player with the GameMaster command permission | `cheat`, `debug`, `cdebug`, `cs`, `log`, `teleport`, `set value`, `load ai`, `save ai`, `list ai`, `reset ai`, `reset strats`, `reset values` |
 
 Ownership is the Battle.net account, read fresh on every line: two game accounts of one Battle.net account own the same bots. An unknown word fails closed to Owner or GM.
 
@@ -54,7 +54,7 @@ A whisper or party line can carry several commands separated by the configured s
 /w Tanky follow\\co +focus
 ```
 
-The bot splits the line and runs the words in order. The separator is `AiPlayerbot.CommandSeparator`; with it empty, nothing is split.
+The separator is `AiPlayerbot.CommandSeparator`. An empty separator makes the bot handle the whole line as one command.
 
 ## Chat filters: choosing which bots obey a line
 
@@ -165,7 +165,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | `quests` | none | Owner or GM | Lists active quests and objective progress. |
 | `q` | `<quest id or title>` | Owner or GM | One quest from the bot's log: status and per-objective progress. An item link instead asks what the bot would do with that item and which quest needs it. |
 | `talk` | `[<option number>]` | Owner or GM | Greets your selected NPC and lists its gossip options; a number picks that option. |
-| `doquest` | `[<quest id>]` or `?` | Owner or GM | Focuses the bot's travel on the named quests (`?` lists them). |
+| `doquest` | `[<quest id>]` or `?` | Owner or GM | Focuses the bot's travel on the named quests (`?` lists them). An invalid quest number or quest link keeps the present choice. |
 | `accept` | none | Owner or GM | Accepts the quest offered by the target NPC. |
 | `share` | none | Owner or GM | Shares eligible quests with the party. |
 | `drop` | `<quest link or name>` | Owner or GM | Abandons the quest. |
@@ -178,9 +178,9 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | :--- | :--- | :--- | :--- |
 | `trainer` | none | Owner or GM | Learns every class spell and rank it can afford from the selected trainer. |
 | `talents` | `[reset]` | Owner or GM | Spends the bot's free talent points along the build of the spec it plays; `reset` wipes the points spent in the active combat configuration and re-spends the whole build (a respec). |
-| `spells` | none | Group member | Lists up to 150 active spells, with a spell link first on crafting rows, and adds `<n> more...` when more are available. |
+| `spells` | `[filter]` | Group member | Lists up to 150 active spells with a link first on each row. Class and racial spells come first, then secondary skills and other spells, then profession recipes. When more spells are available, `<n> more...` appears last. |
 | `spell` | `<spell link or name>` | Owner or GM | Describes one spell. |
-| `cast` | `<spell id, link or name>` | Owner or GM | Casts a spell the bot knows for one attempt, on your selected target. When the attempt fails only because a reagent is missing, the bot whispers which reagent it lacks; any other refusal stays silent. |
+| `cast` | `<spell id, link or name>` | Owner or GM | Attempts to cast a known spell on your selected target. |
 | `ss` | `[?\|reset\|<spell link or name>]` | Owner or GM | Lists, clears or edits the spells the bot may not cast; `-spell` takes one off the list. |
 | `save ai` | `<name>` | GM only | Saves the bot's current strategy setup under that name. |
 | `load ai` | `<name>` | GM only | Loads a saved strategy setup. |
@@ -191,6 +191,11 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | `reset values` | none | GM only | Resets the bot's AI values. |
 | `reset` | none | Owner or GM | Flushes queues and resets the AI. |
 | `cs` | see the bot's `help` | GM only | Edits custom strategies. |
+
+On a `cast` order, the bot whispers which reagent it lacks and how many it needs. It explains why it is holding Summon Hawk
+or Explosive Trap, and any other refusal stays silent.
+
+Use `spells tailoring` to list tailoring spells. For crafted items, `spells 5-` filters for items that require level 5 or higher, `spells -20` filters for items that require level 20 or lower, and `spells -` leaves the level range open.
 
 ### Movement and combat
 
@@ -205,7 +210,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | `max dps` | none | Group member | Spends everything on damage for a while. |
 | `save mana` | `[on\|off]` | Group member | Trades damage for mana. |
 | `pull` | none | Group member | Pulls your target. |
-| `end pull` | none | Owner or GM | Aborts a pull; the tank returns to follow. |
+| `end pull` | none | Owner or GM | Cancels the pull. |
 | `attack rti` | `<mark>` | Group member | Attacks the enemy with that raid mark. |
 | `rti` | `<mark>` | Group member | Sets the raid mark the bot works on. |
 | `formation` | `[style]` | Group member | Sets or shows the follow formation. |

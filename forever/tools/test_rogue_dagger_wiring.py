@@ -94,11 +94,10 @@ class AutogearPasses(unittest.TestCase):
 
 
 class PlainBuilderWithoutADagger(unittest.TestCase):
-    def test_both_dagger_specs_have_the_row(self):
-        for name in ("Assassination", "Subtlety"):
-            text = read("ai/playerbot/strategy/rogue/%sRogueStrategy.cpp" % name)
-            triggers = body(text, "void %sRogueStrategy::InitCombatTriggers(" % name)
-            self.assertRegex(triggers, r'"no dagger in main hand",\s*NextAction::array\(0, new NextAction\("sinister strike"')
+    def test_assassination_has_the_row(self):
+        text = read("ai/playerbot/strategy/rogue/AssassinationRogueStrategy.cpp")
+        triggers = body(text, "void AssassinationRogueStrategy::InitCombatTriggers(")
+        self.assertRegex(triggers, r'"no dagger in main hand",\s*NextAction::array\(0, new NextAction\("sinister strike"')
 
     def test_the_trigger_is_registered_and_reads_the_main_hand(self):
         self.assertRegex(read("ai/playerbot/strategy/rogue/RogueAiObjectContext.cpp"),

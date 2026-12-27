@@ -36,7 +36,9 @@
 
 #include <chrono>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <list>
 #include <map>
@@ -69,6 +71,7 @@
 #include "Player.h"
 #include "WorldSession.h"
 #include "PathGenerator.h"
+#include "ReputationMgr.h"
 #include "SmartScriptMgr.h"
 #include "Unit.h"
 #include "WaypointManager.h"
@@ -106,6 +109,7 @@
 #include "runtime/RemoteCommanderPolicy.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/DungeonRunPolicy.h"
+#include "runtime/NoPathStepBackPolicy.h"
 
 namespace TortoiseBots
 {
@@ -1676,7 +1680,7 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
     o.stealthed = IsStealthed(creature);
     o.evading = creature->IsInEvadeMode();
     o.fleeing = IsFleeingMob(creature);
-    o.attackable = !c.judge || c.judge->IsValidAttackTarget(creature);
+    o.attackable = (!c.judge || c.judge->IsValidAttackTarget(creature)) && !AvoidHeldTarget(*c.rec, *creature);
     o.selectable = !HasUnitFlagCompat(creature, UNIT_FLAG_UNINTERACTIBLE);
     o.caster = creature->GetMaxPower(POWER_MANA) > 0;
     o.normalRank = CreatureRankCompat(creature) == 0;
@@ -1985,6 +1989,17 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
                 m.doorWaitBack = ai::FollowShutDoorLeadBack(bot, spot, DungeonRun::kGateWaitBackYd, m.doorWaitBackX,
                     m.doorWaitBackY, m.doorWaitBackZ);
             }
+            else if (ai::FollowShutDoorShutOutOf(bot, &spot) && spot.entry)
+            {
+                // His wait is over and the gate still shuts him out (OwnStepsShutDoors): the run may open it for him.
+                m.shutOut = true;
+                m.shutOutDoor = spot.entry;
+                m.shutOutX = spot.x;
+                m.shutOutY = spot.y;
+                m.shutOutZ = spot.z;
+                m.doorWaitBack = ai::FollowShutDoorLeadBack(bot, spot, DungeonRun::kGateWaitBackYd, m.doorWaitBackX,
+                    m.doorWaitBackY, m.doorWaitBackZ);
+            }
         }
         m.yd = bot == lead ? 0.0f : sameMap ? bot->GetDistance(lead) : 1000.0f;
         m.dz = sameMap ? bot->GetPositionZ() - lead->GetPositionZ() : 0.0f;
@@ -2251,6 +2266,12 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     fx::EngagedObs e;
     e.handle = c.H(other->GetGUID());
     e.entry = other->GetEntry();
+    if (Creature const* creature = other->ToCreature())
+    {
+        e.formOf = creature->GetGUID().GetEntry();
+        e.heldFromStart = AvoidHeldTarget(*c.rec, *creature);
+        e.coreBoss = creature->IsDungeonBoss() || creature->isWorldBoss();
+    }
     e.aquatic = other->IsCreature() && static_cast<Creature const*>(other)->IsAquatic();
     e.x = other->GetPositionX();
     e.y = other->GetPositionY();
@@ -2453,10 +2474,17 @@ bool ReadPassedLeftAliveUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& out)
 // ApplyCombatDrops stops every unit in m_Controlled (CombatStopWithPets): an attackable fight held only by a guardian
 // or totem is this member's too, so the veto read scans the same controlled units SelfDefenceTarget recognizes, under
 // the shared budget. A cut read fails the scan and keeps the drop unread (no drop).
-bool ControlledUnitsHaveAttackablePartner(Player* bot, Pet* pet, fx::CombatBudget& budget, bool& attackable)
+bool ControlledUnitsHaveAttackablePartner(RunRec const& rec, Player* bot, Pet* pet, fx::CombatBudget& budget,
+    bool& attackable, Ctx* held = nullptr)
 {
-    if (!bot || !DungeonRun::Tuning().ignoreUnattackable || attackable)
+    if (!bot || attackable)
         return true;
+    // `held`: the bystander rules' read, where a unit that cannot die now is no fight the bot can win either.
+    auto const winnable = [&](Unit* unit)
+    {
+        return bot->IsValidAttackTarget(unit) && !AvoidHeldTarget(rec, *unit) &&
+            !(held && DungeonRun::CannotDieNow(rec.run, held->H(unit->GetGUID())));
+    };
     bool ok = true;
     TortoiseBots::units::ForEachControlledUnit(bot, [&](Unit* controlled)
     {
@@ -2472,7 +2500,7 @@ bool ControlledUnitsHaveAttackablePartner(Player* bot, Pet* pet, fx::CombatBudge
                 ok = false;
                 return;
             }
-            if (bot->IsValidAttackTarget(unit))
+            if (winnable(unit))
                 attackable = true;
         };
         for (Unit* attacker : controlled->getAttackers())
@@ -2491,7 +2519,7 @@ bool ControlledUnitsHaveAttackablePartner(Player* bot, Pet* pet, fx::CombatBudge
                 break;
             }
             Unit* other = ref.second ? ref.second->GetOther(controlled) : nullptr;
-            if (other && bot->IsValidAttackTarget(other))
+            if (other && winnable(other))
                 attackable = true;
         }
     });
@@ -2528,6 +2556,9 @@ void ReadEngaged(Ctx& c, Facts& f)
     // (detection, visibility and reputation), and the run never drops a member from a fight the member can win.
     std::unordered_map<Player*, bool> attackablePartners;
     attackablePartners.reserve(c.bots.size());
+    // For the bystander rules only: the members who, with their pet, attack or are attacked by a unit they can win
+    // against (no held bystander, no critter, no unit that cannot die now).
+    std::unordered_set<Player*> ownEnemies;
     auto visit = [&](Unit* unit) -> bool
     {
         if (!unit)
@@ -2558,9 +2589,17 @@ void ReadEngaged(Ctx& c, Facts& f)
                     attackablePartner = true;
             }
         };
+        bool ownEnemy = false;
+        // Every way a partner is read asks this: an attacker, a victim or a threat-list reference.
+        auto noteOwnEnemy = [&](Unit* unit)
+        {
+            ownEnemy = ownEnemy || (unit && !IsAmbientCritter(unit) && bot->IsValidAttackTarget(unit) &&
+                !AvoidHeldTarget(*c.rec, *unit) && !DungeonRun::CannotDieNow(c.rec->run, c.H(unit->GetGUID())));
+        };
         auto visitPartner = [&](Unit* unit, bool petSide) -> bool
         {
             note(unit, petSide);
+            noteOwnEnemy(unit);
             return visit(unit);
         };
         bool ok = true;
@@ -2589,6 +2628,7 @@ void ReadEngaged(Ctx& c, Facts& f)
                 if (ref.second && ref.second->IsSuppressedFor(bot))
                     continue;
                 AddEngaged(c, other, seen, obs, victims);
+                noteOwnEnemy(other);
             }
         if (ok)
             if (pet && pet->IsAlive() && pet->IsInWorld())
@@ -2614,19 +2654,22 @@ void ReadEngaged(Ctx& c, Facts& f)
                         if (ref.second && ref.second->IsSuppressedFor(pet))
                             continue;
                         AddEngaged(c, other, seen, obs, victims);
+                        noteOwnEnemy(other);
                     }
             }
         // The bot and its pet carry the combat flag separately: each one in combat must have a partner read to explain it, and every
         // partner must be ambient. A pet in combat with a unit of a kind this read does not list (a PvE reference of the pet) keeps
         // the fight, never a critter-only answer.
-        if (ok)
-            ok = ControlledUnitsHaveAttackablePartner(bot, pet, budget, attackablePartner);
+        if (ok && DungeonRun::Tuning().ignoreUnattackable)
+            ok = ControlledUnitsHaveAttackablePartner(*c.rec, bot, pet, budget, attackablePartner);
         fx::CombatPartners read;
         read.inCombat = botInCombat || petInCombat;
         read.read = (!botInCombat || botSaw) && (!petInCombat || petSaw);
         read.allAmbient = !botReal && !petReal;
         partners.push_back(std::move(read));
         attackablePartners[bot] = attackablePartner;
+        if (ownEnemy)
+            ownEnemies.insert(bot);
         if (!ok)
             break;
     }
@@ -2661,6 +2704,16 @@ void ReadEngaged(Ctx& c, Facts& f)
         Player* bot = known->second;
         auto const ownAttack = attackablePartners.find(bot);
         m.attackablePartner = ownAttack != attackablePartners.end() && ownAttack->second;
+        // For the bystander rules only (LeavableHeldFight): a guardian or totem in a fight it can win. A cut scan
+        // counts as such a fight.
+        bool const bystanderRead = c.rec->run.walkPastHeld ||
+            std::any_of(obs.begin(), obs.end(), [](fx::EngagedObs const& e) { return e.heldFromStart; });
+        if (bystanderRead)
+        {
+            bool controlledAttackable = false;
+            m.attackableControlledPartner = !ControlledUnitsHaveAttackablePartner(
+                *c.rec, bot, bot->GetPet(), budget, controlledAttackable, &c) || controlledAttackable;
+        }
         std::unordered_set<ObjectGuid> mseen;
         std::vector<fx::EngagedObs> mobs;
         std::unordered_map<ObjectGuid, std::vector<uint64>> const none;
@@ -2710,6 +2763,9 @@ void ReadEngaged(Ctx& c, Facts& f)
             if (!fx::AmbientUnit(e) && m.engaged.size() < fx::kMaxListed)
                 m.engaged.push_back(fx::EngagedFact(e));
         m.engagedRead = read;
+        // The bystander rules ask the member's own check: a cut list counts as a fight it can win.
+        if (bystanderRead)
+            m.attackablePartner = !read || ownEnemies.count(bot) != 0;
         if (budgetOut)
             break;
     }
@@ -2792,7 +2848,7 @@ void ReadGuard(Ctx& c, Facts& f)
         {
             c.lo.hit = true;
             float const yd = lead->GetDistance(attacker);
-            if (attacker->IsCreature() && !c.partyGuids.count(attacker->GetGUID()) &&
+            if (attacker->IsCreature() && !c.partyGuids.count(attacker->GetGUID()) && !AvoidHeldTarget(*c.rec, *attacker) &&
                 !sServerFacade.IsFriendlyTo(attacker, lead) && (!nearestHit || yd < nearestHitYd))
             {
                 nearestHit = attacker;
@@ -2869,7 +2925,7 @@ void ReadGuard(Ctx& c, Facts& f)
             u.victimHealer = healer;
             u.victimPet = petVictim;
             u.victimTank = tankVictim;
-            u.attackable = lead->IsValidAttackTarget(attacker);
+            u.attackable = lead->IsValidAttackTarget(attacker) && !AvoidHeldTarget(*c.rec, *attacker);
             u.selectable = !HasUnitFlagCompat(attacker, UNIT_FLAG_UNINTERACTIBLE);
             f.partyAttackers.push_back(u);
         }
@@ -3425,6 +3481,35 @@ std::vector<StepPackSpawn> BoundSpawnsOfStep(PlanCheck const& check, std::vector
     return BoundSpawnsFrom(check, binding, leg, seq);
 }
 
+// What GetReactionTo works from, for a living spawn that reads friendly to the lead bot (PackSpawnFact::friendlyWhy,
+// shown in the row's notes). Numbers and yes/no only, no names, and short: an event's text is cut at 400 bytes.
+// `reaction a/b` is the creature towards the lead bot, then the lead bot towards the creature.
+std::string FriendlyWhy(Creature* creature, Player* lead)
+{
+    FactionTemplateEntry const* const faction = creature->GetFactionTemplateEntry();
+    ReputationRank const* const forced = faction ? lead->GetReputationMgr().GetForcedRankIfAny(faction) : nullptr;
+    char flags[16];
+    std::snprintf(flags, sizeof(flags), "0x%08x", static_cast<unsigned>(*creature->m_unitData->Flags));
+
+    std::string why = "faction " + std::to_string(creature->GetFaction()) + " template " +
+        std::to_string(creature->GetCreatureTemplate()->faction);
+    why += ", lead faction " + std::to_string(lead->GetFaction());
+    why += ", forced " + (forced ? std::to_string(static_cast<int>(*forced)) : std::string("none"));
+    why += std::string(", owner ") + (creature->GetCharmerOrOwnerGUID().IsEmpty() ? "no" : "yes");
+    why += std::string(", evading ") + (creature->IsInEvadeMode() ? "yes" : "no");
+    why += ", reaction " + std::to_string(static_cast<int>(creature->GetReactionTo(lead))) + "/" +
+        std::to_string(static_cast<int>(lead->GetReactionTo(creature)));
+    why += std::string(", flags ") + flags;
+    std::string auras;
+    for (AuraEffect const* effect : creature->GetAuraEffectsByType(SPELL_AURA_MOD_FACTION))
+        auras += " creature " + std::to_string(effect->GetId());
+    for (AuraEffect const* effect : lead->GetAuraEffectsByType(SPELL_AURA_MOD_FACTION))
+        auras += " lead " + std::to_string(effect->GetId());
+    why += ", faction aura" + (auras.empty() ? std::string(" none") : auras);
+    why += std::string(", lead gm ") + (lead->IsGameMaster() ? "yes" : "no");
+    return why;
+}
+
 // The map's read of one spawn and its pool slot: the run's reader of a row's spawn, also the player-tank guide's.
 fx::SpawnSlotRead SpawnSlotOnMap(Map* map, std::uint32_t spawnId, Creature*& creature)
 {
@@ -3529,6 +3614,9 @@ public:
             fact.guid = _c.H(creature->GetGUID());
             fact.alive = read.alive;
             fact.hostile = !sServerFacade.IsFriendlyTo(creature, _c.lead);
+            // Exact spawns only (a wait's radius scan lists spawns with no role).
+            if (fact.alive && !fact.hostile && !row.role.empty())
+                fact.friendlyWhy = FriendlyWhy(creature, _c.lead);
             fact.attackable = !_c.judge || _c.judge->IsValidAttackTarget(creature);
             fact.evading = creature->IsInEvadeMode();
             fact.respawnSec = DungeonRun::Tuning().respawnedPackClears ? creature->GetRespawnDelay() : 0;
@@ -4615,7 +4703,7 @@ public:
                 continue;
             // A training dummy is no pull: the bot refuses the order (AttackersValue::IgnoresTrainingDummy), so a walk that chose
             // one would pause on the refusal.
-            if (ai::AttackersValue::IsTrainingDummyUnit(unit))
+            if (ai::AttackersValue::IsTrainingDummyUnit(unit) || AvoidHeldTarget(*_c.rec, *unit))
                 continue;
             if (out.size() >= fx::kMaxHopUnits)
             {
@@ -4788,6 +4876,30 @@ public:
         return ReadObject(entry, x, y, z, radius);
     }
 
+    void ReadBossDoor(Facts& f, ai::PlanStep const& boss, ai::PlanStep const& point)
+    {
+        GameObject* door = nullptr;
+        fx::ReadWaitObject(f, ReadObject(boss.door, boss.x, boss.y, boss.z, ai::kPlanDoorSearchYd, &door));
+        if (!f.objectIsDoor || !door)
+            return;
+        DoorWatch::DoorBox const box = ReadBossDoorBox(*door);
+        if (!DoorWatch::PlaneUsable(box))
+            return;
+        float const side = DoorWatch::DoorPlaneOffset(box, point.x, point.y, point.z);
+        if (side == 0.0f)
+            return;
+        auto const inside = [&](float x, float y, float z)
+        {
+            return side * DoorWatch::DoorPlaneOffset(box, x, y, z) > 0.0f;
+        };
+        f.bossDoorSideKnown = true;
+        f.leadInsideBossDoor = inside(f.leadX, f.leadY, f.leadZ);
+        for (auto& member : f.members)
+            member.insideBossDoor = inside(member.x, member.y, member.z);
+        for (auto& player : f.players)
+            player.insideBossDoor = inside(player.x, player.y, player.z);
+    }
+
     // Whether a point can be read by entry at all: the lead on the plan's map and the point within ReactDistance of it (the by-entry search covers
     // only that), which is `searchable`; and whether "not found" is authoritative (the lead alive and not teleporting, the point's grid loaded),
     // `readable`. One expression for every by-entry read (an object's, a proof creature's).
@@ -4810,7 +4922,7 @@ public:
         return r;
     }
 
-    fx::ObjectObs ReadObject(std::uint32_t entry, float x, float y, float z, float radius)
+    fx::ObjectObs ReadObject(std::uint32_t entry, float x, float y, float z, float radius, GameObject** object = nullptr)
     {
         fx::ObjectObs o;
         Player* const lead = _c.lead;
@@ -4840,6 +4952,8 @@ public:
         }
         if (best)
         {
+            if (object)
+                *object = best;
             o.found = true;
             o.coreState = uint32(best->GetGoState());
             o.door = best->GetGoType() == GAMEOBJECT_TYPE_DOOR;
@@ -4880,7 +4994,8 @@ public:
         Cell::VisitAllObjects(lead, searcher, range);
         for (Unit* unit : around)
         {
-            if (!unit->IsCreature() || !unit->IsAlive() || !unit->GetOwnerGUID().IsEmpty() || !lead->IsHostileTo(unit))
+            if (!unit->IsCreature() || !unit->IsAlive() || !unit->GetOwnerGUID().IsEmpty() || !lead->IsHostileTo(unit) ||
+                AvoidHeldTarget(*_c.rec, *unit))
                 continue;
             if (out.size() >= 4 * fx::kMaxListed)
             {
@@ -5247,6 +5362,25 @@ void ReadStep(Ctx& c, Facts& f)
     CoreStepWorld world(c, f);
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
     auto const* bossRow = DungeonRun::FactStep(run);
+    if (auto const* bossDoor = DungeonRun::BossDoorRow(run);
+        bossDoor && bossRow == DungeonRun::Current(run) && lead.alive && c.map && c.map == c.lead->FindMap() &&
+        run.plan->map == lead.mapId)
+    {
+        if (bossDoor != bossRow)
+        {
+            auto const record = BossRecordOf(c.map, bossDoor->entry);
+            f.nextBossDoorDone = record == midbind::BossRecord::Done;
+            if (record == midbind::BossRecord::None && !DungeonRun::Tuning().bossDeadNeedsRecord)
+            {
+                fx::OwnBossObs own;
+                if (world.OwnBoss(*bossDoor, own))
+                    f.nextBossDoorBody = own.loaded ? !own.alive && own.entry == bossDoor->entry : own.respawnPending;
+            }
+        }
+        auto const* point = bossDoor != bossRow ? bossRow : (run.step ? &run.plan->steps[run.step - 1] : nullptr);
+        if (point && !f.anyInCombat)
+            world.ReadBossDoor(f, *bossDoor, *point);
+    }
     // What the instance holds of this boss row's encounter (the rule of 'down': runtime/DungeonRunPolicy.h BossDownEvidence).
     if (bossRow && bossRow->kind == ai::PlanStepKind::Boss && c.map && c.lead->FindMap() == c.map && run.plan &&
         run.plan->map == lead.mapId)
@@ -5474,17 +5608,53 @@ void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 n
     f.doorReachRead = true;
 }
 
-// TortoiseBots.Run.FollowShutDoorWaitSec: the gate hold's facts. The key on for a bot-led run outside a raid, and, only
-// while a member waits, the live packs around the lead bot (its walk back to the gate). Unread: the lead bot stands.
+bool DoorApproachPacksClear(Player* lead, std::vector<ai::ApproachPoint> const& path)
+{
+    auto const& end = path.back();
+    std::vector<NoPathBack::Spot> way;
+    float span = 0.0f;
+    for (ai::ApproachPoint const& p : path)
+    {
+        way.push_back({p.x, p.y, p.z});
+        span = std::max(span, ai::PlanDistance(p.x, p.y, p.z, end.x, end.y, end.z));
+    }
+    std::vector<RunnerPackObs> read;
+    if (!ReadRunnerPacksImpl(lead, ObjectGuid(), end.x, end.y, end.z, DungeonRun::kRescueScanYd + span, read))
+        return false;
+    std::vector<NoPathBack::Pack> packs;
+    for (RunnerPackObs const& p : read)
+        if (!p.inert && !p.evading)
+            packs.push_back({GuidKeyCompat(p.guid), p.x, p.y, p.z, p.reachYd});
+    auto const visible = [lead](NoPathBack::Pack const& p, NoPathBack::Spot const& at)
+    {
+        return IsInLineOfSightCompat(lead->GetMap(), at.x, at.y, at.z + 2.0f, p.x, p.y, p.z + 2.0f);
+    };
+    auto const unpulled = [](std::uint64_t) { return false; };
+    float const margin = DungeonRun::kLiveHostileMarginYd;
+    for (auto const& pack : packs)
+        if (ai::RunnerBesidePack(0, end.x, end.y, end.z, std::array{pack}, unpulled, margin) &&
+            visible(pack, way.back()))
+            return false;
+    return !NoPathBack::WayEntersPack(way, packs, margin, visible);
+}
+
+// TortoiseBots.Run.FollowShutDoorWaitSec: the gate hold's facts. The key on for a bot-led run outside a raid, the gates of
+// its shut-out holds that read open, and, only while a member waits or is shut out, the live packs around the lead bot (its
+// walk back to the gate). Unread: the lead bot stands.
 void ReadGateWaitFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
 {
     f.gateWaitOn = false;
     f.gateReach.clear();
     f.gateReachRead = false;
+    f.gatesSeenOpen.clear();
     if (tuning::FollowShutDoorWaitSec() <= 0 || rec.run.playerLed || !lead || !lead->GetMap() || lead->GetMap()->IsRaid())
         return;
     f.gateWaitOn = true;
-    if (std::none_of(f.members.begin(), f.members.end(), [](DungeonRun::MemberFact const& m) { return m.doorWait; }))
+    for (DungeonRun::Run::ShutOutHold const& hold : rec.run.shutOutHolds)
+        if (ai::FollowShutDoorReadsOpen(lead, hold.door, hold.x, hold.y, hold.z))
+            f.gatesSeenOpen.push_back(hold.door);
+    if (std::none_of(f.members.begin(), f.members.end(),
+            [](DungeonRun::MemberFact const& m) { return m.doorWait || m.shutOut; }))
         return;
     std::vector<RunnerPackObs> packs;
     if (!ReadRunnerPacksImpl(lead, ObjectGuid(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(),
@@ -6244,9 +6414,13 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         ReadRezBodyFacts(c, f);
     if (!rec.run.raiseSpots.empty() && rec.run.state == DungeonRun::State::Running)
         ReadRaiseLandings(c, f);
-    if (ai::PlanStep const* const row = DungeonRun::Current(rec.run);
-        row && row->kind == ai::PlanStepKind::Boss && row->entry && c.lead->IsInWorld())
-        ReadStepBossWake(c, row->entry, f);
+    if (ai::PlanStep const* row = DungeonRun::Current(rec.run); row && c.lead->IsInWorld())
+    {
+        if (row->kind == ai::PlanStepKind::Move && !f.anyInCombat && f.objectIsDoor && f.objectState == 1)
+            row = DungeonRun::BossDoorRow(rec.run);
+        if (row && row->kind == ai::PlanStepKind::Boss && row->entry)
+            ReadStepBossWake(c, row->entry, f);
+    }
     // The stand pull's shot (#942, Commander.cpp ReadPullStand): the lead bot's ranged opening range from its own pull
     // strategy, on an authored stand-pull step and a sweeping data hold's step once its sweep is near due (DungeonRun::HoldSweepNearDue:
     // its ranged sweep pull, TBF #977) only (fx::LeadShotYd); 0 everywhere else, so plain pulls are unchanged.

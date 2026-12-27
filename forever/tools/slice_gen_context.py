@@ -36,8 +36,9 @@ SLICE_KEYS = {
              "bag space, balance, behind, can free move, cc target, closest attacker targeting me, collision, combat, "
              "combat start time, combo, corpse run, current cc target, current target, dead, death count, distance, "
              "dps aoe target, dps target, duel target, durability, durability inventory, enemy healer target, energy, "
-             "estimated group dps, explicit attack target, facing, focus heal targets, follow target, formation, "
-             "formation position, free move center, free move range, future travel destinations, group, group and, group members, group or, "
+             "estimated group dps, estimated lifetime, explicit attack target, facing, focus heal targets, follow target, "
+             "formation, formation position, free move center, free move range, future travel destinations, "
+             "group, group and, group members, group or, "
              "group ready, has aggro, has area debuff, has attackers, has mana, has strategy, has totem, hazards, "
              "health, ignore rpg target, incoming damage, inside target, interrupt target, invalid target, "
              "inventory items, item count, item for spell, last area trigger, last long move, last movement, "
@@ -51,8 +52,8 @@ SLICE_KEYS = {
              "possible attack targets, possible targets, possible targets no los, possible triggers, pull target, rage, "
              "random bot update, range, rpg target, rti, rti cc, rti cc target, rti target, run cc family, self target, "
              "skip spells list, snare target, spell cast useful, spell id, stance, stay time, stored hazards, swimming, "
-             "talent spec, tank target, tank threat, tank to remove roots, threat, travel target, trigger active, "
-             "trinkets on use, wait for attack time",
+             "talent spec, tank area pack, tank target, tank threat, tank to remove roots, threat, travel target, "
+             "trigger active, trinkets on use, wait for attack time",
 }
 SLICE2_KEYS = {
     "strategy": "ranged, food, loot, cast time, default, heal interrupt",

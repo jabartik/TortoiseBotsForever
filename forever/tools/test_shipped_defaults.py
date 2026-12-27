@@ -22,6 +22,29 @@ def read(path):
     return path.read_text(encoding="utf-8")
 
 
+class TemplateComments(unittest.TestCase):
+    def test_templates_hold_plain_ascii_only(self):
+        for path in (TORTOISEBOTS_CONF, AIPLAYERBOT_CONF):
+            for number, line in enumerate(read(path).splitlines(), 1):
+                with self.subTest(file=path.name, line=number):
+                    self.assertTrue(line.isascii(), f"Not plain ASCII: {line!r}")
+
+    def test_module_template_comments_are_readable(self):
+        lines = read(TORTOISEBOTS_CONF).splitlines()
+        continuation = "#                     "
+        for number, (line, following) in enumerate(zip(lines, lines[1:] + [""]), 1):
+            with self.subTest(line=number):
+                self.assertLessEqual(len(line), 120)
+                if line.startswith("#") and line != "#    TortoiseBots.Spike.FollowDistance":
+                    self.assertNotRegex(line.lower(), r"\bspike\b")
+                if line.startswith(continuation) and following.startswith(continuation):
+                    fragment = line[len(continuation):].strip()
+                    self.assertTrue(
+                        len(fragment) > 30 or fragment.endswith((".", "!", "?", ":")),
+                        f"Short fragment between wrapped lines: {fragment!r}",
+                    )
+
+
 def template_values(path):
     """Every uncommented `Key = value` line in a template, keyed by its name."""
     values = {}
@@ -86,6 +109,15 @@ class ShippedDefaults(unittest.TestCase):
         self.assertGreater(int(tortoisebots["TortoiseBots.Pool.TargetOnline"]), 0)
         self.assertTrue(as_bool(tortoisebots["TortoiseBots.Bg.Enable"]))
         self.assertTrue(as_bool(aiplayerbot["AiPlayerbot.RandomBotLftEnabled"]))
+
+    def test_the_player_hunter_dead_zone_switch_ships_off(self):
+        key = "TortoiseBots.Player.HunterDeadZone"
+        self.assertEqual(template_values(TORTOISEBOTS_CONF)[key], "0")
+        keys = read(ROOT / "forever" / "src" / "host" / "TbLiveKeys.cpp")
+        self.assertIn('flag("%s", false)' % key, keys)
+        # A player switch, listed with the players' switches and not with the keys that only work in a run.
+        self.assertNotIn(key, read(ROOT / "forever" / "data" / "run-only-switches.txt").split())
+        self.assertIn(key + "\tgroup\t1.0\t0\t", read(ROOT / "forever" / "data" / "player-switches.tsv"))
 
     def test_each_code_fallback_equals_its_shipped_template(self):
         for key, template, source in SWITCHES:
@@ -273,6 +305,7 @@ PROVEN = {
     'TortoiseBots.Run.HazardWalkOutFirm': '1',
     'TortoiseBots.Run.HeldLeadJoinsOwnRow': '0',
     'TortoiseBots.Run.HoldClearOfIdle': '1',
+    'TortoiseBots.Run.HoldLeashTankOnly': '0',
     'TortoiseBots.Run.HoldUnreachableLead': '0',
     'TortoiseBots.Run.HunterLoneWolf': '0',
     'TortoiseBots.Run.HunterStepOutRealRange': '0',
@@ -340,6 +373,7 @@ PROVEN = {
     'TortoiseBots.Run.StandHoldRecallSec': '6',
     'TortoiseBots.Run.StandHoldWalkFirst': '0',
     'TortoiseBots.Run.StandPullAdoptArrival': '1',
+    'TortoiseBots.Run.StandPullAdoptMaxYd': '0',
     'TortoiseBots.Run.StandPullAwayLocate': '0',
     'TortoiseBots.Run.StandPullBodyAfterLap': '1',
     'TortoiseBots.Run.StandPullLeaveLaterRow': '1',
@@ -434,6 +468,7 @@ UNPROVEN = (
     'TortoiseBots.Run.FleeFinishJoinerPct',
     'TortoiseBots.Run.GossipWaitCountsFight',
     'TortoiseBots.Run.HeldLeadJoinsOwnRow',
+    'TortoiseBots.Run.HoldLeashTankOnly',
     'TortoiseBots.Run.HoldUnreachableLead', 'TortoiseBots.Run.HunterLoneWolf',
     'TortoiseBots.Run.IgnoreUnattackable', 'TortoiseBots.Run.JunkAtRests',
     'TortoiseBots.Run.LeaveFarPatroller', 'TortoiseBots.Run.LeashLivePath', 'TortoiseBots.Run.LedgeLetGo',
@@ -447,6 +482,7 @@ UNPROVEN = (
     'TortoiseBots.Run.RestDrinkFirst', 'TortoiseBots.Run.RestFightIdleMates',
     'TortoiseBots.Run.ReviveStandRead', 'TortoiseBots.Run.RunnerGuard',
     'TortoiseBots.Run.StallShortStepOff', 'TortoiseBots.Run.StandHoldWalkFirst',
+    'TortoiseBots.Run.StandPullAdoptMaxYd',
     'TortoiseBots.Run.StandPullAwayLocate', 'TortoiseBots.Run.StandPullShotAbortYd',
     'TortoiseBots.Run.StealthPassedDeadClear', 'TortoiseBots.Run.BossDeadNeedsRecord',
     'TortoiseBots.Run.TankHoldsKillFirstBoss',

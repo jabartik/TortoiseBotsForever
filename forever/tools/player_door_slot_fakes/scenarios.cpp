@@ -1,0 +1,494 @@
+// The real door checks for follow spots and crowd sidesteps run against a fake corridor and cage row.
+//
+// The corridor runs along y = 0 to the corner (20, 0) and then up along x = 20. A shut side door stands in the inner
+// wall past the corner (x = 18), so the straight line from a bot before the corner to a spot past it goes through that
+// door, while the way round the corner is free.
+
+#include "ai/playerbot/FollowTrailPolicy.h"   // ai::OwnerRunRole
+#include "ai/playerbot/FormationStationPolicy.h"
+#include "ai/playerbot/policy/combat/MoveOutCollisionPolicy.h"
+#include "runtime/OwnStepDoorVetoPolicy.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <list>
+#include <optional>
+#include <string>
+#include <vector>
+
+using uint32 = std::uint32_t;
+using uint64 = std::uint64_t;
+
+namespace DoorWatch = TortoiseBots::DoorWatch;
+namespace DoorVeto = TortoiseBots::DoorVeto;
+
+static uint32 gNow = 10000;
+static std::vector<uint32> gSearches; // the time of each path search
+static bool gRunningBotLed = false;
+
+struct WorldTimer
+{
+    static uint32 getMSTime() { return gNow; }
+};
+
+namespace G3D
+{
+struct Vector3
+{
+    float x, y, z;
+};
+struct AABox
+{
+    Vector3 lo, hi;
+    Vector3 const& low() const { return lo; }
+    Vector3 const& high() const { return hi; }
+};
+}
+
+static std::optional<G3D::Vector3> gSidestep;
+
+struct ObjectGuid
+{
+    uint64 hi = 0, lo = 0;
+    uint64 GetRawValue(int part) const { return part ? hi : lo; }
+    void SetRawValue(uint64 high, uint64 low) { hi = high; lo = low; }
+    bool IsEmpty() const { return !hi && !lo; }
+    void Clear() { hi = lo = 0; }
+    bool operator==(ObjectGuid const& o) const { return hi == o.hi && lo == o.lo; }
+    bool operator!=(ObjectGuid const& o) const { return !(*this == o); }
+    bool operator<(ObjectGuid const& o) const { return hi != o.hi ? hi < o.hi : lo < o.lo; }
+};
+
+struct PhaseShift {};
+
+struct Model
+{
+    G3D::AABox box;
+    bool IsCollisionEnabled() const { return true; }
+    G3D::AABox const& getBounds() const { return box; }
+};
+
+enum GOState { GO_STATE_ACTIVE, GO_STATE_READY };
+constexpr uint32 GAMEOBJECT_TYPE_DOOR = 0;
+
+// A door leaf is a piece of wall from (ax, ay) to (bx, by).
+struct GameObject
+{
+    ObjectGuid guid;
+    float ax, ay, bx, by;
+    GOState state = GO_STATE_READY;
+    Model model;
+    Model* m_model = &model;
+
+    GameObject(uint64 id, float fromX, float fromY, float toX, float toY) : ax(fromX), ay(fromY), bx(toX), by(toY)
+    {
+        guid.SetRawValue(1, id);
+        model.box = {{std::min(ax, bx), std::min(ay, by), -1.0f}, {std::max(ax, bx), std::max(ay, by), 5.0f}};
+    }
+    GameObject(GameObject const&) = delete;
+
+    bool isSpawned() const { return true; }
+    uint32 GetGoType() const { return GAMEOBJECT_TYPE_DOOR; }
+    GOState GetGoState() const { return state; }
+    uint32 GetEntry() const { return uint32(guid.lo); }
+    ObjectGuid GetGUID() const { return guid; }
+    float GetPositionX() const { return (ax + bx) / 2.0f; }
+    float GetPositionY() const { return (ay + by) / 2.0f; }
+    float GetPositionZ() const { return 0.0f; }
+};
+
+struct Map
+{
+    std::vector<GameObject*> objects;
+    uint32 id = 36;
+    uint32 GetId() const { return id; }
+    bool IsDungeon() const { return true; }
+    bool IsRaid() const { return false; }
+    bool IsNonRaidDungeon() const { return true; }
+    GameObject* GetGameObject(ObjectGuid guid) const
+    {
+        for (GameObject* object : objects)
+            if (object->guid == guid)
+                return object;
+        return nullptr;
+    }
+};
+
+struct FindGameObjectOptions
+{
+    uint32 GameObjectType = 0;
+    bool IsSpawned = false;
+};
+
+struct Group
+{
+    ObjectGuid leader;
+    bool isRaidGroup() const { return false; }
+    ObjectGuid GetLeaderGUID() const { return leader; }
+};
+
+class PlayerbotAI;
+struct Unit;
+
+struct Player
+{
+    ObjectGuid guid;
+    Map* map = nullptr;
+    Group* group = nullptr;
+    float x = 0.0f, y = 0.0f;
+    PhaseShift phase;
+
+    bool IsInWorld() const { return true; }
+    bool IsAlive() const { return true; }
+    bool IsBeingTeleported() const { return false; }
+    bool GetTransport() const { return false; }
+    bool InBattleground() const { return false; }
+    Map* GetMap() const { return map; }
+    uint32 GetMapId() const { return map->GetId(); }
+    uint32 GetInstanceId() const { return 1; }
+    ObjectGuid GetGUID() const { return guid; }
+    Group* GetGroup() const { return group; }
+    PhaseShift const& GetPhaseShift() const { return phase; }
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return y; }
+    float GetPositionZ() const { return 0.0f; }
+    void GetGameObjectListWithOptionsInGrid(std::list<GameObject*>& out, float, FindGameObjectOptions const&) const
+    {
+        out.assign(map->objects.begin(), map->objects.end());
+    }
+};
+
+static Player* gLeader = nullptr;
+
+namespace ObjectAccessor
+{
+Player* FindPlayer(ObjectGuid) { return gLeader; }
+}
+
+enum class PlayerbotSecurityLevel { PLAYERBOT_SECURITY_ALLOW_ALL };
+
+namespace TortoiseBots
+{
+namespace run
+{
+ai::OwnerRunRole RunRoleOf(Player*) { return gRunningBotLed ? ai::OwnerRunRole::BotLed : ai::OwnerRunRole::None; }
+bool BotInRunningRun(Player*) { return gRunningBotLed; }
+std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player*, bool) { return nullptr; }
+bool PlainClickGate(GameObject*) { return false; }
+void NotePlayerGateShut(ObjectGuid, DoorWatch::NearDoor const&) {}
+void NoteClickGateVeto(Player*, DoorWatch::NearDoor const&) {}
+namespace tuning
+{
+bool OwnStepsShutDoorsOn() { return true; }
+}
+}
+}
+
+namespace ai
+{
+struct WorldPosition
+{
+    uint32 mapId = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+
+    WorldPosition() = default;
+    WorldPosition(uint32 map, float px, float py, float pz) : mapId(map), x(px), y(py), z(pz) {}
+    WorldPosition(Player const* player) : mapId(player->GetMapId()), x(player->x), y(player->y) {}
+
+    uint32 GetMapId() const { return mapId; }
+    float getX() const { return x; }
+    float getY() const { return y; }
+    float getZ() const { return z; }
+    float distance(WorldPosition const& to) const { return std::hypot(std::hypot(x - to.x, y - to.y), z - to.z); }
+
+    bool GetReachableRandomPointOnGround(Player*, float)
+    {
+        if (!gSidestep)
+            return false;
+        *this = WorldPosition(mapId, gSidestep->x, gSidestep->y, gSidestep->z);
+        gSidestep.reset();
+        return true;
+    }
+
+    std::vector<WorldPosition> GetPathTo(WorldPosition const& to, Player*) const
+    {
+        gSearches.push_back(gNow);
+        return {*this, to};
+    }
+};
+
+class LastMovement
+{
+public:
+#include "doors.inc"
+};
+
+Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot);
+bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, uint32* revision = nullptr);
+FormationSlotRead PlayerDungeonFollowSpot(PlayerbotAI* ai, Player* bot, WorldPosition& goal, bool station);
+bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
+    WorldPosition const& goal);
+bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
+}
+
+using namespace ai;
+
+class PlayerbotAI
+{
+public:
+    Player* real = nullptr;
+    LastMovement memory;
+    std::vector<std::string> said;
+
+    Player* GetLiveMaster() { return real; }
+    bool IsRealPlayer() const { return false; }
+    bool IsRealPlayer(Player const* player) const { return player == real; }
+    uint64 GetTransitionGeneration() const { return 1; }
+    float GetRange(char const*) const { return 4.0f; }
+    void TellPlayerNoFacing(Player*, std::string const& line, PlayerbotSecurityLevel, bool, bool) { said.push_back(line); }
+};
+
+static LastMovement* FollowDoorMemoryOf(PlayerbotAI* ai) { return &ai->memory; }
+
+// Two straight pieces cross each other.
+static bool Cuts(float px, float py, float qx, float qy, float ax, float ay, float bx, float by)
+{
+    auto const side = [](float ox, float oy, float ux, float uy, float vx, float vy) {
+        return (ux - ox) * (vy - oy) - (uy - oy) * (vx - ox);
+    };
+    return side(px, py, qx, qy, ax, ay) * side(px, py, qx, qy, bx, by) < 0.0f &&
+        side(ax, ay, bx, by, px, py) * side(ax, ay, bx, by, qx, qy) < 0.0f;
+}
+
+static bool OwnStepDoorCrossed(GameObject* door, PhaseShift const&, WorldPosition const& from, WorldPosition const& to)
+{
+    return Cuts(from.x, from.y, to.x, to.y, door->ax, door->ay, door->bx, door->by);
+}
+
+// The way through the corridor: by the corner when the two ends are on different legs.
+static std::vector<G3D::Vector3> Way(float fromX, float fromY, float toX, float toY)
+{
+    std::vector<G3D::Vector3> way{{fromX, fromY, 0.0f}};
+    if ((fromY < 0.5f && toY >= 0.5f) || (fromY >= 0.5f && toY < 0.5f))
+        way.push_back({20.0f, 0.0f, 0.0f});
+    way.push_back({toX, toY, 0.0f});
+    return way;
+}
+
+namespace FollowDoorWait
+{
+struct Point
+{
+    float x, y, z;
+};
+}
+
+struct FollowDoorWorld
+{
+    Player* bot;
+    LastMovement const& memory;
+    Unit* target;
+    FollowDoorWait::Point const* dest;
+
+    std::vector<FollowDoorWait::Point> RoundPathTo(FollowDoorWait::Point const& end) const
+    {
+        gSearches.push_back(gNow);
+        std::vector<FollowDoorWait::Point> way;
+        for (G3D::Vector3 const& p : Way(bot->x, bot->y, end.x, end.y))
+            way.push_back({p.x, p.y, p.z});
+        return way;
+    }
+};
+
+static bool FinalizeFollowSpot(Player*, Map*, float, float, float, float&, float&, float&) { return true; }
+static bool ExitRefusesSpot(Player*, Map*, float, float, float) { return false; }
+
+GameObject* FollowDoorObject(Player* bot, DoorWatch::NearDoor const& spot);
+bool FollowDoorShut(GameObject* go);
+
+#include "helpers.inc"
+#include "spots.inc"
+
+namespace ai
+{
+void CollisionIdlePacksRead(PlayerbotAI*, Player*, std::vector<StandPullIdlePack>&) {}
+bool WalkWakesIdlePack(Player*, WorldPosition const&, WorldPosition const&, std::vector<StandPullIdlePack> const&)
+{
+    return false;
+}
+bool SpotInExitTrigger(Player*, Map*, float, float, float) { return false; }
+bool OwnStepShutDoorPathVetoed(PlayerbotAI*, Player*, float, float, float, char const*) { return false; }
+}
+
+struct Event {};
+
+struct MoveOutOfCollisionAction
+{
+    PlayerbotAI* ai;
+    Player* bot;
+    bool wakeRetrySet = false;
+    uint32 wakeRetryMs = 0;
+
+    bool Execute(Event& event);
+    bool EndPointInCreatureAuraKeepout(float, float, float) { return false; }
+    bool MoveTo(uint32, float, float, float) { return true; }
+};
+
+static uint32 urand(uint32 first, uint32) { return first; }
+static bool SameLevelFloorHeight(Map*, float, float, float, float&) { return false; }
+
+#include "sidestep.inc"
+
+static int checks = 0;
+#define CHECK(x) do { \
+    ++checks; \
+    if (!(x)) { \
+        std::fprintf(stderr, "FAIL %s:%d: %s (at %u ms)\n", __FILE__, __LINE__, #x, unsigned(gNow - 10000)); \
+        std::exit(1); \
+    } \
+} while (0)
+
+// A player who leads and one bot behind him, walking the station spot 2 yd behind the player.
+struct Party
+{
+    Map map;
+    Group group;
+    Player leader, bot;
+    PlayerbotAI brain;
+    GameObject side{1, 18.0f, 2.0f, 18.0f, 12.0f};
+    GameObject across{2, 18.0f, 10.0f, 22.0f, 10.0f};
+    FormationSlotRead before = FormationSlotRead::Clear;
+    FormationSlotRead read = FormationSlotRead::Clear;
+    WorldPosition goal;
+    int ends = 0;
+
+    explicit Party(bool withAcross)
+    {
+        map.objects.push_back(&side);
+        if (withAcross)
+        {
+            across.state = GO_STATE_ACTIVE; // open until the case shuts it
+            map.objects.push_back(&across);
+        }
+        leader.guid.SetRawValue(0, 100);
+        bot.guid.SetRawValue(0, 101);
+        group.leader = leader.guid;
+        leader.map = bot.map = &map;
+        leader.group = bot.group = &group;
+        leader.x = 20.0f;
+        brain.real = &leader;
+        gLeader = &leader;
+        gSearches.clear();
+        gNow = 10000;
+    }
+
+    // One engine tick of 100 ms: the player walks on, the bot comes along toward the corner.
+    void Tick(int i)
+    {
+        gNow = 10000 + 100 * i;
+        leader.y = 8.0f + 0.2f * i;
+        bot.x = 6.0f + 0.2f * i;
+        goal = WorldPosition(map.GetId(), 20.0f, leader.y - 2.0f, 0.0f);
+        CHECK(ai::PlayerDungeonHasShutDoor(&brain, &bot));
+        before = read;
+        read = ai::PlayerDungeonFollowSpot(&brain, &bot, goal, true);
+        if (FormationStationDropsSlot(before, read))
+            ++ends;
+    }
+
+    bool LaunchRefused()
+    {
+        return ai::PlayerDungeonFollowRouteBlocked(&brain, &bot, Way(bot.x, bot.y, goal.x, goal.y), goal);
+    }
+};
+
+static void TestSideDoorOnTheInnerCorner()
+{
+    Party party(false);
+    int throughDoor = 0;
+    for (int i = 0; i < 60; ++i)
+    {
+        party.Tick(i);
+        if (Cuts(party.bot.x, party.bot.y, party.goal.x, party.goal.y, 18.0f, 2.0f, 18.0f, 12.0f))
+            ++throughDoor;
+        CHECK(party.read == FormationSlotRead::Clear);
+        CHECK(party.ends == 0);
+        CHECK(!party.LaunchRefused());
+    }
+    CHECK(throughDoor >= 55); // the straight line from the bot went through the door nearly all the way
+    CHECK(gSearches.size() >= 2);
+    for (std::size_t k = 2; k < gSearches.size(); ++k)
+        CHECK(gSearches[k] - gSearches[k - 2] >= 1000); // at most 2 path searches a second
+    CHECK(party.brain.said.empty());
+}
+
+static void TestDoorAcrossTheWay()
+{
+    Party party(true);
+    for (int i = 0; i < 60; ++i)
+    {
+        // The player and his spot are past it: the door shuts between them and the bot.
+        if (i == 21)
+            party.across.state = GO_STATE_READY;
+        party.Tick(i);
+        if (i < 21)
+            CHECK(party.read == FormationSlotRead::Clear);
+        else
+            CHECK(party.LaunchRefused()); // also while the kept read still holds
+        if (i >= 30)
+            CHECK(party.read != FormationSlotRead::Clear);
+    }
+    CHECK(party.ends == 1);
+    CHECK(party.brain.said.size() == 1 && party.brain.said[0] == "I am waiting for the door to open.");
+}
+
+static void TestCageRowSidestep()
+{
+    Party party(false);
+    party.map.id = 209;
+    GameObject cages[] = {
+        {141071, 1880.33f, 1297.46f, 1882.33f, 1297.46f},
+        {141074, 1882.33f, 1298.99f, 1884.33f, 1298.99f},
+        {141073, 1885.88f, 1298.94f, 1887.88f, 1298.94f},
+        {141072, 1888.76f, 1297.68f, 1890.76f, 1297.68f},
+        {141070, 1889.96f, 1294.47f, 1891.96f, 1294.47f},
+    };
+    cages[2].state = GO_STATE_ACTIVE;
+    party.map.objects.clear();
+    for (GameObject& cage : cages)
+        party.map.objects.push_back(&cage);
+    party.bot.x = 1882.2f;
+    party.bot.y = 1296.5f;
+    party.leader.x = 1886.88f;
+    party.leader.y = 1296.5f;
+
+    auto const sidestep = [&](float x, float y) {
+        gSidestep = G3D::Vector3{x, y, 0.0f};
+        Event event;
+        MoveOutOfCollisionAction action{&party.brain, &party.bot};
+        return action.Execute(event);
+    };
+    CHECK(!sidestep(1882.6f, 1300.5f));
+    CHECK(sidestep(1882.2f, 1294.0f));
+    CHECK(gSearches.size() == 2);
+
+    gRunningBotLed = true;
+    gNow += 1000;
+    CHECK(sidestep(1882.6f, 1300.5f));
+    CHECK(gSearches.size() == 2);
+    CHECK(party.brain.memory.playerDungeonDoors.scannedMs == gNow - 1000);
+    gRunningBotLed = false;
+}
+
+int main()
+{
+    TestSideDoorOnTheInnerCorner();
+    TestDoorAcrossTheWay();
+    TestCageRowSidestep();
+    std::printf("RESULT: PASS (%d checks)\n", checks);
+    return 0;
+}

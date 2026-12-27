@@ -273,6 +273,11 @@ class RunVerdict(unittest.TestCase):
         event = "event seq=3 t=2 kind=rest-walk-stop-refused step=1 leg=0 why=tries%3D5"
         self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 0, "PASS")
 
+    def test_door_open_given_up_is_informational(self):
+        event = DEATH.replace("kind=death", "kind=door-open-given-up")
+        output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 0, "PASS")
+        self.assertIn("3 PASS help and skips", output)
+
     def test_portal_bring_needs_a_crossing_on_its_step(self):
         portal = DEATH.replace("kind=death", "kind=portal-bring")
         events = (START, STEP, portal, DONE)
@@ -301,17 +306,26 @@ class RunVerdict(unittest.TestCase):
                 self.assertIn(f"3 FAIL help and skips | t=2 step=1 reason=revive: {reason}", output)
         self.assert_verdict(self.run_case(events=(START, STEP, revive + "revive%20ordered", DONE)), 0, "PASS")
 
-    def test_combat_drop_fails_unless_it_names_an_unattackable_unit(self):
+    def test_combat_drop_notes_only_units_the_party_cannot_kill(self):
         drop = DEATH.replace("kind=death", "kind=combat-drop")
-        for event in (drop + "123%20%28held%20at%20low%20health%29", drop,
-                      drop + "123%20%28cannot%20be%20attacked%29%2C%20456%20%28held%20at%20low%20health%29",
-                      drop.replace("kind=combat-drop", "kind=far-combat-dropped")):
-            with self.subTest(event=event):
-                output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 1, "FAIL")
-                self.assertIn("3 FAIL", output)
-        event = drop + "123%20%28cannot%20be%20attacked%29"
-        output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 0, "PASS")
-        self.assertIn("3 PASS help and skips | t=2 step=1 reason=combat-drop: 123 (cannot be attacked)", output)
+        unattackable = "entry 10000 (cannot be attacked)"
+        held = "entry 4444 (held at low health)"
+        left_alone = "entry 4444 (left alone)"
+        for units, expected in ((f"{held}, {unattackable}", "PASS"), (held, "PASS"),
+                                (unattackable, "PASS"), (f"{unattackable}, entry 123 (attackable)", "FAIL"),
+                                (left_alone, "FAIL"), (f"{unattackable}, {left_alone}", "FAIL"),
+                                (f"entry 123, {held}", "FAIL"), ("the units the group cannot finish", "FAIL")):
+            with self.subTest(units=units):
+                reason = f"the party's combat with {units} is dropped (the run goes on)"
+                event = drop + quote(reason)
+                output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)),
+                                              int(expected == "FAIL"), expected)
+                self.assertIn(f"3 {expected} help and skips | t=2 step=1 reason=combat-drop: {reason}", output)
+        for event in (drop, drop.replace("kind=combat-drop", "kind=far-combat-dropped")):
+            output = self.assert_verdict(self.run_case(events=(START, STEP, event, DONE)), 1, "FAIL")
+            self.assertIn("3 FAIL", output)
+        compact = drop + quote("10000 (cannot be attacked)")
+        self.assert_verdict(self.run_case(events=(START, STEP, compact, DONE)), 0, "PASS")
 
     def test_two_tank_deaths_must_be_on_the_same_step(self):
         death = DEATH + "sample%20killed%20by%20unknown"
@@ -441,6 +455,83 @@ class RunVerdict(unittest.TestCase):
         output = self.assert_verdict(self.run_case(trace=trace), 1, "FAIL")
         self.assertIn("t=2.5 step=1", output)
 
+    def test_ramp_to_row_point_is_walked(self):
+        positions = [(-295.0, 2304.0, 84.2), (-292.3, 2305.0, 86.3),
+                     (-289.6, 2304.0, 88.4), (-287.0, 2305.0, 90.6)]
+        trace = frames(lambda t: dict(zip("xyz", positions[min(t // 500, 3)])))
+        output = self.assert_verdict(self.run_case(trace=[trace]), 0, "PASS")
+        self.assertIn("5 PASS jumps\n", output)
+
+    def test_forty_five_degree_ramp_at_run_speed_is_walked(self):
+        trace = frames(lambda t: dict.fromkeys("xz", min(t, 1500) * 7 / (1000 * 2**0.5)))
+        output = self.assert_verdict(self.run_case(trace=[trace]), 0, "PASS")
+        self.assertIn("5 PASS jumps\n", output)
+
+    def test_boosted_steep_climb_is_a_jump_with_or_without_run_speed(self):
+        for extra in ({}, {"run_speed": 9}):
+            with self.subTest(extra=extra):
+                trace = frames(lambda t: {"x": 5 * min(t, 1500) / 1500, "z": 11 * min(t, 1500) / 1500,
+                                          "speed_boost": True, **extra}, times=(0, 500, 750, 1500, 2000, 2500, 3000))
+                output = self.assert_verdict(self.run_case(trace=[trace]), 1, "FAIL")
+                self.assertIn("jump 5.0 yd flat, +11.0 yd up in 1.5 s", output)
+
+    def test_walk_requires_a_gentle_slope_for_each_pair_and_the_whole_window(self):
+        for positions in ([(0, 0), (2, 3), (5, 5), (8, 8)], [(0, 0), (3, 3), (6, 6), (3, 9)]):
+            with self.subTest(positions=positions):
+                trace = frames(lambda t: {**dict(zip("xz", positions[min(t // 500, 3)])),
+                                          "speed_boost": True, "run_speed": 10})
+                output = self.assert_verdict(self.run_case(trace=[trace]), 1, "FAIL")
+                self.assertIn("5 FAIL jumps | t=1.5", output)
+
+    def test_blinks_and_falls_keep_the_existing_jump_thresholds(self):
+        for x, z, expected in ((20, 0, "FAIL"), (9, 0, "PASS"), (0, 9, "FAIL"),
+                               (0, -20, "PASS"), (13, -20, "FAIL")):
+            with self.subTest(x=x, z=z):
+                trace = frames(lambda t: {"x": x if t >= 2000 else 0, "z": z if t >= 2000 else 0})
+                output = self.assert_verdict(self.run_case(trace=[trace]), int(expected == "FAIL"), expected)
+                self.assertIn(f"5 {expected} jumps", output)
+
+    def test_mount_speed_boost_explains_only_walked_windows(self):
+        for boost, times, expected in ((True, range(0, 3001, 500), "PASS"),
+                                       (False, range(0, 3001, 500), "FAIL"),
+                                       (True, (0, 1500, 3000), "FAIL")):
+            with self.subTest(boost=boost, times=times):
+                trace = frames(lambda t: {"x": min(t, 1500) / 100, "speed_boost": boost}, times=times)
+                output = self.assert_verdict(self.run_case(trace=[trace]), int(expected == "FAIL"), expected)
+                self.assertIn(f"5 {expected} jumps", output)
+
+    def test_recorded_run_speed_overrides_the_old_boost_limit(self):
+        for run_speed, yards, expected in ((14, 21, "PASS"), (8, 15, "FAIL")):
+            with self.subTest(run_speed=run_speed):
+                trace = frames(lambda t: {"x": yards * min(t, 1500) / 1500,
+                                          "speed_boost": True, "run_speed": run_speed})
+                output = self.assert_verdict(self.run_case(trace=[trace]), int(expected == "FAIL"), expected)
+                self.assertIn(f"5 {expected} jumps", output)
+
+    def test_bad_run_speed_leaves_movement_unverified(self):
+        for speed in (0, -1, float("nan"), float("inf"), None, "bad", True):
+            with self.subTest(speed=speed):
+                trace = frames(lambda _: {"run_speed": speed, "speed_boost": True})
+                output = self.assert_verdict(self.run_case(trace=[trace]), 3, "INCOMPLETE")
+                self.assertIn("5 NOT SEEN jumps", output)
+                self.assertIn("reason=bad run speed", output)
+
+    def test_jump_uses_the_known_plan_row_even_with_an_event_gap(self):
+        trace = frames(lambda t: {"x": 20 if t >= 2000 else 0})
+        for kind, expected in (("move", "FAIL"), ("ride", "PASS")):
+            with self.subTest(kind=kind):
+                rows = {**ROWS, (0, 1): {"kind": kind}}
+                code, output = self.run_case(events=(START, STEP, DONE), rows=rows, trace=[trace])
+                self.assertEqual(code, 1 if expected == "FAIL" else 3, output)
+                self.assertIn(f"5 {expected} jumps", output)
+
+    def test_jump_without_a_matching_plan_row_says_which_step_is_missing(self):
+        trace = frames(lambda t: {"x": 20 if t >= 2000 else 0})
+        step = STEP.replace("step=1", "step=9")
+        result = self.run_case(events=(START, step, DEATH, DONE), trace=[trace])
+        output = self.assert_verdict(result, 3, "INCOMPLETE")
+        self.assertIn("step=9 reason=jump 20.0 yd flat, +0.0 yd up in 1.5 s, step 9 is outside the shipped plan", output)
+
     def test_jumps_include_dead_bots_and_transitions_into_or_out_of_death(self):
         for alive in (lambda t: False, lambda t: t != 1500, lambda t: t < 2000):
             with self.subTest(alive_at_jump=alive(2000), alive_before_jump=alive(1500)):
@@ -466,6 +557,9 @@ class RunVerdict(unittest.TestCase):
         self.assertIn("2 PASS", output)
         for rule in (3, 4, 5):
             self.assertIn(f"{rule} NOT SEEN", output)
+        last = output.splitlines()[-1]
+        self.assertIn("not_seen=3(complete events and final --status), 4(shipped --plan and final --status),", last)
+        self.assertIn("5(party --trace with AiPlayerbot.RunTrace.Enabled and matching events and --plan)", last)
 
     def test_ring_that_lost_its_start_and_missing_status_or_trace(self):
         output = self.assert_verdict(self.run_case(events=(STEP, DEATH, DONE), status=None, trace=False),

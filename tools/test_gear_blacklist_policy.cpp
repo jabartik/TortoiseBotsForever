@@ -65,6 +65,8 @@ static void TestRetiredNames()
     CHECK(GearNameLooksRetired("Test Fire Sword"));
     CHECK(GearNameLooksRetired("276719 DNT HEAD"));
     CHECK(GearNameLooksRetired("DNT"));
+    CHECK(GearNameLooksRetired("Deprecated Sentinel Coif"));
+    CHECK(!GearNameLooksRetired("Sentinel Coif"));
 
     CHECK(!GearNameLooksRetired("Testament of Hope"));
     CHECK(!GearNameLooksRetired("The Greatest Wizzard Hat"));

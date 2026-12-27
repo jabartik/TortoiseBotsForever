@@ -208,6 +208,8 @@ def run_cpp(path, compiler, scratch):
         command.append(scratch)
     elif mode == "setarch":
         command = ["setarch", os.uname().machine, "-R", binary]
+    elif path == "tools/test_dungeon_run_policy.cpp":
+        command = [sys.executable, "tools/run_dungeon_run_policy.py", binary]
     return subprocess.run(command).returncode == 0
 
 
@@ -226,6 +228,10 @@ def run_tests(tests, scratch):
                 ok = result.ok
                 if result.output:
                     print(result.output)
+                if result.skip:
+                    print(f"{path}: not run here ({reason}; {result.skip})")
+                    skipped += 1
+                    continue
             else:
                 ok = run_cpp(path, compiler, scratch)
         except OSError as error:

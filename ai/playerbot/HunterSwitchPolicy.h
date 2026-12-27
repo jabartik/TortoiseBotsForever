@@ -198,6 +198,10 @@ namespace ai
         // Out-of-LOS melee fallback episode (per target).
         uint64_t losMeleeTarget = 0;
         uint32_t losMeleeStartMs = 0;
+        // When he last stood up from his own Feign Death (LeaderFightJoinPolicy.h: the approach waits a moment).
+        std::optional<uint32_t> feignStandMs;
+        // The CC target of a freezing trap walk the walk rule granted (HunterTrapCcChoice); 0: none under way.
+        uint64_t trapWalkTarget = 0;
     };
 
     inline void BeginHunterLosMeleeFallback(HunterKitState& state, uint64_t target, uint32_t nowMs)
@@ -387,6 +391,10 @@ namespace ai
         return edgeDistYd <= kHunterTrapReachYd;
     }
 
+    // The freezing trap on a CC target the bot picked itself, in a dungeon led by a player: the longest walk to it,
+    // edge to edge. A walk of 29 yd woke two more groups.
+    inline constexpr float kHunterTrapWalkMaxYd = 8.0f;
+
     // A laid trap fires on an enemy whose centre is within this radius plus its
     // own combat reach, and it stands 60 s.
     inline constexpr float kHunterTrapRadiusYd = 2.5f;
@@ -400,6 +408,26 @@ namespace ai
     inline constexpr bool HunterTrapCatches(float centerDistYd, float enemyReachYd, float edgeDistYd, bool comingAtHunter)
     {
         return HunterTrapGoesOff(centerDistYd, enemyReachYd) || (comingAtHunter && HunterTrapTargetInReach(edgeDistYd));
+    }
+
+    // How the freezing trap on a CC target goes on.
+    enum class HunterTrapChoice : uint8_t
+    {
+        LayHere,    // it catches from where the hunter stands: no walk
+        Walk,       // the walk to the target, then the trap
+        Hold        // the trap row is not useful: the lower rows (shots) run
+    };
+
+    // `ownPick`: the bot chose the target itself, no player's CC mark and no player's order. Every other case walks as
+    // before (marked or ordered targets, bot-led runs, the open world, raids, battlegrounds).
+    inline constexpr HunterTrapChoice HunterTrapCcChoice(bool playerLedDungeon, bool ownPick, bool catchesNow,
+        float edgeDistYd, bool wakesGroup)
+    {
+        if (!playerLedDungeon || !ownPick)
+            return HunterTrapChoice::Walk;
+        if (catchesNow)
+            return HunterTrapChoice::LayHere;
+        return edgeDistYd <= kHunterTrapWalkMaxYd && !wakesGroup ? HunterTrapChoice::Walk : HunterTrapChoice::Hold;
     }
 
     // Raptor Strike / Mongoose Bite / Wing Clip against a mob that is already
@@ -418,11 +446,13 @@ namespace ai
         return distToCreature >= aggroDistance;
     }
 
-    // The run gate for the two hunter keys: on only in a dungeon, never a raid, and in a run led by
-    // bots (RunRoleOf == BotLed). Solo hunters, player-led parties and raids stay as they are.
-    inline bool HunterStepOutKeyAllowed(bool keyOn, bool dungeon, bool raid, bool botLed)
+    // The gate for the two hunter cures: only in a dungeon, never a raid. In a run led by bots (RunRoleOf == BotLed)
+    // the run's own key decides; in a group a real player leads outside a run (InPlayerLedDungeon) the key
+    // TortoiseBots.Player.HunterDeadZone does. Solo hunters, the open world and raids stay as they are.
+    inline bool HunterStepOutKeyAllowed(bool keyOn, bool dungeon, bool raid, bool botLed,
+        bool playerKeyOn = false, bool playerLed = false)
     {
-        return keyOn && dungeon && !raid && botLed;
+        return dungeon && !raid && ((keyOn && botLed) || (playerKeyOn && playerLed));
     }
 
     // A candidate point against a sleeping pack: key off keeps the flat 2D aggro-distance rule; key on
@@ -508,13 +538,14 @@ namespace ai
         bool seesTarget;
         float score;
         bool refused = false;
+        bool partySide = false;
     };
 
     inline std::size_t ChooseShootingSpot(std::vector<ShootingSpotCandidate> const& candidates)
     {
         constexpr float pi = 3.14159265358979323846f;
         std::size_t best = candidates.size();
-        std::tuple<bool, bool, float> bestRank{};
+        std::tuple<bool, bool, bool, float> bestRank{};
         for (std::size_t i = 0; i < candidates.size(); ++i)
         {
             ShootingSpotCandidate const& candidate = candidates[i];
@@ -525,7 +556,7 @@ namespace ai
             {
                 return other.refused && std::abs(std::remainder(candidate.heading - other.heading, 2 * pi)) < pi / 3;
             });
-            auto const rank = std::make_tuple(separated, candidate.seesTarget, candidate.score);
+            auto const rank = std::make_tuple(separated, candidate.seesTarget, candidate.partySide, candidate.score);
             if (best == candidates.size() || rank > bestRank)
             {
                 best = i;

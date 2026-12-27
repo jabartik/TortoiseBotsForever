@@ -1608,7 +1608,10 @@ bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y
         hasMmap = isMmapLoaded(mapId, instanceId, x, y);
 
     if (hasMmap)
+    {
+        tbhost::travel::GenTileTouched(mapId, x, y);
         return true;
+    }
 
     if (sTravelMgr.IsBadMmap(mapId, x, y))
         return false;
@@ -1776,7 +1779,6 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
     TortoiseBots::perfguard::ScopedStep perfWork("pathfind");
-    TortoiseBots::perfguard::PathSearchClock const searchClock; // tile loads and the search, for the slow line
     std::hash<std::thread::id> hasher;
     uint32 instanceId;
     if (sTravelNodeMap.gethasToGen())
@@ -1785,9 +1787,9 @@ std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& star
         instanceId = hasher(std::this_thread::get_id());
     else
         instanceId = bot->GetInstanceId();
-    //Load mmaps and vmaps between the two points.
-
+    TortoiseBots::perfguard::PathSearchClock searchClock;
     loadMapAndVMaps(startPos, instanceId);
+    searchClock.TilesLoaded();
 
     Movement::PointsArray points;
     PathType type;
@@ -1809,6 +1811,7 @@ std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& star
         std::optional<MMAP::NavMeshReadLock> navLock;
         if (tbhost::travel::asyncpath::OnWorkerThread())
             navLock.emplace();
+        searchClock.QueryStarted();
         pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
         points = pathfinder->GetPath();
     }
@@ -1878,6 +1881,24 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 {
     std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
     return getPathStepFrom(startPos, pathfinder, bot, forceNormalPath);
+}
+
+std::vector<WorldPosition> WorldPosition::GetRaisePathTo(WorldPosition const& end, Unit const* bot) const
+{
+    if (CanSearchPathTo(end))
+        return GetPathTo(end, bot);
+    if (!bot || !CanSearchRaisePath(GetMapId() == end.GetMapId(), sqDistance(end)))
+    {
+        LastPathStepType() = 0;
+        return { *this };
+    }
+    // One query, no chain: the core's path for a bot player holds far more points than such a way needs.
+    std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
+    std::vector<WorldPosition> path = end.PathStepFrom(*this, pathfinder, bot, false);
+    // Nothing found: an empty list, which PartyWays keeps for its second (a lone point it would search again at each ask).
+    if (path.size() < 2)
+        return {};
+    return path;
 }
 
 bool WorldPosition::isPathTo(const std::vector<WorldPosition>& path, float const maxDistance, float const maxZDistance) const
@@ -2031,16 +2052,10 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
     return fullPath;
 }
 
-bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId, bool includeWater, uint16 includeFlagsOverride)
+bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, dtNavMeshQuery const& query,
+    bool includeWater, uint16 includeFlagsOverride)
 {
     ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
-
-    dtNavMeshQuery const* query = NavMeshQuery(getMapId(), instanceId);
-
-    // isMmapLoaded only tests that the mesh is loaded, not that a query object exists for the map: no query means no corrected point (R9: this was a
-    // MANGOS_ASSERT, which aborts the server on both cores when the query is missing).
-    if (!query || !query->getAttachedNavMesh())
-        return false;
 
     float curPoint[VERTEX_SIZE] = {y, z, x };
     float extend[VERTEX_SIZE] = { maxRange, maxHeight, maxRange };
@@ -2056,7 +2071,7 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
     filter.setIncludeFlags(includeFlags);
     filter.setExcludeFlags(excludeFlags);
 
-    dtStatus dtResult = query->findNearestPoly(curPoint, extend, &filter, &polyRef, newPoint);
+    dtStatus dtResult = query.findNearestPoly(curPoint, extend, &filter, &polyRef, newPoint);
 
     // Refuse before the copy: findNearestPoly leaves newPoint uninitialized when it fails or finds no polygon, and every caller
     // that kept the object on false must keep its own point, not garbage.
@@ -2068,6 +2083,14 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
     x = newPoint[2];
 
     return true;
+}
+
+bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId,
+    bool includeWater, uint16 includeFlagsOverride)
+{
+    dtNavMeshQuery const* query = NavMeshQuery(getMapId(), instanceId);
+    return query && query->getAttachedNavMesh() &&
+        ClosestCorrectPoint(maxRange, maxHeight, *query, includeWater, includeFlagsOverride);
 }
 
 bool WorldPosition::GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange)

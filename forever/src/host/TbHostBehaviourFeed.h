@@ -17,6 +17,8 @@ namespace botai
 
 // The last non-self unit that damaged the victim.
 void NoteDamager(Unit* victim, Unit* attacker);
+void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability = false);
+void FilterPlayerLedCharmDamage(Unit* attacker, Unit* victim, std::uint32_t& damage);
 // The killing blow, recorded before the death is handled.
 void NoteKiller(Unit* victim, Unit* killer);
 // Possession hit/cast tracking forwarded to the slice AI when SLICE1 is enabled.

@@ -28,7 +28,7 @@ The same as TortoiseBots: the server should feel like a living, populated server
 player levels and gears up at their own pace, and bots fill the world and their group the way real players would.
 
 - **Organic living world:** Pool bots quest, grind and travel by foot, flight path and boat.
-- **Progression:** Bots can equip better gear they loot. New pool bots at level 5 or higher start with a gear kit.
+- **Progression:** Bots can equip better gear they loot. By default, new pool bots starting at level 5 or higher get a gear kit.
 - **Player control first:** Give your party direct orders through chat or the addon.
 - **Modern AI standard:** Gameplay and class AI adapt modern mod-playerbots behavior.
 
@@ -57,7 +57,7 @@ player levels and gears up at their own pace, and bots fill the world and their 
 - [Server & Monitoring](docs/play/features.md#server--monitoring): The dashboard feed is on by default.
   The dashboard program shows a live map, bot roster and character profiles.
 
-Bots have led proven runs in 32 [five-player dungeons](docs/play/dungeon-reference.md#shipped-plans), counting wings separately.
+The module ships 34 [five-player dungeon routes](docs/play/dungeon-reference.md#shipped-plans), counting wings separately. Bots have led proven runs on 33 of them.
 Raid runs are off by default and have no proven clear. Some raids still lack boss rules.
 Arena queues get no bot fill. Turtle WoW custom content is unavailable.
 See [Known limitations](docs/play/known-limitations.md).

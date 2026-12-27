@@ -17,7 +17,10 @@
 // fake characters database and pin the row contract.
 #include "host/TbHostGuildOrderDisenchant.h"
 
+#include "host/TbCharRows.h"
 #include "host/TbCharStore.h"
+#include "host/TbCharStoreRead.h"
+#include "runtime/GuildOrderDisenchantPolicy.h"
 #include "host/TbSqlNames.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
@@ -33,6 +36,8 @@ namespace tbhost
 {
 namespace guild_orders
 {
+namespace charrows = TortoiseBots::charrows;
+
 namespace
 {
 using Entry = TortoiseBots::GuildOrders::DisenchantQueueEntry;
@@ -55,7 +60,7 @@ std::set<std::string> const& RequiredColumns()
 struct StoreState
 {
     std::mutex mutex;
-    bool loaded = false;
+    TbCharStore::ReadRetry read;
     bool available = false;
     bool warned = false;
     std::unordered_map<uint32_t, std::vector<Entry>> rows;
@@ -115,10 +120,9 @@ bool Valid(Entry const& entry)
 // The rows as the table has them now. The core's Query hands the result over
 // standing on its first row (BasicStatementTask::Query calls NextRow; an
 // empty answer is a null result), so that row is read before the loop.
-std::vector<Entry> ReadRows(std::string const& sql)
+std::vector<Entry> ReadRows(QueryResult result)
 {
     std::vector<Entry> rows;
-    QueryResult result = QueryCompat(sql);
     if (!result)
         return rows;
     do
@@ -173,15 +177,31 @@ bool SameStored(Entry const& left, Entry const& right)
 namespace
 {
 // The whole table into memory. The caller holds the store lock.
-void LoadLocked(StoreState& s)
+bool LoadLocked(StoreState& s)
 {
-    s.rows.clear();
+    if (charrows::SweepPending())
+        return false;
     if (!EnsureSchema(s))
-        return;
-    std::vector<Entry> const rows = ReadRows(kSelect);
+        return s.read.Finish(false, kTable);
+    QueryResult result = QueryCompat(kSelect);
+    if (!result)
+    {
+        QueryResult const count = QueryCompat("SELECT COUNT(*) FROM `tortoise_bots_guild_disenchant`");
+        if (!count || count->Fetch()[0].GetUInt64())
+            return s.read.Finish(false, kTable);
+    }
+    std::vector<Entry> const rows = ReadRows(std::move(result));
+    s.rows.clear();
     for (Entry const& entry : rows)
         s.rows[entry.botGuidLow].push_back(entry);
-    TC_LOG_INFO("tortoisebots", "[W9] loaded {} disenchant queue row(s)", uint32_t(rows.size()));
+    if (!s.read.Waiting())
+        TC_LOG_INFO("tortoisebots", "[W9] loaded {} disenchant queue row(s)", uint32_t(rows.size()));
+    return s.read.Finish(true, kTable);
+}
+
+bool EnsureLoadedLocked(StoreState& s)
+{
+    return s.read.Ready() || (s.read.Due() && LoadLocked(s));
 }
 } // namespace
 
@@ -189,34 +209,59 @@ void LoadDisenchantQueue()
 {
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
-    s.loaded = true;
     s.available = false;
+    if (charrows::SweepPending())
+    {
+        s.read.Defer();
+        return;
+    }
     LoadLocked(s);
+}
+
+void RetryDisenchantQueueRead()
+{
+    if (charrows::SweepPending())
+        return;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (s.read.Waiting())
+        EnsureLoadedLocked(s);
 }
 
 bool IsDisenchantStoreAvailable()
 {
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
-    if (!s.loaded)
-    {
-        // A server that reached the service before its startup hook (or with
-        // the engine off) still serves the rows already queued.
-        s.loaded = true;
-        s.available = false;
-        LoadLocked(s);
-    }
-    return s.available;
+    return EnsureLoadedLocked(s);
 }
 
 std::vector<Entry> DisenchantQueued(uint32_t botGuidLow)
 {
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.read.Ready())
+        return {};
     auto const found = s.rows.find(botGuidLow);
     if (found == s.rows.end())
         return {};
     return found->second;
+}
+
+void ForgetCreatedCharacterDisenchant(uint32_t botGuidLow)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.rows.erase(botGuidLow);
+}
+
+bool DisenchantProtectsItem(uint32_t botGuidLow, uint32_t itemId)
+{
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (charrows::SweepPending() || s.read.Waiting())
+        return true;
+    auto const found = s.rows.find(botGuidLow);
+    return found != s.rows.end() && TortoiseBots::GuildOrders::DisenchantRowsHoldItem(found->second, itemId);
 }
 
 bool NoteDisenchantQueued(Entry const& entry)
@@ -231,7 +276,7 @@ bool SaveDisenchantRow(Entry const& entry)
 
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
-    if (!EnsureSchema(s))
+    if (!EnsureLoadedLocked(s))
         return false;
 
     uint64_t const now = uint64_t(std::time(nullptr));
@@ -246,7 +291,8 @@ bool SaveDisenchantRow(Entry const& entry)
 
     // The read-back of this bot's rows: the write landed when the key holds
     // the fields that were sent.
-    std::vector<Entry> const rows = ReadRows(std::string(kSelect) + " WHERE `bot_guid` = " + std::to_string(entry.botGuidLow));
+    std::string const select = std::string(kSelect) + " WHERE `bot_guid` = " + std::to_string(entry.botGuidLow);
+    std::vector<Entry> const rows = ReadRows(QueryCompat(select));
     auto const stored = std::find_if(rows.begin(), rows.end(),
         [&](Entry const& queued) { return queued.itemGuidLow == entry.itemGuidLow; });
     if (stored == rows.end() || !SameStored(*stored, entry))
@@ -266,7 +312,7 @@ bool DeleteDisenchantRow(uint32_t botGuidLow, uint64_t itemGuidLow)
 
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
-    if (!EnsureSchema(s))
+    if (!EnsureLoadedLocked(s))
         return false;
 
     std::string const sql =
@@ -274,8 +320,12 @@ bool DeleteDisenchantRow(uint32_t botGuidLow, uint64_t itemGuidLow)
         " AND `item_guid` = " + std::to_string(itemGuidLow);
     TbCharStore::Execute(sql);
 
-    std::vector<Entry> const rows = ReadRows(std::string(kSelect) + " WHERE `bot_guid` = " + std::to_string(botGuidLow));
-    if (std::any_of(rows.begin(), rows.end(), [&](Entry const& queued) { return queued.itemGuidLow == itemGuidLow; }))
+    std::string const countSql = "SELECT COUNT(*) FROM `tortoise_bots_guild_disenchant` WHERE `bot_guid` = " +
+        std::to_string(botGuidLow) + " AND `item_guid` = " + std::to_string(itemGuidLow);
+    QueryResult const count = QueryCompat(countSql);
+    if (!count)
+        return s.read.Finish(false, kTable);
+    if (count->Fetch()[0].GetUInt64())
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: the disenchant row of bot #{} item guid #{} was not deleted",
             botGuidLow, itemGuidLow);

@@ -6,13 +6,14 @@
 // beats a switch, the switch beats the world, and the caller's own binding beats the party it points at.
 #pragma once
 
-#include "host/player/TbPlayerAuthPure.h"
+#include "TbPlayerAuthPure.h"
 #include "runtime/RemoteCommanderPolicy.h"
 
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <regex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -443,6 +444,33 @@ inline std::string PlayerStepNumbers(std::string text)
         }
     }
     return text;
+}
+
+inline std::string PlayerRunReason(std::string text, bool convertSteps = true)
+{
+    // Renumber before stripping details because some step rules match the words around the number.
+    if (convertSteps)
+        text = PlayerStepNumbers(std::move(text));
+
+    static const std::regex laterSpawn(R"(\bspawn [0-9]+ \(([0-9]+)\) left to later row)");
+    static const std::regex entryDetails(R"(\b([0-9]+)(?: (?:spawn [0-9]+|0x[0-9a-fA-F]{16})\b)+)");
+    static const std::regex fields(
+        R"( (?:spawn=[0-9]+|guid(?:=| )(?:0x[0-9a-fA-F]{16}|[0-9]+)|target=[0-9a-fA-F]{32})\b)"
+        R"(| (?:slotZ|targetZ)=-?[0-9]+\.[0-9]+| end=\((?:-?[0-9]+\.[0-9]+, ){2}-?[0-9]+\.[0-9]+\))"
+        R"(| \((?:handle |formations? )?0x[0-9a-fA-F]{16}(?:, 0x[0-9a-fA-F]{16})*\))"
+        R"(|; engaged but judged not the row's: 0x[0-9a-fA-F]{16}(?:, 0x[0-9a-fA-F]{16})*)");
+    static const std::regex spawnId(R"((\bspawn) [0-9]+\b)");
+    static const std::regex guid(R"(\b(?:unit )?0x[0-9a-fA-F]{16}\b|\b[0-9a-fA-F]{32}\b)");
+    static const std::regex pointInParens(R"( \((?:-?[0-9]+\.[0-9]+ ){2}-?[0-9]+\.[0-9]+\))");
+    static const std::regex point(R"((^|[ (])(?:-?[0-9]+\.[0-9]+ ){2}-?[0-9]+\.[0-9]+\b)");
+
+    text = std::regex_replace(text, laterSpawn, "entry $1 left to later row");
+    text = std::regex_replace(text, entryDetails, "$1");
+    text = std::regex_replace(text, fields, "");
+    text = std::regex_replace(text, spawnId, "$1");
+    text = std::regex_replace(text, guid, "that unit");
+    text = std::regex_replace(text, pointInParens, "");
+    return std::regex_replace(text, point, "$1that point");
 }
 
 // What a status line says after the step: why a run stopped; why it is paused and what to type; what a player-led run waits for.

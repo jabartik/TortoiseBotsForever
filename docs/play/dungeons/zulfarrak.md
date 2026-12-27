@@ -50,6 +50,32 @@ later full run lost its tank and healer to a second pack.
   from the cage to the open End Door takes about six minutes, the fight included.
 - **Plan:** `zulfarrak` (18 legs, 292 steps, 91 pulls).
 
+## If you lead yourself
+
+- Before you walk through the portal, gather your four bots within 40 yards of it and make sure the party is out of combat.
+  A bot farther away, in a fight or told to stay waits outside. Use `.bot summon <name>` to bring it once combat ends.
+- Start in the amphitheatre. Interrupt Antu'sul's Healing Wave and kill his Servants. Continue to Theka the Martyr in the crypt.
+- Pull small groups around the pools and give the healer time to drink before Hydromancer Velratha.
+- Clear the packs by the gong and move on. It takes the Mallet of Zul'Farrak to summon Gahz'rilla, and this version has no mallet.
+- Cross the courtyard to the grave field. Open Shallow Graves yourself if you need them, and clear their zombies before Zum'rah.
+- Kill the Executioner and loot the Executioner's Key to open the prisoners' door. A bot may take it without telling you.
+  If it does, clear your target, stand by the door and type `.bot use` after the fight.
+  Fight the first two waves at the top of the ramp with the prisoners.
+  Keep Weegli alive and stay off the stairs until it's time to fight the last wave at the foot.
+- At the foot, fight Sezz'ziz and Nekrum with the last wave. Interrupt Renew or Psychic Scream if you can.
+- Talk to Weegli to blast open the End Door. Talk to Bly when ready to fight his crew, then go through to Ukorz and Ruuzlu.
+  Take Ruuzlu first and stay out of Ukorz's front if you aren't tanking. The bots won't start these events for you.
+
+Stop between pulls to let the healer drink, especially before opening the prisoners' door. If party chat callouts are enabled,
+the healer can say “I am almost out of mana” or “Drinking, … mana, wait for me please.” Wait for “Ready.” or check the mana bar.
+
+After a death, clear the fight. A bot that can resurrect tries to reach the body, with yours first. It waits if enemies
+block the way and can tell you it needs mana or cannot reach the body.
+After a wipe, the bots wait up to 60 seconds for you to release. They revive at the dungeon entrance.
+When you release, any surviving bots stay in your copy and defend themselves. They wait while you're a ghost and for up to
+60 seconds after you revive outside. Return to the same copy and they follow again. Bots at the entrance wait until you're
+alive inside and the way to you is clear.
+
 ## Before you start
 
 Bring the party into the instance near the first step (1252.300 836.400 9.100). The commands below are

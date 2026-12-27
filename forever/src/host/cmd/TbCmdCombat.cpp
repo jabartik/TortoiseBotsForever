@@ -535,7 +535,8 @@ void PollEnemyCasts()
                 continue;
             }
             feed.lastCast[key] = spellId;
-            Unit* target = spell->m_targets.GetUnitTarget();
+            // This poll runs before the maps update the spell: the pointer the spell kept can be freed, the guid cannot.
+            Unit* target = ObjectAccessor::GetUnit(*unit, spell->m_targets.GetUnitTargetGUID());
             service.NoteEnemyCast(book, unit->GetEntry(), GuidKey(unit->GetGUID()), unit->GetName().c_str(), SpellName(info).c_str(),
                                   P::CastRank(RankOfUnit(mapId, unit)), spellId, target ? GuidKey(target->GetGUID()) : 0,
                                   target ? target->GetName().c_str() : "");

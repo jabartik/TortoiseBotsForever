@@ -39,6 +39,7 @@
 #include "host/travel/TbAsyncTravelPathRequest.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 #include "playerbot/TravelNode.h"
+#include "playerbot/ChatLinkScan.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
 #include "playerbot/strategy/values/GuildValues.h"
 #include "playerbot/GuildOrderSources.h"
@@ -62,6 +63,7 @@
 #include <optional>
 #include <iomanip>
 #include <mutex>
+#include <regex>
 #include "Globals/ObjectMgr.h"
 #include "DB2Stores.h"
 #include "Cache/CharacterCache.h"
@@ -1167,7 +1169,7 @@ void ChooseTravelTargetAction::ReportTravelTarget(Player* bot, Player* requester
 
     TravelDestination* destination = newTarget->GetDestination();
 
-    TravelDestination* oldDestination;
+    TravelDestination* oldDestination = nullptr;
 
     if (oldTarget)
         oldDestination = oldTarget->GetDestination();
@@ -4285,20 +4287,38 @@ bool FocusTravelTargetAction::Execute(Event& event)
         return true;
     }
 
-    std::set<uint32> questIds = ChatHelper::ExtractAllQuestIds(text);
-
-    if (questIds.empty() && !text.empty())
+    std::set<uint32> questIds;
+    bool unusable = false;
+    static std::regex const questLink(R"(Hquest:([^:|]*))");
+    auto link = std::sregex_iterator(text.begin(), text.end(), questLink);
+    if (link != std::sregex_iterator())
     {
-        if (Qualified::isValidNumberString(text))
-            questIds.insert(stoi(text));
-        else
+        for (; link != std::sregex_iterator(); ++link)
         {
-            std::vector<std::string> qualifiers = Qualified::getMultiQualifiers(text, ",");
-
-            for (auto& qualifier : qualifiers)
-                if (Qualified::isValidNumberString(qualifier))
-                    questIds.insert(stoi(text));
+            uint32 questId = 0;
+            if (ai::chatlink::ParseUnsigned((*link)[1].str(), questId) && questId > 0)
+                questIds.insert(questId);
+            else
+                unusable = true;
         }
+    }
+    else if (!text.empty())
+    {
+        for (auto const& qualifier : Qualified::getMultiQualifiers(text, ","))
+        {
+            int32 questId = 0;
+            if (ai::chatlink::ParseSigned(qualifier, questId) && questId > 0)
+                questIds.insert(uint32(questId));
+            else
+                unusable = true;
+        }
+    }
+
+    if (unusable)
+    {
+        ai->TellPlayerNoFacing(requester, "I cannot read that quest number; my choice stays as it is.",
+                               PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        return false;
     }
 
     SET_AI_VALUE(focusQuestTravelList, "focus travel target", questIds);

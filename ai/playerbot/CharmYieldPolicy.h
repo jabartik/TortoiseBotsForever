@@ -21,6 +21,22 @@
 
 namespace ai
 {
+    struct PlayerLedCharmParty
+    {
+        bool playerInCopy = false;
+        bool leaderReturning = false;
+        bool damageBreakCharm = false;
+    };
+
+    template <class ReadParty, class BotLedRun>
+    inline bool PlayerLedCharmProtectionFor(bool fivePlayerDungeon, ReadParty const& readParty, BotLedRun const& botLedRun)
+    {
+        if (!fivePlayerDungeon)
+            return false;
+        PlayerLedCharmParty const party = readParty();
+        return !party.damageBreakCharm && (party.playerInCopy || party.leaderReturning) && !botLedRun();
+    }
+
     // The area radius a charmed group member keeps clear: Corrupted Blood 24328 splashes 10 yd, and one ally's blast
     // on a 5.8 k hp charmed tank is what the veto exists for.
     constexpr float kCharmedAllyAreaYd = 10.0f;
@@ -639,6 +655,24 @@ namespace ai
         if ((!keyOn && !damageBreakCharm) || radius <= 0.0f)
             return false;
         return allyToPointYd <= radius + kCcAreaGuardMarginYd;
+    }
+
+    // Magma Totem and Explosive Trap show no enemy area either: the cast only summons, and the totem or trap deals the blast
+    // where the caster stands. Fire Nova is judged at the standing fire totem (FiresFromFireTotem) and Frost Trap (13809)
+    // does no damage: 0 yd for both, and for any other spell.
+    inline float CharmedAllyStandingAreaYd(std::uint32_t spellId)
+    {
+        if (!AreaStandsByCaster(spellId) || FiresFromFireTotem(spellId) || spellId == kFrostTrapSpellId)
+            return 0.0f;
+        return AreaGuardRadius(spellId, 0.0f);
+    }
+
+    inline bool CharmedAllyStandingAreaVeto(bool keyOn, bool damageBreakCharm, std::uint32_t spellId, float allyToBotYd)
+    {
+        float const radius = CharmedAllyStandingAreaYd(spellId);
+        if ((!keyOn && !damageBreakCharm) || radius <= 0.0f)
+            return false;
+        return allyToBotYd <= radius + kCcAreaGuardMarginYd;
     }
 
     // An already-active swing-copy buff (Sweeping Strikes, Blade Flurry) must be cancelled when a protected member

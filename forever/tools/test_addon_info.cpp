@@ -3,6 +3,10 @@
 #include "forever/src/host/TbAddonInfoPure.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -10,6 +14,55 @@ using namespace TortoiseBots::addoninfo;
 using TortoiseBots::addon::pure::Safe;
 static int failures = 0;
 #define CHECK(cond) do { if (!(cond)) { std::printf("FAIL line %d: %s\n", __LINE__, #cond); ++failures; } } while (0)
+
+static std::vector<PlanEntry> ReadShippedPlans()
+{
+    std::map<std::string, std::uint32_t> mapsByName;
+    std::regex const planRow(R"(^\('([^']+)', ([0-9]+),)");
+    for (auto const& file : std::filesystem::directory_iterator("forever/sql/world"))
+    {
+        if (file.path().filename().string().find("_tortoisebots_plan_") == std::string::npos ||
+            file.path().extension() != ".sql")
+            continue;
+        std::ifstream sql(file.path());
+        CHECK(sql.is_open());
+        for (std::string line; std::getline(sql, line);)
+        {
+            if (line.find("INSERT INTO `ai_dungeon_plan` ") != 0)
+                continue;
+            std::smatch row;
+            if (std::getline(sql, line) && std::regex_search(line, row, planRow))
+                mapsByName.emplace(row[1].str(), std::stoul(row[2].str()));
+            else
+                CHECK(false);
+        }
+    }
+    std::vector<PlanEntry> plans;
+    for (auto const& [name, map] : mapsByName)
+        plans.push_back({ name, map, 100, 2 });
+    return plans;
+}
+
+static std::vector<std::string> ReadPlanNames(std::string const& text)
+{
+    std::string const prefix = "Dungeon plans: ";
+    std::vector<std::string> names;
+    CHECK(text.find(prefix) == 0);
+    // The picker splits after the closing parenthesis, since the details contain commas.
+    for (std::size_t start = prefix.size(); start < text.size();)
+    {
+        std::size_t const end = text.find("), ", start);
+        std::string const entry = text.substr(start, end == std::string::npos ? end : end - start + 1);
+        std::size_t const details = entry.find(" (map ");
+        if (details == std::string::npos || entry.back() != ')')
+            break;
+        names.push_back(entry.substr(0, details));
+        if (end == std::string::npos)
+            break;
+        start = end + 3;
+    }
+    return names;
+}
 
 int main()
 {
@@ -104,9 +157,47 @@ int main()
     // 9. The plan list mirrors TB's "Dungeon plans:" reply, with the
     // unsupported tail only when some step is not supported yet.
     {
-        CHECK(RunListLine({}) == "Dungeon plans: none loaded");
+        RunListReply const empty = BuildRunList({});
+        CHECK(empty.text == "Dungeon plans: none loaded");
+        CHECK(empty.count == 0 && !empty.useSystemChat);
         std::vector<PlanEntry> plans = { { "Uldaman", 70, 41, 2 }, { "ZF", 209, 30, 0 } };
-        CHECK(RunListLine(plans) == "Dungeon plans: Uldaman (map 70, 41 steps, 2 not supported yet), ZF (map 209, 30 steps)");
+        RunListReply const reply = BuildRunList(plans);
+        CHECK(reply.text ==
+            "Dungeon plans: Uldaman (map 70, 41 steps, 2 not supported yet), ZF (map 209, 30 steps)");
+        CHECK(reply.count == 2 && !reply.useSystemChat);
+    }
+    {
+        std::string const prefix = "Dungeon plans: ";
+        std::string const details = " (map 1, 1 steps)";
+        std::string name(255 - prefix.size() - details.size(), 'a');
+        RunListReply const addon = BuildRunList({ { name, 1, 1, 0 } });
+        CHECK(addon.text == prefix + name + details);
+        CHECK(addon.text.size() == 255 && addon.count == 1 && !addon.useSystemChat);
+        name += 'a';
+        RunListReply const system = BuildRunList({ { name, 1, 1, 0 } });
+        CHECK(system.text == prefix + name + details);
+        CHECK(system.text.size() == 256 && system.count == 1 && system.useSystemChat);
+    }
+    {
+        std::vector<PlanEntry> const plans = ReadShippedPlans();
+        RunListReply const reply = BuildRunList(plans);
+        std::vector<std::string> const names = ReadPlanNames(reply.text);
+        std::vector<std::string> expected;
+        for (PlanEntry const& plan : plans)
+            expected.push_back(plan.name);
+        CHECK(plans.size() == 41);
+        CHECK(reply.useSystemChat && reply.text.size() > 255 && reply.text.size() <= 4000);
+        CHECK(names == expected && reply.count == names.size());
+    }
+    {
+        std::string const prefix = "Dungeon plans: ";
+        std::string const details = " (map 1, 1 steps)";
+        std::string const last(4000 - prefix.size() - 1 - details.size() - 2 - details.size(), 'b');
+        std::vector<PlanEntry> const plans = { { "a", 1, 1, 0 }, { last, 1, 1, 0 }, { "omitted", 1, 1, 0 } };
+        RunListReply const reply = BuildRunList(plans);
+        CHECK(reply.text == prefix + "a" + details + ", " + last + details);
+        CHECK(reply.text.size() == 4000 && reply.count == 2 && reply.useSystemChat);
+        CHECK(reply.count == ReadPlanNames(reply.text).size());
     }
     // 10. The released addon needs a non-empty tank field to read the count.
     {

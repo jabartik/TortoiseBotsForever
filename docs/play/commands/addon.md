@@ -48,7 +48,7 @@ The window groups the work the way a party does it. Fight, Camp, Party, Guild, R
 
 ## What the server answers
 
-The addon sends short verbs over the addon channel, not chat text. The Forever server registers these verbs:
+The addon normally sends short verbs over the addon channel. The Forever server registers these verbs:
 
 | Verb | What it does |
 | :--- | :--- |
@@ -88,12 +88,35 @@ At server start the module asks GitLab once, in the background, for the newest r
 
 The handshake sends `TBM:CAPS` with the features this server really has. What does not fit one 255-byte message follows in `TBM:CAPS_MORE` lines, which add to the list (addons up to 1.3.0 read only the first line, so the flags of server switches come first). Always: `claimed-roster`, `min-addon=1.1.0`, `inventory`, `professions`, `loot-log`, `behavior`, `service`, `totem`, `blessing`, `blessing-player`, `choice`, `ai`, `pull-seconds`, `flee`, `engage`, `use-object`, `armory`, `guild-orders`, `guild-order-steps`; in the engine build also `dungeon-run` (the `run` verb) and `focus-mark` (the direct `focus` verb). Live-config capabilities are appended only when their switch is enabled: `downtime` (`TortoiseBots.World.Downtime`), `autogear` (`AiPlayerbot.OwnedBotAutogearEnabled`), and `upkeep` (`AiPlayerbot.OwnedBotMaintenanceEnabled`), `dungeon-teleport` (`TortoiseBots.Player.DungeonTeleport`), `campfire` and `campfire-pick` (`AiPlayerbot.CampEnabled`), and `boss-plans` (`TortoiseBots.Player.BossPlans`; off hides the Boss plans entry, and the Server features list names the switch). `guild-order-nobuy` is added while `AiPlayerbot.GuildOrderPlayerBuy` is off, so the addon hides its Buy option; with the switch on the token is absent and Buy is offered. `guild-order-farm` is added while `AiPlayerbot.GuildOrderPlayerFarm` allows any Farm order; without it the addon hides Farm. The token carries no source filter: the addon offers every Farm filter, and the server names the unsupported source when a give is refused. The addon's Farm window offers the Herbs, Ore, Cloth, Leather and Fish filters; a server that refuses a source says so when the player gives it. For a GameMaster: `tb-gm`. When companion hiring is on: `hiring`; when `.bot hire` works away from a recruiter: `hire-anywhere`. The addon only lights a button whose capability is on the line.
 
+The Raid Hire page needs `hire-raid`, sent on each handshake when `AiPlayerbot.HireEnabled`,
+`AiPlayerbot.HireAnywhere`, and `TortoiseBots.Raid.Enable` are all enabled. The shipped settings hide the page.
+
+### Raid hire
+
+- After the capability lines and before `TRANSPORT`, a handshake with `hire-raid` sends
+  `TBM:HIRE_INFO|<maxCompanions>|<free>|<feesEnabled>|<highestUnlockedTier>|<raidsEnabled>|<default20>|<default40>|<spread>`.
+  Flags are 0 or 1. The `free` flag follows the player's fee waiver and `feesEnabled` reflects the configured fees.
+  Unlocked tiers are 0 to 6. The default compositions come from the `zg` and `mc` presets.
+  The spread field is empty if it would exceed the 255-byte limit.
+- `hire raid quote <composition> [tier]` returns `TBM:HIRE_RAID_QUOTE|<planned>|<feeCopper>|<free>|<reason>`.
+  An empty reason means the plan passed. A quote creates no hires, charges no fee, and leaves the group as it was.
+- `hire raid stop` ends the current job with its normal
+  `TBM:HIRE_RAID|partial|<hired>|<planned>|<t>|<h>|<d>|<tier>|<fee>|stopped by player` summary.
+  With no active job it returns a refusal.
+- Each attempted seat sends `TBM:HIRE_RAID_STEP|<n>|<planned>|<class>|<role>|<spec>|<ok or err>|<reason>`.
+  Progress and summaries use the addon channel and each command also receives one action ACK or ERR.
+- Explicit entries such as `3 warrior:tank:protection:orc:male` carry the requested class, role, spec, race, and gender.
+  See the full [raid hire command](roster-and-hiring.md#bot-hire-raid).
+
 ## Transport
 
 - The client sends addon messages on the prefix `TBM`. The server accepts them when they arrive as your own self-whisper or on the group addon channel.
 - On the roster reply the server names the channel it accepts in `TBM:TRANSPORT|<party|whisper|none>`: `party` while you are in a non-battleground group (or have a pre-battleground group) and the server's addon channel is on; `whisper` when the server's addon channel is on and you are solo or in a battleground group without a pre-battleground group (the addon sends self-whispered `TBM` addon messages and receives self-whispered replies); `none` when the addon channel is off. Older addons that only treat `party` as an addon channel treat `whisper` the same as `none` and fall back to plain `.bot` chat, so this is backward compatible.
 - Commands are queued per requester and drained on the world thread; the cap is 128 pending commands per player. Past the cap, the excess is dropped and one error line says how many.
-- A line is at most 255 bytes each way. A longer reply part is cut at 255 bytes (the server logs that once); structured lists are sent as counted `BEGIN`/`END` chunks so each row fits.
+- After the server has received TBM from your character during this server run, the addon can send `.bot inv`, `.bot inventory`, `.bot item`, `.bot professions`, `.bot lootlog`, `.bot bossplan`, `.bot order` and `.bot roster` through chat if it loses its command channel. The chat commands share the addon queue, order and limit, and replies still arrive as TBM addon messages. The player chat checks and the usual addon command permissions both apply.
+- Without a TBM message from your character, `.bot roster` lists bots in chat and the other seven commands say they need the game addon, with chat alternatives where available. `.bot who`, `.bot list`, `.bot run ...` and `.bot features` still reply in chat.
+- Addon messages hold up to 255 bytes each way. A longer addon reply line is cut at 255 bytes (the server logs that once). Structured lists can use counted `BEGIN`/`END` messages so each row fits.
+- The addon's `run list` reply sends `Dungeon plans: ...` as one system chat message if the list exceeds 255 bytes. It fits up to 4,000 bytes by omitting whole entries from the end and logs the omission once. The reply includes a TBM acknowledgement with the number of plans sent, including for shorter lists sent on the addon channel.
 - Addon-language chat never commands a bot: a `TBM` message is a request to the addon channel, not an order to a bot's AI.
 
 ## Message streams

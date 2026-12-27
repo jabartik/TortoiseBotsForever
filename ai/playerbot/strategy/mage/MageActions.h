@@ -156,8 +156,11 @@ namespace ai
         // (`do blizzard`) does not wait.
         virtual bool isUseful() override
         {
-            return CastSpellAction::isUseful() &&
-                (playerOrder || ai->MageAreaOpenerOver());
+            if (!CastSpellAction::isUseful())
+                return false;
+            if (playerOrder || ai->MageAreaOpenerOver())
+                return true;
+            return RefuseArea("opener");
         }
 	};
 

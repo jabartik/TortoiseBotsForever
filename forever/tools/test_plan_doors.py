@@ -26,6 +26,34 @@ def steps(*rows):
 
 
 class PlanDoors(unittest.TestCase):
+    def test_opening_gap_uses_previous_stand_and_reports_missing_opener(self):
+        plan = steps(step('move', -34, 0), step('move', 6, 0))
+        needs = [dict(plan='syn', leg=0, item=555, mode=2, object=900001)]
+        found = PD.evaluate_plan('syn', 999, plan, [door()], leg_needs=needs, opening_gaps=True)
+        self.assertEqual([(f['row_from'], f['row_to'], f['opening_distance'], f['plan_opener']) for f in found],
+                         [(1, 2, 34, True)])
+        found = PD.evaluate_plan('syn', 999, plan, [door()], opening_gaps=True)
+        self.assertEqual([f['plan_opener'] for f in found], [False])
+        plan[(0, 0)]['x'] = -25
+        self.assertEqual(PD.evaluate_plan('syn', 999, plan, [door()], opening_gaps=True), [])
+        plan[(0, 0)]['x'] = -34
+        self.assertEqual(PD.evaluate_plan('syn', 999, plan, [door(statement=0)], opening_gaps=True), [])
+
+    def test_opening_gap_can_check_the_first_step_and_ignores_touch_and_return(self):
+        plan = steps(step('move', 6, 0))
+        found = PD.evaluate_plan('syn', 999, plan, [door()], opening_gaps=True, start=(-34, 0, 0))
+        self.assertEqual([(f['row_from'], f['row_to']) for f in found], [(0, 1)])
+        plan = steps(step('move', -34, 0), step('move', -4, 0))
+        hops = {(0, 1): [(-34, 0, 0), (0, 0, 0), (-4, 0, 0)]}
+        self.assertEqual(PD.evaluate_plan('syn', 999, plan, [door()], hops=hops, opening_gaps=True), [])
+
+    def test_opening_gap_ignores_a_door_opened_by_an_earlier_step(self):
+        plan = steps(step('open', 0, 0, entry=900001), step('move', -34, 0), step('move', 6, 0))
+        self.assertEqual(PD.evaluate_plan('syn', 999, plan, [door()], opening_gaps=True), [])
+        plan = steps(step('pull', -34, 0, entry=777), step('move', 6, 0))
+        openers = {900001: dict(kind='kill', kills=[(777, 'Boss', 'test script')])}
+        self.assertEqual(PD.evaluate_plan('syn', 999, plan, [door()], script_openers=openers, opening_gaps=True), [])
+
     def test_shut_door_is_hit(self):
         found = PD.evaluate_plan('syn', 999, steps(step('move', -5, 0), step('move', 5, 0)), [door()])
         self.assertEqual([f['door_entry'] for f in found], [900001])

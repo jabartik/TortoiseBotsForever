@@ -35,6 +35,18 @@ levels 13-18. The `ragefire_chasm` plan has been run end to end at levels 16 and
 - **Plan:** `ragefire_chasm` (9 legs, 78 steps, 50 pulls, 4 boss steps).
 - **Time:** about 31 min in the run on ForeverCore 0.1.44 (33.8 min in the earlier run).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Follow the tunnels to **Oggleflint** in the trogg cave. Stay out of his front if you aren't tanking. Take any Ragefire
+  Shamans already in the fight first, then the Ragefire Troggs.
+- Clear the packs through the molten cave. Let the healer drink before you pull **Taragaman the Hungerer**.
+- Fight **Jergosh the Invoker**, then **Bazzalan**. Interrupt Jergosh's Immolate if you can. Kill any Cultists already
+  in either fight first.
+- Lead the party from pack to pack. The bots won't follow this route on their own.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your

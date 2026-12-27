@@ -1,7 +1,4 @@
-// The module's rows keyed by a character number, in ONE list. The core hands a number out again after its character is gone (it
-// takes the highest number plus one at a start), so a new bot must not find what the module stored for the character that had it
-// before, and a deleted character leaves nothing behind. Called only where a character is created or deleted: never at a login,
-// never as a sweep over a table.
+// Module rows keyed by character number. Creation clears the number, and deletion keeps rows that still hold gold or items.
 //
 // Not listed, each with its own owner: `tb_hire` (the hire lifecycle's record of the deletion itself), `tb_pool_account` and
 // `tb_pool_character` (the pool registry), `tortoise_bots_lineage` (history that stays after a removal) and
@@ -11,6 +8,7 @@
 #include "host/TbCharStore.h"
 #include "host/gear/TbGearMode.h"
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -19,12 +17,16 @@ namespace TortoiseBots
 {
 namespace charrows
 {
+enum class Change { Deleted, Created };
+
 struct Table
 {
     char const* table;
     char const* column;
-    char const* held;        // gold or items still owed: a row that holds any stays (nullptr: none)
+    char const* held;
     char const* alsoHeld;
+    char const* auditKey = nullptr;
+    bool sweep = true;
 };
 
 // Only tables whose column is proven: the names are literals, the number a number.
@@ -32,22 +34,21 @@ inline constexpr Table kTables[] = {
     { "ai_playerbot_db_store", "guid", nullptr, nullptr },
     { "ai_playerbot_custom_strategy", "owner", nullptr, nullptr },
     { "tb_commander_binding", "commander_guid", nullptr, nullptr },
-    { "tortoise_bots_guild_order", "bot_guid", "guild_gold_held", nullptr },
+    { "tortoise_bots_guild_order", "bot_guid", "guild_gold_held", nullptr, "created_at" },
     { "tortoise_bots_guild_order_refund", "bot_guid", "gold_owed", nullptr },
-    { "tortoise_bots_guild_disenchant", "bot_guid", nullptr, nullptr },
+    { "tortoise_bots_guild_disenchant", "bot_guid", nullptr, nullptr, "item_guid" },
     // The gear store deletes its row only when its own first probe answered: this one does not depend on that.
     { "tortoise_bots_gear_mode", "guid", nullptr, nullptr },
-    { "tortoise_bots_guild_relist", "bot_guid", "held_gold", "held_count" },
+    { "tortoise_bots_guild_relist", "bot_guid", "held_gold", "held_count", "seq" },
     { "tortoise_bots_claimed", "bot_guid", nullptr, nullptr },
     { "tortoise_bots_player_flag", "guid", nullptr, nullptr },
     { "tortoise_bots_resist_hold", "guid", nullptr, nullptr },
     { "tortoise_bots_hire_unlock_kills", "guid", nullptr, nullptr },
-    { "tortoise_bots_ahbot_seller", "guid", nullptr, nullptr },
+    { "tortoise_bots_ahbot_seller", "guid", nullptr, nullptr, nullptr, false },
 };
 
-// The deletes that clear one character number. False: the database did not say which tables and columns are there, so
-// nothing may be deleted (a statement naming a missing one stops the core).
-inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements)
+// A statement naming a missing table or column stops the core.
+inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements, Change change = Change::Deleted)
 {
     statements.clear();
     // No character has number 0, and custom strategies of owner 0 are everybody's.
@@ -61,22 +62,30 @@ inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements)
             return false;
         if (!there)
             continue;
-        std::string statement = std::string("DELETE FROM `") + table.table + "` WHERE `" + table.column + "` = " + std::to_string(guid);
-        for (char const* held : { table.held, table.alsoHeld })
-        {
-            if (!held)
-                continue;
-            // An older table without the column holds nothing in it.
-            bool const column = TbCharStore::HasColumns(table.table, { held }, &answered);
-            if (!answered)
-                return false;
-            if (column)
-                statement += std::string(" AND `") + held + "` = 0";
-        }
+        std::string statement = std::string("DELETE FROM `") + table.table + "` WHERE `" + table.column + "` = " +
+            std::to_string(guid);
+        if (change == Change::Deleted)
+            for (char const* held : { table.held, table.alsoHeld })
+            {
+                if (!held)
+                    continue;
+                bool const column = TbCharStore::HasColumns(table.table, { held }, &answered);
+                if (!answered)
+                    return false;
+                if (column)
+                    statement += std::string(" AND `") + held + "` = 0";
+            }
         statements.push_back(std::move(statement));
     }
     return true;
 }
+
+bool AuditCreation(std::uint64_t guid);
+bool CreatedGuildRowsCleared(std::uint64_t guid);
+
+inline std::atomic<bool> sweepPending{false};
+inline bool SweepPending() { return sweepPending.load(); }
+bool SweepGone();
 
 // Statements already asked for (before the character was deleted), in one transaction, and the in-memory gear mode with them.
 inline void Delete(std::uint64_t guid, std::vector<std::string> const& statements)
@@ -89,7 +98,7 @@ inline void Delete(std::uint64_t guid, std::vector<std::string> const& statement
 inline bool Purge(std::uint64_t guid)
 {
     std::vector<std::string> statements;
-    if (!Statements(guid, statements))
+    if (!Statements(guid, statements, Change::Deleted))
         return false;
     Delete(guid, statements);
     return true;

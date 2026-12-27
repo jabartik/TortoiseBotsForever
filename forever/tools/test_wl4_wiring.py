@@ -214,7 +214,12 @@ class NodeStore(unittest.TestCase):
         body = func(TRAVEL, "void TravelNodeMap::loadNodeStore()")
         for table in ("ai_playerbot_travelnode`", "ai_playerbot_travelnode_link`", "ai_playerbot_travelnode_path`"):
             self.assertIn("FROM `" + table, body)
-        self.assertEqual(body.count("tbhost::travel::NodeQuery("), 3)
+        # Also guard the empty-table count and the optional repair records.
+        self.assertEqual(body.count("tbhost::travel::NodeQuery("), 5)
+        self.assertEqual(body.count("tbhost::travel::NodeQuery(query.c_str(), &missing)"), 3)
+        self.assertEqual(body.count("tbhost::travel::NodeQuery(sql)"), 1)
+        self.assertRegex(body, r'if \(outdoorWalkRepairTable\)\s+if \(auto result = tbhost::travel::NodeQuery\('
+                               r'"SELECT [^"]+"\s+"FROM `ai_playerbot_travelnode_repair`')
         self.assertNotIn("WorldDatabase", body)
         self.assertNotIn("CharacterDatabase", body)
         self.assertNotIn("LoginDatabase", TRAVEL)
@@ -389,6 +394,41 @@ class Generator(unittest.TestCase):
         paths = func(TRAVEL, "void TravelNodeMap::generatePaths(")
         self.assertIn("generateWalkPathMapSync(mapId, doneNodes, totalNodes, donePairs, linkedPairs, loggedNodes, startMs);", paths)
         self.assertIn("travel walk links started for %u nodes.", paths)
+
+    def test_outdoor_repair_runs_before_pruning_and_can_upgrade_a_saved_map(self):
+        paths = func(TRAVEL, "void TravelNodeMap::generatePaths(")
+        repair = paths.index("repairOutdoorWalkGroups(")
+        self.assertLess(paths.index("generateWalkPathMapSync("), repair)
+        self.assertLess(paths.index("removeUselessPaths();"), repair)
+        self.assertLess(repair, paths.index("removeLowNodes();"))
+        startup = func(TRAVEL, "void TravelNodeMap::generateAll(")
+        self.assertRegex(startup, r"if \(!generateWalkGraph &&\s+\(sPlayerbotAIConfig\.upgradeStoredShipRoutes \|\| "
+                                  r"!pendingOutdoorWalkRepair\.empty\(\)\)\)\s+repairOutdoorWalkGroups\(")
+        repair_map = func(TRAVEL, "void TravelNodeMap::repairOutdoorWalkGroups(")
+        self.assertRegex(repair_map, r"if \(!map \|\| !map->IsContinent\(\) \|\| map->Instanceable\(\) "
+                                     r"\|\|\s+[^\n]+\)\s+continue;")
+        self.assertIn("IsCapitalZoneId(", repair_map)
+        bridge = func(repair_map, "auto const bridge = ")
+        self.assertIn("LinkOutdoorWalkBridge(work.nodes[from], work.nodes[to], mapDeadline)", bridge)
+        self.assertIn("hasToSave = true;", bridge)
+
+
+    def test_the_repair_gives_a_start_a_walk_back_to_a_capital_of_its_side(self):
+        repair = func(TRAVEL, "void TravelNodeMap::repairOutdoorWalkGroups(")
+        find_stuck = func(repair, "auto const findStuck = ")
+        self.assertIn("ai::TravelGenStuckStarts(", find_stuck)
+        same_side = "work.capitals[node] && work.allianceCapitals[node] == work.startAlliance[which]"
+        self.assertIn(same_side, find_stuck)
+        repair_pass = func(repair, "auto const runPass = ")
+        self.assertIn(same_side, func(repair_pass, "auto const ownCapital = "))
+        exits = repair_pass.index("ai::TravelGenRepairStartExits(")
+        groups = repair_pass.index("ai::TravelGenRepairWalkGroups(")
+        self.assertLess(exits, groups)
+        self.assertIn("ownCapital, canBridge, bridge, overBudget", repair_pass[exits:groups])
+        self.assertIn("work.stuck = findStuck(work);", repair_pass[exits:groups])
+        self.assertLess(groups, repair_pass.index("work.stuck = findStuck(work);", groups))
+        self.assertIn("IsAllianceCapitalZoneId(", repair)
+        self.assertIn("Player::TeamForRace(", func(TRAVEL, "void TravelNodeMap::generateStartNodes("))
 
 
 class StandIns(unittest.TestCase):

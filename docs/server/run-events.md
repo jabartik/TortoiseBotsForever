@@ -25,12 +25,16 @@ relates_to:
 
 ## Progress
 
+- A pause while gathering before a direct step names up to three members, their distances from the lead bot, and what is holding them up. It counts any other members still holding up the step.
+- If no member can be named, the pause asks the reader to report it and gives the step number.
+- `.bot run status` shows the same reason without spawn IDs or coordinates.
+
 | Kind | What happened | `why` | `step` | `unit` | How to read it |
 | --- | --- | --- | --- | --- | --- |
 | `start` | A run started. | Plan name and, for a player-led run or guide, its mode and commander. | Starting row | Plan entry | Normal |
-| `step` | The run advanced, or recorded a row it left uncleared. | Previous row's end note or a `not-cleared` reason. | Entered row, or row left uncleared | Plan entry | Normal. Look at it if a row was left uncleared |
+| `step` | The run advanced, or recorded a row it left uncleared. | Previous row's end note or a `not-cleared` reason. Patrol steps name any unreachable, abandoned or proven respawned enemy that was left behind. | Entered row, or row left uncleared | Plan entry | Normal. Look at it if a row was left uncleared |
 | `replan` | The run reloaded its plan and restarted. | Change count and restart step. | Restart row | — | Normal |
-| `pause` | The run paused. | Pause code or the run's reason. | Current | Plan entry | Look at it |
+| `pause` | The run paused. | Pause code or the run's reason. A boss-door gather timeout lists the missing members, their states, and their distances and height differences when known. | Current | Plan entry | Look at it |
 | `resume` | The run returned to running. | Empty. | Current | Plan entry | Normal |
 | `roster` | A member left the run's roster. | Member, reason, and that the run no longer orders it. | — | — | Look at it |
 | `left` | A member left the world. | Member that logged out or disconnected. | Current | Plan entry | Look at it |
@@ -44,6 +48,7 @@ relates_to:
 
 - A pack clear note counts listed spawns still alive, unread or out of the pool alongside the dead, and names up to three living ones with their flat distances from the row when known. It says “others listed” when it leaves out spawns already named in the note or owned by a later row.
 - When three pulls kill nothing, the skip or pause note names up to three open units with their entry, guid, position, and distances from the lead bot and from their spawn point when known.
+- When a living listed spawn reads as friendly to the lead bot, the note adds in brackets what the server read about factions, reactions and unit flags.
 - Pack clear and skip reasons keep full details in events. Player pause chat omits GUIDs, spawn IDs, and coordinates.
 
 | Kind | What happened | `why` | `step` | `unit` | How to read it |
@@ -85,6 +90,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `stand-pull-order` | The run sent the pullback order from the stand. | Tank and stand positions and their separation. With the sight-ahead check on, includes the walker and samples. | Current | Plan entry | Normal |
 | `stand-pull-open` | Combat confirmed that the pull from the stand opened. | Tank position and distance from the stand, plus how the pull opened. | Current | Plan entry | Normal |
 | `stand-pull-adopt` | The run took over a fight that reached the stand before the pullback. | Enemy entry and handle, and its distance from the lead bot. | Current | Plan entry | Normal |
+| `stand-pull-adopt-far` | Every engaged enemy of the row is beyond the configured adoption distance. Logged once per fight. | Entry and distance from the stand for the nearest engaged enemy of the row. | Current | Plan entry | Normal |
 | `stand-pull-fight-back` | The run set the fight point behind the stand, or kept it at the stand. | Fight point, or why the stand itself was used. | Current | Plan entry | Normal |
 | `stand-pull-intercept` | The run chose where the tank would meet a pack with a keep-out rule. | Intercept point and its relation to the stand and pack. | Current | Plan entry | Normal |
 | `stand-pull-away-regroup` | The party headed back to the stand to wait for the patrol. | Formation handle when known, and distance from the stand. | Current | Plan entry | Look at it |
@@ -158,7 +164,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 
 | Kind | What happened | `why` | `step` | `unit` | How to read it |
 | --- | --- | --- | --- | --- | --- |
-| `open` | An open task ended or was cancelled. | `done`, `failed`, or `cancelled`, with task detail. | Current | Object entry | Look at it if failed or cancelled |
+| `open` | Open task ended or gate confirmed open. | Outcome or reason. | Current | Object entry | Check failures |
 | `object` | A row finished after an object state check. | Entry and observed state. | Finished row | Object or door entry | Normal |
 | `item` | A wait-for-item row found the item in a member's bags. | Item ID and holder. | Finished row | Plan row's entry | Normal |
 | `gossip` | An NPC conversation task ended or was cancelled. | `done`, `failed`, or `cancelled`, with task detail. | Current | Target entry | Look at it if failed or cancelled |
@@ -172,9 +178,10 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `deferred-open-return` | The run turned back for a postponed open task. | Object, its row, needed item, return count, target row, and row to resume. | Current | Plan entry | Normal |
 | `deferred-open-done` | A postponed open task was settled. | Object, its row, needed item, return count, and how it finished. | Current | Plan entry | Normal |
 | `deferred-open-given-up` | An attempt at a postponed open ended without opening the object. | Object, its row, needed item, return count, and why it stopped. | Current | Plan entry | Look at it |
+| `door-open-given-up` | The bots stopped trying to open a shut door. | Door entry, step, and reason. | Current | — | Informational |
 | `door-veto` | A shut door blocked a movement action, at most once every 5 s per member. | Door entry, member, row, refused action and distance. | Current | Plan entry | Look at it |
 | `door-walked-through` | The party was seen past a door that had been read as shut. | Door entry and row, plus either the crossing member and distance or the reason the run tried to pass. | Current | — or plan entry | The run did not pass |
-| `gate-wait` | A wait behind a shut door was reported. | Member, door, wait time, and outcome. | Current | Plan entry | Look at it |
+| `gate-wait` | A wait behind a shut door was reported. The dungeon lead bot records blocked movement as `door-veto` and emits no wait expiry. | Member, door, wait time, and outcome. | Current | Plan entry | Look at it |
 | `return-gate` | A door affected the choice of where to return after a wipe. | Door entry, return points, and whether the gate blocked the way. | Current | Plan entry | Look at it |
 
 ## Death and wipe

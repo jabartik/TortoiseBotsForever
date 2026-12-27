@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -198,19 +199,44 @@ func TestStoreCollision(t *testing.T) {
 	}
 }
 
-// 51 fights: the oldest is dropped, 50 kept.
 func TestStoreCap(t *testing.T) {
-	s := NewStore(nil)
-	for i := range 51 {
-		f := fixtureFight()
-		f.ID = string(rune('a'+i/26)) + string(rune('0'+i%26)) + "-cap"
-		f.Commander = "Cap"
-		if !s.Add(9, f) {
-			t.Fatalf("fight %d refused", i)
-		}
-	}
-	if got := s.List("Cap"); len(got) != 50 {
-		t.Fatalf("kept %d fights, want 50", len(got))
+	for _, tc := range []struct {
+		name                   string
+		total, bosses, dropped int
+	}{
+		{"packs only", 51, 0, 1},
+		{"60 pulls with 5 bosses", 60, 5, 5},
+		{"25 older bosses", 75, 25, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := NewStore(nil)
+			for i := range tc.total {
+				f := Fight{ID: strconv.Itoa(i), Commander: "group", BossName: "pull"}
+				if i < tc.bosses {
+					f.Boss = 1
+				}
+				if !s.Add(9, f) {
+					t.Fatalf("fight %d refused", i)
+				}
+			}
+			got := s.List("group")
+			if want := tc.total - tc.dropped; len(got) != want {
+				t.Fatalf("kept %d fights, want %d", len(got), want)
+			}
+			for pos, i := 0, tc.total-1; i >= 0; i-- {
+				id := strconv.Itoa(i)
+				kept := i >= tc.total-50 || (i < tc.bosses && i >= tc.bosses-20)
+				if seen := s.seenIDs["group"]["9\x00"+id]; seen != kept {
+					t.Errorf("fight %s in dedupe index = %v, want %v", id, seen, kept)
+				}
+				if kept {
+					if got[pos].ID != id {
+						t.Errorf("fight at %d = %s, want %s", pos, got[pos].ID, id)
+					}
+					pos++
+				}
+			}
+		})
 	}
 }
 

@@ -93,8 +93,22 @@ bool CastBlinkAction::isUseful()
         return false;
     if (BlinkIdleGuardHeld(ai, bot, heading, 20.0f))
         return false;
-    return CastBuffSpellAction::isUseful() &&
-        (!ShouldCheckPlayerBlinkFloor(ai, bot) || CheckPlayerBlinkFloor(heading));
+    if (!CastBuffSpellAction::isUseful())
+        return false;
+    if (!playerOrder && ai::PlayerLeashPositioningApplies(ai, bot, threat))
+    {
+        std::vector<ai::StandPullIdlePack> packs;
+        ai::CollisionIdlePacksRead(ai, bot, packs);
+        if (!packs.empty())
+        {
+            Position land = bot->GetPosition();
+            if (!ReadBlinkDestination(bot, GetSpellID(), heading, land) ||
+                ai::BlinkBackLineWakes(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    land.GetPositionX(), land.GetPositionY(), land.GetPositionZ(), packs.data(), packs.size()))
+                return false;
+        }
+    }
+    return !ShouldCheckPlayerBlinkFloor(ai, bot) || CheckPlayerBlinkFloor(heading);
 }
 
 bool CastBlinkAction::LandingHeading(float facing, float& heading)

@@ -17,6 +17,7 @@
 #include "host/TbOrdersApi.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunOrdersPure.h"
 #include "host/TbRunLent.h"
@@ -62,6 +63,7 @@
 #include "host/TbLootRollHelpers.h"
 #include "host/TbQuestHelpers.h"
 #include "host/TbUnitHelpers.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -464,7 +466,7 @@ ActResult ActDone(std::string payload)
 // A door or a lever: the typed GameObjUse packet, what a client's click sends (SpellHandler.cpp:201). The core runs GetGameObjectIfCanInteractWith (the
 // interaction range, Player.cpp:2096) and `Use`. Judged first, by the host: the lock row (RC CheckLock), and the state (a door that is not at rest is open
 // already, and the core's Use TOGGLES it).
-ActResult BeginObjectAct(Task& task, Player* bot, PlayerbotAI* ai, GameObject* go)
+ActResult BeginObjectAct(Task& task, Player* bot, PlayerbotAI* ai, GameObject* go, RunRec* run = nullptr)
 {
     LockJudgement const lock = JudgeLock(GoLockFacts(bot, go));
     if (!lock.ok)
@@ -484,9 +486,12 @@ ActResult BeginObjectAct(Task& task, Player* bot, PlayerbotAI* ai, GameObject* g
     WorldSession* session = bot->GetSession();
     if (!session)
         return ActFailed(RC::kCodeFailed, "The bot has no session.");
+    bool const plainRunClick = run && task.verb == Verb::Open && PlainClickGate(go);
     WorldPackets::GameObject::GameObjUse packet{ WorldPacket(CMSG_GAME_OBJ_USE) };
     packet.Guid = go->GetGUID();
     session->HandleGameObjectUseOpcode(packet);
+    if (plainRunClick && go->GetGoState() != GO_STATE_READY && go->getLootState() == GO_ACTIVATED)
+        NoteRunGateOpened(*run, bot, go);
     return Started();
 }
 
@@ -924,7 +929,23 @@ constexpr uint32 kCarrierBrazierEntry = 174744u;
 // ---- the stand: kApproachBackoff short of the object on the bot's side, on the floor ----
 bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 {
-    RC::Point3 const stand = RC::StandingPoint(bot->GetPositionX(), bot->GetPositionY(), object->GetPositionX(), object->GetPositionY(), object->GetPositionZ());
+    RC::Point3 stand = RC::StandingPoint(bot->GetPositionX(), bot->GetPositionY(), object->GetPositionX(),
+        object->GetPositionY(), object->GetPositionZ());
+    // A door's leaf can be thicker than the backoff: from a slanted side that point lies inside it, and the shut-door
+    // rule refuses the walk. Stand before the leaf, on the bot's side.
+    GameObject* const door = object->ToGameObject();
+    if (door && door->GetGoType() == GAMEOBJECT_TYPE_DOOR)
+    {
+        DoorWatch::Spot at, clear;
+        at.x = bot->GetPositionX();
+        at.y = bot->GetPositionY();
+        at.z = bot->GetPositionZ();
+        if (DoorWatch::DoorOpenStand(ReadBossDoorBox(*door), at, RC::kApproachBackoff, clear))
+        {
+            stand.x = clear.x;
+            stand.y = clear.y;
+        }
+    }
     x = stand.x;
     y = stand.y;
     z = stand.z;
@@ -939,8 +960,9 @@ bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 }
 
 // Queues the walk to the stand. False (with the task failed by the caller) when the host refuses the order.
+// `runRec`: the run of the run's own task, from the task's look only (the ritual and portal walks pass none).
 bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::string& code, std::string& detail,
-    std::uint64_t combatLootGuid = 0, bool deferred = true)
+    std::uint64_t combatLootGuid = 0, bool deferred = true, RunRec const* runRec = nullptr)
 {
     h3::OrderSpec spec;
     spec.verb = "come";
@@ -967,6 +989,25 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
     // A loot object's walk is judged at the stand: a follow range short of it can be outside the loot range for good.
     if (task.rec.lootLike && task.goTarget)
         spec.stayRangeYd = 1.0f;
+    // A lever beside a shut door: the stand on the bot's side can lie behind the leaf, and that walk is refused. The plan's
+    // own stand before the open row is then the point, only while the walk to it meets no shut door itself.
+    // A walk to a point (an item used at a place) has no object, so the game object is asked for only here.
+    GameObject* const opened = runRec && task.verb == Verb::Open && object ? object->ToGameObject() : nullptr;
+    if (opened && opened->GetGoType() != GAMEOBJECT_TYPE_DOOR && task.entry != kCarrierBrazierEntry)
+    {
+        float const reach = INTERACTION_DISTANCE - RC::kInteractMargin;
+        ai::PlanStep const* const stand = DungeonRun::OpenPlanStand(runRec->run, opened->GetEntry(), spec.map,
+            opened->GetPositionX(), opened->GetPositionY(), opened->GetPositionZ(), reach);
+        if (stand && ai::RunTargetWalkCrossesShutDoor(AiOf(bot), bot, spec.x, spec.y, spec.z, spec.verb.c_str()) &&
+            !ai::RunTargetWalkCrossesShutDoor(AiOf(bot), bot, stand->x, stand->y, stand->z, spec.verb.c_str()))
+        {
+            spec.x = stand->x;
+            spec.y = stand->y;
+            spec.z = stand->z;
+            // The normal stay counts up to 4 yd as arrived: a bot that far off the plan's stand would not move.
+            spec.stayRangeYd = 1.0f;
+        }
+    }
     uint32 seq = 0;
     if (!h3::QueueOrder(bot, spec, code, detail, seq))
         return false;
@@ -1421,7 +1462,7 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
                 return false;
             std::string code, detail;
             std::uint64_t const combatLootGuid = inCombatLoot && runRec ? runRec->run.lootAheadInCombat.orderGuid : 0;
-            if (!OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid))
+            if (!OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid, true, runRec))
             {
                 Finish(owner, rt, task, false, RC::kCodeUnreachable, "The bot could not be sent to the object (" + code + ": " + detail + ").", nowMs);
                 return true;
@@ -1476,7 +1517,7 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
             else if (task.rec.lootLike)
                 result = BeginLootAct(task, bot, ai, lead ? lead : bot, target);
             else if (target.go)
-                result = BeginObjectAct(task, bot, ai, target.go);
+                result = BeginObjectAct(task, bot, ai, target.go, runRec);
             else
                 result = ActFailed(RC::kCodeInvalidTarget, "The object is gone.");
             if (result.how == ActStart::Done)
@@ -1511,6 +1552,32 @@ std::uint32_t LockpickingNeeded(Player* bot, GameObject* go)
 {
     RC::LockFacts const facts = GoLockFacts(bot, go);
     return facts.skillId == SKILL_LOCKPICKING ? facts.reqSkill : 0;
+}
+
+bool ClickHeldGate(Player* bot, GameObject* door, Player* runLead)
+{
+    PlayerbotAI* const ai = AiOf(bot);
+    std::string why;
+    if (!ai || !PlainClickGate(door) || door->GetGoState() != GO_STATE_READY ||
+        door->getLootState() != GO_READY || bot->GetGameObjectIfCanInteractWith(door->GetGUID()) != door ||
+        bot->HasUnitState(UNIT_STATE_LOST_CONTROL) || ai->IsJumping() || !bot->getAttackers().empty() ||
+        (runLead && !LeadGroupLoot(runLead, why)) || HoldForAct(ai, bot))
+        return false;
+    Task task;
+    return BeginObjectAct(task, bot, ai, door).how == ActStart::Started;
+}
+
+bool WalkHeldGate(Player* bot, GameObject* door, DoorWatch::DoorBox const& box,
+    DoorWatch::Spot point, bool crossing)
+{
+    Map* const map = bot->FindMap();
+    if (!map)
+        return false;
+    float const floor = GetHeightCompat(map, point.x, point.y, point.z + 1.0f, true, 12.0f);
+    if (floor <= INVALID_HEIGHT || std::abs(floor - point.z) > 4.0f)
+        return false;
+    point.z = floor;
+    return ai::WalkHeldGate(bot, point, box, door->GetGUID(), crossing);
 }
 
 bool Locked(Player* bot, GameObject* go, std::uint32_t& keyItem, bool& opens)

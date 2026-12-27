@@ -4,6 +4,7 @@
 #include "playerbot/strategy/actions/FankrissTankActions.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/ReachTargetActions.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
@@ -12,6 +13,8 @@
 #include "playerbot/BossPlanTarget.h"   // DamageDealerRefusal
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
+#include "playerbot/policy/combat/RangedApproachPolicy.h"
+#include "playerbot/policy/combat/TankPlayerPullPolicy.h"
 #include "PossibleAttackTargetsValue.h"
 #include "AttackersValue.h"
 #include "playerbot/ServerFacade.h"
@@ -25,6 +28,8 @@
 #include "host/run/TbRunTuning.h"   // TankHoldsKillFirstBossOn
 #include "TargetChangeNote.h"
 #include "Map.h"
+#include "ObjectAccessor.h"
+#include "SpellHistory.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"   // SpellInCastReach
 #include "../../../../runtime/PlayerbotAIStorage.h"
@@ -34,6 +39,13 @@ using namespace ai;
 
 namespace
 {
+    TankTargetValue* TankRescueValue(PlayerbotAI* ai)
+    {
+        Map* const map = ai->GetBot()->GetMap();
+        return map && map->IsNonRaidDungeon()
+            ? dynamic_cast<TankTargetValue*>(ai->GetAiObjectContext()->GetValue<Unit*>("tank target")) : nullptr;
+    }
+
     // Raid Main Tank: the group keeps it as MEMBER_FLAG_MAINTANK on the holder's member slot
     // (SetGroupMemberFlag moves it off the previous holder), so the bot is the explicit main
     // tank when the flagged slot is its own.
@@ -238,6 +250,12 @@ bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* fo
     return HeldBossTankMayTake(facts);
 }
 
+bool ai::PlayerOpeningYieldsToHealer(PlayerbotAI* ai, Unit* opened, Unit* candidate)
+{
+    Player* const bot = ai->GetBot();
+    return PlayerOpeningYieldsToHealer(LooseAddVictimRank(ai, bot, opened), LooseAddVictimRank(ai, bot, candidate));
+}
+
 // mod-playerbots FindTankTargetSmartStrategy (a63c6b67, refined by 0a76fc1d):
 // bucket attackers by GetIntervalLevel instead of a flat lowest-threat
 // tournament. Loose mobs (nothing held) come first so adds get picked up;
@@ -246,8 +264,9 @@ bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* fo
 class FindTankTargetSmartStrategy : public FindNonCcTargetStrategy
 {
 public:
-    FindTankTargetSmartStrategy(PlayerbotAI* ai, Unit* heldBoss = nullptr) : FindNonCcTargetStrategy(ai),
-        heldBoss(heldBoss) {}
+    FindTankTargetSmartStrategy(PlayerbotAI* ai, Unit* heldBoss = nullptr, Unit* opening = nullptr,
+        std::vector<ObjectGuid> const* refused = nullptr)
+        : FindNonCcTargetStrategy(ai), heldBoss(heldBoss), opening(opening), refused(refused) {}
 
 public:
     virtual void CheckAttacker(Unit* attacker, ThreatManager* /*threatManager*/) override
@@ -256,6 +275,13 @@ public:
         AiObjectContext* context = ai->GetAiObjectContext();
 
         if (!attacker || !attacker->IsAlive())
+            return;
+
+        if (refused && std::find(refused->begin(), refused->end(), attacker->GetGUID()) != refused->end())
+            return;
+
+        if (opening && (!PlayerOpeningYieldsToHealer(ai, opening, attacker) ||
+            attacker->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) || AttackersValue::IsKeepoutSetAside(attacker, bot)))
             return;
 
         // The tank keeps the boss's place while a possessed party member is being broken free: the damage dealers
@@ -395,6 +421,8 @@ public:
 
 private:
     Unit* const heldBoss;
+    Unit* const opening;
+    std::vector<ObjectGuid> const* const refused;
 
 public:
     // An enemy the tank leaves alone: a protected CC mark, or one crowd-controlled now.
@@ -623,8 +651,154 @@ bool TankTargetValue::ReachSwitches(Unit* current, Unit* tankTarget)
         tankTarget ? TortoiseBots::guid::Key(tankTarget->GetGUID()) : 0);
 }
 
+Unit* ai::TankPlayerRescueTarget(PlayerbotAI* ai)
+{
+    TankTargetValue* const value = TankRescueValue(ai);
+    return value ? value->PlayerRescueTarget() : nullptr;
+}
+
+bool ai::TankPlayerRescueHandlesIntervene(PlayerbotAI* ai)
+{
+    TankTargetValue* const value = TankRescueValue(ai);
+    return value && value->PlayerRescueHandlesIntervene();
+}
+
+bool ai::TankPlayerRescueKeepsBoss(PlayerbotAI* ai)
+{
+    TankTargetValue* const value = TankRescueValue(ai);
+    return value && value->PlayerRescueKeepsBoss();
+}
+
+bool ai::TankPlayerRescueRefuses(PlayerbotAI* ai, Unit* unit, bool outsideScan)
+{
+    TankTargetValue* const value = TankRescueValue(ai);
+    return value ? value->PlayerRescueRefuses(unit, outsideScan) : outsideScan;
+}
+
+bool TankTargetValue::PlayerRescueRefuses(Unit* unit, bool outsideScan)
+{
+    if (!rescueActive)
+        return outsideScan;
+    if (std::find(refusedRescues.begin(), refusedRescues.end(), unit->GetGUID()) != refusedRescues.end())
+        return true;
+    if (rescueBossLeader.IsEmpty())
+        return outsideScan;
+
+    Unit* const targetVictim = unit->GetVictim();
+    Player* const victim = targetVictim ? targetVictim->ToPlayer() : nullptr;
+    if (!victim || victim == bot || !bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
+        return true;
+    bool const inMelee = bot->IsWithinMeleeRange(unit);
+    if ((!inMelee || outsideScan) && victim->GetGUID() != rescueBossLeader && !PlayerbotAI::IsHeal(victim))
+        return true;
+
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    std::string spell;
+    switch (bot->GetClass())
+    {
+        case CLASS_WARRIOR: spell = "taunt"; break;
+        case CLASS_DRUID: spell = "growl"; break;
+        case CLASS_PALADIN:
+        {
+            if (!ai->HasAura("seal of fury", bot))
+                return true;
+            uint32 const judgement = context->GetValue<uint32>("spell id", "judgement")->Get();
+            spell = judgement && bot->GetSpellHistory()->HasCooldown(judgement) ? "swift judgement" : "judgement";
+            break;
+        }
+        default: return outsideScan || !inMelee;
+    }
+
+    uint32 const id = context->GetValue<uint32>("spell id", spell)->Get();
+    if (!id || !bot->HasSpell(id) || !sServerFacade.IsSpellReady(bot, id))
+        return true;
+    SpellInfo const* const info = sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE);
+    float range;
+    if (!info || !info->RangeEntry || bot->GetSpellHistory()->HasGlobalCooldown(info) ||
+        !ai->GetSpellRange(spell, &range) || range <= 0.0f)
+        return true;
+    if ((!inMelee || outsideScan) && (range <= ATTACK_DISTANCE || info->RangeEntry->ID == SPELL_RANGE_IDX_COMBAT))
+        return true;
+    // A tank's reach prerequisite can start a walk inside cast range, until it reaches the stop distance.
+    return !SpellInCastReach(ai, bot, unit, spell, range, info) ||
+        (range > ATTACK_DISTANCE && !RangedApproachInPosition(bot->GetDistance(unit), range, true));
+}
+
+bool TankTargetValue::PlayerRescueHandlesIntervene()
+{
+    Get();
+    return rescueActive;
+}
+
+bool TankTargetValue::PlayerRescueKeepsBoss()
+{
+    Get();
+    return !rescueBossLeader.IsEmpty();
+}
+
+Unit* TankTargetValue::PlayerRescueTarget()
+{
+    Unit* target = Get();
+    Unit* victim = target ? target->GetVictim() : nullptr;
+    return !rescueVictim.IsEmpty() && target && target->IsAlive() && victim && victim->IsAlive() &&
+        victim->GetGUID() == rescueVictim ? target : nullptr;
+}
+
+Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)
+{
+    FindTankTargetSmartStrategy probe(ai, heldBoss);
+    Unit* best = nullptr;
+    int bestRank = 2;
+    float bestDistance = 0.0f;
+    auto const targets = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    for (ObjectGuid const& guid : targets)
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsAlive() || !unit->IsCreature() || !unit->GetVictim())
+            continue;
+        Player* const victim = unit->GetVictim()->ToPlayer();
+        if (!victim || victim == bot || !victim->IsAlive() || victim->GetGroup() != bot->GetGroup() || ai->IsTank(victim))
+            continue;
+        int const rank = TankPlayerRescueRank(true, heldBoss != nullptr, true, victim == leader,
+            PlayerbotAI::IsHeal(victim, true), victim->GetHealthPct());
+        float const distance = bot->GetDistance(unit);
+        if (!TankLooseAddBetter(rank, distance, bestRank, bestDistance))
+            continue;
+        if (probe.Waits(unit) || unit->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) ||
+            AttackersValue::IsKeepoutSetAside(unit, bot) || IsRangedOnlyHeld(ai, bot, unit) ||
+            ::ai::RunnerNotPicked(ai, bot, unit) || !HeldBossLetsTankTake(ai, bot, heldBoss, unit))
+            continue;
+        if (!TankPlayerRescueInRange(distance) || !bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
+            continue;
+        if (!bot->IsWithinMeleeRange(unit))
+        {
+            WorldPosition const to(unit);
+            auto const route = to.getPathStepFrom(WorldPosition(bot), bot);
+            if (ReachWalkRefused(unit) || !to.isPathTo(route, bot->GetMeleeRange(unit)))
+                continue;
+            std::vector<G3D::Vector3> points;
+            points.reserve(route.size());
+            for (WorldPosition const& step : route)
+                points.push_back(step.GetVector3());
+            if (HealSightWalkWakes(ai, bot, to, &points))
+            {
+                refusedRescues.push_back(guid);
+                continue;
+            }
+        }
+        best = unit;
+        bestRank = rank;
+        bestDistance = distance;
+    }
+    return best;
+}
+
 Unit* TankTargetValue::Calculate()
 {
+    rescueActive = false;
+    rescueBossLeader.Clear();
+    rescueVictim.Clear();
+    refusedRescues.clear();
     auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
     {
         if (Unit* const standIn = ReachStandIn(unit))
@@ -757,7 +931,60 @@ Unit* TankTargetValue::Calculate()
             return pickMark(rti);
     }
 
-    FindTankTargetSmartStrategy strategy(ai, heldBoss);
+    Group* const group = bot->GetGroup();
+    Map* const map = bot->GetMap();
+    if (group && !group->isRaidGroup() && group->GetMembersCount() <= 5 && map && map->IsNonRaidDungeon() &&
+        ai->IsTank(bot) && !ai->HasStrategy("stay", ai->GetState()) && !ai->HasStrategy("passive", ai->GetState()) &&
+        !WaitForAttackStrategy::ShouldWait(ai))
+    {
+        // The same player as the door rules: the tank's master here, else a real leader here.
+        Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot);
+        if (leader && leader->IsAlive() && !leader->IsBeingTeleported())
+        {
+            unsigned attackers = 0;
+            for (Unit* attacker : leader->getAttackers())
+                if (attacker && attacker->IsCreature() && attacker->IsAlive() && attacker->GetVictim() == leader &&
+                    ++attackers == 3)
+                    break;
+            if (TankPlayerRescueWanted(true, true, !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty(),
+                    ai->IsTank(leader), leader->GetHealthPct(), attackers))
+            {
+                rescueActive = true;
+                for (Unit* attacker : bot->getAttackers())
+                    if (attacker && attacker->IsAlive() && attacker->GetVictim() == bot && IsBossUnit(attacker))
+                    {
+                        rescueBossLeader = leader->GetGUID();
+                        return pick(attacker, targetchange::TargetPick::TankBoss);
+                    }
+                if (Unit* const rescue = PickPlayerRescue(leader, heldBoss))
+                {
+                    rescueVictim = rescue->GetVictim()->GetGUID();
+                    return pick(rescue, targetchange::TargetPick::TankPick);
+                }
+            }
+        }
+    }
+
+    FindTankTargetSmartStrategy strategy(ai, heldBoss, nullptr, &refusedRescues);
+    if (Unit* opened = ai->PlayerPullTarget())
+    {
+        if (!opened->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) && !AttackersValue::IsKeepoutSetAside(opened, bot) &&
+            (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened)))
+        {
+            strategy.CheckAttacker(opened, &sServerFacade.GetThreatManager(opened));
+            if (strategy.GetResult())
+            {
+                FindTankTargetSmartStrategy healerTargets(ai, heldBoss, opened, &refusedRescues);
+                if (Unit* const healerTarget = FindTarget(&healerTargets))
+                    return pick(healerTarget, targetchange::TargetPick::TankPick);
+                return pick(opened, targetchange::TargetPick::TankPick);
+            }
+        }
+    }
+    if (Unit* const charmer = AttackersValue::PlayerLedEnemyCharmer(ai, bot);
+        charmer && HeldBossLetsTankTake(ai, bot, heldBoss, charmer) && !IsRangedOnlyHeld(ai, bot, charmer) &&
+        !RunnerNotPicked(ai, bot, charmer) && (bot->IsWithinMeleeRange(charmer) || !ReachWalkRefused(charmer)))
+        return pick(charmer, targetchange::TargetPick::TankPick);
     if (Unit* target = FindTarget(&strategy))
         return pick(target, targetchange::TargetPick::TankPick);
     // Only CC-marked mobs left: pick the last one up instead of idling.

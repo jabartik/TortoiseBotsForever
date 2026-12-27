@@ -32,6 +32,14 @@ def body(src, pat):
     raise AssertionError(f"unbalanced braces: {pat}")
 
 
+def case_table(tests):
+    """The rows of kCases, which main() walks and runs."""
+    main = tests[tests.index("int main("):]
+    assert "for (auto const& test : kCases)" in main and "test.run();" in main, "main does not run kCases"
+    start = tests.index("static constexpr TestCase kCases[] =\n{")
+    return tests[start:tests.index("\n};", start)] + "\n"
+
+
 class KeyAndConf(unittest.TestCase):
     def test_key_read_only_at_load_default_true(self):
         tuning = text("forever/src/host/run/TbRunTuning.cpp")
@@ -259,7 +267,7 @@ class ChaseOnlyWiring(unittest.TestCase):
         for name in ("TestLedgeHoldBeyondFarSide", "TestLedgeHoldOffWithoutLine", "TestLedgeHoldArmedRules",
                      "TestParsePlanLedgeCommaAndSpace", "TestLedgeHoldChaseBlockedByLiquidEscape"):
             self.assertIn(f"static void {name}()", tests)
-            self.assertIn(f"{name}();", tests)
+            self.assertIn(f"\n    RUN_CASE({name})\n", case_table(tests), f"{name} is not run by main")
         reload_tests = text("tools/test_dungeon_plan_reload_policy.cpp")
         self.assertIn("static void TestReloadSeesLedge()", reload_tests)
         self.assertIn("TestReloadSeesLedge();", reload_tests)
@@ -503,16 +511,16 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
 
     def test_r2_chase_to_tests_the_walk_before_the_sinking_floor_move_and_the_core_chase(self):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
-        chase = body(moves, r"bool MovementAction::ChaseTo\(WorldObject\* obj, float distance, float angle\)")
+        chase = body(moves, r"bool MovementAction::ChaseNearTarget\(")
         hook = chase.index("ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX()")
         self.assertRegex(chase[hook - 120:hook], r"\(!playerOrdered &&\s*$")
         self.assertIn("return false;", chase[hook:hook + 200])
         # round 4: the SLOT (distance + angle) is tested too, and a MoveTo that was refused ends the chase instead of falling through
-        slot = chase.index("ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)")
+        slot = chase.index("ai::LedgeHoldWalkRefused(ai, bot, slotX, slotY, slotZ)", hook)
         self.assertIn("obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle))", chase[hook:slot])
         moveto = chase.index("if (MoveTo(obj->GetMapId(), destX, destY, destZ))")
         refused = chase.index("ai::LedgeHoldWalkRefused(ai, bot, destX, destY, destZ)")
-        chased = chase.index("GuardedChase((Unit*)obj, distance, angle)")
+        chased = chase.index("GuardedChase(chased, distance, angle, behind)")
         self.assertLess(hook, moveto)
         self.assertLess(slot, moveto)
         self.assertLess(moveto, refused)

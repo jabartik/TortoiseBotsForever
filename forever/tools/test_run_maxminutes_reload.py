@@ -267,7 +267,7 @@ class MaxMinutesReloadWiring(unittest.TestCase):
                    str(harness), str(INI_CPP), "-o", str(binary)]
             built = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
             self.assertEqual(built.returncode, 0, "did not compile:\n%s%s" % (built.stdout, built.stderr))
-            ran = subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
+            ran = subprocess.run([str(binary)], cwd=build, capture_output=True, text=True, timeout=120)
             self.assertEqual(ran.returncode, 0, "failed:\n%s%s" % (ran.stdout, ran.stderr))
             self.assertIn("RESULT: PASS", ran.stdout)
         finally:

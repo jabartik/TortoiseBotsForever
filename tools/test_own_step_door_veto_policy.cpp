@@ -6,6 +6,7 @@
 //   - one log line per member and door in 10 s; one event per member every 5 s
 #include "../runtime/OwnStepDoorVetoPolicy.h"
 
+#include <algorithm>
 #include <iostream>
 #include <map>
 #include <string>
@@ -114,6 +115,49 @@ void TestRefusalTable()
     CHECK(!RefusedBefore(ask, 33, 21.0f, 20.0f, 0.0f, "leave magma", 4500));
 }
 
+void TestFollowWalkTable()
+{
+    struct Row
+    {
+        char const* name;
+        std::vector<float> remaining;
+        float self;
+        std::vector<float> shutDoors;
+        std::vector<float> track;
+        FollowWalk want;
+    };
+    // One-dimensional segments model the two collision rays hitting the same door.
+    Row const rows[] = {
+        {"cached path with a door behind the bot", {6, 9, 10}, 7, {6.5f}, {7, 11}, FollowWalk::Keep},
+        {"door in front", {6, 9, 12}, 7, {8}, {7, 11}, FollowWalk::TakeTrack},
+        {"door at the bot's position", {6, 9, 12}, 7, {7}, {}, FollowWalk::Refuse},
+        {"cached path ends two yards short of the goal at 12", {6, 9, 10}, 7, {11}, {7, 12}, FollowWalk::Keep},
+        {"partial path stops short of the door", {6, 8}, 7, {9}, {7, 12}, FollowWalk::Keep},
+        {"partial path reaches a shut door", {6, 8}, 7, {8}, {7, 12}, FollowWalk::TakeTrack},
+        {"blocked with no track", {7, 9, 12}, 7, {8}, {}, FollowWalk::Refuse},
+        {"blocked with only one track point", {7, 9, 12}, 7, {8}, {7}, FollowWalk::Refuse},
+        {"empty after shortening", {}, 7, {7}, {7, 12}, FollowWalk::Keep},
+    };
+    for (Row const& row : rows)
+    {
+        ++cases;
+        auto const crosses = [&](std::vector<float> const& path)
+        {
+            for (std::size_t i = 1; i < path.size(); ++i)
+                for (float door : row.shutDoors)
+                    if (std::min(path[i - 1], path[i]) <= door && door <= std::max(path[i - 1], path[i]))
+                        return true;
+            return false;
+        };
+        bool const blocked = FindFollowWalkDoor(row.remaining, row.self, crosses);
+        if (ChooseFollowWalk(blocked, row.track.size()) != row.want)
+        {
+            std::cerr << "FAIL follow walk " << row.name << '\n';
+            ++failures;
+        }
+    }
+}
+
 void TestLogAndEventTable()
 {
     std::map<std::uint64_t, std::uint32_t> log;
@@ -140,9 +184,51 @@ void TestLogAndEventTable()
 }
 }
 
+// A player's dungeon group: the kept read of the way to one enemy.
+void TestEnemyWayTable()
+{
+    std::map<int, TortoiseBots::DoorVeto::EnemyWay> ways;
+    int reads = 0;
+    bool shut = true;
+    auto read = [&] { ++reads; return shut; };
+    auto ask = [&](int enemy, std::uint32_t ms, float botX, float enemyX)
+    {
+        ++cases;
+        return TortoiseBots::DoorVeto::EnemyWayShut(ways, enemy, {ms, botX, 0.0f, 0.0f, enemyX, 0.0f, 0.0f, false}, read);
+    };
+    CHECK(ask(1, 1000, 0.0f, 50.0f));
+    CHECK(ask(1, 1900, 1.0f, 51.0f) && reads == 1); // neither end moved, inside the second: the kept read
+    shut = false;
+    CHECK(!ask(1, 1950, 3.0f, 50.0f) && reads == 2); // the bot moved
+    CHECK(!ask(1, 2000, 3.0f, 45.0f) && reads == 3); // the enemy moved
+    shut = true;
+    CHECK(!ask(1, 2999, 3.0f, 45.0f) && reads == 3);
+    CHECK(ask(1, 3000, 3.0f, 45.0f) && reads == 4); // a second later
+    CHECK(ask(2, 3000, 3.0f, 45.0f) && reads == 5); // another enemy has its own read
+    auto reachAsk = [&](std::uint32_t ms, float reach)
+    {
+        ++cases;
+        return TortoiseBots::DoorVeto::EnemyWayShut(ways, 2, {ms, 3.0f, 0.0f, 0.0f, 45.0f, 0.0f, 0.0f, false, reach}, read);
+    };
+    shut = false;
+    CHECK(!reachAsk(3100, 28.0f) && reads == 6); // another reach is another question
+    CHECK(!reachAsk(3200, 29.0f) && reads == 6); // within a yard: the kept read
+    shut = true;
+    CHECK(reachAsk(3300, 0.0f) && reads == 7);
+    ways[2].stopped = true; // a running walk met the door: the note holds for any reach
+    shut = false;
+    CHECK(reachAsk(3400, 28.0f) && reads == 7);
+    CHECK(!reachAsk(4300, 28.0f) && reads == 8); // a second later
+    for (int enemy = 3; enemy < 200; ++enemy)
+        ask(enemy, 3000, 0.0f, 50.0f);
+    CHECK(ways.size() <= 65);
+}
+
 int main()
 {
+    TestEnemyWayTable();
     TestRouteTable();
+    TestFollowWalkTable();
     TestRefusalTable();
     TestLogAndEventTable();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);

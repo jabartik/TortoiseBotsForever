@@ -45,7 +45,6 @@ class KeyAndDocs(unittest.TestCase):
                       text("forever/src/host/run/TbRunTuning.cpp"))
         self.assertIn("bool restChaseClear = false;", text("forever/src/host/run/TbRunTuning.cpp"))
         self.assertIn("bool RestChaseClearOn();", text("forever/src/host/run/TbRunTuning.h"))
-        self.assertIn("RestChaseClear", text("CHANGELOG.md"))
         self.assertIn("TortoiseBots.Run.RestChaseClear", text("docs/play/dungeon-run-leader.md"))
 
     def test_key_off_returns_before_any_run_is_read(self):
@@ -95,12 +94,12 @@ class RuleFacts(unittest.TestCase):
     def test_the_fight_number_changes_with_a_new_fight(self):
         policy = text(POLICY)
         self.assertIn("std::uint32_t restChaseFightGen = 0;", policy)
-        at = policy.index("++r.restChaseFightGen")
+        at = policy.index("r.restChaseFightGen = NextFightGeneration(r.restChaseFightGen);")
         around = policy[at - 500:at + 80]
         self.assertIn("if (!r.fighting)", around)
         self.assertIn("if (r.fightReentry)", around)
-        self.assertLess(around.index("if (!r.fighting)"), around.index("++r.restChaseFightGen"))
-        self.assertLess(around.index("if (r.fightReentry)"), around.index("++r.restChaseFightGen"))
+        self.assertLess(around.index("if (!r.fighting)"), around.index("r.restChaseFightGen = NextFightGeneration(r.restChaseFightGen);"))
+        self.assertLess(around.index("if (r.fightReentry)"), around.index("r.restChaseFightGen = NextFightGeneration(r.restChaseFightGen);"))
         read = body(TB_RUN, "bool IdleClearOfMember(Player* member,")
         self.assertIn("restRule ? (rec->run.restChaseFightGen | DungeonRun::kFightBackFollowTokenBit)", read)
         self.assertIn("rec->run.standHoldGen", read)

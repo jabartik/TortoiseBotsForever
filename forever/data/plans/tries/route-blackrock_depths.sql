@@ -1,6 +1,6 @@
 -- Blackrock Depths route trial, map 230. Use a fresh instance for each segment.
 -- Can run alone or with brd-group11.sql and brd-throne.sql. Apply and undo in any order.
--- This trial checks steps and units in legs 1 and 3.
+-- This trial checks steps and units in legs 1 and 3 of the shipped 965-step route.
 -- Back up the route rows, apply this file and reload the plan only when fits is 1.
 -- Use the trial plan's numbered steps. Start counts from 0. Until counts from 1 and stops before its row.
 -- Rest and descent: from step 263 until step 270 alone, or from step 272 until step 279 with all three.
@@ -21,11 +21,11 @@ SET @fit := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',',
     IFNULL(`patrol_wait_s`, 'N'), IFNULL(CAST(FLOOR(`patrol_clear_yd` * 1000 + 0.5) AS SIGNED), 'N'),
     IFNULL(`pull_no_healer`, 'N'), IFNULL(`rest_hp_pct`, 'N'), IFNULL(`rest_mana_pct`, 'N'), QUOTE(`hook`),
     `flags`, `timeout_s`, QUOTE(`entries`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step`
-    WHERE `plan` = 'blackrock_depths' AND `leg` IN (1,3)) = '495:1089688475024';
+    WHERE `plan` = 'blackrock_depths' AND `leg` IN (1,3)) = '495:1092966718335';
 SET @fit := @fit = 1 AND (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`,
     `seq`, `idx`, `entry`, CAST(FLOOR(`x` * 1000 + 0.5) AS SIGNED), CAST(FLOOR(`y` * 1000 + 0.5) AS SIGNED),
     CAST(FLOOR(`z` * 1000 + 0.5) AS SIGNED), QUOTE(`role`), QUOTE(`comment`)), 256))), 0)) FROM `ai_dungeon_step_unit`
-    WHERE `plan` = 'blackrock_depths' AND `leg` IN (1,3)) = '386:828720654744';
+    WHERE `plan` = 'blackrock_depths' AND `leg` IN (1,3)) = '381:827711644818';
 SELECT @fit AS `fits`;
 
 UPDATE `ai_dungeon_step` SET `kind` = 'rest', `flags` = 1048640, `comment` = 'full rest before the descent'

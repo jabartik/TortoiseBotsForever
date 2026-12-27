@@ -132,7 +132,7 @@ class HireProvisionWiring(unittest.TestCase):
         # Only a typed role word or a raid slot asks for the role's tree; a bare class keeps the talent sync's own pick.
         self.assertIn("selection.roleGiven = parse.roleWordGiven;", self.cmd)
         self.assertIn("selection.roleGiven = true;", raid)
-        self.assertIn("selection.specIndex = DefaultHireSpecIndex(slot.classId, slot.role);", raid)
+        self.assertIn("slot.specIndex >= 0 ? slot.specIndex : DefaultHireSpecIndex(slot.classId, slot.role)", raid)
         # Hire() keeps only the explicit or kept row as a forced tab; the role's row is picked at creation, by the guid.
         self.assertIn("int const specTab = SpecTabForIndex(classId, selection.specIndex);", self.provision)
         create = self.provision.split("bool StepCreate(Pending& pending)", 1)[1].split("\n}\n", 1)[0]

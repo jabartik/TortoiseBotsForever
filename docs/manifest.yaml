@@ -168,7 +168,7 @@ nodes:
   - id: play-dungeons-dire-maul-east
     path: play/dungeons/dire-maul-east.md
     category: play
-    summary: The proven Dire Maul East route for the run leader, with its four legs, 94 pulls, four bosses, the Conservatory Door and Pusillin, the level-60 full-run proof, its keys, its known spots and its limits.
+    summary: The Dire Maul East route for the run leader, with its four legs, 95 pulls, four bosses, the Conservatory Door and Pusillin, the level-60 full-run proof, its keys, its known spots and its limits.
   - id: play-dungeons-kroldok-stronghold
     path: play/dungeons/kroldok-stronghold.md
     category: play
@@ -180,7 +180,7 @@ nodes:
   - id: play-dungeons-hall-of-thanes
     path: play/dungeons/hall-of-thanes.md
     category: play
-    summary: The Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the north-room ramp walk, the level-16 full run, its keys and its limits.
+    summary: The Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the way round by the north room, its keys and its limits.
   - id: play-dungeons-maraudon-purple
     path: play/dungeons/maraudon-purple.md
     category: play
@@ -200,7 +200,7 @@ nodes:
   - id: play-dungeons-alcaz-prison
     path: play/dungeons/alcaz-prison.md
     category: play
-    summary: The proven Alcaz Prison route for the run leader on map 2994, with its level, four legs, 34 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows, the level-55 full-run proof and its known limits.
+    summary: The Alcaz Prison route for the run leader on map 2994, not live-checked yet, with its level, four legs, 36 pulls, five boss steps with Tidemistress Ca'zass first, the route in plain words, the bosses' data rows and its known limits.
   - id: play-dungeons-the-drowned-city
     path: play/dungeons/the-drowned-city.md
     category: play
@@ -217,6 +217,10 @@ nodes:
     path: play/dungeons/stratholme-live.md
     category: play
     summary: The living-side route through Stratholme, with its doors, four boss steps and one full run at level 60.
+  - id: play-dungeons-stratholme-undead
+    path: play/dungeons/stratholme-undead.md
+    category: play
+    summary: The undead-side route through Stratholme, with its gates, courtyard waves and six boss steps at level 60.
   - id: play-dungeons-ragefire-chasm
     path: play/dungeons/ragefire-chasm.md
     category: play
@@ -232,7 +236,7 @@ nodes:
   - id: play-dungeons-shadowfang-keep
     path: play/dungeons/shadowfang-keep.md
     category: play
-    summary: The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 309 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run.
+    summary: The Shadowfang Keep route on map 33, with 309 steps, 61 pulls, eight bosses and the level-24 run.
   - id: play-dungeons-the-stockade
     path: play/dungeons/the-stockade.md
     category: play
@@ -318,6 +322,10 @@ nodes:
     path: server/install.md
     category: server
     summary: How to build, install and update TortoiseBots for ForeverCore, including configuration and database delivery.
+  - id: server-first-hour
+    path: server/first-hour.md
+    category: server
+    summary: Prepare the files, start the server, check the bot pool, try a dungeon and shut down safely.
   - id: server-release-notes-1.0
     path: server/release-notes-1.0.md
     category: server

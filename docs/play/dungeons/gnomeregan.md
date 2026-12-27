@@ -35,6 +35,21 @@ Gnomeregan is a five-man instance on map 90. The full run on core 0.1.44 used th
 
 The proof keeps the step and pull numbers of the runs it describes.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Follow the tunnels and caves to **Viscous Fallout**. Watch for Toxic Volley and clear the poison if you can.
+- Take the two patrols in the lower tunnels and ramps separately. Fight **Electrocutioner 6000**. Stay out of his Megavolt
+  cone and watch the healer's mana.
+- Follow the passage to **Crowd Pummeler 9-60**. Casters should stand back from Crowd Pummel, which knocks back and
+  interrupts anyone close.
+- On the descent, take the two side packs below the wall separately, then pull the Mobile Alert System by itself.
+  Let the healer fill up before the wall. Pull the wall and ramp packs back one at a time and finish each pack before moving.
+- Clear the balcony packs and go down to the final room. Click the **Final Chamber door** yourself. The bots won't open
+  it on their own. Clear the pack beyond it, then fight **Mekgineer Thermaplugg**. Watch for Walking Bombs and knockbacks.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 Bring the party into the instance near the first step (-350.933 13.867 -152.070).

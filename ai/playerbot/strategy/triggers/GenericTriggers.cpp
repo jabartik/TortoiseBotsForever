@@ -1128,9 +1128,33 @@ bool AoeTrigger::IsActive()
     SpellInfo const* countSpell = nullptr;
     if (!qualifier.empty())
         countSpell = sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", qualifier), DIFFICULTY_NONE);
+    if (!countSpell && IsTankAreaSpell(qualifier))
+    {
+        NoteAreaRefusal(ai, qualifier, "unknown");
+        return false;
+    }
+
+    if (!AreaOpenerReady())
+    {
+        NoteAreaRefusal(ai, qualifier, "opener");
+        return false;
+    }
+
+    AreaPackPlan const pack = TankAreaPack(ai, countSpell);
+    if (pack.refusal != AreaPackRefusal::Legacy)
+    {
+        NoteAreaRefusal(ai, qualifier, pack.refusal);
+        return pack.refusal == AreaPackRefusal::None && pack.count >= static_cast<std::size_t>(amount);
+    }
+    if (tankPackOnly)
+        return false;
+
     std::list<ObjectGuid> aoeEnemies = AoeCountValue::FindMaxDensity(bot, range, countSpell);
     if (aoeEnemies.size() < (size_t)amount)
+    {
+        NoteAreaRefusal(ai, qualifier, "count");
         return false;
+    }
 
     // CC interlock: never AoE a pack holding a breakable CC (sheep/sap/trap).
     // Unbreakable CC (stun/fear/roots) survives damage, so only breakable
@@ -1139,7 +1163,10 @@ bool AoeTrigger::IsActive()
     for (std::list<ObjectGuid>::iterator i = aoeEnemies.begin(); i != aoeEnemies.end(); ++i)
     {
         if (PossibleAttackTargetsValue::HoldsBreakableCc(ai, ai->GetUnit(*i), bot))
+        {
+            NoteAreaRefusal(ai, qualifier, "control");
             return false;
+        }
     }
     std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "attackers");
     for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
@@ -1152,7 +1179,10 @@ bool AoeTrigger::IsActive()
             Unit* member = ai->GetUnit(*j);
             if (member && sServerFacade.IsDistanceLessOrEqualThan(
                 sServerFacade.GetDistance2d(unit, member), sPlayerbotAIConfig.aoeRadius))
+            {
+                NoteAreaRefusal(ai, qualifier, "control");
                 return false;
+            }
         }
     }
 
@@ -1519,6 +1549,14 @@ bool HasNoAuraTrigger::IsActive()
 
 bool TankAssistTrigger::IsActive()
 {
+    if (Unit* const opened = ai->PlayerPullTarget())
+    {
+        Unit* const tankTarget = AI_VALUE(Unit*, "tank target");
+        if (tankTarget != AI_VALUE(Unit*, "current target") &&
+            (tankTarget == opened || PlayerOpeningYieldsToHealer(ai, opened, tankTarget)))
+            return true;
+    }
+
     if (!AI_VALUE(bool, "has attackers"))
         return false;
 
@@ -1567,6 +1605,8 @@ bool TankAssistTrigger::IsActive()
         return currentTarget != boss;
 
     Unit* tankTarget = AI_VALUE(Unit*, "tank target");
+    if (Unit* const rescue = TankPlayerRescueTarget(ai))
+        return currentTarget != rescue || !bot->IsWithinMeleeRange(rescue);
     // TortoiseBots.Run.TankTakesReachEnemy: onto the enemy in reach and back off it, held or not.
     if (TankTargetValue* const value = dynamic_cast<TankTargetValue*>(context->GetValue<Unit*>("tank target")))
         if (value->ReachSwitches(currentTarget, tankTarget))
@@ -1592,6 +1632,11 @@ bool TankAssistTrigger::IsActive()
     // Finish a held mob that is already low before peeling a loose add; the
     // add waits a few seconds, a half-dead mob left behind waits forever.
     return TankPeelsToLooseAdd(holdsCurrent, currentTarget->GetHealthPct(), sPlayerbotAIConfig.lowHealth);
+}
+
+bool ProtectPartyMemberTrigger::IsActive()
+{
+    return !TankPlayerRescueHandlesIntervene(ai) && AI_VALUE(Unit*, "party member to protect");
 }
 
 bool IsBehindTargetTrigger::IsActive()

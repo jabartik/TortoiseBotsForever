@@ -3,6 +3,7 @@
 #include "host/TbGuidKey.h"
 #include "host/TbPetHelpers.h"
 #include "host/run/TbRunTuning.h"
+#include "host/run/TbRunHooks.h"
 #include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "TbBotMgr.h"
 #include "AttackAction.h"
@@ -112,11 +113,14 @@ bool AttackAction::Execute(Event& event)
 
 bool AttackMyTargetAction::Execute(Event& event)
 {
-    Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
+    Player* const owner = event.GetOwner();
+    if (!owner && event.HasOwner())
+        return false;
+    Player* requester = owner ? owner : GetMaster();
     SC_LOG("attack-cmd entry bot=%s requester=%s eventOwner=%s",
            (bot ? bot->GetName() : "(null)").c_str(),
            (requester ? requester->GetName() : "(null)").c_str(),
-           (event.GetOwner() ? event.GetOwner()->GetName() : "(null)").c_str());
+           (owner ? owner->GetName() : "(null)").c_str());
 
     // A new explicit command supersedes any previous command-only priority.
     // Autonomous AttackAction callers do not touch this marker.
@@ -637,7 +641,7 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
     }
 
     // Don't send the pet to attack if set to passive
-    if (pet->GetReactState() == REACT_PASSIVE)
+    if (pet->GetReactState() == REACT_PASSIVE && !ai->CanDirectHeldGuardPet(pet->GetGUID()))
         return false;
 
     // Keep pet off CC'd targets unless RTI mark says to ignore it, plus damage immunity gate
@@ -732,10 +736,18 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
                 pet->SetReactState(REACT_DEFENSIVE);
             }
 
+            // A pet parked by the bystander guard is passive: it ignores AttackStart and takes its owner's order.
+            bool const byOrder = bot->GetSession() && ai->CanDirectHeldGuardPet(pet->GetGUID()) &&
+                pet->GetVictim() != target;
             UnitAI* creatureAI = ((Creature*)pet)->AI();
             if (creatureAI && CanPetAttack(ai, pet, target))
             {
                 creatureAI->AttackStart(target);
+                if (byOrder)
+                {
+                    uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_ATTACK);
+                    tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, target->GetGUID());
+                }
             }
         }
 
@@ -912,6 +924,8 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
 
 bool AttackAction::IsTargetValid(Player* requester, Unit* target, float maxDistance)
 {
+    if (TortoiseBots::run::AvoidHeldTarget(bot, target))
+        return false;
     if (!target)
     {
         if (verbose)

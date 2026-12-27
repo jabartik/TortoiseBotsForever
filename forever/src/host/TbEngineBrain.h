@@ -11,6 +11,7 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 #include <string>
+#include <string_view>
 #include <vector>
 
 class Player;
@@ -28,6 +29,10 @@ struct Brain;
 
 // True when this build contains the engine (TORTOISEBOTS_SLICE1).
 bool Built();
+
+// One log line for an order that threw and was dropped (runtime/policy/OrderGuardPolicy.h): the bot, or the player who sent
+// it (null: he has left), the order's first word and the exception's text. At most one line per player object in 10 s.
+void NoteDroppedOrder(Player const* who, std::string_view order, char const* what);
 
 // Reads TortoiseBots.Run.CastPushbackBound (0 = off, or "<count>,<seconds>"); called at startup and on every config
 // reload so `.reload config` applies the bound to casts already running.

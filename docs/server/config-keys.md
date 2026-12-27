@@ -42,7 +42,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.SpellFacingPrecheck` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
 | `AiPlayerbot.FankrissSwapStacks` | `5` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.PatchwerkOpeningDelay` | `4` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.DungeonRunLinkedDeath` | `0` | bool | yes | `ai/playerbot/strategy/values/AoeValues.cpp`, `ai/playerbot/strategy/values/DpsTargetValue.cpp`, `forever/src/host/run/TbRunFacts.cpp` +1 more |
+| `AiPlayerbot.DungeonRunLinkedDeath` | `0` | bool | yes | `ai/playerbot/strategy/values/DpsTargetValue.cpp`, `forever/src/host/run/TbRunFacts.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunAuraTactics` | `1` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `ai/playerbot/strategy/values/TankTargetValue.cpp`, `forever/src/host/TbHostBossPlanFight.cpp` +1 more |
 | `AiPlayerbot.DungeonRunRaidAuraTactics` | `0` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunAuraGatedTargets` | `0` | bool | yes | `ai/playerbot/strategy/actions/AttackAction.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` +1 more |
@@ -342,7 +342,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.Enabled` | `1` | bool | yes | `ai/playerbot/BotInstantFlightPolicy.h`, `ai/playerbot/DungeonFollowHoldPolicy.h`, `ai/playerbot/HunterHawkPolicy.h` +91 more |
 | `AiPlayerbot.ShowProgressBars` | `1` | bool | yes | `PlayerbotAIConfig.cpp:737` |
 | `AiPlayerbot.GlobalCooldown` | `1500` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +9 more |
-| `AiPlayerbot.MaxWaitForMove` | `3000` | int | yes | `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/TravelMgr.cpp`, `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` +1 more |
+| `AiPlayerbot.MaxWaitForMove` | `3000` | int | yes | `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/TravelMgr.cpp`, `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` +2 more |
 | `AiPlayerbot.ExpireActionTime` | `5000` | int | yes | `ai/playerbot/strategy/Queue.cpp` |
 | `AiPlayerbot.DispelAuraDuration` | `2000` | int | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
 | `AiPlayerbot.DispelMinMana` | `25` | int | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
@@ -376,7 +376,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.WanderMinDistance` | `5.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.WanderMaxDistance` | `50.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.WhisperDistance` | `6000.0` | float | yes | `ai/playerbot/PlayerbotAIChat.cpp` |
-| `AiPlayerbot.ContactDistance` | `0.5` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp` +11 more |
+| `AiPlayerbot.ContactDistance` | `0.5` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp` +12 more |
 | `AiPlayerbot.AoeRadius` | `5.0` | float | yes | `ai/playerbot/policy/combat/AttackersAoeDensityPolicy.h`, `ai/playerbot/strategy/triggers/GenericTriggers.cpp`, `ai/playerbot/strategy/values/AoeValues.cpp` +2 more |
 | `AiPlayerbot.RpgDistance` | `200.0` | float | yes | `ai/playerbot/policy/rpg/GroupHygienePolicy.h`, `ai/playerbot/strategy/actions/ChooseRpgTargetAction.cpp`, `ai/playerbot/strategy/actions/LeaveGroupAction.cpp` +1 more |
 | `AiPlayerbot.ProximityDistance` | `20.0` | float | yes | `ai/playerbot/strategy/values/PositionValue.h` |
@@ -559,7 +559,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.HireMaxBotsPerPlayer` | `4` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp` +1 more |
 | `AiPlayerbot.HireMaxLevelAboveHirer` | `0` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRaid.cpp` |
 | `AiPlayerbot.HireFreeMinSecurity` | `0` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRaid.cpp` +1 more |
-| `AiPlayerbot.HireAnywhere` | `0` | bool | yes | `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireProvisionPure.h`, `forever/src/host/hire/TbHireRaid.cpp` +1 more |
+| `AiPlayerbot.HireAnywhere` | `0` | bool | yes | `forever/src/host/TbAddonVerbsPure.h`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireProvisionPure.h` +2 more |
 | `AiPlayerbot.HireAllowPvP` | `0` | bool | yes | `forever/src/host/hire/TbHireConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRaid.cpp` +3 more |
 | `AiPlayerbot.HireCrossFactionNeutralInns` | `0` | bool | yes | `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRecruiter.cpp` |
 | `AiPlayerbot.HireLoot` | `0` | bool | yes | `ai/playerbot/LootObjectStack.cpp`, `ai/playerbot/strategy/actions/LootRollAction.cpp`, `runtime/policy/hire/HireLootPolicy.h` |
@@ -796,7 +796,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.SelfBotLevel` | `uint32(BotSelfBotLevel::GM_ONLY)` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.ToggleAlwaysOnlineAccounts` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.ToggleAlwaysOnlineChars` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.TargetPosRecalcDistance` | `0.1` | float | yes | `ai/playerbot/ServerFacade.cpp`, `ai/playerbot/TravelNode.cpp`, `ai/playerbot/WorldPosition.cpp` +3 more |
+| `AiPlayerbot.TargetPosRecalcDistance` | `0.1` | float | yes | `ai/playerbot/ServerFacade.cpp`, `ai/playerbot/TravelNode.cpp`, `ai/playerbot/WorldPosition.cpp` +4 more |
 | `AiPlayerbot.FarTeleportAcksPerPass` | `0` | int | yes | `PlayerbotAIConfig.cpp:1732` |
 | `AiPlayerbot.DungeonRunFightTetherYd` | `30.0` | float | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `forever/src/host/run/TbRun.cpp` |
 | `AiPlayerbot.PoolStartingPurseCurve` | `1:0,10:2,20:8,30:25,40:60,50:120,60:220` | string | yes | `forever/src/host/pool/TbPoolPurse.cpp`, `forever/src/host/pool/TbPoolSpawn.cpp` |

@@ -3,9 +3,9 @@
 // x (bot has key | player has key | rogue bot can pick | nobody)
 // x (earlier loot row makes the key | none).
 //
-// With a real player in the party and DungeonRunBotKeysForPlayers = 0 the party behaves as in dev: no bot opens
+// With a real player in the party and DungeonRunBotKeysForPlayers = 0 no bot opens
 // the door (neither with the key nor with its own Lockpicking), a player carrying the key or enough Lockpicking
-// opens it himself, an earlier loot/use_item row of the key decides the leg (dev DoorQualified), else the hold
+// opens it himself after the party waits at it, an earlier loot/use_item row of the key decides the leg, else the hold
 // asks the player. With the switch on (or a bots-only party) a living bot with the key goes first, else a living
 // rogue bot whose Lockpicking reaches the lock, unless the player opens it himself; else the hold asks.
 #include "../runtime/DungeonRunPolicy.h"
@@ -169,8 +169,7 @@ struct Answer
     bool hold;
 };
 
-// The player + 0 answers are the dev DoorQualified/DoorNeedHold answers on the same facts: DevDoorQualified true
-// decides the leg (no hold); a bot never opens the door.
+// With the switch off, a player with the key still needs to open the door. A bot never opens it.
 Answer Expected(PartyMode mode, Holder holder, bool earlierLoot, const Run& devRun, const Facts& devFacts,
     const ai::PlanLegNeed& door)
 {
@@ -183,7 +182,7 @@ Answer Expected(PartyMode mode, Holder holder, bool earlierLoot, const Run& devR
     if (mode == PartyMode::Player0)
     {
         a.qualified = DevDoorQualified(devRun, devFacts, door);
-        a.hold = DevDoorHold(devRun, devFacts, door);
+        a.hold = holder == Holder::PlayerKey || DevDoorHold(devRun, devFacts, door);
         return a;
     }
     if (mode == PartyMode::BotsOnly)
@@ -306,6 +305,173 @@ struct TwoDoors
     }
 };
 
+// A hand door (item 0, pick 0): no lock and no key, the lead bot opens it with a click. The door stands at x 55.
+DungeonPlan HandDoorPlan()
+{
+    DungeonPlan plan = DoorPlan(false);
+    plan.steps[0].x = 80.0f;
+    ai::PlanLegNeed& door = plan.needs.front();
+    door.item = 0;
+    door.pick = 0;
+    door.name.clear();
+    door.how.clear();
+    return plan;
+}
+
+// As the host reads a hand door: no item holder and no rogue, the living lead bot is the named opener.
+Facts HandFacts(PartyMode mode)
+{
+    Facts f = DoorFacts(mode, Holder::Nobody);
+    f.legNeedHolders.clear();
+    f.doorNeedCarrier = "Tanky";
+    f.leadX = 50.5f; // 4.5 yd before the door
+    f.leadAlive = true;
+    return f;
+}
+
+std::string const kHandOpen = "open entry:170560@55.0,0.0,0.0 Tanky";
+
+void TestHandDoorLeaderOpensIt()
+{
+    DungeonPlan plan = HandDoorPlan();
+    PlanStep back = Step(PlanStepKind::Move, 20, 0, 0);
+    back.leg = 1;
+    plan.steps.push_back(back);
+    Run r = Start(&plan);
+    Facts f = HandFacts(PartyMode::BotsOnly);
+    CHECK(Tick(r, f) == kHandOpen);
+    CHECK(r.note.find("Tanky opens it by hand") != std::string::npos);
+    CHECK(r.note.find("item") == std::string::npos);
+    CHECK(Tick(r, f).empty()); // one order, then the wait
+    f.doorNeedState = 1;
+    CHECK(Tick(r, f) == "move 80.0 0.0 0.0");
+    // The gate shut again, the next row comes back through it from the far side.
+    r.step = 1;
+    EnterPhase(r, Phase::Begin);
+    f.leadX = 64.0f; // 9 yd beyond the door
+    f.doorNeedState = 0;
+    CHECK(Tick(r, f) == kHandOpen);
+    CHECK(ai::PlanNeedIsHandDoor(plan.needs.front()));
+    CHECK(DoorOpener(plan.needs.front()) == "by hand");
+}
+
+void TestHandDoorMemberShutOut()
+{
+    DungeonPlan plan = HandDoorPlan();
+    Run r = Start(&plan);
+    Facts f = HandFacts(PartyMode::BotsOnly);
+    CHECK(Tick(r, f) == kHandOpen);
+    f.doorNeedState = 1;
+    CHECK(Tick(r, f) == "move 80.0 0.0 0.0");
+    f.leadX = 64.0f;
+    f.doorNeedState = 0;
+    f.gateWaitOn = true;
+    f.gateReachRead = true;
+    MemberFact m;
+    m.name = "Heals";
+    m.shutOut = true;
+    m.shutOutDoor = 170560;
+    m.shutOutX = 55.0f;
+    f.members.push_back(m);
+    CHECK(Tick(r, f) == "stay Tanky"); // the hold
+    CHECK(r.note == "waiting for Heals at the shut gate 170560");
+    CHECK(Tick(r, f) == kHandOpen);    // then the order
+}
+
+// One call of a door rule outside Tick: a tick number of its own, so no read counts as spent.
+bool HandHold(Run& r, Facts const& f)
+{
+    ++r.tickNo;
+    return DoorNeedHold(r, f);
+}
+
+bool HandOpen(Run& r, Facts const& f, std::string& order)
+{
+    ++r.tickNo;
+    order.clear();
+    return DoorKeyOpen(r, f, kTickMs, order);
+}
+
+void TestHandDoorWithRealPlayer()
+{
+    // The bot-key switch off: the player opens it himself, no hold, no question and no bot order.
+    {
+        DungeonPlan plan = HandDoorPlan();
+        Run r = Start(&plan);
+        Facts f = HandFacts(PartyMode::Player0);
+        std::string order;
+        CHECK(!HandHold(r, f));
+        CHECK(r.state == State::Running && !r.doorPaused && r.say.empty());
+        CHECK(r.legNeedDecided.count(1));
+        CHECK(!HandOpen(r, f, order) && order.empty());
+    }
+    // The switch on: the lead bot opens it, also when the leg is first read with the door still far.
+    {
+        DungeonPlan plan = HandDoorPlan();
+        Run r = Start(&plan);
+        Facts f = HandFacts(PartyMode::Player1);
+        std::string order;
+        f.leadX = 15.0f;
+        CHECK(!HandOpen(r, f, order));
+        CHECK(!HandHold(r, f));
+        CHECK(!r.legNeedDecided.count(1));
+        f.leadX = 50.5f;
+        CHECK(HandOpen(r, f, order));
+        CHECK(order == kHandOpen);
+    }
+    // A hand door does not settle a leg that also has a door with a lock: the hold for that one still asks.
+    {
+        DungeonPlan plan = HandDoorPlan();
+        ai::PlanLegNeed key = DoorPlan(false).needs.front();
+        key.object = 170570;
+        plan.needs.push_back(key);
+        Run r = Start(&plan);
+        Facts f = HandFacts(PartyMode::Player0);
+        f.doorNeedCarrier.clear();
+        CHECK(!HandHold(r, f));
+        CHECK(!r.legNeedDecided.count(1));
+        f.legDoorsRead = true;
+        f.legDoors = {{170560, true, 55.0f, 0.0f, 0.0f}, {170570, false, 70.0f, 0.0f, 0.0f}};
+        f.leadX = 66.0f;
+        f.doorNeedX = 70.0f;
+        ++r.tickNo;
+        CHECK(WatchLegDoors(r, f));
+        CHECK(HandHold(r, f));
+        CHECK(r.state == State::Paused && r.doorPaused);
+        CHECK(r.note.find("object 170570") != std::string::npos);
+        CHECK(r.note.find("open it with Shadowforge Key (item 11000) or Lockpicking 250") != std::string::npos);
+    }
+}
+
+void TestHandDoorLoaderRule()
+{
+    ai::DungeonPlanTable table;
+    CHECK(table.AddPlan("alcaz", 2994));
+    PlanStep move = Step(PlanStepKind::Move, 1, 2, 3);
+    move.leg = 1;
+    CHECK(table.AddStep("alcaz", move) == ai::PlanStepRefusal::None);
+    ai::PlanLegNeed need;
+    need.leg = 1;
+    need.mode = ai::LegNeedMode::Door;
+    need.object = 649547;
+    need.pick = 250; // no item but a lock to pick: refused
+    CHECK(table.AddLegNeed("alcaz", need) == ai::PlanNeedRefusal::MissingItem);
+    need.pick = 0;
+    need.mode = ai::LegNeedMode::Optional;
+    need.object = 0;
+    CHECK(table.AddLegNeed("alcaz", need) == ai::PlanNeedRefusal::MissingItem);
+    need.mode = ai::LegNeedMode::Door;
+    need.object = 650882;
+    need.how = " | doors: 650881, 650880";
+    CHECK(table.AddLegNeed("alcaz", need) == ai::PlanNeedRefusal::None);
+    table.Seal();
+    ai::DungeonPlan const* plan = table.Find("alcaz");
+    CHECK(plan && plan->needs.size() == 3);
+    if (plan)
+        for (ai::PlanLegNeed const& row : plan->needs)
+            CHECK(ai::PlanNeedIsHandDoor(row) && row.how.empty());
+}
+
 bool Sent(std::vector<std::string> const& orders, std::string const& head)
 {
     for (std::string const& order : orders)
@@ -331,6 +497,38 @@ void TestSecondDoorShutsWhileWalking()
     // Open again: nothing more is sent for it.
     w.openB = true;
     CHECK(!Sent(w.Ticks(r, 146.0f), "open "));
+}
+
+// A door that shut again is opened from kDoorReopenYd only. A leader whose walk is refused farther out (18 yd) walks up
+// to it first; a door never read open keeps the 25 yd.
+void TestDoorShutAgainLeaderWalksUp()
+{
+    TwoDoors w({80.0f, 200.0f}, false);
+    w.openA = w.openB = true;
+    Run r = Start(&w.plan);
+    w.Ticks(r, 80.0f);
+    w.Ticks(r, 110.0f);
+    w.Ticks(r, 127.0f);
+    w.openB = false;
+    CHECK(!Sent(w.Ticks(r, 132.0f), "open "));
+    CHECK(r.phase == Phase::Walk);
+    CHECK(LeadDoorOpeningYd(r, TwoDoors::B) == kDoorReopenYd);
+    CHECK(LeadDoorOpeningYd(r, 999999) == kDoorNearYd);
+    Facts f = DoorFacts(PartyMode::BotsOnly, Holder::BotKey);
+    f.doorNeedX = w.doorB;
+    for (float const yd : {34.0f, 20.0f, 18.0f, 16.0f})
+    {
+        f.leadX = w.doorB - yd;
+        CHECK(LeadDoorCanApproach(r, f, TwoDoors::B));
+    }
+    f.leadX = w.doorB - 9.0f;
+    CHECK(!LeadDoorCanApproach(r, f, TwoDoors::B));
+    std::vector<std::string> const orders = w.Ticks(r, w.doorB - 9.0f);
+    CHECK(Sent(orders, "stay"));
+    CHECK(Sent(orders, "open entry:170570@150.0,0.0,0.0 Tanky"));
+    // Open: the step goes on.
+    w.openB = true;
+    CHECK(Sent(w.Ticks(r, w.doorB - 9.0f), "move 200.0"));
 }
 
 // A door that shuts every 4 s (a tick is 1 s), the lead standing in front of it: three times again, then it is given up as
@@ -470,8 +668,7 @@ void TestNextCrossingOpensFirst()
     CHECK(Sent(w.Ticks(r, 130.0f), "open entry:170570@150.0,0.0,0.0 Tanky"));
 }
 
-// Two needs in one leg, the next door one nobody can open: as before the party walks on (one event), and the other door
-// is opened once the lead is past the first.
+// If the lead gets past a door nobody can open, the next door can still open.
 void TestDoorNobodyOpensThenNext()
 {
     TwoDoors w({80.0f, 200.0f}, true, 11000);
@@ -480,7 +677,8 @@ void TestDoorNobodyOpensThenNext()
     w.Ticks(r, 80.0f);
     std::vector<std::string> orders = w.Ticks(r, 110.0f);
     CHECK(!Sent(orders, "open "));
-    CHECK(TakeRunEvents(r).empty());
+    auto const gaveUp = TakeRunEvents(r);
+    CHECK(gaveUp.size() == 1 && gaveUp.front().name == "door-open-given-up");
     orders = w.Ticks(r, 130.0f);
     CHECK(Sent(orders, "open entry:170570@150.0,0.0,0.0 Tanky"));
     CHECK(!Sent(orders, "open entry:170560"));
@@ -588,14 +786,16 @@ int main()
         CHECK(r.legNeedDecided.count(1) == 1 && !(r.state == State::Paused && r.doorPaused));
         ++cases;
     }
-    // Bots only, no opener: the door is let go without an event; once the lead stands behind the shut door comes the
-    // door-walked-through event, the counter in status and end line. A second tick adds nothing.
+    // Giving up on opening the door and observing a crossing are separate events.
     {
         DungeonPlan plan = DoorPlan(false);
         Run r = Start(&plan);
         Facts f = DoorFacts(PartyMode::BotsOnly, Holder::Nobody);
         Tick(r, f);
-        CHECK(TakeRunEvents(r).empty() && r.doorWalkedThrough == 0);
+        auto const gaveUp = TakeRunEvents(r);
+        CHECK(gaveUp.size() == 1 && gaveUp.front().name == "door-open-given-up");
+        CHECK(!gaveUp.empty() && gaveUp.front().why.find("after retries without progress") != std::string::npos);
+        CHECK(r.doorWalkedThrough == 0);
         f.leadX = 57.0f;
         Tick(r, f);
         std::vector<Run::EventNote> const events = TakeRunEvents(r);
@@ -605,6 +805,21 @@ int main()
         CHECK(r.doorWalkedThrough == 1);
         CHECK(DoneNote(r) == "plan done (1 door walked through)");
         CHECK(StatusLine(r).find("|door-walked-through 1") != std::string::npos);
+        ++cases;
+    }
+    // A refused walk with no progress reaches the ordinary stuck pause.
+    {
+        DungeonPlan plan = DoorPlan(false);
+        plan.steps[0].x = 80.0f;
+        Run r = Start(&plan);
+        Facts f = DoorFacts(PartyMode::BotsOnly, Holder::Nobody);
+        CHECK(Tick(r, f) == "move 80.0 0.0 0.0");
+        f.leadMoveFailed = true;
+        f.leadMoveFailReason = "held-shut-door";
+        for (unsigned ms = 0; ms <= kWalkTries * kWalkRetryMs && r.state == State::Running; ms += kTickMs)
+            Tick(r, f);
+        CHECK(r.state == State::Paused && r.note.find("the lead bot is stuck") != std::string::npos);
+        CHECK(r.doorWalkedThrough == 0);
         ++cases;
     }
     // A crossing walk under way at 40 yd is stopped before the open order once the lead is inside 25 yd.
@@ -621,6 +836,33 @@ int main()
         CHECK(Tick(r, f) == "stay");
         CHECK(r.phase == Phase::Begin);
         CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+        ++cases;
+    }
+    for (bool opensWhileWalking : {false, true})
+    {
+        DungeonPlan plan = DoorPlan(false);
+        plan.steps[0].x = 80.0f;
+        Run r = Start(&plan);
+        Facts f = DoorFacts(PartyMode::BotsOnly, Holder::BotKey);
+        f.leadX = 21.0f;
+        CHECK(Tick(r, f) == "move 80.0 0.0 0.0");
+        CHECK(LeadDoorCanApproach(r, f, 170560));
+        CHECK(!LeadDoorCanApproach(r, f, 170561));
+        f.doorNeedCarrier.clear();
+        CHECK(!LeadDoorCanApproach(r, f, 170560));
+        f.doorNeedCarrier = f.carrier;
+        f.leadX = 31.0f;
+        f.leadMoving = true;
+        CHECK(!LeadDoorCanApproach(r, f, 170560));
+        if (!opensWhileWalking)
+        {
+            CHECK(Tick(r, f) == "stay");
+            CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 " + f.carrier);
+        }
+        f.doorNeedState = 1;
+        CHECK(Tick(r, f) == (opensWhileWalking ? "" : "move 80.0 0.0 0.0"));
+        CHECK(r.step == 0 && r.phase == Phase::Walk);
+        CHECK(!LeadDoorCanApproach(r, f, 170560));
         ++cases;
     }
     // The same door crossed twice in one leg: shut again, it is opened again.
@@ -650,8 +892,13 @@ int main()
     TestWaitedGateBeforeFocus();
     TestDoorThatKeepsShutting();
     TestDoorShutsAfterTenSeconds();
+    TestDoorShutAgainLeaderWalksUp();
     TestDoorShutAgainAtWalkingPace();
-    cases += 9;
+    TestHandDoorLeaderOpensIt();
+    TestHandDoorMemberShutOut();
+    TestHandDoorWithRealPlayer();
+    TestHandDoorLoaderRule();
+    cases += 14;
     CHECK(failures == 0);
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;

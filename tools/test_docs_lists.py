@@ -187,6 +187,19 @@ class DocsListsTest(unittest.TestCase):
                           reference)
             self.assertNotIn("Proven:", reference)
 
+    def test_reference_for_existing_guide_is_rejected(self):
+        with tempfile.TemporaryDirectory(prefix="tbf-docs-lists-") as name:
+            root = Path(name)
+            self.make_fixture(root)
+            path = root / "forever/data/plans/reference/new_plan.json"
+            data = {"name": "Duplicate Instance", "group": "dungeon", "order": 1, "map": 999}
+            for extra_fields in ({}, {"fallback": True}):
+                with self.subTest(extra_fields=extra_fields):
+                    path.write_text(json.dumps({**data, **extra_fields}), encoding="utf-8")
+                    result = run_tool(root)
+                    self.assertEqual(result.returncode, 2, result.stdout)
+                    self.assertIn("new_plan already has a guide; remove the reference file", result.stdout)
+
     def test_concurrent_save_during_render_is_not_overwritten(self):
         sys.path.insert(0, str(REPO / "tools"))
         import gen_docs_lists

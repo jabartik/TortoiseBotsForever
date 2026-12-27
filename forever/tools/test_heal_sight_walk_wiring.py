@@ -58,8 +58,9 @@ class HealSightWalkWiringTest(unittest.TestCase):
 
     def test_the_ledge_step_waits_for_the_pull_and_wakes_nobody(self):
         fn = body(REACH_H, "virtual bool ExecuteReach(Event& event)", "\n        // How a reach action closes")
-        self.assertIn("!HealSightNoLedgeStep(ledge) && StepDownOffLedge(target, ledge.keyOn && ledge.inRun && ledge.healer)", fn)
-        step = body(MOVE_CPP, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)")
+        self.assertRegex(fn, r"!HealSightNoLedgeStep\(ledge\) &&\s+"
+                         r"StepDownOffLedge\(target, ledge.keyOn && ledge.inRun && ledge.healer,")
+        step = body(MOVE_CPP, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers,")
         self.assertIn("ai::HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), &legs)", step)
         self.assertIn("clearLine, pathFromLanding, wakes);", step)   # asked inside the search: the next landing is tried
 

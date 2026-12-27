@@ -388,7 +388,11 @@ NeedStart CheckStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fr
     out.items = items;
     std::vector<RunItemNeed::Member> const party = ReadNeedParty(leader, items);
     RunItemNeed::StartPlan const start = RunItemNeed::PlanStart(plan, fromStep, party,
-        sPlayerbotAIConfig.dungeonRunGiveItems, sPlayerbotAIConfig.dungeonRunBotKeysForPlayers);
+        sPlayerbotAIConfig.dungeonRunGiveItems, sPlayerbotAIConfig.dungeonRunBotKeysForPlayers, [](uint32 entry)
+        {
+            GameObjectTemplate const* const info = sObjectMgr->GetGameObjectTemplate(entry);
+            return info ? info->name : std::string();
+        });
     if (start.refuse)
     {
         out.code = "requirement";
@@ -401,15 +405,17 @@ NeedStart CheckStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fr
     return out;
 }
 
-void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
+void ReadNeedFacts(RunRec const& rec, Player* lead, DungeonRun::Facts& f, GameObject* blockedDoor)
 {
     f.botKeysForPlayers = sPlayerbotAIConfig.dungeonRunBotKeysForPlayers;
     if (!lead || !rec.run.plan)
         return;
     std::vector<uint32> const items = RunItemNeed::LegNeedItems(rec.run);
-    if (items.empty())
+    // A leg whose doors are all hand doors needs no item and still has doors to read.
+    if (items.empty() && DungeonRun::LegWatchedDoors(rec.run).empty())
         return;
-    RunItemNeed::FillLegNeedFacts(rec.run, ReadNeedParty(lead, items), f);
+    uint32 const blockedEntry = blockedDoor ? blockedDoor->GetEntry() : 0;
+    RunItemNeed::FillLegNeedFacts(rec.run, ReadNeedParty(lead, items), f, blockedEntry);
     auto nearest = [lead](uint32 entry) -> GameObject*
     {
         std::list<GameObject*> found;
@@ -432,7 +438,7 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
         return best;
     };
     // A leg with several doors: each one's state, so the run can watch them all (DungeonRun::WatchLegDoors).
-    if (std::vector<uint32> const doors = DungeonRun::LegWatchedDoors(rec.run); doors.size() > 1)
+    if (std::vector<uint32> const doors = DungeonRun::LegWatchedDoors(rec.run); !blockedDoor && doors.size() > 1)
     {
         f.legDoorsRead = true;
         for (uint32 const entry : doors)
@@ -441,13 +447,19 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
                     go->GetPositionZ()});
     }
     // The leg's door, found near the lead bot this tick (DoorNear): not found is NOT known closed, so nothing is held on it.
-    ai::PlanLegNeed const* door = DungeonRun::LegDoorNeed(rec.run);
+    ai::PlanLegNeed const* door = DungeonRun::LegDoorNeed(rec.run, blockedEntry);
     if (!door || !door->object)
         return;
-    GameObject* best = nearest(door->object);
+    // A hand door has no key to carry: the living lead bot is its opener.
+    if (ai::PlanNeedIsHandDoor(*door) && BotMgr::Instance().IsBot(lead->GetGUID()) && lead->IsAlive())
+        f.doorNeedCarrier = lead->GetName();
+    GameObject* best = blockedDoor ? blockedDoor : nearest(door->object);
     if (!best)
         return;
     f.doorNeedRead = true;
+    if (!f.botKeysForPlayers && !f.players.empty())
+        if (GameObjectTemplate const* const info = best->GetGOInfo())
+            f.doorNeedName = info->name;
     f.doorNeedState = best->GetGoState() == GO_STATE_READY ? 0 : 1;
     f.doorNeedX = best->GetPositionX();
     f.doorNeedY = best->GetPositionY();

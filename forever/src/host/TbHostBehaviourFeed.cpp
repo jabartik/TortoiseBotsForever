@@ -3,11 +3,14 @@
 #include "host/TbHostBehaviourFeed.h"
 
 #include "GameTime.h"
+#include "Group.h"
 #include "Map.h"
 #include "Player.h"
 #include "Timer.h"
 #include "Unit.h"
+#include "WorldSession.h"
 
+#include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/combat/StaleCombatHitLog.h"
 #include "playerbot/strategy/values/AttackersValue.h"
@@ -24,6 +27,39 @@ namespace tbhost
 {
 namespace botai
 {
+
+void FilterPlayerLedCharmDamage(Unit* attacker, Unit* victim, std::uint32_t& damage)
+{
+    if (!damage || !attacker || !victim || attacker == victim || (!victim->IsPlayer() && !victim->IsPet()))
+        return;
+    Player* const bot = attacker->IsPlayer() ? attacker->ToPlayer() : attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+    if (bot && bot->GetSession() && bot->GetSession()->IsBot() && ai::AttackersValue::PlayerLedCharmedAlly(victim, bot))
+        damage = 0;
+}
+
+void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
+{
+    Player* const player = attacker ? attacker->ToPlayer() : nullptr;
+    Map* const map = player ? player->FindMap() : nullptr;
+    if (!map || !map->IsNonRaidDungeon() || !victim || !victim->IsCreature() || !player->GetSession())
+        return;
+
+    if (player->GetSession()->IsBot())
+    {
+        if (ability)
+            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(player))
+                botAI->NotePlayerPullHit(victim);
+        return;
+    }
+
+    Group* const group = player->GetGroup();
+    if (ability || !group || !group->IsLeader(player->GetGUID()))
+        return;
+    for (Player* member : LiveGroupMembers(group))
+        if (member != player && member->FindMap() == map && member->IsInWorld() && !member->IsInCombat())
+            if (PlayerbotAI* tankAI = GET_PLAYERBOT_AI(member))
+                tankAI->NotePlayerPull(player, victim);
+}
 
 void NoteDamager(Unit* victim, Unit* attacker)
 {

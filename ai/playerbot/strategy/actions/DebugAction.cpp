@@ -28,8 +28,12 @@ using namespace MaNGOS;
 
 bool DebugAction::Execute(Event& event)
 {
-    Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
-    bool isMod = event.getSource() == ".bot" || (event.GetOwner() && event.GetOwner()->GetSession() && event.GetOwner()->GetSession()->GetSecurity() >= SEC_MODERATOR);
+    Player* const owner = event.GetOwner();
+    if (!owner && event.HasOwner())
+        return false;
+    Player* requester = owner ? owner : GetMaster();
+    bool isMod = event.getSource() == ".bot" ||
+        (owner && owner->GetSession() && owner->GetSession()->GetSecurity() >= SEC_MODERATOR);
 
     if (!requester)
     {

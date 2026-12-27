@@ -60,12 +60,13 @@ class RunMoveReportWiring(unittest.TestCase):
     def test_catch_up_notes_only_after_the_teleport_moved_the_bot(self):
         body = function_body(self.ai, "void PlayerbotAI::UpdateOwnerSteps()")
         from_at = body.index("float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();")
-        moved_at = body.index("bool const moved = bot->TeleportTo(bot->GetMapId(), x, y, z, bot->GetOrientation(),"
-                              " TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);")
+        moved_at = re.search(
+            r"bool const moved = bot->TeleportTo\(bot->GetMapId\(\), x, y, z, bot->GetOrientation\(\),\s+"
+            r"TELE_TO_NOT_LEAVE_COMBAT \| TELE_TO_NOT_UNSUMMON_PET\);", body).start()
         call_at = body.index('TortoiseBots::BotCommands::NoteRunBotMoved(bot, "catch-up"')
         self.assertLess(from_at, moved_at)
         self.assertLess(moved_at, call_at)
-        self.assertIn("if (moved)", body[moved_at:call_at])
+        self.assertRegex(body[moved_at:call_at], r"if \(moved\)\s*\{\s*$")
         self.assertIn('"catch-up", fromX, fromY, fromZ, x, y, z,', body)
         self.assertIn('"no headway toward the player it follows"', body[call_at:call_at + 200])
 

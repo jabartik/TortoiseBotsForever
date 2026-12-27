@@ -11,6 +11,7 @@
 
 #include "host/TbReadyCheckPure.h"
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <mutex>
@@ -100,6 +101,8 @@ public:
     void SetTeleportAckHook(std::function<void()> hook) { _teleportAckHook = std::move(hook); }
 
     bool LoginPending() const { return _loginPending; }
+    bool LoginFailureNoticePending() const { return _loginFailureNotice; }
+    void ClearLoginFailureNotice() { _loginFailureNotice = false; }
 
     // How many loaded characters one module pass may put in the world (TortoiseBots.LoginsPerPass, 0 = no limit). The
     // character load is asynchronous, so logins the pool started together finish together; each HandlePlayerLogin is
@@ -243,8 +246,12 @@ private:
     std::function<void()> _teleportAckHook;
     ObjectGuid _characterGuid;
     bool _loginPending = false;
+    unsigned _loginFailures = 0;
+    bool _loginFailureNotice = false;
+    std::chrono::steady_clock::time_point _retryAt{};
     // The finished character load, kept until a pass has a login slot for it (BeginLoginPass).
     std::shared_ptr<LoginQueryHolder> _loadedLogin;
+    bool StartLogin();
     void FinishLogin();
     bool _logoutRequested = false;
     bool _sawPlayer = false;

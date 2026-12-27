@@ -18,6 +18,9 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tools.cxx_test_build import build_cpp  # noqa: E402
+
 TOOLS = ROOT / "forever" / "tools"
 PURE = (ROOT / "forever/src/host/TbLuaBotsPure.h").read_text()
 HEADER = (ROOT / "forever/src/host/TbLuaBots.h").read_text()
@@ -249,7 +252,8 @@ def check_run_stream(pure_src, cpp_src):
         raise AssertionError("takeRunEvents must prune the cursor table once per take")
     if "for (RunEventRow const& row : rows)\n            toEngine(row, out.emplace_back());" not in take:
         raise AssertionError("takeRunEvents must map every taken row, the Lost row included")
-    if "for (RunEventRow const& row : rows)\n            if (row.kind == RunKindHook)\n                toEngine(row, out.emplace_back());" not in cpp_src:
+    hooks = body_of(cpp_src, "void takeRunHooks(std::vector<fl::RunHookInfo>& out) override", indent="    ")
+    if "if (row.kind == RunKindHook)\n                toEngine(row, out.emplace_back());" not in hooks:
         raise AssertionError("takeRunHooks must map the hook stream into RunHookInfo")
     if "_pending" in take:
         raise AssertionError("takeRunEvents must not keep a pending list")
@@ -260,9 +264,9 @@ def check_run_stream(pure_src, cpp_src):
         raise AssertionError("Shutdown() must store g_shutdown before g_available")
 
 
-def body_of(src, signature):
+def body_of(src, signature, indent=""):
     at = src.index(signature)
-    return src[at:src.index("\n}\n", at)]
+    return src[at:src.index(f"\n{indent}}}\n", at)]
 
 
 def check_b2_provider(cpp_src):
@@ -502,6 +506,8 @@ def check_b2_pure(orders_pure, outcome_pure):
 def check_pure_purity(pure_src, ring_src=None):
     for line in pure_src.splitlines():
         stripped = line.strip()
+        if stripped == '#include "runtime/DecisionCaptureRows.h"':
+            continue
         if stripped.startswith("#include") and not re.match(r'#include <(cstddef|cstdint|map|set|string|utility|vector)>', stripped):
             raise AssertionError(f"TbLuaBotsPure.h must stay game-free and engine-free: {stripped}")
     for line in (ring_src or "").splitlines():
@@ -585,6 +591,25 @@ class LuaBotsWiring(unittest.TestCase):
     def test_run_stream(self):
         check_run_stream(PURE, CPP)
 
+    def test_run_hook_loss(self):
+        take = body_of(CPP, "void takeRunHooks(std::vector<fl::RunHookInfo>& out) override", indent="    ")
+        self.assertIn("_hookStream.Take(rows, &g_hookErrors);", take)
+        self.assertRegex(take, r"(?:else )?if \(row.kind == RunKindLost\)\s+sLog\.outError\([^\n]*row\.lost\);")
+        push = body_of(CPP, "void PushRecord(run::RunRec const& rec)", indent="    ")
+        self.assertIn("_hookStream.Push(kind, leaderAt, rec.planName, event.step, event.leg, event.why, leader);",
+                      push)
+        self.assertIn("g_hookErrors.Take(", body_of(CPP, "bool TakeRunHookError("))
+
+    def test_run_hook_world_clock(self):
+        tick = body_of(SCRIPTS, "void OnBeforeMapsUpdate(uint32 diff) override", indent="    ")
+        advance_call = "TortoiseBots::luabots::AdvanceWorldTick(diff);"
+        self.assertIn(advance_call, tick)
+        self.assertLess(tick.index(advance_call), tick.index("run::Update(diff);"))
+        advance = body_of(CPP, "void AdvanceWorldTick(std::uint32_t diff)")
+        self.assertIn("AdvanceEnginePumpClock(", advance)
+        self.assertIn("g_worldPumpClockMs.load(", body_of(CPP, "void noteEnginePump()"))
+        self.assertIn("g_worldPumpClockMs.load(", body_of(CPP, "bool RunHooksAvailable()"))
+
     def test_pure_header_is_game_free(self):
         check_pure_purity(PURE, RING_H)
 
@@ -612,8 +637,9 @@ class LuaBotsWiring(unittest.TestCase):
             self.skipTest("no C++ compiler")
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / source.stem
-            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(source), "-o", str(exe)],
-                                   capture_output=True, text=True)
+            header = "runtime/DungeonRunPolicy.h" if source == ORDERS_CHECK_CPP else None
+            build = build_cpp(gxx, ["-std=c++17", "-O0", "-Wall", "-Wextra", f"-I{ROOT}"], source, exe,
+                              cwd=ROOT, header=header, capture_output=True, text=True)
             if build.returncode != 0:
                 self.fail(source.name + " does not compile:\n" + build.stderr[-3000:])
             run = subprocess.run([str(exe)], capture_output=True, text=True)
@@ -632,7 +658,7 @@ class LuaBotsWiring(unittest.TestCase):
             self.skipTest("no C++ compiler")
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / "test_order_ring_check"
-            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(RING_CPP), "-o", str(exe)],
+            build = subprocess.run([gxx, "-std=c++17", "-O0", "-Wall", "-Wextra", f"-I{ROOT}", RING_CPP, "-o", exe],
                                    capture_output=True, text=True)
             if build.returncode != 0:
                 self.fail("test_order_ring_check.cpp does not compile:\n" + build.stderr[-3000:])
@@ -646,7 +672,7 @@ class LuaBotsWiring(unittest.TestCase):
             self.skipTest("no C++ compiler")
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / "test_lua_bots_check"
-            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(CHECK_CPP), "-o", str(exe)],
+            build = subprocess.run([gxx, "-std=c++17", "-O0", "-Wall", "-Wextra", f"-I{ROOT}", CHECK_CPP, "-o", exe],
                                    capture_output=True, text=True)
             if build.returncode != 0:
                 self.fail("test_lua_bots_check.cpp does not compile:\n" + build.stderr[-3000:])

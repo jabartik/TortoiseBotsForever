@@ -26,8 +26,10 @@
 
 #include "TbBotMgr.h"
 #include "ai/playerbot/policy/world/ForeverRacePairs.h"
+#include "host/TbAddonChannel.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbPerfGuard.h"
+#include "host/TbHostAddonHint.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostCamp.h"
 #include "host/TbHostMail.h"
@@ -252,8 +254,8 @@ std::string BrainWord(ObjectGuid guid)
     std::uint32_t awaySeconds = 0;
     std::string blockedWhy;
     if (!BotMgr::Instance().FollowStatus(guid, away, awaySeconds, blocked, blockedWhy, hasBrain))
-        return "spike";
-    return hasBrain ? "engine" : "spike";
+        return "basic";
+    return hasBrain ? "engine" : "basic";
 }
 
 // Who sees a bot in `who`: the same four faces D-4 lets order it, without the GM widening (that is `who all`) and without the run
@@ -354,15 +356,35 @@ bool HandleHelp(Player* player, Caller const& caller)
     return true;
 }
 
-// `.bot hire raid ...`: the command answers a refusal (and the add-on's refused line) at once, or the accepted
-// plan's quote; the queued job sends the `Hired N ...` summary and the add-on frame when it ends.
 bool HandleHireRaid(Player* player, std::string_view args)
 {
-    hire::RaidOutcome const out = hire::Raid(player, args);
+    std::string const word = Lower(FirstWord(args));
+    if (word == "stop")
+    {
+        if (!AfterFirstWord(args).empty())
+            Refuse(player, "hire", "usage", "Usage: .bot hire raid stop");
+        else if (!hire::StopRaid(player))
+            Refuse(player, "hire", "no-job", "No raid hire is running.");
+        else
+            Say(player, "TortoiseBots: hire: ok Raid hire stopped.");
+        return true;
+    }
+
+    bool const quoteOnly = word == "quote";
+    hire::RaidOutcome const out = hire::Raid(player, quoteOnly ? AfterFirstWord(args) : args, quoteOnly);
+    if (quoteOnly)
+        hire::SendRaidQuoteAddonLine(player, out);
     if (!out.accepted)
     {
         Refuse(player, "hire", out.code.empty() ? "failed" : out.code.c_str(), out.message);
-        hire::SendRaidRefusedAddonLine(player, out);
+        if (!quoteOnly)
+            hire::SendRaidRefusedAddonLine(player, out);
+        return true;
+    }
+    if (quoteOnly)
+    {
+        Say(player, "TortoiseBots: hire: ok Raid quote for " + std::to_string(out.planned) +
+            " companions, total fee " + std::to_string(out.quote) + " copper.");
         return true;
     }
     // Forever names (issue #1071): tier 7 has no Forever name, so TierLabel says which tier it clamps to.
@@ -2354,7 +2376,12 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
     return facts;
 }
 
-Verdict CallerVerdict(Player* requester, Player* bot, Tier tier)
+bool IsOwnedForOrders(Player const* bot)
+{
+    return bot && BotOwned(bot->GetGUID());
+}
+
+Verdict CallerVerdict(Player* requester, Player* bot, Tier tier, bool applyRunGate)
 {
     WorldSession* session = requester ? requester->GetSession() : nullptr;
     if (!session)
@@ -2364,7 +2391,8 @@ Verdict CallerVerdict(Player* requester, Player* bot, Tier tier)
     caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
     caller.account = scope.bnet;
     caller.guid = requester->GetGUID().GetCounter();
-    return Decide(caller, FactsOf(requester, bot, scope), tier);
+    BotFacts const facts = FactsOf(requester, bot, scope);
+    return applyRunGate ? Decide(caller, facts, tier) : DecideScope(caller, facts, tier);
 }
 
 bool MaySummonFromParty(Player* requester, Player* bot)
@@ -2459,6 +2487,10 @@ Outcome BindOwnParty(Player* player, std::string const& lead)
 
 bool Dispatch(Player* player, std::string_view rest)
 {
+    // The `.bot` words run outside the engine's tick, so the whole function is one try block (its body is not indented
+    // again): a std::exception ends the order here, and the line stays claimed.
+    try
+    {
     if (!player)
         return false;
     // The module off, or built without the engine: the core answers the command as it does for any other.
@@ -2489,6 +2521,36 @@ bool Dispatch(Player* player, std::string_view rest)
     {
         Refuse(player, verb.empty() ? "bot" : verb, "players-off", "player commands are off (TortoiseBots.Player.Commands = 0)");
         return true;
+    }
+
+    if (verb == "roster" || verb == "inv" || verb == "inventory" || verb == "item" || verb == "professions" ||
+        verb == "lootlog" || verb == "bossplan" || verb == "order")
+    {
+        if (!player->GetSession() || player->GetSession()->IsBot() || BotMgr::Instance().IsBot(player->GetGUID()))
+            return true;
+        if (addonhint::HasSeenAddon(player->GetGUID()))
+        {
+            addon::QueueFromChat(player, rest);
+            return true;
+        }
+        if (verb != "roster")
+        {
+            std::string line = "TortoiseBots: " + verb + " needs the game addon";
+            if (verb == "inv" || verb == "inventory")
+                line += ", or use .bot command <bot> inventory to list items";
+            else if (verb == "item")
+                line += ", or use .bot command <bot> equip <item> to equip an item";
+            else if (verb == "professions")
+                line += ", or use .bot command <bot> skill to list skills";
+            else if (verb == "bossplan")
+                line += ", or use .bot tactics to view and change boss settings";
+            else if (caller.gm && verb == "lootlog")
+                line += ", or use .tb lootlog to view loot history";
+            else if (caller.gm && verb == "order")
+                line += ", or use .tb guildorder to manage guild orders";
+            Say(player, line + ".");
+            return true;
+        }
     }
 
     // These verbs use cached ownership for logged-in bots to avoid blocking login-DB reads on the world thread.
@@ -2612,6 +2674,12 @@ bool Dispatch(Player* player, std::string_view rest)
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
     return true;
+    }
+    catch (std::exception const& e)
+    {
+        engine::NoteDroppedOrder(player, rest, e.what());
+        return true;
+    }
 }
 
 namespace
@@ -2758,7 +2826,8 @@ namespace player
 void LoadConfig() { }
 void AddScripts() { }
 bool Dispatch(Player*, std::string_view) { return false; }
-Verdict CallerVerdict(Player*, Player*, Tier) { return Verdict::NotYours; }
+Verdict CallerVerdict(Player*, Player*, Tier, bool) { return Verdict::NotYours; }
+bool IsOwnedForOrders(Player const*) { return false; }
 bool CallerOwnsBotForChat(Player const&, Player const&) { return false; }
 void UpdateSummonAsks() { }
 bool InviteAllowed(Player*, Player*) { return false; }

@@ -27,6 +27,7 @@
 #include "runtime/HireLifecycle.h"
 #include "runtime/ReplacedGear.h"
 #include "runtime/policy/hire/HirePvpPolicy.h"
+#include "runtime/policy/infra/CharacterCreationPolicy.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "runtime/BotNameService.h"
 
@@ -903,6 +904,12 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
         createError = BotMgr::Instance().CreateCharacter(characterAccountId, name, selection.race, classId, selection.gender);
         if (createError.empty())
             break;
+        if (createError == creation::kStopping)
+        {
+            outcome.status = Status::Failed;
+            outcome.message = createError;
+            return outcome;
+        }
         name.clear();
     }
     if (name.empty())

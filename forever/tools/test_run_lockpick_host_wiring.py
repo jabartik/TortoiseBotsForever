@@ -73,9 +73,13 @@ class LockpickHostWiring(unittest.TestCase):
 
     def test_the_door_facts_read_the_partys_living_rogue_without_the_bot_keys_gate(self):
         give = text("forever/src/host/run/TbRunGiveItems.cpp")
-        body = function_body(give, "void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)")
+        body = function_body(give, "void ReadNeedFacts(RunRec const& rec,")
         self.assertIn("f.botKeysForPlayers = sPlayerbotAIConfig.dungeonRunBotKeysForPlayers;", body)
         self.assertIn("member->GetSkillValue(SKILL_LOCKPICKING)", body)
+        # A leg with only hand doors needs no item: the read must not end before the watched doors are asked for.
+        self.assertIn("if (items.empty() && DungeonRun::LegWatchedDoors(rec.run).empty())", body)
+        self.assertLess(body.index("LegWatchedDoors"), body.index("return;", body.index("LegNeedItems")))
+        self.assertIn("if (ai::PlanNeedIsHandDoor(*door) && BotMgr::Instance().IsBot(lead->GetGUID()) && lead->IsAlive())", body)
         self.assertIn("BotMgr::Instance().IsBot(slot.guid) && member->IsAlive() && member->FindMap() == lead->FindMap()", body)
         self.assertIn("f.doorNeedPicker = DungeonRun::LockPicker(rogues, tasks::LockpickingNeeded(lead, best));", body)
         # The picker is read for every party; the policy gates whether a bot may open a door with it.

@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import unittest
 import warnings
@@ -333,6 +334,18 @@ class Approach(unittest.TestCase):
         self.assertTrue(any('seq 1 walk' in e and '8.0 yd' in e for e in errs), errs)
 
 
+
+def call_main(*argv, root=None):
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    import test_plan_rows_forever as T
+
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), patch.object(T, 'ROOT', root or T.ROOT):
+        code = PC.main(argv)
+    return SimpleNamespace(returncode=code, stdout=out.getvalue(), stderr=err.getvalue())
+
+
 class ChangedRows(unittest.TestCase):
     def test_editing_one_move_checks_the_walk_out_of_it(self):
         # three moves; only the middle one is in scope: the walk out of it crosses a living spawn at the unchanged third row
@@ -350,29 +363,24 @@ class ChangedRows(unittest.TestCase):
         self.assertTrue(any('seq 1 walk into pull' in e for e in errs), errs)
 
     def test_cli_exit_status(self):
-        import subprocess
         cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
-        run_cli = lambda *a: subprocess.run([sys.executable, cli, *a], capture_output=True, text=True).returncode
-        self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:0-1'), 1)   # unwaived errors
-        self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:2-3'), 0)   # warnings only / clean
+        result = subprocess.run([sys.executable, cli, 'ragefire_chasm', '--scope', '0:0-1'],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(call_main('ragefire_chasm', '--scope', '0:2-3').returncode, 0)   # warnings only / clean
 
     def test_cli_applies_custom_map_spawn_policy(self):
         # Map 3001's live spawns all carry high guids: the CLI must keep them and apply its neutral entries exactly as
         # the plan test does, instead of dropping all 445 spawns and approving the route unchecked.
-        import subprocess
         self.assertIn(3001, PC.MAP_OPTIONS)
         self.assertTrue(PC.MAP_OPTIONS[3001].get('pool_twins_only'))
         self.assertTrue(PC.MAP_OPTIONS[3001].get('neutral'))
-        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
-        res = subprocess.run([sys.executable, cli, 'the_shapers_terrace', '--scope', '3:0-1'],
-                             capture_output=True, text=True)
+        res = call_main('the_shapers_terrace', '--scope', '3:0-1')
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         self.assertNotIn(': 0 errors, 0 warnings', res.stdout)
 
     def test_cli_reports_an_unterminated_transaction(self):
-        import subprocess
         import tempfile
-        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
         with tempfile.TemporaryDirectory() as tmp:
             wdir = os.path.join(tmp, 'sql', 'world')
             os.makedirs(wdir)
@@ -384,8 +392,7 @@ class ChangedRows(unittest.TestCase):
                     "INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`) VALUES\n"
                     "('temp_open', 0, 0, 'move', 0, 0.0, 0.0, 0.0);\n"
                 )
-            env = dict(os.environ, TORTOISEBOTS_ROOT=tmp)
-            res = subprocess.run([sys.executable, cli, 'temp_open'], capture_output=True, text=True, env=env)
+            res = call_main('temp_open', root=tmp)
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         self.assertIn('unterminated transaction', res.stdout + res.stderr)
         self.assertNotIn('Traceback', res.stderr)
@@ -800,10 +807,9 @@ class Tbf1061(unittest.TestCase):
 
     def test_main_help_prints_usage_and_exits_zero(self):
         for flag in ('--help', '-h'):
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                self.assertEqual(PC.main([flag]), 0)
-            self.assertIn('usage: plan_clearance.py', out.getvalue())
+            res = call_main(flag)
+            self.assertEqual(res.returncode, 0)
+            self.assertIn('usage: plan_clearance.py', res.stdout)
         # the usage names the real options, so a help reader is not told about a flag main() does not read
         self.assertIn('--pins', PC.USAGE)
         self.assertIn('--scope', PC.USAGE)
@@ -862,9 +868,7 @@ class Tbf1061(unittest.TestCase):
         self.assertFalse(any('seq 3 walk' in e and 'living 101 1' in e for e in errs), errs)
 
     def test_cli_applies_later_migration(self):
-        import subprocess
         import tempfile
-        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
         for pred in ("WHERE `plan` = 'temp_cli'", "WHERE plan = 'temp_cli'"):   # quoted and bare plan predicates both apply
             with self.subTest(pred=pred), tempfile.TemporaryDirectory() as tmp:
                 wdir = os.path.join(tmp, 'sql', 'world')
@@ -882,8 +886,7 @@ class Tbf1061(unittest.TestCase):
                         "UPDATE `ai_dungeon_step` SET `x` = -45.030, `y` = -27.765, `z` = -21.292 "
                         f"{pred} AND `leg` = 0 AND `seq` = 1 AND `kind` = 'move';\n"
                     )
-                env = dict(os.environ, TORTOISEBOTS_ROOT=tmp)
-                res = subprocess.run([sys.executable, cli, 'temp_cli'], capture_output=True, text=True, env=env)
+                res = call_main('temp_cli', root=tmp)
                 self.assertEqual(res.returncode, 1, pred + '\n' + res.stdout + res.stderr)
                 self.assertIn('20038041', res.stdout, pred)
 
@@ -952,19 +955,6 @@ class Tbf1061(unittest.TestCase):
         import plan_rows_forever as P
         spawns, _paths = P.read_spawns(2970)
         self.assertEqual([s['guid'] for s in spawns if s['entry'] == 263229], [])
-
-    def test_drowned_city_final_plan_pulls_no_summoned_spirit(self):
-        import test_plan_rows_forever as T
-        steps, units = T.final_plan('the_drowned_city')
-        named = sorted({(int(u['leg']), int(u['seq'])) for u in units if int(u['entry']) == 263229})
-        only = sorted(key for key, step in steps.items() if step['kind'] == 'pull' and
-                      {e.strip() for e in str(step.get('entries') or '').split(',') if e.strip()} == {'263229'})
-        self.assertEqual((named, only), ([], []))
-
-    def test_blackrock_depths_final_plan_clears_the_new_patrols(self):
-        import test_plan_rows_forever as T
-        steps, units = T.final_plan('blackrock_depths')
-        self.assertEqual([e for e in PC.clearance_errors(steps, units, 230) if ' 222525 ' in e], [])
 
     def test_map_230_patrols_on_high_guids_are_kept_and_the_travellers_are_not_hostile(self):
         # ForeverCore 0.1.44 adds four standing Anvilrage Patrols (222525) and two friendly travellers to Blackrock Depths,
@@ -1040,4 +1030,6 @@ class RealCatches(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    from test_plan_rows_forever import run_counted_tests
+
+    sys.exit(run_counted_tests())

@@ -12,13 +12,14 @@ from dataclasses import dataclass
 import hashlib
 from itertools import zip_longest
 from pathlib import Path
+from typing import Optional
 import re
 import shutil
 import subprocess
 import sys
 import time
 
-from test_plan_rows_forever import _split_sql_statements
+from test_plan_rows_forever import REPLAY_COUNTS, _split_sql_statements, _sql_file_statements
 from test_route_guard import EARLY_ROUTES, G, ROUTE_TABLE, SKIP_TABLE, Replay, _full_rows
 
 HERE = Path(__file__).resolve().parent
@@ -33,10 +34,13 @@ WRITE = re.compile(r'(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE
 class Migration:
     name: str
     data: bytes
+    statements: Optional[tuple] = None
 
     def __post_init__(self):
-        self.statements = _split_sql_statements(self.data.decode('utf-8'), with_lines=True)
-        self.tables = {match[1].lower() for _, statement in self.statements for match in ROUTE_TABLE.finditer(statement)}
+        if self.statements is None:
+            self.statements = tuple(_split_sql_statements(self.data.decode('utf-8'), with_lines=True))
+        self.tables = {match[1].lower() for _, sql in self.statements if 'ai_' in sql.lower() or not sql.isascii()
+                       for match in ROUTE_TABLE.finditer(sql)}
         self.note_line = next((line for line, sql in self.statements if RECORD.match(sql)), None)
         changes_routes = any((match := WRITE.match(sql)) and match[1] in G.COLUMNS for _, sql in self.statements)
         self.guard_line = next((line for line, sql in self.statements if G.parse(sql)), None) if changes_routes else None
@@ -84,9 +88,13 @@ def tables(db):
             if ROUTE_TABLE.fullmatch(name)}
 
 
+def columns_of(db, table, schema='main'):
+    return [tuple(row) for row in db.execute(
+        'SELECT name, pk, type, "notnull", dflt_value FROM pragma_table_info(?, ?) ORDER BY name', (table, schema))]
+
+
 def rows(db, table):
-    columns = [tuple(row) for row in db.execute(
-        'SELECT name, pk, type, "notnull", dflt_value FROM pragma_table_info(?) ORDER BY name', (table,))]
+    columns = columns_of(db, table)
     names = tuple(row[0] for row in columns)
     key = sorted((column[1], index) for index, column in enumerate(columns) if column[1])
     if not key:
@@ -97,6 +105,43 @@ def rows(db, table):
     return columns, records
 
 
+def equal_tables(before, after, present):
+    """Find equal tables without building Python objects for every cell of every retry."""
+    if not hasattr(before, 'serialize') or not hasattr(after, 'deserialize'):
+        return set()
+    after.execute("ATTACH ':memory:' AS retry_before")
+    try:
+        after.deserialize(before.serialize(), name='retry_before')
+        equal = set()
+        for table in present:
+            columns = columns_of(after, table, 'retry_before')
+            if not columns or columns != columns_of(after, table):
+                continue
+            if not any(pk for _, pk, *_ in columns) or any(pk and not required for _, pk, _, required, _ in columns):
+                continue
+            main, prior = f'main.`{table}`', f'retry_before.`{table}`'
+            same_count = after.execute(f'SELECT (SELECT COUNT(*) FROM {main}) = '
+                                       f'(SELECT COUNT(*) FROM {prior})').fetchone()[0]
+            if not same_count:
+                continue
+            # Route collations can treat changed string values as equal.
+            cells = ' AND '.join(f'b.`{name}` IS a.`{name}` COLLATE BINARY' for name, *_ in columns)
+            # Retries often keep row IDs. The set comparison also accepts reordered storage.
+            by_rowid = (f'SELECT 1 FROM {main} a WHERE NOT EXISTS '
+                        f'(SELECT 1 FROM {prior} b WHERE b.rowid = a.rowid AND {cells}) LIMIT 1')
+            if after.execute(by_rowid).fetchone() is None:
+                equal.add(table)
+                continue
+            projection = ', '.join(f'`{name}` COLLATE BINARY' for name, *_ in columns)
+            a, b = f'SELECT {projection} FROM {main}', f'SELECT {projection} FROM {prior}'
+            if (after.execute(f'SELECT 1 FROM ({a} EXCEPT {b}) LIMIT 1').fetchone() is None
+                    and after.execute(f'SELECT 1 FROM ({b} EXCEPT {a}) LIMIT 1').fetchone() is None):
+                equal.add(table)
+        return equal
+    finally:
+        after.execute('DETACH retry_before')
+
+
 def difference(before, after, include=None, omit=()):
     """Compare rows by primary key and every stored column by name."""
     found = {}
@@ -104,7 +149,9 @@ def difference(before, after, include=None, omit=()):
     present = before_tables | after_tables
     if include is not None:
         present &= include
-    for table in sorted(present - set(omit)):
+    present -= set(omit)
+    equal = equal_tables(before, after, present & before_tables & after_tables)
+    for table in sorted(present - equal):
         left, expected = rows(before, table) if table in before_tables else ((), {})
         right, actual = rows(after, table) if table in after_tables else ((), {})
         if left != right:
@@ -206,7 +253,9 @@ def probe(replay):
 
 def run(args):
     start = time.monotonic()
-    current = {path.name: Migration(path.name, path.read_bytes()) for path in sorted(WORLD.glob('*.sql'))}
+    start_statements = REPLAY_COUNTS['statements']
+    current = {path.name: Migration(path.name, path.read_bytes(), _sql_file_statements(path, with_lines=True, raw=True)[1])
+               for path in sorted(WORLD.glob('*.sql'))}
     manifest = released_files()
     problems, outside, release, changed = [], set(), [], {}
     for name, digest in manifest.items():
@@ -318,6 +367,8 @@ def run(args):
             print(f'{name}:{line}: {head}')
     for problem in problems:
         print(problem)
+    checks = applied + len(manifest) + c_checked + guarded + edit_cases
+    print(f"Coverage: {REPLAY_COUNTS['statements'] - start_statements} logical SQL visits, {checks} checks")
     print(f'{len(problems)} faults in {time.monotonic() - start:.2f}s')
     for replay in (fresh, upgrade, branch, before, released, edited):
         replay.db.close()

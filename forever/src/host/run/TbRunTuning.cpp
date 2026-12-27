@@ -266,6 +266,8 @@ void LoadConfig()
         sConfigMgr->GetIntDefault("TortoiseBots.Run.RestSettleMs", std::int32_t(defaults.restSettleMs), true), 0, 30000, clamped));
     tuning.moveHealerGather = sConfigMgr->GetBoolDefault("TortoiseBots.Run.MoveHealerGather", defaults.moveHealerGather, true);
     tuning.holdUnreachableLead = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldUnreachableLead", defaults.holdUnreachableLead, true);
+    tuning.holdLeashTankOnly =
+        sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldLeashTankOnly", defaults.holdLeashTankOnly, true);
     tuning.runnerGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RunnerGuard", defaults.runnerGuard, true);
     tuning.playerRunnerGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Player.RunnerGuard", defaults.playerRunnerGuard, true);
     tuning.fightBackPassIdle = sConfigMgr->GetBoolDefault("TortoiseBots.Run.FightBackPassIdle", defaults.fightBackPassIdle, true);
@@ -275,6 +277,9 @@ void LoadConfig()
     tuning.ammoForeverCrafted = sConfigMgr->GetBoolDefault("TortoiseBots.Run.AmmoForeverCrafted", defaults.ammoForeverCrafted, true);
     tuning.stockPotions = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StockPotions", defaults.stockPotions, true);
     tuning.standPullAdoptArrival = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival, true);
+    tuning.standPullAdoptMaxYd = BoundedFloat("TortoiseBots.Run.StandPullAdoptMaxYd",
+        sConfigMgr->GetFloatDefault("TortoiseBots.Run.StandPullAdoptMaxYd", defaults.standPullAdoptMaxYd, true),
+        0.0f, 60.0f, defaults.standPullAdoptMaxYd, clamped);
     tuning.refusedTeleportRetry = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RefusedTeleportRetry", defaults.refusedTeleportRetry, true);
     tuning.noPathStepBack = sConfigMgr->GetBoolDefault("TortoiseBots.Run.NoPathStepBack", defaults.noPathStepBack, true);
     tuning.retryRefusedMove = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RetryRefusedMove", defaults.retryRefusedMove, true);

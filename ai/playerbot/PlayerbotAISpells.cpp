@@ -17,6 +17,8 @@
 #include "playerbot/SchoolSwitchCast.h"
 #include "playerbot/WandPolicy.h"
 #include "playerbot/HunterHawkPolicy.h"
+#include "playerbot/HunterTrapPolicy.h"
+#include "playerbot/strategy/hunter/HunterValues.h"
 #include "playerbot/SpellPickPolicy.h"
 #include "host/TbSchool.h"
 #include "strategy/values/LastMovementValue.h"
@@ -395,7 +397,10 @@ std::vector<Aura*> PlayerbotAI::GetAuras(Unit* unit, bool allAuras, bool positiv
             Aura* aura = effect->GetBase();
             if (aura)
             {
-                if (allAuras || (positive && aura->GetSpellInfo()->IsPositive()) || (!positive && !aura->GetSpellInfo()->IsPositive()))
+                SpellInfo const* auraInfo = aura->GetSpellInfo();
+                if (!auraInfo)
+                    continue;
+                if (allAuras || (positive && auraInfo->IsPositive()) || (!positive && !auraInfo->IsPositive()))
                 {
                     outAuras.push_back(aura);
                 }
@@ -631,7 +636,7 @@ bool PlayerbotAI::CanCastSpell(std::string name, Unit* target, uint8 effectMask,
 bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
     // Held back, not a failed check: the last real reason of a failed cast stays noted.
-    if (ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk))
+    if (ai::ExplosiveTrapHeld(bot, spellid) || ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk))
     {
         if (checkResult)
             *checkResult = SPELL_FAILED_NOT_READY;
@@ -1089,7 +1094,8 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
 {
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (FankrissBlocksAoe(this, spellid) || ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk) ||
+    if (ai::ExplosiveTrapHeld(bot, spellid) || FankrissBlocksAoe(this, spellid) ||
+        ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk) ||
         TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
     {
         if (checkResult)
@@ -1222,7 +1228,8 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
 {
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (FankrissBlocksAoe(this, spellid) || ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk) ||
+    if (ai::ExplosiveTrapHeld(bot, spellid) || FankrissBlocksAoe(this, spellid) ||
+        ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk) ||
         TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
     {
         if (checkResult)
@@ -1379,7 +1386,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
         return false;
 
-    if (ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
+    if (ai::ExplosiveTrapHeld(bot, spellId) || ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
         return false;
 
     if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) ||
@@ -1502,6 +1509,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     }
 
     SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!pSpellInfo)
+        return false;
     Spell *spell = new Spell(bot, pSpellInfo, TRIGGERED_NONE);
 
     SpellCastTargets targets;
@@ -1715,7 +1724,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
     if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
         return false;
 
-    if (ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
+    if (ai::ExplosiveTrapHeld(bot, spellId) || ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
         return false;
 
     if (FankrissBlocksAoe(this, spellId) ||
@@ -1767,6 +1776,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
     }
 
     SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!pSpellInfo)
+        return false;
     Spell* spell = new Spell(bot, pSpellInfo, TRIGGERED_NONE);
 
     SpellCastTargets targets;
@@ -1877,7 +1888,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
         return false;
 
-    if (ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
+    if (ai::ExplosiveTrapHeld(bot, spellId) || ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
         return false;
 
     if (FankrissBlocksAoe(this, spellId) ||
@@ -1932,6 +1943,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     }
 
     SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!pSpellInfo)
+        return false;
     Spell* spell = new Spell(bot, pSpellInfo, TRIGGERED_NONE);
 
     SpellCastTargets targets;
@@ -1999,7 +2012,10 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     SpellCastResult coordPrep = spell->prepare(targets);
     botdiag::BotActionLog::LogCastResult(this, spellId, coordPrep, "PREPARE-coord");
     if (coordPrep != SPELL_CAST_OK)
+    {
+        NoteCastCheckFail(coordPrep);
         return false;
+    }
     NoteSpellGlobalCooldown(pSpellInfo);
     if (sPlayerbotAIConfig.castEvents)
         NoteCastEvent(pSpellInfo, nullptr);
@@ -2157,6 +2173,10 @@ bool PlayerbotAI::RemoveAura(const std::string& name)
         if (spellId > 0)
         {
             bot->RemoveAurasDueToSpell(spellId);
+            // A hunter standing up from his own Feign Death, by the remove row or to lay a trap.
+            if (name == "feign death")
+                if (ai::HunterKitState* const state = ai::GetHunterKitState(this))
+                    state->feignStandMs = WorldTimer::getMSTime();
             return true;
         }
     }

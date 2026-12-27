@@ -14,8 +14,9 @@ const (
 )
 
 type botPath struct {
-	p  model.BotPath
-	at time.Time
+	p   model.BotPath
+	at  time.Time
+	seq uint64
 }
 
 // ApplyBotPaths keeps each bot's newest BOT_PATHS record. False for another format or an older server session.
@@ -32,7 +33,10 @@ func (s *Store) ApplyBotPaths(p *model.BotPathsPayload) bool {
 		return false
 	}
 	if p.Session > st.pathSession {
-		st.pathSession, st.paths = p.Session, nil
+		st.pathSession, st.paths, st.pathOffSeq = p.Session, nil, 0
+	}
+	if st.pathOffSeq > 0 && p.Seq <= st.pathOffSeq {
+		return false
 	}
 	if st.paths == nil {
 		st.paths = map[uint32]botPath{}
@@ -57,9 +61,21 @@ func (s *Store) ApplyBotPaths(p *model.BotPathsPayload) bool {
 			delete(st.paths, path.GUID)
 			continue
 		}
-		st.paths[path.GUID] = botPath{p: path, at: now}
+		st.paths[path.GUID] = botPath{p: path, at: now, seq: p.Seq}
 	}
 	return true
+}
+
+func (st *commandersState) stopBotPathsLocked(session, seq uint64) {
+	if session > st.pathSession {
+		st.pathSession, st.paths, st.pathOffSeq = session, nil, 0
+	}
+	st.pathOffSeq = max(st.pathOffSeq, seq)
+	for guid, path := range st.paths {
+		if path.seq <= st.pathOffSeq {
+			delete(st.paths, guid)
+		}
+	}
 }
 
 // BotPaths is every record that still stands, by bot guid; the slices are shared and not to be changed.

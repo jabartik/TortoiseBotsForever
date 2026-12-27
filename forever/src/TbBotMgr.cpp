@@ -66,6 +66,7 @@
 #include "DB2Stores.h"
 #include "Random.h"
 #include "host/TbBotAppearancePure.h"
+#include "host/player/TbAddedAltPure.h"
 #include "host/cmd/TbArena.h"      // arena::Holds
 #include "host/cmd/TbPlace.h"       // place::IsPlaced
 #include "behavior/PlayerConvenience.h"
@@ -451,7 +452,8 @@ void BotMgr::LoadConfig()
     _questOfferConfig = tbhost::quest_offer::ClampQuestOfferConfig(questOffer);
     if (_engineByDefault && !engine::Built())
     {
-        TC_LOG_WARN("tortoisebots", "BotMgr: TortoiseBots.Slice.EngineByDefault is 1 but the engine is not built in (TORTOISEBOTS_SLICE1 is off); bots use the spike behaviour");
+        TC_LOG_WARN("tortoisebots", "BotMgr: TortoiseBots.Slice.EngineByDefault is 1 but the engine is not built in "
+            "(TORTOISEBOTS_SLICE1 is off); bots use basic follow and assist");
         _engineByDefault = false;
     }
 }
@@ -588,6 +590,7 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
     bot.pool = pool;
     bot.owned = owned;
     bot.ownerBnet = ownerBnet;
+    bot.addedBy = owned ? master : ObjectGuid::Empty;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // An owned alt's guild offers are captured behind its switch; every other bot answers a charter offer through
     // the host's pool/free service while guilds are on. A pool bot's invites are captured too: the core keeps only
@@ -806,6 +809,15 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
         bot.returnInstance = 0;
         bot.EndDungeonReleaseWait();
     }
+    // A bot leading a run can take over while the same player still owns the session.
+    Player* const adder = ObjectAccessor::FindPlayer(master);
+    WorldSession* const adderSession = adder ? adder->GetSession() : nullptr;
+    player::AddedBy const remember = player::AddedByAfterBind(bot.owned, master.IsEmpty(), IsBot(master),
+        adderSession ? adderSession->GetBattlenetAccountId() : 0, bot.characterBnet);
+    if (remember == player::AddedBy::NewMaster)
+        bot.addedBy = master;
+    else if (remember == player::AddedBy::Nobody)
+        bot.addedBy = ObjectGuid::Empty;
     bot.master = master;
     bot.masterAway = false;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -924,12 +936,14 @@ std::vector<std::string> BotMgr::DescribeBrain(ObjectGuid characterGuid) const
             lines.push_back(line);
     }
     else if (bot.engineFailed)
-        lines.push_back("brain: spike (engine requested, not running: " + bot.engineNote + ")");
+        lines.push_back("brain: basic (follow and assist only) (engine requested, not running: " + bot.engineNote + ")");
     else if (bot.useEngine)
-        lines.push_back(bot.free ? "brain: spike (engine requested, the free kit builds it on the next tick)"
-                                 : "brain: spike (engine requested, waiting for the bot to be placed next to its master)");
+        lines.push_back(bot.free ? "brain: basic (follow and assist only) "
+                                   "(engine requested, the free kit builds it on the next tick)"
+                                 : "brain: basic (follow and assist only) "
+                                   "(engine requested, waiting for the bot to be placed next to its master)");
     else
-        lines.push_back("brain: spike");
+        lines.push_back("brain: basic (follow and assist only)");
     if (bot.entry.active)
         lines.push_back(Trinity::StringFormat("entry: area trigger {} -> map {}, {}{}", bot.entry.triggerId, bot.entry.targetMap, bot.entry.phase, bot.entry.direct ? " (direct teleport)" : ""));
     if (!bot.block.empty())
@@ -1086,22 +1100,27 @@ void BotMgr::OnPlayerLogout(Player* player)
     // which the engine can still be taken down in the order the legacy code requires. Covers the logouts the core
     // starts by itself as well as ours.
     ObjectGuid const leaving = player->GetGUID();
+    WorldSession* const session = player->GetSession();
+    uint32 const leavingBnet = session ? session->GetBattlenetAccountId() : 0;
     kb::Forget(leaving);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     _portalOutside.erase(leaving);
     // The owning player is leaving: no window it opened outlives it.
-    if (WorldSession* session = player->GetSession())
-        tbhost::downtime::OnOwnerLogout(session->GetBattlenetAccountId());
+    if (session)
+        tbhost::downtime::OnOwnerLogout(leavingBnet);
 #endif
 
-    // The bots whose MASTER is the player logging out (R9, findings R1'): their engines hold a pointer to it (the engine re-checks it by guid
-    // every tick, so it is safe today; this is the defence). R10 (S2): the original keeps hired bots through the master's disconnect and reunites them
-    // (HireLifecycle, the disconnect grace), so the bot is DETACHED, not logged out: the brain goes (its master pointer with it), the bot stays in the
-    // world and in its party, keeps the master's guid, and DetachFromMaster starts the grace. A bot that is already on its way out (server shutdown,
-    // the account owner logging in) is not detached: its brain goes and its master is cleared, as in R9.
+    // Drop brains before the departing player is deleted, because they can still hold a pointer to it.
     for (auto& [guid, bot] : _bots)
     {
-        if (guid == leaving || bot.master != leaving)
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        auto const autonomous = [id = guid] { return tbhost::altbots::IsAutonomous(id); };
+#else
+        auto const autonomous = [] { return false; };
+#endif
+        bool const addedAlt = player::LeavesWithAdder(bot.master.IsEmpty(), bot.addedBy == leaving, leavingBnet,
+            bot.characterBnet, autonomous);
+        if (guid == leaving || (bot.master != leaving && !addedAlt))
             continue;
         bot.EndDungeonReleaseWait();
         // #42: a quest buddy exists only while its player is there. The offer tick leaves the party and hands the bot back
@@ -1112,8 +1131,7 @@ void BotMgr::OnPlayerLogout(Player* player)
             bot.wantParty = false;
             continue;
         }
-        // D-3: an owned bot is in the world only while its owner is: no grace, it leaves with the owner (a pending login too: the
-        // session logs the Player out as soon as its load finishes).
+        // Owned companions leave without grace, even on a pending login.
         if (bot.session->LogoutRequested() || bot.owned)
         {
             DropBrain(bot);
@@ -1320,10 +1338,8 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     if (newGuid <= std::numeric_limits<uint32_t>::max())
         HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
 #endif
-    // A new character by definition: whatever the module stored under this number (saved orders above all) was a gone character's.
-    // The deletes go in the creation's own transaction.
     std::vector<std::string> oldRows;
-    if (!charrows::Statements(newGuid, oldRows))
+    if (!charrows::Statements(newGuid, oldRows, charrows::Change::Created) || !charrows::AuditCreation(newGuid))
         return "the characters database did not say which module tables hold rows of its number";
     if (!player->Create(newGuid, &info))
         return "the core refused to create it";
@@ -1356,6 +1372,10 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     pending->playerClass = playerClass;
     pending->gender = gender;
     pending->loginTransaction = loginTransaction;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (newGuid <= std::numeric_limits<uint32_t>::max())
+        tbhost::guild_orders::TrackNewBotCharacter(static_cast<uint32_t>(newGuid));
+#endif
     TransactionCallback commit = CharacterDatabase.AsyncCommitTransaction(characterTransaction);
     pending->commit = std::move(commit.m_future);
     TC_LOG_INFO("tortoisebots", "BotMgr: creating {} ({}) on account {}: its saves are queued", name, player->GetGUID().ToString(), accountId);
@@ -1576,10 +1596,32 @@ void BotMgr::EndDungeonReleaseWaits(Player* master)
     }
 }
 
-bool BotMgr::HoldsDungeonExit(Player const* me) const
+tbhost::dungeonwait::Copy BotMgr::DungeonReleaseCopy(Player* leader, Map* source)
+{
+    Map* const current = leader->FindMap();
+    Group* const group = leader->GetGroup();
+    if (!current || current->Instanceable() || !leader->HasPlayerFlag(PLAYER_FLAGS_GHOST) || !leader->HasCorpse() ||
+        !group || group->isRaidGroup() || group->isBGGroup() || group->isBFGroup() || !group->IsLeader(leader->GetGUID()))
+        return {};
+
+    uint32 const corpseMap = leader->GetCorpseLocation().GetMapId();
+    uint32 const copy = group->GetRecentInstanceId(corpseMap);
+    tbhost::dungeonwait::Copy const release{corpseMap, copy};
+    if (!release)
+        return {};
+    if (!source)
+        source = sMapMgr->FindMap(release.map, release.instance);
+    if (!source || !release.Matches(source->GetId(), source->GetInstanceId()) || !source->IsDungeon() || source->IsRaid() ||
+        !source->GetCorpseByPlayer(leader->GetGUID()))
+        return {};
+    return release;
+}
+
+bool BotMgr::HoldsDungeonExit(Player const* me, ObjectGuid leader) const
 {
     auto const itr = _bots.find(me->GetGUID());
     return itr != _bots.end() && itr->second.dungeonWait.Holding() &&
+        (leader.IsEmpty() || itr->second.master == leader) &&
         itr->second.dungeonWait.copy.Matches(me->GetMapId(), me->GetInstanceId());
 }
 
@@ -1631,6 +1673,7 @@ void BotMgr::ReturnToFreeKit(ObjectGuid botGuid)
     if (bot.brain)
         engine::BindMaster(bot.brain.get(), nullptr);
     bot.master = ObjectGuid::Empty;
+    bot.addedBy = ObjectGuid::Empty;
     bot.returnInstance = 0;
     bot.EndDungeonReleaseWait();
     bot.masterAway = false;
@@ -2839,7 +2882,13 @@ void BotMgr::ConfirmCreations()
         }
 
         Player* const player = creation.player.get();
-        if (!creation.commit.get())
+        bool const created = creation.commit.get();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        ObjectGuid::LowType const guid = player->GetGUID().GetCounter();
+        if (guid <= std::numeric_limits<uint32_t>::max())
+            tbhost::guild_orders::ConfirmNewBotCharacter(static_cast<uint32_t>(guid), created);
+#endif
+        if (!created)
         {
             // The character side did not commit: the login side is never committed, the creation hooks never fire and the cache
             // never hears of it. Nothing of it is left behind.
@@ -2983,6 +3032,18 @@ void BotMgr::Update(uint32 diff)
         {
             finished.push_back(guid);
             return;
+        }
+
+        if (bot.session->LoginFailureNoticePending())
+        {
+            ObjectGuid const recipient = bot.addedBy.IsEmpty() ? bot.master : bot.addedBy;
+            if (Player* player = ObjectAccessor::FindPlayer(recipient);
+                player && player->GetSession() && !player->GetSession()->IsBot())
+            {
+                ChatHandler(player->GetSession()).SendSysMessage(
+                    "Your bot could not load its saved data after three attempts.");
+                bot.session->ClearLoginFailureNotice();
+            }
         }
 
         // S3: the flight watcher runs before the master-away gate: a bot knocked while its commander is away still flies and
@@ -4097,7 +4158,8 @@ void BotMgr::Think(Bot& bot, Player* me)
         {
             bot.engineFailed = true;
             bot.engineNote = error;
-            TC_LOG_ERROR("tortoisebots", "BotMgr: engine for {} not started: {} (the spike behaviour stays)", me->GetName(), error);
+            TC_LOG_ERROR("tortoisebots", "BotMgr: engine for {} not started: {} (basic follow and assist continues)",
+                me->GetName(), error);
         }
     }
     if (bot.brain)

@@ -267,6 +267,8 @@ int main(int argc, char** argv)
         // the empty payload is a valid COMMANDERS list
         std::string const empty = CT::BuildPayloadParts(12, 1, 2, 3, {}).front();
         CHECK(empty.find("\"commanders\":[]") != std::string::npos);
+        std::string const off = CT::BuildPayloadParts(12, 1, 2, 3, {}, 0, nullptr, true).front();
+        CHECK(off.find("\"paths_off\":true") != std::string::npos);
     }
 
     // ---- one summary job per (leader, startedMs); only a landed write marks it done ----

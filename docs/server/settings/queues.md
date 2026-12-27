@@ -22,7 +22,7 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | :--- | :--- | :---: | :--- |
 | [`AiPlayerbot.RandomBotLftEnabled`](#aiplayerbotrandombotlftenabled) | `aiplayerbot.conf` | `1` | Enables the Group Finder fill. |
 | [`AiPlayerbot.RandomBotLftUpdateInterval`](#aiplayerbotrandombotlftupdateinterval) | `aiplayerbot.conf` | `15000` | The listing fill timer and the interval between fill passes. |
-| [`AiPlayerbot.RandomBotLftMaxFillsPerInterval`](#aiplayerbotrandombotlftmaxfillsperinterval) | `aiplayerbot.conf` | `1` | Most bots grouped into a party per pass. |
+| [`AiPlayerbot.RandomBotLftMaxFillsPerInterval`](#aiplayerbotrandombotlftmaxfillsperinterval) | `aiplayerbot.conf` | `1` | Most bots grouped across all waiting parties per pass. |
 | [`AiPlayerbot.RandomBotLftAllowRoleBorrow`](#aiplayerbotrandombotlftallowroleborrow) | `aiplayerbot.conf` | `0` | Lets the fill pull a bot into a role its own spec does not cover. |
 | [`AiPlayerbot.GroupFinderMaxBotListings`](#aiplayerbotgroupfindermaxbotlistings) | `aiplayerbot.conf` | `2` | Most bot-led listings per faction on the Group Finder board. |
 | [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) | `aiplayerbot.conf` | `0` | Turns the server-formed bot LFG crews on. |
@@ -31,10 +31,10 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`AiPlayerbot.BotLfgMaxGroups`](#aiplayerbotbotlfgmaxgroups) | `aiplayerbot.conf` | `5` | The most crews at once. |
 | [`AiPlayerbot.BotLfgOnlyWithPlayersOnline`](#aiplayerbotbotlfgonlywithplayersonline) | `aiplayerbot.conf` | `1` | Only form crews while a real player is online. |
 | [`AiPlayerbot.BotLfgChat`](#aiplayerbotbotlfgchat) | `aiplayerbot.conf` | `1` | Post a waiting crew in LookingForGroup and answer whispers. |
-| [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `1` | Turns the battleground round on. |
+| [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `1` | Lets pool bots participate in supported battleground queues. |
 | [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) | `tortoisebots.conf` | `"wsg,ab"` | Which maps and queues the round plays (`wsg`, `ab`, `av`, `random`). |
-| [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots into a real player's WSG/AB queue. |
-| [`TortoiseBots.Bg.MinPlayersPerTeam`](#tortoisebotsbgminplayersperteam) | `tortoisebots.conf` | `5` | The fill's target per side for WSG and AB (it queues one more). |
+| [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots when a player waits for a supported battleground. |
+| [`TortoiseBots.Bg.MinPlayersPerTeam`](#tortoisebotsbgminplayersperteam) | `tortoisebots.conf` | `5` | The fill minimum per side for Warsong Gulch and Arathi Basin. |
 | [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) | `tortoisebots.conf` | `10` | The same for Alterac Valley. |
 | [`TortoiseBots.Bg.Av.Tactics`](#tortoisebotsbgavtactics) | `tortoisebots.conf` | `1` | Alterac Valley battle tactics (towers, graveyards, the general). |
 | [`TortoiseBots.Bg.MaxInstancesWithBots`](#tortoisebotsbgmaxinstanceswithbots) | `tortoisebots.conf` | `2` | Instances that may hold bots at once. |
@@ -56,7 +56,7 @@ The fill answers a player's Group Finder listing and the manual `.bot lfg join` 
 The listing fill timer, and the milliseconds between fill passes.
 **Default:** `15000` · **Values:** 5000 to 60000 (a value outside is clamped) · **Restart:** needed
 
-A posted listing waits this long before bots fill its missing places, so real players who apply first take the seat. Each pass then tops up every waiting player by at most the per-pass budget below.
+A posted listing waits this long before bots fill its missing places, so real players who apply first take the seat. Waiting parties share the per-pass limit below.
 
 ### `AiPlayerbot.RandomBotLftMaxFillsPerInterval`
 Most bots the fill groups per pass.
@@ -128,7 +128,7 @@ can still be filled by a bot; it just has no chat entry point. Only read while
 ## Battlegrounds
 
 ### `TortoiseBots.Bg.Enable`
-Turns the battleground round on.
+Lets pool bots participate in supported battleground queues.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
 
 With it off no bot queues for a battleground, no invitation is answered, nothing is cleaned out of a queue and no bot inside plays an objective. Your own party bots still queue and enter with you through the battlemaster's Join as Group, because the core queues them for you.
@@ -137,7 +137,7 @@ With it off no bot queues for a battleground, no invitation is answered, nothing
 Which battlegrounds the round plays.
 **Default:** `"wsg,ab"` · **Values:** `wsg`, `ab`, `av`, `random` separated by commas · **Restart:** not needed
 
-Warsong Gulch, Arathi Basin and Alterac Valley are the supported maps; any other word is refused with a warning. Alterac Valley stays off until you add `av`: it needs ten players a side, so it is the most expensive map for the pool. `random` adds the core's random battleground queue (list 32); it is played only while every map the core's random list can pick is also listed here, because the core picks the map of the match, not this round: `Bg.Maps = "wsg,ab,random"` with AV in the core's list keeps random off and `.tb bg status` says `random off: av not in Bg.Maps`. A map whose start data is missing at boot is turned off with one error line, and random names the map that turns it off when one of its maps is not managed or is off. A map is filled only while both sides can reach its own minimum from the pool the server has; a pool too small for it keeps its bots free for the other maps. A random queue's target is the largest minimum of its maps, capped at the smallest full side. Removing a map and reloading the config empties that map's bot queues, also for a bot queued for several maps at once (its other queues stay), and a match already running finishes.
+Warsong Gulch, Arathi Basin and Alterac Valley are the supported maps; any other word is refused with a warning. Alterac Valley stays off until you add `av`: it needs ten players a side, so it is the most expensive map for the pool. `random` adds the core's random battleground queue (list 32); it is played only while every map the core's random list can pick is also listed here, because the core picks the map of the match, not this round: `Bg.Maps = "wsg,ab,random"` with AV in the core's list keeps random off and `.tb bg status` says `random off: av not in Bg.Maps`. A map whose start data is missing at boot is turned off with one error line, and random names the map that turns it off when one of its maps is not managed or is off. A map is filled only while both sides can reach its own minimum from the pool the server has; a pool too small for it keeps its bots free for the other maps. A random queue uses the largest minimum of its maps, then adds the usual spare seat if it fits. The smallest team size caps the target. Removing a map and reloading the config empties that map's bot queues, also for a bot queued for several maps at once (its other queues stay), and a match already running finishes.
 
 With the round on, a bot inside Warsong Gulch plays the flag round and one inside Arathi Basin plays the node round; neither has a key of its own. Alterac Valley's tactics have the key below.
 
@@ -153,13 +153,13 @@ While a player waits in a queue of one of the maps the round plays, both sides a
 The fill's own minimum per side for Warsong Gulch and Arathi Basin.
 **Default:** `5` · **Values:** 0 to 40 · **Restart:** not needed (`.reload config` re-reads it)
 
-The fill aims for this number plus one bot per side, and never more than the map's team size. The extra bot covers one that drops out between checks. At `0` the target is the core's own minimum for the map, which is 1 per side on the shipped data. Alterac Valley uses [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) instead.
+The fill uses the higher of this number and the core's minimum. If that minimum is at least two, the fill adds one spare seat per side up to the map's team size. With the shipped map data, setting this to `0` gives a target of one per side. Alterac Valley uses [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) instead.
 
 ### `TortoiseBots.Bg.Av.MinPlayersPerTeam`
 The fill's own minimum per side for Alterac Valley.
 **Default:** `10` · **Values:** 0 to 40 · **Restart:** not needed (`.reload config` re-reads it)
 
-Used only when `av` is in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps). Alterac Valley's own row asks for ten players a side, so the fill never goes below ten however low this is set: the target is this number plus one, clamped to the map's forty, and at least the core's ten. Ten a side is one full match for a normal pool; raise it only when the server has room for more.
+Used only when `av` is in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps). The fill uses the higher of this value and the map's ten-player minimum, then adds a spare seat per side up to the map's team size of forty. Ten a side is one full match for a normal pool; raise it only when the server has room for more.
 
 ### `TortoiseBots.Bg.Av.Tactics`
 Alterac Valley battle tactics for the bots inside the match.
@@ -191,7 +191,7 @@ At the limit the bot leaves without the Deserter debuff. A bot that entered with
 Whether the module seeds bot-only matches when nobody is waiting.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
 
-At `1`, once no real player waits in a battleground queue, the module seeds bot-only matches on its own. For each battleground map in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) (Warsong Gulch, Arathi Basin, and Alterac Valley when `av` is added; the random queue is not seeded) it picks one level bracket (the one already holding the module's bots, otherwise the most populated one that can field the map's per-side minimum on **both** teams) and queues free, ungrouped pool bots on both teams up to the same per-side target the human fill uses (the module minimum plus one; five a side per five-second check).
+At `1`, once no real player waits in a battleground queue, the module seeds bot-only matches on its own. For each battleground map in [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) (Warsong Gulch, Arathi Basin, and Alterac Valley when `av` is added; the random queue is not seeded) it picks one level bracket (the one already holding the module's bots, otherwise the most populated one that can field the map's per-side minimum on **both** teams) and queues free, ungrouped pool bots on both teams up to the same per-side target the human fill uses (up to one above the effective minimum; five per side per five-second check).
 
 A match that is running is topped up when a bot leaves, but only into the seats that match physically has on the affected faction: everyone inside it and every outstanding invitation counts, a real player included, so a full side never gets a bot queued behind it. A new bot-only match is seeded only when both teams' share of the minimum fits what [`TortoiseBots.Bg.MaxBots`](#tortoisebotsbgmaxbots) still allows, and each side's minimum is paid before the one-bot margin; waiting bots that can no longer reach the minimum are returned to the pool instead of holding the cap. The seeder runs at most [`TortoiseBots.Bg.AutonomousMaxInstances`](#tortoisebotsbgautonomousmaxinstances) bot-only matches at once, always one below [`TortoiseBots.Bg.MaxInstancesWithBots`](#tortoisebotsbgmaxinstanceswithbots). A bot this seeder queued accepts its invitation without a human in the instance; it is not dropped as an orphan. The moment a real player waits in any battleground queue, seeded entries that have no invitation yet leave the queue and return to the pool, so the seeder cannot hold an instance slot a human's fill needs; a seeded bot already invited or inside keeps its place.
 
@@ -222,7 +222,7 @@ These keys appear in the Turtle version's config, and the Forever template does 
 | :--- | :--- |
 | `AiPlayerbot.RandomBotBgEnabled` | The old battleground service switch. Use `TortoiseBots.Bg.Enable`. |
 | `AiPlayerbot.RandomBotBgAutonomous` | The old bot-only seeding switch. Use `TortoiseBots.Bg.Autonomous`. |
-| `AiPlayerbot.RandomBotBgAutonomousMaxInstances` | The old seeder's instance cap. Use `TortoiseBots.Bg.MaxInstancesWithBots`. |
+| `AiPlayerbot.RandomBotBgAutonomousMaxInstances` | The old limit on bot-only matches. Use `TortoiseBots.Bg.AutonomousMaxInstances`. |
 | `AiPlayerbot.RandomBotBgQueueInterval` | The old seeder's cadence. The seeder here runs on the human fill's five-second pass. |
 | `AiPlayerbot.RandomBotBgMaxQueuePerInterval` | The old seeder's per-pass budget. The seeder here queues five bots a side per pass. |
 | `AiPlayerbot.WsgFlagRoles` | The old split of a Warsong Gulch team into attackers, defenders and midfielders. WSG uses the module's own flag tactics. |

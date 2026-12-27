@@ -26,7 +26,9 @@ def block(source, start, end):
 class GuildOrderHistoryWiring(unittest.TestCase):
     def test_load_splits_a_bot_into_live_and_finished_rows(self):
         orders = read(ORDERS)
-        load = block(orders, "void LoadOrders()", "\n}\n")
+        startup = block(orders, "void LoadOrders()", "\n}\n")
+        self.assertIn("LoadOrdersLocked(s);", startup)
+        load = block(orders, "bool LoadOrdersLocked(StoreState& s)", "\n}\n")
         self.assertIn("LoadedOrderRows split = SplitLoadedOrderRows(std::move(loaded), now);", load)
         self.assertIn("s.finishedOrders = std::move(split.finished);", load)
         self.assertIn("for (OrderRecord const& stale : split.stale)", load)

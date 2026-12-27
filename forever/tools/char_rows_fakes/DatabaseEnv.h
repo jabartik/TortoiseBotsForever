@@ -46,6 +46,7 @@ struct FakeCharacterDatabase
     std::map<std::string, std::set<std::string>> tables;
     std::vector<FakeRow> rows;
     bool answer = true;
+    std::string silentFor;      // no answer to a question that names this table or column
     unsigned transactions = 0;
     unsigned singles = 0;
 
@@ -66,6 +67,9 @@ struct FakeCharacterDatabase
         if (!answer)
             return nullptr;
         std::vector<std::string> const quoted = Between(text, '\'');   // the table, then the columns asked for
+        for (std::string const& name : quoted)
+            if (!silentFor.empty() && name == silentFor)
+                return nullptr;
         QueryResult result = std::make_shared<ResultSet>();
         auto const table = tables.find(quoted.at(0));
         if (table != tables.end())

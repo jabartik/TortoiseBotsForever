@@ -163,6 +163,19 @@ int main()
         CHECK(CharacterDatabase.writes == before);
     }
 
+    CharacterDatabase.failNextQueueRead = true;
+    G::LoadDisenchantQueue();
+    int const writesBefore = CharacterDatabase.writes;
+    int const readsBefore = CharacterDatabase.selects;
+    CHECK(!G::IsDisenchantStoreAvailable());
+    CHECK(G::DisenchantProtectsItem(14, 2589));
+    CHECK(!G::SaveDisenchantRow(Make(14, 24, 5000000006ULL, 2590)));
+    CHECK(CharacterDatabase.writes == writesBefore && CharacterDatabase.selects == readsBefore);
+    G::LoadDisenchantQueue();
+    CHECK(G::IsDisenchantStoreAvailable() && Has(14, 5000000004ULL));
+    CHECK(G::SaveDisenchantRow(Make(14, 24, 5000000006ULL, 2590)));
+    CHECK(Has(14, 5000000004ULL) && Has(14, 5000000006ULL));
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

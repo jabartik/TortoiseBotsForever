@@ -200,7 +200,8 @@ def door(box, attempt, state_path, leaf_path):
                 for e in events):
             return "NOT SEEN", "run did not reach the stop after row 21"
         if box == "shadowfang" and not (approach or any(
-                e.kind == "gate-wait" and e.why.startswith(f"gate {entry} ") for e in events)):
+                (e.kind == "gate-wait" and e.why.startswith(f"gate {entry} "))
+                or (e.kind == "door-veto" and e.why.startswith(f"door {entry} ")) for e in events)):
             return "NOT SEEN", "no bot approached the shut leaf"
         return "PASS", "0 crossings"
     except (OSError, ValueError, TypeError, KeyError):

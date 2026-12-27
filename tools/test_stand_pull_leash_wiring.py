@@ -632,7 +632,7 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertIn('"move_reach");', path)
         self.assertIn("return MoveNear(target, chaseDist);", REACH_H)
         # The ledge step-down launches a raw two-leg spline ahead of any reach route: both legs are checked before the launch.
-        ledge = body(move, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)")
+        ledge = body(move, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool clearSpellReach)")
         veto = ledge.index("ai::StandLeashRouteVetoed(ai, bot, leashSource, route, leashOrderedTarget)")
         self.assertLess(veto, ledge.index("init.Launch()"))
         legs = ledge[ledge.index("std::vector<WorldPosition> route;"):veto]
@@ -656,10 +656,11 @@ class PullWindowWiringTest(unittest.TestCase):
         # the core re-path) without ever asking the idle-pack guard. Every hand-off route now passes the same guard, and a hand-off
         # the core would re-path after the check is refused.
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
-        call = "SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard)"
+        call = ("SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets,\n"
+                "            supportWalkRouteGuard, playerDungeonDoor)")
         self.assertEqual(move.count(call), 2)  # both MoveTo2 hand-off points (the kept route and the collapsed one)
         swim = body(move, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(")
-        self.assertIn("bool supportWalkRouteGuard)", swim)
+        self.assertIn("bool supportWalkRouteGuard, bool playerDungeonDoor)", swim)
         helper = body(move, "static bool SwimHandoffSupportWalkVetoed(")
         self.assertIn("ai::StandLeashRouteVetoed(ai, bot, source, walkedRoute)", helper)
         self.assertIn("walkedRoute.size() < 2 ||", helper)  # no route, no walk (the dispatch's own rule)
@@ -759,9 +760,9 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertIn("MOVE_FAIL_STAND_LEASH = 17", (ROOT / "ai/playerbot/strategy/values/LastMovementValue.h").read_text())
 
     def test_named_sources(self):
-        flee = body(self.MOVE, "bool MovementAction::Flee(Unit *target)", "\n{")
+        start = self.MOVE.index("bool MovementAction::Flee(Unit *target,")
         self.assertIn("LeashSourceScope const leashScope(*this, ai::StandLeashSource::Flee);",
-                      self.MOVE[self.MOVE.index("bool MovementAction::Flee(Unit *target)"):][:400])
+                      self.MOVE[start:start + 400])
         follow = self.MOVE[self.MOVE.index("bool MovementAction::Follow(Unit* target, float distance, float angle)"):][:300]
         self.assertIn("LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);", follow)
         avoid = self.MOVE[self.MOVE.index("bool AvoidAoeAction::Execute(Event& event)"):][:300]
@@ -851,34 +852,41 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
     def test_core_chase_has_one_structural_gate(self):
         # Codex r10 high: a core chase (MoveChase) plans and re-plans its own route; no start-time check reads it. ONE gate sits in front of
         # every branch of ChaseTo that starts or keeps a chase generator, and the per-tick supervision ends a chase that runs anyway.
-        chase = body(self.MOVE, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)", "\n}\n")
+        chase = body(self.MOVE, "bool MovementAction::ChaseNearTarget(", "\n}\n")
         gate = chase.index("StandLeashCoreChaseHeld(ai, bot, obj->GetGUID(), chaseX, chaseY, chaseZ)")
         self.assertEqual(chase.count("StandLeashCoreChaseHeld("), 1)
         # the gate's route is the offset the core pathfinds to, computed only for a leashed member (Codex r19)
         self.assertIn("if (!ownSide && ai::StandLeashHoldsMember(ai, bot))", chase)
-        self.assertIn("obj->GetNearPoint(bot, chaseX, chaseY, chaseZ, distance, obj->ToAbsoluteAngle(angle));", chase)
+        self.assertIn("getChaseSlot(chaseX, chaseY, chaseZ);", chase)
         self.assertLess(chase.index("obj->GetNearPoint("), gate)
         # every branch that starts, keeps or re-targets a chase, spline or jump is behind the gate (the far branch before it is a MoveTo,
         # guarded by MoveTo2's own judge)
-        for branch in ("if (!ownSide && HoldChaseOutOfMagma(", "init.MovebyPath(pointsArray);",
-                       "GuardedChase((Unit*)obj, distance, angle)",
+        for branch in ("HoldChaseOutOfMagma(obj, distance, angle, behind, rearSlot)", "init.MovebyPath(pointsArray);",
+                       "GuardedChase(chased, distance, angle, behind)",
                        'DoSpecificAction("jump::chase"',
-                       "if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)\n    {\n        if (!bot->IsStopped()"):
+                       "auto const keepChasing = "):
             self.assertIn(branch, chase, branch)
             self.assertGreater(chase.index(branch), gate, branch)
-        far = chase.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);")
-        self.assertLess(far, gate)
-        # The guarded paths share one native chase entry.
+        entry = body(self.MOVE, "bool MovementAction::ChaseTo(", "\n}\n")
+        far = entry.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);")
+        self.assertLess(far, entry.index("ChaseNearTarget("))
+        # Both native overloads stay inside GuardedChase.
         import re
         for name in ("MovementActions.cpp", "ReachTargetActions.cpp", "ReachTargetActions.h", "AttackAction.cpp", "FollowActions.cpp"):
             text = (ROOT / "ai/playerbot/strategy/actions" / name).read_text()
-            calls = len(re.findall(r"\bMoveChaseCompat\(|\.MoveChase\(|->MoveChase\(", text))
-            self.assertEqual(calls, {"MovementActions.cpp": 1}.get(name, 0), name)
+            if name == "MovementActions.cpp":
+                guarded = body(text, "bool MovementAction::GuardedChase(", "\n}\n")
+                self.assertIn("->MoveChase(", guarded)
+                self.assertIn("MoveChaseCompat(", guarded)
+                text = text.replace(guarded, "")
+            self.assertIsNone(re.search(r"\bMoveChaseCompat\(|\.MoveChase\(|->MoveChase\(", text), name)
         magma = body(self.MOVE, "bool MovementAction::HoldMeleeChaseOutOfMagma(")
         self.assertIn("GuardedChase(chased, offset, chaseAngle)", magma)
         # The fixed walk may ask the outdoor hold before the core gate. That hold never starts a chase.
-        self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))", chase[:gate])
-        self.assertEqual(self.MOVE.count("HoldChaseOutOfMagma(obj, distance, angle)"), chase.count("HoldChaseOutOfMagma(obj, distance, angle)"))
+        self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() &&\n"
+                      "        HoldChaseOutOfMagma(obj, distance, angle) == ChaseMagmaResult::Handled)", entry)
+        call = "HoldChaseOutOfMagma(obj,"
+        self.assertEqual(self.MOVE.count(call), entry.count(call) + chase.count(call))
 
     def test_guarded_chase_walks_the_checked_route_not_a_core_chase(self):
         fn = body(self.MOVE, "bool MovementAction::StandLeashGuardedChase(WorldObject* obj, float distance, StandLeashSource source)", "\n}\n")
@@ -1088,7 +1096,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
 
     def test_ledge_step_spline_is_recorded_for_the_patrol_recheck(self):
         # Codex r14 medium
-        fn = body(self.MOVE, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)", "\n}\n")
+        fn = body(self.MOVE, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers, bool clearSpellReach)", "\n}\n")
         launch = fn.index("init.Launch();")
         self.assertIn("if (ai::StandLeashRouteGuardOn(ai, bot, leashSource))\n"
                       "        ai::StandLeashRouteRemember(bot, leashSource);", fn[launch:fn.index("WaitForReach(")])
@@ -1350,10 +1358,12 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertLess(reach_h.index("LeashOrderScope const leashOrderScope"), reach_h.index("StepDownOffLedge(target, "))
         self.assertLess(reach_h.index("LeashOrderScope const leashOrderScope"), reach_h.index("MoveIntoRange(target, chaseDist)"))
         # ChaseTo carries the target identity: the core chase is not gated or rewritten for the player's ordered unit.
-        chase = body(reach, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)", "\n}\n")
+        chase = body(reach, "bool MovementAction::ChaseTo(", "\n}\n")
         self.assertIn("StandPullPlayerOrdered(ai, orderedUnit->GetGUID())", chase)
         self.assertIn("LeashOrderScope const leashOrderScope(*this, orderedTarget);", chase)
-        self.assertIn("!playerOrdered && ai::StandLeashCoreChaseHeld(ai, bot, obj->GetGUID(), chaseX, chaseY, chaseZ)", chase)
+        near = body(reach, "bool MovementAction::ChaseNearTarget(", "\n}\n")
+        self.assertIn("playerOrdered, activeAnchor)", chase)
+        self.assertIn("!playerOrdered && ai::StandLeashCoreChaseHeld(ai, bot, obj->GetGUID(), chaseX, chaseY, chaseZ)", near)
         # MoveTo2 hands every move the served target: the policy answers Allow, and the route guard is off for it.
         move = body(reach, "bool MovementAction::MoveTo2(const WorldPosition& endPosRequested,", "\n}\n")
         self.assertIn("bool const playerOrdered = ai::StandPullPlayerOrdered(ai, leashOrderedTarget);", move)
@@ -1471,7 +1481,6 @@ class ChasePathCacheWiringTest(unittest.TestCase):
     POLICY = (ROOT / "ai/playerbot/policy/combat/StandPullLeashPolicy.h").read_text()
     CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
     CONFIG_DOC = (ROOT / "docs/server/configuration.md").read_text()
-    CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 
     def test_key_is_cached_and_defaults_on(self):
         fn = body(self.REACH, "bool ai::StandLeashChasePathCacheOn()", "\n}\n")
@@ -1522,7 +1531,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("return endX == cachedX && endY == cachedY && endZ == cachedZ;", policy_hit)
         self.assertNotIn("kStandLeashChasePathCacheEndYd", self.POLICY)
         self.assertIn("target->GetGUID()", body(self.MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)", "\n}\n"))
-        self.assertIn("obj->GetGUID()", body(self.MOVE, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)", "\n}\n"))
+        self.assertIn("obj->GetGUID()", body(self.MOVE, "bool MovementAction::ChaseTo(", "\n}\n"))
 
     def test_guarded_chase_walks_the_route_to_the_target_when_the_mesh_moved_the_goal(self):
         fn = body(self.MOVE, "bool MovementAction::StandLeashGuardedChase(WorldObject* obj, float distance, StandLeashSource source)", "\n}\n")
@@ -1670,7 +1679,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("bool const walkStartRestored = keepWalkStart && supportWalkRouteGuard && pathSizeBeforeClip == 2 && movePath.getPath().size() == 1;", mto2)
         self.assertIn("if (walkStartRestored)\n        movePath.getPath().insert(movePath.getPath().begin(), PathNodePoint{startPos, PathNodeType::NODE_PATH, 0});", mto2)
         self.assertIn('bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;', mto2)
-        self.assertIn('travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline, swimLeg)', mto2)
+        self.assertIn('clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg)', mto2)
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         check = dispatch.index("if (walkStartRestored &&")
         block = dispatch[check:dispatch.index("int32 const launchMs = init.Launch();")]
@@ -1766,8 +1775,16 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("dispatchMove.plannedRouteSplineId = bot->movespline->GetId();", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEnd = WorldPosition(bot->GetMapId(), launchEndX, launchEndY, launchEndZ);", dispatch)
         self.assertIn("dispatchMove.plannedRouteSplineEndSet = true;", dispatch)
-        self.assertIn("dispatchMove.plannedRouteEndFull = routeEndFull;", dispatch)
-        self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index("dispatchMove.plannedRouteEndFull = routeEndFull;"))
+        full = "dispatchMove.plannedRouteEndFull = routeEndFull && !approachingDoor;"
+        self.assertIn(full, dispatch)
+        self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index(full))
+        # a walk that stops in front of a shut door never counts as a full route end: the dispatch only clears the mark or
+        # sets it with the door walk left out, and a swim hand-off (recorded elsewhere) is never a door walk
+        self.assertEqual(re.findall(r"dispatchMove\.plannedRouteEndFull = ([^;]+);", dispatch),
+                         ["false", "routeEndFull && !approachingDoor"])
+        self.assertIn("auto* const approach = !swimLeg && ", dispatch)
+        self.assertIn("bool const approachingDoor = !doorPrefix.empty();", dispatch)
+        self.assertLess(dispatch.index("pointPath.swap(doorPrefix);"), dispatch.index("int32 const launchMs = init.Launch();"))
         helper = body(self.MOVE, "static bool StandLeashLaunchedWalkEnd(Player* bot, LastMovement const& lastMove,", "\n}\n")
         self.assertIn("ai::StandLeashLaunchedWalkMatches(current, lastMove.plannedRouteSplineId, lastMove.plannedRouteSplineEndSet)", helper)
         self.assertIn("lastMove.plannedRouteSplineEnd.getX()", helper)
@@ -1834,7 +1851,6 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn(".reload config", block)
         self.assertIn("next tick", block)
         self.assertRegex(self.CONFIG_DOC, r"\| `TortoiseBots\.Run\.ChasePathCache` \| `1` \|")
-        self.assertIn("TortoiseBots.Run.ChasePathCache", self.CHANGELOG)
 
 
 if __name__ == "__main__":

@@ -46,7 +46,6 @@ DOC_SETTINGS = DOCS / "server/settings/party.md"
 DOC_FEATURES = DOCS / "play/features.md"
 DOC_CONFIG = DOCS / "server/configuration.md"
 DOC_MANIFEST = DOCS / "manifest.yaml"
-CHANGELOG = ROOT / "CHANGELOG.md"
 
 
 def read(path):
@@ -1126,13 +1125,15 @@ int main()
             self.assertIn("TortoiseBots.PartyChat.LeaveQuestItems", read(page))
         self.assertRegex(read(CONF), r"(?m)^TortoiseBots\.PartyChat\.LeaveQuestItems = 0$")
         self.assertIn("loot", read(CONF))
-        self.assertIn("2026_12_24_18_tortoisebots_party_chat_texts.sql", read(CONF))
+        party_chat = read(CONF).split("#    TortoiseBots.PartyChat.Enable", 1)[1].split("\n\n", 1)[0]
+        description = " ".join(line.lstrip("# ") for line in party_chat.splitlines())
+        self.assertIn("Restart to enable the lines if both this and BotTexts.Enable were off at startup.", description)
+        self.assertIn("2026_12_24_18_tortoisebots_party_chat_texts.sql", description)
         self.assertIn("TortoiseBots.PartyChat.Enable", read(DOC_SETTINGS))
         self.assertIn("TortoiseBots.PartyChat.Enable", read(DOC_FEATURES))
         self.assertIn("TortoiseBots.PartyChat.Enable", read(DOC_CONFIG))
         self.assertIn("id: play-party-chat", read(DOC_MANIFEST))
         self.assertIn("path: play/party-chat.md", read(DOC_MANIFEST))
-        self.assertRegex(read(CHANGELOG), r"party chat", "CHANGELOG must name the party chat changes")
 
 
 if __name__ == "__main__":

@@ -35,6 +35,23 @@ The `deadmines` plan has been run end to end at level 22 with its doors, the gun
 - **Plan:** `deadmines` (15 legs, 184 steps, 122 pulls, 6 boss steps).
 - **Time:** about 47 min in the run on ForeverCore 0.1.44 (57.9 min in the older run).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Kill **Rhahk'Zor** and wait for the **Factory Door** to open. Click the **Heavy Door in the factory** on the way to
+  **Sneed's Shredder**.
+- Interrupt the Shredder's Terrify and Sneed's Disarm if you can. Kill Sneed when he jumps out. Click the **Mast Room Door**
+  if it is still shut, then click the **Heavy Door beyond the mast room** on the way to the foundry.
+- Fight **Gilnid** and interrupt Molten Metal if you can. Use the **Foundry Door** after he dies. If either the Mast Room
+  Door or Foundry Door shuts behind you, its lever is just past it on the far side.
+- Loot the Defias Gunpowder near the cannon yourself. Kill the Defias Overseer that comes when you take it. Let the healer
+  drink, then fire the Defias Cannon with the powder to open the **Iron Clad Door**. The bots won't fire it on their own.
+- At the dock, fight **Mr. Smite**. Keep the healer and ranged fighters back before his Stomp at 66% and 33% health.
+- Climb the ship to **Captain Greenskin**, then **Edwin VanCleef**. Interrupt Greenskin's Poisoned Harpoon if you can.
+  Kill the Defias Blackguards first when VanCleef calls them at half health.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
@@ -85,7 +102,7 @@ The plan is 15 legs, and the run plays them in order. Steps and pulls are the pl
 
 ## The bosses
 
-The plan carries six boss steps. Cookie has no boss step. The shipped boss-tactic SQL carries rows for Sneed's
+The plan carries six boss steps. Cookie has no boss step. The shipped boss-tactic SQL carries tactics or seats for Sneed's
 Shredder, Gilnid, Mr. Smite, Captain Greenskin, Edwin VanCleef and Cookie.
 
 | Boss | Leg / step | What the group does |
@@ -93,7 +110,7 @@ Shredder, Gilnid, Mr. Smite, Captain Greenskin, Edwin VanCleef and Cookie.
 | Rhahk'Zor (644) | 1 / 11 | Boss step with add 1725; his death opens the Factory Door (the plan waits up to 60 s for the object). |
 | Sneed's Shredder (642) | 3 / 8 | Ejects Sneed. The run waits up to 90 s for the fight, then opens the Mast Room Door. |
 | Gilnid (1763) | 6 / 20 | Boss step with add 1731; his death opens the Foundry Door. |
-| Mr. Smite (646) | 10 / 13 | Boss step. |
+| Mr. Smite (646) | 10 / 13 | Keep healers and ranged players back before the instant Stomp at 66% and 33% health. |
 | Captain Greenskin (647) | 13 / 7 | Boss step with add 657. |
 | Edwin VanCleef (639) | 14 / 2 | Last boss step; the plan ends here. |
 

@@ -12,6 +12,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/HunterKitePolicy.h"
 #include "playerbot/LedgeHoldGlue.h"
@@ -19,6 +20,7 @@
 #include "HunterValues.h"
 #include "../generic/ClassChoicePolicy.h"
 #include "../../../../runtime/PetRevivePolicy.h"
+#include "../../../../runtime/PlayerbotAIStorage.h"
 #include "host/TbFeignDeath.h"
 #include "host/TbLiveKeys.h"
 
@@ -33,26 +35,30 @@ using namespace ai;
 
 namespace
 {
-// TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: the key is asked first; off, no map or run is read.
+// TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee, and TortoiseBots.Player.HunterDeadZone for a group a
+// player leads: the keys are asked first; all off, no map, run or group is read.
 static bool HunterRunKeyOn(Player* bot, char const* key)
 {
     // Read at config load with the other live keys.
     bool const keyOn = std::string(key) == "TortoiseBots.Run.HunterStuckMelee"
         ? tbhost::livekeys::Get().hunterStuckMelee
         : tbhost::livekeys::Get().hunterStepOutRealRange;
-    if (!keyOn)
+    bool const playerKeyOn = tbhost::livekeys::Get().playerHunterDeadZone;
+    if (!keyOn && !playerKeyOn)
         return false;
     if (!bot || !bot->IsInWorld() || !bot->GetMap())
         return false;
     Map* const map = bot->GetMap();
-    return HunterStepOutKeyAllowed(keyOn, map->IsDungeon(), map->IsRaid(),
-        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed);
+    bool const botLed = keyOn && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+    PlayerbotAI* const botAi = playerKeyOn ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    return HunterStepOutKeyAllowed(keyOn, map->IsDungeon(), map->IsRaid(), botLed,
+        playerKeyOn, botAi && botAi->InPlayerLedDungeon());
 }
 
 // Mirror the order in CanMove so overlapping states name the same blocker.
 char const* HunterStepOutBlockedReason(PlayerbotAI* ai, Player* bot)
 {
-    if (ai->PartyReclaimHeld() && !ai->PartyRaiseOwnsWalk())
+    if (ai->PartyReclaimHeld())
         return "reclaim_hold";
     if (sPlayerbotAIConfig.dungeonReviveHoldYd > 0.0f && ai->ReturnHeld())
         return "run_return_hold";
@@ -98,6 +104,15 @@ bool ai::HunterStepOutRealRangeEnabled(Player* bot)
 bool ai::HunterStuckMeleeEnabled(Player* bot)
 {
     return HunterRunKeyOn(bot, "TortoiseBots.Run.HunterStuckMelee");
+}
+
+// In a group a player leads, his orders come first, and a mob on the hunter stays with the kite rows: in both cases
+// the two cures move nothing. Always false in a bot-led run.
+bool ai::HunterPlayerStepStandsBack(PlayerbotAI* ai, Unit* target)
+{
+    return ai->InPlayerLedDungeon() &&
+        (target->GetVictim() == ai->GetBot() || ai->HasStrategy("stay", ai->GetState()) ||
+         ai->HasStrategy("hold position", ai->GetState()) || StandPullPlayerOrdered(ai, target));
 }
 
 bool ai::HunterStuckMeleeActive(PlayerbotAI* ai, Unit* target)
@@ -407,7 +422,6 @@ bool HunterStepOutAction::isPossible()
 
 bool HunterStepOutAction::Execute(Event& event)
 {
-    (void)event;
     Unit* target = AI_VALUE(Unit*, targetName);
     HunterKitState* state = GetHunterKitState(ai);
     if (!target || !state)
@@ -415,7 +429,9 @@ bool HunterStepOutAction::Execute(Event& event)
 
     uint64 const targetRaw = GuidKeyCompat(target->GetGUID());
     uint32 const nowMs = WorldTimer::getMSTime();
-    bool const realRange = ai::HunterStepOutRealRangeEnabled(bot);
+    bool const realRange = ai::HunterStepOutRealRangeEnabled(bot) && !ai::HunterPlayerStepStandsBack(ai, target);
+    bool const playerLeash = !event.IsPlayerOrder() && ai::PlayerLeashPositioningApplies(ai, bot, target);
+    bool const checkIdleRoute = realRange || playerLeash;
 
     // A step is already under way for this mob: let it finish. A finished
     // step that left the hunter inside is retried farther, up to
@@ -452,19 +468,33 @@ bool HunterStepOutAction::Execute(Event& event)
     HunterKitePoint const hunterPos{botPos.getX(), botPos.getY(), botPos.getZ()};
     bool const playerLedDungeon = ai->InPlayerLedDungeon();
     std::optional<HunterKitePoint> tankPos;
+    Player* healer = nullptr;
     if (playerLedDungeon)
     {
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
         {
-            if (member == bot || !member->IsInWorld() || !member->IsAlive() ||
-                member->GetMap() != bot->GetMap() || !PlayerbotAI::IsTank(member))
+            if (member == bot || !member->IsInWorld() || !member->IsAlive() || member->GetMap() != bot->GetMap())
                 continue;
-            tankPos = HunterKitePoint{member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()};
-            break;
+            if (!tankPos && PlayerbotAI::IsTank(member))
+            {
+                tankPos = HunterKitePoint{member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()};
+                if (!playerLeash)
+                    break;
+            }
+            if (playerLeash && PlayerbotAI::IsHeal(member, true) &&
+                (!healer || botPos.sqDistance(WorldPosition(member)) < botPos.sqDistance(WorldPosition(healer))))
+                healer = member;
         }
     }
+    auto const closerTo = [&](WorldPosition const& spot, Player* member)
+    {
+        if (!member || !member->IsInWorld() || member->GetMap() != bot->GetMap())
+            return false;
+        WorldPosition const anchor(member);
+        return spot.sqDistance(anchor) < botPos.sqDistance(anchor);
+    };
     std::vector<ai::StandPullIdlePack> idlePacks;
-    if (realRange)
+    if (checkIdleRoute)
         ai::CollisionIdlePacksRead(ai, bot, idlePacks);
     ai::HunterStepOutRefusals refused;
 
@@ -492,7 +522,7 @@ bool HunterStepOutAction::Execute(Event& event)
         if (currentDist > sPlayerbotAIConfig.sightDistance)
             continue;
 
-        bool const isUnpulled = !unit->GetVictim() && unit != target && (!realRange || !unit->IsInCombat());
+        bool const isUnpulled = !unit->GetVictim() && unit != target && (!checkIdleRoute || !unit->IsInCombat());
         bool const victimOnBot = unit->GetVictim() == bot;
         nearbyEnemies.push_back({ unit, currentDist, isUnpulled, victimOnBot });
     }
@@ -541,7 +571,7 @@ bool HunterStepOutAction::Execute(Event& event)
             float const d = sServerFacade.GetDistance2d(enemy.unit, cand.getX(), cand.getY());
             if (enemy.isUnpulled)
             {
-                if (!realRange)
+                if (!checkIdleRoute)
                 {
                     if (!IsShootingSpotSafeFromUnpulled(d, sPlayerbotAIConfig.aggroDistance))
                     {
@@ -586,14 +616,15 @@ bool HunterStepOutAction::Execute(Event& event)
         }
 
         // Real waking range, 3D with the pack's floor, on the whole route from the hunter to the point.
-        if (realRange && ai::WalkWakesIdlePack(bot, botPos, cand, idlePacks))
+        if (checkIdleRoute && ai::WalkWakesIdlePack(bot, botPos, cand, idlePacks))
         {
             ++refused.idlePack;
             continue;
         }
 
         positions[candidates.size()] = cand;
-        candidates.push_back({heading, seesTargetFrom(cand), ScoreShootingSpot(minEnemyDist, offset)});
+        bool const partySide = playerLeash && (closerTo(cand, ai->GetMaster()) || closerTo(cand, healer));
+        candidates.push_back({heading, seesTargetFrom(cand), ScoreShootingSpot(minEnemyDist, offset), false, partySide});
     }
 
     bool moved = false;
@@ -689,7 +720,9 @@ bool HunterStepOutAction::Execute(Event& event)
                 ++refused.sight;
                 return false;
             }
-            if (ai::OwnStepShutDoorVetoed(ai, bot, walked, "step out"))
+            // The first check answers only in a bot-led run, the second only in a group a player leads.
+            if (ai::OwnStepShutDoorVetoed(ai, bot, walked, "step out") ||
+                ai::PlayerDungeonFollowRouteBlocked(ai, bot, vertices, landing))
             {
                 ++refused.door;
                 return false;
@@ -758,6 +791,8 @@ bool HunterStepOutAction::Execute(Event& event)
     }
 
     NoteHunterStepOutResult(*state, moved, WorldTimer::getMSTime());
+    if (playerLeash && !moved && refused.idlePack)
+        ai::TellPlayerLeashHeld(ai, bot);
     std::string details = std::string("moved=") + (moved ? "1" : "0") +
         " attempt=" + std::to_string(state->stepOutAttempt) +
         " idlePack=" + std::to_string(refused.idlePack) +
@@ -795,7 +830,7 @@ bool CastFeignDeathAction::isUseful()
     return TortoiseBots::HunterFeignDeathRaidAllowed(group && group->isRaidGroup(), mobOnHunter, threat);
 }
 
-bool TrapOnTargetAction::Catches(Unit* enemy)
+bool TrapOnTargetAction::Catches(Player* bot, Unit* enemy)
 {
     bool const coming = enemy->GetVictim() == bot && !enemy->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED);
     return HunterTrapCatches(bot->GetExactDist(enemy), enemy->GetCombatReach(), bot->GetDistance(enemy), coming);
@@ -822,14 +857,14 @@ bool TrapOnTargetAction::HasCatch()
         return false;
     bool const inPlace = target == bot;
     bool const freezing = GetTrapSpellName() == "freezing trap";
-    bool caught = !inPlace && Catches(target) && !(freezing && PartyHits(target));
+    bool caught = !inPlace && Catches(bot, target) && !(freezing && PartyHits(target));
     if (!inPlace && !freezing)
         return caught;
     // In place any attacker counts; a freezing trap is not laid under a mob the party is hitting.
     for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
     {
         Unit* const enemy = ai->GetUnit(guid);
-        if (!enemy || !enemy->IsAlive() || !Catches(enemy))
+        if (!enemy || !enemy->IsAlive() || !Catches(bot, enemy))
             continue;
         if (freezing && PartyHits(enemy))
             return false;
@@ -845,7 +880,9 @@ bool TrapOnTargetAction::isUseful()
     if (!WalksToTrapTarget())
         return HasCatch();
     Unit* const target = AI_VALUE2(Unit*, GetTrapTargetName(), GetTrapSpellName());
-    return target && !(GetTrapSpellName() == "freezing trap" && PartyHits(target));
+    if (!target || (GetTrapSpellName() == "freezing trap" && PartyHits(target)))
+        return false;
+    return HunterTrapWalkChoice(ai, bot, target, HasCatch()) != HunterTrapChoice::Hold;
 }
 
 bool TrapOnTargetAction::isPossible()
@@ -857,13 +894,59 @@ bool HunterFreezeTrapStepAction::isUseful()
 {
     Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");
     return target && bot->IsWithinMeleeRange(target) &&
-        !HunterTrapGoesOff(bot->GetExactDist(target), target->GetCombatReach()) && MovementAction::isUseful();
+        !HunterTrapGoesOff(bot->GetExactDist(target), target->GetCombatReach()) && MovementAction::isUseful() &&
+        HunterTrapWalkChoice(ai, bot, target, TrapOnTargetAction::Catches(bot, target)) == HunterTrapChoice::Walk;
 }
 
 bool HunterFreezeTrapStepAction::Execute(Event& event)
 {
     Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");
     return MoveNear(target, sPlayerbotAIConfig.contactDistance, nullptr, false, "trap step");
+}
+
+HunterTrapChoice ai::HunterTrapWalkChoice(PlayerbotAI* ai, Player* bot, Unit* target, bool catchesNow)
+{
+    bool const playerLed = ai->InPlayerLedDungeon();
+    bool const ownPick = playerLed &&
+        target != ai->GetAiObjectContext()->GetValue<Unit*>("rti cc target")->Get() && !StandPullPlayerOrdered(ai, target);
+    float const edgeDistYd = bot->GetDistance(target);
+    HunterTrapChoice choice = HunterTrapCcChoice(playerLed, ownPick, catchesNow, edgeDistYd, false);
+    if (!ownPick || choice != HunterTrapChoice::Walk)
+        return choice;
+    // The path query last: only a walk that every cheap fact allows reads the sleeping groups and the way.
+    std::vector<StandPullIdlePack> packs;
+    CollisionIdlePacksRead(ai, bot, packs);
+    bool const wakes = WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(target), packs);
+    choice = HunterTrapCcChoice(playerLed, ownPick, catchesNow, edgeDistYd, wakes);
+    if (choice == HunterTrapChoice::Walk)
+        if (HunterKitState* const state = GetHunterKitState(ai))
+            state->trapWalkTarget = GuidKeyCompat(target->GetGUID());
+    return choice;
+}
+
+// Called every engine tick (TbOrders.cpp). The walk onto the trap target is a chase, which follows a target that runs
+// off and goes on when no trap row asks any more: it ends here once the walk rule no longer grants it.
+void ai::HunterTrapWalkSupervise(PlayerbotAI* ai, Player* bot)
+{
+    if (bot->GetClass() != CLASS_HUNTER)
+        return;
+    HunterKitState* const state = GetHunterKitState(ai);
+    if (!state || !state->trapWalkTarget)
+        return;
+    Unit* const target = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE ?
+        sServerFacade.GetChaseTarget(bot) : nullptr;
+    // No chase of that unit any more, or it is the unit the bot fights now: the chase is not the trap's.
+    if (!target || GuidKeyCompat(target->GetGUID()) != state->trapWalkTarget ||
+        target == ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get())
+    {
+        state->trapWalkTarget = 0;
+        return;
+    }
+    if (HunterTrapWalkChoice(ai, bot, target, TrapOnTargetAction::Catches(bot, target)) == HunterTrapChoice::Walk)
+        return;
+    state->trapWalkTarget = 0;
+    ai->StopMoving();
+    ai->ClearActionClock();
 }
 
 namespace ai

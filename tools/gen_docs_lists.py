@@ -3,7 +3,7 @@
 
 The per-dungeon files are the source: each guide in docs/play/dungeons/*.md carries the fields
 for the shared lists in its front matter, and each plan without a guide carries a small JSON
-entry in forever/data/plans/reference/<plan>.json.  This tool rebuilds the marker-bounded blocks
+entry in forever/data/plans/reference/<plan>.json. This tool rebuilds the marker-bounded blocks
 in docs/README.md, docs/manifest.yaml, docs/play/dungeons-and-raids.md and
 docs/play/dungeon-reference.md from those files, the plan SQL under forever/sql/world and the
 boss names in data/boss/names.json.

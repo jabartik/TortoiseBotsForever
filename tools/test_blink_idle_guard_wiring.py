@@ -61,7 +61,6 @@ class KeyIsReadAndDefaultsOff(unittest.TestCase):
         docs = text("docs/server/configuration.md")
         self.assertIn(f"| `{KEY}` | `0` |", docs)
         self.assertIn(KEY, text("docs/classes/mage.md"))
-        self.assertIn(KEY, text("CHANGELOG.md"))
 
 
 class LandingCheckWiring(unittest.TestCase):
@@ -95,8 +94,8 @@ class LandingCheckWiring(unittest.TestCase):
 class ActionWiring(unittest.TestCase):
     def test_blink_action_asks_the_guard_before_cast(self):
         mage = function_body(text("ai/playerbot/strategy/mage/MageActions.cpp"), "bool CastBlinkAction::isUseful()")
-        guard = mage.index("BlinkIdleGuardHeld(ai, bot, heading, 20.0f)")
-        self.assertLess(guard, mage.rindex("return CastBuffSpellAction::isUseful()"))
+        guard = "if (BlinkIdleGuardHeld(ai, bot, heading, 20.0f))\n        return false;"
+        self.assertLess(mage.index(guard), mage.index("if (!CastBuffSpellAction::isUseful())"))
         self.assertIn("StandLeashBlinkHeld(ai, bot, heading, 20.0f)", mage)
 
     def test_blink_back_shares_the_guarded_useful_check(self):

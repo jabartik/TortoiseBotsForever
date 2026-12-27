@@ -167,8 +167,44 @@ static void EveryDoorOfTheLegIsRead()
     EXPECT(two.doorNeedRead && two.doorNeedX == 5.0f, "the present door's own read changed");
 }
 
+// A door the lead's walk found shut is the door read, not the nearest of its entry, and the leg's need is asked for it.
+static void TheBlockedDoorIsTheDoorRead()
+{
+    World w;
+    DungeonRun::LegWatchedDoorsStore() = { 170560u, 999u };
+    DungeonRun::Facts f;
+    ReadNeedFacts(w.rec, w.lead, f, &w.farDoor);
+    EXPECT(RunItemNeed::FilledDoorObject() == 170560, "the item facts were not asked for the blocked door");
+    EXPECT(f.doorNeedRead && f.doorNeedX == 20.0f, "the blocked door was not the one read");
+    EXPECT(!f.legDoorsRead && f.legDoors.empty(), "a blocked door still read the leg's door list");
+    DungeonRun::Facts other;
+    ReadNeedFacts(w.rec, w.lead, other, &w.otherEntry);
+    EXPECT(!other.doorNeedRead && other.doorNeedPicker.empty(), "a blocked door the leg has no need for was read");
+}
+
+// A hand door (item 0, pick 0): the leg needs no item, its door is read all the same and the living lead bot is its opener.
+static void AHandDoorIsReadAndTheLeadBotOpensIt()
+{
+    World w;
+    gDoor.item = 0;
+    gDoor.pick = 0;
+    gDoor.mode = ai::LegNeedMode::Door;
+    gDoor.name.clear();
+    RunItemNeed::LegNeedItemsStore().clear();
+    DungeonRun::LegWatchedDoorsStore() = { 170560u };
+    w.nearDoor.lockpickSkill = 0;
+    DungeonRun::Facts f = w.Read();
+    EXPECT(f.doorNeedRead && f.doorNeedX == 5.0f, "a leg with only a hand door did not read its door");
+    EXPECT(f.doorNeedCarrier == "Lead", "the lead bot was not named to open the hand door");
+    EXPECT(f.doorNeedPicker.empty(), "a hand door got a lock picker");
+    w.lead->alive = false;
+    EXPECT(w.Read().doorNeedCarrier.empty(), "a dead lead bot was named to open the hand door");
+}
+
 int main()
 {
+    AHandDoorIsReadAndTheLeadBotOpensIt();
+    TheBlockedDoorIsTheDoorRead();
     TheNearestDoorsLockAndALivingRogueBotOnTheLeadsMapPicks();
     APausedRunReadsItsDoorOn();
     EveryDoorOfTheLegIsRead();

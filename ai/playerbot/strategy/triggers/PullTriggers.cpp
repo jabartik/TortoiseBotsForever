@@ -7,11 +7,14 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/actions/PullActions.h"
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../policy/class/ShamanTankPolicy.h"
 #include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "host/TbGuidKey.h"
+#include "host/run/TbRunHooks.h"
+#include "host/run/TbRunPlan.h"
 #include "ObjectAccessor.h"
 
 #include <shared_mutex>
@@ -205,8 +208,13 @@ bool PullEndTrigger::IsActive()
         // fight over (and re-stamps the held party to the join delay). Do not
         // discard the return anchor just because the target died, changed
         // victim, or the normal pull timeout elapsed while returning.
-        return bot->GetDistance(pullPosition.x, pullPosition.y, pullPosition.z) <=
-            ai->GetRange("follow");
+        float const followRange = ai->GetRange("follow");
+        if (bot->GetDistance(pullPosition.x, pullPosition.y, pullPosition.z) <= followRange)
+            return true;
+        auto const& exit = AI_VALUE(LastMovement&, "last movement").meshHolePullExit;
+        return exit && bot->GetMapId() == TortoiseBots::MeshHole::kShadowfangKeep &&
+            TortoiseBots::run::BotInRunningRun(bot) && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed &&
+            bot->GetDistance(exit->x, exit->y, exit->z) <= followRange;
     }
 
     Unit* target = strategy->GetTarget();

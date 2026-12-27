@@ -34,6 +34,16 @@ The Graveyard is the first Scarlet Monastery wing, on map 189. The `scarlet_grav
 - **Plan:** `scarlet_graveyard` (3 legs, 80 steps, 37 pulls, 2 boss steps).
 - **Time:** about 29 min in the run on ForeverCore 0.1.44 (34.4 min in the earlier run).
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the Graveyard portal. Wait until everyone is out of combat before you go in.
+- Clear the opening packs and fight **Interrogator Vishas**.
+- Lead the bots through the graveyard hall. Let the healer drink before the last room.
+- Watch for Haunting and Illusionary Phantasms as you clear the room on the way to **Bloodmage Thalnos**.
+- Lead the way between fights. The bots won't follow the route on their own.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
+
 ## Before you start
 
 The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your

@@ -72,7 +72,8 @@ class MasterlessEngine(unittest.TestCase):
         self.assertLess(handler.index("IsFreeBot(guid)"), handler.index("is logging in"))
 
     def test_the_config_says_what_a_masterless_login_does(self):
-        self.assertIn("A bot that logs in without a master has nothing to follow, so the engine runs it as a free bot", CONF)
+        block = CONF.split("#    TortoiseBots.Slice.EngineByDefault", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("A bot without a leader plays on its own.", block)
 
 
 if __name__ == "__main__":

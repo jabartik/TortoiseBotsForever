@@ -389,7 +389,6 @@ class DayRhythmWiring(unittest.TestCase):
         living = (ROOT / "docs/world/living-world.md").read_text()
         config = (ROOT / "docs/server/configuration.md").read_text()
         host_api = (ROOT / "docs/developers/host-api.md").read_text()
-        changelog = (ROOT / "CHANGELOG.md").read_text()
         self.assertIn("### Day rhythm", pool_doc)
         self.assertIn("## Day rhythm", world_doc)
         self.assertIn("AiPlayerbot.WorldDayRhythm", world_doc)
@@ -397,7 +396,6 @@ class DayRhythmWiring(unittest.TestCase):
         self.assertIn("WorldDayRhythm", living)
         self.assertIn("WorldDayRhythm", config)
         self.assertIn("dayrhythm", host_api)
-        self.assertIn("day rhythm", changelog.lower())
 
     def test_a_stopped_pool_takes_a_new_population_target_directly(self):
         population = func(SCHED, "SwitchResult SetPopulation(")

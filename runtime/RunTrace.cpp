@@ -711,14 +711,33 @@ void RunTraceSession::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
     bool const money = eventName == "LootMoney";
     bool const stepOut = eventName == "StepOut";
     bool const stepOutBlocked = eventName == "StepOutBlocked";
-    if (!item && !money && !stepOut && !stepOutBlocked)
+    bool const areaRefused = eventName == "AreaRefused";
+    bool const meshHole = eventName == "mesh-hole";
+    if (!item && !money && !stepOut && !stepOutBlocked && !areaRefused && !meshHole)
         return;
     uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
     if (!scopeGuids_.Contains(guid))
         return;
     RunTrace::Event e;
     e.a = guid;
-    if (stepOut)
+    if (meshHole)
+    {
+        e.ev = "mesh-hole";
+        e.s = info1;
+        e.s2 = info2;
+    }
+    else if (areaRefused)
+    {
+        BotTrack& track = tracks_[guid];
+        if (track.areaRefusalNoted && elapsedMs_ - track.lastAreaRefusalMs < 2000)
+            return;
+        track.areaRefusalNoted = true;
+        track.lastAreaRefusalMs = elapsedMs_;
+        e.ev = "area_refused";
+        e.s = info1;
+        e.s2 = info2;
+    }
+    else if (stepOut)
     {
         e.ev = "hunter_step_out";
         e.s = info1;
@@ -1049,6 +1068,9 @@ void RunTraceSession::Sample()
         s.ghost = !alive && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
         if (s.ghost)
             s.ghostSpeed = bot->GetSpeed(MOVE_RUN);
+        if (alive)
+            s.runSpeed = bot->GetSpeed(MOVE_RUN);
+        s.speedBoost = alive && (bot->IsMounted() || bot->GetSpeedRate(MOVE_RUN) > 1.0f);
         s.inCombat = inCombat;
         s.state = StateLetter(ai, bot);
         s.hp = bot->GetHealth();

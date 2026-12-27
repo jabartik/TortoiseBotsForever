@@ -1,5 +1,6 @@
-// Standalone check for runtime/DungeonRunPolicy.h (the run leader's step machine):
-//   g++ -std=c++17 -I. -Iruntime -Wall -Wextra tools/test_dungeon_run_policy.cpp -o /tmp/test_dungeon_run_policy && /tmp/test_dungeon_run_policy
+// Standalone check for runtime/DungeonRunPolicy.h (the run leader's step machine).
+// g++ -std=c++17 -I. -Iruntime -Wall -Wextra tools/test_dungeon_run_policy.cpp -o /tmp/test_dungeon_run_policy
+// python3 tools/run_dungeon_run_policy.py /tmp/test_dungeon_run_policy
 #include "../runtime/DungeonRunPolicy.h"
 #include "../runtime/OwnStepDoorVetoPolicy.h"
 #include "../runtime/RemoteCommanderPolicy.h"
@@ -8,6 +9,7 @@
 #include "../ai/playerbot/policy/combat/FightTetherPolicy.h"
 #include "../ai/playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h"   // #1088 r3: the ring the leash gives way to
+#include "../forever/src/host/player/TbPlayerCommanderPure.h"
 #include "../forever/src/host/run/TbRunFactsPure.h"
 #include "../forever/src/host/run/TbRunTasksPure.h"
 #include "../forever/src/host/run/TbRunHoldPure.h"
@@ -17,6 +19,8 @@
 #include "../forever/src/host/run/TbRunOrdersPure.h"
 
 #include <algorithm>
+#include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <functional>
 #include <vector>
@@ -28,6 +32,7 @@
 #include <iostream>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -1383,6 +1388,109 @@ static void TestDirectStepGathersFirst()
     CHECK(Tick(r, f) == "move 5.0 0.0 0.0 direct");
 }
 
+static void TestDirectGatherWalksMemberUpTheStairs()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::MoveDirect, 5, 0, 110.8f)};
+    Facts f = Party(0);
+    f.leadZ = 110.8f;
+    f.directJoinRead = true;
+    f.maxMemberYd = 2.9f;
+    MemberFact member = Mem("Healer", 2.9f, -2.5f);
+    member.x = -1.5f;
+    member.z = 108.3f;
+    member.withLead = false;
+    f.members = {member};
+
+    Run r = Start(&plan);
+    CHECK(Tick(r, f) == "move 0.0 0.0 110.8");
+    CHECK(Tick(r, f) == "walk Healer 0.0 0.0 110.8 range 1.00");
+    CHECK(r.phase == Phase::Gather);
+    Run blocked = r;
+    for (std::uint32_t ms = 0; ms <= kGatherCapMs && blocked.state == State::Running; ms += kTickMs)
+    {
+        std::string const order = Tick(blocked, f);
+        CHECK(order.empty() || order == "walk Healer 0.0 0.0 110.8 range 1.00");
+    }
+    CHECK(blocked.state == State::Paused);
+    CHECK(Has(blocked.note, "Healer cannot find a way (2.9 yd away)"));
+
+    f.members[0] = Mem("Healer", 0.5f);
+    f.members[0].z = f.leadZ;
+    f.maxMemberYd = 0.5f;
+    CHECK(Tick(r, f) == "move 5.0 0.0 110.8 direct");
+}
+
+static void TestDirectGatherPauseNamesWaitingMembers()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::MoveDirect, 5)};
+    const auto checkPause = [&](const Facts& facts, const std::string& reason)
+    {
+        Run r = Start(&plan);
+        EnterPhase(r, Phase::Gather);
+        r.phaseMs = kGatherCapMs;
+        r.gatherComingMs = kGatherComingMaxMs - kGatherCapMs;
+        NoteDirectTrouble(r);
+        r.runMs += 2 * kDirectPauseMs;
+        for (const MemberFact& member : facts.members)
+        {
+            r.summoned.insert(member.name);
+            r.stepSummons[member.name].count = kDirectSummonCap;
+        }
+        std::string order;
+        GatherBeforeDirectStep(r, facts, "", order);
+        CHECK(r.state == State::Paused && order.empty());
+        CHECK(r.note == "the party did not gather before a direct step: " + reason);
+        CHECK(TortoiseBots::player::cmdr::PlayerRunReason(PlayerPackPauseNote(r.note)) == r.note);
+    };
+
+    Facts f = Party();
+    f.directJoinRead = true;
+    MemberFact door = Mem("Follower1", 3.0f);
+    door.doorWait = true;
+    door.doorWaitDoor = 300;
+    MemberFact far = Mem("Follower2", 25.0f);
+    MemberFact frozen = Mem("Follower3", 4.0f);
+    frozen.frozen = true;
+    frozen.withLead = false;
+    MemberFact airborne = Mem("Follower4", 5.0f);
+    airborne.airborne = true;
+    airborne.withLead = false;
+
+    f.members = {door};
+    f.maxMemberYd = door.yd;
+    checkPause(f, "Follower1 waits at shut door 300 (3.0 yd away)");
+    f.members = {door, far};
+    f.maxMemberYd = far.yd;
+    checkPause(f, "Follower1 waits at shut door 300 (3.0 yd away), Follower2 is too far from the lead bot (25.0 yd away)");
+    f.members = {frozen};
+    f.maxMemberYd = frozen.yd;
+    checkPause(f, "Follower3 is held (4.0 yd away)");
+    f.members = {door, frozen, airborne, far};
+    f.maxMemberYd = far.yd;
+    checkPause(f, "Follower1 waits at shut door 300 (3.0 yd away), Follower3 is held (4.0 yd away), "
+        "Follower4 is in the air (5.0 yd away) and 1 more");
+
+    f.raid.on = true;
+    MemberFact below = Mem("Follower5", 10.0f, -10.0f);
+    below.withLead = false;
+    f.members = {airborne, below};
+    f.maxMemberYd = below.yd;
+    checkPause(f, "Follower4 is in the air (5.0 yd away), Follower5 is on another floor (10.0 yd away)");
+
+    f.members.clear();
+    f.maxMemberYd = 25.0f;
+    checkPause(f, "nobody was named, please report this (step 1)");
+
+    // With no read of who is with the lead bot, one near on the ground but on another floor is still named.
+    Facts unread = Party();
+    unread.members = {Mem("Follower6", 6.0f, 12.0f)};
+    unread.maxMemberYd = 6.0f;
+    CHECK(!unread.directJoinRead);
+    checkPause(unread, "Follower6 is on another floor (6.0 yd away)");
+}
+
 // r12-19z29 Uldaman leg 5 step 41 (2026-10-22): the re-gather before the direct step passed on the ground distance
 // (Jinkla within kGatherYd) while she stood on the ledge above the ramp's floor (z -45.4 vs -52.3); the glue's own
 // test (no navmesh path of at most 40 yd onto the lead bot's spot, not within 5 yd of it on its floor in its sight)
@@ -1570,7 +1678,7 @@ static void TestCombatLockedDirectStragglerPausesOnTime()
     CHECK(r.state == State::Paused && r.stepSummons["Jinkla"].count == 1);
     CHECK(r.directRefusedOn && pausedAt - r.directRefusedMs >= 2ull * kDirectPauseMs);
     CHECK(pausedAt - r.directRefusedMs < 2ull * kDirectPauseMs + kGatherCapMs + kTickMs);
-    CHECK(r.note.find("the party did not gather within") == 0);
+    CHECK(Has(r.note, "is in a fight (19.5 yd away)"));
 }
 
 // The module's glue as the policy sees it: the test is read on the ticks DirectJoinWanted asked for (with the run
@@ -19212,28 +19320,72 @@ static void TestDoorHoldAsksPlayerToOpen()
     CHECK(b.state == State::Running);
 }
 
-// Spec C2b/F10c: open door / player carries / lockpick 250 -> no hold, leg
-// decided; 249 -> holds.
+// The party waits for a player with the key or enough Lockpicking to open the door.
 static void TestDoorHoldOpensAndResumes()
 {
     DungeonPlan plan = DoorPlan();
     Run open = Start(&plan);
     CHECK(Tick(open, DoorFacts("Hypeer", false)) == "move 50.0 0.0 0.0");
     CHECK(open.legNeedDecided.count(1) == 1);
-    Run carried = Start(&plan);
-    Facts cf = DoorFacts("Hypeer", true);
-    cf.legNeedHolders = {{11000, "Hypeer"}};
-    CHECK(Tick(carried, cf) == "move 50.0 0.0 0.0");
-    CHECK(carried.legNeedDecided.count(1) == 1);
     Run rogue = Start(&plan);
     Facts rf = DoorFacts("Roguey", true);
     rf.doorNeedLockpick = 250;
-    CHECK(Tick(rogue, rf) == "move 50.0 0.0 0.0");
+    CHECK(Tick(rogue, rf).empty());
+    CHECK(rogue.state == State::Paused && rogue.doorPaused);
     Run short1 = Start(&plan);
     Facts sf = DoorFacts("Roguey", true);
     sf.doorNeedLockpick = 249;
     CHECK(Tick(short1, sf).empty());
     CHECK(short1.state == State::Paused && short1.doorPaused);
+}
+
+static void TestChapelDoorWaitsForPlayersKey()
+{
+    DungeonPlan plan = DoorPlan();
+    PlanStep const approach = plan.steps.front();
+    plan.steps.insert(plan.steps.begin(), 25, approach);
+    plan.steps[25].x = 60.0f;
+    auto& need = plan.needs.front();
+    need.object = 104591;
+    need.item = 7146;
+    need.name = "The Scarlet Key";
+    need.pick = 175;
+    Facts f = DoorFacts("player", true);
+    f.legNeedHolders = {{7146, "player"}};
+    f.doorNeedName = "Chapel Door";
+
+    Run held = Start(&plan, 25);
+    CHECK(Tick(held, f).empty());
+    CHECK(held.state == State::Paused && held.doorPaused && held.step == 25);
+    CHECK(!held.legNeedDecided.count(1));
+    CHECK(held.note.find("Chapel Door") != std::string::npos);
+    CHECK(held.note.find("has The Scarlet Key") != std::string::npos);
+    CHECK(held.note.find("stall:no-motion") == std::string::npos);
+    for (int tick = 0; tick < 8; ++tick)
+        CHECK(GlueDoorTick(held, f, 5000).empty());
+    CHECK(held.state == State::Paused && held.doorPaused);
+    f.doorNeedState = 1;
+    CHECK(DoorHoldEndsOpen(held, f));
+    CHECK(held.state == State::Running && held.doorsPassed.count(104591));
+
+    Run openedEarly = Start(&plan, 25);
+    CHECK(Tick(openedEarly, f) == "move 60.0 0.0 0.0");
+    CHECK(openedEarly.state == State::Running && TakeSay(openedEarly).empty());
+
+    Facts far = f;
+    far.doorNeedState = 0;
+    far.leadX = 20.0f;
+    Run approaching = Start(&plan, 25);
+    approaching.phase = Phase::Walk;
+    CHECK(LeadDoorCanApproach(approaching, far, 104591));
+
+    Facts bots = BotsDoorFacts(true);
+    bots.doorNeedCarrier = "tank";
+    Run botsOnly = Start(&plan, 25);
+    CHECK(Tick(botsOnly, bots) == "open entry:104591@55.0,0.0,0.0 tank");
+    CHECK(Tick(botsOnly, bots).empty());
+    bots.doorNeedState = 1;
+    CHECK(Tick(botsOnly, bots) == "move 60.0 0.0 0.0");
 }
 
 // Review round 2 Codex 2 (lead decision): with a real player and the flag off the hold ends ONLY when the door reads
@@ -19440,12 +19592,12 @@ static void TestDoorRoguePicks()
     f.botKeysForPlayers = false;
     CHECK(Tick(keyOff, f).empty());
     CHECK(keyOff.state == State::Paused && keyOff.doorPaused);
-    Run owner = Start(&plan); // the player carries the key: no bot order, no pause
+    Run owner = Start(&plan);
     Facts held = DoorFacts("Hypeer", true, false);
     held.doorNeedPicker = "Sneak";
     held.legNeedHolders = { { plan.needs.front().item, "Hypeer" } };
-    CHECK(Tick(owner, held).rfind("open ", 0) != 0);
-    CHECK(owner.state == State::Running && owner.legNeedDecided.count(1) == 1);
+    CHECK(Tick(owner, held).empty());
+    CHECK(owner.state == State::Paused && owner.doorPaused && owner.legNeedDecided.count(1) == 0);
 
     std::vector<LockBot> bots = { { "Tanky", true, 0 }, { "Weak", true, 249 }, { "Dead", false, 300 }, { "Sneak", true, 250 } };
     CHECK(LockPicker(bots, 250) == "Sneak");
@@ -19497,9 +19649,7 @@ static void TestBotsAloneOpenTheDoor()
     CHECK(rogue.note.find("Sneak picks its lock for the party (1 of 3)") != std::string::npos);
 }
 
-// Bots alone: three orders kDoorOpenWaitMs apart; still shut -> no pause, one `door-walked-through` run event naming the
-// door, step and reason, a counter in the status and the end line, and the run goes on. No living opener at all gives
-// the same event once.
+// Stopping open orders is reported. A later observed crossing counts once.
 static void TestBotsAloneDoorWalkedThroughEvent()
 {
     DungeonPlan plan = DoorPlan();
@@ -19512,8 +19662,9 @@ static void TestBotsAloneDoorWalkedThroughEvent()
             ++orders;
     CHECK(orders == 3);
     CHECK(r.state == State::Running && !r.doorPaused);
-    // Let go, but nobody is through it yet: no event, no count, and no fourth order.
-    CHECK(TakeRunEvents(r).empty() && r.doorWalkedThrough == 0 && r.doorsPassed.empty());
+    auto const gaveUp = TakeRunEvents(r);
+    CHECK(gaveUp.size() == 1 && gaveUp.front().name == "door-open-given-up");
+    CHECK(r.doorWalkedThrough == 0 && r.doorsPassed.empty());
     f.leadX = 53.0f; // the row's end in front of the door
     CHECK(Tick(r, f).rfind("open ", 0) != 0);
     CHECK(TakeRunEvents(r).empty() && r.doorWalkedThrough == 0);
@@ -19538,6 +19689,8 @@ static void TestBotsAloneDoorWalkedThroughEvent()
     Facts nf = BotsDoorFacts(true);
     CHECK(Tick(none, nf).rfind("move ", 0) == 0);
     CHECK(none.state == State::Running && none.doorLetGo.object == 170560 && none.doorWalkedThrough == 0);
+    auto const noOpenerGaveUp = TakeRunEvents(none);
+    CHECK(noOpenerGaveUp.size() == 1 && noOpenerGaveUp.front().name == "door-open-given-up");
     nf.leadX = 57.5f;
     Tick(none, nf);
     CHECK(none.legNeedDecided.count(1) == 1);
@@ -19553,6 +19706,8 @@ static void TestBotsAloneDoorWalkedThroughEvent()
     Facts sf = BotsDoorFacts(true);
     CHECK(Tick(script, sf).rfind("move ", 0) == 0);
     CHECK(script.doorLetGo.object == 170560);
+    auto const scriptGaveUp = TakeRunEvents(script);
+    CHECK(scriptGaveUp.size() == 1 && scriptGaveUp.front().name == "door-open-given-up");
     sf.doorNeedState = 1;
     sf.leadX = 54.0f;
     Tick(script, sf);
@@ -19574,6 +19729,8 @@ static void TestDoorWalkedThroughCountsOnce()
     Run r = Start(&plan);
     Facts f = BotsDoorFacts(true); // no opener at all
     CHECK(Tick(r, f).rfind("move ", 0) == 0);
+    auto const gaveUp = TakeRunEvents(r);
+    CHECK(gaveUp.size() == 1 && gaveUp.front().name == "door-open-given-up");
     f.leadX = 50.0f; // the first row ends in front of the door
     r.step = 1;
     EnterPhase(r, Phase::Begin);
@@ -19702,7 +19859,7 @@ static void TestSeveralDoorsOneLegBotsAlone()
 }
 
 // Several doors on one leg with a real player: the hold names the first closed door; when it reads open the leg is
-// not decided and the second closed door holds; a player whose Lockpicking reaches the lock passes both with no hold.
+// not decided and the second closed door holds. A player who can pick the lock still has to open it.
 static void TestSeveralDoorsOneLegPlayer()
 {
     DungeonPlan plan = TwoDoorPlan();
@@ -19726,8 +19883,10 @@ static void TestSeveralDoorsOneLegPlayer()
     Run rogue = Start(&plan);
     Facts rf = DoorFacts("Roguey", true);
     rf.doorNeedLockpick = 250;
-    CHECK(Tick(rogue, rf).rfind("move ", 0) == 0);
-    CHECK(rogue.legNeedDecided.count(1) == 1 && rogue.doorsPassed.empty());
+    CHECK(Tick(rogue, rf).empty());
+    CHECK(rogue.state == State::Paused && rogue.doorPaused);
+    CHECK(rogue.legNeedDecided.count(1) == 0 && rogue.doorsPassed.empty());
+    CHECK(rogue.note.find("can pick the lock") != std::string::npos);
 }
 
 // A dead bot is never chosen as opener, and when the opener dies on the way the next living one is chosen at once.
@@ -20055,15 +20214,15 @@ static void TestDoorEarlierLootBotKeyOpensFirst()
         CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
         CHECK(r.state == State::Running && !r.doorPaused);
     }
-    // Switch off, a bot carrying the key and the player carrying one too: the dev rule decides the leg, no bot opens.
+    // With the switch off, the player opens the door even when a bot also has a key.
     {
         DungeonPlan plan = withEarlierLoot();
         Run r = Start(&plan, 1);
         Facts f = DoorFacts("Hypeer", true, false);
         f.doorNeedCarrier = "Tanky";
         f.legNeedHolders = {{11000, "Hypeer"}};
-        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
-        CHECK(r.state == State::Running && !r.doorPaused && r.legNeedDecided.count(1) == 1);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.doorPaused && r.legNeedDecided.count(1) == 0);
     }
     // No bot carries the key and the player does: the player opens it himself, no hold and no bot order.
     {
@@ -20316,6 +20475,167 @@ static void TestDoorCrossedTwiceOpensAgain()
     f.doorNeedState = 0;
     CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
     CHECK(r.legNeedDecided.count(1) == 0 && r.doorsPassed.count(170560) == 0);
+}
+
+static DungeonPlan GateCrossingPlan()
+{
+    DungeonPlan plan = DoorPlan();
+    plan.steps.resize(1);
+    plan.steps.front().x = 75.0f;
+    ai::PlanLegNeed& door = plan.needs.front();
+    door.object = 649552;
+    door.item = 0;
+    door.pick = 0;
+    return plan;
+}
+
+static void TestDoorShutsBeforeLeadCrosses()
+{
+    DungeonPlan plan = GateCrossingPlan();
+    Run r = Start(&plan);
+    Facts f = BotsDoorFacts(false);
+    f.doorNeedCarrier = "Lead";
+    for (int retry = 0; retry < 3; ++retry)
+    {
+        f.doorNeedState = 1;
+        CHECK(Tick(r, f) == "move 75.0 0.0 0.0");
+        const ai::PlanLegNeed* door = LegDoorNeed(r);
+        CHECK(door && door->object == 649552);
+        for (int second = 0; second < 10; ++second)
+        {
+            f.doorNeedState = second < retry ? 1 : 0;
+            CHECK(Tick(r, f).empty());
+        }
+        CHECK(Tick(r, f) == "stay");
+        CHECK(Tick(r, f) == "open entry:649552@55.0,0.0,0.0 Lead");
+        CHECK(r.step == 0 && r.state == State::Running);
+    }
+    f.doorNeedState = 1;
+    CHECK(Tick(r, f) == "move 75.0 0.0 0.0");
+    f.doorNeedState = 0;
+    for (int i = 0; i < 200 && r.state == State::Running; ++i)
+    {
+        std::string const order = Tick(r, f);
+        CHECK(order.empty() || order == "move 75.0 0.0 0.0");
+    }
+    CHECK(r.state == State::Paused && r.note.find("stuck") != std::string::npos);
+}
+
+static void TestDoorShutsWhileLeadMakesSlowProgress()
+{
+    DungeonPlan plan = GateCrossingPlan();
+    Run r = Start(&plan);
+    Facts f = BotsDoorFacts(false);
+    f.doorNeedCarrier = "Lead";
+    CHECK(Tick(r, f) == "move 75.0 0.0 0.0");
+    f.doorNeedState = 0;
+    for (int tick = 1; tick <= 11; ++tick)
+    {
+        f.leadX = 45.0f + 0.1f * tick;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.doorsPassed.count(649552) == 1 && r.phase == Phase::Walk);
+    }
+}
+
+static void TestDoorShutsBeforeLeadCrossesWithBotKeysOff()
+{
+    DungeonPlan plan = DoorPlan();
+    plan.steps.front().x = 75.0f;
+    Run r = Start(&plan);
+    Facts f = DoorFacts("Player", false);
+    CHECK(Tick(r, f) == "move 75.0 0.0 0.0");
+    f.doorNeedState = 0;
+    CHECK(Tick(r, f).empty());
+    for (int second = 1; second < 10; ++second)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(!r.doorPaused);
+    }
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.doorPaused);
+}
+
+static void TestPlayerDoorHoldWaitsForRecovery()
+{
+    DungeonPlan plan = DoorPlan();
+    plan.steps.front().x = 75.0f;
+    Run r = Start(&plan);
+    Facts f = DoorFacts("Player", true);
+    f.dead = 1;
+    f.alive = 4;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.regroup && !r.doorPaused);
+    CHECK(Tick(r, f) == "revive party");
+    f.dead = 0;
+    f.alive = 5;
+    for (int tick = 0; tick < 5 && !r.doorPaused; ++tick)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.doorPaused && !r.regroup);
+
+    Run returning = Start(&plan, 1);
+    returning.walkBack = true;
+    returning.walkBackIdx = returning.step;
+    CHECK(Tick(returning, f).empty());
+    CHECK(!returning.walkBack && !returning.doorPaused);
+    CHECK(returning.note.find("walked back to step") == 0);
+    CHECK(Tick(returning, f).empty());
+    CHECK(returning.doorPaused);
+}
+
+static void TestPlayerKeyLeavesAlcazHandDoorForBots()
+{
+    DungeonPlan plan = TwoDoorPlan();
+    plan.legs.front().leg = 2;
+    plan.steps = {Step(PlanStepKind::Move, 60), Step(PlanStepKind::Move, 85)};
+    for (PlanStep& step : plan.steps)
+        step.leg = 2;
+    ai::PlanLegNeed& key = plan.needs.front();
+    key.leg = 2;
+    key.object = 649547;
+    key.item = 263992;
+    ai::PlanLegNeed& hand = plan.needs.back();
+    hand.leg = 2;
+    hand.object = 652329;
+    hand.item = 0;
+    hand.pick = 0;
+
+    Run r = Start(&plan);
+    Facts f = DoorFacts("Player", true, true);
+    f.legNeedHolders = {{263992, "Player"}};
+    f.legDoorsRead = true;
+    f.legDoors = {{649547, false, 55.0f, 0.0f, 0.0f}};
+    CHECK(Tick(r, f) == "move 60.0 0.0 0.0");
+    CHECK(r.legNeedDecided.count(2) == 0);
+    f.leadX = 60.0f;
+    f.legDoors.front().open = true;
+    f.doorNeedState = 1;
+    CHECK(Tick(r, f).empty() && r.step == 1);
+
+    f.legDoors = {{652329, false, 80.0f, 0.0f, 0.0f}};
+    f.doorNeedX = 80.0f;
+    f.doorNeedState = 0;
+    f.doorNeedCarrier = "Lead";
+    CHECK(Tick(r, f) == "open entry:652329@80.0,0.0,0.0 Lead");
+}
+
+static void TestOpenDoorKeepsEveryWalkOrder()
+{
+    DungeonPlan plan = GateCrossingPlan();
+    Run r = Start(&plan);
+    Run previous = Start(&plan);
+    Facts f = BotsDoorFacts(false);
+    f.doorNeedCarrier = "Lead";
+    std::vector<std::string> orders;
+    for (float x : {45.0f, 49.0f, 54.0f, 58.0f, 63.0f, 68.0f, 75.0f})
+    {
+        f.leadX = x;
+        orders.push_back(Tick(r, f));
+        Facts previousRead = f;
+        previousRead.doorNeedRead = orders.size() == 1;
+        CHECK(orders.back() == Tick(previous, previousRead));
+    }
+    std::vector<std::string> const expected = {"move 75.0 0.0 0.0", "", "", "", "", "", ""};
+    CHECK(orders == expected && r.state == State::Done);
 }
 
 // Spec C3/F11: f.itemPlayer set -> the use_on pause ends with the trade line.
@@ -48531,8 +48851,7 @@ static void TestRouteReturnTeleportsToTheLeadAfterTheStall()
     CHECK(r.routeReturn.count("Healer") == 0);
 }
 
-// #801 review: a lead bot hanging off the floor is no landing for a teleport (the glue's own rule for the summon and the
-// teleport return): the route spends the budget and the member walks on; a lead bot that stays off the floor ends at the gather.
+// A member keeps walking while the lead bot is off the floor. If the route budget runs out, the run pauses.
 static void TestRouteReturnNoTeleportOntoALeadOffTheFloor()
 {
     DungeonPlan p;
@@ -48558,6 +48877,124 @@ static void TestRouteReturnNoTeleportOntoALeadOffTheFloor()
     CHECK(order.rfind("bring", 0) != 0);
     CHECK(r.note.find("off the floor") != std::string::npos);
     CHECK(r.routeReturn["Healer"].brings == 1);
+    CHECK(r.state == State::Running);
+    for (int i = 0; i < 12 && r.state == State::Running; ++i)
+        CHECK(Tick(r, f, 10000).rfind("bring", 0) != 0);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("no safe landing") != std::string::npos);
+}
+
+static void TestRouteReturnCompletePathUsesNormalHelpAfterStall()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 110), PullStep(110, {1})};
+    Run r = Start(&plan, 2);
+    r.waitFor.insert("Member");
+    r.runMs = kTickMs;
+    Facts f = Party(110);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    f.routeReturnStallMs = 2 * kRouteReturnResendMs;
+    f.members = {MemberAt("Member", 0, 0, 0, 110)};
+    f.maxMemberYd = 110;
+    std::string order;
+    CHECK(RouteReturnTick(r, f, kTickMs, order));
+    CHECK(order == "walk Member 110.0 0.0 0.0");
+    CHECK(!r.routeReturn.at("Member").partialWalk);
+    NoteMovePathType(r, order, RemoteCommander::kPathIncomplete);
+    CHECK(r.routeReturn.at("Member").partialWalk);
+
+    NoteMovePathType(r, "summon Member", RemoteCommander::kPathNormal);
+    CHECK(r.routeReturn.at("Member").partialWalk);
+
+    r.runMs += kRouteReturnResendMs;
+    order.clear();
+    CHECK(RouteReturnTick(r, f, kTickMs, order));
+    CHECK(order == "walk Member 110.0 0.0 0.0");
+    NoteMovePathType(r, order, RemoteCommander::kPathNormal);
+
+    r.runMs += kRouteReturnResendMs;
+    order.clear();
+    CHECK(RouteReturnTick(r, f, kTickMs, order));
+    CHECK(order == "bring Member");
+    CHECK(r.state == State::Running);
+    CHECK(!r.routeReturn.at("Member").partialWalk);
+    CHECK(r.note.find("incomplete path") == std::string::npos);
+}
+
+static void TestRouteReturnPartialPathPausesAfterNoProgress()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 110), PullStep(110, {1})};
+    Run r = Start(&plan, 2);
+    r.regroup = true;
+    r.waitFor.insert("Hunter");
+    r.runMs = kTickMs;
+    Facts f = Party(110);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 150.0f;
+    f.routeReturnStallMs = 60000;
+    f.members = {MemberAt("Hunter", 0, 0, 0, 110)};
+    f.maxMemberYd = 110;
+    std::string order;
+    CHECK(RouteReturnTick(r, f, kTickMs, order));
+    CHECK(order == "walk Hunter 110.0 0.0 0.0");
+    NoteMovePathType(r, order, RemoteCommander::kPathIncomplete);
+
+    for (float distance : {65.0f, 90.0f, 125.0f, 95.0f, 65.0f, 120.0f, 90.0f})
+    {
+        r.runMs += 10000;
+        f.members[0].x = f.leadX - distance;
+        f.members[0].yd = f.maxMemberYd = distance;
+        order.clear();
+        RouteReturnTick(r, f, 10000, order);
+        CHECK(order.empty() || order == "walk Hunter 110.0 0.0 0.0");
+        if (!order.empty())
+            NoteMovePathType(r, order, RemoteCommander::kPathIncomplete);
+        if (r.runMs - kTickMs < 70000)
+            CHECK(r.state == State::Running);
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("Hunter made no way to the lead bot") != std::string::npos);
+    CHECK(r.note.find("90.0 yd from it") != std::string::npos);
+    CHECK(r.note.find("on an incomplete path") != std::string::npos);
+    CHECK(r.routeReturnResume.count("Hunter") == 1);
+}
+
+static void TestSummonRouteReturnCapsStalledPartialWalks()
+{
+    DungeonPlan plan;
+    for (int x = 0; x <= 110; x += 10)
+        plan.steps.push_back(Step(PlanStepKind::Move, x));
+    plan.steps.push_back(PullStep(110, {1}));
+    Run r = Start(&plan, plan.steps.size() - 1);
+    r.runMs = kTickMs;
+    Facts f = Party(110);
+    f.reviveRouteReturn = true;
+    f.moveReachYd = 100.0f;
+    f.routeReturnStallMs = kRouteReturnResendMs;
+    f.players = {PlayerFact()};
+    f.members = {MemberAt("Member", 0, 0, 0, 110)};
+    f.maxMemberYd = 110;
+    OrderRefused(r, "summon Member",
+        "too-far: The point is more than 100 yd (AiPlayerbot.ReactDistance) from the lead bot. Move in shorter legs.");
+    CHECK(r.summonRouteDue.count("Member") == 1);
+    std::uint32_t walks = 0;
+    for (int attempt = 0; attempt < 10; ++attempt)
+    {
+        std::string order;
+        if (!RouteReturnTick(r, f, kTickMs, order))
+            break;
+        CHECK(order.rfind("walk Member ", 0) == 0);
+        CHECK(r.routeReturn.at("Member").fromSummon);
+        CHECK(r.routeReturn.at("Member").passes == walks);
+        NoteMovePathType(r, order, RemoteCommander::kPathIncomplete);
+        ++walks;
+        r.runMs += kRouteReturnResendMs;
+    }
+    CHECK(walks == kRouteReturnPasses + 1);
+    CHECK(r.routeReturn.count("Member") == 0);
+    CHECK(r.routeReturnFailed.count("Member") == 1);
     CHECK(r.state == State::Running);
 }
 
@@ -48617,17 +49054,21 @@ static void TestRouteReturnProgressKeepsWalking()
     healer.x = -100.0f;
     f.members = {tanky, healer};
     f.maxMemberYd = 140.0f;
-    CHECK(Tick(r, f) == "walk Healer 40.0 0.0 0.0");
-    // 120 s of walking, 10 yd closer every 20 s: no teleport, the walk goes on.
-    for (int i = 0; i < 12; ++i)
+    std::string order = Tick(r, f);
+    CHECK(order == "walk Healer 40.0 0.0 0.0");
+    // Ten incomplete walks each bring the member 10 yd closer.
+    for (int i = 0; i < 10; ++i)
     {
-        if (i % 2 == 1)
-        {
-            healer.yd -= 10.0f;
-            f.members[1] = healer;
-        }
-        CHECK(Tick(r, f, 10000).rfind("bring", 0) != 0);
+        NoteMovePathType(r, order, RemoteCommander::kPathIncomplete);
+        healer.x += 10.0f;
+        healer.yd -= 10.0f;
+        f.members[1] = healer;
+        f.maxMemberYd = healer.yd;
+        order = Tick(r, f, kRouteReturnResendMs);
+        CHECK(order == "walk Healer 40.0 0.0 0.0");
         CHECK(r.state == State::Running);
+        CHECK(r.routeReturn.at("Healer").bestYd == healer.yd);
+        CHECK(r.routeReturn.at("Healer").ms == r.runMs);
     }
     CHECK(r.routeReturn.count("Healer") == 1);
     CHECK(r.routeReturn["Healer"].brings == 0);
@@ -51946,15 +52387,203 @@ static void TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut()
     CHECK(waiting.step == 1 && waiting.notCleared.count(0));
     CHECK(Has(waiting.note, "patrol skipped") && Has(waiting.note, "3 s"));
 
+    pull.patrolWaitS.reset();
     f.stepPackSpawns[0].role = "pack";
     Run pack = Start(&plan);
     CHECK(FightStepEnd(pack, f, pull) == FightEnd::Cleared);
     f.units = {Unit(9, 4860, 28.0f)};
     f.units[0].hostile = false;
     CHECK(FightStepEnd(pack, f, pull) == FightEnd::Friendly);
-    pull.patrolWaitS.reset();
     f = Party();
     CHECK(FightStepEnd(pack, f, pull) == FightEnd::Cleared);
+}
+
+// A living spawn read as friendly carries what the glue read: the row's notes show it in brackets, no decision reads it.
+static void TestFriendlySpawnNotesSayWhy()
+{
+    std::string const why = "faction 35 of template 17, lead faction 1";
+    PackSpawnFact walker = Spawn(9, 1729);
+    walker.spawnId = 20079188;
+    walker.walksPath = true;
+    walker.hostile = false;
+    std::string const plain = "; 1729 spawn 20079188 did not hold: not hostile";
+    Run const none{};
+    CHECK(WaitSpawnDropNotes(none, {walker}) == plain);
+    PackSpawnFact told = walker;
+    told.friendlyWhy = why;
+    CHECK(WaitSpawnDropNotes(none, {told}) == plain + " (" + why + ")");
+    told.hostile = true;
+    told.friendlyWhy.clear();
+    CHECK(WaitSpawnDropNotes(none, {told}).empty());
+
+    // The cleared row and the friendly row end alike with and without the text; only the note grows.
+    DungeonPlan plan;
+    PlanStep pull = Step(PlanStepKind::Pull, 0.0f, 0.0f, 0.0f);
+    pull.entries = {1729};
+    plan.steps = {pull, Step(PlanStepKind::Move, 90.0f)};
+    for (bool const listedUnit : {false, true})
+    {
+        Facts bare = Party(0);
+        bare.stepPackSpawns = {walker};
+        if (listedUnit)
+        {
+            bare.units = {Unit(walker.guid, walker.entry, 28.0f)};
+            bare.units[0].hostile = false;
+        }
+        Facts said = bare;
+        said.stepPackSpawns[0].friendlyWhy = why;
+        Run a = Start(&plan);
+        Run b = Start(&plan);
+        std::string const orderA = Tick(a, bare);
+        std::string const orderB = Tick(b, said);
+        CHECK(orderA == orderB && a.step == 1 && b.step == a.step && a.state == b.state && a.phase == b.phase);
+        CHECK(a.notCleared == b.notCleared);
+        if (listedUnit)
+        {
+            CHECK(Has(a.note, "pack is friendly to this party: left alone"));
+            CHECK(b.note == a.note + " (1729 spawn 20079188: " + why + ")");
+        }
+        else
+        {
+            CHECK(a.note == "pack cleared" + plain);
+            CHECK(b.note == a.note + " (" + why + ")");
+        }
+    }
+}
+
+static void TestListedPatrolPairWaitsForEachSpawn()
+{
+    DungeonPlan plan = StewardPlan(0);
+    PlanStep& pull = plan.steps[0];
+    pull.entries = {634, 1729};
+    pull.radius = 22.0f;
+    pull.patrolWaitS = 89;
+    PackSpawnFact leader = Spawn(9, 1729);
+    leader.spawnId = 20079188;
+    leader.walksPath = true;
+    leader.hostile = false;
+    PackSpawnFact follower = Spawn(10, 634);
+    follower.spawnId = 20079189;
+    follower.readLeft = true;
+
+    Facts f = Party();
+    f.stepPackSpawns = {leader, follower};
+    Run waiting = Start(&plan);
+    CHECK(FightStepEnd(waiting, f, pull) == FightEnd::NotYet);
+    for (int i = 0; i < 60; ++i)
+        CHECK(Tick(waiting, f).empty() && waiting.step == 0);
+    CHECK(waiting.patrolWaitMs == 60000);
+
+    Facts arrived = f;
+    arrived.stepPackSpawns[1].readLeft = false;
+    arrived.units = {Unit(follower.guid, follower.entry, 20.0f)};
+    arrived.units[0].spawnId = follower.spawnId;
+    CHECK(Tick(waiting, arrived) == "pullback 10");
+    arrived.units.clear();
+    arrived.stepPackSpawns[1].alive = false;
+    waiting.phase = Phase::Begin;
+
+    Run friendly = waiting;
+    Tick(friendly, arrived);
+    CHECK(friendly.step == 1 && !friendly.notCleared.count(0));
+
+    Facts dead = arrived;
+    dead.stepPackSpawns[0].alive = false;
+    Run cleared = waiting;
+    Tick(cleared, dead);
+    CHECK(cleared.step == 1 && !cleared.notCleared.count(0));
+
+    Run passed = Start(&plan);
+    passed.passed.insert(follower.guid);
+    Tick(passed, f);
+    CHECK(passed.step == 1 && !passed.notCleared.count(0));
+
+    PackSpawnFact unread = leader;
+    unread.guid = 0;
+    unread.alive = false;
+    unread.hostile = false;
+    unread.attackable = false;
+    unread.unread = true;
+    arrived.stepPackSpawns[0] = unread;
+    Run oneReturned = waiting;
+    for (int i = 60; i < 89; ++i)
+        CHECK(Tick(oneReturned, arrived).empty() && oneReturned.step == 0);
+    Tick(oneReturned, arrived);
+    CHECK(oneReturned.step == 1 && oneReturned.notCleared.count(0));
+    CHECK(Has(oneReturned.note, "1729 spawn 20079188 (not read)") && Has(oneReturned.note, "89 s"));
+    CHECK(!Has(oneReturned.note, "20079189"));
+
+    f.stepPackSpawns = {unread, unread};
+    f.stepPackSpawns[1].entry = follower.entry;
+    f.stepPackSpawns[1].spawnId = follower.spawnId;
+    f.stepPackSpawns[1].walksPath = false;
+    Run neitherReturned = Start(&plan);
+    for (int i = 0; i < 89; ++i)
+        CHECK(Tick(neitherReturned, f).empty() && neitherReturned.step == 0);
+    Tick(neitherReturned, f);
+    CHECK(neitherReturned.step == 1 && neitherReturned.notCleared.count(0));
+    CHECK(Has(neitherReturned.note, "1729 spawn 20079188 (not read)"));
+    CHECK(Has(neitherReturned.note, "634 spawn 20079189 (not read)"));
+    CHECK(Has(neitherReturned.note, "did not come") && Has(neitherReturned.note, "89 s"));
+
+    Facts oneInSight = f;
+    oneInSight.stepPackSpawns[1] = follower;
+    oneInSight.patrollers = {Unit(follower.guid, follower.entry, 48.0f)};
+    Run bothTimedOut = Start(&plan);
+    bothTimedOut.patrolWaitMs = 89000;
+    Tick(bothTimedOut, oneInSight);
+    CHECK(bothTimedOut.step == 1 && bothTimedOut.notCleared.count(0));
+    CHECK(Has(bothTimedOut.note, "1729 spawn 20079188 (not read)"));
+    CHECK(Has(bothTimedOut.note, "the patroller 634") && Has(bothTimedOut.note, "89 s"));
+
+    pull.patrolWaitS.reset();
+    Run ordinary = Start(&plan);
+    Tick(ordinary, f);
+    CHECK(ordinary.step == 1 && !ordinary.notCleared.count(0));
+}
+
+static void TestAbsentPatrollerUsesKnownReleaseReasons()
+{
+    DungeonPlan plan = StewardPlan(259);
+    PlanStep& pull = plan.steps[0];
+    pull.patrolWaitS = 259;
+    Facts f = Party();
+    f.stepPackSpawns = {Spawn(9, 4860, true, "patrol")};
+    f.stepPackSpawns.front().respawnSec = 30;
+
+    RunTuning const saved = Tuning();
+    RunTuning tuning = saved;
+    tuning.respawnedPackClears = true;
+    SetTuning(tuning);
+    for (const std::string reason : {"unreachable", "gave up", "respawned"})
+    {
+        Run r = Start(&plan);
+        if (reason == "unreachable")
+            r.unreachable.insert(9);
+        else if (reason == "gave up")
+            r.residueOutOfReach.emplace(9, "no route");
+        else
+        {
+            r.stepDeadSpawnsStep = r.step;
+            r.stepDeadSpawns.emplace(9, 0);
+            CHECK(FightStepEnd(r, f, pull) == FightEnd::Cleared);
+        }
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 1 && r.state == State::Running);
+        CHECK(Has(r.note, "4860 spawn 9") && Has(r.note, reason));
+        CHECK((r.notCleared.count(0) != 0) == (reason != "respawned"));
+        if (reason == "gave up")
+            CHECK(Has(r.note, "no route"));
+    }
+    SetTuning(saved);
+
+    Run away = Start(&plan);
+    CHECK(Tick(away, f).empty() && away.step == 0);
+    CHECK(Has(away.note, "4860 spawn 9") && Has(away.note, "258 s left"));
+    for (int i = 1; i < 259; ++i)
+        CHECK(Tick(away, f).empty() && away.step == 0);
+    CHECK(Tick(away, f).empty() && away.step == 1 && away.notCleared.count(0));
+    CHECK(Has(away.note, "4860 spawn 9") && Has(away.note, "259 s"));
 }
 
 // A hostile unit that joins a pull step's fight is the step's fight even when the step's own reads never listed it
@@ -84692,6 +85321,363 @@ static void TestHeldCombatDropWaitsTheRearmAfterAReAggro()
     CHECK(r.heldCombatDue);
 }
 
+static void TestShadowfangBystanderWalksBeforeAnyCombatDrop()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 500)};
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = ScriptHoldsBystander(plan.map, bystander.entry);
+    bystander.health = 5;
+    bystander.maxHealth = 573;
+    UnitFact idleCaster = Engaged(Unit(2, 10000, 20));
+    idleCaster.attackable = false;
+    UnitFact add = Engaged(Unit(3, 3853, 5));
+    add.health = 1;
+    add.maxHealth = 500;
+    add.partyHits = true;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {bystander, idleCaster, add};
+    MemberFact tank = Mem("tank", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+    f.carrier = "tank";
+    Run r = Start(&plan);
+
+    CHECK(bystander.heldFromStart && !Pullable(r, f, bystander));
+    CHECK(Pullable(r, f, add));
+    Tick(r, f);
+    CHECK(!r.walkPastHeld && !r.heldCombatDue && r.combatDrops.empty());
+    CHECK(Pullable(r, f, add));
+
+    f.engagedUnits.pop_back();
+    f.members[0].engaged.pop_back();
+    Tick(r, f);
+    CHECK(r.walkPastHeld && CombatLetGo(r) && r.heldCombatMs == 0);
+    // The party walks on: a lead bot that stands still pauses a move step before the fallback is due.
+    auto const walkOn = [&f]() { f.members[0].x = f.leadX += 1.0f; };
+    for (std::uint32_t elapsed = kTickMs; elapsed < kHeldWalkDropMs; elapsed += kTickMs)
+    {
+        walkOn();
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.walkPastHeld && r.combatDrops.empty() && !r.heldCombatDue);
+    }
+    Run escaped = r;
+    Tick(escaped, Party(f.leadX));
+    CHECK(!escaped.walkPastHeld && !escaped.heldCombatDue);
+    walkOn();
+    Tick(r, f);
+    CHECK(r.heldCombatDue);
+    CHECK(HeldCombatSweepNames(r, f) == std::vector<std::string>{"tank"});
+}
+
+static void TestHeldBystanderWalkPastGivesTheScriptTimeToEvade()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 500)};
+    UnitFact prisoner = Engaged(Unit(1, 4444, 4));
+    prisoner.health = 567;
+    prisoner.maxHealth = 573;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {prisoner};
+    MemberFact tank = Mem("tank", 0);
+    tank.inCombat = tank.engagedRead = tank.attackablePartner = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+    f.carrier = "tank";
+    Run r = Start(&plan);
+
+    Tick(r, f);
+    CHECK(Pullable(r, f, prisoner));
+    CHECK(!r.walkPastHeld && r.combatDrops.empty() && !r.heldCombatDue);
+
+    prisoner.health = 5;
+    prisoner.heldFromStart = true;
+    f.engagedUnits = f.members[0].engaged = {prisoner};
+    f.members[0].attackablePartner = false;
+    Tick(r, f);
+    CHECK(r.walkPastHeld && r.heldCombatMs == 0);
+    CHECK(!Pullable(r, f, prisoner) && r.combatDrops.empty() && !r.heldCombatDue);
+
+    // The floor and the walk started on the same tick. The next read can still see him at 60 s.
+    for (std::uint32_t elapsed = kTickMs; elapsed <= 60000; elapsed += kTickMs)
+    {
+        f.members[0].x = f.leadX += 1.0f;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.walkPastHeld && r.combatDrops.empty() && !r.heldCombatDue);
+    }
+    Tick(r, Party(f.leadX));
+    CHECK(r.state == State::Running && !r.walkPastHeld && r.combatDrops.empty() && !r.heldCombatDue);
+}
+
+static void TestHeldBystanderScriptHealthFloor()
+{
+    struct Case { std::uint64_t health, maxHealth; bool atFloor; };
+    Case const cases[] = {
+        {1, 50, true}, {5, 573, true}, {6, 573, false}, {6, 600, true}, {7, 600, false},
+        {1, 0, true}, {2, 0, false}, {0, 573, false}, {573, 573, false},
+    };
+    for (Case const& c : cases)
+    {
+        CHECK(ScriptHoldsNow(true, c.health, c.maxHealth) == c.atFloor);
+        CHECK(ScriptHoldsNow(false, c.health, c.maxHealth));
+    }
+}
+
+static void TestHeldBystanderWithAPlayerInCombatIsLetGo()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 9)};
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    bystander.health = 500;
+    bystander.maxHealth = 500;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {bystander};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+    PlayerFact ann = HoldPlayer("Ann", true, true, 0);
+    ann.inCombat = true;
+    f.players = {ann};
+    // The run does not walk out on a player in a fight: the fight is let go after the grace, and the step goes on.
+    Run r = Start(&plan);
+    for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs; ms += kTickMs)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && !r.walkPastHeld && !CombatLetGo(r) && r.step == 0);
+    }
+    Tick(r, f);
+    CHECK(!r.walkPastHeld && CombatLetGo(r));
+    for (int i = 0; i < 20 && r.step == 0 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1 && r.combatDrops.empty() && !r.heldCombatDue);
+    // The fallback still runs while a player is in combat.
+    Run d = Start(&plan);
+    for (std::uint32_t ms = kTickMs; ms < kHeldWalkDropMs; ms += kTickMs)
+        CHECK(!HeldCombatDropTick(d, f, kTickMs));
+    CHECK(HeldCombatDropTick(d, f, kTickMs));
+    CHECK(HeldCombatSweepNames(d, f) == std::vector<std::string>{"Tanky"});
+}
+
+// Beside the bystander a member fights an add the lead cannot target but the member can attack: a real fight. The party
+// stays in it and no drop ends it. Once only the bystander, who cannot die, is left, the party walks on.
+static void TestHeldBystanderWithAMembersOwnFightStays()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 500)};
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    bystander.health = bystander.maxHealth = 500;
+    UnitFact add = Engaged(Unit(2, 3853, 20));
+    add.attackable = false; // the lead's view
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {bystander, add};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = {bystander};
+    MemberFact mage = Mem("Ann", 3);
+    mage.inCombat = mage.engagedRead = true;
+    mage.engaged = {add};
+    mage.attackablePartner = true; // the member's own view
+    f.members = {tank, mage};
+
+    Run r = Start(&plan);
+    Run sweep = r;
+    for (std::uint32_t ms = kTickMs; ms <= kHeldWalkDropMs + kUnattackableGraceMs; ms += kTickMs)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && !r.walkPastHeld && !CombatLetGo(r));
+        CHECK(!r.heldCombatDue && r.combatDrops.empty());
+        CHECK(!HeldCombatDropTick(sweep, f, kTickMs));
+        sweep.runMs += kTickMs;
+    }
+
+    f.engagedUnits = {bystander};
+    f.members[1].engaged = {bystander};
+    f.members[1].attackablePartner = false; // the glue leaves the bystander out of the member's own check
+    Tick(r, f);
+    CHECK(r.walkPastHeld && CombatLetGo(r));
+}
+
+// The bystander and an add the watch proved held: the fight is judged without the bystander, so the add's own rules apply.
+static void TestHeldBystanderBesideAUnitThatCannotDieNow()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {Step(PlanStepKind::Move, 200), Step(PlanStepKind::Move, 500)};
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    bystander.health = bystander.maxHealth = 500;
+    UnitFact add = Engaged(Unit(3, 3853, 5));
+    add.health = 1;
+    add.maxHealth = 500;
+    add.partyHits = true;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {bystander, add};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+
+    Run r = Start(&plan);
+    r.fighting = true;
+    r.hpWatch[add.guid] = Run::HpWatch{add.entry, add.health, kHpHeldMs};
+    r.hpWatchLeg = Current(r) ? Current(r)->leg : 0;
+    Tick(r, f);
+    CHECK(!r.walkPastHeld && r.heldCombatDue); // the watch is proven: due at once
+    CHECK((HeldCombatSweepNames(r, f) == std::vector<std::string>{"Tanky"}));
+    for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs; ms += kTickMs)
+        Tick(r, f);
+    CHECK(r.state == State::Running && CombatLetGo(r));
+}
+
+// The grace starts at 0 again after a real fight beside the bystander, whoever can attack the add.
+static void TestUnattackableGraceStartsAgainAfterARealFight()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 9)};
+    UnitFact stuck = Engaged(Unit(2, 10000, 4));
+    stuck.attackable = false;
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    bystander.health = bystander.maxHealth = 500;
+    UnitFact add = Engaged(Unit(3, 3853, 5));
+    add.health = add.maxHealth = 500;
+    add.partyHits = true;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {stuck};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+
+    for (bool const ownView : {false, true})
+    {
+        Facts real = f;
+        real.engagedUnits = {bystander, stuck, add};
+        real.members[0].engaged = real.engagedUnits;
+        real.members[0].attackablePartner = ownView;
+        Run r = Start(&plan);
+        for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs; ms += kTickMs)
+            Tick(r, f);
+        CHECK(!CombatLetGo(r));
+        Tick(r, real);
+        CHECK(!CombatLetGo(r));
+        for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs; ms += kTickMs)
+        {
+            Tick(r, f);
+            CHECK(!CombatLetGo(r));
+        }
+        Tick(r, f);
+        CHECK(CombatLetGo(r));
+    }
+}
+
+// A walk past skips the grace: it starts at 0 again after it, also for the same units.
+static void TestUnattackableGraceStartsAgainAfterAWalkPast()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 9)};
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    bystander.health = bystander.maxHealth = 500;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {bystander};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+    PlayerFact ann = HoldPlayer("Ann", true, true, 0);
+    ann.inCombat = true; // no walk past while she fights: the grace runs
+    f.players = {ann};
+    Facts walking = f;
+    walking.players[0].inCombat = false;
+
+    Run r = Start(&plan);
+    for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs - 1000; ms += kTickMs)
+        Tick(r, f);
+    CHECK(!r.walkPastHeld && !CombatLetGo(r));
+    Tick(r, walking);
+    CHECK(r.walkPastHeld);
+    for (std::uint32_t ms = kTickMs; ms < kUnattackableGraceMs; ms += kTickMs)
+    {
+        Tick(r, f);
+        CHECK(!r.walkPastHeld && !CombatLetGo(r));
+    }
+    Tick(r, f);
+    CHECK(CombatLetGo(r));
+}
+
+static void TestUnattackablePlanPackUnitIsLeft()
+{
+    DungeonPlan plan;
+    plan.map = 33;
+    plan.steps = {PullStep(0, {6206}), Step(PlanStepKind::Move, 9), PullStep(50, {6207}), BossStep(0, 3977)};
+    UnitFact pack = Engaged(Unit(2, 6207, 4)); // a later row's pack unit
+    pack.attackable = false;
+    Facts f = Party(0);
+    f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+    f.engagedUnits = {pack};
+    MemberFact tank = Mem("Tanky", 0);
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.members = {tank};
+    // Alone: no fight after the grace, and the step goes on.
+    Run r = Start(&plan);
+    for (std::uint32_t ms = 0; ms < kUnattackableGraceMs; ms += kTickMs)
+        Tick(r, f);
+    CHECK(r.state == State::Running && CombatLetGo(r));
+    for (int i = 0; i < 20 && r.step == 0 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1);
+    // Beside a held bystander: the party walks on at once.
+    UnitFact bystander = Engaged(Unit(1, 4444, 4));
+    bystander.heldFromStart = true;
+    Facts both = f;
+    both.engagedUnits = {bystander, pack};
+    both.members[0].engaged = both.engagedUnits;
+    Run w = Start(&plan);
+    Tick(w, both);
+    CHECK(w.walkPastHeld && CombatLetGo(w));
+    // A plan boss that cannot be attacked for a phase keeps the fight, with or without the bystander.
+    UnitFact boss = Engaged(Unit(3, 3977, 4));
+    boss.attackable = false;
+    both.engagedUnits = {bystander, boss};
+    both.members[0].engaged = both.engagedUnits;
+    Run k = Start(&plan);
+    for (std::uint32_t ms = 0; ms <= kUnattackableGraceMs; ms += kTickMs)
+    {
+        Tick(k, both);
+        CHECK(!k.walkPastHeld && !CombatLetGo(k));
+    }
+    // Without a bystander the base's rule holds: a core boss with no Boss or Hold row is let go after the grace.
+    UnitFact stray = Engaged(Unit(4, 14323, 4));
+    stray.attackable = false;
+    stray.coreBoss = stray.engagedCoreBoss = true;
+    Facts alone = f;
+    alone.engagedUnits = {stray};
+    alone.members[0].engaged = alone.engagedUnits;
+    Run a = Start(&plan);
+    for (std::uint32_t ms = 0; ms < kUnattackableGraceMs; ms += kTickMs)
+        Tick(a, alone);
+    CHECK(a.state == State::Running && CombatLetGo(a));
+}
+
 // A due drop the glue could carry out on no bot is no drop: while every in-combat member's list was cut by the read
 // budget the sweep names nobody, so the policy stays due-less and the rest keeps waiting for the flags. The list read
 // whole on a later tick makes it due at once.
@@ -100393,6 +101379,69 @@ static UnitFact StandingJoiner(std::uint64_t guid, std::uint32_t entry, float yd
     return u;
 }
 
+// The tank pulls a pack of three, but three different enemies join and die before the pack enters combat.
+static void TestAddOnlyFightDoesNotSpendTheFruitlessPullBudget()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(54, {9097, 9045, 9098}), Step(PlanStepKind::Move, 70)};
+    for (int scenario = 0; scenario < 3; ++scenario)
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(40);
+        f.units = {RowPackUnit(1, 9097, 54), RowPackUnit(2, 9045, 55), RowPackUnit(3, 9098, 56)};
+        for (std::size_t i = 0; i < f.units.size(); ++i)
+            f.units[i].distLead = 14.0f + i;
+        CHECK(Tick(r, f) == "pullback 1");
+        int const rounds = scenario == 0 ? 4 : 1;
+        for (int round = 0; round < rounds; ++round)
+        {
+            bool const noFight = scenario == 1;
+            bool const rowEngaged = scenario == 2;
+            std::string order;
+            if (!noFight)
+            {
+                f.anyInCombat = f.engagedRead = f.ownFightRead = true;
+                for (std::uint64_t i = 0; i < 3; ++i)
+                {
+                    std::uint64_t const guid = 10 + 3 * round + i;
+                    f.engagedUnits.push_back(StandingJoiner(guid, 9097, 30, 40));
+                    f.ownFightUnits.push_back({guid, OwnUnitState::Alive});
+                }
+                if (rowEngaged)
+                {
+                    f.engagedUnits.push_back(f.units.front());
+                    f.engagedUnits.back().engaged = true;
+                }
+                Tick(r, f);
+                if (rowEngaged)
+                    f.engagedUnits.pop_back(); // the row's unit was in combat for just one tick
+                Tick(r, f);
+                f.anyInCombat = false;
+                f.engagedUnits.clear();
+                for (OwnUnitFact& add : f.ownFightUnits)
+                    add.state = OwnUnitState::Dead;
+            }
+            // The tank stands closer to another member of the pack after the second fight.
+            if (round == 1)
+                f.units[1].distLead = 13.0f;
+            for (int i = 0; i < 400 && r.step == 0 && r.state == State::Running; ++i)
+            {
+                order = Tick(r, f);
+                if (order.compare(0, 9, "pullback ") == 0)
+                    break;
+            }
+            CHECK(r.step == 0 && r.state == State::Running && r.notCleared.empty());
+            CHECK(order == (round < 1 ? "pullback 1" : "pullback 2"));
+            CHECK(r.fruitlessPulls == (scenario == 0 && round < 3 ? 0u : 1u));
+            CHECK(r.pulls == static_cast<unsigned>(round + 2));
+            if (!noFight)
+                CHECK(r.fightShape.kills == 3 && r.fruitlessFights == 0);
+            f.ownFightUnits.clear();
+        }
+    }
+}
+
 // maro-full13 step 42: the 8 unit rows of the pull all stand (pack at 964 -380 z -49.6), and every fight end at the
 // step had engaged one new Spewed Larva 13533 that left the MAP at 2-13 % without ever being read fleeing (a new
 // creature every ~16 s, a new handle each fight). A joiner the glue's lookup no longer finds is one that left the
@@ -106249,7 +107298,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.x = 103.0f; // > routeReturnFarYd and closer to folded step 3 (104) than corner step 2 (200)
         f.members = {tank, strag};
         f.maxMemberYd = 167.0f;
-        r.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r.runMs), 0, 97.0f, true, 4};
+        r.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r.runMs), 0, 97.0f, true, false, 4};
         PausePlayer(r, "paused with waitFor still active");
         CHECK(Resume(r));
         CHECK(Tick(r, f) == "walk Strag 200.0 0.0 0.0");
@@ -106276,7 +107325,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.x = 255.0f; // within kGatherYd (20 yd) of lead at 270, before corner step 2 (200)
         f.members = {tank, strag};
         f.maxMemberYd = 15.0f;
-        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 5.0f, true, 3};
+        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 5.0f, true, false, 3};
         CHECK(Tick(r, f) == "walk Strag 200.0 0.0 0.0"); // 5 yd from 260 is arrived: on to the corner at 200
         CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").idx == 2);
         PausePlayer(r, "paused while within gather distance across wall");
@@ -106304,7 +107353,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.x = 260.0f; // at penultimate step 1 (260), <= kGatherYd (20 yd) from lead at 270
         f.members = {tank, strag};
         f.maxMemberYd = 10.0f;
-        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 0.0f, true, 2};
+        r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 0.0f, true, false, 2};
         CHECK(Tick(r, f) == "walk Strag 270.0 0.0 0.0");
         CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").idx == 2);
         // Between waypoint resends while Strag is still within gather distance across the wall,
@@ -106329,7 +107378,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         strag.yd = 10.0f;
         f.members[1] = strag;
         f.maxMemberYd = 10.0f;
-        r2.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r2.runMs), 0, 10.0f, true, 2};
+        r2.routeReturn["Strag"] = {2, static_cast<std::uint32_t>(r2.runMs), 0, 10.0f, true, false, 2};
         PausePlayer(r2, "paused with cursor on stopIdx across wall");
         CHECK(Resume(r2));
         CHECK(Tick(r2, f) == "walk Strag 270.0 0.0 0.0");
@@ -121578,6 +122627,176 @@ static void TestStandPullAdoptArrivalFightEndFreesThePullback()
     CHECK(r.standLeashOn && r.standLeashStep == 1);
 }
 
+static void SetStandPullAdoptMaxYd(float yd = 20.0f)
+{
+    RunTuning tuned = Tuning();
+    tuned.standPullAdoptArrival = true;
+    tuned.standPullAdoptMaxYd = yd;
+    SetTuning(tuned);
+}
+
+static DungeonPlan ArrivalFightBackPlan()
+{
+    DungeonPlan plan = ArrivalPlan();
+    plan.killFirst.clear();
+    plan.steps[1].flags |= ai::kPlanFlagStandPullFightBack;
+    PlanStep fight = plan.steps[0];
+    fight.y -= 34.0f;
+    plan.steps.insert(plan.steps.begin(), fight);
+    return plan;
+}
+
+static Facts ArrivalFightAt(float yd)
+{
+    Facts f = ArrivalFight();
+    f.engagedUnits[0].x = kArrivalStandX - yd;
+    f.engagedUnits[0].distLead = yd;
+    f.units = f.engagedUnits;
+    return f;
+}
+
+static void CheckFarArrivalHasNoPull(const Run& r)
+{
+    CHECK(r.state == State::Running && r.fighting);
+    CHECK(!StandLeashFor(r).on && !StandTankHoldKeeps(r) && !StandLeashFightBack(r));
+    CHECK(r.standHoldStep != r.step && r.standFightBackStep != r.step);
+    CHECK(r.pulls == 0 && r.pullGuid == 0);
+    CHECK(CountEvents(r, "stand-pull-adopt") == 0 && CountEvents(r, "stand-pull-order") == 0 &&
+        CountEvents(r, "stand-pull-fight-back") == 0);
+}
+
+static void TestStandPullAdoptFarLeavesTankAndMembersFree()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptMaxYd();
+    DungeonPlan plan = ArrivalFightBackPlan();
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        Run r = Start(&plan, 2);
+        Facts f = ArrivalFightAt(44.0f);
+        f.members.push_back(ArrivalMemberAt("rogue", kArrivalStandX, kArrivalStandY, kArrivalStandZ));
+        UnitFact& u = f.engagedUnits[0];
+        u.victimLead = mode != 1;
+        u.victimBot = f.members[u.victimLead ? 0 : 1].name;
+        u.caster = u.castingAtRange = mode == 2;
+        u.hitting = u.reachesTarget = u.castingAtRange;
+        f.leadInCombat = u.victimLead;
+        f.leadHasAttacker = u.victimLead;
+        f.members[0].inCombat = u.victimLead;
+        f.members[1].inCombat = !u.victimLead;
+        for (int tick = 0; tick < 3; ++tick)
+        {
+            CHECK(Tick(r, f).empty());
+            CheckFarArrivalHasNoPull(r);
+            CHECK(CountEvents(r, "stand-pull-adopt-far") == (tick == 0 ? 1u : 0u));
+            for (const Run::EventNote& e : TakeRunEvents(r))
+                if (e.name == "stand-pull-adopt-far")
+                    CHECK(e.why.find("10489") != std::string::npos &&
+                        e.why.find("44.0 yd from the stand") != std::string::npos);
+            --u.health;
+        }
+    }
+}
+
+static void TestStandPullAdoptFarComesInside()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptMaxYd();
+    DungeonPlan plan = ArrivalFightBackPlan();
+    Run r = Start(&plan, 2);
+    Tick(r, ArrivalFightAt(44.0f));
+    CheckFarArrivalHasNoPull(r);
+    Tick(r, ArrivalFightAt(18.0f));
+    Tick(r, ArrivalFightAt(18.0f));
+    CHECK(r.pulls == 1 && r.standHoldStep == r.step && StandLeashFightBack(r));
+    CHECK(CountEvents(r, "stand-pull-adopt") == 1 && CountEvents(r, "stand-pull-adopt-far") == 1);
+}
+
+static void TestStandPullAdoptFarDeathLeavesTheRowItsPullback()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptMaxYd();
+    DungeonPlan plan = ArrivalFightBackPlan();
+    Run r = Start(&plan, 2);
+    Facts fight = ArrivalFightAt(44.0f);
+    Facts calm = ArrivalCalm();
+    calm.units[0].guid = 10;
+    calm.units[0].x = plan.steps[2].x;
+    calm.units[0].y = kArrivalStandY;
+    calm.standPatrols = calm.units;
+    fight.units.push_back(calm.units[0]);
+    Tick(r, fight);
+    CheckFarArrivalHasNoPull(r);
+    calm.ownFightRead = calm.stepFightRead = true;
+    OwnUnitFact dead = Held(9, 10489, 0, OwnUnitState::Dead);
+    dead.x = fight.units[0].x;
+    dead.y = kArrivalStandY;
+    dead.z = kArrivalStandZ;
+    calm.ownFightUnits = calm.stepFightUnits = {dead};
+    std::string order;
+    for (int i = 0; i < 3 && order.empty(); ++i)
+        order = Tick(r, calm);
+    CHECK(order == "pullback 10");
+    CHECK(StepFightDeathProven(r, calm, 9) && r.pullGuid == 10 && r.pulls == 1);
+    CHECK(r.stallFightEnds == 0 && r.stallIdleEnds == 0 && r.fruitlessFights == 0);
+    CHECK(CountEvents(r, "stand-pull-adopt") == 0 && CountEvents(r, "stand-pull-order") == 1);
+}
+
+static void TestStandPullAdoptFarWithOneUnitNearTheStand()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptMaxYd();
+    DungeonPlan plan = ArrivalFightBackPlan();
+    Run r = Start(&plan, 2);
+    Facts f = ArrivalFightAt(44.0f);
+    UnitFact near = f.engagedUnits.front();
+    near.guid = 10;
+    near.x = kArrivalStandX - 18.0f;
+    f.leadX += 8.0f;
+    f.members.front().x = f.leadX;
+    near.distLead = 26.0f;
+    f.engagedUnits.front().distLead = 52.0f;
+    f.units.push_back(near);
+    f.partyAttackers.push_back(near);
+    Tick(r, f);
+    CHECK(r.pulls == 1 && StandLeashFightBack(r));
+    CHECK(CountEvents(r, "stand-pull-adopt") == 1 && CountEvents(r, "stand-pull-adopt-far") == 0);
+}
+
+static void TestStandPullAdoptFarOnALedge()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptMaxYd();
+    RunTuning tuned = Tuning();
+    tuned.ledgeHold = true;
+    SetTuning(tuned);
+    DungeonPlan plan = ArrivalFightBackPlan();
+    plan.steps[2].ledge = "241 45 241 95";
+    Run r = Start(&plan, 2);
+    Tick(r, ArrivalFightAt(44.0f));
+    CheckFarArrivalHasNoPull(r);
+    CHECK(CountEvents(r, "stand-pull-adopt-far") == 1);
+}
+
+static void TestStandPullAdoptFarZeroKeepsArrivalOrdersAndEvents()
+{
+    AdoptTuningGuard guard;
+    SetTuning(RunTuning{});
+    DungeonPlan plan = ArrivalFightBackPlan();
+    Facts f = ArrivalFightAt(44.0f);
+    Run shipped = Start(&plan, 2);
+    std::string const shippedOrder = Tick(shipped, f);
+    SetStandPullAdoptMaxYd(0.0f);
+    Run zero = Start(&plan, 2);
+    CHECK(Tick(zero, f) == shippedOrder && zero.note == shipped.note);
+    CHECK(zero.pulls == 1 && zero.standHoldStep == zero.step && StandLeashFightBack(zero));
+    CHECK(CountEvents(zero, "stand-pull-adopt") == 1 && CountEvents(zero, "stand-pull-order") == 1 &&
+        CountEvents(zero, "stand-pull-fight-back") == 1 && CountEvents(zero, "stand-pull-adopt-far") == 0);
+    CHECK(zero.runEvents.size() == shipped.runEvents.size());
+    for (std::size_t i = 0; i < zero.runEvents.size(); ++i)
+        CHECK(zero.runEvents[i].name == shipped.runEvents[i].name && zero.runEvents[i].why == shipped.runEvents[i].why);
+}
+
 // Adopt then stall: the fight keeps opening at the stand and ending with the pack left, no pullback goes out (the pack
 // evades), and the pull counter must move for each adopted fight. Frozen at zero, the fight-end cycles fill the stalled
 // pull round window (five fight-ends) and pause the step; each adopted fight is one pull round, so the window never opens.
@@ -129768,2725 +130987,3377 @@ static void RetryRefusedMoveCases()
     TestRetryRefusedMoveFightAndPlayerPauseDuringTheWait();
 }
 
-int main()
+static void TestClosingBossDoorGather()
 {
-    SetTuning(BeforeOnePointOh());
-    TestNoPathStepBackPlaysOneStepAndReaches();
-    TestNoPathStepBackPausesAsBefore();
-    TestNoPathStepBackIsBounded();
-    TestNoPathStepBackSpots();
-    TestShippedTuningScenarios();
-    TestIdleFishHoldsNoRowAndIsNotPulled();
-    TestBitingFishIsFoughtAsBefore();
-    TestIdleFishHoldsNoStand();
-    TestIdleFishIsNoHopPull();
-    TestWetWayKeepsTheHopPullOfAFish();
-    TestFishBiteOnAnyReadHoldsTheRow();
-    TestMemberDeepInThePoolLeavesAnIdleFishIdle();
-    TestIdleFishReadViewKeepsAWetLandingAndADeepWalker();
-    TestFinalBossWithFallenMember();
-    TestBossReadingNotTakenFromTheLeftRow();
-    TestSelfAdjustW1PolicyTags();
-    TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume();
-    TestWipeReturnOwnStandKeyOnWalksToTheStandOnce();
-    TestWipeReturnOwnStandThreeResumesOnePass();
-    TestWipeReturnOwnStandMemberInCombatRefused();
-    TestWipeReturnOwnStandForeignEntryOnStandRefused();
-    TestWipeReturnOwnStandSameEntryFarFromPullRefused();
-    TestWipeReturnOwnStandNoWipeResumeRefused();
-    TestWipeReturnOwnStandWipeOnAnotherPullRefused();
-    TestWipeReturnOwnStandLiquidStandPausesToday();
-    TestWipeReturnOwnStandForeignPatrolRefused();
-    TestWipeReturnOwnStandForeignPackOnLineRefused();
-    TestWipeReturnOwnStandSiteB();
-    TestWipeReturnOwnStandMarkerLifetime();
-    TestWipeReturnOwnStandReloadFlipsOnSameRun();
-    TestWipeReturnOwnStandOrdinaryPullUnchanged();
-    TestWanderWaitKeyZeroIsTodaysPause();
-    TestWanderWaitReleasesWhenTheUnitComesIntoShot();
-    TestWanderWaitCeilingPausesWithTheWaitNamed();
-    TestWanderWaitHoldsOverTheStallRecovery();
-    TestWanderWaitBodyPullRowIsTodaysPath();
-    TestWanderWaitSpawnBeyondTheShotIsTodaysPause();
-    TestWanderWaitReleaseTickSkipsStallRecovery();
-    TestWanderWaitReleaseShootsWithTwoWanderers();
-    TestWanderWaitUsesTheStandDistanceWithPatrollerShotGate();
-    TestWanderWaitReturnsToTheFiringSideFirst();
-    TestWanderWaitBodyStepOffUnitIsTodaysPath();
-    TestWanderWaitReleaseShootsResidueWanderer();
-    TestWanderWaitSpawnBeyondTheShotIgnoresTheWander();
-    TestWanderWaitDisabledMidHoldTakesTodaysPath();
-    TestWanderWaitUnusableStepOffStillWaits();
-    TestWanderWaitBlockedWandererDefersToAClearNeighbour();
-    TestWanderWaitAheadBlockedWandererWaitsOrDefers();
-    TestWanderWaitUnseenRowIsTodaysPath();
-    TestWanderWaitMixedPackIsTodaysPath();
-    TestWanderWaitStaticNeighbourIsTodaysPause();
-    TestWanderWaitPlainRowIsTodaysPath();
-    TestWanderWaitCombatCancelsTheHold();
-    TestWanderWaitResetsClearTheHold();
-    TestWanderWaitCeilingCapDropIsIgnored();
-    TestWanderWaitGathersAMemberOutOfTheStand();
-    TestWanderWaitControlsOutsideScope();
-    TestSwimmersAreBroughtAtOnceWhenTheWalkIsRefused();
-    TestSwimmerInCombatIsNotTeleported();
-    TestDryMemberWalkRefusalKeepsTodaysBehaviour();
-    TestSwimmerBringRespectsFarBringHolds();
-    TestQueuedSwimmerBringHeldWhenAHoldAppearsLater();
-    TestSwimmerBringExcludedOnPlannedSwimAndRaids();
-    TestStrandedSwimmerPauseSkipsOtherMapAndCopy();
-    TestDryShoreMemberAtLeadHeightIsNotASwimmer();
-    TestStrandedLeadIsNotTeleportedAwayFromSwimmers();
-    TestStrandedSwimmerWaitEnds();
-    TestStrandedSwimmerSummonSucceedsNoPause();
-    TestStrandedSwimmerShortLandingAndWaitBound();
-    TestQueuedSwimmerBringWaitsWhileLeadInDamagingLiquid();
-    TestStrandedSwimmerWaitDoesNotRearmAcrossGatherBoundary();
-    TestQueuedSwimmerBringIsNotPreemptedByStrandedSummonPause();
-    TestDryLedgeShallowAndAboveSurfaceAreNotSwimmers();
-    TestSwimmerReachingDryLandIsNotBrought();
-    TestStrandedSwimmerWaitClosesRescueScan();
-    TestDamagingLiquidVetoBoundsRegroupInsteadOfLooping();
-    TestStalledSwimmerWalksReachTeleportFallback();
-    TestTemporaryDispatchHoldsPreserveSwimmerRetryOwnership();
-    TestTemporaryPartyHoldReevaluatesUnreachableStrandSummon();
-    TestStalledSwimmerBringIsHeldWhileThePartyHoldsIt();
-    TestBringWaitsForAFallingLeadBot();
-    TestInSightSwimWalkHoldsTheSwimmerBring();
-    TestLastLiquidExitWalkGetsItsLandingWindow();
-    TestRefusedSwimmerWalkKeepsTheLadderSummonDue();
-    TestDepartedSwimmerLeavesTheFarBringQueue();
-    TestReviveBringPrunesSwimmerTags();
-    TestRunTuningDefaults();
-    TestRunTuningFleeFinishJoiner();
-    TestRunTuningRescueArrivalCancel();
-    TestRunTuningReplanWalkToStand();
-    TestRunTuningReviveStandRead();
-    TestStandPullAwayLocate();
-    TestStandPullAwayLocateFixes();
-    TestStandPullAwayLocateReview();
-    TestRunTuningRestStartHealth();
-    TestRowPullOverrides();
-    TestLuaHookRow();
-    TestLuaRowThroughMoveLookahead();
-    TestRunTuningNonFiniteFloats();
-    TestRunTuningPatrolWait();
-    TestRunTuningPatrolWaitCeiling();
-    TestStandPullCeilingFollowsTheTuning();
-    TestRunTuningRestLinesText();
-    TestRunTuningDeepUnit();
-    TestPullManaGateHoldsThePull();
-    TestPullManaGateWaitsForAPlayerHealer();
-    TestRestLetGoClearsThePullManaHold();
-    TestPullManaGateUsesTheAfterDeathLine();
-    TestRestSettleLeavesThePullManaHold();
-    TestPullManaGateSpendsAndPauses();
-    TestPullManaGateRestDoesNotHitTheStepCeiling();
-    TestThreeCappedRestsOnAPullRowAreNotStepIdle();
-    TestPullManaGateRestHoldsAboveTheRestLines();
-    TestRestRefusedInCombatIsRetriedSoon();
-    TestRestRefusedInCombatRepeatsSpacedAndCapped();
-    TestFleeingUnitInADamagingLiquidIsNotChased();
-    TestLiquidExitWalksTheLeadOutBeforeTheStepMoves();
-    TestLiquidExitWalkReallyWalksAndChangesPoint();
-    TestLiquidExitRefusalRestsAndIsBounded();
-    TestLiquidExitMemberAndNoDamage();
-    TestPullHealerSightWalk();
-    TestPullManaGateAndResumes();
-    TestPullManaGatePassesARestedParty();
-    TestZgC3HopDipsIntoThePool();
-    TestLeadInPoolHeadingAshoreIsNotWet();
-    TestWetBetweenTwoDryCorners();
-    TestWadingIsNotSwimming();
-    TestDryPathUsable();
-    TestDryWalkWanted();
-    TestDryLegPickShrinks();
-    TestDryWalkOrderIssuesTheDryLeg();
-    TestDryChordKeepsIntendedSwims();
-    TestWetStandOnlyForADryPack();
-    TestDryLegWalkedResendsTheWalk();
-    TestFreshWalkResetsDryLegs();
-    TestTooFarLegNoteIsUnchanged();
-    TestPullGateHoldsHakkarWithPriestAlive();
-    TestPullGateIgnoresOtherUnits();
-    TestPullGateHoldsOrdersOnTheGuardPath();
-    TestHakkarBerserkAndSiphonNotes();
-    TestSignedDzCountsEitherFloor();
-    TestRunCcHeldFrozenAndRemoteBotsSkipNoOrder();
-    TestAutoCcSkipsBossTacticKillFirstAndLinkedDeathUnits();
-    TestAutoCcMarksUnlistedUnits();
-    TestAutoCcStopsAtTheThreshold();
-    TestAutoCcDefaultThresholdMarksAPackOfThree();
-    TestAutoCcCastersFirstThenPlanRank();
-    TestAutoCcPicksTheFamilyThatFits();
-    TestAutoCcBanishesADottedDemon();
-    TestAutoCcNeverPicksFreezingTrap();
-    TestAutoCcSkipsDottedUnits();
-    TestAutoCcPrePullBodyCountSkipsNormalRank();
-    TestAutoCcEstimatedBodyCountSkipsNormalRank();
-    TestAutoCcFightCandidateSkipsNormalRank();
-    TestAutoCcFightCandidateSkipsReleasedRunner();
-    TestAutoCcOpeningResendSkipsNormalRankAndCcNever();
-    TestAutoCcReapplySkipsNormalRankAndCcNever();
-    TestAutoCcFearResendNeedsFreshRoomAndKey();
-    TestAutoCcNoBotNoteListsOnlyMarkableEntries();
-    TestAutoCcCcNeverStillCountsEngaged();
-    TestAutoCcListedNormalRankIsACandidate();
-    TestAutoCcRespectsPlanCcNever();
-    TestAutoCcNeverTheTankTargetOrKillFirstOrFocus();
-    TestAutoCcSevenMarks();
-    TestAutoCcHealersKept();
-    TestAutoCcFearOnlyWithRoomAndKey();
-    TestAutoCcSeductionOrderNamesItsFamily();
-    TestAutoCcRefusedOrderIsNoHold();
-    TestRangedStandPullSkipsItsCrowdControlTarget();
-    TestRangedStandPullFallsBackToDeferredPlainUnit();
-    TestRangedStandPullReservedStaticKeepsPatrolClearance();
-    TestRangedStandPullStaticResidueStaysOnTheRepullPath();
-    TestRangedStandPullSacrificesTheProspectiveMarkBeforeAHold();
-    TestRangedStandPullAutoCcRefusalsAreBounded();
-    TestRangedStandPullStaticResidueMixedWithCcKeepsAccounting();
-    TestRangedStandPullFallbackUsesEligibleCcReservation();
-    TestRangedStandPullAutoCcEvaluatesTheActualAlternative();
-    TestRangedStandPullAutoCcReservesOnlyAnEligibleMark();
-    TestRangedStandPullCeilingFiltersIneligibleSecondary();
-    TestManualCcRefusalDropsHoldAndStopsAfterTheCap();
-    TestManualCcRefusedResendKeepsTheAcceptedHold();
-    TestRangedStandPullDeferredProspectiveMarkBeatsAnExistingHold();
-    TestRangedStandPullStaticResiduePullsCountProgress();
-    TestRangedStandPullKeepsPlayerControlledTargetHeld();
-    TestRangedStandPullNeverFallsBackToAControlledUnit();
-    TestCcRefusalsCountWithinThirtySecondsAndSayOnce();
-    TestRangedStandPullStaticResidueCapWithMarginOff();
-    TestRangedStandPullCeilingPlainReleaseArmsPatrolClearance();
-    TestManualCcRefusalKeepsTheRunsExistingIcon();
-    TestRangedStandPullPlainReleaseKeepsFreeResidueTarget();
-    TestAbandonedCcAssignmentIsNotReserved();
-    TestPendingSapTicksDuringPatrolWait();
-    TestRangedStandPullSecondaryOnlyKeepsCcPriority();
-    TestGaveUpCcHoldIsNotResentToTheNextFight();
-    TestDeadCasterDroppedHoldIsNotReserved();
-    TestPatrolWaitSapDoesNotOverwriteGateOrderOrPause();
-    TestPlanCcPickSkipsPlayerControlledTarget();
-    TestHostReadPatrollerCcAndStealthFacts();
-    TestAutoCcLevelGap();
-    TestAutoCcJoinerInTheFight();
-    TestPrePullMarksCastWhenThePackOpens();
-    TestAWalkInFightSendsItsFirstOrdersAtOnce();
-    TestAutoCcCountsTheLeadBotsAttackers();
-    TestAutoCcSkipsFastRespawnUnits();
-    TestRespawnQuickBoundary();
-    TestAutoCcSkipsFastRespawnUnitsBeforeThePull();
-    TestAutoCcTemporarySummonWithALifetimeStillCounts();
-    TestAutoCcReappliesTwiceThenStops();
-    TestTheCcReSendsSkipAHeldBot();
-    TestAutoCcBudget();
-    TestCcOnlyFightIsBrokenOneAtATime();
-    TestClearedPullEndsWhileUnrelatedUnitsFight();
-    TestClearedPullEndsWhileUnrelatedUnitsFight(true);
-    TestOwnPullAliveKeepsTheFightCeiling();
-    TestFightWithoutOwnUnitsKeepsTheCeiling();
-    TestLaterRowsUnitKeepsItsFight();
-    TestWipeOverUnrelatedUnitsKeepsTheRegroup();
-    TestNewPullIsNotBypassedByTheEarlierFight();
-    TestNewOwnUnitNotYetPulledDoesNotEndTheFight();
-    TestOwnUnitAliveOffTheReadsDoesNotEndTheFight();
-    TestUnreadOwnUnitNeverCountsAsGone();
-    TestOwnFightHoldsAndTheRestRunsAfterIt(true);
-    TestOwnFightHoldsAndTheRestRunsAfterIt(false);
-    TestClearedPullPastTheCeilingStillRests();
-    TestOwnUnitNotYetPulledKeepsTheStepPastTheCeiling();
-    TestOwnUnitReadGapKeepsTheStepPastTheCeiling();
-    TestHeldOwnUnitKeepsTheFight();
-    TestMidFightReEntryKeepsTheFightStart();
-    TestBossDownEndsTheRowThoughTrollsKeepFighting();
-    TestAutoCcKeyOffIsToday();
-    TestHealerGuardSkipsCcHolders();
-    TestHealerGuardTakesNestUnitHittingHealer();
-    TestOffTankGuardTakesNestUnitHittingParty();
-    TestEngageOnArrivalTakesNestUnitHittingParty();
-    TestRunCcFamilyTableKeyOffOrder();
-    TestRunGossipStepOfReadsTheCurrentStep();
-    TestLinkedDeathNoteFollowsTheGroupHealth();
-    TestLinkedDeathNoteIsAppendedToTheFightLine();
-    TestLinkedDeathStateNotesOncePerChange();
-    TestRunArmsAMoveTriggerUntilItFired();
-    TestPatrollerOutsideTheRadiusIsWaitedForThenPulled();
-    TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut();
-    TestPatrollerWaitIsBounded();
-    TestPatrollerGiveUpIsRunWide();
-    TestPatrollerOwnedByALaterStepIsLeftToIt();
-    TestClassifyPullRead();
-    TestFlyingUnitOverTheCentresFloorIsResidue();
-    TestFlyingUnitOverAnotherFloorIsNotResidue();
-    TestFoughtSurvivorPastTheRowRingHoldsTheStep();
-    TestAFightJoinerAndATrapInTheStepFightRecord();
-    TestFoughtSurvivorOutsideTheReadHoldsTheRow();
-    TestUnengagedPullPackIsNotCleared();
-    TestGivenUpOrUnpullableOwnUnitsDoNotHold();
-    TestUnresolvedOwnUnitIsGoneForTheHold();
-    TestHoldPullsTheSurvivorThenPauses();
-    TestATrapAloneDoesNotHoldThePullRow();
-    TestResidueOutOfReachUnitNeverHolds();
-    TestHoldPullRefusedUnreachableLeavesItForTheStep();
-    TestUnengagedSpawnHoldIsBounded();
-    TestRequiredLootSourceLiveSpawnRePullsThenPauses();
-    TestAbsentPatrolTimeoutKeepsRequiredLootSource();
-    TestRequiredLootSourceUnreadReReadsThenPauses();
-    TestRequiredLootSourceInactiveClears();
-    TestRequiredLootSourceFoughtEvaderHolds();
-    TestRequiredLootSourceDeathClears();
-    TestDeferredBrazierOpenReturnAndSeparateTorch();
-    TestLootReturnsToDeferredOpenWithCurrentBagRead();
-    TestExpiredTorchOpenDefersToLaterLoot();
-    TestCutReadSurvivorIsRecordedAndPulledAgain();
-    TestStepFightRecordKeepsLaterRowsAndTrapsOut();
-    TestFleeingOwnEntryUnitIsNotLeft();
-    TestPackSpawnBeyondTheBandHoldsTheRow();
-    TestStaleCombatTickDoesNotClearAHeldPackRow();
-    TestWaitClearHoldsOnItsGuardSpawnsById();
-    TestWaitClearHoldsItsPullRowWalker();
-    TestWaitClearUnreadOnlyGoesOnAtItsTimeout();
-    TestWaitClearChaseRestartsTheUnreadRun();
-    TestGuardChaseStartResetsTheUnreadRun();
-    TestWaitClearPullsItsReturningWalker();
-    TestWaitClearLeavesTheWalkerAlone();
-    TestWaitClearKeepsItsClockAcrossTheWalkerPull();
-    TestWaitClearCountsOnlyThePullsItSent();
-    TestWaitClearWalkerPullKeepsItsGather();
-    TestWalkerPullDecisionTable();
-    TestWaitClearWalkerPullDeadZoneAndRetry();
-    TestWaitClearWalkerPullIsStationary();
-    TestWaitClearWalkerPullRechecksTheAreaWhereItFires();
-    TestWaitClearGuardRunnerIsFinishedPastTheLeash();
-    TestGuardChaseKeepsTheWaitClock();
-    TestGuardChaseWithdrawnWhenTheReadStopsInCombat();
-    TestGuardChaseHoldsTheWaitUntilItsTimeout();
-    TestGuardChaseVetoEndsTheChase();
-    TestGuardChaseInCombatPackVetoEndsTheChase();
-    TestVetoedGuardThatStopsFleeingGetsAFreshOrderOnItsNextFlight();
-    TestGuardChaseWalksBackToItsStart();
-    TestGuardChaseStopsAtAPackBesideTheLine();
-    TestGuardChaseReadsAlongTheWholeLine();
-    TestGuardChaseLineSkipsTheStand();
-    TestGuardChaseReadGaveUpIsNamedOnce();
-    TestStepHoldTextNamesTheRuleAndTheIds();
-    TestLaterRowUnitThatRunsToTheStandIsNeverTheRowsSurvivor();
-    TestWaitClearIgnoresASpawnTheRunGaveUpOn();
-    TestHoldTextOnlyWhenTheReadListsNothingOpen();
-    TestPackMemberFirstSeenAtTheStandIsTheRowsAndHoldsWhenItFlees();
-    TestLandMineNeverHoldsTheRowAndTheAgentStillDoes();
-    TestVincentNeverHoldsTheRow();
-    TestFledAgentOutOfTheLookupHoldsTheRowThenLetsItGo();
-    TestJoinedStrangerOutOfTheLookupIsLetGoSooner();
-    TestReleasedForeignGaps();
-    TestFledRunnerLetGoStratholmeGuardsman();
-    TestFledRunnerLetGoWaitsForCombatToEnd();
-    TestFledMixedRunnersPauseNamesOnlyTheReadOne();
-    TestLetGoRunnerBeyondTheLeashDrawsNoResiduePull();
-    TestLetGoRunnerInsideThePullRadiusDrawsNoPull();
-    TestCombatSightingResetsTheLetGoClock();
-    TestLetGoRunnerKeepsItsRecordSoItsSpawnDoesNotHold();
-    TestFledRunnerClocksCountTheirOwnTime();
-    TestResumeResetKeepsTheRunnerRecords();
-    TestResumeAtAnotherPositionKeepsTheRunnerRelease();
-    TestReleasedRunnerStaysOutOfTheNextRowsPulls();
-    TestRunnerHoldIsNoResendWhileBehindTheLeash();
-    TestLivingRunnerBelowOnePercentIsStillARunner();
-    TestASightingOnAnEarlyReturnTickResetsTheRunnerClocks();
-    TestReturningRunnerAtLowHealthDrawsNoPull();
-    TestReleasedRunnerIsNoUnitOfTheNextRow();
-    TestReleasedRunnerDropsItsCrowdControlHold();
-    TestReleasedRunnerClearLeavesANewHoldAlone();
-    TestReleasedRunnerClearIgnoresAStaleHoldOfItsCaster();
-    TestSimultaneousRunnerReleasesClearEveryHold();
-    TestReleasedRunnerInsideTheFightLeashStillHoldsTheRowOpen();
-    TestClearNoteNamesWhatTheFightRecordLeftAlive();
-    TestWalkFloorRestsBeforeAMoveStep();
-    TestUnfoughtSpawnDoesNotBlockTheFightExit();
-    TestUnfoughtSpawnDoesNotPreemptTheFruitlessPause();
-    TestPatrolAndLeftSpawnsNeverHold();
-    TestFoughtSurvivorKeepsThePauseWithItsSpawnNamed();
-    TestIdleCeilingPauseNamesTheHold();
-    TestAStepHangingWithoutARestPausesAtTheSameCeiling();
-    TestGroundUnitAboveTheBandIsUnchanged();
-    TestAirborneFloorAskedOnlyAboveTheBand();
-    TestPullStepWaitsForItsOwnPatrolAtTheFarEnd();
-    TestPackResidueIsPulledBeforePackCleared();
-    TestGatherTicksAreNoRepulls();
-    TestPackResidueCapPauses();
-    TestRefusedResidueFlierIsLeftNotPaused();
-    TestStepUnitRefusalAfterResiduePullKeepsTheApproach();
-    TestAloftResidueAtTheCapIsLeftNotPaused();
-    TestReachableFlierStillRepulls();
-    TestPackClearGateOffStillHoldsTheRowsOwnUnit();
-    TestResidueInAnotherStepsRadiusIsLeft();
-    TestPassedResidueIsNamed();
-    TestSpawnOwnedPatrollerCapPauses();
-    TestStragglerPullWalksToAPackUnitAndPullsIt();
-    TestVisiblePatrolWithASetWaitIsFetched();
-    TestStragglerPullLeavesTheInShotWaitAlone();
-    TestStragglerPullPausesWhenTheWayPassesAnotherPack();
-    TestStragglerPullFallsBackToTheOffTank();
-    TestStragglerPullRefusedLeadOrderFallsBackToTheOffTank();
-    TestStragglerPullLeadPathFailureFallsBackToTheOffTank();
-    TestStragglerPullBothTanksFailPauses();
-    TestPackMopUpPullsTheFarStragglerBeforeThePause();
-    TestPackMopUpPullsAUnitOnlyOncePerStep();
-    TestPackMopUpOffPausesLikeBefore();
-    TestPackMopUpPullsUnitsUpToFiftyYards();
-    TestPackMopUpLeavesAUnitBeyondFiftyYards();
-    TestStragglerPullRecheckAbortsOnANewBlocker();
-    TestStragglerPullNeverTakesABossKillFirstOrLinkedDeathUnit();
-    TestStragglerPullWaitsOnePatrolCycleThenPullsAtItsLoopPoint();
-    TestStragglerPullWaitsAtTheLoopPointForThePatrolToComeNear();
-    TestSpawnOwnedPatrollerGateOffUsesTheOldRule();
-    TestFightStepEndWaitsOnResidue();
-    TestPullRowLeftAliveBlocksTheStep();
-    TestDisplacedSurvivorOwnedBySpawn();
-    TestStepFoughtHandlesAreKeptForTheStep();
-    TestSettleNoteNamesTheUnpullableResidue();
-    TestZeroPullClearNamesNearestLeft();
-    TestPlayerPackPauseNote();
-    TestNoPatrollerWaitWithoutALivingHostilePatroller();
-    TestBigPackStandWalkWaitsForTheParty();
-    TestBigPackGateHoldsOnAJoinerRestTick();
-    TestBigPackGateCountsTheStandPoint();
-    TestBigPackGateGivesUpAtTheGatherCeiling();
-    TestSmallPackStandWalkIsNotGated();
-    TestBigPackBoundaryIsEight();
-    TestHopUnitThatNeverCameIsNotPulledAgain();
-    TestStepUnitsNeverEnterTheRunWideSet();
-    TestHopNeverCameWindowAndLateAttacker();
-    TestHopPullWithoutAShotSendsNoOrder();
-    TestGoneChestWithFlagIsDone();
-    TestGoneChestWithoutFlagPauses();
-    TestGoneIsDoneOnlyForAGoneObject();
-    TestWaitObjectGoneAfterSeenIsDone();
-    TestWaitObjectUnreadableMissIsNotGone();
-    TestWaitObjectOneMissThenFoundIsNotGone();
-    TestWaitObjectSightingsAreKeyedByTarget();
-    TestWaitObjectSightingDuringWalkBackIsIgnored();
-    TestWalkBackTickResetsGoneMisses();
-    TestWaitObjectGoneWinsOverAStaleFight();
-    TestWaitObjectNeverSeenWaitsOutItsTimeout();
-    TestWaitObjectGoneWithoutFlagPauses();
-    TestWaitObjectSightSurvivesAPause();
-    TestHopRechecksTheLeadOnTheFoot();
-    TestDriftWithinTheRadiusIsNoProof();
-    TestProofIsRetakenAfterAFightAndAResume();
-    TestBackPointStopsAtADirectStep();
-    TestBrokenHopPausesAndSkippedHopRowHasNoDirectOrder();
-    TestExactHopGathersThePartyWithinSixYd();
-    TestExactHopGatherUsesPhysicalSpread();
-    TestExactHopLaunchesWhenAllWithinSixYd();
-    TestExactHopGatherTimeoutPausesWithText();
-    TestExactHopGatherUnchangedForRaidNonExactAndCrossed();
-    TestExactHopFollowerAlreadyLandedIsNotRecalled();
-    TestExactHopShortSplitPausesInsteadOfGathering();
-    TestExactHopSplitWithDisplacedLeadPausesBeforeRecovery();
-    TestExactHopAllLandedWithDisplacedLeadPausesBeforeRecovery();
-    TestExactHopLandingBoundaryMatchesSerialisedPoint();
-    TestExactHopFollowerUnderDestinationNotLanded();
-    TestExactHopUnknownFloorHoldsBeforeGather();
-    TestExactHopMidHopDoesNotGather();
-    TestExactHopStalledResendRechecksSplit();
-    TestExactHopResendKeepsTheWalkUnderWay();
-    TestWalkBackStalledHopResendRechecksSplit();
-    TestDirectLandingLostFailureRecovers();
-    TestDirectNotLandedKeepsTheWalkOverTheGap();
-    TestWalkBackRejectedResendGathersAndNeverSkips();
-    TestWalkBackNotLandedUsesTheReplayRow();
-    TestPlainDirectNotLandedKeepsTheWalk();
-    TestNotLandedArrivalTickTwoMissingPauses();
-    TestMemberFallingPastTheLandingIsNotLanded();
-    TestFightDuringTheGatherDoesNotSpendItsCap();
-    TestDeferredReturnKeepsTheRespawnPassedGuards();
-    TestLootRowOnlyQuestMembersCanTake();
-    TestNotLandedOneMemberLandsAfterTenSeconds();
-    TestNotLandedAirborneForeverPauses();
-    TestNotLandedNoFloorPauses();
-    TestStalledExactHopNeverArrivesShortForward();
-    TestStalledExactHopNeverArrivesShortWalkBack();
-    TestWalkBackCrossedHopIsNotClassified();
-    TestHopGatherWalksTheContentMemberToTheLaunch();
-    TestHopGatherTwoMembersFarthestFirstOnePerTick();
-    TestHopGatherRefusedWalkIsAskedTwice();
-    TestHopGatherMemberInCombatGetsNoWalk();
-    TestHopGatherPauseLeavesNobodyWithAStay();
-    TestHopGatherWalkBackWalksTheMember();
-    TestHopLandedAcceptedOrderMemberBouncedBackLandsAfterTheResend();
-    TestHopLandedMemberNeverLandsPausesNamingHim();
-    TestHopLandedLeadInTheAirIsNoArrival();
-    TestHopLandedAllLandedEndsOnThatTick();
-    TestHopLandedMemberGoneIsNotWaitedFor();
-    TestHopLandedFightGivesTheHoldFreshTime();
-    TestHopLandedWalkBackIsVerifiedToo();
-    TestHopGatherLeadOffTheLaunchWalksToItNoDeadlock();
-    TestHopLandedSidesOnShortAndHighHops();
-    TestExactHopDropTwelveYdBringsThePartyDown();
-    TestHopLandedLeadDisplacedByAFightWalksBackToTheLanding();
-    TestHopGatherSplitPauseAfterAWalkQueuesFollow();
-    TestHopGatherLeadAt1p3YdJumpsAtOnce();
-    TestHopLandedMidJumpAtTheMidpointIsNotLanded();
-    TestHopLandedMemberOnAFloorFiveYdBelowIsMissing();
-    TestHopLandedBotUnderTheLandingOnTheLowerFloorIsMissing();
-    TestHopLandedSlopedLandingWithAWalkablePathCounts();
-    TestHopLandedHoldEndsWhateverTheTickLength();
-    TestHopLandedResendIsPerMemberAndARefusedOneIsLeftOut();
-    TestLbrsRefusedCrossingWalksToLaunchFirst();
-    TestLbrsMemberBehindEdgeWalksToLaunchBeforeHop();
-    TestLbrsLaunchWalkTimeoutPausesNamingHimAndReason();
-    TestLbrsSequentialLaunchWalkAndClockRestarts();
-    TestLbrsDropOverThreeGathersAtLaunch();
-    TestLbrsRows103To107ThreeDropChain();
-    TestLbrsChainWithShortHopKeepsDevBehaviour();
-    TestLbrsSlipOffEarlyCountsAcrossFor106();
-    TestLbrsChainSlipAtCIsAcrossRow105();
-    TestLbrsChainResumeMemberAtAGoesOnFromA();
-    TestLbrsChainTableFiveMembers();
-    TestLbrsChainNoGatherAtLaunch();
-    TestLbrsChainResumeFarLeadWalksBack();
-    TestLbrsChainSeparateFloorNotAcross();
-    TestLbrsChainLeadSlipWalksAloneHoldArmed();
-    TestLbrsChainLeadMissesBCountsArrived105();
-    TestLbrsChainFollowerSlipsWhileLeadOnB();
-    TestLbrsChainNormalPlaySameOrderLog();
-    TestLbrsChainResumeMidChain();
-    TestLbrsChainWalkBackReplay();
-    TestLbrsChainNormalPlayAlongTheJumpLine();
-    TestLbrsChainLeadSlipDuringWalk();
-    TestLbrsPartyAtBSentOnAfterLeadCrosses();
-    TestUldamanUpDirectRowDoesNotHoldFollowers();
-    TestLbrsLastDropFollowedByMoveLiftsAtRowEnd();
-    TestShortExactHopFollowedByMoveLiftsAtRowEnd();
-    TestLbrsSkipWhileCarriedLiftsHold();
-    TestLbrsSecondCrossingAndNextMemberTurn();
-    TestLbrsRefusedCrossingSpacedOneSecond();
-    TestShortExactHopKeepsDevResend();
-    TestHopCrossedFightStartsWhileThreeAreInTheAir();
-    TestHopCrossedLiveNumbersAfterTheFightRowIsDone();
-    TestHopCrossedLeadAtTheLaunchAndAfterAWipeIsNotDone();
-    TestHopCrossedKnockedLowerNeedsAWalkablePath();
-    TestHopCrossedLeadLandsBetweenTicksAndStandsOffAfterTheFight();
-    TestHopCrossedBeforeTheOrderOnlyTheLandingRingCounts();
-    TestHopCrossedLeadBelowTheLandingNeedsAPath();
-    TestHopLeadBelowTheRampDoesNotEndTheRow();
-    TestHopLeadAcrossFightBeforeTheRecordNeverGoesBack();
-    TestHopStaysEndWithTheRowNotWithAnOrderSent();
-    TestHopLeadDroppedSinceTheKeptReadIsNotAcross();
-    TestHopKeptReadIsAskedFreshAndGoesStaleWithTheDrop();
-    TestHopReadAskedByTheRealFloorNotThePlanHeight();
-    TestHopCrossedFightOnTheLandingRowDoneAtOnce();
-    TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed();
-    TestWalkBackReplaysTheExactPoint();
-    TestExactSerpentisFootIsNotSkipped();
-    TestExactNeverProvedPauses();
-    TestExactReissuesTheMoveAndIgnoresTheStallRule();
-    TestDirectFromExactPointWaitsForTheProof();
-    TestRunTimeLimitAndStopNote();
-    TestStartFromParsing();
-    TestStartFromResolve();
-    TestStartInsideEventGoesBack();
-    TestPartialStartGuard();
-    TestMove();
-    TestSwimWalkKeepsThePointAsItsIdentity();
-    TestSwimReadOneTickLateRestartsTheWalk();
-    TestSwimWalkBackFinishes();
-    TestSwimGoalDoesNotCrossFloors();
-    TestWalkStuckIsBounded();
-    TestShortHopArrivesWithoutTheRetryWait();
-    TestShortDirectHopKeepsTheLongWait();
-    TestShortHopThatMovesIsNotCut();
-    TestStalledNearPointCountsAsArrived();
-    TestStandOnALedgeCountsByGroundDistance();
-    TestStalledLeadInFollowRangeCountsAsArrived();
-    TestStuckPauseNamesTheLeadsWaterState();
-    TestStalledWalkWithAFailingMoveTriesDirectThenADryStandIn();
-    TestPullLoopOnOneTargetPauses();
-    TestOutOfReachPackIsSkippedNotCleared();
-    TestMissingItemPausesOnce();
-    TestResumeRegroups();
-    TestResumeWithLeadDead();
-    TestFarMoveWalksBackInHops();
-    TestDirectStepGathersFirst();
-    TestDirectPlainAcrossGathersRealFault();
-    TestDirectPlainMemberBelowTheLandingIsNotAcross();
-    TestDirectPlainAcrossCountsWhileTheLeadIsFarOff();
-    TestDirectPlainAcrossGathersOnTheWalkBack();
-    TestDirectPlainGatheredAllWithLeadKeepsTodaysOrders();
-    TestDirectPlainAcrossNeedsAWalkingPath();
-    TestDirectPlainAcrossSkipsDropsAndRaids();
-    TestDirectGateAsksTheGluesWithLeadTest();
-    TestDirectGatherCeilingSummonsAgain();
-    TestRefusedDirectStepSummonsAgainAndPausesLate();
-    TestRefusedDirectStepNeedsTwoSummonsBeforeThePause();
-    TestDirectSummonAfterADeathIsANewCase();
-    TestCombatLockedDirectStragglerPausesOnTime();
-    TestWalkBackReadsTheDirectStepPastAPull();
-    TestDirectOrderWaitsForTheRead();
-    TestDirectRefusalClockStartsOverAtTheNextPoint();
-    TestSkipWhileRunning();
-    TestUnreachableMoveDetours();
-    TestPullGatherAndFight();
-    TestLeadHoldsStayWhileResting();
-    TestRestFullGate();
-    TestRestFullHoldsAfterAFight();
-    TestRestEndNote();
-    TestRestCapExtend();
-    TestRestCapExtendWaitsForAJudgedWindow();
-    TestRestCapExtendNotForAPartyOverTheOrdinaryLines();
-    TestRestSettle();
-    TestMoveHealerGather();
-    TestRestFightLeavesTheLeadOffStay();
-    TestRestFightFocusLeavesTheLeadOffStay();
-    TestRestStaleCombatStillHoldsTheLead();
-    TestRunBackAllowedInRest();
-    TestRunBackListsRestFightMembers();
-    TestSentinelRestFightReplay();
-    TestUnseenPackIsApproachedNotCleared();
-    TestFarPackHopIsNotUndoneByTheGatherBack();
-    TestApproachHopCapCountsHopsWithoutProgress();
-    TestApproachHopCapSkipsMoveStepByTeleport();
-    TestFarSwimFlaggedMoveWalksToItsPoint();
-    TestSwimWalkThatLeftTheWaterGoesDirectOnce();
-    TestDryFarMovePointKeepsTheHop();
-    TestMoveHeldByItsOwnNextPullsGoesOn();
-    TestMoveHeldByOwnPullsOnAWetLandingStillPauses();
-    TestMoveHeldByAnotherPackStillPauses();
-    TestMoveHeldBySameEntryFarFromEveryPullPauses();
-    TestMoveHeldByOwnPullsAfterMembersMovedStillPauses();
-    TestMoveHeldByAPullOfAnotherLegStillPauses();
-    TestMoveHeldByAPullAfterTheNextMoveStillPauses();
-    TestMoveHeldByOwnPullsWithoutAReadStillPauses();
-    TestFarSwimFlaggedPullWalksToItsPoint();
-    TestFarSwimFlaggedPullStopsInSight();
-    TestInSightWalkThroughAfterTheSwimWalk();
-    TestDryFarPullKeepsTheHop();
-    TestFarSwimFlaggedBossSwimsPastTheHopCap();
-    TestFarSwimBossTakesStraightSwimLegs();
-    TestSwimFlaggedRowTurnsTheSwimModeOnWithTheKnobOff();
-    TestSwimMapsArePublishedAsAnAtomicSnapshot();
-    TestFarSwimRefusedFallsBackToTheStandSearch();
-    TestFarSwimPullRowFallsBackToStandSearchAndSkip();
-    TestFarSwimLegComesBeforeTheShoreWalkLeg();
-    TestInReachSwimRefusedFallsBackToTheStandSearch();
-    TestFarSwimCutShortSwimsAgainAfterAGatherAResumeOrARegroup();
-    TestOnlyTooFarOrPathRefusalSpendsTheSwim();
-    TestFarSwimLegsArriveThenStallLikeTheLiveRun();
-    TestFarSwimTakesTheSwumPlanRowsAsLegsBeforeTheDryLedge();
-    TestFirstTooFarAnswerGivesTheSwimLegWithNoSwimWalkUnderWay();
-    TestInReachSwimRefusedTooFarTakesTheSwumRowBeforeTheShoreLeg();
-    TestSwumLegArrivesAtTheSurfaceAboveItsPoolFloorRow();
-    TestSpentSwimTakesNoMoreSwimLegs();
-    TestSwumLegIsNotReachedFromABridgeAboveIt();
-    TestSwumRowLegsCountAgainstThePlanLegCap();
-    TestSwimWalkRepeatedPathLegGoesOnToTheDryRows();
-    TestUnitsDeepUnderTheWaterHoldNoFight();
-    TestWaterReleaseDecisionTable();
-    TestCastOnlyAddIsAttackedOrReleased();
-    TestWaterReleaseTicksAndCarries();
-    TestWaterReleaseShallowSwimmerAtTheEdge();
-    TestStalledReachFightIsLetGo();
-    TestJoinedFishOutOfReachIsNoRepullTarget();
-    TestJoinedFishHurtingHealerRevokesWaterRelease();
-    TestWaterReleaseGuardOncePerUnit();
-    TestReleasedSurfaceSwimmerIsNoRepullTarget();
-    TestRevokedReleaseKeepsTheInCombatRow();
-    TestReleasedUnitInRowListIsNotRepulled();
-    TestJoinedReleaseChangingDepthKeepsRepullProtection();
-    TestReleasedSurvivorStaysOutThroughDropAndRest();
-    TestSurfaceJitterKeepsTheCompletedReachWindow();
-    TestReleasedPullFactsUseEngagedRead();
-    TestOwnedWetSwimmerIsReachableDuringRest();
-    TestUnreadSurvivorKeepsProtectionDuringRest();
-    TestHopReadKeepsReleasedSurfaceSwimmerProtected();
-    TestHopPullLeavesTheDeepUnitsAlone();
-    TestDeepUnitsDropTheMembersCombat();
-    TestDeepRangedMobHurtingTheMembersHoldsTheFight();
-    TestHurtLogIsKeyedOnTheInstanceAndNeedsAWatch();
-    TestHurtHookDoesNothingWithoutARun();
-    TestFarSwimThatWorkedSwimsAgainOnAReturnToTheStep();
-    TestSwimLegStraightChecksThePointsAlongTheLeg();
-    TestSwimLegStraightFromAShoreAboveTheSurface();
-    TestLavaFarMovePointKeepsTheHop();
-    TestApproachHopCapSkipsNarrowLedgeWholeParty();
-    TestApproachHopCapSkipsPullStepToAStand();
-    TestPullSkipIgnoresItsOwnPackButNotAnother();
-    TestRefusedSkipIsARunEvent();
-    TestApproachHopCapSkipsMoveStepAtTheLiveSpot();
-    TestApproachSkipRosterShrinkPauses();
-    TestApproachSkipFreshReadBeforeEverySend();
-    TestApproachSkipsStopAtThreePerRun();
-    TestApproachSkipCountIsSentNotLanded();
-    TestApproachSkipRetryKeepsTheCap();
-    TestApproachSkipLandingIsJudgedAtTheOrderedHeight();
-    TestApproachSkipCancelsWhenThePointIsInSight();
-    TestRefusedTeleportRetryLetsCancellationDropTheSkip();
-    TestApproachSkipLateFailureKeepsItsCount();
-    TestApproachSkipIgnoresTheRawWaypointLiquid();
-    TestApproachSkipQueueFullGivesItBack();
-    TestApproachSkipHostileReachIsJudgedAtTheLanding();
-    TestApproachSkipLateFailureAfterSettleIsIgnored();
-    TestApproachSkipMovesTheWholeParty();
-    TestApproachSkipMemberRefusedStopsIt();
-    TestApproachSkipWaitsForADeadMember();
-    TestApproachSkipStopsWhenTheRosterChanges();
-    TestApproachSkipLeadRetryReadsAgain();
-    TestApproachSkipLateMemberFailureLeavesTheLead();
-    TestApproachSkipHoldsForCombatBetweenTeleports();
-    TestApproachSkipHeldByLiveHostilesPauses();
-    TestApproachSkipNeverGoesToAnEarlierPoint();
-    TestApproachCapTriesAStandNearThePackBeforeThePause();
-    TestApproachStandIsASafeRingSpot();
-    TestBossRowApproachStandRingNotEmpty();
-    TestApproachStandWalkIsAHopAndRewindsForgetIt();
-    TestUnreachablePackIsDeferredThenPulledOnTheWay();
-    TestDeferredPackNeverReachedIsSkippedAtTheLegEnd();
-    TestEveryRetryExitThatLeavesThePackAliveGivesItUp();
-    TestStandThatDidNotBringThePackInSightDefers();
-    TestGatingPullsAndBossesAreNeverDeferred();
-    TestStandSearchDuringARetryCountsOnlyLivePacks();
-    TestResumeOfTheApproachPauseSearchesInPlaceThenDefers();
-    TestNoPathTowardThePackSearchesAStandThenDefers();
-    TestNoPathTowardABossPausesAfterTheStandSearch();
-    TestStuckApproachHopWalkSearchesAStandThenDefers();
-    TestStuckStandWalkAfterTheStandWasTriedDefers();
-    TestStuckStandWalkOnABossStepPausesAfterTheStandWasTried();
-    TestStuckWalkDuringAWalkBackStaysAPlainPause();
-    TestStuckWalkThatIsNotTheHopStillPauses();
-    TestRefusedFiringPositionSearchesAStandThenDefers();
-    TestRefusedBossPullbackRetriesBodyPull();
-    TestRefusedBodyPullNotUnreachableTakesThePause();
-    TestRefusedFiringPositionPullsFromTheStandThenDefers();
-    TestRefusedFiringPositionAfterNoFiringStand();
-    TestRefusedFiringPositionOfABossPausesAfterTheStandSearch();
-    TestRefusedFiringPositionOnARetryIsGivenUp();
-    TestRefusedWalkBackHopPullOnPullStepPauses();
-    TestRefusedWalkBackReplayPullPauses();
-    TestRefusedFiringPositionBeforeEventHoldPauses();
-    TestStandFoundThenSeenPullsWithoutWalking();
-    TestOtherPullbackRefusalsStillPause();
-    TestRefusedFiringPositionNeverLoops();
-    TestRefusedFiringPositionFromAnIslandHopsOffFirst();
-    TestIslandSuspectDroppedWhenTheLeadMoved();
-    TestRefusedFiringPositionOfAPackNotOnAnIslandStillPauses();
-    TestRefusedFiringPositionFromAnIslandPastTheCapsNamesIt();
-    TestRefusedFiringPositionFromAnIslandPastTheCapsDefers();
-    TestRefusedFiringPositionFromAnIslandNoSpotHopsDefer();
-    TestRefusedFiringPositionFromAnIslandWaitRoundsAreBounded();
-    TestRefusedFiringPositionFromAnIslandResetsTheShotStand();
-    TestMoveRefusedTooFarGoesInLegsAlongThePath();
-    TestMoveBeyondReactDistanceGoesInLegsWithOrWithoutAPath();
-    TestTooFarLegsWalkALongWindingWay();
-    TestTooFarLegBackToAnEarlierLegIsARepeat();
-    TestResumeWalksBackNoFartherThanTheLastClearedFight();
-    TestItemCarrierIsPickedFromTheStepsOwnInputs();
-    TestUseItemPausesOnSplitInputs();
-    TestLootStepIsDoneWhenAnyPartyBotHasTheItem();
-    TestLootRefusalTriesTheTurnBotThenEachBot();
-    TestLootEmptyWindowAsksNextBot();
-    TestLootAlreadyOpenAfterTheFightItStartedIsDone();
-    TestLootQuestOnlyChestIsDoneNotAPause();
-    TestLootQuestChestNobodyCanUseIsDoneAtOnce();
-    TestLootQuestOnlyUnreachableBotIsSkipped();
-    TestLootQuestOnlyTooFarBotIsSkipped();
-    TestLootFightCutSurvivesResumeAndWipe();
-    TestLootAlreadyOpenOnTheFirstAnswerIsDone();
-    TestGoneChestForeverCoreRefusalIsDone();
-    TestLootFfaOrderSequence();
-    TestLootFfaUsesCurrentBagRead();
-    TestLootFfaRestoresOnAnErrAnswerAndNeverTwice();
-    TestLootFfaStaysLiveThroughAPause();
-    TestLootRestoreKeepsMethodAndThreshold();
-    TestLootFfaRestoresWhenTheTaskEndsUnanswered();
-    TestLootFfaRefusedFallsBackToTheOldPath();
-    TestLootFfaConditions();
-    TestLootFfaRegroupBetweenAckAndRestoreRestores();
-    TestLootFfaRestoreRefusedRetriesThenPauses();
-    TestLootFfaFlagEndsOnlyWhenTheMethodIsNotFfa();
-    TestLootFfaRestoreBoundToOriginalGroup();
-    TestLootFfaOrderedWaitIsBounded();
-    TestLootFfaOrderedThenFallenRegroupRestores();
-    TestLootFfaKeyOffIsTheOldPath();
-    TestOutstandingCarrierKeepsTheOrdersBot();
-    TestRetiredUseItemOrderGoesOutAgain();
-    TestWaitObjectDoneWinsOverAStaleFightTimer();
-    TestPullThatStartsNoFightIsPassed();
-    TestAmbushWalksThrough();
-    TestBossKillOrderAndTeamGate();
-    TestHopPullsNearUnitsFirst();
-    TestHopNeverPullsAnEventUnit();
-    TestWipeAndLeadDeathPause();
-    TestMemberDeathLoopPauses();
-    TestDeathRoundBackOff();
-    TestPackDeathBackOff();
-    TestRaidDeathRateScales();
-    TestRunFactsDeadListFeedsTheRate();
-    TestCathedralWipeLoop();
-    TestMemberDeathLoopEdges();
-    TestLiquidDeathRoundsPauseAtTheSecond();
-    TestDeadLeadPausesOnTheRegroupsRevive();
-    TestResumeOwedTakesTheEntranceWay();
-    TestDeadLeadWithAWaitingMemberIsRaisedBesideHim();
-    TestDeadLeadRaiseTakesASecondDeadMember();
-    TestDeadLeadRaiseLandsOnlyOnAClearSpot();
-    TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();
-    TestDeadLeadIsRaisedDuringAStandRowReturn();
-    TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart();
-    TestOwedReturnRaisePassesOverAHeldFirstMember();
-    TestDeadLeadRaiseLandsWhereTheLandingWasRead();
-    TestDeadLeadClockRestartsOnAFightTickThatEndsEarly();
-    TestDeadLeadRefusedRaiseLeavesTheGhostsToTheWipeReturn();
-    TestDeadLeadWithNoClearSpotLeavesTheGhostsToTheWipeReturn();
-    TestSkipOfALivingBossReturnsFirst();
-    TestSkipOfALivingBossWithDeadTakesTheEntranceWay();
-    TestSkipOfALivingBossMeasuresTheWay();
-    TestFewDeadReviveBeforePull();
-    TestDeadPlayerIsGoneBackFor();
-    TestReviveNeverOnABodyNextToALivePack();
-    TestHeldBodyIsReleasedInAPlayersParty();
-    TestRezHoldStaysThroughTheStandRowReturn();
-    TestFewDeadRuleSkipsEvents();
-    TestRegroupFightsFirst();
-    TestRegroupIgnoresRespawnNestCombat();
-    TestRegroupKeepsFightWithNestUnitHittingParty();
-    TestNestRuleSparesPlanObjectives();
-    TestNestRuleOffKeepsFight();
-    TestRegroupAnchorAvoidsRespawnNest();
-    TestRegroupWaitsForPartyRez();
-    TestRegroupRevivePauses();
-    TestMealWaitBeforePull();
-    TestWalkAfterRestIsSentAgain();
-    TestFightCeiling();
-    TestTaskSteps();
-    TestOpenWithoutKeyAndTaskError();
-    TestTorchChainRecheckOnFailure();
-    TestTorchOpenReadCompletenessExpiryAndFreshPickup();
-    TestPrismaticDoorRemovedBeforeArrival();
-    TestPortalLanding();
-    TestOpenBringRoute();
-    TestOpenBringWayBack();
-    TestOpenBringNoLoop();
-    TestOpenBringByHand();
-    TestOpenBringFightAtTheRetry();
-    TestOpenBringStairs();
-    TestOpenProofDoneWhenTheProofShows();
-    TestOpenProofWaitsForTheTaskToAnswer();
-    TestOpenProofAckWithoutProofPauses();
-    TestOpenProofLateProofIsDone();
-    TestOpenProofNotReadIsNoProof();
-    TestOpenProofAlreadyUpSkipsTheUse();
-    TestOpenProofResendsAnInCombatAnswer();
-    TestProofStepIsTheCurrentOpenProofOnly();
-    TestOpenProofWalkBackStepDoesNotFinishIt();
-    TestOpenProofCreatureName();
-    TestPlainOpenStillPausesWithoutChange();
-    TestTaskResendNotForOtherFailures();
-    TestTaskResendAfterInterruptedCast();
-    TestUseItemResendAfterAFailedCast();
-    TestTaskResendInCombatAndBusy();
-    TestTaskResendCounterResetsPerStep();
-    TestTaskResendKeepsTheLootBot();
-    TestWaitObjectTimeoutIsBounded();
-    TestUnsupportedPausesAndSkip();
-    TestCommanderSummonKeepsTheRunGoing();
-    TestPlayerOrderAndRefusalPause();
-    TestStepIdleCeiling();
-    TestWaitClearCountsEveryHostileInRadius();
-    TestWaitClearTimeoutDropsUnfoughtHostiles();
-    TestWaitClearEngagedPausesAtTimeout();
-    TestWaitClearBoundToTheSpawnSurvivor();
-    TestWaitClearRoamingPatrollerDoesNotHold();
-    TestTeamFlags();
-    TestOtherTeamBossIsLookedAtAndFoughtUnlessFriendly();
-    TestRefusedGatherIsRetriedOnceThenLeftOut();
-    TestWipeRegroupsAndWalksBack();
-    TestFullPartyWipeReturnsByTheRescue();
-    TestWipeReturnLandingFoughtOffThePointIsLanded();
-    TestWipeReturnLandingInAFightTeleportsAgain_krom1();
-    TestWipeReturnCombatSettlesAreCapped_krom1();
-    TestWipeReturnLandingOutOfCombatStillFails_krom1();
-    TestWipeReturnGraveyardFightLandingIsCounted_krom1();
-    TestWipeReturnShortTeleportLandingIsLanded_krom1();
-    TestWipeReturnFightAtTheDestinationIsHeld_krom1();
-    TestWipeReturnRetryKeepsItsLanding_krom1();
-    TestWipeReturnMemberRefusedPauses();
-    TestWipeReturnStartsWithinSixtySeconds();
-    TestWipeReturnTakesAStuckWaitForMember();
-    TestWipeReturnWaitsForGhosts();
-    TestWipeGhostReturnDropsDepartedGhost();
-    TestFarGhostIsRaisedAndBroughtNotLeftToRunBack();
-    TestWipeReturnDoesNotWaitOnLeftOverCombat();
-    TestCombatDropThatDoesNotClearPauses();
-    TestWipeReturnReplaysTheLiveGraveyardFight();
-    TestWipeReturnFromAStepCountsItsOwnPoint();
-    TestWipeReturnSaysWhyItRefused();
-    TestWipeReturnPassesACrossedDirectStep_1265();
-    TestWipeReturnWaitsInsteadOfWalkingBack();
-    TestWipeReturnStepsBackToAnEarlierClearPoint();
-    TestWipeReturnSkipsABadLandingForAnEarlierPoint();
-    TestWipeReturnPausesWhenEveryRecentPointIsHeld();
-    TestEntranceDangerIncludesResurrectedLevel();
-    TestWipeReturnIgnoresAHoldOnAnotherStorey();
-    TestWipeReturnRefusalNamesTheHoldingUnit();
-    TestWipeReturnHeldByNamesTheUnitAndItsPack();
-    TestWipeReturnDecidesOnTheWipeNotTheRevive();
-    TestWipeReturnAfterAKillThatMissesAMember();
-    TestNearWipeSurvivorNoWalkMovesIsBrought();
-    TestMemberWayReadProofTable();
-    TestFellProvenTable();
-    TestMemberWayWaterAndFallingAreNoProof();
-    TestConfirmOffMeshTable();
-    TestUnreachableRequeueClearsTheFallTag();
-    TestWayCacheTable();
-    TestFellDeepBelowMeshedFloorIsBroughtAfterTheWindow();
-    TestFellThroughMemberIsBroughtOutsideARegroup();
-    TestFellThroughHandoffRevalidatedBeforeTheBring();
-    TestFellThroughUnreadWayBackIsBounded();
-    TestFellThroughAnotherCopyKeepsTheBring();
-    TestFellThroughUnknownReadAtExpiryStaysPending();
-    TestFellDeepBelowHandoffAndDispatchTable();
-    TestFellDeepBelowRefusesAReadThatAnsweredNothing();
-    TestFellDeepBelowWindowCountsOnlyObservation();
-    TestFellDeepBelowNeverBringsAFallingMember();
-    TestFellDeepUnreadClockCountsOnlyInconclusiveReads();
-    TestFellUnreadClockRestartsWhileDispatchHeld();
-    TestNearWipeSurvivorWithAttackersIsBroughtAtOnce();
-    TestStandPullWipeReturnsToTheStand_1104();
-    TestPlainPullWipeReturnsToTheStand_1248();
-    TestLastReachedStandRowTable_1248();
-    TestPullWipeOffStandTable_1248();
-    TestPullReturnToStandDueTable_1248();
-    TestStrandedTargetTable_1248();
-    TestStrandedTakesTheLastStandRow_1248();
-    TestOtherPartUsesTheLastStandRow_1248();
-    TestResumeAtAPullReturnsToTheStand_1248();
-    TestStandPullWipeOnTheStandOwesNothing_1104();
-    TestStandPullWipeWithAPlayerWalksToTheStand_1104();
-    TestStandPullRefusedReturnWalksBack_1104();
-    TestStandPullWipeLoopStillPauses_1104();
-    TestStandPullWipeHoldsForThePartysResurrector_1104();
-    TestStandPullPauseResumeKeepsTheResHold_1104();
-    TestStandPullArmedReturnRefusedWalksBack_1104();
-    TestStandPullWipePromotedToFullWipe_1104();
-    TestStandPullWipeGhostDoesNotHoldTheBodies_1104();
-    TestStandPullReturnNeverTeleportsOutOfAFight_1104();
-    TestStandPullWipeFourthDeathKeepsTheStandRow_1104();
-    TestStandPullStuckGhostIsFetched_1104();
-    TestStandPullPlacedRunReturnsToTheStand_1104();
-    TestStandPullMixedGhostAndCorpseIsRecovered_1104();
-    TestStandPullGhostRescueLandingDoesNotPause_1104();
-    TestStandPullPlacedRunWithoutTheReturnWalksToTheStand_1104();
-    TestStandPullGhostRecoveryWaitsForTheCorpseDeadline_1104();
-    TestStandPullGhostRecoveryDoesNotReleaseOverACast_1104();
-    TestStandPullHeldStandWalksToTheEarlierPoint_1104();
-    TestStandPullHeldStandStaysRefusedAfterEarlierReads_1104();
-    TestStandPullFallbackRereadsTheStandBeforePassing_1104();
-    TestStandPullRescueLatchesTheHeldStand_1104();
-    TestStandPullRescueLatchesAnUnreadStand_1104();
-    TestStandPullRefusedStandSurvivesResume_1104();
-    TestStandPullHeldStandRestsAtTheEarlierPoint_1212();
-    TestStandPullLandingKeepsTheStandGuard_1212();
-    TestStandPullNoRestBeforeTheFallbackIsReached_1212();
-    TestStandPullStandGuardIgnoresTheGateRead_1212();
-    TestStandGuardLeavesTheLaunchReadToTheGate_1213();
-    TestStandRefusedWalkExemptsOwnNextPulls();
-    TestStandRefusedWalkRefusesUnownedHolder();
-    TestStandRefusedWalkRefusesHolderFarFromThePullRow();
-    TestStandPullFullWipeReturnsToTheStand_1212();
-    TestPlainPullRefusedStandSurvivesResume_1248();
-    TestRefusedStandUnderThePartyNeverStays_1248();
-    TestRefusedRestStandIsReadAtItsOwnPoint_1248();
-    TestRefusedStandGatesTheRowDispatch_1248();
-    TestStandReturnFallbackMustReachTheRestStand_1248();
-    TestStandArrivalPausesWhenTheStandIsNeverReached_1248();
-    TestStandArrivalPrecedesTheRecoveryRest_1248();
-    TestDeathFreeResumeFightIsNeverAnEntranceFight_1248();
-    TestReturnLandsOnlyInsideTheStandRadius_1248();
-    TestReturnSettlesOnlyInsideTheStandRadius_1248();
-    TestBigPackRestWaitsForTheStandArrival_1248();
-    TestStandArrivalIsOwedWithoutTheTeleportReturn_1248();
-    TestRefusedStandWithTheLeadAtTheFallbackNeverPulls_1248();
-    TestPlacedRunRefusedRestStandNeverRepulls_1248();
-    TestRefusedRestStandFallbackIncludesTheMoveBefore_1248();
-    TestOrdinaryPullRefusedStandFallsBackToAnEarlierPoint_1248();
-    TestBossRefusedStandFallsBackToAnEarlierPoint_1248();
-    TestRefusedStandWithNoFallbackPauses_1248();
-    TestLeadRevivedAwayWalksToTheStandBeforeThePull_1248();
-    TestWholePartyStopWalksToTheStandBeforeThePull_1248();
-    TestPlacedRunRescueStillOwesTheStand_1248();
-    TestWalkBackReadsTheStandBeforeEnteringIt_1248();
-    TestDeadLeadOwedStandWaitsForTheRegroup_1248();
-    TestFullWipeKeepsTheSelectedStand_1248();
-    TestReturnTargetDecisionTable_1248();
-    TestNearWipeSurvivorStillAttackedPausesNamingIt();
-    TestWipeReturnLaterPackOutlineNeedsItsUnits();
-    TestWipeReturnReadsEveryCandidate();
-    TestWipeReturnOffersTheLegPointsBeforeAPlacedStart();
-    TestWipeReturnFallbacksNewestFirstOverAHole();
-    TestWipeReturnBlackfathomPlacedRunLiveUnitsDecide();
-    TestNearWipeSurvivorBesideTheBodyIsRescuedToo();
-    TestWipeReturnAwaitsAQuietParty();
-    TestWipeReturnNoteOnlyNamesADroppedReturn();
-    TestWipeReturnAfterACollapsedKillHeldByAResurrection();
-    TestSkipDropsAWipeReturnOwed();
-    TestWipeLatchNeedsTheReturnToApply();
-    TestWipeReturnFallsBackToTheLegStart();
-    TestWipeReturnRefusalNamesItsCandidates();
-    TestWipeReturnLandsWhereThePartyStands();
-    TestWipeReturnDoesNotLandInPlaceOnAHostile();
-    TestWipeReturnContinuesFromTheLandedStep();
-    TestWipeReturnHostSequence();
-    TestWipeReturnPausesInsteadOfWalkingBack();
-    TestThreeDeadRegroupAfterTheFight();
-    TestGatherSummonsAStalledStraggler();
-    TestStillBotInsideSummonRangeIsSummoned();
-    TestStuckBotInCombatIsWaitedFor();
-    TestStuckBotWithAttackersIsWaitedFor();
-    TestGatheredPartyDoesNotPauseOverTheAnchor();
-    TestMovingBotThatDoesNotGainIsSummoned();
-    TestComingStragglerIsWaitedFor();
-    TestComingStragglerIsWaitedForAtDirectGathers();
-    TestComingStragglerIsSummonedAfterTheComingLimit();
-    TestStillBotInAFightIsWaitedFor();
-    TestFarBusyBotIsNeverSummonedAtTheCeiling();
-    TestRegroupSummonsAStuckFarBotEarly();
-    TestStuckSummonCountsFromTheGather();
-    TestWalkBackRefusalKinds();
-    TestBossDownNeedsASeenDeath();
-    TestBossAwayWaitIsTheRowsTimeout();
-    TestAwayBossIsWaivedAfterOnePatrolRound();
-    TestAwayBossNoSkipRowStillPauses();
-    TestPatrolRoundSizesAndCapsTheAwayWait();
-    TestWaypointPathWalks();
-    TestPooledBossDeadAtAnySpotIsNeverWaived();
-    TestSkipDropsTheRefusedPullTarget();
-    TestBossKilledAwayFromHisSpot();
-    TestBossChangedEntryEarlierStepIsDown();
-    TestBossChangedEntryAliveIsFought();
-    TestBossFoughtEarlyCorpseNearLead();
-    TestScriptChangedEntry();
-    TestOwnSpawnIsTheBoss();
-    TestBossSearchFindsChangedForm();
-    TestWalkBackFarPointIsApproached();
-    TestRefusedPullOnlyForInvalidTarget();
-    TestWipeWithTheLeadOnTheGraveyardMap();
-    TestNearWipeLatchHoldsThroughTheWipe();
-    TestLeadDiesFirstThenTheWipeRegroups();
-    TestHealerLeashHoldsTheStep();
-    TestHealerLeashReaimsWithoutResetting();
-    TestHealerLeashHoldWalksOutOfCombat();
-    TestHealerLeashLeavesAFightingHealerAlone();
-    TestHealerLeashLeavesRouteReturnsAlone();
-    TestHealerLeashClockIsOutOfCombatOnly();
-    TestDeadLeadRegroupsOnTheCorpse();
-    TestDeadLeadWalksOutOfCombatMembersEveryTick();
-    TestDeadLeadDoesNotDragMembersOutOfAFight();
-    TestDeadLeadCorpseWalkRefusalRests();
-    TestDeadLeadCorpseWalkLateRefusalRests();
-    TestDeadLeadRegroupLeavesRouteWalkersAlone();
-    TestDeadLeadRegroupWaitsOutAWipeAndPacks();
-    TestDeadLeadRegroupWaitsForItsOwnPackRead();
-    TestDeadLeadRegroupLeavesSummonWalkersAlone();
-    TestDeadLeadRegroupWalksOnlyTheScannedReach();
-    TestDeadLeadRegroupKeepsItsReadAcrossAnotherRulesTick();
-    TestFightCeilingWithFourDeadRegroups();
-    TestPastCeilingRegroupRearmsTheRescue();
-    TestStragglerOnAnotherFloorIsSummoned();
-    TestResumeFromTheEntranceWalksBack();
-    TestGatherGoesBackToTheAnchorAfterARidgeChase();
-    TestAnchorStairClimbWithAPathIsOnTheWay();
-    TestAnchorWayBackBounds();
-    TestDirectWalkBackAvoidsUnclearedPacks();
-    TestStalledAnchorAndSkippedPacks();
-    TestHopWaiverEndsWhenCombatStartsDuringCrowdControl();
-    TestPullCrowdControlsTheHealer();
-    TestBossStepNeverCrowdControlsItsAdds();
-    TestNoCrowdControlWithoutAMageOrPlanList();
-    TestEveryPullFocusesThePack();
-    TestPackFocusLeavesHeldAndUnattackableUnitsOut();
-    TestPackFocusIsBoundedOnTheStep();
-    TestBossAddsGetTheSkull();
-    TestPackFocusSparesTacticUnitsBeforeTheBossStep();
-    TestPackFocusSparesTheSeekTargetOnTheBossStep();
-    TestPackFocusSparesUnitsTheirOwnRowsKey();
-    TestPackFocusSparesOnlyTheTacticUnits();
-    TestMoveAggroGetsTheSkull();
-    TestHumanSkullIsAdopted();
-    TestSkullRecordDiesWithItsUnit();
-    TestRunSkullsAgainAfterItsOwnTargetDied();
-    TestRunsMarkOnAUnitThatLeftIsNotThePlayers();
-    TestPreviousRunSkullIsNotThePlayers();
-    TestPlayerSkullBackOnTheRunsOwnTargetIsFollowed();
-    TestPlayerSkullOnTheRunsMarkedUnitStays();
-    TestPackFocusNeverOutranksThePlan();
-    TestPassiveKillFirstKeepsTheSkull();
-    TestCrowdControlMustLand();
-    TestKillFirstIsThisFightsOnly();
-    TestAuraOnEngagedKeepsThePullBound();
-    TestHailarRitualistsReplayR19_19z37();
-    TestChannellerQualificationOnABossStep();
-    TestKillFirstFarIsNotFocusedWipe1Replay();
-    TestKillFirstBoundDoesNotFlipFlop();
-    TestFocusSkullComesOffWhenTheFightEnds();
-    TestFocusSkullComesOffAtResetStep();
-    TestPauseDropsTheFocusSkull();
-    TestFocusClearTakesItsOwnSkullWhoeverSetIt();
-    TestRefusedFocusTakesItsSkullOff();
-    TestRefusedNewFocusClearsBothSkulls();
-    TestANewFocusMovesTheSkullWithNoClear();
-    TestACrowdControlledFocusTakesItsSkullOff();
-    TestKillFirstKeepsItsUnitAgainstAnEqualRank();
-    TestKillFirstNewWardPreemptsHeldTotem();
-    TestLowKillFirstGoesFirst();
-    TestLowKillFirstDoesNotOverrideFleePackVeto();
-    TestLowKillFirstSkipsActiveCrowdControl();
-    TestUnreadSecondFleerNeverFocused();
-    TestWithdrawnChaseNotRepickedByPackFocus();
-    TestCcdFocusInStepReadDropsSkull();
-    TestDefaultKeyCcdKillFirstNeverFocused();
-    TestTotemRefocusWhileFewerDpsThanWantedHoldIt();
-    TestTotemRefocusGoesOutAheadOfACcOrder();
-    TestGuardLeavesACasterAtItsCamp();
-    TestGuardTakesACasterWithNoCampByIt();
-    TestGuardTakesACampCasterWithinAStep();
-    TestHoldGuardStillTakesACasterInTheHold();
-    TestHeldFocusEndsOnlyWhenItsUnitIsGone();
-    TestKillFirstOnABossStepIsNotBounded();
-    TestGuardStopsWatchingWhenTheFocusEnds();
-    TestGuardWatchesAfterAFocusWipe2Replay();
-    TestGuardAfterAFocusIsRateBounded();
-    TestRefusedFocusIsPickedAgainDeadminesS118();
-    TestCcWindowCountsTheMagesFightTime();
-    TestPriestShacklesUndeadWithoutAMage();
-    TestWarlockBanishesDemonsAndElementals();
-    TestMagePolymorphsHumanoidsFirst();
-    TestTwoCcBotsTakeTwoMobsNeverOne();
-    TestImmuneTypeIsNeverPicked();
-    TestCcPriorityOrderComesBeforeTheSpell();
-    TestRogueSapsBeforeThePull();
-    TestSapThatNeverLandsLetsThePullGo();
-    TestCcResendUsesItsOwnMark();
-    TestSapTimeoutClearsTheRogueBeforeTheGather();
-    TestSapTargetGoneForATickIsCancelled();
-    TestCcMarksOnlyFreeOrTheRunsOwn();
-    TestKillFirstUnitIsNeverCrowdControlled();
-    TestWarlockOnlyWhereBanishCanLand();
-    TestNoSapWithoutALiveMaster();
-    TestRefusedCcClearKeepsTheIconForTheRunsEnd();
-    TestTankGuardsThePartyFromItsStand();
-    TestTankGuardReturnsToItsOwnSpot();
-    TestNoWalkBackAfterAWonFight();
-    TestWalkBackAfterAWonFightOnTheOldKey();
-    TestWalkBackKeptWhereItMatters();
-    TestWalkBackKeptWhenTheStepIsNotOver();
-    TestWalkBackKeptOnAnAmbushNotWalkedThrough();
-    TestGuardWalkBackJudgedOnTheReplayedPoint();
-    TestTankGuardPull100Replay();
-    TestTankGuardOneMaulerAndTheCapAfterARefill();
-    TestTankGuardLimits();
-    TestTankGuardPicksUpMobsOnPets();
-    TestEngageT1();
-    TestEngageT2();
-    TestEngageT3();
-    TestEngageT3b();
-    TestEngageT4();
-    TestEngageT5();
-    TestEngageT6();
-    TestEngageT7();
-    TestEngageT8();
-    TestEngageT9();
-    TestEngageT10();
-    TestEngageT11();
-    TestGuardRefillDeadminesS118();
-    TestGuardRefillDeadminesS90();
-    TestGuardRefillDeadminesS125();
-    TestGuardRefillIsBounded();
-    TestGuardRefillKeepsSpacingAndWatch();
-    TestEngageReplayRfcOggleflint();
-    TestEngageReplayUldamanStep85();
-    TestEmptyPlan();
-    TestStuckStragglerThatMovedIsSummoned();
-    TestMemberStuckSinceItsSummonIsBroughtBeforeThePause();
-    TestApproachHopSummonsBeforePause();
-    TestLeadOnlyDeathRecovers();
-    TestDeathWhileWalkingBlocksTheStep();
-    TestLeadDeathBlocks();
-    TestWaitRuleEventException();
-    TestNoPullWithADeadMember();
-    TestRegroupWaitsForTheFight();
-    TestDeathDuringRegroup();
-    TestLeadDeadAfterTheFightSummonsTheParty();
-    TestNoWalkBackBeforeHeldSummonsLand();
-    TestHeldSummonWaitIsBounded();
-    TestNearWipeSummonsTheLivingToTheLead();
-    TestHeldBotInAFightLeavesTheHold();
-    TestHeldSummonsOneATick();
-    TestHeldSummonWaitsForStrandAndOtherPart();
-    TestRaidHeldSummons();
-    TestRefusedHeldSummonStaysHeld();
-    TestRefusedHeldSummonInCombatStaysHeld();
-    TestHeldSummonReleasedOnArrival();
-    TestHeldSummonExpiresAndCountsATry();
-    TestExpiredHeldSummonsReachTheCap();
-    TestHeldSummonRefusalCapWalksBack();
-    TestLeadInOtherPartPausesWithTheTrueReason();
-    TestRunHoldsItsDeadUntilItEnds();
-    TestOtherPartResumeIsRefusedWhileTheLeadIsAway();
-    TestOtherPartResumeRefusalOnlyForThatPause();
-    TestBackDoorNearThePlanIsNotAnotherPart();
-    TestLeadRevivedAwayInOtherPartPauses();
-    TestLeadInOtherPartAfterAWipeIsRescued();
-    TestWipeAtTheFirstStepIsRescuedToTheStart();
-    TestFightCeilingWaitsForAMemberWalkingBack();
-    TestDriftWalkBackThenPauseWithTheReason();
-    TestDriftWalkBackStaysQuietWhenItShould();
-    TestDriftWalkBackInTheTick();
-    TestWalkerAwayKeepsTheWipeLevelRegroupOnTime();
-    TestWalkerAwayInARaidKeepsTheCeiling();
-    TestDriftWalkBackNotInAStillPhaseOfTheTick();
-    TestDriftWalkBackMeasuresTheSegment();
-    TestDriftWalkBackTriesSurviveAnAutomaticResume();
-    TestFightCeilingWaitsWhileNobodyIsAtTheFight();
-    TestWipeReturnOwedAndReviveResetTheFightClock();
-    TestOtherPartRescueWaitsOutTheFight();
-    TestStaggeredFullPartyDeathCountsAsAWipe();
-    TestCombatDropPauseWaitsForTheFledUnitAndKeepsTheReturn();
-    TestOtherPartBusyPauseNamesTheRefusal();
-    TestOtherPartWaitsForADueRescueAndAFightWithNoPoint();
-    TestOtherPartWaitRunsOutIntoOneResumeByItself();
-    TestOtherPartAutoResumeKeepsTheWipeLoopBackOff();
-    TestLeadRevivedAwayWaitsThenResumesByItself();
-    TestDeathsSpreadOverOneFightCountAsOneWipe();
-    TestOtherPartWaitSummonsTheLivingToTheLead();
-    TestDriftAnchorIsTheWalkBackPoint();
-    TestJoinedPlayerCancelsTheOtherPartRescue();
-    TestLeadInOtherPartRescueBounds();
-    TestLeadRevivedAwayInOtherPartIsRescued();
-    TestDireMaulWestR40SecondRevivalWaitsForTheDead();
-    TestOtherPartDeadWaitIsBoundedAndResumeRescues();
-    TestLeadRevivedAwayWithADeadBotRegroupsThenRescues();
-    TestOtherPartRescueCapThenResume();
-    TestOtherPartBusyResumesIntoTheRescue();
-    TestIslandEscapeInOtherPartRescues();
-    TestIslandEscapeHoldInOtherPartKeepsTheSpot();
-    TestNoSummonTowardALeadInAnotherPart();
-    TestNoSummonOntoALeadOffTheFloor();
-    TestNoSummonOntoAnOffFloorLeadAtEverySite();
-    TestLeadOffFloorPausesTheGather();
-    TestLeadOffFloorPauseIgnoresADeadLeadAndClearsOnTheFloor();
-    TestLeadOffFloorTeleportsToTheLastReachedPoint();
-    TestOffFloorRescueCalledOffWhenTheLeadLands();
-    TestOffFloorRescueLandsOnTheLastClearedPull();
-    TestOffFloorRescueSkipsAnUncheckedLanding();
-    TestOffFloorRescueOnClearedPullWalksBackWithoutARepull();
-    TestRescueSpotIsOneValueForEveryCheck();
-    TestRescueRoundingNeverChoosesAWetLanding();
-    TestOffFloorTeleportAuthorizedTable();
-    TestOffFloorConfirmTickTable();
-    TestOffFloorRescueNeverTeleportsAnUnprovenLead();
-    TestRescueLifecycleEveryExitDisarms();
-    TestOffFloorRescueLandsDisarms();
-    TestOffFloorRescueScansOnTheOneClock();
-    TestOffFloorRescueTakesTheFirstUsableCandidateNewestFirst();
-    TestIncompleteRescueReadSpendsTheScanBudget();
-    TestRescueScanOpenTable();
-    TestPartyJoinAskRefusedByTheClockReadsUnread();
-    TestOffFloorRescueSurvivesAnUnreadFloor();
-    TestLeadGroundUnreadFlag();
-    TestLeadOnAGameObjectFloor();
-    TestLeadOffFloorPausesAtEverySummonSite();
-    TestOffFloorLeadNeverStallsTheTick();
-    TestWedgedMemberIsStillTeleportedBackOffTheFloor();
-    TestNoIslandHopForALeadInAnotherPart();
-    TestScarletLibraryR20Replay();
-    TestRevivedBotSummonedBeforeWalking();
-    TestNoReviveSummonInCombat();
-    TestOneReviveSummonPerRevive();
-    TestFailedReviveSummonWalks();
-    TestReviveSummonWalkThatKeepsComing();
-    TestRegroupGatherCapScales();
-    TestMixedCombatRegroupIsBounded();
-    TestAggroEstimateOffChangesNothing();
-    TestAggroEstimateHoldsOnceForARest();
-    TestJoinerRestsAreBudgetedAndNotIdleTime();
-    TestJoinerRestSlotsAreSpentByRealRestsOnly();
-    TestPlanCeilingReplacesTheConfigCeiling();
-    TestConfigCeilingInBodiesWhenNoPlanCeiling();
-    TestEstimateNoteListsAtMostEightGuids();
-    TestAheadNoteOnceOnTheChainsMoveRow();
-    TestAheadNoteOnTheStandPullRow();
-    TestAheadUnavailableNote();
-    TestAheadNotMarkedWhenTheWalkEndsTheRow();
-    TestPullEstimateCacheKeepsOneReadPerRow();
-    TestPullEstimateCacheRereadsOnNewStepPass();
-    TestRingPullNoteSaysBodiesExpected();
-    TestRePullWithoutAFreshRingReadKeepsNoEstimate();
-    TestWalkRingKeyOffKeepsJoinerNotes();
-    TestRezHoldOffIsUnchanged();
-    TestRezHoldOn();
-    TestRezHoldClocks();
-    TestRezHoldNudge();
-    TestRezNudgeUnreachable();
-    TestAggroEstimateAndRezHoldDoNotCrossTheirResets();
-    TestBothKeysOffChangeNothing();
-    TestPullNoteCarriesTheJoinerCount();
-    TestPullJoinersReported();
-    TestPullJoinerWindowStartsWithTheFight();
-    TestPullShootsFromStand();
-    TestPullWaitsForStillTank();
-    TestPullWalksToStandOutOfRange();
-    TestPullWalksToStandNoLos();
-    TestFiringStandOnALedgeCountsByGroundDistance();
-    TestPullStandTriesBounded();
-    TestPullNoShotDataKeepsOldOrder();
-    TestPickPackPullPrefersShootable();
-    TestStandTicksAreNotFruitlessPulls();
-    TestShotStandOnPath();
-    TestStandClearancePicksTheFarStand();
-    TestStandClearanceKeepsOffOtherPacksOnly();
-    TestStandClearanceCoversTheAuthoredStandPull();
-    TestAuthoredStandRuleSkipsHopPulls();
-    TestStandDisciplineHoldsAtTheAuthoredStand();
-    TestStandDisciplineAloneEnforcesTheAuthoredStand();
-    TestStandDisciplineLosHoldEndsAfterTwentySeconds();
-    TestStandDisciplineWaitsForTanksAndMelee();
-    TestStandApproachHoldsOutsideThePackReach();
-    TestStandApproachHoldsAtThePlanPointWhenItIsClear();
-    TestStandApproachUnreadableWalksThePlanPoint();
-    TestStandApproachHoldOnlyBeforeAStandPull();
-    TestStandPullNoPreCcPointNote();
-    TestHoldAheadPointStopsBeforeTheApproach();
-    TestHoldAheadPointIsTheApproachWhenClear();
-    TestHoldAheadPointNoneInsideTheWholeWalk();
-    TestStandApproachAsksThenHoldsFromTheReader();
-    TestStandApproachReaderSilentTimesOut();
-    TestStandPullPreCcKeyOffWalksAsToday();
-    TestStandPullOrdersCcBeforeTheWalkIn();
-    TestStandPullWalkInWaitsForTheMarksToLand();
-    TestStandPullApproachReachedOnce();
-    TestStandClearanceWaitsForTheBlockingPatrol();
-    TestStandClearanceTreatsThePacksAssistanceAsPack();
-    TestStandClearanceFloorsOnThePacksOwnReach();
-    TestStandClearanceIsAdvisory();
-    TestStandClearanceMarginIsFourYd();
-    TestStandClearanceBossEncounterUnitsAreNoOthers();
-    TestStandClearanceIgnoresAnotherStoreyOutOfSight();
-    TestStandClearanceJudgesAPatrolByItsLoopStorey();
-    TestStrandedLeadIsTeleportedToTheLastReachedPoint();
-    TestStrandSummonAttackersWithoutCombatHasClock();
-    TestAFetchWithoutAnAnchorWaitsForOne();
-    TestTheRescueNeverTeleportsAloneOntoLiveHostiles();
-    TestTheRescueNeverPicksALiquidPoint();
-    TestTheRescueRetryAsksForItsRead();
-    TestStrandedJoinReadsTheParty();
-    TestStrandedJoinWithAClearRead();
-    TestStrandedJoinRereadsAMovedPartySpot();
-    TestStrandedJoinReprobesAHeldSpot();
-    TestStrandedJoinScansOnlyOnItsRequest();
-    TestAnUnansweredPartyJoinScanClosesItsAsk();
-    TestARefusedRescuePointSpendsItsAsk();
-    TestThePartyJoinSpendsItsAskWhenItsLandingLeaves();
-    TestStrandedJoinTriesTheNextMember();
-    TestStrandedJoinPassesOverAWetMember();
-    TestStrandedJoinPassesOverAnUnreadSpot();
-    TestStrandedJoinRefusalIsPerSpot();
-    TestAFullWipeRescueStepsBackToAnEarlierClearPoint();
-    TestThePartyJoinIsBoundedByThePlan();
-    TestThePartyJoinKeepsTheBaseFallbacks();
-    TestThePartyJoinCountsReachedRowsOnly();
-    TestThePartyJoinIsJudgedAtItsLandingHeight();
-    TestAnOrdinaryRescueIsJudgedAtItsLandingHeight();
-    TestAFetchedMemberIsNotTeleportedIntoAFight();
-    TestTheRescueReadFiltersTriggerCreatures();
-    TestTheStrandRescueRearmsWhenTheLeadIsMovedAway();
-    TestTheStrandRearmIsCappedPerStep();
-    TestPullStandNeedsMoreRangeThanTheMargin();
-    TestStandRequestIsReadOnce();
-    TestStandWalkStuckOrdersFromHere();
-    TestStandWalkIsDrivenEveryTick();
-    TestStuckStandChecksTheWayBackFirst();
-    TestPickSwitchChecksTheWayBack();
-    TestGossipOrderOnceThenAck();
-    TestGossipErrPauses();
-    TestOtherTeamDoorRowsSkip();
-    TestOtherTeamOpenTakesItsWaitWithIt();
-    TestSkippedOpenKeepsAnotherObjectsWait();
-    TestOpenDoorEndsTheStep();
-    TestGossipDoorClosedNamesTheDoor();
-    TestGossipNotAllowedNamesTheConfigKey();
-    TestGossipDeadNpcPausesPlainly();
-    TestGossipNoNpcKeepsItsText();
-    TestGossipDeadNpcTaskReply();
-    TestGossipWaitsForAnNpcOnItsWay();
-    TestGossipNoAnswerPauses();
-    TestGossipWaitsForABusyLeadBot();
-    TestGossipWalksToFarPointFirst();
-    TestGossipStartsAnEvent();
-    TestGossipAfterAHoldThenTheDoor();
-    TestUnitsHoldWaitsForAFriendlyBossToTurn();
-    TestGossipDeadIsDoneWithFlag();
-    TestGossipDeadIsDoneOnlyForADeadNpc();
-    TestUnitsHoldBaselineCorpsesDoNotEnd();
-    TestBlyCrewDeadBeforeTheLegRunsUnattended();
-    TestUnitsHoldAllDeadDoesNotEndEarly();
-    TestAllDeadEndIsForAUnitsHoldOnly();
-    TestHoldUnitSeenDoesNotLeakAcrossSteps();
-    TestUseOnOneTargetedOrderThenAck();
-    TestOptionalLegSkippedWithoutItem();
-    TestOptionalLegRunsWithCarrier();
-    TestOptionalLegWaitsOutCombat();
-    TestSkippedLegNotReplayed();
-    TestDoorHoldAsksPlayerToOpen();
-    TestDoorHoldOpensAndResumes();
-    TestBotKeysFlagOpensDoor();
-    TestDoorHoldReleasesOnlyWhenOpen();
-    TestDoorNotFoundIsNotClosed();
-    TestDoorHoldResumeWhileOpen();
-    TestDoorHoldResumeOutOfSightNamesIt();
-    TestDoorHoldOnlyNearTheDoor();
-    TestBotKeysFlagDoorThatNeverOpensHolds();
-    TestBotKeysFlagWithoutCarrierHolds();
-    TestSkipPastClosedDoorDecidesLeg();
-    TestSkipPastClosedDoorSurvivesRegroup();
-    TestDoorHoldFlagOffHolds();
-    TestDoorRoguePicks();
-    TestBotsAloneOpenTheDoor();
-    TestBotsAloneDoorWalkedThroughEvent();
-    TestDoorWalkedThroughCountsOnce();
-    TestDoorWalkedThroughShortWayBehind();
-    TestDoorPlayerKeysOnAfterTheWait();
-    TestDoorPackHoldsTheWalk();
-    TestPlayerDoorShutAgainHoldsOnce();
-    TestSeveralDoorsOneLegBotsAlone();
-    TestSeveralDoorsOneLegPlayer();
-    TestDeadDoorOpenerSkipped();
-    TestDoorOpenStateResets();
-    TestDoorOrderGateToDueWalk();
-    TestDoorRowSkipsObjectOfOwnOpenRow();
-    TestDoorEarlierLootBotKeyOpensFirst();
-    TestDoorPackBehindDoorNextPull();
-    TestDoorDeadAndWipeReset();
-    TestBotsAloneDoorRefusalRetries();
-    TestDoorStopsWalkBeforeOpen();
-    TestDoorCrossedTwiceOpensAgain();
-    TestUseOnPausesNamingPlayerCarrier();
-    TestUseOnWithoutTheItemPauses();
-    TestUseOnResendsOnceThenPauses();
-    TestUseOnNoAnswerPauses();
-    TestUseOnStartsAnEvent();
-    TestUseOnAckNeedsProof();
-    TestUseOnNoResendOnceTheActStarted();
-    TestUseOnResetAfterAckDoesNotUseAgain();
-    TestUseOnNamesADeadHolder();
-    TestLeadOnIslandReading();
-    TestWalkBackEscapesNavmeshIsland();
-    TestForwardMoveEscapesNavmeshIsland();
-    TestR16StandRefusalHopsOffIsland();
-    TestR16StepMoveRefusalHopsOffIsland();
-    TestR16RefusalAfterTheCapsPauses();
-    TestUnreachableMoveStopsTheResumeLoop();
-    TestUnreachableMoveCountStartsOver();
-    TestNonPathRefusalUnchanged();
-    TestBareUnreachableIsNoIslandSign();
-    TestGuardReturnThroughTheGlue();
-    TestR22RefusedMoveWalksToAStandInWithin25Yd();
-    TestR22NoStandInSkipsTheMoveWithoutAPause();
-    TestR22SecondRefusalOfTheStepSkips();
-    TestR22PullAndDirectStepsKeepTheirRefusals();
-    TestR22ThreeSkipsInARowPause();
-    TestNoPathPauseResumeTriesTheSameMovesAgain();
-    TestR22MoveBeforeAFightIsNotSkipped();
-    TestR22RewindForgetsMoveRefusals();
-    TestR22RealStep85ApproachStandPauses();
-    TestR22StandInPathIsCapped();
-    TestGoodPathClearsTheRefusalSign();
-    TestForwardMoveIslandNeedsSecondSign();
-    TestForwardMoveNoPathLedgeEscapes();
-    TestDetourPointReachable();
-    TestDetourCandidateLeadsOn();
-    TestForwardEscapeNoSpotFallsBack();
-    TestForwardEscapeAfterAFallFallsBack();
-    TestForwardEscapeNeedsAFreshGoodSpot();
-    TestForwardMoveProbeGateAndCache();
-    TestIslandPausesAfterTwoEscapes();
-    TestResumeEscapesFirst();
-    TestWalkBackPointInSightOnIsland();
-    TestApproachHopIslandAndZeroHop();
-    TestIslandGapIsNotAGoodPath();
-    TestEscapeWaitIsNotATry();
-    TestEscapeSegmentCheck();
-    TestIslandLeavesDirectStepsAlone();
-    TestDirectLosWalksBackOnce();
-    TestDirectTooFarWalksBackOnce();
-    TestDirectLosRetryOnlyAfterArrival();
-    DirectLosEdge1164_1_StuckWalkBackTriesEarlierPoint();
-    DirectLosEdge1164_2_StalePassSpot();
-    DirectLosEdge1164_3_IslandNeverTakesTheRecovery();
-    DirectLosEdge1164_4_LegBoundary();
-    DirectLosEdge1164_5_NoRetryFromTheSpotItStandsOn();
-    DirectLosEdge1164_6_FollowRangeAboveSixYd();
-    TestSingleIslandReadingChangesNothing();
-    TestSecondReadingConfirmsTheIsland();
-    TestWalkBackNoSpotPassesThePoint();
-    TestIslandWalkBackIsRescued();
-    TestIslandRescueNeedsTheNoSpotSpot();
-    TestIslandWalkBackWithPlayerPassesThePoint();
-    TestJoinedPlayerCancelsTheIslandRescue();
-    TestStepEscapeCap();
-    TestNoSpotWalkBackNeverSpins();
-    TestSignBFromTheMainMeshIsBounded();
-    TestWalkBackResendBound();
-    TestCeilingPauseResumesByItself();
-    TestLeadOffMapPauseResumesByItself();
-    TestDoorHoldSurvivesLeadOffMap();
-    TestLeadOffMapRenameOnlyForSelfResumingPauses();
-    TestLeadCountsOffMapStates();
-    TestAliveLeadMidTeleportOnPlanMap();
-    TestDeadLeadOffPlanMapStaysPaused();
-    TestPullHoldsHealerInPlace();
-    TestPullHoldReleasesOutOfReach();
-    TestPullHoldKeepsTheHealerUntilThePullLands();
-    TestRevivedMemberWalksTheRoute();
-    TestRouteReturnWalksToTheLeadBot();
-    TestRouteReturnTeleportsToTheLeadAfterTheStall();
-    TestRouteReturnProgressKeepsWalking();
-    TestRouteReturnNoTeleportOntoALeadOffTheFloor();
-    TestRouteReturnTeleportNeedsASafeLanding();
-    TestRouteReturnNeverTeleportsWithAPlayerInTheParty();
-    TestRouteReturnEndsAtTheLeadBot();
-    TestRouteReturnClockDoesNotSurviveAPause();
-    TestRouteReturnResumesMidwayBackAfterPause();
-    TestRouteReturnSurvivesAHoldAfterTheResume();
-    TestRouteReturnIgnoresARezNearTheParty();
-    TestRouteReturnStartsOnlyForAFarMemberOrAtTheEntrance();
-    TestRouteReturnStallIgnoresAPartyFight();
-    TestRouteReturnFightGetsTheTankInsteadOfAPause();
-    TestRouteReturnFightCeilingPauses();
-    TestRouteReturnFightProgressIsNoPause();
-    TestRouteReturnFightCeilingAfterTheTankJoins();
-    TestRouteReturnFightCeilingWithoutAnEnemy();
-    TestRegroupRevivesWhileAMemberWalks();
-    TestRouteReturnIsNoRepeatedDeath();
-    TestRouteReturnBotOnlyIsNoRepeatedDeath();
-    TestFailedRouteStrandSummonsThenBrings();
-    TestRouteReturnReachIsThreeDimensionalAndTooFarIsNoPause();
-    TestSummonRefusedOutOfReachIsBrought();
-    TestSummonRefusedUnreachableIsBrought();
-    TestRegroupSummonRefusedUnreachableIsBrought();
-    TestGatherPauseNamesTheFarBotAndWhere();
-    TestUnreachableSummonIsNoFarBringForAStrayLeadOrARaid();
-    TestQueuedUnreachableBringIsHeldForAStrayLead();
-    TestHeldUnreachableBringDoesNotHoldTheRegroupForEver();
-    TestUnreadMemberSlotHoldsTheUnreachableBring();
-    TestUnreadMemberSlotHoldsTheFarBring();
-    TestUnreadMemberSlotKeepsTheRegroupHandoff();
-    TestUnreadMemberSlotPausesTheRouteReturnBring();
-    TestStrayLeadOnAnotherFloorHoldsTheBring();
-    TestStrayLeadWithAnOutlierHoldsTheBring();
-    TestStrayLeadClusterIsOneFloorAndAnOccupiedPoint();
-    TestRevivePartyBringsThePriestFromTheGraveyard();
-    TestReviveBringFiresAfterTheDrinkCap();
-    TestReviveBringWaitsOutTheLeadBotsFight();
-    TestReviveBringWaitsOutSharedCombat();
-    TestReviveBringPausesOnTheMemberOwnFight();
-    TestRevivePartyRepeatLeavesTheDrinkingMemberHeld();
-    TestReviveBringPausesAfterTwoBrings();
-    TestReviveBringNeverWithAPlayerInTheParty();
-    TestRevivePartyRefusedClaimsNobody();
-    TestReviveBringLeavesAReleasedGhost();
-    TestSelfReleasedMemberFarIsBrought();
-    TestSelfReleasedMemberNearGetsNoBring();
-    TestSpiritOfRedemptionReleaseIsBrought(false);
-    TestSpiritOfRedemptionReleaseIsBrought(true);
-    TestSpiritOfRedemptionLastToFallIsAWipe();
-    TestSpiritOfRedemptionWipeStillWalksFromTheCheckpoint();
-    TestSpiritOfRedemptionWipeIsNoDeathRate();
-    TestSpiritOfRedemptionHoldsTheRegroupUntilItEnds();
-    TestSpiritOfRedemptionWaitIsBounded();
-    TestSpiritOfRedemptionWipeThenCorpseIsOne(false, false);
-    TestSpiritOfRedemptionWipeThenCorpseIsOne(true, false);
-    TestSpiritOfRedemptionWipeThenCorpseIsOne(false, true);
-    TestSpiritOfRedemptionDeathsReachTheDeathCap();
-    TestSpiritOfRedemptionHoldsTheNextPull();
-    TestSelfReleasedMemberWithAPlayerGetsNoBring();
-    TestSelfReleasedOutsideTheInstanceIsBrought();
-    TestDeathDuringAPauseIsStillNoted();
-    TestFarBringRespectsTheReviveReturnKey();
-    TestFarBringNeverTakesARouteOwner();
-    TestRouteReturnBringCountsTowardTheStepCap();
-    TestFarBringStepCapResumeOnTheSameStep();
-    TestFarBringStreakResetsAfterAGap();
-    TestFarBringPausesOnThreeStepsInARow();
-    TestFarBringPausesOnFiveStepsInRun();
-    TestFarBringNeverTakesAMemberOnAnotherMapOrCopy();
-    TestFromSummonRouteWithinReachGathersInsteadOfBringing();
-    TestRouteFailureWithoutAReachKeepsTheOldGather();
-    TestFarBringNeverWithAPlayerInTheParty();
-    TestFarBringWaitsForAMemberInAFight();
-    TestFarBringNeverTakesTheDead();
-    TestFarBringNeverOntoALeadOffTheFloor();
-    TestFarBringPausesAfterTwoRefusals();
-    TestPlayerHoldPauseResumesByItself();
-    TestUnattackableOnlyFightIsNoFight();
-    TestUnengagedOnlyFightIsNoFight();
-    TestUnattackableCombatDoesNotHoldTheRest();
-    TestWalkDropsCombatWithUnattackableOnly();
-    TestWalkCoverRequiresSentMovementAndKeepsLiquidExit();
-    TestUnattackableUnitIsNeverPulledOrPickedUp();
-    TestBotHeldByUnattackableDropsCombat();
-    TestUnengagedFightDropsTheBotsCombat();
-    TestEngageOnArrivalLeavesCcMarkToItsCcBot();
-    TestEngageTakesCcMarkOfAGoneCcBot();
-    TestCheckCcDropsAFearHoldThatLostItsRoom();
-    TestGuardLeavesCcMarkToItsCcBot();
-    TestGuardTakesCcMarkOfADeadCcBot();
-    TestHoldEngageLeavesCcMarkToItsCcBot();
-    TestCcLandingQueuesTheOrderDrop();
-    TestSapLandingQueuesTheOrderDrop();
-    TestCcStateResetClearsTheDrop();
-    TestCombatDropNeverWhileHeldByAPlanBossOrHoldUnit();
-    TestCombatDropKindChangeStartsTheGraceOver();
-    TestLeadRevivedAwayRescueLeavesFightingFalse();
-    TestFarHoldNeverDropsWhilePaused();
-    TestCombatDropEmptyEngagedSetDropsNothing();
-    TestDeadFightFlagIsDroppedAfter30s();
-    TestDeadFightRedropFailsIntoThePause();
-    TestDeadFightDropSurvivesARescueInTheSameTick();
-    TestFarHoldIsDroppedAwayFromThePlan();
-    TestFarHoldNeverDropsAPlanBossOrHoldUnit();
-    TestDireMaulWestR36FarCombatThenRescue();
-    TestRegroupRescueClearsTheHold();
-    TestGatherWaitsForABotHeldByUnattackable();
-    TestPetHeldByUnattackableKeepsTheBotInTheFight();
-    TestUnattackableGraceNeverLetsAPlanBossOrHoldUnitGo();
-    TestOutsideBotFightIsNoPartyFight();
-    TestOutsideBotDoesNotHoldTheRegroup();
-    TestOutsideBotFightLetsTheWipeRegroup();
-    TestFightOnThePlanMapStillCounts();
-    TestRegroupQuietTickEndsTheFightClock();
-    TestOutsideBotIsReturnedInABotOnlyRun();
-    TestOutsideBotIsNotReturnedWhenGuarded();
-    TestOutsideBotReturnsArePausedAfterThreeAStep();
-    TestOutsideBotReturnsCountPerBot();
-    TestOutsideBotPauseNamesTheBotThatNeededFour();
-    TestOutsideBotPerBotCountsReset();
-    TestOutsideBotNotInTheOpenWorldIsSkipped();
-    TestOutsideBotComebackUnderOrderReportsAgain();
-    TestOutsideBotComebackUnderStrandOrDeadLeadReportsAgain();
-    TestOutsideBotNotReturnableNotedOncePerStep();
-    TestOutsideBotNotReturnableNotedAgainOnNewStep();
-    TestOutsideBotNotReturnableBusyWording();
-    TestOutsideLeadBotIsNeverReturned();
-    TestOtherCopyBotIsNamedNotRunningBack();
-    TestOtherCopyBotIsRejoinedNotSummoned();
-    TestRejoinRepeatAndPause();
-    TestRejoinWithARealPlayerPauses();
-    TestRejoinRefusalIsNoPause();
-    TestOtherCopyFightIsNoPartyFight();
-    TestLeadInAnotherCopyPausesNotRejoins();
-    TestPlanRejoinBind();
-    TestRejoinBindReason();
-    TestRejoinSettle();
-    TestRejoinSettleAcrossLogout();
-    TestRejoinRestore();
-    TestOtherCopyNeverWithTheLeadDead();
-    TestBossNotAtHisSpotIsSearchedForInTheInstance();
-    TestPooledBossDeadAndGoneSpawnProvesTheKill();
-    TestPassedBossAtHisSpotPausesAtOnce();
-    TestAliveSearchPauseSaysWhereTheLeadBotIs();
-    TestSkipUnreachableBossAliveElsewhereEndsNotCleared();
-    TestSkipUnreachableBossPassedBySpotEndsNotCleared();
-    TestStandPullWaitsAtTheStandOutOfShot();
-    TestStandPullPullsFromTheStandInShot();
-    TestStandPullPreCcBossRowMarksComeFirst();
-    TestStandPullWaitsWhileOutOfSight();
-    TestStandPullWalksBackToTheStand();
-    TestStandPullCeilingSkipsWithTheSkipFlag();
-    TestStandPullCeilingAccumulatesAcrossPauseAndResume();
-    TestStandPullGateReadsShotWithTheKeyOff();
-    TestStandPullNoRangedPullKeyOff();
-    TestStandPullNoRangedPull();
-    TestStandPullWithoutStandPullsAsBefore();
-    TestStandPullStandInAnotherLegPullsAsBefore();
-    TestStandPullGateOffWhileInCombat();
-    TestStandPullShotLatchClearsOnGather();
-    TestStandPullAuthAnchorReadThenOtherUnitHolds();
-    TestStandPullAuthJoinerRestThenOtherUnitHolds();
-    TestPatrolStandPullWaitsForTheOtherPatrol();
-    TestPatrolGateDirectionHoldsATurningPatrol();
-    TestPatrolGateDirectionOffKeepsDistanceOnly();
-    TestPatrolGateDirectionUnreadWalkHolds();
-    TestPatrolGateEndShootsPastAFarPatrol();
-    TestPatrolGateEndWaitsForTheTargetInTheSecondHold();
-    TestPatrolGateEndCountsThePatrolIn();
-    TestPatrolGateEndPausesOverTheLimit();
-    TestPatrolGateEndTakesTheRowsLimit();
-    TestPatrolGateEndNeverCountsABossOrAHighElite();
-    TestPatrolGateEndReadsTheWalkInTheSecondHold();
-    TestPatrolGateEndReleasesThePlainPull();
-    TestPatrolGateEndWithoutAPatrol();
-    TestPatrolGateEndKeyOffPausesAsBefore();
-    TestPatrolGateEndReadsTheCountAgainAtTheShot();
-    TestPatrolGateEndSendsNothingOnACutReadAtTheShot();
-    TestPatrolGateEndReleasesALaterRowsPatrol();
-    TestPatrolGateEndNarrowsTheFightBackReturn();
-    TestPatrolWalksAwayReadsTheWay();
-    TestPatrolStandPullWaitsForAPatrolNearThePullsWay();
-    TestPatrolStandPullIgnoresAnotherFloor();
-    TestPatrolStandPullFloorFollowsTheLeadBot();
-    TestPatrolStandPullHoldsForAResidueUnit();
-    TestPatrolStandPullShootsAPatrollerInShot();
-    TestPatrollerShotGateWaitsForTheRadius();
-    TestPatrollerShotGateMeasuresFromTheStand();
-    TestPatrollerShotGateAsksStandRangeSight();
-    TestPatrollerShotGateRepositionsTankForTheShot();
-    TestBodyPullPatrollerGateRetiresScan();
-    TestBodyPullPatrollerGateResetsWalkPhase();
-    TestPatrollerShotGatePlainReleaseKeepsNoLosChecks();
-    TestPatrollerShotGateHoldsAWalkingPatrollerForThePatrolWait();
-    TestPatrollerShotGateResidueBandWaitsForTheRadius();
-    TestPatrollerShotGateNoWalkUnseenPatrolPausesAtCeiling();
-    TestPatrollerShotGateKeepsStandPositioningDuringPatrolWait();
-    TestPatrollerShotGateNoWalkTimeoutDoesNotStraggle();
-    TestFarPatrollerTimeout();
-    TestPatrollerShotGateHostAsksSightFromTheStandRange();
-    TestPatrollerShotGateResidueGiveUpDoesNotWaitAgain();
-    TestPatrollerShotGateOwnedResidueResolvedBeforeClear();
-    TestPatrollerShotGateNoOpenerHostClassification();
-    TestPatrollerShotGateNoOpenerClassificationStaysOffWithToggleOff();
-    TestPatrollerShotGateUnseenPatrolWaitPositionsParty();
-    TestPatrollerShotGateTimeoutSearchIsStandPullOnly();
-    TestPatrollerShotGateNoWalkWithoutStandKeepsPlainResume();
-    TestPatrollerShotGateSpentGateDoesNotWaitOrExcludeResidue();
-    TestPatrollerShotGateOwnedResidueResolvedWithMarginOff();
-    TestPatrollerShotGateOffNoWalkTimeoutKeepsGaveUp();
-    TestPatrollerShotGateCeilingPrecheckUsesStandDistance();
-    TestPatrollerShotGateRetiresBodyWalkForGatedPatroller();
-    TestPatrolStandPullSameFormationDoesNotBlock();
-    TestPatrolStandPullWaitsOutOfShot();
-    TestPatrolStandPullPrefersAUnitInShot();
-    TestPatrolStandPullWalksBackToTheStand();
-    TestPatrolStandPullGathersWhileItWaits();
-    TestPatrolStandPullNoRangedPullPullsAsBefore();
-    TestPatrolStandPullHoldsAndFiresWithForeverKeys();
-    TestStandPullRowStandReadAnsweredOrdersOut();
-    TestPatrolStandPullForeverShapedFacts();
-    TestPatrolStandPullNeverInShotFallsBackOnForever();
-    TestPatrolStandPullOtherPatrolHoldsOutOfShotOnForever();
-    TestPatrolWaitIsTheLapReadFromThePath();
-    TestStandPullPausesInsteadOfAPlainPull();
-    TestPatrolWaitsTwoLapsBeforeThePause();
-    TestAwayWaitTwoLapsBeforeThePause();
-    TestDecideStandPullTable();
-    TestStandPullPairBlockerCeiling();
-    TestStandPullReleaseWaitsForClearPath();
-    TestPatrolStandPullWaitsForTheClearPath();
-    TestPatrolCrossingAtTheBoundDoesNotPause();
-    TestClearShotResetsTheLaneClockBeforeADeferredShot();
-    TestStandPullAlternatingPatrolsKeepTheLaneClock();
-    TestPatrolPauseNamesThePatrolOnTheWay();
-    TestPatrolPauseNamesThePathOverAStepOffBlocker();
-    TestStandPullWipeReturnRestartsTheHold();
-    TestStandPullRegroupStartRestartsTheHold();
-    TestStandPullWipeWalkBackRestartsTheHold();
-    TestAwayWaitHoldsAKnownUnitRunningHome();
-    TestAwayResumeKeepsTheEvadeHold();
-    TestPullRowHoldsOnEvadingOwnSpawn();
-    TestEvadingSurvivorOutlivesTheSpawnTimeout();
-    TestAwayWaitCeilingWithEarlierBlockerTimePauses();
-    TestAwayResumeNeverReopensTheWait();
-    TestAwayPauseResumeDoesNotPauseAgain();
-    TestAwayPauseResumeKeepsTheOwnFormationHold();
-    TestGateCeilingEndsABlockersHoldWithAPause();
-    TestLongLapReviewCases();
-    TestStragglerTryRunsBeforeTheBlockersPause();
-    TestStragglerPullAfterALongLapWaitIsServed();
-    TestNoWalkRowPausesWhereAPlainRowSkips();
-    TestPatrolStandPullLanePatrollerHoldsInShotOnForever();
-    TestPatrolStandPullCeilingPauses();
-    TestStandPullHeldPassKeepsTheClearanceWait();
-    TestStandPullPauseNamesTheUnitThatHeldIt();
-    TestStandPullHeldPassStaysOutOfTheWaitAfterItLeavesTheShot();
-    TestStandPullHeldPauseCreditsThePairThatHeldIt();
-    TestStandPullHeldPassKeepsABoundedBlockersDeadline();
-    TestPatrolStandPullSkipsAStaticUnitOutOfShot();
-    TestPatrolStandPullStandingWaypointSpawnPullsPlain();
-    TestPatrolStandPullStaticUnitDoesNotHideAPatrol();
-    TestPatrolStandPullStaticUnitInShotPullsFromTheStand();
-    TestPatrolStandPullStaticUnitStaysAPlainPull();
-    TestPatrolStandPullStaticPatrollerIsNotWaitedFor();
-    TestPatrolStandPullStaticUnitJudgedAtTheStand();
-    TestPatrolStandPullStaticUnitWaitsForAnotherPatrol();
-    TestPatrolStandPullStaticClearanceChecksEverySetUnit();
-    TestPatrolStandPullStaticClearancePathHoldBoundsTheMerge();
-    TestPatrolStandPullStaticClearanceSkipsANonPullableUnit();
-    TestPatrolStandPullStaticUnitCeilingPauses();
-    TestPatrolStandPullStaticClearanceBoundedOnForever();
-    TestPatrolStaticUnitsCheckEveryWayBeforeTheRelease();
-    TestPlainPullClearedByTheGateHoldsWhenTheWayRefills();
-    TestHeldPlainPullDoesNotSpendTheFailedPullBudget();
-    TestResidueRepullIsHeldByTheDispatchClearance();
-    TestBodyPullRetryIsHeldByTheDispatchClearance();
-    TestStalledBodyPullIsHeldByTheDispatchClearance();
-    TestUnseenApproachWalkIsHeldByTheDispatchClearance();
-    TestAutomaticResumeKeepsThePlainReleaseArmed();
-    TestPatrolStandPullParamSetsTheClearance();
-    TestStandPullPathParamAllowsTheShot();
-    TestStandPullPathParamOffKeepsTheConstant();
-    TestStandPullPathParamHoldsNearTheWay();
-    TestStandPullPathParamNeverWidens();
-    TestStandPullPathParamLoaderGatesTheBit();
-    TestPatrolStandPullOffInCombat();
-    TestPlainPullIgnoresOtherPatrols();
-    TestClassifyPullReadStandPullSeesFarther();
-    TestStandPullPackInShotGatesThePatrolRead();
-    TestPatrolStandPullResidueInShotReadsTheOtherPatrols();
-    TestScopeStandPullFactsKeepsThePacksFormations();
-    TestStandPullWaitsForItsFormationOutOfSight();
-    TestStandPullAwayWaitPausesOnce();
-    TestStandPullLeaveLaterRow();
-    TestLeftToLaterRowInTheReadLists();
-    TestLeftToLaterRowIsNoUnitOfThePresentFight();
-    TestStandPullPassesAStealthedOwnFormation();
-    TestStandPullHoldWalksMembersBack();
-    TestStandPullPullWaitsForMembersOnTheStand();
-    TestStandPullLeashKeepsTheFightOnTheStand();
-    TestStandLeashPauseKeepsTheFightsLeash();
-    TestStandLeashReleaseSuspensionKeepsTheMeleeMember();
-    TestStandLeashReleaseEndsTheMeleeChaseUnderWay();
-    TestStandLeashPausedTickEndsTheLeashWithItsFight();
-    TestStandPullQueuedStallIsReadOnTheTicksEvidence();
-    TestStandPullQueuedHoldPackRevalidation();
-    TestStandPullPlayerOrderBeatsTheLeash();
-    TestStandPullLeashReach();
-    TestStandPullLeashGivesWayToKeepoutRings();
-    TestStandPullLeashWalksMembersBack();
-    TestStandPullLeashHoldsThePullWindow();
-    TestStandPullSupportWalkStaysClearOfIdlePacks();
-    TestStandLeashPhasesOfTheWindow();
-    TestStandLeashWindowNeverHoldsEmergencyRelease();
-    TestStandLeashIdleUnitCcAndChaseSlackAndStoppedPack();
-    TestStandLeashIdlePackWakingRange();
-    TestStandLeashEmergencyReleaseFreesOnlyTheTank();
-    TestStandLeashPartialReadNeverEndsTheWindow();
-    TestStandLeashEveryMovementSourceEveryPhase();
-    TestStandLeashRouteGuardCoversEverySourceThatWalks();
-    TestStandLeashPlayerOrderedMoveIsExempt();
-    TestStandLeashDestinationDetails();
-    TestStandLeashRingedDestinationIsClampedToTheRingEdge();
-    TestStandLeashProjectedEdgePointKeepsOutOfRings();
-    TestStandLeashGuardedRouteObject();
-    TestStandLeashLivePointPathRead();
-    TestStandLeashExemptMoveStillOwns();
-    TestStandLeashChasePathCache();
-    TestStandLeashPetStayR1215();
-    TestStandLeashPetSavedStanceR1215();
-    TestStandLeashWindowEndsWhenThePackArrives();
-    TestStandPullTankReachHoldsTheStand();
-    TestStandPullIdlePackHoldsTheWalk();
-    TestStandPullHoldStallsOnlyOnCurrentEvidence();
-    TestStandPullHoldClockRunsInsideTheChaseEdge();
-    TestStandChaseVetoGnomeregan170();
-    TestStandChaseVetoOutlivesTheLeash();
-    TestStandChaseVetoOffCases();
-    TestStandChaseVetoThresholds();
-    TestStandChaseVetoStartsOnlyWithTheFight();
-    TestStandChaseVetoOwnUnits();
-    TestHoldTankReachHoldsPastTheEdge();
-    TestStandPullTankHoldIsReleasedWhenNothingComes();
-    TestStandLeashGiveUpCountsEachUnitsHpOnce();
-    TestStandLeashMembersFreeWhileTheLeadRoams();
-    TestStandPullWithNoLineOfSightPausesInsteadOfWalkingOff();
-    TestStandLeashSludgePackInterceptAndRingClear();
-    TestStandHoldInterceptTakesItsOwnFloor();
-    TestStandLeashPurple171PackOnTheStand();
-    TestStandLeashOwnedRingDoesNotHideAMine();
-    TestStandLeashInterceptWhileTheMembersStillWait();
-    TestStandPullStepOffBeyondEightYardsPausesWhateverTheKey();
-    TestStandPullStepOffTwoYardsWalksBeforeItPauses();
-    TestStandPullNoLosIsReadAgainAfterADeferredPull();
-    TestPatrolStandPullWaitsForAPatrolNearTheStepOffPoint();
-    TestPatrolStandPullWalksToTheStepOffForAHiddenPatrol();
-    TestPatrolStandPullNeverShootsFromBeyondTheStandBound();
-    TestPatrolStandPullWalksBackWhenTheStepOffMovesPastTheBound();
-    TestPatrolStandPullStepOffWalkSpendsTheRowsWait();
-    TestStandLeashPurple171PackOnTheStand();
-    TestStandLeashInterceptWhileTheMembersStillWait();
-    TestStandPullAwayRegroupAfterCombatInterruptedStepOff();
-    TestStandPullTankWalksBackToTheStandOnceEngaged();
-    TestStandHoldOwnsTankNoEngageOnTheWayBack();
-    TestStandHoldOwnsTankSecondMobAndRefill();
-    TestStandHoldOwnsTankPickUpWaitsForTheRelease();
-    TestStandHoldOwnsTankHealerMobStillGoesOut();
-    TestStandHoldOwnsTankReleaseGivesTheEngageBack();
-    TestStandHoldOwnsTankArrivedEngages();
-    TestStandHoldOwnsTankNotALeadThatIsNoTank();
-    TestStandHoldOwnsTankLeavesOtherRunsAlone();
-    TestStandPullShotWalkRecalls_r29();
-    TestStandPullShotWalkWithinBound_r29();
-    TestStandPullShotWalkInFight_r29();
-    TestStandPullShotWalkNeedsNoWalk_r29();
-    TestStandPullShotWalkSecondRecallPauses_r29();
-    TestStandPullShotWalkResetStep_r29();
-    TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29();
-    TestStandPullShotWalkSecondRecallNamesTarget_r29();
-    TestStandPullShotAbortKeyOffRecalls();
-    TestStandPullShotAbortOverBound();
-    TestStandPullShotAbortWithinBound();
-    TestStandPullShotAbortOffStandOrder();
-    TestStandPullShotAbortCasting();
-    TestStandPullShotAbortInFight();
-    TestStandPullShotAbortEighthPauses();
-    TestStandPullShotAbortNoWalkUnchanged();
-    TestStandPullShotAbortBodyUnchanged();
-    TestStandPullShotAbortResetStep();
-    TestStandPullShotLosAheadHoldsTheGateShot();
-    TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();
-    TestStandPullShotLosAheadStillPausesABlindStandForAStandingUnit();
-    TestStandPullShotLosAheadKeepsWaitingForThePatroller();
-    TestShotGateWaitUsesTheRowStepOff();
-    TestStandPullShotLosAheadEndsAPullWhoseCastFailed();
-    TestStandPullShotLosAheadFillsTheUnitFact();
-    TestAheadSightHoldsUsesTheWalkedPath();
-    TestStandPullShotLosAheadWalkedPath();
-    TestStandPullShotLosAheadCornerCut();
-    TestStandPullShotLosAheadDelayAndExactSpline();
-    TestStandPullShotLosAheadBackwardsAndFallback();
-    TestStandPullShotLosAheadOrderLineNamesSamples();
-    TestStandPullShotLosAheadBlockedEvent();
-    TestStandPullShotLosAheadKeyOffNoEvent();
-    TestStandPullShotLosFailedLatchEndsPullBeforeFightBackWalk();
-    TestStandPullShotLosFailedLatchFightWinsAndSurvivesConsumedTick();
-    TestStandPullFightBackFightsAtTheRowBeforeTheStand();
-    TestFightBackRangedFollowWalksRangedAfterRelease();
-    TestFightBackRangedFollowLeavesNearAndHeldMembers();
-    TestFightBackRangedFollowWalkIsCombatSafeAfterRelease();
-    TestFightBackRangedFollowNeedsTheHoldRelease();
-    TestFightBackRangedFollowStopsWhenTheFightLeavesTheAnchor();
-    TestFightBackRangedFollowOwnsOnlyTheFollowWalk();
-    TestFightBackRangedFollowAnchorLossCancelsTheWalk();
-    TestFightBackRangedFollowHealerKeepsTheTankTether();
-    TestStandPullFightBackOffKeepsTheStand();
-    TestStandPullFightBackWithoutItsRowNotesAndHoldsAtTheStand();
-    TestStandPullFightBackRetreatEndsWithThePull();
-    TestStandPullFightBackTankWaitsWhilePartyStands();
-    TestStandPullFightBackTankWaitIsBounded();
-    TestStandPullFightBackTankReturnsWhenOnlyTankInCombat();
-    TestStandLeashFightBackOnlyOnAFightBackRow();
-    TestStandPullFightBackHealerFreedWhenTheHoldIsReleased();
-    TestStandPullFightBackHealerWalksForSightWhenTankIsThrownOffTheStand();
-    TestStandPullFightBackReturnsToTheFiringStandForTheNextPull();
-    TestStandPullFightBackReturnDoesNotStallBetweenPoints();
-    TestStandPullFightBackReturnPreservesTheSightStepOff();
-    TestStandPullFightBackClearedPackIsNotReturned();
-    TestStandPullFightBackRetreatHoldKeepsCombatWalk();
-    TestStandPullFightBackReturnAndRetreatOrdersMoveTheBot();
-    TestStandPullFightBackSightStepSurvivesAPatrolInTheMarginGap();
-    TestStandPullFightBackCoincidentPointsStillHoldForAPatrol();
-    TestStandPullFightBackExhaustedReturnPausesWithoutAPull();
-    TestStandPullFightBackTankReturnIsNotStarvedByMemberRetreats();
-    TestStandPullFightBackRetreatHoldEndsWithTheRunning();
-    TestStandPullFightBackRetreatContinuesInCombat();
-    TestStandPullFightBackTimeoutRetryArmsFreshHoldAndLeash();
-    TestStandPullFightBackCoordinateFreeRestIsNoFightPoint();
-    TestStandPullFightBackTankAtRingInterceptIsHome();
-    TestStandPullBodyFlagCombos();
-    TestBodyPullStepOffWalksAndPlainNoWalkPauses();
-    TestBodyPullStepOffBeyondEighteenPauses();
-    TestBodyPullStaleStayIsNoParking();
-    TestBodyPullOffAnchorLeavesPartyAlone();
-    TestBodyPullPatrolScanReachesStepOff();
-    TestBodyPullPlacesPartyAtFightPoint();
-    TestBodyPullScansWayForIdlePack();
-    TestBodyPullScanFloorFilter();
-    TestBodyPullPlacementWaitIsBoundedForVisibleTarget();
-    TestBodyPullPlacementWaitSpendsNoFruitlessPull();
-    TestBodyPullShortStepOffWalkCarriesItsStayRange();
-    TestBodyPullWalkDoesNotWalkBackFromTwelveYards();
-    TestBodyPullAggroDuringWalkAdoptsFight();
-    TestBodyPullNoFightRecallsThenPauses();
-    TestBodyPullShotWalkBoundUsesBodyBound();
-    TestBodyPullJoinerPausesOnlyAfterCombat();
-    TestBodyPullAcceptsExpectedStrat180Joiners();
-    TestBodyPullStrat180WaitsForExpectedPatroller();
-    TestBodyPullScanWaitsForOtherPatrol();
-    TestBodyPullLeashRoamUsesNearestOfAnchorAndStand();
-    TestBodyPullGatesRespectFightPointSeparation();
-    TestBodyPullPlacementNeedsFightPointArrival();
-    TestBodyPullScansRouteFromTankPosition();
-    TestBodyPullScanExemptsRowPatrollers();
-    TestBodyPullRescansWhenStepOffMoves();
-    TestBodyPullFightDuringRescanIsAdopted();
-    TestBodyPullKeepsTheRowsOwnGuidsForTheRouteCheck();
-    TestBodyPullOwnFormationAndSpawnWinOverAnotherStep();
-    TestBodyPullForeignFormationEngagedInsideRadiusIsNotOwn();
-    TestBodyPullForeignFormationJoinerInsideRadiusLatches();
-    TestBodyPullLinkedOwnSpawnFarEngagedIsNoJoiner();
-    TestBodyPullOtherStepsCreatureIsNoRowExemption();
-    TestBodyPullOutsideResidueStarterLatchesAdoption();
-    TestBodyPullParksFollowersBeforeWalk();
-    TestBodyPullKnownRowGuidIsNotJoiner();
-    TestBodyPullRefusalTracksOnlyTankWalk();
-    TestBodyPullIsOffInPlayerLedRun();
-    TestBodyPullTankOnlyStandReturnKeepsItsToken();
-    TestStandReturnFirstKeepsItsToken();
-    TestStandReturnIsRevokedBeforeAMealRest();
-    TestStandReturnIsRevokedWhenADeathRegroupStarts();
-    TestBodyPullGateOverridesSkipWalkBackPulls();
-    TestBodyPullRecallRecoveryStaysTankOnly();
-    TestBodyPullRefusedTankWalkPauses();
-    TestBodyPullJoinerRowMembersAndOutsideAttacker();
-    TestBodyPullEmergencyReleaseSplitsMembers();
-    TestBodyPullLosPauseGateStillPausesBodyRow();
-    TestBodyPullAfterLapBlockedAheadNeedsQualifier();
-    TestBodyPullAfterLapBlockedAheadWalker();
-    TestBodyPullAfterLapKeepsFirstCachedPoint();
-    TestBodyPullLapSurvivesPatrollerShotGate();
-    TestStepOffProbeTurnsWhenStraightRayIsBlocked();
-    TestBodyPullLapArmedClearSightWithoutLeadShotWalks();
-    TestBodyPullLapArmedGateHeldPatrollerKeepsScan();
-    TestBodyPullAfterLapArmsOutsideBand();
-    TestBodyPullAfterLapWaitsForPlacementAndPauses();
-    TestBodyPullAfterLapDropsADeadWalker_1265();
-    TestBodyPullAfterLapOffKeepsOldWait();
-    TestBodyPullAfterLapScanNotRetiredByPatrollerWait();
-    TestBodyPullNeverOrdersThePartyToMove();
-    TestNonBodyFightBackRowBehaviourUnchanged();
-    TestBodyPullRescanVetoInvalidatesTankWalkToken();
-    TestBodyPullStayRefusalRetriesAndBoundedPause();
-    TestBodyPullChecksHealerManaBeforeWalk();
-    TestBodyPullOffAnchorDoesNotGatherParkedFollowers();
-    TestBodyPullWalkBackHopJoinersDoNotPauseBodyRow();
-    TestBodyPullRescanExemptsRecordedRowGuids();
-    TestBodyPullAdoptionRecordsOpenBaseline();
-    TestBodyPullAdoptionBaselineCountsSecondaryTargets();
-    TestBodyPullCrossingPatrolWalksToStoredPoint();
-    TestBodyPullDriftedPatrolWalksToStoredPoint();
-    TestBodyPullApprovalKeepsTargetPatrolClearance();
-    TestBodyPullRestartRechecksPatrolClearance();
-    TestBodyPullScanUnreadPausesAtFiveSeconds();
-    TestBodyPullWalkYieldsWhenSightReturns();
-    TestBodyPullCompletedRescanSurvivesBandExit();
-    TestBodyPullRescanAnswerMatchesScannedPoint();
-    TestBodyPullScanRechecksPatrolClearance();
-    TestBodyPullScanKeepsPatrolClearanceAroundStoredStepOff();
-    TestBodyPullScanCompletionKeepsFullGateClearance();
-    TestBodyPullOutOfBandRescanStaysOnStoredPoint();
-    TestBodyPullRescanWalksToStoredPoint();
-    TestBodyPullWalkRetiresWhenGateDefersTheShot();
-    TestBodyPullPendingScanOfAnotherTargetCannotRedirectWalk();
-    TestBodyPullReturningSightOutsideBoundWalksBack();
-    TestBodyPullSightCloseRestartsWalkWithFreshOrder();
-    TestBodyPullSightInFiringRangeShootsFromWhereItStands();
-    TestBodyPullSightReturnsAt195WalksBack();
-    TestBodyPullRetiredSightKeepsFightAdoption();
-    TestBodyPullWalkContinuesOutOfBandAndRecallsAtTwentySeconds();
-    TestBodyPullVetoUsesTheStoredPointAfterTheUnitLeaves();
-    TestBodyPullFlagOffMakesNoScanClaim();
-    TestBodyPullScanSightKeepsParkedParty();
-    TestBodyPullScanSightKeepsFightAdoption();
-    TestBodyPullWalkSightHandoffUsesArrivalBound();
-    TestBodyPullPendingAdoptionKeepsOpenBaseline();
-    TestStandPullFightBackHealerFollowsAfterReleasedReturn();
-    TestStandPullFightBackEmergencyReleaseFreesMembersPastTheRoamEdge();
-    TestStandPullFightBackEmergencyReleaseMovesRangedTetherToTank();
-    TestStandPullFightBackReturnHoldsForPatrolAtFiringStand();
-    TestStandPullFightBackBlockedReturnCancelsMoveInFlight();
-    TestStandPullFightBackRecoveryReplayStopsAtFightPoint();
-    TestStandPullFightBackQueuedRetreatExpiresAcrossPullEndAndRetry();
-    TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold();
-    TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
-    TestStandFightBackMoveClearGateNamesItsBlocker();
-    TestHealerGatherKeepsTheFiringStandGate();
-    TestSecondResumeLiftsTheResumeGate();
-    TestSecondResumeLiftsTheFightBackGate();
-    TestStandFightBackLeavesOutAnotherFloor();
-    TestStandFightBackStandingEnemyHoldsOnlyWhenNear();
-    TestStandFightBackOwnPackHoldsOnlyWithinItsReach();
-    TestRescueUnitStandsOnlyWhenNothingMovesIt();
-    TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone();
-    TestLateRefusalOfAnEarlierOrderIsDropped();
-    TestStandPullFightBackDistantRestPointProbedForWalkBack();
-    TestStandPullFightBackDefersToLeashAfterArrival();
-    TestStandPullTankHoldReleases();
-    TestStandPullTankHoldYieldsToAnotherRule();
-    TestStandPullTankWalkKeepsTheRestOfTheTick();
-    TestStandPullTankHoldSurvivesTheHostLift();
-    TestStandPullTankWalkWaitsForTheParty();
-    TestStandPullQueuedWalkIsDroppedWhenTheHoldIsGone();
-    TestStandPullAwayRepullHonoursTheSightPause();
-    TestStandPullTankWalkWaitsForTheJoinWindow();
-    TestStandPullTankWalkRefusedReleasesTheHold();
-    TestStandPullTankWalkDroppedIsGivenBack();
-    TestStandPullStaleWalkCancelAfterTheHoldEnds();
-    TestStandPullReplacedWalkIsGivenBack();
-    TestStandPullWalkCancelAfterStepAdvance();
-    TestStandPullTankWithinReturnYdIsNotWalked();
-    TestStandPullTankWalkIsNotResentWhileTheTankMakesWay();
-    TestStandPullAdoptArrivalArmsTheLeashAndTheHold();
-    TestStandPullAdoptArrivalKeyOffIsNoOp();
-    TestStandPullAdoptArrivalAnchorsAtTheLeadOffTheStand();
-    TestStandPullAdoptArrivalNeedsTheLeadAtTheStand();
-    TestStandPullAdoptArrivalIgnoresAForeignUnit();
-    TestStandPullAdoptArrivalSkipsBodyRows();
-    TestStandPullAdoptArrivalIsOncePerFight();
-    TestStandPullAdoptArrivalFightEndFreesThePullback();
-    TestStandPullAdoptArrivalCountsAsAPullRoundThroughTheStallGuard();
-    TestStandPullAdoptArrivalNeedsAPullRow();
-    TestStandPullAdoptArrivalNeedsALiveTankOutsideARaid();
-    TestStandHoldRecallDefersForAMageOffTheStand();
-    TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint();
-    TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd();
-    TestStandHoldRecallMemberAtTheNearFiringStandIsNotBack();
-    TestStandHoldRecallOnAStandFourYardsFromTheFightPoint();
-    TestStandHoldRecallNumbersOfTheStarvedLiveTry();
-    TestStandHoldRecallShortGapFollowsTheArrivalRule();
-    TestStandHoldRecallCapCountsForTheParty();
-    TestStandHoldRecallEachMemberKeepsHisOwnTime();
-    TestStandPullGateGoesOnWhenTheReturnWalkIsArrived();
-    TestStandHoldRecallWalkStaysLiveUntilRecallEnds();
-    TestStandHoldRecallReleasesWhenTheDeferralRunsOut();
-    TestStandHoldRecallRestartsWhenTheMemberReturns();
-    TestStandHoldRecallOnStandReleasesAsDev();
-    TestStandHoldRecallIsNotDeferredForHurtMember();
-    TestStandHoldRecallIsNotDeferredForHealerOutOfRange();
-    TestStandHoldRecallGoesBeforeTheTankWalk();
-    TestStandHoldRecallFieldsResetAndPauseResume();
-    TestStandHoldRecallSkipsHumanParty();
-    TestStandHoldRecallGivesUpWhenTheSlotStaysOccupied();
-    TestStandHoldRecallClockStartsWithTheOrder();
-    TestStandHoldRecallSaysNeverRecalledWhenTheWalksAreSpent();
-    TestStandHoldRangedHitKeepHoldsOnFarCaster();
-    TestStandPullNoLineOfSightChecksTheGatePicksToo();
-    TestStandPullOnTheStandIsTheStandPoint();
-    TestStandPullOwnGroupAwayHoldsOnForever();
-    TestStandPullOwnFormationAliveFarNeverClears();
-    TestStandPullUnseenPointHoldsAtTheStand();
-    TestStandPullOwnSpawnRecordedDeadEndsRowOutOfSight();
-    TestStandPullCompletionReviewRound2();
-    TestStandPullReleasedForeignFightRecord();
-    TestStandPullAwayWaitOwnFormationDecides();
-    TestStandPullAwayRegroupWalksLeadBackToStand();
-    TestStandPullAwayRegroupLeavesTheKnownUnitsGatherAlone();
-    TestStandPullEscortOfThePicksFormationDoesNotHold();
-    TestSkippedBossNamedInDoneNoteAliveElsewhere();
-    TestSkippedBossNamedInDoneNotePassedBySpot();
-    TestDoneNoteUnchangedWithNoSkippedBoss();
-    TestSpawnEventsOffReadsEveryAssociation();
-    TestUnitThatCannotDieNowPauses();
-    TestHeldEventUnitWaitsForItsPartnerAndSkipGoesThrough();
-    TestHeldEventUnitSkipRound2();
-    TestHeldUnitOnAPullStepIsIgnored();
-    TestHeldUnitIsRecognisedAfterTheCombatDrop();
-    TestHeldUnitClearsTheStepWithinThirtySeconds();
-    TestUnattackableRestIsBoundedAtThirtySeconds();
-    TestHeldCombatDropIsSpacedAndTakesOnlyBotsInCombat();
-    TestHeldCombatDropRefusesAMemberFightingAnAttackableUnit();
-    TestHeldCombatDropWaitsTheRearmAfterAReAggro();
-    TestHeldCombatDropWaitsForAReadableParty();
-    TestCombatDropNamesKeepTheUnfoughtPhantom();
-    TestCombatDropNamesKeepTheHeldUnit();
-    TestCombatDropNamesRecheckTheRead();
-    TestSlowSteadyBossFightNeverPausesBeforeTheHardCap();
-    TestHealedEnemyTakenDownAgainIsNoStall();
-    TestFightWithNoHpLossPastTheCeilingPauses();
-    TestPossessedMemberHpLossHoldsTheFightCeiling();
-    TestPossessedMemberExcludedFromFocusOrders();
-    TestPossessedMemberDeathAfterReleaseNotCountedAsKill();
-    TestPossessedMemberDuplicatePartyAttackerExcluded();
-    TestPlanBossOnAMoveStepGetsTheBossCeiling();
-    TestRaidBossFightSurvivesItsDeaths();
-    TestBossFightDeathsPauseOutsideARaid();
-    TestRaidTrashFightDeathsStillPauseWithBossRules();
-    TestRaidBossFightKeyOffKeepsTheBossCeiling();
-    TestRaidBossFightFlatHpPausesPastTheRaidCap();
-    TestRaidBossFightHardCapPauses();
-    TestRaidBossWhelpsGoToAnOffTank();
-    TestRaidBossWhelpsGoPastTheFightOrderCap();
-    TestRaidBossWhelpOnlyTwiceAtTheSameMob();
-    TestRaidGuardLeavesAssignedTankUnitToItsRows();
-    TestRaidGuard_TakesAssignedUnitWhenAuraTacticsOff();
-    TestRaidGuard_TakesAssignedUnitWhenTankPostOff();
-    TestRaidGuard_LeavesUnitWhenAnySourceOn();
-    TestRaidGuard_TakesAssignedUnitAfterGrace();
-    TestRaidGuard_TakesAssignedUnitWhenItsSlotTankDies();
-    TestRaidGuard_TakesAssignedUnitAfterGraceEvenIfTankTargetsIt();
-    TestRaidGuard_GraceRunsWhileUnitIneligible();
-    TestRaidGuard_GraceRunsWithNoFreeOffTank();
-    TestRaidGuard_GraceRunsThroughHealerGuardOrders();
-    TestRaidGuard_GraceRunsThroughLeadJoin();
-    TestRaidGuard_ClockUntouchedWithKeyOff();
-    TestRaidGuardAssignedUnitTakenWithFlagOff();
-    TestGuardAssignedClock_StartsWhenHittable();
-    TestGuardAssignedClock_KeyOffUnchanged();
-    TestGuardAssignedClock_ShortBlipKeepsStart();
-    TestGuardAssignedClock_LongLiftOffRestarts();
-    TestGuardAssignedGrace_PostRowUses15s();
-    TestRaidBossMainTankOnStayEngagesItsOwnMob();
-    TestRaidBossBossOffANonTankWithTheLeadDead();
-    TestRaidBossGuardReadModes();
-    TestGuardReadModeReadsTheRaidTrashAttackersWithTheLeadDead();
-    TestRaidBossOffTankTakesTheBossWithTheGlueFactsOfADeadLead();
-    TestDeadLeadAnchorIsTheOffTankInTheFight();
-    TestDeadLeadAnchorFallsToTheMemberWithAttackers();
-    TestDeadLeadAnchorNobodyFightingIsTheOldFallback();
-    TestDeadLeadOffTanksMustBeInTheFight();
-    TestRaidHealerGuardSendsTheNearestRangedDps();
-    TestRaidHealerGuardPicksByDistanceToTheAdd();
-    TestRaidHealerGuardSkipsAFrozenDps();
-    TestFrozenMembersTakeNoMovingOrder();
-    TestStalledPullRoundRePullsThenLeavesTheRow();
-    TestPullRoundStalledRules();
-    TestStalledPullRoundTimeRule();
-    TestIdleFightEndsRePullThenPause();
-    TestRfkStep17PhantomReplay();
-    TestRaidHealerGuardIgnoresRangedDpsOutOfReachOfTheAdd();
-    TestRaidHealerGuardRecordsOnlyAnAcceptedOrder();
-    TestRaidHealerGuardExpiresAnAssignmentTheBotNeverTakes();
-    TestRaidHealerGuardFallsBackToAFreeOffTank();
-    TestRaidHealerGuardNeverSendsTheOffTankHoldingTheBoss();
-    TestRaidHealerGuardLeavesANonHealerAddAlone();
-    TestRaidHealerGuardRunsWithNoOffTank();
-    TestRaidHealerGuardPassesOverAPlanBossOnAHealer();
-    TestRaidHealerGuardPassesOverAnAddWithCcInFlight();
-    TestRaidHealerGuardPassesOverAHeldUnit();
-    TestRaidHealerGuardPassesOverALinkedDeathMember();
-    TestRaidHealerGuardCapsAndRearmsOneAdd();
-    TestRaidHealerGuardPrunesMarksWithTheAddAndTheBot();
-    TestRaidHealerGuardDropsAPendingOrderWhenTheGateTurnsOff();
-    TestDelusionsCarrierComposesGateReachAndTotemSkip();
-    TestTotemFocusSkipsTanksAndHealers();
-    TestTotemFocusKeyOffJoinsAll();
-    TestFocusSkipsDelusionsCarrier();
-    TestJindoTrollGoesToDpsNotTank();
-    TestTankIgnoreHealerAddGoesToTheOffTank();
-    TestExplicitTotemFocusArmsEveryBot();
-    TestTankHoldFocusUnchanged();
-    TestKillFirstTotemOfAnEngagedBossIsFocusedOnTheFirstTick();
-    TestTotemFocusRefiresWhileTotemLives();
-    TestTotemFocusIsNotResentWhileEnoughDpsAttackIt();
-    TestGeneralKillFirstFocusIsNeverResent();
-    TestTotemResendTickStillRunsTheFightBranch();
-    TestTotemFocusFiresBeforeTheAutoCcTick();
-    TestTotemFocusLeavesTheSkullOnTheBoss();
-    TestTotemFocusMayInterrupt();
-    TestTotemFocusYieldsToTheRetreat();
-    TestRetreatEndsAtTheThirdDeathAsASpirit();
-    TestLosPullPicksTheNearestHiddenPoint();
-    TestLosPullHoldEndsWhenTheShooterComesIn();
-    TestLosPullYieldsToATankInTrouble();
-    TestLosPullRefusesADetourAndAWayPastAPack();
-    TestLosPullNeedsReachOrDamage();
-    TestLosPullCountsWhyNoPointIsFound();
-    TestLosPullHoldNeedsTheWholePartyOutOfSight();
-    TestLosPullRouteIsReadAgainBeforeTheMove();
-    TestLosPullSightAnswerDiesWithTheArrival();
-    TestLosPullRouteIsClearForTheFollowersToo();
-    TestLosIdleCountsAPackBesideAFollowerFarFromTheLead();
-    TestLosIdleReadCoversEveryFollowerWay();
-    TestLosMoveStragglerStaysOnlyWhenFollowing();
-    TestLosStragglerHoldKeepsTheCombatChase();
-    TestLosStragglerHoldIsKeptWithThePull();
-    TestLosStragglerHoldBlocksUntilItCanBeGiven();
-    TestLosHoldReleasedWithPull();
-    TestLosHoldGivesBackTheMovementItReplaced();
-    TestLosHoldReleasesWithTheBinding();
-    TestSightHoldLifecycleTable();
-    TestLosPullHoldEndsWhenAShooterSeesABotAgain();
-    TestLosPullHoldCleanupLeavesAnOrdinaryHoldAtThePoint();
-    TestLosPullMoveRefusedAfterThePullEndsIsNoPause();
-    TestLosPullOldMoveSentAgainOrdinarilyIsNotSwallowed();
-    TestLosPullOwnResendKeepsTheLateMatch();
-    TestLosPullSuspendsTheStandLeashMembers();
-    TestLosPullIgnoresUnitsOnPetsAndRootedOnes();
-    TestLosPullKeepsTheHoldAndDropsItAfterTheFight();
-    TestLosPullFallsBackWhenNoPointIsFound();
-    TestLosPullNeverStandsBesideAnotherPack();
-    TestLosPullKeyOffChangesNothing();
-    TestStaleFocusSkullComesOffWhenTheFightEnds();
-    TestKillFirstGridReadsOwner();
-    TestKillFirstLogLine();
-    TestGuardSkipsTotemWithKey();
-    TestGuardSkipsTotemInDungeon();
-    TestGuardSkipsAuraGatedShade();
-    TestTotemFocusBeatsGuard();
-    TestCharmedMemberIsNoRunFact();
-    charmed_lead_totem_stays_a_fact();
-    TestRunFactJudgeKeepsTheLeadOtherwise();
-    TestRaidBossFightDeathsPauseWhenOnlyAddsLoseHp();
-    TestRaidBossWipeRegroupKeepsTheBossCeiling();
-    TestRaidBossOffTankHoldingTheBossIsNotSentToAnAdd();
-    TestRaidBossCappedAddIsReArmed();
-    TestRaidBossFarAddGoesToAnOffTank();
-    TestRaidBossNoOffTankKeepsTheMainTankOnTheBoss();
-    TestRaidBossFightStaysABossFightWhileTheBossIsUnattackable();
-    TestRaidBossCeilingNotInAnEvent();
-    TestRaidBossAddWaitsTheGuardDwell();
-    TestRaidBossGuardUnchangedOutsideARaid();
-    TestRaidBossGuardKeyOffSendsTheMainTank();
-    TestRaidBossMainTankIdleJoinsBossOnOffTank();
-    TestRaidBossMainTankJoinSticksToItsBossWhenDistancesAlternate();
-    TestRaidBossMainTankHoldingTheBossIsNotSent();
-    TestRaidBossMainTankJoinSkipsAnEvadingBoss();
-    TestRaidBossMainTankJoinStaysInRange();
-    TestRaidBossMainTankJoinOnlyAnOffTanksBoss();
-    TestRaidBossMainTankJoinNeedsStay();
-    TestRaidBossMainTankJoinKeyOffKeepsRaidGuard();
-    TestRaidBossMainTankJoinRearmsAfterTwentySeconds();
-    TestRaidBossMainTankJoinLeavesAddsToTheOffTank();
-    TestRaidBossMainTankJoinRestartsAfterTheStayEnds();
-    TestRaidBossMainTankJoinRestartsAfterHoldingTheBoss();
-    TestStragglerLadderWalksThenSummonsBeforeThePause();
-    TestStragglerLadderClocks();
-    TestStragglerWalkRefusedSummonsNext();
-    TestStragglerLadderInTheRegroup();
-    TestFailedSapWalksTheRogueBack();
-    TestBotWalkRefusedOnADetourOrAPack();
-    TestWalkerVerdict();
-    TestBotWalkLeavesTheStartOutOfThePackChecks();
-    TestStragglerLadderKeepsItsRungWhenTheBotCycles();
-    TestTakeSpeedWords();
-    TestCheckTestSpeedOrder();
-    TestSpeedRisesOnlyAfterTheWalkSettles();
-    TestSpeedWalkingRule();
-    TestSpeedSettleNeedsAnUnbrokenWalk();
-    TestSpeedCommanderJoinBlocksTheRun();
-    TestSpeedRealPlayerBlocksTheRestOfTheRun();
-    TestSpeedCappedOnTheTickThatReachesAPullStep();
-    TestSpeedShowsInTheLines();
-    TestSpeedChangeWaitsWhileSwimmingASpline();
-    TestSpeedRestoreWaitIsBounded();
-    TestSpeedLeashHoldsAFastWalkForAStraggler();
-    TestSpeedLeashNeedsNoRealPlayerThisTick();
-    TestSpeedLeashIgnoresOffMapBots();
-    TestSpeedLeashRefusedHoldWalksOn();
-    TestSpeedLeashNeedsSpeedWalking();
-    TestSpeedLeashLeavesOtherRunsAlone();
-    TestSpeedLeashSkipsDirectWaterFightsAndEvents();
-    TestSpeedLeashHoldsBeforeAFreshWalk();
-    TestSpeedLeashIsBoundedByTheGatherCap();
-    TestSpeedLeashResumesWhenTheRateDrops();
-    TestSpeedLeashResumesTheLegOnALegWalk();
-    TestSpeedLeashClearedByANewStep();
-    TestRaidWipeLevel();
-    TestRaidGathered();
-    TestRaidPullGateNotHeldByOneStraggler();
-    TestRaidRegroupWaitsForWipeLevel();
-    TestRaidNoRetreatAtTwoDead();
-    TestRaidNearWipeLatch();
-    TestRaidPausesAfterTwoNearWipesInTenMinutes();
-    TestNearWipeStopWindowBoundary();
-    TestOneEventOneMark();
-    TestDirectWipeIsOneMark();
-    TestNearWipeStopOffAtZero();
-    TestResumeClearsTheNearWipeCount();
-    TestResumeWhileStillWipedCountsThatWipe();
-    TestNearWipeStopPastCeiling();
-    TestNearWipeStopKeepsTheBossCeilingWithRaidBossRules();
-    TestNearWipeStopWithGmPinned();
-    TestNearWipeStopGating();
-    TestRaidRegroupNotRestartedByOneMoreDeath();
-    TestRaidRegroupGatherDone();
-    TestRaidCcRegatherDone();
-    TestRaidRunBackBelowWipeLevel();
-    TestRaidHoldRegroupGathers();
-    TestDeadLeadLeavesTheMainTankRoleToTheOffTank();
-    TestRaidMainTankHelpsOnAMobAnOffTankHolds();
-    TestRaidGuardRoundRobinsTheOffTanks();
-    TestRaidTrashHealerGuardSendsTheNearestRangedDps();
-    TestRaidTrashHealerGuardKeepsTheOffTankOnItsOwnAdd();
-    TestRaidTrashHealerGuardCoveredAddCostsNoOrder();
-    TestRaidTrashHealerGuardNeverSendsTheMainTank();
-    TestRaidTrashHealerGuardOffKeepsTheOffTankPickUp();
-    TestRaidTrashHealerGuardOffKeepsTheBusyOffTankInTurn();
-    TestRaidTrashHealerGuardOnLeavesALooseMobWhenEveryOffTankIsBusy();
-    TestRaidTrashHealerGuardOnSendsTheRangedDpsWhenEveryOffTankIsBusy();
-    TestRaidTrashHealerGuardTakesTheFartherUncoveredAdd();
-    TestRaidTrashHealerGuardMainTankLastResort();
-    TestRaidTrashHealerGuardLastResortAfterBudgetsSpent();
-    TestRaidTrashHealerGuardLastResortIgnoresSpacing();
-    TestRaidTrashHealerGuardLastResortOncePerAddThreePerFight();
-    TestRaidTrashHealerGuardLastResortLeavesOrdinaryCountersAlone();
-    TestRaidTrashHealerGuardLastResortLeavesAPickUpForASeenAdd();
-    TestRaidTrashHealerGuardLatchesForTheFight();
-    TestRaidTrashHealerGuardOrderSpacesThePickUp();
-    TestRaidGuardOnABossStepSendsTheMainTank();
-    TestRaidGuardWithoutAnOffTankSendsTheMainTank();
-    TestRaidTrashOffTanksPickUpWithTheLeadDead();
-    TestPartyGuardStillTakesAMobHeldByItsTank();
-    TestRaidGuardAHealerMobGoesToAnOffTankWithoutTheWait();
-    TestRaidTrashFightGate();
-    TestRunawaySummonInARaid();
-    TestRunawayTimerResetsWhenTheBotComesBack();
-    TestRunawayNeverForABotInAFight();
-    TestRunawaySummonsABotOnAnotherMap();
-    TestRunawaySummonCapAndStepReset();
-    TestRunawayBudgetSurvivesASameStepReset();
-    TestRunawayOnlyInARaid();
-    TestRunawayNeverInAFight();
-    TestRunawayNeverOnABossStep();
-    TestRunawayNeverWithAPlanBossEngaged();
-    TestRunawaySummonStepLimits();
-    TestWedgedBelowInAFightDropsThenSummons();
-    TestWedgedOutOfCombatBelowRunawayRangeIsSummoned();
-    TestWedgedMovingBotNeverDropsOrSummons();
-    TestWedgedSameFloorNeverDropsOrSummons();
-    TestWedgedWithAttackersNeverDropsOrSummons();
-    TestWedgedNeverOnABossStepOrWithAPlanBossEngaged();
-    TestWedgedNeverInAPartyRun();
-    TestWedgedSummonCapAndStepReset();
-    TestWedgedBudgetSurvivesASameStepReset();
-    TestWedgedNeverOffThePlanMapOrInAnotherCopy();
-    TestWedgedSelectedTargetIsNoParticipation();
-    TestWedgedDamageEveryTwoSecondsKeepsAMember();
-    TestMemberParticipatesFacts();
-    TestWedgedOutOfReachTable();
-    TestWedgedHealerInSightIsNotDropped();
-    TestWedgedDropRecheckTable();
-    TestPartyRulesUnchanged();
-    TestStatusPartsMatchLine();
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    CHECK(ai::NormalizePlanStep(plan.steps[1]) == ai::PlanStepRefusal::None);
+    Facts f;
+    f.total = f.alive = 2;
+    f.leadX = 10.0f;
+    MemberFact lead;
+    lead.x = 10.0f;
+    MemberFact follower;
+    follower.x = 4.0f;
+    f.members = {lead, follower};
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+
+    Run r = Start(&plan);
+    std::string order;
+    CHECK(BossDoorGatherTick(r, f, *Current(r), order));
+    CHECK(r.step == 0 && Has(order, "move 10.0") && Has(order, "range 1.00"));
+
+    f.objectState = 0;
+    CHECK(Tick(r, f) == "stay");
+    CHECK(r.step == 0 && Tick(r, f).empty());
+
+    f.objectState = 1;
+    f.members.back().x = 10.0f;
+    order.clear();
+    CHECK(BossDoorGatherTick(r, f, *Current(r), order));
+    CHECK(r.step == 1 && order.empty());
+
+    Run direct = Start(&plan, 1);
+    f.members.pop_back();
+    CHECK(BossDoorGatherTick(direct, f, *Current(direct), order));
+    f.members.push_back(lead);
+    f.unreadMemberSlots = 1;
+    CHECK(BossDoorGatherTick(direct, f, *Current(direct), order));
+    f.unreadMemberSlots = 0;
+    order.clear();
+    f.objectReadable = false;
+    CHECK(BossDoorGatherTick(direct, f, *Current(direct), order) && order.empty());
+    f.objectReadable = true;
+    CHECK(!BossDoorGatherTick(direct, f, *Current(direct), order));
+    CHECK(order.empty());
+
+    Run unsafe = Start(&plan);
+    f.members.back().x = 4.0f;
+    f.bossWakeRead = true;
+    f.bossWakeX = 20.0f;
+    f.bossWakeYd = 10.0f;
+    CHECK(BossDoorGatherTick(unsafe, f, *Current(unsafe), order));
+    CHECK(unsafe.state == State::Paused && order.empty());
+}
+
+static void TestBossDoorGatherNamesMissingMembersAtItsLimit()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.carrier = "Lead";
+    f.total = f.alive = 3;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f),
+        MemberAt("Far", 70.0f, 0.0f, 0.0f, 60.0f), MemberAt("Near", 12.0f, 0.0f, -3.0f, 4.0f)};
+    f.maxMemberYd = 60.0f;
+
+    Run standing = Start(&plan);
+    Tick(standing, f);
+    CHECK(Has(standing.note, "Far") && Has(standing.note, "Near") && Has(standing.note, "89 s left"));
+    for (int i = 1; i < 89; ++i)
+        Tick(standing, f);
+    CHECK(standing.state == State::Running && standing.step == 0);
+    CHECK(Tick(standing, f).empty() && standing.state == State::Paused);
+    CHECK(Has(standing.note, "Far") && Has(standing.note, "60.0 yd") && Has(standing.note, "standing"));
+    CHECK(Has(standing.note, "Near") && Has(standing.note, "3.0 yd below") && Has(standing.note, "90 s"));
+
+    Run arriving = Start(&plan);
+    for (int i = 0; i < 79; ++i)
+        Tick(arriving, f);
+    f.members[1].x = 50.0f;
+    f.members[1].yd = f.maxMemberYd = 40.0f;
+    Tick(arriving, f);
+    CHECK(arriving.state == State::Running && arriving.step == 0 && Has(arriving.note, "10 s left"));
+    CHECK(Has(arriving.note, "Far (walking"));
+    Facts together = f;
+    together.members[1] = MemberAt("Far", 10.0f, 0.0f, 0.0f, 0.0f);
+    together.members[2] = MemberAt("Near", 10.0f, 0.0f, 0.0f, 0.0f);
+    together.maxMemberYd = 0.0f;
+    CHECK(Tick(arriving, together).empty() && arriving.state == State::Running && arriving.step == 1);
+
+    Facts blocked = together;
+    blocked.members.back().doorWait = true;
+    blocked.members.back().doorWaitDoor = 300;
+    blocked.objectState = 0;
+    Run shutDoor = Start(&plan);
+    Tick(shutDoor, blocked);
+    CHECK(Has(shutDoor.note, "Near") && Has(shutDoor.note, "shut door 300") && Has(shutDoor.note, "89 s left"));
+    for (int i = 1; i < 90; ++i)
+        Tick(shutDoor, blocked);
+    CHECK(shutDoor.state == State::Paused && Has(shutDoor.note, "Near") && Has(shutDoor.note, "other side"));
+
+    Facts fallen = together;
+    ++fallen.dead;
+    --fallen.alive;
+    fallen.deadNames = {"Near"};
+    fallen.members.pop_back();
+    TortoiseBots::RezHold::Member body;
+    body.name = "Near";
+    body.dead = body.placed = true;
+    body.corpseYd = 5.0f;
+    body.bodyX = 13.0f;
+    body.bodyZ = -4.0f;
+    fallen.rezMembers = {body};
+    Run dead = Start(&plan);
+    Tick(dead, fallen);
+    CHECK(Has(dead.note, "Near") && Has(dead.note, "dead") && Has(dead.note, "90 s left"));
+    for (int i = 1; i < 90; ++i)
+        Tick(dead, fallen);
+    // The door's 90 s stand still while the regroup raises him; one never raised ends at the regroup's own pause.
+    CHECK(dead.state == State::Running && Has(dead.note, "90 s left"));
+    CHECK(Has(dead.note, "5.0 yd") && Has(dead.note, "4.0 yd below"));
+    for (std::uint32_t ms = 0; ms <= kRegroupReviveMs + kTickMs && dead.state == State::Running; ms += kTickMs)
+        Tick(dead, fallen);
+    CHECK(dead.state == State::Paused && Has(dead.note, "1 still dead after"));
+}
+
+// 88 s of the door gather are used and one member dies: the clock stands still until he is up again, then goes on.
+static void TestBossDoorGatherClockStandsStillDuringARevive()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.carrier = "Lead";
+    f.total = f.alive = 2;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Near", 16.0f, 0.0f, 0.0f, 6.0f)};
+    f.maxMemberYd = 6.0f;
+
+    Run r = Start(&plan);
+    for (int i = 0; i < 88; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 0 && r.bossDoorGatherMs == 88 * kTickMs);
+
+    Facts fallen = f;
+    fallen.dead = 1;
+    fallen.alive = 1;
+    fallen.deadNames = {"Near"};
+    fallen.members.pop_back();
+    TortoiseBots::RezHold::Member body;
+    body.name = "Near";
+    body.dead = body.placed = true;
+    body.corpseYd = 6.0f;
+    body.bodyX = 16.0f;
+    fallen.rezMembers = {body};
+    int revives = 0;
+    for (int i = 0; i < 10; ++i)
+    {
+        revives += Tick(r, fallen) == "revive party" ? 1 : 0;
+        CHECK(r.state == State::Running && r.regroup && r.bossDoorGatherMs == 88 * kTickMs);
+    }
+    CHECK(revives >= 1);
+
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.bossDoorGatherMs <= 89 * kTickMs);
+    for (int i = 1; i < 40 && r.state == State::Running; ++i) // 2 s were left; a clock from zero would need 90 ticks
+        Tick(r, f);
+    CHECK(r.state == State::Paused && Has(r.note, "did not gather inside boss door 300"));
+}
+
+static void TestBossDeathDuringDoorGatherRestoresIdleCeiling()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    PlanStep& boss = plan.steps[1];
+    boss.door = 300;
+    Facts f = Party(10.0f);
+    f.total = f.alive = 2;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt(f.carrier, 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Follower", 4.0f, 0.0f, 0.0f, 6.0f)};
+    f.maxMemberYd = 6.0f;
+
+    Run r = Start(&plan, 1);
+    std::string order;
+    CHECK(BossDoorGatherTick(r, f, boss, order) && r.bossDoorGatherMs == kTickMs);
+
+    f.bossEncounterKnown = f.bossReadAlive = f.anyInCombat = true;
+    f.units = {Unit(1, 200, 5.0f)};
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1 && r.bossDoorGatherMs == kTickMs);
+
+    f.bossReadAlive = f.anyInCombat = false;
+    f.bossEncounterDone = true;
+    f.units = {Unit(2, 201, 5.0f)};
+    f.units.front().attackable = false;
+    CHECK(FightStepEnd(r, f, boss) == FightEnd::NotYet);
+    r.stepIdleMs = StepIdleCapMs(boss);
+    Tick(r, f);
+    CHECK(r.state == State::Paused && r.step == 1 && r.bossDoorGatherMs == 0);
+    CHECK(Has(r.note, "out of combat"));
+}
+
+// A dead member in front of a shut boss door: the revive comes first, then the door again, as at a follower's gate.
+static void TestDeadMemberAtAShutBossDoorIsRevivedFirst()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 0;
+    f.dead = 1;
+    f.alive = 4;
+    Run r = Start(&plan, 1);
+    int revives = 0;
+    for (int i = 0; i < 40; ++i) // longer than the door's own pause (kGatherCapMs)
+        revives += Tick(r, f) == "revive party" ? 1 : 0;
+    CHECK(revives >= 1 && r.state == State::Running && r.step == 1);
+
+    f.dead = 0;
+    f.alive = 5;
+    std::string const order = Tick(r, f);
+    CHECK(order.empty() || order == "stay");
+    CHECK(r.state == State::Running && Has(r.note, "waiting for boss door 300 to open"));
+}
+
+// The shut door's own 30 s start over after the regroup for a member who died while the party waited there. A raid keeps
+// the time it had already waited.
+static void TestShutBossDoorClockStartsOverAfterARegroup()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    std::uint32_t const doorTicks = kGatherCapMs / kTickMs;
+    std::uint32_t const before = 25; // held ticks before the death
+    for (bool raid : {false, true})
+    {
+        Facts f = Party(10.0f);
+        f.raid.on = raid;
+        f.objectReadable = f.objectIsDoor = true;
+        f.objectState = 0;
+        Run r = Start(&plan, 1);
+        for (std::uint32_t i = 0; i < before; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.stepIdleMs == before * kTickMs);
+
+        f.dead = 1;
+        f.alive = 4;
+        std::string order;
+        for (int i = 0; i < 40 && order != "revive party"; ++i)
+            order = Tick(r, f);
+        CHECK(order == "revive party" && r.regroup && r.state == State::Running);
+
+        f.dead = 0;
+        f.alive = 5;
+        std::uint32_t const left = raid ? doorTicks - before : doorTicks;
+        for (std::uint32_t i = 1; i < left; ++i)
+        {
+            Tick(r, f);
+            CHECK(r.state == State::Running && Has(r.note, "waiting for boss door 300 to open"));
+        }
+        Tick(r, f);
+        CHECK(r.state == State::Paused && Has(r.note, "waiting for boss door 300 to open"));
+    }
+}
+
+// Only a boss door's row starts its clock over: a death on an ordinary move row keeps the step's idle time.
+static void TestRegroupKeepsTheIdleClockWithoutABossDoor()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40.0f), Step(PlanStepKind::Move, 80.0f)};
+    Facts f = Party(0);
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 0;
+    f.dead = 1;
+    f.alive = 4;
+    Run r = Start(&plan);
+    r.stepIdleMs = 25 * kTickMs;
+    Tick(r, f);
+    CHECK(r.regroup && r.stepIdleMs == 25 * kTickMs);
+}
+
+// Inside an event no regroup starts: a member who stays dead at the shut door still ends at the step's idle ceiling.
+static void TestDeadMemberInAnEventAtAShutBossDoorHitsTheStepCeiling()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    PlanStep& boss = plan.steps[1];
+    boss.door = 300;
+    Facts f = Party(10.0f);
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 0;
+    f.dead = 1;
+    f.alive = 4;
+    Run r = Start(&plan, 1);
+    r.eventOn = true;
+    r.stepIdleMs = StepIdleCapMs(boss) - 2 * kTickMs;
+    for (int i = 0; i < 5 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Paused && r.step == 1 && !r.regroup);
+    CHECK(Has(r.note, "out of combat"));
+}
+
+static void TestBossDoorGatherOnMoveRow()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].x = 38.0f;
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.carrier = "Lead";
+    f.total = f.alive = 2;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Follower", 6.5f, 0.0f, 0.0f, 3.5f)};
+    f.maxMemberYd = 3.5f;
+    f.bossDoorSideKnown = true;
+    f.leadInsideBossDoor = f.members.front().insideBossDoor = true;
+
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0") && r.step == 0 && r.bossDoorGatherMs == kTickMs);
+    Facts inside = f;
+    inside.members.back().x = 13.5f;
+    inside.members.back().insideBossDoor = true;
+    CHECK(Tick(r, inside).empty() && r.step == 1 && !r.bossDoorGatherMs);
+
+    for (bool recorded : {false, true})
+    {
+        Run down = Start(&plan);
+        CHECK(Has(Tick(down, f), "move 10.0") && down.bossDoorGatherMs == kTickMs);
+        Facts defeated = f;
+        defeated.nextBossDoorDone = recorded;
+        defeated.nextBossDoorBody = !recorded;
+        defeated.objectState = 0;
+        Tick(down, defeated);
+        CHECK(down.state == State::Running && down.step == 1 && !down.bossDoorGatherMs);
+    }
+}
+
+static void TestBossDoorGatherArrivalDistances()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.total = f.alive = 2;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.leadInsideBossDoor = true;
+    f.members = {MemberAt(f.carrier, 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Follower", 13.4f, 0.0f, 0.0f, 3.4f)};
+    for (auto& member : f.members)
+        member.insideBossDoor = true;
+
+    const auto gathered = [&](const Facts& facts)
+    {
+        Run r = Start(&plan);
+        std::string order;
+        BossDoorGatherTick(r, facts, *Current(r), order);
+        return r.step == 1;
+    };
+    for (bool sideKnown : {false, true})
+    {
+        Facts boundary = f;
+        boundary.bossDoorSideKnown = sideKnown;
+        CHECK(gathered(boundary));
+        boundary.members.back().x = 13.6f;
+        CHECK(!gathered(boundary));
+        boundary.members.back().x = 13.4f;
+        boundary.leadX = boundary.members.front().x = 11.6f;
+        CHECK(!gathered(boundary));
+    }
+    f.bossDoorSideKnown = true;
+    f.members.back().insideBossDoor = false;
+    CHECK(!gathered(f));
+    f.members.back().insideBossDoor = true;
+    f.members.back().doorWait = true;
+    CHECK(!gathered(f));
+}
+
+static void TestBossDoorGatherWalksOneStillFollowerPerTick()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt(f.carrier, 10.0f, 0.0f, 0.0f, 0.0f),
+        MemberAt("First", 14.0f, 0.0f, 0.0f, 4.0f), MemberAt("Second", 15.0f, 0.0f, 0.0f, 5.0f),
+        MemberAt("Third", 16.0f, 0.0f, 0.0f, 6.0f), MemberAt("Fourth", 17.0f, 0.0f, 0.0f, 7.0f)};
+
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0"));
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f) == "walk First 10.0 0.0 0.0 range 2.00");
+    CHECK(Tick(r, f) == "walk Second 10.0 0.0 0.0 range 2.00");
+    CHECK(Tick(r, f) == "walk Third 10.0 0.0 0.0 range 2.00");
+    CHECK(Tick(r, f) == "walk Fourth 10.0 0.0 0.0 range 2.00");
+    CHECK(r.step == 0 && r.state == State::Running);
+}
+
+// A boss door gather with the lead bot at the point and each follower 5 yd from it, door open, sides unread.
+static Facts BossDoorCastGather(DungeonPlan& plan, const std::vector<std::string>& followers)
+{
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt(f.carrier, 10.0f, 0.0f, 0.0f, 0.0f)};
+    for (const std::string& name : followers)
+        f.members.push_back(MemberAt(name, 15.0f, 0.0f, 0.0f, 5.0f));
+    f.total = f.alive = static_cast<std::uint32_t>(f.members.size());
+    return f;
+}
+
+// A walk order ends a cast: a follower who is casting is not the walker, until he has stood still for 9 s.
+static void TestBossDoorGatherLetsACasterFinish()
+{
+    DungeonPlan plan;
+    Facts f = BossDoorCastGather(plan, {"Healer"});
+    f.members.back().casting = true;
+
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0"));
+    for (int stillS = 1; stillS <= 4; ++stillS)
+        CHECK(Tick(r, f).empty());
+    f.members.back().casting = false; // between two casts: his time of standing still was kept
+    CHECK(Tick(r, f) == "walk Healer 10.0 0.0 0.0 range 2.00");
+
+    f.members.back().casting = true;
+    Run late = Start(&plan);
+    CHECK(Has(Tick(late, f), "move 10.0"));
+    for (int stillS = 1; stillS <= 8; ++stillS)
+        CHECK(Tick(late, f).empty());
+    CHECK(Tick(late, f) == "walk Healer 10.0 0.0 0.0 range 2.00");
+    CHECK(late.step == 0 && late.state == State::Running);
+}
+
+static void TestBossDoorGatherWalksTheFollowerWhoIsNotCasting()
+{
+    DungeonPlan plan;
+    Facts f = BossDoorCastGather(plan, {"Healer", "Other"});
+    f.members[1].casting = true;
+
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0"));
+    f.members[2].x = 18.0f; // he moved: from now on he has stood still 1 s less than the healer
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f) == "walk Other 10.0 0.0 0.0 range 2.00");
+}
+
+// The order for the whole party (no walker for kWalkRetryMs) waits while only casting followers are missing, up to the
+// same 9 s. A held follower is never the walker, so this order is the one that ends his wait.
+static void TestBossDoorGatherPartyOrderWaitsForCasters()
+{
+    DungeonPlan plan;
+    Facts f = BossDoorCastGather(plan, {"Healer"});
+    f.members.back().casting = f.members.back().held = true;
+    const auto retryDue = [&](Run& r)
+    {
+        CHECK(Has(Tick(r, f), "move 10.0"));
+        r.phaseMs = kWalkRetryMs;
+    };
+
+    Run r = Start(&plan);
+    retryDue(r);
+    for (int stillS = 1; stillS <= 8; ++stillS)
+        CHECK(Tick(r, f).empty());
+    CHECK(Has(Tick(r, f), "move 10.0"));
+
+    Run between = Start(&plan);
+    retryDue(between);
+    CHECK(Tick(between, f).empty());
+    CHECK(Tick(between, f).empty());
+    f.members.back().casting = false; // the retry is still due: it goes out on the first tick without a cast
+    CHECK(Has(Tick(between, f), "move 10.0"));
+
+    f.members.back().casting = true;
+    f.members.back().held = false;
+    Run walks = Start(&plan);
+    retryDue(walks);
+    for (int stillS = 1; stillS <= 8; ++stillS)
+        CHECK(Tick(walks, f).empty());
+    CHECK(Tick(walks, f) == "walk Healer 10.0 0.0 0.0 range 2.00");
+
+    Facts mixed = BossDoorCastGather(plan, {"Healer", "Other"});
+    mixed.members[1].casting = true;
+    Run other = Start(&plan);
+    CHECK(Has(Tick(other, mixed), "move 10.0"));
+    other.phaseMs = kWalkRetryMs;
+    CHECK(Has(Tick(other, mixed), "move 10.0")); // one missing follower does not cast: as before
+}
+
+static void TestBossDoorGatherWithoutCastersAndAtArrival()
+{
+    DungeonPlan plan;
+    Facts f = BossDoorCastGather(plan, {"Follower"});
+    f.members.back().held = true;
+    Run held = Start(&plan);
+    CHECK(Has(Tick(held, f), "move 10.0"));
+    held.phaseMs = kWalkRetryMs;
+    CHECK(Has(Tick(held, f), "move 10.0"));
+
+    f.members.back().held = false;
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0"));
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f) == "walk Follower 10.0 0.0 0.0 range 2.00");
+
+    f.members.back().x = 12.0f;
+    f.members.back().casting = true;
+    CHECK(Tick(r, f).empty() && r.step == 1 && !r.bossDoorGatherMs);
+}
+
+struct TestCase
+{
+    const char* name;
+    void (*run)();
+};
+
+#define RUN_CASE(name) {#name, name},
+#define RUN_CALL(call) {#call, [] { call; }},
+#define RUN_REPEAT(name) {#name " (repeat)", name},
+static constexpr TestCase kCases[] =
+{
+    RUN_CASE(TestClosingBossDoorGather)
+    RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
+    RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)
+    RUN_CASE(TestDeadMemberAtAShutBossDoorIsRevivedFirst)
+    RUN_CASE(TestBossDoorGatherClockStandsStillDuringARevive)
+    RUN_CASE(TestShutBossDoorClockStartsOverAfterARegroup)
+    RUN_CASE(TestRegroupKeepsTheIdleClockWithoutABossDoor)
+    RUN_CASE(TestDeadMemberInAnEventAtAShutBossDoorHitsTheStepCeiling)
+    RUN_CASE(TestBossDoorGatherOnMoveRow)
+    RUN_CASE(TestBossDoorGatherArrivalDistances)
+    RUN_CASE(TestBossDoorGatherWalksOneStillFollowerPerTick)
+    RUN_CASE(TestBossDoorGatherLetsACasterFinish)
+    RUN_CASE(TestBossDoorGatherWalksTheFollowerWhoIsNotCasting)
+    RUN_CASE(TestBossDoorGatherPartyOrderWaitsForCasters)
+    RUN_CASE(TestBossDoorGatherWithoutCastersAndAtArrival)
+    RUN_CASE(TestNoPathStepBackPlaysOneStepAndReaches)
+    RUN_CASE(TestNoPathStepBackPausesAsBefore)
+    RUN_CASE(TestNoPathStepBackIsBounded)
+    RUN_CASE(TestNoPathStepBackSpots)
+    RUN_CASE(TestShippedTuningScenarios)
+    RUN_CASE(TestIdleFishHoldsNoRowAndIsNotPulled)
+    RUN_CASE(TestBitingFishIsFoughtAsBefore)
+    RUN_CASE(TestIdleFishHoldsNoStand)
+    RUN_CASE(TestIdleFishIsNoHopPull)
+    RUN_CASE(TestWetWayKeepsTheHopPullOfAFish)
+    RUN_CASE(TestFishBiteOnAnyReadHoldsTheRow)
+    RUN_CASE(TestMemberDeepInThePoolLeavesAnIdleFishIdle)
+    RUN_CASE(TestIdleFishReadViewKeepsAWetLandingAndADeepWalker)
+    RUN_CASE(TestFinalBossWithFallenMember)
+    RUN_CASE(TestBossReadingNotTakenFromTheLeftRow)
+    RUN_CASE(TestSelfAdjustW1PolicyTags)
+    RUN_CASE(TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume)
+    RUN_CASE(TestWipeReturnOwnStandKeyOnWalksToTheStandOnce)
+    RUN_CASE(TestWipeReturnOwnStandThreeResumesOnePass)
+    RUN_CASE(TestWipeReturnOwnStandMemberInCombatRefused)
+    RUN_CASE(TestWipeReturnOwnStandForeignEntryOnStandRefused)
+    RUN_CASE(TestWipeReturnOwnStandSameEntryFarFromPullRefused)
+    RUN_CASE(TestWipeReturnOwnStandNoWipeResumeRefused)
+    RUN_CASE(TestWipeReturnOwnStandWipeOnAnotherPullRefused)
+    RUN_CASE(TestWipeReturnOwnStandLiquidStandPausesToday)
+    RUN_CASE(TestWipeReturnOwnStandForeignPatrolRefused)
+    RUN_CASE(TestWipeReturnOwnStandForeignPackOnLineRefused)
+    RUN_CASE(TestWipeReturnOwnStandSiteB)
+    RUN_CASE(TestWipeReturnOwnStandMarkerLifetime)
+    RUN_CASE(TestWipeReturnOwnStandReloadFlipsOnSameRun)
+    RUN_CASE(TestWipeReturnOwnStandOrdinaryPullUnchanged)
+    RUN_CASE(TestWanderWaitKeyZeroIsTodaysPause)
+    RUN_CASE(TestWanderWaitReleasesWhenTheUnitComesIntoShot)
+    RUN_CASE(TestWanderWaitCeilingPausesWithTheWaitNamed)
+    RUN_CASE(TestWanderWaitHoldsOverTheStallRecovery)
+    RUN_CASE(TestWanderWaitBodyPullRowIsTodaysPath)
+    RUN_CASE(TestWanderWaitSpawnBeyondTheShotIsTodaysPause)
+    RUN_CASE(TestWanderWaitReleaseTickSkipsStallRecovery)
+    RUN_CASE(TestWanderWaitReleaseShootsWithTwoWanderers)
+    RUN_CASE(TestWanderWaitUsesTheStandDistanceWithPatrollerShotGate)
+    RUN_CASE(TestWanderWaitReturnsToTheFiringSideFirst)
+    RUN_CASE(TestWanderWaitBodyStepOffUnitIsTodaysPath)
+    RUN_CASE(TestWanderWaitReleaseShootsResidueWanderer)
+    RUN_CASE(TestWanderWaitSpawnBeyondTheShotIgnoresTheWander)
+    RUN_CASE(TestWanderWaitDisabledMidHoldTakesTodaysPath)
+    RUN_CASE(TestWanderWaitUnusableStepOffStillWaits)
+    RUN_CASE(TestWanderWaitBlockedWandererDefersToAClearNeighbour)
+    RUN_CASE(TestWanderWaitAheadBlockedWandererWaitsOrDefers)
+    RUN_CASE(TestWanderWaitUnseenRowIsTodaysPath)
+    RUN_CASE(TestWanderWaitMixedPackIsTodaysPath)
+    RUN_CASE(TestWanderWaitStaticNeighbourIsTodaysPause)
+    RUN_CASE(TestWanderWaitPlainRowIsTodaysPath)
+    RUN_CASE(TestWanderWaitCombatCancelsTheHold)
+    RUN_CASE(TestWanderWaitResetsClearTheHold)
+    RUN_CASE(TestWanderWaitCeilingCapDropIsIgnored)
+    RUN_CASE(TestWanderWaitGathersAMemberOutOfTheStand)
+    RUN_CASE(TestWanderWaitControlsOutsideScope)
+    RUN_CASE(TestSwimmersAreBroughtAtOnceWhenTheWalkIsRefused)
+    RUN_CASE(TestSwimmerInCombatIsNotTeleported)
+    RUN_CASE(TestDryMemberWalkRefusalKeepsTodaysBehaviour)
+    RUN_CASE(TestSwimmerBringRespectsFarBringHolds)
+    RUN_CASE(TestQueuedSwimmerBringHeldWhenAHoldAppearsLater)
+    RUN_CASE(TestSwimmerBringExcludedOnPlannedSwimAndRaids)
+    RUN_CASE(TestStrandedSwimmerPauseSkipsOtherMapAndCopy)
+    RUN_CASE(TestDryShoreMemberAtLeadHeightIsNotASwimmer)
+    RUN_CASE(TestStrandedLeadIsNotTeleportedAwayFromSwimmers)
+    RUN_CASE(TestStrandedSwimmerWaitEnds)
+    RUN_CASE(TestStrandedSwimmerSummonSucceedsNoPause)
+    RUN_CASE(TestStrandedSwimmerShortLandingAndWaitBound)
+    RUN_CASE(TestQueuedSwimmerBringWaitsWhileLeadInDamagingLiquid)
+    RUN_CASE(TestStrandedSwimmerWaitDoesNotRearmAcrossGatherBoundary)
+    RUN_CASE(TestQueuedSwimmerBringIsNotPreemptedByStrandedSummonPause)
+    RUN_CASE(TestDryLedgeShallowAndAboveSurfaceAreNotSwimmers)
+    RUN_CASE(TestSwimmerReachingDryLandIsNotBrought)
+    RUN_CASE(TestStrandedSwimmerWaitClosesRescueScan)
+    RUN_CASE(TestDamagingLiquidVetoBoundsRegroupInsteadOfLooping)
+    RUN_CASE(TestStalledSwimmerWalksReachTeleportFallback)
+    RUN_CASE(TestTemporaryDispatchHoldsPreserveSwimmerRetryOwnership)
+    RUN_CASE(TestTemporaryPartyHoldReevaluatesUnreachableStrandSummon)
+    RUN_CASE(TestStalledSwimmerBringIsHeldWhileThePartyHoldsIt)
+    RUN_CASE(TestBringWaitsForAFallingLeadBot)
+    RUN_CASE(TestInSightSwimWalkHoldsTheSwimmerBring)
+    RUN_CASE(TestLastLiquidExitWalkGetsItsLandingWindow)
+    RUN_CASE(TestRefusedSwimmerWalkKeepsTheLadderSummonDue)
+    RUN_CASE(TestDepartedSwimmerLeavesTheFarBringQueue)
+    RUN_CASE(TestReviveBringPrunesSwimmerTags)
+    RUN_CASE(TestRunTuningDefaults)
+    RUN_CASE(TestRunTuningFleeFinishJoiner)
+    RUN_CASE(TestRunTuningRescueArrivalCancel)
+    RUN_CASE(TestRunTuningReplanWalkToStand)
+    RUN_CASE(TestRunTuningReviveStandRead)
+    RUN_CASE(TestStandPullAwayLocate)
+    RUN_CASE(TestStandPullAwayLocateFixes)
+    RUN_CASE(TestStandPullAwayLocateReview)
+    RUN_CASE(TestRunTuningRestStartHealth)
+    RUN_CASE(TestRowPullOverrides)
+    RUN_CASE(TestLuaHookRow)
+    RUN_CASE(TestLuaRowThroughMoveLookahead)
+    RUN_CASE(TestRunTuningNonFiniteFloats)
+    RUN_CASE(TestRunTuningPatrolWait)
+    RUN_CASE(TestRunTuningPatrolWaitCeiling)
+    RUN_CASE(TestStandPullCeilingFollowsTheTuning)
+    RUN_CASE(TestRunTuningRestLinesText)
+    RUN_CASE(TestRunTuningDeepUnit)
+    RUN_CASE(TestPullManaGateHoldsThePull)
+    RUN_CASE(TestPullManaGateWaitsForAPlayerHealer)
+    RUN_CASE(TestRestLetGoClearsThePullManaHold)
+    RUN_CASE(TestPullManaGateUsesTheAfterDeathLine)
+    RUN_CASE(TestRestSettleLeavesThePullManaHold)
+    RUN_CASE(TestPullManaGateSpendsAndPauses)
+    RUN_CASE(TestPullManaGateRestDoesNotHitTheStepCeiling)
+    RUN_CASE(TestThreeCappedRestsOnAPullRowAreNotStepIdle)
+    RUN_CASE(TestPullManaGateRestHoldsAboveTheRestLines)
+    RUN_CASE(TestRestRefusedInCombatIsRetriedSoon)
+    RUN_CASE(TestRestRefusedInCombatRepeatsSpacedAndCapped)
+    RUN_CASE(TestFleeingUnitInADamagingLiquidIsNotChased)
+    RUN_CASE(TestLiquidExitWalksTheLeadOutBeforeTheStepMoves)
+    RUN_CASE(TestLiquidExitWalkReallyWalksAndChangesPoint)
+    RUN_CASE(TestLiquidExitRefusalRestsAndIsBounded)
+    RUN_CASE(TestLiquidExitMemberAndNoDamage)
+    RUN_CASE(TestPullHealerSightWalk)
+    RUN_CASE(TestPullManaGateAndResumes)
+    RUN_CASE(TestPullManaGatePassesARestedParty)
+    RUN_CASE(TestZgC3HopDipsIntoThePool)
+    RUN_CASE(TestLeadInPoolHeadingAshoreIsNotWet)
+    RUN_CASE(TestWetBetweenTwoDryCorners)
+    RUN_CASE(TestWadingIsNotSwimming)
+    RUN_CASE(TestDryPathUsable)
+    RUN_CASE(TestDryWalkWanted)
+    RUN_CASE(TestDryLegPickShrinks)
+    RUN_CASE(TestDryWalkOrderIssuesTheDryLeg)
+    RUN_CASE(TestDryChordKeepsIntendedSwims)
+    RUN_CASE(TestWetStandOnlyForADryPack)
+    RUN_CASE(TestDryLegWalkedResendsTheWalk)
+    RUN_CASE(TestFreshWalkResetsDryLegs)
+    RUN_CASE(TestTooFarLegNoteIsUnchanged)
+    RUN_CASE(TestPullGateHoldsHakkarWithPriestAlive)
+    RUN_CASE(TestPullGateIgnoresOtherUnits)
+    RUN_CASE(TestPullGateHoldsOrdersOnTheGuardPath)
+    RUN_CASE(TestHakkarBerserkAndSiphonNotes)
+    RUN_CASE(TestSignedDzCountsEitherFloor)
+    RUN_CASE(TestRunCcHeldFrozenAndRemoteBotsSkipNoOrder)
+    RUN_CASE(TestAutoCcSkipsBossTacticKillFirstAndLinkedDeathUnits)
+    RUN_CASE(TestAutoCcMarksUnlistedUnits)
+    RUN_CASE(TestAutoCcStopsAtTheThreshold)
+    RUN_CASE(TestAutoCcDefaultThresholdMarksAPackOfThree)
+    RUN_CASE(TestAutoCcCastersFirstThenPlanRank)
+    RUN_CASE(TestAutoCcPicksTheFamilyThatFits)
+    RUN_CASE(TestAutoCcBanishesADottedDemon)
+    RUN_CASE(TestAutoCcNeverPicksFreezingTrap)
+    RUN_CASE(TestAutoCcSkipsDottedUnits)
+    RUN_CASE(TestAutoCcPrePullBodyCountSkipsNormalRank)
+    RUN_CASE(TestAutoCcEstimatedBodyCountSkipsNormalRank)
+    RUN_CASE(TestAutoCcFightCandidateSkipsNormalRank)
+    RUN_CASE(TestAutoCcFightCandidateSkipsReleasedRunner)
+    RUN_CASE(TestAutoCcOpeningResendSkipsNormalRankAndCcNever)
+    RUN_CASE(TestAutoCcReapplySkipsNormalRankAndCcNever)
+    RUN_CASE(TestAutoCcFearResendNeedsFreshRoomAndKey)
+    RUN_CASE(TestAutoCcNoBotNoteListsOnlyMarkableEntries)
+    RUN_CASE(TestAutoCcCcNeverStillCountsEngaged)
+    RUN_CASE(TestAutoCcListedNormalRankIsACandidate)
+    RUN_CASE(TestAutoCcRespectsPlanCcNever)
+    RUN_CASE(TestAutoCcNeverTheTankTargetOrKillFirstOrFocus)
+    RUN_CASE(TestAutoCcSevenMarks)
+    RUN_CASE(TestAutoCcHealersKept)
+    RUN_CASE(TestAutoCcFearOnlyWithRoomAndKey)
+    RUN_CASE(TestAutoCcSeductionOrderNamesItsFamily)
+    RUN_CASE(TestAutoCcRefusedOrderIsNoHold)
+    RUN_CASE(TestRangedStandPullSkipsItsCrowdControlTarget)
+    RUN_CASE(TestRangedStandPullFallsBackToDeferredPlainUnit)
+    RUN_CASE(TestRangedStandPullReservedStaticKeepsPatrolClearance)
+    RUN_CASE(TestRangedStandPullStaticResidueStaysOnTheRepullPath)
+    RUN_CASE(TestRangedStandPullSacrificesTheProspectiveMarkBeforeAHold)
+    RUN_CASE(TestRangedStandPullAutoCcRefusalsAreBounded)
+    RUN_CASE(TestRangedStandPullStaticResidueMixedWithCcKeepsAccounting)
+    RUN_CASE(TestRangedStandPullFallbackUsesEligibleCcReservation)
+    RUN_CASE(TestRangedStandPullAutoCcEvaluatesTheActualAlternative)
+    RUN_CASE(TestRangedStandPullAutoCcReservesOnlyAnEligibleMark)
+    RUN_CASE(TestRangedStandPullCeilingFiltersIneligibleSecondary)
+    RUN_CASE(TestManualCcRefusalDropsHoldAndStopsAfterTheCap)
+    RUN_CASE(TestManualCcRefusedResendKeepsTheAcceptedHold)
+    RUN_CASE(TestRangedStandPullDeferredProspectiveMarkBeatsAnExistingHold)
+    RUN_CASE(TestRangedStandPullStaticResiduePullsCountProgress)
+    RUN_CASE(TestRangedStandPullKeepsPlayerControlledTargetHeld)
+    RUN_CASE(TestRangedStandPullNeverFallsBackToAControlledUnit)
+    RUN_CASE(TestCcRefusalsCountWithinThirtySecondsAndSayOnce)
+    RUN_CASE(TestRangedStandPullStaticResidueCapWithMarginOff)
+    RUN_CASE(TestRangedStandPullCeilingPlainReleaseArmsPatrolClearance)
+    RUN_CASE(TestManualCcRefusalKeepsTheRunsExistingIcon)
+    RUN_CASE(TestRangedStandPullPlainReleaseKeepsFreeResidueTarget)
+    RUN_CASE(TestAbandonedCcAssignmentIsNotReserved)
+    RUN_CASE(TestPendingSapTicksDuringPatrolWait)
+    RUN_CASE(TestRangedStandPullSecondaryOnlyKeepsCcPriority)
+    RUN_CASE(TestGaveUpCcHoldIsNotResentToTheNextFight)
+    RUN_CASE(TestDeadCasterDroppedHoldIsNotReserved)
+    RUN_CASE(TestPatrolWaitSapDoesNotOverwriteGateOrderOrPause)
+    RUN_CASE(TestPlanCcPickSkipsPlayerControlledTarget)
+    RUN_CASE(TestHostReadPatrollerCcAndStealthFacts)
+    RUN_CASE(TestAutoCcLevelGap)
+    RUN_CASE(TestAutoCcJoinerInTheFight)
+    RUN_CASE(TestPrePullMarksCastWhenThePackOpens)
+    RUN_CASE(TestAWalkInFightSendsItsFirstOrdersAtOnce)
+    RUN_CASE(TestAutoCcCountsTheLeadBotsAttackers)
+    RUN_CASE(TestAutoCcSkipsFastRespawnUnits)
+    RUN_CASE(TestRespawnQuickBoundary)
+    RUN_CASE(TestAutoCcSkipsFastRespawnUnitsBeforeThePull)
+    RUN_CASE(TestAutoCcTemporarySummonWithALifetimeStillCounts)
+    RUN_CASE(TestAutoCcReappliesTwiceThenStops)
+    RUN_CASE(TestTheCcReSendsSkipAHeldBot)
+    RUN_CASE(TestAutoCcBudget)
+    RUN_CASE(TestCcOnlyFightIsBrokenOneAtATime)
+    RUN_CALL(TestClearedPullEndsWhileUnrelatedUnitsFight())
+    RUN_CALL(TestClearedPullEndsWhileUnrelatedUnitsFight(true))
+    RUN_CASE(TestOwnPullAliveKeepsTheFightCeiling)
+    RUN_CASE(TestFightWithoutOwnUnitsKeepsTheCeiling)
+    RUN_CASE(TestLaterRowsUnitKeepsItsFight)
+    RUN_CASE(TestWipeOverUnrelatedUnitsKeepsTheRegroup)
+    RUN_CASE(TestNewPullIsNotBypassedByTheEarlierFight)
+    RUN_CASE(TestNewOwnUnitNotYetPulledDoesNotEndTheFight)
+    RUN_CASE(TestOwnUnitAliveOffTheReadsDoesNotEndTheFight)
+    RUN_CASE(TestUnreadOwnUnitNeverCountsAsGone)
+    RUN_CALL(TestOwnFightHoldsAndTheRestRunsAfterIt(true))
+    RUN_CALL(TestOwnFightHoldsAndTheRestRunsAfterIt(false))
+    RUN_CASE(TestClearedPullPastTheCeilingStillRests)
+    RUN_CASE(TestOwnUnitNotYetPulledKeepsTheStepPastTheCeiling)
+    RUN_CASE(TestOwnUnitReadGapKeepsTheStepPastTheCeiling)
+    RUN_CASE(TestHeldOwnUnitKeepsTheFight)
+    RUN_CASE(TestMidFightReEntryKeepsTheFightStart)
+    RUN_CASE(TestBossDownEndsTheRowThoughTrollsKeepFighting)
+    RUN_CASE(TestAutoCcKeyOffIsToday)
+    RUN_CASE(TestHealerGuardSkipsCcHolders)
+    RUN_CASE(TestHealerGuardTakesNestUnitHittingHealer)
+    RUN_CASE(TestOffTankGuardTakesNestUnitHittingParty)
+    RUN_CASE(TestEngageOnArrivalTakesNestUnitHittingParty)
+    RUN_CASE(TestRunCcFamilyTableKeyOffOrder)
+    RUN_CASE(TestRunGossipStepOfReadsTheCurrentStep)
+    RUN_CASE(TestLinkedDeathNoteFollowsTheGroupHealth)
+    RUN_CASE(TestLinkedDeathNoteIsAppendedToTheFightLine)
+    RUN_CASE(TestLinkedDeathStateNotesOncePerChange)
+    RUN_CASE(TestRunArmsAMoveTriggerUntilItFired)
+    RUN_CASE(TestPatrollerOutsideTheRadiusIsWaitedForThenPulled)
+    RUN_CASE(TestAbsentPatrollerWaitsUntilItReturnsOrTheStepTimesOut)
+    RUN_CASE(TestAbsentPatrollerUsesKnownReleaseReasons)
+    RUN_CASE(TestListedPatrolPairWaitsForEachSpawn)
+    RUN_CASE(TestFriendlySpawnNotesSayWhy)
+    RUN_CASE(TestPatrollerWaitIsBounded)
+    RUN_CASE(TestPatrollerGiveUpIsRunWide)
+    RUN_CASE(TestPatrollerOwnedByALaterStepIsLeftToIt)
+    RUN_CASE(TestClassifyPullRead)
+    RUN_CASE(TestFlyingUnitOverTheCentresFloorIsResidue)
+    RUN_CASE(TestFlyingUnitOverAnotherFloorIsNotResidue)
+    RUN_CASE(TestFoughtSurvivorPastTheRowRingHoldsTheStep)
+    RUN_CASE(TestAFightJoinerAndATrapInTheStepFightRecord)
+    RUN_CASE(TestFoughtSurvivorOutsideTheReadHoldsTheRow)
+    RUN_CASE(TestUnengagedPullPackIsNotCleared)
+    RUN_CASE(TestGivenUpOrUnpullableOwnUnitsDoNotHold)
+    RUN_CASE(TestUnresolvedOwnUnitIsGoneForTheHold)
+    RUN_CASE(TestHoldPullsTheSurvivorThenPauses)
+    RUN_CASE(TestATrapAloneDoesNotHoldThePullRow)
+    RUN_CASE(TestResidueOutOfReachUnitNeverHolds)
+    RUN_CASE(TestHoldPullRefusedUnreachableLeavesItForTheStep)
+    RUN_CASE(TestUnengagedSpawnHoldIsBounded)
+    RUN_CASE(TestRequiredLootSourceLiveSpawnRePullsThenPauses)
+    RUN_CASE(TestAbsentPatrolTimeoutKeepsRequiredLootSource)
+    RUN_CASE(TestRequiredLootSourceUnreadReReadsThenPauses)
+    RUN_CASE(TestRequiredLootSourceInactiveClears)
+    RUN_CASE(TestRequiredLootSourceFoughtEvaderHolds)
+    RUN_CASE(TestRequiredLootSourceDeathClears)
+    RUN_CASE(TestDeferredBrazierOpenReturnAndSeparateTorch)
+    RUN_CASE(TestLootReturnsToDeferredOpenWithCurrentBagRead)
+    RUN_CASE(TestExpiredTorchOpenDefersToLaterLoot)
+    RUN_CASE(TestCutReadSurvivorIsRecordedAndPulledAgain)
+    RUN_CASE(TestStepFightRecordKeepsLaterRowsAndTrapsOut)
+    RUN_CASE(TestFleeingOwnEntryUnitIsNotLeft)
+    RUN_CASE(TestPackSpawnBeyondTheBandHoldsTheRow)
+    RUN_CASE(TestStaleCombatTickDoesNotClearAHeldPackRow)
+    RUN_CASE(TestWaitClearHoldsOnItsGuardSpawnsById)
+    RUN_CASE(TestWaitClearHoldsItsPullRowWalker)
+    RUN_CASE(TestWaitClearUnreadOnlyGoesOnAtItsTimeout)
+    RUN_CASE(TestWaitClearChaseRestartsTheUnreadRun)
+    RUN_CASE(TestGuardChaseStartResetsTheUnreadRun)
+    RUN_CASE(TestWaitClearPullsItsReturningWalker)
+    RUN_CASE(TestWaitClearLeavesTheWalkerAlone)
+    RUN_CASE(TestWaitClearKeepsItsClockAcrossTheWalkerPull)
+    RUN_CASE(TestWaitClearCountsOnlyThePullsItSent)
+    RUN_CASE(TestWaitClearWalkerPullKeepsItsGather)
+    RUN_CASE(TestWalkerPullDecisionTable)
+    RUN_CASE(TestWaitClearWalkerPullDeadZoneAndRetry)
+    RUN_CASE(TestWaitClearWalkerPullIsStationary)
+    RUN_CASE(TestWaitClearWalkerPullRechecksTheAreaWhereItFires)
+    RUN_CASE(TestWaitClearGuardRunnerIsFinishedPastTheLeash)
+    RUN_CASE(TestGuardChaseKeepsTheWaitClock)
+    RUN_CASE(TestGuardChaseWithdrawnWhenTheReadStopsInCombat)
+    RUN_CASE(TestGuardChaseHoldsTheWaitUntilItsTimeout)
+    RUN_CASE(TestGuardChaseVetoEndsTheChase)
+    RUN_CASE(TestGuardChaseInCombatPackVetoEndsTheChase)
+    RUN_CASE(TestVetoedGuardThatStopsFleeingGetsAFreshOrderOnItsNextFlight)
+    RUN_CASE(TestGuardChaseWalksBackToItsStart)
+    RUN_CASE(TestGuardChaseStopsAtAPackBesideTheLine)
+    RUN_CASE(TestGuardChaseReadsAlongTheWholeLine)
+    RUN_CASE(TestGuardChaseLineSkipsTheStand)
+    RUN_CASE(TestGuardChaseReadGaveUpIsNamedOnce)
+    RUN_CASE(TestStepHoldTextNamesTheRuleAndTheIds)
+    RUN_CASE(TestLaterRowUnitThatRunsToTheStandIsNeverTheRowsSurvivor)
+    RUN_CASE(TestWaitClearIgnoresASpawnTheRunGaveUpOn)
+    RUN_CASE(TestHoldTextOnlyWhenTheReadListsNothingOpen)
+    RUN_CASE(TestPackMemberFirstSeenAtTheStandIsTheRowsAndHoldsWhenItFlees)
+    RUN_CASE(TestLandMineNeverHoldsTheRowAndTheAgentStillDoes)
+    RUN_CASE(TestVincentNeverHoldsTheRow)
+    RUN_CASE(TestFledAgentOutOfTheLookupHoldsTheRowThenLetsItGo)
+    RUN_CASE(TestJoinedStrangerOutOfTheLookupIsLetGoSooner)
+    RUN_CASE(TestReleasedForeignGaps)
+    RUN_CASE(TestFledRunnerLetGoStratholmeGuardsman)
+    RUN_CASE(TestFledRunnerLetGoWaitsForCombatToEnd)
+    RUN_CASE(TestFledMixedRunnersPauseNamesOnlyTheReadOne)
+    RUN_CASE(TestLetGoRunnerBeyondTheLeashDrawsNoResiduePull)
+    RUN_CASE(TestLetGoRunnerInsideThePullRadiusDrawsNoPull)
+    RUN_CASE(TestCombatSightingResetsTheLetGoClock)
+    RUN_CASE(TestLetGoRunnerKeepsItsRecordSoItsSpawnDoesNotHold)
+    RUN_CASE(TestFledRunnerClocksCountTheirOwnTime)
+    RUN_CASE(TestResumeResetKeepsTheRunnerRecords)
+    RUN_CASE(TestResumeAtAnotherPositionKeepsTheRunnerRelease)
+    RUN_CASE(TestReleasedRunnerStaysOutOfTheNextRowsPulls)
+    RUN_CASE(TestRunnerHoldIsNoResendWhileBehindTheLeash)
+    RUN_CASE(TestLivingRunnerBelowOnePercentIsStillARunner)
+    RUN_CASE(TestASightingOnAnEarlyReturnTickResetsTheRunnerClocks)
+    RUN_CASE(TestReturningRunnerAtLowHealthDrawsNoPull)
+    RUN_CASE(TestReleasedRunnerIsNoUnitOfTheNextRow)
+    RUN_CASE(TestReleasedRunnerDropsItsCrowdControlHold)
+    RUN_CASE(TestReleasedRunnerClearLeavesANewHoldAlone)
+    RUN_CASE(TestReleasedRunnerClearIgnoresAStaleHoldOfItsCaster)
+    RUN_CASE(TestSimultaneousRunnerReleasesClearEveryHold)
+    RUN_CASE(TestReleasedRunnerInsideTheFightLeashStillHoldsTheRowOpen)
+    RUN_CASE(TestClearNoteNamesWhatTheFightRecordLeftAlive)
+    RUN_CASE(TestWalkFloorRestsBeforeAMoveStep)
+    RUN_CASE(TestUnfoughtSpawnDoesNotBlockTheFightExit)
+    RUN_CASE(TestUnfoughtSpawnDoesNotPreemptTheFruitlessPause)
+    RUN_CASE(TestPatrolAndLeftSpawnsNeverHold)
+    RUN_CASE(TestFoughtSurvivorKeepsThePauseWithItsSpawnNamed)
+    RUN_CASE(TestIdleCeilingPauseNamesTheHold)
+    RUN_CASE(TestAStepHangingWithoutARestPausesAtTheSameCeiling)
+    RUN_CASE(TestGroundUnitAboveTheBandIsUnchanged)
+    RUN_CASE(TestAirborneFloorAskedOnlyAboveTheBand)
+    RUN_CASE(TestPullStepWaitsForItsOwnPatrolAtTheFarEnd)
+    RUN_CASE(TestPackResidueIsPulledBeforePackCleared)
+    RUN_CASE(TestGatherTicksAreNoRepulls)
+    RUN_CASE(TestPackResidueCapPauses)
+    RUN_CASE(TestRefusedResidueFlierIsLeftNotPaused)
+    RUN_CASE(TestStepUnitRefusalAfterResiduePullKeepsTheApproach)
+    RUN_CASE(TestAloftResidueAtTheCapIsLeftNotPaused)
+    RUN_CASE(TestReachableFlierStillRepulls)
+    RUN_CASE(TestPackClearGateOffStillHoldsTheRowsOwnUnit)
+    RUN_CASE(TestResidueInAnotherStepsRadiusIsLeft)
+    RUN_CASE(TestPassedResidueIsNamed)
+    RUN_CASE(TestSpawnOwnedPatrollerCapPauses)
+    RUN_CASE(TestStragglerPullWalksToAPackUnitAndPullsIt)
+    RUN_CASE(TestVisiblePatrolWithASetWaitIsFetched)
+    RUN_CASE(TestStragglerPullLeavesTheInShotWaitAlone)
+    RUN_CASE(TestStragglerPullPausesWhenTheWayPassesAnotherPack)
+    RUN_CASE(TestStragglerPullFallsBackToTheOffTank)
+    RUN_CASE(TestStragglerPullRefusedLeadOrderFallsBackToTheOffTank)
+    RUN_CASE(TestStragglerPullLeadPathFailureFallsBackToTheOffTank)
+    RUN_CASE(TestStragglerPullBothTanksFailPauses)
+    RUN_CASE(TestPackMopUpPullsTheFarStragglerBeforeThePause)
+    RUN_CASE(TestPackMopUpPullsAUnitOnlyOncePerStep)
+    RUN_CASE(TestPackMopUpOffPausesLikeBefore)
+    RUN_CASE(TestPackMopUpPullsUnitsUpToFiftyYards)
+    RUN_CASE(TestPackMopUpLeavesAUnitBeyondFiftyYards)
+    RUN_CASE(TestStragglerPullRecheckAbortsOnANewBlocker)
+    RUN_CASE(TestStragglerPullNeverTakesABossKillFirstOrLinkedDeathUnit)
+    RUN_CASE(TestStragglerPullWaitsOnePatrolCycleThenPullsAtItsLoopPoint)
+    RUN_CASE(TestStragglerPullWaitsAtTheLoopPointForThePatrolToComeNear)
+    RUN_CASE(TestSpawnOwnedPatrollerGateOffUsesTheOldRule)
+    RUN_CASE(TestFightStepEndWaitsOnResidue)
+    RUN_CASE(TestPullRowLeftAliveBlocksTheStep)
+    RUN_CASE(TestDisplacedSurvivorOwnedBySpawn)
+    RUN_CASE(TestStepFoughtHandlesAreKeptForTheStep)
+    RUN_CASE(TestSettleNoteNamesTheUnpullableResidue)
+    RUN_CASE(TestZeroPullClearNamesNearestLeft)
+    RUN_CASE(TestPlayerPackPauseNote)
+    RUN_CASE(TestNoPatrollerWaitWithoutALivingHostilePatroller)
+    RUN_CASE(TestBigPackStandWalkWaitsForTheParty)
+    RUN_CASE(TestBigPackGateHoldsOnAJoinerRestTick)
+    RUN_CASE(TestBigPackGateCountsTheStandPoint)
+    RUN_CASE(TestBigPackGateGivesUpAtTheGatherCeiling)
+    RUN_CASE(TestSmallPackStandWalkIsNotGated)
+    RUN_CASE(TestBigPackBoundaryIsEight)
+    RUN_CASE(TestHopUnitThatNeverCameIsNotPulledAgain)
+    RUN_CASE(TestStepUnitsNeverEnterTheRunWideSet)
+    RUN_CASE(TestHopNeverCameWindowAndLateAttacker)
+    RUN_CASE(TestHopPullWithoutAShotSendsNoOrder)
+    RUN_CASE(TestGoneChestWithFlagIsDone)
+    RUN_CASE(TestGoneChestWithoutFlagPauses)
+    RUN_CASE(TestGoneIsDoneOnlyForAGoneObject)
+    RUN_CASE(TestWaitObjectGoneAfterSeenIsDone)
+    RUN_CASE(TestWaitObjectUnreadableMissIsNotGone)
+    RUN_CASE(TestWaitObjectOneMissThenFoundIsNotGone)
+    RUN_CASE(TestWaitObjectSightingsAreKeyedByTarget)
+    RUN_CASE(TestWaitObjectSightingDuringWalkBackIsIgnored)
+    RUN_CASE(TestWalkBackTickResetsGoneMisses)
+    RUN_CASE(TestWaitObjectGoneWinsOverAStaleFight)
+    RUN_CASE(TestWaitObjectNeverSeenWaitsOutItsTimeout)
+    RUN_CASE(TestWaitObjectGoneWithoutFlagPauses)
+    RUN_CASE(TestWaitObjectSightSurvivesAPause)
+    RUN_CASE(TestHopRechecksTheLeadOnTheFoot)
+    RUN_CASE(TestDriftWithinTheRadiusIsNoProof)
+    RUN_CASE(TestProofIsRetakenAfterAFightAndAResume)
+    RUN_CASE(TestBackPointStopsAtADirectStep)
+    RUN_CASE(TestBrokenHopPausesAndSkippedHopRowHasNoDirectOrder)
+    RUN_CASE(TestExactHopGathersThePartyWithinSixYd)
+    RUN_CASE(TestExactHopGatherUsesPhysicalSpread)
+    RUN_CASE(TestExactHopLaunchesWhenAllWithinSixYd)
+    RUN_CASE(TestExactHopGatherTimeoutPausesWithText)
+    RUN_CASE(TestExactHopGatherUnchangedForRaidNonExactAndCrossed)
+    RUN_CASE(TestExactHopFollowerAlreadyLandedIsNotRecalled)
+    RUN_CASE(TestExactHopShortSplitPausesInsteadOfGathering)
+    RUN_CASE(TestExactHopSplitWithDisplacedLeadPausesBeforeRecovery)
+    RUN_CASE(TestExactHopAllLandedWithDisplacedLeadPausesBeforeRecovery)
+    RUN_CASE(TestExactHopLandingBoundaryMatchesSerialisedPoint)
+    RUN_CASE(TestExactHopFollowerUnderDestinationNotLanded)
+    RUN_CASE(TestExactHopUnknownFloorHoldsBeforeGather)
+    RUN_CASE(TestExactHopMidHopDoesNotGather)
+    RUN_CASE(TestExactHopStalledResendRechecksSplit)
+    RUN_CASE(TestExactHopResendKeepsTheWalkUnderWay)
+    RUN_CASE(TestWalkBackStalledHopResendRechecksSplit)
+    RUN_CASE(TestDirectLandingLostFailureRecovers)
+    RUN_CASE(TestDirectNotLandedKeepsTheWalkOverTheGap)
+    RUN_CASE(TestWalkBackRejectedResendGathersAndNeverSkips)
+    RUN_CASE(TestWalkBackNotLandedUsesTheReplayRow)
+    RUN_CASE(TestPlainDirectNotLandedKeepsTheWalk)
+    RUN_CASE(TestNotLandedArrivalTickTwoMissingPauses)
+    RUN_CASE(TestMemberFallingPastTheLandingIsNotLanded)
+    RUN_CASE(TestFightDuringTheGatherDoesNotSpendItsCap)
+    RUN_CASE(TestDeferredReturnKeepsTheRespawnPassedGuards)
+    RUN_CASE(TestLootRowOnlyQuestMembersCanTake)
+    RUN_CASE(TestNotLandedOneMemberLandsAfterTenSeconds)
+    RUN_CASE(TestNotLandedAirborneForeverPauses)
+    RUN_CASE(TestNotLandedNoFloorPauses)
+    RUN_CASE(TestStalledExactHopNeverArrivesShortForward)
+    RUN_CASE(TestStalledExactHopNeverArrivesShortWalkBack)
+    RUN_CASE(TestWalkBackCrossedHopIsNotClassified)
+    RUN_CASE(TestHopGatherWalksTheContentMemberToTheLaunch)
+    RUN_CASE(TestHopGatherTwoMembersFarthestFirstOnePerTick)
+    RUN_CASE(TestHopGatherRefusedWalkIsAskedTwice)
+    RUN_CASE(TestHopGatherMemberInCombatGetsNoWalk)
+    RUN_CASE(TestHopGatherPauseLeavesNobodyWithAStay)
+    RUN_CASE(TestHopGatherWalkBackWalksTheMember)
+    RUN_CASE(TestHopLandedAcceptedOrderMemberBouncedBackLandsAfterTheResend)
+    RUN_CASE(TestHopLandedMemberNeverLandsPausesNamingHim)
+    RUN_CASE(TestHopLandedLeadInTheAirIsNoArrival)
+    RUN_CASE(TestHopLandedAllLandedEndsOnThatTick)
+    RUN_CASE(TestHopLandedMemberGoneIsNotWaitedFor)
+    RUN_CASE(TestHopLandedFightGivesTheHoldFreshTime)
+    RUN_CASE(TestHopLandedWalkBackIsVerifiedToo)
+    RUN_CASE(TestHopGatherLeadOffTheLaunchWalksToItNoDeadlock)
+    RUN_CASE(TestHopLandedSidesOnShortAndHighHops)
+    RUN_CASE(TestExactHopDropTwelveYdBringsThePartyDown)
+    RUN_CASE(TestHopLandedLeadDisplacedByAFightWalksBackToTheLanding)
+    RUN_CASE(TestHopGatherSplitPauseAfterAWalkQueuesFollow)
+    RUN_CASE(TestHopGatherLeadAt1p3YdJumpsAtOnce)
+    RUN_CASE(TestHopLandedMidJumpAtTheMidpointIsNotLanded)
+    RUN_CASE(TestHopLandedMemberOnAFloorFiveYdBelowIsMissing)
+    RUN_CASE(TestHopLandedBotUnderTheLandingOnTheLowerFloorIsMissing)
+    RUN_CASE(TestHopLandedSlopedLandingWithAWalkablePathCounts)
+    RUN_CASE(TestHopLandedHoldEndsWhateverTheTickLength)
+    RUN_CASE(TestHopLandedResendIsPerMemberAndARefusedOneIsLeftOut)
+    RUN_CASE(TestLbrsRefusedCrossingWalksToLaunchFirst)
+    RUN_CASE(TestLbrsMemberBehindEdgeWalksToLaunchBeforeHop)
+    RUN_CASE(TestLbrsLaunchWalkTimeoutPausesNamingHimAndReason)
+    RUN_CASE(TestLbrsSequentialLaunchWalkAndClockRestarts)
+    RUN_CASE(TestLbrsDropOverThreeGathersAtLaunch)
+    RUN_CASE(TestLbrsRows103To107ThreeDropChain)
+    RUN_CASE(TestLbrsChainWithShortHopKeepsDevBehaviour)
+    RUN_CASE(TestLbrsSlipOffEarlyCountsAcrossFor106)
+    RUN_CASE(TestLbrsChainSlipAtCIsAcrossRow105)
+    RUN_CASE(TestLbrsChainResumeMemberAtAGoesOnFromA)
+    RUN_CASE(TestLbrsChainTableFiveMembers)
+    RUN_CASE(TestLbrsChainNoGatherAtLaunch)
+    RUN_CASE(TestLbrsChainResumeFarLeadWalksBack)
+    RUN_CASE(TestLbrsChainSeparateFloorNotAcross)
+    RUN_CASE(TestLbrsChainLeadSlipWalksAloneHoldArmed)
+    RUN_CASE(TestLbrsChainLeadMissesBCountsArrived105)
+    RUN_CASE(TestLbrsChainFollowerSlipsWhileLeadOnB)
+    RUN_CASE(TestLbrsChainNormalPlaySameOrderLog)
+    RUN_CASE(TestLbrsChainResumeMidChain)
+    RUN_CASE(TestLbrsChainWalkBackReplay)
+    RUN_CASE(TestLbrsChainNormalPlayAlongTheJumpLine)
+    RUN_CASE(TestLbrsChainLeadSlipDuringWalk)
+    RUN_CASE(TestLbrsPartyAtBSentOnAfterLeadCrosses)
+    RUN_CASE(TestUldamanUpDirectRowDoesNotHoldFollowers)
+    RUN_CASE(TestLbrsLastDropFollowedByMoveLiftsAtRowEnd)
+    RUN_CASE(TestShortExactHopFollowedByMoveLiftsAtRowEnd)
+    RUN_CASE(TestLbrsSkipWhileCarriedLiftsHold)
+    RUN_CASE(TestLbrsSecondCrossingAndNextMemberTurn)
+    RUN_CASE(TestLbrsRefusedCrossingSpacedOneSecond)
+    RUN_CASE(TestShortExactHopKeepsDevResend)
+    RUN_CASE(TestHopCrossedFightStartsWhileThreeAreInTheAir)
+    RUN_CASE(TestHopCrossedLiveNumbersAfterTheFightRowIsDone)
+    RUN_CASE(TestHopCrossedLeadAtTheLaunchAndAfterAWipeIsNotDone)
+    RUN_CASE(TestHopCrossedKnockedLowerNeedsAWalkablePath)
+    RUN_CASE(TestHopCrossedLeadLandsBetweenTicksAndStandsOffAfterTheFight)
+    RUN_CASE(TestHopCrossedBeforeTheOrderOnlyTheLandingRingCounts)
+    RUN_CASE(TestHopCrossedLeadBelowTheLandingNeedsAPath)
+    RUN_CASE(TestHopLeadBelowTheRampDoesNotEndTheRow)
+    RUN_CASE(TestHopLeadAcrossFightBeforeTheRecordNeverGoesBack)
+    RUN_CASE(TestHopStaysEndWithTheRowNotWithAnOrderSent)
+    RUN_CASE(TestHopLeadDroppedSinceTheKeptReadIsNotAcross)
+    RUN_CASE(TestHopKeptReadIsAskedFreshAndGoesStaleWithTheDrop)
+    RUN_CASE(TestHopReadAskedByTheRealFloorNotThePlanHeight)
+    RUN_CASE(TestHopCrossedFightOnTheLandingRowDoneAtOnce)
+    RUN_CASE(TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed)
+    RUN_CASE(TestWalkBackReplaysTheExactPoint)
+    RUN_CASE(TestExactSerpentisFootIsNotSkipped)
+    RUN_CASE(TestExactNeverProvedPauses)
+    RUN_CASE(TestExactReissuesTheMoveAndIgnoresTheStallRule)
+    RUN_CASE(TestDirectFromExactPointWaitsForTheProof)
+    RUN_CASE(TestRunTimeLimitAndStopNote)
+    RUN_CASE(TestStartFromParsing)
+    RUN_CASE(TestStartFromResolve)
+    RUN_CASE(TestStartInsideEventGoesBack)
+    RUN_CASE(TestPartialStartGuard)
+    RUN_CASE(TestMove)
+    RUN_CASE(TestSwimWalkKeepsThePointAsItsIdentity)
+    RUN_CASE(TestSwimReadOneTickLateRestartsTheWalk)
+    RUN_CASE(TestSwimWalkBackFinishes)
+    RUN_CASE(TestSwimGoalDoesNotCrossFloors)
+    RUN_CASE(TestWalkStuckIsBounded)
+    RUN_CASE(TestShortHopArrivesWithoutTheRetryWait)
+    RUN_CASE(TestShortDirectHopKeepsTheLongWait)
+    RUN_CASE(TestShortHopThatMovesIsNotCut)
+    RUN_CASE(TestStalledNearPointCountsAsArrived)
+    RUN_CASE(TestStandOnALedgeCountsByGroundDistance)
+    RUN_CASE(TestStalledLeadInFollowRangeCountsAsArrived)
+    RUN_CASE(TestStuckPauseNamesTheLeadsWaterState)
+    RUN_CASE(TestStalledWalkWithAFailingMoveTriesDirectThenADryStandIn)
+    RUN_CASE(TestPullLoopOnOneTargetPauses)
+    RUN_CASE(TestOutOfReachPackIsSkippedNotCleared)
+    RUN_CASE(TestMissingItemPausesOnce)
+    RUN_CASE(TestResumeRegroups)
+    RUN_CASE(TestResumeWithLeadDead)
+    RUN_CASE(TestFarMoveWalksBackInHops)
+    RUN_CASE(TestDirectStepGathersFirst)
+    RUN_CASE(TestDirectGatherWalksMemberUpTheStairs)
+    RUN_CASE(TestDirectGatherPauseNamesWaitingMembers)
+    RUN_CASE(TestDirectPlainAcrossGathersRealFault)
+    RUN_CASE(TestDirectPlainMemberBelowTheLandingIsNotAcross)
+    RUN_CASE(TestDirectPlainAcrossCountsWhileTheLeadIsFarOff)
+    RUN_CASE(TestDirectPlainAcrossGathersOnTheWalkBack)
+    RUN_CASE(TestDirectPlainGatheredAllWithLeadKeepsTodaysOrders)
+    RUN_CASE(TestDirectPlainAcrossNeedsAWalkingPath)
+    RUN_CASE(TestDirectPlainAcrossSkipsDropsAndRaids)
+    RUN_CASE(TestDirectGateAsksTheGluesWithLeadTest)
+    RUN_CASE(TestDirectGatherCeilingSummonsAgain)
+    RUN_CASE(TestRefusedDirectStepSummonsAgainAndPausesLate)
+    RUN_CASE(TestRefusedDirectStepNeedsTwoSummonsBeforeThePause)
+    RUN_CASE(TestDirectSummonAfterADeathIsANewCase)
+    RUN_CASE(TestCombatLockedDirectStragglerPausesOnTime)
+    RUN_CASE(TestWalkBackReadsTheDirectStepPastAPull)
+    RUN_CASE(TestDirectOrderWaitsForTheRead)
+    RUN_CASE(TestDirectRefusalClockStartsOverAtTheNextPoint)
+    RUN_CASE(TestSkipWhileRunning)
+    RUN_CASE(TestUnreachableMoveDetours)
+    RUN_CASE(TestPullGatherAndFight)
+    RUN_CASE(TestLeadHoldsStayWhileResting)
+    RUN_CASE(TestRestFullGate)
+    RUN_CASE(TestRestFullHoldsAfterAFight)
+    RUN_CASE(TestRestEndNote)
+    RUN_CASE(TestRestCapExtend)
+    RUN_CASE(TestRestCapExtendWaitsForAJudgedWindow)
+    RUN_CASE(TestRestCapExtendNotForAPartyOverTheOrdinaryLines)
+    RUN_CASE(TestRestSettle)
+    RUN_CASE(TestMoveHealerGather)
+    RUN_CASE(TestRestFightLeavesTheLeadOffStay)
+    RUN_CASE(TestRestFightFocusLeavesTheLeadOffStay)
+    RUN_CASE(TestRestStaleCombatStillHoldsTheLead)
+    RUN_CASE(TestRunBackAllowedInRest)
+    RUN_CASE(TestRunBackListsRestFightMembers)
+    RUN_CASE(TestSentinelRestFightReplay)
+    RUN_CASE(TestUnseenPackIsApproachedNotCleared)
+    RUN_CASE(TestFarPackHopIsNotUndoneByTheGatherBack)
+    RUN_CASE(TestApproachHopCapCountsHopsWithoutProgress)
+    RUN_CASE(TestApproachHopCapSkipsMoveStepByTeleport)
+    RUN_CASE(TestFarSwimFlaggedMoveWalksToItsPoint)
+    RUN_CASE(TestSwimWalkThatLeftTheWaterGoesDirectOnce)
+    RUN_CASE(TestDryFarMovePointKeepsTheHop)
+    RUN_CASE(TestMoveHeldByItsOwnNextPullsGoesOn)
+    RUN_CASE(TestMoveHeldByOwnPullsOnAWetLandingStillPauses)
+    RUN_CASE(TestMoveHeldByAnotherPackStillPauses)
+    RUN_CASE(TestMoveHeldBySameEntryFarFromEveryPullPauses)
+    RUN_CASE(TestMoveHeldByOwnPullsAfterMembersMovedStillPauses)
+    RUN_CASE(TestMoveHeldByAPullOfAnotherLegStillPauses)
+    RUN_CASE(TestMoveHeldByAPullAfterTheNextMoveStillPauses)
+    RUN_CASE(TestMoveHeldByOwnPullsWithoutAReadStillPauses)
+    RUN_CASE(TestFarSwimFlaggedPullWalksToItsPoint)
+    RUN_CASE(TestFarSwimFlaggedPullStopsInSight)
+    RUN_CASE(TestInSightWalkThroughAfterTheSwimWalk)
+    RUN_CASE(TestDryFarPullKeepsTheHop)
+    RUN_CASE(TestFarSwimFlaggedBossSwimsPastTheHopCap)
+    RUN_CASE(TestFarSwimBossTakesStraightSwimLegs)
+    RUN_CASE(TestSwimFlaggedRowTurnsTheSwimModeOnWithTheKnobOff)
+    RUN_CASE(TestSwimMapsArePublishedAsAnAtomicSnapshot)
+    RUN_CASE(TestFarSwimRefusedFallsBackToTheStandSearch)
+    RUN_CASE(TestFarSwimPullRowFallsBackToStandSearchAndSkip)
+    RUN_CASE(TestFarSwimLegComesBeforeTheShoreWalkLeg)
+    RUN_CASE(TestInReachSwimRefusedFallsBackToTheStandSearch)
+    RUN_CASE(TestFarSwimCutShortSwimsAgainAfterAGatherAResumeOrARegroup)
+    RUN_CASE(TestOnlyTooFarOrPathRefusalSpendsTheSwim)
+    RUN_CASE(TestFarSwimLegsArriveThenStallLikeTheLiveRun)
+    RUN_CASE(TestFarSwimTakesTheSwumPlanRowsAsLegsBeforeTheDryLedge)
+    RUN_CASE(TestFirstTooFarAnswerGivesTheSwimLegWithNoSwimWalkUnderWay)
+    RUN_CASE(TestInReachSwimRefusedTooFarTakesTheSwumRowBeforeTheShoreLeg)
+    RUN_CASE(TestSwumLegArrivesAtTheSurfaceAboveItsPoolFloorRow)
+    RUN_CASE(TestSpentSwimTakesNoMoreSwimLegs)
+    RUN_CASE(TestSwumLegIsNotReachedFromABridgeAboveIt)
+    RUN_CASE(TestSwumRowLegsCountAgainstThePlanLegCap)
+    RUN_CASE(TestSwimWalkRepeatedPathLegGoesOnToTheDryRows)
+    RUN_CASE(TestUnitsDeepUnderTheWaterHoldNoFight)
+    RUN_CASE(TestWaterReleaseDecisionTable)
+    RUN_CASE(TestCastOnlyAddIsAttackedOrReleased)
+    RUN_CASE(TestWaterReleaseTicksAndCarries)
+    RUN_CASE(TestWaterReleaseShallowSwimmerAtTheEdge)
+    RUN_CASE(TestStalledReachFightIsLetGo)
+    RUN_CASE(TestJoinedFishOutOfReachIsNoRepullTarget)
+    RUN_CASE(TestJoinedFishHurtingHealerRevokesWaterRelease)
+    RUN_CASE(TestWaterReleaseGuardOncePerUnit)
+    RUN_CASE(TestReleasedSurfaceSwimmerIsNoRepullTarget)
+    RUN_CASE(TestRevokedReleaseKeepsTheInCombatRow)
+    RUN_CASE(TestReleasedUnitInRowListIsNotRepulled)
+    RUN_CASE(TestJoinedReleaseChangingDepthKeepsRepullProtection)
+    RUN_CASE(TestReleasedSurvivorStaysOutThroughDropAndRest)
+    RUN_CASE(TestSurfaceJitterKeepsTheCompletedReachWindow)
+    RUN_CASE(TestReleasedPullFactsUseEngagedRead)
+    RUN_CASE(TestOwnedWetSwimmerIsReachableDuringRest)
+    RUN_CASE(TestUnreadSurvivorKeepsProtectionDuringRest)
+    RUN_CASE(TestHopReadKeepsReleasedSurfaceSwimmerProtected)
+    RUN_CASE(TestHopPullLeavesTheDeepUnitsAlone)
+    RUN_CASE(TestDeepUnitsDropTheMembersCombat)
+    RUN_CASE(TestDeepRangedMobHurtingTheMembersHoldsTheFight)
+    RUN_CASE(TestHurtLogIsKeyedOnTheInstanceAndNeedsAWatch)
+    RUN_CASE(TestHurtHookDoesNothingWithoutARun)
+    RUN_CASE(TestFarSwimThatWorkedSwimsAgainOnAReturnToTheStep)
+    RUN_CASE(TestSwimLegStraightChecksThePointsAlongTheLeg)
+    RUN_CASE(TestSwimLegStraightFromAShoreAboveTheSurface)
+    RUN_CASE(TestLavaFarMovePointKeepsTheHop)
+    RUN_CASE(TestApproachHopCapSkipsNarrowLedgeWholeParty)
+    RUN_CASE(TestApproachHopCapSkipsPullStepToAStand)
+    RUN_CASE(TestPullSkipIgnoresItsOwnPackButNotAnother)
+    RUN_CASE(TestRefusedSkipIsARunEvent)
+    RUN_CASE(TestApproachHopCapSkipsMoveStepAtTheLiveSpot)
+    RUN_CASE(TestApproachSkipRosterShrinkPauses)
+    RUN_CASE(TestApproachSkipFreshReadBeforeEverySend)
+    RUN_CASE(TestApproachSkipsStopAtThreePerRun)
+    RUN_CASE(TestApproachSkipCountIsSentNotLanded)
+    RUN_CASE(TestApproachSkipRetryKeepsTheCap)
+    RUN_CASE(TestApproachSkipLandingIsJudgedAtTheOrderedHeight)
+    RUN_CASE(TestApproachSkipCancelsWhenThePointIsInSight)
+    RUN_CASE(TestRefusedTeleportRetryLetsCancellationDropTheSkip)
+    RUN_CASE(TestApproachSkipLateFailureKeepsItsCount)
+    RUN_CASE(TestApproachSkipIgnoresTheRawWaypointLiquid)
+    RUN_CASE(TestApproachSkipQueueFullGivesItBack)
+    RUN_CASE(TestApproachSkipHostileReachIsJudgedAtTheLanding)
+    RUN_CASE(TestApproachSkipLateFailureAfterSettleIsIgnored)
+    RUN_CASE(TestApproachSkipMovesTheWholeParty)
+    RUN_CASE(TestApproachSkipMemberRefusedStopsIt)
+    RUN_CASE(TestApproachSkipWaitsForADeadMember)
+    RUN_CASE(TestApproachSkipStopsWhenTheRosterChanges)
+    RUN_CASE(TestApproachSkipLeadRetryReadsAgain)
+    RUN_CASE(TestApproachSkipLateMemberFailureLeavesTheLead)
+    RUN_CASE(TestApproachSkipHoldsForCombatBetweenTeleports)
+    RUN_CASE(TestApproachSkipHeldByLiveHostilesPauses)
+    RUN_CASE(TestApproachSkipNeverGoesToAnEarlierPoint)
+    RUN_CASE(TestApproachCapTriesAStandNearThePackBeforeThePause)
+    RUN_CASE(TestApproachStandIsASafeRingSpot)
+    RUN_CASE(TestBossRowApproachStandRingNotEmpty)
+    RUN_CASE(TestApproachStandWalkIsAHopAndRewindsForgetIt)
+    RUN_CASE(TestUnreachablePackIsDeferredThenPulledOnTheWay)
+    RUN_CASE(TestDeferredPackNeverReachedIsSkippedAtTheLegEnd)
+    RUN_CASE(TestEveryRetryExitThatLeavesThePackAliveGivesItUp)
+    RUN_CASE(TestStandThatDidNotBringThePackInSightDefers)
+    RUN_CASE(TestGatingPullsAndBossesAreNeverDeferred)
+    RUN_CASE(TestStandSearchDuringARetryCountsOnlyLivePacks)
+    RUN_CASE(TestResumeOfTheApproachPauseSearchesInPlaceThenDefers)
+    RUN_CASE(TestNoPathTowardThePackSearchesAStandThenDefers)
+    RUN_CASE(TestNoPathTowardABossPausesAfterTheStandSearch)
+    RUN_CASE(TestStuckApproachHopWalkSearchesAStandThenDefers)
+    RUN_CASE(TestStuckStandWalkAfterTheStandWasTriedDefers)
+    RUN_CASE(TestStuckStandWalkOnABossStepPausesAfterTheStandWasTried)
+    RUN_CASE(TestStuckWalkDuringAWalkBackStaysAPlainPause)
+    RUN_CASE(TestStuckWalkThatIsNotTheHopStillPauses)
+    RUN_CASE(TestRefusedFiringPositionSearchesAStandThenDefers)
+    RUN_CASE(TestRefusedBossPullbackRetriesBodyPull)
+    RUN_CASE(TestRefusedBodyPullNotUnreachableTakesThePause)
+    RUN_CASE(TestRefusedFiringPositionPullsFromTheStandThenDefers)
+    RUN_CASE(TestRefusedFiringPositionAfterNoFiringStand)
+    RUN_CASE(TestRefusedFiringPositionOfABossPausesAfterTheStandSearch)
+    RUN_CASE(TestRefusedFiringPositionOnARetryIsGivenUp)
+    RUN_CASE(TestRefusedWalkBackHopPullOnPullStepPauses)
+    RUN_CASE(TestRefusedWalkBackReplayPullPauses)
+    RUN_CASE(TestRefusedFiringPositionBeforeEventHoldPauses)
+    RUN_CASE(TestStandFoundThenSeenPullsWithoutWalking)
+    RUN_CASE(TestOtherPullbackRefusalsStillPause)
+    RUN_CASE(TestRefusedFiringPositionNeverLoops)
+    RUN_CASE(TestRefusedFiringPositionFromAnIslandHopsOffFirst)
+    RUN_CASE(TestIslandSuspectDroppedWhenTheLeadMoved)
+    RUN_CASE(TestRefusedFiringPositionOfAPackNotOnAnIslandStillPauses)
+    RUN_CASE(TestRefusedFiringPositionFromAnIslandPastTheCapsNamesIt)
+    RUN_CASE(TestRefusedFiringPositionFromAnIslandPastTheCapsDefers)
+    RUN_CASE(TestRefusedFiringPositionFromAnIslandNoSpotHopsDefer)
+    RUN_CASE(TestRefusedFiringPositionFromAnIslandWaitRoundsAreBounded)
+    RUN_CASE(TestRefusedFiringPositionFromAnIslandResetsTheShotStand)
+    RUN_CASE(TestMoveRefusedTooFarGoesInLegsAlongThePath)
+    RUN_CASE(TestMoveBeyondReactDistanceGoesInLegsWithOrWithoutAPath)
+    RUN_CASE(TestTooFarLegsWalkALongWindingWay)
+    RUN_CASE(TestTooFarLegBackToAnEarlierLegIsARepeat)
+    RUN_CASE(TestResumeWalksBackNoFartherThanTheLastClearedFight)
+    RUN_CASE(TestItemCarrierIsPickedFromTheStepsOwnInputs)
+    RUN_CASE(TestUseItemPausesOnSplitInputs)
+    RUN_CASE(TestLootStepIsDoneWhenAnyPartyBotHasTheItem)
+    RUN_CASE(TestLootRefusalTriesTheTurnBotThenEachBot)
+    RUN_CASE(TestLootEmptyWindowAsksNextBot)
+    RUN_CASE(TestLootAlreadyOpenAfterTheFightItStartedIsDone)
+    RUN_CASE(TestLootQuestOnlyChestIsDoneNotAPause)
+    RUN_CASE(TestLootQuestChestNobodyCanUseIsDoneAtOnce)
+    RUN_CASE(TestLootQuestOnlyUnreachableBotIsSkipped)
+    RUN_CASE(TestLootQuestOnlyTooFarBotIsSkipped)
+    RUN_CASE(TestLootFightCutSurvivesResumeAndWipe)
+    RUN_CASE(TestLootAlreadyOpenOnTheFirstAnswerIsDone)
+    RUN_CASE(TestGoneChestForeverCoreRefusalIsDone)
+    RUN_CASE(TestLootFfaOrderSequence)
+    RUN_CASE(TestLootFfaUsesCurrentBagRead)
+    RUN_CASE(TestLootFfaRestoresOnAnErrAnswerAndNeverTwice)
+    RUN_CASE(TestLootFfaStaysLiveThroughAPause)
+    RUN_CASE(TestLootRestoreKeepsMethodAndThreshold)
+    RUN_CASE(TestLootFfaRestoresWhenTheTaskEndsUnanswered)
+    RUN_CASE(TestLootFfaRefusedFallsBackToTheOldPath)
+    RUN_CASE(TestLootFfaConditions)
+    RUN_CASE(TestLootFfaRegroupBetweenAckAndRestoreRestores)
+    RUN_CASE(TestLootFfaRestoreRefusedRetriesThenPauses)
+    RUN_CASE(TestLootFfaFlagEndsOnlyWhenTheMethodIsNotFfa)
+    RUN_CASE(TestLootFfaRestoreBoundToOriginalGroup)
+    RUN_CASE(TestLootFfaOrderedWaitIsBounded)
+    RUN_CASE(TestLootFfaOrderedThenFallenRegroupRestores)
+    RUN_CASE(TestLootFfaKeyOffIsTheOldPath)
+    RUN_CASE(TestOutstandingCarrierKeepsTheOrdersBot)
+    RUN_CASE(TestRetiredUseItemOrderGoesOutAgain)
+    RUN_CASE(TestWaitObjectDoneWinsOverAStaleFightTimer)
+    RUN_CASE(TestPullThatStartsNoFightIsPassed)
+    RUN_CASE(TestAmbushWalksThrough)
+    RUN_CASE(TestBossKillOrderAndTeamGate)
+    RUN_CASE(TestHopPullsNearUnitsFirst)
+    RUN_CASE(TestHopNeverPullsAnEventUnit)
+    RUN_CASE(TestWipeAndLeadDeathPause)
+    RUN_CASE(TestMemberDeathLoopPauses)
+    RUN_CASE(TestDeathRoundBackOff)
+    RUN_CASE(TestPackDeathBackOff)
+    RUN_CASE(TestRaidDeathRateScales)
+    RUN_CASE(TestRunFactsDeadListFeedsTheRate)
+    RUN_CASE(TestCathedralWipeLoop)
+    RUN_CASE(TestMemberDeathLoopEdges)
+    RUN_CASE(TestLiquidDeathRoundsPauseAtTheSecond)
+    RUN_CASE(TestDeadLeadPausesOnTheRegroupsRevive)
+    RUN_CASE(TestResumeOwedTakesTheEntranceWay)
+    RUN_CASE(TestDeadLeadWithAWaitingMemberIsRaisedBesideHim)
+    RUN_CASE(TestDeadLeadRaiseTakesASecondDeadMember)
+    RUN_CASE(TestDeadLeadRaiseLandsOnlyOnAClearSpot)
+    RUN_CASE(TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone)
+    RUN_CASE(TestDeadLeadIsRaisedDuringAStandRowReturn)
+    RUN_CASE(TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart)
+    RUN_CASE(TestOwedReturnRaisePassesOverAHeldFirstMember)
+    RUN_CASE(TestDeadLeadRaiseLandsWhereTheLandingWasRead)
+    RUN_CASE(TestDeadLeadClockRestartsOnAFightTickThatEndsEarly)
+    RUN_CASE(TestDeadLeadRefusedRaiseLeavesTheGhostsToTheWipeReturn)
+    RUN_CASE(TestDeadLeadWithNoClearSpotLeavesTheGhostsToTheWipeReturn)
+    RUN_CASE(TestSkipOfALivingBossReturnsFirst)
+    RUN_CASE(TestSkipOfALivingBossWithDeadTakesTheEntranceWay)
+    RUN_CASE(TestSkipOfALivingBossMeasuresTheWay)
+    RUN_CASE(TestFewDeadReviveBeforePull)
+    RUN_CASE(TestDeadPlayerIsGoneBackFor)
+    RUN_CASE(TestReviveNeverOnABodyNextToALivePack)
+    RUN_CASE(TestHeldBodyIsReleasedInAPlayersParty)
+    RUN_CASE(TestRezHoldStaysThroughTheStandRowReturn)
+    RUN_CASE(TestFewDeadRuleSkipsEvents)
+    RUN_CASE(TestRegroupFightsFirst)
+    RUN_CASE(TestRegroupIgnoresRespawnNestCombat)
+    RUN_CASE(TestRegroupKeepsFightWithNestUnitHittingParty)
+    RUN_CASE(TestNestRuleSparesPlanObjectives)
+    RUN_CASE(TestNestRuleOffKeepsFight)
+    RUN_CASE(TestRegroupAnchorAvoidsRespawnNest)
+    RUN_CASE(TestRegroupWaitsForPartyRez)
+    RUN_CASE(TestRegroupRevivePauses)
+    RUN_CASE(TestMealWaitBeforePull)
+    RUN_CASE(TestWalkAfterRestIsSentAgain)
+    RUN_CASE(TestFightCeiling)
+    RUN_CASE(TestTaskSteps)
+    RUN_CASE(TestOpenWithoutKeyAndTaskError)
+    RUN_CASE(TestTorchChainRecheckOnFailure)
+    RUN_CASE(TestTorchOpenReadCompletenessExpiryAndFreshPickup)
+    RUN_CASE(TestPrismaticDoorRemovedBeforeArrival)
+    RUN_CASE(TestPortalLanding)
+    RUN_CASE(TestOpenBringRoute)
+    RUN_CASE(TestOpenBringWayBack)
+    RUN_CASE(TestOpenBringNoLoop)
+    RUN_CASE(TestOpenBringByHand)
+    RUN_CASE(TestOpenBringFightAtTheRetry)
+    RUN_CASE(TestOpenBringStairs)
+    RUN_CASE(TestOpenProofDoneWhenTheProofShows)
+    RUN_CASE(TestOpenProofWaitsForTheTaskToAnswer)
+    RUN_CASE(TestOpenProofAckWithoutProofPauses)
+    RUN_CASE(TestOpenProofLateProofIsDone)
+    RUN_CASE(TestOpenProofNotReadIsNoProof)
+    RUN_CASE(TestOpenProofAlreadyUpSkipsTheUse)
+    RUN_CASE(TestOpenProofResendsAnInCombatAnswer)
+    RUN_CASE(TestProofStepIsTheCurrentOpenProofOnly)
+    RUN_CASE(TestOpenProofWalkBackStepDoesNotFinishIt)
+    RUN_CASE(TestOpenProofCreatureName)
+    RUN_CASE(TestPlainOpenStillPausesWithoutChange)
+    RUN_CASE(TestTaskResendNotForOtherFailures)
+    RUN_CASE(TestTaskResendAfterInterruptedCast)
+    RUN_CASE(TestUseItemResendAfterAFailedCast)
+    RUN_CASE(TestTaskResendInCombatAndBusy)
+    RUN_CASE(TestTaskResendCounterResetsPerStep)
+    RUN_CASE(TestTaskResendKeepsTheLootBot)
+    RUN_CASE(TestWaitObjectTimeoutIsBounded)
+    RUN_CASE(TestUnsupportedPausesAndSkip)
+    RUN_CASE(TestCommanderSummonKeepsTheRunGoing)
+    RUN_CASE(TestPlayerOrderAndRefusalPause)
+    RUN_CASE(TestStepIdleCeiling)
+    RUN_CASE(TestWaitClearCountsEveryHostileInRadius)
+    RUN_CASE(TestWaitClearTimeoutDropsUnfoughtHostiles)
+    RUN_CASE(TestWaitClearEngagedPausesAtTimeout)
+    RUN_CASE(TestWaitClearBoundToTheSpawnSurvivor)
+    RUN_CASE(TestWaitClearRoamingPatrollerDoesNotHold)
+    RUN_CASE(TestTeamFlags)
+    RUN_CASE(TestOtherTeamBossIsLookedAtAndFoughtUnlessFriendly)
+    RUN_CASE(TestRefusedGatherIsRetriedOnceThenLeftOut)
+    RUN_CASE(TestWipeRegroupsAndWalksBack)
+    RUN_CASE(TestFullPartyWipeReturnsByTheRescue)
+    RUN_CASE(TestWipeReturnLandingFoughtOffThePointIsLanded)
+    RUN_CASE(TestWipeReturnLandingInAFightTeleportsAgain_krom1)
+    RUN_CASE(TestWipeReturnCombatSettlesAreCapped_krom1)
+    RUN_CASE(TestWipeReturnLandingOutOfCombatStillFails_krom1)
+    RUN_CASE(TestWipeReturnGraveyardFightLandingIsCounted_krom1)
+    RUN_CASE(TestWipeReturnShortTeleportLandingIsLanded_krom1)
+    RUN_CASE(TestWipeReturnFightAtTheDestinationIsHeld_krom1)
+    RUN_CASE(TestWipeReturnRetryKeepsItsLanding_krom1)
+    RUN_CASE(TestWipeReturnMemberRefusedPauses)
+    RUN_CASE(TestWipeReturnStartsWithinSixtySeconds)
+    RUN_CASE(TestWipeReturnTakesAStuckWaitForMember)
+    RUN_CASE(TestWipeReturnWaitsForGhosts)
+    RUN_CASE(TestWipeGhostReturnDropsDepartedGhost)
+    RUN_CASE(TestFarGhostIsRaisedAndBroughtNotLeftToRunBack)
+    RUN_CASE(TestWipeReturnDoesNotWaitOnLeftOverCombat)
+    RUN_CASE(TestCombatDropThatDoesNotClearPauses)
+    RUN_CASE(TestWipeReturnReplaysTheLiveGraveyardFight)
+    RUN_CASE(TestWipeReturnFromAStepCountsItsOwnPoint)
+    RUN_CASE(TestWipeReturnSaysWhyItRefused)
+    RUN_CASE(TestWipeReturnPassesACrossedDirectStep_1265)
+    RUN_CASE(TestWipeReturnWaitsInsteadOfWalkingBack)
+    RUN_CASE(TestWipeReturnStepsBackToAnEarlierClearPoint)
+    RUN_CASE(TestWipeReturnSkipsABadLandingForAnEarlierPoint)
+    RUN_CASE(TestWipeReturnPausesWhenEveryRecentPointIsHeld)
+    RUN_CASE(TestEntranceDangerIncludesResurrectedLevel)
+    RUN_CASE(TestWipeReturnIgnoresAHoldOnAnotherStorey)
+    RUN_CASE(TestWipeReturnRefusalNamesTheHoldingUnit)
+    RUN_CASE(TestWipeReturnHeldByNamesTheUnitAndItsPack)
+    RUN_CASE(TestWipeReturnDecidesOnTheWipeNotTheRevive)
+    RUN_CASE(TestWipeReturnAfterAKillThatMissesAMember)
+    RUN_CASE(TestNearWipeSurvivorNoWalkMovesIsBrought)
+    RUN_CASE(TestMemberWayReadProofTable)
+    RUN_CASE(TestFellProvenTable)
+    RUN_CASE(TestMemberWayWaterAndFallingAreNoProof)
+    RUN_CASE(TestConfirmOffMeshTable)
+    RUN_CASE(TestUnreachableRequeueClearsTheFallTag)
+    RUN_CASE(TestWayCacheTable)
+    RUN_CASE(TestFellDeepBelowMeshedFloorIsBroughtAfterTheWindow)
+    RUN_CASE(TestFellThroughMemberIsBroughtOutsideARegroup)
+    RUN_CASE(TestFellThroughHandoffRevalidatedBeforeTheBring)
+    RUN_CASE(TestFellThroughUnreadWayBackIsBounded)
+    RUN_CASE(TestFellThroughAnotherCopyKeepsTheBring)
+    RUN_CASE(TestFellThroughUnknownReadAtExpiryStaysPending)
+    RUN_CASE(TestFellDeepBelowHandoffAndDispatchTable)
+    RUN_CASE(TestFellDeepBelowRefusesAReadThatAnsweredNothing)
+    RUN_CASE(TestFellDeepBelowWindowCountsOnlyObservation)
+    RUN_CASE(TestFellDeepBelowNeverBringsAFallingMember)
+    RUN_CASE(TestFellDeepUnreadClockCountsOnlyInconclusiveReads)
+    RUN_CASE(TestFellUnreadClockRestartsWhileDispatchHeld)
+    RUN_CASE(TestNearWipeSurvivorWithAttackersIsBroughtAtOnce)
+    RUN_CASE(TestStandPullWipeReturnsToTheStand_1104)
+    RUN_CASE(TestPlainPullWipeReturnsToTheStand_1248)
+    RUN_CASE(TestLastReachedStandRowTable_1248)
+    RUN_CASE(TestPullWipeOffStandTable_1248)
+    RUN_CASE(TestPullReturnToStandDueTable_1248)
+    RUN_CASE(TestStrandedTargetTable_1248)
+    RUN_CASE(TestStrandedTakesTheLastStandRow_1248)
+    RUN_CASE(TestOtherPartUsesTheLastStandRow_1248)
+    RUN_CASE(TestResumeAtAPullReturnsToTheStand_1248)
+    RUN_CASE(TestStandPullWipeOnTheStandOwesNothing_1104)
+    RUN_CASE(TestStandPullWipeWithAPlayerWalksToTheStand_1104)
+    RUN_CASE(TestStandPullRefusedReturnWalksBack_1104)
+    RUN_CASE(TestStandPullWipeLoopStillPauses_1104)
+    RUN_CASE(TestStandPullWipeHoldsForThePartysResurrector_1104)
+    RUN_CASE(TestStandPullPauseResumeKeepsTheResHold_1104)
+    RUN_CASE(TestStandPullArmedReturnRefusedWalksBack_1104)
+    RUN_CASE(TestStandPullWipePromotedToFullWipe_1104)
+    RUN_CASE(TestStandPullWipeGhostDoesNotHoldTheBodies_1104)
+    RUN_CASE(TestStandPullReturnNeverTeleportsOutOfAFight_1104)
+    RUN_CASE(TestStandPullWipeFourthDeathKeepsTheStandRow_1104)
+    RUN_CASE(TestStandPullStuckGhostIsFetched_1104)
+    RUN_CASE(TestStandPullPlacedRunReturnsToTheStand_1104)
+    RUN_CASE(TestStandPullMixedGhostAndCorpseIsRecovered_1104)
+    RUN_CASE(TestStandPullGhostRescueLandingDoesNotPause_1104)
+    RUN_CASE(TestStandPullPlacedRunWithoutTheReturnWalksToTheStand_1104)
+    RUN_CASE(TestStandPullGhostRecoveryWaitsForTheCorpseDeadline_1104)
+    RUN_CASE(TestStandPullGhostRecoveryDoesNotReleaseOverACast_1104)
+    RUN_CASE(TestStandPullHeldStandWalksToTheEarlierPoint_1104)
+    RUN_CASE(TestStandPullHeldStandStaysRefusedAfterEarlierReads_1104)
+    RUN_CASE(TestStandPullFallbackRereadsTheStandBeforePassing_1104)
+    RUN_CASE(TestStandPullRescueLatchesTheHeldStand_1104)
+    RUN_CASE(TestStandPullRescueLatchesAnUnreadStand_1104)
+    RUN_CASE(TestStandPullRefusedStandSurvivesResume_1104)
+    RUN_CASE(TestStandPullHeldStandRestsAtTheEarlierPoint_1212)
+    RUN_CASE(TestStandPullLandingKeepsTheStandGuard_1212)
+    RUN_CASE(TestStandPullNoRestBeforeTheFallbackIsReached_1212)
+    RUN_CASE(TestStandPullStandGuardIgnoresTheGateRead_1212)
+    RUN_CASE(TestStandGuardLeavesTheLaunchReadToTheGate_1213)
+    RUN_CASE(TestStandRefusedWalkExemptsOwnNextPulls)
+    RUN_CASE(TestStandRefusedWalkRefusesUnownedHolder)
+    RUN_CASE(TestStandRefusedWalkRefusesHolderFarFromThePullRow)
+    RUN_CASE(TestStandPullFullWipeReturnsToTheStand_1212)
+    RUN_CASE(TestPlainPullRefusedStandSurvivesResume_1248)
+    RUN_CASE(TestRefusedStandUnderThePartyNeverStays_1248)
+    RUN_CASE(TestRefusedRestStandIsReadAtItsOwnPoint_1248)
+    RUN_CASE(TestRefusedStandGatesTheRowDispatch_1248)
+    RUN_CASE(TestStandReturnFallbackMustReachTheRestStand_1248)
+    RUN_CASE(TestStandArrivalPausesWhenTheStandIsNeverReached_1248)
+    RUN_CASE(TestStandArrivalPrecedesTheRecoveryRest_1248)
+    RUN_CASE(TestDeathFreeResumeFightIsNeverAnEntranceFight_1248)
+    RUN_CASE(TestReturnLandsOnlyInsideTheStandRadius_1248)
+    RUN_CASE(TestReturnSettlesOnlyInsideTheStandRadius_1248)
+    RUN_CASE(TestBigPackRestWaitsForTheStandArrival_1248)
+    RUN_CASE(TestStandArrivalIsOwedWithoutTheTeleportReturn_1248)
+    RUN_CASE(TestRefusedStandWithTheLeadAtTheFallbackNeverPulls_1248)
+    RUN_CASE(TestPlacedRunRefusedRestStandNeverRepulls_1248)
+    RUN_CASE(TestRefusedRestStandFallbackIncludesTheMoveBefore_1248)
+    RUN_CASE(TestOrdinaryPullRefusedStandFallsBackToAnEarlierPoint_1248)
+    RUN_CASE(TestBossRefusedStandFallsBackToAnEarlierPoint_1248)
+    RUN_CASE(TestRefusedStandWithNoFallbackPauses_1248)
+    RUN_CASE(TestLeadRevivedAwayWalksToTheStandBeforeThePull_1248)
+    RUN_CASE(TestWholePartyStopWalksToTheStandBeforeThePull_1248)
+    RUN_CASE(TestPlacedRunRescueStillOwesTheStand_1248)
+    RUN_CASE(TestWalkBackReadsTheStandBeforeEnteringIt_1248)
+    RUN_CASE(TestDeadLeadOwedStandWaitsForTheRegroup_1248)
+    RUN_CASE(TestFullWipeKeepsTheSelectedStand_1248)
+    RUN_CASE(TestReturnTargetDecisionTable_1248)
+    RUN_CASE(TestNearWipeSurvivorStillAttackedPausesNamingIt)
+    RUN_CASE(TestWipeReturnLaterPackOutlineNeedsItsUnits)
+    RUN_CASE(TestWipeReturnReadsEveryCandidate)
+    RUN_CASE(TestWipeReturnOffersTheLegPointsBeforeAPlacedStart)
+    RUN_CASE(TestWipeReturnFallbacksNewestFirstOverAHole)
+    RUN_CASE(TestWipeReturnBlackfathomPlacedRunLiveUnitsDecide)
+    RUN_CASE(TestNearWipeSurvivorBesideTheBodyIsRescuedToo)
+    RUN_CASE(TestWipeReturnAwaitsAQuietParty)
+    RUN_CASE(TestWipeReturnNoteOnlyNamesADroppedReturn)
+    RUN_CASE(TestWipeReturnAfterACollapsedKillHeldByAResurrection)
+    RUN_CASE(TestSkipDropsAWipeReturnOwed)
+    RUN_CASE(TestWipeLatchNeedsTheReturnToApply)
+    RUN_CASE(TestWipeReturnFallsBackToTheLegStart)
+    RUN_CASE(TestWipeReturnRefusalNamesItsCandidates)
+    RUN_CASE(TestWipeReturnLandsWhereThePartyStands)
+    RUN_CASE(TestWipeReturnDoesNotLandInPlaceOnAHostile)
+    RUN_CASE(TestWipeReturnContinuesFromTheLandedStep)
+    RUN_CASE(TestWipeReturnHostSequence)
+    RUN_CASE(TestWipeReturnPausesInsteadOfWalkingBack)
+    RUN_CASE(TestThreeDeadRegroupAfterTheFight)
+    RUN_CASE(TestGatherSummonsAStalledStraggler)
+    RUN_CASE(TestStillBotInsideSummonRangeIsSummoned)
+    RUN_CASE(TestStuckBotInCombatIsWaitedFor)
+    RUN_CASE(TestStuckBotWithAttackersIsWaitedFor)
+    RUN_CASE(TestGatheredPartyDoesNotPauseOverTheAnchor)
+    RUN_CASE(TestMovingBotThatDoesNotGainIsSummoned)
+    RUN_CASE(TestComingStragglerIsWaitedFor)
+    RUN_CASE(TestComingStragglerIsWaitedForAtDirectGathers)
+    RUN_CASE(TestComingStragglerIsSummonedAfterTheComingLimit)
+    RUN_CASE(TestStillBotInAFightIsWaitedFor)
+    RUN_CASE(TestFarBusyBotIsNeverSummonedAtTheCeiling)
+    RUN_CASE(TestRegroupSummonsAStuckFarBotEarly)
+    RUN_CASE(TestStuckSummonCountsFromTheGather)
+    RUN_CASE(TestWalkBackRefusalKinds)
+    RUN_CASE(TestBossDownNeedsASeenDeath)
+    RUN_CASE(TestBossAwayWaitIsTheRowsTimeout)
+    RUN_CASE(TestAwayBossIsWaivedAfterOnePatrolRound)
+    RUN_CASE(TestAwayBossNoSkipRowStillPauses)
+    RUN_CASE(TestPatrolRoundSizesAndCapsTheAwayWait)
+    RUN_CASE(TestWaypointPathWalks)
+    RUN_CASE(TestPooledBossDeadAtAnySpotIsNeverWaived)
+    RUN_CASE(TestSkipDropsTheRefusedPullTarget)
+    RUN_CASE(TestBossKilledAwayFromHisSpot)
+    RUN_CASE(TestBossChangedEntryEarlierStepIsDown)
+    RUN_CASE(TestBossChangedEntryAliveIsFought)
+    RUN_CASE(TestBossFoughtEarlyCorpseNearLead)
+    RUN_CASE(TestScriptChangedEntry)
+    RUN_CASE(TestOwnSpawnIsTheBoss)
+    RUN_CASE(TestBossSearchFindsChangedForm)
+    RUN_CASE(TestWalkBackFarPointIsApproached)
+    RUN_CASE(TestRefusedPullOnlyForInvalidTarget)
+    RUN_CASE(TestWipeWithTheLeadOnTheGraveyardMap)
+    RUN_CASE(TestNearWipeLatchHoldsThroughTheWipe)
+    RUN_CASE(TestLeadDiesFirstThenTheWipeRegroups)
+    RUN_CASE(TestHealerLeashHoldsTheStep)
+    RUN_CASE(TestHealerLeashReaimsWithoutResetting)
+    RUN_CASE(TestHealerLeashHoldWalksOutOfCombat)
+    RUN_CASE(TestHealerLeashLeavesAFightingHealerAlone)
+    RUN_CASE(TestHealerLeashLeavesRouteReturnsAlone)
+    RUN_CASE(TestHealerLeashClockIsOutOfCombatOnly)
+    RUN_CASE(TestDeadLeadRegroupsOnTheCorpse)
+    RUN_CASE(TestDeadLeadWalksOutOfCombatMembersEveryTick)
+    RUN_CASE(TestDeadLeadDoesNotDragMembersOutOfAFight)
+    RUN_CASE(TestDeadLeadCorpseWalkRefusalRests)
+    RUN_CASE(TestDeadLeadCorpseWalkLateRefusalRests)
+    RUN_CASE(TestDeadLeadRegroupLeavesRouteWalkersAlone)
+    RUN_CASE(TestDeadLeadRegroupWaitsOutAWipeAndPacks)
+    RUN_CASE(TestDeadLeadRegroupWaitsForItsOwnPackRead)
+    RUN_CASE(TestDeadLeadRegroupLeavesSummonWalkersAlone)
+    RUN_CASE(TestDeadLeadRegroupWalksOnlyTheScannedReach)
+    RUN_CASE(TestDeadLeadRegroupKeepsItsReadAcrossAnotherRulesTick)
+    RUN_CASE(TestFightCeilingWithFourDeadRegroups)
+    RUN_CASE(TestPastCeilingRegroupRearmsTheRescue)
+    RUN_CASE(TestStragglerOnAnotherFloorIsSummoned)
+    RUN_CASE(TestResumeFromTheEntranceWalksBack)
+    RUN_CASE(TestGatherGoesBackToTheAnchorAfterARidgeChase)
+    RUN_CASE(TestAnchorStairClimbWithAPathIsOnTheWay)
+    RUN_CASE(TestAnchorWayBackBounds)
+    RUN_CASE(TestDirectWalkBackAvoidsUnclearedPacks)
+    RUN_CASE(TestStalledAnchorAndSkippedPacks)
+    RUN_CASE(TestHopWaiverEndsWhenCombatStartsDuringCrowdControl)
+    RUN_CASE(TestPullCrowdControlsTheHealer)
+    RUN_CASE(TestBossStepNeverCrowdControlsItsAdds)
+    RUN_CASE(TestNoCrowdControlWithoutAMageOrPlanList)
+    RUN_CASE(TestEveryPullFocusesThePack)
+    RUN_CASE(TestPackFocusLeavesHeldAndUnattackableUnitsOut)
+    RUN_CASE(TestPackFocusIsBoundedOnTheStep)
+    RUN_CASE(TestBossAddsGetTheSkull)
+    RUN_CASE(TestPackFocusSparesTacticUnitsBeforeTheBossStep)
+    RUN_CASE(TestPackFocusSparesTheSeekTargetOnTheBossStep)
+    RUN_CASE(TestPackFocusSparesUnitsTheirOwnRowsKey)
+    RUN_CASE(TestPackFocusSparesOnlyTheTacticUnits)
+    RUN_CASE(TestMoveAggroGetsTheSkull)
+    RUN_CASE(TestHumanSkullIsAdopted)
+    RUN_CASE(TestSkullRecordDiesWithItsUnit)
+    RUN_CASE(TestRunSkullsAgainAfterItsOwnTargetDied)
+    RUN_CASE(TestRunsMarkOnAUnitThatLeftIsNotThePlayers)
+    RUN_CASE(TestPreviousRunSkullIsNotThePlayers)
+    RUN_CASE(TestPlayerSkullBackOnTheRunsOwnTargetIsFollowed)
+    RUN_CASE(TestPlayerSkullOnTheRunsMarkedUnitStays)
+    RUN_CASE(TestPackFocusNeverOutranksThePlan)
+    RUN_CASE(TestPassiveKillFirstKeepsTheSkull)
+    RUN_CASE(TestCrowdControlMustLand)
+    RUN_CASE(TestKillFirstIsThisFightsOnly)
+    RUN_CASE(TestAuraOnEngagedKeepsThePullBound)
+    RUN_CASE(TestHailarRitualistsReplayR19_19z37)
+    RUN_CASE(TestChannellerQualificationOnABossStep)
+    RUN_CASE(TestKillFirstFarIsNotFocusedWipe1Replay)
+    RUN_CASE(TestKillFirstBoundDoesNotFlipFlop)
+    RUN_CASE(TestFocusSkullComesOffWhenTheFightEnds)
+    RUN_CASE(TestFocusSkullComesOffAtResetStep)
+    RUN_CASE(TestPauseDropsTheFocusSkull)
+    RUN_CASE(TestFocusClearTakesItsOwnSkullWhoeverSetIt)
+    RUN_CASE(TestRefusedFocusTakesItsSkullOff)
+    RUN_CASE(TestRefusedNewFocusClearsBothSkulls)
+    RUN_CASE(TestANewFocusMovesTheSkullWithNoClear)
+    RUN_CASE(TestACrowdControlledFocusTakesItsSkullOff)
+    RUN_CASE(TestKillFirstKeepsItsUnitAgainstAnEqualRank)
+    RUN_CASE(TestKillFirstNewWardPreemptsHeldTotem)
+    RUN_CASE(TestLowKillFirstGoesFirst)
+    RUN_CASE(TestLowKillFirstDoesNotOverrideFleePackVeto)
+    RUN_CASE(TestLowKillFirstSkipsActiveCrowdControl)
+    RUN_CASE(TestUnreadSecondFleerNeverFocused)
+    RUN_CASE(TestWithdrawnChaseNotRepickedByPackFocus)
+    RUN_CASE(TestCcdFocusInStepReadDropsSkull)
+    RUN_CASE(TestDefaultKeyCcdKillFirstNeverFocused)
+    RUN_CASE(TestTotemRefocusWhileFewerDpsThanWantedHoldIt)
+    RUN_CASE(TestTotemRefocusGoesOutAheadOfACcOrder)
+    RUN_CASE(TestGuardLeavesACasterAtItsCamp)
+    RUN_CASE(TestGuardTakesACasterWithNoCampByIt)
+    RUN_CASE(TestGuardTakesACampCasterWithinAStep)
+    RUN_CASE(TestHoldGuardStillTakesACasterInTheHold)
+    RUN_CASE(TestHeldFocusEndsOnlyWhenItsUnitIsGone)
+    RUN_CASE(TestKillFirstOnABossStepIsNotBounded)
+    RUN_CASE(TestGuardStopsWatchingWhenTheFocusEnds)
+    RUN_CASE(TestGuardWatchesAfterAFocusWipe2Replay)
+    RUN_CASE(TestGuardAfterAFocusIsRateBounded)
+    RUN_CASE(TestRefusedFocusIsPickedAgainDeadminesS118)
+    RUN_CASE(TestCcWindowCountsTheMagesFightTime)
+    RUN_CASE(TestPriestShacklesUndeadWithoutAMage)
+    RUN_CASE(TestWarlockBanishesDemonsAndElementals)
+    RUN_CASE(TestMagePolymorphsHumanoidsFirst)
+    RUN_CASE(TestTwoCcBotsTakeTwoMobsNeverOne)
+    RUN_CASE(TestImmuneTypeIsNeverPicked)
+    RUN_CASE(TestCcPriorityOrderComesBeforeTheSpell)
+    RUN_CASE(TestRogueSapsBeforeThePull)
+    RUN_CASE(TestSapThatNeverLandsLetsThePullGo)
+    RUN_CASE(TestCcResendUsesItsOwnMark)
+    RUN_CASE(TestSapTimeoutClearsTheRogueBeforeTheGather)
+    RUN_CASE(TestSapTargetGoneForATickIsCancelled)
+    RUN_CASE(TestCcMarksOnlyFreeOrTheRunsOwn)
+    RUN_CASE(TestKillFirstUnitIsNeverCrowdControlled)
+    RUN_CASE(TestWarlockOnlyWhereBanishCanLand)
+    RUN_CASE(TestNoSapWithoutALiveMaster)
+    RUN_CASE(TestRefusedCcClearKeepsTheIconForTheRunsEnd)
+    RUN_CASE(TestTankGuardsThePartyFromItsStand)
+    RUN_CASE(TestTankGuardReturnsToItsOwnSpot)
+    RUN_CASE(TestNoWalkBackAfterAWonFight)
+    RUN_CASE(TestWalkBackAfterAWonFightOnTheOldKey)
+    RUN_CASE(TestWalkBackKeptWhereItMatters)
+    RUN_CASE(TestWalkBackKeptWhenTheStepIsNotOver)
+    RUN_CASE(TestWalkBackKeptOnAnAmbushNotWalkedThrough)
+    RUN_CASE(TestGuardWalkBackJudgedOnTheReplayedPoint)
+    RUN_CASE(TestTankGuardPull100Replay)
+    RUN_CASE(TestTankGuardOneMaulerAndTheCapAfterARefill)
+    RUN_CASE(TestTankGuardLimits)
+    RUN_CASE(TestTankGuardPicksUpMobsOnPets)
+    RUN_CASE(TestEngageT1)
+    RUN_CASE(TestEngageT2)
+    RUN_CASE(TestEngageT3)
+    RUN_CASE(TestEngageT3b)
+    RUN_CASE(TestEngageT4)
+    RUN_CASE(TestEngageT5)
+    RUN_CASE(TestEngageT6)
+    RUN_CASE(TestEngageT7)
+    RUN_CASE(TestEngageT8)
+    RUN_CASE(TestEngageT9)
+    RUN_CASE(TestEngageT10)
+    RUN_CASE(TestEngageT11)
+    RUN_CASE(TestGuardRefillDeadminesS118)
+    RUN_CASE(TestGuardRefillDeadminesS90)
+    RUN_CASE(TestGuardRefillDeadminesS125)
+    RUN_CASE(TestGuardRefillIsBounded)
+    RUN_CASE(TestGuardRefillKeepsSpacingAndWatch)
+    RUN_CASE(TestEngageReplayRfcOggleflint)
+    RUN_CASE(TestEngageReplayUldamanStep85)
+    RUN_CASE(TestEmptyPlan)
+    RUN_CASE(TestStuckStragglerThatMovedIsSummoned)
+    RUN_CASE(TestMemberStuckSinceItsSummonIsBroughtBeforeThePause)
+    RUN_CASE(TestApproachHopSummonsBeforePause)
+    RUN_CASE(TestLeadOnlyDeathRecovers)
+    RUN_CASE(TestDeathWhileWalkingBlocksTheStep)
+    RUN_CASE(TestLeadDeathBlocks)
+    RUN_CASE(TestWaitRuleEventException)
+    RUN_CASE(TestNoPullWithADeadMember)
+    RUN_CASE(TestRegroupWaitsForTheFight)
+    RUN_CASE(TestDeathDuringRegroup)
+    RUN_CASE(TestLeadDeadAfterTheFightSummonsTheParty)
+    RUN_CASE(TestNoWalkBackBeforeHeldSummonsLand)
+    RUN_CASE(TestHeldSummonWaitIsBounded)
+    RUN_CASE(TestNearWipeSummonsTheLivingToTheLead)
+    RUN_CASE(TestHeldBotInAFightLeavesTheHold)
+    RUN_CASE(TestHeldSummonsOneATick)
+    RUN_CASE(TestHeldSummonWaitsForStrandAndOtherPart)
+    RUN_CASE(TestRaidHeldSummons)
+    RUN_CASE(TestRefusedHeldSummonStaysHeld)
+    RUN_CASE(TestRefusedHeldSummonInCombatStaysHeld)
+    RUN_CASE(TestHeldSummonReleasedOnArrival)
+    RUN_CASE(TestHeldSummonExpiresAndCountsATry)
+    RUN_CASE(TestExpiredHeldSummonsReachTheCap)
+    RUN_CASE(TestHeldSummonRefusalCapWalksBack)
+    RUN_CASE(TestLeadInOtherPartPausesWithTheTrueReason)
+    RUN_CASE(TestRunHoldsItsDeadUntilItEnds)
+    RUN_CASE(TestOtherPartResumeIsRefusedWhileTheLeadIsAway)
+    RUN_CASE(TestOtherPartResumeRefusalOnlyForThatPause)
+    RUN_CASE(TestBackDoorNearThePlanIsNotAnotherPart)
+    RUN_CASE(TestLeadRevivedAwayInOtherPartPauses)
+    RUN_CASE(TestLeadInOtherPartAfterAWipeIsRescued)
+    RUN_CASE(TestWipeAtTheFirstStepIsRescuedToTheStart)
+    RUN_CASE(TestFightCeilingWaitsForAMemberWalkingBack)
+    RUN_CASE(TestDriftWalkBackThenPauseWithTheReason)
+    RUN_CASE(TestDriftWalkBackStaysQuietWhenItShould)
+    RUN_CASE(TestDriftWalkBackInTheTick)
+    RUN_CASE(TestWalkerAwayKeepsTheWipeLevelRegroupOnTime)
+    RUN_CASE(TestWalkerAwayInARaidKeepsTheCeiling)
+    RUN_CASE(TestDriftWalkBackNotInAStillPhaseOfTheTick)
+    RUN_CASE(TestDriftWalkBackMeasuresTheSegment)
+    RUN_CASE(TestDriftWalkBackTriesSurviveAnAutomaticResume)
+    RUN_CASE(TestFightCeilingWaitsWhileNobodyIsAtTheFight)
+    RUN_CASE(TestWipeReturnOwedAndReviveResetTheFightClock)
+    RUN_CASE(TestOtherPartRescueWaitsOutTheFight)
+    RUN_CASE(TestStaggeredFullPartyDeathCountsAsAWipe)
+    RUN_CASE(TestCombatDropPauseWaitsForTheFledUnitAndKeepsTheReturn)
+    RUN_CASE(TestOtherPartBusyPauseNamesTheRefusal)
+    RUN_CASE(TestOtherPartWaitsForADueRescueAndAFightWithNoPoint)
+    RUN_CASE(TestOtherPartWaitRunsOutIntoOneResumeByItself)
+    RUN_CASE(TestOtherPartAutoResumeKeepsTheWipeLoopBackOff)
+    RUN_CASE(TestLeadRevivedAwayWaitsThenResumesByItself)
+    RUN_CASE(TestDeathsSpreadOverOneFightCountAsOneWipe)
+    RUN_CASE(TestOtherPartWaitSummonsTheLivingToTheLead)
+    RUN_CASE(TestDriftAnchorIsTheWalkBackPoint)
+    RUN_CASE(TestJoinedPlayerCancelsTheOtherPartRescue)
+    RUN_CASE(TestLeadInOtherPartRescueBounds)
+    RUN_CASE(TestLeadRevivedAwayInOtherPartIsRescued)
+    RUN_CASE(TestDireMaulWestR40SecondRevivalWaitsForTheDead)
+    RUN_CASE(TestOtherPartDeadWaitIsBoundedAndResumeRescues)
+    RUN_CASE(TestLeadRevivedAwayWithADeadBotRegroupsThenRescues)
+    RUN_CASE(TestOtherPartRescueCapThenResume)
+    RUN_CASE(TestOtherPartBusyResumesIntoTheRescue)
+    RUN_CASE(TestIslandEscapeInOtherPartRescues)
+    RUN_CASE(TestIslandEscapeHoldInOtherPartKeepsTheSpot)
+    RUN_CASE(TestNoSummonTowardALeadInAnotherPart)
+    RUN_CASE(TestNoSummonOntoALeadOffTheFloor)
+    RUN_CASE(TestNoSummonOntoAnOffFloorLeadAtEverySite)
+    RUN_CASE(TestLeadOffFloorPausesTheGather)
+    RUN_CASE(TestLeadOffFloorPauseIgnoresADeadLeadAndClearsOnTheFloor)
+    RUN_CASE(TestLeadOffFloorTeleportsToTheLastReachedPoint)
+    RUN_CASE(TestOffFloorRescueCalledOffWhenTheLeadLands)
+    RUN_CASE(TestOffFloorRescueLandsOnTheLastClearedPull)
+    RUN_CASE(TestOffFloorRescueSkipsAnUncheckedLanding)
+    RUN_CASE(TestOffFloorRescueOnClearedPullWalksBackWithoutARepull)
+    RUN_CASE(TestRescueSpotIsOneValueForEveryCheck)
+    RUN_CASE(TestRescueRoundingNeverChoosesAWetLanding)
+    RUN_CASE(TestOffFloorTeleportAuthorizedTable)
+    RUN_CASE(TestOffFloorConfirmTickTable)
+    RUN_CASE(TestOffFloorRescueNeverTeleportsAnUnprovenLead)
+    RUN_CASE(TestRescueLifecycleEveryExitDisarms)
+    RUN_CASE(TestOffFloorRescueLandsDisarms)
+    RUN_CASE(TestOffFloorRescueScansOnTheOneClock)
+    RUN_CASE(TestOffFloorRescueTakesTheFirstUsableCandidateNewestFirst)
+    RUN_CASE(TestIncompleteRescueReadSpendsTheScanBudget)
+    RUN_CASE(TestRescueScanOpenTable)
+    RUN_CASE(TestPartyJoinAskRefusedByTheClockReadsUnread)
+    RUN_CASE(TestOffFloorRescueSurvivesAnUnreadFloor)
+    RUN_CASE(TestLeadGroundUnreadFlag)
+    RUN_CASE(TestLeadOnAGameObjectFloor)
+    RUN_CASE(TestLeadOffFloorPausesAtEverySummonSite)
+    RUN_CASE(TestOffFloorLeadNeverStallsTheTick)
+    RUN_CASE(TestWedgedMemberIsStillTeleportedBackOffTheFloor)
+    RUN_CASE(TestNoIslandHopForALeadInAnotherPart)
+    RUN_CASE(TestScarletLibraryR20Replay)
+    RUN_CASE(TestRevivedBotSummonedBeforeWalking)
+    RUN_CASE(TestNoReviveSummonInCombat)
+    RUN_CASE(TestOneReviveSummonPerRevive)
+    RUN_CASE(TestFailedReviveSummonWalks)
+    RUN_CASE(TestReviveSummonWalkThatKeepsComing)
+    RUN_CASE(TestRegroupGatherCapScales)
+    RUN_CASE(TestMixedCombatRegroupIsBounded)
+    RUN_CASE(TestAggroEstimateOffChangesNothing)
+    RUN_CASE(TestAggroEstimateHoldsOnceForARest)
+    RUN_CASE(TestJoinerRestsAreBudgetedAndNotIdleTime)
+    RUN_CASE(TestJoinerRestSlotsAreSpentByRealRestsOnly)
+    RUN_CASE(TestPlanCeilingReplacesTheConfigCeiling)
+    RUN_CASE(TestConfigCeilingInBodiesWhenNoPlanCeiling)
+    RUN_CASE(TestEstimateNoteListsAtMostEightGuids)
+    RUN_CASE(TestAheadNoteOnceOnTheChainsMoveRow)
+    RUN_CASE(TestAheadNoteOnTheStandPullRow)
+    RUN_CASE(TestAheadUnavailableNote)
+    RUN_CASE(TestAheadNotMarkedWhenTheWalkEndsTheRow)
+    RUN_CASE(TestPullEstimateCacheKeepsOneReadPerRow)
+    RUN_CASE(TestPullEstimateCacheRereadsOnNewStepPass)
+    RUN_CASE(TestRingPullNoteSaysBodiesExpected)
+    RUN_CASE(TestRePullWithoutAFreshRingReadKeepsNoEstimate)
+    RUN_CASE(TestWalkRingKeyOffKeepsJoinerNotes)
+    RUN_CASE(TestRezHoldOffIsUnchanged)
+    RUN_CASE(TestRezHoldOn)
+    RUN_CASE(TestRezHoldClocks)
+    RUN_CASE(TestRezHoldNudge)
+    RUN_CASE(TestRezNudgeUnreachable)
+    RUN_CASE(TestAggroEstimateAndRezHoldDoNotCrossTheirResets)
+    RUN_CASE(TestBothKeysOffChangeNothing)
+    RUN_CASE(TestPullNoteCarriesTheJoinerCount)
+    RUN_CASE(TestPullJoinersReported)
+    RUN_CASE(TestPullJoinerWindowStartsWithTheFight)
+    RUN_CASE(TestPullShootsFromStand)
+    RUN_CASE(TestPullWaitsForStillTank)
+    RUN_CASE(TestPullWalksToStandOutOfRange)
+    RUN_CASE(TestPullWalksToStandNoLos)
+    RUN_CASE(TestFiringStandOnALedgeCountsByGroundDistance)
+    RUN_CASE(TestPullStandTriesBounded)
+    RUN_CASE(TestPullNoShotDataKeepsOldOrder)
+    RUN_CASE(TestPickPackPullPrefersShootable)
+    RUN_CASE(TestStandTicksAreNotFruitlessPulls)
+    RUN_CASE(TestShotStandOnPath)
+    RUN_CASE(TestStandClearancePicksTheFarStand)
+    RUN_CASE(TestStandClearanceKeepsOffOtherPacksOnly)
+    RUN_CASE(TestStandClearanceCoversTheAuthoredStandPull)
+    RUN_CASE(TestAuthoredStandRuleSkipsHopPulls)
+    RUN_CASE(TestStandDisciplineHoldsAtTheAuthoredStand)
+    RUN_CASE(TestStandDisciplineAloneEnforcesTheAuthoredStand)
+    RUN_CASE(TestStandDisciplineLosHoldEndsAfterTwentySeconds)
+    RUN_CASE(TestStandDisciplineWaitsForTanksAndMelee)
+    RUN_CASE(TestStandApproachHoldsOutsideThePackReach)
+    RUN_CASE(TestStandApproachHoldsAtThePlanPointWhenItIsClear)
+    RUN_CASE(TestStandApproachUnreadableWalksThePlanPoint)
+    RUN_CASE(TestStandApproachHoldOnlyBeforeAStandPull)
+    RUN_CASE(TestStandPullNoPreCcPointNote)
+    RUN_CASE(TestHoldAheadPointStopsBeforeTheApproach)
+    RUN_CASE(TestHoldAheadPointIsTheApproachWhenClear)
+    RUN_CASE(TestHoldAheadPointNoneInsideTheWholeWalk)
+    RUN_CASE(TestStandApproachAsksThenHoldsFromTheReader)
+    RUN_CASE(TestStandApproachReaderSilentTimesOut)
+    RUN_CASE(TestStandPullPreCcKeyOffWalksAsToday)
+    RUN_CASE(TestStandPullOrdersCcBeforeTheWalkIn)
+    RUN_CASE(TestStandPullWalkInWaitsForTheMarksToLand)
+    RUN_CASE(TestStandPullApproachReachedOnce)
+    RUN_CASE(TestStandClearanceWaitsForTheBlockingPatrol)
+    RUN_CASE(TestStandClearanceTreatsThePacksAssistanceAsPack)
+    RUN_CASE(TestStandClearanceFloorsOnThePacksOwnReach)
+    RUN_CASE(TestStandClearanceIsAdvisory)
+    RUN_CASE(TestStandClearanceMarginIsFourYd)
+    RUN_CASE(TestStandClearanceBossEncounterUnitsAreNoOthers)
+    RUN_CASE(TestStandClearanceIgnoresAnotherStoreyOutOfSight)
+    RUN_CASE(TestStandClearanceJudgesAPatrolByItsLoopStorey)
+    RUN_CASE(TestStrandedLeadIsTeleportedToTheLastReachedPoint)
+    RUN_CASE(TestStrandSummonAttackersWithoutCombatHasClock)
+    RUN_CASE(TestAFetchWithoutAnAnchorWaitsForOne)
+    RUN_CASE(TestTheRescueNeverTeleportsAloneOntoLiveHostiles)
+    RUN_CASE(TestTheRescueNeverPicksALiquidPoint)
+    RUN_CASE(TestTheRescueRetryAsksForItsRead)
+    RUN_CASE(TestStrandedJoinReadsTheParty)
+    RUN_CASE(TestStrandedJoinWithAClearRead)
+    RUN_CASE(TestStrandedJoinRereadsAMovedPartySpot)
+    RUN_CASE(TestStrandedJoinReprobesAHeldSpot)
+    RUN_CASE(TestStrandedJoinScansOnlyOnItsRequest)
+    RUN_CASE(TestAnUnansweredPartyJoinScanClosesItsAsk)
+    RUN_CASE(TestARefusedRescuePointSpendsItsAsk)
+    RUN_CASE(TestThePartyJoinSpendsItsAskWhenItsLandingLeaves)
+    RUN_CASE(TestStrandedJoinTriesTheNextMember)
+    RUN_CASE(TestStrandedJoinPassesOverAWetMember)
+    RUN_CASE(TestStrandedJoinPassesOverAnUnreadSpot)
+    RUN_CASE(TestStrandedJoinRefusalIsPerSpot)
+    RUN_CASE(TestAFullWipeRescueStepsBackToAnEarlierClearPoint)
+    RUN_CASE(TestThePartyJoinIsBoundedByThePlan)
+    RUN_CASE(TestThePartyJoinKeepsTheBaseFallbacks)
+    RUN_CASE(TestThePartyJoinCountsReachedRowsOnly)
+    RUN_CASE(TestThePartyJoinIsJudgedAtItsLandingHeight)
+    RUN_CASE(TestAnOrdinaryRescueIsJudgedAtItsLandingHeight)
+    RUN_CASE(TestAFetchedMemberIsNotTeleportedIntoAFight)
+    RUN_CASE(TestTheRescueReadFiltersTriggerCreatures)
+    RUN_CASE(TestTheStrandRescueRearmsWhenTheLeadIsMovedAway)
+    RUN_CASE(TestTheStrandRearmIsCappedPerStep)
+    RUN_CASE(TestPullStandNeedsMoreRangeThanTheMargin)
+    RUN_CASE(TestStandRequestIsReadOnce)
+    RUN_CASE(TestStandWalkStuckOrdersFromHere)
+    RUN_CASE(TestStandWalkIsDrivenEveryTick)
+    RUN_CASE(TestStuckStandChecksTheWayBackFirst)
+    RUN_CASE(TestPickSwitchChecksTheWayBack)
+    RUN_CASE(TestGossipOrderOnceThenAck)
+    RUN_CASE(TestGossipErrPauses)
+    RUN_CASE(TestOtherTeamDoorRowsSkip)
+    RUN_CASE(TestOtherTeamOpenTakesItsWaitWithIt)
+    RUN_CASE(TestSkippedOpenKeepsAnotherObjectsWait)
+    RUN_CASE(TestOpenDoorEndsTheStep)
+    RUN_CASE(TestGossipDoorClosedNamesTheDoor)
+    RUN_CASE(TestGossipNotAllowedNamesTheConfigKey)
+    RUN_CASE(TestGossipDeadNpcPausesPlainly)
+    RUN_CASE(TestGossipNoNpcKeepsItsText)
+    RUN_CASE(TestGossipDeadNpcTaskReply)
+    RUN_CASE(TestGossipWaitsForAnNpcOnItsWay)
+    RUN_CASE(TestGossipNoAnswerPauses)
+    RUN_CASE(TestGossipWaitsForABusyLeadBot)
+    RUN_CASE(TestGossipWalksToFarPointFirst)
+    RUN_CASE(TestGossipStartsAnEvent)
+    RUN_CASE(TestGossipAfterAHoldThenTheDoor)
+    RUN_CASE(TestUnitsHoldWaitsForAFriendlyBossToTurn)
+    RUN_CASE(TestGossipDeadIsDoneWithFlag)
+    RUN_CASE(TestGossipDeadIsDoneOnlyForADeadNpc)
+    RUN_CASE(TestUnitsHoldBaselineCorpsesDoNotEnd)
+    RUN_CASE(TestBlyCrewDeadBeforeTheLegRunsUnattended)
+    RUN_CASE(TestUnitsHoldAllDeadDoesNotEndEarly)
+    RUN_CASE(TestAllDeadEndIsForAUnitsHoldOnly)
+    RUN_CASE(TestHoldUnitSeenDoesNotLeakAcrossSteps)
+    RUN_CASE(TestUseOnOneTargetedOrderThenAck)
+    RUN_CASE(TestOptionalLegSkippedWithoutItem)
+    RUN_CASE(TestOptionalLegRunsWithCarrier)
+    RUN_CASE(TestOptionalLegWaitsOutCombat)
+    RUN_CASE(TestSkippedLegNotReplayed)
+    RUN_CASE(TestDoorHoldAsksPlayerToOpen)
+    RUN_CASE(TestDoorHoldOpensAndResumes)
+    RUN_CASE(TestChapelDoorWaitsForPlayersKey)
+    RUN_CASE(TestBotKeysFlagOpensDoor)
+    RUN_CASE(TestDoorHoldReleasesOnlyWhenOpen)
+    RUN_CASE(TestDoorNotFoundIsNotClosed)
+    RUN_CASE(TestDoorHoldResumeWhileOpen)
+    RUN_CASE(TestDoorHoldResumeOutOfSightNamesIt)
+    RUN_CASE(TestDoorHoldOnlyNearTheDoor)
+    RUN_CASE(TestBotKeysFlagDoorThatNeverOpensHolds)
+    RUN_CASE(TestBotKeysFlagWithoutCarrierHolds)
+    RUN_CASE(TestSkipPastClosedDoorDecidesLeg)
+    RUN_CASE(TestSkipPastClosedDoorSurvivesRegroup)
+    RUN_CASE(TestDoorHoldFlagOffHolds)
+    RUN_CASE(TestDoorRoguePicks)
+    RUN_CASE(TestBotsAloneOpenTheDoor)
+    RUN_CASE(TestBotsAloneDoorWalkedThroughEvent)
+    RUN_CASE(TestDoorWalkedThroughCountsOnce)
+    RUN_CASE(TestDoorWalkedThroughShortWayBehind)
+    RUN_CASE(TestDoorPlayerKeysOnAfterTheWait)
+    RUN_CASE(TestDoorPackHoldsTheWalk)
+    RUN_CASE(TestPlayerDoorShutAgainHoldsOnce)
+    RUN_CASE(TestSeveralDoorsOneLegBotsAlone)
+    RUN_CASE(TestSeveralDoorsOneLegPlayer)
+    RUN_CASE(TestDeadDoorOpenerSkipped)
+    RUN_CASE(TestDoorOpenStateResets)
+    RUN_CASE(TestDoorOrderGateToDueWalk)
+    RUN_CASE(TestDoorRowSkipsObjectOfOwnOpenRow)
+    RUN_CASE(TestDoorEarlierLootBotKeyOpensFirst)
+    RUN_CASE(TestDoorPackBehindDoorNextPull)
+    RUN_CASE(TestDoorDeadAndWipeReset)
+    RUN_CASE(TestBotsAloneDoorRefusalRetries)
+    RUN_CASE(TestDoorStopsWalkBeforeOpen)
+    RUN_CASE(TestDoorCrossedTwiceOpensAgain)
+    RUN_CASE(TestDoorShutsBeforeLeadCrosses)
+    RUN_CASE(TestDoorShutsWhileLeadMakesSlowProgress)
+    RUN_CASE(TestDoorShutsBeforeLeadCrossesWithBotKeysOff)
+    RUN_CASE(TestPlayerDoorHoldWaitsForRecovery)
+    RUN_CASE(TestPlayerKeyLeavesAlcazHandDoorForBots)
+    RUN_CASE(TestOpenDoorKeepsEveryWalkOrder)
+    RUN_CASE(TestUseOnPausesNamingPlayerCarrier)
+    RUN_CASE(TestUseOnWithoutTheItemPauses)
+    RUN_CASE(TestUseOnResendsOnceThenPauses)
+    RUN_CASE(TestUseOnNoAnswerPauses)
+    RUN_CASE(TestUseOnStartsAnEvent)
+    RUN_CASE(TestUseOnAckNeedsProof)
+    RUN_CASE(TestUseOnNoResendOnceTheActStarted)
+    RUN_CASE(TestUseOnResetAfterAckDoesNotUseAgain)
+    RUN_CASE(TestUseOnNamesADeadHolder)
+    RUN_CASE(TestLeadOnIslandReading)
+    RUN_CASE(TestWalkBackEscapesNavmeshIsland)
+    RUN_CASE(TestForwardMoveEscapesNavmeshIsland)
+    RUN_CASE(TestR16StandRefusalHopsOffIsland)
+    RUN_CASE(TestR16StepMoveRefusalHopsOffIsland)
+    RUN_CASE(TestR16RefusalAfterTheCapsPauses)
+    RUN_CASE(TestUnreachableMoveStopsTheResumeLoop)
+    RUN_CASE(TestUnreachableMoveCountStartsOver)
+    RUN_CASE(TestNonPathRefusalUnchanged)
+    RUN_CASE(TestBareUnreachableIsNoIslandSign)
+    RUN_CASE(TestGuardReturnThroughTheGlue)
+    RUN_CASE(TestR22RefusedMoveWalksToAStandInWithin25Yd)
+    RUN_CASE(TestR22NoStandInSkipsTheMoveWithoutAPause)
+    RUN_CASE(TestR22SecondRefusalOfTheStepSkips)
+    RUN_CASE(TestR22PullAndDirectStepsKeepTheirRefusals)
+    RUN_CASE(TestR22ThreeSkipsInARowPause)
+    RUN_CASE(TestNoPathPauseResumeTriesTheSameMovesAgain)
+    RUN_CASE(TestR22MoveBeforeAFightIsNotSkipped)
+    RUN_CASE(TestR22RewindForgetsMoveRefusals)
+    RUN_CASE(TestR22RealStep85ApproachStandPauses)
+    RUN_CASE(TestR22StandInPathIsCapped)
+    RUN_CASE(TestGoodPathClearsTheRefusalSign)
+    RUN_CASE(TestForwardMoveIslandNeedsSecondSign)
+    RUN_CASE(TestForwardMoveNoPathLedgeEscapes)
+    RUN_CASE(TestDetourPointReachable)
+    RUN_CASE(TestDetourCandidateLeadsOn)
+    RUN_CASE(TestForwardEscapeNoSpotFallsBack)
+    RUN_CASE(TestForwardEscapeAfterAFallFallsBack)
+    RUN_CASE(TestForwardEscapeNeedsAFreshGoodSpot)
+    RUN_CASE(TestForwardMoveProbeGateAndCache)
+    RUN_CASE(TestIslandPausesAfterTwoEscapes)
+    RUN_CASE(TestResumeEscapesFirst)
+    RUN_CASE(TestWalkBackPointInSightOnIsland)
+    RUN_CASE(TestApproachHopIslandAndZeroHop)
+    RUN_CASE(TestIslandGapIsNotAGoodPath)
+    RUN_CASE(TestEscapeWaitIsNotATry)
+    RUN_CASE(TestEscapeSegmentCheck)
+    RUN_CASE(TestIslandLeavesDirectStepsAlone)
+    RUN_CASE(TestDirectLosWalksBackOnce)
+    RUN_CASE(TestDirectTooFarWalksBackOnce)
+    RUN_CASE(TestDirectLosRetryOnlyAfterArrival)
+    RUN_CASE(DirectLosEdge1164_1_StuckWalkBackTriesEarlierPoint)
+    RUN_CASE(DirectLosEdge1164_2_StalePassSpot)
+    RUN_CASE(DirectLosEdge1164_3_IslandNeverTakesTheRecovery)
+    RUN_CASE(DirectLosEdge1164_4_LegBoundary)
+    RUN_CASE(DirectLosEdge1164_5_NoRetryFromTheSpotItStandsOn)
+    RUN_CASE(DirectLosEdge1164_6_FollowRangeAboveSixYd)
+    RUN_CASE(TestSingleIslandReadingChangesNothing)
+    RUN_CASE(TestSecondReadingConfirmsTheIsland)
+    RUN_CASE(TestWalkBackNoSpotPassesThePoint)
+    RUN_CASE(TestIslandWalkBackIsRescued)
+    RUN_CASE(TestIslandRescueNeedsTheNoSpotSpot)
+    RUN_CASE(TestIslandWalkBackWithPlayerPassesThePoint)
+    RUN_CASE(TestJoinedPlayerCancelsTheIslandRescue)
+    RUN_CASE(TestStepEscapeCap)
+    RUN_CASE(TestNoSpotWalkBackNeverSpins)
+    RUN_CASE(TestSignBFromTheMainMeshIsBounded)
+    RUN_CASE(TestWalkBackResendBound)
+    RUN_CASE(TestCeilingPauseResumesByItself)
+    RUN_CASE(TestLeadOffMapPauseResumesByItself)
+    RUN_CASE(TestDoorHoldSurvivesLeadOffMap)
+    RUN_CASE(TestLeadOffMapRenameOnlyForSelfResumingPauses)
+    RUN_CASE(TestLeadCountsOffMapStates)
+    RUN_CASE(TestAliveLeadMidTeleportOnPlanMap)
+    RUN_CASE(TestDeadLeadOffPlanMapStaysPaused)
+    RUN_CASE(TestPullHoldsHealerInPlace)
+    RUN_CASE(TestPullHoldReleasesOutOfReach)
+    RUN_CASE(TestPullHoldKeepsTheHealerUntilThePullLands)
+    RUN_CASE(TestRevivedMemberWalksTheRoute)
+    RUN_CASE(TestRouteReturnWalksToTheLeadBot)
+    RUN_CASE(TestRouteReturnTeleportsToTheLeadAfterTheStall)
+    RUN_CASE(TestRouteReturnProgressKeepsWalking)
+    RUN_CASE(TestRouteReturnNoTeleportOntoALeadOffTheFloor)
+    RUN_CASE(TestRouteReturnCompletePathUsesNormalHelpAfterStall)
+    RUN_CASE(TestRouteReturnPartialPathPausesAfterNoProgress)
+    RUN_CASE(TestSummonRouteReturnCapsStalledPartialWalks)
+    RUN_CASE(TestRouteReturnTeleportNeedsASafeLanding)
+    RUN_CASE(TestRouteReturnNeverTeleportsWithAPlayerInTheParty)
+    RUN_CASE(TestRouteReturnEndsAtTheLeadBot)
+    RUN_CASE(TestRouteReturnClockDoesNotSurviveAPause)
+    RUN_CASE(TestRouteReturnResumesMidwayBackAfterPause)
+    RUN_CASE(TestRouteReturnSurvivesAHoldAfterTheResume)
+    RUN_CASE(TestRouteReturnIgnoresARezNearTheParty)
+    RUN_CASE(TestRouteReturnStartsOnlyForAFarMemberOrAtTheEntrance)
+    RUN_CASE(TestRouteReturnStallIgnoresAPartyFight)
+    RUN_CASE(TestRouteReturnFightGetsTheTankInsteadOfAPause)
+    RUN_CASE(TestRouteReturnFightCeilingPauses)
+    RUN_CASE(TestRouteReturnFightProgressIsNoPause)
+    RUN_CASE(TestRouteReturnFightCeilingAfterTheTankJoins)
+    RUN_CASE(TestRouteReturnFightCeilingWithoutAnEnemy)
+    RUN_CASE(TestRegroupRevivesWhileAMemberWalks)
+    RUN_CASE(TestRouteReturnIsNoRepeatedDeath)
+    RUN_CASE(TestRouteReturnBotOnlyIsNoRepeatedDeath)
+    RUN_CASE(TestFailedRouteStrandSummonsThenBrings)
+    RUN_CASE(TestRouteReturnReachIsThreeDimensionalAndTooFarIsNoPause)
+    RUN_CASE(TestSummonRefusedOutOfReachIsBrought)
+    RUN_CASE(TestSummonRefusedUnreachableIsBrought)
+    RUN_CASE(TestRegroupSummonRefusedUnreachableIsBrought)
+    RUN_CASE(TestGatherPauseNamesTheFarBotAndWhere)
+    RUN_CASE(TestUnreachableSummonIsNoFarBringForAStrayLeadOrARaid)
+    RUN_CASE(TestQueuedUnreachableBringIsHeldForAStrayLead)
+    RUN_CASE(TestHeldUnreachableBringDoesNotHoldTheRegroupForEver)
+    RUN_CASE(TestUnreadMemberSlotHoldsTheUnreachableBring)
+    RUN_CASE(TestUnreadMemberSlotHoldsTheFarBring)
+    RUN_CASE(TestUnreadMemberSlotKeepsTheRegroupHandoff)
+    RUN_CASE(TestUnreadMemberSlotPausesTheRouteReturnBring)
+    RUN_CASE(TestStrayLeadOnAnotherFloorHoldsTheBring)
+    RUN_CASE(TestStrayLeadWithAnOutlierHoldsTheBring)
+    RUN_CASE(TestStrayLeadClusterIsOneFloorAndAnOccupiedPoint)
+    RUN_CASE(TestRevivePartyBringsThePriestFromTheGraveyard)
+    RUN_CASE(TestReviveBringFiresAfterTheDrinkCap)
+    RUN_CASE(TestReviveBringWaitsOutTheLeadBotsFight)
+    RUN_CASE(TestReviveBringWaitsOutSharedCombat)
+    RUN_CASE(TestReviveBringPausesOnTheMemberOwnFight)
+    RUN_CASE(TestRevivePartyRepeatLeavesTheDrinkingMemberHeld)
+    RUN_CASE(TestReviveBringPausesAfterTwoBrings)
+    RUN_CASE(TestReviveBringNeverWithAPlayerInTheParty)
+    RUN_CASE(TestRevivePartyRefusedClaimsNobody)
+    RUN_CASE(TestReviveBringLeavesAReleasedGhost)
+    RUN_CASE(TestSelfReleasedMemberFarIsBrought)
+    RUN_CASE(TestSelfReleasedMemberNearGetsNoBring)
+    RUN_CALL(TestSpiritOfRedemptionReleaseIsBrought(false))
+    RUN_CALL(TestSpiritOfRedemptionReleaseIsBrought(true))
+    RUN_CASE(TestSpiritOfRedemptionLastToFallIsAWipe)
+    RUN_CASE(TestSpiritOfRedemptionWipeStillWalksFromTheCheckpoint)
+    RUN_CASE(TestSpiritOfRedemptionWipeIsNoDeathRate)
+    RUN_CASE(TestSpiritOfRedemptionHoldsTheRegroupUntilItEnds)
+    RUN_CASE(TestSpiritOfRedemptionWaitIsBounded)
+    RUN_CALL(TestSpiritOfRedemptionWipeThenCorpseIsOne(false, false))
+    RUN_CALL(TestSpiritOfRedemptionWipeThenCorpseIsOne(true, false))
+    RUN_CALL(TestSpiritOfRedemptionWipeThenCorpseIsOne(false, true))
+    RUN_CASE(TestSpiritOfRedemptionDeathsReachTheDeathCap)
+    RUN_CASE(TestSpiritOfRedemptionHoldsTheNextPull)
+    RUN_CASE(TestSelfReleasedMemberWithAPlayerGetsNoBring)
+    RUN_CASE(TestSelfReleasedOutsideTheInstanceIsBrought)
+    RUN_CASE(TestDeathDuringAPauseIsStillNoted)
+    RUN_CASE(TestFarBringRespectsTheReviveReturnKey)
+    RUN_CASE(TestFarBringNeverTakesARouteOwner)
+    RUN_CASE(TestRouteReturnBringCountsTowardTheStepCap)
+    RUN_CASE(TestFarBringStepCapResumeOnTheSameStep)
+    RUN_CASE(TestFarBringStreakResetsAfterAGap)
+    RUN_CASE(TestFarBringPausesOnThreeStepsInARow)
+    RUN_CASE(TestFarBringPausesOnFiveStepsInRun)
+    RUN_CASE(TestFarBringNeverTakesAMemberOnAnotherMapOrCopy)
+    RUN_CASE(TestFromSummonRouteWithinReachGathersInsteadOfBringing)
+    RUN_CASE(TestRouteFailureWithoutAReachKeepsTheOldGather)
+    RUN_CASE(TestFarBringNeverWithAPlayerInTheParty)
+    RUN_CASE(TestFarBringWaitsForAMemberInAFight)
+    RUN_CASE(TestFarBringNeverTakesTheDead)
+    RUN_CASE(TestFarBringNeverOntoALeadOffTheFloor)
+    RUN_CASE(TestFarBringPausesAfterTwoRefusals)
+    RUN_CASE(TestPlayerHoldPauseResumesByItself)
+    RUN_CASE(TestUnattackableOnlyFightIsNoFight)
+    RUN_CASE(TestUnengagedOnlyFightIsNoFight)
+    RUN_CASE(TestUnattackableCombatDoesNotHoldTheRest)
+    RUN_CASE(TestWalkDropsCombatWithUnattackableOnly)
+    RUN_CASE(TestWalkCoverRequiresSentMovementAndKeepsLiquidExit)
+    RUN_CASE(TestUnattackableUnitIsNeverPulledOrPickedUp)
+    RUN_CASE(TestBotHeldByUnattackableDropsCombat)
+    RUN_CASE(TestUnengagedFightDropsTheBotsCombat)
+    RUN_CASE(TestEngageOnArrivalLeavesCcMarkToItsCcBot)
+    RUN_CASE(TestEngageTakesCcMarkOfAGoneCcBot)
+    RUN_CASE(TestCheckCcDropsAFearHoldThatLostItsRoom)
+    RUN_CASE(TestGuardLeavesCcMarkToItsCcBot)
+    RUN_CASE(TestGuardTakesCcMarkOfADeadCcBot)
+    RUN_CASE(TestHoldEngageLeavesCcMarkToItsCcBot)
+    RUN_CASE(TestCcLandingQueuesTheOrderDrop)
+    RUN_CASE(TestSapLandingQueuesTheOrderDrop)
+    RUN_CASE(TestCcStateResetClearsTheDrop)
+    RUN_CASE(TestCombatDropNeverWhileHeldByAPlanBossOrHoldUnit)
+    RUN_CASE(TestCombatDropKindChangeStartsTheGraceOver)
+    RUN_CASE(TestLeadRevivedAwayRescueLeavesFightingFalse)
+    RUN_CASE(TestFarHoldNeverDropsWhilePaused)
+    RUN_CASE(TestCombatDropEmptyEngagedSetDropsNothing)
+    RUN_CASE(TestDeadFightFlagIsDroppedAfter30s)
+    RUN_CASE(TestDeadFightRedropFailsIntoThePause)
+    RUN_CASE(TestDeadFightDropSurvivesARescueInTheSameTick)
+    RUN_CASE(TestFarHoldIsDroppedAwayFromThePlan)
+    RUN_CASE(TestFarHoldNeverDropsAPlanBossOrHoldUnit)
+    RUN_CASE(TestDireMaulWestR36FarCombatThenRescue)
+    RUN_CASE(TestRegroupRescueClearsTheHold)
+    RUN_CASE(TestGatherWaitsForABotHeldByUnattackable)
+    RUN_CASE(TestPetHeldByUnattackableKeepsTheBotInTheFight)
+    RUN_CASE(TestUnattackableGraceNeverLetsAPlanBossOrHoldUnitGo)
+    RUN_CASE(TestOutsideBotFightIsNoPartyFight)
+    RUN_CASE(TestOutsideBotDoesNotHoldTheRegroup)
+    RUN_CASE(TestOutsideBotFightLetsTheWipeRegroup)
+    RUN_CASE(TestFightOnThePlanMapStillCounts)
+    RUN_CASE(TestRegroupQuietTickEndsTheFightClock)
+    RUN_CASE(TestOutsideBotIsReturnedInABotOnlyRun)
+    RUN_CASE(TestOutsideBotIsNotReturnedWhenGuarded)
+    RUN_CASE(TestOutsideBotReturnsArePausedAfterThreeAStep)
+    RUN_CASE(TestOutsideBotReturnsCountPerBot)
+    RUN_CASE(TestOutsideBotPauseNamesTheBotThatNeededFour)
+    RUN_CASE(TestOutsideBotPerBotCountsReset)
+    RUN_CASE(TestOutsideBotNotInTheOpenWorldIsSkipped)
+    RUN_CASE(TestOutsideBotComebackUnderOrderReportsAgain)
+    RUN_CASE(TestOutsideBotComebackUnderStrandOrDeadLeadReportsAgain)
+    RUN_CASE(TestOutsideBotNotReturnableNotedOncePerStep)
+    RUN_CASE(TestOutsideBotNotReturnableNotedAgainOnNewStep)
+    RUN_CASE(TestOutsideBotNotReturnableBusyWording)
+    RUN_CASE(TestOutsideLeadBotIsNeverReturned)
+    RUN_CASE(TestOtherCopyBotIsNamedNotRunningBack)
+    RUN_CASE(TestOtherCopyBotIsRejoinedNotSummoned)
+    RUN_CASE(TestRejoinRepeatAndPause)
+    RUN_CASE(TestRejoinWithARealPlayerPauses)
+    RUN_CASE(TestRejoinRefusalIsNoPause)
+    RUN_CASE(TestOtherCopyFightIsNoPartyFight)
+    RUN_CASE(TestLeadInAnotherCopyPausesNotRejoins)
+    RUN_CASE(TestPlanRejoinBind)
+    RUN_CASE(TestRejoinBindReason)
+    RUN_CASE(TestRejoinSettle)
+    RUN_CASE(TestRejoinSettleAcrossLogout)
+    RUN_CASE(TestRejoinRestore)
+    RUN_CASE(TestOtherCopyNeverWithTheLeadDead)
+    RUN_CASE(TestBossNotAtHisSpotIsSearchedForInTheInstance)
+    RUN_CASE(TestPooledBossDeadAndGoneSpawnProvesTheKill)
+    RUN_CASE(TestPassedBossAtHisSpotPausesAtOnce)
+    RUN_CASE(TestAliveSearchPauseSaysWhereTheLeadBotIs)
+    RUN_CASE(TestSkipUnreachableBossAliveElsewhereEndsNotCleared)
+    RUN_CASE(TestSkipUnreachableBossPassedBySpotEndsNotCleared)
+    RUN_CASE(TestStandPullWaitsAtTheStandOutOfShot)
+    RUN_CASE(TestStandPullPullsFromTheStandInShot)
+    RUN_CASE(TestStandPullPreCcBossRowMarksComeFirst)
+    RUN_CASE(TestStandPullWaitsWhileOutOfSight)
+    RUN_CASE(TestStandPullWalksBackToTheStand)
+    RUN_CASE(TestStandPullCeilingSkipsWithTheSkipFlag)
+    RUN_CASE(TestStandPullCeilingAccumulatesAcrossPauseAndResume)
+    RUN_CASE(TestStandPullGateReadsShotWithTheKeyOff)
+    RUN_CASE(TestStandPullNoRangedPullKeyOff)
+    RUN_CASE(TestStandPullNoRangedPull)
+    RUN_CASE(TestStandPullWithoutStandPullsAsBefore)
+    RUN_CASE(TestStandPullStandInAnotherLegPullsAsBefore)
+    RUN_CASE(TestStandPullGateOffWhileInCombat)
+    RUN_CASE(TestStandPullShotLatchClearsOnGather)
+    RUN_CASE(TestStandPullAuthAnchorReadThenOtherUnitHolds)
+    RUN_CASE(TestStandPullAuthJoinerRestThenOtherUnitHolds)
+    RUN_CASE(TestPatrolStandPullWaitsForTheOtherPatrol)
+    RUN_CASE(TestPatrolGateDirectionHoldsATurningPatrol)
+    RUN_CASE(TestPatrolGateDirectionOffKeepsDistanceOnly)
+    RUN_CASE(TestPatrolGateDirectionUnreadWalkHolds)
+    RUN_CASE(TestPatrolGateEndShootsPastAFarPatrol)
+    RUN_CASE(TestPatrolGateEndWaitsForTheTargetInTheSecondHold)
+    RUN_CASE(TestPatrolGateEndCountsThePatrolIn)
+    RUN_CASE(TestPatrolGateEndPausesOverTheLimit)
+    RUN_CASE(TestPatrolGateEndTakesTheRowsLimit)
+    RUN_CASE(TestPatrolGateEndNeverCountsABossOrAHighElite)
+    RUN_CASE(TestPatrolGateEndReadsTheWalkInTheSecondHold)
+    RUN_CASE(TestPatrolGateEndReleasesThePlainPull)
+    RUN_CASE(TestPatrolGateEndWithoutAPatrol)
+    RUN_CASE(TestPatrolGateEndKeyOffPausesAsBefore)
+    RUN_CASE(TestPatrolGateEndReadsTheCountAgainAtTheShot)
+    RUN_CASE(TestPatrolGateEndSendsNothingOnACutReadAtTheShot)
+    RUN_CASE(TestPatrolGateEndReleasesALaterRowsPatrol)
+    RUN_CASE(TestPatrolGateEndNarrowsTheFightBackReturn)
+    RUN_CASE(TestPatrolWalksAwayReadsTheWay)
+    RUN_CASE(TestPatrolStandPullWaitsForAPatrolNearThePullsWay)
+    RUN_CASE(TestPatrolStandPullIgnoresAnotherFloor)
+    RUN_CASE(TestPatrolStandPullFloorFollowsTheLeadBot)
+    RUN_CASE(TestPatrolStandPullHoldsForAResidueUnit)
+    RUN_CASE(TestPatrolStandPullShootsAPatrollerInShot)
+    RUN_CASE(TestPatrollerShotGateWaitsForTheRadius)
+    RUN_CASE(TestPatrollerShotGateMeasuresFromTheStand)
+    RUN_CASE(TestPatrollerShotGateAsksStandRangeSight)
+    RUN_CASE(TestPatrollerShotGateRepositionsTankForTheShot)
+    RUN_CASE(TestBodyPullPatrollerGateRetiresScan)
+    RUN_CASE(TestBodyPullPatrollerGateResetsWalkPhase)
+    RUN_CASE(TestPatrollerShotGatePlainReleaseKeepsNoLosChecks)
+    RUN_CASE(TestPatrollerShotGateHoldsAWalkingPatrollerForThePatrolWait)
+    RUN_CASE(TestPatrollerShotGateResidueBandWaitsForTheRadius)
+    RUN_CASE(TestPatrollerShotGateNoWalkUnseenPatrolPausesAtCeiling)
+    RUN_CASE(TestPatrollerShotGateKeepsStandPositioningDuringPatrolWait)
+    RUN_CASE(TestPatrollerShotGateNoWalkTimeoutDoesNotStraggle)
+    RUN_CASE(TestFarPatrollerTimeout)
+    RUN_CASE(TestPatrollerShotGateHostAsksSightFromTheStandRange)
+    RUN_CASE(TestPatrollerShotGateResidueGiveUpDoesNotWaitAgain)
+    RUN_CASE(TestPatrollerShotGateOwnedResidueResolvedBeforeClear)
+    RUN_CASE(TestPatrollerShotGateNoOpenerHostClassification)
+    RUN_CASE(TestPatrollerShotGateNoOpenerClassificationStaysOffWithToggleOff)
+    RUN_CASE(TestPatrollerShotGateUnseenPatrolWaitPositionsParty)
+    RUN_CASE(TestPatrollerShotGateTimeoutSearchIsStandPullOnly)
+    RUN_CASE(TestPatrollerShotGateNoWalkWithoutStandKeepsPlainResume)
+    RUN_CASE(TestPatrollerShotGateSpentGateDoesNotWaitOrExcludeResidue)
+    RUN_CASE(TestPatrollerShotGateOwnedResidueResolvedWithMarginOff)
+    RUN_CASE(TestPatrollerShotGateOffNoWalkTimeoutKeepsGaveUp)
+    RUN_CASE(TestPatrollerShotGateCeilingPrecheckUsesStandDistance)
+    RUN_CASE(TestPatrollerShotGateRetiresBodyWalkForGatedPatroller)
+    RUN_CASE(TestPatrolStandPullSameFormationDoesNotBlock)
+    RUN_CASE(TestPatrolStandPullWaitsOutOfShot)
+    RUN_CASE(TestPatrolStandPullPrefersAUnitInShot)
+    RUN_CASE(TestPatrolStandPullWalksBackToTheStand)
+    RUN_CASE(TestPatrolStandPullGathersWhileItWaits)
+    RUN_CASE(TestPatrolStandPullNoRangedPullPullsAsBefore)
+    RUN_CASE(TestPatrolStandPullHoldsAndFiresWithForeverKeys)
+    RUN_CASE(TestStandPullRowStandReadAnsweredOrdersOut)
+    RUN_CASE(TestPatrolStandPullForeverShapedFacts)
+    RUN_CASE(TestPatrolStandPullNeverInShotFallsBackOnForever)
+    RUN_CASE(TestPatrolStandPullOtherPatrolHoldsOutOfShotOnForever)
+    RUN_CASE(TestPatrolWaitIsTheLapReadFromThePath)
+    RUN_CASE(TestStandPullPausesInsteadOfAPlainPull)
+    RUN_CASE(TestPatrolWaitsTwoLapsBeforeThePause)
+    RUN_CASE(TestAwayWaitTwoLapsBeforeThePause)
+    RUN_CASE(TestDecideStandPullTable)
+    RUN_CASE(TestStandPullPairBlockerCeiling)
+    RUN_CASE(TestStandPullReleaseWaitsForClearPath)
+    RUN_CASE(TestPatrolStandPullWaitsForTheClearPath)
+    RUN_CASE(TestPatrolCrossingAtTheBoundDoesNotPause)
+    RUN_CASE(TestClearShotResetsTheLaneClockBeforeADeferredShot)
+    RUN_CASE(TestStandPullAlternatingPatrolsKeepTheLaneClock)
+    RUN_CASE(TestPatrolPauseNamesThePatrolOnTheWay)
+    RUN_CASE(TestPatrolPauseNamesThePathOverAStepOffBlocker)
+    RUN_CASE(TestStandPullWipeReturnRestartsTheHold)
+    RUN_CASE(TestStandPullRegroupStartRestartsTheHold)
+    RUN_CASE(TestStandPullWipeWalkBackRestartsTheHold)
+    RUN_CASE(TestAwayWaitHoldsAKnownUnitRunningHome)
+    RUN_CASE(TestAwayResumeKeepsTheEvadeHold)
+    RUN_CASE(TestPullRowHoldsOnEvadingOwnSpawn)
+    RUN_CASE(TestEvadingSurvivorOutlivesTheSpawnTimeout)
+    RUN_CASE(TestAwayWaitCeilingWithEarlierBlockerTimePauses)
+    RUN_CASE(TestAwayResumeNeverReopensTheWait)
+    RUN_CASE(TestAwayPauseResumeDoesNotPauseAgain)
+    RUN_CASE(TestAwayPauseResumeKeepsTheOwnFormationHold)
+    RUN_CASE(TestGateCeilingEndsABlockersHoldWithAPause)
+    RUN_CASE(TestLongLapReviewCases)
+    RUN_CASE(TestStragglerTryRunsBeforeTheBlockersPause)
+    RUN_CASE(TestStragglerPullAfterALongLapWaitIsServed)
+    RUN_CASE(TestNoWalkRowPausesWhereAPlainRowSkips)
+    RUN_CASE(TestPatrolStandPullLanePatrollerHoldsInShotOnForever)
+    RUN_CASE(TestPatrolStandPullCeilingPauses)
+    RUN_CASE(TestStandPullHeldPassKeepsTheClearanceWait)
+    RUN_CASE(TestStandPullPauseNamesTheUnitThatHeldIt)
+    RUN_CASE(TestStandPullHeldPassStaysOutOfTheWaitAfterItLeavesTheShot)
+    RUN_CASE(TestStandPullHeldPauseCreditsThePairThatHeldIt)
+    RUN_CASE(TestStandPullHeldPassKeepsABoundedBlockersDeadline)
+    RUN_CASE(TestPatrolStandPullSkipsAStaticUnitOutOfShot)
+    RUN_CASE(TestPatrolStandPullStandingWaypointSpawnPullsPlain)
+    RUN_CASE(TestPatrolStandPullStaticUnitDoesNotHideAPatrol)
+    RUN_CASE(TestPatrolStandPullStaticUnitInShotPullsFromTheStand)
+    RUN_CASE(TestPatrolStandPullStaticUnitStaysAPlainPull)
+    RUN_CASE(TestPatrolStandPullStaticPatrollerIsNotWaitedFor)
+    RUN_CASE(TestPatrolStandPullStaticUnitJudgedAtTheStand)
+    RUN_CASE(TestPatrolStandPullStaticUnitWaitsForAnotherPatrol)
+    RUN_CASE(TestPatrolStandPullStaticClearanceChecksEverySetUnit)
+    RUN_CASE(TestPatrolStandPullStaticClearancePathHoldBoundsTheMerge)
+    RUN_CASE(TestPatrolStandPullStaticClearanceSkipsANonPullableUnit)
+    RUN_CASE(TestPatrolStandPullStaticUnitCeilingPauses)
+    RUN_CASE(TestPatrolStandPullStaticClearanceBoundedOnForever)
+    RUN_CASE(TestPatrolStaticUnitsCheckEveryWayBeforeTheRelease)
+    RUN_CASE(TestPlainPullClearedByTheGateHoldsWhenTheWayRefills)
+    RUN_CASE(TestHeldPlainPullDoesNotSpendTheFailedPullBudget)
+    RUN_CASE(TestResidueRepullIsHeldByTheDispatchClearance)
+    RUN_CASE(TestBodyPullRetryIsHeldByTheDispatchClearance)
+    RUN_CASE(TestStalledBodyPullIsHeldByTheDispatchClearance)
+    RUN_CASE(TestUnseenApproachWalkIsHeldByTheDispatchClearance)
+    RUN_CASE(TestAutomaticResumeKeepsThePlainReleaseArmed)
+    RUN_CASE(TestPatrolStandPullParamSetsTheClearance)
+    RUN_CASE(TestStandPullPathParamAllowsTheShot)
+    RUN_CASE(TestStandPullPathParamOffKeepsTheConstant)
+    RUN_CASE(TestStandPullPathParamHoldsNearTheWay)
+    RUN_CASE(TestStandPullPathParamNeverWidens)
+    RUN_CASE(TestStandPullPathParamLoaderGatesTheBit)
+    RUN_CASE(TestPatrolStandPullOffInCombat)
+    RUN_CASE(TestPlainPullIgnoresOtherPatrols)
+    RUN_CASE(TestClassifyPullReadStandPullSeesFarther)
+    RUN_CASE(TestStandPullPackInShotGatesThePatrolRead)
+    RUN_CASE(TestPatrolStandPullResidueInShotReadsTheOtherPatrols)
+    RUN_CASE(TestScopeStandPullFactsKeepsThePacksFormations)
+    RUN_CASE(TestStandPullWaitsForItsFormationOutOfSight)
+    RUN_CASE(TestStandPullAwayWaitPausesOnce)
+    RUN_CASE(TestStandPullLeaveLaterRow)
+    RUN_CASE(TestLeftToLaterRowInTheReadLists)
+    RUN_CASE(TestLeftToLaterRowIsNoUnitOfThePresentFight)
+    RUN_CASE(TestStandPullPassesAStealthedOwnFormation)
+    RUN_CASE(TestStandPullHoldWalksMembersBack)
+    RUN_CASE(TestStandPullPullWaitsForMembersOnTheStand)
+    RUN_CASE(TestStandPullLeashKeepsTheFightOnTheStand)
+    RUN_CASE(TestStandLeashPauseKeepsTheFightsLeash)
+    RUN_CASE(TestStandLeashReleaseSuspensionKeepsTheMeleeMember)
+    RUN_CASE(TestStandLeashReleaseEndsTheMeleeChaseUnderWay)
+    RUN_CASE(TestStandLeashPausedTickEndsTheLeashWithItsFight)
+    RUN_CASE(TestStandPullQueuedStallIsReadOnTheTicksEvidence)
+    RUN_CASE(TestStandPullQueuedHoldPackRevalidation)
+    RUN_CASE(TestStandPullPlayerOrderBeatsTheLeash)
+    RUN_CASE(TestStandPullLeashReach)
+    RUN_CASE(TestStandPullLeashGivesWayToKeepoutRings)
+    RUN_CASE(TestStandPullLeashWalksMembersBack)
+    RUN_CASE(TestStandPullLeashHoldsThePullWindow)
+    RUN_CASE(TestStandPullSupportWalkStaysClearOfIdlePacks)
+    RUN_CASE(TestStandLeashPhasesOfTheWindow)
+    RUN_CASE(TestStandLeashWindowNeverHoldsEmergencyRelease)
+    RUN_CASE(TestStandLeashIdleUnitCcAndChaseSlackAndStoppedPack)
+    RUN_CASE(TestStandLeashIdlePackWakingRange)
+    RUN_CASE(TestStandLeashEmergencyReleaseFreesOnlyTheTank)
+    RUN_CASE(TestStandLeashPartialReadNeverEndsTheWindow)
+    RUN_CASE(TestStandLeashEveryMovementSourceEveryPhase)
+    RUN_CASE(TestStandLeashRouteGuardCoversEverySourceThatWalks)
+    RUN_CASE(TestStandLeashPlayerOrderedMoveIsExempt)
+    RUN_CASE(TestStandLeashDestinationDetails)
+    RUN_CASE(TestStandLeashRingedDestinationIsClampedToTheRingEdge)
+    RUN_CASE(TestStandLeashProjectedEdgePointKeepsOutOfRings)
+    RUN_CASE(TestStandLeashGuardedRouteObject)
+    RUN_CASE(TestStandLeashLivePointPathRead)
+    RUN_CASE(TestStandLeashExemptMoveStillOwns)
+    RUN_CASE(TestStandLeashChasePathCache)
+    RUN_CASE(TestStandLeashPetStayR1215)
+    RUN_CASE(TestStandLeashPetSavedStanceR1215)
+    RUN_CASE(TestStandLeashWindowEndsWhenThePackArrives)
+    RUN_CASE(TestStandPullTankReachHoldsTheStand)
+    RUN_CASE(TestStandPullIdlePackHoldsTheWalk)
+    RUN_CASE(TestStandPullHoldStallsOnlyOnCurrentEvidence)
+    RUN_CASE(TestStandPullHoldClockRunsInsideTheChaseEdge)
+    RUN_CASE(TestStandChaseVetoGnomeregan170)
+    RUN_CASE(TestStandChaseVetoOutlivesTheLeash)
+    RUN_CASE(TestStandChaseVetoOffCases)
+    RUN_CASE(TestStandChaseVetoThresholds)
+    RUN_CASE(TestStandChaseVetoStartsOnlyWithTheFight)
+    RUN_CASE(TestStandChaseVetoOwnUnits)
+    RUN_CASE(TestHoldTankReachHoldsPastTheEdge)
+    RUN_CASE(TestStandPullTankHoldIsReleasedWhenNothingComes)
+    RUN_CASE(TestStandLeashGiveUpCountsEachUnitsHpOnce)
+    RUN_CASE(TestStandLeashMembersFreeWhileTheLeadRoams)
+    RUN_CASE(TestStandPullWithNoLineOfSightPausesInsteadOfWalkingOff)
+    RUN_CASE(TestStandLeashSludgePackInterceptAndRingClear)
+    RUN_CASE(TestStandHoldInterceptTakesItsOwnFloor)
+    RUN_CASE(TestStandLeashPurple171PackOnTheStand)
+    RUN_CASE(TestStandLeashOwnedRingDoesNotHideAMine)
+    RUN_CASE(TestStandLeashInterceptWhileTheMembersStillWait)
+    RUN_CASE(TestStandPullStepOffBeyondEightYardsPausesWhateverTheKey)
+    RUN_CASE(TestStandPullStepOffTwoYardsWalksBeforeItPauses)
+    RUN_CASE(TestStandPullNoLosIsReadAgainAfterADeferredPull)
+    RUN_CASE(TestPatrolStandPullWaitsForAPatrolNearTheStepOffPoint)
+    RUN_CASE(TestPatrolStandPullWalksToTheStepOffForAHiddenPatrol)
+    RUN_CASE(TestPatrolStandPullNeverShootsFromBeyondTheStandBound)
+    RUN_CASE(TestPatrolStandPullWalksBackWhenTheStepOffMovesPastTheBound)
+    RUN_CASE(TestPatrolStandPullStepOffWalkSpendsTheRowsWait)
+    RUN_REPEAT(TestStandLeashPurple171PackOnTheStand)
+    RUN_REPEAT(TestStandLeashInterceptWhileTheMembersStillWait)
+    RUN_CASE(TestStandPullAwayRegroupAfterCombatInterruptedStepOff)
+    RUN_CASE(TestStandPullTankWalksBackToTheStandOnceEngaged)
+    RUN_CASE(TestStandHoldOwnsTankNoEngageOnTheWayBack)
+    RUN_CASE(TestStandHoldOwnsTankSecondMobAndRefill)
+    RUN_CASE(TestStandHoldOwnsTankPickUpWaitsForTheRelease)
+    RUN_CASE(TestStandHoldOwnsTankHealerMobStillGoesOut)
+    RUN_CASE(TestStandHoldOwnsTankReleaseGivesTheEngageBack)
+    RUN_CASE(TestStandHoldOwnsTankArrivedEngages)
+    RUN_CASE(TestStandHoldOwnsTankNotALeadThatIsNoTank)
+    RUN_CASE(TestStandHoldOwnsTankLeavesOtherRunsAlone)
+    RUN_CASE(TestStandPullShotWalkRecalls_r29)
+    RUN_CASE(TestStandPullShotWalkWithinBound_r29)
+    RUN_CASE(TestStandPullShotWalkInFight_r29)
+    RUN_CASE(TestStandPullShotWalkNeedsNoWalk_r29)
+    RUN_CASE(TestStandPullShotWalkSecondRecallPauses_r29)
+    RUN_CASE(TestStandPullShotWalkResetStep_r29)
+    RUN_CASE(TestStandPullShotWalkRecallsBeforeFightBackRetreat_r29)
+    RUN_CASE(TestStandPullShotWalkSecondRecallNamesTarget_r29)
+    RUN_CASE(TestStandPullShotAbortKeyOffRecalls)
+    RUN_CASE(TestStandPullShotAbortOverBound)
+    RUN_CASE(TestStandPullShotAbortWithinBound)
+    RUN_CASE(TestStandPullShotAbortOffStandOrder)
+    RUN_CASE(TestStandPullShotAbortCasting)
+    RUN_CASE(TestStandPullShotAbortInFight)
+    RUN_CASE(TestStandPullShotAbortEighthPauses)
+    RUN_CASE(TestStandPullShotAbortNoWalkUnchanged)
+    RUN_CASE(TestStandPullShotAbortBodyUnchanged)
+    RUN_CASE(TestStandPullShotAbortResetStep)
+    RUN_CASE(TestStandPullShotLosAheadHoldsTheGateShot)
+    RUN_CASE(TestStandPullShotLosAheadDoesNotTakeANoSightStepOff)
+    RUN_CASE(TestStandPullShotLosAheadStillPausesABlindStandForAStandingUnit)
+    RUN_CASE(TestStandPullShotLosAheadKeepsWaitingForThePatroller)
+    RUN_CASE(TestShotGateWaitUsesTheRowStepOff)
+    RUN_CASE(TestStandPullShotLosAheadEndsAPullWhoseCastFailed)
+    RUN_CASE(TestStandPullShotLosAheadFillsTheUnitFact)
+    RUN_CASE(TestAheadSightHoldsUsesTheWalkedPath)
+    RUN_CASE(TestStandPullShotLosAheadWalkedPath)
+    RUN_CASE(TestStandPullShotLosAheadCornerCut)
+    RUN_CASE(TestStandPullShotLosAheadDelayAndExactSpline)
+    RUN_CASE(TestStandPullShotLosAheadBackwardsAndFallback)
+    RUN_CASE(TestStandPullShotLosAheadOrderLineNamesSamples)
+    RUN_CASE(TestStandPullShotLosAheadBlockedEvent)
+    RUN_CASE(TestStandPullShotLosAheadKeyOffNoEvent)
+    RUN_CASE(TestStandPullShotLosFailedLatchEndsPullBeforeFightBackWalk)
+    RUN_CASE(TestStandPullShotLosFailedLatchFightWinsAndSurvivesConsumedTick)
+    RUN_CASE(TestStandPullFightBackFightsAtTheRowBeforeTheStand)
+    RUN_CASE(TestFightBackRangedFollowWalksRangedAfterRelease)
+    RUN_CASE(TestFightBackRangedFollowLeavesNearAndHeldMembers)
+    RUN_CASE(TestFightBackRangedFollowWalkIsCombatSafeAfterRelease)
+    RUN_CASE(TestFightBackRangedFollowNeedsTheHoldRelease)
+    RUN_CASE(TestFightBackRangedFollowStopsWhenTheFightLeavesTheAnchor)
+    RUN_CASE(TestFightBackRangedFollowOwnsOnlyTheFollowWalk)
+    RUN_CASE(TestFightBackRangedFollowAnchorLossCancelsTheWalk)
+    RUN_CASE(TestFightBackRangedFollowHealerKeepsTheTankTether)
+    RUN_CASE(TestStandPullFightBackOffKeepsTheStand)
+    RUN_CASE(TestStandPullFightBackWithoutItsRowNotesAndHoldsAtTheStand)
+    RUN_CASE(TestStandPullFightBackRetreatEndsWithThePull)
+    RUN_CASE(TestStandPullFightBackTankWaitsWhilePartyStands)
+    RUN_CASE(TestStandPullFightBackTankWaitIsBounded)
+    RUN_CASE(TestStandPullFightBackTankReturnsWhenOnlyTankInCombat)
+    RUN_CASE(TestStandLeashFightBackOnlyOnAFightBackRow)
+    RUN_CASE(TestStandPullFightBackHealerFreedWhenTheHoldIsReleased)
+    RUN_CASE(TestStandPullFightBackHealerWalksForSightWhenTankIsThrownOffTheStand)
+    RUN_CASE(TestStandPullFightBackReturnsToTheFiringStandForTheNextPull)
+    RUN_CASE(TestStandPullFightBackReturnDoesNotStallBetweenPoints)
+    RUN_CASE(TestStandPullFightBackReturnPreservesTheSightStepOff)
+    RUN_CASE(TestStandPullFightBackClearedPackIsNotReturned)
+    RUN_CASE(TestStandPullFightBackRetreatHoldKeepsCombatWalk)
+    RUN_CASE(TestStandPullFightBackReturnAndRetreatOrdersMoveTheBot)
+    RUN_CASE(TestStandPullFightBackSightStepSurvivesAPatrolInTheMarginGap)
+    RUN_CASE(TestStandPullFightBackCoincidentPointsStillHoldForAPatrol)
+    RUN_CASE(TestStandPullFightBackExhaustedReturnPausesWithoutAPull)
+    RUN_CASE(TestStandPullFightBackTankReturnIsNotStarvedByMemberRetreats)
+    RUN_CASE(TestStandPullFightBackRetreatHoldEndsWithTheRunning)
+    RUN_CASE(TestStandPullFightBackRetreatContinuesInCombat)
+    RUN_CASE(TestStandPullFightBackTimeoutRetryArmsFreshHoldAndLeash)
+    RUN_CASE(TestStandPullFightBackCoordinateFreeRestIsNoFightPoint)
+    RUN_CASE(TestStandPullFightBackTankAtRingInterceptIsHome)
+    RUN_CASE(TestStandPullBodyFlagCombos)
+    RUN_CASE(TestBodyPullStepOffWalksAndPlainNoWalkPauses)
+    RUN_CASE(TestBodyPullStepOffBeyondEighteenPauses)
+    RUN_CASE(TestBodyPullStaleStayIsNoParking)
+    RUN_CASE(TestBodyPullOffAnchorLeavesPartyAlone)
+    RUN_CASE(TestBodyPullPatrolScanReachesStepOff)
+    RUN_CASE(TestBodyPullPlacesPartyAtFightPoint)
+    RUN_CASE(TestBodyPullScansWayForIdlePack)
+    RUN_CASE(TestBodyPullScanFloorFilter)
+    RUN_CASE(TestBodyPullPlacementWaitIsBoundedForVisibleTarget)
+    RUN_CASE(TestBodyPullPlacementWaitSpendsNoFruitlessPull)
+    RUN_CASE(TestBodyPullShortStepOffWalkCarriesItsStayRange)
+    RUN_CASE(TestBodyPullWalkDoesNotWalkBackFromTwelveYards)
+    RUN_CASE(TestBodyPullAggroDuringWalkAdoptsFight)
+    RUN_CASE(TestBodyPullNoFightRecallsThenPauses)
+    RUN_CASE(TestBodyPullShotWalkBoundUsesBodyBound)
+    RUN_CASE(TestBodyPullJoinerPausesOnlyAfterCombat)
+    RUN_CASE(TestBodyPullAcceptsExpectedStrat180Joiners)
+    RUN_CASE(TestBodyPullStrat180WaitsForExpectedPatroller)
+    RUN_CASE(TestBodyPullScanWaitsForOtherPatrol)
+    RUN_CASE(TestBodyPullLeashRoamUsesNearestOfAnchorAndStand)
+    RUN_CASE(TestBodyPullGatesRespectFightPointSeparation)
+    RUN_CASE(TestBodyPullPlacementNeedsFightPointArrival)
+    RUN_CASE(TestBodyPullScansRouteFromTankPosition)
+    RUN_CASE(TestBodyPullScanExemptsRowPatrollers)
+    RUN_CASE(TestBodyPullRescansWhenStepOffMoves)
+    RUN_CASE(TestBodyPullFightDuringRescanIsAdopted)
+    RUN_CASE(TestBodyPullKeepsTheRowsOwnGuidsForTheRouteCheck)
+    RUN_CASE(TestBodyPullOwnFormationAndSpawnWinOverAnotherStep)
+    RUN_CASE(TestBodyPullForeignFormationEngagedInsideRadiusIsNotOwn)
+    RUN_CASE(TestBodyPullForeignFormationJoinerInsideRadiusLatches)
+    RUN_CASE(TestBodyPullLinkedOwnSpawnFarEngagedIsNoJoiner)
+    RUN_CASE(TestBodyPullOtherStepsCreatureIsNoRowExemption)
+    RUN_CASE(TestBodyPullOutsideResidueStarterLatchesAdoption)
+    RUN_CASE(TestBodyPullParksFollowersBeforeWalk)
+    RUN_CASE(TestBodyPullKnownRowGuidIsNotJoiner)
+    RUN_CASE(TestBodyPullRefusalTracksOnlyTankWalk)
+    RUN_CASE(TestBodyPullIsOffInPlayerLedRun)
+    RUN_CASE(TestBodyPullTankOnlyStandReturnKeepsItsToken)
+    RUN_CASE(TestStandReturnFirstKeepsItsToken)
+    RUN_CASE(TestStandReturnIsRevokedBeforeAMealRest)
+    RUN_CASE(TestStandReturnIsRevokedWhenADeathRegroupStarts)
+    RUN_CASE(TestBodyPullGateOverridesSkipWalkBackPulls)
+    RUN_CASE(TestBodyPullRecallRecoveryStaysTankOnly)
+    RUN_CASE(TestBodyPullRefusedTankWalkPauses)
+    RUN_CASE(TestBodyPullJoinerRowMembersAndOutsideAttacker)
+    RUN_CASE(TestBodyPullEmergencyReleaseSplitsMembers)
+    RUN_CASE(TestBodyPullLosPauseGateStillPausesBodyRow)
+    RUN_CASE(TestBodyPullAfterLapBlockedAheadNeedsQualifier)
+    RUN_CASE(TestBodyPullAfterLapBlockedAheadWalker)
+    RUN_CASE(TestBodyPullAfterLapKeepsFirstCachedPoint)
+    RUN_CASE(TestBodyPullLapSurvivesPatrollerShotGate)
+    RUN_CASE(TestStepOffProbeTurnsWhenStraightRayIsBlocked)
+    RUN_CASE(TestBodyPullLapArmedClearSightWithoutLeadShotWalks)
+    RUN_CASE(TestBodyPullLapArmedGateHeldPatrollerKeepsScan)
+    RUN_CASE(TestBodyPullAfterLapArmsOutsideBand)
+    RUN_CASE(TestBodyPullAfterLapWaitsForPlacementAndPauses)
+    RUN_CASE(TestBodyPullAfterLapDropsADeadWalker_1265)
+    RUN_CASE(TestBodyPullAfterLapOffKeepsOldWait)
+    RUN_CASE(TestBodyPullAfterLapScanNotRetiredByPatrollerWait)
+    RUN_CASE(TestBodyPullNeverOrdersThePartyToMove)
+    RUN_CASE(TestNonBodyFightBackRowBehaviourUnchanged)
+    RUN_CASE(TestBodyPullRescanVetoInvalidatesTankWalkToken)
+    RUN_CASE(TestBodyPullStayRefusalRetriesAndBoundedPause)
+    RUN_CASE(TestBodyPullChecksHealerManaBeforeWalk)
+    RUN_CASE(TestBodyPullOffAnchorDoesNotGatherParkedFollowers)
+    RUN_CASE(TestBodyPullWalkBackHopJoinersDoNotPauseBodyRow)
+    RUN_CASE(TestBodyPullRescanExemptsRecordedRowGuids)
+    RUN_CASE(TestBodyPullAdoptionRecordsOpenBaseline)
+    RUN_CASE(TestBodyPullAdoptionBaselineCountsSecondaryTargets)
+    RUN_CASE(TestBodyPullCrossingPatrolWalksToStoredPoint)
+    RUN_CASE(TestBodyPullDriftedPatrolWalksToStoredPoint)
+    RUN_CASE(TestBodyPullApprovalKeepsTargetPatrolClearance)
+    RUN_CASE(TestBodyPullRestartRechecksPatrolClearance)
+    RUN_CASE(TestBodyPullScanUnreadPausesAtFiveSeconds)
+    RUN_CASE(TestBodyPullWalkYieldsWhenSightReturns)
+    RUN_CASE(TestBodyPullCompletedRescanSurvivesBandExit)
+    RUN_CASE(TestBodyPullRescanAnswerMatchesScannedPoint)
+    RUN_CASE(TestBodyPullScanRechecksPatrolClearance)
+    RUN_CASE(TestBodyPullScanKeepsPatrolClearanceAroundStoredStepOff)
+    RUN_CASE(TestBodyPullScanCompletionKeepsFullGateClearance)
+    RUN_CASE(TestBodyPullOutOfBandRescanStaysOnStoredPoint)
+    RUN_CASE(TestBodyPullRescanWalksToStoredPoint)
+    RUN_CASE(TestBodyPullWalkRetiresWhenGateDefersTheShot)
+    RUN_CASE(TestBodyPullPendingScanOfAnotherTargetCannotRedirectWalk)
+    RUN_CASE(TestBodyPullReturningSightOutsideBoundWalksBack)
+    RUN_CASE(TestBodyPullSightCloseRestartsWalkWithFreshOrder)
+    RUN_CASE(TestBodyPullSightInFiringRangeShootsFromWhereItStands)
+    RUN_CASE(TestBodyPullSightReturnsAt195WalksBack)
+    RUN_CASE(TestBodyPullRetiredSightKeepsFightAdoption)
+    RUN_CASE(TestBodyPullWalkContinuesOutOfBandAndRecallsAtTwentySeconds)
+    RUN_CASE(TestBodyPullVetoUsesTheStoredPointAfterTheUnitLeaves)
+    RUN_CASE(TestBodyPullFlagOffMakesNoScanClaim)
+    RUN_CASE(TestBodyPullScanSightKeepsParkedParty)
+    RUN_CASE(TestBodyPullScanSightKeepsFightAdoption)
+    RUN_CASE(TestBodyPullWalkSightHandoffUsesArrivalBound)
+    RUN_CASE(TestBodyPullPendingAdoptionKeepsOpenBaseline)
+    RUN_CASE(TestStandPullFightBackHealerFollowsAfterReleasedReturn)
+    RUN_CASE(TestStandPullFightBackEmergencyReleaseFreesMembersPastTheRoamEdge)
+    RUN_CASE(TestStandPullFightBackEmergencyReleaseMovesRangedTetherToTank)
+    RUN_CASE(TestStandPullFightBackReturnHoldsForPatrolAtFiringStand)
+    RUN_CASE(TestStandPullFightBackBlockedReturnCancelsMoveInFlight)
+    RUN_CASE(TestStandPullFightBackRecoveryReplayStopsAtFightPoint)
+    RUN_CASE(TestStandPullFightBackQueuedRetreatExpiresAcrossPullEndAndRetry)
+    RUN_CASE(TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold)
+    RUN_CASE(TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest)
+    RUN_CASE(TestStandFightBackMoveClearGateNamesItsBlocker)
+    RUN_CASE(TestHealerGatherKeepsTheFiringStandGate)
+    RUN_CASE(TestSecondResumeLiftsTheResumeGate)
+    RUN_CASE(TestSecondResumeLiftsTheFightBackGate)
+    RUN_CASE(TestStandFightBackLeavesOutAnotherFloor)
+    RUN_CASE(TestStandFightBackStandingEnemyHoldsOnlyWhenNear)
+    RUN_CASE(TestStandFightBackOwnPackHoldsOnlyWithinItsReach)
+    RUN_CASE(TestRescueUnitStandsOnlyWhenNothingMovesIt)
+    RUN_CASE(TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone)
+    RUN_CASE(TestLateRefusalOfAnEarlierOrderIsDropped)
+    RUN_CASE(TestStandPullFightBackDistantRestPointProbedForWalkBack)
+    RUN_CASE(TestStandPullFightBackDefersToLeashAfterArrival)
+    RUN_CASE(TestStandPullTankHoldReleases)
+    RUN_CASE(TestStandPullTankHoldYieldsToAnotherRule)
+    RUN_CASE(TestStandPullTankWalkKeepsTheRestOfTheTick)
+    RUN_CASE(TestStandPullTankHoldSurvivesTheHostLift)
+    RUN_CASE(TestStandPullTankWalkWaitsForTheParty)
+    RUN_CASE(TestStandPullQueuedWalkIsDroppedWhenTheHoldIsGone)
+    RUN_CASE(TestStandPullAwayRepullHonoursTheSightPause)
+    RUN_CASE(TestStandPullTankWalkWaitsForTheJoinWindow)
+    RUN_CASE(TestStandPullTankWalkRefusedReleasesTheHold)
+    RUN_CASE(TestStandPullTankWalkDroppedIsGivenBack)
+    RUN_CASE(TestStandPullStaleWalkCancelAfterTheHoldEnds)
+    RUN_CASE(TestStandPullReplacedWalkIsGivenBack)
+    RUN_CASE(TestStandPullWalkCancelAfterStepAdvance)
+    RUN_CASE(TestStandPullTankWithinReturnYdIsNotWalked)
+    RUN_CASE(TestStandPullTankWalkIsNotResentWhileTheTankMakesWay)
+    RUN_CASE(TestStandPullAdoptArrivalArmsTheLeashAndTheHold)
+    RUN_CASE(TestStandPullAdoptArrivalKeyOffIsNoOp)
+    RUN_CASE(TestStandPullAdoptArrivalAnchorsAtTheLeadOffTheStand)
+    RUN_CASE(TestStandPullAdoptArrivalNeedsTheLeadAtTheStand)
+    RUN_CASE(TestStandPullAdoptArrivalIgnoresAForeignUnit)
+    RUN_CASE(TestStandPullAdoptArrivalSkipsBodyRows)
+    RUN_CASE(TestStandPullAdoptArrivalIsOncePerFight)
+    RUN_CASE(TestStandPullAdoptArrivalFightEndFreesThePullback)
+    RUN_CASE(TestStandPullAdoptFarLeavesTankAndMembersFree)
+    RUN_CASE(TestStandPullAdoptFarComesInside)
+    RUN_CASE(TestStandPullAdoptFarDeathLeavesTheRowItsPullback)
+    RUN_CASE(TestStandPullAdoptFarWithOneUnitNearTheStand)
+    RUN_CASE(TestStandPullAdoptFarOnALedge)
+    RUN_CASE(TestStandPullAdoptFarZeroKeepsArrivalOrdersAndEvents)
+    RUN_CASE(TestStandPullAdoptArrivalCountsAsAPullRoundThroughTheStallGuard)
+    RUN_CASE(TestStandPullAdoptArrivalNeedsAPullRow)
+    RUN_CASE(TestStandPullAdoptArrivalNeedsALiveTankOutsideARaid)
+    RUN_CASE(TestStandHoldRecallDefersForAMageOffTheStand)
+    RUN_CASE(TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint)
+    RUN_CASE(TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd)
+    RUN_CASE(TestStandHoldRecallMemberAtTheNearFiringStandIsNotBack)
+    RUN_CASE(TestStandHoldRecallOnAStandFourYardsFromTheFightPoint)
+    RUN_CASE(TestStandHoldRecallNumbersOfTheStarvedLiveTry)
+    RUN_CASE(TestStandHoldRecallShortGapFollowsTheArrivalRule)
+    RUN_CASE(TestStandHoldRecallCapCountsForTheParty)
+    RUN_CASE(TestStandHoldRecallEachMemberKeepsHisOwnTime)
+    RUN_CASE(TestStandPullGateGoesOnWhenTheReturnWalkIsArrived)
+    RUN_CASE(TestStandHoldRecallWalkStaysLiveUntilRecallEnds)
+    RUN_CASE(TestStandHoldRecallReleasesWhenTheDeferralRunsOut)
+    RUN_CASE(TestStandHoldRecallRestartsWhenTheMemberReturns)
+    RUN_CASE(TestStandHoldRecallOnStandReleasesAsDev)
+    RUN_CASE(TestStandHoldRecallIsNotDeferredForHurtMember)
+    RUN_CASE(TestStandHoldRecallIsNotDeferredForHealerOutOfRange)
+    RUN_CASE(TestStandHoldRecallGoesBeforeTheTankWalk)
+    RUN_CASE(TestStandHoldRecallFieldsResetAndPauseResume)
+    RUN_CASE(TestStandHoldRecallSkipsHumanParty)
+    RUN_CASE(TestStandHoldRecallGivesUpWhenTheSlotStaysOccupied)
+    RUN_CASE(TestStandHoldRecallClockStartsWithTheOrder)
+    RUN_CASE(TestStandHoldRecallSaysNeverRecalledWhenTheWalksAreSpent)
+    RUN_CASE(TestStandHoldRangedHitKeepHoldsOnFarCaster)
+    RUN_CASE(TestStandPullNoLineOfSightChecksTheGatePicksToo)
+    RUN_CASE(TestStandPullOnTheStandIsTheStandPoint)
+    RUN_CASE(TestStandPullOwnGroupAwayHoldsOnForever)
+    RUN_CASE(TestStandPullOwnFormationAliveFarNeverClears)
+    RUN_CASE(TestStandPullUnseenPointHoldsAtTheStand)
+    RUN_CASE(TestStandPullOwnSpawnRecordedDeadEndsRowOutOfSight)
+    RUN_CASE(TestStandPullCompletionReviewRound2)
+    RUN_CASE(TestStandPullReleasedForeignFightRecord)
+    RUN_CASE(TestStandPullAwayWaitOwnFormationDecides)
+    RUN_CASE(TestStandPullAwayRegroupWalksLeadBackToStand)
+    RUN_CASE(TestStandPullAwayRegroupLeavesTheKnownUnitsGatherAlone)
+    RUN_CASE(TestStandPullEscortOfThePicksFormationDoesNotHold)
+    RUN_CASE(TestSkippedBossNamedInDoneNoteAliveElsewhere)
+    RUN_CASE(TestSkippedBossNamedInDoneNotePassedBySpot)
+    RUN_CASE(TestDoneNoteUnchangedWithNoSkippedBoss)
+    RUN_CASE(TestSpawnEventsOffReadsEveryAssociation)
+    RUN_CASE(TestUnitThatCannotDieNowPauses)
+    RUN_CASE(TestHeldEventUnitWaitsForItsPartnerAndSkipGoesThrough)
+    RUN_CASE(TestHeldEventUnitSkipRound2)
+    RUN_CASE(TestHeldUnitOnAPullStepIsIgnored)
+    RUN_CASE(TestHeldUnitIsRecognisedAfterTheCombatDrop)
+    RUN_CASE(TestHeldUnitClearsTheStepWithinThirtySeconds)
+    RUN_CASE(TestUnattackableRestIsBoundedAtThirtySeconds)
+    RUN_CASE(TestHeldCombatDropIsSpacedAndTakesOnlyBotsInCombat)
+    RUN_CASE(TestHeldCombatDropRefusesAMemberFightingAnAttackableUnit)
+    RUN_CASE(TestHeldCombatDropWaitsTheRearmAfterAReAggro)
+    RUN_CASE(TestShadowfangBystanderWalksBeforeAnyCombatDrop)
+    RUN_CASE(TestHeldBystanderWalkPastGivesTheScriptTimeToEvade)
+    RUN_CASE(TestHeldBystanderScriptHealthFloor)
+    RUN_CASE(TestHeldBystanderWithAMembersOwnFightStays)
+    RUN_CASE(TestHeldBystanderBesideAUnitThatCannotDieNow)
+    RUN_CASE(TestUnattackableGraceStartsAgainAfterARealFight)
+    RUN_CASE(TestUnattackableGraceStartsAgainAfterAWalkPast)
+    RUN_CASE(TestHeldBystanderWithAPlayerInCombatIsLetGo)
+    RUN_CASE(TestUnattackablePlanPackUnitIsLeft)
+    RUN_CASE(TestHeldCombatDropWaitsForAReadableParty)
+    RUN_CASE(TestCombatDropNamesKeepTheUnfoughtPhantom)
+    RUN_CASE(TestCombatDropNamesKeepTheHeldUnit)
+    RUN_CASE(TestCombatDropNamesRecheckTheRead)
+    RUN_CASE(TestSlowSteadyBossFightNeverPausesBeforeTheHardCap)
+    RUN_CASE(TestHealedEnemyTakenDownAgainIsNoStall)
+    RUN_CASE(TestFightWithNoHpLossPastTheCeilingPauses)
+    RUN_CASE(TestPossessedMemberHpLossHoldsTheFightCeiling)
+    RUN_CASE(TestPossessedMemberExcludedFromFocusOrders)
+    RUN_CASE(TestPossessedMemberDeathAfterReleaseNotCountedAsKill)
+    RUN_CASE(TestPossessedMemberDuplicatePartyAttackerExcluded)
+    RUN_CASE(TestPlanBossOnAMoveStepGetsTheBossCeiling)
+    RUN_CASE(TestRaidBossFightSurvivesItsDeaths)
+    RUN_CASE(TestBossFightDeathsPauseOutsideARaid)
+    RUN_CASE(TestRaidTrashFightDeathsStillPauseWithBossRules)
+    RUN_CASE(TestRaidBossFightKeyOffKeepsTheBossCeiling)
+    RUN_CASE(TestRaidBossFightFlatHpPausesPastTheRaidCap)
+    RUN_CASE(TestRaidBossFightHardCapPauses)
+    RUN_CASE(TestRaidBossWhelpsGoToAnOffTank)
+    RUN_CASE(TestRaidBossWhelpsGoPastTheFightOrderCap)
+    RUN_CASE(TestRaidBossWhelpOnlyTwiceAtTheSameMob)
+    RUN_CASE(TestRaidGuardLeavesAssignedTankUnitToItsRows)
+    RUN_CASE(TestRaidGuard_TakesAssignedUnitWhenAuraTacticsOff)
+    RUN_CASE(TestRaidGuard_TakesAssignedUnitWhenTankPostOff)
+    RUN_CASE(TestRaidGuard_LeavesUnitWhenAnySourceOn)
+    RUN_CASE(TestRaidGuard_TakesAssignedUnitAfterGrace)
+    RUN_CASE(TestRaidGuard_TakesAssignedUnitWhenItsSlotTankDies)
+    RUN_CASE(TestRaidGuard_TakesAssignedUnitAfterGraceEvenIfTankTargetsIt)
+    RUN_CASE(TestRaidGuard_GraceRunsWhileUnitIneligible)
+    RUN_CASE(TestRaidGuard_GraceRunsWithNoFreeOffTank)
+    RUN_CASE(TestRaidGuard_GraceRunsThroughHealerGuardOrders)
+    RUN_CASE(TestRaidGuard_GraceRunsThroughLeadJoin)
+    RUN_CASE(TestRaidGuard_ClockUntouchedWithKeyOff)
+    RUN_CASE(TestRaidGuardAssignedUnitTakenWithFlagOff)
+    RUN_CASE(TestGuardAssignedClock_StartsWhenHittable)
+    RUN_CASE(TestGuardAssignedClock_KeyOffUnchanged)
+    RUN_CASE(TestGuardAssignedClock_ShortBlipKeepsStart)
+    RUN_CASE(TestGuardAssignedClock_LongLiftOffRestarts)
+    RUN_CASE(TestGuardAssignedGrace_PostRowUses15s)
+    RUN_CASE(TestRaidBossMainTankOnStayEngagesItsOwnMob)
+    RUN_CASE(TestRaidBossBossOffANonTankWithTheLeadDead)
+    RUN_CASE(TestRaidBossGuardReadModes)
+    RUN_CASE(TestGuardReadModeReadsTheRaidTrashAttackersWithTheLeadDead)
+    RUN_CASE(TestRaidBossOffTankTakesTheBossWithTheGlueFactsOfADeadLead)
+    RUN_CASE(TestDeadLeadAnchorIsTheOffTankInTheFight)
+    RUN_CASE(TestDeadLeadAnchorFallsToTheMemberWithAttackers)
+    RUN_CASE(TestDeadLeadAnchorNobodyFightingIsTheOldFallback)
+    RUN_CASE(TestDeadLeadOffTanksMustBeInTheFight)
+    RUN_CASE(TestRaidHealerGuardSendsTheNearestRangedDps)
+    RUN_CASE(TestRaidHealerGuardPicksByDistanceToTheAdd)
+    RUN_CASE(TestRaidHealerGuardSkipsAFrozenDps)
+    RUN_CASE(TestFrozenMembersTakeNoMovingOrder)
+    RUN_CASE(TestStalledPullRoundRePullsThenLeavesTheRow)
+    RUN_CASE(TestPullRoundStalledRules)
+    RUN_CASE(TestStalledPullRoundTimeRule)
+    RUN_CASE(TestIdleFightEndsRePullThenPause)
+    RUN_CASE(TestRfkStep17PhantomReplay)
+    RUN_CASE(TestRaidHealerGuardIgnoresRangedDpsOutOfReachOfTheAdd)
+    RUN_CASE(TestRaidHealerGuardRecordsOnlyAnAcceptedOrder)
+    RUN_CASE(TestRaidHealerGuardExpiresAnAssignmentTheBotNeverTakes)
+    RUN_CASE(TestRaidHealerGuardFallsBackToAFreeOffTank)
+    RUN_CASE(TestRaidHealerGuardNeverSendsTheOffTankHoldingTheBoss)
+    RUN_CASE(TestRaidHealerGuardLeavesANonHealerAddAlone)
+    RUN_CASE(TestRaidHealerGuardRunsWithNoOffTank)
+    RUN_CASE(TestRaidHealerGuardPassesOverAPlanBossOnAHealer)
+    RUN_CASE(TestRaidHealerGuardPassesOverAnAddWithCcInFlight)
+    RUN_CASE(TestRaidHealerGuardPassesOverAHeldUnit)
+    RUN_CASE(TestRaidHealerGuardPassesOverALinkedDeathMember)
+    RUN_CASE(TestRaidHealerGuardCapsAndRearmsOneAdd)
+    RUN_CASE(TestRaidHealerGuardPrunesMarksWithTheAddAndTheBot)
+    RUN_CASE(TestRaidHealerGuardDropsAPendingOrderWhenTheGateTurnsOff)
+    RUN_CASE(TestDelusionsCarrierComposesGateReachAndTotemSkip)
+    RUN_CASE(TestTotemFocusSkipsTanksAndHealers)
+    RUN_CASE(TestTotemFocusKeyOffJoinsAll)
+    RUN_CASE(TestFocusSkipsDelusionsCarrier)
+    RUN_CASE(TestJindoTrollGoesToDpsNotTank)
+    RUN_CASE(TestTankIgnoreHealerAddGoesToTheOffTank)
+    RUN_CASE(TestExplicitTotemFocusArmsEveryBot)
+    RUN_CASE(TestTankHoldFocusUnchanged)
+    RUN_CASE(TestKillFirstTotemOfAnEngagedBossIsFocusedOnTheFirstTick)
+    RUN_CASE(TestTotemFocusRefiresWhileTotemLives)
+    RUN_CASE(TestTotemFocusIsNotResentWhileEnoughDpsAttackIt)
+    RUN_CASE(TestGeneralKillFirstFocusIsNeverResent)
+    RUN_CASE(TestTotemResendTickStillRunsTheFightBranch)
+    RUN_CASE(TestTotemFocusFiresBeforeTheAutoCcTick)
+    RUN_CASE(TestTotemFocusLeavesTheSkullOnTheBoss)
+    RUN_CASE(TestTotemFocusMayInterrupt)
+    RUN_CASE(TestTotemFocusYieldsToTheRetreat)
+    RUN_CASE(TestRetreatEndsAtTheThirdDeathAsASpirit)
+    RUN_CASE(TestLosPullPicksTheNearestHiddenPoint)
+    RUN_CASE(TestLosPullHoldEndsWhenTheShooterComesIn)
+    RUN_CASE(TestLosPullYieldsToATankInTrouble)
+    RUN_CASE(TestLosPullRefusesADetourAndAWayPastAPack)
+    RUN_CASE(TestLosPullNeedsReachOrDamage)
+    RUN_CASE(TestLosPullCountsWhyNoPointIsFound)
+    RUN_CASE(TestLosPullHoldNeedsTheWholePartyOutOfSight)
+    RUN_CASE(TestLosPullRouteIsReadAgainBeforeTheMove)
+    RUN_CASE(TestLosPullSightAnswerDiesWithTheArrival)
+    RUN_CASE(TestLosPullRouteIsClearForTheFollowersToo)
+    RUN_CASE(TestLosIdleCountsAPackBesideAFollowerFarFromTheLead)
+    RUN_CASE(TestLosIdleReadCoversEveryFollowerWay)
+    RUN_CASE(TestLosMoveStragglerStaysOnlyWhenFollowing)
+    RUN_CASE(TestLosStragglerHoldKeepsTheCombatChase)
+    RUN_CASE(TestLosStragglerHoldIsKeptWithThePull)
+    RUN_CASE(TestLosStragglerHoldBlocksUntilItCanBeGiven)
+    RUN_CASE(TestLosHoldReleasedWithPull)
+    RUN_CASE(TestLosHoldGivesBackTheMovementItReplaced)
+    RUN_CASE(TestLosHoldReleasesWithTheBinding)
+    RUN_CASE(TestSightHoldLifecycleTable)
+    RUN_CASE(TestLosPullHoldEndsWhenAShooterSeesABotAgain)
+    RUN_CASE(TestLosPullHoldCleanupLeavesAnOrdinaryHoldAtThePoint)
+    RUN_CASE(TestLosPullMoveRefusedAfterThePullEndsIsNoPause)
+    RUN_CASE(TestLosPullOldMoveSentAgainOrdinarilyIsNotSwallowed)
+    RUN_CASE(TestLosPullOwnResendKeepsTheLateMatch)
+    RUN_CASE(TestLosPullSuspendsTheStandLeashMembers)
+    RUN_CASE(TestLosPullIgnoresUnitsOnPetsAndRootedOnes)
+    RUN_CASE(TestLosPullKeepsTheHoldAndDropsItAfterTheFight)
+    RUN_CASE(TestLosPullFallsBackWhenNoPointIsFound)
+    RUN_CASE(TestLosPullNeverStandsBesideAnotherPack)
+    RUN_CASE(TestLosPullKeyOffChangesNothing)
+    RUN_CASE(TestStaleFocusSkullComesOffWhenTheFightEnds)
+    RUN_CASE(TestKillFirstGridReadsOwner)
+    RUN_CASE(TestKillFirstLogLine)
+    RUN_CASE(TestGuardSkipsTotemWithKey)
+    RUN_CASE(TestGuardSkipsTotemInDungeon)
+    RUN_CASE(TestGuardSkipsAuraGatedShade)
+    RUN_CASE(TestTotemFocusBeatsGuard)
+    RUN_CASE(TestCharmedMemberIsNoRunFact)
+    RUN_CASE(charmed_lead_totem_stays_a_fact)
+    RUN_CASE(TestRunFactJudgeKeepsTheLeadOtherwise)
+    RUN_CASE(TestRaidBossFightDeathsPauseWhenOnlyAddsLoseHp)
+    RUN_CASE(TestRaidBossWipeRegroupKeepsTheBossCeiling)
+    RUN_CASE(TestRaidBossOffTankHoldingTheBossIsNotSentToAnAdd)
+    RUN_CASE(TestRaidBossCappedAddIsReArmed)
+    RUN_CASE(TestRaidBossFarAddGoesToAnOffTank)
+    RUN_CASE(TestRaidBossNoOffTankKeepsTheMainTankOnTheBoss)
+    RUN_CASE(TestRaidBossFightStaysABossFightWhileTheBossIsUnattackable)
+    RUN_CASE(TestRaidBossCeilingNotInAnEvent)
+    RUN_CASE(TestRaidBossAddWaitsTheGuardDwell)
+    RUN_CASE(TestRaidBossGuardUnchangedOutsideARaid)
+    RUN_CASE(TestRaidBossGuardKeyOffSendsTheMainTank)
+    RUN_CASE(TestRaidBossMainTankIdleJoinsBossOnOffTank)
+    RUN_CASE(TestRaidBossMainTankJoinSticksToItsBossWhenDistancesAlternate)
+    RUN_CASE(TestRaidBossMainTankHoldingTheBossIsNotSent)
+    RUN_CASE(TestRaidBossMainTankJoinSkipsAnEvadingBoss)
+    RUN_CASE(TestRaidBossMainTankJoinStaysInRange)
+    RUN_CASE(TestRaidBossMainTankJoinOnlyAnOffTanksBoss)
+    RUN_CASE(TestRaidBossMainTankJoinNeedsStay)
+    RUN_CASE(TestRaidBossMainTankJoinKeyOffKeepsRaidGuard)
+    RUN_CASE(TestRaidBossMainTankJoinRearmsAfterTwentySeconds)
+    RUN_CASE(TestRaidBossMainTankJoinLeavesAddsToTheOffTank)
+    RUN_CASE(TestRaidBossMainTankJoinRestartsAfterTheStayEnds)
+    RUN_CASE(TestRaidBossMainTankJoinRestartsAfterHoldingTheBoss)
+    RUN_CASE(TestStragglerLadderWalksThenSummonsBeforeThePause)
+    RUN_CASE(TestStragglerLadderClocks)
+    RUN_CASE(TestStragglerWalkRefusedSummonsNext)
+    RUN_CASE(TestStragglerLadderInTheRegroup)
+    RUN_CASE(TestFailedSapWalksTheRogueBack)
+    RUN_CASE(TestBotWalkRefusedOnADetourOrAPack)
+    RUN_CASE(TestWalkerVerdict)
+    RUN_CASE(TestBotWalkLeavesTheStartOutOfThePackChecks)
+    RUN_CASE(TestStragglerLadderKeepsItsRungWhenTheBotCycles)
+    RUN_CASE(TestTakeSpeedWords)
+    RUN_CASE(TestCheckTestSpeedOrder)
+    RUN_CASE(TestSpeedRisesOnlyAfterTheWalkSettles)
+    RUN_CASE(TestSpeedWalkingRule)
+    RUN_CASE(TestSpeedSettleNeedsAnUnbrokenWalk)
+    RUN_CASE(TestSpeedCommanderJoinBlocksTheRun)
+    RUN_CASE(TestSpeedRealPlayerBlocksTheRestOfTheRun)
+    RUN_CASE(TestSpeedCappedOnTheTickThatReachesAPullStep)
+    RUN_CASE(TestSpeedShowsInTheLines)
+    RUN_CASE(TestSpeedChangeWaitsWhileSwimmingASpline)
+    RUN_CASE(TestSpeedRestoreWaitIsBounded)
+    RUN_CASE(TestSpeedLeashHoldsAFastWalkForAStraggler)
+    RUN_CASE(TestSpeedLeashNeedsNoRealPlayerThisTick)
+    RUN_CASE(TestSpeedLeashIgnoresOffMapBots)
+    RUN_CASE(TestSpeedLeashRefusedHoldWalksOn)
+    RUN_CASE(TestSpeedLeashNeedsSpeedWalking)
+    RUN_CASE(TestSpeedLeashLeavesOtherRunsAlone)
+    RUN_CASE(TestSpeedLeashSkipsDirectWaterFightsAndEvents)
+    RUN_CASE(TestSpeedLeashHoldsBeforeAFreshWalk)
+    RUN_CASE(TestSpeedLeashIsBoundedByTheGatherCap)
+    RUN_CASE(TestSpeedLeashResumesWhenTheRateDrops)
+    RUN_CASE(TestSpeedLeashResumesTheLegOnALegWalk)
+    RUN_CASE(TestSpeedLeashClearedByANewStep)
+    RUN_CASE(TestRaidWipeLevel)
+    RUN_CASE(TestRaidGathered)
+    RUN_CASE(TestRaidPullGateNotHeldByOneStraggler)
+    RUN_CASE(TestRaidRegroupWaitsForWipeLevel)
+    RUN_CASE(TestRaidNoRetreatAtTwoDead)
+    RUN_CASE(TestRaidNearWipeLatch)
+    RUN_CASE(TestRaidPausesAfterTwoNearWipesInTenMinutes)
+    RUN_CASE(TestNearWipeStopWindowBoundary)
+    RUN_CASE(TestOneEventOneMark)
+    RUN_CASE(TestDirectWipeIsOneMark)
+    RUN_CASE(TestNearWipeStopOffAtZero)
+    RUN_CASE(TestResumeClearsTheNearWipeCount)
+    RUN_CASE(TestResumeWhileStillWipedCountsThatWipe)
+    RUN_CASE(TestNearWipeStopPastCeiling)
+    RUN_CASE(TestNearWipeStopKeepsTheBossCeilingWithRaidBossRules)
+    RUN_CASE(TestNearWipeStopWithGmPinned)
+    RUN_CASE(TestNearWipeStopGating)
+    RUN_CASE(TestRaidRegroupNotRestartedByOneMoreDeath)
+    RUN_CASE(TestRaidRegroupGatherDone)
+    RUN_CASE(TestRaidCcRegatherDone)
+    RUN_CASE(TestRaidRunBackBelowWipeLevel)
+    RUN_CASE(TestRaidHoldRegroupGathers)
+    RUN_CASE(TestDeadLeadLeavesTheMainTankRoleToTheOffTank)
+    RUN_CASE(TestRaidMainTankHelpsOnAMobAnOffTankHolds)
+    RUN_CASE(TestRaidGuardRoundRobinsTheOffTanks)
+    RUN_CASE(TestRaidTrashHealerGuardSendsTheNearestRangedDps)
+    RUN_CASE(TestRaidTrashHealerGuardKeepsTheOffTankOnItsOwnAdd)
+    RUN_CASE(TestRaidTrashHealerGuardCoveredAddCostsNoOrder)
+    RUN_CASE(TestRaidTrashHealerGuardNeverSendsTheMainTank)
+    RUN_CASE(TestRaidTrashHealerGuardOffKeepsTheOffTankPickUp)
+    RUN_CASE(TestRaidTrashHealerGuardOffKeepsTheBusyOffTankInTurn)
+    RUN_CASE(TestRaidTrashHealerGuardOnLeavesALooseMobWhenEveryOffTankIsBusy)
+    RUN_CASE(TestRaidTrashHealerGuardOnSendsTheRangedDpsWhenEveryOffTankIsBusy)
+    RUN_CASE(TestRaidTrashHealerGuardTakesTheFartherUncoveredAdd)
+    RUN_CASE(TestRaidTrashHealerGuardMainTankLastResort)
+    RUN_CASE(TestRaidTrashHealerGuardLastResortAfterBudgetsSpent)
+    RUN_CASE(TestRaidTrashHealerGuardLastResortIgnoresSpacing)
+    RUN_CASE(TestRaidTrashHealerGuardLastResortOncePerAddThreePerFight)
+    RUN_CASE(TestRaidTrashHealerGuardLastResortLeavesOrdinaryCountersAlone)
+    RUN_CASE(TestRaidTrashHealerGuardLastResortLeavesAPickUpForASeenAdd)
+    RUN_CASE(TestRaidTrashHealerGuardLatchesForTheFight)
+    RUN_CASE(TestRaidTrashHealerGuardOrderSpacesThePickUp)
+    RUN_CASE(TestRaidGuardOnABossStepSendsTheMainTank)
+    RUN_CASE(TestRaidGuardWithoutAnOffTankSendsTheMainTank)
+    RUN_CASE(TestRaidTrashOffTanksPickUpWithTheLeadDead)
+    RUN_CASE(TestPartyGuardStillTakesAMobHeldByItsTank)
+    RUN_CASE(TestRaidGuardAHealerMobGoesToAnOffTankWithoutTheWait)
+    RUN_CASE(TestRaidTrashFightGate)
+    RUN_CASE(TestRunawaySummonInARaid)
+    RUN_CASE(TestRunawayTimerResetsWhenTheBotComesBack)
+    RUN_CASE(TestRunawayNeverForABotInAFight)
+    RUN_CASE(TestRunawaySummonsABotOnAnotherMap)
+    RUN_CASE(TestRunawaySummonCapAndStepReset)
+    RUN_CASE(TestRunawayBudgetSurvivesASameStepReset)
+    RUN_CASE(TestRunawayOnlyInARaid)
+    RUN_CASE(TestRunawayNeverInAFight)
+    RUN_CASE(TestRunawayNeverOnABossStep)
+    RUN_CASE(TestRunawayNeverWithAPlanBossEngaged)
+    RUN_CASE(TestRunawaySummonStepLimits)
+    RUN_CASE(TestWedgedBelowInAFightDropsThenSummons)
+    RUN_CASE(TestWedgedOutOfCombatBelowRunawayRangeIsSummoned)
+    RUN_CASE(TestWedgedMovingBotNeverDropsOrSummons)
+    RUN_CASE(TestWedgedSameFloorNeverDropsOrSummons)
+    RUN_CASE(TestWedgedWithAttackersNeverDropsOrSummons)
+    RUN_CASE(TestWedgedNeverOnABossStepOrWithAPlanBossEngaged)
+    RUN_CASE(TestWedgedNeverInAPartyRun)
+    RUN_CASE(TestWedgedSummonCapAndStepReset)
+    RUN_CASE(TestWedgedBudgetSurvivesASameStepReset)
+    RUN_CASE(TestWedgedNeverOffThePlanMapOrInAnotherCopy)
+    RUN_CASE(TestWedgedSelectedTargetIsNoParticipation)
+    RUN_CASE(TestWedgedDamageEveryTwoSecondsKeepsAMember)
+    RUN_CASE(TestMemberParticipatesFacts)
+    RUN_CASE(TestWedgedOutOfReachTable)
+    RUN_CASE(TestWedgedHealerInSightIsNotDropped)
+    RUN_CASE(TestWedgedDropRecheckTable)
+    RUN_CASE(TestPartyRulesUnchanged)
+    RUN_CASE(TestStatusPartsMatchLine)
     // item 1 until
-    TestUntilParsing();
-    TestUntilResolve();
-    TestUntilStopsBeforeTheBossStep();
-    TestUntilSkipAndJumpStop();
-    TestUntilStopsAJumpInTheTickBody();
-    TestUntilClampsAfterALegSkipLandsPastIt();
-    TestUntilStopsFightForward();
-    TestUntilStatusLabel();
+    RUN_CASE(TestUntilParsing)
+    RUN_CASE(TestUntilResolve)
+    RUN_CASE(TestUntilStopsBeforeTheBossStep)
+    RUN_CASE(TestUntilSkipAndJumpStop)
+    RUN_CASE(TestUntilStopsAJumpInTheTickBody)
+    RUN_CASE(TestUntilClampsAfterALegSkipLandsPastIt)
+    RUN_CASE(TestUntilStopsFightForward)
+    RUN_CASE(TestUntilStatusLabel)
     // item 2 raid assist
-    TestRaidMainTankHelpsOnASecondMobOfThePack();
-    TestRaidMainTankLeavesALooseMobToTheOffTankFirst();
-    TestRaidAssistWaitRestartsForANewMob();
-    TestRaidMainTankWithAMobOfItsOwnIsNotAssisted();
-    TestRaidAssistPickIsStickyAcrossANearestSwap();
-    TestRaidAssistNeverOnALooseMob();
-    TestRaidAssistNeverOnAHeldMobThatIsNotHitting();
-    TestRaidAssistKeepsTheOrderSpacing();
-    TestRaidAssistClearsForTheNextFight();
-    TestRaidMainTankOffStayFightsByItself();
-    TestRaidMainTankOnABossStepIgnoresAHeldMob();
-    TestRaidAssistNeverInAHold();
-    TestRaidAssistIsRaidTrashOnly();
+    RUN_CASE(TestRaidMainTankHelpsOnASecondMobOfThePack)
+    RUN_CASE(TestRaidMainTankLeavesALooseMobToTheOffTankFirst)
+    RUN_CASE(TestRaidAssistWaitRestartsForANewMob)
+    RUN_CASE(TestRaidMainTankWithAMobOfItsOwnIsNotAssisted)
+    RUN_CASE(TestRaidAssistPickIsStickyAcrossANearestSwap)
+    RUN_CASE(TestRaidAssistNeverOnALooseMob)
+    RUN_CASE(TestRaidAssistNeverOnAHeldMobThatIsNotHitting)
+    RUN_CASE(TestRaidAssistKeepsTheOrderSpacing)
+    RUN_CASE(TestRaidAssistClearsForTheNextFight)
+    RUN_CASE(TestRaidMainTankOffStayFightsByItself)
+    RUN_CASE(TestRaidMainTankOnABossStepIgnoresAHeldMob)
+    RUN_CASE(TestRaidAssistNeverInAHold)
+    RUN_CASE(TestRaidAssistIsRaidTrashOnly)
     // item 3 raid walk join
-    TestRaidWalkFightMainTankJoins();
-    TestRaidWalkJoinNotOnPullSteps();
-    TestRaidWalkJoinNotInPartyRuns();
-    TestRaidWalkJoinStaysInSight();
-    TestRaidWalkJoinLeavesInsideFortyToTheOffTank();
-    TestRaidWalkJoinPicksByMobDistance();
-    TestRaidWalkJoinYieldsToEngageOnArrival();
+    RUN_CASE(TestRaidWalkFightMainTankJoins)
+    RUN_CASE(TestRaidWalkJoinNotOnPullSteps)
+    RUN_CASE(TestRaidWalkJoinNotInPartyRuns)
+    RUN_CASE(TestRaidWalkJoinStaysInSight)
+    RUN_CASE(TestRaidWalkJoinLeavesInsideFortyToTheOffTank)
+    RUN_CASE(TestRaidWalkJoinPicksByMobDistance)
+    RUN_CASE(TestRaidWalkJoinYieldsToEngageOnArrival)
     // item 4 raid trash swarm
-    TestRaidTrashSwarmSendsMainTank();
-    TestRaidTrashSwarmBelowThresholdKeepsOffTank();
-    TestRaidTrashSwarmOncePerFight();
-    TestRaidTrashSwarmNeverOnBossStep();
-    TestRaidTrashSwarmRetriedWhenTheFirstTargetDies();
-    TestRaidTrashSwarmInCombatOnStayIsNotJoined();
-    TestRaidTrashSwarmLatchedOnceTheTankMoves();
-    TestRaidTrashSwarmLatchedAfterThreeTries();
-    TestHopUnitReachable();
-    TestFruitlessFightsEndTheRow();
-    TestStrayOfTheRowsPackCountsAsKill();
-    TestStrayKilledLastCountsAtFightEnd();
-    TestPackMatchStaysOnTheRowsFloorAndRadius();
-    TestEngagedUnitWithinTheRowsRadiusCountsAsKill();
-    TestStrayThatLeavesTheReadAliveIsNoKill();
-    TestEngagedDeathsAfterTheFightEndCountAsKills();
-    TestFightEndLineKeepsTheShapeWhenTheStepEndsWithTheFight();
-    TestFightShapeSurvivesTheRowEndingMidCombat();
-    TestShapeUnitDeadReadTwiceCountsOnce();
-    TestRecordDeathCountsAsTheFightsKill();
-    TestRecordUnitDeadAtFightStartIsNoKill();
-    TestRecordUnitDyingBetweenFightsIsNoKillOfTheNext();
-    TestRecordDeathAfterTheFightEndIsNoKill();
-    TestRecordKillAcrossAStepChangeInTheFightIsCountedOnce();
-    TestShapeUnitDyingAfterTheFightEndIsNoKill();
-    TestFightEndNamesAFledLowUnit();
-    TestFightEndDoesNotCallAWholeUnitFled();
-    TestFightOpeningDuringTheGraceSettlesTheRound();
-    TestADyingUnitThePartyNeverFoughtIsNoKill();
-    TestAGraceRoundKillHoldsThePullAndResetsTheStreak();
-    TestAGraceRoundPausesOnlyAfterTheGraceExpires();
-    TestAJoinerSkirmishHoldsNoPullAndCountsNoRound();
-    TestAJoinerThatDespawnsCountsNoRound();
-    TestAJoinerThatLeavesAliveLowCountsNoRound();
-    TestAForeignUnitThatStoodStillCounts();
-    TestAnEvadingJoinerStillCounts();
-    TestARowUnitThatDespawnsStillCounts();
-    TestAJoinerThatDiesResetsTheCount();
-    TestARowFightThatRunsStillCountsAndPauses();
-    TestAMixedRowAndJoinerFightCountsAsToday();
-    TestJoinerSkirmishRestCapsOnAPull();
-    TestJoinerSkirmishRestCapsOnAMove();
-    TestARowFightRestartsTheRestClock();
-    TestARealFightAfterSkirmishesGetsTheFullRest();
-    TestALowHealthMemberAfterSkirmishesStillRests();
-    TestASkirmishBelowTheWalkFloorStillGetsItsRest();
-    TestALowHealthSkirmishOnAPullStepHoldsThePull();
-    TestARestRowKeepsItsOwnCapWithSkirmishes();
-    TestAFullRestRowStillPausesAtItsCapWithSkirmishes();
-    TestTheIdleCeilingNamesJoinerSkirmishes();
-    TestASkirmishWatchOutlivesTheNextFightOpening();
-    TestASkirmishUnderAChaseStillWatchesItsKill();
-    TestASecondSkirmishKeepsTheFirstWatch();
-    TestADespawnedAliveRowUnitIsNoKill();
-    TestAUnitOverTheLowLineHoldsNoGrace();
-    TestAKillAtTheFightEndEndsStaleGrace();
-    TestFruitlessPauseNamesTheRowsPackAndHeights();
-    TestFruitlessFightsBossPauses();
-    TestFruitlessFightsLeaveMoveStepsAlone();
-    TestFruitlessFightsPauseAwayFromTheStepPoint();
-    TestFleeingUnitIsFinishedWithinTheLeash();
-    TestFleeFinishTakesALowJoinerOfAPullFight();
-    TestFleeingUnitPastTheLeashIsNoChase();
-    TestFleeLeashStaysAtTheStepPoint();
-    TestFleeTowardAnUnpulledPackIsNoChase();
-    TestRestRowFightTankTakesTheMobOnTheParty();
-    TestRestRowFightPackCountsTwoFightingUnits();
-    TestRestPhaseOnAPullOrBossRowDoesNotDrawTheTank();
-    TestRestRowLeashIsOnlyTheRestWatch();
-    TestRestRowDeadLeadRaidPickKeepsTheLeash();
-    TestRestRowUnvisitedEarlierPackAndHealerFallbackLeash();
-    TestRestRowFightLeavesAnIdlePackAlone();
-    TestRestRowFightNoChaseOfARunnerIntoItsPack();
-    TestHeldLeadLiftTargetStaysNearThePointAndOffUnpulledPacks();
-    TestHeldLeadLiftRefusesTheCurrentPullCamp();
-    TestHeldLeadJoinsOwnRowPack();
-    TestStealthedPassDoesNotBlockSightPullPath();
-    TestStealthPassedDeadRowClearedOnDeath();
-    TestFleeReadThatNeverAnswersFallsThrough();
-    TestAChasedRunnerDespawnedAliveCountsTheRound();
-    TestGuardGoesBeforeAFleeingTarget();
-    TestFruitlessFightsReadAnyEngagedList();
-    TestFruitlessFightsRePullThenPause();
-    TestFightShapeText();
-    TestFruitlessFightsExcludeWipingFights();
-    TestBossStepDoesNotSkipOnFruitlessPullsOrOutOfReach();
-    TestPlayerPauseResumeKeepsNearestRoutePoint();
-    TestInPlaceResumeSpendsThePauseRecovery();
-    TestPartialPathReplaysTheAssumedCrossedHole();
-    TestBossUnattackableNoteAndPause();
-    TestRouteReturnOwnerNeverSummonedByRegroupOrStragglerPaths();
-    TestRouteReturnOwnerNeverFetchedByFarReturn();
-    TestStrandedSummonRefusalsStopAtRetryLimitAndPause();
-    TestRouteReturnTooFarRefusalPreservesRouteForResume();
-    TestRouteReturnArrivalRadiusFollowsTheRouteKind();
-    TestEntranceRouteReturnStartsTogetherWithoutStall();
-    TestEntranceFightStallClockIsCapped();
-    TestSummonWalkBudgetsAndKeepsComing();
-    TestSummonTooFarFallsBackToRouteWalk();
-    TestLootTargetDecisionTable();
-    TestLootPathCache();
-    TestRunTuningReachesDecisions();
-    TestRunTuningCeilingOnListedFormation();
-    TestRunTuningPullStallStartsAtFightEnd();
-    TestRunTuningLongWaitsOutlastStepIdle();
-    TestRunTuningResumedAwayWaitHonoursCeiling();
-    TestRunTuningPatrolCeilingAboveDefault();
-    TestRunTuningUnreadPatrolLapsFollowLaps();
-    TestLootTargetDecisionNamedRows();
-    TestLootCandidatesOfTheFacts();
-    TestLootRowDecisionThroughTheRun();
-    TestCreatureLootRefusedWithPartyKey();
-    TestRememberedLootAsksParty();
-    TestRememberedLootKeepsGoneAndEmptyOutcomes();
-    TestLootAheadRetriesOnceAfterCombat();
-    TestLootAheadAndDecayedPause();
-    TestLootAheadOnDeath();
-    TestLootAheadOnDeathReviewRound1();
-    TestLootAheadOnDeathReviewRound2();
-    TestLootAheadInCombat();
-    TestLootAheadInCombatReviewFixes();
-    TestLootAheadHandoverReasons();
-    TestLootAheadHandover();
-    TestBrdLyceumTorchMigrationHandover();
-    TestLootAheadAndHandoverRespectUntilStop();
-    TestLootAheadRespectsPlayerLedSkipsAndNonKeyRows();
-    TestLootVetoResumeRequiresCandidateScan();
-    TestLootAheadDoesNotInterruptPullInFlight();
-    TestDisplacedBossCorpseScanUsesCorpseCoordsAndBoundsRetries();
-    TestPrekillSelection();
-    TestQuestBuyAndTurnInThenDoor();
-    TestQuestVendorOutOfStockPauses();
-    TestQuestNpcMissingPauses();
-    TestQuestRewardedForEveryBotSkipsWithoutDoor();
-    TestQuestRewardedForEveryBotStillWaitsForDoor();
-    TestQuestRewardedForEveryBotUnreadDoorPauses();
-    TestQuestRewardedAfterTurnInsStillWaitsForDoor();
-    TestQuestDoorNeverOpensPauses();
-    TestQuestDoorWaitResetsPreExistingWaitTimer();
-    TestQuestNoMoneyPausesWithText();
-    TestLedgeHoldBeyondFarSide();
-    TestLedgeHoldOffWithoutLine();
-    TestLedgeHoldNearSideMelee();
-    TestLedgeHoldArmedRules();
-    TestLedgeHoldChaseBlockedByLiquidEscape();
-    TestLedgeHoldV3NoReleaseOnALedgeRow();
-    TestLedgeHoldV3KeyOffAndNoLineAreToday();
-    TestLedgeHoldV3CalmFightPausesAfterNinetySeconds();
-    TestDireMaulWestSplitReturnBringsEveryone();
-    TestLedgeHoldSplitHoldIsBounded();
-    TestReturnFarDropSparesAChase();
-    TestLedgeHoldSplitPartyNoPause();
-    TestLedgeHoldV3EventThrottleAndFloor();
-    TestLedgeHoldV3RouteCrossesTheLine();
-    TestLedgeHoldPetNetOverThePit();
-    TestParsePlanLedgeCommaAndSpace();
-    TestStealthBaitWalksAndKillsOwnFormation();
-    TestStealthBaitTimeoutPassesWithoutPauseOrStallGuard();
-    TestStealthBaitJoinerFightKeepsClockRunning();
-    TestStealthBaitControlsAndAlreadyDead();
-    TestStealthBaitWipeResetsStateAndReturnsToStand();
-    TestStealthBaitVisibleOutOfCombatLeavesBait();
-    TestStealthBaitInvariantsAndUnreachable();
-    TestStealthBaitFightAcrossListsStandsClock();
-    TestStealthBaitPatrollerFightJoinsItsFormation();
-    TestStealthBaitUnreadSpawnIsNotDeath();
-    TestStealthBaitOtherTeamSkipsWithoutBait();
-    TestStealthBaitLeavingHoldsForFarPlayer();
-    TestFightTetherOfMemberGluePath();
-    TestLeadTravelMapOffMapGluePath();
-    TestRescueLandingGluePath();
-    TestMidBindChooseStart();
-    TestMidBindReadRules();
-    TestMidBindWaitRows();
-    TestMidBindArmedReplayWalksPlanPoints();
-    TestPostClearTetherArmsOnStandPullClear();
-    TestPostClearTetherKeyOffDoesNothing();
-    TestPostClearTetherNeedsRestOrWaitClearNext();
-    TestPostClearTetherDropsAndEmitsEnd();
-    TestPostClearTetherSurvivesPauseAndResume();
-    TestPostClearTetherNeedsAStandPullRow();
-    TestPostClearTetherEndsWhenLeadFightsOrPartyLeaves();
-    TestHazardRestKeyOffIsIdentity();
-    TestHazardRestMemberInCloudWalksOutThenRests();
-    TestHazardRestSuspendsARunningRestAndResumesToItsEndLines();
-    TestHazardRestOrdersRotateAndOnlyFlaggedMembersWalk();
-    TestHazardRestWalkOutTickFeedsTheStillWatch();
-    TestHazardRestCloudEndsEarly();
-    TestHazardRestExitKeepsToTheLedgeLine();
-    TestHazardRestShutDoorChoices();
-    TestHazardRestShutDoorReadsTheNearEdge();
-    TestHazardRestShutDoorKeepsTheWaitLimit();
-    TestHazardRestFarthestPointOnTheAllowedSide();
-    TestHazardRestLedgeRowBefore();
-    TestHazardRestScanReadsTheNearEdgeWithALine();
-    TestHazardRestCachedPickIsReadAgainFromWhereHeStands();
-    TestHazardRestNoPointRestsAtOnce();
-    TestHazardRestGivesUpAfterTwentyFiveSeconds();
-    TestHazardRestWalksOutOfCombatMembersWhileOthersFightAndInEveryPhase();
-    TestHazardRestPlayerLedRunIsNotHeld();
-    TestHazardRestDoesNotHoldARestTheGateWouldNotTake();
-    TestHazardRestPointChoice();
-    TestHazardRestForcedRowIsHeldToo();
-    TestHazardRestInterruptedRowRunsToItsEndLines();
-    TestHazardRestRouteSlackAndShortWalks();
-    TestHazardRestCapCountsPerStepAndAClearDoesNotResetIt();
-    TestHazardRestPendingReadHoldsTheRestWithoutAWalk();
-    TestHazardRestShortestOutAndFallbackStayOutsideTheFlagDistance();
-    TestHazardRestNoHoldDuringAHopOrAWalkBackAndTheClockRuns();
-    TestHazardRestMemberInsideWalksOnTheFirstTick();
-    TestHazardRestNobodyRestsInsideAnEffectAndTheRunPausesAfterTwentyFiveSeconds();
-    TestHazardRestInsideTakesTheShortestWayWhenNoneIsClean();
-    TestHopLandingRoundsAreFreshForTheNextHop();
-    TestHazardRestInsideMemberInEveryPhaseNobodySitsAndIsWalkedOut();
-    TestHazardRestThirdCloudInTheSameStepIsWalkedOutOfAgain();
-    TestHazardRestNoWalkOutForABusyOrPullingMember();
-    TestHazardRestTwoOverlappingCloudsAreLeftOnTheFirstTick();
-    TestHazardRestExemptMemberDoesNotStopThePartysRest();
-    TestHazardRestMoveIntoACloudGoesOutAndTheRunGoesOn();
-    TestHazardRestPullWaitsForACoveredStandOnly();
-    TestHazardRestNoWalkOutAndInAndOut();
-    TestHazardRestAWalkingMemberIsNotTurnedBack();
-    TestHazardRestHealedMemberSentBackIsWalkedOutWhenItHurts();
-    TestHazardRestFallbackOnlyWhenEveryExitIsReadOrAfterASecond();
-    TestHazardRestALongWayRoundIsNotClean();
-    TestHazardRestAnotherEffectStartsANewScan();
-    TestHazardRestLikelyExitsAreReadFirst();
-    TestHazardRestAMovingCloudDoesNotExtendTheSecond();
-    TestHazardRestAFarCloudIsNoPartOfTheSet();
-    TestHazardRestAGapWithoutAReadStartsTheSecondOver();
-    TestHazardRestADirtiedCachedExitReadsOn();
-    TestHazardRestSlowTicksAreNoGap();
-    TestHazardRestAnUnreadLastCheckWaitsOneTick();
-    TestHazardRestOwedReadsAreServedInOrder();
-    TestHazardFirmStandingMemberIsOrderedAgain();
-    TestBrdLyceumKeyDefaults();
-    TestBrdLyceumTorchHeldIsCurrent();
-    TestBrdLyceumDeferredOpenReturnsAtAnyStep();
-    TestBrdLyceumTwoDeferredOpensBothOpen();
-    TestBrdLyceumTorchBodyMargin();
-    TestBrdLyceumRespawnedPackClears();
-    TestBrdLyceumPullStepCap();
-    TestBrdR2PullCapOrdinaryPull();
-    TestBrdR2RespawnedGuardThroughFightStep();
-    TestBrdR2TorchBurnsOutOnReturn();
-    TestBrdR2ReturnNeedsTorchForThePath();
-    TestBrdR2WipeAndPauseOnTheWayBack();
-    TestBrdR2SkipDuringReturnIsNotDone();
-    TestBrdR2AllFourKeysTogether();
-    TestBrdR3LootRowAsksTheSameGate();
-    TestBrdR3LootRowCreditedBeforeTheReturn();
-    TestBrdR3SpentBrazierDoesNotBlockTheNext();
-    TestBrdR3LootedAheadRowIsDone();
-    TestBrdR3LootedAheadRowNeedsItsOwnTorch();
-    TestTorchBurnsOutOnTheWayToTheBrazier();
-    TestNoItemAnswerStillPausesAfterTheResends();
-    TestLastTorchRowPassedWhenNoBrazierNeedsIt();
-    TestKillOrderPicksAReaverOverTheWarlock();
-    TestKillOrderNeverPicksTheSheepedReaver();
-    TestKillOrderHeldSkull();
-    TestKillOrderBossBeforeHisReavers();
-    TestKillOrderIgnoresGatedRows();
-    TestKillOrderIsFiveManOnly();
-    TestKillFirstBossInFight();
-    TestKillOrderTickAndEventLine();
-    TestKillOrderTickMovesTheSkullToTheArrivingReaver();
-    TestKillOrderLeavesTheUnflaggedWarlockPulls();
-    TestKillOrderTickKeepsTheHeldBossThroughAGap();
-    TestKillOrderTickKeepsTheHeldReaverThroughAGap();
-    TestKillOrderTickKeepsTheSelfKeyedAddThroughAGap();
-    TestKillOrderKeepsOneReaverForTheSheep();
-    TestKillOrderSheepInTheFight();
-    TestHoldStandsTakeTheirOwnFloor();
-    TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
-    TestAPullThatNeverAnswersIsPassedAfterOneTry();
-    TestAPassedLivingUnitIsASkippedRowNotACleared();
-    TestAPackPassedForNoAnswerPlaysTheNextRowOnce();
-    TestPullNoDeferRowPausesForNoAnswer();
-    TestPullNoDeferRetryWithoutASwingPauses();
-    TestEscortGuardHeldRestEndsAtTheIdleCeiling();
-    TestPullNoAnswerIgnoresUnattackableNeighbour();
-    TestPullNoAnswerKeepsRowForAnEvadingNeighbour();
-    TestPullNoAnswerDropsSwingSeenBeforeEvade();
-    TestPullNoDeferOwedUnattackableUnitHoldsRow();
-    TestPullNoDeferOwedUnitDeathEndsRow();
-    TestPullNoDeferFirstTimeoutKeepsTheUnitOwed();
-    TestOwedUnitSurvivesTheWalkBacksReads();
-    TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
-    TestBringGatherWalksAMemberWhoStandsOutside();
-    TestHopGatherWaitsForADrinkAndTheWalkIn();
-    TestStandPullJudgesAUnitOnlyFromTheStand();
-    TestExactPointOrdersCarryTheirStayRange();
-    TestRunMoveEventsCountEverySkip();
-    TestRunMoveEventsRescueAndWipeReturnAreNoSkips();
-    TestRestWalkWalksToTheMeasuredScholomancePoint();
-    TestRestWalkExactFlagWithKeyOff();
-    TestRestWalkWorksInARaid();
-    TestRestWalkNoPathRestsWhereItStandsWithOneEvent();
-    TestRestWalkNotArrivedPausesNever();
-    TestRestWalkFightGoesFirstThenWalkGoesOn();
-    TestRestWalkSkipsEventsDeadAndPlayers();
-    TestRestWalkSleepingPackNoPointStandPointAndKeyOff();
-    TestRestWalkShortPointNeedsOnlyOneRead();
-    TestRestWalkLongStalePointsRestInPlace();
-    TestRestWalkLongPointStopsWhenTheRouteIsRefused();
-    TestRestWalkLongPointRechecksEvery40Yd();
-    TestRestWalkRefusedMoveRestsAndPathRule();
-    RetryRefusedMoveCases();
-    std::cout << "test_dungeon_run_policy: ok\n";
+    RUN_CASE(TestRaidTrashSwarmSendsMainTank)
+    RUN_CASE(TestRaidTrashSwarmBelowThresholdKeepsOffTank)
+    RUN_CASE(TestRaidTrashSwarmOncePerFight)
+    RUN_CASE(TestRaidTrashSwarmNeverOnBossStep)
+    RUN_CASE(TestRaidTrashSwarmRetriedWhenTheFirstTargetDies)
+    RUN_CASE(TestRaidTrashSwarmInCombatOnStayIsNotJoined)
+    RUN_CASE(TestRaidTrashSwarmLatchedOnceTheTankMoves)
+    RUN_CASE(TestRaidTrashSwarmLatchedAfterThreeTries)
+    RUN_CASE(TestHopUnitReachable)
+    RUN_CASE(TestFruitlessFightsEndTheRow)
+    RUN_CASE(TestStrayOfTheRowsPackCountsAsKill)
+    RUN_CASE(TestStrayKilledLastCountsAtFightEnd)
+    RUN_CASE(TestPackMatchStaysOnTheRowsFloorAndRadius)
+    RUN_CASE(TestEngagedUnitWithinTheRowsRadiusCountsAsKill)
+    RUN_CASE(TestStrayThatLeavesTheReadAliveIsNoKill)
+    RUN_CASE(TestEngagedDeathsAfterTheFightEndCountAsKills)
+    RUN_CASE(TestFightEndLineKeepsTheShapeWhenTheStepEndsWithTheFight)
+    RUN_CASE(TestFightShapeSurvivesTheRowEndingMidCombat)
+    RUN_CASE(TestShapeUnitDeadReadTwiceCountsOnce)
+    RUN_CASE(TestRecordDeathCountsAsTheFightsKill)
+    RUN_CASE(TestRecordUnitDeadAtFightStartIsNoKill)
+    RUN_CASE(TestRecordUnitDyingBetweenFightsIsNoKillOfTheNext)
+    RUN_CASE(TestRecordDeathAfterTheFightEndIsNoKill)
+    RUN_CASE(TestRecordKillAcrossAStepChangeInTheFightIsCountedOnce)
+    RUN_CASE(TestShapeUnitDyingAfterTheFightEndIsNoKill)
+    RUN_CASE(TestFightEndNamesAFledLowUnit)
+    RUN_CASE(TestFightEndDoesNotCallAWholeUnitFled)
+    RUN_CASE(TestFightOpeningDuringTheGraceSettlesTheRound)
+    RUN_CASE(TestADyingUnitThePartyNeverFoughtIsNoKill)
+    RUN_CASE(TestAGraceRoundKillHoldsThePullAndResetsTheStreak)
+    RUN_CASE(TestAGraceRoundPausesOnlyAfterTheGraceExpires)
+    RUN_CASE(TestAJoinerSkirmishHoldsNoPullAndCountsNoRound)
+    RUN_CASE(TestAJoinerThatDespawnsCountsNoRound)
+    RUN_CASE(TestAJoinerThatLeavesAliveLowCountsNoRound)
+    RUN_CASE(TestAForeignUnitThatStoodStillCounts)
+    RUN_CASE(TestAnEvadingJoinerStillCounts)
+    RUN_CASE(TestARowUnitThatDespawnsStillCounts)
+    RUN_CASE(TestAJoinerThatDiesResetsTheCount)
+    RUN_CASE(TestAddOnlyFightDoesNotSpendTheFruitlessPullBudget)
+    RUN_CASE(TestARowFightThatRunsStillCountsAndPauses)
+    RUN_CASE(TestAMixedRowAndJoinerFightCountsAsToday)
+    RUN_CASE(TestJoinerSkirmishRestCapsOnAPull)
+    RUN_CASE(TestJoinerSkirmishRestCapsOnAMove)
+    RUN_CASE(TestARowFightRestartsTheRestClock)
+    RUN_CASE(TestARealFightAfterSkirmishesGetsTheFullRest)
+    RUN_CASE(TestALowHealthMemberAfterSkirmishesStillRests)
+    RUN_CASE(TestASkirmishBelowTheWalkFloorStillGetsItsRest)
+    RUN_CASE(TestALowHealthSkirmishOnAPullStepHoldsThePull)
+    RUN_CASE(TestARestRowKeepsItsOwnCapWithSkirmishes)
+    RUN_CASE(TestAFullRestRowStillPausesAtItsCapWithSkirmishes)
+    RUN_CASE(TestTheIdleCeilingNamesJoinerSkirmishes)
+    RUN_CASE(TestASkirmishWatchOutlivesTheNextFightOpening)
+    RUN_CASE(TestASkirmishUnderAChaseStillWatchesItsKill)
+    RUN_CASE(TestASecondSkirmishKeepsTheFirstWatch)
+    RUN_CASE(TestADespawnedAliveRowUnitIsNoKill)
+    RUN_CASE(TestAUnitOverTheLowLineHoldsNoGrace)
+    RUN_CASE(TestAKillAtTheFightEndEndsStaleGrace)
+    RUN_CASE(TestFruitlessPauseNamesTheRowsPackAndHeights)
+    RUN_CASE(TestFruitlessFightsBossPauses)
+    RUN_CASE(TestFruitlessFightsLeaveMoveStepsAlone)
+    RUN_CASE(TestFruitlessFightsPauseAwayFromTheStepPoint)
+    RUN_CASE(TestFleeingUnitIsFinishedWithinTheLeash)
+    RUN_CASE(TestFleeFinishTakesALowJoinerOfAPullFight)
+    RUN_CASE(TestFleeingUnitPastTheLeashIsNoChase)
+    RUN_CASE(TestFleeLeashStaysAtTheStepPoint)
+    RUN_CASE(TestFleeTowardAnUnpulledPackIsNoChase)
+    RUN_CASE(TestRestRowFightTankTakesTheMobOnTheParty)
+    RUN_CASE(TestRestRowFightPackCountsTwoFightingUnits)
+    RUN_CASE(TestRestPhaseOnAPullOrBossRowDoesNotDrawTheTank)
+    RUN_CASE(TestRestRowLeashIsOnlyTheRestWatch)
+    RUN_CASE(TestRestRowDeadLeadRaidPickKeepsTheLeash)
+    RUN_CASE(TestRestRowUnvisitedEarlierPackAndHealerFallbackLeash)
+    RUN_CASE(TestRestRowFightLeavesAnIdlePackAlone)
+    RUN_CASE(TestRestRowFightNoChaseOfARunnerIntoItsPack)
+    RUN_CASE(TestHeldLeadLiftTargetStaysNearThePointAndOffUnpulledPacks)
+    RUN_CASE(TestHeldLeadLiftRefusesTheCurrentPullCamp)
+    RUN_CASE(TestHeldLeadJoinsOwnRowPack)
+    RUN_CASE(TestStealthedPassDoesNotBlockSightPullPath)
+    RUN_CASE(TestStealthPassedDeadRowClearedOnDeath)
+    RUN_CASE(TestFleeReadThatNeverAnswersFallsThrough)
+    RUN_CASE(TestAChasedRunnerDespawnedAliveCountsTheRound)
+    RUN_CASE(TestGuardGoesBeforeAFleeingTarget)
+    RUN_CASE(TestFruitlessFightsReadAnyEngagedList)
+    RUN_CASE(TestFruitlessFightsRePullThenPause)
+    RUN_CASE(TestFightShapeText)
+    RUN_CASE(TestFruitlessFightsExcludeWipingFights)
+    RUN_CASE(TestBossStepDoesNotSkipOnFruitlessPullsOrOutOfReach)
+    RUN_CASE(TestPlayerPauseResumeKeepsNearestRoutePoint)
+    RUN_CASE(TestInPlaceResumeSpendsThePauseRecovery)
+    RUN_CASE(TestPartialPathReplaysTheAssumedCrossedHole)
+    RUN_CASE(TestBossUnattackableNoteAndPause)
+    RUN_CASE(TestRouteReturnOwnerNeverSummonedByRegroupOrStragglerPaths)
+    RUN_CASE(TestRouteReturnOwnerNeverFetchedByFarReturn)
+    RUN_CASE(TestStrandedSummonRefusalsStopAtRetryLimitAndPause)
+    RUN_CASE(TestRouteReturnTooFarRefusalPreservesRouteForResume)
+    RUN_CASE(TestRouteReturnArrivalRadiusFollowsTheRouteKind)
+    RUN_CASE(TestEntranceRouteReturnStartsTogetherWithoutStall)
+    RUN_CASE(TestEntranceFightStallClockIsCapped)
+    RUN_CASE(TestSummonWalkBudgetsAndKeepsComing)
+    RUN_CASE(TestSummonTooFarFallsBackToRouteWalk)
+    RUN_CASE(TestLootTargetDecisionTable)
+    RUN_CASE(TestLootPathCache)
+    RUN_CASE(TestRunTuningReachesDecisions)
+    RUN_CASE(TestRunTuningCeilingOnListedFormation)
+    RUN_CASE(TestRunTuningPullStallStartsAtFightEnd)
+    RUN_CASE(TestRunTuningLongWaitsOutlastStepIdle)
+    RUN_CASE(TestRunTuningResumedAwayWaitHonoursCeiling)
+    RUN_CASE(TestRunTuningPatrolCeilingAboveDefault)
+    RUN_CASE(TestRunTuningUnreadPatrolLapsFollowLaps)
+    RUN_CASE(TestLootTargetDecisionNamedRows)
+    RUN_CASE(TestLootCandidatesOfTheFacts)
+    RUN_CASE(TestLootRowDecisionThroughTheRun)
+    RUN_CASE(TestCreatureLootRefusedWithPartyKey)
+    RUN_CASE(TestRememberedLootAsksParty)
+    RUN_CASE(TestRememberedLootKeepsGoneAndEmptyOutcomes)
+    RUN_CASE(TestLootAheadRetriesOnceAfterCombat)
+    RUN_CASE(TestLootAheadAndDecayedPause)
+    RUN_CASE(TestLootAheadOnDeath)
+    RUN_CASE(TestLootAheadOnDeathReviewRound1)
+    RUN_CASE(TestLootAheadOnDeathReviewRound2)
+    RUN_CASE(TestLootAheadInCombat)
+    RUN_CASE(TestLootAheadInCombatReviewFixes)
+    RUN_CASE(TestLootAheadHandoverReasons)
+    RUN_CASE(TestLootAheadHandover)
+    RUN_CASE(TestBrdLyceumTorchMigrationHandover)
+    RUN_CASE(TestLootAheadAndHandoverRespectUntilStop)
+    RUN_CASE(TestLootAheadRespectsPlayerLedSkipsAndNonKeyRows)
+    RUN_CASE(TestLootVetoResumeRequiresCandidateScan)
+    RUN_CASE(TestLootAheadDoesNotInterruptPullInFlight)
+    RUN_CASE(TestDisplacedBossCorpseScanUsesCorpseCoordsAndBoundsRetries)
+    RUN_CASE(TestPrekillSelection)
+    RUN_CASE(TestQuestBuyAndTurnInThenDoor)
+    RUN_CASE(TestQuestVendorOutOfStockPauses)
+    RUN_CASE(TestQuestNpcMissingPauses)
+    RUN_CASE(TestQuestRewardedForEveryBotSkipsWithoutDoor)
+    RUN_CASE(TestQuestRewardedForEveryBotStillWaitsForDoor)
+    RUN_CASE(TestQuestRewardedForEveryBotUnreadDoorPauses)
+    RUN_CASE(TestQuestRewardedAfterTurnInsStillWaitsForDoor)
+    RUN_CASE(TestQuestDoorNeverOpensPauses)
+    RUN_CASE(TestQuestDoorWaitResetsPreExistingWaitTimer)
+    RUN_CASE(TestQuestNoMoneyPausesWithText)
+    RUN_CASE(TestLedgeHoldBeyondFarSide)
+    RUN_CASE(TestLedgeHoldOffWithoutLine)
+    RUN_CASE(TestLedgeHoldNearSideMelee)
+    RUN_CASE(TestLedgeHoldArmedRules)
+    RUN_CASE(TestLedgeHoldChaseBlockedByLiquidEscape)
+    RUN_CASE(TestLedgeHoldV3NoReleaseOnALedgeRow)
+    RUN_CASE(TestLedgeHoldV3KeyOffAndNoLineAreToday)
+    RUN_CASE(TestLedgeHoldV3CalmFightPausesAfterNinetySeconds)
+    RUN_CASE(TestDireMaulWestSplitReturnBringsEveryone)
+    RUN_CASE(TestLedgeHoldSplitHoldIsBounded)
+    RUN_CASE(TestReturnFarDropSparesAChase)
+    RUN_CASE(TestLedgeHoldSplitPartyNoPause)
+    RUN_CASE(TestLedgeHoldV3EventThrottleAndFloor)
+    RUN_CASE(TestLedgeHoldV3RouteCrossesTheLine)
+    RUN_CASE(TestLedgeHoldPetNetOverThePit)
+    RUN_CASE(TestParsePlanLedgeCommaAndSpace)
+    RUN_CASE(TestStealthBaitWalksAndKillsOwnFormation)
+    RUN_CASE(TestStealthBaitTimeoutPassesWithoutPauseOrStallGuard)
+    RUN_CASE(TestStealthBaitJoinerFightKeepsClockRunning)
+    RUN_CASE(TestStealthBaitControlsAndAlreadyDead)
+    RUN_CASE(TestStealthBaitWipeResetsStateAndReturnsToStand)
+    RUN_CASE(TestStealthBaitVisibleOutOfCombatLeavesBait)
+    RUN_CASE(TestStealthBaitInvariantsAndUnreachable)
+    RUN_CASE(TestStealthBaitFightAcrossListsStandsClock)
+    RUN_CASE(TestStealthBaitPatrollerFightJoinsItsFormation)
+    RUN_CASE(TestStealthBaitUnreadSpawnIsNotDeath)
+    RUN_CASE(TestStealthBaitOtherTeamSkipsWithoutBait)
+    RUN_CASE(TestStealthBaitLeavingHoldsForFarPlayer)
+    RUN_CASE(TestFightTetherOfMemberGluePath)
+    RUN_CASE(TestLeadTravelMapOffMapGluePath)
+    RUN_CASE(TestRescueLandingGluePath)
+    RUN_CASE(TestMidBindChooseStart)
+    RUN_CASE(TestMidBindReadRules)
+    RUN_CASE(TestMidBindWaitRows)
+    RUN_CASE(TestMidBindArmedReplayWalksPlanPoints)
+    RUN_CASE(TestPostClearTetherArmsOnStandPullClear)
+    RUN_CASE(TestPostClearTetherKeyOffDoesNothing)
+    RUN_CASE(TestPostClearTetherNeedsRestOrWaitClearNext)
+    RUN_CASE(TestPostClearTetherDropsAndEmitsEnd)
+    RUN_CASE(TestPostClearTetherSurvivesPauseAndResume)
+    RUN_CASE(TestPostClearTetherNeedsAStandPullRow)
+    RUN_CASE(TestPostClearTetherEndsWhenLeadFightsOrPartyLeaves)
+    RUN_CASE(TestHazardRestKeyOffIsIdentity)
+    RUN_CASE(TestHazardRestMemberInCloudWalksOutThenRests)
+    RUN_CASE(TestHazardRestSuspendsARunningRestAndResumesToItsEndLines)
+    RUN_CASE(TestHazardRestOrdersRotateAndOnlyFlaggedMembersWalk)
+    RUN_CASE(TestHazardRestWalkOutTickFeedsTheStillWatch)
+    RUN_CASE(TestHazardRestCloudEndsEarly)
+    RUN_CASE(TestHazardRestExitKeepsToTheLedgeLine)
+    RUN_CASE(TestHazardRestShutDoorChoices)
+    RUN_CASE(TestHazardRestShutDoorReadsTheNearEdge)
+    RUN_CASE(TestHazardRestShutDoorKeepsTheWaitLimit)
+    RUN_CASE(TestHazardRestFarthestPointOnTheAllowedSide)
+    RUN_CASE(TestHazardRestLedgeRowBefore)
+    RUN_CASE(TestHazardRestScanReadsTheNearEdgeWithALine)
+    RUN_CASE(TestHazardRestCachedPickIsReadAgainFromWhereHeStands)
+    RUN_CASE(TestHazardRestNoPointRestsAtOnce)
+    RUN_CASE(TestHazardRestGivesUpAfterTwentyFiveSeconds)
+    RUN_CASE(TestHazardRestWalksOutOfCombatMembersWhileOthersFightAndInEveryPhase)
+    RUN_CASE(TestHazardRestPlayerLedRunIsNotHeld)
+    RUN_CASE(TestHazardRestDoesNotHoldARestTheGateWouldNotTake)
+    RUN_CASE(TestHazardRestPointChoice)
+    RUN_CASE(TestHazardRestForcedRowIsHeldToo)
+    RUN_CASE(TestHazardRestInterruptedRowRunsToItsEndLines)
+    RUN_CASE(TestHazardRestRouteSlackAndShortWalks)
+    RUN_CASE(TestHazardRestCapCountsPerStepAndAClearDoesNotResetIt)
+    RUN_CASE(TestHazardRestPendingReadHoldsTheRestWithoutAWalk)
+    RUN_CASE(TestHazardRestShortestOutAndFallbackStayOutsideTheFlagDistance)
+    RUN_CASE(TestHazardRestNoHoldDuringAHopOrAWalkBackAndTheClockRuns)
+    RUN_CASE(TestHazardRestMemberInsideWalksOnTheFirstTick)
+    RUN_CASE(TestHazardRestNobodyRestsInsideAnEffectAndTheRunPausesAfterTwentyFiveSeconds)
+    RUN_CASE(TestHazardRestInsideTakesTheShortestWayWhenNoneIsClean)
+    RUN_CASE(TestHopLandingRoundsAreFreshForTheNextHop)
+    RUN_CASE(TestHazardRestInsideMemberInEveryPhaseNobodySitsAndIsWalkedOut)
+    RUN_CASE(TestHazardRestThirdCloudInTheSameStepIsWalkedOutOfAgain)
+    RUN_CASE(TestHazardRestNoWalkOutForABusyOrPullingMember)
+    RUN_CASE(TestHazardRestTwoOverlappingCloudsAreLeftOnTheFirstTick)
+    RUN_CASE(TestHazardRestExemptMemberDoesNotStopThePartysRest)
+    RUN_CASE(TestHazardRestMoveIntoACloudGoesOutAndTheRunGoesOn)
+    RUN_CASE(TestHazardRestPullWaitsForACoveredStandOnly)
+    RUN_CASE(TestHazardRestNoWalkOutAndInAndOut)
+    RUN_CASE(TestHazardRestAWalkingMemberIsNotTurnedBack)
+    RUN_CASE(TestHazardRestHealedMemberSentBackIsWalkedOutWhenItHurts)
+    RUN_CASE(TestHazardRestFallbackOnlyWhenEveryExitIsReadOrAfterASecond)
+    RUN_CASE(TestHazardRestALongWayRoundIsNotClean)
+    RUN_CASE(TestHazardRestAnotherEffectStartsANewScan)
+    RUN_CASE(TestHazardRestLikelyExitsAreReadFirst)
+    RUN_CASE(TestHazardRestAMovingCloudDoesNotExtendTheSecond)
+    RUN_CASE(TestHazardRestAFarCloudIsNoPartOfTheSet)
+    RUN_CASE(TestHazardRestAGapWithoutAReadStartsTheSecondOver)
+    RUN_CASE(TestHazardRestADirtiedCachedExitReadsOn)
+    RUN_CASE(TestHazardRestSlowTicksAreNoGap)
+    RUN_CASE(TestHazardRestAnUnreadLastCheckWaitsOneTick)
+    RUN_CASE(TestHazardRestOwedReadsAreServedInOrder)
+    RUN_CASE(TestHazardFirmStandingMemberIsOrderedAgain)
+    RUN_CASE(TestBrdLyceumKeyDefaults)
+    RUN_CASE(TestBrdLyceumTorchHeldIsCurrent)
+    RUN_CASE(TestBrdLyceumDeferredOpenReturnsAtAnyStep)
+    RUN_CASE(TestBrdLyceumTwoDeferredOpensBothOpen)
+    RUN_CASE(TestBrdLyceumTorchBodyMargin)
+    RUN_CASE(TestBrdLyceumRespawnedPackClears)
+    RUN_CASE(TestBrdLyceumPullStepCap)
+    RUN_CASE(TestBrdR2PullCapOrdinaryPull)
+    RUN_CASE(TestBrdR2RespawnedGuardThroughFightStep)
+    RUN_CASE(TestBrdR2TorchBurnsOutOnReturn)
+    RUN_CASE(TestBrdR2ReturnNeedsTorchForThePath)
+    RUN_CASE(TestBrdR2WipeAndPauseOnTheWayBack)
+    RUN_CASE(TestBrdR2SkipDuringReturnIsNotDone)
+    RUN_CASE(TestBrdR2AllFourKeysTogether)
+    RUN_CASE(TestBrdR3LootRowAsksTheSameGate)
+    RUN_CASE(TestBrdR3LootRowCreditedBeforeTheReturn)
+    RUN_CASE(TestBrdR3SpentBrazierDoesNotBlockTheNext)
+    RUN_CASE(TestBrdR3LootedAheadRowIsDone)
+    RUN_CASE(TestBrdR3LootedAheadRowNeedsItsOwnTorch)
+    RUN_CASE(TestTorchBurnsOutOnTheWayToTheBrazier)
+    RUN_CASE(TestNoItemAnswerStillPausesAfterTheResends)
+    RUN_CASE(TestLastTorchRowPassedWhenNoBrazierNeedsIt)
+    RUN_CASE(TestKillOrderPicksAReaverOverTheWarlock)
+    RUN_CASE(TestKillOrderNeverPicksTheSheepedReaver)
+    RUN_CASE(TestKillOrderHeldSkull)
+    RUN_CASE(TestKillOrderBossBeforeHisReavers)
+    RUN_CASE(TestKillOrderIgnoresGatedRows)
+    RUN_CASE(TestKillOrderIsFiveManOnly)
+    RUN_CASE(TestKillFirstBossInFight)
+    RUN_CASE(TestKillOrderTickAndEventLine)
+    RUN_CASE(TestKillOrderTickMovesTheSkullToTheArrivingReaver)
+    RUN_CASE(TestKillOrderLeavesTheUnflaggedWarlockPulls)
+    RUN_CASE(TestKillOrderTickKeepsTheHeldBossThroughAGap)
+    RUN_CASE(TestKillOrderTickKeepsTheHeldReaverThroughAGap)
+    RUN_CASE(TestKillOrderTickKeepsTheSelfKeyedAddThroughAGap)
+    RUN_CASE(TestKillOrderKeepsOneReaverForTheSheep)
+    RUN_CASE(TestKillOrderSheepInTheFight)
+    RUN_CASE(TestHoldStandsTakeTheirOwnFloor)
+    RUN_CASE(TestDeadZonePullCancelledSkipsATrashRowAfterTwo)
+    RUN_CASE(TestAPullThatNeverAnswersIsPassedAfterOneTry)
+    RUN_CASE(TestAPassedLivingUnitIsASkippedRowNotACleared)
+    RUN_CASE(TestAPackPassedForNoAnswerPlaysTheNextRowOnce)
+    RUN_CASE(TestPullNoDeferRowPausesForNoAnswer)
+    RUN_CASE(TestPullNoDeferRetryWithoutASwingPauses)
+    RUN_CASE(TestEscortGuardHeldRestEndsAtTheIdleCeiling)
+    RUN_CASE(TestPullNoAnswerIgnoresUnattackableNeighbour)
+    RUN_CASE(TestPullNoAnswerKeepsRowForAnEvadingNeighbour)
+    RUN_CASE(TestPullNoAnswerDropsSwingSeenBeforeEvade)
+    RUN_CASE(TestPullNoDeferOwedUnattackableUnitHoldsRow)
+    RUN_CASE(TestPullNoDeferOwedUnitDeathEndsRow)
+    RUN_CASE(TestPullNoDeferFirstTimeoutKeepsTheUnitOwed)
+    RUN_CASE(TestOwedUnitSurvivesTheWalkBacksReads)
+    RUN_CASE(TestDeadZonePullCancelledPausesWhereAFailedPullPauses)
+    RUN_CASE(TestBringGatherWalksAMemberWhoStandsOutside)
+    RUN_CASE(TestHopGatherWaitsForADrinkAndTheWalkIn)
+    RUN_CASE(TestStandPullJudgesAUnitOnlyFromTheStand)
+    RUN_CASE(TestExactPointOrdersCarryTheirStayRange)
+    RUN_CASE(TestRunMoveEventsCountEverySkip)
+    RUN_CASE(TestRunMoveEventsRescueAndWipeReturnAreNoSkips)
+    RUN_CASE(TestRestWalkWalksToTheMeasuredScholomancePoint)
+    RUN_CASE(TestRestWalkExactFlagWithKeyOff)
+    RUN_CASE(TestRestWalkWorksInARaid)
+    RUN_CASE(TestRestWalkNoPathRestsWhereItStandsWithOneEvent)
+    RUN_CASE(TestRestWalkNotArrivedPausesNever)
+    RUN_CASE(TestRestWalkFightGoesFirstThenWalkGoesOn)
+    RUN_CASE(TestRestWalkSkipsEventsDeadAndPlayers)
+    RUN_CASE(TestRestWalkSleepingPackNoPointStandPointAndKeyOff)
+    RUN_CASE(TestRestWalkShortPointNeedsOnlyOneRead)
+    RUN_CASE(TestRestWalkLongStalePointsRestInPlace)
+    RUN_CASE(TestRestWalkLongPointStopsWhenTheRouteIsRefused)
+    RUN_CASE(TestRestWalkLongPointRechecksEvery40Yd)
+    RUN_CASE(TestRestWalkRefusedMoveRestsAndPathRule)
+    RUN_CASE(RetryRefusedMoveCases)
+};
+#undef RUN_REPEAT
+#undef RUN_CALL
+#undef RUN_CASE
+
+static bool ParsePositive(std::string_view text, std::size_t& value)
+{
+    auto const end = text.data() + text.size();
+    auto const parsed = std::from_chars(text.data(), end, value);
+    return parsed.ec == std::errc{} && parsed.ptr == end && value > 0;
+}
+
+int main(int argc, char** argv)
+{
+    bool list = false;
+    bool times = false;
+    bool sharded = false;
+    std::size_t part = 1;
+    std::size_t parts = 1;
+    auto usage = []()
+    {
+        std::cerr << "Usage: test_dungeon_run_policy [--list | --times] [--shard i/n] (1 <= i <= n)\n";
+        return 2;
+    };
+
+    for (int i = 1; i < argc; ++i)
+    {
+        std::string_view const arg(argv[i]);
+        if (arg == "--list" && !list)
+            list = true;
+        else if (arg == "--times" && !times)
+            times = true;
+        else if (arg == "--shard" && !sharded && i + 1 < argc)
+        {
+            std::string_view const shard(argv[++i]);
+            auto const slash = shard.find('/');
+            if (slash == std::string_view::npos || !ParsePositive(shard.substr(0, slash), part) ||
+                !ParsePositive(shard.substr(slash + 1), parts) || part > parts)
+                return usage();
+            sharded = true;
+        }
+        else
+            return usage();
+    }
+
+    if (list && times)
+        return usage();
+
+    using Clock = std::chrono::steady_clock;
+    std::size_t index = 0;
+    std::size_t ran = 0;
+    for (auto const& test : kCases)
+    {
+        if (index++ % parts != part - 1)
+            continue;
+        if (list)
+        {
+            std::cout << test.name << '\n';
+            continue;
+        }
+
+        SetTuning(BeforeOnePointOh());
+        gGuardOrderNote.clear();
+        auto const start = times ? Clock::now() : Clock::time_point{};
+        test.run();
+        if (times)
+        {
+            auto const elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start);
+            std::cerr << test.name << '\t' << elapsed.count() << " ms\n";
+        }
+        ++ran;
+    }
+
+    if (!list)
+        std::cout << "test_dungeon_run_policy: ok (" << ran << " cases)\n";
     return 0;
 }

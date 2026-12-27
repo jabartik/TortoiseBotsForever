@@ -92,6 +92,45 @@ class Wiring(unittest.TestCase):
         self.assertIn("!s_commands && !caller.gm", body)
         self.assertIn('"players-off"', body)
 
+    def test_addon_fallback_verbs_with_and_without_addon(self):
+        dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)")
+        fallback = re.search(r'if \(verb == "roster"(?:\s*\|\|\s*verb == "\w+")+\)\s*\{', dispatch)
+        self.assertIsNotNone(fallback)
+        body = function_body(dispatch, re.escape(fallback[0]))
+        alternatives = {
+            "inv": ('verb == "inv" || verb == "inventory"', ".bot command <bot> inventory"),
+            "inventory": ('verb == "inv" || verb == "inventory"', ".bot command <bot> inventory"),
+            "item": ('verb == "item"', ".bot command <bot> equip"),
+            "professions": ('verb == "professions"', ".bot command <bot> skill"),
+            "lootlog": ('caller.gm && verb == "lootlog"', ".tb lootlog"),
+            "bossplan": ('verb == "bossplan"', ".bot tactics"),
+            "order": ('caller.gm && verb == "order"', ".tb guildorder"),
+        }
+        self.assertCountEqual(re.findall(r'verb == "(\w+)"', fallback[0]), ["roster", *alternatives])
+        self.assertRegex(body, r"if \(addonhint::HasSeenAddon\(player->GetGUID\(\)\)\)\s*\{\s*"
+                               r"addon::QueueFromChat\(player, rest\);\s*return true;\s*\}\s*"
+                               r'if \(verb != "roster"\)')
+        hint = function_body(body, r'if \(verb != "roster"\)')
+        self.assertIn("needs the game addon", hint)
+        self.assertRegex(hint, r'Say\(player, line \+ "\."\);\s*return true;')
+        for verb, (condition, alternative) in alternatives.items():
+            with self.subTest(verb=verb):
+                self.assertRegex(hint, rf'if \({re.escape(condition)}\)\s*line \+= ", or use {re.escape(alternative)}')
+
+    def test_addon_fallback_follows_chat_gates_and_uses_lowercased_verb(self):
+        body = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)")
+        fallback = body.index('if (verb == "roster"')
+        for gate in ("!engine::Built()", '"players-off"', "Lower(FirstWord(rest))"):
+            self.assertLess(body.index(gate), fallback)
+        self.assertLess(body.index("IsBot(player->GetGUID())", fallback), body.index("addon::QueueFromChat("))
+
+    def test_who_list_run_and_features_keep_chat_handlers(self):
+        body = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)")
+        self.assertRegex(body, r'if \(verb == "who" \|\| verb == "roster" \|\| verb == "list"\)\s*'
+                               r'return HandleWho\(player, caller, scope, AfterFirstWord\(rest\)\);')
+        self.assertRegex(body, r'if \(verb == "run"\)\s*return cmdr::HandleRunCommand\(')
+        self.assertRegex(body, r'if \(verb == "features"\)\s*return HandleFeatures\(player\);')
+
     def test_registered_from_addsc_and_config_reloaded(self):
         self.assertIn("TortoiseBots::player::AddScripts();", self.scripts)
         self.assertIn("TortoiseBots::player::LoadConfig();", self.scripts)
@@ -135,7 +174,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('"stay"', self.cpp)
         self.assertIn('"free"', self.cpp)
         self.assertIn('"engine"', self.cpp)
-        self.assertIn('"spike"', self.cpp)
+        self.assertIn('"basic"', self.cpp)
         # Visible is the four D-4 faces, not the GM (that is `who all`) and not the run (a run refuses orders, not the listing).
         visible = function_body(self.cpp, r"bool Visible\(Caller const& caller, BotFacts const& bot\)\s*\{")
         self.assertIn("bot.account", visible)
@@ -269,12 +308,52 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("OwnedBotsOf(player->GetGUID())", cmd)
 
     def test_owned_bots_leave_with_their_owner(self):
-        # D-3 amended: owned bots stay only while the owner is in the world: no master grace for them.
+        # Owned companions leave without master grace.
         mgr = read(SRC / "TbBotMgr.cpp")
         logout = function_body(mgr, r"void BotMgr::OnPlayerLogout\(Player\* player\)")
+        self.assertIn("bot.master != leaving", logout)
         self.assertIn("bot.session->LogoutRequested() || bot.owned", logout)
-        self.assertIn('RequestLogout("its owner left the world")', logout)
-        self.assertLess(logout.index("|| bot.owned"), logout.index("DetachFromMaster(bot);"))
+        owned = function_body(logout, r"if \(bot.session->LogoutRequested\(\) \|\| bot.owned\)")
+        steps = ["DropBrain(bot)", "bot.master = ObjectGuid::Empty", "bot.wantParty = false",
+                 'RequestLogout("its owner left the world")']
+        order = [owned.index(step) for step in steps]
+        self.assertEqual(order, sorted(order))
+        self.assertLess(logout.index(owned), logout.index("DetachFromMaster(bot);"))
+
+    def test_uninvited_alt_leaves_when_its_adder_logs_out(self):
+        mgr = read(SRC / "TbBotMgr.cpp")
+        logout = function_body(mgr, r"void BotMgr::OnPlayerLogout\(Player\* player\)")
+        # The rule itself is host/player/TbAddedAltPure.h, played by test_added_alt.cpp.
+        self.assertRegex(logout, r"player::LeavesWithAdder\(bot.master.IsEmpty\(\), bot.addedBy == leaving, leavingBnet,\s+"
+                                 r"bot.characterBnet, autonomous\)")
+        self.assertIn("return masterEmpty && addedByLeaving && leavingBnet && characterBnet == leavingBnet"
+                      " && !autonomous();", read(PLAYER / "TbAddedAltPure.h"))
+        self.assertIn("(bot.master != leaving && !addedAlt)", logout)
+        self.assertLess(logout.index("!addedAlt"), logout.index("bot.session->LogoutRequested() || bot.owned"))
+        login = function_body(mgr, r"std::string BotMgr::Login\(")
+        self.assertIn("bot.addedBy = owned ? master : ObjectGuid::Empty;", login)
+        ungroup = function_body(mgr, r"std::string BotMgr::Ungroup\(")
+        self.assertIn("itr->second.master = ObjectGuid::Empty", ungroup)
+        self.assertNotIn("addedBy", ungroup)
+
+    def test_another_players_binding_clears_the_previous_adder(self):
+        mgr = read(SRC / "TbBotMgr.cpp")
+        bind = function_body(mgr, r"void BotMgr::BindMaster\(")
+        self.assertRegex(bind, r"if \(remember == player::AddedBy::NewMaster\)\s+bot.addedBy = master;\s+"
+                               r"else if \(remember == player::AddedBy::Nobody\)\s+bot.addedBy = ObjectGuid::Empty;")
+        group = function_body(mgr, r"std::string BotMgr::GroupWith\(")
+        self.assertLess(group.index("return error;"), group.index("BindMaster("))
+        pool = function_body(mgr, r"void BotMgr::ReturnToFreeKit\(")
+        self.assertIn("bot.addedBy = ObjectGuid::Empty;", pool)
+
+    def test_inviting_an_owned_alt_back_restores_the_adder(self):
+        mgr = read(SRC / "TbBotMgr.cpp")
+        bind = function_body(mgr, r"void BotMgr::BindMaster\(")
+        self.assertRegex(bind, r"player::AddedByAfterBind\(bot.owned, master.IsEmpty\(\), IsBot\(master\),\s+"
+                               r"adderSession \? adderSession->GetBattlenetAccountId\(\) : 0, bot.characterBnet\)")
+        rule = read(PLAYER / "TbAddedAltPure.h")
+        self.assertIn("if (!owned || masterEmpty || masterIsBot)", rule)
+        self.assertIn("return characterBnet && playerBnet == characterBnet ? AddedBy::NewMaster : AddedBy::Nobody;", rule)
 
     def test_bot_session_uses_bnet_id(self):
         session = read(SRC / "TbBotSession.cpp")
@@ -377,6 +456,13 @@ class Wiring(unittest.TestCase):
         self.assertIn("facts.hirer == caller.guid", hint)
         self.assertIn("bot->GetMap() == player->GetMap()", hint)
         self.assertIn("SummonUsageText(bots)", hint)
+
+    def test_summon_hint_counts_only_away_bots_beyond_eight(self):
+        pure = read(PLAYER / "TbPlayerAuthPure.h")
+        usage = function_body(pure, r"inline std::string SummonUsageText\([^\n]+\)\s*\{")
+        self.assertRegex(usage, r"if \(bot.sameMap && bot.distance <= 40.0f\)\s*continue;\s*if \(away\+\+ >= 8\)")
+        self.assertIn('if (away > 8)', usage)
+        self.assertIn('", and " + std::to_string(away - 8)', usage)
 
     def test_summon_uses_shared_teleport(self):
         # THE R3 failing case: one teleport path. `.bot summon` must not call Player::TeleportTo itself; it goes through

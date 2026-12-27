@@ -53,7 +53,7 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("PartyRaiseManaShort(target)", act)
         self.assertIn("PartyRaiseSayManaOnce(target)", act)
         self.assertIn("PartyRaiseNoteBlocked(target, rangeYd, packs, walking)", act)
-        self.assertIn("PartyRaiseSayEnemiesOnce(target)", act)
+        self.assertIn("PartyRaiseSayEnemiesOnce(target, packs)", act)
         self.assertIn("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)", act)
         # A body near by but out of sight is walked to (and its way checked) up to the body; after "follow" no walk back.
         self.assertIn("bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);", act)
@@ -62,7 +62,7 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("if (leg.unreachable)", act)
         self.assertIn("PartyRaiseNoteUnreachable(target)", act)
         self.assertIn("PartyRaiseClearUnreachable(target)", act)
-        self.assertIn("virtual bool StepDownOffLedge(Unit* target", act)
+        self.assertIn("bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false, bool clearSpellReach = false) override", act)
         self.assertIn("virtual bool StepDownOffLedge(Unit* target", text("ai/playerbot/strategy/actions/MovementActions.h"))
         cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         leg = body(cpp, "ai::RaiseWalkLeg ai::RaiseWalkLegFor", "bool ai::StandLeashRouteVetoed")
@@ -77,7 +77,7 @@ class PartyRaiseWiring(unittest.TestCase):
         unreachable = act[act.index("if (leg.unreachable)"):act.index("if (ai->PartyRaiseManaShort(target))")]
         # no way at all is not "enemies in between": its own line
         self.assertIn("PartyRaiseSayNoWayOnce(target)", unreachable)
-        self.assertNotIn("PartyRaiseSayEnemiesOnce(target)", unreachable)
+        self.assertNotIn("PartyRaiseSayEnemiesOnce(target, packs)", unreachable)
         self.assertIn("out.unreachable = true", leg)
         self.assertIn("stopYd", leg)
         self.assertIn("out.wayYd", leg)
@@ -112,11 +112,11 @@ class PartyRaiseWiring(unittest.TestCase):
         short_end = act.index("return false;", short_at)
         reset_at = act.index("ai->PartyRaiseManaHoldReset();")
         self.assertLess(act.index("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)"), short_at)
-        self.assertLess(act.index("PartyRaiseSayEnemiesOnce(target)"), short_at)
+        self.assertLess(act.index("PartyRaiseSayEnemiesOnce(target, packs)"), short_at)
         self.assertLess(act.index("PartyRaiseSayNoWayOnce(target)"), short_at)
         self.assertIn("raiseStall_.Reset();", act[short_at:short_end])
         self.assertLess(short_end, reset_at)
-        self.assertLess(reset_at, act.index("raiseLeg_ = leg;"))
+        self.assertLess(reset_at, act.index("raiseLeg_ = std::move(leg);"))
 
     def test_follow_stands_down_while_raising_or_waiting_for_mana(self):
         src = text("ai/playerbot/strategy/actions/FollowActions.cpp")
@@ -224,12 +224,86 @@ class PartyRaiseWiring(unittest.TestCase):
 
 
 class PartyReturnWiring(unittest.TestCase):
+    def test_company_leader_can_walk_to_another_body_when_player_way_is_blocked(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
+        self.assertIn("healer == bot && PartyRaiseBlocked(player)", start)
+
+    def test_a_healer_claims_after_a_usable_part_of_the_way_and_a_refusal_releases_it(self):
+        header = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
+        useful = body(header, "class ReachPartyMemberToResurrectAction :", "virtual bool MoveIntoRange")
+        walk = useful.index("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)")
+        self.assertLess(useful.index("StartPartyRaiseCompany(target, false)"), walk)
+        claim = useful.index("if (leg.hasLeg && !ai->StartPartyRaiseCompany(target))")
+        self.assertLess(useful.index("if (leg.unreachable)"), claim)
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        noted = body(ai, "void PlayerbotAI::PartyRaiseNoteBlocked", "\n}\n")
+        self.assertIn("raiseCompanyRefused_ = true;", noted)
+        start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
+        self.assertIn("PartyRaiseCompanyHealer(true)", start)
+
+    def test_a_stalled_claim_is_checked_every_update_and_given_back(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        update = body(ai, "if (raiseCompanyOrder_.first ||", "UpdateEvadeProbe();")
+        self.assertIn("PartyRaiseStallCheck();", update)
+        check = body(ai, "void PlayerbotAI::PartyRaiseStallCheck()", "\n}\n")
+        self.assertIn("PartyRaiseOtherCanGo(player)", check)
+        start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
+        self.assertIn("PartyRaiseYields(death) && PartyRaiseOtherCanGo(player)", start)
+        header = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
+        self.assertIn("ai->NotePartyRaiseWay(leg.way);", header)
+
+    def test_a_dead_healer_holds_no_claim(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        update = body(ai, "if (raiseCompanyOrder_.first ||", "PartyRaiseStallCheck();")
+        self.assertRegex(update, r"if \(!bot->IsAlive\(\)\)\s*raiseCompanyBody_ = \{\};")
+
+    def test_player_order_ends_company_wait_but_keeps_checked_raise_walk(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        start = body(ai, "bool PlayerbotAI::StartPartyRaiseCompany", "bool PlayerbotAI::PartyRaiseCompanyWait")
+        self.assertRegex(start, r"if \(raiseCompanyOrder_ == death\)\s*return true;")
+        wait = body(ai, "bool PlayerbotAI::PartyRaiseCompanyWait", "void PlayerbotAI::StopPartyRaiseMove")
+        self.assertLess(wait.index("raiseCompanyOrder_"), wait.index("LiveGroupMembers"))
+        update = body(ai, "if (raiseCompanyOrder_.first ||", "UpdateEvadeProbe();")
+        self.assertIn("solo = player && raiseCompanyOrder_ == PartyRaiseDeathKey(player)", update)
+        self.assertRegex(update, r"\(!InPlayerLedOutdoors\(\) && !solo && !PartyRaiseCompanyHealer\(\)\)\)\s*"
+                                 r"StopPartyRaiseMove\(\);")
+
+    def test_unreleased_players_get_a_checked_raise_company(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        company = body(ai, "Player* PlayerbotAI::PartyRaiseCompanyPlayer()", "bool PlayerbotAI::PartyHoldFollow")
+        for needle in ("InPlayerLedDungeon()", "PLAYER_FLAGS_GHOST", "GetInstanceId()", "RaiseCompanyApplies(",
+                       "PartyRaiseCanRaise()", "LiveGroupMembers(", "raiseCompanyWait_.Waiting(", "StopPartyRaiseMove()"):
+            self.assertIn(needle, company)
+        follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
+        self.assertIn("PartyRaiseCompanyHealer()", follow)
+        self.assertIn("RaiseCompanyLegFor(", follow)
+        triggers = text("ai/playerbot/strategy/triggers/RangeTriggers.h")
+        self.assertIn("PartyRaiseCompanyFollowNeeded(healer)", triggers)
+        self.assertIn("PartyRaiseCompanyWait(target)", text("ai/playerbot/strategy/actions/ReachTargetActions.h"))
+        self.assertIn("NotePartyRaiseCompanyOrder()", ai)
+
+    def test_raise_and_company_read_the_same_sleepers(self):
+        cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        self.assertIn("RaiseRouteWakes(", cpp)
+        self.assertIn("RaiseRoutePacks(ai, bot, prefix,", cpp)
+        self.assertIn("RaiseRoutePacks(ai, bot, route,", cpp)
+        self.assertIn("StandPullIdlePackFloorYd(bot, unit, true)", cpp)
+        self.assertIn('"possible targets no los", "raise route"', cpp)
+        possible = text("ai/playerbot/strategy/values/PossibleTargetsValue.cpp")
+        self.assertIn('bool const raiseRoute = qualifier == "raise route"', possible)
+        self.assertIn("bool shouldIgnoreValidate = raiseRoute", possible)
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        self.assertIn("RaiseRetryMs(", ai)
+        self.assertIn("RaiseBlockerLine(", ai)
+
     def test_the_wait_line_knows_whether_the_bot_left_the_entrance(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         follow = body(ai, "bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)", "bool PlayerbotAI::PartyReturnMarkActive()")
         # the spot is read on the first look, before a raise (which short-circuits the wait) or a free way moves the bot
         self.assertLess(follow.index("partyReturnSpotSet_ = true"), follow.index("PartyRaiseShouldSuppressFollow() ||"))
-        hold = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement()", "void PlayerbotAI::SetPartyReturnWait()")
+        hold = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)",
+                    "void PlayerbotAI::SetPartyReturnWait()")
         self.assertIn("ReturnWaitLine(bot->GetExactDist(partyReturnX_, partyReturnY_, partyReturnZ_))", hold)
         mark = body(ai, "void PlayerbotAI::SetPartyReturnWait()", "void PlayerbotAI::NotePartyReturnOrder()")
         self.assertIn("partyReturnSpotSet_ = false", mark)
@@ -287,7 +361,8 @@ class PartyReturnWiring(unittest.TestCase):
         setter = body(ai, "void PlayerbotAI::SetPartyReturnWait()", "void PlayerbotAI::NotePartyReturnOrder()")
         self.assertNotIn("TellPlayer(", setter)
         self.assertIn("partyReturnToldMs_ = 0;", setter)
-        holds = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement()", "void PlayerbotAI::SetPartyReturnWait()")
+        holds = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)",
+                     "void PlayerbotAI::SetPartyReturnWait()")
         self.assertIn("MessageDue(now, partyReturnToldMs_)", holds)
         self.assertIn("EntranceLine()", holds)
 

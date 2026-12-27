@@ -60,3 +60,25 @@ func TestBotPaths(t *testing.T) {
 		t.Fatalf("clearing the no-points stall: %+v", got)
 	}
 }
+
+func TestPathCaptureOffClearsCachedPaths(t *testing.T) {
+	s := newTestStore(newClock())
+	path := &model.BotPathsPayload{FMT: 1, Session: 5, Seq: 1, Paths: []model.BotPath{{GUID: 1, StallMS: 4000}}}
+	s.ApplyBotPaths(path)
+	off := &model.CommandersPayload{Session: 5, Seq: 2, PathsOff: true, Parts: 2}
+	s.ApplyCommanders(off)
+	if got := s.BotPaths(); len(got) != 0 {
+		t.Fatalf("the first off report must clear cached paths: %+v", got)
+	}
+	if s.ApplyBotPaths(path) {
+		t.Fatal("a delayed path from before the off report must be refused")
+	}
+	path.Seq = 3
+	if !s.ApplyBotPaths(path) || len(s.BotPaths()) != 1 {
+		t.Fatal("a fresh path after capture resumed must be accepted")
+	}
+	s.ApplyCommanders(off)
+	if len(s.BotPaths()) != 1 {
+		t.Fatal("a delayed off report must leave newer paths in place")
+	}
+}

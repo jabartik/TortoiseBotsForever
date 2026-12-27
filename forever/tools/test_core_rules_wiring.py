@@ -18,6 +18,9 @@ PURE = ROOT / "forever/src/host/TbCoreRulesPure.h"
 PURE_LFG = ROOT / "forever/src/host/TbLfgFillPure.h"
 GF_PURE = ROOT / "forever/src/host/TbGroupFinderPure.h"
 SCRIPTS = ROOT / "forever/src/TbScripts.cpp"
+BOTMGR = ROOT / "forever/src/TbBotMgr.cpp"
+DASHBOARD = ROOT / "forever/src/TbDashboard.cpp"
+PLAYER = ROOT / "forever/src/host/player/TbPlayerCmd.cpp"
 HOOKS = ROOT / "forever/src/host/TbHostGroupFinder.cpp"
 FILL = ROOT / "forever/src/host/TbHostLfgFill.cpp"
 RUNCMD = ROOT / "forever/src/host/run/TbRunCommands.cpp"
@@ -49,7 +52,8 @@ def strip_comments(source):
 class Wiring(unittest.TestCase):
     def test_boot_line_is_logged_outside_the_slice_block(self):
         source = strip_comments(read(SCRIPTS))
-        spike = source.index("TortoiseBots (ForeverCore port, spike)")
+        spike = source.index('TC_LOG_INFO("server.loading", "TortoiseBots ',
+                             source.index("TortoiseBots::talents::LogStartupSelfCheck();"))
         call = source.index("corerules::CoreRulesLine", spike)
         slice_block = source.index("#ifdef TORTOISEBOTS_SLICE1", spike)
         self.assertLess(call, slice_block, "the core rules line is a core fact: it must sit outside the SLICE1 block")
@@ -57,6 +61,21 @@ class Wiring(unittest.TestCase):
         self.assertIn("kCoreRuleKeys", between)
         self.assertIn("GetIntDefault", between)
         self.assertIn('TC_LOG_INFO("server.loading", "{}", TortoiseBots::corerules::CoreRulesLine', source[call - 120:call + 120])
+
+    def test_start_line_uses_the_version_report(self):
+        source = strip_comments(read(SCRIPTS))
+        line = re.search(r'TC_LOG_INFO\("server\.loading", "TortoiseBots \{\}: \{\}",\s*'
+                         r'TortoiseBots::VersionReport\(\),\s*'
+                         r'BotMgr::Instance\(\)\.Enabled\(\) \? "enabled" : "disabled"\);', source)
+        self.assertIsNotNone(line)
+
+    def test_no_spike_label_in_log_chat_or_dashboard_text(self):
+        for path in (SCRIPTS, BOTMGR, DASHBOARD, PLAYER):
+            with self.subTest(path=path.name):
+                strings = re.findall(r'"(?:\\.|[^"\\\n])*"', strip_comments(read(path)))
+                labels = [value for value in strings if re.search(r"\bspike\b", value, re.I)
+                          and value != '"TortoiseBots.Spike.FollowDistance"']
+                self.assertEqual(labels, [])
 
     def test_key_array_names_all_nine_keys_in_order(self):
         pure = read(PURE)

@@ -412,6 +412,7 @@ namespace ai
         // naming it (kPlanFlagSkipUnreachable ends the step skipped instead).
         // quest: the object the turn-ins open, read within kQuestDoorSearchYd of the row's point and waited for in
         // `objectState` after the last turn-in (0 none).
+        // boss: the door that closes on engagement. The preceding move is the gathering point inside the room.
         std::uint32_t door = 0;
         // quest only: the vendor creature entry, the item it sells and the total the row needs (shared over the repeats,
         // the remainder on the first turn-ins). 0 on every other kind, and on a quest row without a vendor.
@@ -473,6 +474,9 @@ namespace ai
     // opens the door instead (door only, 0 none, at most 300). object: the key
     // door's gameobject entry (door only). name/how: the item's name, and where
     // a player gets a door key (short, for the notes).
+    // A door row with item 0 and pick 0 is a hand door (PlanNeedIsHandDoor): it
+    // has no lock, the lead bot opens it with a click and nothing is given or
+    // asked for it.
     enum class LegNeedMode : std::uint8_t
     {
         None = 0,
@@ -491,6 +495,11 @@ namespace ai
         std::string name;
         std::string how;
     };
+
+    inline bool PlanNeedIsHandDoor(const PlanLegNeed& need)
+    {
+        return need.mode == LegNeedMode::Door && need.item == 0 && need.pick == 0;
+    }
 
     // A Door row names more locked doors of the same leg and key/skill with a suffix in `how`:
     // " | doors: <object>[, <object>...]". AddLegNeed strips it and adds one PlanLegNeed per door.
@@ -895,7 +904,8 @@ namespace ai
         // The wait pauses when its timeout runs out, before a door row's own skip could end the step: the two do not combine.
         if ((step.flags & kPlanFlagWaitForNpc) && (step.flags & kPlanFlagSkipUnreachable))
             return PlanStepRefusal::BadParam;
-        if (step.door && step.kind != PlanStepKind::Gossip && step.kind != PlanStepKind::Quest)
+        if (step.door && step.kind != PlanStepKind::Gossip && step.kind != PlanStepKind::Quest &&
+            step.kind != PlanStepKind::Boss)
             return PlanStepRefusal::BadParam;
         // The quest step's own columns are not read by any other kind.
         if (step.kind != PlanStepKind::Quest &&
@@ -1267,6 +1277,7 @@ namespace ai
          // carry a " | doors: <object>[, <object>...]" list of further doors of the same leg and key/skill: it is
          // stripped from `how` and each door becomes its own PlanLegNeed row. At most one row per (plan, leg, item,
          // object); Door rows carry the key door (pick at most 300, object required), other modes carry neither.
+         // Item 0 is accepted only for a hand door (a Door row with pick 0 too).
          PlanNeedRefusal AddLegNeed(const std::string& planName, PlanLegNeed need)
          {
             if (Sealed())
@@ -1274,7 +1285,7 @@ namespace ai
             auto it = plans_.find(planName);
             if (it == plans_.end())
                 return PlanNeedRefusal::UnknownPlan;
-            if (need.item == 0)
+            if (need.item == 0 && !PlanNeedIsHandDoor(need))
                 return PlanNeedRefusal::MissingItem;
             if (need.mode != LegNeedMode::Optional && need.mode != LegNeedMode::Door &&
                 need.mode != LegNeedMode::Blocking)

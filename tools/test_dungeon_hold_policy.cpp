@@ -2128,6 +2128,40 @@ static void TestHoldLeashSendsTheTankBackInAFight()
     CHECK(HoldGuardTarget(r, f) == nullptr);
 }
 
+// TortoiseBots.Run.HoldLeashTankOnly: the call-back is the tank's own walk, so no party move clears the others' targets in
+// the fight. With the key off (the default) TestHoldLeashSendsTheTankBackInAFight and its neighbours expect the party move.
+static void TestHoldLeashCallsTheTankAloneWithTheKey()
+{
+    RunTuning const saved = Tuning();
+    CHECK(!saved.holdLeashTankOnly);
+    RunTuning tuned = saved;
+    tuned.holdLeashTankOnly = true;
+    SetTuning(tuned);
+    DungeonPlan plan;
+    plan.steps = {Move(-30), ZfDaisHold(), DoorWait()};
+    Run r = Start(&plan, 1);
+    Facts f = Party();
+    f.leadIsTank = true;
+    f.leadStaying = true;
+    f.eventData = 5;
+    for (int i = 0; i < 3; ++i)
+        Tick(r, f);
+    f.anyInCombat = true;
+    f.leadX = 25.0f;
+    int walks = 0;
+    for (int i = 0; i < 40; ++i)
+    {
+        std::string const o = Tick(r, f);
+        CHECK(o.compare(0, 5, "move ") != 0 && o != "follow");
+        walks += o == "walk Trian 0.0 0.0 0.0" ? 1 : 0;
+    }
+    CHECK(walks >= 5);
+    // The walk back after the fight still takes the party.
+    f.anyInCombat = false;
+    CHECK(LeashOrder(r, f, 12) == "move 0.0 0.0 0.0");
+    SetTuning(saved);
+}
+
 static void TestHoldLeashWaitsAfterTheSweepsOwnPull()
 {
     DungeonPlan plan;
@@ -3195,6 +3229,7 @@ int main()
     TestHoldWalksBackBeforeRestingAfterAFight();
     TestHoldWalksBackBeforeRestingFromOutOfSight();
     TestHoldLeashSendsTheTankBackInAFight();
+    TestHoldLeashCallsTheTankAloneWithTheKey();
     TestHoldLeashWaitsAfterTheSweepsOwnPull();
     TestHoldLeashExemptionEndsWithTheSweepsFight();
     TestHoldLeashIsOnlyForTheEventsFight();

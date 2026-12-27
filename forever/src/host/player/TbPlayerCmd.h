@@ -31,7 +31,8 @@ bool VisibleToCaller(Player* requester, Player* bot);
 // The rule's verdict for one bot with the live facts and the caller's Battle.net account read fresh, the same the
 // `.bot` handlers decide with; the verb files beside the entry (TbPlayerOps.cpp, TbPlayerUse.cpp) use it instead of
 // rebuilding the facts.
-Verdict CallerVerdict(Player* requester, Player* bot, Tier tier);
+Verdict CallerVerdict(Player* requester, Player* bot, Tier tier, bool applyRunGate = true);
+bool IsOwnedForOrders(Player const* bot);
 // Whether `.bot summon` would bring this bot of the caller's group (owner, hirer, GM, or a world pool bot nobody owns that is in
 // the caller's group and not another player's companion), read fresh.
 bool MaySummonFromParty(Player* requester, Player* bot);

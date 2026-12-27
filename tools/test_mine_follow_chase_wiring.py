@@ -86,11 +86,10 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         guard = follow.index("if (sPlayerbotAIConfig.avoidCreatureAuras && HoldFollowOutsideKeepout(target, distance, angle))")
         self.assertLess(guard, follow.index("GuardedFollow(target, distance, angle)"))
         self.assertLess(guard, follow.index("StandLeashGuardedFollow("))
-        chase = body(MOVEMENT, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)")
+        chase = body(MOVEMENT, "bool MovementAction::ChaseTo(")
         chase_guard = chase.index("if (sPlayerbotAIConfig.avoidCreatureAuras && HoldChaseOutsideKeepout(obj, distance))")
         self.assertLess(chase_guard, chase.index("return MoveTo(targetPosition.GetMapId()"))
-        self.assertLess(chase_guard, chase.index("GuardedChase("))
-        self.assertLess(chase_guard, chase.index("MoveTo(obj->GetMapId(), destX, destY, destZ)"))
+        self.assertLess(chase_guard, chase.index("ChaseNearTarget("))
 
     FOLLOW_GUARD = "if (sPlayerbotAIConfig.avoidCreatureAuras && HoldFollowOutsideKeepout(target, distance, angle))"
     CHASE_GUARD = "if (sPlayerbotAIConfig.avoidCreatureAuras && HoldChaseOutsideKeepout(obj, distance))"
@@ -99,7 +98,7 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         # The dispatch of a lane is stopped only when the guard's `return true;` is really the next statement: with the guard
         # returning nothing (a no-op) the native follow / chase below it would start with the mine live.
         follow = body(MOVEMENT, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
-        chase = body(MOVEMENT, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)")
+        chase = body(MOVEMENT, "bool MovementAction::ChaseTo(")
         for lane, guard in ((follow, self.FOLLOW_GUARD), (chase, self.CHASE_GUARD)):
             self.assertEqual(lane.count(guard), 1)
             i = lane.index(guard)

@@ -80,18 +80,23 @@ int main()
     CharacterDatabase.rows.push_back({ "tortoise_bots_guild_order", { { "bot_guid", 326 }, { "guild_gold_held", 5 } } });
     CharacterDatabase.rows.push_back({ "tortoise_bots_guild_order", { { "bot_guid", 326 }, { "guild_gold_held", 0 } } });
     CharacterDatabase.rows.push_back({ "tortoise_bots_guild_order_refund", { { "bot_guid", 326 }, { "gold_owed", 7 } } });
+    CharacterDatabase.rows.push_back({ "tortoise_bots_guild_relist", { { "bot_guid", 326 }, { "held_gold", 9 } } });
     CharacterDatabase.rows.push_back({ "tortoise_bots_guild_relist", { { "bot_guid", 326 }, { "held_count", 1 } } });
     CharacterDatabase.rows.push_back({ "tortoise_bots_guild_relist", { { "bot_guid", 326 } } });
-    CHECK(charrows::Purge(326));
-    CHECK(RowsOf(326) == 3);
+    std::vector<std::string> statements;
+    CHECK(charrows::Statements(326, statements, charrows::Change::Deleted));
+    charrows::Delete(326, statements);
+    CHECK(RowsOf(326) == 4);
+    CHECK(charrows::Statements(326, statements, charrows::Change::Created));
+    charrows::Delete(326, statements);
+    CHECK(RowsOf(326) == 0);
 
     // An older table without the money column holds none; a table that was never made is not named.
     Fresh();
     CharacterDatabase.tables.clear();
     CharacterDatabase.tables["tortoise_bots_guild_order"] = { "bot_guid" };
     CharacterDatabase.rows.push_back({ "tortoise_bots_guild_order", { { "bot_guid", 326 } } });
-    std::vector<std::string> statements;
-    CHECK(charrows::Statements(326, statements));
+    CHECK(charrows::Statements(326, statements, charrows::Change::Deleted));
     CHECK(statements.size() == 1);
     CHECK(charrows::Purge(326));
     CHECK(CharacterDatabase.rows.empty());
@@ -102,6 +107,30 @@ int main()
     CharacterDatabase.answer = false;
     CHECK(!charrows::Purge(326));
     CHECK(RowsOf(326) == tables && CharacterDatabase.transactions == 0);
+
+    // Creation needs an answer for every guild table.
+    for (char const* table : { "tortoise_bots_guild_order", "tortoise_bots_guild_order_refund",
+        "tortoise_bots_guild_relist" })
+    {
+        Fresh();
+        Seed(326);
+        CharacterDatabase.silentFor = table;
+        CHECK(!charrows::Statements(326, statements, charrows::Change::Created));
+        CHECK(RowsOf(326) == tables && CharacterDatabase.transactions == 0);
+    }
+
+    // A confirmed missing table is skipped.
+    Fresh();
+    CharacterDatabase.tables.erase("tortoise_bots_guild_order_refund");
+    CHECK(charrows::Statements(326, statements, charrows::Change::Created));
+    CHECK(statements.size() == tables - 1);
+    charrows::Delete(326, statements);
+
+    // Any other table without an answer still stops the creation.
+    Fresh();
+    Seed(326);
+    CharacterDatabase.silentFor = "tb_commander_binding";
+    CHECK(!charrows::Statements(326, statements, charrows::Change::Created));
 
     std::printf("char_rows_check: RESULT: %s\n", g_failed ? "FAIL" : "PASS");
     return g_failed ? 1 : 0;

@@ -76,6 +76,28 @@ int main()
         std::cout << "  [PASS] run gate: dungeon, no raid, bot-led, key on\n";
     }
 
+    // TortoiseBots.Player.HunterDeadZone: the second way through the gate, for a dungeon group a player leads.
+    // Each key opens only its own case.
+    {
+        struct Row
+        {
+            bool runKey, playerKey, dungeon, raid, botLed, playerLed, allowed;
+        };
+        for (Row const& r : {
+                 // bot-led run: the run key alone decides
+                 Row{true, false, true, false, true, false, true}, Row{true, true, true, false, true, false, true},
+                 Row{false, true, true, false, true, false, false}, Row{false, false, true, false, true, false, false},
+                 // player-led dungeon group: the player key alone decides
+                 Row{false, true, true, false, false, true, true}, Row{true, true, true, false, false, true, true},
+                 Row{true, false, true, false, false, true, false}, Row{false, false, true, false, false, true, false},
+                 // raid, open world or solo, and a group that is neither: never
+                 Row{true, true, true, true, false, true, false}, Row{true, true, true, true, true, false, false},
+                 Row{true, true, false, false, false, true, false}, Row{true, true, false, false, true, false, false},
+                 Row{true, true, true, false, false, false, false}})
+            CHECK(HunterStepOutKeyAllowed(r.runKey, r.dungeon, r.raid, r.botLed, r.playerKey, r.playerLed) == r.allowed);
+        std::cout << "  [PASS] player gate: player-led dungeon group with the player key only\n";
+    }
+
     // Candidate points against a sleeping pack: the real-range rule is 3D on the whole route; the old rule is the
     // flat 2D aggro distance. Key 1: sleeper 14 yd above, 12 yd flat, range 14.4 -> 3D 18.4 > 16.4 -> allowed.
     // Key 0: flat 12 < 22 -> refused. Same floor at 15 yd (< 14.4 + 2) and a route passing the pack -> refused.

@@ -3,6 +3,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 import csv
 import io
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -323,7 +324,17 @@ class BossDoorTest(unittest.TestCase):
         closures = [B.Closure(175796, 10440, 'fixture')]
         found = B.inspect_plan(plan, map_id, rows, units, B.door_places(map_id), closures)
         row = next(row for row in found if row['door_entry'] == 175796)
-        self.assertEqual((row['verdict'], row['party_row'], row['boss_row']), ('outside', '5:5', '5:7'))
+        # The gathering point (leg 5 seq 6) is past the door and beside it: the straight line from seq 5 misses the
+        # doorway, so the check cannot read the side of the point. The boss's side of this door is north of it.
+        self.assertEqual((row['verdict'], row['party_row'], row['boss_row']), ('unknown', '5:6', '5:7'))
+        self.assertEqual(row['detail'], 'no door angle and no recorded move crosses the doorway')
+        door = B.point(B.door_places(map_id)[175796][0])
+        self.assertGreaterEqual(B.point(rows[5, 6])[1] - door[1], 6)
+        self.assertGreater(B.point(rows[5, 7])[1], door[1])
+
+    def test_shipped_approach_leaves_room_to_hold_pets(self):
+        _, _, rows, _ = S.load_plan_migrations('stratholme_undead')
+        self.assertGreater(math.dist(B.point(rows[5, 5]), B.point(rows[5, 7])), 37.5)
 
 
 if __name__ == '__main__':

@@ -89,7 +89,7 @@ class StandLeashPetStayWiring(unittest.TestCase):
         # Codex r3 high 1: the core's save writes the live stance, so an autosave must not write a held stance over a passive pet that a
         # pull or charm hold owns (that release lasts until the next tick). The save keeps the passive stance; the holds restore at their end.
         impl = function_body(self.playerbot_ai_src, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
-        self.assertIn("ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHoldPetStance_ != kNoSavedStance, charmHeld)", impl)
+        self.assertIn("ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHeld, charmHeld)", impl)
         self.assertLess(impl.index("StandLeashSaveKeepsLiveHold"), impl.index("int stance = kNoSavedStance;"))
         engine = function_body(self.engine_src, "void PersistStandLeashPetStance(Player* bot, bool keepLiveHold)\n{")
         self.assertIn("->PersistStandLeashPetStance(keepLiveHold)", engine)

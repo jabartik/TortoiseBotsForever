@@ -90,7 +90,7 @@ The per-bot values behind the gear `seeded` mark, the quest-giver stall back-off
 
 ## Day rhythm
 
-`AiPlayerbot.WorldDayRhythm = 1` makes the pool's population follow the server's local time and lets a departing bot walk out of sight instead of disappearing. Off by default; with `0` every pass plans exactly what it planned before. The keys keep the `AiPlayerbot.` names the issue asked for although they live in `tortoisebots.conf.dist` with the other pool keys.
+`AiPlayerbot.WorldDayRhythm = 1` makes the pool population follow the server’s local time and lets bots walk out of sight before leaving. At `0`, the pool keeps its fixed population target. Apply with `.reload config`.
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
@@ -469,14 +469,14 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | :--- | :---: | :--- |
 | `TortoiseBots.AutoLearnOnLevel` | `1` | Bots learn their class and class-line spells free on login and on level-up. |
 | `TortoiseBots.AutoTalentsOnLevel` | `1` | Bots spend talent points on login and level-up following a premade build, never resetting points. |
-| `TortoiseBots.ClassQuestSpells` | `0` | Bots learn the class-quest spells the running world offers (stances, forms, totems, pets, racials); a quest with no class mask counts when the spell it teaches is on the reviewed list. The class-line autotrain already covers nearly all of them. |
+| `TortoiseBots.ClassQuestSpells` | `0` | Bots learn supported class quest spells at login and level-up when a quest on the server teaches them. Regular class training also teaches many of these spells. Apply with `.reload config`. |
 | `TortoiseBots.AutoProfessions` | `1` | Level-5 pool bots learn a class-sensible pair of primary professions plus First Aid and Cooking. A trainer a pool bot passes starts only a profession from that pair, never a third primary; a free bot may learn any profession the trainer offers. |
 | `AiPlayerbot.BotProfessionSpecializations` | `2` | Pool bots at the profession's specialization gate learn its branch spells and the recipes they gate. `0` off, `1` one branch per bot (even/odd guid, never flips), `2` every branch. |
 | `TortoiseBots.AutoTools` | `1` | Missing profession tools are granted in a free bag slot. |
 | `TortoiseBots.AutoFood` | `1` | Level-fitting vendor food and water are granted on login and level-up to pool bots, free bots, hired companions and owned companion bots with a real-player master, and topped up when they run low. These rations cannot be sold or traded, and are gone when the bot logs out. |
 | `TortoiseBots.AutoHunterPet` | `1` | Level-10 hunters receive their race's starter pet and its spells. |
 | `TortoiseBots.World.Professions` | `1` | Bots gather herb and ore nodes they pass: a free bot for itself, a commanded bot for the party as it walks. A bot needs the matching gathering skill and tool and only picks up nodes within reach, never through a hostile pack. Off, no bot picks a node up on its own. |
-| `TortoiseBots.World.GatherTrips` | `1` | With it on (and `TortoiseBots.World.Professions` on), a free bot of level 10 or more with Mining or Herbalism that can still skill up (below its rank's maximum) and carries the tool travels to a herb or ore node up to 2500 yards away; it gathers there like any node it passes. Turning it on needs a restart (the node list and every node's area are read at start, about 2.5 s for the two continents); turning it off stops the trips on reload. Each decision is logged as a `[W7] gather-need` line. |
+| `TortoiseBots.World.GatherTrips` | `1` | Free bots of level 10 or higher can travel up to 2500 yards to gather herbs and ore with the right profession, tool and room to gain skill. Turn on automatic gathering too. Restart if either switch was off at startup. With both enabled at startup, `.reload config` can stop or resume trips. |
 | `TortoiseBots.World.Fishing` | `1` | Free bots fish near where they stand, one session an hour, at most five casts in five minutes. |
 | `TortoiseBots.World.GroupQuests` | `1` | Free bots with the same group quest form a party nearby and disband when done. |
 | `TortoiseBots.World.PoolShareMobs` | `0` | Pool bots keep out of the camps and quest mobs of real players who are actually working them: no new fight next to a working player, no quest mob he needs, no grind spot he works, and a cap on bots at one quest spot. Off by default (see below). |
@@ -505,7 +505,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.Disenchant` | `1` | Enchanters break down disenchantable gear they carry. |
 | `TortoiseBots.World.EnchantGear` | `1` | Enchanters apply their best permanent enchant to their own gear. |
 | `TortoiseBots.World.Auction` | `1` | Free bots use the auction house (orders and, with `AiPlayerbot.AhMarketEnabled`, their own postings). |
-| `TortoiseBots.Slice.EngineByDefault` | `0` | A bot that logs in runs the real bot engine instead of the follow/assist spike. |
+| `TortoiseBots.Slice.EngineByDefault` | `0` | At `1`, bots logged in by a game master use full bot behavior if the build includes it. At `0`, they use basic follow and assist. Apply with `.reload config` for future logins. |
 | `TortoiseBots.Slice.RestHealthPct` / `RestManaPct` | `90` / `80` | The bars at which `.tb state` reports a bot as rested. |
 
 ### `AiPlayerbot.BotProfessionSpecializations`
@@ -516,7 +516,7 @@ Pool bots never run the exclusive quest chains that players use to pick a specia
 
 ### Free-bot party and guild switches in `aiplayerbot.conf`
 
-A free bot runs a small social kit of its own: it can invite a nearby player, invite a guildmate, leave a dead party, and buy its guild tabard. These keys in `aiplayerbot.conf` decide the invites; `.reload config` re-reads them.
+A free bot runs a small social kit of its own: it can invite a nearby player, invite a guildmate, leave a dead party, and buy its guild tabard. These keys in `aiplayerbot.conf` control the invites. Restart the server to apply changes.
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
@@ -601,7 +601,7 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.AmmoStacksNonHunter` | ForeverCore's run and companion ammo refills use their own stack counts. |
 | `AiPlayerbot.RandomBotFormGuild` | Founding guilds is `TortoiseBots.World.GuildForming`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |
-| `AiPlayerbot.TradeActionExcludedPrefixes` | No chat line opens a trade window on this build: add-on language chat is dropped before it reaches a bot, and the only word-driven trade window stays owner tier. The list has nothing to filter, so `AiPlayerbot.PoolBotTradeMode` above is the switch that matters. |
+| `AiPlayerbot.TradeActionExcludedPrefixes` | The engine reads the list but never uses it to filter trade requests. Use `AiPlayerbot.PoolBotTradeMode` above to control trades with free pool bots. |
 | `AiPlayerbot.BotInstantFlight` | The instant-arrival shortcut it switched on is not implemented; a bot flies the real route. |
 | `AiPlayerbot.AutoLearnQuestSpells` | Class-quest spells are `TortoiseBots.ClassQuestSpells`. |
 | `AiPlayerbot.AutoLearnQuestSpellsAlts` | See `AutoLearnQuestSpells`. |

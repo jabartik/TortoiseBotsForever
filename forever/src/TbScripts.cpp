@@ -17,6 +17,7 @@
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
 #include "ai/playerbot/SharedEnemyScanPolicy.h"
+#include "ai/playerbot/HunterTrapPolicy.h"
 #include "ai/playerbot/policy/quest/QuestTravelReloadPolicy.h"
 #include "ai/playerbot/policy/world/PoolPurgePolicy.h"
 #include "ai/playerbot/policy/world/PoolPairsFixPolicy.h"
@@ -71,6 +72,7 @@
 #include "host/ModuleLog.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunGiveItems.h"
+#include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunTuning.h"
@@ -125,6 +127,7 @@
 #include <cstdlib>
 #include <string_view>
 #include <chrono>
+#include <limits>
 #include "Loot.h"
 #include <list>
 #include <set>
@@ -229,6 +232,7 @@ namespace ai { void RepopDoorDropGroup(uint64 groupKey); }
 namespace
 {
 namespace target = TortoiseBots::h3::target;
+namespace charrows = TortoiseBots::charrows;
 
 // The words of a free-form tail (the splitter `.tb enter`, `.tb hurt` and `.tb power` parse their optional name with).
 std::vector<std::string> WordsOf(Tail const& args)
@@ -340,6 +344,13 @@ void RemoveOverlappingHireBrokers()
         TC_LOG_WARN("tortoisebots", "TortoiseBots: dropped {} core hire broker spawn(s) from memory "
             "but could not queue the database delete", brokers.loaded);
 }
+
+void LoadGuildRanks()
+{
+    tbhost::guild_order_access::LoadBotRankAtStartup();
+    tbhost::guild_order_access::ApplyGuildBankAccessAtStartup();
+    tbhost::guild_order_access::LoadBotRankManagementAtStartup();
+}
 #endif
 
 class tortoisebots_world : public WorldScript
@@ -350,6 +361,10 @@ public:
     void OnConfigLoad(bool reload) override
     {
         tbhost::livekeys::LoadConfig();           // the settings asked for while the server runs, before every other load
+        // Once, before the world opens or any character is made: rows of characters that no longer exist go before
+        // the guild order stores load.
+        if (!reload)
+            charrows::SweepGone();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::ModuleLog::Instance().ApplyConfig();
 #endif
@@ -563,7 +578,8 @@ public:
         if (TortoiseBots::questspells::Enabled())
             TortoiseBots::questspells::BuildIndex();
         TortoiseBots::talents::LogStartupSelfCheck();
-        TC_LOG_INFO("server.loading", "TortoiseBots (ForeverCore port, spike): {}", BotMgr::Instance().Enabled() ? "enabled" : "disabled");
+        TC_LOG_INFO("server.loading", "TortoiseBots {}: {}",
+            TortoiseBots::VersionReport(), BotMgr::Instance().Enabled() ? "enabled" : "disabled");
         // #1079: the core's Classic.* rules in effect, read by name so this compiles against an older core; a key that is
         // not in worldserver.conf, or that the core does not know, prints `unset`. A core fact, not an engine one: it sits
         // outside the slice block below.
@@ -624,9 +640,8 @@ public:
                 TortoiseBots::cmd::LoadBindings();   // P2: TortoiseBots.Commander.KeepBindings and the stored rows
                 TortoiseBots::cmd::LoadFeeds();      // P4: the boss roster (the plans are sealed now) and the feeds' keys
                 tbhost::guild_orders::LoadOrders();  // W9: guarded characters-DB load of tortoise_bots_guild_order
-                tbhost::guild_order_access::LoadBotRankAtStartup();  // the stored guild bot ranks
-                tbhost::guild_order_access::ApplyGuildBankAccessAtStartup();  // the bot rank's tabs, through the core where a leader is online
-                tbhost::guild_order_access::LoadBotRankManagementAtStartup();  // the mixed-guild management gate
+                if (!charrows::SweepPending())
+                    LoadGuildRanks();
                 tbhost::guild_orders::LoadDisenchantQueue(); // W9: the disenchant service queue
                 TortoiseBots::h3::RebuildQuestEligibility();
             }
@@ -662,6 +677,10 @@ public:
         TortoiseBots::perfguard::PassScope perfPass;
         BotMgr::Instance().Update(diff);
 #ifdef TORTOISEBOTS_SLICE1
+        tbhost::guild_orders::RetryOrderStoreReads();
+        tbhost::guild_orders::RetryDisenchantQueueRead();
+        if (!charrows::SweepPending())
+            tbhost::guild_order_access::FlushPendingGuildBankAccess();
         // A lone-fight summon minute ends when its bot leaves combat (host/player/TbPlayerCmd.cpp).
         TortoiseBots::player::UpdateSummonAsks();
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
@@ -744,6 +763,9 @@ public:
         else
             BotPerf() = TortoiseBots::perf::Window();
 #ifdef TORTOISEBOTS_SLICE1
+#if TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
+        TortoiseBots::luabots::AdvanceWorldTick(diff);
+#endif
         TortoiseBots::perfguard::Work("pass", "run", "");
         TortoiseBots::run::Update(diff);      // S6 (C6): the dungeon runs, once a second each; its cost is its own (`.tb run status all`: tick_avg_us, tick_max_us), not in the share above
         TortoiseBots::perfguard::Work("pass", "hire-companions", "");
@@ -824,6 +846,14 @@ public:
     }
 };
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+// A damage shield or a block's damage answers an enemy's hit: it is no ability that the tank landed.
+static bool IsAnswerDamage(SpellInfo const* spellInfo)
+{
+    return spellInfo->HasAura(SPELL_AURA_DAMAGE_SHIELD) || spellInfo->HasAura(SPELL_AURA_PROC_TRIGGER_DAMAGE);
+}
+#endif
+
 // The dashboard's fight numbers: damage dealt and taken, healing and overhealing.
 class tortoisebots_unit : public UnitScript
 {
@@ -833,6 +863,10 @@ public:
     {
         TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo);
         TortoiseBots::arena::OnDamageSpell(attacker, victim, damage, spellInfo);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (damage && spellInfo && !IsAnswerDamage(spellInfo))
+            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);
+#endif
         if (spellInfo && victim)
             TortoiseBots::engine::NoteHazardDamage(victim->ToPlayer(), spellInfo->Id, damage);
     }
@@ -846,9 +880,15 @@ public:
     // is classified from the blow that caused it.
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // A shot or periodic effect can resolve before the next bot update observes the charm.
+        tbhost::botai::FilterPlayerLedCharmDamage(attacker, victim, damage);
+#endif
         TortoiseBots::arena::OnDamage(attacker, victim, damage);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::botai::NoteDamager(victim, attacker);
+        if (damage)
+            tbhost::botai::NoteDungeonPullHit(attacker, victim);
 #endif
     }
     void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome, uint32 /*damage*/) override
@@ -961,12 +1001,31 @@ public:
     void OnCreate(Player* player) override
     {
         if (player && player->GetSession() && !player->GetSession()->IsBot())
-            TortoiseBots::charrows::Purge(player->GetGUID().GetCounter());
+        {
+            auto const guid = player->GetGUID().GetCounter();
+            std::vector<std::string> statements;
+            if (!charrows::Statements(guid, statements, charrows::Change::Created) || !charrows::AuditCreation(guid))
+            {
+                TC_LOG_WARN("tortoisebots", "Module rows for new character {} could not be read for cleanup", guid);
+                return;
+            }
+            charrows::Delete(guid, statements);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (guid <= std::numeric_limits<uint32_t>::max())
+            {
+                if (!charrows::CreatedGuildRowsCleared(guid))
+                {
+                    TC_LOG_WARN("tortoisebots", "Guild row cleanup for new character {} could not be confirmed", guid);
+                    return;
+                }
+                tbhost::guild_orders::ForgetCreatedCharacterRelists(static_cast<uint32_t>(guid));
+                tbhost::guild_orders::ForgetCreatedCharacterDisenchant(static_cast<uint32_t>(guid));
+            }
+#endif
+        }
     }
 
-    // The core calls this for a character deleted at the character screen (the module's own deletions clear their rows
-    // themselves): the number is handed out again, so the next character must find nothing of this one. With
-    // CharDelete.Method = 1 the character can be restored and keeps its saved rows.
+    // With CharDelete.Method = 1 the character can be restored and keeps its saved rows.
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
     {
         if (guid.IsEmpty() || !guid.IsPlayer())
@@ -1320,6 +1379,7 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // #14: a real player's use of a multi-user object; the packet is only read here (host/TbHostRitualFill.h).
         tbhost::ritualfill::OnPacket(session, packet);
+        TortoiseBots::run::OnPlayerGateClick(session, packet);
         // #1314: a master looter's item handed to a hire is the hire's own to give (host/TbPoolBags.cpp).
         TortoiseBots::poolbags::OnMasterLootPacket(session, packet);
         // The summon routes a real player's use of a summoning ritual / meeting stone starts (host/TbHostSummonFlow.h).
@@ -2736,6 +2796,12 @@ public:
             return false;
         }
 #endif
+        if (ai::ExplosiveTrapHeld(bot, spellId))
+        {
+            handler->SendSysMessage("Explosive Trap can hurt allies. Hunter bots skip it in dungeon and raid groups.");
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
         SpellCastResult const result = bot->CastSpell(target, spellId);
         handler->PSendSysMessage("TortoiseBots: %s casts %u on %s: result %u (0 = ok).", name.c_str(), spellId,
             target->GetName().c_str(), uint32(result));

@@ -5,6 +5,7 @@
 #include "host/TbH3.h"
 #include "host/TbH4.h"
 #include "host/player/TbPlayerCmd.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "TbBotMgr.h"
 #include "TbBotSession.h"
 
@@ -327,7 +328,7 @@ void SummonRoute(Player* player, Player* bot)
         return;
     }
 
-    bool const gameMaster = player->GetSession() && player->GetSession()->GetSecurity() > SEC_PLAYER;
+    bool const gameMaster = TortoiseBots::player::CallerIsGameMaster(player);
     if (gameMaster || sPlayerbotAIConfig.nonGmFreeSummon)
     {
         if (BringBotTo(bot, player))

@@ -121,12 +121,23 @@ One JSON object per line, version 1. `seq` counts ticks of the capture from 1 an
 
 `capUs` is the microseconds the tick spent encoding its two snapshots (budget 2 ms).
 The recorder reuses the encoded text of unchanged member and unit rows. A changed list still writes the whole list.
-The standalone codec test times recorder calls separately from its plan samples and enforces the 2 ms average.
-It also checks that cached plan-pointer encoding is at least twice as fast as hashing the full
-plan, using median batched CPU timings. Snapshot encoding need not be faster
-than plan hashing: those operations process different data. `TB_RELAX_TIMING=1`
-makes timing bounds report-only on busy shared machines; correctness checks
-still run.
+
+- The standalone codec test measures thread CPU time for recorder calls after 60 warm-up ticks. It uses the median of five
+  200-tick averages so a brief slowdown has less effect and recurring work such as keyframes still counts.
+- Strict mode requires under 2,000 us per tick and a 2x speedup for cached plan-pointer encoding against full plan hashing,
+  using median batched CPU timings.
+- `TB_RELAX_TIMING=1` enforces under 2,300 us per tick and reports the plan timings without enforcing their ratio.
+  This allows 300 us of headroom and stays below the reported pre-fix range of 2,400 to 7,700 us.
+- Both modes print the measured tick time, limit, and mode on one line.
+
+Build and run the standalone codec test once in strict mode on the build server. Read `recorder tick median` on the `strict`
+line and check that it is below 2,000 us per tick. Run the same binary in relaxed mode to check the shared-build setup.
+
+```sh
+g++ -std=c++17 -O2 -Wall -Wextra tools/test_decision_capture_codec.cpp -o /tmp/test_decision_capture_codec
+env -u TB_RELAX_TIMING /tmp/test_decision_capture_codec
+TB_RELAX_TIMING=1 /tmp/test_decision_capture_codec
+```
 
 Round-trip rules:
 

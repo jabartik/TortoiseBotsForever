@@ -378,7 +378,9 @@ void Cycle(State& s)
     uint64 const seq = link::NextSeq();
     int64 const tsMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     // An empty list is one datagram (BuildPayloadParts with no binding); a list over the datagram caps is split into parts by the builder.
-    for (std::string const& datagram : CT::BuildPayloadParts(ProtocolVersion, session, seq, nowUnix, bindings, tsMs))
+    auto const payloads = CT::BuildPayloadParts(ProtocolVersion, session, seq, nowUnix, bindings, tsMs,
+        nullptr, !cmd::PathCaptureActive());
+    for (std::string const& datagram : payloads)
         link::Send(datagram);
 
     // Forget the role cache of members that no run holds any more.

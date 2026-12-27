@@ -34,6 +34,23 @@ the Hall of the High Command door and the Hoard Door before crossing them.
 This guide covers the living side of Stratholme (map 329). The `stratholme_live` plan has three legs, 260 steps,
 59 pulls and 212 unit rows.
 
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Bring the Scarlet Key or Lockpicking 175. In the streets, pull the walking ghoul on its own and take the nearby
+  pack before the Patchwork Horror. Watch for Timmy the Cruel after the Crimson Guardsman dies.
+- Open the *Bastion Door*. Let the healer drink before each pull of guards in the middle hall. Be ready for both
+  pairs to come together. Farther down the hall, let a patrol walk past or fight it on its own. Only a run led by a bot
+  drinks Invisibility Potions there; the bots you lead don't.
+- Pull the four guards outside the *Hall of the High Command door*. Open it and pull the two inside. Give the
+  healer time to drink before Archivist Galford and interrupt Burning Winds if you can.
+- Rest after Galford. Fight Grand Crusader Dathrohan, who turns into Balnazzar. Interrupt Sleep if you can.
+- Go back through the hall toward the courtyard and open the *Hoard Door*. Pull the courtyard packs separately.
+  Focus on Cannon Master Willey and watch for Knock Away. Pull his remaining riflemen after he dies. The bots won't
+  open those doors for you.
+
+See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
+
 ## Level and party
 
 - **Level:** 60.

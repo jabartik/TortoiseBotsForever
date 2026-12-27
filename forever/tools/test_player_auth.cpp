@@ -45,9 +45,14 @@ static void SummonUsageListsAbsentOwnedBots()
     CHECK(p::SummonUsageText({{"A", true, 40}, {"B", true, 10}}) == ".bot summon <bot>. All your bots are with you.");
     CHECK(p::SummonUsageText({{"A", false, 0}, {"B", true, 39}}) ==
         ".bot summon <bot>. Your bots that are not with you: A.");
-    CHECK(p::SummonUsageText({{"A", false, 0}, {"B", true, 41}, {"C", false, 0}, {"D", false, 0}, {"E", false, 0},
-        {"F", false, 0}, {"G", false, 0}, {"H", false, 0}, {"I", false, 0}}) ==
-        ".bot summon <bot>. Your bots that are not with you: A, B, C, D, E, F, G, H.");
+    std::vector<p::SummonRosterBot> bots{{"A", false, 0}, {"B", true, 41}, {"C", false, 0}, {"D", false, 0},
+        {"E", false, 0}, {"F", false, 0}, {"G", false, 0}, {"H", false, 0}, {"Near", true, 40}};
+    std::string const eight = ".bot summon <bot>. Your bots that are not with you: A, B, C, D, E, F, G, H";
+    CHECK(p::SummonUsageText(bots) == eight + ".");
+    bots.push_back({"I", false, 0});
+    CHECK(p::SummonUsageText(bots) == eight + ", and 1 more.");
+    bots.push_back({"J", true, 41});
+    CHECK(p::SummonUsageText(bots) == eight + ", and 2 more.");
 }
 
 static void UninviteRights()

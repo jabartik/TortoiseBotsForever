@@ -34,7 +34,7 @@ On ForeverCore, the bot panel is split between chat commands (`.bot ...`) and ad
 .bot who [all]
 ```
 
-Prints the count and one line per online bot you may order: name, level, class, map id, movement (`follow`, `stay`, `free`) and brain (`engine`, or `spike` for a bot without an AI). `roster` and `list` are aliases. A GameMaster's `all` lists every bot in the world.
+Prints the count and one line per online bot you may order, with the name, level, class, map id, movement (`follow`, `stay`, `free`) and brain (`engine`, or `basic` for a bot without the engine). `.bot list` is an alias. A GameMaster's `all` lists every bot in the world. `.bot roster` gives the same chat list until your character sends TBM during this server run, when it becomes a [chat fallback for the addon](addon.md#transport).
 
 ### `.bot stats`
 
@@ -152,7 +152,7 @@ trade [<bot>]
 - `professions` emits the skill values, the known recipes with their colour steps and whether each may be ordered, and the missing recipes the bot could still learn.
 - `trade` opens a trade window with the named bot or your selected bot; `item <bot> trade` does the same from the inventory view. The bot accepts on its own side.
 
-There is no `.bot inv`, `.bot item` or `.bot professions` chat command on Forever.
+The addon can also request inventory, item actions and professions through its [chat fallback](addon.md#transport).
 
 ## Loot History
 
@@ -261,4 +261,4 @@ The opt-in run recorder (`AiPlayerbot.RunTrace.Enabled`). Up to four traces run 
 
 ## Not on ForeverCore Yet
 
-`.bot inv`, `.bot professions`, `.bot lootlog`, `.bot item`, `.bot trace` and `.bot why` as player chat commands do not exist here; the addon serves the inventory and profession panels, and the GameMaster uses `.tb` for loot history and diagnosis. There is no `.bot totem ... drop` in chat (the addon sends it), and totem, blessing and choice values are cleared on logout. Auto CC choices are saved with the bot’s strategies.
+`.bot inv`, `.bot inventory`, `.bot item`, `.bot professions` and `.bot lootlog` are [chat fallback commands for the addon](addon.md#transport). GameMasters can use `.tb lootlog`, `.tb trace` and `.tb why` in chat. There is no `.bot totem ... drop` in chat (the addon sends it), and totem, blessing and choice values are cleared on logout. Auto CC choices are saved with the bot’s strategies.

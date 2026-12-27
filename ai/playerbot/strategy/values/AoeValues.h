@@ -2,9 +2,29 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
+#include "playerbot/policy/combat/AreaPackPolicy.h"
 
 namespace ai
 {
+    class TankAreaPackValue : public CalculatedValue<AreaPackPlan>, public Qualified
+    {
+    public:
+        TankAreaPackValue(PlayerbotAI* ai) : CalculatedValue<AreaPackPlan>(ai, "tank area pack") {}
+        void Reset() override { checked = false; }
+        void Refresh() override;
+        AreaPackPlan Calculate() override;
+
+    private:
+        uint32 lastWorldMs = 0;
+        bool checked = false;
+    };
+
+    char const* TankAreaSpellName(uint32 spellId);
+    bool IsTankAreaSpell(std::string const& spell);
+    AreaPackPlan TankAreaPack(PlayerbotAI* ai, SpellInfo const* spell);
+    void NoteAreaRefusal(PlayerbotAI* ai, std::string const& spell, char const* reason);
+    void NoteAreaRefusal(PlayerbotAI* ai, std::string const& spell, AreaPackRefusal reason);
+
     class AoePositionValue : public CalculatedValue<WorldPosition>
 	{
 	public:

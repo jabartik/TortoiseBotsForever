@@ -40,7 +40,7 @@ Bots cover all nine Vanilla classes. Bots with automatic talents spend their poi
 
 The bot counts spent talent points in each of its three class trees. The tree with the most points picks the combat strategy. Hybrid classes also read stance, form, and gear to confirm the role.
 
-A player can override the result with `.bot role <self|bot> <tank|healer|dps|clear|spec>`, and with `.tb role <bot> <tank|healer|dps|none>` for their own party or commanded bots; a GameMaster has the same write in `.tb role <bot> <tank|healer|dps|none>` and `.tb spec <bot> <tab|spec|none>`. The forced role also picks the tree the bot's gear is scored against, so a role change re-targets stat weights and upgrade scoring without a respec. A class-spec word or forced spec tab sets the tree itself; a later role order can supersede it.
+A player can override the result with `.bot role <self|bot> <tank|healer|dps|clear|spec>`, and with `.tb role <bot> <tank|healer|dps|none>` for bots they own or hire, guild bots they control, and unowned bots they master, command or lead; a GameMaster has the same write in `.tb role <bot> <tank|healer|dps|none>` and `.tb spec <bot> <tab|spec|none>`. The forced role also picks the tree the bot's gear is scored against, so a role change re-targets stat weights and upgrade scoring without a respec. A class-spec word or forced spec tab sets the tree itself; a later role order can supersede it.
 Without an override, role detection uses:
 - Party composition, stance or form, and tanking gear. A warrior's stance is the tank read from level 10 (Defensive Stance); a shield alone is the starter read below that level, so a shield left from a cleared tank order does not keep a warrior a tank.
 - A feral druid plays Bear only when given the tank role; otherwise it plays Cat.
@@ -53,6 +53,11 @@ Without an override, role detection uses:
 Bots without a real player as master can use offensive cooldowns on world bosses and dungeon-plan bosses above 25%
 health. These casts wait through tank pull delays, threat back-off, boss damage holds and a passive order.
 This also applies to *Berserking* and *Blood Fury*. Each ability still has its usual opportunities in other fights.
+
+With the `behind` strategy, a solo bot chases straight behind the enemy. Group spots are evenly spaced within 50 degrees of straight behind and turn with the enemy.
+The bot the enemy is attacking uses its normal chase.
+Melee bots immediately try their normal approach when their rear spot or the route to it is blocked.
+Bots adjust their rear spot once the enemy turns far enough to move them outside the spot's three-degree tolerance.
 
 | Subsystem | Trigger | Bot Behavior |
 | :--- | :--- | :--- |
@@ -98,6 +103,9 @@ When an enemy mob flees below 30% health (fleeing or fleeing for help, still in 
 In groups with the `threat` strategy active, damage dealers watch their threat against the tank. AoE threat at 50% of the tank's pauses area spells (*Volley*, *Multi-Shot*, *Blizzard*, *Flamestrike*, *Rain of Fire*, *Chain Lightning*) until threat stabilizes. Single-target threat pauses nukes only once it is climbing to pass the tank (at or above 80% with a rising trend), not on a flat 80% reading. The back-off protects a tank's hold, so it applies only to an enemy a tank has (threat on it, or the enemy hits the tank) or could take soon (a living tank within 30 yards of it). An enemy no tank claims, such as one on the caster himself with every tank far off, is fought as usual. *Innervate* is never held by the back-off. Boss-specific threat-successor rows (`ai_boss_tactic` kind `threat_successor`) use the raid's tank assignments, as on Patchwerk. Other bosses use the highest tank threat as the reference, including those immune to taunts. On a taunt-immune target, with or without the row, the back-off also holds in a commanded group while the mob hits a member; elsewhere it still yields.
 
 Enemy-area spells (*Blizzard*, *Volley*, *Rain of Fire*, *Hurricane*, *Flamestrike* and the like) are not cast while an enemy the group is not fighting yet (hostile or neutral, awake; not a critter, totem or pet) stands inside the blast plus 2 yards. For an area around the caster (*Arcane Explosion*, *Whirlwind*, *Holy Nova*, *Blade Flurry*, *Sweeping Strikes*) this holds only for bots that are not the tank: a tank keeps *Thunder Clap*, *Demoralizing Shout*, *Consecration* and *Swipe*. They are also not cast while a crowd-controlled mob stands there (plus 5 yards for a wandering sheep). A running area channel is looked at every half second with the same reach and stops when crowd control comes inside it or when no enemy that fights the group has stood in the blast for 1 second. Enemy players and their pets never hold a spell back. A cone (*Cone of Cold*) only counts what stands in its angle, and a mage or priest hit in melee still uses *Frost Nova* or *Psychic Scream* beside a neutral creature. A running channel stops for crowd control only 2 yards deeper inside than where the cast would be refused. Enemies immune to the spell or its school do not count towards the "3 or more enemies" rows. A player's direct order (`do blizzard` or `cast`) is carried out, and for the first 3 seconds of the channel it started, too few targets do not stop it (an idle pack has not been pulled yet); crowd control in the blast still does.
+
+In ordinary fights with a living tank, *Blizzard*, *Flamestrike*, *Volley* and *Rain of Fire* look for at least three held enemies and keep loose enemies out of the blast. Outside bot-led runs, a party pet can also hold enemies for these spells, as can a real player who is above half health, has at least three enemies attacking them, and is playing a damage role. When the linked-death rule is enabled, the blast also avoids enemies that must stay alive until their group is ready to die together.
+For these casts, bots with the `threat` strategy wait if they have at least 50% of the holding pet's or player's threat on any enemy in the blast. For tank-held enemies they use the usual tank threat check.
 
 ### Healer Off-DPS (`offdps`)
 

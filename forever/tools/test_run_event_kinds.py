@@ -39,12 +39,14 @@ Run::EventNote open;
 open.name = "stand-open";
 r.runEvents.push_back(open);
 r.runEvents.push_back(Run::EventNote{"late", "reason"});
+r.runEvents.push_back({"braced", "reason"});
 '''}
         self.assertEqual(checker.check(sources, ""), [
             "runtime/DungeonRunPolicy.h:3: undocumented run event `deferred`",
             "runtime/DungeonRunPolicy.h:3: undocumented run event `finished`",
             "runtime/DungeonRunPolicy.h:5: undocumented run event `stand-open`",
             "runtime/DungeonRunPolicy.h:7: undocumented run event `late`",
+            "runtime/DungeonRunPolicy.h:8: undocumented run event `braced`",
         ])
 
 

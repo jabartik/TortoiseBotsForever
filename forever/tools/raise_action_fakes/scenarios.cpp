@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <list>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,7 +16,9 @@
 
 #include "playerbot/policy/combat/BuffWalkPolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/policy/death/PartyWayPolicy.h"
+#include "playerbot/policy/travel/TravelRoutePolicy.h"
 
 using uint32 = std::uint32_t;
 using uint64 = std::uint64_t;
@@ -40,6 +44,8 @@ struct World
 {
     std::vector<Pack> packs;
     int searches = 0;
+    int farSearches = 0; // of them, the raise walk's searches past the travel limit
+    bool noFarWay = false; // those searches find nothing
     float shortOfBodyYd = 0.0f; // a path to the body itself stops this far short
     int standsFromSeenSpot = 0; // the n-th stand asked (and every later ask of it) is the first that arrives; 0: none
     float bodyX = 0.0f, bodyY = 0.0f;
@@ -47,10 +53,37 @@ struct World
     std::vector<float> walled;  // more bodies on the x axis, as hard to reach as the one at bodyX
     std::vector<float> open;    // and bodies a path arrives on
     std::vector<std::pair<float, float>> asked;
+    float partialEndX = 0.0f;
+    float nextPartFromX = 0.0f;
+    std::vector<uint32> bodyReads;
+    std::vector<float> bodyReadStarts;
+    int standReads = 0;
+    int floorReads = 0;
+    float farthestStandAskYd = 0.0f; // from how far off a place to cast from was last asked, at most
+    int noWayLogs = 0;
+    bool door = false; // a shut door: the line x = doorX, doorHalf yd to each side of y = 0
+    bool doorShut = true;
+    float doorX = 0.0f, doorHalf = 1000.0f;
+
+    bool DoorCuts(float ax, float ay, float bx, float by) const
+    {
+        // A way's point may lie exactly on the door's line: it counts with the far side, so the door is not slipped through.
+        if (!door || !doorShut || (ax < doorX) == (bx < doorX))
+            return false;
+        return std::fabs(ay + (by - ay) * (doorX - ax) / (bx - ax)) <= doorHalf;
+    }
 } g_world;
+
+static struct
+{
+    void outString(char const*, ...) { ++g_world.noWayLogs; }
+} sLog;
 
 struct Unit;
 struct Player;
+class PlayerbotAI;
+
+struct PathGenerator { explicit PathGenerator(Unit const*) {} };
 
 struct WorldPosition
 {
@@ -59,6 +92,7 @@ struct WorldPosition
     WorldPosition() = default;
     WorldPosition(uint32 m, float px, float py, float pz) : map(m), x(px), y(py), z(pz) {}
     WorldPosition(Unit const* unit);
+    static uint32& LastPathStepType() { static uint32 type = 0; return type; }
     float getX() const { return x; }
     float getY() const { return y; }
     float getZ() const { return z; }
@@ -68,6 +102,16 @@ struct WorldPosition
         return std::sqrt((x - o.x) * (x - o.x) + (y - o.y) * (y - o.y) + (z - o.z) * (z - o.z));
     }
     std::vector<WorldPosition> GetPathTo(WorldPosition end, Unit const*) const;
+    std::vector<WorldPosition> GetRaisePathTo(WorldPosition const& end, Unit const* bot) const; // the real one
+    float sqDistance(WorldPosition const& o) const { return distance(o) * distance(o); }
+    bool CanSearchPathTo(WorldPosition const& end) const
+    {
+        return ai::CanSearchTravelPath(map == end.map, sqDistance(end));
+    }
+    // The one mesh query of GetRaisePathTo: from `start` to this point.
+    std::vector<WorldPosition> PathStepFrom(WorldPosition const& start, std::unique_ptr<PathGenerator>&, Unit const*,
+        bool) const;
+    std::vector<WorldPosition> Search(WorldPosition end, bool refused) const; // one counted search of the fake world
     bool isPathTo(std::vector<WorldPosition> const& path, float within) const { return !path.empty() && distance(path.back()) <= within; }
     float getPathLength(std::vector<WorldPosition> const& path) const
     {
@@ -76,12 +120,20 @@ struct WorldPosition
             length += path[i - 1].distance(path[i]);
         return length;
     }
-    static bool ResolveSameLevelFloorHeight(void*, float, float, float z, float& out, float) { out = z; return true; }
+    static bool ResolveSameLevelFloorHeight(void*, float, float, float z, float& out, float)
+    {
+        ++g_world.floorReads;
+        out = z;
+        return true;
+    }
 };
 
 struct Map
 {
-    bool isInLineOfSight(int, float, float, float, float, float, float, int, VMAP::ModelIgnoreFlags) const { return true; }
+    bool isInLineOfSight(int, float ax, float ay, float, float bx, float by, float, int, VMAP::ModelIgnoreFlags) const
+    {
+        return !g_world.DoorCuts(ax, ay, bx, by);
+    }
 };
 
 struct Unit
@@ -90,6 +142,8 @@ struct Unit
     ObjectGuid guid;
     std::string name;
     float x = 0.0f, y = 0.0f, z = 0.0f;
+    uint32 mapId = 0;
+    uint32 instanceId = 1;
     bool alive = true;
     ObjectGuid GetGUID() const { return guid; }
     std::string const& GetName() const { return name; }
@@ -98,40 +152,75 @@ struct Unit
     float GetPositionY() const { return y; }
     float GetPositionZ() const { return z; }
     float GetCollisionHeight() const { return 2.0f; }
-    uint32 GetMapId() const { return 0; }
-    uint32 GetInstanceId() const { return 1; }
+    uint32 GetMapId() const { return mapId; }
+    uint32 GetInstanceId() const { return instanceId; }
     bool IsInWorld() const { return true; }
     bool IsAlive() const { return alive; }
     bool IsInCombat() const { return false; }
     bool IsPlayer() const { return true; }
     float GetDistance(Unit const* o) const { return WorldPosition(this).distance(WorldPosition(o)); }
+    float GetExactDist(Unit const* o) const { return GetDistance(o); }
 };
 
 enum PlayerFlags { PLAYER_FLAGS_GHOST = 16 };
 enum DeathState { CORPSE = 2 };
 struct Group { std::vector<Player*> members; };
-static std::vector<Player*> const& LiveGroupMembers(Group* group) { return group->members; }
+static std::vector<Player*> LiveGroupMembers(Group* group) { return group ? group->members : std::vector<Player*>{}; }
 
 struct Player : Unit
 {
+    struct MoveSpline
+    {
+        uint32 id = 0;
+        uint32 GetId() const { return id; }
+    } spline;
+    MoveSpline* movespline = &spline;
     Group* group = nullptr;
     bool realPlayer = false;
     Group* GetGroup() const { return group; }
+    bool IsBeingTeleported() const { return false; }
     bool HasPlayerFlag(PlayerFlags) const { return false; }
     bool IsResurrectRequested() const { return false; }
     bool IsVisible() const { return true; }
     Map map;
     Map* GetMap() { return &map; }
+    Map* FindMap() { return mapId || instanceId != 1 ? &g_otherMap : &g_map; }
     int GetPhaseShift() const { return 0; }
-    bool IsInCombat() const { return false; }
+    bool inCombat = false;
+    bool IsInCombat() const { return inCombat; }
+    bool casting = false;
+    bool IsNonMeleeSpellCast(bool) const { return casting; }
     bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
+    PlayerbotAI* ai = nullptr;
+    inline static Map g_map;
+    inline static Map g_otherMap;
 };
 
 Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
 
 WorldPosition::WorldPosition(Unit const* unit) : x(unit->x), y(unit->y), z(unit->z) {}
 
+// As the game: a goal past the travel limit is asked and answers nothing (TravelRoutePolicy.h).
 std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit const*) const
+{
+    float const length = distance(end);
+    return Search(end, !ai::CanSearchTravelPath(map == end.map, length * length));
+}
+
+std::vector<WorldPosition> WorldPosition::PathStepFrom(WorldPosition const& start, std::unique_ptr<PathGenerator>&,
+    Unit const*, bool) const
+{
+    ++g_world.farSearches;
+    std::vector<WorldPosition> path = start.Search(*this, g_world.noFarWay);
+    if (g_world.noFarWay)
+        path.clear();
+    return path;
+}
+
+using ai::CanSearchRaisePath;
+#include "raise_search.inc"
+
+std::vector<WorldPosition> WorldPosition::Search(WorldPosition end, bool refused) const
 {
     ++g_world.searches;
     float const length = distance(end);
@@ -146,6 +235,21 @@ std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit cons
     for (float const at : g_world.open)
         if (std::fabs(end.x - at) < 0.1f && std::fabs(end.y - g_world.bodyY) < 0.1f)
             toBody = byBody = false;
+    if (toBody)
+    {
+        g_world.bodyReads.push_back(g_now);
+        g_world.bodyReadStarts.push_back(x);
+    }
+    else if (byBody)
+    {
+        ++g_world.standReads;
+        g_world.farthestStandAskYd = std::max(g_world.farthestStandAskYd, length);
+    }
+    if (refused)
+    {
+        LastPathStepType() = 0;
+        return { *this };
+    }
     float reach = 1.0f;
     if (toBody && g_world.shortOfBodyYd > 0.0f && length > 0.0f)
         reach = std::max(0.0f, length - g_world.shortOfBodyYd) / length;
@@ -158,6 +262,9 @@ std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit cons
         if (int(itr - g_world.asked.begin()) + 1 != g_world.standsFromSeenSpot)
             reach = 0.5f;
     }
+    if (byBody && g_world.partialEndX > 0.0f && x < g_world.nextPartFromX)
+        reach = std::clamp((g_world.partialEndX - x) / (end.x - x), 0.0f, 1.0f);
+    LastPathStepType() = reach == 1.0f ? 1 : 4;
     std::vector<WorldPosition> path;
     int const steps = 8;
     for (int i = 0; i <= steps; ++i)
@@ -168,7 +275,8 @@ std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit cons
     return path;
 }
 
-struct Config { float sightDistance = 60.0f; float contactDistance = 0.5f; float reactDistance = 150.0f; } sPlayerbotAIConfig;
+struct Config { float sightDistance = 60.0f; float contactDistance = 0.5f; float reactDistance = 150.0f;
+    uint32 maxWaitForMove = 3000; } sPlayerbotAIConfig;
 struct Facade
 {
     bool isMoving(Player*) const { return false; }
@@ -189,7 +297,15 @@ static bool Crosses(std::vector<WorldPosition> const& path, Pack const& pack)
     return false;
 }
 
-class PlayerbotAI;
+static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI*, Player*, std::vector<WorldPosition> const& route,
+    std::vector<ObjectGuid> const*)
+{
+    std::vector<ObjectGuid> packs;
+    for (Pack const& pack : g_world.packs)
+        if (Crosses(route, pack))
+            packs.push_back(ObjectGuid{pack.id});
+    return packs;
+}
 
 static void StandLeashScanIdlePacks(PlayerbotAI*, Player*, std::vector<WorldPosition> const* route, bool& anyIdle, bool& crosses,
     float = 0.0f, bool = false, std::vector<ObjectGuid>* crossers = nullptr)
@@ -221,6 +337,22 @@ namespace ai
     bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
 #include "declared.inc"
+    // The door rules themselves are played by test_player_door_walk_play.py: here the fake door answers.
+    bool PlayerDungeonHasShutDoor(PlayerbotAI*, Player*, std::uint32_t* revision = nullptr)
+    {
+        if (!g_world.door || !g_world.doorShut)
+            return false;
+        if (revision)
+            *revision = 1;
+        return true;
+    }
+    bool PlayerDungeonShutDoorOnWay(PlayerbotAI*, Player*, std::vector<WorldPosition> const& route)
+    {
+        for (std::size_t i = 1; i < route.size(); ++i)
+            if (g_world.DoorCuts(route[i - 1].x, route[i - 1].y, route[i].x, route[i].y))
+                return true;
+        return false;
+    }
 }
 
 // A tick of the bot's life starts (a no-op on a store that knows no ticks).
@@ -228,6 +360,13 @@ template <class Ways> auto NewTick(Ways& ways, int) -> decltype(ways.NewTick(), 
 template <class Ways> void NewTick(Ways&, long) {}
 
 enum class PlayerbotSecurityLevel { PLAYERBOT_SECURITY_ALLOW_ALL };
+enum class BotState { BOT_STATE_NON_COMBAT };
+
+struct PlayerbotAIStorage
+{
+    static PlayerbotAIStorage Instance() { return {}; }
+    PlayerbotAI* GetAI(Player* member) const { return member->ai; }
+};
 
 struct RaiseContext
 {
@@ -242,8 +381,11 @@ public:
     Player* bot = nullptr;
     int saidEnemies = 0;
     int saidNoWay = 0;
+    int saidShutDoor = 0;
     std::vector<std::string> said; // the party lines, in words
     std::map<TortoiseBots::partyraise::RaiseTargetKey, std::uint8_t> raiseLinesSaid_;
+    TortoiseBots::partyraise::RaiseTargetKey raiseEnemyLineDeath_{};
+    std::vector<TortoiseBots::partyraise::RaiseSpot> raiseEnemyLinePlaces_;
     int stopped = 0;
     RaiseContext context;
     RaiseContext* aiObjectContext = &context;
@@ -253,6 +395,15 @@ public:
     bool canMove = true;
     TortoiseBots::partyraise::Ways partyWays_;
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
+    TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{};
+    std::optional<std::pair<uint32, uint32>> raiseClaimLocation_;
+    bool raiseCompanyRefused_ = false;
+    TortoiseBots::partyraise::RaiseClaimStall raiseClaimStall_;
+    std::vector<TortoiseBots::partyraise::RaiseSpot> raiseClaimWay_;
+    TortoiseBots::partyraise::RaiseTargetKey raiseYieldBody_{};
+    uint32 raiseYieldMs_ = 0;
+    TortoiseBots::partyreturn::RaiseCompanyWait raiseCompanyWait_;
+    TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
     Player* master = nullptr;
     uint64 deaths = 1;
@@ -271,6 +422,7 @@ public:
             {
                 Unit& unit = packUnits[guid.id];
                 unit.guid = guid;
+                unit.name = "Patrol";
                 unit.x = pack.x;
                 unit.y = pack.y;
                 return &unit;
@@ -285,10 +437,12 @@ public:
     bool PartyRaiseManaShort(Unit*) const { return manaShort; }
     bool PartyRaiseCanRaise() const { return true; }
     bool CanMove() const { return canMove; }
+    bool PartyReclaimHeld() const { return false; }
+    void NotePartyRaiseMove(uint32) {}
     bool PartyRaiseOwnsWalk();
     void PartyRaiseSayManaOnce(Unit* target);
-    void PartyRaiseSayEnemiesOnce(Unit* target);
-    void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false);
+    void PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid> const& packs);
+    void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false, bool shutDoor = false);
     void TellPlayer(Player* recipient, std::string line, PlayerbotSecurityLevel, bool,
         bool = false, std::string_view recipientSuffix = {})
     {
@@ -296,11 +450,28 @@ public:
             line += recipientSuffix;
         said.push_back(line);
         saidEnemies += line.find("enemies") != std::string::npos;
+        saidShutDoor += line.find("a shut door is in between") != std::string::npos;
         saidNoWay += line.find("I find no way there.") != std::string::npos;
     }
     void PartyRaiseManaHoldReset() {}
-    bool PartyRaiseWalkPaused(Unit*) { return walkPaused; }
+    bool PartyRaiseWalkPaused(Unit* target)
+    {
+        return walkPaused || TortoiseBots::partyraise::RaiseWalkPaused(raiseFollow_, PartyRaiseDeathKey(target), g_now);
+    }
     bool InPlayerLedDungeon() const { return inPlayerLedDungeon; }
+    bool HasStrategy(char const*, BotState) const { return false; }
+    Player* PartyRaiseCompanyPlayer();
+    Player* PartyRaiseCompanyHealer(bool claimOnly = false);
+    bool UsesPartyRaiseRoute(Unit* target);
+    bool StartPartyRaiseCompany(Unit* target, bool claim = true);
+    bool PartyRaiseCompanyWait(Unit* target);
+    void PartyRaiseStallCheck();
+    void NotePartyRaiseWay(std::vector<TortoiseBots::partyraise::RaiseSpot> way) { raiseClaimWay_ = std::move(way); }
+    bool PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const;
+    bool PartyRaiseOtherCanGo(Player* player);
+    void NotePartyRaiseCompanyOrder();
+    void StopPartyRaiseMove() { StopMoving(); }
+    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
     bool InPlayerLedOutdoors() const { return false; }
     void StopMoving() { ++stopped; }
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
@@ -335,7 +506,7 @@ public:
 
 struct Walk
 {
-    bool checked = false, unchecked = false;
+    bool checked = false, unchecked = false, exact = false;
     float x = 0.0f, y = 0.0f;
 } g_walk;
 
@@ -360,27 +531,51 @@ namespace ai
         return walks;
     }
 
-    class ReachTargetAction
+    class MovementAction
     {
     public:
-        ReachTargetAction(PlayerbotAI* ai, std::string const&, float range) : ai(ai), bot(ai->bot), range(range) {}
+        explicit MovementAction(PlayerbotAI* ai) : ai(ai) {}
+        virtual bool isPossible() { return ai->CanMove(); }
+    protected:
+        virtual bool IsPartyRaiseWalk() const { return false; }
+        PlayerbotAI* ai;
+    };
+
+    class ReachTargetAction : public MovementAction
+    {
+    public:
+        ReachTargetAction(PlayerbotAI* ai, std::string const&, float range)
+            : MovementAction(ai), bot(ai->bot), range(range) {}
         virtual ~ReachTargetAction() = default;
         virtual std::string GetTargetName() { return ""; }
+        virtual bool Execute(Event&) { return false; }
+        virtual bool ExecuteReach(Event&) { return MoveIntoRange(target, range); }
         virtual bool isUseful() { return true; }
-        virtual bool StepDownOffLedge(Unit*, bool = false) { return false; }
+        virtual bool StepDownOffLedge(Unit*, bool clearOfSleepers = false, bool clearSpellReach = false)
+        {
+            ledgeAsks.push_back({ clearOfSleepers, clearSpellReach });
+            return true;
+        }
+        std::vector<std::pair<bool, bool>> ledgeAsks;
         virtual bool MoveIntoRange(Unit*, float) { g_walk.unchecked = true; return true; }
         template <class... Rest> bool MoveTo(uint32, float x, float y, float, Rest...)
         {
+            ++bot->movespline->id;
             g_walk.checked = true;
             g_walk.x = x;
             g_walk.y = y;
             return true;
         }
+        bool WalkPartyRaiseLeg(std::vector<WorldPosition> const& path, std::vector<ObjectGuid>* = nullptr)
+        {
+            if (path.empty())
+                return false;
+            g_walk.exact = true;
+            return MoveTo(path.back().map, path.back().x, path.back().y, path.back().z);
+        }
         Unit* target = nullptr;
         Unit* GetTarget() { return target; }
     protected:
-        virtual bool ExecuteReach(Event&) { return false; }
-        PlayerbotAI* ai;
         Player* bot;
         float range;
     };
@@ -396,6 +591,8 @@ struct Stage
     Player player; // the real player she follows
     Unit body;
     PlayerbotAI ai;
+    Group group;
+    bool selectTarget = false;
     ai::ReachPartyMemberToResurrectAction* action = nullptr;
     int worstTick = 0;
     Stage(float bodyX)
@@ -410,12 +607,22 @@ struct Stage
         body.x = g_world.bodyX = bodyX;
         player.name = "Mnopqrstuvwx";
         player.realPlayer = true;
+        bot.ai = &ai;
         ai.bot = &bot;
         ai.master = &player;
         action = new ai::ReachPartyMemberToResurrectAction(&ai);
         action->target = &body;
     }
     ~Stage() { delete action; }
+    void RaisePlayer()
+    {
+        player.x = body.x;
+        player.guid = body.guid;
+        player.alive = false;
+        group.members = { &bot, &player };
+        bot.group = &group;
+        selectTarget = true;
+    }
     bool WalksWithin(int ticks)
     {
         for (int i = 0; i < ticks; ++i)
@@ -444,10 +651,19 @@ struct Stage
     void Act(float stepYd = 3.5f)
     {
         NewTick(ai.partyWays_, 0);
+        ai.PartyRaiseStallCheck(); // as PlayerbotAI::UpdateAIInternal does before the engine
         int const before = g_world.searches;
         g_walk = Walk();
-        if (action->isUseful() && ai.CanMove() && bot.GetDistance(action->target) > 30.0f - 0.5f)
-            action->MoveIntoRange(action->target, 30.0f);
+        ai::Event event;
+        if (selectTarget)
+        {
+            PartyMemberToResurrect value;
+            value.ai = &ai;
+            value.bot = &bot;
+            action->target = value.Calculate();
+        }
+        if (action->isUseful() && action->target && ai.CanMove() && bot.GetDistance(action->target) > 30.0f - 0.5f)
+            action->ExecuteReach(event);
         worstTick = std::max(worstTick, g_world.searches - before);
         if (!g_walk.checked)
             return;
@@ -495,9 +711,11 @@ static void APackOnTheWayStopsItAtOnce()
     CHECK(g_walk.checked);
 }
 
-static void AStandBehindAWallIsFoundAFewSearchesACall()
+static void AStandBehindAWallIsFoundAFewSearchesACall(bool player)
 {
     Stage s(100.0f);
+    if (player)
+        s.RaisePlayer();
     g_world.sight = false;
     g_world.shortOfBodyYd = 15.0f;
     g_world.standsFromSeenSpot = 10;
@@ -518,7 +736,17 @@ static void AStandBehindAWallIsFoundAFewSearchesACall()
     for (int i = 0; i < 6; ++i)
         s.Tick();
     CHECK(s.worstTick <= 2);
-    CHECK(s.bot.x > 3.0f);
+    CHECK(s.bot.x > 20.0f);
+    CHECK(g_world.floorReads == 16);
+    if (player)
+    {
+        s.player.y = g_world.bodyY = 0.75f;
+        s.Tick();
+        CHECK(g_world.floorReads == 16);
+        s.player.y = g_world.bodyY = 1.25f;
+        s.Tick();
+        CHECK(g_world.floorReads == 32);
+    }
 }
 
 static void NoStandAtAllIsSaidAfterAllAreTried()
@@ -810,9 +1038,295 @@ static void TheReasonIsSaidInWords()
     CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Abcdefghijkl, there are enemies in between." });
 }
 
+static void ADeadPlayersWayIsReadAgainInFifteenSeconds()
+{
+    Stage s(100.0f);
+    s.player.x = s.body.x;
+    s.player.guid = s.body.guid;
+    s.player.alive = false;
+    s.action->target = &s.player;
+    g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
+    s.Tick();
+    int const searches = g_world.searches;
+    s.StandsStill(29);
+    CHECK(g_world.searches == searches);
+    s.StandsStill(1);
+    CHECK(g_world.searches == searches + 1);
+    CHECK(s.ai.saidEnemies == 1);
+    s.bot.x = 8.0f;
+    s.StandsStill(30);
+    CHECK(s.ai.saidEnemies == 2);
+    CHECK(s.ai.said.back().find("Patrol is 52 yd away.") != std::string::npos);
+    g_world.packs[0].y = 40.0f;
+    CHECK(s.WalksWithin(4));
+}
+
+static void AShortWayContinuesFromItsEnd(bool pack)
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    if (pack)
+        g_world.packs.push_back(Pack{ 280.0f, 0.0f, 10.0f, 9 });
+    for (int i = 0; i < 145; ++i)
+        s.Tick();
+    CHECK(s.bot.x >= 198.0f);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.noWayLogs == 0);
+    CHECK(std::any_of(g_world.bodyReadStarts.begin(), g_world.bodyReadStarts.end(), [](float x) { return x >= 198.0f; }));
+    CHECK(std::all_of(g_world.bodyReadStarts.begin(), g_world.bodyReadStarts.end(),
+        [](float x) { return x == 0.0f || x >= 198.0f; }));
+    if (pack)
+    {
+        CHECK(s.bot.x <= 201.0f);
+        CHECK(s.ai.saidEnemies == 1);
+    }
+    else
+        CHECK(s.bot.GetDistance(&s.player) <= 29.5f);
+}
+
+static void AShortRefusalIsReadAgainForAMinute()
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 5.0f;
+    g_world.nextPartFromX = 398.0f;
+    for (int i = 0; i < 20 && !s.ai.saidNoWay; ++i)
+        s.Tick();
+    CHECK(s.ai.saidNoWay == 1);
+    CHECK(s.bot.x == 0.0f);
+    uint32 refused = g_now;
+    uint32 const end = refused + 60000;
+    for (int retry = 0; retry < 3; ++retry)
+    {
+        int const searches = g_world.searches;
+        int const stands = g_world.standReads;
+        while (g_now + 500 < refused + 15000)
+            s.StandsStill(1);
+        CHECK(g_world.searches == searches);
+        if (retry == 2)
+        {
+            g_world.partialEndX = 0.0f;
+            s.Tick();
+            CHECK(g_walk.checked);
+            break;
+        }
+        s.StandsStill(1);
+        CHECK(!g_world.bodyReads.empty() && g_world.bodyReads.back() == refused + 15000);
+        while (g_now < refused + 24000 && g_world.standReads < stands + 16)
+            s.StandsStill(1);
+        CHECK(g_world.standReads == stands + 16);
+        refused = g_now;
+    }
+    while (g_now < end)
+        s.Tick();
+    CHECK(s.bot.x > 0.0f);
+    CHECK(s.ai.saidNoWay == 1);
+    CHECK(g_world.noWayLogs == 1);
+}
+
+static void ALongSearchIsAnnouncedOnce()
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 5.0f;
+    g_world.nextPartFromX = 398.0f;
+    for (int i = 0; i < 11 && !s.ai.saidNoWay; ++i) // 16 stands, three each two ticks
+    {
+        g_now += 4500;
+        s.Act();
+        if (i <= 4)
+            CHECK(s.ai.said.empty());
+    }
+    CHECK(s.ai.said.size() == 2);
+    CHECK(!s.ai.said.empty() && s.ai.said.front().find("still looking for a way") != std::string::npos);
+    CHECK(s.ai.saidNoWay == 1);
+}
+
+static void AMovedBodyDropsTheShortWay()
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    CHECK(s.WalksWithin(20));
+    s.player.x = g_world.bodyX = 100.0f;
+    s.player.y = g_world.bodyY = 100.0f;
+    g_world.partialEndX = 0.0f;
+    CHECK(s.WalksWithin(4));
+    CHECK(s.bot.y > 0.0f);
+    CHECK(s.ai.stopped == 1);
+}
+
+static void ThreePartsCanStallWithoutProgress()
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    for (int i = 0; i < 240 && !s.ai.saidNoWay; ++i)
+    {
+        g_now += 500;
+        s.Act(0.0f);
+        if (!g_world.bodyReads.empty() && g_now - g_world.bodyReads.front() < 90000)
+            CHECK(s.ai.saidNoWay == 0);
+    }
+    CHECK(s.ai.saidNoWay == 1);
+    CHECK(g_world.noWayLogs == 1);
+}
+
+static void WaitingDoesNotCostAPart(bool mana)
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    Player companion;
+    PlayerbotAI companionAI;
+    if (mana)
+        s.ai.manaShort = true;
+    else
+    {
+        companion.x = -40.0f;
+        companion.ai = &companionAI;
+        companion.group = &s.group;
+        companionAI.bot = &companion;
+        companionAI.master = &s.player;
+        s.group.members.push_back(&companion);
+    }
+    s.StandsStill(20); // the stands run out and the first part is taken, then she waits
+    std::size_t const reads = g_world.bodyReads.size();
+    CHECK(reads > 0);
+    s.StandsStill(62); // 31 s asked for all along: a pause nobody asks in would start the part's 30 s anew by itself
+    s.StandsStill(mana ? 130 : 28);
+    CHECK(g_world.bodyReads.size() == reads); // the part is kept: no new search for a way
+    CHECK(s.ai.saidNoWay == 0);
+    s.ai.manaShort = false;
+    companion.x = 0.0f;
+    s.Tick();
+    CHECK(g_walk.checked);
+}
+
+// A fight or a player's "stay" of 45 s in the middle of a part of 200 yd, three times: nobody asks for the part
+// meanwhile, so it costs no attempt. She arrives and raises.
+static void APauseDoesNotCostAPart(bool fight)
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    CHECK(s.WalksWithin(20));
+    std::size_t const bodyReads = g_world.bodyReads.size();
+    for (int pause = 0; pause < 3; ++pause)
+    {
+        g_now += 500;
+        s.Act(0.0f); // the last question finds her where the pause stops her
+        if (fight)
+        {
+            s.bot.inCombat = true;
+            for (int i = 0; i < 90; ++i)
+            {
+                g_now += 500;
+                s.action->isUseful();
+            }
+            s.bot.inCombat = false;
+        }
+        else
+        {
+            s.ai.walkPaused = true;
+            s.StandsStill(90);
+            s.ai.walkPaused = false;
+        }
+        if (pause == 2) // the enemies on the way are read anew before she goes on
+        {
+            g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
+            s.StandsStill(1);
+            CHECK(s.ai.saidEnemies == 1);
+            g_world.packs.clear();
+        }
+        CHECK(s.WalksWithin(20));
+    }
+    CHECK(g_world.bodyReads.size() == bodyReads); // the same part all along: no new way was read
+    for (int i = 0; i < 200 && s.bot.GetDistance(&s.player) > 29.5f; ++i)
+        s.Tick();
+    CHECK(s.bot.GetDistance(&s.player) <= 29.5f);
+    CHECK(s.action->isUseful()); // there: the raise is cast next
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.noWayLogs == 0);
+}
+
+static void ABlockedPlayerDoesNotStopRaisesOnClearWays()
+{
+    Stage s(100.0f);
+    Player other;
+    other.guid.id = 4;
+    other.y = 65.0f;
+    other.alive = false;
+    s.player.guid.id = 3;
+    s.player.x = s.body.x;
+    s.player.alive = false;
+    Group group{{&s.bot, &s.player, &other}};
+    s.bot.group = &group;
+    s.action->target = &s.player;
+    g_world.packs.push_back(Pack{60.0f, 0.0f, 5.0f, 9});
+    s.StandsStill(1);
+    CHECK(s.ai.PartyRaiseCompanyHealer() == &s.bot);
+    CHECK(s.ai.saidEnemies == 1);
+
+    PartyMemberToResurrect value;
+    value.ai = &s.ai;
+    value.bot = &s.bot;
+    s.action->target = value.Calculate();
+    CHECK(s.action->target == &other);
+    CHECK(s.WalksWithin(4));
+    CHECK(g_walk.exact && s.bot.y > 0.0f);
+    CHECK(s.ai.PartyRaiseCompanyHealer() == &s.bot);
+}
+
+static void AnOrderEndsCompanyButTheHealerResumesAfterFollowPause()
+{
+    Stage s(100.0f);
+    PlayerbotAI companionAI;
+    Player companion;
+    companion.ai = &companionAI;
+    companion.x = -40.0f;
+    companionAI.bot = &companion;
+    companionAI.master = &s.player;
+    s.player.guid.id = 3;
+    s.player.x = s.body.x;
+    s.player.alive = false;
+    Group group{{&s.bot, &companion, &s.player}};
+    s.bot.group = companion.group = &group;
+    s.action->target = &s.player;
+    s.StandsStill(1);
+    CHECK(s.ai.PartyRaiseCompanyHealer() == &s.bot);
+    CHECK(companionAI.PartyRaiseCompanyHealer() == &s.bot);
+
+    companionAI.NotePartyRaiseCompanyOrder();
+    s.Act();
+    CHECK(g_walk.checked); // the order was given to the companion, so the healer has no follow pause
+    CHECK(!companionAI.PartyRaiseCompanyHealer());
+
+    s.ai.NotePartyRaiseCompanyOrder();
+    s.ai.raiseFollow_.key = s.ai.PartyRaiseDeathKey(&s.player);
+    TortoiseBots::partyraise::RaiseFollowEnd(s.ai.raiseFollow_, g_now);
+    CHECK(!s.ai.PartyRaiseCompanyWait(&s.player));
+    g_now += TortoiseBots::partyraise::kFollowAgainMs - 1;
+    s.Act();
+    CHECK(!g_walk.checked && !g_walk.unchecked);
+    ++g_now;
+    s.Act();
+    CHECK(g_walk.exact);
+    CHECK(!s.ai.PartyRaiseCompanyHealer());
+    g_world.packs.push_back(Pack{60.0f, 0.0f, 5.0f, 9});
+    s.StandsStill(1);
+    CHECK(s.ai.saidEnemies == 1);
+}
+
 static void BuffWalkCannotPullTheHealerBack()
 {
-    Stage s(550.0f);
+    Stage s(290.0f);
     Player buffTarget;
     s.ai.context.target = &s.body;
     CHECK(ai::BuffWalkUseful(&s.ai, &s.bot, &buffTarget, true));
@@ -881,6 +1395,7 @@ static void TheWayIsCheckedBeforeMana()
         g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
         s.StandsStill(1);
         CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Mnopqrstuvwx, there are enemies in between. "
+            "Patrol is 60 yd away. "
             "You can wait, or release and come back in." });
     }
     for (float distance : { 20.0f, 100.0f })
@@ -987,11 +1502,746 @@ static void TwoHealersBothReachOneBody()
     CHECK(two.a.worstTick <= 3 && two.b.worstTick <= 3);
 }
 
+// Two healers and the dead player they follow; b stands bY to the side of a, and the body is out of sight.
+struct HealersOfPlayer
+{
+    Stage a, b;
+    HealersOfPlayer(float bY, float bodyX = 100.0f) : a(bodyX), b(bodyX)
+    {
+        b.bot.guid.id = 4;
+        b.bot.y = bY;
+        a.RaisePlayer();
+        a.group.members = { &a.bot, &b.bot, &a.player };
+        b.bot.group = &a.group;
+        b.ai.master = &a.player;
+        b.selectTarget = true;
+        g_world.sight = false;
+    }
+};
+
+// The hand-over: A claims and walks, the door shuts on her way, her refusal gives the claim back, B (a free way) goes.
+static void ARefusedHealerHandsTheClaimToTheSecondOne()
+{
+    HealersOfPlayer two(15.0f); // B's way passes beside the door
+    Stage& a = two.a;
+    Stage& b = two.b;
+    g_world.door = true;
+    g_world.doorShut = false;
+    g_world.doorX = 50.0f;
+    g_world.doorHalf = 5.0f;
+    CHECK(a.WalksWithin(8));
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
+    for (int round = 0; round < 3; ++round)
+    {
+        b.Tick();
+        CHECK(!g_walk.checked && !g_walk.unchecked); // never both
+        a.Tick();
+    }
+    g_world.doorShut = true;
+    for (int round = 0; round < 10 && !a.ai.saidShutDoor; ++round)
+        a.Tick();
+    CHECK(a.ai.saidShutDoor == 1);
+    CHECK(b.WalksWithin(8));
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
+    CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+    g_world.doorShut = false; // her own way is free again: the claim stays with the second one
+    for (int round = 0; round < 10; ++round)
+    {
+        a.Tick();
+        CHECK(!g_walk.checked && !g_walk.unchecked);
+        b.Tick();
+    }
+    CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+}
+
+// A claimed walk that gets no step closer for 8 s goes to the second healer.
+static void AStuckHealerHandsTheClaimOver()
+{
+    HealersOfPlayer two(15.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    CHECK(a.WalksWithin(8));
+    int bWalkedAt = 0;
+    for (int tick = 1; tick <= 40 && !bWalkedAt; ++tick)
+    {
+        g_now += 500;
+        a.Act(0.0f); // she is asked, and takes not a step
+        b.Act();
+        if (g_walk.checked)
+            bWalkedAt = tick;
+    }
+    CHECK(bWalkedAt >= 16 && bWalkedAt <= 20);
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
+    CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+}
+
+// She does not take the body again for 15 s while another healer can go (b never asks here).
+static void AStuckHealerStaysOffForAWhile()
+{
+    HealersOfPlayer two(15.0f);
+    Stage& a = two.a;
+    CHECK(a.WalksWithin(8));
+    int releasedAt = 0, againAt = 0;
+    for (int tick = 1; tick <= 60 && !againAt; ++tick)
+    {
+        g_now += 500;
+        a.Act(0.0f);
+        if (!releasedAt && a.ai.raiseCompanyRefused_)
+            releasedAt = tick;
+        else if (releasedAt && g_walk.checked)
+            againAt = tick;
+    }
+    CHECK(releasedAt >= 16 && releasedAt <= 18);
+    CHECK(againAt >= releasedAt + 30 && againAt <= releasedAt + 34);
+}
+
+// Alone she keeps the claim however long she is stuck; casting and waiting for the group are no stall.
+static void ASoloOrBusyHealerKeepsTheClaim()
+{
+    {
+        Stage s(100.0f);
+        s.RaisePlayer();
+        g_world.sight = false;
+        CHECK(s.WalksWithin(8));
+        for (int tick = 0; tick < 40; ++tick)
+        {
+            g_now += 500;
+            s.Act(0.0f);
+            CHECK(!s.ai.raiseCompanyRefused_);
+        }
+        CHECK(s.ai.PartyRaiseCompanyHealer() == &s.bot);
+    }
+    {
+        HealersOfPlayer two(15.0f);
+        CHECK(two.a.WalksWithin(8));
+        two.a.bot.casting = true;
+        for (int tick = 0; tick < 40; ++tick)
+        {
+            g_now += 500;
+            two.a.Act(0.0f);
+        }
+        CHECK(!two.a.ai.raiseCompanyRefused_);
+    }
+    HealersOfPlayer far(50.0f); // the second one is more than 30 yd off: the first waits for her
+    for (int tick = 0; tick < 40; ++tick)
+    {
+        g_now += 500;
+        far.a.Act(0.0f);
+    }
+    CHECK(far.a.ai.PartyRaiseCompanyHealer() == &far.a.bot);
+    CHECK(!far.a.ai.raiseCompanyRefused_);
+}
+
+using ClaimWay = std::vector<TortoiseBots::partyraise::RaiseSpot>;
+
+// The way still ahead of her on the line through `corners`, when she has walked `doneYd` of it: where she stands first.
+static ClaimWay WayAhead(ClaimWay const& corners, float doneYd)
+{
+    for (std::size_t i = 1; i < corners.size(); ++i)
+    {
+        float const leg = TortoiseBots::partyraise::RaiseSpotYd(corners[i - 1], corners[i]);
+        if (doneYd < leg)
+        {
+            float const t = doneYd / leg;
+            ClaimWay ahead = { { corners[i - 1].x + (corners[i].x - corners[i - 1].x) * t,
+                corners[i - 1].y + (corners[i].y - corners[i - 1].y) * t, 0.0f } };
+            ahead.insert(ahead.end(), corners.begin() + i, corners.end());
+            return ahead;
+        }
+        doneYd -= leg;
+    }
+    return { corners.back() };
+}
+
+// Round a corner the straight distance to the body grows for a while: she walks, so the claim stays.
+static void AClaimRoundACornerIsNoStall()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    ClaimWay const corners = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 60.0f, 0.0f }, { 80.0f, 60.0f, 0.0f },
+        { 80.0f, 0.0f, 0.0f } };
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    for (int second = 0; second <= 60; ++second)
+    {
+        ClaimWay const ahead = WayAhead(corners, 3.0f * second);
+        CHECK(!claim.Stalled(death, ahead.front(), ahead, false, now));
+        now += 1000;
+    }
+}
+
+// The next part of a long way, from the end of the first: she walks on, and the claim stays.
+static void AClaimOverPartsOfAWayIsNoStall()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    ClaimWay const first = { { 0.0f, 0.0f, 0.0f }, { 50.0f, 0.0f, 0.0f } };
+    ClaimWay const next = { { 50.0f, 0.0f, 0.0f }, { 50.0f, 80.0f, 0.0f } };
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    for (int second = 0; second <= 10; ++second)
+    {
+        ClaimWay const ahead = WayAhead(first, 5.0f * second);
+        CHECK(!claim.Stalled(death, ahead.front(), ahead, false, now));
+        now += 1000;
+    }
+    for (int second = 1; second <= 16; ++second)
+    {
+        ClaimWay const ahead = WayAhead(next, 5.0f * second);
+        CHECK(!claim.Stalled(death, ahead.front(), ahead, false, now));
+        now += 1000;
+    }
+}
+
+// A new part sets a new way to measure on but does not start the clock again: standing still there still stalls.
+static void AClaimStandingStillInANewPartStallsAfterTheLastStep()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    ClaimWay const first = { { 0.0f, 0.0f, 0.0f }, { 25.0f, 0.0f, 0.0f } };
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    for (int second = 0; second <= 5; ++second)
+    {
+        ClaimWay const ahead = WayAhead(first, 5.0f * second);
+        CHECK(!claim.Stalled(death, ahead.front(), ahead, false, now));
+        now += 1000;
+    }
+    RaiseSpot const at{ 25.0f, 0.0f, 0.0f };
+    ClaimWay const next = { at, { 25.0f, 120.0f, 0.0f } };
+    for (int second = 1; second <= 7; ++second)
+    {
+        CHECK(!claim.Stalled(death, at, next, false, now));
+        now += 1000;
+    }
+    CHECK(claim.Stalled(death, at, next, false, now));
+}
+
+// Another way every second (a new part, another stop distance) without a step: the claim stalls after 8 s.
+static void AClaimWithANewWayEverySecondStillStalls()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    RaiseClaimStall claim;
+    RaiseSpot const at{ 0.0f, 0.0f, 0.0f };
+    std::uint32_t now = 100000;
+    CHECK(!claim.Stalled(death, at, { at, { 120.0f, 0.0f, 0.0f } }, false, now));
+    for (int second = 1; second <= 7; ++second)
+    {
+        now += 1000;
+        float const yd = second % 2 ? 90.0f : 120.0f + 10.0f * second;
+        CHECK(!claim.Stalled(death, at, { at, { yd, 0.0f, 0.0f } }, false, now));
+    }
+    now += 1000;
+    CHECK(claim.Stalled(death, at, { at, { 60.0f, 0.0f, 0.0f } }, false, now));
+}
+
+// Less than 2 yd since the clock's mark is no step, and neither is anything while no way was read.
+static void AStepUnderTwoYardsOrWithoutAWayNeverCounts()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    ClaimWay const way = { { 0.0f, 0.0f, 0.0f }, { 60.0f, 0.0f, 0.0f } };
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    for (int second = 0; second <= 7; ++second)
+    {
+        CHECK(!claim.Stalled(death, { 0.2f * second, 0.0f, 0.0f }, way, false, now));
+        now += 1000;
+    }
+    CHECK(claim.Stalled(death, { 1.6f, 0.0f, 0.0f }, way, false, now));
+    now += 1000;
+    CHECK(!claim.Stalled(death, { 2.1f, 0.0f, 0.0f }, way, false, now));
+
+    claim.Reset();
+    now = 200000;
+    for (int second = 0; second <= 7; ++second)
+    {
+        CHECK(!claim.Stalled(death, { 5.0f * second, 0.0f, 0.0f }, {}, false, now));
+        now += 1000;
+    }
+    CHECK(claim.Stalled(death, { 40.0f, 0.0f, 0.0f }, {}, false, now));
+}
+
+// Taken back past where the clock started and walking up to it again, over and over: no way gained, so it stalls.
+static void AClaimDraggedBackBehindItsMarkStalls()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    RaiseClaimStall claim;
+    std::uint32_t now = 100000;
+    float const at[4] = { 20.0f, 10.0f, 15.0f, 20.0f };
+    for (int second = 0; second <= 8; ++second)
+    {
+        RaiseSpot const spot{ at[second % 4], 0.0f, 0.0f };
+        bool const stalled = claim.Stalled(death, spot, { spot, { 200.0f, 0.0f, 0.0f } }, false, now);
+        CHECK(stalled == (second == 8));
+        now += 1000;
+    }
+}
+
+// A way walked keeps the claim; another body starts anew; a fight in between starts the clock again.
+static void RaiseClaimStallGuards()
+{
+    using namespace TortoiseBots::partyraise;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    ClaimWay const way = { { 0.0f, 0.0f, 0.0f }, { 200.0f, 0.0f, 0.0f } };
+    RaiseSpot const at{ 0.0f, 0.0f, 0.0f };
+    {
+        RaiseClaimStall claim;
+        std::uint32_t now = 100000;
+        for (int second = 0; second <= 20; ++second)
+        {
+            CHECK(!claim.Stalled(death, { 3.0f * second, 0.0f, 0.0f }, way, false, now));
+            now += 1000;
+        }
+    }
+    {
+        RaiseClaimStall claim;
+        RaiseTargetKey const nextDeath = RaiseKeyFor(7, 2000);
+        std::uint32_t now = 100000;
+        CHECK(!claim.Stalled(death, at, way, false, now));
+        for (int second = 1; second <= 7; ++second)
+        {
+            now += 1000;
+            CHECK(!claim.Stalled(death, at, way, false, now));
+        }
+        now += 1000;
+        CHECK(claim.Stalled(death, at, way, false, now));
+        now += 1000;
+        CHECK(!claim.Stalled(nextDeath, at, way, false, now));
+        for (int second = 1; second <= 7; ++second)
+        {
+            now += 1000;
+            CHECK(!claim.Stalled(nextDeath, at, way, false, now));
+        }
+        now += 1000;
+        CHECK(claim.Stalled(nextDeath, at, way, false, now));
+    }
+    {
+        RaiseClaimStall claim;
+        std::uint32_t now = 100000;
+        CHECK(!claim.Stalled(death, at, way, false, now));
+        for (int second = 1; second <= 7; ++second)
+        {
+            now += 1000;
+            CHECK(!claim.Stalled(death, at, way, false, now));
+        }
+        now += 1000;
+        CHECK(!claim.Stalled(death, at, way, true, now)); // a fight
+        for (int second = 1; second <= 7; ++second)
+        {
+            now += 1000;
+            CHECK(!claim.Stalled(death, at, way, false, now));
+        }
+        now += 1000;
+        CHECK(claim.Stalled(death, at, way, false, now));
+    }
+    {
+        RaiseClaimStall claim;
+        claim.Stalled(death, at, way, false, 100000);
+        claim.Reset();
+        CHECK(claim.way.empty() && claim.sinceMs == 0);
+    }
+}
+
+// Sight comes and goes every 2 s, so the walk's stop moves 29 yd each time; she takes not a step: the second one goes.
+static void AHealerStandingWhileSightChangesHandsTheClaimOver()
+{
+    HealersOfPlayer two(15.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    CHECK(a.WalksWithin(8));
+    int bWalkedAt = 0;
+    for (int tick = 1; tick <= 40 && !bWalkedAt; ++tick)
+    {
+        g_now += 500;
+        g_world.sight = (tick / 4) % 2 != 0;
+        a.Act(0.0f);
+        b.Act();
+        if (g_walk.checked)
+            bWalkedAt = tick;
+    }
+    CHECK(bWalkedAt >= 16 && bWalkedAt <= 20);
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
+}
+
+// A long way walked in parts keeps the claim from the start to the body.
+static void AHealerWalkingALongWayInPartsKeepsTheClaim()
+{
+    HealersOfPlayer two(15.0f, 400.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    for (int tick = 0; tick < 300 && a.bot.GetDistance(&a.player) > 29.5f; ++tick)
+    {
+        g_now += 500;
+        a.Act();
+        CHECK(!a.ai.raiseCompanyRefused_);
+        b.Act();
+        CHECK(!g_walk.checked && !g_walk.unchecked);
+    }
+    CHECK(a.bot.GetDistance(&a.player) <= 29.5f);
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
+}
+
+// A claims, falls (or fights), B takes over, A is back: B keeps the claim. A claims anew only when nobody holds one.
+static void ATakeoverEndsTheOldClaimForGood(bool fell)
+{
+    // While a member fights, only a body within sight (60 yd) is offered.
+    HealersOfPlayer two(15.0f, fell ? 100.0f : 55.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    CHECK(a.WalksWithin(8));
+    if (fell)
+        a.bot.alive = false;
+    else
+        a.bot.inCombat = true;
+    CHECK(b.WalksWithin(8));
+    CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+    a.bot.alive = true;
+    a.bot.inCombat = false;
+    for (int round = 0; round < 5; ++round)
+    {
+        a.Tick();
+        CHECK(!g_walk.checked && !g_walk.unchecked);
+        b.Tick();
+        CHECK(g_walk.checked);
+    }
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
+    CHECK(b.ai.PartyRaiseCompanyHealer() == &b.bot);
+    b.bot.alive = false;
+    CHECK(a.WalksWithin(8));
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
+}
+
+static void AHealerWhoReturnsLeavesTheSecondClaimInPlace(bool changeInstance)
+{
+    HealersOfPlayer two(15.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    CHECK(a.WalksWithin(8));
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &a.bot);
+    a.ai.raiseClaimStall_.key = a.ai.raiseCompanyBody_;
+    a.ai.raiseClaimStall_.sinceMs = g_now;
+    a.ai.raiseCompanyRefused_ = changeInstance;
+    if (changeInstance)
+        a.bot.instanceId = 2;
+    else
+        a.bot.mapId = 1;
+    a.Tick();
+    CHECK(!a.ai.raiseCompanyBody_.first && !a.ai.raiseCompanyRefused_ && !a.ai.raiseClaimStall_.sinceMs);
+    CHECK(b.WalksWithin(8));
+    a.bot.mapId = 0;
+    a.bot.instanceId = 1;
+    a.Tick();
+    CHECK(!g_walk.checked && !g_walk.unchecked);
+    CHECK(a.ai.PartyRaiseCompanyHealer() == &b.bot);
+    b.Tick();
+    CHECK(g_walk.checked);
+}
+
+// A player's dungeon group: a body behind a shut door. No walk, the line once a death; the door opens and she goes.
+static void ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(bool player)
+{
+    Stage s(100.0f);
+    if (player)
+        s.RaisePlayer();
+    g_world.door = true;
+    g_world.doorX = 50.0f;
+    g_world.sight = false;
+    s.StandsStill(80);
+    CHECK(s.ai.saidShutDoor == 1);
+    CHECK(s.ai.saidEnemies == 0);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(s.worstTick <= 3);
+    g_world.doorShut = false;
+    g_world.sight = true;
+    CHECK(s.WalksWithin(40));
+    CHECK(s.ai.saidShutDoor == 1);
+}
+
+// The direct way is shut and a second way is free: she walks the second one.
+static void ASecondWayPastAShutDoorIsWalked(bool player)
+{
+    Stage s(100.0f);
+    if (player)
+        s.RaisePlayer();
+    g_world.door = true;
+    g_world.doorX = 93.0f;
+    g_world.doorHalf = 1.0f;
+    g_world.sight = false;
+    CHECK(s.WalksWithin(12));
+    CHECK(g_walk.y != 0.0f);
+    for (int i = 0; i < 10; ++i)
+        s.Tick();
+    CHECK(s.bot.x > 20.0f);
+    CHECK(s.ai.saidShutDoor == 0);
+}
+
+// A part of a long way is checked like a whole way: none is walked through a shut door, also one that shuts on the way.
+static void APartThroughAShutDoorIsNotWalked(bool shutsOnTheWay)
+{
+    Stage s(400.0f);
+    s.RaisePlayer();
+    g_world.partialEndX = 200.0f;
+    g_world.nextPartFromX = 198.0f;
+    g_world.sight = false;
+    if (shutsOnTheWay)
+        CHECK(s.WalksWithin(20));
+    g_world.door = true;
+    g_world.doorX = 100.0f;
+    s.StandsStill(36);
+    CHECK(s.ai.saidShutDoor == 1);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(s.bot.x < 100.0f);
+}
+
+// The raise walk's own answer to the ledge step: none toward a body it walks to itself, else the reach's step with both asks.
+static void TheLedgeStepKeepsBothAsks()
+{
+    Stage s(100.0f);
+    s.ai.inPlayerLedDungeon = false;
+    CHECK(s.action->StepDownOffLedge(&s.body, true, false));
+    CHECK(s.action->StepDownOffLedge(&s.body, false, true));
+    CHECK((s.action->ledgeAsks == std::vector<std::pair<bool, bool>>{ { true, false }, { false, true } }));
+    s.ai.inPlayerLedDungeon = true;
+    CHECK(!s.action->StepDownOffLedge(&s.body, true, true));
+    CHECK(s.action->ledgeAsks.size() == 2);
+}
+
+// Zul'Farrak, found live (#1319): the healer alive at the entrance, the dead player 517 yd away, past the 300 yd travel
+// limit. Call after RaisePlayer: both axes are set.
+static void LieFarFromTheEntrance(Stage& s)
+{
+    s.bot.x = 1212.67f;
+    s.bot.y = 842.04f;
+    s.body.x = s.player.x = g_world.bodyX = 1646.38f;
+    s.body.y = s.player.y = g_world.bodyY = 1122.78f;
+}
+
+// Casting reach. The way is cut 29.5 yd before the body and may end up to half a yard short of that cut.
+static constexpr float kArrivedYd = 30.0f;
+
+static void AFarDeadPlayerIsWalkedTo()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    for (int i = 0; i < 170 && s.bot.GetDistance(&s.player) > kArrivedYd; ++i)
+        s.Tick();
+    CHECK(s.bot.GetDistance(&s.player) <= kArrivedYd);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.noWayLogs == 0);
+    CHECK(s.worstTick <= 3);
+    CHECK(g_world.farSearches > 0);
+}
+
+// Zul'Farrak (#1319): the way to the body ends 40 yd short and no place to cast from can be searched past 300 yd. She
+// walks toward the body first, and looks for a place only from within that.
+static void AFarBodyWithNoDirectWayIsWalkedToFirst(float awayYd)
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    float const scale = awayYd / s.bot.GetDistance(&s.body);
+    s.body.x = s.player.x = g_world.bodyX = s.bot.x + (s.body.x - s.bot.x) * scale;
+    s.body.y = s.player.y = g_world.bodyY = s.bot.y + (s.body.y - s.bot.y) * scale;
+    g_world.sight = false;
+    g_world.shortOfBodyYd = 40.0f;
+    g_world.standsFromSeenSpot = 1;
+    CHECK(s.WalksWithin(1)); // at once, not after the places have all failed
+    for (int i = 0; i < 400 && s.bot.GetDistance(&s.player) > kArrivedYd; ++i)
+        s.Tick();
+    CHECK(s.bot.GetDistance(&s.player) <= kArrivedYd);
+    CHECK(g_world.standReads > 0);
+    CHECK(g_world.farthestStandAskYd <= 300.0f);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.noWayLogs == 0);
+    CHECK(s.worstTick <= 3);
+}
+
+// The long search ends 200 yd along the way: she walks that part, then the rest.
+static void AFarShortWayContinuesFromItsEnd()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    g_world.partialEndX = 1380.6f;
+    g_world.nextPartFromX = 1378.6f;
+    for (int i = 0; i < 200 && s.bot.GetDistance(&s.player) > kArrivedYd; ++i)
+        s.Tick();
+    CHECK(s.bot.GetDistance(&s.player) <= kArrivedYd);
+    CHECK(std::any_of(g_world.bodyReadStarts.begin(), g_world.bodyReadStarts.end(), [](float x) { return x >= 1378.6f; }));
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.noWayLogs == 0);
+    CHECK(s.worstTick <= 3);
+}
+
+// The entrance wait asks first, in the same second: the kept answer the raise walk then reads is the long one.
+static void TheEntranceWaitsReadKeepsTheFarWay()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    g_world.packs.push_back(Pack{ 1400.0f, 700.0f, 5.0f, 9 }); // idle, far off the way
+    CHECK(!s.ai.PartyReturnWayWakes(&s.player));
+    CHECK(g_world.farSearches == 1);
+    s.Tick();
+    CHECK(g_walk.checked);
+    CHECK(g_world.farSearches == 1);
+}
+
+// The long search is for a living bot and the dead player alone.
+static void OnlyTheDeadPlayerGetsTheLongSearch()
+{
+    Stage s(0.0f);
+    LieFarFromTheEntrance(s); // the player lives: the body far off is somebody else's
+    s.StandsStill(40);
+    CHECK(g_world.farSearches == 0);
+    g_world.packs.push_back(Pack{ 1400.0f, 700.0f, 5.0f, 9 });
+    auto ask = [&s](Unit* goal)
+    {
+        g_now += 2000; // past the kept answer
+        NewTick(s.ai.partyWays_, 0);
+        ai::PartyWayWakes(&s.ai, &s.bot, goal);
+    };
+    ask(&s.player); // a living goal
+    CHECK(g_world.farSearches == 0);
+    s.player.alive = false;
+    s.player.guid.id = 3;
+    CHECK(s.ai.PartyRaiseCompanyPlayer() == &s.player);
+    ask(&s.body); // another dead one, while the player lies dead too
+    CHECK(g_world.farSearches == 0);
+    s.bot.alive = false;
+    ask(&s.player); // a dead bot
+    CHECK(g_world.farSearches == 0);
+    s.bot.alive = true;
+    ask(&s.player);
+    CHECK(g_world.farSearches == 1);
+}
+
+static void NoLongSearchOutsideAPlayerLedDungeon()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    s.ai.inPlayerLedDungeon = false;
+    for (int i = 0; i < 40; ++i)
+        s.Tick();
+    CHECK(g_world.farSearches == 0);
+}
+
+// 1600 yd is past the raise walk's own limit: she says once that she finds no way.
+static void ADeadPlayerPastTheRaiseLimitIsNotSearched()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    s.body.x = s.player.x = g_world.bodyX = s.bot.x + 1600.0f;
+    s.body.y = s.player.y = g_world.bodyY = s.bot.y;
+    s.StandsStill(40);
+    CHECK(s.ai.saidNoWay == 1);
+    CHECK(g_world.farSearches == 0);
+}
+
+static void AnIdlePackOnTheFarWayStopsHer()
+{
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    g_world.packs.push_back(Pack{ 1429.5f, 982.4f, 10.0f, 9 }); // half way
+    s.StandsStill(20);
+    CHECK(s.ai.saidEnemies == 1);
+    CHECK(s.ai.saidNoWay == 0);
+    CHECK(g_world.farSearches > 0);
+}
+
+// The long search finds nothing: the empty answer is kept like a way, so it is made once a second, not at each ask.
+static void AFarSearchThatFindsNothingIsMadeOnceASecond()
+{
+    {
+        Stage s(0.0f);
+        s.RaisePlayer();
+        LieFarFromTheEntrance(s);
+        g_world.noFarWay = true;
+        uint32 const start = g_now;
+        for (int i = 0; i < 40; ++i)
+        {
+            s.StandsStill(1);
+            CHECK(g_world.farSearches <= int((g_now - start) / 1000) + 1);
+        }
+        CHECK(g_world.farSearches > 0);
+        CHECK(s.ai.saidNoWay == 1);
+        CHECK(g_world.noWayLogs == 1);
+    }
+    Stage s(0.0f);
+    s.RaisePlayer();
+    LieFarFromTheEntrance(s);
+    g_world.noFarWay = true;
+    g_world.packs.push_back(Pack{ 1400.0f, 700.0f, 5.0f, 9 });
+    for (int i = 0; i < 30; ++i) // three seconds, ten asks a second
+    {
+        g_now += 100;
+        NewTick(s.ai.partyWays_, 0);
+        CHECK(!ai::PartyWayWakes(&s.ai, &s.bot, &s.player));
+    }
+    CHECK(g_world.farSearches == 3);
+}
+
 int main()
 {
+    AFarSearchThatFindsNothingIsMadeOnceASecond();
+    AFarDeadPlayerIsWalkedTo();
+    AFarShortWayContinuesFromItsEnd();
+    TheEntranceWaitsReadKeepsTheFarWay();
+    OnlyTheDeadPlayerGetsTheLongSearch();
+    NoLongSearchOutsideAPlayerLedDungeon();
+    ADeadPlayerPastTheRaiseLimitIsNotSearched();
+    AnIdlePackOnTheFarWayStopsHer();
+    ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(false);
+    ABodyBehindAShutDoorIsSaidOnceAndWalkedToWhenItOpens(true);
+    ASecondWayPastAShutDoorIsWalked(false);
+    ASecondWayPastAShutDoorIsWalked(true);
+    APartThroughAShutDoorIsNotWalked(false);
+    APartThroughAShutDoorIsNotWalked(true);
+    TheLedgeStepKeepsBothAsks();
     TwoHealersBothReachOneBody();
     AHealerNearRaisesWithoutAWalk();
     TheReasonIsSaidInWords();
+    ADeadPlayersWayIsReadAgainInFifteenSeconds();
+    AShortWayContinuesFromItsEnd(false);
+    AShortWayContinuesFromItsEnd(true);
+    AShortRefusalIsReadAgainForAMinute();
+    ALongSearchIsAnnouncedOnce();
+    AMovedBodyDropsTheShortWay();
+    ThreePartsCanStallWithoutProgress();
+    WaitingDoesNotCostAPart(true);
+    WaitingDoesNotCostAPart(false);
+    APauseDoesNotCostAPart(true);
+    APauseDoesNotCostAPart(false);
+    ARefusedHealerHandsTheClaimToTheSecondOne();
+    AStuckHealerHandsTheClaimOver();
+    AStuckHealerStaysOffForAWhile();
+    ASoloOrBusyHealerKeepsTheClaim();
+    AClaimRoundACornerIsNoStall();
+    AClaimOverPartsOfAWayIsNoStall();
+    AClaimStandingStillInANewPartStallsAfterTheLastStep();
+    AClaimWithANewWayEverySecondStillStalls();
+    AStepUnderTwoYardsOrWithoutAWayNeverCounts();
+    AClaimDraggedBackBehindItsMarkStalls();
+    RaiseClaimStallGuards();
+    AHealerStandingWhileSightChangesHandsTheClaimOver();
+    AHealerWalkingALongWayInPartsKeepsTheClaim();
+    ATakeoverEndsTheOldClaimForGood(true);
+    ATakeoverEndsTheOldClaimForGood(false);
+    AHealerWhoReturnsLeavesTheSecondClaimInPlace(false);
+    AHealerWhoReturnsLeavesTheSecondClaimInPlace(true);
+    AFarBodyWithNoDirectWayIsWalkedToFirst(517.0f);
+    AFarBodyWithNoDirectWayIsWalkedToFirst(790.0f);
+    ABlockedPlayerDoesNotStopRaisesOnClearWays();
+    AnOrderEndsCompanyButTheHealerResumesAfterFollowPause();
     BuffWalkCannotPullTheHealerBack();
     AStalledHealerSpeaksOnceAndKeepsTrying();
     AHealerPreventedFromMovingDoesNotReportAStall();
@@ -1006,7 +2256,8 @@ int main()
     ABodyRaisedByAnotherIsJudgedAfreshWhenHeDiesAgain();
     WalksInLegsOneSearchASecond();
     APackOnTheWayStopsItAtOnce();
-    AStandBehindAWallIsFoundAFewSearchesACall();
+    AStandBehindAWallIsFoundAFewSearchesACall(false);
+    AStandBehindAWallIsFoundAFewSearchesACall(true);
     NoStandAtAllIsSaidAfterAllAreTried();
     TheEntranceWaitSharesOneSearch();
     TheKeptPathFollowsTheBot();

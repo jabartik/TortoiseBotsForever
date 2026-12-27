@@ -1525,6 +1525,8 @@ def check_c9(plan, steps, units, spawns, formations, dead_before, matched_by_ste
         if kind not in POINT_KINDS and not (kind in ('pull', 'boss') and flags & FLAG_STAND_PULL):
             continue
         point = (float(row['x']), float(row['y']), float(row['z']))
+        if kind == 'rest' and not any(point):
+            continue
         if kind in ('pull', 'boss'):
             point = _live_stand(steps, key) or point   # a stand pull is fought from its stand, not from the pack
         by_key[key] = dict(point=point, prev=prev_by_leg.get(key[0]))

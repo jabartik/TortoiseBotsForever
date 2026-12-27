@@ -13,6 +13,7 @@ Run: python3 -m unittest forever/tools/test_loot_won_pickup_wiring.py
 """
 import pathlib
 import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -44,16 +45,15 @@ def body(text, start, end="\n}\n"):
 
 
 def compile_and_run(test_file):
-    with subprocess.Popen(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
-                           str(ROOT / test_file), "-o", "/tmp/" + pathlib.Path(test_file).stem],
-                          cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as build:
-        out = build.communicate(timeout=180)[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        binary = str(pathlib.Path(tmp) / pathlib.Path(test_file).stem)
+        build = subprocess.run(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                                str(ROOT / test_file), "-o", binary], cwd=ROOT,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180)
         if build.returncode != 0:
-            return False, out
-    with subprocess.Popen(["/tmp/" + pathlib.Path(test_file).stem], stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True) as run:
-        out = run.communicate(timeout=60)[0]
-        return run.returncode == 0, out
+            return False, build.stdout
+        run = subprocess.run([binary], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        return run.returncode == 0, run.stdout
 
 
 class LootWonPickup(unittest.TestCase):

@@ -14,7 +14,7 @@ relates_to:
 
 Many raid bosses lean on one spell school (Ragnaros and most of Molten Core on fire, the Shadow bosses on shadow, Sapphiron on frost). A tank or a damage dealer in the wrong resistance set takes far more damage than it needs to, so the module can put the resistance pieces a bot already carries into the slots they fit, then put the bot's own pieces back afterwards.
 
-The swap is **in place**: `Player::SwapItem`, the piece that leaves a slot lands in the bag row the incoming piece came from. Nothing is bought, created, sold or destroyed, and the bot's kit is the same kit afterwards.
+Resistance gear swapping is off by default. When enabled, the piece that leaves an equipment slot goes into the bag slot the replacement came from. Nothing is bought, created, sold or destroyed, and the bot's kit is the same kit afterwards.
 
 ## When a bot puts the set on
 
@@ -66,6 +66,11 @@ The module remembers every piece it put on. While a set is held:
 ## Surviving a crash or a restart
 
 Each held piece is one row of the characters table `tortoise_bots_resist_hold`, written **before** any piece moves — if that record cannot be written, no swap happens, because a resist piece on a bot with nothing recording it is a piece nothing puts back. The row also carries the hold's state (whether the set is simply on, or a release was asked for and did not finish) and the boss entry the set went on for. A logout puts back what it can; the rest is restored at the next login, and a crash or a restart is restored the same way.
+
+- An unanswered startup read is retried every 30 seconds.
+- While the read is unanswered, all bots keep their gear on and their slot records are kept. The first failure logs one warning.
+- Login checks the bot's own records. A bot finishes restoring any retained set before it can start another swap.
+- Once the next set is checked, one transaction saves its records and removes any stale rows for that bot. Gear moves after the saved records are verified.
 
 The module creates the table when the database user may create tables. If it is missing, the module skips resist-gear swaps.
 Apply `forever/sql/characters/2026_11_24_11_tb_resist_hold.sql`, `2026_11_25_00_tb_resist_hold_state.sql` and

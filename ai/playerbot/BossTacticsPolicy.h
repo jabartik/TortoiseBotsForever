@@ -2210,6 +2210,11 @@ namespace ai
         return false;
     }
 
+    inline bool AreaLinkedDeathHeld(bool active, float param, const std::vector<LinkedMember>& members, std::uint64_t guid)
+    {
+        return active && LinkedDeathHoldsMember(param, members, guid);
+    }
+
     // Index of the held member of a linked_death group within `maxDistance` of the action (`distance[i]`, infinity for
     // one that could not be resolved), or -1. While the group is held, an area cast on another member that stands next
     // to a held one takes the held member too, and a DoT on it ticks on after the hold: both start the raise the hold

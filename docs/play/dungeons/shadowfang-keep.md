@@ -2,7 +2,7 @@
 id: play-dungeons-shadowfang-keep
 title: "Shadowfang Keep Guide"
 category: play
-summary: "The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 309 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run."
+summary: "The Shadowfang Keep route on map 33, with 309 steps, 61 pulls, eight bosses and the level-24 run."
 tags: [guide, dungeon, shadowfang-keep, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -18,8 +18,8 @@ level: 24
 proof: "full run"
 proof_date: "2026-12-25"
 proof_note: "passed once on core 0.1.44: 309 of 309 steps, all eight bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
-players_blurb: "The route, ten legs, 64 pulls, 8 boss steps, the run keys, the weak spots and the level-24 full-run proof."
-guide_blurb: "the ten legs, 64 pulls and 8 boss steps, proven at level 24"
+players_blurb: "The route, ten legs, 61 pulls, 8 boss steps, the run keys, the weak spots and the level-24 full-run proof."
+guide_blurb: "the ten legs, 61 pulls and 8 boss steps, with full-run results"
 ---
 
 # Shadowfang Keep Guide
@@ -31,8 +31,23 @@ Shadowfang Keep is the Silverpine dungeon on map 33. The `shadowfang_keep` plan 
 
 - **Recommended level:** 24 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan:** `shadowfang_keep` (10 legs, 309 steps, 64 pulls, 8 boss steps).
+- **Plan:** `shadowfang_keep` (10 legs, 309 steps, 61 pulls, 8 boss steps).
 - **Time:** about 56 min in the run on ForeverCore 0.1.44.
+
+## If you lead yourself
+
+- Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
+- Pull the lever at the **Cell Door** and enter the corridor to fight **Rethilgore**.
+- Fight **Razorclaw the Butcher**, **Baron Silverlaine** and **Commander Springvale** in that order. Let the healer drink
+  before entering Springvale's room.
+- Use the lever on your side of the **Courtyard Door**. Lead the bots across the yard and on to **Odo the Blindwatcher**.
+  The bots won't pull either lever on their own.
+- Let the healer fill up below the stair to **Fenrus the Devourer**. Climb together and clear the packs on the way up.
+- After Fenrus, wait for the four Voidwalkers and kill them all. The last one opens the **Sorcerer's Gate**.
+- Clear the pack behind the gate and kill **Wolf Master Nandos** to open **Arugal's Lair**. Fight **Archmage Arugal** and
+  interrupt Void Bolt if you can.
+
+See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 ## Before you start
 
@@ -72,16 +87,18 @@ The plan is ten legs, and the run plays them in order. Steps and pulls are the p
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `rethilgore` | 10 | 5 | 5 pulls, lever 101811 and the Cell Door 18935 wait at seq 7-8, boss step Rethilgore (3914) at seq 9. |
+| 0 | `rethilgore` | 10 | 4 | 4 pulls, lever 101811 and the Cell Door 18935 wait at seq 7-8, boss step Rethilgore (3914) at seq 9. |
 | 1 | `razorclaw_the_butcher` | 32 | 16 | 16 pulls, boss step Razorclaw the Butcher (3886) at seq 31. |
 | 2 | `baron_silverlaine` | 17 | 9 | 9 pulls, boss step Baron Silverlaine (3887) at seq 16. |
-| 3 | `commander_springvale` | 16 | 4 | 4 pulls, boss step Commander Springvale (4278) at seq 15. |
+| 3 | `commander_springvale` | 16 | 3 | 3 pulls, boss step Commander Springvale (4278) at seq 15. |
 | 4 | `courtyard_door` | 24 | 0 | lever 101812 and its Courtyard Door wait at seq 22-23. |
 | 5 | `odo_the_blindwatcher_yard` | 79 | 8 | 8 pulls, no cell detour. |
 | 6 | `odo_the_blindwatcher` | 63 | 4 | 4 pulls, boss step Odo the Blindwatcher (4279) at seq 62. |
-| 7 | `fenrus_the_devourer` | 45 | 13 | 13 pulls up the stair, boss step Fenrus the Devourer (4274) at seq 35, the Sorcerer's Gate wait at seq 37 and the pack behind the gate at seq 38-44. |
+| 7 | `fenrus_the_devourer` | 45 | 12 | 12 pulls up the stair, boss step Fenrus the Devourer (4274) at seq 35, the Sorcerer's Gate wait at seq 37 and the pack behind the gate at seq 38-44. |
 | 8 | `wolf_master_nandos` | 14 | 2 | 2 pulls, boss step Wolf Master Nandos (3927) at seq 13. |
 | 9 | `archmage_arugal` | 9 | 3 | the Arugal's Lair (18971) wait at seq 0, 3 pulls, boss step Archmage Arugal (4275) at seq 8. |
+
+Eight courtyard walk points now cross solid floor (leg 4 steps 17–18, leg 5 steps 9–10 and 70–71, leg 6 steps 8–9).
 
 ## The bosses
 
@@ -89,7 +106,7 @@ The plan carries eight boss steps. The shipped boss-tactic SQL carries a row for
 
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |
-| Rethilgore (3914) | 0 / 9 | Boss step with adds 3861 and 3851, after the first five pulls and the Cell Door lever. |
+| Rethilgore (3914) | 0 / 9 | Boss step with adds 3861 and 3851 after four pulls and the Cell Door lever. |
 | Razorclaw the Butcher (3886) | 1 / 31 | Boss step with adds 3875 and 2110. |
 | Baron Silverlaine (3887) | 2 / 16 | Boss step. |
 | Commander Springvale (4278) | 3 / 15 | Boss step. Springvale's room is the worst spot of the earlier run (see below). |
@@ -117,9 +134,11 @@ caught up 36 seconds after the tank. A full run with these rows followed; see Pr
 
 ## Proof
 
+- **Full run with the rat walks (2026-12-26).** Completed 309 of 309 steps with one death, no wipes and no pauses.
+  Two combat drops and three climbs were flagged during review.
 - **Full run with the door rows (2026-12-25, level 24, core 0.1.44):** 309 of 309 steps in 56 minutes, all eight bosses
-  dead, 0 deaths, 0 wipes, 0 pauses, 0 helps; a protection warrior, a priest, a mage, a rogue and a hunter. The rows that
-  run played are the current ones; the step numbers of the runs below are those of older rows.
+  dead, 0 deaths, 0 wipes, 0 pauses, 0 helps; a protection warrior, a priest, a mage, a rogue and a hunter. This run still
+  had the three rat pulls.
 - **Full run with the new leg 0 order (2026-12-23, level 24):** 319 of 319 steps in 64 minutes, 64 of 64 pulls, all eight
   bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps and no skipped pack. Leg 0 now fights the two packs on the way before
   the pack behind them (steps 0 to 39 were also played 3 times of 3). Legs 1 to 5 count two steps later than in the runs

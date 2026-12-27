@@ -690,6 +690,70 @@ static void TestSwimApproachAllowsTheSurfaceButRequiresWater()
     CHECK(!SwimLineInWater(-481.0f, 147.0f, -55.0f, -453.5f, 142.1f, -68.7f, liquid));
 }
 
+static void TestShoreSwimLine()
+{
+    struct Point { float x, y, z; };
+    Point const ledge{-452.0f, 272.3f, -54.2f}, pool{-446.0f, 263.0f, -58.0f};
+    float const surface = -56.5f;
+    CHECK(!SwimApproachSample(kLiquidAboveWater, kLiquidTypeWater, ledge.z, surface, -56.09f, 2.0f));
+    auto const water = [surface](float, float, float z)
+    {
+        return z <= surface ? ShoreSample::Water : ShoreSample::Dry;
+    };
+    CHECK(ShoreSwimLine(ledge, pool, water));
+    CHECK(!ShoreSwimLine(ledge, Point{-446.0f, 263.0f, -55.0f}, water));
+    auto const alwaysWater = [](float, float, float) { return ShoreSample::Water; };
+    CHECK(!ShoreSwimLine(ledge, Point{-446.0f, 263.0f, -53.0f}, alwaysWater));
+    CHECK(!ShoreSwimLine(Point{0, 0, 0}, Point{24, 0, -1}, [](float x, float, float)
+    {
+        return x < 13.0f ? ShoreSample::Dry : ShoreSample::Water;
+    }));
+    CHECK(!ShoreSwimLine(Point{0, 0, 0}, Point{24, 0, -10}, alwaysWater));
+    CHECK(!ShoreSwimLine(ledge, pool, [&](float x, float y, float z)
+    {
+        return x > -447.1f && x < -446.9f ? ShoreSample::Dry : water(x, y, z);
+    }));
+    auto const magma = [&](float x, float y, float z)
+    {
+        return x > -450.1f && x < -449.9f ? ShoreSample::Refuse : water(x, y, z);
+    };
+    CHECK(!ShoreSwimLine(ledge, pool, magma));
+}
+
+static void TestStalledFollowSwimsToADifferentPointOnRetry()
+{
+    float const x = -452.0f, y = 272.3f, z = -54.2f;
+    float const slotDistance = std::hypot(-420.8f - x, 315.1f - y, -66.9f - z);
+    float const leaderDistance = std::hypot(-411.0f - x, 334.0f - y, -71.0f - z);
+    CHECK(SwimRescueLegLimit(slotDistance, kSwimMaxLineYd, 0) == slotDistance);
+    float const retry = SwimApproachFraction(leaderDistance, 0.0f,
+        SwimRescueLegLimit(slotDistance, kSwimMaxLineYd, 1));
+    CHECK(retry > 0.0f && retry < 0.5f);
+    CHECK(SwimRescueLegLimit(100.0f, kSwimMaxLineYd, 1) < kSwimMaxLineYd);
+    for (unsigned failed = 1; failed < 5; ++failed)
+        CHECK(SwimRescueLegLimit(slotDistance, kSwimMaxLineYd, failed) <
+            SwimRescueLegLimit(slotDistance, kSwimMaxLineYd, failed - 1));
+    auto const pool = [&](float px, float, float, std::uint32_t, std::uint32_t& flags)
+    {
+        flags = kLiquidTypeWater;
+        return px < -424.0f || px > -422.0f ? kLiquidUnderWater : kLiquidNoWater;
+    };
+    CHECK(!SwimLineInWater(x, y, z, -420.8f, 315.1f, -66.9f, pool));
+    CHECK(SwimLineInWater(x, y, z, x + retry * (-411.0f - x), y + retry * (334.0f - y),
+        z + retry * (-71.0f - z), pool));
+}
+
+static void TestFloatingLeaderSlotKeepsTheShore()
+{
+    float const level = -48.6f, poolFloor = -60.0f, bodyHeight = 2.0f;
+    float const slot = -44.8f;
+    CHECK(SwimFormationSlotZ(slot, poolFloor, level, poolFloor, bodyHeight) ==
+        BotSwimPolicy::SwimZ(level, bodyHeight));
+    CHECK(SwimFormationSlotZ(slot, slot, level, poolFloor, bodyHeight) == slot);
+    CHECK(SwimFormationSlotZ(slot, -49.0f, level, poolFloor, bodyHeight) == slot);
+    CHECK(SwimFormationSlotZ(-57.0f, poolFloor, level, poolFloor, bodyHeight) == -57.0f);
+}
+
 int main()
 {
     TestSwimAnswersInWaterAreKept();
@@ -716,6 +780,9 @@ int main()
     TestRouteOverDeepWaterIsLowered();
     TestSwimApproachUsesTheThirdDimension();
     TestSwimApproachAllowsTheSurfaceButRequiresWater();
+    TestShoreSwimLine();
+    TestStalledFollowSwimsToADifferentPointOnRetry();
+    TestFloatingLeaderSlotKeepsTheShore();
     std::cout << "swim path policy: all tests passed\n";
     return 0;
 }

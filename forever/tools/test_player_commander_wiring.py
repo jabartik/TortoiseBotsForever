@@ -375,7 +375,7 @@ class Wiring(unittest.TestCase):
         # The pure header is core-free: it includes the shared gates and the player rule only.
         for line in self.pure.splitlines():
             if line.strip().startswith("#include") and '"' in line:
-                self.assertRegex(line, r'"(runtime/RemoteCommanderPolicy\.h|host/player/TbPlayerAuthPure\.h)"')
+                self.assertRegex(line, r'"(runtime/RemoteCommanderPolicy\.h|(?:host/player/)?TbPlayerAuthPure\.h)"')
         self.assertIn("#include <cstdint>", self.pure)
 
     def test_the_off_build_still_links(self):

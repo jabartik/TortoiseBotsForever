@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/ChatLinkScan.h"
 #include "ValueActions.h"
 
 using namespace ai;
@@ -209,8 +210,8 @@ bool SetWaitForAttackTimeAction::Execute(Event& event)
         // Check if the param is a number
         if (newTimeStr.find_first_not_of("0123456789") == std::string::npos)
         {
-            const int newTime = std::stoi(newTimeStr.c_str());
-            if (newTime <= 99)
+            int32 newTime = 0;
+            if (ai::chatlink::ParseSigned(newTimeStr, newTime) && newTime <= 99)
             {
                 // Kept for the end of a running pull window, which holds the
                 // pull's own delay until then (PullJoinWindowPolicy.h).

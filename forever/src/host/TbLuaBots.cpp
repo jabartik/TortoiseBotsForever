@@ -84,10 +84,11 @@ std::atomic<bool> g_shutdown{false};   // finding 8: a shutdown is final, later 
 std::atomic<bool> g_registerOnce{false};
 std::atomic<bool> g_registered{false};
 std::atomic<bool> g_enginePumpSeen{false};
-std::atomic<std::uint32_t> g_enginePumpMs{0};
+std::atomic<std::uint64_t> g_enginePumpMs{0};
+std::atomic<std::uint64_t> g_worldPumpClockMs{0};
 void noteEnginePump()
 {
-    g_enginePumpMs.store(getMSTime(), std::memory_order_relaxed);
+    g_enginePumpMs.store(g_worldPumpClockMs.load(std::memory_order_relaxed), std::memory_order_relaxed);
     g_enginePumpSeen.store(true, std::memory_order_release);
 }
 std::mutex g_hookErrorMutex;
@@ -767,11 +768,21 @@ public:
             return;
         }
         std::vector<RunEventRow> rows;
-        _hookStream.Take(rows);
+        if (_hookStream.Dropped())
+        {
+            std::lock_guard<std::mutex> lock(g_hookErrorMutex);
+            _hookStream.Take(rows, &g_hookErrors);
+        }
+        else
+            _hookStream.Take(rows);
         out.reserve(out.size() + rows.size());
         for (RunEventRow const& row : rows)
+        {
             if (row.kind == RunKindHook)
                 toEngine(row, out.emplace_back());
+            else if (row.kind == RunKindLost)
+                sLog.outError("TortoiseBots: Lua hook stream lost %u hooks", row.lost);
+        }
     }
 #endif
 
@@ -839,7 +850,7 @@ private:
                     leaderAt = playerAt(rec.leader);
                     haveLeader = true;
                 }
-                _hookStream.Push(kind, leaderAt, rec.planName, event.step, event.leg, event.why);
+                _hookStream.Push(kind, leaderAt, rec.planName, event.step, event.leg, event.why, leader);
 #endif
                 continue;
             }
@@ -942,6 +953,12 @@ void Invalidate(ObjectGuid const& bot)
     g_invalid.insert(halves(bot));
 }
 
+void AdvanceWorldTick(std::uint32_t diff)
+{
+    auto const clockMs = g_worldPumpClockMs.load(std::memory_order_relaxed);
+    g_worldPumpClockMs.store(AdvanceEnginePumpClock(clockMs, diff), std::memory_order_relaxed);
+}
+
 bool RunHooksAvailable()
 {
 #ifdef FL_BOT_API_TAKE_RUN_HOOKS
@@ -949,7 +966,7 @@ bool RunHooksAvailable()
         fl::botProviderVersion() >= fl::botApiVersion(fl::kBotApiMajor, fl::kBotApiMinorRunHooks);
     return RunHooksUsable(registered, g_available.load(std::memory_order_relaxed),
         g_shutdown.load(std::memory_order_relaxed), g_enginePumpSeen.load(std::memory_order_relaxed),
-        getMSTime(), g_enginePumpMs.load(std::memory_order_relaxed));
+        g_worldPumpClockMs.load(std::memory_order_relaxed), g_enginePumpMs.load(std::memory_order_relaxed));
 #else
     return false;
 #endif
@@ -959,7 +976,7 @@ bool TakeRunHookError(ObjectGuid const& leader, std::string const& plan, std::ui
     std::string const& hook, std::string& errorOut)
 {
     errorOut.clear();
-#ifdef FL_BOT_API_RUN_HOOK_ERRORS
+#ifdef FL_BOT_API_TAKE_RUN_HOOKS
     if (!RunHooksAvailable())
         return false;
     std::lock_guard<std::mutex> lock(g_hookErrorMutex);

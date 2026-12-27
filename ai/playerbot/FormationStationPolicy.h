@@ -12,9 +12,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 #include "FollowDeadZonePolicy.h"
+#include "policy/move/FloorLevelPolicy.h"
 #include "policy/combat/StandPullLeashPolicy.h"   // StandPullTargetNearIdlePack: whether an idle enemy's waking range covers a point
 
 namespace ai
@@ -78,6 +80,54 @@ namespace ai
     // and the next tick goes on. NoSpot: refused and no spot takes its place, the follow action keeps him by the leader.
     enum class FormationSlotRead : std::uint8_t { Clear, Replaced, Waiting, NoSpot };
 
+    // A hit on the bot's own straight line is no proof: he walks the route, which can bend past a shut side door. The full
+    // read judges the route, and this hit asks for it early at most once in this long.
+    constexpr std::uint32_t kPlayerDungeonDoorEarlyReadMs = 500;
+
+    // What the kept read of a follow spot in a player-led dungeon still says; std::nullopt: make a full read. The player's
+    // line is asked first, the bot's own line only when the player or the place moved.
+    template<class PlayerLineCrosses, class OwnLineCrosses>
+    inline std::optional<FormationSlotRead> PlayerDungeonCachedDoorRead(std::uint32_t ageMs, std::uint32_t retryMs,
+        FormationSlotRead cached, bool moved, PlayerLineCrosses playerLineCrosses, OwnLineCrosses ownLineCrosses)
+    {
+        if (ageMs >= retryMs)
+            return std::nullopt;
+        if (playerLineCrosses())
+            return FormationSlotRead::Waiting; // the place is behind the door from where the player stands
+        if (moved && ownLineCrosses())
+        {
+            if (cached != FormationSlotRead::Clear && cached != FormationSlotRead::Replaced)
+                return FormationSlotRead::Waiting;
+            if (ageMs >= kPlayerDungeonDoorEarlyReadMs)
+                return std::nullopt;
+        }
+        return moved ? FormationSlotRead::Clear : cached;
+    }
+
+    using FormationStationShutDoors = std::vector<std::pair<std::uint64_t, std::uint64_t>>;
+
+    struct FormationStationLeader
+    {
+        float x, y, z;
+        unsigned int map, instance;
+        std::uint64_t guid;
+    };
+
+    struct FormationStationCheck
+    {
+        FormationStationLeader leader;
+        FormationStationShutDoors doors;
+        std::uint32_t ms;
+        float x, y, z;
+        FormationSlotRead read;
+    };
+
+    struct FormationStationSightWait
+    {
+        std::uint32_t sinceMs;
+        unsigned int searchesLeft;
+    };
+
     // What the sight rays said, kept over ticks. One answer is one enemy (its guid) seen or not from one spot: it is reused
     // only for that enemy with both ends where they were, and read again once it is old (FormationStationSafeSlot).
     struct FormationSightMemory
@@ -133,8 +183,11 @@ namespace ai
         bool slotFresh = false;
         bool wantWalk = false;      // issue a walk to the slot this tick
         bool leaderStands = false;  // the trigger's read: the leader stands for this tick
+        std::uint32_t doorRevision = 0;
         FormationSlotRead slotRead = FormationSlotRead::Clear; // Replaced: slotX/Y/Z is the spot that took the slot's place
         FormationSightMemory sight; // the rays already read for this slot
+        std::optional<FormationStationCheck> checkedSlot;
+        std::optional<FormationStationSightWait> sightWait;
         bool wakeRetrySet = false;  // a formation-place walk woke an idle pack: ask again once per 2 s
         std::uint32_t wakeRetryMs = 0;
         float apartYd = 0.0f;       // #1319: the walk to the leader when the bot is on another floor, else 0
@@ -390,6 +443,7 @@ namespace ai
     constexpr int kFormationStationMaxRays = 6;
     constexpr float kFormationStationSightSameYd = 0.5f;
     constexpr std::uint32_t kFormationStationSightKeptMs = 2000;
+    constexpr std::uint32_t kFormationStationSightWaitMs = 1000;
 
     // The kept answer for this enemy from this spot, both ends where they were; null: ask anew.
     inline FormationSightMemory::Ray const* FormationSightKept(FormationSightMemory const& sight, StandPullIdlePack const& pack,
@@ -422,6 +476,71 @@ namespace ai
     constexpr float kFormationStationBackYd = 2.0f;
     constexpr float kFormationStationBackMaxYd = 10.0f;
     constexpr float kFormationStationBackMoveYd = 1.0f;
+
+    inline bool FormationStationSameFloor(float leaderZ, float slotZ)
+    {
+        return FloorHeightOnSameLevel(leaderZ, slotZ, kFloorStepUpMaxYd);
+    }
+
+    inline bool FormationStationCheckCurrent(std::optional<FormationStationCheck> const& check,
+        FormationStationLeader const& leader, FormationStationShutDoors const& doors, std::uint32_t nowMs)
+    {
+        return check && nowMs - check->ms < 2000u && check->leader.guid == leader.guid &&
+            check->leader.map == leader.map && check->leader.instance == leader.instance &&
+            FormationStationSameFloor(leader.z, check->leader.z) &&
+            std::hypot(FormationStationDistance(leader.x, leader.y, check->leader.x, check->leader.y),
+                leader.z - check->leader.z) <= 3.0f &&
+            (check->read == FormationSlotRead::NoSpot || FormationStationSameFloor(leader.z, check->z)) &&
+            check->doors == doors;
+    }
+
+    template <class Find, class WalkClear>
+    inline FormationSlotRead FormationStationCheckedSlot(FormationStationMemory& memory,
+        FormationStationLeader const& leader, FormationStationShutDoors const& doors, std::uint32_t nowMs,
+        float& x, float& y, float& z, Find const& find, WalkClear const& walkClear)
+    {
+        auto& check = memory.checkedSlot;
+        if (!FormationStationCheckCurrent(check, leader, doors, nowMs))
+        {
+            auto wait = memory.sightWait.value_or(FormationStationSightWait{nowMs, 3});
+            auto read = FormationSlotRead::NoSpot;
+            if (nowMs - wait.sinceMs <= kFormationStationSightWaitMs)
+            {
+                auto const boundedWalk = [&](float px, float py, float pz) {
+                    return wait.searchesLeft && walkClear(px, py, pz, wait.searchesLeft);
+                };
+                read = find(boundedWalk);
+                if (read == FormationSlotRead::Waiting)
+                {
+                    if (wait.searchesLeft)
+                    {
+                        check.reset();
+                        memory.sightWait = wait;
+                        return FormationSlotRead::Waiting;
+                    }
+                    read = FormationSlotRead::NoSpot;
+                }
+            }
+            memory.sightWait.reset();
+            check = FormationStationCheck{leader, doors, nowMs, x, y, z, read};
+        }
+        if (check->read == FormationSlotRead::NoSpot)
+        {
+            x = leader.x;
+            y = leader.y;
+            z = leader.z;
+            return FormationSlotRead::Replaced;
+        }
+        x = check->x;
+        y = check->y;
+        z = check->z;
+        return check->read;
+    }
+
+    inline bool FormationStationRouteShort(float directYd, float routeYd)
+    {
+        return routeYd <= 2.0f * directYd + kFormationStationExitYd;
+    }
 
     template <class Sees, class PathClear>
     inline bool FormationStationBackSpot(float leaderX, float leaderY, float leaderZ, float facing,
@@ -476,10 +595,11 @@ namespace ai
     // `sees(pack, x, y, z)` says that very point sees it. The sight is asked only for a point in range, at most
     // kFormationStationMaxRays times a tick; `sight` keeps what was asked, so a tick that runs out goes on where it stopped;
     // what is not read is not clear yet. Replaced: (x, y, z) is the replacement.
-    template <class Sees>
+    template <class Sees, class WalkClear = bool (*)(float, float, float)>
     inline FormationSlotRead FormationStationSafeSlot(float& x, float& y, float& z, float leaderX, float leaderY,
         float leaderZ, StandPullIdlePack const* packs, std::size_t count, FormationStationSpot const* taken,
-        std::size_t takenCount, FormationSightMemory& sight, std::uint32_t nowMs, Sees&& sees)
+        std::size_t takenCount, FormationSightMemory& sight, std::uint32_t nowMs, Sees&& sees,
+        WalkClear&& walkClear = [](float, float, float) { return true; })
     {
         sight.rays.erase(std::remove_if(sight.rays.begin(), sight.rays.end(), [nowMs](FormationSightMemory::Ray const& ray) {
             return nowMs - ray.readMs > kFormationStationSightKeptMs;
@@ -508,7 +628,7 @@ namespace ai
                     return false;
             return true;
         };
-        if (clear(x, y, z))
+        if (clear(x, y, z) && walkClear(x, y, z))
             return FormationSlotRead::Clear;
         if (spent)
             return FormationSlotRead::Waiting;
@@ -535,14 +655,14 @@ namespace ai
             float const along = i * kFormationStationSafeStepYd;
             float const t = (along < reach ? along : reach) / length;
             float const px = x + dx * t, py = y + dy * t, pz = z + dz * t;
-            if (free(px, py) && clear(px, py, pz))
+            if (free(px, py) && clear(px, py, pz) && walkClear(px, py, pz))
                 return take(t);
             if (spent)
                 return FormationSlotRead::Waiting;
         }
         float const end = reach / length;
         float const ex = x + dx * end, ey = y + dy * end, ez = z + dz * end;
-        if (!free(ex, ey))
+        if (!free(ex, ey) || !walkClear(ex, ey, ez))
             return FormationSlotRead::NoSpot;
         for (std::size_t p = 0; p < count; ++p)
         {

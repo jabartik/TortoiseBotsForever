@@ -8,6 +8,10 @@ class PlayerbotAI;
 
 namespace ai
 {
+    class Event;
+
+    bool TryWarriorRescueGapCloser(PlayerbotAI* ai, Unit* target, Event& event);
+
     // The gap closer the warrior should use this tick and on whom
     // (WarriorGapCloserPolicy.h holds the rules). A tank looks at the mob on
     // a non-tank group member first, then at its own target; a dps warrior

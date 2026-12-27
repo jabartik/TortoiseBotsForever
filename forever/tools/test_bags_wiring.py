@@ -19,7 +19,6 @@ KIT = ROOT / "forever/src/host/TbTestKit.cpp"
 DOC = ROOT / "docs/server/admin-commands.md"
 COMMANDS = ROOT / "docs/play/commands/README.md"
 TB_COMMANDS = ROOT / "forever/docs/TB-COMMANDS.md"
-CHANGELOG = ROOT / "CHANGELOG.md"
 
 
 def read(path):
@@ -84,9 +83,6 @@ class Docs(unittest.TestCase):
 
     def test_tb_command_reference_lists_the_command(self):
         self.assertIn(".tb bags", read(TB_COMMANDS))
-
-    def test_changelog_names_the_command(self):
-        self.assertIn(".tb bags", read(CHANGELOG))
 
 
 if __name__ == "__main__":

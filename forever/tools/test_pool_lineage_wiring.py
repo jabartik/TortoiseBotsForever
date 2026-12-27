@@ -132,7 +132,7 @@ class Wiring(unittest.TestCase):
         # An old table gets the columns from the migration or from the guarded ALTER of the schema check.
         self.assertIn("ALTER TABLE `tb_pool_character` ADD COLUMN", REGISTRY)
         # ...and the reconciliation writes the row from that claim, beside the live confirmation path.
-        reconcile = func(CREATE, "void Reconcile()")
+        reconcile = func(CREATE, "bool ReconcileRegistry(")
         finish = reconcile.index("RecordLineage(claim, guid);")
         self.assertLess(reconcile.index("CharacterOwner(claim.name, found, guid, owner)"), finish)
         self.assertEqual(CREATE.count("RecordLineage("), 3)   # definition + reconcile + completion
@@ -145,7 +145,7 @@ class Wiring(unittest.TestCase):
             tmp_path = pathlib.Path(tmp)
             for rel in ("forever/tools/pool_lineage_check.cpp",
                         "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
-                        "forever/src/host/TbCharStore.h",
+                        "forever/src/host/TbCharStore.h", "forever/src/host/TbCharStoreRead.h",
                         "ai/playerbot/policy/world/ForeverRacePairs.h",
                         "ai/playerbot/policy/world/PoolCompositionPolicy.h"):
                 (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
