@@ -433,8 +433,8 @@ The host returns the path type for an accepted member walk so the run can detect
 
 ### Instance-data holds and combat
 
-The run uses permanent creature flags and one listed script to avoid targeting bystanders.
-Dungeon combat references can survive a walk away, so the host leaves them to creature evade until the 60-second fallback.
+The run avoids bystanders with permanent creature flags and the listed scripted prisoner while idle or at his health floor.
+Dungeon combat references can survive a walk away, so the 75-second fallback gives the script time to evade first.
 
 The unit damage hook forwards the party leader's opening hit.
 The spell damage hook ends priority when the tank damages that enemy with an ability.

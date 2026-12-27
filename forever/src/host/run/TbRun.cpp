@@ -153,7 +153,8 @@ bool AvoidHeldTarget(RunRec const& rec, Unit const& target)
             ? (*flags->StaticFlags1 & CREATURE_STATIC_FLAG_UNKILLABLE) != 0
             : difficulty && difficulty->StaticFlags.HasFlag(CREATURE_STATIC_FLAG_UNKILLABLE);
     }
-    bool const scripted = staticHold || DungeonRun::ScriptHoldsBystander(target.GetMapId(), target.GetEntry());
+    bool const scripted = staticHold || (DungeonRun::ScriptHoldsBystander(target.GetMapId(), target.GetEntry()) &&
+        DungeonRun::ScriptHoldsNow(creature->IsEngaged(), creature->GetHealth(), creature->GetMaxHealth()));
     return DungeonRun::AvoidHeldTarget(rec.run, target.GetEntry(), target.GetGUID().GetEntry(), scripted,
         creature->IsDungeonBoss() || creature->isWorldBoss());
 }
@@ -2952,16 +2953,16 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
     }
     if (!dropped)
         return;
-    // The units the drop really was for: the engaged units the group cannot attack, or ones the no-kill watch proved
-    // held (CannotDieNow). A unit merely at 1 % hp is a fight until the watch proves it, and is never named held.
     std::string why;
     bool held = false;
     auto const nameUnit = [&](DungeonRun::UnitFact const& u)
     {
-        if (u.attackable && !u.heldFromStart && !DungeonRun::CannotDieNow(run, u.guid))
+        bool const cannotDie = DungeonRun::CannotDieNow(run, u.guid);
+        if (u.attackable && !u.heldFromStart && !cannotDie)
             return;
+        bool const heldLow = cannotDie || DungeonRun::HpHeldLow(u);
         std::string const one = DungeonRun::UnitDropName(u) +
-            (u.attackable ? " (held at low health)" : " (cannot be attacked)");
+            (!u.attackable ? " (cannot be attacked)" : heldLow ? " (held at low health)" : " (left alone)");
         if (why.find(one) == std::string::npos)
             why += (why.empty() ? "" : ", ") + one;
         held = true;
