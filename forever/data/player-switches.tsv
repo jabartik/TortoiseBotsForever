@@ -61,6 +61,7 @@ AiPlayerbot.DungeonRunThreatSuccessorNotHolder	group	0.4.1	0	Damage bots hold th
 AiPlayerbot.DungeonRunThreatSuccessorStrict	group	0.4.1	0	Damage bots follow a stricter threat limit.	Opt-in.
 AiPlayerbot.DungeonRunUseObject	group	0.4.1	0	Bots use objects called for by boss rules.	Opt-in.
 AiPlayerbot.FollowOwnerSteps	group	0.4.1	0	Followers retrace your jumps when they cannot walk to you.	Opt-in.
+AiPlayerbot.FollowPlayerWaterTrack	group	1.0	0	Followers retrace your swim to shore in dungeons.	Opt-in.
 AiPlayerbot.ForceRebuffOnReadyCheck	group	0.4.1	0	Bots refresh buffs at a ready check.	Opt-in.
 AiPlayerbot.GearProgressionSystem.Enable	group	0.4.1	0	Level 60 pool bots can match your gear tier.	Opt-in.
 AiPlayerbot.GearScoreCheck	world	0.4.1	0	Free bots can refuse orders based on your gear score.	Opt-in.
@@ -93,6 +94,7 @@ AiPlayerbot.OwnedBotSummonRevive	group	0.4.1	0	A dead bot revives when summoned 
 AiPlayerbot.OwnedBotSummonWhenGroup	group	0.4.1	0	A bot teleports to you when it accepts an invite.	Opt-in.
 AiPlayerbot.PartyHealthstones	group	1.0	1	Warlock bots hand Healthstones to other bots.	open: The default for 1.0 is under review.
 AiPlayerbot.PlayerAutogearForAll	group	0.4.1	0	Players can use autogear on themselves.	Normally reserved for admins.
+AiPlayerbot.PlayerDungeonTankPickup	group	1.0	0	Dungeon tank bots can take enemies off party members.	Opt-in.
 AiPlayerbot.PlayerGotoOwnBot	group	0.4.1	0	You can teleport to one of your own bots.	Teleporting is opt-in.
 AiPlayerbot.PlayerGraveyardRevive	group	1.0	0	Stranded party bots can revive at a spirit healer.	Opt-in.
 AiPlayerbot.PoolBotTradeMode	world	0.4.1	0	Free bots can accept trade from strangers.	Opt-in.

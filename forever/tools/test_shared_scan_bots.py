@@ -39,6 +39,7 @@ def func(path, signature):
 
 WORLD = r"""
 #include "ai/playerbot/SharedEnemyScanPolicy.h"
+#include "ai/playerbot/policy/move/OwnerShorePolicy.h"
 #include "ai/playerbot/PlayerSwimFollowPolicy.h"
 #include "ai/playerbot/policy/death/PartyRaisePolicy.h"
 #include "ai/playerbot/strategy/ValueRefreshPolicy.h"
@@ -133,6 +134,7 @@ struct PlayerbotAI
     uint32 m_enemyScanFullRateUpdate = UINT32_MAX;
     std::uint64_t transitionGeneration = 0;
     ai::PlayerSwimTrail playerSwimTrail;
+    ai::OwnerShoreTrail ownerShore;
     EnemyScanStore m_enemyScan;
 
     explicit PlayerbotAI(Player* b) : bot(b) {}

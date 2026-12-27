@@ -51,8 +51,9 @@ class SharedEnemyScanWiringTest(unittest.TestCase):
         refresh = body(TARGETS, "void PossibleTargetsValue::Refresh()")
         self.assertIn("if (sPlayerbotAIConfig.sharedEnemyScan)", refresh)
         self.assertIn("PlanEnemyScanReuse(copy, ai->EnemyScan().stamp, ai->GetTransitionGeneration(),", refresh)
-        self.assertIn("EnemyScanReadsCached(reuseTargets, sPlayerbotAIConfig.sharedEnemyScan) ? AI_VALUE_LAZY(",
-                      read("ai/playerbot/TravelNode.cpp"))
+        clip = body(read("ai/playerbot/TravelNode.cpp"), "void TravelPath::ClipBeforePack(")
+        self.assertRegex(clip, r"EnemyScanReadsCached\(reuseTargets, sPlayerbotAIConfig\.sharedEnemyScan\)\s*"
+                               r"\?\s*AI_VALUE_LAZY\(")
 
     def test_every_direct_acknowledgement_forgets_the_scan(self):
         sites = {}
@@ -68,8 +69,9 @@ class SharedEnemyScanWiringTest(unittest.TestCase):
         # TbAiHelpers: the two helpers' own bodies, with no caller.
         self.assertEqual(sites, {"PlayerbotAI.cpp": 2, "ReleaseSpiritAction.h": 1, "TbBotSession.cpp": 2, "TbAiHelpers.h": 2})
         release = read("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
-        self.assertRegex(release, r"HandleMoveTeleportAck\(ack\);\s+if \(EnemyScanForgetsAtDirectAck\(sPlayerbotAIConfig\.sharedEnemyScan\)\)"
-                                  r"\s+ai->NoteTeleportAcked\(\);")
+        self.assertRegex(release, r"HandleMoveTeleportAck\(ack\);\s+"
+                                  r"if \(ai && EnemyScanForgetsAtDirectAck\(sPlayerbotAIConfig\.sharedEnemyScan\)\)\s+"
+                                  r"ai->NoteTeleportAcked\(\);")
 
     def test_no_search_possible_drops_an_old_result(self):
         calculate = body(TARGETS, "std::list<ObjectGuid> PossibleTargetsValue::Calculate()")

@@ -159,6 +159,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.DungeonRunThreatSuccessorStrict` | `0` | Damage bots follow a stricter threat limit. | Opt-in. | Set `1`. |
 | `AiPlayerbot.DungeonRunUseObject` | `0` | Bots use objects called for by boss rules. | Opt-in. | Set `1`. |
 | `AiPlayerbot.FollowOwnerSteps` | `0` | Followers retrace your jumps when they cannot walk to you. | Opt-in. | Set `1`. |
+| `AiPlayerbot.FollowPlayerWaterTrack` | `0` | Followers retrace your swim to shore in dungeons. | Opt-in. | Set `1`. |
 | `AiPlayerbot.ForceRebuffOnReadyCheck` | `0` | Bots refresh buffs at a ready check. | Opt-in. | Set `1`. |
 | `AiPlayerbot.GearProgressionSystem.Enable` | `0` | Level 60 pool bots can match your gear tier. | Opt-in. | Set `1`. |
 | `AiPlayerbot.HireAllowPvP` | `0` | Hired bots can take part in PvP. | Opt-in. | Set `1`. |
@@ -184,6 +185,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.OwnedBotSummonRevive` | `0` | A dead bot revives when summoned after an invite. | Opt-in. | Set `1`. |
 | `AiPlayerbot.OwnedBotSummonWhenGroup` | `0` | A bot teleports to you when it accepts an invite. | Opt-in. | Set `1`. |
 | `AiPlayerbot.PlayerAutogearForAll` | `0` | Players can use autogear on themselves. | Normally reserved for admins. | Set `1`. |
+| `AiPlayerbot.PlayerDungeonTankPickup` | `0` | Dungeon tank bots can take enemies off party members. | Opt-in. | Set `1`. |
 | `AiPlayerbot.PlayerGotoOwnBot` | `0` | You can teleport to one of your own bots. | Teleporting is opt-in. | Set `1`. |
 | `AiPlayerbot.PlayerGraveyardRevive` | `0` | Stranded party bots can revive at a spirit healer. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RaidFollowWedge` | `0` | Followers spread out behind the leader in instances. | Opt-in. | Set `1`. |

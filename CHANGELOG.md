@@ -4,6 +4,16 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- The switch list includes the optional dungeon swim-follow setting.
+- The switch list includes the optional setting for dungeon tanks to take enemies off party members.
+- The movement checks account for the swim-follow launch and verify that it checks for shut doors first.
+- The swim replay covers ordinary swimming with shore tracking off.
+- The dungeon release check follows the shared revive routine and verifies the entrance wait.
+- The door position check covers paths toward a creature on both sides of a closed door.
+- The door walk check covers a door that shuts during a walk toward a creature.
+- The enemy scan source checks cover the current teleport and travel paths.
+- The enemy scan replay fixture supports clearing shore tracking on teleport.
+
 - Dungeon followers can retrace your swim and follow it ashore where the breath watch runs. They briefly resume ordinary follow after five seconds waiting more than 8 yards behind on your route, stop for packs with a clear line of sight along it, and finish escaping damaging liquid first. The water-track setting is off by default.
 - Nearby party bots stop eating or drinking to follow you through a dungeon portal.
 - A bot attacked outside a dungeon can try the portal again after combat.
