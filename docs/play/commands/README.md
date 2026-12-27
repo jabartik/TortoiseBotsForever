@@ -50,8 +50,6 @@ Bots coming up for air wait for a full breath before resuming follow, even when 
 
 The `potions` behavior switch controls automatic mana potion and Dark Rune use in [combat](../../classes/overview.md#combat-mana-recovery).
 
-See [dungeon pulling](../dungeons-and-raids.md#pulling) for the tank's optional help against an enemy attacking the party.
-
 | Command | What it does | Documented in |
 | :--- | :--- | :--- |
 | `.bot help` | Prints usage lines for the player commands in chat. | [Bot Panel](bot-panel.md) |

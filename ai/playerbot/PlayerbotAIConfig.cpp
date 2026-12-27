@@ -314,7 +314,6 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
         sLog.outString("TortoiseBots: AiPlayerbot.DungeonRunThreatResetWindow = 1 needs AiPlayerbot.DungeonRunSeekAura = 1: the reset clock is the seek fight's charm scan, so the window stays shut.");
     dungeonRunSkullStaysOnHeldUnit = config.GetBoolDefault("AiPlayerbot.DungeonRunSkullStaysOnHeldUnit", false);
     dungeonRunLooseTrash = config.GetBoolDefault("AiPlayerbot.DungeonRunLooseTrash", false);
-    playerDungeonTankPickup = config.GetBoolDefault("AiPlayerbot.PlayerDungeonTankPickup", false);
 }
 
 void PlayerbotAIConfig::LoadObservabilityRaids()
@@ -347,6 +346,7 @@ constexpr bool kAhBotEnabledDefault = true;
 // An average PC's client browses a few hundred listings per house without a stutter.
 constexpr uint32 kAhBotHouseMinItemsDefault = 300;
 constexpr uint32 kAhBotHouseMaxItemsDefault = 300;
+
 void PlayerbotAIConfig::LoadAhBotServiceKeys()
 {
     // AhBot service

@@ -1653,8 +1653,8 @@ bool TankAssistTrigger::IsActive()
         return currentTarget != rescue || !bot->IsWithinMeleeRange(rescue);
     // TortoiseBots.Run.TankTakesReachEnemy: onto the enemy in reach and back off it, held or not.
     if (TankTargetValue* const value = dynamic_cast<TankTargetValue*>(context->GetValue<Unit*>("tank target")))
-        if (value->PlayerLooseReturnIs(tankTarget) || value->ReachSwitches(currentTarget, tankTarget))
-            return currentTarget != tankTarget;
+        if (value->ReachSwitches(currentTarget, tankTarget))
+            return true;
     if (!tankTarget || currentTarget == tankTarget)
         return false;
 

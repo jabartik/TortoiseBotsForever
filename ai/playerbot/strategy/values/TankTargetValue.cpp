@@ -32,10 +32,8 @@
 #include "SpellHistory.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"   // SpellInCastReach
-#include "playerbot/FollowShutDoorGlue.h"
 #include "../../../../runtime/PlayerbotAIStorage.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
-#include <utility>
 
 using namespace ai;
 
@@ -677,37 +675,6 @@ bool ai::TankPlayerRescueRefuses(PlayerbotAI* ai, Unit* unit, bool outsideScan)
     return value ? value->PlayerRescueRefuses(unit, outsideScan) : outsideScan;
 }
 
-bool ai::TankPlayerLoosePickup(PlayerbotAI* ai)
-{
-    TankTargetValue* const value = sPlayerbotAIConfig.playerDungeonTankPickup ? TankRescueValue(ai) : nullptr;
-    return value && value->PlayerLoosePickup();
-}
-
-void ai::NoteTankPlayerLooseHit(PlayerbotAI* ai, Unit* target)
-{
-    if (TankTargetValue* const value = TankRescueValue(ai))
-        value->NotePlayerLooseHit(target);
-}
-
-void TankTargetValue::NotePlayerLooseHit(Unit* target)
-{
-    if (loosePickup.NoteHit(target->GetGUID()))
-        Reset();
-}
-
-bool TankTargetValue::PlayerLoosePickup()
-{
-    if (loosePickup.enemy.IsEmpty())
-        return false;
-    Unit* const target = PlayerRescueTarget();
-    return target && target->GetGUID() == loosePickup.enemy;
-}
-
-bool TankTargetValue::PlayerLooseReturnIs(Unit* target) const
-{
-    return target && target->GetGUID() == looseReturn;
-}
-
 bool TankTargetValue::PlayerRescueRefuses(Unit* unit, bool outsideScan)
 {
     if (!rescueActive)
@@ -803,8 +770,22 @@ Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)
             continue;
         if (!TankPlayerRescueInRange(distance) || !bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
             continue;
-        if (!PlayerRescueWay(unit, true))
-            continue;
+        if (!bot->IsWithinMeleeRange(unit))
+        {
+            WorldPosition const to(unit);
+            auto const route = to.getPathStepFrom(WorldPosition(bot), bot);
+            if (ReachWalkRefused(unit) || !to.isPathTo(route, bot->GetMeleeRange(unit)))
+                continue;
+            std::vector<G3D::Vector3> points;
+            points.reserve(route.size());
+            for (WorldPosition const& step : route)
+                points.push_back(step.GetVector3());
+            if (HealSightWalkWakes(ai, bot, to, &points))
+            {
+                refusedRescues.push_back(guid);
+                continue;
+            }
+        }
         best = unit;
         bestRank = rank;
         bestDistance = distance;
@@ -812,66 +793,8 @@ Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss)
     return best;
 }
 
-bool TankTargetValue::PlayerRescueWay(Unit* unit, bool rememberRefusal)
-{
-    if (bot->IsWithinMeleeRange(unit))
-        return bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS);
-    if (ReachWalkRefused(unit))
-        return false;
-    WorldPosition const to(unit);
-    auto const route = to.getPathStepFrom(WorldPosition(bot), bot);
-    if (!to.isPathTo(route, bot->GetMeleeRange(unit)))
-        return false;
-    std::vector<G3D::Vector3> points;
-    points.reserve(route.size());
-    for (WorldPosition const& step : route)
-        points.push_back(step.GetVector3());
-    if (!HealSightWalkWakes(ai, bot, to, &points))
-        return true;
-    if (rememberRefusal)
-        refusedRescues.push_back(unit->GetGUID());
-    return false;
-}
-
-Unit* TankTargetValue::PickLooseEnemy(TankLoosePickup<ObjectGuid> const& previous)
-{
-    FindTankTargetSmartStrategy probe(ai);
-    Unit* best = nullptr;
-    int bestRank = 0;
-    float bestDistance = 0.0f;
-    uint32 const now = WorldTimer::getMSTime();
-    for (Player* member : LiveGroupMembers(bot->GetGroup()))
-    {
-        if (!member || member == bot || !member->IsAlive() || member->GetMap() != bot->GetMap() || ai->IsTank(member))
-            continue;
-        bool const healer = PlayerbotAI::IsHeal(member, true);
-        for (Unit* unit : member->getAttackers())
-        {
-            if (!unit || !unit->IsCreature() || !unit->IsAlive() || unit->GetVictim() != member)
-                continue;
-            ObjectGuid const guid = unit->GetGUID();
-            if (!loosePickup.Observe(previous, guid, member->GetGUID(), now))
-                continue;
-            float const distance = bot->GetDistance(unit);
-            int const rank = TankLoosePickupRank(healer, guid == previous.enemy);
-            if (distance > kTankLoosePickupRange || !TankLooseAddBetter(rank, distance, bestRank, bestDistance) ||
-                !PossibleAttackTargetsValue::IsValid(unit, bot, kTankLoosePickupRange, true, false) || probe.Waits(unit) ||
-                unit->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) || AttackersValue::IsKeepoutSetAside(unit, bot) ||
-                IsRangedOnlyHeld(ai, bot, unit) || RunnerNotPicked(ai, bot, unit) ||
-                PlayerDungeonEnemyBehindDoor(ai, bot, unit) || !PlayerRescueWay(unit))
-                continue;
-            best = unit;
-            bestRank = rank;
-            bestDistance = distance;
-        }
-    }
-    return best;
-}
-
 Unit* TankTargetValue::Calculate()
 {
-    auto previousPickup = std::exchange(loosePickup, {});
-    looseReturn.Clear();
     rescueActive = false;
     rescueBossLeader.Clear();
     rescueVictim.Clear();
@@ -1023,61 +946,20 @@ Unit* TankTargetValue::Calculate()
                 if (attacker && attacker->IsCreature() && attacker->IsAlive() && attacker->GetVictim() == leader &&
                     ++attackers == 3)
                     break;
-            bool const botLed = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
-            bool const urgent = TankPlayerRescueWanted(true, true, botLed, ai->IsTank(leader),
-                leader->GetHealthPct(), attackers);
-            bool const sustained = TankLoosePickupEnabled(sPlayerbotAIConfig.playerDungeonTankPickup, botLed);
-            if (urgent || sustained)
+            if (TankPlayerRescueWanted(true, true, !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty(),
+                    ai->IsTank(leader), leader->GetHealthPct(), attackers))
             {
-                rescueActive = urgent;
+                rescueActive = true;
                 for (Unit* attacker : bot->getAttackers())
                     if (attacker && attacker->IsAlive() && attacker->GetVictim() == bot && IsBossUnit(attacker))
                     {
-                        rescueActive = true;
                         rescueBossLeader = leader->GetGUID();
-                        if (sustained)
-                            looseReturn = attacker->GetGUID();
                         return pick(attacker, targetchange::TargetPick::TankBoss);
                     }
-                if (urgent)
-                    if (Unit* const rescue = PickPlayerRescue(leader, heldBoss))
-                    {
-                        rescueVictim = rescue->GetVictim()->GetGUID();
-                        return pick(rescue, targetchange::TargetPick::TankPick);
-                    }
-            }
-            if (sustained)
-            {
-                if (looseLeader != leader->GetGUID() || looseTransition != ai->GetTransitionGeneration())
+                if (Unit* const rescue = PickPlayerRescue(leader, heldBoss))
                 {
-                    previousPickup = {};
-                    looseLeader = leader->GetGUID();
-                    looseTransition = ai->GetTransitionGeneration();
-                }
-                Unit* const next = PickLooseEnemy(previousPickup);
-                auto const prior = loosePickup.sightings.find(previousPickup.enemy);
-                bool const answered = prior == loosePickup.sightings.end() || prior->second.answered;
-                if (!previousPickup.previousTarget.IsEmpty() && (!next || answered))
-                {
-                    Unit* const previous = ai->GetUnit(previousPickup.previousTarget);
-                    FindTankTargetSmartStrategy resume(ai);
-                    resume.CheckAttacker(previous, nullptr);
-                    if (resume.GetResult() && !PlayerDungeonEnemyBehindDoor(ai, bot, previous) &&
-                        PlayerRescueWay(previous))
-                    {
-                        looseReturn = previous->GetGUID();
-                        return pick(previous, targetchange::TargetPick::TankPick);
-                    }
-                }
-                if (next)
-                {
-                    Unit* const current = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
-                    loosePickup.previousTarget = previousPickup.previousTarget;
-                    if (loosePickup.previousTarget.IsEmpty() && current && current != next)
-                        loosePickup.previousTarget = current->GetGUID();
-                    loosePickup.enemy = next->GetGUID();
-                    rescueVictim = next->GetVictim()->GetGUID();
-                    return pick(next, targetchange::TargetPick::TankPick);
+                    rescueVictim = rescue->GetVictim()->GetGUID();
+                    return pick(rescue, targetchange::TargetPick::TankPick);
                 }
             }
         }

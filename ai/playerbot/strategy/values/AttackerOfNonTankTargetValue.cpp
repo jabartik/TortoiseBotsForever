@@ -15,7 +15,7 @@ using namespace ai;
 Unit* AttackerOfNonTankTargetValue::Calculate()
 {
     // A tank also sees the all-immune units the list left out: a taunt is no damage.
-    std::list<ObjectGuid> attackers = ai->IsTank(bot) ? PossibleAttackTargetsValue::WithImmune(ai)
+    std::list<ObjectGuid> const attackers = ai->IsTank(bot) ? PossibleAttackTargetsValue::WithImmune(ai)
         : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
     CcGuard ccGuard(ai);
     // A held CC mark may be touched only by the tank's Taunt under the
@@ -25,9 +25,6 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
     float const scanRadius = ai->GetRange("spell");
     Player* const master = ai->GetMaster();
     Unit* const rescue = tankTaunt ? TankPlayerRescueTarget(ai) : nullptr;
-    bool const loosePickup = rescue && TankPlayerLoosePickup(ai);
-    if (loosePickup)
-        attackers.push_front(rescue->GetGUID());
     Unit* meleeRescue = nullptr;
 
     // A living kill-first boss binds the tank: an add is a pick only off a healer under half health.
@@ -74,10 +71,8 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
 
         candidate.victimIsTank = ai->IsTank(victimPlayer);
         candidate.victimIsHealer = PlayerbotAI::IsHeal(victimPlayer);
-        if (loosePickup && unit != rescue && !candidate.victimIsHealer)
-            continue;
         candidate.distance = sServerFacade.GetDistance2d(bot, unit);
-        bool const outsideScan = candidate.distance > scanRadius && !(loosePickup && unit == rescue);
+        bool const outsideScan = candidate.distance > scanRadius;
         if (tankTaunt ? TankPlayerRescueRefuses(ai, unit, outsideScan) : outsideScan)
             continue;
 
@@ -129,7 +124,7 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
                 }
 
     std::size_t const pick = AttackerOfNonTankPick(candidates);
-    if (!loosePickup && meleeRescue && (pick == units.size() || !candidates[pick].victimIsEscortNpc))
+    if (meleeRescue && (pick == units.size() || !candidates[pick].victimIsEscortNpc))
         return meleeRescue;
     return pick < units.size() ? units[pick] : NULL;
 }

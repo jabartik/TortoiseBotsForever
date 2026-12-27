@@ -261,7 +261,6 @@ The run policy recalls a fetching tank when the waiting party is attacked or a m
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
 In runs with a player in the party, the watch keeps sampling during pauses and the run moves any blocked stay or return point to that bot's current position.
 During a pause, the live run door check uses the current walk's action, and the player's dungeon door checks cover walks to enemies.
-The optional tank pickup reads party members' attackers and checks the route in the module. The existing unit damage hook reports a hit on the pickup target.
 The run keeps successful plain gate clicks by object and leg, gathers held members on their side, and holds the lead until they cross or the wait expires.
 A shut gate can send an interrupted crossing back to a stand point. An open gate releases only the members in range when it opens.
 An unattacked bot can reopen a timed gate that shut between the whole bot-led party and its enemies.

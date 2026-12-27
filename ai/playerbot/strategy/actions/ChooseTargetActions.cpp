@@ -22,23 +22,6 @@
 #include "../../../../runtime/policy/pvp/WorldPvpFightPolicy.h"
 #include <map>
 
-namespace
-{
-bool TryTankLoosePickupTaunt(PlayerbotAI* ai, Event& event)
-{
-    ai->GetAiObjectContext()->GetValue<Unit*>("attacker of non-tank target")->Reset();
-    switch (ai->GetBot()->GetClass())
-    {
-        case CLASS_WARRIOR: return ai->DoSpecificAction("taunt on attacker", event, true);
-        case CLASS_DRUID: return ai->DoSpecificAction("growl on attacker", event, true);
-        case CLASS_PALADIN:
-            return ai->DoSpecificAction("fury judgement on attacker", event, true) ||
-                ai->DoSpecificAction("fury swift judgement on attacker", event, true);
-        default: return false;
-    }
-}
-}
-
 bool TankAssistAction::Execute(Event& event)
 {
     Unit* const target = TankPlayerRescueTarget(ai);
@@ -48,16 +31,13 @@ bool TankAssistAction::Execute(Event& event)
     bool const changed = AI_VALUE(Unit*, "current target") != target;
     if (changed && !AttackAction::Execute(event))
         return false;
-    bool const loosePickup = TankPlayerLoosePickup(ai);
-    if (loosePickup && !ai::PlayerDungeonEnemyBehindDoor(ai, bot, target) && TryTankLoosePickupTaunt(ai, event))
-        return true;
     if (bot->IsWithinMeleeRange(target) || !ai->CanMove() || BossOwnerHoldsMeleeReach(ai, bot, target))
         return changed;
     // A player's dungeon group: no walk through a shut door, and the enemy behind it is set aside for another.
     if (ai::PlayerDungeonEnemyBehindDoor(ai, bot, target))
         return changed;
 
-    if (!loosePickup && bot->GetClass() == CLASS_WARRIOR && TryWarriorRescueGapCloser(ai, target, event))
+    if (bot->GetClass() == CLASS_WARRIOR && TryWarriorRescueGapCloser(ai, target, event))
         return true;
 
     float x, y, z;

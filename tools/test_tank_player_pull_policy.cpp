@@ -37,34 +37,6 @@ int main()
 {
     std::cout << "Starting TortoiseBots tank / player pull policy tests...\n";
 
-    // A hit clears the current pickup. A new victim has to wait its own three seconds.
-    {
-        ai::TankLoosePickup<int> first, before, due;
-        CHECK(!first.Observe({}, 3, 4, 1000));
-        CHECK(!before.Observe(first, 3, 4, 3999));
-        CHECK(due.Observe(before, 3, 4, 4000));
-
-        due.enemy = 3;
-        CHECK(!due.NoteHit(2));
-        CHECK(due.NoteHit(3));
-        ai::TankLoosePickup<int> afterHit, changedVictim;
-        CHECK(!afterHit.Observe(due, 3, 4, 4100));
-        CHECK(!changedVictim.Observe(due, 3, 5, 4100));
-        ai::TankLoosePickup<int> afterSwitch;
-        CHECK(afterSwitch.Observe(changedVictim, 3, 5, 7100));
-    }
-
-    // An existing pickup stays ahead of the other damage dealer. A healer still comes first.
-    int const next = ai::TankLoosePickupRank(false, false);
-    int const active = ai::TankLoosePickupRank(false, true);
-    int const healer = ai::TankLoosePickupRank(true, false);
-    CHECK(next < active && active < healer);
-
-    // The same choice before and after enabling the option in a bot-led run.
-    auto const decision = [](bool enabled, bool botLed) { return ai::TankLoosePickupEnabled(enabled, botLed) ? 3 : 2; };
-    CHECK(decision(false, true) == decision(true, true));
-    CHECK(decision(false, false) != decision(true, false));
-
     // Tanks only; every tank of a party or a raid.
     CHECK(Watchers(5, 1) == 1);
     CHECK(Watchers(40, 4) == 4);

@@ -12,10 +12,8 @@
 
 #include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAI.h"
-#include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/combat/StaleCombatHitLog.h"
 #include "playerbot/strategy/values/AttackersValue.h"
-#include "playerbot/strategy/values/TankTargetValue.h"
 #include "PlayerbotAIStorage.h"
 
 #include "host/TbGuidKey.h"
@@ -48,15 +46,9 @@ void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
 
     if (player->GetSession()->IsBot())
     {
-        bool const pickupHit = sPlayerbotAIConfig.playerDungeonTankPickup && player->GetVictim() == victim;
-        if (ability || pickupHit)
+        if (ability)
             if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(player))
-            {
-                if (ability)
-                    botAI->NotePlayerPullHit(victim);
-                if (pickupHit)
-                    ai::NoteTankPlayerLooseHit(botAI, victim);
-            }
+                botAI->NotePlayerPullHit(victim);
         return;
     }
 
