@@ -35,7 +35,7 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - When you float at the surface, formation spots over deep water move just below it. Shore and land spots keep their height.
 - A follower stuck on a bank can enter the water on a short, clear downhill route to your swim trail. Usual waits apply.
 - Healers cast from the water as soon as the patient is in spell range and in sight.
-- A bot coming up for air finishes that move before it resumes the approach.
+- A bot coming up for air waits for a full breath before following again, even when a healer is on the way to a dead party member.
 
 With `AiPlayerbot.FollowPlayerWaterTrack = 1` (off by default), followers in dungeons with the breath watch remember your last
 120 yards in and out of water. While you swim, a follower that would swim after you or falls more than about 8 yards

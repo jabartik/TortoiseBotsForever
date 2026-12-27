@@ -79,6 +79,9 @@ namespace
 
 bool FollowAction::Execute(Event&)
 {
+    if (SurfacingForBreath(ai))
+        return false;
+
     if (Player* const healer = ai->PartyRaiseCompanyHealer())
     {
         if (healer == bot || ai->HasStrategy("stay", ai->GetState()) || ai->PartyReturnHoldsMovement(true))
@@ -95,8 +98,6 @@ bool FollowAction::Execute(Event&)
     PlayerSwimTrail* const trail = ai->GetPlayerSwimTrail(followTarget);
     bool const swimWater = trail && InSwimmableWater(bot, true);
     bool const wet = InWaterForApproach(bot);
-    if ((wet || swimWater || ai->OwnerShoreReady()) && SurfacingForBreath(ai))
-        return false;
     if (!wet && !swimWater)
     {
         if (!trail)
