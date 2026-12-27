@@ -13,6 +13,15 @@ namespace
 constexpr char kDisenchantTable[] = "tortoise_bots_guild_disenchant";
 constexpr char kAuditTable[] = "tb_character_row_audit";
 std::atomic<bool> g_sweepPending{false};
+std::vector<Table> g_playerCreationTables;
+
+void ReadPlayerCreationTables()
+{
+    g_playerCreationTables.clear();
+    for (Table const& table : kTables)
+        if (TbCharStore::HasColumns(table.table, { table.column }))
+            g_playerCreationTables.push_back(table);
+}
 
 std::string CharacterRows(Table const& table, std::uint64_t guid)
 {
@@ -281,6 +290,18 @@ bool AuditCreation(std::uint64_t guid)
     return true;
 }
 
+CharacterDatabaseTransaction PlayerCreationCleanup(std::uint64_t guid)
+{
+    auto const key = SavedKey(guid);
+    if (!key || !*key || g_playerCreationTables.empty())
+        return {};
+
+    CharacterDatabaseTransaction const trans = CharacterDatabase.BeginTransaction();
+    for (Table const& table : g_playerCreationTables)
+        trans->Append(CreationDelete(table, *key).c_str());
+    return trans;
+}
+
 bool SweepPending()
 {
     return g_sweepPending.load();
@@ -295,10 +316,13 @@ bool SweepGone()
     complete = Sweep(auditTableWarning) || Sweep(auditTableWarning);
     g_sweepPending.store(!complete);
     if (!complete)
+    {
+        ReadPlayerCreationTables();
         TC_LOG_WARN("tortoisebots",
             "TortoiseBots: {} Guild orders stay closed and bots spend no gold (vendor, repair, trainer, auction) "
             "until saved character cleanup finishes on a configuration load.",
             auditTableWarning ? auditTableWarning : "Saved character cleanup is incomplete.");
+    }
     return complete;
 }
 } // namespace TortoiseBots::charrows

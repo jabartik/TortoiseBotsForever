@@ -1,5 +1,5 @@
 // Saved rows are swept at startup. Module bot creation clears the allocated number in the insert transaction.
-// While the sweep is pending, the player creation hook clears the new character's number before login.
+// While the sweep is pending, the player creation hook queues cleanup for the new character's number.
 //
 // Not listed, each with its own owner: `tb_hire` (the hire lifecycle's record of the deletion itself), `tb_pool_account` and
 // `tb_pool_character` (the pool registry), `tortoise_bots_lineage` (history that stays after a removal) and
@@ -44,6 +44,11 @@ inline constexpr Table kTables[] = {
     { "tortoise_bots_ahbot_seller", "guid", nullptr, nullptr, nullptr, false },
 };
 
+inline std::string CreationDelete(Table const& table, std::uint32_t key)
+{
+    return std::string("DELETE FROM `") + table.table + "` WHERE `" + table.column + "` = " + std::to_string(key);
+}
+
 inline bool CreationStatements(std::uint64_t guid, std::vector<std::string>& statements)
 {
     statements.clear();
@@ -57,13 +62,13 @@ inline bool CreationStatements(std::uint64_t guid, std::vector<std::string>& sta
         if (!answered)
             return false;
         if (present)
-            statements.push_back(std::string("DELETE FROM `") + table.table + "` WHERE `" + table.column
-                + "` = " + std::to_string(*key));
+            statements.push_back(CreationDelete(table, *key));
     }
     return true;
 }
 
 bool AuditCreation(std::uint64_t guid);
+CharacterDatabaseTransaction PlayerCreationCleanup(std::uint64_t guid);
 bool SweepPending();
 bool SweepGone();
 } // namespace charrows

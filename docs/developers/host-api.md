@@ -276,7 +276,8 @@ The first configuration load locks, journals and removes saved rows of character
 Unfinished cleanup retries once immediately and again on the next configuration load.
 After removal commits, a retry only reports the recorded removals. Guild order stores wait until cleanup finishes.
 If the audit table is missing, the warning names the required SQL file. If the table is incomplete, it names the table.
-While startup cleanup is pending, the player creation hook queues removal of rows for the new number and waits for it.
+While startup cleanup is pending, configuration load records the available tables for the player creation hook.
+The hook queues one transaction for the new number and returns. Login still reads contract kills synchronously.
 Module bot creation clears its allocated number in the save transaction.
 Deletion evicts cached gear modes and contract kills. Restorable characters keep their saved rows.
 The sweep skips a database with a character number above 4,294,967,295 and excludes saved rows above that limit in its query.

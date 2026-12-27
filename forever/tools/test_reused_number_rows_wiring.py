@@ -26,7 +26,7 @@ ROWS = (SRC / "host/TbCharRows.cpp").read_text()
 ROW_TABLES = (SRC / "host/TbCharRows.h").read_text()
 ORDERS = (SRC / "host/TbHostGuildOrders.cpp").read_text()
 DISENCHANT = (SRC / "host/TbHostGuildOrderDisenchantStore.cpp").read_text()
-CALL = re.compile(r"charrows::CreationStatements\(")
+CALL = re.compile(r"charrows::(?:CreationStatements|PlayerCreationCleanup)\(")
 CLASSES = {"warrior": 1, "paladin": 2, "hunter": 3, "rogue": 4, "priest": 5, "shaman": 7, "mage": 8, "warlock": 9, "druid": 11}
 
 
@@ -59,11 +59,14 @@ class SavedRows(unittest.TestCase):
     def test_new_player_creation_clears_saved_rows_only_while_startup_cleanup_is_pending(self):
         self.assertIn("void OnCreate(Player* player) override", SCRIPTS)
         create = func(SCRIPTS, "void OnCreate(Player* player) override")
-        self.assertLess(create.index("charrows::SweepPending()"), create.index("charrows::CreationStatements("))
+        self.assertIn("CharacterDatabase.CommitTransaction(trans)", create)
+        self.assertLess(create.index("charrows::SweepPending()"), create.index("charrows::PlayerCreationCleanup("))
         self.assertIn("player->GetGUID().GetCounter()", create)
         self.assertIn("IsBot()", create)
-        self.assertIn("AsyncCommitTransaction(trans).m_future.get()", create)
-        self.assertNotIn("DirectCommitTransaction", create)
+        self.assertNotRegex(create, r"AsyncCommitTransaction|DirectCommitTransaction|\.get\(")
+        cleanup = func(ROWS, "CharacterDatabaseTransaction PlayerCreationCleanup(")
+        self.assertIn("g_playerCreationTables", cleanup)
+        self.assertNotIn("TbCharStore::", cleanup)
 
     def test_logins_keep_saved_rows_when_database_is_unavailable(self):
         login = func(SCRIPTS, "void OnLogin(Player* player, bool /*firstLogin*/) override")
@@ -365,11 +368,15 @@ class TableList(unittest.TestCase):
         self.assertIn("RESULT: PASS", out.stdout)
 
     @unittest.skipUnless(shutil.which("g++"), "no g++")
-    def test_player_creation_waits_for_its_queued_deletes(self):
+    def test_player_creation_returns_with_all_deletes_queued_before_login(self):
         create = func(SCRIPTS, "void OnCreate(Player* player) override").replace(") override", ")", 1)
+        read_tables = func(ROWS, "void ReadPlayerCreationTables()")
+        cleanup = func(ROWS, "CharacterDatabaseTransaction PlayerCreationCleanup(")
+        setup = ("namespace TortoiseBots::charrows {\nstd::vector<Table> g_playerCreationTables;\n"
+                 f"{read_tables}\n{cleanup}\n}}\n")
         with tempfile.TemporaryDirectory(prefix="player-char-rows-") as tmp:
             source = pathlib.Path(tmp) / "creation.cpp"
-            source.write_text(PLAYER_CREATION_FAKES + create + PLAYER_CREATION_CASES)
+            source.write_text(PLAYER_CREATION_FAKES + setup + create + PLAYER_CREATION_CASES)
             exe = build(tmp, source, ROOT / "forever/tools/char_rows_fakes", SRC, ROOT)
             subprocess.run([str(exe)], check=True, cwd=tmp)
 
@@ -378,7 +385,6 @@ PLAYER_CREATION_FAKES = r"""
 #include "host/TbCharRows.h"
 #include <cassert>
 
-#define TC_LOG_ERROR(...) assert(false)
 namespace charrows = TortoiseBots::charrows;
 bool pending = false;
 bool charrows::SweepPending() { return pending; }
@@ -398,19 +404,9 @@ struct Player
 };
 struct QueuedDatabase
 {
-    struct Future
-    {
-        CharacterDatabaseTransaction transaction;
-        bool get()
-        {
-            for (auto const& statement : transaction->statements)
-                CharacterDatabase.Apply(statement);
-            return true;
-        }
-    };
-    struct Callback { Future m_future; };
+    std::vector<CharacterDatabaseTransaction> queued;
     auto BeginTransaction() { return CharacterDatabase.BeginTransaction(); }
-    Callback AsyncCommitTransaction(CharacterDatabaseTransaction const& transaction) { return {{transaction}}; }
+    void CommitTransaction(CharacterDatabaseTransaction const& trans) { queued.push_back(trans); }
 } queue;
 #define CharacterDatabase queue
 """
@@ -419,24 +415,36 @@ PLAYER_CREATION_CASES = r"""
 #undef CharacterDatabase
 int main()
 {
-    char const* table = "tortoise_bots_hire_unlock_kills";
-    CharacterDatabase.tables[table].insert("guid");
-    for (uint64 guid : {1, 2, 3})
-        CharacterDatabase.rows.push_back({table, {{"guid", guid}}});
+    for (char const* table : {"tortoise_bots_gear_mode", "tortoise_bots_hire_unlock_kills"})
+    {
+        CharacterDatabase.tables[table].insert("guid");
+        for (uint64 guid : {1, 2, 3})
+            CharacterDatabase.rows.push_back({table, {{"guid", guid}}});
+    }
+    charrows::ReadPlayerCreationTables();
+    TbCharStore::ForgetColumnCounts();
+    CharacterDatabase.answer = false;
 
     Player player;
     OnCreate(&player);
-    assert(CharacterDatabase.rows.size() == 3);
+    assert(queue.queued.empty());
 
     pending = true;
     player.session.bot = true;
     OnCreate(&player);
-    assert(CharacterDatabase.rows.size() == 3);
+    assert(queue.queued.empty());
 
     player.session.bot = false;
     OnCreate(&player);
     auto const& rows = CharacterDatabase.rows;
-    assert(rows.size() == 2 && rows[0].columns.at("guid") == 2 && rows[1].columns.at("guid") == 3);
+    assert(rows.size() == 6 && queue.queued.size() == 1);
+    auto const& statements = queue.queued.front()->statements;
+    assert(statements.size() == 2);
+    for (std::string const& sql : statements)
+        CharacterDatabase.Apply(sql);
+    assert(rows.size() == 4);
+    for (auto const& row : rows)
+        assert(row.columns.at("guid") != 1);
 }
 """
 

@@ -86,7 +86,7 @@ account's real session begins loading, so an owner reclaiming the character keep
 ## 4. One world thread
 
 The first configuration load tries to sweep saved rows for absent characters before creation or guild order loading.
-While the sweep is pending, the player creation hook clears saved rows for the new number before login reads them.
+While the sweep is pending, player creation queues one cleanup transaction for the new number before login can start.
 
 The resistance-gear host checks recovery records before moving gear and replaces stale slot rows in one transaction.
 The world tick retries unanswered guild order store reads. See [the host tick](host-api.md#5-world-tick).

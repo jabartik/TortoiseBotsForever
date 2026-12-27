@@ -40,7 +40,7 @@ All notable changes to TortoiseBotsForever are documented here.
  - The SQL catalog lists every shipped characters database update.
  - A configuration reload retries an unfinished cleanup report without removing saved rows again.
  - Server start clears guild order, refund, relist and disenchant rows for characters that no longer exist.
- - While startup cleanup is pending, a new player character starts with its own settings and contract progress.
+ - While startup cleanup is pending, new character creation queues saved-row cleanup without waiting for the database.
  - Startup cleanup preserves saved rows for character numbers above 4,294,967,295.
  - The route guard tools run on Python 3.9.
  - Updated release checks for saved settings, death counts, deliveries, grouped farm travel and hire creation.
@@ -69,7 +69,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The Alcaz Prison route adds a walk through the second prison gate before the bow pull, and five walks stop farther from doors that close on their own or take the party farther through them.
 - Eight walk points in Shadowfang Keep's courtyard now cross solid floor.
 - In Shadowfang Keep, each faction frees its prisoner and waits for the courtyard door before walking into the yard.
-- Reapplying both Shadowfang Keep courtyard updates leaves no startup skip warning for the installed route.
+- Installing the Shadowfang Keep courtyard door route clears the floor update warning.
 - Three northern courtyard pulls start from solid paving.
 - Four pulls leave the Black Rat alone.
 - Shadowfang Keep bots fight the prisoner to 1% health and let him leave. The entrance figure stops assisting nearby worgs.

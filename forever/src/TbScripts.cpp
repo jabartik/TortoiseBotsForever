@@ -1114,20 +1114,11 @@ public:
         if (!charrows::SweepPending() || !player || !player->GetSession() || player->GetSession()->IsBot())
             return;
 
-        std::vector<std::string> statements;
-        if (charrows::CreationStatements(player->GetGUID().GetCounter(), statements))
+        if (CharacterDatabaseTransaction const trans = charrows::PlayerCreationCleanup(player->GetGUID().GetCounter()))
         {
-            if (statements.empty())
-                return;
-
-            CharacterDatabaseTransaction const trans = CharacterDatabase.BeginTransaction();
-            for (std::string const& statement : statements)
-                trans->Append(statement.c_str());
-            // The next login reads saved rows through a synchronous database connection.
-            if (CharacterDatabase.AsyncCommitTransaction(trans).m_future.get())
-                return;
+            // If startup cleanup and this transaction both fail, the core only logs this failure.
+            CharacterDatabase.CommitTransaction(trans);
         }
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: could not clear saved rows for a newly created character.");
     }
 
     void OnLogin(Player* player, bool /*firstLogin*/) override
