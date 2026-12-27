@@ -40150,6 +40150,7 @@ def main():
                       ('scholomance west pull mana rest', test_scholomance_route_1226),
                       ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
                       ('shadowfang_keep rat walks', test_shadowfang_keep_rat_walks),
+                      ('shadowfang_keep yard floor', test_shadowfang_keep_yard_floor),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
@@ -43391,6 +43392,69 @@ def test_shadowfang_keep_rat_walks():
         for steps, step_units in ((edited_steps, units), (before, edited_units)):
             if apply_migration(steps, step_units, sql, plan, source=name) != (steps, step_units):
                 problems.append(f'the migration changes a locally edited step or unit at {key}')
+    return problems
+
+
+def test_shadowfang_keep_yard_floor():
+    sys.modules.setdefault('test_plan_rows_forever', sys.modules[__name__])
+    import test_route_guard as R
+
+    plan = 'shadowfang_keep'
+    name = '2026_12_27_01_tortoisebots_plan_shadowfang_keep_yard_floor.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    before, units = final_plan(plan, skip=name, upto=name)
+    targets = {(4, 17), (4, 18), (5, 9), (5, 10), (5, 70), (5, 71), (6, 8), (6, 9)}
+    selected = {key for key, row in before.items() if row['kind'] == 'move' and round(row['x'], 3) == -177.867
+                and round(row['y'], 3) in (2223.733, 2222.400)}
+    problems = []
+    if selected != targets or any(round(before[key]['z'], 3) != 79.828 for key in selected):
+        problems.append(f'unexpected shipped yard points: {sorted(selected)}')
+    expected = {key: dict(row, x=-177.0, z=79.76) if key in targets else row for key, row in before.items()}
+    after, after_units = final_plan(plan, upto=name)
+    if after != expected or after_units != units:
+        problems.append('only x and z of the eight yard walks should change')
+    if not os.path.isfile(path):
+        return problems + [f'{name} is missing']
+    if header_counts(path, plan) != (10, 309, 61, 135):
+        problems.append('expected 10 legs, 309 steps, 61 pull groups and 135 unit rows')
+    problems.extend(R.problems(_sql_text(path), name))
+
+    tables = ('ai_dungeon_step', 'ai_dungeon_step_unit', 'ai_dungeon_leg_need', 'ai_dungeon_plan', 'ai_dungeon_leg')
+    replay = R.Replay()
+    for earlier in R.world_files():
+        basename = os.path.basename(earlier)
+        if basename < name and (plan in _sql_text(earlier) or basename.endswith('_tortoisebots_boss_tactics_karrz.sql')):
+            replay.apply_path(earlier)
+
+    def state(case):
+        return {table: case.rows(table) for table in tables}
+
+    scenarios = (
+        ('shipped', (), 0),
+        ('hand-applied', tuple(f'UPDATE ai_dungeon_step SET x = -177.0, z = 79.76 WHERE leg = {leg} AND seq = {seq}'
+                               for leg, seq in sorted(targets)), 0),
+        ('partial edit', ('UPDATE ai_dungeon_step SET x = -177.0, z = 79.76 WHERE leg = 4 AND seq = 17',), 1),
+        ('small coordinate edit', ('UPDATE ai_dungeon_step SET x = x + 0.001 WHERE leg = 4 AND seq = 16',), 1),
+        ('unit edit', ("UPDATE ai_dungeon_step_unit SET comment = 'local edit'",), 1),
+        ('leg edit', ("UPDATE ai_dungeon_leg SET comment = 'local edit' WHERE leg = 4",), 1),
+    )
+    for label, edits, skip in scenarios:
+        case = R.Replay(schema_ready=False)
+        replay.db.backup(case.db)
+        for edit in edits:
+            case.db.execute(edit)
+        wanted = state(case)
+        if label == 'shipped':
+            for row in wanted['ai_dungeon_step']:
+                if (row['leg'], row['seq']) in targets:
+                    row.update(x=-177.0, z=R._f32(79.76))
+        for run in (1, 2):
+            wrong = case.apply_path(path)
+            skips = [(r['map'], r['skipped']) for r in case.rows('ai_route_skip') if r['file'] == name]
+            if state(case) != wanted or skips != [(33, skip)] or (wrong and not skip):
+                problems.append(f'{label}, run {run}: unexpected route or skip records {skips}: {wrong}')
+        case.db.close()
+    replay.db.close()
     return problems
 
 

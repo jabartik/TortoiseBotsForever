@@ -165,7 +165,8 @@ def problems(text, name=None, statements=None):
             guard = G.parse(s)
             if check_float_guards:
                 previous = guard or G.parse(s, exact_floats=True)
-                if previous and not isinstance(previous[5], G.FloatGuard) and G._float_columns(previous[2], previous[3]):
+                if (previous and not isinstance(previous[5], (G.FloatGuard, G.ExactGuard))
+                        and G._float_columns(previous[2], previous[3])):
                     found.append(f'`{previous[2]}` guard must compare FLOAT columns with a tolerance of 0.01')
             if guard and guard[1] == narrows:
                 content.setdefault(var, []).append((guard[2], guard[4]))
@@ -523,6 +524,8 @@ class Replay:
             held, got = G.compare(table, where, self.rows(table), count, want, exact_floats=exact_floats)
             if not held:
                 expected = want.digest if isinstance(want, G.FloatGuard) else want
+                if isinstance(want, G.ExactGuard):
+                    expected = ' or '.join(want.digests)
                 wrong.append(f'{name}:{line}: the guard expects {expected} in `{table}`, the earlier files leave {got}')
             variables[var] = int(held and (not narrows or variables.get(var) == 1))
             return

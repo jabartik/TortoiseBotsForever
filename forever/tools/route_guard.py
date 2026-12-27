@@ -154,8 +154,8 @@ def _where_sql(where):
     return ' AND '.join(terms)
 
 
-def _select(table, where, count=None, *, omit_floats=False):
-    expr = row_expr(table, count, omit_floats=omit_floats)
+def _select(table, where, count=None, *, exact_floats=False, omit_floats=False):
+    expr = row_expr(table, count, exact_floats=exact_floats, omit_floats=omit_floats)
     return (f"SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2({expr}, 256))), 0)) "
             f'FROM `{table}` WHERE {_where_sql(where)}')
 
@@ -215,9 +215,17 @@ class FloatGuard:
     values: dict
 
 
+@dataclass(frozen=True)
+class ExactGuard:
+    digests: tuple[str, ...]
+
+
 def compare(table, where, rows, count, expected, *, exact_floats=False):
     """Whether a parsed guard holds, and the actual checksum for replay diagnostics."""
     rows = [row for row in rows if _in_scope(row, where)]
+    if isinstance(expected, ExactGuard):
+        got = checksum(table, {}, rows, count, exact_floats=True)
+        return got in expected.digests, got
     if not isinstance(expected, FloatGuard):
         got = checksum(table, {}, rows, count, exact_floats=exact_floats)
         return got == expected, got
@@ -255,6 +263,18 @@ def scope_sql(var, table, where, rows, count=None, narrows=False):
     return line + ';'
 
 
+def exact_scope_sql(var, table, where, *states, narrows=False):
+    """Compare known row states using stored FLOAT values, including edits smaller than the usual tolerance."""
+    if not states:
+        raise ValueError('an exact guard needs at least one row state')
+    keep = f'@{var} = 1 AND ' if narrows else ''
+    query, scope = _select(table, where, exact_floats=True).split(' WHERE ', 1)
+    line = textwrap.fill(f'SET @{var} := {keep}({query}', width=120, subsequent_indent='  ',
+                         break_long_words=False, break_on_hyphens=False)
+    digests = ', '.join(_literal(checksum(table, where, rows, exact_floats=True)) for rows in states)
+    return f"{line}\n  WHERE {scope}) IN ({digests});"
+
+
 def guard_sql(var, scopes, file, map_id):
     """Set `@var` when all (table, scope, expected rows) checks pass and record the migration result."""
     lines = []
@@ -267,7 +287,7 @@ def guard_sql(var, scopes, file, map_id):
 
 _STATEMENT = re.compile(
     r"SET @(\w+) := (@\1 = 1 AND )?\(SELECT CONCAT\(COUNT\(\*\), ':', COALESCE\(SUM\(CRC32\(SHA2\((CONCAT_WS\(.*\)), "
-    r"256\)\)\), 0\)\) FROM `(\w+)` WHERE (.*)\) = '(\d+:\d+)';?", re.S)
+    r"256\)\)\), 0\)\) FROM `(\w+)` WHERE (.*)\) (?:= '(\d+:\d+)'|IN \(('\d+:\d+'(?:, '\d+:\d+')*)\));?", re.S)
 _TERM = re.compile(r"`(\w+)` (?:= ('(?:[^']|'')*'|-?\d+)|IN \((-?\d+(?:,-?\d+)*)\))")
 _FLOAT_JOIN = re.compile(r' AND \(SELECT COUNT\(\*\) FROM `\w+` AS a JOIN \(')
 _VALUE = re.compile(r"'(?:[^']|'')*'|NULL|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?")
@@ -307,8 +327,11 @@ def parse(statement, *, exact_floats=False):
     if not m or m.group(4) not in COLUMNS:
         return None
     table = m.group(4)
+    exact_states = m.group(7)
+    if exact_states and join:
+        return None
     counts = [n for n in range(FIRST_COUNT[table], len(COLUMNS[table]) + 1)
-              if row_expr(table, n, exact_floats=exact_floats, omit_floats=bool(join)) == m.group(3)]
+              if row_expr(table, n, exact_floats=exact_floats or bool(exact_states), omit_floats=bool(join)) == m.group(3)]
     if not counts:
         return None
     where = {}
@@ -322,7 +345,9 @@ def parse(statement, *, exact_floats=False):
         else:
             where[column] = value[1:-1].replace("''", "'") if value.startswith("'") else int(value)
     expected = m.group(6)
-    if join:
+    if exact_states:
+        expected = ExactGuard(tuple(re.findall(r'\d+:\d+', exact_states)))
+    elif join:
         if table not in FLOAT_KEYS:
             return None
         floats = _parse_floats(table, counts[0], flat[join.start():])

@@ -98,6 +98,8 @@ The plan is ten legs, and the run plays them in order. Steps and pulls are the p
 | 8 | `wolf_master_nandos` | 14 | 2 | 2 pulls, boss step Wolf Master Nandos (3927) at seq 13. |
 | 9 | `archmage_arugal` | 9 | 3 | the Arugal's Lair (18971) wait at seq 0, 3 pulls, boss step Archmage Arugal (4275) at seq 8. |
 
+Eight courtyard walk points now cross solid floor (leg 4 steps 17–18, leg 5 steps 9–10 and 70–71, leg 6 steps 8–9).
+
 ## The bosses
 
 The plan carries eight boss steps. The shipped boss-tactic SQL carries a row for Archmage Arugal. 

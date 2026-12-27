@@ -53,6 +53,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The undead side of Stratholme passed a full run on the new core: every step, all 6 bosses, 2 hours 30 minutes, 2 deaths, no wipe, no pause, no outside help and nobody through a shut door.
 - The routes of the Hall of Thanes and Alcaz Prison were changed on 26 December so that nobody walks through a shut door.
 - The Alcaz Prison route adds a walk through the second prison gate before the bow pull, and five walks stop farther from doors that close on their own or take the party farther through them.
+- Eight walk points in Shadowfang Keep's courtyard now cross solid floor.
 - Bot-only parties open locked doors with a key or a rogue, and open doors again that shut in front of them.
 - Bot-led parties reopen a timed gate that shuts between the whole party and the enemies they are fighting.
 - Timed gate recovery tries another available walker when needed and records a reopening once confirmed.
