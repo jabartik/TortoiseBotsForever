@@ -24,6 +24,7 @@
 #include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../../../../runtime/RunTrace.h"
+#include "../../../../runtime/MeshHolePolicy.h"
 #include "../../../../runtime/PathRequestSwitch.h"
 #include "playerbot/LootObjectStack.h"
 #include "../../../../runtime/RemoteCommanderTasks.h"
@@ -64,6 +65,7 @@
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/PoolFleePolicy.h"
 #include "playerbot/strategy/generic/FleeStrategy.h"   // #1317: the solo pack reader
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include <optional>
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/JumpPolicy.h"
@@ -113,6 +115,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <unordered_map>
 #include "Phasing/PhasingHandler.h"
@@ -1267,9 +1270,230 @@ private:
     float _x, _y, _z;
 };
 
-bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y, float z, bool generatePath,
+namespace
+{
+namespace mesh = TortoiseBots::MeshHole;
+
+void NoteMeshHole(PlayerbotAI* ai, mesh::Hole const& hole, char const* reason)
+{
+    auto& trace = TortoiseBots::RunTraceService::Instance();
+    if (trace.Active())
+        trace.NoteBotEvent(ai, "mesh-hole", reason, std::to_string(hole.id));
+}
+
+bool MeshHolePlanPoint(Player* bot, mesh::Point const& goal)
+{
+    auto const* plan = TortoiseBots::run::PlanOfMember(bot);
+    return plan && std::any_of(plan->steps.begin(), plan->steps.end(), [&](ai::PlanStep const& row)
+    {
+        // Run orders serialize the coordinates before the engine reads them.
+        return goal.Distance({row.x, row.y, row.z}) <= 0.02f;
+    });
+}
+
+std::optional<bool> MeshHoleEscape(PlayerbotAI* ai, Player* bot, LastMovement::MeshHoleMemory& memo,
+    mesh::Hole const& hole, mesh::Point const& from, mesh::Point const& goal, char const* action,
+    MovementAction::LaunchGuard const* launchGuard, bool walk)
+{
+    if (!memo.hole || from.Distance(memo.from) >= 1.0f)
+    {
+        bool const triedEdge = memo.hole == &hole && memo.edge;
+        memo = {&hole, from, {}, bot->GetInstanceId()};
+        auto* const vmap = VMAP::VMapFactory::createOrGetVMapManager();
+        auto const floor = [&](mesh::Point const& p)
+        {
+            return vmap->getHeight(bot->GetMapId(), p.x, p.y, p.z + 1.2f, 2.2f);
+        };
+        unsigned tests = 0;
+        auto const clear = [&](mesh::Point const& end)
+        {
+            float const distance = from.Distance(end);
+            if (distance < 0.05f || distance > 16.0f || tests >= 6)
+                return false;
+            ++tests;
+            if (!bot->GetMap()->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + 1.2f,
+                    end.x, end.y, end.z + 1.2f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+                return false;
+            int const steps = static_cast<int>(std::ceil(distance / 0.5f));
+            for (int i = 0; i <= steps; ++i)
+            {
+                float const t = static_cast<float>(i) / steps;
+                mesh::Point const p{from.x + t * (end.x - from.x), from.y + t * (end.y - from.y),
+                    from.z + t * (end.z - from.z)};
+                if (floor(p) < p.z - 1.0f)
+                    return false;
+            }
+            return true;
+        };
+        if (auto const* exit = mesh::ExitForBot(hole, from, goal, clear))
+        {
+            memo.end = *exit;
+            memo.found = true;
+        }
+        else if (!triedEdge)
+        {
+            mesh::Point edges[] = {{hole.min.x, from.y, from.z}, {hole.max.x, from.y, from.z},
+                {from.x, hole.min.y, from.z}, {from.x, hole.max.y, from.z}};
+            for (std::size_t i = 0; i < std::size(edges); ++i)
+            {
+                mesh::Point& edge = edges[i];
+                // The next probe needs a full yard of progress even when the bot starts beside the edge.
+                constexpr float step = 1.05f;
+                float const toEdge = from.Distance(edge);
+                if (toEdge >= step)
+                    continue;
+                float const along = std::sqrt(step * step - toEdge * toEdge);
+                if (i < 2)
+                    edge.y += from.y + along <= hole.max.y ? along : -along;
+                else
+                    edge.x += from.x + along <= hole.max.x ? along : -along;
+            }
+            std::sort(std::begin(edges), std::end(edges), [&](mesh::Point const& a, mesh::Point const& b)
+            {
+                return from.Distance(a) < from.Distance(b);
+            });
+            for (mesh::Point& edge : edges)
+            {
+                if (tests >= 6)
+                    break;
+                edge.z = floor(edge);
+                if (std::abs(edge.z - from.z) > 1.0f || from.Distance(edge) < 1.0f || !clear(edge))
+                    continue;
+                memo.end = edge;
+                memo.found = true;
+                memo.edge = true;
+                break;
+            }
+        }
+        if (!memo.found)
+            NoteMeshHole(ai, hole, "mesh-hole no exit");
+    }
+    if (!memo.found)
+        return std::nullopt;
+    std::vector<G3D::Vector3> const points{{from.x, from.y, from.z}, {memo.end.x, memo.end.y, memo.end.z}};
+    if (!ai->CanMove() || ai::ExitLatchBlocks(ai, bot) ||
+        (launchGuard && !(*launchGuard)(points)) || ai::RunWalkDoorVetoed(ai, bot, points, action))
+        return false;
+    if (bot->IsSitState())
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
+    MotionMaster& mm = *bot->GetMotionMaster();
+    mm.Clear();
+    mm.Clear(MOTION_SLOT_DEFAULT);
+    mm.MoveIdle();
+    mm.Update(0);
+    Movement::MoveSplineInit init(bot);
+    init.MovebyPath(points);
+    init.SetWalk(walk);
+    if (init.Launch() <= 0)
+        return false;
+    memo.spline = bot->movespline->GetId();
+    NoteMeshHole(ai, hole, memo.edge ? "edge" : "exit");
+    return true;
+}
+}
+
+static std::optional<bool> PrepareMeshHoleWalk(PlayerbotAI* ai, Player* bot, WorldPosition& destination,
+    char const* action, bool& redirected, MovementAction::LaunchGuard const* launchGuard = nullptr,
+    bool walk = false, Unit* enemy = nullptr, float range = 0.0f,
+    std::function<bool()> const& inReach = {})
+{
+    uint32 const map = bot->GetMapId();
+    if (map != mesh::kShadowfangKeep || destination.GetMapId() != map || !ai || !bot->IsInWorld() ||
+        !TortoiseBots::run::BotInRunningRun(bot) || TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed ||
+        !bot->IsAlive() || bot->IsFalling() || bot->IsFlying() || bot->IsInFlight() ||
+        bot->GetTransport() || bot->IsInWater())
+        return std::nullopt;
+
+    mesh::Point const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    mesh::Point const goal{destination.getX(), destination.getY(), destination.getZ()};
+    mesh::Hole const* const goalHole = mesh::FindHole(map, goal);
+    if (!enemy && goalHole && MeshHolePlanPoint(bot, goal))
+        return std::nullopt;
+    bool const ranged = range > ATTACK_DISTANCE;
+    if (enemy && goalHole &&
+        (ranged ? (inReach ? inReach() : bot->GetDistance(enemy) <= range) : bot->IsWithinMeleeRange(enemy)) &&
+        bot->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS))
+    {
+        if (!bot->IsStopped())
+            ai->StopMoving();
+        NoteMeshHole(ai, *goalHole, "in reach");
+        return true;
+    }
+
+    auto& memo = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().meshHole;
+    if (memo.instance != bot->GetInstanceId())
+        memo = {};
+    if (memo.spline && bot->movespline && !bot->movespline->Finalized() && bot->movespline->GetId() == memo.spline)
+        return true;
+
+    mesh::Hole const* source = mesh::FindHole(map, from);
+    if (memo.edge && memo.hole && from.Distance(memo.end) < 0.1f)
+        source = memo.hole;
+    if (source)
+    {
+        if (auto const escaped = MeshHoleEscape(ai, bot, memo, *source, from, goal, action, launchGuard, walk))
+            return escaped;
+        return std::nullopt;
+    }
+    if (memo.hole && from.Distance(memo.from) >= 1.0f)
+        memo = {};
+
+    if (!goalHole)
+        return std::nullopt;
+    mesh::Point const& exit = mesh::ExitForGoal(*goalHole, enemy ? goal : from, goal);
+    if (enemy && !ranged && exit.Distance(goal) >= bot->GetMeleeRange(enemy))
+        return std::nullopt;
+    NoteMeshHole(ai, *goalHole, "goal");
+    destination = WorldPosition(map, exit.x, exit.y, exit.z);
+    redirected = true;
+    return std::nullopt;
+}
+
+static void ResumeMeshHolePoint(PlayerbotAI* ai, Player* bot, uint32 id, mesh::Point goal, bool generatePath,
     char const* action, MovementWalkRunSpeedSelectionMode mode)
 {
+    uint32 const spline = bot->movespline->GetId();
+    uint32 const instance = bot->GetInstanceId();
+    uint32 const epoch = ai->MovementEpoch();
+    auto const& end = bot->movespline->FinalDestination();
+    mesh::Point const exit{end.x, end.y, end.z};
+    bot->m_Events.AddEventAtOffset(
+        [bot, id, goal, generatePath, reason = std::string(action ? action : ""), mode, spline, instance, epoch, exit]
+        {
+            if (!bot->IsInWorld() || !bot->IsAlive() || bot->GetMapId() != mesh::kShadowfangKeep ||
+                bot->GetInstanceId() != instance || bot->movespline->GetId() != spline || !bot->movespline->Finalized() ||
+                exit.Distance({bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}) > 0.1f ||
+                !TortoiseBots::run::BotInRunningRun(bot) || TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+                return;
+            PlayerbotAI* const owner = PlayerbotAIStorage::Instance().GetAI(bot);
+            if (owner && owner->MovementEpoch() == epoch && owner->CanMove())
+                ai::RunDoorPoint(owner, bot, id, goal.x, goal.y, goal.z, generatePath, reason.c_str(), mode);
+        }, Milliseconds(bot->movespline->timeRemaining() + 100));
+}
+
+bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y, float z, bool generatePath,
+    char const* action, MovementWalkRunSpeedSelectionMode mode, bool meshHoleChecked)
+{
+    if (!meshHoleChecked && bot->GetMapId() == mesh::kShadowfangKeep)
+    {
+        WorldPosition destination(bot->GetMapId(), x, y, z);
+        bool redirected = false;
+        uint32 const before = bot->movespline->GetId();
+        if (auto const result = PrepareMeshHoleWalk(ai, bot, destination, action, redirected, nullptr,
+                mode == MovementWalkRunSpeedSelectionMode::ForceWalk))
+        {
+            if (*result && bot->movespline->GetId() != before)
+                ResumeMeshHolePoint(ai, bot, id, {x, y, z}, generatePath, action, mode);
+            return *result;
+        }
+        if (redirected)
+        {
+            x = destination.getX();
+            y = destination.getY();
+            z = destination.getZ();
+            generatePath = true;
+        }
+    }
     if (RunWalkDoorGate(ai, bot, action))
     {
         if (TortoiseBots::run::BotRunNearGates(bot, true))
@@ -1424,17 +1648,26 @@ bool MovementAction::MoveNear(uint32 mapId, float x, float y, float z, float dis
 // query the routes use (steep ground excluded, stairs allowed), and with no
 // real path the bot does not move. The point generator under the spline only
 // marks a walk in flight and re-paths in the core when the bot's speed changes.
-bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk, uint32* pathTypeOut,
-    char const* actionName, int32* launchMsOut, LaunchGuard const* launchGuard)
+bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested, bool walk, uint32* pathTypeOut,
+    char const* actionName, int32* launchMsOut, LaunchGuard const* launchGuard, bool meshHoleChecked)
 {
+    PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!botAi || !botAi->GetAiObjectContext())
+        return false;
+    WorldPosition endPos(requested);
+    bool redirected = false;
+    if (!meshHoleChecked)
+        if (auto const result = PrepareMeshHoleWalk(botAi, bot, endPos, actionName, redirected, launchGuard, walk))
+        {
+            if (*result && launchMsOut)
+                *launchMsOut = bot->movespline->timeRemaining();
+            return *result;
+        }
     WorldPosition botPos(bot);
     std::vector<WorldPosition> path = endPos.getPathStepFrom(botPos, bot);
     uint32 const type = WorldPosition::LastPathStepType();
     if (pathTypeOut)
         *pathTypeOut = type;
-    PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
-    if (!botAi || !botAi->GetAiObjectContext())
-        return false;
     if (path.size() < 2 ||
         ai::ClassifyLandPath(type, botPos.getX(), botPos.getY(), botPos.getZ(),
             path.back().getX(), path.back().getY(), path.back().getZ(), endPos.getX(), endPos.getY(), endPos.getZ()) !=
@@ -1531,7 +1764,7 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bo
 }
 
 // Water, transports, flight and ghosts keep their own movement.
-bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool checkCloud)
+bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool checkCloud, bool meshHoleChecked)
 {
     if (!ai->CanMove(false, WalkPurpose()) || !endPos.isValid() || endPos.GetMapId() != bot->GetMapId() ||
         bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || !bot->IsAlive() ||
@@ -1562,7 +1795,7 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool ch
     uint32 type = 0;
     int32 launchMs = 0;
     auto const* guard = clouds ? &checkedLanding : (launchGuard ? &launchGuard : nullptr);
-    if (!LaunchLandWalk(bot, endPos, walk, &type, getName().c_str(), &launchMs, guard))
+    if (!LaunchLandWalk(bot, endPos, walk, &type, getName().c_str(), &launchMs, guard, meshHoleChecked))
     {
         LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
         lastMove.moveFailReason = cloudRefused ? MOVE_FAIL_GROUND_CLOUD : MOVE_FAIL_NO_LAND_PATH;
@@ -2344,7 +2577,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             auto const mode = moveMode == FORCED_MOVEMENT_WALK
                 ? MovementWalkRunSpeedSelectionMode::ForceWalk : MovementWalkRunSpeedSelectionMode::ForceRun;
             if (!ai::RunDoorPoint(ai, bot, movePosition.GetMapId(), movePosition.getX(), movePosition.getY(),
-                    movePosition.getZ(), true, getName().c_str(), mode))
+                    movePosition.getZ(), true, getName().c_str(), mode, true))
                 return false;
             WaitForReach(botPos.distance(movePosition));
             // Codex r16: a single-point walk is a guarded route too: recorded, so the supervision reads it against the live idle packs
@@ -2357,7 +2590,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
                 ai::StandLeashRouteExempt(bot);
             return true;
         }
-        if (!WalkChecked(movePosition, moveMode == FORCED_MOVEMENT_WALK, clouds != nullptr))
+        if (!WalkChecked(movePosition, moveMode == FORCED_MOVEMENT_WALK, clouds != nullptr, true))
         {
             dispatchMove.setPath(TravelPath());
             return false;
@@ -3492,7 +3725,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     {
         uint32 const splineBefore = bot->movespline->GetId();
         if (!ai::RunDoorPoint(ai, bot, endPos.GetMapId(), endPos.getX(), endPos.getY(), endPos.getZ(),
-                true, getName().c_str(), MovementWalkRunSpeedSelectionMode::ForceRun))
+                true, getName().c_str(), MovementWalkRunSpeedSelectionMode::ForceRun, true))
             return SwimHandoffResult::Refused;
         if (bot->movespline->GetId() == splineBefore || bot->movespline->Finalized())
             return launchFailed();
@@ -3615,7 +3848,7 @@ std::vector<WorldPosition> MovementAction::FindCloudFollowRoute(std::vector<AoeH
 bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath,
     bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite,
     std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart, Unit* followTarget,
-    bool fixedSpline, bool swimLeg)
+    bool fixedSpline, bool swimLeg, bool meshHoleChecked)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     // The healer's walk to raise somebody is checked at launch like a follow walk, and stopped when a door shuts on it.
@@ -3682,6 +3915,18 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     {
         lastMove.moveFailReason = MOVE_FAIL_INVALID_DEST;
         return false;
+    }
+    if (!meshHoleChecked && !swimLeg && bot->GetMapId() == mesh::kShadowfangKeep)
+    {
+        bool redirected = false;
+        if (auto const result = PrepareMeshHoleWalk(ai, bot, endPos, getName().c_str(), redirected,
+                launchGuard ? &launchGuard : nullptr, bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING)))
+            return *result;
+        if (redirected)
+        {
+            exactRoute = nullptr;
+            noPath = false;
+        }
     }
 
     // dmn-r10: the ONE stand-leash policy (StandPullLeashPolicy.h StandLeashJudgeMove) is asked here, the funnel every point move, flee,
@@ -5057,6 +5302,8 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
                 false, false, false, false, nullptr, "move_follow", nullptr, false, false, target);
         AI_VALUE(LastMovement&, "last movement").runDoorAction = getName();
     }
+    if (auto const result = MeshHoleUnitWalk(target, distance, true))
+        return *result;
     bot->GetMotionMaster()->Clear();
     if (target)
         bot->GetMotionMaster()->MoveFollow(target, distance, ChaseAngle(angle));
@@ -5067,6 +5314,33 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 static constexpr float kBehindChaseTolerance = M_PI_F / 60.0f;
 // The zero-offset chase discards the angle. This offset stays within melee reach.
 static constexpr float kBehindMeleeChaseDistance = 0.5f;
+
+std::optional<bool> MovementAction::MeshHoleUnitWalk(Unit* target, float range, bool follow,
+    std::function<bool()> const& inReach)
+{
+    if (bot->GetMapId() != mesh::kShadowfangKeep || !target || !target->IsInWorld() ||
+        target->FindMap() != bot->FindMap())
+        return std::nullopt;
+    if (!follow && !sServerFacade.IsHostileTo(bot, target))
+        return std::nullopt;
+
+    PullStrategy const* const pull = getName() == "reach pull" ? PullStrategy::Get(ai) : nullptr;
+    bool const body = pull && pull->GetPullActionName() == "reach pull";
+    if (pull)
+        range = body ? 0.0f : pull->GetRange();
+    if (getName() == "reach melee")
+        range = 0.0f;
+    WorldPosition destination(target);
+    bool redirected = false;
+    if (auto const result = PrepareMeshHoleWalk(ai, bot, destination, getName().c_str(), redirected,
+            launchGuard ? &launchGuard : nullptr, false, follow ? nullptr : target,
+            range, pull ? std::function<bool()>{} : inReach))
+        return result;
+    if (!redirected)
+        return std::nullopt;
+    return MoveTo2(destination, false, false, false, false, nullptr, follow ? "move_follow" : "move_reach",
+        nullptr, false, false, nullptr, false, false, true);
+}
 
 bool MovementAction::GuardedChase(Unit* target, float distance, float angle, bool behind)
 {
@@ -5082,6 +5356,8 @@ bool MovementAction::GuardedChase(Unit* target, float distance, float angle, boo
         }
         AI_VALUE(LastMovement&, "last movement").runDoorAction = getName();
     }
+    if (auto const result = MeshHoleUnitWalk(target, distance))
+        return *result;
     if (behind)
     {
         bot->GetMotionMaster()->MoveChase(target, ChaseRange(distance), ChaseAngle(angle, kBehindChaseTolerance));
@@ -7052,6 +7328,8 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
             WorldPosition const& end = path.back();
             if (CloudWalkVerdict(clouds, end.getX(), end.getY(), end.getZ(), chased) != CloudWalk::Allow)
                 return false;
+            if (auto const result = MeshHoleUnitWalk(chased, distance))
+                return *result;
             float distance = botPosition.GetPathLength(path);
             mm.Clear();
             mm.Clear(MOTION_SLOT_DEFAULT);

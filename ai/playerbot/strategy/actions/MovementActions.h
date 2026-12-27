@@ -320,7 +320,8 @@ namespace ai
         using LaunchGuard = std::function<bool(std::vector<G3D::Vector3> const&)>;
         // `launchMsOut`: what Launch() returned (0 = the core dropped the walk), or the duration of the walk under way that is kept.
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
-            char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr);
+            char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr,
+            bool meshHoleChecked = false);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -449,7 +450,8 @@ namespace ai
         bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false,
             bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
-            bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false);
+            bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false,
+            bool meshHoleChecked = false);
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         bool WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, std::vector<ObjectGuid>* blockers = nullptr);
@@ -466,10 +468,13 @@ namespace ai
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
         bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
+        std::optional<bool> MeshHoleUnitWalk(Unit* target, float range, bool follow = false,
+            std::function<bool()> const& inReach = {});
         bool ChaseNearTarget(Unit* chased, float distance, float angle, bool ownSide, bool behind, bool rearSlot,
             bool playerOrdered, BossAnchorCircle const* activeAnchor);
         ObjectGuid behindChaseTarget;
-        bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true);
+        bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true,
+            bool meshHoleChecked = false);
         float GetFollowAngle();
         float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);

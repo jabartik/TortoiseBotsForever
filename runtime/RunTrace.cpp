@@ -712,14 +712,21 @@ void RunTraceSession::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
     bool const stepOut = eventName == "StepOut";
     bool const stepOutBlocked = eventName == "StepOutBlocked";
     bool const areaRefused = eventName == "AreaRefused";
-    if (!item && !money && !stepOut && !stepOutBlocked && !areaRefused)
+    bool const meshHole = eventName == "mesh-hole";
+    if (!item && !money && !stepOut && !stepOutBlocked && !areaRefused && !meshHole)
         return;
     uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
     if (!scopeGuids_.Contains(guid))
         return;
     RunTrace::Event e;
     e.a = guid;
-    if (areaRefused)
+    if (meshHole)
+    {
+        e.ev = "mesh-hole";
+        e.s = info1;
+        e.s2 = info2;
+    }
+    else if (areaRefused)
     {
         BotTrack& track = tracks_[guid];
         if (track.areaRefusalNoted && elapsedMs_ - track.lastAreaRefusalMs < 2000)

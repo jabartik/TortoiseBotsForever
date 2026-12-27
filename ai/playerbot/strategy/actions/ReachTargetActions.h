@@ -656,6 +656,14 @@ namespace ai
                         target->GetPositionZ(), "buff walk"))
                     return false;
 
+                if (!isFriend)
+                    if (auto const moved = MeshHoleUnitWalk(target, chaseDist, false, [&] { return IsWithinReach(target); }))
+                    {
+                        if (*moved)
+                            arrivalTarget = target->GetGUID();
+                        return *moved;
+                    }
+
                 // Inside a dungeon a bot on a navmesh island (a raised dais the
                 // mesh does not link to the floor) has only a partial path that
                 // ends at its feet: the chase stands still and the walk below

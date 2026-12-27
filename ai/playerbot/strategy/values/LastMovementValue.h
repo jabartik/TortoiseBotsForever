@@ -26,6 +26,7 @@
 #include "../../../../runtime/IdleClearPolicy.h"
 #include "../../../../runtime/FollowShutDoorWaitPolicy.h"
 #include "../../../../runtime/OwnStepDoorVetoPolicy.h"
+#include "../../../../runtime/MeshHolePolicy.h"
 
 namespace ai
 {
@@ -121,6 +122,16 @@ namespace ai
     class LastMovement
     {
     public:
+        struct MeshHoleMemory
+        {
+            TortoiseBots::MeshHole::Hole const* hole = nullptr;
+            TortoiseBots::MeshHole::Point from{}, end{};
+            uint32 instance = 0;
+            uint32 spline = 0;
+            bool found = false;
+            bool edge = false;
+        } meshHole;
+
         std::vector<AoeHazardCircle> walkClouds;
         Map const* walkCloudMap = nullptr;
         uint32 walkCloudTick = 0;
@@ -132,6 +143,7 @@ namespace ai
 
         LastMovement(LastMovement& other)
         {
+            meshHole = other.meshHole;
             taxiNodes = other.taxiNodes;
             taxiMaster = other.taxiMaster;
             lastFollow = other.lastFollow;
