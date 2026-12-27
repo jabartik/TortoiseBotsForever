@@ -66,9 +66,9 @@ bool PositionAction::Execute(Event& event)
     }
 
     std::string name = params[0];
-    if (name.find_first_of("=^,") != std::string::npos)
+    if (name.find_first_of("=^,>") != std::string::npos && params[1] != "?" && params[1] != "reset")
     {
-        ai->TellPlayer(requester, "Position names cannot contain an equals sign, a caret, or a comma.");
+        ai->TellPlayer(requester, "Position names cannot contain an equals sign, a caret, a comma, or a greater-than sign.");
         return false;
     }
     std::string action = params[1];

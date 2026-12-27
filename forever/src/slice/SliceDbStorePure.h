@@ -25,7 +25,8 @@ namespace aistore
 inline char const* ValueKey() { return "value"; }
 
 // TB row shape. Encode is what AiObjectContext::Save produces; Parse is what its Load accepts: a row that does not
-// split into one or two parts (data holding '>') is dropped on load. Returns false for a row to skip.
+// split into one or two parts (data holding '>') is dropped on load. The places a player named are one row, so a '>' in
+// one name must not cost the others: that row is split at its first '>' only. Returns false for a row to skip.
 inline std::string EncodeRow(std::string const& name, std::string const& saved) { return name + ">" + saved; }
 
 inline bool ParseRow(std::string const& row, std::string& name, std::string& saved)
@@ -37,7 +38,7 @@ inline bool ParseRow(std::string const& row, std::string& name, std::string& sav
         saved.clear();
         return true;
     }
-    if (row.find('>', at + 1) != std::string::npos)
+    if (row.find('>', at + 1) != std::string::npos && row.compare(0, at, "position") != 0)
         return false;
     name = row.substr(0, at);
     saved = row.substr(at + 1);

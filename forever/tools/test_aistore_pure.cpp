@@ -76,6 +76,10 @@ int main()
     // TB's Load drops a row whose data holds '>' (it splits on '>' and skips >2 parts).
     assert(!ParseRow("manual saved string::k>a>b", name, saved));
 
+    // The positions row is split at its first '>' only: a '>' in one place's name must not cost the other places.
+    assert(ParseRow("position>a>b=1,2,3,0^home=4,5,6,0", name, saved));
+    assert(name == "position" && saved == "a>b=1,2,3,0^home=4,5,6,0");
+
     // A row without '>' is a name with an empty value, never a skip.
     assert(ParseRow("manual saved string::k", name, saved));
     assert(name == "manual saved string::k" && saved.empty());

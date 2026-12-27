@@ -521,6 +521,14 @@ int main()
     stored = { { "value", "position>" } };
     Dispose(Start(bot, true));
     assert(writes.size() == 1 && saved("value", "position>"));
+
+    // A row of an older version can hold a '>' in a place's name.
+    stored = { { "value", "position>a>b=1,2,3,0^home=4,5,6,0" } };
+    brain = Start(bot, true);
+    auto& named = brain->ai->context.GetUntypedValue("position")->positions.value;
+    assert(named.size() == 2 && named.at("a>b").x == 1 && named.at("home").x == 4);
+    Dispose(brain);
+    assert(saved("value", "position>a>b=1,2,3,0^home=4,5,6,0"));
 }
 '''
 

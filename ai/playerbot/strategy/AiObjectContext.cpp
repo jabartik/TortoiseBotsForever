@@ -130,6 +130,10 @@ bool AiObjectContext::Load(std::list<std::string> data)
     {
         std::string row = *i;
         std::vector<std::string> parts = split(row, '>');
+        // A place's name may hold a '>': the positions row is split at its first one only.
+        std::string const positionKey = "position>";
+        if (parts.size() > 2 && row.compare(0, positionKey.size(), positionKey) == 0)
+            parts = { "position", row.substr(positionKey.size()) };
         if (parts.empty() || parts.size() > 2) continue;
 
         std::string name = parts[0];
