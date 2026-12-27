@@ -643,12 +643,12 @@ void RecoverGate(ClickGate& gate, Player* lead, GameObject* door, uint32 nowMs, 
     {
         auto const at = AtGate(*member);
         auto const& held = gate.held.at(member->GetGUID());
-        bool const near = DoorWatch::GatePlaneDistance(box, at) <= 3.0f;
-        if (open && (gate.wasOpen ? held.crossNow : near))
+        bool const closeBy = DoorWatch::GatePlaneDistance(box, at) <= 3.0f;
+        if (open && (gate.wasOpen ? held.crossNow : closeBy))
             continue;
         bool const touching = DoorWatch::InDoorLeaf(box, at) &&
             std::abs(DoorWatch::DoorPlaneOffset(box, at.x, at.y, at.z)) <= 0.3f;
-        if (clickDue && shut && near && !touching)
+        if (clickDue && shut && closeBy && !touching)
             continue; // Let the opener stop moving before it uses the gate.
         auto const stand = DoorWatch::GatePoint(box, at, held.side * 2.0f, held.lane);
         if (std::hypot(at.x - stand.x, at.y - stand.y) > 0.25f)
