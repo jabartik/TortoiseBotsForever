@@ -204,7 +204,7 @@ class BenchWiringTest(unittest.TestCase):
     def test_catch_up_leaves_an_arena_bot_alone(self):
         mgr = read("forever/src/TbBotMgr.cpp")
         think = mgr[mgr.index("void BotMgr::Think("):]
-        gate = "!tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID()))"
+        gate = "AutomaticCatchUp(me, bot.entry.portal)"
         self.assertIn(gate, think)
         # Before every branch that teleports: the portal follow and the landing beside the master.
         self.assertLess(think.index(gate), think.index("FollowThroughPortal(bot, me, master)"))
@@ -218,10 +218,10 @@ class BenchWiringTest(unittest.TestCase):
         update = mgr.split("bot.landing.pending = false;\n        }", 1)[1].split("bot.thinkMs +=", 1)[0]
         think = mgr.split("void BotMgr::Think(", 1)[1].split("\n}", 1)[0]
         self.assertRegex(update, r"if \(bot\.entry\.active && !bot\.entry\.portal\)\s*\{[^}]*UpdateEntry\(")
-        gate = think[think.index("if (me->InBattleground()"):think.index("UpdateEntry(")]
-        self.assertIn("me->GetMap()->IsBattlegroundOrArena()", gate)
-        self.assertEqual(think.count("TortoiseBots::arena::Holds(me->GetGUID())"), 1)
-        self.assertIn("TortoiseBots::arena::Holds(me->GetGUID())", gate)
+        shared_gate = mgr.split("BotMgr::AutomaticCatchUp(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("bot->InBattleground() || bot->GetMap()->IsBattlegroundOrArena()", shared_gate)
+        self.assertIn("TortoiseBots::arena::Holds(bot->GetGUID())", shared_gate)
+        gate = think[think.index("AutomaticCatchUp(me, bot.entry.portal)"):think.index("UpdateEntry(")]
         self.assertIn("return;\n    }", gate)
 
     def test_the_ready_slot_is_checked_before_the_dummy_spawns(self):

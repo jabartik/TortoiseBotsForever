@@ -38,6 +38,8 @@ void AddScripts();
 // The audience facts of a group: a real player in the world, a raid flag and the member count.
 pure::GroupFacts GroupFactsOf(Group* group);
 
+bool MemberKnowsRaiseSpell(Player* member);
+
 // A text row from ai_playerbot_texts (`%name` placeholders), or the fallback when the table or row is missing.
 std::string Text(char const* key, char const* fallback, std::map<std::string, std::string> const& args = {});
 

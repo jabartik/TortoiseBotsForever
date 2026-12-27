@@ -8,6 +8,8 @@ namespace tbhost::dungeonwait
 inline constexpr std::uint32_t kAliveGraceMs = 10 * 60 * 1000;
 inline constexpr std::uint32_t kWipeReleaseMs = 2000;
 inline constexpr std::uint32_t kWipeGraceMs = 1000;
+inline constexpr std::uint32_t kWipeRequestMs = 15 * 60 * 1000;
+inline constexpr std::uint32_t kWipeSelfRaiseMs = 30 * 1000;
 inline constexpr std::uint32_t kWipeReturnMs = 60000;
 
 struct Copy
@@ -50,6 +52,20 @@ inline bool WipeMemberHolds(bool livingHere, bool unclear, std::uint32_t elapsed
 {
     return livingHere || (unclear && elapsed < kWipeGraceMs);
 }
+
+inline bool WipeSelfRaiseHolds(bool ready, std::uint32_t elapsed)
+{
+    return ready && elapsed < kWipeSelfRaiseMs;
+}
+
+struct WipeReleaseWindow
+{
+    std::uint32_t requestedAt;
+    std::optional<std::uint32_t> confirmedAt;
+
+    bool Expired(std::uint32_t now) const { return now - requestedAt >= kWipeRequestMs; }
+    bool CanRetry(std::uint32_t now) const { return confirmedAt && now - *confirmedAt < kWipeReleaseMs; }
+};
 
 struct Wait
 {

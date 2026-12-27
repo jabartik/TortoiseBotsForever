@@ -5176,7 +5176,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         if (!runLeadHeld && !exitHeld && group && group == master->GetGroup() && master->GetMap()->IsDungeon() &&
             bot->GetMapId() != master->GetMapId() && HasActivePlayerMaster() &&
             HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
-            time(nullptr) >= m_dungeonCatchUpAt)
+            time(nullptr) >= m_dungeonCatchUpAt && TortoiseBots::BotMgr::AutomaticCatchUp(bot).allowCatchUp)
         {
             m_dungeonCatchUpAt = time(nullptr) + 20;
             if (TortoiseBots::PlayerConvenience::Instance().RequestSummon(master, bot))
@@ -8634,25 +8634,11 @@ bool PlayerbotAI::PartyRaiseCanRaise() const
     return name && HasSpell(name);
 }
 
-Corpse* PlayerbotAI::ReleasedDungeonLeaderCorpse(Unit* target) const
-{
-    Player* const leader = target ? target->ToPlayer() : nullptr;
-    Group* const group = bot->GetGroup();
-    if (!leader || !leader->HasPlayerFlag(PLAYER_FLAGS_GHOST) || leader->IsAlive() || !leader->IsInWorld() ||
-        leader->IsBeingTeleported() || leader->IsResurrectRequested() ||
-        leader->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION) || !leader->GetSession() || leader->GetSession()->IsBot() ||
-        !group || group != leader->GetGroup() || !group->IsLeader(leader->GetGUID()) || group->isRaidGroup() ||
-        !InPlayerLedDungeon())
-        return nullptr;
-    Corpse* const corpse = bot->GetMap()->GetCorpseByPlayer(leader->GetGUID());
-    return corpse && corpse->IsInWorld() && corpse->FindMap() == bot->FindMap() ? corpse : nullptr;
-}
-
 WorldObject* PlayerbotAI::PartyRaiseBody(Unit* target) const
 {
     if (Player* const member = target ? target->ToPlayer() : nullptr;
         member && member->HasPlayerFlag(PLAYER_FLAGS_GHOST) && InPlayerLedDungeon())
-        return ReleasedDungeonLeaderCorpse(member);
+        return nullptr;
     return target && target->IsInWorld() && target->FindMap() == bot->FindMap() ? target : nullptr;
 }
 
@@ -9280,7 +9266,8 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
     }
     bool hold = !partyRaiseWalkGoal_.IsEmpty() || PartyRaiseCompanyHealer() || PartyRaiseShouldSuppressFollow() ||
         PartyReturnHoldsMovement() ||
-        (bot && bot->FindMap() && bot->GetMap()->IsDungeon() && TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot));
+        (bot && followTarget && followTarget->FindMap() != bot->FindMap() && bot->FindMap() &&
+            TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot));
     if (!hold && bot && bot->IsAlive() && InPlayerLedDungeon() && followTarget && followTarget->IsPlayer() &&
         !followTarget->IsAlive())
     {

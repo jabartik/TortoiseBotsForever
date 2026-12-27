@@ -85,7 +85,7 @@ class RaiseActionPlay(unittest.TestCase):
         for name, code in zip(walk_names, walk):
             self.assertTrue(code, f"walk function {name} not found")
         members = [definition(ai, name) for name in
-                   ("ReleasedDungeonLeaderCorpse", "PartyRaiseBody", "PartyRaiseNoteBlocked", "PartyRaiseScene",
+                   ("PartyRaiseBody", "PartyRaiseNoteBlocked", "PartyRaiseScene",
                     "PartyRaiseBlocked", "PartyRaiseNoteUnreachable",
                     "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes", "PartyRaiseUnreadMs",
                     "PartyRaiseSayManaOnce", "PartyRaiseSayEnemiesOnce", "PartyRaiseSayNoWayOnce", "PartyRaiseOwnsWalk",

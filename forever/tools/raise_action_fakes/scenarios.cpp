@@ -88,36 +88,8 @@ static struct
 
 struct Unit;
 struct Player;
-struct Corpse;
 using WorldObject = Unit;
 class PlayerbotAI;
-
-constexpr uint32 kResurrectionSpellId = 2006;
-enum { CMSG_CAST_SPELL, TARGET_FLAG_CORPSE_ALLY };
-struct WorldPacket
-{
-    int opcode;
-    WorldPacket(int code = 0) : opcode(code) { }
-};
-namespace WorldPackets::Spells
-{
-    struct CastSpell
-    {
-        WorldPacket packet;
-        struct
-        {
-            int32 SpellID = 0;
-            struct { int Flags = 0; ObjectGuid Unit; } Target;
-        } Cast;
-    };
-}
-
-struct Spell
-{
-    uint32 id;
-    uint32 durationMs;
-    Player* recipient;
-};
 
 struct PathGenerator { explicit PathGenerator(Unit const*) {} };
 
@@ -166,8 +138,6 @@ struct WorldPosition
 
 struct Map
 {
-    Corpse* corpse = nullptr;
-    Corpse* GetCorpseByPlayer(ObjectGuid guid) const;
     bool isInLineOfSight(int, float ax, float ay, float, float bx, float by, float, int, VMAP::ModelIgnoreFlags) const
     {
         return !g_world.DoorCuts(ax, ay, bx, by);
@@ -202,23 +172,11 @@ struct Unit
     float GetExactDist(Unit const* o) const { return GetDistance(o); }
 };
 
-struct Corpse : Unit { ObjectGuid owner; };
-
-Corpse* Map::GetCorpseByPlayer(ObjectGuid guid) const
-{
-    return corpse && corpse->owner == guid ? corpse : nullptr;
-}
-
 enum PlayerFlags { PLAYER_FLAGS_GHOST = 16 };
 enum DeathState { CORPSE = 2 };
-enum UnitStandState { UNIT_STAND_STATE_STAND, UNIT_STAND_STATE_SIT };
-enum { SPELL_AURA_PREVENT_RESURRECTION };
 struct Group
 {
     std::vector<Player*> members;
-    ObjectGuid leader;
-    bool IsLeader(ObjectGuid guid) const { return leader == guid; }
-    bool isRaidGroup() const { return false; }
 };
 static std::vector<Player*> LiveGroupMembers(Group* group) { return group ? group->members : std::vector<Player*>{}; }
 
@@ -235,29 +193,10 @@ struct Player : Unit
     Group* group = nullptr;
     bool realPlayer = false;
     bool released = false;
-    bool preventResurrection = false;
     bool resurrectionRequested = false;
-    bool mounted = false;
-    bool falling = false;
-    UnitStandState standState = UNIT_STAND_STATE_STAND;
-    struct Session
-    {
-        Player& player;
-        bool IsBot() const { return !player.realPlayer; }
-        void HandleCastSpellOpcode(WorldPackets::Spells::CastSpell const& packet);
-        void FinishCast();
-    } session{*this};
-    std::optional<Spell> activeSpell;
-    Session* GetSession() { return &session; }
-    Spell* FindCurrentSpellBySpellId(uint32 id) { return activeSpell && activeSpell->id == id ? &*activeSpell : nullptr; }
     Group* GetGroup() const { return group; }
-    bool IsBeingTeleported() const { return false; }
     bool HasPlayerFlag(PlayerFlags) const { return released; }
     bool IsResurrectRequested() const { return resurrectionRequested; }
-    bool IsMounted() const { return mounted; }
-    bool IsFalling() const { return falling; }
-    void SetStandState(UnitStandState state) { standState = state; }
-    bool HasAuraType(int) const { return preventResurrection; }
     bool IsVisible() const { return true; }
     Map map;
     Map* GetMap() { return &map; }
@@ -265,32 +204,12 @@ struct Player : Unit
     bool inCombat = false;
     bool IsInCombat() const { return inCombat; }
     bool casting = false;
-    bool IsNonMeleeSpellCast(bool, bool = false, bool = false) const { return casting || activeSpell.has_value(); }
+    bool IsNonMeleeSpellCast(bool, bool = false, bool = false) const { return casting; }
     bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
     PlayerbotAI* ai = nullptr;
     inline static Map g_map;
     inline static Map g_otherMap;
 };
-
-void Player::Session::HandleCastSpellOpcode(WorldPackets::Spells::CastSpell const& packet)
-{
-    Corpse const* const body = player.GetMap()->corpse;
-    if (packet.packet.opcode != CMSG_CAST_SPELL || packet.Cast.SpellID != kResurrectionSpellId ||
-        packet.Cast.Target.Flags != TARGET_FLAG_CORPSE_ALLY || !body || packet.Cast.Target.Unit != body->GetGUID())
-        return;
-    for (Player* member : LiveGroupMembers(player.GetGroup()))
-        if (member && member->GetGUID() == body->owner && !member->IsAlive() && !member->preventResurrection)
-            player.activeSpell = Spell{kResurrectionSpellId, 10000, member};
-}
-
-void Player::Session::FinishCast()
-{
-    if (player.activeSpell)
-    {
-        player.activeSpell->recipient->resurrectionRequested = true;
-        player.activeSpell.reset();
-    }
-}
 
 Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
 Map* Unit::FindMap() { return mapId || instanceId != 1 ? &Player::g_otherMap : &Player::g_map; }
@@ -378,7 +297,6 @@ struct Facade
 {
     bool isMoving(Player*) const { return false; }
     int getDeathState(Player*) const { return CORPSE; }
-    bool IsSpellReady(Player* caster, uint32 id) const { return id == kResurrectionSpellId && !caster->activeSpell; }
 } sServerFacade;
 static float RangedApproachStopDistance(float range) { return range; }
 
@@ -500,8 +418,6 @@ public:
     bool walkPaused = false;
     bool canMove = true;
     bool stay = false;
-    bool jumping = false;
-    uint32 globalCooldownUntil = 0;
     TortoiseBots::partyraise::Ways partyWays_;
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{};
@@ -543,15 +459,10 @@ public:
 
     TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
     RaiseContext* GetAiObjectContext() { return aiObjectContext; }
-    uint32 SpellGlobalCooldownRemainingMs() const { return globalCooldownUntil > g_now ? globalCooldownUntil - g_now : 0; }
-    uint32 PayableRank(uint32 id) const { return manaShort ? 0 : id; }
-    uint32 GetSpellCastDuration(Spell const* cast) const { return cast->durationMs; }
-    bool IsJumping() const { return jumping; }
     float GetRange(std::string const&) const { return 30.0f; }
     TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target) { return { target->guid.id, deaths }; }
     bool PartyRaiseManaShort(Unit*) const { return manaShort; }
     bool PartyRaiseCanRaise() const { return true; }
-    Corpse* ReleasedDungeonLeaderCorpse(Unit* target) const;
     WorldObject* PartyRaiseBody(Unit* target) const;
     bool CanMove() const { return canMove; }
     bool PartyReclaimHeld() const { return false; }
@@ -625,7 +536,7 @@ public:
     PlayerbotAI* ai = nullptr;
     Player* bot = nullptr;
     Player* GetMaster() { return ai->master; }
-    bool IsTargetOfSpellCast(Player*, IsTargetOfResurrectSpell&, ObjectGuid = {}) { return false; }
+    bool IsTargetOfSpellCast(Player*, IsTargetOfResurrectSpell&) { return false; }
     Unit* FindPartyMember(FindDeadPlayer&) { return nullptr; }
     Unit* Calculate();
 };
@@ -738,7 +649,6 @@ namespace ai
         virtual std::string GetReachActionName() { return "reach spell"; }
         Unit* GetTarget() { return ai->GetAiObjectContext()->GetValue<Unit*>(GetTargetName())->Get(); }
         std::string const& GetSpellName() const { return spellName; }
-        uint32 GetSpellID() const { return spellName == "resurrection" ? kResurrectionSpellId : 0; }
         void SetDuration(uint32 duration) { durationMs = duration; }
         PlayerbotAI* ai;
         Player* bot;
@@ -1663,66 +1573,23 @@ static void AReleasedPlayerEndsTheRaiseWalk()
     s.StandsStill(1);
     CHECK(!s.action->target);
     CHECK(s.ai.PartyRaiseWalkGoal().IsEmpty());
-}
-
-static void AReleasedLeaderIsReachedAtTheCorpseInside()
-{
-    Stage s(95.0f);
-    s.RaisePlayer();
-    s.player.mapId = 1;
-    s.player.x = -500.0f;
-    s.player.released = true;
-    s.player.group = &s.group;
-    s.group.leader = s.player.guid;
-
-    Corpse corpse;
-    corpse.guid.id = 30;
-    corpse.owner = s.player.guid;
-    corpse.x = s.body.x;
-    s.bot.map.corpse = &corpse;
-    Player nearer;
-    nearer.guid.id = 8;
-    nearer.x = 40.0f;
-    nearer.alive = false;
-    s.group.members.push_back(&nearer);
-
-    s.Tick();
-    CHECK(s.action->target == &s.player);
-    CHECK(g_walk.checked && g_walk.x > 0.0f && g_walk.x < corpse.x);
-    s.player.preventResurrection = true;
-    s.Tick();
-    CHECK(s.action->target == &nearer);
-}
-
-static void AReleasedLeaderGetsAResurrectionOfferAtTheCorpseInside()
-{
-    Stage s(20.0f);
-    s.RaisePlayer();
-    s.player.mapId = 1;
-    s.player.x = -500.0f;
-    s.player.released = true;
-    s.player.group = &s.group;
-    s.group.leader = s.player.guid;
-
-    Corpse corpse;
-    corpse.guid.id = 30;
-    corpse.owner = s.player.guid;
-    corpse.x = s.body.x;
-    s.bot.map.corpse = &corpse;
-    s.bot.standState = UNIT_STAND_STATE_SIT;
-
-    s.Tick();
-    CHECK(s.action->target == &s.player);
-    CHECK(!g_walk.checked && !g_walk.unchecked);
-    s.ai.context.target = s.action->target;
+    s.player.x = s.bot.x + 10.0f;
+    s.ai.context.target = &s.player;
     ai::ResurrectPartyMemberAction cast(&s.ai, "resurrection");
     ai::Event event;
-    CHECK(cast.Execute(event));
-    CHECK(s.bot.standState == UNIT_STAND_STATE_STAND);
+    CHECK(!cast.isUseful() && !cast.isPossible() && !cast.Execute(event));
     CHECK(!s.player.IsResurrectRequested());
-    s.bot.GetSession()->FinishCast();
-    CHECK(s.player.IsResurrectRequested());
-    CHECK(!s.player.IsAlive() && s.player.FindMap() != s.bot.FindMap());
+
+    Player fallenBot;
+    fallenBot.guid.id = 8;
+    fallenBot.x = s.bot.x + 15.0f;
+    fallenBot.alive = false;
+    s.group.members.push_back(&fallenBot);
+    s.Tick();
+    CHECK(s.action->target == &fallenBot);
+    s.ai.context.target = s.action->target;
+    CHECK(cast.Execute(event));
+    CHECK(fallenBot.IsResurrectRequested());
 }
 
 static void ASecondBodyDoesNotDivertTheHealer()
@@ -2502,8 +2369,6 @@ int main()
     TheNextRaiseLegStartsWhenTheLastOneStops(false);
     TheNextRaiseLegStartsWhenTheLastOneStops(true);
     AReleasedPlayerEndsTheRaiseWalk();
-    AReleasedLeaderIsReachedAtTheCorpseInside();
-    AReleasedLeaderGetsAResurrectionOfferAtTheCorpseInside();
     ASecondBodyDoesNotDivertTheHealer();
     AFarSearchThatFindsNothingIsMadeOnceASecond();
     AFarDeadPlayerIsWalkedTo();
