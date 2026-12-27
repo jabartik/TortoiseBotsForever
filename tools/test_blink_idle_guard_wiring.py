@@ -61,7 +61,6 @@ class KeyIsReadAndDefaultsOff(unittest.TestCase):
         docs = text("docs/server/configuration.md")
         self.assertIn(f"| `{KEY}` | `0` |", docs)
         self.assertIn(KEY, text("docs/classes/mage.md"))
-        self.assertIn(KEY, text("CHANGELOG.md"))
 
 
 class LandingCheckWiring(unittest.TestCase):

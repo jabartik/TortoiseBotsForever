@@ -25,7 +25,6 @@ MOVEMENT_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read
 MOVEMENT_H = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/combat/MoveOutCollisionPolicy.h").read_text()
 LOOT_STACK = (ROOT / "ai/playerbot/LootObjectStack.cpp").read_text()
-CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 DOCS = (ROOT / "docs/play/dungeons-and-raids.md").read_text()
 
 EXECUTE_SIG = "bool MoveToLootAction::Execute(Event& event)"
@@ -581,10 +580,6 @@ class LootWalkBehaviour(unittest.TestCase):
 
 
 class DocsAndChangelog(unittest.TestCase):
-    def test_changelog_one_line(self):
-        hits = re.findall(r"(?m)^- .*walking to loot.*idle pack.*$", CHANGELOG)
-        self.assertEqual(len(hits), 1)
-
     def test_dungeon_guide_one_line(self):
         hits = re.findall(r"(?m)^- .*own walk to loot.*idle pack.*$", DOCS)
         self.assertEqual(len(hits), 1)

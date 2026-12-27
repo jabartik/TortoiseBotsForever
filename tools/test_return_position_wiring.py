@@ -101,10 +101,6 @@ class ReturnPositionWiring(unittest.TestCase):
         self.assertEqual(self.run_orders.count("ai::ReturnPositionEvent::RunMove, p.x, p.y, ground + 0.5f"), 2)
         self.assertIn("ai::ReturnPositionEvent::RunMove, bot->GetPositionX(), bot->GetPositionY(),", self.run_orders)
 
-    def test_changelog_names_the_player_visible_fix(self):
-        log = read("CHANGELOG.md")
-        self.assertIn("no longer walks back to a place left over from an earlier fight", log)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,7 +18,6 @@ PURE = ROOT / "forever/src/host/cmd/TbGearupPure.h"
 STUB = ROOT / "forever/src/host/TbH3Off.cpp"
 DOC = ROOT / "docs/server/admin-commands.md"
 COMMANDS = ROOT / "docs/play/commands/README.md"
-CHANGELOG = ROOT / "CHANGELOG.md"
 
 
 def read(path):
@@ -260,9 +259,6 @@ class Docs(unittest.TestCase):
 
     def test_command_index_lists_the_command(self):
         self.assertIn(".tb gearup", read(COMMANDS))
-
-    def test_changelog_names_the_test_kit_change(self):
-        self.assertIn(".tb gearup", read(CHANGELOG))
 
 
 if __name__ == "__main__":

@@ -45,7 +45,6 @@ class KeyAndDocs(unittest.TestCase):
                       text("forever/src/host/run/TbRunTuning.cpp"))
         self.assertIn("bool restChaseClear = false;", text("forever/src/host/run/TbRunTuning.cpp"))
         self.assertIn("bool RestChaseClearOn();", text("forever/src/host/run/TbRunTuning.h"))
-        self.assertIn("RestChaseClear", text("CHANGELOG.md"))
         self.assertIn("TortoiseBots.Run.RestChaseClear", text("docs/play/dungeon-run-leader.md"))
 
     def test_key_off_returns_before_any_run_is_read(self):

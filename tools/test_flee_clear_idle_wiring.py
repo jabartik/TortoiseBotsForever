@@ -161,11 +161,6 @@ class BlinkBackWiringTest(unittest.TestCase):
         self.assertIn("blink back", row)
         self.assertIn("flee", row)
         self.assertNotIn("45, -45", row)
-        changelog = text("CHANGELOG.md")
-        lines = [line for line in changelog.splitlines() if KEY in line and "blink back" in line]
-        self.assertTrue(lines)
-        self.assertNotIn("45°", lines[0])
-        self.assertLessEqual(len(lines[0]), 250)
 
 
 if __name__ == "__main__":

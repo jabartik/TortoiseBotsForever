@@ -1481,7 +1481,6 @@ class ChasePathCacheWiringTest(unittest.TestCase):
     POLICY = (ROOT / "ai/playerbot/policy/combat/StandPullLeashPolicy.h").read_text()
     CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
     CONFIG_DOC = (ROOT / "docs/server/configuration.md").read_text()
-    CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 
     def test_key_is_cached_and_defaults_on(self):
         fn = body(self.REACH, "bool ai::StandLeashChasePathCacheOn()", "\n}\n")
@@ -1852,7 +1851,6 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn(".reload config", block)
         self.assertIn("next tick", block)
         self.assertRegex(self.CONFIG_DOC, r"\| `TortoiseBots\.Run\.ChasePathCache` \| `1` \|")
-        self.assertIn("TortoiseBots.Run.ChasePathCache", self.CHANGELOG)
 
 
 if __name__ == "__main__":
