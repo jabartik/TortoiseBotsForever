@@ -37,6 +37,9 @@ ITEM_ACTIONS = {
 }
 ROLE_LABELS = {'tank': 'tank', 'heal': 'healer', 'dps': 'damage bot'}
 RULE_NAMES = ['No wipe', 'All bosses', 'Tank', 'Nobody left', 'Raise']
+CHAT_ORDER = re.compile(r'(?:^|\btortoisebots:\s*)(stay|follow)\s+(.+?):\s*ok\b', re.IGNORECASE)
+CAST_WINDOW = 1000
+HELPER_WINDOW = 8000
 
 
 def rows(path):
@@ -125,6 +128,7 @@ class Trace:
     activity: dict = field(default_factory=lambda: defaultdict(set))
     member_records: set = field(default_factory=set)
     life: list = field(default_factory=list)
+    mob_targets: dict = field(default_factory=lambda: defaultdict(list))
 
 
 def client_context(path):
@@ -212,9 +216,18 @@ def read_trace(path, map_id, sightings, times, client_maps):
                 if 'al' in bot and alive.get(bot['g']) != bot['al']:
                     alive[bot['g']] = bot['al']
                     trace.life.append((at, bot['g'], bot['al']))
+            mobs = row.get('mobs', ())
+            for mob in mobs:
+                mob_guid = name(mob.get('g'))
+                if mob_guid:
+                    target_guid = name(mob.get('tg')) if mob.get('tg') else None
+                    history = trace.mob_targets[mob_guid]
+                    if not history or history[-1][1] != target_guid:
+                        history.append((at, target_guid))
             for index in range(bisect_left(times, at - 2000), bisect_right(times, at + 2000)):
-                for mob in row['mobs']:
+                for mob in mobs:
                     sightings[index].consider(path, at, mob)
+
         elif kind == 'party':
             trace.member_records.add(at)
         elif kind == 'event':
@@ -367,16 +380,149 @@ class Pull:
     at: int
     target: str
     hit: int | None = None
+    cast: object = None
+    mob: str | None = None
 
 
-def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, fighting):
+def make_timeline(events):
+    times, values, state = [], [], False
+    for at, value in sorted(events, key=lambda item: item[0]):
+        if value == state:
+            continue
+        times.append(at)
+        values.append(value)
+        state = value
+    return times, values
+
+
+def timeline_state(timeline, at):
+    times, values = timeline
+    index = bisect_right(times, at) - 1
+    return values[index] if index >= 0 else False
+
+
+def alive_transitions(events):
+    seen_dead = False
+    alive = []
+    for at, dead in sorted(events, key=lambda item: item[0]):
+        if dead:
+            seen_dead = True
+        elif seen_dead:
+            alive.append((at, False))
+            seen_dead = False
+    return alive
+
+
+def client_tank_state(path, tank):
+    stay_events, dead_events, player_guids = [], [], set()
+    if not path:
+        return stay_events, dead_events, player_guids
+    for row in rows(path):
+        if not row:
+            continue
+        if isinstance(row.get('chat'), str) and row.get('t') is not None:
+            match = CHAT_ORDER.search(row['chat'])
+            if match and tank and name(match.group(2).strip()) == tank:
+                stay_events.append((ms(row['t']), match.group(1).casefold() == 'stay'))
+        if not player_sample(row):
+            continue
+        me = row['me']
+        if isinstance(me.get('guid'), str) and me['guid']:
+            player_guids.add(name(me['guid']))
+        if not tank or not isinstance(row.get('bots'), dict):
+            continue
+        at = ms(row['t'])
+        for bot, unit in row['bots'].items():
+            if name(bot) == tank and isinstance(unit, dict):
+                dead = bot_dead(unit)
+                if dead is not None:
+                    dead_events.append((at, dead))
+    return stay_events, dead_events, player_guids
+
+
+def trace_tank_state(traces, tank):
+    party_guids, tank_guids, dead_events, mob_targets = set(), set(), [], {}
+    for trace in traces:
+        for at, bot, role, guid, _ in trace.party:
+            guid_name = name(guid)
+            party_guids.add(guid_name)
+            if tank and role == 'tank' and bot == tank:
+                tank_guids.add(guid_name)
+        for at, guid, alive in trace.life:
+            if name(guid) in tank_guids:
+                dead_events.append((at, not alive))
+        for mob, history in trace.mob_targets.items():
+            mob_targets.setdefault(name(mob), []).extend(history)
+    for mob, history in mob_targets.items():
+        history.sort(key=lambda item: item[0])
+        cleaned = []
+        for at, target in history:
+            if not cleaned or cleaned[-1][1] != target:
+                cleaned.append((at, target))
+        mob_targets[mob] = cleaned
+    return party_guids, tank_guids, dead_events, mob_targets
+
+
+def enemy_mob(target, mob_targets, enemy_mobs):
+    if target in mob_targets:
+        return target
+    mapped = name(enemy_mobs.get(target)) if enemy_mobs else ''
+    return mapped if mapped in mob_targets else None
+
+
+def tank_target_time(history, tank_guids, at, high):
+    index = bisect_right(history, at, key=lambda item: item[0])
+    if index and history[index - 1][1] in tank_guids:
+        return at
+    for when, target in history[index:]:
+        if when > high:
+            break
+        if target in tank_guids:
+            return when
+    return None
+
+
+def helper_only(history, at, party_guids, tank_guids, player_guids):
+    if not history:
+        return False
+    index = bisect_right(history, at, key=lambda item: item[0])
+    observations = [history[index - 1][1]] if index else []
+    for when, target in history[index:]:
+        if when > at + HELPER_WINDOW:
+            break
+        observations.append(target)
+    guard = (party_guids - tank_guids) | player_guids
+    saw_helper = saw_guard = False
+    for target in observations:
+        if not target:
+            continue
+        if target in guard:
+            saw_guard = True
+        elif target in party_guids or target in player_guids:
+            continue
+        else:
+            saw_helper = True
+    return saw_helper and not saw_guard
+
+
+def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, fighting,
+               client=None, traces=(), enemy_mobs=None):
     findings, unknown = Findings(), Findings()
     pulls = []
     pending = defaultdict(list)
     last_damage = {}
     last_event = {}
+    strikes = defaultdict(list)
+    combat_dead_events = []
     prev_at = None
     missing_numbers = 0
+    stay_events, client_dead_events, player_guids = client_tank_state(client, tank)
+    party_guids, tank_guids, trace_dead_events, mob_targets = trace_tank_state(traces, tank)
+    if player_guid:
+        player_guids.add(name(player_guid))
+    tank_ids = set(tank_guids)
+    last_casts = {}
+    next_cast = 0
     for at, row, gap, omitted in timed_combat(path, fighting):
         if row is None:
             if not unknown.count:
@@ -398,28 +544,106 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
             last_event[source_guid] = at
         if target:
             last_event[target] = at
+        source_is_tank = bool(tank and source == tank) or bool(source_guid and source_guid in tank_ids)
+        target_is_tank = bool(tank and target_name == tank) or bool(target and target in tank_ids)
+        if source_is_tank and source_guid:
+            tank_ids.add(source_guid)
+        if target_is_tank and target:
+            tank_ids.add(target)
+        if tank:
+            if kind in DEATH_EVENTS:
+                if target_is_tank or (not target and source_is_tank):
+                    combat_dead_events.append((at, True))
+            elif source_is_tank:
+                combat_dead_events.append((at, False))
         from_player = (player and source == player) or (player_guid and source_guid == player_guid)
         to_player = (player and target_name == player) or (player_guid and target == player_guid)
+        if from_player and source_guid:
+            player_guids.add(source_guid)
+        if to_player and target:
+            player_guids.add(target)
         if kind in DEATH_EVENTS:
             enemy = target or source_guid
             if enemy:
                 deaths.setdefault(enemy, []).append(at)
                 pending.pop(enemy, None)
+        if (tank and is_damage(row) and target_is_tank and not source_is_tank
+                and source not in bots and source != player and source_guid != player_guid):
+            enemy_key = source_guid or source
+            if enemy_key:
+                strikes[enemy_key].append(at)
         if not target or not is_damage(row) or target_name in bots or to_player:
             continue
+        spell_id = row.get('spell_id')
+        if from_player and spell_id is not None:
+            previous_cast = last_casts.get(spell_id)
+            cast_key = previous_cast[1] if previous_cast and at - previous_cast[0] <= CAST_WINDOW else next_cast
+            if cast_key == next_cast:
+                next_cast += 1
+            last_casts[spell_id] = (at, cast_key)
+        else:
+            cast_key = None
         previous_hit = last_damage.get(target, -math.inf)
         if from_player and low <= at and at - previous_hit > 4000:
-            pull = Pull(at, target)
+            key = cast_key if cast_key is not None else ('single', len(pulls))
+            pull = Pull(at, target, cast=key)
             pulls.append(pull)
             pending[target].append(pull)
-        if source == tank:
+        if source_is_tank:
             for pull in pending.pop(target, []):
                 pull.hit = at
         last_damage[target] = at
 
+    stay_timeline = make_timeline(stay_events)
+    client_dead = make_timeline(client_dead_events)
+    trace_dead = make_timeline(trace_dead_events)
+    combat_dead_events.extend(alive_transitions(trace_dead_events))
+    combat_dead_events.extend(alive_transitions(client_dead_events))
+    combat_dead = make_timeline(combat_dead_events)
+    for times in strikes.values():
+        times.sort()
+
+    def is_dead(at):
+        return any(timeline_state(timeline, at) for timeline in (client_dead, trace_dead, combat_dead))
+
+    tank_dead = tank_stay = 0
+    counted = []
+    for pull in pulls:
+        if is_dead(pull.at):
+            tank_dead += 1
+        elif timeline_state(stay_timeline, pull.at):
+            tank_stay += 1
+        else:
+            counted.append(pull)
+    pulls = counted
+    for pull in pulls:
+        pull.mob = enemy_mob(pull.target, mob_targets, enemy_mobs)
+        candidates = [pull.hit] if pull.hit is not None else []
+        if pull.mob and tank_guids:
+            at = tank_target_time(mob_targets[pull.mob], tank_guids, pull.at, high)
+            if at is not None:
+                candidates.append(at)
+        strike_list = strikes.get(pull.target, ())
+        index = bisect_left(strike_list, pull.at)
+        if index < len(strike_list) and strike_list[index] <= high:
+            candidates.append(strike_list[index])
+        if candidates:
+            pull.hit = min(candidates)
+
+    groups = {}
+    for pull in pulls:
+        groups.setdefault(pull.cast, []).append(pull)
+    on_helpers = 0
+    for members in groups.values():
+        for pull in members:
+            if pull.mob and helper_only(mob_targets[pull.mob], pull.at, party_guids, tank_guids, player_guids):
+                on_helpers += 1
+                break
+
     quick = never = unresolved = 0
     covered_until = min(high, prev_at) if prev_at is not None else low
     delays = []
+    group_delays = {}
     for death_times in deaths.values():
         death_times.sort()
     for pull in pulls:
@@ -434,12 +658,14 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
             unresolved += 1
         else:
             delay = math.inf if pull.hit is None or pull.hit > death else pull.hit - pull.at
-            delays.append(delay)
+            group_delays.setdefault(pull.cast, []).append(delay)
             if delay == math.inf:
                 never += 1
                 findings.add(pull.at, 'tank', 'never hit the enemy')
             elif delay > 4000:
                 findings.add(pull.at, 'tank', f'first hit after {delay / 1000:g} s')
+    for values in group_delays.values():
+        delays.append(statistics.median(values))
     median = statistics.median(delays) if delays else None
     if covered_until < high:
         unknown.add(covered_until, 'combat log', 'missing final combat records')
@@ -457,7 +683,8 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
     median_text = 'na' if median is None else 'never' if median == math.inf else str(median / 1000)
     tank_rule = result(status, unknown if unknown.count else findings, count=len(delays),
                        median=median / 1000 if median not in (None, math.inf) else None,
-                       median_text=median_text, never=never, unresolved=unresolved, quick_deaths=quick)
+                       median_text=median_text, never=never, unresolved=unresolved, quick_deaths=quick,
+                       tank_dead=tank_dead, tank_stay=tank_stay, on_helpers=on_helpers)
     return tank_rule, missing_numbers
 
 
@@ -1025,8 +1252,11 @@ def judge(args):
     holes = sorted(trace_gaps(traces, any(trace is None for trace, _ in reads), low, high))
     gap = holes[0][0] if holes else None
     bosses = score_bosses(expected, traces, gap, low, high)
+    enemy_mobs = {sighting.guid: name(sighting.match[1])
+                  for sighting in sightings if sighting.match}
     tank, missing_numbers = score_tank(args.events, player, guid, next(iter(tanks)) if len(tanks) == 1 else None,
-                                       members.keys(), deaths, start, low, high, fighting)
+                                       members.keys(), deaths, start, low, high, fighting,
+                                       client=args.client, traces=traces, enemy_mobs=enemy_mobs)
     combat = ClientCombat(args.events, player, guid, members, min(low, wipe_from), fighting)
     silences = list(server_silences(traces, low, high)) if traces else []
     long_silences = [(start, end) for start, end in silences if end - start > LONG_SILENCE]
@@ -1053,7 +1283,9 @@ def report(plan, rules, zone, as_json, max_gap, diagnostics):
     wipe, boss, tank, left, raise_rule = rules
     details = [f"wipes={wipe['wipes']}", f"bosses={boss['killed']}/{boss['expected']}",
                f"count={tank['count']} median={tank['median_text']} s never={tank['never']} "
-               f"unresolved={tank['unresolved']} quick_deaths={tank['quick_deaths']}",
+               f"unresolved={tank['unresolved']} quick_deaths={tank['quick_deaths']} "
+               f"tank dead: {tank['tank_dead']} tank on stay: {tank['tank_stay']} "
+               f"on helpers, not on the party: {tank['on_helpers']}",
                f"left={left['left']}", f"raises={raise_rule['raises']}"]
     summary = (f'PLAYER-LED {verdict} plan={plan} {details[0]} {details[1]} '
                f"tank_median={tank['median_text']} {details[3]} {details[4]}")
@@ -1120,7 +1352,8 @@ def main(argv=None):
         unknown = Findings()
         unknown.add(None, 'recording', 'a file could not be read in the expected format')
         rules = [result('NOT SEEN', unknown, wipes=0), result('NOT SEEN', expected=0, killed=0),
-                 result('NOT SEEN', count=0, median=None, median_text='na', never=0, unresolved=0, quick_deaths=0),
+                 result('NOT SEEN', count=0, median=None, median_text='na', never=0, unresolved=0, quick_deaths=0,
+                        tank_dead=0, tank_stay=0, on_helpers=0),
                  result('NOT SEEN', left=0, idle=0), result('NOT SEEN', raises=0, runbacks=0)]
         zone = None
         diagnostics = {}

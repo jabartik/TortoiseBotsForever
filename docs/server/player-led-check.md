@@ -46,6 +46,11 @@ python3 tools/playerled_verdict.py --trace first.jsonl second.jsonl.gz \
    The report uses party roles and enemy numbers.
 2. **All bosses.** The trace records a kill for every boss in the shipped plan. An unrecorded kill is `NOT SEEN` if there is a trace gap.
 3. **Tank.** The tool matches the trace's tank by name. A player hit starts a measurement after four seconds with no party damage to that enemy. Passing requires at least ten measured openers, a median of at most four seconds, and a tank hit on every measured enemy. Enemies that die within five seconds are counted separately.
+   An opener while the tank is dead or on a player's stay order is not counted; the report prints `tank dead: n` and `tank on stay: n`.
+   A stay order comes from the `stay <bot>: ok` and `follow <bot>: ok` chat lines.
+   The measurement stops at the first of: the tank damages the enemy, the trace shows the enemy targeting the tank, or the combat log shows the enemy striking the tank.
+   All enemies first hit by one cast of the player count as one opener, measured by the median of their times.
+   Openers on helpers rather than the party stay counted, and the report prints `on helpers, not on the party: n` beside the result.
    If combat coverage ends less than five seconds after an opener and no quick death is recorded, the check for
    that opener is `NOT SEEN`. With five seconds of coverage, an opener with no tank hit, no enemy death, and no
    later enemy event after those five seconds is counted separately as `unresolved`, outside the median and `never`.

@@ -21,6 +21,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- The player-led check leaves out openers while the tank is dead or on a stay order, stops the tank clock when an enemy targets or strikes the tank, counts one player cast as one opener, and reports helper openers.
+
 ### Before you update
 
 - Update the module, the core (ForeverCore 0.1.44) and the core's database files together, and back up first.

@@ -933,6 +933,82 @@ class PlayerLedVerdict(unittest.TestCase):
                                     'tank_median=2.0 left=0 raises=0')
         self.assertNotIn('fixture-', result.stdout)
 
+    def test_tank_dead_openers_are_not_counted(self):
+        def sample(t, row):
+            row['bots'][TANK]['dead'] = t >= 20
+
+        for source in ('trace', 'client'):
+            with self.subTest(source=source):
+                options = dict(server_alive=lambda t: t < 20) if source == 'trace' else dict(sample=sample)
+                report = self.check(self.recording(**options), 3, 3, 'NOT SEEN')
+                tank = report['rules'][2]
+                self.assertEqual((tank['count'], tank['tank_dead']), (2, 9))
+                result = self.recording(**options, json_output=False)
+                self.assertIn('tank dead: 9', result.stdout)
+
+    def test_tank_stay_order_openers_are_not_counted(self):
+        chat = [dict(t=EPOCH + 15, chat='TortoiseBots: stay FIXTURE-A: ok order 4'),
+                dict(t=EPOCH + 50, chat='TortoiseBots: follow fixture-a: ok order 5')]
+        report = self.check(self.recording(chat=chat), 3, 3, 'NOT SEEN')
+        tank = report['rules'][2]
+        self.assertEqual((tank['count'], tank['tank_stay']), (6, 5))
+        result = self.recording(chat=chat, json_output=False)
+        self.assertIn('tank on stay: 5', result.stdout)
+
+    def test_tank_clock_stops_when_enemy_targets_or_strikes_tank(self):
+        def target_rows(rows):
+            rows = list(rows)
+            for row in rows:
+                if row['k'] == 'frame' and row['t'] > 0 and row['t'] % 7000 == 0 and row['t'] <= 77000:
+                    index = int(row['t']) // 7000 - 1
+                    row['mobs'].append(dict(g=f'client-{index}', x=0, y=0, z=0, hp=100, tg='server-a'))
+            return rows
+
+        strikes = [combat(t + 1, 'melee', str(i), 'client-tank', target=TANK, amount=5)
+                   for i, t in enumerate(range(6, 77, 7))]
+        for label, options in (('trace target', dict(trace_rows=target_rows)),
+                               ('combat strike', dict(extra_events=strikes))):
+            with self.subTest(source=label):
+                report = self.check(self.recording(tank_delay=4.1, **options), 0, 3, 'PASS')
+                self.assertEqual(report['rules'][2]['median'], 1.0)
+
+    def test_one_cast_is_one_opener(self):
+        def event_rows(events):
+            rows = []
+            for i in range(6):
+                rows.append(combat(10, 'spell_damage', 'Player', f'client-a{i}', amount=40, spell_id=122))
+                rows.append(combat(11, 'melee', TANK, f'client-a{i}', amount=70))
+            for i in range(4):
+                rows.append(combat(30, 'spell_damage', 'Player', f'client-b{i}', amount=40, spell_id=122))
+                rows.append(combat(35, 'melee', TANK, f'client-b{i}', amount=70))
+            rows.append(combat(100, 'spell_aura_removed'))
+            rows.sort(key=lambda event: event['time'])
+            for seq, event in enumerate(rows):
+                event['seq'] = seq
+            return rows
+
+        report = self.check(self.recording(tank_delay=None, event_rows=event_rows), 3, 3, 'NOT SEEN')
+        tank = report['rules'][2]
+        self.assertEqual((tank['count'], tank['median']), (2, 3.0))
+
+    def test_helpers_beside_the_tank_result_stay_counted(self):
+        def trace_rows(rows):
+            rows = list(rows)
+            for row in rows:
+                if row['k'] != 'frame':
+                    continue
+                if row['t'] == 7000:
+                    row['mobs'].append(dict(g='client-0', x=0, y=0, z=0, hp=100, tg='helper-1'))
+                if row['t'] == 14000:
+                    row['mobs'].append(dict(g='client-1', x=0, y=0, z=0, hp=100, tg='server-b'))
+            return rows
+
+        report = self.check(self.recording(trace_rows=trace_rows), 0, 3, 'PASS')
+        tank = report['rules'][2]
+        self.assertEqual((tank['count'], tank['on_helpers']), (11, 1))
+        result = self.recording(trace_rows=trace_rows, json_output=False)
+        self.assertIn('on helpers, not on the party: 1', result.stdout)
+
     def test_quick_death_uses_place_and_time_across_guid_formats(self):
         report = self.check(self.recording(openers=True), 0)
         self.assertEqual(report['rules'][2]['count'], 10)
