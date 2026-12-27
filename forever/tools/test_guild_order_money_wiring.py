@@ -315,6 +315,11 @@ class TestGuildOrderMoneyWiring(unittest.TestCase):
         self.assertIn("gone.insert(botGuidLow)", pending)
         self.assertLess(load.index("PurgeGoneGuildOrderRows("), load.index("s.orderRead.Finish(true"))
 
+    def test_a_missing_order_table_leaves_no_guild_bank_work(self):
+        visit = body(read(ORDERS), "GuildBankVisit RunGuildBankVisit(")
+        self.assertRegex(visit, r'if \(!OrderRefundStoreAvailable\(\)\)\s*\{\s*'
+                                r'out\.reason = MayBotSpend\(\) \? "no-work" : "refund-store-wait";\s*return out;')
+
     def test_reassign_keeps_the_full_refund_balance(self):
         orders = read(ORDERS)
         move = body(orders, "MoveRowResult MoveOrderRow(")

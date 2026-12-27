@@ -81,6 +81,7 @@ A craft order's reagent leg records the first reagent it found no source for (`H
   The log records the character number, guild, order key when available, and amount in copper.
 - Guild work, bot purchases, paid repairs, training and refunds wait until both the orders and refund ledger can be read.
 - A confirmed missing order table disables guild orders for the run. Bots can still be created, log in and spend gold.
+- A guild bank visit reports no guild order work when the order table is missing.
 - Bot creation continues during a read retry. The store checks new bot numbers for old orders and debts before
   guild work resumes.
 - Startup checks the character table and checks the character cache for conflicting entries before removing rows.

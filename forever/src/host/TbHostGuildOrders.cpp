@@ -6749,7 +6749,7 @@ GuildBankVisit RunGuildBankVisit(Player* bot)
     }
     if (!OrderRefundStoreAvailable())
     {
-        out.reason = "refund-store-wait";
+        out.reason = MayBotSpend() ? "no-work" : "refund-store-wait";
         return out;
     }
     GameObject* banker = tbhost::guild::FindGuildBanker(bot, kW2MaxVisitDistYd);
