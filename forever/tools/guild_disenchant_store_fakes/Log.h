@@ -10,3 +10,8 @@ template <class... Args>
 inline void TC_LOG_ERROR(Args const&...)
 {
 }
+
+template <class... Args>
+inline void TC_LOG_WARN(Args const&...)
+{
+}

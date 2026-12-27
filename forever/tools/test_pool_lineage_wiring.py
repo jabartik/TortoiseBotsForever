@@ -145,7 +145,7 @@ class Wiring(unittest.TestCase):
             tmp_path = pathlib.Path(tmp)
             for rel in ("forever/tools/pool_lineage_check.cpp",
                         "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
-                        "forever/src/host/TbCharStore.h",
+                        "forever/src/host/TbCharStore.h", "forever/src/host/TbCharStoreRead.h",
                         "ai/playerbot/policy/world/ForeverRacePairs.h",
                         "ai/playerbot/policy/world/PoolCompositionPolicy.h"):
                 (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)

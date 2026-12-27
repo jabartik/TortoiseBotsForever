@@ -231,6 +231,9 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Dashboard/observability | `TbDashboard`, `dash/TbDashLink`, `dash/TbDashRuns`, `host/TbDashboardLauncher` | Dashboard state, UDP feed (including the plan row’s `x`, `y` and `z` for each reported run step), run summaries, and the one dashboard program the server starts and stops itself (its decisions are the core-free `host/TbDashboardAutostartPure.h`, the busy-port check is the core-free `host/TbDashboardProbe.h`, and `host/TbDashboardWorkerThread.h` joins the start worker on every exit path). |
 | Lua API | `TbLuaBots` | Provider for the ForeverLua bot API; compiled only with the engine and `BUILD_FOREVER_LUA`. |
 
+Guild orders and guild bank access wait for verified database reads before changing held value or rights. The world
+update retries unreadable snapshots after 30 seconds.
+
 `TbOnyxiaGround` provides the saved stance to the save and dismissal hooks until the player orders a stance for that pet.
 
 `NoteRunnerGuard` queues casts, holds, and refusals for the active dungeon run's `runner` event, including slow refusals before flight.

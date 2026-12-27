@@ -18,6 +18,8 @@ namespace guild_orders
 
 // Guarded characters-DB store for tortoise_bots_guild_order.
 void LoadOrders();
+void RetryOrderStoreReads();
+bool RelistLedgerReadPending();
 // The order's own bag count: backpack and carried bags, never worn bags.
 uint32_t BotBagItemCount(Player* bot, uint32_t itemId);
 bool IsOrderStoreAvailable();

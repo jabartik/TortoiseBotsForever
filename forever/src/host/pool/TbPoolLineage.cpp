@@ -320,7 +320,6 @@ void JoinPendingGuilds()
 
 void Load()
 {
-    store::Load();
     if (!store::Ready())
         return;
     store::Totals const totals = store::Count(UnixNow());
@@ -331,6 +330,7 @@ void Update(std::uint32_t diff)
 {
     if (!BotMgr::Instance().Enabled())
         return;
+    bool const storeReady = store::Ready();
     State& s = Get();
     s.elapsedMs += diff;
     if (s.elapsedMs < kPassMs)
@@ -366,7 +366,7 @@ void Update(std::uint32_t diff)
 
     JoinPendingGuilds();
 
-    if (!health.on || !ladder.targetOnline || sWorld->IsShuttingDown())
+    if (!storeReady || !health.on || !ladder.targetOnline || sWorld->IsShuttingDown())
         return;
     LineageRollGate const gate = CheckLineageRoll(health.lowPool, health.lowWanted, health.total, health.ceiling, now,
         store::LastCreatedAt(), sPlayerbotAIConfig.lineagePerHour);

@@ -85,6 +85,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots on their own flee or use crowd control when a pack is too much for them.
 - Free bots can make room for players in battlegrounds.
 - Bots buy and sell more often on the auction house, and the offline seller survives restarts.
+- Guild gold refunds add each new amount to the debt already owed.
+- Guild surplus waits for the auction ledger to be readable before it is listed.
+- Guild orders wait for their saved orders before replacing an order or moving its gold.
+- Guild bank grants wait for the saved ranks, tabs and rights to be verified.
+- Disenchant requests and their items wait safely while the queue is being read again.
+- Pool bots wait for their saved family history before creating more alts.
 - New pool bots start with some gold for their level.
 - Free supplies that bots get cannot be sold or traded.
 - Group finder and quest list faults are fixed.

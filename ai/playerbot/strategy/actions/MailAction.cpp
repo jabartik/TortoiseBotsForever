@@ -12,6 +12,7 @@
 #include "runtime/GuildOrderRelistPolicy.h"
 #include "runtime/GuildOrderStore.h"
 #include "host/TbHostGuildOrderDisenchant.h"
+#include "host/TbHostGuildOrders.h"
 #include "host/TbHostThievery.h"
 #include "host/ModuleLog.h"
 
@@ -167,6 +168,19 @@ private:
     std::list<std::string> tells;
 };
 
+bool RelistMailMustWait(Mail const* mail)
+{
+    if (!mail || mail->messageType != MAIL_AUCTION)
+        return false;
+    uint32_t itemId = 0;
+    uint32_t state = 0;
+    if (!ParseAuctionSubject(mail->subject, itemId, state))
+        return false;
+    using namespace TortoiseBots::GuildOrders;
+    return (state == kRelistMailSuccessful || state == kRelistMailExpired) &&
+        tbhost::guild_orders::RelistLedgerReadPending();
+}
+
 class TakeMailProcessor : public MailProcessor
 {
 public:
@@ -193,7 +207,7 @@ public:
 
         // A guild member's `disenchant` mail is the host service's: taking it
         // here would put the item in the bags with no queue row and no shield.
-        if (tbhost::guild_orders::IsDisenchantServiceMail(bot, mail))
+        if (RelistMailMustWait(mail) || tbhost::guild_orders::IsDisenchantServiceMail(bot, mail))
             return true;
         // A guild bot's `lockbox` mail belongs to the thievery service: the
         // box must be opened and its contents mailed back, not looted here.
@@ -373,7 +387,7 @@ uint32_t ai::TakeOrderMail(PlayerbotAI* ai, uint32_t itemId)
             continue;
         if (!mail || mail->items.empty())
             continue;
-        if (tbhost::guild_orders::IsDisenchantServiceMail(bot, mail))
+        if (RelistMailMustWait(mail) || tbhost::guild_orders::IsDisenchantServiceMail(bot, mail))
             continue;
         if (tbhost::thievery::IsLockboxServiceMail(bot, mail))
             continue;
@@ -592,6 +606,8 @@ class DeleteMailProcessor : public MailProcessor
 public:
     bool Process(Player* requester, int index, Mail* mail, PlayerbotAI* ai, Event& event) override
     {
+        if (RelistMailMustWait(mail))
+            return true;
         std::ostringstream out;
         out << "|cffffffff" << mail->subject << "|cffff0000 deleted";
         RemoveMail(ai->GetBot(), mail->messageID, FindMailbox(ai));

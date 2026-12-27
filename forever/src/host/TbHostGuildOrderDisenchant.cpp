@@ -679,6 +679,8 @@ void TickDisenchantService(Player* bot, uint32_t diffMs)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap() || bot->IsBeingTeleported() || !bot->GetGuildId())
         return;
+    if (!IsDisenchantStoreAvailable())
+        return;
     uint32_t const botGuidLow = bot->GetGUID().GetCounter();
     BotState& st = States()[botGuidLow];
     st.nowMs += diffMs;

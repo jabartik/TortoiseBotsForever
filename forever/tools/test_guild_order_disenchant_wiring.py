@@ -109,7 +109,8 @@ class TestDisenchantWiring(unittest.TestCase):
         # and cast results through the host's one keep check, which folds the
         # disenchant queue into the order keep set.
         self.assertIn("IsItemReservedForOrder(", read("ai/playerbot/strategy/values/ItemUsageValue.cpp"))
-        self.assertIn("DisenchantRowsHoldItem(", read("forever/src/host/TbHostGuildOrders.cpp"))
+        self.assertIn("DisenchantProtectsItem(", read("forever/src/host/TbHostGuildOrders.cpp"))
+        self.assertIn("DisenchantRowsHoldItem(", read(STORE))
         self.assertIn("DisenchantQueued", read("forever/src/host/TbHostOwnership.cpp"))
 
 
