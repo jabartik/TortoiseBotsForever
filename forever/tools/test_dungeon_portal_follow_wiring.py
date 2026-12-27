@@ -10,14 +10,45 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 MGR = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+THINK = MGR[MGR.index("void BotMgr::Think("):MGR.index("void BotMgr::FreeThink(")]
 
 
 class PortalFollow(unittest.TestCase):
+    def test_fight_cancels_the_walk_and_keeps_the_brain_path(self):
+        cancel = ("if (movement.cancelPortal)\n    {\n"
+                  "        bot.entry = Entry();\n        bot.portalTriedInstance = 0;\n    }")
+        self.assertIn(cancel, THINK)
+        start = THINK.index("PlanCatchUpMovement(bot.entry.portal, inPvPMap, arenaHeld)")
+        self.assertLess(start, THINK.index(cancel))
+        self.assertLess(THINK.index(cancel), THINK.index("FreeThink(bot, me)"))
+        self.assertLess(THINK.index(cancel), THINK.index("if (bot.entry.portal)"))
+        self.assertLess(THINK.index("if (bot.entry.portal)"), THINK.index("if (!master)"))
+        party = THINK.index("JoinParty(me, master, bot.allowRaid)")
+        self.assertLess(THINK.index("if (!master)"), party)
+        self.assertLess(party, THINK.rindex("engine::Create(me, master, error)"))
+        self.assertNotIn("return;", THINK[start:THINK.index(cancel) + len(cancel)])
+
+    def test_fight_blocks_automatic_catch_up(self):
+        self.assertRegex(THINK, r"if \(movement\.allowCatchUp && master->IsInWorld\(\)[^\n]*\n"
+                         r"\s*master->GetMap\(\)->Instanceable\(\)\)\n"
+                         r"\s*FollowThroughPortal\(bot, me, master\);")
+        arena = "else if (arenaHeld)\n        {\n            wanted = false;\n            bot.followBlocked = false;"
+        self.assertIn(arena, THINK)
+        self.assertLess(THINK.index("if (bot.questBuddy)"), THINK.index(arena))
+        self.assertLess(THINK.index(arena), THINK.index("else if (me->IsInCombat()"))
+        self.assertRegex(THINK, r'else if \(!movement\.allowCatchUp\)\s+reason = "[^"\n]+";\s+'
+                         r'if \(wanted && reason\.empty\(\)\)')
+
+    def test_wipe_return_leaves_a_bot_in_a_fight(self):
+        wipe = MGR[MGR.index("void BotMgr::UpdateDungeonWipeReleases()"):MGR.index("bool BotMgr::ReleaseHasEntrance(")]
+        self.assertRegex(wipe, r"if \(member->InBattleground\(\) \|\| member->GetMap\(\)->IsBattlegroundOrArena\(\) \|\|"
+                         r"\s*TortoiseBots::arena::Holds\(guid\)\)\s*return false;\s*bot.portalTriedInstance = 0;"
+                         r"\s*return FollowThroughPortal\(")
+
     def test_think_tries_the_portal_before_it_leaves_the_bot_outside(self):
-        think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]
-        call = think.index("if (!inInstance && FollowThroughPortal(bot, me, master))")
-        self.assertLess(call, think.index('reason = "commander in an instance'))
-        self.assertIn("bot.portalTriedInstance = 0;", think)
+        call = THINK.index("if (!inInstance && movement.allowCatchUp && FollowThroughPortal(bot, me, master))")
+        self.assertLess(call, THINK.index('reason = "commander in an instance'))
+        self.assertIn("bot.portalTriedInstance = 0;", THINK)
 
     def test_the_wing_transfer_waits_while_the_party_fights(self):
         follow = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]

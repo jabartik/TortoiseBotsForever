@@ -2812,6 +2812,9 @@ void BotMgr::UpdateDungeonWipeReleases()
                 }
                 if (!leader->IsAlive() || !member->IsAlive() || !member->IsInWorld() || member->IsBeingTeleported())
                     return false;
+                if (member->InBattleground() || member->GetMap()->IsBattlegroundOrArena() ||
+                    TortoiseBots::arena::Holds(guid))
+                    return false;
                 bot.portalTriedInstance = 0;
                 return FollowThroughPortal(bot, member, leader, release.insideSince) ||
                     bot.portalTriedInstance == release.copy.instance;
@@ -4159,6 +4162,21 @@ void BotMgr::Think(Bot& bot, Player* me)
     // A pool or free bot never sees `.bot maintenance` or a hire's sweep: keep the named combat item its class kit fires
     // in its bags on the same hourly cadence (TbFieldKit gates and throttles).
     fieldkit::TickTopUp(me);
+
+    bool inPvPMap = false;
+    if (me->InBattleground() || me->GetMap()->IsBattlegroundOrArena())
+        inPvPMap = true;
+    Player* const master = bot.free || bot.master.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(bot.master);
+    bool const sameMap = master && me->GetMap() == master->GetMap();
+    bool const arenaHeld = (master || bot.entry.portal) &&
+        !tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID()));
+    auto const movement = tbhost::catchup::PlanCatchUpMovement(bot.entry.portal, inPvPMap, arenaHeld);
+    if (movement.cancelPortal)
+    {
+        bot.entry = Entry();
+        bot.portalTriedInstance = 0;
+    }
+
     // W1: a free bot has no master and no host steering: its engine plays the world (grind, food, loot, roll, buff) and the
     // dead kit (release, corpse run, spirit healer). Think only builds the brain once and otherwise stays out of the way.
     if (bot.free && !bot.entry.portal)
@@ -4169,20 +4187,6 @@ void BotMgr::Think(Bot& bot, Player* me)
     // No master: the bot only does what the console tells it (WalkBy, AttackNearest).
     if (bot.master.IsEmpty() && !bot.entry.portal)
         return;
-
-    Player* master = ObjectAccessor::FindPlayer(bot.master);
-    bool const sameMap = master && me->GetMap() == master->GetMap();
-    if (me->InBattleground() || me->GetMap()->IsBattlegroundOrArena() ||
-        !tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID())))
-    {
-        if (bot.entry.portal)
-        {
-            bot.entry = Entry();
-            bot.portalTriedInstance = 0;
-        }
-        bot.followBlocked = false;
-        return;
-    }
     if (bot.entry.portal)
     {
         perfguard::Work("entry", "walk", bot.entry.phase.c_str());
@@ -4230,7 +4234,8 @@ void BotMgr::Think(Bot& bot, Player* me)
     // The downtime window walks the bot itself; the catch-up teleport below would yank it off the errand.
     if (tbhost::downtime::IsActive(me->GetGUID()))
     {
-        if (master->IsInWorld() && master->IsAlive() && !master->IsBeingTeleported() && master->GetMap()->Instanceable())
+        if (movement.allowCatchUp && master->IsInWorld() && master->IsAlive() && !master->IsBeingTeleported() &&
+            master->GetMap()->Instanceable())
             FollowThroughPortal(bot, me, master);
         return;
     }
@@ -4305,6 +4310,11 @@ void BotMgr::Think(Bot& bot, Player* me)
             wanted = false;
             bot.followBlocked = false;
         }
+        else if (arenaHeld)
+        {
+            wanted = false;
+            bot.followBlocked = false;
+        }
 #endif
         else if (me->IsInCombat() || master->IsInCombat())
             reason = "in combat";
@@ -4333,7 +4343,7 @@ void BotMgr::Think(Bot& bot, Player* me)
         else if (masterInInstance)
         {
             // Use the portal's checked entry. The engine that could have walked in is dropped below on another map.
-            if (!inInstance && FollowThroughPortal(bot, me, master))
+            if (!inInstance && movement.allowCatchUp && FollowThroughPortal(bot, me, master))
                 return;
             reason = "commander in an instance (a bot enters one by its own entry or a console command)";
         }
@@ -4362,6 +4372,8 @@ void BotMgr::Think(Bot& bot, Player* me)
         }
         else if (bot.catchUpCooldownMs > 0)
             reason = "catch-up cooldown";
+        else if (!movement.allowCatchUp)
+            reason = "bot in a battleground or arena";
 
         if (wanted && reason.empty())
         {

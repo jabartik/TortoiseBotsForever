@@ -26,6 +26,18 @@ inline bool CatchUpMayPullBot(bool sameMap, bool hasOpenOrder, bool arenaHolds)
     return !arenaHolds && CatchUpMayPullBot(sameMap, hasOpenOrder);
 }
 
+struct CatchUpMovement
+{
+    bool cancelPortal;
+    bool allowCatchUp;
+};
+
+constexpr CatchUpMovement PlanCatchUpMovement(bool portalWalk, bool inPvPMap, bool arenaHeld)
+{
+    bool const blocked = inPvPMap || arenaHeld;
+    return {portalWalk && blocked, !blocked};
+}
+
 // The catch-up teleport lands the bot beside its master. Try the master's own
 // spot first, then a ring of nearby offsets so a master standing against a wall
 // or on a narrow ledge still has a clear landing on the same floor.
