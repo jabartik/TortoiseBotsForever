@@ -123,7 +123,12 @@ class ReadFirst(unittest.TestCase):
         self.assertNotIn("GetPurchasedTabsSize", access)
         self.assertIn("QueueBankAccess(", event)
         queue = body(access, "void QueueBankAccess(")
-        self.assertIn("BankTabPurchaseChecks(", queue)
+        # A spell can buy a tab on a map thread: the report only goes into the locked list.
+        self.assertIn("lock(BankPurchaseMutex())", queue)
+        self.assertNotIn("PendingBankAccess", queue)
+        moved = access[access.index("// World thread only."):access.index("BankAccessRetries()")]
+        self.assertIn("lock(BankPurchaseMutex())", moved)
+        self.assertIn("BankTabPurchaseChecks(", moved)
         delays = tuple(int(value) for value in re.findall(r"seconds\((\d+)\)",
                        body(policy, "BankTabPurchaseChecks(")))
         self.assertEqual(delays, (2, 6, 20))

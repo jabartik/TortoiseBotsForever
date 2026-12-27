@@ -872,18 +872,41 @@ namespace
 
 using BankAccessClock = std::chrono::steady_clock;
 
-// The purchase event runs on the world thread before the asynchronous tab write.
-std::unordered_map<uint32_t, std::set<BankAccessClock::time_point>>& PendingBankAccess()
+// A purchase is reported before its asynchronous tab write: by the bank window on the world thread, or by a spell on
+// the caster's map thread. The report goes into a locked list; only the world thread moves it into the checks.
+std::mutex& BankPurchaseMutex()
 {
-    static std::unordered_map<uint32_t, std::set<BankAccessClock::time_point>> pending;
-    return pending;
+    static std::mutex mutex;
+    return mutex;
+}
+
+std::vector<uint32_t>& BankPurchases()
+{
+    static std::vector<uint32_t> guilds;
+    return guilds;
 }
 
 void QueueBankAccess(uint32_t guildId)
 {
-    auto const due = BankTabPurchaseChecks(BankAccessClock::now());
-    auto& checks = PendingBankAccess()[guildId];
-    checks.insert(due.begin(), due.end());
+    std::lock_guard<std::mutex> lock(BankPurchaseMutex());
+    BankPurchases().push_back(guildId);
+}
+
+// World thread only.
+std::unordered_map<uint32_t, std::set<BankAccessClock::time_point>>& PendingBankAccess()
+{
+    static std::unordered_map<uint32_t, std::set<BankAccessClock::time_point>> pending;
+    std::vector<uint32_t> bought;
+    {
+        std::lock_guard<std::mutex> lock(BankPurchaseMutex());
+        bought.swap(BankPurchases());
+    }
+    for (uint32_t const guildId : bought)
+    {
+        auto const due = BankTabPurchaseChecks(BankAccessClock::now());
+        pending[guildId].insert(due.begin(), due.end());
+    }
+    return pending;
 }
 
 std::unordered_map<uint32_t, TbCharStore::ReadRetry>& BankAccessRetries()
