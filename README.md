@@ -57,7 +57,7 @@ player levels and gears up at their own pace, and bots fill the world and their 
 - [Server & Monitoring](docs/play/features.md#server--monitoring): The dashboard feed is on by default.
   The dashboard program shows a live map, bot roster and character profiles.
 
-Bots have led proven runs in 33 [five-player dungeons](docs/play/dungeon-reference.md#shipped-plans), counting wings separately.
+The module ships 34 [five-player dungeon routes](docs/play/dungeon-reference.md#shipped-plans), counting wings separately. Bots have led proven runs on 33 of them.
 Raid runs are off by default and have no proven clear. Some raids still lack boss rules.
 Arena queues get no bot fill. Turtle WoW custom content is unavailable.
 See [Known limitations](docs/play/known-limitations.md).
