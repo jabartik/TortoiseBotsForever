@@ -104,6 +104,45 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertIn("kept = kept || dungeonExitHeld", THINK)
         self.assertLess(THINK.index('reason = "in combat"'), THINK.index('reason = "waiting for dungeon return"'))
 
+    def test_wipe_release_is_observed_before_the_bots_take_their_turns(self):
+        scripts = body(read("forever/src/TbScripts.cpp"), "void OnPacketReceive(", "class tortoisebots_commands")
+        self.assertIn("CMSG_REPOP_REQUEST", scripts)
+        self.assertIn("NoteDungeonWipeRelease(session->GetPlayer())", scripts)
+        update = body(MGR, "void BotMgr::Update(uint32 diff)", "auto updateOne =")
+        self.assertIn("UpdateDungeonWipeReleases()", update)
+        release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::DungeonWipeReleaseReady(")
+        self.assertIn("PlayerLeadsDungeonParty", release)
+        self.assertIn("release.copy.Matches(member->GetMapId(), member->GetInstanceId())", release)
+        self.assertIn("release.bodies.insert", release)
+        ready = body(MGR, "bool BotMgr::DungeonWipeReleaseReady(", "void BotMgr::NoteDungeonWipeBotReleased(")
+        self.assertIn("!release.released.contains(member->GetGUID())", ready)
+
+    def test_wipe_release_uses_the_existing_auto_release_and_keeps_the_dead_engine(self):
+        self.assertIn("DungeonWipeReleaseReady(me)", THINK)
+        source = read("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
+        auto = body(source, "class AutoReleaseSpiritAction", "class CorpseRunAction")
+        self.assertIn("bool const wipeReady = manager.DungeonWipeReleaseReady(bot)", auto)
+        wipe = body(auto, "if (wipeReady)", "if (bot->GetCorpse())")
+        for guard in ("IsResurrectRequested()", "InstanceEntranceKnown()", "PetLoadPending(bot)", "HeldByRun(bot)"):
+            self.assertIn(guard, wipe)
+        self.assertLess(auto.index("if ((leader || wipeReady)"), auto.index("if (wipeReady)"))
+        self.assertIn("if (!RepopRequest())", auto)
+        dead = read("ai/playerbot/strategy/generic/DeadStrategy.cpp")
+        self.assertIn('new NextAction("self resurrect", relevance + 3.0f)', dead)
+
+    def test_the_wipe_release_scope_preserves_other_release_paths(self):
+        scope = body(MGR, "Player* BotMgr::DungeonWipeLeader(", "void BotMgr::NoteDungeonWipeRelease(")
+        self.assertIn("InFivePlayerInstance(member)", scope)
+        self.assertIn("PlayerLeadsDungeonParty(member, leader)", scope)
+        note = body(MGR, "void BotMgr::NoteDungeonWipeRelease(", "void BotMgr::UpdateDungeonWipeReleases()")
+        self.assertIn("run::BotLedRunLeadOfParty(leader).IsEmpty()", note)
+        party = body(MGR, "bool InFivePlayerInstance(", "bool PartyInFivePlayerInstance(")
+        for gate in ("->IsDungeon()", "!who->GetMap()->IsRaid()", "!group->isRaidGroup()", "group->IsLeader("):
+            self.assertIn(gate, party)
+        backstop = body(MGR, "void BotMgr::DeadBackstop(", "void BotMgr::TrackLife(")
+        self.assertIn("tbhost::PlayerPartyReleaseDue(facts)", backstop)
+        self.assertIn("facts.sameInstance = master && master->FindMap() == map", backstop)
+
 
 if __name__ == "__main__":
     unittest.main()

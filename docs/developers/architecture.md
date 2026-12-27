@@ -192,6 +192,7 @@ A ghost departure from a player-led five-player dungeon records the corpse's map
 holds automatic exit and keeps the engine running until the player enters an instance, gives a follow or summon order,
 leaves the party, logs out, or spends 60 seconds alive outside. A leader change or raid conversion lifts the hold and
 preserves exit permission. The corpse walk uses the stored copy to find a bot's body from outside.
+The world tick checks the leader's release against the source instance and records the dead bots together before any bot can revive at the entrance.
 
 An outdoor corpse reclaim or automatic self-resurrection in a player's party starts a movement hold of up to 60 seconds.
 The bot manager keeps the engine running for defense and skips the sight wait for catch-up. A successful catch-up, an
