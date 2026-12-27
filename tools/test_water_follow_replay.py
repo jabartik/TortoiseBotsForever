@@ -168,7 +168,6 @@ struct PlayerbotAI
     void StopPartyRaiseMove() {}
     bool IsFollowDrinkHold() const { return mealHold; }
     bool HasSeatedMeal(bool) const { return mealHold; }
-    bool OwnerShoreReady() const { return false; }
     void UpdateSwimClock(Unit* bot, Unit* leader);
     void StopMoving() {}
     void TellDebug(Unit*, char const*, char const*) {}
