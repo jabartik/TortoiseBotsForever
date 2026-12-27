@@ -1332,8 +1332,8 @@ std::optional<bool> MeshHoleEscape(PlayerbotAI* ai, Player* bot, LastMovement::M
         }
         else if (!triedEdge)
         {
-            mesh::Point edges[] = {{hole.min.x, from.y, from.z}, {hole.max.x, from.y, from.z},
-                {from.x, hole.min.y, from.z}, {from.x, hole.max.y, from.z}};
+            mesh::Point edges[] = {{hole.low.x, from.y, from.z}, {hole.high.x, from.y, from.z},
+                {from.x, hole.low.y, from.z}, {from.x, hole.high.y, from.z}};
             for (std::size_t i = 0; i < std::size(edges); ++i)
             {
                 mesh::Point& edge = edges[i];
@@ -1344,9 +1344,9 @@ std::optional<bool> MeshHoleEscape(PlayerbotAI* ai, Player* bot, LastMovement::M
                     continue;
                 float const along = std::sqrt(step * step - toEdge * toEdge);
                 if (i < 2)
-                    edge.y += from.y + along <= hole.max.y ? along : -along;
+                    edge.y += from.y + along <= hole.high.y ? along : -along;
                 else
-                    edge.x += from.x + along <= hole.max.x ? along : -along;
+                    edge.x += from.x + along <= hole.high.x ? along : -along;
             }
             std::sort(std::begin(edges), std::end(edges), [&](mesh::Point const& a, mesh::Point const& b)
             {

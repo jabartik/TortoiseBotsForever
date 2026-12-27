@@ -20,7 +20,7 @@ struct Point
 struct Hole
 {
     unsigned id;
-    Point min, max;
+    Point low, high;
     std::size_t exitCount;
     Point exits[4];
 };
@@ -55,9 +55,9 @@ inline Hole const* FindHole(std::uint32_t map, Point const& point)
         return nullptr;
     for (Hole const& hole : kShadowfangKeepHoles)
     {
-        if (point.x >= hole.min.x && point.x <= hole.max.x &&
-            point.y >= hole.min.y && point.y <= hole.max.y &&
-            point.z >= hole.min.z && point.z <= hole.max.z)
+        if (point.x >= hole.low.x && point.x <= hole.high.x &&
+            point.y >= hole.low.y && point.y <= hole.high.y &&
+            point.z >= hole.low.z && point.z <= hole.high.z)
             return &hole;
     }
     return nullptr;
