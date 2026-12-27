@@ -4436,7 +4436,8 @@ struct Run
         std::uint32_t tries = 0, stillMs = 0;
         std::uint64_t lastTick = 0;
         float nearestYd = 0.0f;
-    } doorRecheck;
+    };
+    DoorRecheck doorRecheck;
     // A shut door the bots-only party has stopped trying to open: it counts as walked
     // through only once the lead stands behind it while it still reads shut (DoorLetGoTick). object 0: none pending.
     struct DoorLetGo
