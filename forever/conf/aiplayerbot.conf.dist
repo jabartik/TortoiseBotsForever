@@ -1571,6 +1571,7 @@ AiPlayerbot.GroupFinderMaxBotListings = 2
 AiPlayerbot.HireEnabled = 1
 
 # AiPlayerbot.HireMinAccountSecurity  (int, PlayerbotAIConfig.cpp:1093)
+#   0 lets every player hire. Higher values set the minimum account security level.
 AiPlayerbot.HireMinAccountSecurity = 0
 
 # AiPlayerbot.HireMaxBotsPerPlayer  (int, PlayerbotAIConfig.cpp:1096)
@@ -1580,6 +1581,7 @@ AiPlayerbot.HireMaxBotsPerPlayer = 4
 AiPlayerbot.HireMaxLevelAboveHirer = 0
 
 # AiPlayerbot.HireFreeMinSecurity  (int, PlayerbotAIConfig.cpp:1105)
+#   0 turns off free hiring. Higher values set the minimum account security level for free hiring.
 AiPlayerbot.HireFreeMinSecurity = 0
 
 # AiPlayerbot.HireAnywhere  (bool, PlayerbotAIConfig.cpp:1106)
@@ -2020,6 +2022,8 @@ AiPlayerbot.GearScoreCheck = 0
 AiPlayerbot.LevelCheck = 30
 
 # AiPlayerbot.PoolBotTradeMode  (int, PlayerbotAIConfig.cpp:1526)
+#   Trade with strangers: 0 off, 1 trusted only, 2 buy-only, 3 sell-only, 4 both directions. Group members can still trade
+#   with a masterless pool bot in every mode.
 AiPlayerbot.PoolBotTradeMode = 0
 
 # AiPlayerbot.RandomBotInvitePlayer  (bool, PlayerbotAIConfig.cpp:1528)

@@ -46,7 +46,9 @@
 #include <iomanip>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
+#include <utility>
 
 #include "playerbot/AiFactory.h"
 #include "playerbot/BotAreaTriggers.h"
@@ -174,6 +176,7 @@
 #include "PlayerbotAIPackets.h"
 #include "host/TbPetActionHelpers.h"
 #include "host/player/TbPlayerCmd.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "host/TbChatLinkPure.h"
 
 using namespace ai;
@@ -195,7 +198,6 @@ uint64 extractGuid(WorldPacket& packet);
 std::string &trim(std::string &s);
 bool istarts_with(std::string_view text, std::string_view prefix); // Helpers.cpp
 
-std::set<std::string> PlayerbotAI::unsecuredCommands;
 
 // A quest id typed in chat: a bare decimal number. The chat link forms have no reader here.
 static uint32 QuestIdFromText(std::string str)
@@ -617,6 +619,15 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
 
 void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 {
+    if (!groupStrategyChanges.empty())
+    {
+        Group* group = bot->GetGroup();
+        Group* original = bot->GetOriginalGroup();
+        if ((!group || group->GetGUID() != groupStrategyGroup) &&
+            (!original || original->GetGUID() != groupStrategyGroup))
+            ClearGroupStrategyChanges();
+    }
+
     // The fight scan's one-slot cache lives for this update only: an explicit command runs outside it, on the same
     // thread and the same tick, after the maps may have despawned an add of the cached scan.
     ai::BossTacticsScanScope bossTacticsScan;
@@ -3562,8 +3573,10 @@ void PlayerbotAI::OnResurrected()
     }
 }
 
-ChatCommandHolder::ChatCommandHolder(std::string command, Player* owner, uint32 type, time_t time)
-    : command(command), ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty), type(type), time(time)
+ChatCommandHolder::ChatCommandHolder(std::string command, Player* owner, uint32 type, time_t time, bool linked,
+    bool playerOrder)
+    : command(std::move(command)), ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty), type(type), time(time),
+      linked(linked), playerOrder(playerOrder)
 {
 }
 
@@ -3595,16 +3608,30 @@ void PlayerbotAI::HandleCommands()
         }
 
         std::string command = holder.GetCommand();
-        // Named here, at the run: two lines can be handed over in one tick.
-        lastOrderWord = TortoiseBots::orderguard::FirstWord(command);
         // The sender is looked up now. One who has logged out since takes his command with him.
         ObjectGuid const ownerGuid = holder.GetOwnerGuid();
         Player* owner = ownerGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(ownerGuid);
         if (!ownerGuid.IsEmpty() && !owner)
             continue;
 
-        bool const realSender = owner && owner != bot && IsRealPlayer(owner);
-        if (helper.ParseChatCommand(command, owner))
+        auto* const session = owner ? owner->GetSession() : nullptr;
+        bool const realSender = owner && owner != bot && session && !session->IsBot();
+        if (realSender && holder.IsPlayerOrder() && !CheckQueuedChatCommand(*owner, command, holder.GetType()))
+            continue;
+
+        lastOrderWord = TortoiseBots::orderguard::FirstWord(command);
+        if (realSender && holder.IsPlayerOrder() && !groupStrategyChanges.empty() &&
+            command.find_first_of("+-~") != std::string::npos &&
+            (lastOrderWord == "co" || lastOrderWord == "nc" || lastOrderWord == "de" ||
+             lastOrderWord == "react" || lastOrderWord == "all"))
+            ClearGroupStrategyChanges();
+        if (holder.IsLinked() && command.compare(0, 3, "do ") == 0)
+        {
+            if (realSender)
+                ClearPartyReclaimHold();
+            DoSpecificAction(command.substr(3), Event("do", "", owner));
+        }
+        else if (helper.ParseChatCommand(command, owner, holder.IsLinked()))
         {
             if (realSender && (holder.GetType() != CHAT_MSG_RAID_WARNING || command != "warning"))
                 ClearPartyReclaimHold();
@@ -4016,52 +4043,58 @@ void PlayerbotAI::Reset(bool full)
 
 std::map<std::string,ChatMsg> chatMap;
 
-bool PlayerbotAI::IsAllowedCommand(std::string text)
+bool PlayerbotAI::IsAllowedCommand(std::string const& text)
 {
-    if (unsecuredCommands.empty())
-    {
-        unsecuredCommands.insert("who");
-        unsecuredCommands.insert("where");
-        unsecuredCommands.insert("wts");
-        unsecuredCommands.insert("sendmail");
-        unsecuredCommands.insert("invite");
-        unsecuredCommands.insert("leave");
-        unsecuredCommands.insert("join");
-        unsecuredCommands.insert("lfg");
-        unsecuredCommands.insert("guild invite");
-        unsecuredCommands.insert("guild leave");
-    }
-
-    for (std::set<std::string>::iterator i = unsecuredCommands.begin(); i != unsecuredCommands.end(); ++i)
-    {
-        if (text.find(*i) == 0)
-        {
+    constexpr std::string_view allowed[] = {
+        "who", "where", "wts", "sendmail", "invite", "leave", "join", "lfg", "guild invite", "guild leave",
+    };
+    for (std::string_view word : allowed)
+        if (text.compare(0, word.size(), word) == 0 &&
+            (text.size() == word.size() || std::isspace(static_cast<unsigned char>(text[word.size()]))))
             return true;
-        }
-    }
 
     return false;
 }
 
-// Issue #294: tiered bot command authorization. Single choke point keyed by
-// the command's first word. GM = sender session security > SEC_PLAYER (this
-// core has no separate GM rank: SEC_GAMEMASTER aliases SEC_DEVELOPER,
-// so `> SEC_PLAYER` is the documented "any elevated account" check). Owner =
-// sender account == the bot's durable owner account (BotManager ownership
-// record, falling back to the character account for pre-ownership records).
-// Random bots grouped with a player are group members, never owners.
 namespace
 {
-std::string BotCommandFirstWordLower(std::string const& command)
+struct ChatOrder
 {
-    size_t begin = command.find_first_not_of(" \t");
-    if (begin == std::string::npos)
-        return {};
-    size_t end = command.find_first_of(" \t", begin);
-    std::string word = command.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
-    for (char& c : word)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return word;
+    std::string text;
+    bool queued = false;
+    bool linked = false;
+};
+
+std::optional<ChatOrder> ResolveChatOrder(std::string text, uint32 type)
+{
+    ChatOrder order;
+    for (;;)
+    {
+        text = trim(text);
+        if (text.empty() || text == "queue")
+            return std::nullopt;
+        if (text.compare(0, 6, "queue ") == 0)
+        {
+            if (type == CHAT_MSG_WHISPER)
+                return std::nullopt;
+            order.queued = true;
+            text.erase(0, 6);
+        }
+        else if (size_t const link = text.find("Hvalue:command:"); link != std::string::npos)
+        {
+            size_t const close = text.find('|', link);
+            if (link == 0 || text[link - 1] != '|' || close == std::string::npos ||
+                text.compare(close, 2, "|h") != 0 || text.find("|h", close + 2) == std::string::npos)
+                return std::nullopt;
+            text = ChatHelper::parseValue("command", text);
+            order.linked = true;
+        }
+        else
+        {
+            order.text = std::move(text);
+            return order;
+        }
+    }
 }
 }
 PlayerbotAI::BotCommandAuthTier PlayerbotAI::AuthTierForCommand(std::string const& command) const
@@ -4127,7 +4160,7 @@ PlayerbotAI::BotCommandAuthTier PlayerbotAI::AuthTierForCommand(std::string cons
         word == "c" || word == "items" || word == "inv" || word == "inventory" ||
         word == "spells" || word == "hire" ||
         word == "emote" || word == "help" || word == "warning" || word == "ready" || word == "rebuff" ||
-        word == "queue" || word == "los" ||
+        word == "los" ||
         word == "wait" || word == "jump")
         return BotCommandAuthTier::Tactical;
     // Unknown commands default to owner-or-GM so new debug/economy surface
@@ -4139,7 +4172,7 @@ bool PlayerbotAI::IsBotOwnerOrGm(Player& fromPlayer) const
     WorldSession const* session = fromPlayer.GetSession();
     if (!session)
         return false;
-    if (session->GetSecurity() > SEC_PLAYER)
+    if (TortoiseBots::player::CallerIsGameMaster(&fromPlayer))
         return true;
     // A guild bot the sender claimed, or one of the sender's guild whose rank may edit officer notes: `.bot` and
     // PlayerbotSecurity::LevelFor already grant that player the same control, so the whisper tier reads it too.
@@ -4174,11 +4207,9 @@ bool PlayerbotAI::CheckBotCommandAuth(Player& fromPlayer, std::string const& com
     BotCommandAuthTier tier = AuthTierForCommand(command);
     if (tier == BotCommandAuthTier::Tactical)
         return true;
-    WorldSession const* session = fromPlayer.GetSession();
-    bool isGm = session && session->GetSecurity() > SEC_PLAYER;
     if (tier == BotCommandAuthTier::GmOnly)
     {
-        if (isGm)
+        if (TortoiseBots::player::CallerIsGameMaster(&fromPlayer))
             return true;
         if (!silentDeny)
             TellPlayer(&fromPlayer, "That command is restricted to GameMasters.");
@@ -4199,13 +4230,25 @@ bool PlayerbotAI::CheckBotCommandAuth(Player& fromPlayer, std::string const& com
     return false;
 }
 
+bool PlayerbotAI::CheckQueuedChatCommand(Player& sender, std::string const& command, uint32 type)
+{
+    if (type == CHAT_MSG_PARTY || type == CHAT_MSG_PARTY_LEADER)
+    {
+        Group* group = bot->GetGroup();
+        Group* original = bot->GetOriginalGroup();
+        if (!(group && group->SameSubGroup(sender.GetGUID(), bot->GetGUID())) &&
+            !(original && original->SameSubGroup(sender.GetGUID(), bot->GetGUID())))
+            return false;
+    }
+    bool const silent = type != CHAT_MSG_WHISPER;
+    return CheckBotCommandAuth(sender, command, silent) && (IsAllowedCommand(command) ||
+        GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, silent, &sender));
+}
+
 void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang)
 {
     std::string filtered = text;
     StripGmBadgeColor(filtered);
-
-    if (!IsAllowedCommand(filtered) && !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_INVITE, type != CHAT_MSG_WHISPER, &fromPlayer))
-        return;
 
     if (type == CHAT_MSG_ADDON)
         return;
@@ -4222,7 +4265,8 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     // run-leader or commander included), recorded for the trace.
     TortoiseBots::WhyTraceService::Instance().NoteOrder(this, &fromPlayer, filtered);
 
-    if (filtered.find(sPlayerbotAIConfig.commandSeparator) != std::string::npos)
+    if (!sPlayerbotAIConfig.commandSeparator.empty() &&
+        filtered.find(sPlayerbotAIConfig.commandSeparator) != std::string::npos)
     {
         std::vector<std::string> commands;
         split(commands, filtered, sPlayerbotAIConfig.commandSeparator.c_str());
@@ -4261,12 +4305,21 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     }
 
     filtered = chatFilter.Filter(trim((std::string&)filtered));
-    if (filtered.empty())
+    auto order = ResolveChatOrder(std::move(filtered), type);
+    if (!order)
+        return;
+    filtered = std::move(order->text);
+    if (!order->queued && !order->linked && type == CHAT_MSG_RAID_WARNING &&
+        filtered.find(bot->GetName()) != std::string::npos && filtered.find("award") == std::string::npos)
+        filtered = "warning";
+    bool const silentDeny = type != CHAT_MSG_WHISPER;
+    if (!IsAllowedCommand(filtered) &&
+        !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_INVITE, silentDeny, &fromPlayer))
         return;
 
     // R2 wipe override: a dead bot waits for the player only when he types a
     // stay or wait word saying that he is coming to raise them.
-    if (&fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() &&
+    if (!order->queued && &fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() &&
         bot && !bot->IsAlive() && InPlayerLedDungeon() &&
         TortoiseBots::player::CallerVerdict(&fromPlayer, bot, TortoiseBots::player::Tier::Tactical) ==
             TortoiseBots::player::Verdict::Allowed)
@@ -4286,21 +4339,12 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
         errorTells.clear();
     }
 
-    if (filtered.substr(0, 6) == "debug " && &fromPlayer != bot)
+    if (!order->queued && !order->linked && filtered.compare(0, 6, "debug ") == 0)
     {
         // `debug <remote>` diagnostics stay GM-only; refusals keep the exact
         // addon packet shape so TBM parsers never see a second line.
-        WorldSession const* session = fromPlayer.GetSession();
-        if (!session || session->GetSecurity() <= SEC_PLAYER)
-        {
-            TellPlayer(&fromPlayer, "That command is restricted to GameMasters.");
+        if (&fromPlayer != bot && !CheckBotCommandAuth(fromPlayer, filtered, false))
             return;
-        }
-        HandleRemoteCommand(filtered.substr(6));
-        return;
-    }
-    if (filtered.substr(0, 6) == "debug ")
-    {
         HandleRemoteCommand(filtered.substr(6));
         return;
     }
@@ -4313,7 +4357,6 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     bool const fromRealPlayer = &fromPlayer != bot && fromSession && !fromSession->IsBot();
     if (fromRealPlayer)
     {
-        bool silentDeny = type != CHAT_MSG_WHISPER;
         if (!CheckBotCommandAuth(fromPlayer, filtered, silentDeny))
         {
             return;
@@ -4324,35 +4367,11 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
             return;
         HearJumpOrder(true, false); // a newer order: a kept jump is not tried again (a new `jump` keeps itself when it runs)
     }
-    if (!IsAllowedCommand(filtered) && !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, type != CHAT_MSG_WHISPER, &fromPlayer))
+    if (!IsAllowedCommand(filtered) &&
+        !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, silentDeny, &fromPlayer))
         return;
-    if (type == CHAT_MSG_RAID_WARNING && filtered.find(bot->GetName()) != std::string::npos && filtered.find("award") == std::string::npos)
+    if (order->queued)
     {
-        ChatCommandHolder cmd("warning", &fromPlayer, type);
-        chatCommands.push(cmd);
-        return;
-    }
-
-    if ((filtered.size() > 2 && filtered.substr(0, 2) == "d ") || (filtered.size() > 3 && filtered.substr(0, 3) == "do "))
-    {
-        if (fromRealPlayer)
-            ClearPartyReclaimHold();
-        Event event("do", "", &fromPlayer);
-        std::string action = filtered.substr(filtered.find(" ") + 1);
-        DoSpecificAction(action, event);
-    }
-    if (ChatHelper::parseValue("command", filtered).substr(0, 3) == "do ")
-    {
-        if (fromRealPlayer)
-            ClearPartyReclaimHold();
-        Event event("do", "", &fromPlayer);
-        std::string action = ChatHelper::parseValue("command", filtered);
-        action = action.substr(3);
-        DoSpecificAction(action, event);
-    }
-    else if (type != CHAT_MSG_WHISPER && filtered.size() > 6 && filtered.substr(0, 6) == "queue ")
-    {
-        std::string remaining = filtered.substr(filtered.find(" ") + 1);
         int index = 1;
         Group* group = bot->GetGroup();
         if (group)
@@ -4368,9 +4387,21 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
                 index++;
             }
         }
-        ChatCommandHolder cmd(remaining, &fromPlayer, type, time(0) + index);
+        ChatCommandHolder cmd(filtered, &fromPlayer, type, time(0) + index, order->linked);
         chatCommands.push(cmd);
+        return;
     }
+
+    if (filtered.compare(0, 3, "do ") == 0 || (!order->linked && filtered.compare(0, 2, "d ") == 0))
+    {
+        if (fromRealPlayer)
+            ClearPartyReclaimHold();
+        DoSpecificAction(filtered.substr(filtered.find(' ') + 1), Event("do", "", &fromPlayer));
+        if (order->linked)
+            return;
+    }
+    if (order->linked)
+        chatCommands.emplace(filtered, &fromPlayer, type, 0, true);
     else if (filtered == "reset")
     {
         if (fromRealPlayer)
@@ -5463,6 +5494,94 @@ void PlayerbotAI::ChangeStrategy(const std::string& names, BotState type)
         SyncPullWindow(type);
 }
 
+bool PlayerbotAI::ChangeGroupStrategy(std::string const& change)
+{
+    Group* group = bot->GetGroup();
+    if (!group)
+        return false;
+    if (groupStrategyGroup != group->GetGUID())
+        ClearGroupStrategyChanges();
+    groupStrategyGroup = group->GetGUID();
+
+    std::vector<std::string> before[static_cast<uint8>(BotState::BOT_STATE_ALL)];
+    for (uint8 i = 0; i < static_cast<uint8>(BotState::BOT_STATE_ALL); ++i)
+    {
+        BotState const state = static_cast<BotState>(i);
+        auto const live = GetStrategies(state);
+        before[i].assign(live.begin(), live.end());
+        GroupStrategySnapshot(state, before[i]);
+    }
+
+    auto const rememberChanges = [this, &before]
+    {
+        std::vector<GroupStrategyChange> changes;
+        for (uint8 i = 0; i < static_cast<uint8>(BotState::BOT_STATE_ALL); ++i)
+        {
+            BotState const state = static_cast<BotState>(i);
+            auto const live = GetStrategies(state);
+            for (std::string const& name : before[i])
+                if (std::find(live.begin(), live.end(), name) == live.end())
+                    changes.push_back({state, name, true});
+            for (std::string_view name : live)
+                if (std::find(before[i].begin(), before[i].end(), name) == before[i].end())
+                    changes.push_back({state, std::string(name), false});
+        }
+        groupStrategyChanges = std::move(changes);
+    };
+    try
+    {
+        ChangeStrategy(change, BotState::BOT_STATE_ALL);
+    }
+    catch (...)
+    {
+        rememberChanges();
+        throw;
+    }
+    rememberChanges();
+    return true;
+}
+
+void PlayerbotAI::GroupStrategySnapshot(BotState state, std::vector<std::string>& names) const
+{
+    for (GroupStrategyChange const& change : groupStrategyChanges)
+    {
+        if (change.state != state)
+            continue;
+        auto const found = std::find(names.begin(), names.end(), change.name);
+        if (change.wasEnabled && found == names.end())
+            names.push_back(change.name);
+        else if (!change.wasEnabled && found != names.end())
+            names.erase(found);
+    }
+    if (!groupStrategyChanges.empty())
+        std::sort(names.begin(), names.end());
+}
+
+void PlayerbotAI::ClearGroupStrategyChanges()
+{
+    for (uint8 i = 0; i < static_cast<uint8>(BotState::BOT_STATE_ALL) && !groupStrategyChanges.empty(); ++i)
+    {
+        BotState const state = static_cast<BotState>(i);
+        std::string edit;
+        for (bool const restore : {false, true})
+        {
+            for (GroupStrategyChange const& change : groupStrategyChanges)
+            {
+                if (change.state != state || change.wasEnabled != restore || HasStrategy(change.name, state) == restore)
+                    continue;
+                if (!edit.empty())
+                    edit += ',';
+                edit += restore ? '+' : '-';
+                edit += change.name;
+            }
+        }
+        if (!edit.empty())
+            ChangeStrategy(edit, state);
+    }
+    groupStrategyChanges.clear();
+    groupStrategyGroup = ObjectGuid::Empty;
+}
+
 void PlayerbotAI::ChangeStrategyWithoutStayStop(std::string const& names, BotState type)
 {
     // Engine::addStrategy calls the strategy's OnStrategyAdded, whose stop cancels any motion generator (a point move, a chase) the hold must leave
@@ -5858,6 +5977,8 @@ bool PlayerbotAI::HasStrategy(const std::string& name, BotState type)
 
 void PlayerbotAI::ResetStrategies(bool autoLoad)
 {
+    groupStrategyChanges.clear();
+    groupStrategyGroup = ObjectGuid::Empty;
     CloseCastEvents();
 
     // The wipe below bypasses ChangeStrategy, so it would leave a pull's

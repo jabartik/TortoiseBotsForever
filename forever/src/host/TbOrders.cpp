@@ -2314,6 +2314,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
     }
     if (o.verb == "co" || o.verb == "nc")
     {
+        if (!o.fromRun)
+            ai->ClearGroupStrategyChanges();
         ai->ChangeStrategy(o.arg, o.verb == "co" ? BotState::BOT_STATE_COMBAT : BotState::BOT_STATE_NON_COMBAT);
         if (!sPlayerbotAIConfig.bExplicitDbStoreSave)
             sPlayerbotDbStore.Save(ai);
@@ -4131,6 +4133,12 @@ void EndRunPull(Player* bot)
 
 // ---- `.tb order <bot|party [leader]> <verb> [arg] [#token]` ----
 
+Address ResolveOrderAddress(Words const& args, size_t& pos, Player* sender, bool requireControl)
+{
+    bool const leaderFollows = args.w.size() >= 2 && Lower(args.w[0]) == "party" && !IsVerb(Lower(args.w[1]));
+    return ResolveAddress(args, pos, sender, leaderFollows, false, requireControl);
+}
+
 bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
     Words const args = Split(tail);
@@ -4142,10 +4150,8 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (sender)
         place::CancelPending(sender->GetGUID(), handler);
 
-    // `party` takes the next word as the leader unless that word is already the verb.
-    bool const leaderFollows = args.w.size() >= 2 && Lower(args.w[0]) == "party" && !IsVerb(Lower(args.w[1]));
     size_t pos = 0;
-    Address who = ResolveAddress(args, pos, sender, leaderFollows);
+    Address who = ResolveOrderAddress(args, pos, sender);
     if (!who.ok())
         return Fail(handler, args, "order", who.code, who.detail);
     if (pos >= args.w.size())

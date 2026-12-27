@@ -32,6 +32,8 @@ enum class Tier
     None,
     Tactical,
     Owner,
+    OwnerOrHirer,
+    OwnedMaster,
 };
 
 inline std::string LowerWord(std::string_view word)
@@ -126,6 +128,8 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
         return Verdict::Allowed;                 // nothing is addressed, so no bot rule applies
     if (!bot.isBot)
         return Verdict::NotABot;
+    if (tier == Tier::OwnedMaster)
+        tier = bot.owned ? Tier::OwnerOrHirer : Tier::Tactical;
     // A running dungeon run refuses every caller, GMs included (`.tb run pause` is the GM's way). With AiPlayerbot.DungeonRunBotKeysForPlayers
     // on (the player bot-key switch), a TACTICAL order is let through instead and the run sees it as an outside order and pauses itself;
     // owner verbs stay refused.
@@ -135,6 +139,8 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
         return Verdict::Allowed;
     // The bot's own Battle.net account. Account 0 is "unknown", never a match between two characters without one.
     if (OwnsBnet(caller.account, bot.account) || bot.guildControl)
+        return Verdict::Allowed;
+    if (tier == Tier::OwnerOrHirer && bot.hirer != 0 && bot.hirer == caller.guid)
         return Verdict::Allowed;
     if (tier == Tier::Tactical)
     {
@@ -158,14 +164,9 @@ inline bool OwnsBot(Caller const& caller, BotFacts const& bot)
     return bot.hirer != 0 && bot.hirer == caller.guid;
 }
 
-// A hired companion lives on a hire account, not on its hirer's Battle.net account, so `Decide` alone answers `not-yours` to the
-// player who hired it. This is `OwnsBot` before the codes `Decide` reports; `Decide` itself is unchanged, so every other verb keeps
-// its behaviour until a ticket widens it, and a run still refuses its owner.
 inline Verdict DecideOwnerOrHirer(Caller const& caller, BotFacts const& bot)
 {
-    if (bot.isBot && !bot.inRun && OwnsBot(caller, bot))
-        return Verdict::Allowed;
-    return Decide(caller, bot, Tier::Owner);
+    return Decide(caller, bot, Tier::OwnerOrHirer);
 }
 
 // The game's own party invite aimed at a bot: a bot nobody owns goes with anybody the engine's rules let in; somebody's bot

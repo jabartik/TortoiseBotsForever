@@ -181,7 +181,10 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 `.tb` provides the server operator's test and administration commands. The console may use most command table rows.
 `.tb create` needs the account-creation permission. `.tb pool prune` needs GM permission, and its `confirm` form also
 needs the account-deletion permission. Players can use `.tb los` and the scope-checked subset in
-`host/player/TbTbPlayerCmd.cpp`. `.bot` is the main player command.
+`host/player/TbTbPlayerCmd.cpp`. Party leaders, masters and commanders can give tactical orders. Other orders and bot roles
+require the owner or hirer, as does changing the master of an owned bot. `.bot` is the main player command.
+
+Temporary party strategy edits affect the live engine. Saving other settings excludes those edits, and leaving the group ends them.
 
 The chat fallback requires a TBM message from the same character during the current server run.
 The observation is kept in memory even when the one-time addon hint is off.

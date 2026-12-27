@@ -56,6 +56,7 @@ REBUILD = r'''
 #include <memory>
 #include <sstream>
 #include <string_view>
+#include <utility>
 #include "runtime/policy/OrderGuardPolicy.h"
 #include "forever/src/slice/SliceDbStorePure.h"
 enum class BotState : uint8 { BOT_STATE_COMBAT, BOT_STATE_NON_COMBAT, BOT_STATE_DEAD, BOT_STATE_REACTION, BOT_STATE_ALL };
@@ -69,12 +70,22 @@ struct Engine
     bool HasStrategy(std::string const& name) { return strategies.count(name) != 0; }
     void Init() { activeTriggers = strategies.size(); }
 };
-struct ObjectGuid { unsigned GetCounter() const { return 5; } };
+struct ObjectGuid
+{
+    unsigned id = 5;
+    static ObjectGuid const Empty;
+    unsigned GetCounter() const { return id; }
+    bool operator!=(ObjectGuid other) const { return id != other.id; }
+};
+ObjectGuid const ObjectGuid::Empty{0};
+struct Group { ObjectGuid GetGUID() const { return ObjectGuid{10}; } };
 struct Player
 {
     std::string name = "Bot";
+    Group* group = nullptr;
     std::string const& GetName() const { return name; }
     ObjectGuid GetGUID() const { return ObjectGuid(); }
+    Group* GetGroup() const { return group; }
     int GetClass() const { return 8; }
     bool InBattleground() const { return false; }
 };
@@ -216,6 +227,9 @@ struct PlayerbotAI
     uint8 m_forcedRole = 1;
     std::string movement;
     int released = 0;
+    struct GroupStrategyChange { BotState state; std::string name; bool wasEnabled; };
+    ObjectGuid groupStrategyGroup = ObjectGuid::Empty;
+    std::vector<GroupStrategyChange> groupStrategyChanges;
     PlayerbotAI() { context.ai = this; }
     Player* GetBot() { return bot; }
     AiObjectContext* GetAiObjectContext() { return &context; }
@@ -226,6 +240,9 @@ struct PlayerbotAI
     void EndPullWindow(char const*) {}
     void DropSightHold() {}
     void SightHoldSnapshot(BotState, std::vector<std::string>&) {}
+    bool ChangeGroupStrategy(std::string const& change);
+    void ClearGroupStrategyChanges();
+    void GroupStrategySnapshot(BotState state, std::vector<std::string>& names) const;
     bool RunHoldActive() { return false; }
     bool HasPlayerRelation() { return true; }
     bool HasActivePlayerMaster() { return true; }
@@ -247,8 +264,19 @@ struct PlayerbotAI
     {
         if (names.find("broken") != std::string::npos)
             throw std::invalid_argument("unusable strategy");
+        if (state == BotState::BOT_STATE_ALL)
+        {
+            for (uint8 i = 0; i < uint8(BotState::BOT_STATE_ALL); ++i)
+                ChangeStrategy(names, BotState(i));
+            return;
+        }
         for (std::string const& name : split(names, ','))
-            own[uint8(state)].addStrategy(name.substr(1));
+        {
+            if (name[0] == '-')
+                own[uint8(state)].strategies.erase(name.substr(1));
+            else
+                own[uint8(state)].addStrategy(name.substr(1));
+        }
     }
 };
 namespace ai { namespace slice {
@@ -316,6 +344,17 @@ int main()
     assert(!saved("value", "manual saved int::middle>not a number"));
     assert(saved("co", "+default,+potions,+stored,+tank"));
     assert(saved("nc", "+default,+tank"));                           // never an empty list
+
+    Group group;
+    bot.group = &group;
+    assert(ai.ChangeGroupStrategy("-potions,+temporary"));
+    assert(ai.own[0].HasStrategy("temporary") && !ai.own[0].HasStrategy("potions"));
+    sPlayerbotDbStore.Save(&ai);
+    assert(saved("co", "+default,+potions,+stored,+tank"));
+    assert(!saved("combat_potions", "off"));
+    bot.group = nullptr;
+    ai.ClearGroupStrategyChanges();
+    assert(ai.own[0].HasStrategy("potions") && !ai.own[0].HasStrategy("temporary"));
 
     ai.ResetStrategies(false);                                       // "reset strats": the kit, and nothing comes back
     sPlayerbotDbStore.Save(&ai);
@@ -644,8 +683,12 @@ class OrderRecovery(unittest.TestCase):
                   + function(context, "void AiObjectContext::Load(std::list<std::string> data)"))
         store = read("forever/src/slice/SliceDbStore.cpp")
         load_and_save = store[store.index("void LoadAll("):store.index("void ResetAll(")]
-        rebuild = function(read("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::ResetStrategies(bool autoLoad)\n")
-        self.play(HEAD + REBUILD + REBUILD_STORE + load_and_save + REBUILD_MAIN + values + rebuild + REBUILD_PLAY)
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        strategies = "".join(function(ai, name) for name in (
+            "void PlayerbotAI::ResetStrategies(bool autoLoad)\n", "bool PlayerbotAI::ChangeGroupStrategy(",
+            "void PlayerbotAI::GroupStrategySnapshot(", "void PlayerbotAI::ClearGroupStrategyChanges(",
+        ))
+        self.play(HEAD + REBUILD + REBUILD_STORE + load_and_save + REBUILD_MAIN + values + strategies + REBUILD_PLAY)
 
     def test_a_failed_trigger_leaves_the_later_orders(self):
         code = function(read("ai/playerbot/strategy/Engine.cpp"), "void Engine::ProcessTriggers(bool minimal)\n")

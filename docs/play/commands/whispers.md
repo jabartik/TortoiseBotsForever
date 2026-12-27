@@ -34,13 +34,13 @@ Runs `<words>` on that one bot through the same path a whisper takes: you must b
 
 ## Permission tiers
 
-Commands fall into three tiers, checked before the bot acts:
+Commands fall into three tiers. The same permissions apply to words typed directly, command links and party orders queued for later. A queued party order requires the sender to be in the bot's party or raid subgroup when it runs.
 
 | Tier | Who may use it | Examples |
 | :--- | :--- | :--- |
 | **Group member** | The bot's master, its commander, or a member of its group | `follow`, `stay`, `attack`, `flee`, `pull`, `rti`, `position`, `who`, `stats`, `spells`, `c`, `help` |
 | **Owner or GM** | The bot's owner (the same Battle.net account as the bot's character), a claimed guild bot's claimer or a guild officer whose rank may edit officer notes, or a GameMaster | Economy and inventory words (`s`, `b`, `bb`, `u`, `e`, `ue`, `keep`, `destroy`, `outfit`, `mail`, `sendmail`, `trade`, `bank`, `gbank`, `gb`, `craft`, `ah`, `repair`), quest and training words (`quests`, `accept`, `quest reward`, `reward`, `r`, `share`, `drop`, `trainer`), strategy edits (`co`, `nc`, `de`, `react`, `all`), `pet`, `speak`, `roll` |
-| **GM only** | A GameMaster | `debug`, `cdebug`, `cs`, `log`, `set value`, `reset ai`, `reset strats`, `reset values` |
+| **GM only** | A player with the GameMaster command permission | `cheat`, `debug`, `cdebug`, `cs`, `log`, `teleport`, `set value`, `load ai`, `save ai`, `list ai`, `reset ai`, `reset strats`, `reset values` |
 
 Ownership is the Battle.net account, read fresh on every line: two game accounts of one Battle.net account own the same bots. An unknown word fails closed to Owner or GM.
 

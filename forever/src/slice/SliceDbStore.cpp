@@ -281,15 +281,19 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
 
     TortoiseBots::MovementOrder const move = TortoiseBots::BotMgr::Instance().MovementOrderOf(ai->GetBot()->GetGUID());
     bool const lent = ai->RunHoldActive() || TortoiseBots::place::IsPlaced(ai->GetBot()->GetGUID());
-    auto collect = [ai, move, lent](BotState state)
+    bool combatPotions = true;
+    auto collect = [ai, move, lent, &combatPotions](BotState state)
     {
         std::list<std::string_view> strategies = ai->GetStrategies(state);
-        if (ai->PullWindowAdded(state))
-            strategies.remove(std::string_view("wait for attack"));
         std::vector<std::string> out;
         out.reserve(strategies.size());
         for (std::string_view s : strategies)
             out.emplace_back(s);
+        ai->GroupStrategySnapshot(state, out);
+        if (ai->PullWindowAdded(state))
+            out.erase(std::remove(out.begin(), out.end(), "wait for attack"), out.end());
+        if (state == BotState::BOT_STATE_COMBAT)
+            combatPotions = std::find(out.begin(), out.end(), "potions") != out.end();
         // A run's temporary sight-pull hold is an overlay on the live engines, never part of the saved settings: its stay is left out and the mode it
         // replaced is written in its place (#1248).
         ai->SightHoldSnapshot(state, out);
@@ -307,7 +311,7 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         { "dead", collect(BotState::BOT_STATE_DEAD) },
         { "react", collect(BotState::BOT_STATE_REACTION) },
     };
-    if (!ai->HasStrategy("potions", BotState::BOT_STATE_COMBAT))
+    if (!combatPotions)
         stratRows.push_back({ CombatPotionsKey, "off" });
 
     SaveStatements statements = BuildSaveAllStatements(guid, preset, valueRows, stratRows, Escape);
@@ -361,6 +365,7 @@ void PlayerbotDbStore::Load(PlayerbotAI* ai, std::string preset)
 {
     if (!ai || !ai->GetBot())
         return;
+    ai->ClearGroupStrategyChanges();
     ai::slice::aistore::LoadAll(ai, ai->GetBot()->GetGUID().GetCounter(), preset);
 }
 

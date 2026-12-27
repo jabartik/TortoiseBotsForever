@@ -49,8 +49,7 @@ void Refuse(ChatHandler& handler, std::string_view subcommand, TbScopeResult con
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-// The `.bot` ownership facts (TbPlayerAuthPure Decide, Tier::Tactical) plus the extra facts that give the refusal its code.
-TbBotCheck CheckOf(Player* sender, Player* bot)
+TbBotCheck CheckOf(Player* sender, Player* bot, Tier tier = Tier::Tactical)
 {
     TbBotCheck check;
     if (!bot)
@@ -62,9 +61,10 @@ TbBotCheck CheckOf(Player* sender, Player* bot)
         return check;
     }
     ObjectGuid const guid = bot->GetGUID();
-    check.verdict = CallerVerdict(sender, bot, Tier::Tactical);
+    check.verdict = CallerVerdict(sender, bot, tier);
     check.poolUnowned = BotMgr::Instance().IsPoolBot(guid) && !BotMgr::Instance().IsOwnedBot(guid) &&
         !HireLifecycle::Instance().IsHired(guid) && !ClaimLifecycle::Instance().IsClaimed(std::uint32_t(guid.GetCounter()));
+    check.ownerRequired = tier == Tier::OwnerOrHirer;
     ObjectGuid const binding = h3::CommanderGuid(guid);
     ObjectGuid const master = BotMgr::Instance().MasterOf(guid);
     check.foreignCommander = (!binding.IsEmpty() && binding != sender->GetGUID()) ||
@@ -72,11 +72,12 @@ TbBotCheck CheckOf(Player* sender, Player* bot)
     return check;
 }
 
-void AddBots(std::vector<TbBotCheck>& checks, Player* sender, std::vector<Player*> const& bots, Player* skip = nullptr)
+void AddBots(std::vector<TbBotCheck>& checks, Player* sender, std::vector<Player*> const& bots,
+    Tier tier = Tier::Tactical, Player* skip = nullptr)
 {
     for (Player* bot : bots)
         if (bot && bot != skip)
-            checks.push_back(CheckOf(sender, bot));
+            checks.push_back(CheckOf(sender, bot, tier));
 }
 
 // True when the player-level scope allows the command; otherwise it has answered with the refusal line.
@@ -128,7 +129,6 @@ bool ScopeAllows(Player* player, ChatHandler& handler, TbVerb verb, std::string_
     h3::Words const args = h3::Split(rest);
     size_t pos = 0;
     bool const partyWord = !args.w.empty() && h3::Lower(args.w[0]) == "party";
-    Player* const partyNext = partyWord && args.w.size() >= 2 ? h3::FindOnline(args.w[1]) : nullptr;
 
     if (verb == TbVerb::Pet)
     {
@@ -148,16 +148,16 @@ bool ScopeAllows(Player* player, ChatHandler& handler, TbVerb verb, std::string_
     {
         if (args.w.empty())
             return true;
-        bool const leaderFollows = partyNext != nullptr;
-        h3::Address const who = h3::ResolveAddress(args, pos, player, leaderFollows, false, false);
-        if (who.ok())
+        h3::Address const who = h3::ResolveOrderAddress(args, pos, player, false);
+        if (who.ok() && pos < args.w.size())
         {
             if (who.leader && !h3::IsHostBot(who.leader) && who.leader != player)
             {
                 input.foreignLead = true;
                 input.leaderName = who.leader->GetName();
             }
-            AddBots(input.bots, player, who.bots);
+            std::string const next = pos + 1 < args.w.size() ? h3::Lower(args.w[pos + 1]) : std::string();
+            AddBots(input.bots, player, who.bots, TbOrderTier(h3::Lower(args.w[pos]), next));
         }
     }
     else if (verb == TbVerb::Role)
@@ -173,7 +173,7 @@ bool ScopeAllows(Player* player, ChatHandler& handler, TbVerb verb, std::string_
                 input.foreignLead = true;
                 input.leaderName = who.leader->GetName();
             }
-            AddBots(input.bots, player, who.bots, player);
+            AddBots(input.bots, player, who.bots, Tier::OwnerOrHirer, player);
         }
     }
     else if (verb == TbVerb::Master)
@@ -189,7 +189,7 @@ bool ScopeAllows(Player* player, ChatHandler& handler, TbVerb verb, std::string_
                 input.foreignLead = true;
                 input.leaderName = who.leader->GetName();
             }
-            AddBots(input.bots, player, who.bots);
+            AddBots(input.bots, player, who.bots, Tier::OwnedMaster);
         }
         if (pos < args.w.size() && h3::Lower(args.w[pos]) != "none")
         {

@@ -345,19 +345,24 @@ class ChatCommandHolder
 {
 public:
     // Keeps the sender's GUID, never the Player: a command can wait (a delayed one for many seconds) while he logs out.
-    ChatCommandHolder(std::string command, Player* owner = NULL, uint32 type = CHAT_MSG_WHISPER, time_t time = 0);
+    ChatCommandHolder(std::string command, Player* owner = nullptr, uint32 type = CHAT_MSG_WHISPER,
+        time_t time = 0, bool linked = false, bool playerOrder = true);
 
 public:
     std::string GetCommand() { return command; }
     ObjectGuid GetOwnerGuid() { return ownerGuid; }
     uint32 GetType() { return type; }
     time_t GetTime() { return time; }
+    bool IsLinked() const { return linked; }
+    bool IsPlayerOrder() const { return playerOrder; }
 
 private:
     std::string command;
     ObjectGuid ownerGuid;
     uint32 type;
     time_t time;
+    bool linked;
+    bool playerOrder;
 };
 
 class PlayerbotAI : public PlayerbotAIBase
@@ -381,9 +386,13 @@ public:
     std::vector<FollowTrailPoint> const& GetOwnTrail() const { return ownTrail; }
 
     void HandleCommands();
+    bool CheckQueuedChatCommand(Player& sender, std::string const& command, uint32 type);
     // Chat commands waiting for the next reaction pass (HandleCommands drains them).
     size_t QueuedChatCommandCount() const { return chatCommands.size(); }
-    void QueueChatCommand(std::string const& command, Player* owner, time_t at) { chatCommands.push(ChatCommandHolder(command, owner, CHAT_MSG_WHISPER, at)); }
+    void QueueChatCommand(std::string const& command, Player* owner, time_t at)
+    {
+        chatCommands.emplace(command, owner, CHAT_MSG_WHISPER, at, false, false);
+    }
 private:
     bool actionTextAsked = false;
     uint32 actionTextAskedMs = 0;
@@ -549,6 +558,9 @@ public:
     bool CanDoSpecificAction(const std::string& name, bool isUseful = true, bool isPossible = true);
     virtual bool DoSpecificAction(const std::string& name, ai::Event event = ai::Event(), bool silent = false);
     void ChangeStrategy(const std::string& name, BotState type);
+    bool ChangeGroupStrategy(std::string const& change);
+    void ClearGroupStrategyChanges();
+    void GroupStrategySnapshot(BotState state, std::vector<std::string>& names) const;
     void PrintStrategies(Player* requester, BotState type);
     void ClearStrategies(BotState type);
     std::list<std::string_view> GetStrategies(BotState type);
@@ -721,7 +733,7 @@ public:
     uint32 GetEquipGearScore(Player* player, bool withBags, bool withBank);
     uint32 GetEquipStatsValue(Player* player);
     bool HasSkill(SkillType skill);
-    bool IsAllowedCommand(std::string text);
+    bool IsAllowedCommand(std::string const& text);
     // Issue #294: single choke point for tiered whisper/`.bot command`
     // authorization. Tier keyed by the command's first word (plus two-word
     // prefixes for `ah bid`, `ah cancel`, `set value`); unknown commands
@@ -1550,6 +1562,14 @@ protected:
     Engine* currentEngine;
     ReactionEngine* reactionEngine;
     Engine* engines[(uint8)BotState::BOT_STATE_ALL];
+    struct GroupStrategyChange
+    {
+        BotState state;
+        std::string name;
+        bool wasEnabled;
+    };
+    ObjectGuid groupStrategyGroup;
+    std::vector<GroupStrategyChange> groupStrategyChanges;
     BotState currentState;
     ChatHelper chatHelper;
     std::queue<ChatCommandHolder> chatCommands;
@@ -1564,7 +1584,6 @@ protected:
     std::map<std::string, time_t> whispers;
     std::map<std::string, time_t> errorTells;
     std::pair<ChatMsg, time_t> currentChat;
-    static std::set<std::string> unsecuredCommands;
     bool allowActive[MAX_ACTIVITY_TYPE];
     time_t allowActiveCheckTimer[MAX_ACTIVITY_TYPE];
     bool explicitActivityOverride = false;

@@ -123,7 +123,9 @@ class StoreWiring(unittest.TestCase):
     def test_current_snapshots_preserve_an_explicit_combat_potions_removal(self):
         store = code_only(STORE_CPP.read_text())
         self.assertIn('combatPotionsSaved |= key == CombatPotionsKey;', store)
-        self.assertRegex(store, r'if \(!ai->HasStrategy\("potions", BotState::BOT_STATE_COMBAT\)\)\s*'
+        self.assertRegex(store, r'GroupStrategySnapshot\(state, out\);[\s\S]*'
+                         r'combatPotions = std::find\(out.begin\(\), out.end\(\), "potions"\) != out.end\(\);')
+        self.assertRegex(store, r'if \(!combatPotions\)\s*'
                          r'stratRows.push_back\(\{ CombatPotionsKey, "off" \}\);')
         self.assertIn('CombatPotionsKey', code_only(STORE_H.read_text()).split('BuildInvalidateStrategySnapshotsSql')[1])
 

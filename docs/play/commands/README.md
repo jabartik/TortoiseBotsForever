@@ -80,7 +80,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot pullback` | The party tank opens from range and returns to you. | [Party Actions](party-actions.md) |
 | `.bot repair` / `.bot sell` / `.bot rest` (also `drink`, `eat`) | The camp chores on the scoped bots: repair or sell the junk at any repair npc or vendor in reach (a summoned field repair bot counts), sit and eat and drink. | [Party Actions](party-actions.md) |
 | `.bot formation [botName] <default\|melee\|queue\|chaos\|circle\|line\|shield\|arrow\|near\|far>` | Sets the party formation, or that one bot's. | [Party Actions](party-actions.md) |
-| `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]` / `.bot strategy reset` | Changes the scoped bots' strategies (all states), or restores their kit. | [Party Actions](party-actions.md) |
+| `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]` / `.bot strategy reset` | Changes the scoped bots' strategies. Party leaders' edits to another player's bot last for that group. Saving or resetting requires the owner, hirer, guild controller or a GameMaster. | [Party Actions](party-actions.md) |
 | `.bot use [bot]` | The nearest usable object to you (a door, lever, chest, quest object) is used by the best scoped bot, which walks to it. | [Party Actions](party-actions.md) |
 | `.bot trade [bot] [money]` | Opens a trade window with that bot, or with your selected bot, and puts `money` on its side when given. | [Party Actions](party-actions.md) |
 | `.bot downtime [bot]` | Sends the scoped owned alt on its town errand: class trainer, grey junk at a vendor, gear repair, then back to you. Off by default (`TortoiseBots.World.Downtime`). | [Party Actions](party-actions.md) |
@@ -139,7 +139,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 
 ## GameMaster commands (`.tb`)
 
-`.tb` is the module's host command table, and every row needs the GameMaster permission (some rows ask for more, such as `.tb create` or `.tb pool create`, which ask what `.account create` asks). A non-GM player's `.tb` line is claimed before the table: `.tb order`, `.tb role`, `.tb lfg` (self), `.tb party` (read-out), `.tb master` and `.tb pet <bot> order` work for bots in their party or bots they master/command (pool bots nobody owns and other players' bots are refused with a clear code), `.tb los` works too (with the limits on the [Line of Sight Query](los-query.md) page), and any other `.tb` word answers one GameMaster-only line instead of a self-whisper. The GameMaster rows and groups:
+`.tb` is the module's host command table. Its rows need the GameMaster permission and some need extra permissions. Players can give tactical `.tb order` commands to bots they master or command or whose party they lead. Other order verbs, bot roles and changes to the master of an owned bot require the owner, hirer, guild controller or a GameMaster. The player subsets of `.tb lfg`, `.tb party`, `.tb pet` and `.tb los` also have their own scopes. See [Admin Commands](../../server/admin-commands.md#permissions). The GameMaster rows and groups:
 
 | Group | Examples |
 | :--- | :--- |

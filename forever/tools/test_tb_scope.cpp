@@ -21,6 +21,45 @@ static p::TbBotCheck Bot(char const* name, p::Verdict verdict = p::Verdict::Allo
 
 int main()
 {
+    {
+        p::BotFacts bot;
+        bot.isBot = true;
+        bot.owned = true;
+        bot.account = 1;
+        bot.hirer = 2;
+        bot.groupLeader = 3;
+        struct ScopeCase
+        {
+            p::Caller caller;
+            bool guildControl;
+            bool tactical;
+            bool owner;
+        };
+        ScopeCase const callers[] = {
+            {{false, 1, 1}, false, true, true},
+            {{false, 2, 2}, false, true, true},
+            {{false, 3, 3}, false, true, false},
+            {{false, 4, 4}, false, false, false},
+            {{false, 5, 5}, false, false, false},
+            {{true, 6, 6}, false, true, true},
+            {{false, 7, 7}, true, true, true},
+        };
+        for (ScopeCase const& test : callers)
+        {
+            bot.master = bot.hirer;
+            bot.guildControl = test.guildControl;
+            auto const allowed = [&](p::Tier tier) { return p::Decide(test.caller, bot, tier) == p::Verdict::Allowed; };
+            CHECK(allowed(p::TbOrderTier("stay", {})) == test.tactical);
+            CHECK(allowed(p::Tier::OwnerOrHirer) == test.owner);
+            CHECK(allowed(p::Tier::OwnedMaster) == test.owner);
+            for (char const* verb : {"sell", "buy", "mail", "ah", "train", "role", "co", "new-order"})
+                CHECK(allowed(p::TbOrderTier(verb, {})) == test.owner);
+        }
+        bot.owned = false;
+        bot.guildControl = false;
+        CHECK(p::Decide(callers[2].caller, bot, p::Tier::OwnedMaster) == p::Verdict::Allowed);
+    }
+
     // Claim: only a whole `tb` first word; the tail is everything after it.
     {
         std::string_view tail;

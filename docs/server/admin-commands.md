@@ -24,7 +24,7 @@ A form that uses your own character, group or selection needs an in-game caller.
 
 | Commands | Who may run them |
 | :--- | :--- |
-| Player access | A non-GM player may use the scoped subset: `.tb order`, `.tb role`, `.tb lfg` (self), `.tb party` (read-out), `.tb master` (own bots), `.tb pet <bot> order` and `.tb los`; other words answer one GameMaster-only line. |
+| Player access | Non-GM players may give tactical `.tb order` commands to bots they own, hire, master or command, or whose party they lead, subject to the target's normal scope. Other order verbs and `.tb role` for a bot require its owner or hirer. Players can also use `.tb master`, `.tb lfg` (self), `.tb party` (read-out), `.tb pet <bot> order` and `.tb los` within their usual scopes. |
 | `.tb create`, `.tb pool create` | The account-create permission (the same right `.account create` needs). |
 | `.tb pool prune confirm` | The account-delete permission (the same right `.account delete` needs). `.tb pool prune` alone is a dry run and needs only GM. |
 | `.tb pool purge confirm` | The account-delete permission (the same right `.account delete` needs). `.tb pool purge` alone is a read-only preview and needs only GM. |
@@ -76,7 +76,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | `.tb logout <character>` | Log a bot out. |
 | `.tb free <bot> on\|off` | Let a logged-in masterless bot play on its own, or make it stand still. |
 | `.tb group <bot> <leader>` / `.tb ungroup <bot>` | Put a bot in a group, or take it out. |
-| `.tb master <bot\|party [leader]> <commander\|none> [#token]` | Bind a bot or a party to a commander. A run needs the party bound first. |
+| `.tb master <bot\|party [leader]> <commander\|none> [#token]` | Bind a bot or a party to a commander. Changing the master of an owned bot requires the owner, hirer, guild controller or a GameMaster. A run needs the party bound first. |
 | `.tb engine <bot> on\|off` | Turn the bot engine on for one bot or switch it to basic follow and assist. |
 | `.tb layout <leader> [#token]` | Arrange the named raid into subgroups by role and class. Requires an online tank. |
 
@@ -84,7 +84,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 
 | Command | What it does |
 | :--- | :--- |
-| `.tb order <bot\|party [leader]> <verb> [arg] [#token]` | Queue one party order: `follow`, `stay`, `come`, `attack`, `pull`, `pullback`, `endpull`, `hold`, `free`, `assist`, `co`, `nc`, `release`, `sell`, `buy`, `repair`, `train`, `mail`, `gather`, `craft`, `fly`, `ride`, `ah`, `rest`, `focus`, `role`, and the run-leader verbs. |
+| `.tb order <bot\|party [leader]> <verb> [arg] [#token]` | Tactical orders include `follow`, `stay`, `come`, `attack`, `pull`, `endpull`, `hold`, `free`, `assist`, `interrupt` and `loot`. Orders such as `co`, `nc`, `sell`, `buy`, `repair`, `train`, `mail`, `craft` and `ah` require the owner, hirer, guild controller or a GameMaster. |
 | `.tb party <leader> [<member> ...] [#token]` | Show the party roster, or form a party when members are named. A bot-only party formed here stays together without `.tb master` (skipped by the orphaned-party sweep until disbanded or a real player joins or leaves); a free bot leader keeps leading it. |
 | `.tb cmd <verb> [arguments] [#token]` | The bound commander's order surface: tactical orders, tasks (`loot`, `open`, `use`, `gossip`, `state`, `lootmethod`), and `place`/`rally`/`fall back`. Requires an in-game caller with a commander binding. |
 | `.tb commander status [<commander>] [#token]` | Show the bound commander cards, their bots and their state. |
@@ -101,7 +101,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | `.tb tele <bot\|party [leader]> <map> <x> <y> <z> [orientation] [revive] [#token]` / `.tb tele <character> to <character> [revive] [#token]` | Teleport to coordinates or beside an online character. Orientation defaults to 0 for coordinates. Add `revive` to allow dead targets. |
 | `.tb travel <bot\|party [leader]> <<map> <x> <y> <z>\|stop> [#token]` | Walk/ride a bot or party to a real world coordinate using the travel system (including lifts, transports and cross-map routes) until within 5 yd off any transport, or stop an active `.tb travel` trip; open-world destinations only (an instance map is refused `instance`); logs `TbTravel` events (`started`, `arrived`, `given-up`) in `bot_events.csv`. |
 | `.tb instance <leader> <info [map <id>]\|reset\|leave> [#token]` | Show instance and bind information, reset the party's instances, or send its bots out through the instance exit. |
-| `.tb role [<character\|party [leader]>] <tank\|healer\|heal\|dps\|none\|clear> [#token]` | Set or clear the role for a bot, a party, or your own character. Scoped player access applies. |
+| `.tb role [<character\|party [leader]>] <tank\|healer\|heal\|dps\|none\|clear> [#token]` | Set or clear a role for your own character. For a bot or a party of bots, the owner, hirer, guild controller or a GameMaster can change the role within the target's normal scope. |
 | `.tb spec <bot\|party [leader]> <0\|1\|2\|spec name\|none> [#token]` | Choose the bot's specialization or return to automatic selection with `none`. |
 | `.tb talents <bot>` | Spend available talent points, refit recorded gear and report the resulting talent build. |
 | `.tb pet <bot> <give\|call\|dismiss\|show\|order <words>> [#token]` | Give a hunter bot a starter pet, call or dismiss its pet, show pet state or issue a pet order. Scoped player access applies to `order`. |
