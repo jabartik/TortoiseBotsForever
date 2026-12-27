@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## After 1.0
 
+- Nearby party bots stop eating or drinking to follow you through a dungeon portal.
+- A bot attacked outside a dungeon can try the portal again after combat.
+- The outside notice explains which followers are too far from the entrance, including bots away on errands.
 - Shutdown pauses new pool account work and character reservations, including those already scheduled.
 - Startup records each saved row it removes for a permanently deleted character in the same transaction as the removal.
 - Character deletion clears cached gear settings and contract kills while keeping the saved rows for startup cleanup.

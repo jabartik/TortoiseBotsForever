@@ -178,9 +178,12 @@ inline std::string PortalOutsideLine(std::vector<std::string> const& names)
     std::string list = names.front();
     for (std::size_t i = 1; i < names.size(); ++i)
         list += (i + 1 == names.size() ? " and " : ", ") + names[i];
-    if (names.size() == 1)
-        return list + " is still outside. Bring it with .bot summon " + names.front() + ".";
-    return list + " are still outside. Bring them with .bot summon " + names.front() + " (one name at a time).";
+    bool const one = names.size() == 1;
+    list += one ? " is" : " are";
+    list += " still outside because no entrance is within " +
+        std::to_string(static_cast<int>(kPortalFollowYd)) + " yd. ";
+    return list + (one ? "Bring it" : "Bring them") + " with .bot summon " + names.front() +
+        (one ? "." : " (one name at a time).");
 }
 
 // Whether a party's record of a dungeon copy is written (TbPartyCopy.h): only for a party with a real player, only the copy the
