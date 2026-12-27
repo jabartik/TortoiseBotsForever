@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "Trigger.h"
 #include "Action.h"
+#include "Player.h"
 #include "Unit.h"
 #include "Value.h"
 
@@ -25,12 +26,19 @@ TriggerNode::TriggerNode(std::string name, std::initializer_list<NextAction> han
 {
 }
 
+void Trigger::ExternalEventForce(std::string param, Player* owner)
+{
+    this->param = std::move(param);
+    ownerGuid = owner ? owner->GetGUID() : ObjectGuid::Empty;
+    triggered = true;
+}
+
 Event Trigger::Check()
 {
 	if (triggered)
 	{
-		if (owner)
-			return Event(getName(), param, owner);
+		if (!ownerGuid.IsEmpty())
+			return Event(getName(), param, ownerGuid);
 		else
 			return Event(getName());
 	}

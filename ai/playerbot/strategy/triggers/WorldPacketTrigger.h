@@ -11,9 +11,7 @@ namespace ai
 
         virtual void ExternalEvent(WorldPacket &packet, Player* owner = NULL) override
         {
-            // Penqle's WorldPacket has a deleted copy operator=; copy-construct + move-assign instead.
-            this->packet = WorldPacket(packet);
-            this->owner = owner;
+            pendingEvent = Event(getName(), packet, owner);
             triggered = true;
         }
 
@@ -27,17 +25,18 @@ namespace ai
                     return Event();
             }
 
-            return Event(getName(), packet, owner);
+            return pendingEvent;
         }
 
         virtual void Reset() override
         {
             Trigger::Reset();
+            if (triggered)
+                pendingEvent = Event();
             triggered = false;
         }
     private:
-        WorldPacket packet;
+        Event pendingEvent;
         bool triggered;
-        Player* owner;
     };
 }

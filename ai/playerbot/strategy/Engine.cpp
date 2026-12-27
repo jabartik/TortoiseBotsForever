@@ -31,10 +31,7 @@
 
 namespace
 {
-    // Decides a player order ONCE, while the event is being queued and its
-    // raw owner is valid, and stores it as a bool on the event the queue entry
-    // carries. A queued order (a drop lives up to 60 s) may pop after its owner
-    // logged out: later copies and retries read the stored bool, never the pointer.
+    // Queueing decides the order classification once for copies and retries.
     bool PlayerOrderedEvent(PlayerbotAI* ai, ai::Event& event)
     {
         if (event.HasPlayerOrder())
@@ -283,7 +280,7 @@ bool Engine::AllowBackgroundRetry(Action* action, Event& event) const
     return sPlayerbotAIConfig.failedActionRetryBaseMs && sPlayerbotAIConfig.failedActionRetryMaxMs &&
         state == BotState::BOT_STATE_NON_COMBAT && bot && bot->IsAlive() && !bot->IsInCombat() &&
         !ai->HasRealPlayerMaster() && !ai->IsRealPlayer() && !ai->IsOwnedBot() &&
-        !action->IsReaction() && !event.getOwner() && event.getPacket().empty() &&
+        !action->IsReaction() && !event.HasOwner() && event.getPacket().empty() &&
         action->getRelevance() < ACTION_HIGH;
 }
 
@@ -571,6 +568,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             // NOTE: queue.Pop() deletes basket
             ActionNode* actionNode = queue.Pop();
             NodeCheck check(actionNode);
+            if (event.IsOwnerGone())
+                continue;
             if (turnCost)
                 ++turnCost->counts.actionsTried;
             // The candidate is the unit the timing names: its construction, usefulness check, multipliers,
@@ -1369,7 +1368,7 @@ void Engine::ProcessTriggers(bool minimal)
                 e->OnTriggerCheck(ai, trigger->getName(), !event ? false : true);
 #endif
 
-            if (!event)
+            if (!event || event.IsOwnerGone())
                 continue;
 
             // Force-rebuff mark on fire (donor Engine.cpp:488-489): a buff
@@ -1511,6 +1510,8 @@ Action* Engine::InitializeAction(ActionNode* actionNode)
 
 bool Engine::ListenAndExecute(Action* action, Event& event)
 {
+    if (event.IsOwnerGone())
+        return false;
     // The mark a BOTSLOW/BOTHANG line carries while the action runs: its name, kept until the next phase sets one.
     // getName() returns a copy, so the name is only built while the guard records.
     if (TortoiseBots::perfguard::Recording())

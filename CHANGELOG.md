@@ -51,6 +51,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with your bots
 
+- Bots keep waiting orders tied to the player who gave them.
 - `.bot dungeon <name>` takes you to a dungeon entrance and brings your bots.
 - `.bot summon` works in more places, picks the right dungeon wing and says why when it cannot bring a bot.
 - Bots follow you into dungeons more reliably and do not walk out while you stand near the exit.
@@ -68,6 +69,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- Bots use the shot and attack speed of the ranged weapon they have equipped.
 - Bots use the highest spell ranks they have learned and keep the spells their trainer sells.
 - Mages, hunters and warlocks use area spells on packs the tank holds, and leave crowd control and sleeping packs alone.
 - Healers use cheaper spells when low on mana, drink potions in hard fights and use new tools such as Prayer of Mending and Mana Tide.

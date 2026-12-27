@@ -24,12 +24,6 @@ using uint32 = std::uint32_t;
 struct Event {};
 enum { LINEOFSIGHT_ALL_CHECKS, FOLLOW_MOTION_TYPE };
 enum class BotState { BOT_STATE_COMBAT };
-namespace TortoiseBots::run
-{
-    enum class Role { None, BotLed };
-    inline Role role = Role::None;
-}
-namespace ai { using OwnerRunRole = TortoiseBots::run::Role; }
 namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
 struct TerrainInfo
 {
@@ -88,7 +82,11 @@ struct Unit
     Unit* GetVictim() const { return nullptr; }
 };
 using Player = Unit;
-namespace TortoiseBots::run { Role RunRoleOf(::Unit*) { return role; } }
+namespace TortoiseBots::run
+{
+    ai::OwnerRunRole role = ai::OwnerRunRole::None;
+    ai::OwnerRunRole RunRoleOf(Player*) { return role; }
+}
 struct WorldPosition
 {
     int mapId = -1;
@@ -347,12 +345,16 @@ int main()
     brain.target = &swimmer;
     brain.swimTrail.Record({-452.0f, 272.27f, -54.21f});
     brain.swimTrail.Record({-446.0f, 261.0f, -56.0f});
+    brain.swimTrail.Record({-430.5f, 288.0f, -62.0f});
     brain.swimTrail.Record({-415.0f, 315.0f, -68.0f});
     brain.swimTrail.Record({swimmer.x, swimmer.y, swimmer.z});
     map.unevenBottom = true;
     map.sight = [](float, float y1, float, float y2) { return y2 <= 272.27f || y1 <= 261.0f; };
     FollowAction strandedFollow(&brain, &stranded, &swimmer);
     WorldTimer::now = 100;
+    TortoiseBots::run::role = ai::OwnerRunRole::BotLed;
+    assert(!strandedFollow.FollowPlayerSwim(&swimmer).has_value());
+    TortoiseBots::run::role = ai::OwnerRunRole::PlayerLedMember;
     assert(strandedFollow.FollowPlayerSwim(&swimmer) == true);
     assert(strandedFollow.swimEnd.distance(WorldPosition(48, -446.0f, 261.0f, -56.0f)) == 0.0f);
     assert(strandedFollow.walks == 0 && !brain.rescue);
@@ -365,6 +367,14 @@ int main()
     stranded.z = -56.0f;
     map.sight = [](float, float, float, float y2) { return y2 <= 315.0f; };
     WorldTimer::now = 1000;
+    assert(strandedFollow.FollowPlayerSwim(&swimmer) == true);
+    assert(strandedFollow.swimEnd.distance(WorldPosition(48, -430.5f, 288.0f, -62.0f)) == 0.0f);
+
+    strandedFollow.firstSwimMs.reset();
+    stranded.x = -430.5f;
+    stranded.y = 288.0f;
+    stranded.z = -62.0f;
+    WorldTimer::now = 1500;
     assert(strandedFollow.FollowPlayerSwim(&swimmer) == true);
     assert(strandedFollow.swimEnd.distance(WorldPosition(48, -415.0f, 315.0f, -68.0f)) == 0.0f);
 
@@ -380,7 +390,8 @@ int main()
     assert(strandedRescue.FollowPlayerSwim(&swimmer) == false && !brain.rescue);
     WorldTimer::now = 22000;
     assert(strandedRescue.FollowPlayerSwim(&swimmer) == true);
-    assert(brain.rescue && brain.rescue->x == swimmer.x && brain.rescue->y == swimmer.y && brain.rescue->z == swimmer.z);
+    assert(brain.rescue && brain.rescue->x == swimmer.x && brain.rescue->y == swimmer.y &&
+        brain.rescue->z == swimmer.z);
 }
 """
 

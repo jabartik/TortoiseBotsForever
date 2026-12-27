@@ -1,4 +1,4 @@
-// The door watch of a bot-led dungeon run: a run reports every shut door a member walked through, named in
+// The dungeon run door watch reports every shut door a member walked through, named in
 // the plan or not. The rules (moved enough, teleport, steady shut, both heights on the same door's model, once per
 // member and door) are pure and table-tested in runtime/RunDoorWatchPolicy.h; this file reads the world and reports.
 //
@@ -15,6 +15,10 @@
 
 #include "host/run/TbRun.h"
 #include "host/run/TbRunTuning.h"
+#include "playerbot/PlayerbotAI.h"
+#include "playerbot/strategy/AiObjectContext.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/strategy/values/PositionValue.h"
 #include "runtime/RunDoorWatchPolicy.h"
 
 #include "Cell.h"
@@ -29,6 +33,7 @@
 #include "ObjectAccessor.h"
 #include "Phasing/PhaseShift.h"
 #include "Player.h"
+#include "PlayerbotAIStorage.h"
 #include "SharedDefines.h"
 #include "WorldModel.h"
 
@@ -338,13 +343,73 @@ DoorWatch::DoorBox ReadBossDoorBox(GameObject const& door)
     return door.m_model ? ReadDoorBox(*door.m_model) : DoorWatch::DoorBox{};
 }
 
+bool GuardPausedRunDoors(RunRec const& rec)
+{
+    return rec.run.state == DungeonRun::State::Paused && !rec.pl.guide && rec.run.plan &&
+        (IsPlayerLed(rec) || rec.hasRealPlayer || rec.bindingPlayerInParty);
+}
+
+void ResetBlockedRunPositions(RunRec& rec, uint32 nowMs)
+{
+    if (!GuardPausedRunDoors(rec))
+        return;
+    if (rec.doorWatch.nearGates.empty())
+        rec.doorWatch.nearDoorsMs = 0;
+    DoorWatchTick(rec, nowMs);
+    if (!tuning::OwnStepsShutDoorsOn())
+        return;
+    auto const reset = [&](ObjectGuid guid)
+    {
+        Player* const bot = ObjectAccessor::FindPlayer(guid);
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || bot->GetTransport())
+            return;
+        Map* const map = bot->GetMap();
+        if (!map || (map->IsRaid() ? !tuning::OwnStepsShutDoorsRaidOn() : !map->IsDungeon()))
+            return;
+        PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
+        if (!ai || !ai->GetAiObjectContext())
+            return;
+        DoorWatch::Spot const from{bot->GetMapId(), bot->GetInstanceId(),
+            bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), true};
+        ai::PositionMap& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+        auto const resetPoint = [&](char const* key)
+        {
+            auto const it = positions.find(key);
+            if (it == positions.end() || !it->second.isSet() || it->second.mapId != from.map)
+                return false;
+            ai::PositionEntry& point = it->second;
+            DoorWatch::Spot const to{from.map, from.instance, point.x, point.y, point.z, true};
+            for (DoorWatch::NearDoor const& door : rec.doorWatch.nearGates)
+            {
+                if (door.map != from.map || door.instance != from.instance)
+                    continue;
+                ObjectGuid doorGuid;
+                doorGuid.SetRawValue(door.guidHi, door.guidLo);
+                GameObject* const go = map->GetGameObject(doorGuid);
+                if (!ShutWithModel(go) || !go->InSamePhase(bot) ||
+                    !DoorCrossedBySegment(go, bot->GetPhaseShift(), from, to))
+                    continue;
+                point.Set(from.x, from.y, from.z, from.map);
+                return true;
+            }
+            return false;
+        };
+        if (ai->RunHoldActive() && resetPoint("stay"))
+            StayWalkOrdered(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
+        if (resetPoint("return"))
+            positions["random"].Reset();
+    };
+    reset(rec.leader);
+    for (auto const& member : rec.bound)
+        reset(member.first);
+}
+
 void DoorWatchTick(RunRec& rec, uint32 nowMs)
 {
     DoorWatch::State& state = rec.doorWatch;
     if (rec.endedMs)
         return;
-    // Bot-led runs only (no event in a player-led group), running only: a paused run's walks are not judged.
-    if (IsPlayerLed(rec) || rec.run.state != DungeonRun::State::Running || !rec.run.plan)
+    if (!GuardPausedRunDoors(rec) && (IsPlayerLed(rec) || rec.run.state != DungeonRun::State::Running || !rec.run.plan))
     {
         state.last.clear();
         state.shutSince.clear();

@@ -135,8 +135,8 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_clear_point_keeps_native_path_fallbacks(self):
         point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(")
-        self.assertIn("RunNearGates(", point)
-        self.assertLess(point.index("RunNearGates("), point.index("CalculatePath("))
+        self.assertIn("BotRunNearGates(bot, true)", point)
+        self.assertLess(point.index("BotRunNearGates("), point.index("CalculatePath("))
         self.assertRegex(point, r"if \(path.CalculatePath\(x, y, z\) && !\(path.GetPathType\(\) & PATHFIND_NOPATH\)\)")
         self.assertNotRegex(point, r"PATHFIND_(NORMAL|INCOMPLETE|SHORTCUT)")
         self.assertEqual(point.count("return false;"), 1)

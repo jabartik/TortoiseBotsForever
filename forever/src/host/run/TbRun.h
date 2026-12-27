@@ -174,6 +174,7 @@ struct RunRec
     bool pausedForPlayer = false;                // the system run's join flag (SystemRun::JoinFlagAfterScan)
     ObjectGuid bindingPlayer;                    // a bot-led run started on a player's binding: that player (the lead bot's commander at the start)
     bool bindingPlayerInParty = false;           // he was a member of the party when it was last read (TbRunPartyPlayersPure.h BindingEnded)
+    bool hasRealPlayer = false;
     // What the last tick saw, to name the events (start .. stop) of the next one.
     bool seenInit = false;
     DungeonRun::State seenState = DungeonRun::State::Running;

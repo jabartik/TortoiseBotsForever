@@ -5754,6 +5754,8 @@ bool PlayerbotAI::CanDoSpecificAction(const std::string& name, bool isUseful, bo
 bool PlayerbotAI::DoSpecificAction(const std::string& name, Event event, bool silent)
 {
     Player* requester = event.getOwner();
+    if (!requester && event.HasOwner())
+        return false;
     // `.bot why`: an action somebody ordered (chat, commander or run leader)
     // is an order the trace shows. Internal callers pass the bot as owner.
     if (requester && bot && requester->GetGUID() != bot->GetGUID())

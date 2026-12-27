@@ -52,6 +52,9 @@ Only one action consumes a turn, so the rest of a tick's baskets wait in the que
 After a trigger pass, the engine resets its own resolved triggers. If a check throws,
 it also clears pending chat and packet events in the bot's trigger context.
 
+Events carry the sender's GUID through triggers, reactions and retries. The world thread looks up the original
+sender before dispatch. An event with a sender requires that player to be connected. Senderless events run as usual.
+
 Each basket records why it was queued: a trigger observation (with its source trigger), a strategy default, an owner command, or a link in an execution chain (prerequisite, alternative, continuer, totem stagger). After triggers and defaults are evaluated and before the action loop, a basket from an earlier tick is revalidated:
 
 - **Trigger** baskets stay only while the source trigger still reports `IsActive()`; otherwise they are dropped unexecuted. The active result is cached per trigger for that sweep.

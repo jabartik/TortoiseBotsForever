@@ -97,6 +97,8 @@ bool ReactionEngine::FindReaction(bool isStunned)
                 // Extract the reaction from the queue (removed)
                 ActionNode* reactionNode = queue.Pop(reactionItem);
                 TortoiseBots::orderguard::AtExit const freeNode([&reactionNode] { delete reactionNode; });
+                if (reactionEvent.IsOwnerGone())
+                    continue;
                 if (reactionNode)
                 {
                     Action* reaction = InitializeAction(reactionNode);
@@ -178,6 +180,9 @@ bool ReactionEngine::StartReaction()
     {
         // Removed on every way out: a reaction that throws is not started again at the next tick.
         TortoiseBots::orderguard::AtExit const taken([this] { incomingReaction.Reset(); });
+        Event event = incomingReaction.GetEvent();
+        if (event.IsOwnerGone())
+            return false;
 
         // Capture before executing: Execute can re-entrantly Reset() (nulling
         // the reaction's action) on paths that then return false, so reading
@@ -188,7 +193,7 @@ bool ReactionEngine::StartReaction()
         bool const breaksCast = reactionAction && ReactionCastStandDownNoted(reactionAction->ShouldReactionInterruptCast(),
             reactionAction->ReactionExemptFromStandDown());
         // Execute the incoming reaction
-        reactionExecuted = ListenAndExecute(reactionAction, incomingReaction.GetEvent());
+        reactionExecuted = ListenAndExecute(reactionAction, event);
         if (!reactionName.empty())
         {
             botdiag::CountAction(ai->GetBot() ? ai->GetBot()->GetClass() : 0,
@@ -203,6 +208,7 @@ bool ReactionEngine::StartReaction()
         {
             // Move the incoming reaction to the ongoing reaction
             ongoingReaction = incomingReaction;
+            ongoingReaction.SetEvent(event);
         }
     }
 
