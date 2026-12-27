@@ -1400,7 +1400,7 @@ std::optional<bool> MeshHoleEscape(PlayerbotAI* ai, Player* bot, LastMovement::M
 
 static std::optional<bool> PrepareMeshHoleWalk(PlayerbotAI* ai, Player* bot, WorldPosition& destination,
     char const* action, bool& redirected, MovementAction::LaunchGuard const* launchGuard = nullptr,
-    bool walk = false, Unit* enemy = nullptr, float range = 0.0f,
+    bool walk = false, Unit* enemy = nullptr, float stopDistance = 0.0f, float spellRange = 0.0f,
     std::function<bool()> const& inReach = {}, bool fixedPoint = true)
 {
     uint32 const map = bot->GetMapId();
@@ -1413,14 +1413,14 @@ static std::optional<bool> PrepareMeshHoleWalk(PlayerbotAI* ai, Player* bot, Wor
     mesh::Point const from{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
     mesh::Point const goal{destination.getX(), destination.getY(), destination.getZ()};
     mesh::Hole const* source = mesh::FindHole(map, from);
-    if (enemy && range >= 8.0f && !source)
+    if (enemy && spellRange >= 8.0f && !source)
         return std::nullopt;
     mesh::Hole const* const goalHole = mesh::FindHole(map, goal);
     if (!enemy && goalHole && MeshHolePlanPoint(bot, goal))
         return std::nullopt;
-    bool const ranged = range > ATTACK_DISTANCE;
+    bool const ranged = spellRange > ATTACK_DISTANCE;
     if (enemy && goalHole &&
-        (ranged ? (inReach ? inReach() : bot->GetDistance(enemy) <= range) : bot->IsWithinMeleeRange(enemy)) &&
+        (ranged ? (inReach ? inReach() : bot->GetDistance(enemy) <= stopDistance) : bot->IsWithinMeleeRange(enemy)) &&
         bot->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS))
     {
         if (!bot->IsStopped())
@@ -3940,7 +3940,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         bool redirected = false;
         if (auto const result = PrepareMeshHoleWalk(ai, bot, endPos, getName().c_str(), redirected,
                 launchGuard ? &launchGuard : nullptr, bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING),
-                nullptr, 0.0f, {}, !followTarget))
+                nullptr, 0.0f, 0.0f, {}, !followTarget))
             return *result;
         if (redirected)
         {
@@ -5345,7 +5345,7 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
                 false, false, false, false, nullptr, "move_follow", nullptr, false, false, target);
         AI_VALUE(LastMovement&, "last movement").runDoorAction = getName();
     }
-    if (auto const result = MeshHoleUnitWalk(target, distance, true))
+    if (auto const result = MeshHoleUnitWalk(target, distance, 0.0f, true))
         return *result;
     bot->GetMotionMaster()->Clear();
     if (target)
@@ -5358,7 +5358,7 @@ static constexpr float kBehindChaseTolerance = M_PI_F / 60.0f;
 // The zero-offset chase discards the angle. This offset stays within melee reach.
 static constexpr float kBehindMeleeChaseDistance = 0.5f;
 
-std::optional<bool> MovementAction::MeshHoleUnitWalk(Unit* target, float range, bool follow,
+std::optional<bool> MovementAction::MeshHoleUnitWalk(Unit* target, float stopDistance, float spellRange, bool follow,
     std::function<bool()> const& inReach)
 {
     if (bot->GetMapId() != mesh::kShadowfangKeep || !target || !target->IsInWorld() ||
@@ -5370,14 +5370,14 @@ std::optional<bool> MovementAction::MeshHoleUnitWalk(Unit* target, float range, 
     PullStrategy const* const pull = getName() == "reach pull" ? PullStrategy::Get(ai) : nullptr;
     bool const body = pull && pull->GetPullActionName() == "reach pull";
     if (pull)
-        range = body ? 0.0f : pull->GetRange();
+        spellRange = stopDistance = body ? 0.0f : pull->GetRange();
     if (getName() == "reach melee")
-        range = 0.0f;
+        spellRange = stopDistance = 0.0f;
     WorldPosition destination(target);
     bool redirected = false;
     if (auto const result = PrepareMeshHoleWalk(ai, bot, destination, getName().c_str(), redirected,
             launchGuard ? &launchGuard : nullptr, false, follow ? nullptr : target,
-            range, pull ? std::function<bool()>{} : inReach, false))
+            stopDistance, spellRange, pull ? std::function<bool()>{} : inReach, false))
         return result;
     if (!redirected)
         return std::nullopt;
@@ -5399,7 +5399,7 @@ bool MovementAction::GuardedChase(Unit* target, float distance, float angle, boo
         }
         AI_VALUE(LastMovement&, "last movement").runDoorAction = getName();
     }
-    if (auto const result = MeshHoleUnitWalk(target, distance))
+    if (auto const result = MeshHoleUnitWalk(target, distance, std::max(distance, MeshHoleSpellRange())))
         return *result;
     if (behind)
     {
@@ -7371,7 +7371,7 @@ bool MovementAction::ChaseNearTarget(Unit* chased, float distance, float angle, 
             WorldPosition const& end = path.back();
             if (CloudWalkVerdict(clouds, end.getX(), end.getY(), end.getZ(), chased) != CloudWalk::Allow)
                 return false;
-            if (auto const result = MeshHoleUnitWalk(chased, distance))
+            if (auto const result = MeshHoleUnitWalk(chased, distance, std::max(distance, MeshHoleSpellRange())))
                 return *result;
             float distance = botPosition.GetPathLength(path);
             mm.Clear();

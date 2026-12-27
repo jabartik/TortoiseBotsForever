@@ -657,7 +657,8 @@ namespace ai
                     return false;
 
                 if (!isFriend)
-                    if (auto const moved = MeshHoleUnitWalk(target, chaseDist, false, [&] { return IsWithinReach(target); }))
+                    if (auto const moved = MeshHoleUnitWalk(target, chaseDist, MeshHoleSpellRange(), false,
+                            [&] { return IsWithinReach(target); }))
                     {
                         if (*moved)
                             arrivalTarget = target->GetGUID();
@@ -1863,6 +1864,7 @@ namespace ai
         }
 
     protected:
+        float MeshHoleSpellRange() const override { return range; }
         float range;
         std::string spellName;
     };
@@ -2176,7 +2178,7 @@ namespace ai
     class ReachCcAction : public ReachTargetAction
     {
     public:
-        ReachCcAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach cc", ai->GetRange("spell")) {}
+        ReachCcAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach cc", ai->GetRange("spell")), castRange(range) {}
 
         void Qualify(const std::string& qualifier) override
         {
@@ -2184,8 +2186,15 @@ namespace ai
             // applied once.
             range = ai->GetRange("spell");
             ReachTargetAction::Qualify(qualifier);
+            castRange = range;
             range = CcCastReach(range);
         }
+
+    protected:
+        float MeshHoleSpellRange() const override { return castRange; }
+
+    private:
+        float castRange;
     };
 
     // The floor under a pull target that hangs more than kAirbornePullFloorYd above it (a

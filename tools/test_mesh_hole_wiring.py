@@ -120,19 +120,53 @@ class MeshHoleWiringTest(unittest.TestCase):
             row = next(row for row in csv.DictReader(source, delimiter="\t")
                        if (row["key"], row["entry"], row["idx"]) == ("1:9", "3853", "1"))
         target = tuple(float(row[axis]) for axis in "xyz")
-        outside, within = (-175.0, 2226.0, 80.1), (-180.0, 2223.0, 80.1)
+        outside, within = (-175.0, 2229.0, 80.1), (-180.0, 2223.0, 80.1)
+        spell_range, stop_distance = 10.0, 7.0
         self.assertTrue(inside(target, 7))
         self.assertAlmostEqual(min(math.dist(target, exit) for exit in box(7)[2:]), 1.93, places=2)
         self.assertFalse(any(inside(outside, number) for number in range(1, 11)))
         self.assertTrue(inside(within, 5))
-        self.assertGreater(math.dist(outside, target), 8)
-        self.assertGreater(math.dist(within, target), 8)
+        self.assertGreater(math.dist(outside, target), spell_range)
+        self.assertGreater(math.dist(within, target), spell_range)
 
         prepare = body(MOVEMENT, PREPARE)
-        ranged = "if (enemy && range >= 8.0f && !source)\n        return std::nullopt;"
+        ranged = re.search(r"if \(enemy && (\w+) >= ([\d.]+)f && !source\)\s+return std::nullopt;", prepare)
+        self.assertIsNotNone(ranged)
+        metric, threshold = ranged.groups()
+        self.assertEqual(float(threshold), 8.0)
+        distances = {"range": stop_distance, "spellRange": spell_range}
+        self.assertGreaterEqual(distances[metric], float(threshold), "Use the ordinary walk from outside the gaps")
         self.assertIn("source = mesh::FindHole(map, from);", prepare)
-        self.assertLess(prepare.index(ranged), prepare.index("MeshHoleEscape("))
-        self.assertLess(REACH.index("MeshHoleUnitWalk(target"), REACH.index("MoveIntoRange(target, chaseDist)"))
+        self.assertLess(ranged.start(), prepare.index("MeshHoleEscape("))
+
+    def test_hostile_spell_walks_pass_the_spell_range_and_keep_the_stop_distance(self):
+        reach = "MeshHoleUnitWalk(target, chaseDist, MeshHoleSpellRange(), false,"
+        self.assertIn(reach, REACH)
+        self.assertLess(REACH.index(reach), REACH.index("MoveIntoRange(target, chaseDist)"))
+        self.assertIn("float MeshHoleSpellRange() const override { return range; }", REACH)
+        for signature, target in (("bool MovementAction::GuardedChase(", "target"),
+                                  ("bool MovementAction::ChaseNearTarget(", "chased")):
+            with self.subTest(signature=signature):
+                self.assertIn(f"MeshHoleUnitWalk({target}, distance, std::max(distance, MeshHoleSpellRange()))", body(MOVEMENT, signature))
+        unit = body(MOVEMENT, "std::optional<bool> MovementAction::MeshHoleUnitWalk(")
+        self.assertRegex(unit, r"PrepareMeshHoleWalk\([\s\S]*?stopDistance, spellRange, pull \?")
+        prepare = body(MOVEMENT, PREPARE)
+        self.assertIn("bool const ranged = spellRange > ATTACK_DISTANCE;", prepare)
+        self.assertIn("inReach ? inReach() : bot->GetDistance(enemy) <= stopDistance", prepare)
+
+    def test_melee_reach_and_pulls_keep_their_range_rules(self):
+        _, _, near_exit, _ = box(7)
+        target = (-175.9, 2213.1, 80.1)
+        self.assertTrue(inside(target, 7))
+        self.assertFalse(any(inside(near_exit, number) for number in range(1, 11)))
+        self.assertLess(math.dist(near_exit, target), 5.0)
+        prepare = body(MOVEMENT, PREPARE)
+        self.assertRegex(prepare, r": bot->IsWithinMeleeRange\(enemy\)\) &&\s*bot->IsWithinLOSInMap\(enemy,")
+        self.assertIn("exit.Distance(goal) >= bot->GetMeleeRange(enemy)", prepare)
+        unit = body(MOVEMENT, "std::optional<bool> MovementAction::MeshHoleUnitWalk(")
+        self.assertIn('bool const body = pull && pull->GetPullActionName() == "reach pull";', unit)
+        self.assertRegex(unit, r"if \(pull\)\s+spellRange = stopDistance = body \? 0\.0f : pull->GetRange\(\);")
+        self.assertRegex(unit, r'if \(getName\(\) == "reach melee"\)\s+spellRange = stopDistance = 0\.0f;')
 
     def test_healer_flee_refuses_the_box_before_walking(self):
         healer, landing, attacker = (-175.0, 2226.0, 80.1), (-186.8, 2223.6, 79.8), (-172.0, 2220.5, 79.76)
