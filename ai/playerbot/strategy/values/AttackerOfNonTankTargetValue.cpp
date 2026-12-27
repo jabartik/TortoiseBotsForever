@@ -9,39 +9,8 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
-#include <utility>
 
 using namespace ai;
-
-Unit* AttackerOfNonTankTargetValue::Get()
-{
-    Unit* const target = UnitCalculatedValue::Get();
-    if (!pickupTauntTarget.IsEmpty() && (!target || target->GetGUID() != pickupTauntTarget))
-        return nullptr;
-    return target;
-}
-
-bool AttackerOfNonTankTargetValue::TryTankLoosePickupTaunt(Unit* target, Event& event)
-{
-    // The spell action reads its target again during its checks and when it casts.
-    struct RestoreTarget
-    {
-        ObjectGuid& slot;
-        ObjectGuid previous;
-        ~RestoreTarget() { slot = previous; }
-    } const restore{pickupTauntTarget, std::exchange(pickupTauntTarget, target->GetGUID())};
-
-    Reset();
-    switch (bot->GetClass())
-    {
-        case CLASS_WARRIOR: return ai->DoSpecificAction("taunt on attacker", event, true);
-        case CLASS_DRUID: return ai->DoSpecificAction("growl on attacker", event, true);
-        case CLASS_PALADIN:
-            return ai->DoSpecificAction("fury judgement on attacker", event, true) ||
-                ai->DoSpecificAction("fury swift judgement on attacker", event, true);
-        default: return false;
-    }
-}
 
 Unit* AttackerOfNonTankTargetValue::Calculate()
 {
@@ -58,7 +27,7 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
     Unit* const rescue = tankTaunt ? TankPlayerRescueTarget(ai) : nullptr;
     bool const loosePickup = rescue && TankPlayerLoosePickup(ai);
     if (loosePickup)
-        attackers = { rescue->GetGUID() };
+        attackers.push_front(rescue->GetGUID());
     Unit* meleeRescue = nullptr;
 
     // A living kill-first boss binds the tank: an add is a pick only off a healer under half health.
@@ -105,8 +74,10 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
 
         candidate.victimIsTank = ai->IsTank(victimPlayer);
         candidate.victimIsHealer = PlayerbotAI::IsHeal(victimPlayer);
+        if (loosePickup && unit != rescue && !candidate.victimIsHealer)
+            continue;
         candidate.distance = sServerFacade.GetDistance2d(bot, unit);
-        bool const outsideScan = candidate.distance > scanRadius && !loosePickup;
+        bool const outsideScan = candidate.distance > scanRadius && !(loosePickup && unit == rescue);
         if (tankTaunt ? TankPlayerRescueRefuses(ai, unit, outsideScan) : outsideScan)
             continue;
 
@@ -118,17 +89,11 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
                 FindNonCcTargetStrategy::IsCrowdControlled(ai, unit),
                 ccGuard.GroupCastsCcAt(unit), candidate.victimIsHealer);
 
-        if (loosePickup)
-            return AttackerOfNonTankUsable(candidate) ? unit : nullptr;
-
         // The tank assist owns the guarded approach until the rescue enemy is in melee reach.
         if (unit == rescue && bot->IsWithinMeleeRange(unit) && AttackerOfNonTankUsable(candidate))
             meleeRescue = unit;
         consider(unit, candidate);
     }
-    if (loosePickup)
-        return nullptr;
-
     // A unit on the running escort event's NPC: the event ends with him, so it outranks every party member's attacker
     // (the run's guard sends the party at it; the tank's taunt takes it off him). The value reads the NPC from the run
     // itself, because a unit only on the NPC threatens no group member and so is no possible attack target.
@@ -164,7 +129,7 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
                 }
 
     std::size_t const pick = AttackerOfNonTankPick(candidates);
-    if (meleeRescue && (pick == units.size() || !candidates[pick].victimIsEscortNpc))
+    if (!loosePickup && meleeRescue && (pick == units.size() || !candidates[pick].victimIsEscortNpc))
         return meleeRescue;
     return pick < units.size() ? units[pick] : NULL;
 }

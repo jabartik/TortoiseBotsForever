@@ -84,6 +84,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots with a combat healing strategy pause mana-costing damage spells against five or more attackers when a player
   in their group is in the same dungeon instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and
   player attack orders keep their usual rules.
+- With `AiPlayerbot.PlayerDungeonTankPickup` enabled, a tank bot in a player-led dungeon takes one reachable attacker off the party after three seconds, with healers first and the tank staying with its boss. The setting is off by default.
+- Healer bots pause mana-costing damage spells against five or more attackers when a player in their group is in the same
+  instance. Heals, wands, Holy Nova, Judgement, interrupts, dispels, buffs and player attack orders keep their usual rules.
 - Bot-only parties can clear many dungeons by themselves. The dungeon reference in the guides says which routes have passed a full run.
 - Many dungeon routes are new or safer: better places to pull from, rests before hard fights and fewer extra packs.
 - The settings the successful test runs used are now the defaults. Automatic crowd control is off in five-player dungeon runs.
