@@ -2,18 +2,22 @@
 // compile and record what the pool reports while it works.
 #pragma once
 
+#include "StringFormat.h"
+
 #include <string>
 #include <type_traits>
 #include <vector>
 
 inline std::string fakeLastLog;
 inline std::vector<std::string> fakeInfoLogs;
+inline std::vector<std::string> fakeErrorLogs;
 inline int fakeErrorCount = 0;
 
 template <class... Args>
-inline void TC_LOG_ERROR(char const* /*filter*/, char const* /*format*/, Args const&...)
+inline void TC_LOG_ERROR(char const* /*filter*/, char const* format, Args const&... args)
 {
     ++fakeErrorCount;
+    fakeErrorLogs.push_back(Trinity::StringFormat(format, args...));
 }
 
 template <class... Args>

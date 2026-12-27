@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DatabaseEnv.h"
+#include "AccountMgr.h"
 #include "host/pool/TbPoolRegistry.h"
 
 #include <cstdint>
@@ -10,6 +11,19 @@
 
 namespace TortoiseBots::pool
 {
+// The core returns zero both for an absent account and for a failed lookup.
+inline bool ReadAccountId(std::string const& username, std::uint32_t& id)
+{
+    id = AccountMgr::GetId(username);
+    if (id)
+        return true;
+    std::string escaped = username;
+    LoginDatabase.EscapeString(escaped);
+    std::string const sql = "SELECT COUNT(*) FROM `account` WHERE `username` = '" + escaped + "'";
+    QueryResult count = LoginDatabase.Query(sql.c_str());
+    return count && count->Fetch()[0].GetUInt64() == 0;
+}
+
 inline QueryCallback ReadAccountNameAsync(std::uint32_t accountId)
 {
     std::string const sql = "SELECT `username` FROM `account` WHERE `id` = " + std::to_string(accountId);
