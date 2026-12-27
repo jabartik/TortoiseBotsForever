@@ -94,7 +94,6 @@ AiPlayerbot.OwnedBotSummonRevive	group	0.4.1	0	A dead bot revives when summoned 
 AiPlayerbot.OwnedBotSummonWhenGroup	group	0.4.1	0	A bot teleports to you when it accepts an invite.	Opt-in.
 AiPlayerbot.PartyHealthstones	group	1.0	1	Warlock bots hand Healthstones to other bots.	open: The default for 1.0 is under review.
 AiPlayerbot.PlayerAutogearForAll	group	0.4.1	0	Players can use autogear on themselves.	Normally reserved for admins.
-AiPlayerbot.PlayerDungeonTankPickup	group	1.0	0	Dungeon tank bots can take enemies off party members.	Opt-in.
 AiPlayerbot.PlayerGotoOwnBot	group	0.4.1	0	You can teleport to one of your own bots.	Teleporting is opt-in.
 AiPlayerbot.PlayerGraveyardRevive	group	1.0	0	Stranded party bots can revive at a spirit healer.	Opt-in.
 AiPlayerbot.PoolBotTradeMode	world	0.4.1	0	Free bots can accept trade from strangers.	Opt-in.
