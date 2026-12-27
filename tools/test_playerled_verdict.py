@@ -955,6 +955,55 @@ class PlayerLedVerdict(unittest.TestCase):
         result = self.recording(chat=chat, json_output=False)
         self.assertIn('tank on stay: 5', result.stdout)
 
+    def test_tank_stay_ends_on_free_guard_or_group_follow(self):
+        stay = dict(t=EPOCH + 15, chat='TortoiseBots: stay FIXTURE-A: ok order 4')
+        ends = ['TortoiseBots: free fixture-a: ok',
+                'TortoiseBots: guard fixture-a: ok',
+                'TortoiseBots: follow: ok 2 bot(s)',
+                'TortoiseBots: free: ok 2 bot(s)',
+                'TBM:ACTION_ACK|free|party|2|-']
+        for line in ends:
+            with self.subTest(line=line):
+                chat = [stay, dict(t=EPOCH + 18, chat=line)]
+                report = self.check(self.recording(chat=chat), 0, 3, 'PASS')
+                tank = report['rules'][2]
+                self.assertEqual((tank['count'], tank['tank_stay']), (11, 0))
+
+    def test_tank_target_at_opener_needs_a_fresh_held_sample(self):
+        openers = list(range(6, 77, 7))
+
+        def target_rows(mode):
+            def edit(rows):
+                rows = list(rows)
+                for row in rows:
+                    if row['k'] != 'frame':
+                        continue
+                    for i, opener in enumerate(openers):
+                        start = opener * 1000
+                        mob = dict(g=f'client-{i}', x=0, y=0, z=0, hp=100)
+                        if mode == 'held' and start <= row['t'] <= start + 4000:
+                            row['mobs'].append({**mob, 'tg': 'server-a'})
+                        elif mode == 'left' and start <= row['t'] <= start + 1500:
+                            target = 'server-a' if row['t'] < start + 1500 else 'server-b'
+                            row['mobs'].append({**mob, 'tg': target})
+                        elif mode == 'stale' and row['t'] == start - 1500:
+                            row['mobs'].append({**mob, 'tg': 'server-a'})
+                        elif mode == 'hit' and row['t'] == start:
+                            row['mobs'].append({**mob, 'tg': 'server-a'})
+                return rows
+            return edit
+
+        deaths = [combat(t + 6, 'unit_died', target_guid=f'client-{i}') for i, t in enumerate(openers)]
+        report = self.check(self.recording(tank_delay=None, trace_rows=target_rows('held')), 0, 3, 'PASS')
+        self.assertEqual((report['rules'][2]['count'], report['rules'][2]['median']), (11, 0.0))
+        report = self.check(self.recording(trace_rows=target_rows('hit')), 0, 3, 'PASS')
+        self.assertEqual(report['rules'][2]['median'], 0.0)
+        for mode in ('left', 'stale'):
+            with self.subTest(mode=mode):
+                report = self.check(self.recording(tank_delay=None, trace_rows=target_rows(mode),
+                                                   extra_events=deaths), 1, 3, 'FAIL')
+                self.assertEqual(report['rules'][2]['never'], 11)
+
     def test_tank_clock_stops_when_enemy_targets_or_strikes_tank(self):
         def target_rows(rows):
             rows = list(rows)

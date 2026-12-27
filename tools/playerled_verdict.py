@@ -37,9 +37,13 @@ ITEM_ACTIONS = {
 }
 ROLE_LABELS = {'tank': 'tank', 'heal': 'healer', 'dps': 'damage bot'}
 RULE_NAMES = ['No wipe', 'All bosses', 'Tank', 'Nobody left', 'Raise']
-CHAT_ORDER = re.compile(r'(?:^|\btortoisebots:\s*)(stay|follow)\s+(.+?):\s*ok\b', re.IGNORECASE)
+CHAT_ORDER = re.compile(
+    r'(?:^|\btortoisebots:\s*)(stay|follow|free|guard)(?:\s+(.+?))?:\s*ok\b', re.IGNORECASE)
+ADDON_ORDER = re.compile(r'\btbm:action_ack\|(stay|follow|free|guard)\|([^|]*)\|', re.IGNORECASE)
 CAST_WINDOW = 1000
 HELPER_WINDOW = 8000
+TARGET_SAMPLE = 1000
+TARGET_HOLD = 4000
 
 
 def rows(path):
@@ -221,9 +225,7 @@ def read_trace(path, map_id, sightings, times, client_maps):
                 mob_guid = name(mob.get('g'))
                 if mob_guid:
                     target_guid = name(mob.get('tg')) if mob.get('tg') else None
-                    history = trace.mob_targets[mob_guid]
-                    if not history or history[-1][1] != target_guid:
-                        history.append((at, target_guid))
+                    trace.mob_targets[mob_guid].append((at, target_guid))
             for index in range(bisect_left(times, at - 2000), bisect_right(times, at + 2000)):
                 for mob in mobs:
                     sightings[index].consider(path, at, mob)
@@ -413,6 +415,26 @@ def alive_transitions(events):
     return alive
 
 
+def tank_order_state(tank, text):
+    match = CHAT_ORDER.search(text)
+    if match:
+        verb = match.group(1).casefold()
+        target = name(match.group(2).strip()) if match.group(2) else ''
+        if target and target != tank:
+            return None
+        return verb == 'stay'
+    match = ADDON_ORDER.search(text)
+    if match:
+        verb = match.group(1).casefold()
+        scope = match.group(2).casefold()
+        if scope.startswith('bot:'):
+            target = name(scope[4:])
+            if target and target != tank:
+                return None
+        return verb == 'stay'
+    return None
+
+
 def client_tank_state(path, tank):
     stay_events, dead_events, player_guids = [], [], set()
     if not path:
@@ -420,10 +442,10 @@ def client_tank_state(path, tank):
     for row in rows(path):
         if not row:
             continue
-        if isinstance(row.get('chat'), str) and row.get('t') is not None:
-            match = CHAT_ORDER.search(row['chat'])
-            if match and tank and name(match.group(2).strip()) == tank:
-                stay_events.append((ms(row['t']), match.group(1).casefold() == 'stay'))
+        if tank and isinstance(row.get('chat'), str) and row.get('t') is not None:
+            state = tank_order_state(tank, row['chat'])
+            if state is not None:
+                stay_events.append((ms(row['t']), state))
         if not player_sample(row):
             continue
         me = row['me']
@@ -453,13 +475,8 @@ def trace_tank_state(traces, tank):
                 dead_events.append((at, not alive))
         for mob, history in trace.mob_targets.items():
             mob_targets.setdefault(name(mob), []).extend(history)
-    for mob, history in mob_targets.items():
+    for history in mob_targets.values():
         history.sort(key=lambda item: item[0])
-        cleaned = []
-        for at, target in history:
-            if not cleaned or cleaned[-1][1] != target:
-                cleaned.append((at, target))
-        mob_targets[mob] = cleaned
     return party_guids, tank_guids, dead_events, mob_targets
 
 
@@ -470,10 +487,42 @@ def enemy_mob(target, mob_targets, enemy_mobs):
     return mapped if mapped in mob_targets else None
 
 
-def tank_target_time(history, tank_guids, at, high):
+def target_held(history, index, tank_guids, start, limit, high, max_gap):
+    if limit > high:
+        return False
+    gap = max(max_gap, TARGET_SAMPLE)
+    previous = start
+    for when, target in history[index:]:
+        if when > high:
+            break
+        if when - previous > gap or target not in tank_guids:
+            return False
+        previous = when
+        if when >= limit:
+            return True
+    return False
+
+
+def tank_target_time(history, tank_guids, at, high, damage=None, max_gap=0):
     index = bisect_right(history, at, key=lambda item: item[0])
     if index and history[index - 1][1] in tank_guids:
-        return at
+        when = history[index - 1][0]
+        if at - when <= TARGET_SAMPLE:
+            limit = at + TARGET_HOLD
+            if damage is not None and damage <= limit:
+                return at
+            if target_held(history, index, tank_guids, when, limit, high, max_gap):
+                return at
+        left = False
+        for when, target in history[index:]:
+            if when > high:
+                break
+            if target in tank_guids:
+                if left:
+                    return when
+            else:
+                left = True
+        return None
     for when, target in history[index:]:
         if when > high:
             break
@@ -518,6 +567,7 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
     missing_numbers = 0
     stay_events, client_dead_events, player_guids = client_tank_state(client, tank)
     party_guids, tank_guids, trace_dead_events, mob_targets = trace_tank_state(traces, tank)
+    max_gap = max((trace.cadence for trace in traces), default=0)
     if player_guid:
         player_guids.add(name(player_guid))
     tank_ids = set(tank_guids)
@@ -620,7 +670,7 @@ def score_tank(path, player, player_guid, tank, bots, deaths, start, low, high, 
         pull.mob = enemy_mob(pull.target, mob_targets, enemy_mobs)
         candidates = [pull.hit] if pull.hit is not None else []
         if pull.mob and tank_guids:
-            at = tank_target_time(mob_targets[pull.mob], tank_guids, pull.at, high)
+            at = tank_target_time(mob_targets[pull.mob], tank_guids, pull.at, high, pull.hit, max_gap)
             if at is not None:
                 candidates.append(at)
         strike_list = strikes.get(pull.target, ())
