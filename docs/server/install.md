@@ -180,6 +180,9 @@ mysql -u USER -p characters < forever/sql/characters/2026_11_20_02_tb_pool_rows.
 mysql -u USER -p hotfixes < forever/sql/hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql
 ```
 
+Apply `forever/sql/characters/2026_12_27_00_tb_character_row_audit.sql` to the characters database.
+Guild orders stay closed and bots spend no gold until startup cleanup finishes.
+
 Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world`, `characters` or `hotfixes`). Three files write to a database named `world`: `2026_11_23_00_tortoisebots_travelnodes.sql`, `2026_11_24_00_tortoisebots_zonelevels.sql` and `2026_12_03_00_tortoisebots_new_zone_levels.sql`. If your world database has another name, remove the prefix from them. By hand:
 
 ```bash
@@ -350,6 +353,7 @@ The database commands read the user, password and host from your MySQL option fi
    - `2026_12_23_20_tb_run_given_item_old.sql` keeps the retired run-item records under a new table name.
    - `2026_12_23_21_tb_ahbot_buyout_old.sql` keeps the retired buyer records under a new table name.
    - `2026_12_26_00_tb_ahbot_sell_round.sql` saves the auction seller's progress so it can resume after restart.
+   - `2026_12_27_00_tb_character_row_audit.sql` lets startup cleanup record the saved rows it removes. Without it, guild orders stay closed and bots spend no gold.
 
    If you changed dungeon plan rows yourself, read [Dungeon routes you changed](#dungeon-routes-you-changed).
 8. **Review your settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`.

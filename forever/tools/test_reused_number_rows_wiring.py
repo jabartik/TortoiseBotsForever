@@ -80,7 +80,7 @@ class SavedRows(unittest.TestCase):
     def test_restart_journals_locked_rows_and_deletes_the_same_keys(self):
         select = func(ROWS, "std::string SelectKeysSql(")
         delete = func(ROWS, "std::string DeleteKeysSql(")
-        sweep = func(ROWS, "bool Sweep()")
+        sweep = func(ROWS, "bool Sweep(")
         self.assertIn("FOR UPDATE", select)
         self.assertIn("tb_character_row_audit", select)
         self.assertIn("a.`guid`", delete)
@@ -90,7 +90,7 @@ class SavedRows(unittest.TestCase):
         self.assertIn("cleared saved row", ROWS)
 
     def test_startup_checks_character_numbers_before_deleting(self):
-        sweep = func(ROWS, "bool Sweep()")
+        sweep = func(ROWS, "bool Sweep(")
         self.assertLess(sweep.index("MAX(`guid`)"), sweep.index("SavedKey("))
         self.assertLess(sweep.index("SavedKey("), sweep.index("BeginTransaction()"))
 
@@ -141,6 +141,47 @@ class SavedRows(unittest.TestCase):
     def test_failed_startup_retries_on_config_load(self):
         config = func(SCRIPTS, "void OnConfigLoad(bool reload) override")
         self.assertRegex(config, r"if \(!reload \|\| charrows::SweepPending\(\)\)")
+
+    def test_missing_audit_table_names_the_migration_and_paused_services(self):
+        migration = "2026_12_27_00_tb_character_row_audit.sql"
+        with self.subTest("installation guide"):
+            install = (ROOT / "docs/server/install.md").read_text()
+            self.assertTrue(f"- `{migration}`" in install, f"Missing {migration} from the manual update list")
+        with self.subTest("SQL catalog"):
+            catalog = (ROOT / "forever/sql/README.md").read_text()
+            self.assertTrue(f"| `characters/{migration}` |" in catalog, f"Missing {migration} from the SQL catalog")
+        with self.subTest("startup warning"):
+            schema = func(ROWS, "bool AuditTableReady(")
+            self.assertRegex(schema, r"present = TbCharStore::HasColumns\(kAuditTable, \{\}, &answered\);")
+            self.assertRegex(schema, r'if \(answered\)\s*auditTableWarning = present\s*\? "[^"]+"\s*'
+                                     rf': "Apply forever/sql/characters/{re.escape(migration)} ')
+            sweep = func(ROWS, "bool Sweep(")
+            self.assertRegex(sweep, r"if \(!AuditTableReady\(auditTableWarning\)\)\s*return false;")
+            startup = func(ROWS, "bool SweepGone()")
+            self.assertIn('auditTableWarning ? auditTableWarning : "Saved character cleanup is incomplete."', startup)
+            self.assertIn("Guild orders stay closed", startup)
+            self.assertIn("bots spend no gold", startup)
+
+    def test_incomplete_audit_table_names_the_table(self):
+        schema = func(ROWS, "bool AuditTableReady(")
+        self.assertRegex(schema, r'auditTableWarning = present\s*\? "The tb_character_row_audit table is incomplete\."')
+
+    def test_manual_install_requires_the_audit_migration(self):
+        install = (ROOT / "docs/server/install.md").read_text()
+        manual = install.split("### Applying a file by hand\n")[1].split("\n## ")[0]
+        self.assertIn("Apply `forever/sql/characters/2026_12_27_00_tb_character_row_audit.sql`", manual)
+
+    def test_config_reload_reports_committed_cleanup_without_deleting_again(self):
+        config = func(SCRIPTS, "void OnConfigLoad(bool reload) override")
+        self.assertRegex(config, r"if \(!reload \|\| charrows::SweepPending\(\)\)\s*charrows::SweepGone\(\);")
+        sweep = func(ROWS, "bool Sweep(")
+        report_only = re.search(r"static bool (\w+) = false;\s*if \(\1\)\s*return ReportAudit\(\);", sweep)
+        self.assertIsNotNone(report_only)
+        self.assertLess(report_only.end(), sweep.index("BeginTransaction()"))
+        self.assertRegex(sweep, r"AsyncCommitTransaction\(trans\)\.m_future\.get\(\)\)\s*return false;\s*"
+                                rf"{report_only[1]} = true;\s*return ReportAudit\(\);")
+        report = func(ROWS, "bool ReportAudit()")
+        self.assertRegex(report, r"if \(!result\)\s*return false;")
 
 
 class Creation(unittest.TestCase):
@@ -199,10 +240,11 @@ class Deletion(unittest.TestCase):
 
 class Startup(unittest.TestCase):
     def test_sweep_checks_tables_before_starting_transaction(self):
-        sweep = func(ROWS, "bool Sweep()")
+        sweep = func(ROWS, "bool Sweep(")
         transaction = sweep.index("CharacterDatabase.BeginTransaction()")
-        self.assertLess(sweep.index("ReadTables(tables)"), transaction)
-        self.assertLess(sweep.index("AuditTableReady()"), transaction)
+        before_transaction = sweep[:transaction]
+        self.assertRegex(before_transaction, r"if \(!ReadTables\(tables\)\)\s*return false;")
+        self.assertRegex(before_transaction, r"if \(!AuditTableReady\(auditTableWarning\)\)\s*return false;")
         read = func(ROWS, "bool ReadTables(")
         self.assertRegex(read, r"if \(!answered\)\s*return false;")
         self.assertRegex(read, r"if \(!present\)\s*continue;")
@@ -276,8 +318,8 @@ class Startup(unittest.TestCase):
     def test_sweep_tries_once_more_then_keeps_the_stores_closed(self):
         sweep = func(ROWS, "bool SweepGone()")
         self.assertNotIn("ReadRetry", sweep)
-        self.assertIn("Sweep() || Sweep()", sweep)
-        self.assertIn("g_sweepPending.store(!complete)", sweep)
+        self.assertRegex(sweep, r"complete = Sweep\(auditTableWarning\) \|\| Sweep\(auditTableWarning\);\s*"
+                                r"g_sweepPending.store\(!complete\);")
         self.assertEqual(sweep.count("TC_LOG_WARN"), 1)
         self.assertIn("configuration load", sweep)
 

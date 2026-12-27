@@ -143,9 +143,19 @@ std::string DeleteKeysSql(Table const& table, std::string const& batch)
         " WHERE a.`batch` = '{}' AND a.`row_table` = '{}'", table.table, table.column, key, batch, table.table);
 }
 
-bool AuditTableReady()
+bool AuditTableReady(char const*& auditTableWarning)
 {
-    return TbCharStore::HasColumns(kAuditTable, { "batch", "row_table", "guid", "row_key", "gold", "items", "guild" });
+    bool answered = false;
+    bool const ready = TbCharStore::HasColumns(
+        kAuditTable, { "batch", "row_table", "guid", "row_key", "gold", "items", "guild" }, &answered);
+    auditTableWarning = nullptr;
+    if (ready || !answered)
+        return ready;
+    bool const present = TbCharStore::HasColumns(kAuditTable, {}, &answered);
+    if (answered)
+        auditTableWarning = present ? "The tb_character_row_audit table is incomplete."
+            : "Apply forever/sql/characters/2026_12_27_00_tb_character_row_audit.sql to the characters database.";
+    return false;
 }
 
 bool ReadTables(std::vector<Table>& tables)
@@ -211,8 +221,12 @@ bool ReportAudit()
     return true;
 }
 
-bool Sweep()
+bool Sweep(char const*& auditTableWarning)
 {
+    static bool committed = false;
+    if (committed)
+        return ReportAudit();
+
     if (!TbCharStore::HasColumns("characters", { "guid" }))
         return false;
     QueryResult const highest = TbCharStore::Query("SELECT COALESCE(MAX(`guid`), 0) AS highest_guid FROM `characters`");
@@ -226,7 +240,7 @@ bool Sweep()
         return false;
     if (tables.empty())
         return true;
-    if (!AuditTableReady())
+    if (!AuditTableReady(auditTableWarning))
         return false;
 
     CharacterDatabaseTransaction const trans = CharacterDatabase.BeginTransaction();
@@ -238,6 +252,7 @@ bool Sweep()
     }
     if (!CharacterDatabase.AsyncCommitTransaction(trans).m_future.get())
         return false;
+    committed = true;
     return ReportAudit();
 }
 } // namespace
@@ -276,12 +291,14 @@ bool SweepGone()
     static bool complete = false;
     if (complete)
         return true;
-    complete = Sweep() || Sweep();
+    char const* auditTableWarning = nullptr;
+    complete = Sweep(auditTableWarning) || Sweep(auditTableWarning);
     g_sweepPending.store(!complete);
     if (!complete)
         TC_LOG_WARN("tortoisebots",
-            "TortoiseBots: saved character rows could not be checked; guild order stores stay closed "
-            "and bots spend no gold (vendor, repair, trainer, auction) until cleanup succeeds on a configuration load");
+            "TortoiseBots: {} Guild orders stay closed and bots spend no gold (vendor, repair, trainer, auction) "
+            "until saved character cleanup finishes on a configuration load.",
+            auditTableWarning ? auditTableWarning : "Saved character cleanup is incomplete.");
     return complete;
 }
 } // namespace TortoiseBots::charrows
