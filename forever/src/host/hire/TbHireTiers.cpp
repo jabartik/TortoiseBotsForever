@@ -134,23 +134,33 @@ bool KillTableReady()
     return TbCharStore::HasColumns(kKillTable, columns);
 }
 
-void LoadKills(uint32 guidLow)
+bool LoadKills(uint32 guidLow)
 {
-    if (!guidLow)
-        return;
-    std::set<uint32> kills;
-    // Characters with valid saved kills see them again on their next login after cleanup succeeds.
-    if (!charrows::SweepPending() && KillTableReady())
-    {
-        QueryResult rows = TbCharStore::Query("SELECT `boss_entry` FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = " + std::to_string(guidLow));
-        if (rows)
-            do
-            {
-                kills.insert(rows->Fetch()[0].GetUInt32());
-            } while (rows->NextRow());
-    }
+    if (!guidLow || charrows::SweepPending())
+        return false;
     std::lock_guard<std::mutex> lock(g_killMutex);
-    g_kills[guidLow] = std::move(kills);
+    if (g_kills.find(guidLow) != g_kills.end())
+        return true;
+    if (!KillTableReady())
+        return false;
+
+    std::string const from = " FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = " + std::to_string(guidLow);
+    QueryResult const rows = TbCharStore::Query("SELECT `boss_entry`" + from);
+    if (!rows)
+    {
+        // The query API returns null for both an empty result and a failed read.
+        QueryResult const count = TbCharStore::Query("SELECT COUNT(*)" + from);
+        if (!count || count->Fetch()[0].GetUInt64() != 0)
+            return false;
+    }
+    std::set<uint32> kills;
+    if (rows)
+        do
+        {
+            kills.insert(rows->Fetch()[0].GetUInt32());
+        } while (rows->NextRow());
+    g_kills.emplace(guidLow, std::move(kills));
+    return true;
 }
 
 void DropKills(uint32 guidLow)
@@ -163,19 +173,15 @@ void DropKills(uint32 guidLow)
 
 bool AddKill(uint32 guidLow, uint32 encounter)
 {
-    if (charrows::SweepPending())
+    if (!LoadKills(guidLow))
         return false;
-    if (!guidLow)
+    std::lock_guard<std::mutex> lock(g_killMutex);
+    auto const it = g_kills.find(guidLow);
+    if (it == g_kills.end() || !it->second.insert(encounter).second)
         return false;
-    {
-        std::lock_guard<std::mutex> lock(g_killMutex);
-        if (!g_kills[guidLow].insert(encounter).second)
-            return false;
-    }
-    if (KillTableReady())
-        TbCharStore::Execute("INSERT IGNORE INTO `tortoise_bots_hire_unlock_kills` (`guid`, `boss_entry`, `killed_at`) VALUES ("
-            + std::to_string(guidLow) + ", " + std::to_string(encounter) + ", "
-            + std::to_string(uint32(GameTime::GetGameTime())) + ")");
+    TbCharStore::Execute("INSERT IGNORE INTO `tortoise_bots_hire_unlock_kills` (`guid`, `boss_entry`, `killed_at`) VALUES ("
+        + std::to_string(guidLow) + ", " + std::to_string(encounter) + ", "
+        + std::to_string(uint32(GameTime::GetGameTime())) + ")");
     return true;
 }
 

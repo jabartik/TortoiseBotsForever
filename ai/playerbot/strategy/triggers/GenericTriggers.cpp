@@ -219,8 +219,10 @@ bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai, Unit* target)
     Player* const bot = ai->GetBot();
     Group* const group = bot->GetGroup();
     Map const* const map = bot->FindMap();
+    Engine* const combatEngine = ai->GetEngineByState(BotState::BOT_STATE_COMBAT);
     if (!map || !map->IsDungeon() || map->IsRaid() || bot->InBattleground() ||
-        !IsGroupedHealer(ai) || group->isRaidGroup() || ai->IsRealPlayer())
+        !group || group->isRaidGroup() || ai->IsRealPlayer() ||
+        !combatEngine || !combatEngine->ContainsStrategy(STRATEGY_TYPE_HEAL))
         return false;
 
     bool hasRealPlayer = false;

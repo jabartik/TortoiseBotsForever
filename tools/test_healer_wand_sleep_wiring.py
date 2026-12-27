@@ -37,7 +37,9 @@ class HealerWandSleepWiringTest(unittest.TestCase):
 
     def test_large_pull_counts_living_enemies_on_party_and_pets_in_the_dungeon(self):
         fn = body(TRIGGERS, "bool ai::HealerHoldsDungeonDamage(PlayerbotAI* ai, Unit* target)")
-        for gate in ("IsGroupedHealer(ai)", "ai->IsRealPlayer()", "bot->InBattleground()", "group->isRaidGroup()",
+        self.assertIn("ai->GetEngineByState(BotState::BOT_STATE_COMBAT)", fn)
+        for gate in ("combatEngine->ContainsStrategy(STRATEGY_TYPE_HEAL)", "ai->IsRealPlayer()",
+                     "bot->InBattleground()", "group->isRaidGroup()",
                      "map->IsDungeon()", "map->IsRaid()", "NoGroupMemberNear(bot)", "SideRoomCutOff(ai, bot)",
                      "LiveGroupMembers(group)", "member->FindMap() != map", "member->GetPet()", "unit->getAttackers()",
                      "attacker->IsAlive()", "attacker->GetVictim() == unit", "++enemies >= 5"):

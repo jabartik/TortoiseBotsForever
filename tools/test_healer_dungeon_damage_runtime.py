@@ -77,16 +77,24 @@ struct Player : Unit
     bool InBattleground() const { return battleground; }
     unsigned GetMaxPower(int) const { return 100; }
 };
+enum class BotState { BOT_STATE_COMBAT };
+struct Engine
+{
+    bool healer = true;
+    bool ContainsStrategy(int) const { return healer; }
+};
 struct PlayerbotAI
 {
     Player* bot;
     Unit* current = nullptr;
     Unit* ordered = nullptr;
     Unit* novaTarget = nullptr;
-    bool healer = true, realPlayer = false;
+    bool nonCombatHealer = false, realPlayer = false;
+    Engine combat;
     uint8 health = 100, mana = 100;
     Player* GetBot() const { return bot; }
-    bool ContainsStrategy(int) const { return healer; }
+    Engine* GetEngineByState(BotState) { return &combat; }
+    bool ContainsStrategy(int) const { return nonCombatHealer || combat.healer; }
     bool IsRealPlayer() const { return realPlayer; }
     bool IsRealPlayer(Player* member) const { return member->realPlayer; }
     bool HasPullWindow() const { return false; }
@@ -288,6 +296,12 @@ int main()
     assert(mana.GetValue(&enemyShock) == 0.0f);
     assert(mana.GetValue(&judgement) == 1.0f);
     assert(mana.GetValue(&consecration) == 0.0f);
+    ai.nonCombatHealer = true;
+    ai.combat.healer = false;
+    assert(!HealerHoldsDungeonDamage(&ai, ai.current));
+    assert(mana.GetValue(&consecration) == 1.0f);
+    ai.nonCombatHealer = false;
+    ai.combat.healer = true;
     ai.ordered = ai.current;
     assert(mana.GetValue(&consecration) == 1.0f);
     ai.ordered = nullptr;
@@ -305,9 +319,9 @@ int main()
     bot.wand = false;
     CastSpellAction lightning("lightning bolt", ai.current);
     assert(mana.GetValue(&lightning) == 0.0f);
-    ai.healer = false;
+    ai.combat.healer = false;
     assert(mana.GetValue(&lightning) == 1.0f);
-    ai.healer = true;
+    ai.combat.healer = true;
     for (bool* outsideScope : {&map.raid, &group.raid, &bot.battleground, &ai.realPlayer})
     {
         *outsideScope = true;
