@@ -34,6 +34,7 @@ namespace ai
     class MovementAction;
     struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
+    bool InSwimmableWater(Unit* unit);
     class IdleMobVeto;
 
     // The move body of a carrier's escape (DungeonActions.cpp): the universal bomb runout and the flee_on_aura row
@@ -411,7 +412,9 @@ namespace ai
         // No result when ordinary movement owns the approach.
         std::optional<bool> TrySwimApproach(Unit* target, float stopYd, char const* site, bool following = false,
             std::function<bool(WorldPosition const&)> const& clear = {}, bool preferDirect = false);
-        std::optional<bool> TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface = false);
+        bool SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface, bool playerSwim);
+        std::optional<bool> TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface = false,
+            bool playerSwim = false);
         // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
         // under way and breaks a cast only once launched.
         LaunchGuard launchGuard;

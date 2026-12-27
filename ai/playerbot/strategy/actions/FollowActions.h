@@ -18,6 +18,7 @@ namespace ai
 
     private:
         bool ExecuteFollow(Unit* followTarget);
+        std::optional<bool> FollowPlayerSwim(Unit* followTarget);
 
         // Lead-trail catch-up (AiPlayerbot.RaidFollowWedge): a far follower
         // walks the leader's recorded positions (PlayerbotAI::GetLeadTrail)
