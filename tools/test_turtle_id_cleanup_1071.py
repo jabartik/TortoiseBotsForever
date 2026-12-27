@@ -19,6 +19,11 @@ def read(rel):
         return fh.read()
 
 
+def cleanup_migrations():
+    # The #1071 cleanup itself. A plan's route migration also deletes boss rows (its own plan's) and inserts them again.
+    return [(name, text) for name, text in boss_delete_migrations() if "turtle" in name.lower() or "boss" in name.lower()]
+
+
 def boss_delete_migrations():
     found = []
     for path in sorted(glob.glob(os.path.join(WORLD_SQL, "*.sql"))):
@@ -30,7 +35,7 @@ def boss_delete_migrations():
 
 class TurtleBossRows(unittest.TestCase):
     def test_new_migration_deletes_the_four_turtle_only_rows(self):
-        files = [name for name, text in boss_delete_migrations() if "turtle" in name.lower() or "boss" in name.lower()]
+        files = [name for name, text in cleanup_migrations()]
         self.assertTrue(files, "no migration deletes from ai_dungeon_boss")
         text = dict(boss_delete_migrations())[files[-1]]
         pairs = set()
@@ -39,7 +44,8 @@ class TurtleBossRows(unittest.TestCase):
         self.assertEqual(TURTLE_BOSS_ROWS, TURTLE_BOSS_ROWS & pairs, "the migration must name all four (map, entry) rows")
 
     def test_migration_only_deletes_and_never_touches_applied_files(self):
-        name, text = boss_delete_migrations()[-1]
+        self.assertTrue(cleanup_migrations(), "no cleanup migration deletes from ai_dungeon_boss")
+        name, text = cleanup_migrations()[-1]
         code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("--"))
         statements = [s.strip() for s in code.split(";") if s.strip()]
         for stmt in statements:

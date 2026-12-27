@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cmath>
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -151,8 +152,8 @@ namespace ai
         bool IsOverworld() const { return isOverworld(); }
         bool isBg() const { return mapId == 27 || mapId == 30 || mapId == 489 || mapId == 529; }
         bool isInstance() const { return !isOverworld() || mapId == 609;}
-        bool isInWater() const { return getTerrain() ? TerrainInWater(getTerrain(), x, y, z) : false; };
-        bool isUnderWater() const { return getTerrain() ? TerrainUnderWater(getTerrain(), x, y, z) : false; };
+        bool isInWater() const { return TerrainInWater(getTerrain(), x, y, z); }
+        bool isUnderWater() const { return TerrainUnderWater(getTerrain(), x, y, z); }
         bool IsUnderWater() const { return isUnderWater(); }
         // In magma by the core's own rule (MagmaHazardPolicy.h); the overload
         // takes a terrain the caller already resolved (one lookup per route).
@@ -162,8 +163,13 @@ namespace ai
         bool isInSlime(const TerrainInfo* terrain) const;
         bool setAtWaterSurface();
         bool isUnderground() const;
-        float getWaterLevel() const { return getTerrain() ? TerrainWaterOrGroundLevel(getTerrain(), x, y, z) : -200000.0f; };
-        float getGroundLevel() const { float ground = 0.0f; TerrainWaterOrGroundLevel(getTerrain(), x, y, z, &ground); return ground; };
+        float getWaterLevel() const { return TerrainWaterOrGroundLevel(getTerrain(), x, y, z); }
+        float getGroundLevel() const
+        {
+            float ground = 0.0f;
+            TerrainWaterOrGroundLevel(getTerrain(), x, y, z, &ground);
+            return ground;
+        }
 
         WorldPosition relPoint(const WorldPosition& center) const { return WorldPosition(mapId, x - center.x, y - center.y, z - center.z, o); }
         WorldPosition offset(const WorldPosition& center) const { return WorldPosition(mapId, x + center.x, y + center.y, z + center.z, o); }
@@ -249,25 +255,58 @@ namespace ai
         const MapEntry* GetMapEntry() const { return getMapEntry(); }
         uint32 getFirstInstanceId() const { return FirstInstanceId(getMapId()); }
 
-        Map* getMap(uint32 instanceId) const { if (!*this) return nullptr; loadMapAndVMap(instanceId); return sMapMgr->FindMap(mapId, instanceId ? instanceId : (getMapEntry()->Instanceable() ? getFirstInstanceId() : 0)); }
+        Map* getMap(uint32 instanceId) const
+        {
+            if (!*this)
+                return nullptr;
+            MapEntry const* entry = getMapEntry();
+            if (!entry)
+                return nullptr;
+            loadMapAndVMap(instanceId);
+            if (!instanceId && entry->Instanceable())
+                instanceId = getFirstInstanceId();
+            return sMapMgr->FindMap(mapId, instanceId);
+        }
         const TerrainInfo* getTerrain() const { return TerrainOf(getMap(getFirstInstanceId()), getMapId()); }
         const TerrainInfo* GetTerrain() const { return getTerrain(); }
-        bool isDungeon() { return getMapEntry()->IsDungeon(); }
+        bool isDungeon()
+        {
+            MapEntry const* entry = getMapEntry();
+            return entry && entry->IsDungeon();
+        }
         bool IsDungeon() { return isDungeon(); }
         bool isCity() { AreaTableEntry const* area = GetArea(); return area && (area->Flags[0] & uint32(AreaFlags::LinkedChatSpecialArea | AreaFlags::AllowTradeChannel)) != 0; }
         float getVisibilityDistance() { return VisibilityDistance(getMap(0), isOverworld()); }
 
         bool IsInStaticLineOfSight(WorldPosition pos, float heightMod = 0.5f) const;
-        bool IsInLineOfSight(WorldPosition pos, float heightMod = 0.5f) const { return mapId == pos.mapId && getMap(getFirstInstanceId()) && MapLineOfSight(getMap(getFirstInstanceId()), x, y, z + heightMod, pos.x, pos.y, pos.z + heightMod); }
-        bool GetHitPosition(WorldPosition& pos) { return MapLineOfSightHit(getMap(getFirstInstanceId()), x, y, z, pos.x, pos.y, pos.z); };
+        bool IsInLineOfSight(WorldPosition pos, float heightMod = 0.5f) const
+        {
+            return mapId == pos.mapId &&
+                MapLineOfSight(getMap(getFirstInstanceId()), x, y, z + heightMod, pos.x, pos.y, pos.z + heightMod);
+        }
+        bool GetHitPosition(WorldPosition& pos)
+        {
+            return MapLineOfSightHit(getMap(getFirstInstanceId()), x, y, z, pos.x, pos.y, pos.z);
+        }
 
 
         bool isOutside() const { WorldPosition high(*this); high.setZ(z + 500.0f); return IsInLineOfSight(high); }
         // The bot's `swim` parameter is not part of the core's height read; the bot walks on the map's vmap height.
-        float getHeight(bool swim = false) const { return getMap(getFirstInstanceId()) ? TerrainHeight(getMap(getFirstInstanceId()), x, y, z, DEFAULT_HEIGHT_SEARCH) : z; }
+        float getHeight(bool swim = false) const
+        {
+            Map* map = getMap(getFirstInstanceId());
+            return map ? TerrainHeight(map, x, y, z, DEFAULT_HEIGHT_SEARCH) : z;
+        }
         float GetHeight(bool swim = false) const { return getHeight(swim); }
-        float GetHeightInRange(float maxSearchDist = 4.0f) const { return getMap(getFirstInstanceId()) ? BoundedTerrainHeight(getMap(getFirstInstanceId()), x, y, z, maxSearchDist) : z; }
-        bool ResolveFloorHeight(float refZ, float& outZ, float maxStepYd = ai::kFloorMaxStepYd) const { return getMap(getFirstInstanceId()) ? ResolveSameLevelFloorHeight(getMap(getFirstInstanceId()), x, y, refZ, outZ, maxStepYd) : false; }
+        float GetHeightInRange(float maxSearchDist = 4.0f) const
+        {
+            Map* map = getMap(getFirstInstanceId());
+            return map ? BoundedTerrainHeight(map, x, y, z, maxSearchDist) : z;
+        }
+        bool ResolveFloorHeight(float refZ, float& outZ, float maxStepYd = ai::kFloorMaxStepYd) const
+        {
+            return ResolveSameLevelFloorHeight(getMap(getFirstInstanceId()), x, y, refZ, outZ, maxStepYd);
+        }
 
         float currentHeight() const { return z - getHeight(); }
 
@@ -323,6 +362,8 @@ namespace ai
 
         bool isValid() const { return MaNGOS::IsValidMapCoord(x, y, z, o); };
         virtual uint16 getAreaFlag() const {
+            if (!getMapEntry())
+                return 0;
             loadVMap();
             return isValid() && isVmapLoaded() ? AreaKeyAt(getMapId(), x, y, z) : 0; };
         AreaTableEntry const* GetArea() const;
@@ -367,6 +408,7 @@ namespace ai
         std::vector<G3D::Vector3> toPointsArray(const std::vector<WorldPosition>& path) const;
 
         //Pathfinding
+        bool CanSearchPathTo(const WorldPosition& end) const;
         // The core PathFinder's type for the last getPathStepFrom on this thread
         // (0 = none since the caller reset it): the action log's FAILED line reads it
         // for a failed move (MoveFailNotePolicy.h).
@@ -409,14 +451,17 @@ namespace ai
         bool GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange = true); //Generic terrain.
         std::vector<WorldPosition> ComputePathToRandomPoint(const Player* bot, const float radius, const bool randomRange = true); //For use with transports.
 
+        static float ReviveAggroRange(Unit const* unit, Player const* bot);
         uint32 getUnitsAggro(const std::list<ObjectGuid>& units, const Player* bot) const;
         uint32 GetUnitsAggro(const std::list<ObjectGuid>& units, const Player* bot) const { return getUnitsAggro(units, bot); }
 
         //Creatures
-        std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> getCreaturesNear(const float radius = 0, const uint32 entry = 0) const;
+        std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> getCreaturesNear(
+            float radius = 0, uint32 entry = 0, std::map<uint32, uint32>* skippedMaps = nullptr) const;
         std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> GetCreaturesNear(const float radius = 0, const uint32 entry = 0) const { return getCreaturesNear(radius, entry); }
         //GameObjects
-        std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> getGameObjectsNear(const float radius = 0, const uint32 entry = 0) const;
+        std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> getGameObjectsNear(
+            float radius = 0, uint32 entry = 0, std::map<uint32, uint32>* skippedMaps = nullptr) const;
         std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> GetGameObjectsNear(const float radius = 0, const uint32 entry = 0) const { return getGameObjectsNear(radius, entry); }
     private:
         // Hostile-town guard index. Rule (stated once, enforced in the build
@@ -589,7 +634,8 @@ namespace ai
     public:
         FindPointCreatureData(WorldPosition point1 = WorldPosition(), float radius1 = 0, uint32 entry1 = 0) { point = point1; radius = radius1; entry = entry1; }
 
-        bool operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair);
+        bool operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair,
+            std::map<uint32, uint32>* skippedMaps = nullptr);
         std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> GetResult() const { return data; };
     private:
         WorldPosition point;
@@ -605,7 +651,8 @@ namespace ai
     public:
         FindPointGameObjectData(WorldPosition point1 = WorldPosition(), float radius1 = 0, uint32 entry1 = 0) { point = point1; radius = radius1; entry = entry1; }
 
-        bool operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair);
+        bool operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair,
+            std::map<uint32, uint32>* skippedMaps = nullptr);
         std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> GetResult() const { return data; };
     private:
         WorldPosition point;

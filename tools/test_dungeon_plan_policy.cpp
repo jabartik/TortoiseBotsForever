@@ -176,8 +176,6 @@ static void TestNormalize()
     PlanStep item = Step(0, 7, PlanStepKind::UseItem);
     CHECK(NormalizePlanStep(item) == PlanStepRefusal::MissingEntry);
 
-    // The exact flag (an exact waypoint) belongs to a plain move only: on a
-    // move_direct, a pull or anything else it is a row the exporter got wrong.
     PlanStep foot = Step(0, 8, PlanStepKind::Move, -293.3f, 0.5f, -58.0f);
     foot.flags = kPlanFlagExact;
     CHECK(NormalizePlanStep(foot) == PlanStepRefusal::None && (foot.flags & kPlanFlagExact));
@@ -225,7 +223,7 @@ static void TestNormalize()
 
     // gossip: the NPC's entry and the option the way `.bot cmd gossip` counts it (1 at the top, at most 15). The flags
     // a gossip reads are the team flags (2/4, a door row per team), dead-is-done (512) and skip-unreachable (4096); any
-    // other one is refused, not ignored; the exact flag is refused as on any step that is not a move.
+    // other one is refused.
     PlanStep talk = Step(0, 13, PlanStepKind::Gossip, 1877.5f, 1199.6f, 8.9f);
     CHECK(NormalizePlanStep(talk) == PlanStepRefusal::MissingEntry);
     talk.entry = 7607;
@@ -1292,6 +1290,62 @@ static void TestLegNeedRowsRefused()
     CHECK(plan->NeedsOfLeg(2).empty());
 }
 
+// A Door row's how may name further doors of the same leg and key (" | doors: <object>[, ...]"): the loader strips
+// the list and adds one row per door in list order; bad lists and repeating objects are refused.
+static void TestLegNeedDoorLists()
+{
+    DungeonPlanTable table;
+    CHECK(table.AddPlan("bfd", 48));
+    CHECK(table.AddStep("bfd", Step(1, 1, PlanStepKind::Move, 1.0f, 2.0f, 3.0f)) == PlanStepRefusal::None);
+    PlanLegNeed need;
+    need.leg = 1;
+    need.item = 11000;
+    need.mode = LegNeedMode::Door;
+    need.pick = 250;
+    need.object = 170560;
+    need.name = "Shadowforge Key";
+    need.how = "Dark Iron Legacy quest | doors: 170570, 170559";
+    // The list is only for Door rows, and each object must be a positive integer.
+    PlanLegNeed bad = need;
+    bad.mode = LegNeedMode::Optional;
+    bad.pick = 0;
+    bad.object = 0;
+    CHECK(table.AddLegNeed("bfd", bad) == PlanNeedRefusal::BadObject);
+    bad = need;
+    bad.object = 180000;
+    bad.how = "x | doors: 0";
+    CHECK(table.AddLegNeed("bfd", bad) == PlanNeedRefusal::BadObject);
+    bad.how = "x | doors: abc";
+    CHECK(table.AddLegNeed("bfd", bad) == PlanNeedRefusal::BadObject);
+    bad.how = "x | doors: ";
+    CHECK(table.AddLegNeed("bfd", bad) == PlanNeedRefusal::BadObject);
+    bad.how = "x | doors: 180001, 180001";
+    CHECK(table.AddLegNeed("bfd", bad) == PlanNeedRefusal::Duplicate);
+    CHECK(table.AddLegNeed("bfd", need) == PlanNeedRefusal::None);
+    // The object list is checked against the rows already there, and a new object of the same leg/item is allowed.
+    PlanLegNeed repeat = need;
+    repeat.how = "x | doors: 170570";
+    CHECK(table.AddLegNeed("bfd", repeat) == PlanNeedRefusal::Duplicate);
+    repeat.how = "x | doors: 170560";
+    CHECK(table.AddLegNeed("bfd", repeat) == PlanNeedRefusal::Duplicate);
+    PlanLegNeed more = need;
+    more.object = 180001;
+    more.how = "x | doors: 180002";
+    CHECK(table.AddLegNeed("bfd", more) == PlanNeedRefusal::None);
+    table.Seal();
+    const DungeonPlan* plan = table.Find("bfd");
+    CHECK(plan != nullptr);
+    std::vector<const PlanLegNeed*> rows = plan->NeedsOfLeg(1);
+    CHECK(rows.size() == 5);
+    std::vector<std::uint32_t> const objects = {170560, 170570, 170559, 180001, 180002};
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        CHECK(rows[i]->object == objects[i]);
+        CHECK(rows[i]->item == 11000 && rows[i]->mode == LegNeedMode::Door && rows[i]->pick == 250);
+        CHECK(rows[i]->name == "Shadowforge Key" && rows[i]->how.find("doors:") == std::string::npos);
+    }
+}
+
 // NeedsOfLeg returns the leg's needs sorted by (leg, item).
 static void TestNeedsOfLegSorted()
 {
@@ -1340,14 +1394,17 @@ static void TestPullRowItemIsTheBodiesCeiling()
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::None);
 }
 
-// rest_full (1048576, kPlanFlagRestFull): a `rest` row rests to 95 % health and mana (DungeonRunPolicy.h
-// kFullRestLines) instead of the ordinary end lines; on any other kind it is refused, and a rest row takes no other flag.
 static void TestRestFullFlag()
 {
     CHECK(kPlanFlagRestFull == 1048576);
+    CHECK(kPlanFlagExact == 64);
     PlanStep rest = Step(0, 40, PlanStepKind::Rest, -690.0f, 526.0f, -276.4f);
     rest.flags = kPlanFlagRestFull;
     CHECK(NormalizePlanStep(rest) == PlanStepRefusal::None && (rest.flags & kPlanFlagRestFull));
+    rest.flags = kPlanFlagExact;
+    CHECK(NormalizePlanStep(rest) == PlanStepRefusal::None && rest.flags == 64);
+    rest.flags = kPlanFlagRestFull | kPlanFlagExact;
+    CHECK(NormalizePlanStep(rest) == PlanStepRefusal::None && rest.flags == 1048640);
     rest.flags = kPlanFlagAlliance;
     CHECK(NormalizePlanStep(rest) == PlanStepRefusal::BadParam);
     PlanStep move = Step(0, 41, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
@@ -1727,6 +1784,7 @@ int main()
     TestWaitForNpcFlag();
     TestDoorRowsAndTeamFlags();
     TestLegNeedRowsRefused();
+    TestLegNeedDoorLists();
     TestNeedsOfLegSorted();
     TestOpenProofRowParses();
     TestOpenProofIsNoPlainKind();

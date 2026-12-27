@@ -15,8 +15,9 @@ dungeon: Krol'dok Stronghold
 order: 8
 reference_order: 11
 level: 45
-proof: full run
-proof_date: 2026-12-14
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 134 of 134 steps, 63 of 63 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The proven route, six legs, 63 pulls, six bosses and the level-45 proof's limits."
 guide_blurb: "the six legs, 63 pulls and six bosses, proven at level 45"
 reference_bosses: "Slavecrusher Grox (258966), Twilight Commander Zarmok (258972), Nar'gurk (258964), War Handler Ashka (259281, with Snarlfang 259283 and Terrorhowl 259285 as first adds), Bossman Toof (264773), Overlord Mugg (258968)"
@@ -24,19 +25,23 @@ reference_bosses: "Slavecrusher Grox (258966), Twilight Commander Zarmok (258972
 
 # Krol'dok Stronghold Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 45 on core 0.1.44: all 134 steps, all 63 pulls and all six bosses,
+with no deaths, no wipes, no pauses and no help, in about 64 minutes.
+
 Krol'dok Stronghold is a Forever custom five-man on map 3039. The `kroldok_stronghold` plan is proven end to end: a
 full self-driven run at level 45 finished all 134 steps and all 63 pulls, killed Slavecrusher Grox, Twilight Commander
-Zarmok, Nar'gurk, War Handler Ashka, Bossman Toof and Overlord Mugg, with 0 deaths, 0 wipes, 0 pauses, 0 helps and no
-assertion, in about 67 minutes.
+Zarmok, Nar'gurk, War Handler Ashka, Bossman Toof and Overlord Mugg, with 0 deaths, 0 wipes, 0 pauses and 0 helps,
+in about 64 minutes.
 
 - **Recommended level:** 45, the level of the proof run.
-- **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a protection warrior tank
+- **Party:** one tank, one healer and three damage dealers, all host bots. The run of 14 December had a protection warrior tank
   with a holy priest, a mage, a rogue and a hunter.
 - **Plan:** `kroldok_stronghold` (6 legs, 134 steps, 63 pulls).
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-7554.730 -3772.080 132.580). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -79,8 +84,8 @@ target, and the fight is the party's ordinary class AI. Only War Handler Ashka's
 | Bossman Toof (264773) | 4 | Pulled as a boss step after the walk up and the leg's 11 pulls. | Nothing in the rows; the step only sets the target. |
 | Overlord Mugg (258968) | 5 | The last boss step, after four pulls on the final floor. | Nothing in the rows; the step only sets the target. |
 
-A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it, so do not read the end note as
-a kill. This proof killed all six.
+A waived boss gives no kill credit. `.tb run status <leader>` names it, so do not read the end note as
+a kill. The proof run killed all six.
 
 ## The upper-floor walks
 
@@ -113,7 +118,7 @@ problem.
 
 ## The Mugg floor on core 0.1.43
 
-On ForeverCore 0.1.43 Overlord Mugg and his two Centurions hit 7 to 8 times harder than in the proof run. The rows
+On ForeverCore 0.1.43 Overlord Mugg and his two Centurions hit 7 to 8 times harder than in the run of 14 December. The rows
 now kill the Centurions first (`kill_first`) and rest the party to 90 % health and 95 % mana before the last two pulls
 (steps 131 and 132). Steps 128 to 133 were played 3 times of 3 at level 45 with these rows: 0 deaths, 0 wipes, 0 pauses.
 The margin is thin: the healer's mana fell to 0-15 % in the Mugg fight, and the party's lowest health was 7 % once.
@@ -127,26 +132,27 @@ A full run on core 0.1.44 with these rows then finished 134 of 134 steps at leve
 - **One kill-first entry, no crowd-control lists.** `kill_first` is `257885`, the Twilight Centurion, and applies to
   every Centurion pack of the plan; `cc_priority`, `cc_always` and `cc_never` are empty. Ashka's two adds are the
   first-kill units on her own row.
-- **The plan row still says `draft`.** The proof is recorded on the [dungeon reference](../dungeon-reference.md)
+- **The plan row still says `draft`.** The proof run is recorded on the [dungeon reference](../dungeon-reference.md)
   page; the plan's own `comment` column changes only when the plan is exported again.
 - **Automatic crowd control was off in the live runs** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The
   run placed no automatic mark.
-- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
-  its value changes nothing. The plan's own authored floor points are the only stands that happen.
+- **The stand-before-pull search setting has no effect** (`AiPlayerbot.DungeonRunStandPullPreCc`). The approach row of a
+  stand pull walks to the plan's point.
 - **The stall guards and the sight pull were on in the live runs** (`AiPlayerbot.DungeonRunStallGuards = 1` and
   `AiPlayerbot.DungeonRunLosPull = 1`, both on by default since 1.0). With the guards on, a walk re-sent without motion is
   named and a partial route pauses as `stall:partial`; with the sight pull on, a pack's ranged units that stand and
   shoot are pulled by stepping the party out of their sight and holding.
-- **The run stayed inside the default time cap.** The proof took about 67 minutes against
+- **The run stayed inside the default time cap.** The run of 14 December took about 67 minutes against
   `AiPlayerbot.DungeonRunMaxMinutes = 180`; the default is `720` since 1.0.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
-  the run. A pause is not a wipe: the proof had none.
+  the run. A pause is not a wipe: that run had none.
 
-## The proof run
+## The proof runs
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 45 | 134 of 134 steps in about 64 minutes, 63 of 63 pulls, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps. |
 | Full run, 2026-12-14 | level 45 | Plan done end to end: 134 of 134 steps, 63 of 63 pulls, all six bosses dead (Slavecrusher Grox, Twilight Commander Zarmok, Nar'gurk, War Handler Ashka, Bossman Toof, Overlord Mugg), 0 deaths, 0 wipes, 0 pauses, 0 helps, no assertion, about 67 minutes. The tank never died. |
 
 ## The keys the live runs used
@@ -154,7 +160,7 @@ A full run on core 0.1.44 with these rows then finished 134 of 134 steps at leve
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored floor points are rows, not this search. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | This setting has no effect. The approach row walks to the plan's point. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
 

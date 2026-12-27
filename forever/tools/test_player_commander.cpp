@@ -485,6 +485,40 @@ int main()
         CHECK(c::DecideBind(f) == c::BindRefusal::None);
     }
 
+    // F2: a refusal that names a GameMaster `.tb` command gives a player the `.bot` sentence, and a GameMaster keeps
+    // the `.tb` words.
+    // case: player_refusals_use_bot_words_gm_keeps_tb
+    {
+        c::BindFacts raid = Remote();
+        raid.raidWord = true;
+        CHECK(c::JudgeBind(raid).text.find(".tb") == std::string::npos);
+        CHECK(c::JudgeBind(raid).text.find("GameMaster") != std::string::npos);
+        raid.callerGm = true;
+        CHECK(c::JudgeBind(raid).text.find(".tb master") != std::string::npos);
+
+        c::BindFacts inRun = InParty();
+        inRun.members[1].verdict = p::Verdict::InRun;
+        CHECK(c::JudgeBind(inRun).text.find(".tb") == std::string::npos);
+        CHECK(c::JudgeBind(inRun).text.find(".bot run pause") != std::string::npos);
+        inRun.callerGm = true;
+        CHECK(c::JudgeBind(inRun).text.find(".tb run pause") != std::string::npos);
+
+        c::OrderFacts unbound = Order();
+        unbound.bound = false;
+        CHECK(c::JudgeOrder(unbound).text.find(".tb") == std::string::npos);
+        CHECK(c::JudgeOrder(unbound).text.find(".bot commander bind party") != std::string::npos);
+        unbound.callerGm = true;
+        CHECK(c::JudgeOrder(unbound).text == "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+
+        c::OrderFacts inparty = Order();
+        inparty.kind = c::RC::BindingKind::InParty;
+        inparty.gates.remoteCommander = false;
+        inparty.gates.dungeonSelfClear = true;
+        CHECK(c::JudgeOrder(inparty).text.find(".tb") == std::string::npos);
+        inparty.callerGm = true;
+        CHECK(c::JudgeOrder(inparty).text.find(".tb cmd") != std::string::npos);
+    }
+
     // Row 15: the ownership guard, with its own two codes.
     // case: foreign_member_refused_after_owner_rows
     {

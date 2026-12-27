@@ -15,25 +15,31 @@ dungeon: "Wailing Caverns"
 order: 20
 reference_order: 2
 level: 20
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 20: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 302 of 302 steps, 87 of 87 pulls, all seven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run."
 guide_blurb: "the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20"
 ---
 
 # Wailing Caverns Guide
 
-Wailing Caverns is the level-20 cave dungeon on map 43. The `wailing_caverns` plan has been run end to end at level 20, including the Naralex escort event and Mutanus the Devourer.
+**PROOF:** passed once, on 23 December 2026, at level 20 on core 0.1.44: all 302 steps, all 87 pulls and all seven bosses,
+with no deaths, no wipes, no pauses and no help, in 87 minutes.
+
+Wailing Caverns is the cave dungeon on map 43. The bot dungeon finder offers it to both factions at levels 17-24.
+The `wailing_caverns` plan has been run end to end at level 20, including the Naralex escort event and Mutanus the Devourer.
 
 - **Recommended level:** 20 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `wailing_caverns` (31 legs, 302 steps, 87 pulls, 7 boss steps).
 - **Time:** about 87 min in the run on ForeverCore 0.1.44 (93.6 min in the earlier run).
 
-Played on ForeverCore 0.1.44 (2026-12-23, level 20): a full run of all 302 steps in 87 minutes, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
-
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -42,11 +48,11 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 
 The plan's first step stands at -117.200 159.600 -77.400. It needs no key and no player hand.
 
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run of 8 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
-| Key | Proof value | Shipped default | Note |
+| Key | Value on 8 December | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
@@ -83,11 +89,12 @@ The plan is 31 legs, and the run plays them in order. Steps and pulls are the pl
 
 ## The bosses
 
-The plan carries seven boss steps. The shipped boss-tactic SQL carries rows for Lord Cobrahn, Lord Pythas, Skum, Lord Serpentis and Verdan the Everliving. 
+The plan carries seven boss steps. Lady Anacondra can join the early pulls. She has no separate boss step. The
+shipped boss-tactic SQL carries rows for her, Lord Cobrahn, Lord Pythas, Skum, Lord Serpentis and Verdan the Everliving.
 
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |
-| Kresh (3653) | 3 / 1 | Boss step with a 300 s timeout; Kresh walks a waypoint loop and the row is skipped, not fought, when he is alive. |
+| Kresh (3653) | 3 / 1 | Boss step with a 300 s timeout; Kresh is skipped if he is still alive elsewhere after the wait. |
 | Lord Cobrahn (3669) | 5 / 9 | Boss step with entry 8886 as an add. |
 | Lord Pythas (3670) | 8 / 7 | Boss step with adds 5761 and 3840. |
 | Skum (3674) | 9 / 13 | Boss step. |
@@ -101,12 +108,13 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 - **The route walks the cave twice.** After Verdan the plan walks back out through the caverns (legs 13 to 25: moves only, no pulls) to the escort start, which is why it has 31 legs.
 - **The escort event is run by the plan.** Leg 26 waits (up to 60 s) until the four Fanglords are dead, then talks to the escort NPC (menu 202, option 1) to start the event. Legs 27 to 29 hold for each wave (up to 240 s) and for the ritual waves (up to 300 s); a dead Disciple stops the event at that stop.
-- **Hold events resolve themselves.** The proof logged 12 hold events (steps 16, 18, 21, 69, 75 and 116 among them), none a pause.
-- **The run ends when the escort NPC is gone.** The proof's last note was that the escort NPC despawned, the event ended and the run was done.
+- **Hold events resolve themselves.** The run of 8 December logged 12 hold events (steps 16, 18, 21, 69, 75 and 116 among them), none a pause.
+- **The run ends when the escort NPC is gone.** The last note of the run of 8 December was that the escort NPC despawned, the event ended and the run was done.
 
 ## Proof
 
-- **Proof run (2026-12-08, level 20):** 302 of 302 steps in 93.6 minutes, 87 of 87 pulls, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Proof run (2026-12-23, level 20, core 0.1.44):** 302 of 302 steps in 87 minutes, 87 of 87 pulls, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Earlier run (2026-12-08, level 20):** 302 of 302 steps in 93.6 minutes, 87 of 87 pulls, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 
 ## Known limits
 

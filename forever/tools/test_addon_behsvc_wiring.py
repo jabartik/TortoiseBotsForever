@@ -28,6 +28,9 @@ def check_scripts_wiring(scripts_src):
 
 
 class AddonBehsvcWiring(unittest.TestCase):
+    def test_polling_formats_the_current_free_slot_count(self):
+        self.assertIn('gift::FormatFields(bot->GetFreeInventorySlotCount(), offer)', CPP)
+
     def test_scripts_wiring(self):
         self.assertIn('#include "host/TbAddonBehaviorService.h"', SCRIPTS)
         check_scripts_wiring(SCRIPTS)

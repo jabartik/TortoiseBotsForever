@@ -16,6 +16,17 @@ int main()
 {
     std::cout << "Starting TortoiseBots warrior rage gate policy tests...\n";
 
+    // Use tenths of a rage point, as the core does. Shield Bash costs 100 in these examples.
+    CHECK(CanSpendRageWithShieldBash(false, 90, 90, 100));
+    CHECK(!CanSpendRageWithShieldBash(true, 90, 90, 100));
+    CHECK(!CanSpendRageWithShieldBash(true, 100, 100, 100));
+    CHECK(CanSpendRageWithShieldBash(true, 200, 100, 100));
+    CHECK(!CanSpendRageWithShieldBash(true, 199, 100, 100));
+    CHECK(!CanSpendRageWithShieldBash(true, 90, 100, 100));
+    CHECK(!CanSpendRageWithShieldBash(true, 200, 150, 100));
+    CHECK(CanSpendRageWithShieldBash(true, 250, 150, 100));
+    std::cout << "  [PASS] rage spenders leave enough for Shield Bash while it can stop a cast\n";
+
     // Disarm: 20 rage and a target that carries a weapon.
     CHECK(ShouldDisarm(true, 20));
     CHECK(ShouldDisarm(true, 100));
@@ -86,6 +97,12 @@ int main()
     CHECK(ShouldHeroicStrike(20, 30));
     CHECK(!ShouldHeroicStrike(40, 39));
     CHECK(ShouldHeroicStrike(40, 40));
+    CHECK(!ShouldHeroicStrikeForFury(19, 24));
+    CHECK(ShouldHeroicStrikeForFury(19, 25));
+    CHECK(!ShouldHeroicStrikeForFury(20, 30));
+    CHECK(ShouldHeroicStrikeForFury(39, 31));
+    CHECK(!ShouldHeroicStrikeForFury(40, 50));
+    CHECK(ShouldHeroicStrikeForFury(40, 51));
     CHECK(WARRIOR_HEROIC_STRIKE_RAGE_COST == 15);
     std::cout << "  [PASS] heroic strike floor steps with the level's builder\n";
     // Mocking Blow: the second taunt when Taunt is down and the mob left.
@@ -175,5 +192,30 @@ int main()
     std::cout << "  [PASS] cost constants pinned\n";
 
     std::cout << "All TortoiseBots warrior rage gate policy tests passed.\n";
+    // Protection's Thunder Clap on a pack: 3 or more in its radius, whatever the target's debuff; five-man party only.
+    // Arguments: enemies in the radius, how many of them attack this tank, five-man party, a second tank in it.
+    CHECK(ShouldThunderClapPack(3, 3, true, false));
+    CHECK(ShouldThunderClapPack(12, 0, true, false));  // the only tank claps them back off the others
+    CHECK(!ShouldThunderClapPack(2, 2, true, false));  // below it the "target lost the debuff" row is the only one
+    CHECK(!ShouldThunderClapPack(1, 1, true, false));
+    CHECK(!ShouldThunderClapPack(12, 12, false, true)); // 40 members, 4 tanks: a raid is as before
+    CHECK(!ShouldThunderClapPack(3, 3, false, false));  // battleground, raid map or no party
+    CHECK(ShouldThunderClapPack(3, 2, true, true));    // two tanks: the one most of them attack
+    CHECK(!ShouldThunderClapPack(3, 1, true, true));
+    CHECK(!ShouldThunderClapPack(4, 2, true, true));   // split evenly: neither holds the pack
+    CHECK(!ShouldThunderClapPack(3, 0, true, true));
+    std::cout << "  [PASS] thunder clap on a pack\n";
+
+    // Protection's Shield Block above Sunder and Shield Slam: hit in melee and under 80 % health or two attackers on him.
+    // Arguments: attackers in melee, his health, five-man party.
+    CHECK(ShouldShieldBlockFirst(1, 79, true));
+    CHECK(ShouldShieldBlockFirst(2, 100, true));
+    CHECK(ShouldShieldBlockFirst(9, 100, true));
+    CHECK(!ShouldShieldBlockFirst(1, 80, true));  // healthy against one: threat first
+    CHECK(!ShouldShieldBlockFirst(1, 100, true));
+    CHECK(!ShouldShieldBlockFirst(0, 10, true));  // nothing hits him: a block would block nothing
+    CHECK(!ShouldShieldBlockFirst(2, 50, false)); // raid, battleground or no party: as before
+    std::cout << "  [PASS] shield block before the threat builders\n";
+
     return 0;
 }

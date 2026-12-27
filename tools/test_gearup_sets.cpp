@@ -7,6 +7,7 @@
 
 #include "forever/src/host/cmd/TbGearupPure.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <fstream>
@@ -146,6 +147,26 @@ void TestFallbackIsNeeded()
     CHECK_MSG(strict < 10, "level-10 feral druid has ten slots without the armour fallback: the fixture no longer exercises it");
     CHECK_MSG(SlotCovered(11, g::Role::Tank, 10, 0, true), "cloth head must fill the level-10 feral druid's empty leather band");
 }
+
+void TestFuryPairInGearList()
+{
+    auto const eligible = [](uint32_t itemId, g::Context const& context) {
+        return std::any_of(g_pool.begin(), g_pool.end(), [&](g::Candidate const& item) {
+            return item.itemId == itemId && g::Eligible(item, context, true);
+        });
+    };
+    g::Context main = MakeContext(1, g::Role::Melee, 60, 15);
+    main.specTab = 1;
+    main.mainHandIsTwoHanded = true;
+    g::Context off = MakeContext(1, g::Role::Melee, 60, 16);
+    off.specTab = main.specTab;
+    CHECK_MSG(!eligible(13044, main), "the level-60 Fury main hand must refuse a two-hander");
+    CHECK_MSG(eligible(12940, main), "the gear list has a Fury main-hand sword");
+    CHECK_MSG(eligible(12939, off), "the gear list has a Fury off-hand sword");
+    CHECK_MSG(!eligible(13375, off), "the Fury off hand must refuse a shield, including on the armour fallback");
+    off.role = g::Role::Tank;
+    CHECK_MSG(eligible(13375, off), "the tank still takes the shield");
+}
 } // namespace
 
 int main()
@@ -158,6 +179,7 @@ int main()
     TestEveryBandHasASet();
     TestCasterBands();
     TestFallbackIsNeeded();
+    TestFuryPairInGearList();
 
     if (g_fail)
     {

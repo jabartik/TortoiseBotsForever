@@ -15,9 +15,13 @@
 #include "host/run/TbRunStopPure.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlayerWaitPure.h"
+#include "host/run/TbRunGuidePure.h"
 #include "ai/playerbot/policy/dungeon/TankStillPolicy.h"
 #include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
 #include "runtime/DungeonRunTypes.h"
+#include "runtime/RunDoorWatchPolicy.h"
+#include "runtime/RunnerWatchPolicy.h"
+#include "runtime/OwnStepDoorVetoPolicy.h"
 #include "runtime/PlayerLedTypes.h"
 
 #include "ObjectGuid.h"
@@ -35,7 +39,7 @@ namespace run
 {
 constexpr size_t kEventRing = 1024;   // a 63-minute run overflowed 200 events; `events since=` names the oldest seq kept
 
-// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | bag-clear | replan | event-hp, hook (a plan `lua` row raised its named Tortulua hook: `why` = the hook name), and since
+// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | move-skip | wipe-return | rescue-teleport | portal-bring | place-unstick | ride-place | catch-up | bag-clear | replan | event-hp | target-change | order | direct-across-refused, hook (a plan `lua` row raised its named Tortulua hook: `why` = the hook name), and since
 // slice 9 (package C9) open | object | loot | item | clear (a task or a wait step of the plan ended: `unit` = the object's or boss's entry, `why` = what it saw).
 // `step`, `leg` and `unit` are -1 when the event has none (the record then omits the key: an unknown number is never written as a number).
 struct RunEvent
@@ -86,6 +90,9 @@ struct RunRec
     // #1045: the dead members the policy's far-body rescue owns after this tick (DungeonRun::FarRescueOwned on the tick's own facts):
     // the glue's `revive party` leaves exactly these bodies down (DoReviveParty), so one rule decides both. Set every tick.
     std::vector<std::string> farRescueOwned;
+    // The living kill-first boss of the row in the fight (DungeonRun::KillFirstBossInFight on this tick's facts, the
+    // facts' handle; 0: none), read by the tank's target and taunt picks (BotCommands::RunKillFirstBoss). Set every tick.
+    std::uint64_t killFirstBossGuid = 0;
     // #1265: where the lead bot (the tank) stood when the fight under way began, the pull's arrival (TankFightAnchorOfMember).
     bool pullAtKnown = false;
     float pullAtX = 0.0f, pullAtY = 0.0f, pullAtZ = 0.0f;
@@ -102,6 +109,10 @@ struct RunRec
     ObjectGuid commander;
     std::string commanderName;
     PlayerLed::State pl;
+    guide::State tankGuide;     // pl.guide: the player-tank guide's steps (TbRunGuidePure.h)
+    guide::Companions guideCompanions;
+    std::set<ObjectGuid> guideOut, guideHeld;   // ... its bots out since he went, and those it holds at the door
+    std::uint32_t guideCalmMs = 0;              // ... since when he has been out of combat (guide::ForgetHits)
     playerwait::Wait playerWait;   // the chat line of a player-led run that waits on its player
     playerwait::Tell told;         // #1265: the event lines already told (TellPlayer)
     // #351: a raid run (AiPlayerbot.DungeonRunRaid at its start, a raid group on a raid map). Read once, at the start: a group the core
@@ -146,6 +157,10 @@ struct RunRec
     std::map<ObjectGuid, uint32> orderSeen;     // member (and the leader) -> the `.tb order` seq the run last saw: a newer seq is an order from outside
     uint32 lastTickMs = 0;                       // GameTime::GetGameTimeMS() of the last tick (the dt the policy is given)
     uint32 ticks = 0;
+    // The door watch (TbRunDoorWatch): the last watched spot of each member and the shut doors they walked through.
+    DoorWatch::State doorWatch;
+    RunnerWatch::Watch runnerWatch;
+    std::map<DoorWatch::MemberId, std::uint32_t> doorVetoEvents;
     bool releasePending = false;                 // #805: the run has ended in a fight, its party release (stay, hold, roles, bindings, cleanup) waits for the fight to end
     bool endFight = false;                        // the run ended while something attacked the party: the pending release is that end's
     uint32 endQuietSinceMs = 0;                  // ... and since when nothing has (stoppolicy::DecideEndRelease)
@@ -249,7 +264,7 @@ struct RunRec
     std::set<ObjectGuid> potionsRefusedLogged;  // TortoiseBots.Run.StockPotions: a bot that could take no stack, one log line per run
 
     // #331: the roles this run's start set (named tank -> tank, other automatic tanks -> dps), put back at the run's end.
-    struct RoleChange { ObjectGuid guid; std::string name; uint8 previous = 0; uint8 set = 0; };
+    struct RoleChange { ObjectGuid guid; std::string name; uint8 previous = 0; uint8 set = 0; bool player = false; };
     std::vector<RoleChange> roleChanges;
     // #351: each member's last known raid role, by guid, kept while its slot is in the roster: a member out of the world has no Player to ask, and an
     // absent healer must still count into the raid's core-down test. Rebuilt each raid tick from the members in the world (a role changed mid-run is
@@ -276,6 +291,7 @@ bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun = true);
 // A leader or bound member of a run whose live read let its whole fight go (DungeonRun::CombatLetGo): the setup
 // teleport and summon paths read its combat flag as quiet.
 bool CombatLetGoFor(ObjectGuid bot);
+bool GuideOpenBlocked(Player* player);
 RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0,
     bool captureTicks = true);
 bool Remove(ObjectGuid leader);
@@ -359,6 +375,10 @@ StartOutcome WouldStart(Player* leader, ai::DungeonPlan const* plan, uint32 nowM
 // Codes: those of StartRun, plus disabled commander-is-bot not-grouped raid not-leader group-bound no-bots group-too-large not-controllable not-live
 // bot-bound tank-not-in-party tank-not-bot no-tank not-commanded.
 StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0);
+// The player-tank guide (TbRunGuidePure.h): the commander tanks; `keyBot` is the party's bot the run is filed under.
+bool PlayerTankGuideOn();
+StartOutcome StartGuideRun(Player* commander, Player* keyBot, ai::DungeonPlan const* plan, uint32 nowMs);
+std::string GuideCommanderRefusal(Player* commander, bool bindingPending);
 
 struct StopOutcome
 {

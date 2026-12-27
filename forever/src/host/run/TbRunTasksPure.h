@@ -874,6 +874,22 @@ inline void NoteActCast(TaskRec& r, uint32_t castMs)
     r.state.actBudgetMs = RC::ActBudgetAfterCast(r.state, r.lootLike, castMs);
 }
 
+// ---- the open walk's end ----
+// The walk to the object is a run-type `come`: it writes a `stay` at the stand that nothing took off, so the opener walked back to the object for good
+// (BRD Shadowforge Lock, entry 161460, live 2026-12-24). When the task ends, however it ends, the walk still queued is dropped, its stay is cleared and
+// the bot follows again, but only where the stay is still this walk's (`release` answers that: a newer order keeps its own). A bot-led run's lead bot
+// follows nobody and keeps its place. No walk (the bot stood in range): nothing to give back.
+template <class CancelQueued, class ReleaseStay, class Follow>
+inline void EndOpenWalk(Verb verb, uint32_t walkSeq, bool runLead, CancelQueued cancelQueued,
+    ReleaseStay releaseStay, Follow follow)
+{
+    if (verb != Verb::Open || !walkSeq || runLead)
+        return;
+    cancelQueued();
+    if (releaseStay())
+        follow();
+}
+
 // ---- the target search of a by-entry order ----
 // A candidate spawn of the entry. The nearest to the plan's point within kEntrySearchYd wins; equal distances go to the lowest key (RC::PickNearestEntry).
 struct Candidate

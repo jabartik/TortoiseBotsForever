@@ -56,7 +56,7 @@ SLICE_KEYS = {
 }
 SLICE2_KEYS = {
     "strategy": "ranged, food, loot, cast time, default, heal interrupt",
-    "action": "reach spell, reach party member to heal, flee, shoot, drink, food, use, loot, open loot, move to loot, "
+    "action": "reach spell, ranged sight walk, reach party member to heal, flee, shoot, drink, food, use, loot, open loot, move to loot, "
               "add all loot, store loot",
     "trigger": "enemy out of spell, enemy too close for spell, enemy five yards, medium mana, no mana, high mana, "
                "run tank potion, medium health, healer should attack, healer should wand, melee medium aoe and healer should attack, "
@@ -149,7 +149,7 @@ SLICE11_KEYS = {
 W1_KEYS = {
     "strategy": "grind",
     "action": "attack anything, avoid elite, idle wander, find corpse, revive from corpse, spirit healer",
-    "trigger": "no target, dangerous elite near, dead, corpse near, val",
+    "trigger": "no target, dangerous elite near, dead, corpse near, val, travel request",
     "value": "grind target, can fight elite, dangerous elite, graveyard, best graveyard, should spirit healer, can move around",
 }
 # World slice W0-A (FOREVER-W0-W4-SPEC.md, round W0-A): the pool composes and creates characters host-side (host/pool), so it registers
@@ -323,12 +323,12 @@ RUNNER_GUARD_KEYS = {
 }
 # Reactions: flee, kite, runaway, avoid aoe, racials, mark rti, focus, spread distance, fear/stun/threat triggers, target values.
 REACTIONS_KEYS = {
-    "strategy": "flee, flee from adds, kite, runaway, react, avoid aoe, racials, mark rti, focus, focus heal targets, focus rti targets",
+    "strategy": "flee, solo pack, flee from adds, kite, runaway, react, avoid aoe, racials, mark rti, focus, focus heal targets, focus rti targets",
     "action": "avoid aoe, leave magma, flee from area, runaway, mark rti, spread distance, "
               "war stomp, berserking, blood fury, cannibalize, escape artist, shadowmeld, stoneform, "
               "perception, will of the forsaken, mana tap, arcane torrent",
     "trigger": "feared, stunned, fear sleep sap, low tank threat, some threat, no threat, "
-               "panic, outnumbered, critical health no master, has nearest adds, aoe threat nearby, standing in magma, has area debuff, no rti target, "
+               "panic, outnumbered, critical health no master, solo pack, solo pack fear, solo pack escape, has nearest adds, aoe threat nearby, standing in magma, has area debuff, no rti target, "
                "berserking, blood fury, generic boost, cannibalize, will of the forsaken, stoneform, shadowmeld, "
                "mana tap, arcane torrent, war stomp, perception",
     "value": "least hp target, attacker without aura, attacker without my aura, spread distance",
@@ -426,7 +426,7 @@ S209_KEYS = {
     "trigger": "not dps aoe target active, "
                "has blessing of salvation, has greater blessing of salvation",
     "value": "all targets, "
-             "keepout set aside, runners let go, unreachable entries, unreachable targets, "
+             "keepout set aside, buff walk notes, runners let go, unreachable entries, unreachable targets, "
              "current position, time since last change",
 }
 # The pull rows slice 3 left out. A tank's kit keeps "pull" and "pull back" on the combat engine, so the one row that
@@ -673,8 +673,8 @@ EMOTE_KEYS = {
 SAY_KEYS = {
     "strategy": "say",
     "action": "say",
-    "trigger": "",
-    "value": "last said",
+    "trigger": "ammo warning empty",
+    "value": "last said, ammo warning",
 }
 # TBF #335 (suggestion and role-play rows): the two idle suggestion rows of the Turtle EmoteStrategy (`suggest what to
 # do`, `suggest trade`) and the `rpg ai chat` row of RpgStrategy. The actions (actions/SuggestAction.cpp,

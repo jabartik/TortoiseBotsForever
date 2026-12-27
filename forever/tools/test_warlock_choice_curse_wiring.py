@@ -183,6 +183,16 @@ class WarlockChoiceCurse(unittest.TestCase):
             self.assertIn('class %s : public CastCurseOnAttackerAction' % name, actions,
                           '%s would still overwrite the order on a spread target' % name)
 
+    def test_automatic_agony_skips_dying_trash(self):
+        trig = read(TRIGGERS)
+        automatic = function(trig, 'bool NoCurseTrigger::IsActive()')
+        before_slot = automatic.split('HasMyCurseInSlot', 1)[0]
+        for check in ('GetHealthPct() <= AGONY_TARGET_HEALTH_FLOOR', '!bot->InBattleground()',
+                      '!ai->HasStrategy("pvp"', '!CurseManualRowActive(ai, "curse of agony")',
+                      '!target->GetCharmerOrOwnerPlayerOrPlayerItself()', '!warlock::WarlockBossTarget(ai, target)'):
+            self.assertIn(check, before_slot)
+        self.assertNotIn('AGONY_TARGET_HEALTH_FLOOR', function(trig, 'bool ChoiceCurseTrigger::IsActive()'))
+
     def test_an_ordered_curse_goes_through_the_debuff_cap(self):
         # The trigger cap keeps new debuffs off a full target. An ordered curse
         # replaces this caster's own curse in the same slot, so the count stays

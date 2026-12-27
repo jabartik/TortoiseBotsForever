@@ -62,6 +62,105 @@ using ai::TankDragFitsCap;
 using ai::TankDragStep;
 using ai::TankLandingDragsTargetOut;
 
+static void TestCloudWalk()
+{
+    std::vector<AoeHazardCircle> const clouds{{0, 0, 0, 8}};
+    using Walk = ai::CloudWalk;
+    AoePoint const outside{10, 0, 0}, inside{6, 0, 0};
+    struct Row
+    {
+        AoePoint from, to;
+        Walk expected;
+        bool tank = false;
+        AoePoint target{};
+        float reach = 0.0f;
+        bool rule = true;
+    };
+    Row const rows[] = {
+        {outside, inside, Walk::Refuse},
+        {outside, outside, Walk::Allow},
+        {inside, {}, Walk::Allow},
+        {outside, inside, Walk::Allow, true},
+        {outside, inside, Walk::Allow, false, {}, 5},
+        {outside, inside, Walk::FindMeleePoint, false, inside, 5},
+        {outside, inside, Walk::Allow, false, {}, 0, false},
+    };
+    for (Row const& row : rows)
+        for (bool healer : {false, true})
+        {
+            bool const enters = ai::CloudWalkEnters(row.rule && ai::CloudWalkAppliesTo(healer), clouds, row.from, row.to);
+            auto const verdict = ai::CloudWalkFor(enters, row.tank, clouds, row.target, row.reach);
+            CHECK(verdict == (healer ? Walk::Allow : row.expected));
+        }
+
+    auto friendly = clouds;
+    friendly.front().friendlyCaster = true;
+    CHECK(!ai::CloudWalkEnters(true, friendly, outside, inside));
+    auto padded = clouds;
+    padded.front().landOutYd = 1.5f;
+    CHECK(ai::CloudWalkEnters(true, padded, {8.5f, 0, 0}, inside));
+    ai::AoeAuraClock clock;
+    ai::AoeFloorCircle(padded.front(), clock, true, 8.5f, 0.0f, 1000);
+    CHECK(ai::CloudWalkEnters(true, padded, {8.5f, 0, 0}, inside));
+
+    int reads = 0;
+    AoePoint landing;
+    CHECK(ai::FindCloudMeleePoint(clouds, inside, inside, 5, [&](AoePoint const& point)
+    {
+        ++reads;
+        landing = point;
+        return true;
+    }));
+    CHECK(reads == 1 && !LandingInsideHazard(clouds, landing.x, landing.y, landing.z));
+    CHECK(std::hypot(landing.x - inside.x, landing.y - inside.y) < 5.0f);
+    reads = 0;
+    CHECK(!ai::FindCloudMeleePoint(clouds, {15, 0, 0}, inside, 5, [&](AoePoint const&) { ++reads; return false; }));
+    CHECK(reads == 4);
+}
+
+static void TestCloudFollow()
+{
+    std::vector<AoeHazardCircle> clouds{{0, 0, 0, 8}};
+    clouds.front().landOutYd = 1.5f;
+    AoePoint const slot{4, 0, 0}, leader{2, 0, 0};
+    struct Row
+    {
+        AoePoint from, to;
+        float reach, sightLimit;
+        std::optional<float> stopX;
+        bool twoClouds = false;
+    };
+    Row const rows[] = {
+        {{42, 0, 0}, slot, 5, 42, 9.5f},
+        {{42, 0, 0}, {20, 0, 0}, 5, 42, std::nullopt},
+        {{20, 0, 0}, slot, 5, 42, 9.5f},
+        {{9.5f, 0, 0}, slot, 5, 42, 9.5f},
+        {{40, 0, 0}, slot, 30, 0, 9.5f},
+        {{40, 0, 0}, slot, 30, 40, 32.0f},
+        {{25, 0, 0}, slot, 30, 12, 12.0f},
+        {{40, 0, 0}, slot, 30, 18, 24.0f, true},
+    };
+    for (Row const& row : rows)
+        for (bool healer : {false, true})
+        {
+            auto circles = clouds;
+            if (row.twoClouds)
+                circles.push_back({20, 0, 0, 4});
+            std::optional<AoePoint> stop;
+            if (ai::CloudWalkEnters(ai::CloudWalkAppliesTo(healer), circles, row.from, row.to))
+                stop = ai::CloudFollowStopOnSegment(circles, row.from, row.to, [&](AoePoint point)
+                {
+                    return ai::CloudFollowInReachAndSight(point, leader, row.reach,
+                        [&](AoePoint inSight) { return inSight.x <= row.sightLimit; });
+                });
+            if (healer || !row.stopX)
+                CHECK(!stop);
+            else
+                CHECK(stop && std::fabs(stop->x - *row.stopX) < 0.01f);
+        }
+    CHECK(!ai::CloudFollowStopOnSegment(clouds, {42, 0, 0}, {20, 0, 0}, [](AoePoint) { return false; }));
+}
+
 // #1265: the ledge hold over the step out of a ground effect or a mine. The line runs along y = 115, the near side is north of it.
 static ai::LedgeHold LedgeLine()
 {
@@ -1506,6 +1605,8 @@ int main()
     TestBodyReach();
     TestPackLaunch();
     TestPackLastResort();
+    TestCloudWalk();
+    TestCloudFollow();
 
     std::cout << "All avoid-aoe policy tests passed.\n";
     // #1265 the way the bot came: a 5 yd cloud at 0 0, bot in its middle.
@@ -1548,7 +1649,7 @@ int main()
         auto const any = [](AoePoint const&) { return true; };
         auto const back = [&](ai::AoeTrailWalks* walks, float lastYd, float restYd)
         {
-            return ai::AoeTrailBack(way, AoePoint{0, 0, 0}, walks, [&](std::size_t k) { return k == 1 ? lastYd : restYd; }, any);
+            return ai::AoeTrailBack(way, AoePoint{0, 0, 0}, walks, any, [&](std::size_t k) { return k == 1 ? lastYd : restYd; }, any);
         };
         AoeTrailWalks ramp{ 0, 0, 0, 0, 0, 5.0f, false }, flat = ramp;
         CHECK(back(&ramp, 44.0f, 10.0f) == 0);
@@ -1558,6 +1659,29 @@ int main()
         CHECK(back(&tank, 4.0f, 9.0f) == -1); // both farther than 8 yd from the fight point
     }
     std::cout << "  [PASS] the walk back keeps the trail rule\n";
+
+    // #1265 the middle of a 7.5 yd cloud: the points inside it take none of the four reads, the free one at 12 yd is asked.
+    {
+        std::vector<AoePoint> const way{{12.0f, 0, 0}, {6.0f, 0, 0}, {4.0f, 0, 0}, {2.0f, 0, 0}, {0, 0, 0}};
+        auto const out = [](AoePoint const& p) { return std::hypot(p.x, p.y) >= 7.5f; };
+        auto const any = [](AoePoint const&) { return true; };
+        int reads = 0;
+        auto const path = [&](std::size_t k) { ++reads; return way[k].x; };
+        AoeTrailWalks tank{ 0, 0, 0, 10, 0, 7.5f, true };
+        CHECK(ai::AoeTrailBack(way, AoePoint{0, 0, 0}, &tank, out, path, any) == 0 && reads == 1);
+        // The anchored step used all four: one is left for the walk back, and only one.
+        AoeTrailWalks spent{ 0, 0, 0, 10, 0, 7.5f, true };
+        spent.read = {{11, -1.0f}, {12, -1.0f}, {13, -1.0f}, {14, -1.0f}};
+        reads = 0;
+        CHECK(ai::AoeTrailBack(way, AoePoint{0, 0, 0}, &spent, out, path, any) == 0 && reads == 1);
+        std::vector<AoePoint> const two{{13.0f, 0, 0}, {12.0f, 0, 0}};
+        AoeTrailWalks again = spent;
+        again.read.resize(4);
+        reads = 0;
+        CHECK(ai::AoeTrailBack(two, AoePoint{0, 0, 0}, &again, out, [&](std::size_t) { ++reads; return -1.0f; }, any) == -1 &&
+            reads == 1);
+    }
+    std::cout << "  [PASS] the walk back asks the cloud before it reads, and keeps one read\n";
 
     return 0;
 }

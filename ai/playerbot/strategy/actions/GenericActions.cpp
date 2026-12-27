@@ -2,6 +2,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "Config.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbSpellHelpers.h"
 #include "GenericActions.h"
 #include "AttackAction.h"
@@ -9,7 +10,9 @@
 #include "playerbot/PlayerbotFactory.h"
 #include "host/TbPetHelpers.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
+#include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/policy/combat/RunnerGuardPolicy.h"
+#include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"   // fu-pet-stays-at-stand-1215: the member's stand-pull leash read
 #include "playerbot/LedgeHoldGlue.h" // #1265 ledge hold v3: the pet is not sent past the ledge line nor recalled off the bridge
 #include <algorithm>
@@ -235,7 +238,7 @@ bool InitializePetAction::isUseful()
         bool const playerOrdered = ai->PlayerPetCallOrdered() ||
             (bot->GetPet() && ai->PlayerPetOrdered(bot->GetPet()->GetGUID()));
         if (TortoiseBots::HunterLoneWolfKeepsPetAway(
-                sConfigMgr->GetBoolDefault("TortoiseBots.Run.HunterLoneWolf", false, true),
+                tbhost::livekeys::Get().hunterLoneWolf,
                 bot->HasSpell(TortoiseBots::kHunterLoneWolfSpellId), playerOrdered))
             return false;
     }
@@ -733,8 +736,17 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
         return false;
     bool const keyOn = sPlayerbotAIConfig.dungeonRunStandPullPetStay;
     Pet* const pet = bot->GetPet();
-    // Key off (or no pet) and nothing parked: the old body runs, as before the key existed. A park the key turned off is released below.
-    if (!ai->IsStandLeashPetParked() && (!keyOn || !pet))
+    if (pet && pet->IsAlive() && pet->IsInWorld() && TortoiseBots::run::TankFetchHoldsMember(bot) &&
+        !ai->PlayerPetOrdered(pet->GetGUID()) && !ai::StandPullPlayerOrdered(ai, pet->GetVictim()))
+    {
+        bool const hadVictim = pet->GetVictim() != nullptr;
+        ai->ParkPetForStandLeash();
+        if (hadVictim)
+            ai::LedgeHoldNetPetRecall(ai, bot, pet, true);
+        return true;
+    }
+    // Key off (or no pet) and nothing parked by the leash: the old body runs, as before the key existed. A park the key turned off is released below.
+    if (!ai->IsStandLeashPetParkedByLeash() && (!keyOn || !pet))
         return false;
     ai::StandPullLeash leash;
     bool tankFighting = false;
@@ -744,7 +756,7 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
     f.leashRead = TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget);
     f.ownerIsLead = TortoiseBots::run::StandLeashLeadOfMember(bot);
     f.ownerAlive = bot->IsAlive();
-    f.parked = ai->IsStandLeashPetParked();
+    f.parked = ai->IsStandLeashPetParkedByLeash();
     f.petAlive = pet && pet->IsAlive() && pet->IsInWorld();
     Unit* const victim = pet ? pet->GetVictim() : nullptr;
     f.hasVictim = victim != nullptr;
@@ -887,17 +899,81 @@ bool PetAttackAction::isUseful()
 
 bool SlowRunnerAction::Execute(Event& event)
 {
+    using TortoiseBots::RunnerWatch::RunnerNote;
     Unit* const target = ai::RunnerGuardSlowTarget(ai, bot);
+    bool const observe = TortoiseBots::run::BotInLiveRun(bot);
     if (!target)
-        return false;
-    return ai::PickRunnerSlow([&](char const* spell)
     {
-        // Frost Nova goes out around the bot: only with the runner in it and no sheep or idle pack.
-        if (std::strcmp(spell, "frost nova") == 0 &&
-            (bot->GetDistance(target) > ai::kRunnerNovaRadiusYd || !ai::RunnerGuardNovaSafe(ai, bot)))
+        if (observe && event.getSource() == "runner to slow")
+        {
+            ObjectGuid const guid = event.getObject();
+            char const* reason = "no target";
+            if (Unit* const runner = ai->GetUnit(guid); runner && runner->IsAlive() && bot->IsInMap(runner))
+            {
+                if (bot->GetDistance(runner) > ai->GetRange("spell"))
+                    reason = "out of range";
+                else if (!bot->IsWithinLOSInMap(runner))
+                    reason = "not in sight";
+            }
+            TortoiseBots::run::NoteRunnerGuard(bot, guid, RunnerNote::SlowRefused, 0, reason);
+        }
+        return false;
+    }
+    ObjectGuid const guid = target->GetGUID();
+    auto const castNote = observe && !AttackersValue::IsRunningMob(target) ? RunnerNote::EarlySlow : RunnerNote::Slowed;
+    uint32 castSpell = 0;
+    std::string refusal;
+    bool const slowed = ai::PickRunnerSlow([&](char const* spell)
+    {
+        bool const nova = std::strcmp(spell, "frost nova") == 0;
+        if (nova && bot->GetDistance(target) > ai::kRunnerNovaRadiusYd)
             return false;
-        return ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target);
+        uint32 const spellId = observe ? ai->PayableRank(AI_VALUE2(uint32, "spell id", spell)) : 0;
+        bool const learned = spellId && ai->HasSpell(spellId);
+        // Frost Nova goes out around the bot: only with the runner in it and no sheep or idle pack.
+        if (nova && !ai::RunnerGuardNovaSafe(ai, bot))
+        {
+            if (learned && refusal.empty())
+                refusal = "unsafe nova";
+            return false;
+        }
+        auto const previous = ai->GetLastCastCheckFail();
+        // A cast can refuse without setting a result. Preserve the last result for other callers.
+        if (learned)
+            ai->ClearLastCastCheckFail();
+        bool const cast = ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target);
+        auto const failed = ai->GetLastCastCheckFail();
+        if (learned && failed == SPELL_CAST_OK)
+            ai->NoteCastCheckFail(previous);
+        if (cast)
+        {
+            castSpell = spellId;
+            return true;
+        }
+        if (learned && (refusal.empty() || std::strcmp(spell, "frostbolt") == 0))
+        {
+            if (failed == SPELL_FAILED_OUT_OF_RANGE)
+                refusal = "out of range";
+            else if (failed == SPELL_FAILED_LINE_OF_SIGHT)
+                refusal = "not in sight";
+            else if (failed == SPELL_FAILED_NOT_READY && !sServerFacade.IsSpellReady(bot, spellId))
+                refusal = "cooldown";
+            else if (failed != SPELL_CAST_OK)
+                refusal = "spell cast result " + std::to_string(static_cast<unsigned>(failed));
+            else
+                refusal = "cast refused";
+        }
+        return false;
     }) != nullptr;
+    if (observe)
+    {
+        if (slowed)
+            TortoiseBots::run::NoteRunnerGuard(bot, guid, castNote, castSpell);
+        else
+            TortoiseBots::run::NoteRunnerGuard(bot, guid, RunnerNote::SlowRefused, 0,
+                refusal.empty() ? "no eligible spell learned" : refusal);
+    }
+    return slowed;
 }
 
 bool PetAttackAction::Execute(Event& event)

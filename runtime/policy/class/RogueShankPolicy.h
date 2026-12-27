@@ -1,6 +1,6 @@
 #pragma once
 
-// Rogue Shank (TortoiseBots.Run.RogueShank, off by default). Forever's Shank
+// Rogue Shank (TortoiseBots.Run.RogueShank, on by default). Forever's Shank
 // (1329283, rank 2 1329549) is an off-hand strike that generates energy and
 // can trigger the Venom and Boot Knife talents (core
 // classic_rogue_abilities.cpp). Karrz's classic rogue rotation casts it on

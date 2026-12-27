@@ -27,7 +27,25 @@ namespace ai
         bool heldMarkTauntAllowed = false; // CcHeldMarkTauntAllowed: tank Taunt only, not
                                            // crowd-controlled yet, no CC cast bar, healer victim
         float distance = 0.0f;            // 2D distance to the tank, the closeness key
+        bool bossBound = false;     // a living kill-first boss binds the tank (TankBoundToKillFirstBoss), not this unit
+        bool victimUnderHalf = false; // the victim is under half health
     };
+
+    // Whether a living kill-first boss of the run's row binds this tank: it stays its target. A single tank also takes it
+    // back off anybody; beside other tanks only the one it is on is bound, the others work as without the row. The run
+    // names the boss (DungeonRun::KillFirstBossInFight: a kill order step, a party of five or less, never a raid run). An
+    // attack order on another unit and a latched tank post win.
+    inline bool TankBoundToKillFirstBoss(bool bossInFight, bool orderedElsewhere, bool bossOnThisTank, bool otherTanks,
+        bool postLatched)
+    {
+        return bossInFight && !orderedElsewhere && !postLatched && (bossOnThisTank || !otherTanks);
+    }
+
+    // The one add a bound tank still taunts (from where it stands): one on a healer under half health.
+    inline bool BoundTankMayTaunt(bool victimIsHealer, float victimHealthPct)
+    {
+        return victimIsHealer && victimHealthPct < 50.0f;
+    }
 
     // Whether the scan leaves a unit out before it is a candidate at all: with the taunt gate on, a unit that needs an
     // aura to be damaged (requiredAura != 0, the Shade of Jin'do) is no pick for either user of the value, the tank's
@@ -46,7 +64,8 @@ namespace ai
     inline bool AttackerOfNonTankUsable(AttackerOfNonTankCandidate const& candidate)
     {
         bool const partyNeeds = candidate.victimIsGroupPlayer && !candidate.victimIsTank;
-        return (candidate.victimIsEscortNpc || partyNeeds) &&
+        bool const bossKeeps = candidate.bossBound && !(candidate.victimIsHealer && candidate.victimUnderHalf);
+        return (candidate.victimIsEscortNpc || (partyNeeds && !bossKeeps)) &&
             (!candidate.heldCcMark || (candidate.heldMarkTauntAllowed && candidate.victimIsHealer));
     }
 
@@ -106,5 +125,33 @@ namespace ai
         if (newRank != oldRank)
             return newRank > oldRank;
         return newDistance < oldDistance;
+    }
+
+    // TortoiseBots.Run.TankHoldsKillFirstBoss: while a plan's encounter boss that is first in its own kill_first rows is
+    // on a tank, that tank does not walk to an enemy that is not in melee reach of the member it is on (Cannon Master
+    // Willey, find-willey-L-1224: the tank left for the riflemen at 35 s, the boss turned with him and the ranged lost
+    // sight; a rifleman running in is one too). One that hits in melee is picked up as before: the healer's first of all,
+    // and a boss's melee adds (Kromcrush's Reavers). Asked per tank.
+
+    // Held only as the first of its own kill_first rows (256 = no row): Olaf, third of the Lost Dwarves, is not.
+    inline bool HeldBossIsFirst(int ownPriority, int firstPriority)
+    {
+        return ownPriority < 256 && ownPriority <= firstPriority;
+    }
+
+    struct HeldBossFoeFacts
+    {
+        bool bossOnTank = false;      // such a boss has this tank as its victim
+        bool isBoss = false;          // the enemy asked about is that boss
+        bool tankHoldRow = false;     // a tank_hold row hands this add to the tank
+        bool victimMember = false;    // it is on a group member
+        bool inVictimMelee = false;
+    };
+
+    inline bool HeldBossTankMayTake(HeldBossFoeFacts const& f)
+    {
+        if (!f.bossOnTank || f.isBoss || f.tankHoldRow)
+            return true;
+        return !f.victimMember || f.inVictimMelee;
     }
 }

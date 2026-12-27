@@ -3,8 +3,12 @@
 #include "PartyMemberToResurrect.h"
 
 #include <algorithm>
+#include <map>
+#include <vector>
 
+#include "playerbot/GroupMembers.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/policy/death/PartyRaisePolicy.h"
 using namespace ai;
 
 class IsTargetOfResurrectSpell : public SpellEntryPredicate
@@ -55,6 +59,73 @@ private:
 
 Unit* PartyMemberToResurrect::Calculate()
 {
+    // R1: in a party led by a real player (five-man dungeon, or outdoors) an out-of-combat
+    // healer goes to a dead member beyond the 60 yd spell sight: the player first, then the
+    // nearest, skipping a body whose way was refused.
+    bool const inDungeon = ai->InPlayerLedDungeon();
+    bool const outdoors = ai->InPlayerLedOutdoors();
+    if ((inDungeon || outdoors) && !bot->IsInCombat() && bot->GetGroup())
+    {
+        IsTargetOfResurrectSpell predicate;
+        Player* const master = GetMaster();
+        std::vector<TortoiseBots::partyraise::RaiseCandidate> candidates;
+        std::map<uint64, Player*> byKey;
+        bool livingMemberFighting = false;
+        struct DeadMember { std::uint32_t unreadMs; float yd; Player* member; };
+        std::vector<DeadMember> dead;
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        {
+            if (!member || member == bot || !member->IsInWorld() ||
+                member->GetMapId() != bot->GetMapId() || member->GetInstanceId() != bot->GetInstanceId())
+                continue;
+            ai->NotePartyRaiseMemberState(member);
+            if (member->IsAlive())
+            {
+                if (member->IsInCombat())
+                    livingMemberFighting = true;
+                continue;
+            }
+            if (member->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST)) ||
+                member->IsResurrectRequested() || sServerFacade.getDeathState(member) != CORPSE ||
+                !member->IsVisible() || IsTargetOfSpellCast(member, predicate))
+                continue;
+            dead.push_back({ ai->PartyRaiseUnreadMs(member), bot->GetDistance(member), member });
+        }
+        // A tick has a few path searches, so the refused bodies take turns: the one read longest ago first, then the
+        // nearest. Which body is raised is still the pick's choice below.
+        std::stable_sort(dead.begin(), dead.end(), [](DeadMember const& a, DeadMember const& b)
+            { return a.unreadMs != b.unreadMs ? a.unreadMs > b.unreadMs : a.yd < b.yd; });
+        for (DeadMember const& body : dead)
+        {
+            Player* const member = body.member;
+            uint64 const key = uint64(member->GetGUID().GetCounter());
+            TortoiseBots::partyraise::RaiseCandidate c;
+            c.bodyKey = key;
+            c.isPlayer = member == master;
+            c.distanceYd = body.yd;
+            c.deadUnreleased = true;
+            c.skipped = ai->PartyRaiseBlocked(member);
+            c.sameInstanceCopy = true;
+            candidates.push_back(c);
+            byKey[key] = member;
+        }
+        TortoiseBots::partyraise::RaiseFacts facts;
+        facts.scope = inDungeon ? TortoiseBots::partyraise::RaiseScope::Dungeon
+                                : TortoiseBots::partyraise::RaiseScope::Outdoors;
+        facts.botInCombat = false;
+        facts.livingMemberFighting = livingMemberFighting;
+        facts.sightYd = sPlayerbotAIConfig.sightDistance;
+        facts.outdoorYd = sPlayerbotAIConfig.reactDistance;
+        uint64 const pick = TortoiseBots::partyraise::PickRaiseTarget(facts, candidates);
+        if (pick)
+        {
+            auto itr = byKey.find(pick);
+            if (itr != byKey.end())
+                return itr->second;
+        }
+        return nullptr;
+    }
+
 	FindDeadPlayer finder(ai, this);
     return FindPartyMember(finder);
 }

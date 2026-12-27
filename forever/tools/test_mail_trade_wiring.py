@@ -55,7 +55,9 @@ class TheHostHalf(unittest.TestCase):
         self.assertIn("chatin::StillAuthorized", self.host)
         self.assertIn("rbac::RBAC_PERM_COMMAND_GM", self.host)
         self.assertIn("player::CallerOwnsBotForChat", self.host)
-        self.assertEqual(2, self.host.count('bot->Whisper("Only this bot\'s owner (or a GameMaster) may do that."'))
+        for handler in ("HandleSendMailWhisper", "HandleTradeGoldWhisper"):
+            body = self.host.split(handler + "(", 1)[1]
+            self.assertIn("if (!ChatOwnerOrGm(bot, sender))", body.split("\n}\n", 1)[0])
 
     def test_mail_goes_through_the_core_send_handler(self):
         for token in ("HandleSendMail", "MailSendConfirmed", "FindNearestMailbox",

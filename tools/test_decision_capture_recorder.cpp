@@ -5,13 +5,16 @@
 // gap rules are read back from the JSON.
 #include <cstdio>
 #include "../runtime/DecisionCaptureRecorder.h"
+#include "DecisionReplay.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <random>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -25,6 +28,7 @@
 
 using namespace TortoiseBots;
 using namespace TortoiseBots::DecisionCapture;
+namespace Replay = TortoiseBots::DecisionReplay;
 using TortoiseBots::DungeonRun::Facts;
 using TortoiseBots::DungeonRun::MemberFact;
 using TortoiseBots::DungeonRun::Run;
@@ -168,6 +172,162 @@ static void TestKeyframeEveryThree()
     CHECK(recorder.stats().records == 7);
 }
 
+[[noreturn]] static void TurnFailure(std::uint64_t turn, std::string_view field, std::string_view detail)
+{
+    std::cerr << "turn " << turn << " field " << field << ": " << detail << '\n';
+    std::exit(1);
+}
+
+static void CheckFields(std::uint64_t turn, std::string_view section, const FieldMap& got, const FieldMap& want)
+{
+    auto const [actual, expected] = std::mismatch(got.begin(), got.end(), want.begin(), want.end());
+    if (actual == got.end() && expected == want.end())
+        return;
+    std::string const field = std::string(section) + '.' + (expected == want.end() ? actual->first : expected->first);
+    std::string const actualText = actual == got.end() ? "(missing)" : actual->first + "=" + actual->second;
+    std::string const expectedText = expected == want.end() ? "(missing)" : expected->second;
+    TurnFailure(turn, field, "got " + actualText + ", expected " + expectedText);
+}
+
+static void CheckTurn(const Replay::TickRec& tick, std::uint64_t turn, bool key, const FieldMap& facts,
+                      const FieldMap& pre, const FieldMap& post)
+{
+    if (tick.kind != "tick")
+        TurnFailure(turn, "k", tick.kind);
+    if (tick.seq != turn)
+        TurnFailure(turn, "seq", std::to_string(tick.seq));
+    if (tick.key != key)
+        TurnFailure(turn, "key", key ? "expected keyframe" : "expected delta");
+    CheckFields(turn, "facts", tick.facts, facts);
+    CheckFields(turn, "run", tick.preRun, pre);
+    CheckFields(turn, "post", tick.postRun, post);
+}
+
+template <typename Row, typename MakeRow>
+static void ChangeRows(std::vector<Row>& rows, std::uint64_t turn, MakeRow makeRow)
+{
+    switch ((turn - 1) % 7)
+    {
+        case 0: rows = {makeRow(), makeRow()}; break;
+        case 1: rows.push_back(makeRow()); break;
+        case 2: std::reverse(rows.begin(), rows.end()); break;
+        case 3: rows.erase(rows.begin()); break;
+        case 5: rows.pop_back(); break;
+        case 6: rows.clear(); break;
+    }
+}
+
+static void TestChangingFactListsRoundTrip()
+{
+    MemSink sink;
+    Limits limits;
+    limits.keyframeEvery = 13;
+    Recorder recorder(Header(), limits, sink);
+    std::mt19937 random(0x19B44u);
+    std::uint64_t guid = 1ull << 55;
+    auto text = [&] { return "value\"\\\n" + std::to_string(random()); };
+    auto makeUnit = [&]
+    {
+        UnitFact unit;
+        unit.guid = ++guid;
+        unit.entry = 1 + random() % 1000;
+        unit.distLead = static_cast<float>(random() % 400) / 8.0f;
+        return unit;
+    };
+    auto makeMember = [&]
+    {
+        MemberFact member;
+        member.name = text();
+        member.healthPct = random() % 101;
+        return member;
+    };
+
+    Facts facts;
+    Run run;
+    Replay::LoadState replay, afterCut;
+    for (std::uint64_t turn = 1; turn <= 240; ++turn)
+    {
+        ChangeRows(facts.units, turn, makeUnit);
+        ChangeRows(facts.engagedUnits, turn, makeUnit);
+        ChangeRows(facts.members, turn, makeMember);
+        if (turn % 7 == 5)
+        {
+            facts.units.front().x = -0.0f;
+            facts.members.front().name = text();
+            facts.members.back().inCombat = !facts.members.back().inCombat;
+        }
+        facts.itemPlayer = turn % 3 == 0 ? text() : "";
+        facts.heldProbe.read = turn % 2 == 0;
+        facts.heldProbe.dataRead = facts.heldProbe.read;
+        facts.heldProbe.data = facts.heldProbe.dataRead ? -static_cast<long long>(random()) : 0;
+
+        run.step = turn;
+        run.note = text();
+        FieldMap const pre = EncodeFields(run);
+        recorder.BeforeTick(run, facts, 1000, 2000 + turn);
+        run.say = turn % 3 == 0 ? text() : "";
+        run.phase = turn % 2 == 0 ? DungeonRun::Phase::Walk : DungeonRun::Phase::Gather;
+        run.lastItemSighting = {};
+        if (turn % 2 == 0)
+        {
+            run.lastItemSighting.valid = true;
+            run.lastItemSighting.itemGuid = guid;
+            run.lastItemSighting.holder = text();
+        }
+        recorder.AfterTick(run, "");
+
+        if (sink.lines.size() != turn + 1)
+            TurnFailure(turn, "record", "expected one line for the turn");
+        MiniJson::Value line;
+        std::string error;
+        if (!MiniJson::Parse(sink.lines.back(), line, error))
+            TurnFailure(turn, "record", error);
+        if (Str(line, "k") != "tick")
+            TurnFailure(turn, "k", Str(line, "k"));
+        FieldMap const fullFacts = EncodeFields(facts);
+        FieldMap const post = EncodeFields(run);
+        bool const key = (turn - 1) % limits.keyframeEvery == 0;
+        Replay::TickRec tick;
+        if (!Replay::ApplyTick(line, replay, tick, error))
+            TurnFailure(turn, "record", error);
+        CheckTurn(tick, turn, key, fullFacts, pre, post);
+        Facts decoded;
+        if (!Replay::DecodeTickFacts(tick, decoded, error))
+            TurnFailure(turn, "facts", error);
+        CheckFields(turn, "decoded facts", EncodeFields(decoded), fullFacts);
+
+        if (turn == limits.keyframeEvery - 1)
+        {
+            std::string cut = sink.lines.back();
+            cut.pop_back();
+            Replay::Capture broken;
+            CHECK(!Replay::LoadLines({{sink.lines.front(), ""}, {cut, ""}}, broken, error));
+            CHECK(error.find("line 2:") != std::string::npos);
+        }
+        if (turn >= limits.keyframeEvery && turn <= limits.keyframeEvery + 2)
+        {
+            if (!Replay::ApplyTick(line, afterCut, tick, error))
+                TurnFailure(turn, "record", error);
+            if (turn == limits.keyframeEvery)
+            {
+                if (tick.kind != "undecodable")
+                    TurnFailure(turn, "key", "delta decoded without the missing state");
+            }
+            else
+                CheckTurn(tick, turn, key, fullFacts, pre, post);
+        }
+    }
+}
+
+#ifdef NDEBUG
+static void TestSnapshotDeltaRejectsDecodedOrder()
+{
+    FieldMap const previous = Replay::ToFieldMap(ParseLine("{\"a\":1,\"b\":2}"));
+    FieldMap const now = Replay::ToFieldMap(ParseLine("{\"b\":1,\"a\":2}"));
+    CHECK(SnapshotDeltaObject(previous, now) == FullObject(now));
+}
+#endif
+
 static void TestSegmentRotation()
 {
     MemSink sink;
@@ -179,8 +339,19 @@ static void TestSegmentRotation()
     plan.name = "p";
     run.plan = &plan;
     Facts facts;
+    facts.units.emplace_back();
+    facts.units.front().guid = 1;
+    run.note = "before rotation";
+    FieldMap const firstFacts = EncodeFields(facts);
+    FieldMap const firstRun = EncodeFields(run);
     Tick(recorder, run, facts, 2000);
-    Tick(recorder, run, facts, 2001);
+    facts.units.clear();
+    facts.members.emplace_back();
+    run.note = "after rotation";
+    FieldMap const pre = EncodeFields(run);
+    recorder.BeforeTick(run, facts, 1000, 2001);
+    run.step = 1;
+    recorder.AfterTick(run, "");
 
     CHECK(sink.segments.size() == 1);
     CHECK(sink.segments[0].first == 2);
@@ -192,9 +363,18 @@ static void TestSegmentRotation()
     MiniJson::Value const second = ParseLine(sink.lines[2]);
     CHECK(Str(second, "k") == "hdr");
     CHECK(Num(second, "seg") == 2);
-    MiniJson::Value const tick = ParseLine(sink.lines[3]);
-    CHECK(Num(tick, "seq") == 2);
-    CHECK(Flag(tick, "key"));
+    Replay::Capture capture;
+    std::string error;
+    CHECK(Replay::LoadLines({{sink.lines[0], ""}, {sink.lines[1], ""},
+                             {sink.lines[2], ""}, {sink.lines[3], ""}}, capture, error));
+    CHECK(capture.ticks.size() == 2);
+    CheckTurn(capture.ticks[0], 1, true, firstFacts, firstRun, firstRun);
+    CheckTurn(capture.ticks[1], 2, true, EncodeFields(facts), pre, EncodeFields(run));
+
+    Replay::Capture rotated;
+    CHECK(Replay::LoadLines({{sink.lines[2], ""}, {sink.lines[3], ""}}, rotated, error));
+    CHECK(rotated.ticks.size() == 1);
+    CheckTurn(rotated.ticks[0], 2, true, EncodeFields(facts), pre, EncodeFields(run));
 }
 
 static void TestStubThenKeyframe()
@@ -232,6 +412,7 @@ static void TestStubThenKeyframe()
     plan.name = "p";
     run.plan = &plan;
     Facts facts;
+    FieldMap const firstRun = EncodeFields(run);
     Tick(recorder, run, facts, 2000);
     for (int i = 0; i < 100; ++i)
     {
@@ -243,21 +424,26 @@ static void TestStubThenKeyframe()
     }
     Tick(recorder, run, facts, 2001);
     facts.units.clear();
-    Tick(recorder, run, facts, 2002);
+    facts.itemPlayer = "new value";
+    FieldMap const pre = EncodeFields(run);
+    recorder.BeforeTick(run, facts, 1000, 2002);
+    run.note = "after stub";
+    recorder.AfterTick(run, "");
 
     CHECK(sink.lines.size() == 4);
-    MiniJson::Value const first = ParseLine(sink.lines[1]);
-    CHECK(Str(first, "k") == "tick");
-    CHECK(Num(first, "seq") == 1);
     MiniJson::Value const stub = ParseLine(sink.lines[2]);
     CHECK(Str(stub, "k") == "stub");
     CHECK(Num(stub, "seq") == 2);
     CHECK(Num(stub, "bytes") > static_cast<double>(limits.recordBytes));
-    MiniJson::Value const third = ParseLine(sink.lines[3]);
-    CHECK(Str(third, "k") == "tick");
-    CHECK(Num(third, "seq") == 3);
-    CHECK(Flag(third, "key"));
     CHECK(recorder.stats().stubs == 1);
+
+    Replay::Capture capture;
+    std::string error;
+    CHECK(Replay::LoadLines({{sink.lines[0], ""}, {sink.lines[1], ""},
+                             {sink.lines[2], ""}, {sink.lines[3], ""}}, capture, error));
+    CHECK(capture.ticks.size() == 2);
+    CheckTurn(capture.ticks[0], 1, true, EncodeFields(Facts{}), firstRun, firstRun);
+    CheckTurn(capture.ticks[1], 3, true, EncodeFields(facts), pre, EncodeFields(run));
 }
 
 static void TestOversizedKeyframeIsWritten()
@@ -685,6 +871,10 @@ int main()
 {
     TestHeaderThenKeyframe();
     TestKeyframeEveryThree();
+    TestChangingFactListsRoundTrip();
+#ifdef NDEBUG
+    TestSnapshotDeltaRejectsDecodedOrder();
+#endif
     TestSegmentRotation();
     TestStubThenKeyframe();
     TestOversizedKeyframeIsWritten();

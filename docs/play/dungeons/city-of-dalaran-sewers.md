@@ -16,9 +16,9 @@ reference_name: City of Dalaran
 order: 17
 reference_order: 7
 level: 33
-proof: full run
-proof_date: 2026-12-23
-proof_note: "eight bosses dead, 0 deaths, 0 wipes, 0 pauses"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 175 of 175 steps, 34 of 34 pulls, all eight bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 reference_bosses: "Atrexis (247126), Lyn the Ignored (247032), Unstable Sentinel (246017), Arcanic Enigma (246016), Arcane Anomaly (245999), Mana Devourer (246008), Fel Ancient (246003), Shade of the Archmage (246020)"
 players_blurb: "The proven route, eight legs, 34 pulls and eight bosses at level 33, the run keys, the known stops and their fixes."
 guide_blurb: "the eight legs, 34 pulls and eight bosses, proven at level 33"
@@ -26,9 +26,10 @@ guide_blurb: "the eight legs, 34 pulls and eight bosses, proven at level 33"
 
 # City of Dalaran Sewers Guide
 
-City of Dalaran is a Forever-only five-man dungeon on map 2959. The `city_of_dalaran` plan has been run end to end.
+**PROOF:** passed once, on 23 December 2026, at level 33 on core 0.1.44: all 175 steps, all 34 pulls and all eight bosses,
+with no deaths, no wipes, no pauses and no help, in 48 minutes.
 
-Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+City of Dalaran is a Forever-only five-man dungeon on map 2959. The `city_of_dalaran` plan has been run end to end.
 
 - **Recommended level:** the dungeon's own band, 28-33. The core lists the dungeon at levels 28-33 and sets the bosses
   at levels 29-33 (`sql/custom/world/2026_11_07_97_world_forever_city_of_dalaran.sql`, lines 1 and 41-43). The proof
@@ -38,12 +39,13 @@ Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
 
 ## Before you start
 
-The run needs the **Dalaran Sewer Key (277507)** and the **Tome of Dalaran (275989)**; one bot must carry the Tome.
-The run leader is a GameMaster tool. Enter the instance through the Sewer Grate first, then bind the party and start
+Put the **Dalaran Sewer Key (277507)** on a party bot for the entrance grate. The run needs a bot carrying the
+**Tome of Dalaran (275989)**. By default it lends the Tome to a bot-only party if none carries it.
+The commands below are for GameMasters. Enter the instance through the Sewer Grate first, then bind the party and start
 the plan:
 
 ```text
-.tb enter party map 2959 object 656283 key 277507
+.tb enter party <LeadBot> map 2959 object 656283 key 277507
 .tb master party <LeadBot> <Commander>
 .tb run start <LeadBot> city_of_dalaran
 ```
@@ -53,8 +55,8 @@ Gather at the grate in click range before starting, and wait for the party to la
 the sewer landing at 309.800 384.000 67.500. The portal crossing in the Purple Parlor is step 173 (leg 7 seq 18),
 right before the final Shade of the Archmage boss step 174 (seq 19).
 
-**Entrance.** In this version a bot can walk out at the entrance while you stand there; the fix comes with the next
-version. In the proof run you and the whole party stood together on 294.8 370.8 when the run started. Check after the
+**Entrance.** In the earlier tries a bot walked out at the entrance while you stood there. In the proof run you and
+the whole party stood together on 294.8 370.8 when the run started. Check after the
 start that all five are inside.
 
 **Run keys.** Nothing to set: the values the proof run used are the defaults since 1.0. `AiPlayerbot.DungeonSelfClear`
@@ -62,7 +64,8 @@ must be on (default `1`). The proof ran without the rest's buff wait, which is o
 (`TortoiseBots.Run.RestSettleMs = 4000`).
 
 **Supplies.** Give the tank a ranged weapon in slot 17 with ammunition (the proof used 600) and give mana
-users water. The run lends the party its potions (`TortoiseBots.Run.StockPotions`, on by default). Keep 12 free bag slots per member: a run refuses to start with fewer.
+users water. The run lends the party its potions (`TortoiseBots.Run.StockPotions`, on by default). Keep 12 free slots
+for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
 ## The route
 
@@ -142,7 +145,7 @@ The plan's live runs stopped at the places below. Each fix is in the committed m
 - **The Tome must be carried.** One party bot needs the Tome of Dalaran (275989); the plan burns it at the Summoning
   Circle and waits for the clear check before it.
 - **The portal crosses the whole party.** The Purple Parlor portal row requires every member to gather and land; a
-  member left on the wrong side pauses the run at the portal.
+  member left on the wrong side pauses the run at the portal. If you join the party, click the portal yourself.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
   the run.

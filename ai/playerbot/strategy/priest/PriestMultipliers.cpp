@@ -2,6 +2,8 @@
 #include "playerbot/playerbot.h"
 #include "PriestMultipliers.h"
 #include "PriestActions.h"
+#include "playerbot/ServerFacade.h"
+#include "playerbot/policy/heal/HealerRestPolicy.h"
 #include "host/TbSpellChains.h"
 #include "host/TbSpellHelpers.h"
 
@@ -86,4 +88,57 @@ float PriestLesserHealMultiplier::GetValue(Action* action)
     if (actionName != "lesser heal" && actionName != "lesser heal on party")
         return 1.0f;
     return PriestShouldSuppressLesserHeal(ai) ? 0.0f : 1.0f;
+}
+
+float PriestFortitudeFirstMultiplier::GetValue(Action* action)
+{
+    if (!action || !BuffFollowsFortitude(action->getName()) || bot->IsInCombat() ||
+        !ai->HasSpell("power word: fortitude"))
+        return 1.0f;
+
+    auto lacks = [this](Unit* unit)
+    {
+        return !ai->HasAura("power word: fortitude", unit) && !ai->HasAura("prayer of fortitude", unit);
+    };
+    Unit* member = AI_VALUE2(Unit*, "party member without aura", "power word: fortitude-0");
+    bool const memberLacks = member && lacks(member) &&
+        sServerFacade.GetDistance2d(bot, member) <= ai->GetRange("heal") &&
+        sServerFacade.IsWithinLOSInMap(bot, member);
+    bool const selfLacks = lacks(bot);
+
+    // isPossible is the core's verdict on this cast (reach, a stronger buff that bounces it), isUseful the upkeep
+    // rules (mana floor, claim, retry). "remove shadowform" runs ahead of these casts, so in the form the core says
+    // no although the cast follows.
+    bool possible = false;
+    bool useful = false;
+    auto judge = [&](char const* name)
+    {
+        Action* buff = context->GetAction(name);
+        if (!buff || (!buff->isPossible() && !ai->HasAura("shadowform", bot)))
+            return;
+        possible = true;
+        useful = useful || buff->isUseful();
+    };
+    if (selfLacks)
+        judge("power word: fortitude");
+    if (memberLacks)
+    {
+        judge("power word: fortitude on party");
+        if (ai->HasSpell("prayer of fortitude") &&
+            AI_VALUE2(uint32, "has reagents for", AI_VALUE2(uint32, "spell id", "prayer of fortitude")))
+            judge("prayer of fortitude on party");
+    }
+
+    SpellInfo const* fortitude =
+        sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", "power word: fortitude"), DIFFICULTY_NONE);
+    bool const manaShort = fortitude && TbSpellHelpers::PowerCost(fortitude, bot) > uint32(bot->GetPower(POWER_MANA));
+    bool const wanted = HoldBuffForFortitude(bot->IsInCombat(), selfLacks || memberLacks, possible, useful, manaShort,
+        AI_VALUE2(uint8, "mana", "self target"), HealerRestStartManaPct);
+
+    auto* refused = context->GetValue<int32>("manual int", "fortitude refused");
+    int32 count = refused->Get();
+    bool const held = hold.Update(wanted, WorldTimer::getMSTime(),
+        uint32(context->GetValue<int32>("manual int", "fortitude landed ms")->Get()), count);
+    refused->Set(count);
+    return held ? 0.0f : 1.0f;
 }

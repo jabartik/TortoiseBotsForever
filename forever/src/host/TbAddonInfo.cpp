@@ -54,6 +54,7 @@ Feature const kFeatures[] = {
     { "quest-group-offer", "TortoiseBots.World.QuestGroupOffer", true, 0, "Quest group offers" },
     { "texts-localize", "TortoiseBots.Texts.Localize", true, 0, "Bot whispers in your language" },
     { "bot-texts", "TortoiseBots.BotTexts.Enable", true, 0, "Bot reply lines" },
+    { "party-chat", "TortoiseBots.PartyChat.Enable", true, 0, "Party chat lines" },
     { "max-bots", "TortoiseBots.Player.MaxBots", false, 4, "Bots per player" },
     { "ritual-fill", "TortoiseBots.RitualFill.Enable", true, 0, "Bots fill multi-user objects" },
     { "ritual-fill-range", "TortoiseBots.RitualFill.Range", false, 30, "Fill range (yd)" },
@@ -189,8 +190,7 @@ void HandleRunStatus(Player* requester)
         return;
     }
     addon::Send(requester, TortoiseBots::DungeonRun::StatusLine(rec->run));
-    // TBF keeps no raid bind and no roles: the count comes from the run's
-    // party (the bound members plus the lead), every role field reads "-".
+    // The released addon drops the bot count when the tank field is empty.
     addon::Send(requester, RaidLayoutLine(std::to_string(rec->bound.size() + 1), "-", "-", "-", "-"));
     TortoiseBots::DungeonRun::StatusFields const fields = TortoiseBots::DungeonRun::StatusParts(rec->run);
     addon::Ack(requester, "run status", "party", std::uint32_t(fields.step), fields.plan);

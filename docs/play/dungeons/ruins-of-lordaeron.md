@@ -15,13 +15,18 @@ dungeon: "Ruins of Lordaeron"
 order: 28
 reference_order: 31
 level: 60
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 60: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 183 of 183 steps, 141 of 141 pulls, all four bosses and the Abandoned hold, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 reference_bosses: "Witherfang (250483), The Baron (250660), Rath'mael (250657), The Abandoned (250631, event hold), Bjork (256097)"
 players_blurb: "The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run."
 guide_blurb: "the five legs, 141 pulls and 4 boss steps, run to the end at level 60"
 ---
 
 # Ruins of Lordaeron Guide
+
+**PROOF:** passed once, on 23 December 2026, at level 60 on core 0.1.44: all 183 steps, all 141 pulls, all four bosses and
+the Abandoned hold, with no deaths, no wipes, no pauses and no help, in 55 minutes.
 
 The Ruins of Lordaeron is a Forever-only dungeon on map 2999. The `ruins_of_lordaeron` plan has been run end to end at level 60 on its first full run.
 
@@ -30,11 +35,11 @@ The Ruins of Lordaeron is a Forever-only dungeon on map 2999. The `ruins_of_lord
 - **Plan:** `ruins_of_lordaeron` (5 legs, 183 steps, 141 pulls, 4 boss steps).
 - **Time:** about 55 min in the run on ForeverCore 0.1.44 (57 min in the earlier run).
 
-Played on ForeverCore 0.1.44 (2026-12-23, level 60): a full run of all 183 steps in 55 minutes, all four boss steps and the Abandoned hold done, 0 deaths, 0 wipes, 0 pauses, 0 helps.
-
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -45,13 +50,15 @@ The plan's first step stands at 1804.150 149.174 71.596. It needs no key and no 
 
 
 
-- **There is no entrance trigger.** The proof run could not use `.tb enter` (no area trigger leads into map 2999, so no entrance is set). Teleport the party onto the first step instead: `.tb tele party <LeadBot> 2999 1804.15 149.174 71.6`.
-- **The commander stays outside.** In the proof the commander stood outside the instance at level 1; the run does not need it inside.
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- **Entrance.** The run of 7 December could not use `.tb enter`. The server-side entrance needs
+  `TortoiseBots.Run.EnterServerAreaTriggers`, off by default. With the default, teleport the party onto the first step
+  with `.tb tele party <LeadBot> 2999 1804.15 149.174 71.6`.
+- **The commander stays outside.** In the run of 7 December the commander stood outside the instance at level 1; the run does not need it inside.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run of 7 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
-| Key | Proof value | Shipped default | Note |
+| Key | Value on 7 December | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
@@ -81,8 +88,10 @@ The plan carries four boss steps.
 | Witherfang (250483) | 0 / 18 | Boss step at the end of leg 0, timeout 120 s. |
 | The Baron (250660) | 1 / 50 | Boss step at the end of leg 1, timeout 120 s. |
 | Rath'mael (250657) | 2 / 74 | Boss step at the end of leg 2. |
-| Bjork (256097) | 4 / 20 | Last boss step, timeout 480 s. In the proof he fled at 23% health and the run went on and killed him. |
-| The Abandoned (250631 and its pack) | 3 / 16 | A hold with a 600 s timeout: the party fights the event on the spot until every unit of it is dead. |
+| The Abandoned (250631 and its pack) | 3 / 16 | The party fights the event on the spot, with a 600 s timeout. |
+| Bjork (256097) | 4 / 20 | Last boss step, timeout 480 s. |
+
+In the run of 7 December Bjork fled at 23% health and the run went on and killed him.
 
 The plan's own target lists are in its data rows; automatic crowd control stays off with the recommended setting.
 
@@ -94,7 +103,8 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Proof
 
-- **Proof run (2026-12-07, level 60):** 183 of 183 steps in about 57 minutes, all 141 pulls, the four boss steps and the Abandoned hold done, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Proof run (2026-12-23, level 60, core 0.1.44):** 183 of 183 steps in 55 minutes, 141 of 141 pulls, all four bosses and the Abandoned hold done, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Earlier run (2026-12-07, level 60):** 183 of 183 steps in about 57 minutes, all 141 pulls, the four boss steps and the Abandoned hold done, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 
 ## The patrol waits of leg 2
 

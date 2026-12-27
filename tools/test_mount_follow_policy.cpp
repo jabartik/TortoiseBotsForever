@@ -106,6 +106,65 @@ static void TestFarFromLeaderAndCombat()
     CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::None);
 }
 
+static void TestTravelFormDismountsInCombat()
+{
+    ai::MountFollowFacts f;
+    f.hasFollowOrWander = true;
+    f.hasLeader = true;
+    f.leaderMounted = true;
+    f.botMounted = true;
+    f.botTravelForm = true;
+    f.botInCombat = true;
+
+    // A travel form is a shapeshift, not a mount: the core refuses every spell instead of
+    // dismounting it, so a fight must drop it even when the mount policy kept a real mount.
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Dismount);
+
+    // Being attacked without the combat flag yet is still a fight.
+    f.botInCombat = false;
+    f.hasAttackers = true;
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Dismount);
+
+    // Out of combat the travel form still rides.
+    f.hasAttackers = false;
+    f.leaderMounted = false;
+    f.farFromLeader = true;
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Mount);
+
+    // A restoration shaman drops the wolf when somebody needs a heal or the group fights.
+    f.leaderMounted = true;
+    f.farFromLeader = false;
+    f.groupNeedsHeal = true;
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Dismount);
+    f.groupNeedsHeal = false;
+    f.groupFights = true;
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Dismount);
+    f.groupFights = false;
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Mount);
+    CHECK(ai::TravelFormBlockedForGroup(false, false, false, true, false, 0));
+    CHECK(ai::TravelFormBlockedForGroup(false, false, true, false, false, 0));
+    CHECK(!ai::TravelFormBlockedForGroup(false, false, false, false, false, 0));
+
+    // Only members the bot can serve count; between 60 and 70 yd the form neither drops nor is taken again.
+    CHECK(ai::TravelFormGroupMemberCounts(60.0f, 60.0f, true));
+    CHECK(!ai::TravelFormGroupMemberCounts(60.1f, 60.0f, true));
+    CHECK(ai::TravelFormGroupMemberCounts(70.0f, 60.0f, false));
+    CHECK(!ai::TravelFormGroupMemberCounts(70.1f, 60.0f, false));
+    CHECK(!ai::TravelFormGroupMemberCounts(2000.0f, 60.0f, false));
+}
+
+static void TestTravelFormFightCooldown()
+{
+    // A shapeshift travel form is not entered during a fight (even with only the party's attackers) nor for 10 s after
+    // it was left for one: without that the mount action can flip Ghost Wolf / Travel Form on and off.
+    CHECK(ai::TravelFormBlockedAfterFight(true, false, false, 0));
+    CHECK(ai::TravelFormBlockedAfterFight(false, true, false, 0));
+    CHECK(ai::TravelFormBlockedAfterFight(false, false, true, 9999));
+    CHECK(!ai::TravelFormBlockedAfterFight(false, false, true, 10000));
+    CHECK(!ai::TravelFormBlockedAfterFight(false, false, false, 0));
+    CHECK(ai::kTravelFormFightBlockMs == 10000);
+}
+
 static void TestDecideMountCandidate()
 {
     // Unmounted paladin picks Summon Warhorse (60% -> 59).
@@ -149,6 +208,10 @@ int main()
     std::printf("  [PASS] dismount reasons and no fall-through\n");
     TestFarFromLeaderAndCombat();
     std::printf("  [PASS] far from leader and combat gates\n");
+    TestTravelFormDismountsInCombat();
+    std::printf("  [PASS] travel form dismounts in combat\n");
+    TestTravelFormFightCooldown();
+    std::printf("  [PASS] travel form fight cooldown\n");
     TestDecideMountCandidate();
     std::printf("  [PASS] mount candidate decisions\n");
     TestFollowYieldsAndBuffDefer();

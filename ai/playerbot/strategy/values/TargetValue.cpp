@@ -22,15 +22,80 @@
 #include "host/TbGuidKey.h"
 #include "playerbot/GroupMembers.h"
 #include "host/TbIgnore.h"
+#include "host/run/TbRunHooks.h"
+#include "host/run/TbRunPlan.h"
 #include "runtime/BossPlanQuery.h"
+#include "TargetChangeNote.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <ctime>
 #include <map>
 #include <mutex>
 
 using namespace ai;
+
+namespace
+{
+    std::string TargetGuidHex(ObjectGuid const& guid)
+    {
+        if (guid.IsEmpty())
+            return "none";
+        char buffer[40];
+        std::snprintf(buffer, sizeof(buffer), "%016llX%016llX", static_cast<unsigned long long>(guid.GetRawValue(1)),
+            static_cast<unsigned long long>(guid.GetRawValue(0)));
+        return buffer;
+    }
+
+    std::string TargetUnitLabel(Unit* unit)
+    {
+        return unit ? std::to_string(unit->GetEntry()) + ":" + TargetGuidHex(unit->GetGUID()) : "none";
+    }
+
+    Player* AssistedTankForNote(PlayerbotAI* ai, Player* bot, Group* group)
+    {
+        if (!ai || !bot || !group)
+            return nullptr;
+        PlayerbotAIStorage& storage = PlayerbotAIStorage::Instance();
+        Player* master = ai->GetMaster();
+        if (master && master != bot && master->GetGroup() == group && !storage.GetAI(master) &&
+            PlayerbotAI::IsTank(master))
+            return master;
+        for (Player* member : LiveGroupMembers(group))
+            if (member && storage.GetAI(member) && PlayerbotAI::IsTank(member))
+                return member;
+        return nullptr;
+    }
+}
+
+void ai::NoteTargetPick(PlayerbotAI* ai, TargetPickNote& last, Unit* target, targetchange::TargetPick pick)
+{
+    if (!ai || !target || !TortoiseBots::run::TargetEventsWanted())
+        return;
+    ObjectGuid const guid = target->GetGUID();
+    if (guid == last.guid)
+        return;
+    std::string const newLabel = TargetUnitLabel(target);
+    Player* const bot = ai->GetBot();
+    if (bot && TortoiseBots::run::BotInLiveRun(bot))
+    {
+        Group* const group = bot->GetGroup();
+        ObjectGuid const skullGuid = group ? group->GetTargetIcon(7) : ObjectGuid();
+        Player* const tank = AssistedTankForNote(ai, bot, group);
+        ObjectGuid const explicitGuid = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
+        std::string const why = "bot=" + std::string(bot->GetName()) + " old=" +
+            (last.guid.IsEmpty() ? std::string("none") : last.label) + " new=" + newLabel + " rule=" +
+            targetchange::RuleName(pick) + " skull=" + TargetGuidHex(skullGuid) + " tank=" +
+            (tank ? std::string(tank->GetName()) + ":" + TargetGuidHex(tank->GetGUID()) : std::string("none")) +
+            " explicit=" + TargetGuidHex(explicitGuid);
+        // Not written (its second is not over): `last` stays, so the next look writes the change from the same old target.
+        if (!TortoiseBots::run::NoteTargetChange(bot, targetchange::PickKind(pick), target->GetEntry(), why))
+            return;
+    }
+    last.guid = guid;
+    last.label = newLabel;
+}
 
 namespace
 {
@@ -761,31 +826,14 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
     }
     uint32 const now = WorldTimer::getMSTime();
     SpellInfo const* const info = spell->m_spellInfo;
-    bool const stop = ai::AreaChannelShouldStop(watch, info->Id, now, [this, bot, info, x, y, z, mapId, radius, reach]()
+    bool const stop = ai::AreaChannelShouldStop(watch, info->Id, now, [this, info, x, y, z, mapId, radius, reach]()
     {
         ai::AreaChannelLook look;
         look.ccInReach = BreakableCcNear(x, y, z, mapId, ai::AreaChannelCcReach(reach));
         if (look.ccInReach)
             return look;
-        // Any living enemy that fights the group inside the radius keeps the channel going (the unit's own reach counts,
-        // as the core's area test adds it).
-        std::list<ObjectGuid> const possible =
-            ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
-        for (ObjectGuid const& guid : possible)
-        {
-            Unit* const unit = ai->GetUnit(guid);
-            if (!unit || !unit->IsAlive() || unit->GetMapId() != mapId)
-                continue;
-            if (!ai::SpellHitsUnit(unit->GetExactDist2d(x, y), unit->GetPositionZ() - z, radius, unit->GetCombatReach()))
-                continue;
-            bool const playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
-            if (ai::CountsAsFightingInChannel(playerControlled, playerControlled && bot->IsValidAttackTarget(unit, info),
-                    !playerControlled && FightsGroup(unit)))
-            {
-                look.fightingEnemyInside = true;
-                break;
-            }
-        }
+        // Any living enemy that fights the group inside the radius keeps the channel going.
+        look.fightingEnemyInside = FightingInArea(info, x, y, z, mapId, radius, 1) > 0;
         return look;
     }, ai->OrderedChannelSpared(spell));
     {
@@ -793,6 +841,39 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
         AreaChannelWatches()[key] = watch;
     }
     return stop;
+}
+
+uint32 CcGuard::FightingInArea(SpellInfo const* info, float x, float y, float z, uint32 mapId, float radius, uint32 enough)
+{
+    Player* const bot = ai->GetBot();
+    // The unit's own reach counts, as the core's area test adds it.
+    std::list<ObjectGuid> const possible =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
+    uint32 count = 0;
+    for (ObjectGuid const& guid : possible)
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsAlive() || unit->GetMapId() != mapId)
+            continue;
+        if (!ai::SpellHitsUnit(unit->GetExactDist2d(x, y), unit->GetPositionZ() - z, radius, unit->GetCombatReach()))
+            continue;
+        bool const playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
+        if (ai::CountsAsFightingInChannel(playerControlled, playerControlled && bot->IsValidAttackTarget(unit, info),
+                !playerControlled && FightsGroup(unit)) && ++count >= enough)
+            break;
+    }
+    return count;
+}
+
+bool CcGuard::RunningAreaEnemies(Spell const* spell, uint32 enough, unsigned& enemies, bool& ccInReach)
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f, radius = 0.0f, reach = 0.0f;
+    uint32 mapId = 0;
+    if (!RunningAreaOf(ai->GetBot(), spell, x, y, z, mapId, radius, reach))
+        return false;
+    ccInReach = BreakableCcNear(x, y, z, mapId, ai::AreaChannelCcReach(reach));
+    enemies = FightingInArea(spell->m_spellInfo, x, y, z, mapId, radius, enough);
+    return true;
 }
 
 bool CcGuard::GroupCastsCcAt(Unit* unit)

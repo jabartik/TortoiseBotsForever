@@ -38,6 +38,7 @@ namespace ai
     // target check (InvalidTargetValue) keeps it until the first damage lands instead of dropping it as out of combat.
     // Defined in forever/src/slice/SliceBossTactics.cpp.
     bool PassiveKillFirstTarget(PlayerbotAI* ai, Player* bot, Unit* unit);
+    bool KillFirstSummonTarget(PlayerbotAI* ai, Player* bot, Unit* unit);
 
     // With the movement owner rule on, whether the owner keeps the caster reach from moving the bot (or stopping its
     // spline) toward `target` this tick. Rule off: false, the reach runs as before.

@@ -269,6 +269,12 @@ void NoteRunAreaTriggerFired(Player* bot, uint32_t id)
     run::BotRunNoteTriggerFired(bot, id);
 }
 
+void NoteRunBotMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
+    char const* why)
+{
+    run::BotRunNoteMoved(bot, kind, fromX, fromY, fromZ, toX, toY, toZ, why);
+}
+
 // 0 = "no bound run plan".
 uint32_t BoundRunPlanMap(Player* bot)
 {
@@ -281,10 +287,41 @@ ObjectGuid RunEscortNpc(Player* bot)
     return run::BotRunEscortNpc(bot);
 }
 
+// Empty = "no kill order boss step, or its boss is not first in the fight".
+ObjectGuid RunKillFirstBoss(Player* bot)
+{
+    return run::BotRunKillFirstBoss(bot);
+}
+
 // Empty = "no bot-led run" (none, an ended one, or a player-led one the player drives).
 ObjectGuid BotLedRunLead(Player* bot)
 {
     return run::BotLedRunLead(bot);
+}
+
+ObjectGuid BotLedRunLeadOfParty(Player* bot)
+{
+    return run::BotLedRunLeadOfParty(bot);
+}
+
+std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot)
+{
+    return run::BotRunNearShutDoors(bot);
+}
+
+std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot)
+{
+    return run::BotRunNearGates(bot);
+}
+
+std::vector<ai::ApproachPoint> const* RunLeadTrail(Player* bot)
+{
+    return run::BotRunLeadTrail(bot);
+}
+
+void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action, float yd)
+{
+    run::BotRunNoteDoorVeto(member, door, action, yd);
 }
 
 // "Always true while no run exists" (runtime/CommandedGroupQuery.h): a chat order is never held back.

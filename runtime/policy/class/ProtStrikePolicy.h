@@ -40,5 +40,22 @@ inline bool OffersHolyStrikeFallback(bool knowsHammer, bool resolvable)
     return !knowsHammer && resolvable;
 }
 
+// Swift Judgement is the tank's second taunt. With Seal of Fury up it unleashes Judgement of Fury (the core gives
+// 1310994 the Judgement script) on its own 60 sec cooldown; it does not reset Judgement. So with that Seal it is kept
+// for a lost enemy Judgement cannot answer and is never a damage button.
+struct SwiftTauntInput
+{
+    bool furySealUp = false;
+    bool judgementOnCooldown = false;
+    bool enemyTauntable = false; // a creature with a threat list: a taunt does nothing on a player
+    bool enemyOnTank = false;    // it already attacks the paladin
+    bool tauntUp = false;        // the paladin's taunt is still on it (the enemy turns a moment later)
+};
+
+inline bool OffersSwiftTaunt(SwiftTauntInput const& in)
+{
+    return in.furySealUp && in.judgementOnCooldown && in.enemyTauntable && !in.enemyOnTank && !in.tauntUp;
+}
+
 } // namespace protstrike
 } // namespace TortoiseBots

@@ -24,9 +24,11 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 ## What the bot does in combat
 
+Outside bot-led runs, a mage grouped with a player in a dungeon or raid skips *Blink* when the spell would land more than 5 yards above or below the mage or when the floor cannot be read. It checks the intended direction, away from the attacker for *Blink Back*, using the spell's distance and where walls stop it. This check is skipped while floating, falling or swimming.
+
 ### Frost Mage
 - Defaults to *Frostbolt* in combat; pulls open with Shoot (wand).
-- If enemies close within 8 yards and attack the mage, turns away and casts *Blink* to reset distance. With `.bot behavior <bot> noblink on` it never casts *Blink* inside a dungeon or raid and keeps fighting instead. In a dungeon run with `TortoiseBots.Run.BlinkIdleGuard = 1`, it skips *Blink* when the landing point is within an idle pack's pull-aggro clearance (it may still walk).
+- If enemies close within 8 yards and attack the mage, turns away and casts *Blink* to reset distance. With `.bot behavior <bot> noblink on` it never casts *Blink* inside a dungeon or raid and keeps fighting instead. In a dungeon run with `TortoiseBots.Run.BlinkIdleGuard = 1`, it skips *Blink* when the landing point is within an idle pack's pull-aggro clearance (it may still walk). In a bot-led dungeon run with `TortoiseBots.Run.HoldClearOfIdle = 1`, it skips the blink back for 2 s when its straight way or landing would wake a sleeping pack. With `TortoiseBots.Run.BlinkMindsLanding = 1` (the default) a bot-led dungeon run's mage works out the landing point first and turns or does not *Blink* when it lies over the step's ledge line, by a pack nobody has pulled, behind a shut door or over a drop.
 - Casts *Ice Lance* on a frozen target or a Fingers of Frost proc; instant, on its own 8-second cooldown, so it never replaces the Frostbolt filler.
 - Roots attackers with *Frost Nova* — only when a mob within reach is attacking the mage itself, skipping targets already frozen or immune.
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
@@ -39,16 +41,17 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - Against a target that takes extra damage from another school it still casts *Frostbolt*: the Frostbolt combat row fires whenever the spell can be cast and outranks the situational filler, so a frost mage rarely switches school — only a target immune to frost lets the filler cast another school's nuke.
 
 ### Fire Mage
-- Casts *Fireball* as primary filler and weaves *Scorch* to maintain Fire Vulnerability debuffs (refreshing before the 7-second expiry).
+- Casts *Fireball* as primary filler and weaves *Scorch* to maintain Fire Vulnerability when it has the Improved Scorch talent (refreshing when 7 seconds or less remain).
+- Uses *Combustion* in hard fights or against [healthy bosses](overview.md#shared-bot-behaviors).
 - On Forever, critical strikes with *Fireball*, *Frostfire Bolt*, *Fire Blast* and *Scorch* stack *Heating Up* on the mage (up to the client's 3 stacks, 20 seconds). Each stack shortens the next *Pyroblast*'s cast time; the bot spends the proc at the last stack, and also spends a partial stack in the last 3 seconds before the aura expires rather than let it go unused. The Turtle *Hot Streak* row is not on Forever: its proc ids are absent from the client.
-- Consumes a *Missile Barrage* proc (talent) with a free, faster *Arcane Missiles* channel before the next *Fireball*.
+- Consumes a *Missile Barrage* proc (talent) with a free, faster *Arcane Missiles* channel before the next *Fireball*, and waits only for the shortened channel.
 - Consumes *Presence of Mind* with instant *Pyroblast*.
 - Never starts a full-length *Pyroblast* only to renew its burn: without *Heating Up* or *Presence of Mind*, *Fireball* does more in the same time.
 - Uses *Fire Blast* as an instant finishing blow below 20% target health.
 - Uses *Blast Wave* on enemies that reach it inside 10 yards, but holds it while a sheeped or sapped mob, a mob marked for crowd control (whichever party member was ordered to control it, even before its pack is pulled and it joins the fight, hostile or still neutral), or a mob ordered ignored with `.tb ignore` stands inside the same 10-yard burst, so the pack's crowd control is not shattered and the ignored mob is left alone.
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
-- Automatically falls back to *Frostbolt* when facing fire-immune enemies with the [spell-school switch](../../forever/docs/TB-COMMANDS.md#the-cast-48) on: the Fireball row cannot land, so the filler casts the switch's pick (*Frostbolt*) in its own turn. With the key at its default 0 the template-immunity gate only vetoes *Fireball*, and the bot waits.
-- Against a target that takes extra damage from *Frostbolt* it alternates *Fireball* (the debuff row, while the burn is missing) and *Frostbolt* (the filler, while the burn ticks), so a live vulnerability is used whenever the burn does not need refreshing.
+- Automatically falls back to *Frostbolt* when facing fire-immune enemies with the [spell-school switch](../../forever/docs/TB-COMMANDS.md#spell-school-switch-read-out-48) on: the Fireball row cannot land, so the filler casts the switch's pick (*Frostbolt*) in its own turn. With the key at its default 0 the template-immunity gate only vetoes *Fireball*, and the bot waits.
+- With the spell-school switch on, against a target that takes enough extra damage from *Frostbolt* it alternates *Fireball* (the debuff row, while the burn is missing) and *Frostbolt* (the filler, while the burn ticks), so a live vulnerability is used whenever the burn does not need refreshing.
 
 ### Arcane Mage
 - Casts *Arcane Blast* as the primary filler (short cast, 15% base mana, and its cost climbs with each stack of its own buff); falls back to *Arcane Missiles* while the blast is not learned yet or out of mana reach.
@@ -57,7 +60,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - Casts *Arcane Barrage* when the build has the talent. The current Arcane preset does not buy it, so the row stays quiet until it does; the spell is instant and can trigger *Missile Barrage*.
 - Spends *Arcane Wrath* whenever its 6-second cooldown is ready; the nuke scales with maximum mana.
 - Uses *Presence of Mind* for instant burst spells.
-- Casts *Arcane Explosion* at point-blank range when enemies close in (no density or crowd-control gate, unlike Frost and Fire).
+- Casts *Arcane Explosion* at point-blank range when enemies close in. The shared area-spell safety rules still apply.
 
 <details>
 <summary>Wand and mana recovery details</summary>
@@ -74,7 +77,8 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 ## Custom abilities
 
 - **Arcane Power:** The bot enforces a 70% mana floor and requires a live hostile target before activating, and never cancels the buff once active.
-- **Evocation:** Not started while an enemy attacks the mage (a mana potion is tried instead). Arms below 40% mana, channels *Evocation* when out of spell reach, and cancels the channel at 95% mana to resume combat.
+- **Evocation:** Arms below 40% mana, channels when out of spell reach, and cancels at 95% mana. If an enemy is
+  attacking the mage, the bot can use a mana potion under the [combat mana rules](overview.md#combat-mana-recovery).
 - **Arcane Rupture:** Not on ForeverCore yet.
 - **Icicles:** Not on ForeverCore yet.
 - **Hot Streak:** Not on ForeverCore yet; Forever's version of the proc is *Heating Up* above.
@@ -88,7 +92,8 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - **Food & Drink Conjuration:** Conjures food and water out of combat for itself when it has none. You can also order conjuration with `.bot service <Name> conjure <food|water>` and trade it through the addon.
 - **Portals:** `.bot service <Name>` lists the portals the mage knows, and `.bot service <Name> portal <spellId>` casts one (the addon's service action does the same). Out of combat only, rune is free. Only the mage's group can use the portal, so invite the bot first.
 - **Portal Follow:** When you step through a party mage's city portal, your bots follow on their own: each walks to the portal and uses it, out of combat and with the follow strategy, and a mage bot that cast it goes last (at least five seconds). If the portal closes first, or forty-five seconds pass, the bot asks for the summon to you instead.
-- **Mana Gems & Runes:** Consumes the strongest mana gem held (Ruby down to Agate) below 40% mana in combat, re-conjuring gems between pulls. Uses *Dark Rune* below 40% mana when no ready gem is held (requires level 50).
+- **Mana Gems & Runes:** Uses the strongest mana gem held (Ruby down to Agate) below 40% mana and makes more between
+  pulls. A [Dark Rune](overview.md#combat-mana-recovery) is an option when no ready gem is held.
 - **Party Buffs:** Maintains *Arcane Intellect* (and *Arcane Brilliance*), refreshing expiring buffs (under 15 seconds) and coordinating buff claims with other mages.
 - **Defensive Wards:** Casts *Mana Shield* at low health (also requires mana above medium) and *Ice Block* at critical health.
 - **Decurse:** Casts *Remove Lesser Curse* on party members afflicted by debilitating curses.
@@ -99,16 +104,16 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever mages on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever mages on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Arcane / Fire / Frost) | Key Talents |
 | :--- | :--- | :--- | :--- |
 | **Arcane** | Ranged DPS | `32 / 16 / 3` | Arcane Power, Presence of Mind, Arcane Blast, Missile Barrage, Arcane Instability. |
-| **Fire** | Ranged DPS | `16 / 32 / 3` | Combustion, Pyroblast, Ignite, Fire Power, Critical Mass. |
+| **Fire** | Ranged DPS | `15 / 33 / 3` | Combustion, Pyroblast, Ignite, Fire Power, Critical Mass. |
 | **Frost** | Ranged DPS | `10 / 0 / 41` | Ice Barrier, Ice Block, Shatter, Cold Snap, Winter's Chill. |
 
 ---
 
 ## Class settings
 
-There are no class-specific configuration flags for Mages. General combat and mana thresholds are configured in [Combat settings](../server/settings/combat.md).
+The dungeon-run *Blink* settings above are in [Dungeon and raid settings](../server/settings/dungeons-raids.md). General combat and mana thresholds are in [Combat settings](../server/settings/combat.md).

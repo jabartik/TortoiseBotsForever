@@ -52,7 +52,7 @@ class TestAutoFoodWiring(unittest.TestCase):
         if MUTATE:
             conf = conf.replace("TortoiseBots.AutoFood = 1", "TortoiseBots.AutoFood = 0")
         self.assertIn("TortoiseBots.AutoFood = 1", conf)
-        self.assertIn('GetBoolDefault("TortoiseBots.AutoFood", true)', host)
+        self.assertIn('GetBoolDefault("TortoiseBots.AutoFood", true, true)', host)
 
 
 if __name__ == "__main__":

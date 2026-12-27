@@ -6,6 +6,7 @@
 #include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundTankLeavesTaunt
 #include "playerbot/strategy/druid/DruidInnervateHelper.h"
 
 namespace ai
@@ -301,6 +302,8 @@ namespace ai
     {
     public:
         CastInnervateAction(PlayerbotAI* ai) : CastSpellTargetAction(ai, "innervate", "boost targets", true, true) {}
+        // A mana gift on a friend: no threat rule holds it back (the back-off used to veto it with the damage spells).
+        ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         std::string GetTargetName() override { return "self target"; }
         std::string GetReachActionName() override { return "reach party member to heal"; }
 
@@ -441,6 +444,17 @@ namespace ai
 			// useful if no mount or with wsg flag
 			return !bot->IsMounted() || !firstmount;
 		}
+	};
+
+	// #1317: Travel Form for a solo druid's run from a pack. Its own action: no "caster form" prerequisite, and useful only
+	// when it can be cast and was not already for this run (SoloPackTravelFormAllowed).
+	class CastSoloPackTravelFormAction : public CastTravelFormAction
+	{
+	public:
+		CastSoloPackTravelFormAction(PlayerbotAI* ai) : CastTravelFormAction(ai) {}
+		std::string getName() override { return "solo pack travel form"; }
+		bool isUseful() override;
+		bool Execute(Event& event) override;
 	};
 
 	class CastCasterFormAction : public CastBuffSpellAction
@@ -790,7 +804,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "growl") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
 
@@ -807,11 +822,15 @@ namespace ai
         virtual std::string getName() override { return "growl on attacker"; }
     };
 
+    // The rage the bear's spenders leave for Bash (BearRagePolicy.h): kBearBashRage while Bash is learned and ready,
+    // the "cc" strategy that casts it is on, and a mana user that is no boss is among the attackers. 0 otherwise.
+    uint32_t BearKeptBashRage(PlayerbotAI* ai);
+
     class CastMaulAction : public CastMeleeSpellAction
     {
     public:
         CastMaulAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "maul") {}
-        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && ShouldQueueMaul(AI_VALUE2(uint8, "rage", "self target")); }
+        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && ShouldQueueMaul(AI_VALUE2(uint8, "rage", "self target"), BearKeptBashRage(ai)); }
     };
 
     class CastSavageBiteAction : public CastMeleeSpellAction
@@ -836,6 +855,19 @@ namespace ai
     {
     public:
         CastBashAction(PlayerbotAI* ai) : CastMeleeInterruptSpellAction(ai, "bash") {}
+    };
+
+    // The interrupt row's cast, on the picked enemy. No walk: the pick is within Bash's reach already.
+    class CastBashOnCastingEnemyAction : public CastSpellAction
+    {
+    public:
+        CastBashOnCastingEnemyAction(PlayerbotAI* ai) : CastSpellAction(ai, "bash") {}
+        bool Execute(Event& event) override;
+
+    protected:
+        std::string GetTargetName() override { return "bear stun target"; }
+        std::string GetReachActionName() override { return ""; }
+        std::string getName() override { return "bash on casting enemy"; }
     };
 
     class CastSwipeAction : public CastMeleeSpellAction

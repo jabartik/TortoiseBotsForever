@@ -13,23 +13,33 @@ class Pet;
 
 namespace ai
 {
+    struct LedgeHold;
+
     // Whether `target` is a hostile unit in world on the member's map and beyond the active ledge line. No motion is
     // touched. With a `source` (a caller that REFUSES something on this verdict: "reach-spell", "intercept", "gapclose",
     // "pet") a true verdict is also named in the `ledge-hold` event (LedgeHoldNote).
-    bool LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target, char const* source = nullptr);
+    bool LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target, char const* source = nullptr,
+        LedgeHold* line = nullptr);
 
     // LedgeHoldBeyondFor, except not while the runner-liquid safety move is due (the member stands in a damaging
     // liquid with a running target beyond the line: the reach walks it out to dry ground). A true verdict is named in
     // the `ledge-hold` event with `source`.
-    bool LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target, char const* source = "reach");
+    bool LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target, char const* source = "reach",
+        LedgeHold* line = nullptr);
+
+    bool LedgeHoldMeleeLine(PlayerbotAI* ai, Player* bot, Unit* target, LedgeHold& line);
 
     // LedgeHoldReachBlocked, and when true ends a core chase of this target under way (the same clear as
     // FightTetherReachHeld). Return true.
     bool LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, char const* source = "reach");
 
-    // TortoiseBots.Run.HoldClearOfIdle (IdleClearPolicy.h; asked by the reach actions): whether the chase of `target` that stops
-    // `reachYd` short of it is not to be started: after the run's stand hold let the tank go it ends inside an idle pack's range.
-    bool IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd);
+    // TortoiseBots.Run.HoldClearOfIdle / RestChaseClear (IdleClearPolicy.h; asked by the reach actions): whether the chase of
+    // `target` that stops `reachYd` short of it is not to be started: after the run's stand hold let the tank go, or (RestChaseClear,
+    // every role) while the run rests or gathers, it ends inside an idle pack's range. `restOnly` asks the rest rule alone.
+    bool IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, bool restOnly = false);
+    // TortoiseBots.Run.HoldClearOfIdle: the climb hold for a hostile on another floor whose route is much longer than the
+    // straight line, asked by IdleClearReachHeld for the first 8 s the target is in combat with the party.
+    bool IdleClearClimbReachHeld(PlayerbotAI* ai, Player* bot, Unit* target);
     // A tank whose chase is held and who has nothing in reach: true (once a second) when he is to take an enemy in reach.
     bool IdleClearEngageDue(PlayerbotAI* ai, Player* bot);
 

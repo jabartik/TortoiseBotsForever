@@ -119,6 +119,10 @@ inline uint32 fakeNextAccountId = 1;
 // The auth database does not answer: every read below answers "nothing there", exactly what the core's AccountMgr says for an
 // account that does not exist (its readers return false for both).
 inline bool fakeAuthDown = false;
+// Synchronous reads the module waits for: every Query of either fake database, and the account manager's reads (one query each
+// in the core).
+inline int fakeQueries = 0;
+inline int fakeNameReads = 0;
 class FakePoolDatabase
 {
 public:
@@ -159,7 +163,11 @@ public:
         bool deleted = false;
         uint8 race = 1;
         uint8 klass = 1;
+        uint64 createTime = 100;
     };
+
+    // tortoise_bots_player_flag, 'pool-spawn' rows only: (guid, set_at).
+    std::vector<std::pair<uint64, uint64>> spawnFlags;
 
     // The lineage table (host/pool/TbPoolLineageStore.cpp): one row per level 1 alt a level 60 pool character rolled.
     struct LineageRow
@@ -219,7 +227,7 @@ public:
     std::vector<uint64> moduleDisenchantBotGuids;
     std::map<std::string, std::set<std::string>> extraTables = {
         { "account", { "id", "username", "reg_mail", "battlenet_account", "last_login", "online" } },
-        { "characters", { "guid", "account", "name", "online", "race", "class", "gender", "deleteDate" } }
+        { "characters", { "guid", "account", "name", "online", "race", "class", "gender", "deleteDate", "createTime" } }
     };
     bool failGuildReads = false;
     std::string failSchemaMatch;     // an information_schema probe holding this text does not answer, `failSchemaTimes` times
@@ -248,6 +256,39 @@ public:
     QueryResult Query(char const* text)
     {
         std::string const sql(text ? text : "");
+        ++fakeQueries;
+        std::string const byId = "SELECT `id`, `username` FROM `account` WHERE `id` IN (";
+        if (sql.rfind(byId, 0) == 0)
+        {
+            if (fakeAuthDown || sql.size() <= byId.size() || sql.back() != ')')
+                return nullptr;
+            std::set<uint32> ids;
+            for (std::string const& part : Split(sql.substr(byId.size(), sql.size() - byId.size() - 1)))
+                ids.insert(uint32(std::strtoul(part.c_str(), nullptr, 10)));
+            std::vector<std::vector<Field>> out;
+            for (auto const& a : fakeAccounts)
+                if (ids.count(a.id))
+                    out.push_back({ Num(a.id), Text(a.name) });
+            return MakeResult(std::move(out));
+        }
+        std::string const perAccount = "SELECT `account`, COUNT(*) FROM `characters` WHERE `account` IN (";
+        if (sql.rfind(perAccount, 0) == 0)
+        {
+            std::string const tail = ") GROUP BY `account`";
+            if (failCoreReads || sql.size() <= perAccount.size() + tail.size() || sql.compare(sql.size() - tail.size(), tail.size(), tail) != 0)
+                return nullptr;
+            std::set<uint32> ids;
+            for (std::string const& part : Split(sql.substr(perAccount.size(), sql.size() - perAccount.size() - tail.size())))
+                ids.insert(uint32(std::strtoul(part.c_str(), nullptr, 10)));
+            std::map<uint32, uint64> counts;
+            for (CoreCharacterRow const& row : coreCharacters)
+                if (ids.count(row.accountId))
+                    ++counts[row.accountId];
+            std::vector<std::vector<Field>> out;
+            for (auto const& entry : counts)
+                out.push_back({ Num(entry.first), Num(entry.second) });
+            return MakeResult(std::move(out));
+        }
         if (sql.find("FROM `account` WHERE `username` LIKE 'TBPOOL____'") != std::string::npos)
         {
             if (fakeAuthDown)
@@ -526,6 +567,27 @@ public:
                 out.push_back({ Num(row.guid), Num(row.parentGuid), Num(row.founderGuid), Text(row.name), Num(row.race),
                     Num(row.klass), Num(row.createdAt), Num(row.reached60At) });
             return MakeResult(std::move(out));
+        }
+        // The recovery's two marks of a pool character.
+        if (sql.rfind("SELECT COUNT(*) FROM `tortoise_bots_player_flag` f JOIN `characters` c", 0) == 0)
+        {
+            uint64 const guid = uint64(std::strtoull(sql.substr(sql.rfind(' ') + 1).c_str(), nullptr, 10));
+            uint64 count = 0;
+            for (auto const& flag : spawnFlags)
+                for (auto const& c : coreCharacters)
+                    if (flag.first == guid && c.guid == guid && flag.second >= c.createTime)
+                        ++count;
+            return MakeResult({ { Num(count) } });
+        }
+        if (sql.rfind("SELECT COUNT(*) FROM `tortoise_bots_lineage` WHERE `name` = ", 0) == 0)
+        {
+            uint64 const guid = uint64(std::strtoull(sql.substr(sql.rfind(' ') + 1).c_str(), nullptr, 10));
+            std::string const name = WhereValue(sql.substr(0, sql.rfind(" AND ")), "name");
+            uint64 count = 0;
+            for (LineageRow const& row : lineageRows)
+                if (row.guid == guid && row.name == name)
+                    ++count;
+            return MakeResult({ { Num(count) } });
         }
         if (sql.rfind("SELECT COUNT(*) FROM `tortoise_bots_lineage` WHERE `guid` = ", 0) == 0 && HasExtraTable("tortoise_bots_lineage"))
         {
@@ -809,6 +871,14 @@ public:
             moduleGearModeGuids.erase(std::remove(moduleGearModeGuids.begin(), moduleGearModeGuids.end(), guid), moduleGearModeGuids.end());
             return true;
         }
+        if (sql.rfind("DELETE FROM `tortoise_bots_player_flag`", 0) == 0)
+        {
+            uint64 const guid = uint64(std::strtoull(WhereValue(sql, "guid").c_str(), nullptr, 10));
+            fakePoolEvents.push_back("DELETE tortoise_bots_player_flag " + std::to_string(guid));
+            spawnFlags.erase(std::remove_if(spawnFlags.begin(), spawnFlags.end(),
+                [guid](std::pair<uint64, uint64> const& flag) { return flag.first == guid; }), spawnFlags.end());
+            return true;
+        }
         if (sql.rfind("DELETE FROM `tortoise_bots_guild_order`", 0) == 0)
         {
             uint64 const guid = uint64(std::strtoull(WhereValue(sql, "bot_guid").c_str(), nullptr, 10));
@@ -816,6 +886,11 @@ public:
             moduleOrderBotGuids.erase(std::remove(moduleOrderBotGuids.begin(), moduleOrderBotGuids.end(), guid), moduleOrderBotGuids.end());
             return true;
         }
+        // The other tables of the shared row list (host/TbCharRows.h) hold no seeded row here.
+        for (char const* table : { "tortoise_bots_guild_order_refund", "tortoise_bots_guild_relist", "tortoise_bots_resist_hold",
+                                   "tortoise_bots_hire_unlock_kills", "tortoise_bots_ahbot_seller" })
+            if (sql.rfind(std::string("DELETE FROM `") + table + "`", 0) == 0)
+                return true;
         if (sql.rfind("DELETE FROM `tortoise_bots_guild_disenchant`", 0) == 0)
         {
             uint64 const guid = uint64(std::strtoull(WhereValue(sql, "bot_guid").c_str(), nullptr, 10));

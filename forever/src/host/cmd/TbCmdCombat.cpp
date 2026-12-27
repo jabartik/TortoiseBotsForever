@@ -5,6 +5,7 @@
 // runtime/CombatMonitorPolicy.h, runtime/BoundFightPolicy.h): this file only feeds them from ForeverCore's public API and sends what they
 // build. Nothing keeps a Unit or Player pointer past the call that read it: a card's bots are guids, the fight's boss is a guid, and the
 // engaged units are resolved afresh per tick.
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/cmd/TbCmdCombat.h"
 #include "host/cmd/TbCmdCombatPure.h"
@@ -23,6 +24,7 @@
 
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/strategy/generic/ThreatStrategy.h"
 
 #include "Config.h"
 #include "Creature.h"
@@ -636,6 +638,7 @@ public:
 
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
     {
+        ai::FilterThreatWipeDamage(attacker, victim, damage);
         CombatMonitorService& service = CombatMonitorService::Instance();
         PendingDamage pending = std::move(g_pendingDamage);
         g_pendingDamage = PendingDamage{};
@@ -706,6 +709,7 @@ public:
 
     void OnUnitDeath(Unit* victim, Unit* killer) override
     {
+        ai::ClearThreatWipeFight(victim);
         CombatMonitorService& service = CombatMonitorService::Instance();
         if (!service.Enabled() || !victim)
             return;
@@ -783,7 +787,7 @@ void Update(uint32 /*diff*/)
     if (P::Due(nowMs, g_lastSampleMs, P::kSampleMs))
     {
         g_lastSampleMs = nowMs;
-        service.SyncLiveHits(sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.LiveHits", true));
+        service.SyncLiveHits(tbhost::livekeys::Get().dashboardLiveHits);
         Sample();
         DrainFights();
     }

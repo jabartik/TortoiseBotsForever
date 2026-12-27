@@ -2,13 +2,105 @@
 #include "PriestTriggers.h"
 #include "PriestActions.h"
 #include "PriestMultipliers.h"
+#include "playerbot/policy/class/PriestCombatPolicy.h"
 #include "playerbot/policy/heal/ShadowformHealPolicy.h"
 #include "playerbot/strategy/values/AoeHealReach.h"
 #include "playerbot/strategy/values/HealerCoverage.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "../../../runtime/policy/class/PriestFadePolicy.h"
+#include "playerbot/policy/class/PriestHealLinePolicy.h"
+#include "CombatManager.h"
+#include "Map.h"
+
+#include <algorithm>
 
 using namespace ai;
+
+Unit* ai::PriestHolyNovaTarget(PlayerbotAI* ai, bool requirePack, float& radius)
+{
+    Player* const bot = ai->GetBot();
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    uint32 const spellId = AI_VALUE2(uint32, "spell id", "holy nova");
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    bool atTarget = false;
+    if (!EnemyAreaOf(info, atTarget, radius) || atTarget || radius <= 0.0f)
+        return nullptr;
+
+    CcGuard guard(ai);
+    unsigned nearby = 0;
+    Unit* nearest = nullptr;
+    float nearestDistanceSquared = 0.0f;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* enemy = ai->GetUnit(guid);
+        if (!enemy || !enemy->IsAlive() || enemy->FindMap() != bot->FindMap())
+            continue;
+
+        float const distance = enemy->GetExactDist2d(bot);
+        float const height = enemy->GetPositionZ() - bot->GetPositionZ();
+        if (!SpellHitsUnit(distance, height, radius, enemy->GetCombatReach()) || !guard.FightsGroup(enemy))
+            continue;
+
+        ++nearby;
+        float const distanceSquared = distance * distance + height * height;
+        if (!nearest || distanceSquared < nearestDistanceSquared)
+        {
+            nearest = enemy;
+            nearestDistanceSquared = distanceSquared;
+        }
+    }
+
+    if (!requirePack)
+        return nearest;
+
+    bool const breakableCc = nearby >= PriestHolyNovaMinEnemies && guard.BreakableCcNear(bot, radius);
+    return PriestHolyNovaAllowed(nearby, breakableCc) ? nearest : nullptr;
+}
+
+bool PriestHolyNovaTrigger::IsActive()
+{
+    float radius = 0.0f;
+    return HealerShouldAttackTrigger::IsActive() && PriestHolyNovaTarget(ai, true, radius);
+}
+
+bool ai::PriestPartyBuffAllowed(PlayerbotAI* ai)
+{
+    Player* const bot = ai->GetBot();
+    if (!bot->IsInCombat() && !ai->IsStateActive(BotState::BOT_STATE_COMBAT))
+        return true;
+
+    float const manaPct = bot->GetPowerPct(POWER_MANA);
+    if (manaPct < PriestCombatBuffMinMana)
+        return false;
+
+    auto const hasElite = [](Player* member)
+    {
+        for (auto const& [guid, ref] : member->GetCombatManager().GetPvECombatRefs())
+        {
+            Unit const* enemy = ref && !ref->IsSuppressedFor(member) ? ref->GetOther(member) : nullptr;
+            Creature const* creature = enemy ? enemy->ToCreature() : nullptr;
+            if (creature && creature->IsAlive() && creature->IsElite())
+                return true;
+        }
+        return false;
+    };
+
+    Map const* map = bot->FindMap();
+    bool const inInstance = map && (map->IsDungeon() || map->IsRaid());
+    bool eliteEngaged = inInstance && hasElite(bot);
+    float lowestHealthPct = bot->GetHealthPct();
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (member == bot)
+            continue;
+        lowestHealthPct = std::min(lowestHealthPct, member->IsAlive() ? member->GetHealthPct() : 0.0f);
+        eliteEngaged = eliteEngaged || (inInstance && member->FindMap() == map && hasElite(member));
+    }
+
+    return PriestCombatPartyBuffAllowed(manaPct, lowestHealthPct, inInstance, eliteEngaged);
+}
 
 bool TankRenewTrigger::IsActive()
 {
@@ -31,7 +123,7 @@ bool TankRenewTrigger::IsActive()
     return HealTopUpAllowedFor(ai, bot, tank) && !HealerRestDefersTopUp(ai);
 }
 
-bool PrayerOfMendingTrigger::IsActive()
+bool PrayerOfMendingTrigger::TankCanTakePrayer()
 {
     if (!SpellCanBeCastedTrigger::IsActive())
         return false;
@@ -51,15 +143,52 @@ bool PrayerOfMendingTrigger::IsActive()
             return false;
     }
 
-    Group* group = bot->GetGroup();
-    if (!group)
+    return true;
+}
+
+bool PrayerOfMendingTrigger::PrayerIsOut(Group* group)
+{
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member)
+            continue;
+        if (ai->HasMyAura("prayer of mending", member))
+            return true;
+        // The prayer jumps to pets too.
+        Pet* const pet = member->GetPet();
+        if (pet && pet->GetMapId() == bot->GetMapId() && ai->HasMyAura("prayer of mending", pet))
+            return true;
+    }
+
+    return false;
+}
+
+bool PrayerOfMendingTrigger::IsActive()
+{
+    if (!TankCanTakePrayer())
         return false;
 
-    for (Player* member : LiveGroupMembers(group))
-        if (member && ai->HasMyAura("prayer of mending", member))
-            return false;
+    Group* group = bot->GetGroup();
+    return group && !PrayerIsOut(group);
+}
 
-    return true;
+bool PrayerOfMendingFirstTrigger::IsActive()
+{
+    Group* const group = bot->GetGroup();
+    if (!group || group->isRaidGroup() || bot->InBattleground() || (bot->GetMap() && bot->GetMap()->IsRaid()))
+        return false;
+    if (!TankCanTakePrayer())
+        return false;
+
+    float lowest = 100.0f;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (member && sServerFacade.IsAlive(member) && member->GetMapId() == bot->GetMapId() &&
+            sServerFacade.GetDistance2d(bot, member) <= ai->GetRange("heal"))
+            lowest = std::min(lowest, member->GetHealthPct());
+    }
+
+    return PriestPrayerFirst(PrayerIsOut(group), lowest, AI_VALUE2(uint8, "mana", "self target"));
 }
 
 bool PrayerOfHealingPartyTrigger::IsActive()

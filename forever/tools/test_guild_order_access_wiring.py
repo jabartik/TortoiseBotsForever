@@ -66,16 +66,15 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
     def test_rank_store_config_matches_the_shipped_template(self):
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
         conf = read("forever/conf/tortoisebots.conf.dist")
-        self.assertIn('kConfigKey = "TortoiseBots.World.GuildOrderBotRank"', access)
-        self.assertIn("GetBoolDefault(kConfigKey, true, true)", access)
+        self.assertIn('flag("TortoiseBots.World.GuildOrderBotRank", true)', read("forever/src/host/TbLiveKeys.cpp"))
+        self.assertIn("return tbhost::livekeys::Get().guildOrderBotRank;", access)
         self.assertIn("TortoiseBots.World.GuildOrderBotRank = 1", conf)
 
     def test_missing_rank_key_defaults_on_without_the_core_warning(self):
-        # The third GetBoolDefault argument is the core's quiet flag. Without it
-        # an older tortoisebots.conf logs "Missing name ..." on every read.
+        # Read at config load with the other live keys, quiet: an older tortoisebots.conf never logs it per flush.
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
-        self.assertIn("GetBoolDefault(kConfigKey, true, true)", access)
-        self.assertNotIn("GetBoolDefault(kConfigKey, true);", access)
+        self.assertIn("return tbhost::livekeys::Get().guildOrderBotRank;", access)
+        self.assertNotIn("sConfigMgr", access)
         # The switch has one home; the engine's unused copy is gone.
         for rel in ("ai/playerbot/PlayerbotAIConfig.cpp", "ai/playerbot/PlayerbotAIConfig.h"):
             self.assertNotIn("GuildOrderBotRank", read(rel), rel)

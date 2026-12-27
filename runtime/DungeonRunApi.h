@@ -1,4 +1,6 @@
 #pragma once
+#include <cstddef>
+#include <functional>
 
 // Split build mode: the module only (CMakeLists.txt defines TB_RUN_POLICY_SPLIT) sees the run leader's types plus the
 // declarations of the functions the glue calls (runtime/DungeonRunApi.gen.h), while ONE TU compiles the body
@@ -77,12 +79,14 @@ struct HazardRestCandidate
 {
     float x = 0.0f, y = 0.0f, z = 0.0f;
     bool floorOk = false;     // a floor at the bot's own level lies under it
-    bool pathOk = false;      // a complete navmesh path leads to it
+    bool pathOk = false;      // a complete walk leads to it without crossing a shut door or ledge line
     float pathLenYd = 0.0f;   // that path's length
     float cloudClearYd = 0.0f; // the smallest distance past any effect's edge
     float hostileSlackYd = 1000.0f; // the smallest distance past any hostile's reach (HazardRestHostileSlack)
     float routeSlackYd = 1000.0f;   // the same, the smallest over every point of the walk (the route can bend past an idle pack)
     bool crossesCloud = false; // the walk enters an effect's circle, or goes deeper into one: taken only when no other serves
+    bool doorBlocked = false;
+    bool doorEdge = false;
 };
 
 
@@ -139,6 +143,9 @@ enum class DoorRead
 
 // The hold stops the party this near the door (yd): the step about to cross it, or the lead bot beside it.
 constexpr float kDoorNearYd = 25.0f;
+// A due walk whose line passes this close to the door's origin passes its frame (doors can be 5-10 yd wide: Dire Maul
+// West's 179550 walk line runs 5.5 yd from its origin through its box).
+constexpr float kDoorPassYd = 6.0f;
 
 struct MoveProbeCache
 {
@@ -317,6 +324,24 @@ struct BagFact
     std::string away;                // why it cannot take the task ("dead", "not in the instance"); "": it can
 };
 
+// One party member at a lock: `able` = a module bot alive in the instance; `lockpicking` = its own skill.
+struct LockBot
+{
+    std::string name;
+    bool able = false;
+    std::uint32_t lockpicking = 0;
+};
+
+// The rogue bot that picks a lock asking `required` Lockpicking (the core's lock row; 0: it has no picking row): the
+// first able one whose skill reaches it, "" none. A bot with the lock's key goes before it (the callers look first).
+inline std::string LockPicker(const std::vector<LockBot>& bots, std::uint32_t required)
+{
+    for (const LockBot& b : bots)
+        if (required && b.able && b.lockpicking >= required)
+            return b.name;
+    return std::string();
+}
+
 // open / use_item while its order is out (r.orderSent): the bot the order went
 // to (`carrierRaw`, the glue's slot) keeps the step, so its busy state, its
 // reply and the made item are read from that bot even after the use consumed
@@ -425,7 +450,7 @@ enum class SightHoldExit : std::uint8_t
 };
 
 // The status line for the commander:
-//   TBM:RUN|<plan>|<state>|<step>/<steps>|<leg>|<kind>|<phase>|<note>[|left <K>][|label]
+//   TBM:RUN|<plan>|<state>|<step>/<steps>|<leg>|<kind>|<phase>|<note>[|left <K>][|door-walked-through <N>][|label]
 // <step> counts from 1 (0 before the first, steps+1 is never sent: a done run
 // shows the last). '|' and line breaks in the note become spaces. The label is
 // "speed <x> (test)" and "until <clause> (step N)", "; "-joined, either alone;
@@ -438,8 +463,18 @@ struct StatusFields
     std::string plan, state, leg, kind, phase, note;
     std::size_t step = 0, steps = 0;
     std::size_t left = 0;
+    std::size_t doorWalkedThrough = 0;
+    std::string doorWait; // "N waits at the shut gate <entry>" for the members waiting at a shut follow door
     std::string speed;
     std::string waived;
+    std::string skips; // "N skips" (Run::moveSkips), "" for none
+};
+
+// One teleport of a bot by the run, as its run event carries it (NoteRunMove).
+struct RunMoveEvent
+{
+    char const* kind = "";
+    std::string why;
 };
 
 // ---- loot-ahead: a later loot row's corpse remembered at the fight's end ----

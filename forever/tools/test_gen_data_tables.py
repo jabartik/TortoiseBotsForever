@@ -520,6 +520,119 @@ class CheckGate(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+class SpellReferenceRows(unittest.TestCase):
+    header = "# spell\teffect\trank\tname\tbase_low\tbase_high\tcoefficient\tap_coefficient\tschool\tcast_ms\tcore\n"
+    row = "123\t0\t1\tTest Spell\t0.0\t1.0\t0.000\t0.000\t1\t0\tunknown"
+    class_spells = {
+        "warrior": 25286,
+        "paladin": 25292,
+        "hunter": 14287,
+        "rogue": 31016,
+        "priest": 10917,
+        "shaman": 17364,
+        "mage": 25306,
+        "warlock": 25307,
+        "druid": 9835,
+    }
+
+    def check_snapshot(self, path):
+        lines = path.read_text().splitlines()
+        self.assertIn(self.header.rstrip("\n"), lines)
+        rows = [line.split("\t") for line in lines if not line.startswith("#")]
+        self.assertGreaterEqual(len(rows), 149, "expected at least 149 spell reference rows")
+        keys = [(int(row[0]), int(row[1])) for row in rows]
+        self.assertEqual(keys, sorted(set(keys)), "spell and effect keys must be sorted and unique")
+        spell_ids = {spell for spell, _ in keys}
+        for class_name, spell in self.class_spells.items():
+            self.assertTrue(spell in spell_ids, f"{path}: missing {class_name} spell {spell}")
+        return gen.build_reference(path)
+
+    def test_shipped_reference(self):
+        self.assertEqual(self.check_snapshot(gen.REFERENCE), gen.REFERENCE_OUTPUT.read_text())
+
+    def test_snapshot_coverage(self):
+        spells = [*self.class_spells.values(), *range(900000, 900141)]
+        cases = (
+            ("refreshed", spells, None),
+            ("missing class", [spell for spell in spells if spell != self.class_spells["warrior"]],
+             "missing warrior spell 25286"),
+            ("too few rows", spells[:-2], "expected at least 149 spell reference rows"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            table = pathlib.Path(tmp) / "spell-reference.tsv"
+            fields = self.row.split("\t")[1:-1]
+            for name, ids, error in cases:
+                with self.subTest(name=name):
+                    rows = ["\t".join((str(spell), *fields, "0123456789")) for spell in sorted(ids)]
+                    table.write_text(self.header + "\n".join(rows) + "\n")
+                    if error:
+                        with self.assertRaisesRegex(AssertionError, error):
+                            self.check_snapshot(table)
+                    else:
+                        self.check_snapshot(table)
+
+    def test_mixed_core_versions_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = pathlib.Path(tmp) / "spell-reference.tsv"
+            first = self.row.replace("unknown", "0123456789")
+            for version in ("abcdef0123", "unknown"):
+                with self.subTest(version=version):
+                    second = self.row.replace("123\t0\t", "123\t1\t", 1).replace("unknown", version)
+                    table.write_text(f"{self.header}{first}\n{second}\n")
+                    with self.assertRaisesRegex(gen.RowError, f"line 3: mixed core versions: '0123456789' and '{version}'"):
+                        gen.build_reference(table)
+
+    def test_bad_rows_report_file_line_and_reason(self):
+        cases = (
+            (0, "-1", "spell '-1' is not a number"),
+            (0, "0", "spell 0 is outside 1.."),
+            (1, "0.5", "effect '0.5' is not a number"),
+            (2, "-1", "rank '-1' is not a number"),
+            (3, "", "empty name"),
+            (4, "2", "base_low is greater than base_high"),
+            (5, "high", "base_high 'high' is not a finite number"),
+            (6, "NaN", "coefficient 'NaN' is not a finite number"),
+            (7, "none", "ap_coefficient 'none' is not a finite number"),
+            (8, "fire", "school 'fire' is not a number"),
+            (9, "-1", "cast_ms '-1' is not a number"),
+            (10, "", "empty core version"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            table = pathlib.Path(tmp) / "spell-reference.tsv"
+            for column, value, reason in cases:
+                with self.subTest(column=column, value=value):
+                    cells = self.row.split("\t")
+                    cells[column] = value
+                    table.write_text(self.header + "# a comment\n" + "\t".join(cells) + "\n")
+                    with self.assertRaises(gen.RowError) as caught:
+                        gen.build_reference(table)
+                    self.assertTrue(str(caught.exception).startswith(f"{table}:line 3: {reason}"), caught.exception)
+
+    def test_empty_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = pathlib.Path(tmp) / "spell-reference.tsv"
+            table.write_text("")
+            self.assertIn('kReferenceRows[] = {\n    "#",\n};', gen.build_reference(table))
+
+    def test_comments_are_allowed_anywhere(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = pathlib.Path(tmp) / "spell-reference.tsv"
+            second = self.row.replace("123\t0\t", "123\t1\t", 1)
+            table.write_text(f"# before the header\n{self.header}{self.row}\n# between rows\n{second}\n# after rows\n")
+            header = gen.build_reference(table)
+            for row in (self.row, second):
+                self.assertIn('"' + row.replace("\t", "\\t") + '"', header)
+
+    def test_documentation_comments_stay_out_of_the_header(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = pathlib.Path(tmp) / "spell-reference.tsv"
+            data = f"{self.header}{self.row}\n"
+            table.write_text(data)
+            header = gen.build_reference(table)
+            table.write_text("## A note about renewing the reference.\n" + data)
+            self.assertEqual(gen.build_reference(table), header)
+
+
 def mutation_proof():
     """A hand edit of either CSV must be caught by the pins above.
 

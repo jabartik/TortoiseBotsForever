@@ -12,11 +12,11 @@ relates_to:
 
 # Dungeon & Raid Settings
 
-> Work in progress. These features are not officially released and not supported yet. Enable them at your own risk. Until the official release, bug reports and feedback about them are not handled through the issue tracker; ask in the project's Discord server (see the [README](../../../README.md)).
+> These settings describe the 1.0 code and its shipped defaults.
 
-These settings shape how bots behave in dungeons and how the run leader paces a clear. They go in `aiplayerbot.conf`; see [How configuration works](../configuration.md). Commands are typed in game or in the server console with the `.tb` prefix, and the run leader's commands need Game Master rights.
+These settings shape how bots behave in dungeons and how the run leader paces a clear. They go in `aiplayerbot.conf`; see [How configuration works](../configuration.md). GameMasters can use `.tb` run commands in game or from the server console. Players can use `.bot run` with their own party.
 
-Every value is read when the bot engine starts, so a change needs a server restart. A setting that this page does not list is not read by the ForeverCore build: writing it into the file changes nothing.
+The dungeon-run keys (`DungeonRun*`, except `DungeonRunFightTetherYd` and `DungeonRunBetweenRunsVendor`), `DungeonSelfClear` and some others are read again by `.reload config`; the other values are read when the bot engine starts, so a change needs a server restart. See the [key census](../config-keys.md) for keys outside this page.
 
 ## Summary
 
@@ -30,13 +30,13 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.BotGossipNpcs`](#aiplayerbotbotgossipnpcs) | *(empty)* | Allowlist of NPCs a commanded bot may talk to for its gossip order. |
 | [`AiPlayerbot.CombatMonitor`](#aiplayerbotcombatmonitor) | `0` | Per-fight combat numbers of every bound group for the dashboard. |
 | [`AiPlayerbot.CombatTimeline`](#aiplayerbotcombattimeline) | `0` | The boss timeline in each fight record: health, target changes and watched auras. |
-| [`AiPlayerbot.DungeonRunAmmoRefill`](#aiplayerbotdungeonrunammorefill) | `1` | Hunters start and rest with a full matching ammo bag of the best vendor/crafted ammo for their level. |
+| [`AiPlayerbot.DungeonRunAmmoRefill`](#aiplayerbotdungeonrunammorefill) | `1` | Hunters start and rest with a full matching ammo bag of the best vendor/crafted ammo for their level; hired and pool bots in a real player's party get the same refill outside runs. |
 | [`AiPlayerbot.DungeonRunAuraGatedTargets`](#aiplayerbotdungeonrunauragatedtargets) | `0` | Bots without a row's aura leave the unit that needs it alone. |
 | [`AiPlayerbot.DungeonRunAutoCc`](#aiplayerbotdungeonrunautocc) | *(unset)* | The run leader marks crowd control on a pack from the spells the party really has. |
 | [`AiPlayerbot.DungeonRunAutoCcAbove`](#aiplayerbotdungeonrunautoccabove) | `2` | Bodies a pull may bring before the automatic crowd control starts. |
 | [`AiPlayerbot.DungeonRunAutoCcRisky`](#aiplayerbotdungeonrunautoccrisky) | `0` | The automatic crowd control may also use Fear and Scare Beast. |
 | [`AiPlayerbot.DungeonRunCarrierHold`](#aiplayerbotdungeonruncarrierhold) | `0` | A cursed bot keeps its own Shade instead of switching to the raid's focus. |
-| [`AiPlayerbot.DungeonRunCharmYield`](#aiplayerbotdungeonruncharmyield) | `0` | A charmed bot stops playing, and the party leaves charmed members alone; a damage-break possess is fought with direct damage, one attacker below 40 % and stopped below 30 % health. |
+| [`AiPlayerbot.DungeonRunCharmYield`](#aiplayerbotdungeonruncharmyield) | `0` | A charmed bot stops playing, and the party leaves charmed members alone; a damage-break possess is fought with direct damage, one attacker below 40 % down to 25 % health, and the tank helps when no damage dealer is free. |
 | [`AiPlayerbot.DungeonRunCureIgnoresThreat`](#aiplayerbotdungeonruncureignoresthreat) | `0` | Party cures and dispels are not held back by the damage threat limit. |
 | [`AiPlayerbot.DungeonRunFightForward`](#aiplayerbotdungeonrunfightforward) | `1` | After a won fight the next pack close by is pulled from where the tank stands. |
 | [`AiPlayerbot.DungeonRunFightWalkerWaitSec`](#aiplayerbotdungeonrunfightwalkerwaitsec) | `600` | The fight's progress ceiling does not count the time a member is still walking back from the graveyard. |
@@ -69,6 +69,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.DungeonRunRouteReturnFightCeilingSec`](#aiplayerbotdungeonrunroutereturnfightceilingsec) | `120` | A walking-back member in a fight of its own gets the tank instead of a pause; the run waits this long with the enemy losing no health. |
 | [`AiPlayerbot.DungeonRunRouteReturnFarYd`](#aiplayerbotdungeonrunroutereturnfaryd) | `30` | A revived member starts the walk to the lead bot only this far from it (or at the entrance). |
 | [`AiPlayerbot.DungeonRunResumeLiveGate`](#aiplayerbotdungeonrunresumelivegate) | `1` | The first move after a resume or a wipe return does not walk the party into a live pack: it pauses and names the pack. A safety fix, on by default. |
+| [`AiPlayerbot.DungeonRunSkullStaysOnHeldUnit`](#aiplayerbotdungeonrunskullstaysonheldunit) | `0` | The run's own skull stays the damage dealers' target while another living tank of the group holds it. |
 | [`AiPlayerbot.DungeonRunStandPullLeash`](#aiplayerbotdungeonrunstandpullleash) | `1` | Once a stand-pull row's pack is engaged the tank is walked back to the stand and held there, so the pack comes to the party, and never chases toward the next packs. |
 | [`AiPlayerbot.DungeonRunStandPullLosPause`](#aiplayerbotdungeonrunstandpulllospause) | `0` | A stand-pull row whose stand cannot see the pull's unit may step the tank up to 8 yd off the stand for the sight; farther (or no point on the way seeing it) the pull pauses, and `1` pauses on any step off. |
 | [`AiPlayerbot.DungeonRunStallGuards`](#aiplayerbotdungeonrunstallguards) | `1` | A walk the party never moves on, or a partial route it keeps looping, is given up with a pause once the walk's own retries, stand-in search and rescues have failed. |
@@ -81,6 +82,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.RaidReactions`](#aiplayerbotraidreactions) | `0` | Every bot reacts to raid hazards: traps, bombs, dragon breath, spread and Four Horsemen marks. |
 | [`AiPlayerbot.RaidTankHealerAssist`](#aiplayerbotraidtankhealerassist) | `0` | A second healer on a tank helps injured raid members while the tank is safe. |
 | [`AiPlayerbot.RangedReachHoverTarget`](#aiplayerbotrangedreachhovertarget) | `0` | A ranged damage dealer closes under a hovering boss inside a dungeon. |
+| `AiPlayerbot.ThreatWipeHold` | `0` | If the tank loses at least 80% of their threat within 2 seconds on a dungeon or raid boss, damage bots above 70% of the highest living tank's threat stop damaging that boss. The hold suppresses pet damage, existing damage-over-time effects and damage from interrupts. The interrupts still work. Bots resume when a tank leads in threat and has held the boss for 1.5 seconds, or after 6 seconds. The tank tries to taunt and saves the taunt while holding the boss after a wipe. Changes take effect on restart (not yet tested live). |
 
 ## Settings
 
@@ -255,7 +257,7 @@ Past a cap the oldest row is dropped. The watched spells are the rows of the wor
 ### `AiPlayerbot.DungeonRunAmmoRefill`
 Keeps a dungeon run's hunters supplied with the matching ammo bag full of the best ammunition for their level.
 
-**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -268,12 +270,14 @@ With this on, at run start and at an out-of-combat rest or step boundary (at mos
 
 Source items are fixed per level band (for example Rough Arrow at 1, Sharp Arrow at 10, Razor Arrow at 25, Jagged Arrow at 40, Ice Threaded Arrow at 51 and Thorium Headed Arrow at 52; crafted bullets and Iron/Thorium bags follow the same bands). Quest-only rewards and boss drops are not used. Non-hunters and thrown weapons are untouched, and nothing is done in combat. Each refill writes one server log line: `[run] ammo refill <bot>: <item> x<count> (bag <item>/<slots>)`.
 
+The same switch also covers a party led by a real player outside dungeon runs and battlegrounds (no party refill there): a hired companion or pool bot whose bow, crossbow, gun or thrown weapon (rogues and warriors) falls under 200 rounds, or has no thrown weapon to pull with, gets the same best level-fitting ammunition out of combat, at most once per 60 s per bot. The free stacks are guarded like a run's lent items: they live in memory only, are bound and marked so they can never be sold (also by order), traded, mailed or banked, and are taken back after the fight when the hire ends or the bot leaves the real player's party. A real player on a loading screen or just gone still counts for 120 seconds, and a run's party binding is no change of owner. This refill never gives a player's own character free ammunition (`.bot maintenance`, off for own characters unless enabled, does); when it is low it says `I am low on arrows` (bow or crossbow) or `I am low on bullets` (gun) in party chat once per 10 minutes, in a dungeon run too; with a thrown weapon it says nothing. The item cheat serves a bot only when this party refill does not.
+
 </details>
 
 ### `AiPlayerbot.DungeonRunAuraGatedTargets`
 Leaves a unit that a boss-table row gates behind an aura to the bots that carry that aura.
 
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -291,7 +295,7 @@ Off: bots target it like any other creature and their damage is wasted.
 
 ### `AiPlayerbot.DungeonRunAutoCc`
 The run leader marks crowd control on a pack from the spells the party really has.
-**Default:** unset · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** unset · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 Without a line in the config file it is off in a five-man dungeon run, as the 1.0 proof runs were, and on everywhere else:
 raid runs, raids, battlegrounds, a player's own party and bot-only groups outside a run behave as before. A line with `0`
@@ -312,7 +316,7 @@ Off: the run uses only the plan's own crowd-control rows, and no automatic mark 
 
 ### `AiPlayerbot.DungeonRunAutoCcAbove`
 How many bodies a pull may bring before the automatic crowd control starts.
-**Default:** `2` · **Values:** `2` to `40` (`2` marks a pack of 3 or more) · **Restart:** needed
+**Default:** `2` · **Values:** `2` to `40` (`2` marks a pack of 3 or more) · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -323,7 +327,7 @@ Crowd control starts above this number, counting only the bodies that are not tr
 
 ### `AiPlayerbot.DungeonRunAutoCcRisky`
 The automatic crowd control may also use the fear families.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -335,7 +339,7 @@ The fear families (Fear, Scare Beast) send the mob running. They are used only w
 ### `AiPlayerbot.DungeonRunCarrierHold`
 A bot cursed by Delusions of Jin'do keeps fighting its own Shade of Jin'do instead of following the raid's focus target.
 
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -345,9 +349,9 @@ While the bot carries the aura and the Shade it is on needs that aura, the "dps 
 </details>
 
 ### `AiPlayerbot.DungeonRunCharmYield`
-A bot a creature charms stops playing, and the party leaves a charmed member alone; a damage-break possess is fought with direct damage, one attacker below 40 % and stopped below 30 % health.
+A bot a creature charms stops playing, and the party leaves a charmed member alone; a damage-break possess is fought with direct damage, one attacker below 40 % down to 25 % health, and the tank helps when no damage dealer is free.
 
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -358,13 +362,15 @@ A bot a creature charms stops playing, and the party leaves a charmed member alo
 - A charm cast by a player keeps the old behaviour.
 - Baroness Anastari's Possess 17244 is the exception: a possessed member is attacked with direct single-target damage
   only (no area damage, crowd control, interrupt, pet attack, damage-over-time, channeled spell or execute-type
-  finisher); below 40 % health only one damage dealer attacks it — the same pick for every bot, from the group
+  finisher; a snare on a damage spell such as Frostbolt still counts as damage, a snare alone does not); below 40 %
+  health only one damage dealer attacks it — the same pick for every bot, from the group
   alone: a melee non-rogue (warrior, paladin, shaman), else a wand user, else a hunter, else a rogue, never the tank
-  or a healer — and it only auto-attacks (melee swings, Shoot, Auto Shot), no spell or ability. Below 30 % the
-  attack stops. With no eligible damage dealer nobody attacks it below 40 % and the party stays on the boss.
-  Damage-over-time procs from allowed hits (Deadly Poison, Deep Wounds, Ignite) can still tick on it. Healers stay
-  off it, the tank keeps the boss, and its health loss counts as run fight progress. This happens whether the
-  setting is on or off.
+  or a healer — and it only auto-attacks (melee swings, Shoot, Auto Shot), no spell or ability. That attacker keeps
+  hitting until the member drops below 25 % health, which ends the possession; below 25 % the attack stops. When no
+  damage dealer is free in a five-man dungeon the tank takes over and hits it the same way; in a raid the party
+  stays on the boss. Damage-over-time procs from allowed hits (Deadly Poison, Deep Wounds, Ignite) can still tick
+  on it. Healers stay off it, the tank keeps the boss's place while a damage dealer is free, and its health loss
+  counts as run fight progress. This happens whether the setting is on or off.
 
 Off: the general charm hold is off, except the damage-break Possess 17244 rule above.
 
@@ -372,7 +378,7 @@ Off: the general charm hold is off, except the damage-break Possess 17244 rule a
 
 ### `AiPlayerbot.DungeonRunCureIgnoresThreat`
 Party cures and dispels are not held back by the damage threat limit.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -383,7 +389,7 @@ Heals are never held by the damage threat limit. With this on, a cure or a dispe
 
 ### `AiPlayerbot.DungeonRunFightForward`
 After a won fight the run pulls the next pack close by from where the tank stands.
-**Default:** `1` · **Values:** `0` the plan's moves as written, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` the plan's moves as written, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -401,12 +407,13 @@ Off: each pull starts from its own stand in the plan.
 
 ### `AiPlayerbot.DungeonRunFightWalkerWaitSec`
 The fight's progress ceiling waits for a member that is still walking back from the graveyard.
-**Default:** `600` · **Values:** `0` off (the ceiling counts that time as before), otherwise seconds · **Restart:** needed
+**Default:** `600` · **Values:** `0` off (the ceiling counts that time as before), otherwise seconds · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
 
-A fight that lasts more than 180 s with no engaged unit losing hp in the last 60 s pauses the run. After a wipe the revived members walk back from the
+A fight that lasts more than 180 s with no engaged unit losing hp in the last 60 s pauses the run. An enemy that healed itself and is taken down again
+by 50 points or more counts as losing hp; a fight that keeps losing hp pauses after 30 minutes. After a wipe the revived members walk back from the
 graveyard (in Dire Maul East 600 yd) while the rest stand at the pack, and that clock used to run out before they arrived. While a member that came back
 alive is still farther than the gather distance from the lead bot and the run is bringing it back, that time is not counted against the ceiling, for at
 most this many seconds in one fight; a member that never comes is then left to the ceiling and to the return's own pauses. The same time is not counted
@@ -419,7 +426,7 @@ at the wipe level (three dead), a raid and a run with a real player get none.
 
 ### `AiPlayerbot.DungeonRunLightRest`
 Before a small pull the party rests to the light lines only.
-**Default:** `1` · **Values:** `0` the full lines everywhere, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` the full lines everywhere, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -430,21 +437,21 @@ The light lines are 60% health, 50% healer mana and 25% mana before a pull (35% 
 
 ### `AiPlayerbot.DungeonRunLinkedDeath`
 The run leader treats a "die together" group of boss units as one fight.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
 
 With this on, the run leader reads the linked-death groups from the world database's boss-tactic rows. It reports the group's units together by health, records which of them fall and when, and never sends a straggler pull at one member alone: the group is fought together.
 
-The Forever SQL creates the boss-tactic table but ships no rows for it, so on a stock database there is nothing to group. Other boss-tactic rows still do nothing here; see [Not on ForeverCore yet](#not-on-forevercore-yet).
+The Forever SQL ships linked-death rows only for Naxxramas (Stalagg and Feugen), so in a five-man dungeon there is nothing to group on a stock database. See [ForeverCore limits](#further-settings-and-forevercore-limits) for the other boss-tactic settings.
 
 </details>
 
 ### `AiPlayerbot.DungeonRunLowKillFirstPct`
 Health percent at or under which an engaged `kill_first` unit is focused ahead of every `kill_first` rank.
 (A plan's own `pull` or `boss` row can also set the kill order for one fight: flag `32768`, see the dungeon run leader guide.)
-**Default:** `35` · **Values:** `0` off, `1`–`60` % (clamped `0..60`; `35` used in the Scholomance hall) · **Restart:** needed
+**Default:** `35` · **Values:** `0` off, `1`–`60` % (clamped `0..60`; `35` used in the Scholomance hall) · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -455,7 +462,7 @@ When above `0`, an engaged `kill_first` unit whose health is at or under this pe
 
 ### `AiPlayerbot.DungeonRunMaxMinutes`
 How long a run may last before it ends by itself.
-**Default:** `720` · **Values:** minutes; `0` = no limit · **Restart:** needed
+**Default:** `720` · **Values:** minutes; `0` = no limit · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -466,30 +473,31 @@ The limit ends the run like a stop, so a fight in progress is not cut off. The e
 
 ### `AiPlayerbot.DungeonRunNearWipeStop`
 How many near wipes within the window pause a run once the fight is over.
-**Default:** `2` · **Values:** `0` off, `1`-`10` events · **Restart:** needed
+**Default:** `2` · **Values:** `0` off, `1`-`10` events · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
 
-A pause keeps the binding and the plan; `.tb run resume <leader>` goes on. This only happens in a party run with [`AiPlayerbot.DungeonRunNearWipeStopParty`](#aiplayerbotdungeonrunnearwipestopparty) on: on the ForeverCore build a raid run gets it whenever `AiPlayerbot.DungeonRunRaid` lets the raid start, and a party run only with that party key on.
+A pause keeps the binding and the plan; `.tb run resume <leader>` goes on. Raid runs use this threshold. Party runs use
+it only with [`AiPlayerbot.DungeonRunNearWipeStopParty`](#aiplayerbotdungeonrunnearwipestopparty) on.
 
 </details>
 
 ### `AiPlayerbot.DungeonRunNearWipeStopMinutes`
 The near-wipe stop's window, in minutes of running time.
-**Default:** `10` · **Values:** `1`-`60` minutes · **Restart:** needed
+**Default:** `10` · **Values:** `1`-`60` minutes · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.DungeonRunNearWipeStop`](#aiplayerbotdungeonrunnearwipestop) is not `0`.
 
 ### `AiPlayerbot.DungeonRunNearWipeStopParty`
 Whether a party run gets the near-wipe stop.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
-A run cannot be a raid on the ForeverCore build, so `0` means the near-wipe stop never happens.
+`0` disables the near-wipe stop for party runs. Raid runs still use `AiPlayerbot.DungeonRunNearWipeStop`.
 
 ### `AiPlayerbot.DungeonRunPackClearMarginYd`
 The extra band around a pull step's radius in which one of its living units still counts as left behind.
-**Default:** `10` · **Values:** `0` no extra band, any number of yards up to `30` · **Restart:** needed
+**Default:** `10` · **Values:** `0` no extra band, any number of yards up to `30` · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -500,13 +508,28 @@ A pull step is done only when none of its creatures stands within the step's rad
 
 ### `AiPlayerbot.DungeonRunPackClearRepulls`
 How many residue pulls a pull step may send before it pauses for a human.
-**Default:** `3` · **Values:** `1`-`10` pulls · **Restart:** needed
+**Default:** `3` · **Values:** `1`-`10` pulls · **Restart:** not needed (`.reload config`)
 
 Read on every pull step: the row's own 40 yd rule holds with [`AiPlayerbot.DungeonRunPackClearMarginYd`](#aiplayerbotdungeonrunpackclearmarginyd) at `0` too. The same budget covers a survivor of the step's own fight that the pull read no longer lists (one that leashed home): each re-pull goes to it where it stands, and at the cap the run pauses naming its entry, handle and health. A re-pull of it refused as unreachable is a residue pull refused: the unit is left for the step (named in the clear note), the pull is given back, and the row clears as it would without the hold.
 
+### `TortoiseBots.Run.LeaveFarPatroller`
+
+This setting defaults to `0`. When enabled, a run can advance after waiting for a lone patrol more than 20 yards beyond
+its waking range, leaving the pull uncleared. Before enabling it, run `python3 forever/tools/plan_far_walkers.py --all --core DIR`
+or use `--plan NAME` for one plan. The read-only report shows walking spawns, their farthest waypoint distances, and why
+each is kept or flagged. Another spawn in the row gives no evidence that it will still be alive when the wait ends.
+The summary counts `script`, `unknown`, and `free` walkers and lists their entries. If every walker is kept or there are
+no walkers, it says `no walker found that would be left`. Each summary names the inputs it skipped. Review the listed
+entries for doors or events that may need the kill. Walkers with no known reason to keep them read `unknown` when map
+sources are unavailable.
+Use `--faction alliance` for Alliance routes. Optional `--mysql COMMAND` supplies world spawns, loot and C++ script bindings.
+Without it, needed loot is recognized only from plan loot rows. The summary lists script bindings under `not read`
+when the binding lookup is skipped or returns no data. Check database death events separately, including those in
+`smart_scripts`, before enabling the setting.
+
 ### `AiPlayerbot.DungeonRunPlaceUnstick`
 Puts a bot whose path is cut off beside its master instead of leaving it stuck.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -517,7 +540,7 @@ In a dungeon run (a run started with `.tb run start`), a bot whose moves have fa
 
 ### `AiPlayerbot.DungeonRunPlayerLed`
 Lets a player who leads his own party start a player-led run.
-**Default:** `1` · **Values:** `0` refused, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` refused, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -530,13 +553,13 @@ The start is `.bot run start [<plan>] lead=player`, typed by the player who lead
 
 ### `AiPlayerbot.DungeonRunPlayerLedAwayMinutes`
 How long the leading player of a player-led run may be off the plan's dungeon, or dead, before the run stops.
-**Default:** `10` · **Values:** `1`-`60` minutes · **Restart:** needed
+**Default:** `10` · **Values:** `1`-`60` minutes · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.DungeonRunPlayerLed`](#aiplayerbotdungeonrunplayerled) is `1`.
 
 ### `AiPlayerbot.DungeonRunPlayerLedPullYd`
 How close the leading player of a player-led run stands to a plan pack or boss for the run to pull it.
-**Default:** `40` · **Values:** `5`-`100` yards · **Restart:** needed
+**Default:** `40` · **Values:** `5`-`100` yards · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -547,7 +570,7 @@ The pick is the nearest open pack or boss step within this distance, on the same
 
 ### `AiPlayerbot.DungeonRunPullHoldHealer`
 At a pull the run keeps each healer where it stands.
-**Default:** `1` · **Values:** `0` the healer follows as before, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` the healer follows as before, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -560,7 +583,7 @@ healer is never left standing beyond heal range of the fight. Without this the h
 
 ### `AiPlayerbot.DungeonRunPullHealerMana`
 A pull waits while the party's lowest living healer is under this mana percent.
-**Default:** `40` · **Values:** `0`-`100` percent (`0` = off) · **Restart:** needed
+**Default:** `40` · **Values:** `0`-`100` percent (`0` = off) · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -584,7 +607,7 @@ A raid run keeps its own healer rules and is never held by this gate; a body pul
 
 ### `AiPlayerbot.DungeonRunPullHealerManaAfterDeath`
 The healer mana line the next pull uses after a party member died.
-**Default:** `70` · **Values:** `0`-`100` percent (`0` = off) · **Restart:** needed
+**Default:** `70` · **Values:** `0`-`100` percent (`0` = off) · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -598,7 +621,7 @@ current pull go out below the line; a resume after any other pause keeps it.
 
 ### `AiPlayerbot.DungeonRunPullHealerWaitSec`
 How long the pull's healer mana hold may rest the party before it decides.
-**Default:** `90` · **Values:** `0`-`600` seconds (`0` = decide at once) · **Restart:** needed
+**Default:** `90` · **Values:** `0`-`600` seconds (`0` = decide at once) · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -612,7 +635,7 @@ the floor the run stops and names the healer instead, since a pull on that littl
 
 ### `AiPlayerbot.DungeonRunPullHealerFloor`
 The mana percent under which the spent pull hold stops the run instead of pulling.
-**Default:** `20` · **Values:** `0`-`100` percent · **Restart:** needed
+**Default:** `20` · **Values:** `0`-`100` percent · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -635,7 +658,7 @@ Every member except the tank is held to this distance of the tank while the tank
 
 ### `AiPlayerbot.DungeonRunReturnWalkBackYd`
 After a member died at a step, a party this far from the last reached point is walked back to it.
-**Default:** `60` · **Values:** yards, `0` off · **Restart:** needed
+**Default:** `60` · **Values:** yards, `0` off · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -653,7 +676,7 @@ at one step the run pauses with `walk-back failed: <yd> yd from step <n>`; only 
 
 ### `AiPlayerbot.DungeonRunReturnWalkBackIdleSec`
 How long nobody in the party moves before the walk back starts.
-**Default:** `30` · **Values:** `5`-`600` seconds · **Restart:** needed
+**Default:** `30` · **Values:** `5`-`600` seconds · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -664,7 +687,7 @@ Every living member must have stood still (within 2 yd) this long. See [`AiPlaye
 
 ### `AiPlayerbot.DungeonRunReturnWalkBackTries`
 Walk backs a step before the run pauses `walk-back failed`.
-**Default:** `3` · **Values:** `0` off, up to `20` · **Restart:** needed
+**Default:** `3` · **Values:** `0` off, up to `20` · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -676,7 +699,7 @@ See [`AiPlayerbot.DungeonRunReturnWalkBackYd`](#aiplayerbotdungeonrunreturnwalkb
 
 ### `AiPlayerbot.DungeonRunReviveRouteReturn`
 A member revived away from the party walks to the lead bot.
-**Default:** `1` · **Values:** `0` the old follow, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` the old follow, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -689,15 +712,16 @@ way toward the lead bot is brought to it by teleport
 ([`AiPlayerbot.DungeonRunRouteReturnStallSec`](#aiplayerbotdungeonrunroutereturnstallsec)); a real player in the party is never teleported and the
 regroup walks the member in by its own follow. A member farther from the lead bot than one walk reaches (`AiPlayerbot.ReactDistance`) is never
 walked to it: the teleport brings it instead. A summon walk the run had converted for a straggler, refused as beyond that reach while the member lies
-behind the lead bot on the plan's route, falls back to the plan's cleared points, one walk per point, up to the lead bot's own point; there a point
-beyond one walk's reach is passed, and three points without a way on end the route at the ordinary gather. A player-led run never uses it (the bots
-follow the player). With `0` the revived bot follows the lead again.
+behind the lead bot on the plan's route, falls back to the plan's cleared points, one walk per point, up to the lead bot's own point; a point within
+6 yd counts as reached, several members revived at the entrance start on their first real point together once the party is out of combat, and no walk
+goes out while it fights (a fight at the entrance resets the stall clock for at most 180 s in all); there a point beyond one walk's reach is passed, and three points without a way on end the route at the ordinary gather. A
+player-led run never uses it (the bots follow the player). With `0` the revived bot follows the lead again.
 
 </details>
 
 ### `AiPlayerbot.DungeonRunRouteReturnStallSec`
 How long a route-returning member may make no progress toward the lead bot before the run brings it there by teleport.
-**Default:** `60` · **Values:** `5`-`600` seconds · **Restart:** needed
+**Default:** `60` · **Values:** `5`-`600` seconds · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.DungeonRunReviveRouteReturn`](#aiplayerbotdungeonrunreviveroutereturn) is `1`. A member that did not get 5 yd closer to the
 lead bot for this long is teleported to it, and the run notes it (the teleport is refused while either side is in combat: the walk keeps going and the next
@@ -709,7 +733,7 @@ party fights does not count either.
 
 ### `AiPlayerbot.DungeonRunRouteReturnFightCeilingSec`
 How long a route-returning member may fight on its own before the run pauses.
-**Default:** `120` · **Values:** `10`-`900` seconds · **Restart:** needed
+**Default:** `120` · **Values:** `10`-`900` seconds · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.DungeonRunReviveRouteReturn`](#aiplayerbotdungeonrunreviveroutereturn) is `1`. A member walking the route back that meets
 live trash and fights it alone (the lead bot not in combat) is no reason to stop the run: the walk is held, the tank is sent at the enemy the member
@@ -719,7 +743,7 @@ losing. A drop in the enemy's health starts the ceiling over, so a fight the mem
 
 ### `AiPlayerbot.DungeonRunRouteReturnFarYd`
 How far from the lead bot a revived member must be, or at the instance entrance, for the walk to the lead bot to start.
-**Default:** `30` · **Values:** `25`-`500` yards · **Restart:** needed
+**Default:** `30` · **Values:** `25`-`500` yards · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.DungeonRunReviveRouteReturn`](#aiplayerbotdungeonrunreviveroutereturn) is `1`. A member closer than this just follows. A member
 at least this far away, or within 40 yd of the plan's first point (the entrance a release comes back at), is walked to the lead bot.
@@ -792,11 +816,22 @@ The Lyceum-leg keys (`DeferredOpenAnyStep` is on by default, the other three off
 
 With `TortoiseBots.Run.StandPullAdoptArrival` on (default `1`), a stand-pull row's fight that opens at the stand before its pullback went out (the walkers reached the stand first) is adopted as the row's pull: the leash and the tank's hold arm as after a pullback, it counts as one pull round (so the stalled-pull guard does not fire on it), and `stand-pull-adopt` names the unit that drew the fight and its distance from the lead bot. The row's own pullback goes out for the units left once that fight is over.
 
-With `TortoiseBots.Run.PostClearTetherYd` above `0` (default `12`, `0` off; clamped to 0-30 yd), a stand-pull pull row that clears onto a rest or wait_clear row arms a post-clear tether: the fight tether then anchors on the cleared row's stand (its leash anchor while the leash is on, else its fight point, else its stand), uses the smaller of `AiPlayerbot.DungeonRunFightTetherYd` and this value, and holds melee members on every target, not only runners. A `post-clear-tether` event names the anchor, the bound and the cleared step; the tether ends on a step change, a dead lead bot, the lead bot in combat, the lead bot or any member more than the key plus 5 yd from the tether point, a new stand-pull leash, the key read as `0`, or its 120 s cap, with a `post-clear-tether-end` event naming why.
+With `TortoiseBots.Run.PostClearTetherYd` above `0` (default `12`, `0` off; clamped to 0-30 yd), a stand-pull pull row that clears onto a rest or wait_clear row arms a post-clear tether: the fight tether then anchors on the cleared row's stand (its leash anchor while the leash is on, else its fight point, else its stand), uses the smaller of `AiPlayerbot.DungeonRunFightTetherYd` and this value, and holds melee members on every target, not only runners. A `post-clear-tether` event names the anchor, the bound and the cleared step; the tether ends on a step change, a dead lead bot, the lead bot in combat, the lead bot or any member more than the key plus 5 yd from the tether point, a new stand-pull leash, the key read as `0`, or its cap of the rest cap plus 60 s (180 s at the default), with a `post-clear-tether-end` event naming why.
 
-With `TortoiseBots.Run.HazardRest` on (default `1`), a member that is not itself in combat and stands in, or within 3 yd of, a hostile damaging ground effect (a creature's cloud or ring on the floor, such as the 5 yd poison cloud a dead Diseased Ghoul leaves for 20 s, or a creature's periodic ground aura; a friend's or a player's effect never counts) is walked out of it while the run waits or rests (begin, regroup, rest, wait, a task's wait), whoever else fights, when it stands idle and has had no run order of its own for 3 s. It never goes out during a walk, a pull that is out, a hold spot or fight-point stay, a hop or crossing, or a walk back. The point is the nearest one at least 4 yd clear of every such effect (so it does not flag again and shuttle), on the member's own floor, over a complete navmesh walk of at most 45 yd (a walk of up to 15 yd first), whose WHOLE route stays outside the real aggro reach (with sight, same floor) of every unpulled hostile. With no such point the farthest one that is still outside every effect and every reach is taken; a member standing in the effect with none of those is walked the shortest way out; one outside it rests where it stands. For a member inside, routes are read in the same tick until a clean one is found; for one only near, one a tick, and the rest is held meanwhile. While such a member walks no rest starts and a running one is suspended, when the rest is owed (not in an event, an escort's wait or with a wipe return coming); the rest is a party-wide order, so the others rest once the walker is clear, and the suspended rest goes on to its end lines, not only the start lines. The orders go to the flagged members in turn, again every 4 s, and stop after 25 s per plan step. The 25 s count on every tick a member stands in an effect. A member standing INSIDE the effect is walked out once it has stood for a second (no quiet wait); one inside with no walk out of it (the 25 s spent, or no way found) keeps the rest waiting, 25 s at most, then the run pauses naming the member, the spell and the place. For a member only NEAR an effect the hold applies only on a tick on which a walk out is under way or ordered (during a walk back, a hop or a pull the run's own rules go on). A member INSIDE an effect that has stood for a second is walked out in every phase, a walk back included (one crossing on the run's walk is not turned back), and no rest starts or goes on while he is being walked out. The two 25 s clocks (the walks, the rest's wait) start over once no member has stood in an effect for 3 s, so the next cloud in the same step is walked out of again. Each walk logs `hazard-rest` with the member, the spell and the yards from the effect's centre (or `no clear point`), and `hazard-rest-end` when it ends. A player-led run is neither held nor helped: the player moves the party. No walk out is ordered for a member who is in the air, on an exact or direct hop or ledge row, part of a pull that is out, casting, channelling, looting or carrying out a click or loot order (he finishes first). He does not stop the others resting outside. No order of the run is held back or changed for an effect, but a pull whose stand lies in one waits, 30 s for each effect at most. A member walked out of an effect is not walked out of the same one again for 10 s unless he loses health after coming back. A member inside with no point outside every idle pack's reach takes the shortest way out all the same.
+With `TortoiseBots.Run.HazardRest` on (default `1`), a member that is not itself in combat and stands in, or within 3 yd of, a hostile damaging ground effect (a creature's cloud or ring on the floor, such as the 5 yd poison cloud a dead Diseased Ghoul leaves for 20 s, or a creature's periodic ground aura; a friend's or a player's effect never counts) is walked out of it while the run waits or rests (begin, regroup, rest, wait, a task's wait), whoever else fights, when it stands idle and has had no run order of its own for 3 s. It never goes out during a walk, a pull that is out, a hold spot or fight-point stay, a hop or crossing, or a walk back. The point is the nearest one at least 4 yd clear of every such effect (so it does not flag again and shuttle), on the member's own floor, over a complete navmesh walk of at most 45 yd (a walk of up to 15 yd first), whose WHOLE route stays outside the real aggro reach (with sight, same floor) of every unpulled hostile. With no such point the farthest one that is still outside every effect and every reach is taken; a member standing in the effect with none of those is walked the shortest way out; one outside it rests where it stands. For a member inside, routes are read in the same tick until a clean one is found; for one only near, one a tick, and the rest is held meanwhile. While such a member walks no rest starts and a running one is suspended, when the rest is owed (not in an event, an escort's wait or with a wipe return coming); the rest is a party-wide order, so the others rest once the walker is clear, and the suspended rest goes on to its end lines, not only the start lines. The orders go to the flagged members in turn, again every 4 s, and stop after 25 s per plan step. The 25 s count on every tick a member stands in an effect. A member standing INSIDE the effect is walked out once it has stood for a second (no quiet wait); one inside with no walk out of it (the 25 s spent, or no way found) keeps the rest waiting, 25 s at most, then the run pauses naming the member, the spell and the place. For a member only NEAR an effect the hold applies only on a tick on which a walk out is under way or ordered (during a walk back, a hop or a pull the run's own rules go on). A member INSIDE an effect that has stood for a second is walked out in every phase, a walk back included (one crossing on the run's walk is not turned back), and no rest starts or goes on while he is being walked out. The two 25 s clocks (the walks, the rest's wait) start over once no member has stood in an effect for 3 s, so the next cloud in the same step is walked out of again. Each walk logs `hazard-rest` with the member, the spell and the yards from the effect's centre (or `no clear point`), and `hazard-rest-end` when it ends. A player-led run is neither held nor helped: the player moves the party. No walk out is ordered for a member who is in the air, on an exact or direct hop or ledge row, part of a pull that is out, casting, channelling, looting or carrying out a click or loot order (he finishes first). He does not stop the others resting outside. No order of the run is held back or changed for an effect, but a pull whose stand lies in one waits, 30 s for each effect at most. A member walked out of an effect is not walked out of the same one again for 10 s unless he loses health after coming back. A member inside with no point outside every idle pack's reach can still take the shortest way out.
+If a shut door blocks a walk and the normal search finds no clean exit, a bot still inside also checks 1 yd past the edge.
+An edge point must be at least 1 yd farther out along a walk clear of shut doors and idle packs.
+If the edge search finds no point, the bot takes an available normal exit after checking its walk for shut doors.
+At the normal search's wait limit, the bot can take a known exit while some normal routes are still unread.
+The ledge rule takes priority when a ledge row applies.
 
 With `TortoiseBots.Run.HazardWalkOutFirm` on (default `1`), a member inside an effect who is ordered out is moved at once. If he has not come 1 yd farther out in 1.5 s, the run logs `hazard-stuck` once per reason (with the effect's spell and his health), ends his cast or channel, feign death, meal or drink, and sends him to the next landing, again while he stays inside. A member who is casting when he is found inside, and so is not ordered at first, gets the same after 1.5 s. The key also lets a bot with no landing on his side of a ledge row's line step over it, to a spot at most 3 yd higher or lower that wakes no sleeping pack, and keeps every bot from starting a meal, drink or bandage inside a creature's ground cloud. A heal on another member under 35% is left to finish for one cast; a heal on himself never holds him. The walk prefers a way that crosses no cloud, and the next landing is taken only if it is clear of effects and of sleeping packs. A real player is never moved, and a Spirit of Redemption or a stunned, rooted or feared member is only logged.
+
+With `TortoiseBots.Run.RangedWalkForSight` on (default `0`), in a bot-led dungeon run a ranged damage dealer whose target is in range but out of sight for more than 2 seconds walks until he sees it: at most 25 yd, never near a sleeping pack, over a ledge, through a closed door or a ground cloud. He never does from a "stay", a sight pull, a ledge row or on a stand-pull row, and only goes to a spot that sees where the tank's fight began. He keeps his target either way.
+
+With `TortoiseBots.Run.TankHoldsKillFirstBoss` on (default `0`), in a bot-led five-man dungeon run a tank that has a plan's encounter boss on him stays on it, when that boss is first in its own `kill_first` rows. He does not taunt or walk to an enemy that is out of melee reach of the member it is on; one in melee, the healer's above all, is picked up as before.
+
+With `TortoiseBots.Run.TankTakesReachEnemy` on (default `0`), in a bot-led dungeon run (not raids) a tank that has been refused the walk to its target for 3 seconds (a hold, a sleeping pack, a ledge line, a shut door) takes an enemy in its melee range that attacks the party, a healer's attacker first. Melee damage dealers assist the tank as usual; one under the run's focus order on a target he too has been refused the walk to for 3 seconds follows the tank to that enemy, and goes back to the focus when it is reachable or the tank leaves the enemy. Ranged damage dealers keep the focus, and a player's order or mark stays. The tank goes back when the first target is in range or the walk is free, never before 3 seconds on the new one. A player's order or mark, `kill_first` and `tank_hold` rows and crowd control stay stronger.
 </details>
 
 ### `AiPlayerbot.DungeonRunStandPullLosPause`
@@ -824,7 +859,7 @@ tank), nor is a hop or body pull, or a row without the stand-pull flag.
 
 ### `AiPlayerbot.DungeonRunStallGuards`
 A walk the party never moves on, or a partial route it keeps looping, is given up with a pause once the walk's own retries, stand-in search and rescues have failed.
-**Default:** `1` · **Values:** `0` off (the walk keeps its own retry rule), `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` off (the walk keeps its own retry rule), `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -843,7 +878,7 @@ the instance, naming what it is waiting for; with the key off that line is writt
 
 ### `AiPlayerbot.DungeonRunLosPull`
 When a pull's ranged units stand back and shoot, the party steps out of their sight and holds until they come in.
-**Default:** `1` · **Values:** `0` off (nothing changes), `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` off (nothing changes), `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -861,9 +896,20 @@ The design follows the idea of the sight pull in Karrz's playerbots (stepping th
 
 </details>
 
+### `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit`
+The run's own skull stays the damage dealers' target while another living tank of the group holds it.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
+
+<details>
+<summary>How it works in detail</summary>
+
+With this on, when the run's own skull (its `kill_first` focus) is held by another living tank of the group than the tank whose target the damage dealers would assist, the damage dealers stay on the skull instead of yielding to the group tank's target. A player's skull, a group with one tank and the ordinary skull yield to the tank's fight are unchanged.
+
+</details>
+
 ### `AiPlayerbot.DungeonRunResumeLiveGate`
 The first move after a `.tb run resume` or a wipe return does not walk the party into a live pack: the run pauses and names the pack and the point.
-**Default:** `1` (a safety fix, on by default) · **Values:** `0` off (the old walk: the move goes out with no check), `1` on · **Restart:** needed
+**Default:** `1` (a safety fix, on by default) · **Values:** `0` off (the old walk: the move goes out with no check), `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -887,7 +933,7 @@ never an empty one), and counts a creature running home in evade mode at its hom
 
 ### `AiPlayerbot.DungeonRunRetreatAt2Dead`
 With two dead in a losing fight, the living pull back to the run's last stand once.
-**Default:** `0` · **Values:** `0` the party fights on, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` the party fights on, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -898,7 +944,7 @@ The retreat happens in a five-player party with exactly two members dead, the le
 
 ### `AiPlayerbot.DungeonRunTauntGate`
 A tank's taunt skips a unit it must not hold.
-**Default:** `0` · **Values:** `0` off (every taunt goes out as before), `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off (every taunt goes out as before), `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -909,7 +955,7 @@ A unit that a boss-table row says needs an aura (Jin'do's Shade of Jin'do needs 
 
 ### `AiPlayerbot.DungeonRunThreatSuccessorKeepsAway`
 A tank cursed by Delusions of Jin'do still counts as fighting the boss for the threat line.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -920,7 +966,7 @@ On a boss whose boss-table row asks for a threat successor (Hakkar, Jin'do), the
 
 ### `AiPlayerbot.DungeonRunThreatSuccessorNotHolder`
 On a boss with a threat-successor row, the damage dealers' threat line is drawn against the tank the boss is not hitting.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -933,7 +979,7 @@ Off: the reference is the highest-threat tank that is on the boss, with the off-
 
 ### `AiPlayerbot.DungeonRunThreatSuccessorStrict`
 On a boss whose threat-successor row carries the word `strict`, the white-damage stop holds.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -944,7 +990,7 @@ A bot whose auto-attack, Shoot or Auto Shot was stopped on the threat line does 
 
 ### `AiPlayerbot.DungeonRunWalkBackAfterWonFight`
 Whether the run walks the party back to the guard's stand point after every guarded fight.
-**Default:** `0` · **Values:** `0` no walk back once the step's pack is cleared, `1` the old walk back · **Restart:** needed
+**Default:** `0` · **Values:** `0` no walk back once the step's pack is cleared, `1` the old walk back · **Restart:** not needed (`.reload config`)
 
 ### `AiPlayerbot.MagmaChaseRouteGuard`
 Whether a melee bot reads its route to the target before it chases and stops in front of a long stretch of magma.
@@ -977,7 +1023,7 @@ Off: the engine has no reaction rows, as before.
 
 ### `AiPlayerbot.RaidTankHealerAssist`
 Lets a second healer on a tank help the raid while that tank is safe.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -988,7 +1034,7 @@ A bound raid's layout can put two or more healers on one tank. Only the tank's f
 
 ### `AiPlayerbot.RangedReachHoverTarget`
 A ranged damage dealer closing on a hovering boss inside a dungeon walks under it instead of standing still out of range.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -999,17 +1045,27 @@ One `BossReachHover` row per bot per 5 seconds goes to `bot_events.csv` when tha
 
 </details>
 
-## Not on ForeverCore yet
+## Further settings and ForeverCore limits
 
-These settings exist in the configuration file but do nothing on the ForeverCore build:
+Some settings below work on ForeverCore and others belong to the Turtle build. Each entry says which rules are active.
 
-- **Boss tactics (general):** the shared rule kinds run from the rows of the `ai_boss_tactic` table: interrupt, kill first, stay behind, avoid cast, hold and gate holds, linked death, damage holds, freeze, flee, dispel ranking, tank swap and swap-hold, taunt-after, tank post (with `OwnsSubject`, `KeepsUnit`, `Taunts` and `Healers`), use object, seek aura, spread (with the protection potion), burn mana, ranged only, anchor, heal reserve, tank ignore and the threat-successor cap. `DungeonTactics`, `DungeonRunBossSpread`, `DungeonRunBossProtectionPotion`, `DungeonRunBurnMana`, `DungeonRunRangedOnly`, `DungeonRunHealReserve`, `DungeonRunGateHold`, `DungeonRunUseObject`, `DungeonRunTankSwap`, `DungeonRunTankPost` and the tank-post sub-keys above are read. `DungeonRunAvoidCastAll` is read for an avoid-cast row in mode `all`: with it off a tank the caster is on holds position, with it on every role steps out. `DungeonRunBossSpreadSlots` (ring slots), `DungeonRunAddCrew`, `DungeonRunPullGate`, `DungeonRunKillFirstGrid`, the tank-post `HoldSpot`, `Leash`, `OwnsUnit`, `Main`, `Walks` and `Waits` keys still do nothing. Raid rows do not ship yet; they arrive with the per-raid tickets. `DungeonRunAuraTactics` (on by default) acts in five-man dungeons; in raids it also needs `DungeonRunRaidAuraTactics` (off by default, unproven there). `DungeonRunTauntAfterSkipsMain` is **not on ForeverCore yet**.
+- **Boss tactics (general):** the shared rule kinds run from the rows of the `ai_boss_tactic` table: interrupt, kill first, stay behind, avoid cast, hold and gate holds, linked death, damage holds, freeze, flee, dispel ranking, tank swap and swap-hold, taunt-after, tank post (with `OwnsSubject`, `KeepsUnit`, `Taunts` and `Healers`), use object, seek aura, spread (with the protection potion), burn mana, ranged only, anchor, heal reserve, tank ignore and the threat-successor cap. `DungeonTactics`, `DungeonRunBossSpread`, `DungeonRunBossProtectionPotion`, `DungeonRunBurnMana`, `DungeonRunRangedOnly`, `DungeonRunHealReserve`, `DungeonRunGateHold`, `DungeonRunUseObject`, `DungeonRunTankSwap`, `DungeonRunTankPost` and the tank-post sub-keys above are read. `DungeonRunAvoidCastAll` is read for an avoid-cast row in mode `all`: with it off a tank the caster is on holds position, with it on every role steps out. `DungeonRunBossSpreadSlots` (ring slots), `DungeonRunAddCrew`, `DungeonRunPullGate`, `DungeonRunKillFirstGrid`, the tank-post `HoldSpot`, `Leash`, `OwnsUnit`, `Main`, `Walks` and `Waits` keys still do nothing. Naxxramas and Ahn'Qiraj ship raid rows; Molten Core, Blackwing Lair, Onyxia's Lair and Zul'Gurub have no boss rows yet. `DungeonRunAuraTactics` (on by default) acts in five-man dungeons; in raids it also needs `DungeonRunRaidAuraTactics` (off by default, unproven there). `DungeonRunTauntAfterSkipsMain` is **not on ForeverCore yet**.
 - **Boss tactics (seek and Hakkar):** the seek-aura cloud and gather rules run with `DungeonRunSeekAura`. Still absent: `DungeonRunSeekPullCycle`, `DungeonRunSeekSonMeet` (with `MeetTakeReach`, `MeetPrePlace`, `MeetPrePlaceLate`, `MeetPrePlaceHold`, `ShotWaitsReceiver`, `MeetNoHeal` and `TakenSonThreatCap`), `DungeonRunSeekTakeEdge`, `DungeonRunSeekNearestTake`, `DungeonRunSeekNearestTakeReach`, `DungeonRunSeekVictimRelief`, `DungeonRunSeekWalkoutFocus`, `DungeonRunSeekWalkoutHoldCombat`, `DungeonRunSeekWalkoutFaceCast`, `DungeonRunSeekWalkoutStandLog`, `DungeonRunSeekWalkoutStandSight`, `DungeonRunSeekSiphonClock`, `DungeonRunSeekCycleRoll`. The walk-out and meet half is not on ForeverCore yet.
-- **Boss tactics (threat, carrier and encounter extras):** the carrier strike runs with `DungeonRunCarrierStrike`; the threat-successor and reset-window rows are read; the taunt-immune victim escape runs with `DungeonRunImmuneBossVictimEscape` (a non-tank victim of an untauntable boss escapes, or a paladin's Blessing of Protection covers it). Still absent: `DungeonRunCarrierScan`, `DungeonRunShadeHealerCover`, `FankrissSwapStacks`, `PatchwerkOpeningDelay`, `OnyxiaWhelpsAndEggs`, `BossTacticsKeepsEngagedBoss`, `DungeonRunFactJudgeCharmedLead`. These are not on ForeverCore yet.
+- **Boss tactics (threat, carrier and encounter extras):** the carrier strike runs with `DungeonRunCarrierStrike`; the threat-successor and reset-window rows are read; the taunt-immune victim escape runs with `DungeonRunImmuneBossVictimEscape` (a non-tank victim of an untauntable boss escapes, or a paladin's Blessing of Protection covers it). Still absent: `DungeonRunCarrierScan`, `DungeonRunShadeHealerCover`, `FankrissSwapStacks`, `PatchwerkOpeningDelay`, `OnyxiaWhelpsAndEggs`, `BossTacticsKeepsEngagedBoss`. These are not on ForeverCore yet. The charmed-lead judge is built in: while the lead bot is charmed an uncharmed member judges what can be attacked, and the `DungeonRunFactJudgeCharmedLead` key does nothing.
 - **Boss stand seats:** the `ai_boss_stand` table and its reader run on the five-mans, and `BossStandWholeRaid` is read; `BossStandOutranksBreathDodge` and `BossStandEvents` are **not on ForeverCore yet**.
 - **Raid runs:** `DungeonRunRaidBossRules`, `DungeonRunRaidHealerGuard`, `RaidHealerSeatsByClass`. **Not on ForeverCore yet.**
 - **Raid runs, the start:** `DungeonRunRaid` is read on ForeverCore (`.tb run start` on a raid group, a raid map only, up to 40 members, the leader the one main tank): the run walks the plan and fights its trash, without the boss rules or the healer guard above.
 - **Bot LFG crews:** `BotLfgGroups` (default `0`), `BotLfgChat`, `BotLfgFillAfterMinutes`, `BotLfgGroupsPer100Bots`, `BotLfgMaxGroups`, `BotLfgOnlyWithPlayersOnline` are live: the server forms crews of four free bots from `ai_bot_lfg_plan`, leaves one role open for a player, advertises in LookingForGroup and releases the crew when it ends. They need `DungeonSelfClear = 1`. See [Dungeon & battleground queues](../../world/queues.md#bot-formed-lfg-crews) and [Queue settings](queues.md#aiplayerbotbotlfggroups).
-- **Run leader: aggro and pulls:** `DungeonSelfClear` is read. The keys `DungeonRunAggroEstimate`, `DungeonRunAggroCeiling`, `DungeonRunAggroWalkRing`, `DungeonRunStragglerPull`, `DungeonRunRespawnNest`, `DungeonRunPullStand`, `DungeonRunStandClearance`, `DungeonRunStandDiscipline`, `DungeonRunStandPullPlainFallback`, `DungeonRunAutoCc`, `DungeonRunAutoCcAbove`, `DungeonRunAutoCcRisky`, `DungeonRunLowKillFirstPct`, `DungeonRunPullHealerMana`, `DungeonRunPullHealerManaAfterDeath`, `DungeonRunPullHealerWaitSec` and `DungeonRunPullHealerFloor` are copied into the run's facts every tick, so a reload switches them mid-run (`DungeonRunStandPullPlainFallback`, default 0: a stand-pull row whose patroller never came into shot within two of its laps (a row's `timeout_s` still caps it) pauses the run naming it, and `.bot run resume` pulls it plain; 1 pulls it plain after one lap with no pause, as before, except on a plan row that forbids the fallback, which pauses after its two laps whatever the key says); the readers behind the straggler pull, the firing stand and the nest are not all ported yet, so those keys may pause where TortoiseBots walked (see the run knob table). Still absent: `DungeonRunAggroRingYd`, `DungeonRunTotemFocus`, `DungeonRunPackFocusSparesTacticUnits`, `DungeonRunStandPullPreCc`. **Not on ForeverCore yet.**
-- **Run leader: loot, death and recovery:** `DungeonRunGiveItems` and `DungeonRunBotKeysForPlayers` run the plan's item needs (the start check, the handed-out items, the door keys), and `DungeonRunWalkBackRescue` runs the stranded lead bot's rescue scan and teleport. Still absent: `DungeonRunRezHold`, `DungeonRunLootFfa`, `DungeonRunDryWalk`, `RunTeleportReturnYd`, `DungeonReviveHoldYd`. **Not on ForeverCore yet.**
-- **Other combat extras:** `HazardEvasionDistance`, `ReactionHealCastGuardPct`, `AirborneWandYieldsToNukes`, `HoverCastHoldsSpread`, `SpreadRangedMinRange`, `RaidEntryByCommander`. **Not on ForeverCore yet.**
+- **Run leader: aggro and pulls.** `DungeonSelfClear` is read. `DungeonRunAggroEstimate`, `DungeonRunAggroCeiling`,
+  `DungeonRunAggroWalkRing`, `DungeonRunStragglerPull`, `DungeonRunPullStand`, `DungeonRunStandClearance`,
+  `DungeonRunStandDiscipline`, `DungeonRunStandPullPlainFallback`, `DungeonRunAutoCc`, `DungeonRunAutoCcAbove`,
+  `DungeonRunAutoCcRisky`, `DungeonRunLowKillFirstPct`, `DungeonRunPullHealerMana`, `DungeonRunPullHealerManaAfterDeath`,
+  `DungeonRunPullHealerWaitSec` and `DungeonRunPullHealerFloor` are copied into the run's facts every tick.
+  A reload applies them mid-run. The straggler pull and firing stand still lack some of the readings they need.
+  `DungeonRunStandPullPlainFallback` defaults to `0`: if the patroller stays out of shot for two laps, the run pauses
+  and names it. A row's `timeout_s` can end the wait sooner. `.bot run resume` pulls it plain. With `1`, the run pulls
+  it plain after one lap unless the plan forbids it, in which case the run still pauses after two laps.
+  `DungeonRunRespawnNest` has no effect in this version because the run supplies no nest facts.
+  `DungeonRunTotemFocus` and `DungeonRunStandPullPreCc` are still missing from the run's decisions.
+- **Run leader: loot, death and recovery:** `DungeonRunGiveItems` and `DungeonRunBotKeysForPlayers` run the plan's item needs (the start check and the handed-out items) and the locked-door opener. `DungeonRunBotKeysForPlayers` is off by default: a real player's party behaves as before (no bot opens a locked leg door or an `open` row's lock: the player's own key or Lockpicking, else the door hold asks him or the open row waits for its item). With it on, or with bots alone, a living bot carrying the key opens a locked leg door or an `open` row's lock first, else a living rogue bot with enough Lockpicking picks the lock (or, with a real player, the player's own key or Lockpicking), else the hold asks the player; the order goes out only on a walk whose line crosses the door, with no live unpulled pack by the way or the door (a tank opens a door with the pack behind it in the next pull, never a cloth wearer; a refused order is retried, never paused; a walk already under way is stopped with a `stay` order before the open order); enemies at the door are no reason to walk through: the fight ends first and the door asked again. The party waits near the door for up to three `open` orders 20 s apart; still shut, or with no living opener or no live pack read, a bots-only run records one `door-walked-through` run event (door, row, reason), counts it in the status (`door_walked_through=`) and the done note, and goes on without pausing, and that event counts as a HELP in a proof run's result (an open door gets no order or wait; a fight goes first; a dead bot is never chosen, the next living opener is chosen if it dies; a door crossed twice in one leg reads again and is opened again if shut). A Door row handled by an `open` or `use_on` row of the same leg is skipped. `DungeonRunWalkBackRescue` runs the stranded lead bot's rescue scan and teleport. `DungeonRunRezHold` is always forced on in dungeon runs (the config key is ignored). `DungeonReviveHoldYd` is read by `PlayerbotAI::ReturnHeld`, while run facts force it to `0`. Still absent: `DungeonRunLootFfa`, `DungeonRunDryWalk`, `RunTeleportReturnYd`. **Not on ForeverCore yet.**
+- **Other combat extras:** `HazardEvasionDistance`, `ReactionHealCastGuardPct` and `AirborneWandYieldsToNukes` are wired and read from `aiplayerbot.conf`. Still absent: `HoverCastHoldsSpread`, `SpreadRangedMinRange`, `RaidEntryByCommander`. **Not on ForeverCore yet.**

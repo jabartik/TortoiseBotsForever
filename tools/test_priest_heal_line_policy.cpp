@@ -77,6 +77,13 @@ int main()
         CHECK(std::string(PriestSlowHealProbeSpell(PriestSuppressLesserHeal(false, true))) == "lesser heal");
     }
 
+    // Prayer of Mending before the direct heals: no copy of it out, nobody under 45 %, 40 % mana or more.
+    CHECK(ai::PriestPrayerFirst(false, 100.0f, 100));
+    CHECK(ai::PriestPrayerFirst(false, 45.0f, 40));
+    CHECK(!ai::PriestPrayerFirst(false, 44.0f, 100)); // the direct heal goes first
+    CHECK(!ai::PriestPrayerFirst(false, 100.0f, 39)); // low on mana it keeps its place behind the direct heals
+    CHECK(!ai::PriestPrayerFirst(true, 100.0f, 100)); // a running copy is never deleted by a recast
+
     std::cout << "All priest-heal-line policy tests passed.\n";
     return 0;
 }

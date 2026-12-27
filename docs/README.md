@@ -33,10 +33,11 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Log my own alt in as a bot and summon it | [Getting started](play/getting-started.md) |
 | See every bot feature and switch in one place | [What bots can do](play/features.md) |
 | Pull a pack around a corner | [Pullback](play/commands/party-actions.md#addon-action-buttons) |
-| Stop bots from breaking crowd control | [Toggles](play/commands/party-actions.md#toggles) |
+| Stop bots from breaking crowd control | [Crowd control](play/commands/party-actions.md#crowd-control) |
 | Direct my party to interrupt a caster | [Interrupt](play/commands/party-actions.md#addon-action-buttons) |
 | Inspect a bot's stats | [Bot panel](play/commands/bot-panel.md#inspection) |
-| Read the kill orders and mechanics of a 5-man dungeon | [Dungeon reference](play/dungeon-reference.md) (Turtle data: layouts only, not Forever IDs) |
+| Check a five-player dungeon's boss order and run status | [Shipped dungeon plans](play/dungeon-reference.md#shipped-plans) |
+| Start a bot-led dungeon run | [The run leader](play/dungeons-and-raids.md#the-run-leader) |
 | Run Gnomeregan with a bot party | [Gnomeregan guide](play/dungeons/gnomeregan.md) |
 | Run Uldaman with a bot party | [Uldaman guide](play/dungeons/uldaman.md) |
 | Run Sunken Temple with a bot party | [Sunken Temple guide](play/dungeons/sunken-temple.md) |
@@ -71,17 +72,17 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Run Lower Blackrock Spire with a bot party | [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) |
 | Run Scholomance with a bot party | [Scholomance guide](play/dungeons/scholomance.md) |
 | Handle a wipe and get back to the instance | [Dead bots and wipes](play/dungeons-and-raids.md#dead-bots) |
-| Fill a missing tank or healer role with free bots | [Dungeon fill](play/commands/roster-and-hiring.md) and [Queues](world/queues.md) |
-| Send a bot in my guild to farm, buy or craft for the bank | [Guild orders](play/guild-orders.md) |
-| Join a bot-run guild by whispering one of its bots | [Social](world/social.md#guilds) |
+| Fill a missing tank or healer role with free bots | [Group Finder and dungeon fill](world/queues.md#group-finder-and-the-dungeon-fill) |
+| Order a guild bot to farm or craft for the bank (Buy orders are off by default) | [Guild orders](play/guild-orders.md#quick-start) |
+| Ask a bot-run guild for an invite by whisper (off by default) | [Guild invites](world/social.md#guilds) |
 | See how bots use the auction house | [Living AH](world/economy.md#living-auction-house) |
 | Summon a lost or stuck companion | [Summon](play/commands/roster-and-hiring.md#summon) |
 | Understand the class AI | [Class overview](classes/overview.md) |
 | Watch the bot fleet on a live web map | [Observability dashboard](server/dashboard.md) |
 | Create, start or reset the bot pool | [Bot pool](server/bot-pool.md) |
-| Trace a party's dungeon run | [Run trace](server/run-trace.md) |
-| Build the module from source | [Server install](server/install.md) |
-| Port a feature or fix a bug | [Developer index](developers/README.md) |
+| Trace a party's dungeon run (off by default) | [Run trace](server/run-trace.md) |
+| Build the module from source | [Quick build](server/install.md#quick-build) |
+| Port a feature or fix a bug | [Contribution guidelines and tools](developers/README.md#contribution-guidelines--tools) |
 
 ## Players
 
@@ -97,10 +98,10 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Addon (TortoiseBotsForeverManager)](play/commands/addon.md) | The `/tbfm` UI and the `TBM:` message protocol. |
 | [Line of sight query](play/commands/los-query.md) | Ask the server whether two units can see each other, with the distance: `.tb los`. |
 | [Bot snapshot](play/commands/bot-snapshot.md) | What a bot has, as data: talents with their ranks, and worn items with their level, stats, enchant and source. |
-| [Guild orders](play/guild-orders.md) | Sending a bot in your guild to farm, buy or craft; order states and delivery. |
-| [Dungeons and raids](play/dungeons-and-raids.md) | Pulling, CC, interrupts, hazards, wipes, loot and the GameMaster run leader. |
-| [Dungeon reference](play/dungeon-reference.md) | Creature IDs and events of Turtle WoW 5-mans; layouts only for Forever. |
-| [Gnomeregan guide](play/dungeons/gnomeregan.md) | The proven route, 79 pulls, four bosses and the level-34 proof's limits. |
+| [Guild orders](play/guild-orders.md) | Farm and craft orders, states and delivery. Buy orders are off by default. |
+| [Dungeons and raids](play/dungeons-and-raids.md) | Pulling, crowd control, interrupts, hazards, wipes, loot and how to start a bot-led run. |
+| [Dungeon reference](play/dungeon-reference.md) | Shipped plans, Forever creature IDs, boss order and run status. |
+| [Gnomeregan guide](play/dungeons/gnomeregan.md) | The 81-pull route, its four bosses and what the earlier level-34 run proved. |
 | [Uldaman guide](play/dungeons/uldaman.md) | The proven route, its fourteen legs, the bosses' rows and the level-47 proof's limits. |
 | [Sunken Temple guide](play/dungeons/sunken-temple.md) | The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits. |
 | [Razorfen Downs guide](play/dungeons/razorfen-downs.md) | The proven route, the three bosses and the level-40 proof's limits. |
@@ -112,30 +113,30 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Hall of Thanes guide](play/dungeons/hall-of-thanes.md) | The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 run's limits. |
 | [Maraudon Purple guide](play/dungeons/maraudon-purple.md) | The route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 run's limits. |
 | [Blackfathom Deeps guide](play/dungeons/blackfathom-deeps.md) | The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits. |
-| [Dire Maul West guide](play/dungeons/dire-maul-west.md) | Level 60, about three hours, five bosses, the pylons, the hard spots and the hall the run goes around. |
-| [Dire Maul North guide](play/dungeons/dire-maul-north.md) | The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits. |
+| [Dire Maul West guide](play/dungeons/dire-maul-west.md) | Level 60, about two hours 20 minutes, five bosses, the pylons, the hard spots and the hall the run goes around. |
+| [Dire Maul North guide](play/dungeons/dire-maul-north.md) | Level 60, one passing run in 1 hour 38 minutes, four boss steps, the two locked doors and the hard pulls. |
 | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The proven route, its four legs, 34 pulls, five bosses with Ca'zass first, and its known limits. |
-| [The Drowned City guide](play/dungeons/the-drowned-city.md) | The route, five legs, 60 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
+| [The Drowned City guide](play/dungeons/the-drowned-city.md) | The route, five legs, 59 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
 | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops. |
 | [City of Dalaran Sewers guide](play/dungeons/city-of-dalaran-sewers.md) | The proven route, eight legs, 34 pulls and eight bosses at level 33, the run keys, the known stops and their fixes. |
-| [Stratholme Live guide](play/dungeons/stratholme-live.md) | Level 60, about two hours, four bosses, the hard spots and what can happen after the last boss. |
+| [Stratholme Live guide](play/dungeons/stratholme-live.md) | Three legs, 59 pulls and four boss steps, with one full run at level 60. |
 | [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) | The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-16 run. |
 | [Wailing Caverns guide](play/dungeons/wailing-caverns.md) | The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run. |
 | [The Deadmines guide](play/dungeons/the-deadmines.md) | The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 run. |
 | [Shadowfang Keep guide](play/dungeons/shadowfang-keep.md) | The route, ten legs, 64 pulls, 8 boss steps, the run keys, the weak spots and the level-24 full-run proof. |
 | [The Stockade guide](play/dungeons/the-stockade.md) | The route, five legs, 34 pulls, 5 boss steps, the run keys, the weak spots and the level-28 run. |
 | [Scarlet Monastery: Graveyard guide](play/dungeons/scarlet-graveyard.md) | The route, three legs, 37 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
-| [Scarlet Monastery: Library guide](play/dungeons/scarlet-library.md) | The route, three legs, 40 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
+| [Scarlet Monastery: Library guide](play/dungeons/scarlet-library.md) | The route, three legs, 39 pulls, 2 boss steps, the run keys, the weak spots and the level-35 run. |
 | [Scarlet Monastery: Cathedral guide](play/dungeons/scarlet-cathedral.md) | The route, two legs, 53 pulls, the event hold, the run keys, the weak spots and the level-40 run. |
-| [Scarlet Monastery: Armory guide](play/dungeons/scarlet-armory.md) | The route, two legs, 35 pulls, 1 boss steps, the run keys, the weak spots and the level-40 run. |
+| [Scarlet Monastery: Armory guide](play/dungeons/scarlet-armory.md) | The route, two legs, 35 pulls, 1 boss step, the run keys, the weak spots and the level-40 run. |
 | [Ruins of Lordaeron guide](play/dungeons/ruins-of-lordaeron.md) | The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackmaw Hold guide](play/dungeons/blackmaw-hold.md) | The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackrock Depths guide](play/dungeons/blackrock-depths.md) | Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning. |
-| [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | The draft route, eight legs, 112 pulls and 8 boss steps, the run keys and the open stops; not finished. |
-| [Scholomance guide](play/dungeons/scholomance.md) | The draft route, eleven legs, 132 pulls and 11 boss steps, the run keys and the open stops; not finished. |
-| [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
-| [Boss tactics](play/boss-tactics.md) | The five-man per-boss rows and stand seats, and what of the raid rules still does not run. |
-| [Resist gear](play/resist-gear.md) | The raid-boss resistance swap, its settings, read-outs and crash-safe store. |
+| [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | Level 60, about two and a half hours, eight parts, 123 pulls and eight bosses, the walked route, the two drops and the hard spots. |
+| [Scholomance guide](play/dungeons/scholomance.md) | Level 60, about two hours 40 minutes, eleven parts, 129 pulls and eleven bosses, the doors, the hatchery sneak and the side rooms. |
+| [Run leader](play/dungeon-run-leader.md) | Player and admin run commands and the plan tables. |
+| [Boss tactics](play/boss-tactics.md) | Dungeon boss rules, positioning and limits of raid tactics. |
+| [Resist gear](play/resist-gear.md) | Raid resistance gear swaps (off by default), settings and recovery after a crash. |
 | [Known limitations](play/known-limitations.md) | Missing features, the unported list, timers and workarounds. |
 | [Glossary](play/glossary.md) | Abbreviations and TortoiseBots terms. |
 | [Classes overview](classes/overview.md) | Shared class AI, spec detection, roles and interrupts. |
@@ -147,7 +148,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | :--- | :--- |
 | [Living world](world/living-world.md) | Questing, grinding, gear upkeep, professions and travel. |
 | [Social](world/social.md) | Invites, guild participation, greetings and trading. |
-| [Queues and matchmaking](world/queues.md) | The dungeon fill and WSG/AB battlegrounds. |
+| [Queues and matchmaking](world/queues.md) | Group Finder, dungeon fill and battlegrounds. Warsong Gulch and Arathi Basin fill by default. Alterac Valley and random battleground fill are off by default. |
 | [Economy](world/economy.md) | Vendors, repairs, the auction market and gold flow. |
 
 ## Server Admins
@@ -155,11 +156,18 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Page | What you find there |
 | :--- | :--- |
 | [Installation](server/install.md) | CMake build for ForeverCore, config and SQL delivery, version checks. |
+| [1.0 release notes (draft)](server/release-notes-1.0.md) | Update steps, player changes and known limits. |
 | [Configuration](server/configuration.md) | Config files, templates, restart and reload rules, presets. |
+| [1.0 behaviour switches](server/switches.md) | Which switches ship on or off, why, and how to change them. |
+| [Server log messages](server/log-messages.md) | Common module messages, what they mean, and what to do. |
 | [Admin commands](server/admin-commands.md) | `.tb` commands for the pool, fill, battlegrounds, guild orders, runs and diagnostics. |
+| [Before a raid](server/before-a-raid.md) | A checklist for administrators testing a raid with bots. |
 | [Bot pool](server/bot-pool.md) | Registry, scheduler, pruning and the startup reset. |
 | [Observability dashboard](server/dashboard.md) | UDP telemetry, the web dashboard, metrics and APIs. |
+| [Dungeon run events](server/run-events.md) | Event kinds, fields, and special help in `.tb run events`. |
 | [Run trace](server/run-trace.md) | The `.tb trace` recorder, the `bt-trace` schema and the offline scorer. |
+| [Server test scenarios](server/test-scenarios.md) | Run and check a bot squad's dummy bench or dungeon leg from the console. |
+| [Player-led dungeon check](server/player-led-check.md) | Judge a player-led run from a party trace and client recordings. |
 | [Decision capture](server/decision-capture.md) | The run-leader decision recorder and the replay fixture workflow. |
 | [Party settings](server/settings/party.md) | Follow distances, summoning, formations and loot. |
 | [Class behavior settings](server/settings/class-behaviour.md) | AI flags for Aspect of the Viper, Judgements, threat drops and demons. |
@@ -171,7 +179,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Queue settings](server/settings/queues.md) | Dungeon-fill intervals and battleground parameters. |
 | [Performance settings](server/settings/performance.md) | Tick budgets, activity and core tuning. |
 | [Logging settings](server/settings/logging.md) | Module log level, action logs, traces and telemetry. |
-| [Hire gear sets](reference/hire-gear.md) | Generated level-60 hire sets from the Turtle-era generator; the Forever build has no hire system. |
+| [Hire gear sets](reference/hire-gear.md) | Turtle level-60 sets. See [Forever hiring](server/settings/hiring.md). |
 
 ## Developers
 

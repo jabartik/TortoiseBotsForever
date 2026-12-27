@@ -5,15 +5,22 @@
 
 #include "host/run/TbPlanMatch.h"
 #include "host/run/TbPlanUnits.h"
+#include "host/run/TbRunGuidePure.h"
+#include "host/run/TbRunFactsPure.h"
+#include "runtime/GossipOrderPolicy.h"
 #include "host/run/TbRunTasksPure.h"
 
+#include "CellImpl.h"
 #include "Creature.h"
 #include "CreatureData.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "DB2Structure.h"
 #include "GridDefines.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "ItemTemplate.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -24,6 +31,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <list>
 #include <map>
 #include <memory>
 #include <set>
@@ -167,18 +175,73 @@ RowRead ReadUnitRow(Map* map, PlanCheck const* check, StepUnit const& row)
     return out;
 }
 
+// A living creature hostile to the lead within `radius` (2D, any floor) of the point: what a wait_clear counts.
+struct HostileAtSpot
+{
+    Unit const* lead = nullptr;
+    float x = 0.0f, y = 0.0f, radius = 0.0f;
+    bool operator()(Unit* unit) const
+    {
+        if (!unit || !unit->IsCreature() || !unit->IsAlive() || !unit->GetOwnerGUID().IsEmpty() ||
+            !lead->IsHostileTo(unit))
+            return false;
+        float const dx = unit->GetPositionX() - x, dy = unit->GetPositionY() - y;
+        return dx * dx + dy * dy <= radius * radius;
+    }
+};
+
+midbind::StepState WaitRowState(Map* map, PlanStep const& step, Player* lead, Group* group)
+{
+    if (group && lead && lead->IsGameMaster())   // GM mode: nothing is hostile to him, so a member's view judges
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && !member->IsGameMaster() && member->FindMap() == map)
+                lead = member;
+    if (!map || !lead || lead->IsGameMaster() || lead->FindMap() != map)
+        return midbind::WaitState(false, false, false);
+    // Map::Visit skips an unloaded grid without a word: a scan that spans one is no read.
+    for (float const dx : {-step.radius, step.radius})
+        for (float const dy : {-step.radius, step.radius})
+            if (!map->IsGridLoaded(step.x + dx, step.y + dy))
+                return midbind::WaitState(false, false, false);
+    std::list<Creature*> found;
+    HostileAtSpot check{lead, step.x, step.y, step.radius};
+    Trinity::CreatureListSearcher<HostileAtSpot> searcher(lead, found, check);
+    Cell::VisitAllObjects(step.x, step.y, map, searcher, step.radius);
+    // The row's own spawn-bound guards, wherever they walked: a spawn whose home lies in the radius and has no path of
+    // its own holds the wait while it lives outside the circle too (the run's WaitClearSpawnHolds). A spawn the map
+    // cannot read is no proof the row is empty.
+    bool spawnsClear = true;
+    for (SpawnAround const& around : SpawnsAroundOnMap(map, step.x, step.y, step.z,
+             step.radius + DungeonRun::kSpawnOwnTolYd, DungeonRun::kWaitGuardZYd))
+    {
+        Creature* const creature = map->GetCreatureBySpawnId(around.spawnId);
+        if (!creature)
+        {
+            if (map->GetCreatureRespawnTime(around.spawnId) > GameTime::GetGameTime())
+                continue;
+            if (!map->IsGridLoaded(around.x, around.y))
+            {
+                spawnsClear = false;
+                break;
+            }
+            continue;
+        }
+        if (!creature->IsAlive() || !creature->GetOwnerGUID().IsEmpty() || !lead->IsHostileTo(creature) ||
+            !lead->IsValidAttackTarget(creature))
+            continue;
+        CreatureAddon const* const addon = sObjectMgr->GetCreatureAddon(around.spawnId);
+        if (addon && addon->PathId)
+            continue; // walks its own path: it is no guard bound to this spot
+        spawnsClear = false;
+        break;
+    }
+    return midbind::WaitState(true, !found.empty(), spawnsClear);
+}
+
 // An object step that reads nothing: unseen (living) while its part of the map is not loaded.
 bool PointLoaded(Map* map, PlanStep const& step)
 {
     return !map || map->IsGridLoaded(step.x, step.y);
-}
-
-std::uint32_t GossipDoorTarget(ai::DungeonPlan const& plan, std::size_t index, PlanStep const& step)
-{
-    for (std::size_t j = index + 1; j < plan.steps.size(); ++j)
-        if (plan.steps[j].kind == PlanStepKind::WaitObject && plan.steps[j].entry == step.door)
-            return plan.steps[j].param;
-    return 1;
 }
 
 midbind::StepState LootState(Map* map, PlanStep const& step, Player* lead, Group* group)
@@ -253,7 +316,8 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
                         }
                     }
                 if (step.kind == PlanStepKind::Boss)
-                    o.state = midbind::BossStepState(bossDead && !bossAlive, BossRecordOf(map, step.entry));
+                    o.state = midbind::BossStepState(bossDead && !bossAlive, BossRecordOf(map, step.entry),
+                        DungeonRun::Tuning().bossDeadNeedsRecord);
                 else
                     o.state = midbind::PackState(anyAlive, anyDead, anyUnseen);
                 o.reached = anyDead || o.state == midbind::StepState::Done;
@@ -284,11 +348,14 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
                     break;
                 }
                 float const radius = step.kind == PlanStepKind::Gossip ? ai::kPlanDoorSearchYd : ai::kQuestDoorSearchYd;
-                std::uint32_t const target = step.kind == PlanStepKind::Gossip ? GossipDoorTarget(plan, i, step) : step.objectState;
+                std::uint32_t const target = step.kind == PlanStepKind::Gossip ? 1u : step.objectState;
                 GameObject* const go = ObjectNear(map, step.door, step.x, step.y, step.z, radius);
                 o.state = go && ObjectState(go) == static_cast<int>(target) ? midbind::StepState::Done : midbind::StepState::Live;
                 break;
             }
+            case PlanStepKind::WaitClear:
+                o.state = WaitRowState(map, step, lead, group);
+                break;
             case PlanStepKind::Loot:
                 o.state = LootState(map, step, lead, group);
                 break;
@@ -385,22 +452,36 @@ midbind::BossRecord BossRecordOf(Map* map, std::uint32_t entry)
     return midbind::BossRecord::None;
 }
 
-// What a step is, for the player: its kind and the name of what it kills or uses.
+// What a step is, for the player: plain words and the name of what it kills or uses (never the row's comment or kind
+// name).
 std::string MidBindStepName(ai::PlanStep const& step)
 {
-    std::string const kind = ai::PlanStepKindName(step.kind);
     std::uint32_t const entry = step.entry ? step.entry : step.entries.empty() ? 0u : step.entries.front();
-    bool const object = step.kind == PlanStepKind::Open || step.kind == PlanStepKind::UseOn ||
-        step.kind == PlanStepKind::WaitObject || step.kind == PlanStepKind::Loot;
-    if (object && entry)
-        if (GameObjectTemplate const* const info = sObjectMgr->GetGameObjectTemplate(entry))
-            return kind + " " + info->name;
-    bool const unit = step.kind == PlanStepKind::Pull || step.kind == PlanStepKind::Boss || step.kind == PlanStepKind::Loot ||
-        step.kind == PlanStepKind::Gossip || step.kind == PlanStepKind::Quest;
-    if (unit && entry)
-        if (CreatureTemplate const* const info = sObjectMgr->GetCreatureTemplate(entry))
-            return kind + " " + info->Name;
-    return step.label.empty() || step.label == kind ? kind : kind + " (" + step.label + ")";
+    std::string name;
+    bool door = false;
+    if (entry)
+    {
+        if (step.kind == PlanStepKind::UseItem)
+        {
+            ItemTemplate const* const item = sObjectMgr->GetItemTemplate(entry);
+            if (item)
+                name = item->GetName(LOCALE_enUS);
+        }
+        else if (step.kind == PlanStepKind::Open || step.kind == PlanStepKind::UseOn ||
+            step.kind == PlanStepKind::WaitObject || step.kind == PlanStepKind::Loot || step.kind == PlanStepKind::Ritual)
+        {
+            if (GameObjectTemplate const* const info = sObjectMgr->GetGameObjectTemplate(entry))
+            {
+                name = info->name;
+                door = step.kind == PlanStepKind::WaitObject && info->type == GAMEOBJECT_TYPE_DOOR;
+            }
+        }
+        if (name.empty() && (step.kind == PlanStepKind::Pull || step.kind == PlanStepKind::Boss ||
+                step.kind == PlanStepKind::Loot || step.kind == PlanStepKind::Gossip || step.kind == PlanStepKind::Quest))
+            if (CreatureTemplate const* const info = sObjectMgr->GetCreatureTemplate(entry))
+                name = info->Name;
+    }
+    return guide::What(step.kind, name, door);
 }
 
 std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& plan, Player* lead, Group* group)
@@ -413,6 +494,159 @@ std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& 
     if (LoadUnreadGrids(map, plan, obs, check.get(), rows))
         obs = ReadAll(map, plan, lead, group, team, skipped, rows, check.get());
     return obs;
+}
+
+guide::Progress ReadGuideInteraction(Player* player, ai::DungeonPlan const& plan, std::size_t i, std::size_t next,
+    std::vector<midbind::StepObs> const& obs, bool wasActive, bool recovering)
+{
+    using K = PlanStepKind;
+    using P = guide::Progress;
+    PlanStep const& step = plan.steps[i];
+    PlanStep const* const after = next < obs.size() && obs[next].state != midbind::StepState::Ignored
+        ? &plan.steps[next] : nullptr;
+    PlanStep const* const hold = step.kind == K::Hold ? &step : after && after->kind == K::Hold ? after : nullptr;
+    bool const bossNext = after && after->kind == K::Boss;
+    Map* const map = player->GetMap();
+    InstanceMap* const instance = map->ToInstanceMap();
+    InstanceScript* const script = instance ? instance->GetInstanceScript() : nullptr;
+    bool const changed = obs[i].state == midbind::StepState::Done;
+    if (changed && (step.door || (!step.openProof && !hold && !bossNext)))
+        return P::Done;
+    if (after && (bossNext || (after->kind == K::WaitObject && after->param != 0)) &&
+            obs[next].state == midbind::StepState::Done)
+        return P::Done;
+    if (step.door)
+        for (std::size_t j = i + 1; j < obs.size(); ++j)
+        {
+            PlanStep const& wait = plan.steps[j];
+            if (wait.kind == K::WaitObject && wait.entry == step.door && obs[j].state == midbind::StepState::Done &&
+                    (step.kind != K::Quest || wait.param == step.objectState))
+                return P::Done;
+        }
+    if (hold && (hold->flags & ai::kPlanFlagDoneData) && script)
+    {
+        long long const data = script->GetData(hold->entry);
+        if (DungeonRun::HoldDataReached(*hold, data))
+            return P::Done;
+        if ((hold->flags & ai::kPlanFlagEncounter) && data != ai::kPlanEncounterNotStarted &&
+                data != ai::kPlanEncounterFail)
+            return P::Active;
+    }
+    if (hold && (hold->flags & ai::kPlanFlagDoneObject))
+        if (GameObject const* const go = PlanObjectNear(map, *hold); go && ObjectState(go) == static_cast<int>(hold->param))
+            return P::Done;
+
+    auto const at = [player](std::uint32_t entry, PlanStep const& point, float radius)
+    {
+        std::list<Creature*> found;
+        float const distance = player->GetDistance(point.x, point.y, point.z);
+        if (distance <= DungeonRun::kUseOnSummonYd)
+            player->GetCreatureListWithEntryInGrid(found, entry, std::min(distance + radius, DungeonRun::kUseOnSummonYd));
+        found.remove_if([&](Creature const* c) { return !c || c->GetDistance(point.x, point.y, point.z) > radius; });
+        return found;
+    };
+
+    if (bossNext && (step.kind == K::UseOn || step.kind == K::UseItem || step.kind == K::Ritual))
+    {
+        bool dead = false;
+        for (Creature* boss : at(after->entry, *after, DungeonRun::kUseOnSummonYd))
+        {
+            if (boss->IsAlive())
+                return P::Active;
+            dead = true;
+        }
+        if (dead && midbind::BossStepState(true, BossRecordOf(map, after->entry),
+                DungeonRun::Tuning().bossDeadNeedsRecord) == midbind::StepState::Done)
+            return P::Done;
+        if (changed || (wasActive && !recovering))
+            return P::Active;
+    }
+    if (step.openProof && !step.entries.empty() && !hold)
+    {
+        std::uint32_t const proof = step.entries.front();
+        if (step.flags & ai::kPlanFlagProofCreature)
+        {
+            for (Creature* c : at(proof, step, step.radius))
+                if (c->IsAlive())
+                    return P::Done;
+        }
+        else if (ObjectNear(map, proof, step.x, step.y, step.z, step.radius) ||
+                facts::ProofDoneByInstance(plan.map, proof, script != nullptr,
+                    script ? script->GetData(facts::kSecretCircleData) : 0))
+            return P::Done;
+    }
+
+    bool const talk = step.kind == K::Gossip || step.kind == K::Quest;
+    bool available = step.kind == K::UseItem || step.kind == K::Lua;
+    bool deadNpc = false;
+    if (talk)
+    {
+        bool aliveNpc = false;
+        for (Creature* npc : at(step.entry, step, GossipOrder::kSearchYards))
+        {
+            aliveNpc |= npc->IsAlive();
+            deadNpc |= !npc->IsAlive();
+            available |= npc->IsAlive() && !npc->IsHostileTo(player) &&
+                npc->HasNpcFlag(step.kind == K::Gossip ? UNIT_NPC_FLAG_GOSSIP : UNIT_NPC_FLAG_QUESTGIVER);
+        }
+        if (!aliveNpc && (step.flags & ai::kPlanFlagDeadNpcIsDone))
+        {
+            ObjectGuid const guid = script ? script->GetGuidData(step.entry) : ObjectGuid::Empty;
+            Creature* const npc = guid.IsCreature() ? ObjectAccessor::GetCreature(*player, guid) : nullptr;
+            deadNpc |= npc && npc->GetEntry() == step.entry && !npc->IsAlive();
+        }
+        else
+            deadNpc = false;
+    }
+
+    bool const object = step.kind == K::Open || step.kind == K::UseOn || step.kind == K::Ritual;
+    bool const closeBy = object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd;
+    if (GameObject* const go = closeBy ? PlanObjectNear(map, step) : nullptr)
+    {
+        bool const chestOpen = tasks::ChestReadsOpen(go->GetGoType() == GAMEOBJECT_TYPE_CHEST, go->isSpawned(),
+            static_cast<std::uint32_t>(go->getLootState()), go->HasFlag(GO_FLAG_IN_USE), go->GetGoState() == GO_STATE_READY);
+        if (!hold && (chestOpen || (changed && go->GetGoType() == GAMEOBJECT_TYPE_DOOR)))
+            return P::Done;
+        available = go->getLootState() != GO_NOT_READY && !go->HasFlag(GO_FLAG_NOT_SELECTABLE);
+    }
+
+
+    if (hold && !(hold->flags & ai::kPlanFlagEncounter))
+    {
+        if (hold->flags & ai::kPlanFlagDoneAttackable)
+        {
+            if (BossRecordOf(map, hold->entry) == midbind::BossRecord::Done)
+                return P::Done;
+            for (Creature* c : at(hold->entry, *hold, hold->radius))
+                if (c->IsAlive() && c->IsHostileTo(player) && !c->IsInEvadeMode() && player->IsValidAttackTarget(c) &&
+                        !c->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) && (!hold->param || !c->HasAura(hold->param)))
+                    return P::Done;
+        }
+        bool alive = false, dead = false;
+        for (std::uint32_t entry : hold->entries)
+            for (Creature* c : at(entry, *hold, DungeonRun::HoldReadRadius(*hold)))
+            {
+                if (c->IsAlive() && c->IsHostileTo(player))
+                    return P::Active;
+                alive |= c->IsAlive();
+                dead |= !c->IsAlive();
+            }
+        bool const waitsForUnits = !(hold->flags &
+            (ai::kPlanFlagDoneData | ai::kPlanFlagDoneObject | ai::kPlanFlagDoneAttackable));
+        if (waitsForUnits && ((deadNpc && (hold->flags & ai::kPlanFlagDeadGossipOk)) || (!alive && dead)))
+            return P::Done;
+        // A gap between waves does not ask the player to use the starter again.
+        if (wasActive && !recovering)
+            return P::Active;
+    }
+    if (object && !closeBy)
+        return P::Approach;
+    return deadNpc ? P::Done : available ? P::Ready : P::Waiting;
+}
+
+GameObject* PlanObjectNear(Map* map, ai::PlanStep const& step)
+{
+    return ObjectNear(map, step.entry, step.x, step.y, step.z, tasks::kEntrySearchYd);
 }
 }
 }
@@ -431,6 +665,11 @@ midbind::BossRecord BossRecordOf(Map*, std::uint32_t)
 std::vector<midbind::StepObs> ReadMidBindSteps(Map*, ai::DungeonPlan const&, Player*, Group*)
 {
     return {};
+}
+
+GameObject* PlanObjectNear(Map*, ai::PlanStep const&)
+{
+    return nullptr;
 }
 
 std::string MidBindStepName(ai::PlanStep const&)

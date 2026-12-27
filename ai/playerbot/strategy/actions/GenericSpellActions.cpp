@@ -10,6 +10,7 @@
 #include "host/TbSpellHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbUnitFacts.h"
+#include "host/bg/TbBgObjective.h"
 #include "playerbot/CastCancelLog.h"
 #include "FankrissFocusActions.h"
 #include "playerbot/BossTacticsMgr.h"
@@ -31,14 +32,17 @@
 #include "UseItemAction.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
+#include "playerbot/policy/combat/AreaChannelKeepPolicy.h"
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "DB2Stores.h"
+#include "ObjectAccessor.h"
 #include "BotActionLog.h"
 #include "playerbot/SchoolSwitchCast.h"
 
@@ -53,6 +57,16 @@ using namespace TortoiseBots::MissingReagent;
 
 namespace
 {
+// Where an area that does not stand at the cast's destination is centred: the caster, except Fire Nova, which goes off at
+// the standing fire totem, wherever the shaman has walked to since.
+WorldObject* OwnAreaCentre(Player* bot, SpellInfo const* info)
+{
+    if (ai::FiresFromFireTotem(info->Id))
+        if (Creature* const totem = ObjectAccessor::GetCreature(*bot, bot->m_SummonSlot[SUMMON_SLOT_TOTEM]))
+            return totem;
+    return bot;
+}
+
 // True when `info` hits enemies in an area that would reach crowd control:
 // a mob in damage-breakable CC within the blast, the caster's own CC mark
 // while it will still CC it, or a held CC mark (under a CC cast bar or in
@@ -86,7 +100,7 @@ bool BreaksCcInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* s
 
     // Instant areas and chains spare a held mark too (CcAreaSpellBlocked):
     // build 13 had the tank on the Moon mob inside its hold.
-    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
+    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : OwnAreaCentre(bot, info);
     return ccGuard.AreaSpellBlocked(center, reach, info);
 }
 
@@ -105,7 +119,8 @@ bool HitInMelee(PlayerbotAI* ai, Player* bot)
 }
 
 // True when an enemy the group is not fighting yet (hostile or neutral, awake and idle) stands inside the blast's reach: the
-// damage would pull it. The reach and the aim point are the ones BreaksCcInArea judges. A tank is not judged for an area
+// damage would pull it. The aim point is the one BreaksCcInArea judges; the reach is its area guard reach widened for a trap
+// (ai::UninvolvedReach). A tank is not judged for an area
 // around itself (ai::UninvolvedVetoApplies). Only the strategy path asks this
 // (CastSpellAction::isUseful): a player's chat order casts through CastCustomSpellAction and is carried out.
 bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* spellTarget)
@@ -118,6 +133,8 @@ bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, 
     float reach = 0.0f;
     if (!GuardedAreaOf(info, atTarget, radius, reach))
         return false;
+    // A trap lies up to 60 s and idle enemies wander: the uninvolved veto reaches wider than the crowd-control guard.
+    reach = ai::UninvolvedReach(info->Id, radius, reach);
     bool const aroundCaster = ai::AreaAroundCaster(atTarget, info->DmgClass == SPELL_DAMAGE_CLASS_MELEE);
     if (!ai::UninvolvedVetoApplies(aroundCaster, ai->IsTank(bot)))
         return false;
@@ -145,7 +162,7 @@ bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, 
     if (atTarget && ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz))
         return ccGuard.UninvolvedEnemyNear(gx, gy, gz, reach, info, spareNeutral);
 
-    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
+    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : OwnAreaCentre(bot, info);
     // A chain jumps from its target: the core measures it in 3D with both units' combat reach.
     float const chainSourceReach = IsChainSpell(info) ? spellTarget->GetCombatReach() : -1.0f;
     return ccGuard.UninvolvedEnemyNear(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ(), reach, info,
@@ -525,9 +542,21 @@ bool CastSpellAction::isPossible()
     // action keeps the name probe: it resolves the current top rank on each
     // call and applies the CC-permission check.
     SpellCastResult result = SPELL_CAST_OK;
-    bool const castable = spellIdOverride
-        ? ai->CanCastSpell(spellId, spellTarget, 0, true, nullptr, true, false, false, &result)
-        : ai->CanCastSpell(spellName, spellTarget, 0, nullptr, true, false, false, &result);
+    auto const checkCast = [&]()
+    {
+        return spellIdOverride
+            ? ai->CanCastSpell(spellId, spellTarget, 0, true, nullptr, true, false, false, &result)
+            : ai->CanCastSpell(spellName, spellTarget, 0, nullptr, true, false, false, &result);
+    };
+    bool castable = checkCast();
+    if (!castable && result == SPELL_FAILED_MOVING && spellTarget != bot && InWaterForApproach(bot) &&
+        GetReachActionName() == "reach party member to heal" && SightCastSees(bot, spellTarget) &&
+        !ai->IsJumping() && !bot->IsFalling() && !SurfacingForBreath(ai) && !ai::ExitLatchBlocks(ai, bot) &&
+        !TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+    {
+        ai->StopMoving();
+        castable = checkCast();
+    }
     if (!castable)
     {
         // NOT_READY (GCD / cast in flight) is every tick's normal answer
@@ -645,6 +674,50 @@ bool CastSpellAction::isUseful()
 
     return true;
 }
+bool CastSpellAction::HoldsForOwnAreaChannel(bool ordered)
+{
+    // The cheap read first: without a channel of its own nothing else is looked at.
+    Spell const* const channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (ordered || !channel || !channel->m_spellInfo || channel->getState() == SPELL_STATE_FINISHED)
+        return false;
+
+    SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    bool channelAtTarget = false;
+    float radius = 0.0f, reach = 0.0f;
+    if (!info || !ai::GuardedAreaOf(channel->m_spellInfo, channelAtTarget, radius, reach))
+        return false;
+
+    ai::AreaChannelCastFacts facts;
+    facts.areaChannel = true;
+    // As the core's Unit::SetCurrentCastSpell: a swing and Auto Shot leave a channel alone, so do the two attributes.
+    facts.breaksChannel = info->IsChanneled() ||
+        (!info->IsNextMeleeSwingSpell() && info->Id != 75 &&
+            !channel->m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_ACTIONS_DURING_CHANNEL) &&
+            !info->HasAttribute(SPELL_ATTR9_ALLOW_CAST_WHILE_CHANNELING));
+    Unit* const target = GetTarget();
+    bool atTarget = false;
+    bool const enemyArea = ai::IsEnemyAreaSpell(info) || ai::GuardedAreaOf(info, atTarget, radius, reach);
+    facts.harmful = !info->IsPositive() &&
+        (enemyArea || (target && target != bot && !sServerFacade.IsFriendlyTo(target, bot)));
+    facts.interrupt = info->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || info->HasEffect(SPELL_EFFECT_DISPEL) ||
+        info->HasAura(SPELL_AURA_MOD_SILENCE);
+    facts.control = FindNonCcTargetStrategy::IsCcSpell(info) || info->HasAura(SPELL_AURA_MOD_ROOT) ||
+        info->HasAura(SPELL_AURA_MOD_ROOT_2) || info->HasAura(SPELL_AURA_MOD_STUN) ||
+        info->HasAura(SPELL_AURA_MOD_FEAR) || info->HasAura(SPELL_AURA_MOD_CONFUSE);
+    facts.threatDrop = DropsThreat();
+    facts.lowHealth = bot->GetHealthPct() < float(sPlayerbotAIConfig.lowHealth);
+    facts.orderedChannel = ai->OrderedChannelSpared(channel);
+
+    // The enemies are counted only for a cast that a full area would hold back.
+    facts.enemiesInside = ai::kAreaChannelKeepEnemies;
+    if (!ai::AreaChannelHoldsCast(facts))
+        return false;
+    CcGuard guard(ai);
+    if (!guard.RunningAreaEnemies(channel, ai::kAreaChannelKeepEnemies, facts.enemiesInside, facts.ccInArea))
+        return false;
+    return ai::AreaChannelHoldsCast(facts);
+}
+
 NextAction** CastSpellAction::getPrerequisites()
 {
     // Set the reach action as the cast spell prerequisite when needed
@@ -870,7 +943,7 @@ bool CastBuffSpellAction::isUseful()
             time(0) - lastAttemptTime < (time_t)GetBuffRetryCooldown())
             return false;
 
-        if (!HasManaForBuff())
+        if (!playerOrder && !HasManaForBuff())
             return false;
 
         // Follow-first: a cast-time upkeep buff stops the bot, so while the
@@ -1013,7 +1086,16 @@ bool BuffOnPartyAction::isUseful()
         return true;
     if (AI_VALUE2(uint32, "has reagents for", AI_VALUE2(uint32, "spell id", groupName)) == 0)
         return true;
-    return !ai::ShouldUpgradeToGroupBuff(true, true, CountGroupMembersMissingBoth(groupName));
+    if (!ai::ShouldUpgradeToGroupBuff(true, true, CountGroupMembersMissingBoth(groupName)))
+        return true;
+
+    if (!bot->IsInCombat() && GetSpellName() == "power word: fortitude")
+    {
+        Action* prayer = context->GetAction("prayer of fortitude on party");
+        return !prayer || !prayer->isUseful() || !prayer->isPossible();
+    }
+
+    return false;
 }
 
 bool CastBuffSpellAction::Execute(Event& event)
@@ -1738,6 +1820,18 @@ bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)
     }
 
     return false;
+}
+
+NextAction** CurePartyMemberAction::getPrerequisites()
+{
+    uint32 const spellId = ai->PayableRank(AI_VALUE2(uint32, "spell id", GetSpellName()));
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    // Let the cast check reach a cheaper fallback without spending a turn walking for this spell.
+    if (info && TbSpellHelpers::PowerType(info) == POWER_MANA &&
+        TbSpellHelpers::PowerCost(info, bot) > uint32(bot->GetPower(POWER_MANA)))
+        return Action::getPrerequisites();
+
+    return CastSpellAction::getPrerequisites();
 }
 
 bool CurePartyMemberAction::isUseful()

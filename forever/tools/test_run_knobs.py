@@ -4,7 +4,7 @@ a "read" row names real lines of TBF-built files that name the config member, a 
 in any TBF-built file (so a port that forgets the table fails here), and the shipped conf.dist carries the table's status.
 
     python3 forever/tools/test_run_knobs.py          # check
-    python3 forever/tools/test_run_knobs.py --fix    # move the file:line of every "read" / "ported-now" row to the line that names the member now
+    python3 forever/tools/test_run_knobs.py --fix    # refresh stale citations and drop rows for removed keys
 """
 import glob, os, re, subprocess, sys
 
@@ -19,7 +19,6 @@ FIX = "--fix" in sys.argv
 CODE_CHECKS = {
     "DungeonRunRaidBossRules": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.bossRules = false;"),
     "DungeonRunRaidHealerGuard": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.healerGuard = false;"),
-    "DungeonRunGuardLeavesAssignedTank": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.guardLeavesAssigned = false;"),
     "DungeonRunGuardClockHittable": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.guardClockHittable = false;"),
     "DungeonRunRezHold": ("forever/src/host/run/TbRunFacts.cpp", "f.rezHold = true;"),
     "DungeonRunWalkBackRescue": ("forever/src/host/run/TbRunFactsPure.h", "f.walkBackRescue = false;"),
@@ -35,8 +34,8 @@ CODE_CHECKS_EXTRA = {
 FORCED_OFF = {
     "DungeonRunPullStand": "f.pullStand = false;", "DungeonRunStandClearance": "f.standClearance = false;", "DungeonRunStandPullPreCc": "f.standPullPreCc = false;",
     "DungeonRunStandDiscipline": "f.standDiscipline = false;", "DungeonRunAggroEstimate": "f.joinerCeiling = 0;", "DungeonRunAggroCeiling": "f.joinerCeiling = 0;",
-    "DungeonRunAggroWalkRing": "f.aggroWalkRing = false;", "DungeonRunStragglerPull": "f.stragglerPull = false;", "DungeonRunRespawnNest": "f.respawnNest = false;",
-    "DungeonRunTotemFocus": "f.totemFocus = false;", "DungeonRunPackFocusSparesTacticUnits": "f.packFocusSparesTacticUnits = false;",
+    "DungeonRunAggroWalkRing": "f.aggroWalkRing = false;", "DungeonRunStragglerPull": "f.stragglerPull = false;",
+    "DungeonRunTotemFocus": "f.totemFocus = false;",
     "DungeonRunAutoCcRisky": "f.autoCcRisky = false;",
 }
 
@@ -68,6 +67,7 @@ def built_files():
     for pat in ("forever/src/**/*.cpp", "forever/src/**/*.h"):
         files.update(glob.glob(pat, recursive=True))
     files.add("runtime/CombatMonitorService.cpp")
+    files.add("ai/playerbot/strategy/triggers/BossTacticsTriggers.h")
     return files
 
 
@@ -109,10 +109,12 @@ def main():
     keys = source_keys()
     rows = load_table()
     built = built_files()
+    removed = set(rows) - set(keys)
     for k in sorted(set(keys) - set(rows)):
         fail("key has no row in the table: " + k)
-    for k in sorted(set(rows) - set(keys)):
-        fail("row for a key the source does not read: " + k)
+    if not FIX:
+        for k in sorted(removed):
+            fail("row for a key the source does not read: " + k)
     counts = {}
     for k, (key, dflt, status, where, note) in rows.items():
         if k not in keys:
@@ -159,12 +161,13 @@ def main():
                 fail("%s: no CODE_CHECKS entry for its %s statement" % (k, status))
             if k in FORCED_OFF and status == "not-read":
                 check_code(k, "forever/src/host/run/TbRunFactsPure.h", FORCED_OFF[k])
-    if FIX and fixes:
+    if FIX and not failures and (fixes or removed):
         text = open("forever/data/run-knobs-139.tsv", encoding="utf-8").read()
+        text = "".join(line for line in text.splitlines(keepends=True) if line.split("\t", 1)[0] not in removed)
         for (k, old), new in fixes.items():
             text = re.sub(r"^(%s\t[^\n]*?)%s" % (re.escape(k), re.escape(old)), lambda m: m.group(1) + new, text, count=1, flags=re.M)
         open("forever/data/run-knobs-139.tsv", "w", encoding="utf-8", newline="\n").write(text)
-        print("moved %d citation(s): run the test again" % len(fixes))
+        print("moved %d citation(s), removed %d obsolete row(s): run the test again" % (len(fixes), len(removed)))
         return 0
     gen = subprocess.run([sys.executable, "forever/tools/gen_aiplayerbot_conf.py", "--check"], capture_output=True, text=True)
     if gen.returncode != 0:

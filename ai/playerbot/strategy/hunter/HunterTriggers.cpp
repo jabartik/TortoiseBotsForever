@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbLiveKeys.h"
 #include "playerbot/strategy/values/AoeValues.h"
 #include "Config.h"
 #include "Pet.h"
@@ -40,7 +41,7 @@ static bool HunterLoneWolfKeepsPetAway(PlayerbotAI* ai, Player* bot)
 {
     if (!bot || bot->GetClass() != CLASS_HUNTER)
         return false;
-    bool const optionOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HunterLoneWolf", false, true);
+    bool const optionOn = tbhost::livekeys::Get().hunterLoneWolf;
     bool const playerOrdered = ai && (ai->PlayerPetCallOrdered() ||
         (bot->GetPet() && ai->PlayerPetOrdered(bot->GetPet()->GetGUID())));
     return TortoiseBots::HunterLoneWolfKeepsPetAway(optionOn, bot->HasSpell(TortoiseBots::kHunterLoneWolfSpellId), playerOrdered);
@@ -140,13 +141,6 @@ bool HuntersMarkTrigger::IsActive()
 // empty, so no second trap is laid on top.
 bool FreezingTrapTrigger::IsActive()
 {
-    // The action feigns before dropping the trap (traps cannot be laid in
-    // combat), so Feign Death must be known - IsSpellReady is true for an
-    // unlearned spell - and ready. Below level 30 the trap row stands down
-    // instead of walking the hunter into melee for a cast that cannot happen.
-    if (!ai->HasSpell("feign death") || !sServerFacade.IsSpellReady(bot, 5384))
-        return false;
-
     uint32 const trapId = AI_VALUE2(uint32, "spell id", getName());
     if (!trapId || !sServerFacade.IsSpellReady(bot, trapId))
         return false;

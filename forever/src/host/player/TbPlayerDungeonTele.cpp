@@ -10,6 +10,7 @@
 #include "host/TbHostLfgRoles.h"
 #include "host/TbLfgFillPure.h"
 #include "host/TbOrdersApi.h"
+#include "host/run/TbRunHooks.h"
 #include "TbBotMgr.h"
 
 #include "Config.h"
@@ -57,14 +58,43 @@ constexpr float kStoneYards = 3.0f;
 
 struct Trip
 {
-    std::uint32_t mapId = 0;
+    WorldLocation landing;
+    std::optional<WorldLocation> portal;
+    float portalFromLanding = 0.0f;
+    std::uint32_t dungeonMap = 0;
     std::uint64_t startMs = 0;
     std::string key;
-    std::vector<ObjectGuid> bots;
+    std::vector<dtele::Pending<ObjectGuid>> bots;   // those not yet there and without a reason
+    bool landed = false;
+    bool callerLeft = false;
+    std::uint64_t landedMs = 0;
+    std::uint64_t nextMs = 0;
+    dtele::Outcome outcome;
+    std::uint64_t serial = 0;
 };
 
 std::unordered_map<ObjectGuid::LowType, Trip> s_trips;
 std::unordered_map<ObjectGuid::LowType, std::uint64_t> s_lastUseMs;
+std::unordered_map<ObjectGuid, std::uint64_t> s_newestOrder;   // bot -> the serial of the last trip that claimed it (dtele::Claim)
+std::uint64_t s_serial = 0;
+
+void PruneOrders()
+{
+    if (s_trips.empty())
+    {
+        s_newestOrder.clear();
+        return;
+    }
+    // A newer trip's claim still supersedes an older trip after the newer one finishes.
+    std::uint64_t oldest = s_serial;
+    for (auto const& [owner, trip] : s_trips)
+        oldest = std::min(oldest, trip.serial);
+    for (auto it = s_newestOrder.begin(); it != s_newestOrder.end();)
+        if (it->second < oldest)
+            it = s_newestOrder.erase(it);
+        else
+            ++it;
+}
 
 std::uint64_t NowMs()
 {
@@ -174,6 +204,33 @@ std::optional<Destination> Resolve(Dungeon const& d)
     return dest;
 }
 
+std::optional<WorldLocation> ResolvePortal(Dungeon const& d, std::uint32_t landingMap)
+{
+    if (d.safeLoc)
+        if (WorldSafeLocsEntry const* loc = sObjectMgr->GetWorldSafeLoc(d.safeLoc); loc && loc->Loc.GetMapId() == landingMap)
+            return loc->Loc;
+    if (AreaTriggerTeleport const* exit = sObjectMgr->GetGoBackTrigger(d.mapId); exit && exit->Loc.GetMapId() == landingMap)
+        return exit->Loc;
+    return std::nullopt;
+}
+
+dtele::CallerPlace PlaceAt(Trip const& trip, WorldLocation const& where)
+{
+    std::uint32_t const map = where.GetMapId();
+    std::uint32_t const landingMap = trip.landing.GetMapId();
+    float landingYd = 0.0f;
+    std::optional<dtele::PortalDistances> portal;
+    if (map == landingMap)
+    {
+        landingYd = where.GetExactDist(trip.landing.GetPositionX(), trip.landing.GetPositionY(), trip.landing.GetPositionZ());
+        if (trip.portal)
+            portal = dtele::PortalDistances{
+                where.GetExactDist(trip.portal->GetPositionX(), trip.portal->GetPositionY(), trip.portal->GetPositionZ()),
+                trip.portalFromLanding };
+    }
+    return dtele::PlaceOfCaller(map, landingMap, trip.dungeonMap, landingYd, portal);
+}
+
 bool InBattleground(Player* player)
 {
     return player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena());
@@ -231,9 +288,9 @@ Composition CompositionOf(Player* player)
 
 // Every bot of the caller's group (in a raid: the whole raid). A bot that follows the caller comes on its own; the landing tick
 // summons the ones still far away that `.bot summon` would bring.
-std::vector<ObjectGuid> PartyBots(Player* player)
+std::vector<dtele::Pending<ObjectGuid>> PartyBots(Player* player)
 {
-    std::vector<ObjectGuid> out;
+    std::vector<dtele::Pending<ObjectGuid>> out;
     Group* group = player->GetGroup();
     if (!group)
         return out;
@@ -241,7 +298,7 @@ std::vector<ObjectGuid> PartyBots(Player* player)
     {
         Player* member = ref.GetSource();
         if (member && member != player && BotMgr::Instance().IsBot(member->GetGUID()))
-            out.push_back(member->GetGUID());
+            out.push_back({ member->GetGUID(), member->GetName() });
     }
     return out;
 }
@@ -257,43 +314,58 @@ void SendList(Player* player)
                     (s_enabled ? std::string() : std::string(" (teleport is off on this server)")));
 }
 
-// The summons of one landed trip. Each bot takes the one bot teleport path; a bot already beside the caller stays.
-void SummonBots(Player* player, Trip const& trip)
+// One pass over a landed trip (dtele::TripPass): each bot takes the one bot teleport path; a bot already beside the caller stays.
+void SummonBots(Player* player, Trip& trip, dtele::CallerPlace place, bool waitOver)
 {
-    std::uint32_t summoned = 0;
-    std::vector<std::string> refused;
-    for (ObjectGuid const& guid : trip.bots)
+    auto const look = [player, &trip, place](ObjectGuid const& guid)
     {
+        dtele::BotLook seen;
+        // The group's member slots, not bot->GetGroup(): they also hold a bot that is between two maps or in a battleground.
+        Group* const group = player->GetGroup();
+        seen.gone = !dtele::StillOrdered(group && group->IsMember(guid), trip.serial, s_newestOrder[guid]);
         Player* bot = ObjectAccessor::FindPlayer(guid);
-        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
-            continue;
-        if (bot->GetMapId() == player->GetMapId() && bot->GetInstanceId() == player->GetInstanceId() && bot->GetExactDist(player) < 40.0f)
-            continue;
-        if (!MaySummonFromParty(player, bot))
-            continue;
+        if (!bot || !bot->IsInWorld())
+            return seen;
+        seen.here = true;
+        seen.teleporting = bot->IsBeingTeleported();
+        seen.beside = bot->GetMap() == player->GetMap() &&
+            (place == dtele::CallerPlace::Inside || bot->GetExactDist(player) < dtele::kNearbyYards);
+        seen.mayBring = MaySummonFromParty(player, bot);
+        seen.inRun = run::BotInRunningRun(bot);
+        seen.battleground = SummonBarredByBattleground(player, bot);
+        return seen;
+    };
+    auto const bring = [player](ObjectGuid const& guid)
+    {
+        dtele::BotBring answer;
+        Player* bot = ObjectAccessor::FindPlayer(guid);
+        if (!bot)
+        {
+            answer.code = "teleporting";
+            return answer;
+        }
+        answer.botInCombat = bot->IsInCombat();
+        answer.botDead = !bot->IsAlive();
         h3::Rec rec("dungeon");
         h4::TeleportResult const result = h4::TeleportBotNextTo(bot, player, false, rec, nullptr, false, false, true);
-        if (result.started)
-            ++summoned;
-        else
-            refused.push_back(bot->GetName() + ": " + (result.text.empty() ? result.code : result.text));
-    }
-    if (!summoned && refused.empty())
-        return;
-    std::string line = "TortoiseBots: dungeon " + trip.key + ": " + std::to_string(summoned) + " bot(s) summoned";
-    for (std::string const& r : refused)
-        line += "; " + r;
-    Say(player, line);
+        answer.started = result.started;
+        answer.code = result.code;
+        answer.text = result.text;
+        return answer;
+    };
+    dtele::CallerState const state = player->IsInFlight() ? dtele::CallerState::InFlight :
+        !player->IsAlive() ? dtele::CallerState::Dead : dtele::CallerState::Ready;
+    dtele::TripPass(trip.bots, trip.outcome, place, waitOver, state, look, bring);
 }
 } // namespace
 
 void LoadConfig()
 {
-    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleport", true);
-    s_cooldownS = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportCooldown", 60), 0,
+    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleport", true, true);
+    s_cooldownS = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportCooldown", 60, true), 0,
         int32(dtele::kCooldownCapS)));
-    s_minGroup = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportMinGroup", 5), 0, 40));
-    s_requireRoles = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleportRequireRoles", true);
+    s_minGroup = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportMinGroup", 5, true), 0, 40));
+    s_requireRoles = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleportRequireRoles", true, true);
 }
 
 bool Enabled()
@@ -325,7 +397,8 @@ bool Handle(Player* player, bool gm, std::string_view tail)
     facts.inCombat = player->IsInCombat();
     facts.dead = !player->IsAlive();
     facts.inFlight = player->IsInFlight();
-    facts.teleporting = player->IsBeingTeleported() || s_trips.count(me) != 0;
+    auto const open = s_trips.find(me);    // a landed trip that still waits for a bot does not hold the next order back
+    facts.teleporting = player->IsBeingTeleported() || (open != s_trips.end() && !open->second.landed);
     facts.inBattleground = InBattleground(player);
     auto const last = s_lastUseMs.find(me);
     facts.group = CompositionOf(player);
@@ -344,7 +417,7 @@ bool Handle(Player* player, bool gm, std::string_view tail)
         Refuse(player, "dungeon", "no-destination", std::string("the world data has no meeting stone or entrance for ") + d->name);
         return true;
     }
-    std::vector<ObjectGuid> const bots = PartyBots(player);
+    std::vector<dtele::Pending<ObjectGuid>> const bots = PartyBots(player);
     if (!player->TeleportTo(dest->loc))
     {
         Refuse(player, "dungeon", "teleport-refused", "the server refused the teleport (see the server log)");
@@ -352,10 +425,20 @@ bool Handle(Player* player, bool gm, std::string_view tail)
     }
     s_lastUseMs[me] = nowMs;
     Trip trip;
-    trip.mapId = dest->loc.GetMapId();
+    trip.landing = dest->loc;
+    trip.portal = ResolvePortal(*d, trip.landing.GetMapId());
+    if (trip.portal)
+        trip.portalFromLanding = trip.landing.GetExactDist(trip.portal->GetPositionX(), trip.portal->GetPositionY(),
+            trip.portal->GetPositionZ());
+    trip.dungeonMap = d->mapId;
     trip.startMs = nowMs;
     trip.key = d->key;
     trip.bots = bots;
+    trip.serial = ++s_serial;
+    dtele::Claim(s_newestOrder, trip.serial, bots, [player](ObjectGuid const& guid)
+    {
+        return MaySummonFromParty(player, ObjectAccessor::FindConnectedPlayer(guid));
+    });
     s_trips[me] = std::move(trip);
     TC_LOG_INFO("tortoisebots", "TortoiseBots: dungeon {}: {} teleported to {} ({} {:.1f} {:.1f} {:.1f}), {} bot(s) to follow", d->key,
         player->GetName(), dest->stone ? "the meeting stone" : "the entrance", dest->loc.GetMapId(), dest->loc.GetPositionX(),
@@ -369,40 +452,69 @@ void Tick()
 {
     if (s_trips.empty())
         return;
+    auto const tripsBefore = s_trips.size();
     std::uint64_t const nowMs = NowMs();
     for (auto it = s_trips.begin(); it != s_trips.end();)
     {
-        Player* player = ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(it->first));
+        // A far teleport takes the caller out of the world until the client answers: still connected, so the trip waits.
+        Player* player = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(it->first));
         if (!player)
         {
             it = s_trips.erase(it);
             continue;
         }
-        bool const landed = player->IsInWorld() && !player->IsBeingTeleported();
-        if (!landed)
+        Trip& trip = it->second;
+        bool const teleporting = player->IsBeingTeleported();
+        if (!player->IsInWorld() || teleporting)
         {
-            if (nowMs - it->second.startMs > dtele::kLandingTimeoutMs)
+            if (trip.landed && teleporting && PlaceAt(trip, player->GetTeleportDest().Location) == dtele::CallerPlace::Left)
+                trip.callerLeft = true;
+            if (nowMs - (trip.landed ? trip.landedMs : trip.startMs) > dtele::kLandingTimeoutMs)
                 it = s_trips.erase(it);
             else
                 ++it;
             continue;
         }
-        Trip const trip = std::move(it->second);
-        it = s_trips.erase(it);
-        if (player->GetMapId() != trip.mapId)
+        dtele::CallerPlace const place = trip.callerLeft ? dtele::CallerPlace::Left :
+            PlaceAt(trip, WorldLocation(player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(),
+                player->GetOrientation()));
+        if (!trip.landed)
         {
-            Say(player, "TortoiseBots: dungeon " + trip.key + ": you did not land at the dungeon; your bots stay where they are");
+            if (place == dtele::CallerPlace::Left)
+            {
+                Say(player, "TortoiseBots: dungeon " + trip.key +
+                    ": you did not land at the dungeon; your bots stay where they are");
+                it = s_trips.erase(it);
+                continue;
+            }
+            trip.landed = true;
+            trip.landedMs = nowMs;
+        }
+        if (place != dtele::CallerPlace::Left && nowMs < trip.nextMs)
+        {
+            ++it;
             continue;
         }
+        trip.nextMs = nowMs + dtele::kBotRetryMs;
+        SummonBots(player, trip, place, nowMs - trip.landedMs >= dtele::kBotWaitMs);
         if (!trip.bots.empty())
-            SummonBots(player, trip);
+        {
+            ++it;
+            continue;
+        }
+        std::string const line = dtele::OutcomeLine(trip.key, trip.outcome);
+        it = s_trips.erase(it);
+        if (!line.empty())
+            Say(player, line);
     }
+    if (s_trips.size() != tripsBefore)
+        PruneOrders();
 }
 
 void Forget(Player* player)
 {
-    if (player)
-        s_trips.erase(player->GetGUID().GetCounter());
+    if (player && s_trips.erase(player->GetGUID().GetCounter()))
+        PruneOrders();
 }
 }
 }

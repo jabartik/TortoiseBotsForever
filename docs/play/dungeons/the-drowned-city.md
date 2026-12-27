@@ -2,7 +2,7 @@
 id: play-dungeons-the-drowned-city
 title: The Drowned City Guide
 category: play
-summary: "The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 60 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results."
+summary: "The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 59 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results."
 tags: [guide, dungeon, the-drowned-city, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,32 +15,35 @@ dungeon: The Drowned City
 order: 16
 reference_order: 33
 level: 40
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 40: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 159 of 159 steps, 59 of 59 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 reference_bosses: "Zul'Alai (258905), Var'Taka (258924, with two Brinescale Priestess 260096 as first adds), Captain Dreadrise (260042), Deathless Marrow (260202), Min'loth the Serpent (260243)"
-players_blurb: "The route, five legs, 60 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes."
-guide_blurb: "the five legs, 60 pulls and five bosses, run to the end at levels 40 and 60"
+players_blurb: "The route, five legs, 59 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes."
+guide_blurb: "the five legs, 59 pulls and five bosses, run to the end at levels 40 and 60"
 ---
 
 # The Drowned City Guide
+
+**PROOF:** passed once, on 23 December 2026, at level 40 on core 0.1.44: all 159 steps, all 59 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help, in 75 minutes. The flooded quarter is left out.
 
 The Drowned City is a Forever-only five-man dungeon on map 2970. The `the_drowned_city` plan has been run end to end
 at two party levels: full run 3 at level 40 reached the plan's end with 0 deaths and 0 wipes, and full run 4 at level 60
 reached the plan's end with every plan boss dead and 0 wipes. A later segment from step 60 to Var'Taka also passed.
 
-Played on ForeverCore 0.1.44 (2026-12-23, level 40): a full run of all 159 steps in 75 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
-
 - **Recommended level:** the dungeon's own band, 37-40. The core sets the bosses at levels 37-40
   (`sql/custom/world/2026_11_19_67_world_forever_the_drowned_city_live.sql`, lines 88-93). Run it at 40, the top of the
   band; level 60 is also tested.
-- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The proofs ran
+- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The earlier runs had
   a protection warrior tank with a priest, a mage, a rogue and a hunter.
 - **Plan:** `the_drowned_city` (5 legs, 159 steps: 95 moves, 59 pulls and 5 boss steps; 209 unit rows).
-- **Tank needs a ranged opener.** Step 133, the group 13 stand pull at the shaft bottom, is the one stand pull where the
-  tank's bow matters, so give the tank a bow or gun and ammunition (see the known stops).
+- **The shaft pull is gone.** Step 133 at the shaft bottom is a walk point. The old group 13 pull needed the
+  tank's bow or gun and ammunition (see the known stops).
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+The commands below are for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -52,13 +55,14 @@ The run leader is a GameMaster tool. Bind the party to its tank first, then star
 (`.tb tele party <LeadBot> 2970 -13282.3 2243.9 -49.5`). The plan has no door, object, loot or event rows and needs no
 player key.
 
-**Run keys.** Nothing to set. The proof runs had `AiPlayerbot.DungeonRunStallGuards = 1` and
+**Run keys.** Nothing to set. The earlier runs had `AiPlayerbot.DungeonRunStallGuards = 1` and
 `AiPlayerbot.DungeonRunAutoCc = 0` (both what a five-man run does without a line since 1.0), `AiPlayerbot.DungeonRunStandPullPreCc = 0` and
 `AiPlayerbot.DungeonRunMaxMinutes = 240` (the default is `720` now). `AiPlayerbot.DungeonSelfClear` must be on
 (default `1`).
 
-**Supplies.** The proofs gave the casters and the hunter drink (Moonberry Juice at level 40, water at level 60) and the
-tank and the hunter 200 arrows or more. Keep 12 free bag slots per member: a run refuses to start with fewer.
+**Supplies.** The earlier runs gave the casters and the hunter drink (Moonberry Juice at level 40, water at level 60) and the
+tank and the hunter 200 arrows or more. Keep 12 free slots for ordinary loot per bot. The run clears spare junk
+first and refuses if that still leaves too few.
 
 ## The route
 
@@ -70,16 +74,16 @@ The flooded quarter is left out.
 | 0 | `zul_alai` | 21 | 9 | The entrance, pull groups 0-4 and Zul'Alai. |
 | 1 | `var_taka` | 45 | 24 | The lower-floor packs, the start-area ramp, the north packs and Var'Taka. |
 | 2 | `captain_dreadrise` | 44 | 13 | The south pack, Captain Dreadrise right after it, then the east and north packs. |
-| 3 | `deathless_marrow` | 29 | 14 | The lower-floor packs, the shaft stand for group 13 and Deathless Marrow. |
-| 4 | `minloth_the_serpent` | 20 | 0 | One walk to Min'loth the Serpent, no pulls. |
+| 3 | `deathless_marrow` | 29 | 13 | The lower-floor packs, the walk along the shaft bottom and Deathless Marrow. |
+| 4 | `minloth_the_serpent` | 20 | 0 | Nineteen moves to Min'loth the Serpent, no pulls. |
 
 Leg 0 opens with three moves and pulls group 0 (258818) at its fourth step, then clears groups 1-4 (packs of 258897
 and 258818) before the Zul'Alai boss step at seq 20. Leg 1 starts at the ramp (-13322.580 2479.200 2.760), climbs the
 start-area ramp with its via rows (seq 29-38) and pulls the north packs, group 30 first, on
 the way to Var'Taka at seq 44. The walk from the ramp to the north packs goes about 580 yd round through shallow water
 and the lower floor. Leg 2 puts Captain Dreadrise right after the south pack at seq 38 so the party
-does not walk north past his adds. Leg 3 starts on the lower floor (-13109.760 2748.960 -33.090), pulls group 13 from a
-stand at the shaft bottom and ends at Deathless Marrow at seq 28. Leg 4 has 19 moves and the Min'loth boss step at seq 19.
+does not walk north past his adds. Leg 3 starts on the lower floor (-13109.760 2748.960 -33.090), walks along the shaft
+bottom and ends at Deathless Marrow at seq 28. Leg 4 has 19 moves and the Min'loth boss step at seq 19.
 
 ## The bosses
 
@@ -108,13 +112,13 @@ named.
 - **Step 50, out of the pool.** The two creatures of pull group 19 are fought on a pool's surface, and the walk out is
   deep water. That row carries the swim flag again (`2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql`);
   it has not been played with the flag yet.
-- **Step 132, group 13 at the shaft.** The pack of 263229 (two units) stood where a straight slope from the ledge
-  stalled at -13328.2 2925.3. The plan now keeps the party on the lower floor: a stand at the shaft bottom (leg 3 seq
-  22, -13331.5 2901.0 -31.818) and a no-walk stand pull shot from it (seq 23); the party never climbs the shaft:
-  `2026_12_20_15_tortoisebots_plan_the_drowned_city_leg3_lower_stand.sql`. The proof run passed this step with no pause.
-- **Tank needs a bow or gun in slot 17.** Step 133 (leg 3 seq 23, group 13) is the one stand pull on the route, and the
-  tank shoots it, so it needs a bow or gun in slot 17 and ammunition. In earlier runs the bot swapped the bow for a weapon
-  with no ammunition; it no longer does that by itself, and the run puts a weapon he can shoot back on from his bags
+- **Step 132, the old group 13 pull at the shaft.** The pack of 263229 (two units) stood where a straight slope
+  from the ledge stalled at -13328.2 2925.3. The fix kept the party on the lower floor, with a stand at the shaft bottom
+  (leg 3 seq 22, -13331.5 2901.0 -31.818) and a no-walk stand pull shot from it (seq 23). The party never climbs the shaft:
+  `2026_12_20_15_tortoisebots_plan_the_drowned_city_leg3_lower_stand.sql`. The run of 20 December passed this step with no pause.
+- **The old shaft pull needed a bow or gun in slot 17.** Step 133 (leg 3 seq 23, group 13) was the one stand pull on
+  the route. The tank needed a bow or gun in slot 17 and ammunition to shoot it. In earlier runs the bot swapped
+  the bow for a weapon with no ammunition. The run now puts a ranged weapon the tank can shoot back on from its bags
   before a stand pull. If a run still pauses with "the tank has no ranged opener", put the bow back
   (`.tb equip <tank> <bow item> replace`), check the tank has ammunition, and resume with `.tb run resume <tank>`.
 - **The review fixes.** Zin'aka (263742, in no combat log) is out of the route, the two off-mesh packs 268462 and
@@ -129,13 +133,16 @@ and attack by itself. These rows need ForeverCore 0.1.44 and were played live on
 
 ## Proof
 
-The runs below played the plan with the flooded quarter still in it, and their step numbers are that plan's.
+- **Proof run (2026-12-23, level 40, core 0.1.44):** 159 of 159 steps in 75 minutes, 59 of 59 pulls, all five bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps. The flooded quarter is left out.
+
+The full runs 3 and 4 and the segment of 20 December below played the plan with the flooded quarter still in it, and their
+step numbers are that plan's.
 
 - **Segment on core 0.1.43 (2026-12-23, level 40):** steps 50 to 66 of the plan as it is now, four tries (two with
   group 30 first, lowest party health 62 and 66 %): no death, wipe, pause or help. Var'Taka's pack joined early in every
   try.
 - **Full run 3 (level 40):** reached the plan's end with 0 deaths and 0 wipes.
-- **Full run 4 (2026-12-20, level 60, the proof):** level 60 with gearup 60 for all five. The run used the
+- **Full run 4 (2026-12-20, level 60):** level 60 with gearup 60 for all five. The run used the
   committed plan with no live edits, reached the plan's end with all five plan bosses dead,
   and had 0 wipes, 1 pause (step 140, no ranged opener) and one member death (a setup drowning, not a fight). It needed two small GameMaster helps: step 4, where a member was moved off the instance
   map at the start, and step 140, where autogear had swapped the tank's bow out (see the known stops).
@@ -153,7 +160,7 @@ The runs below played the plan with the flooded quarter still in it, and their s
 - **An unreachable engaged unit can stall a fight.** A unit under water or on an unreachable platform that is engaged
   keeps a fight open; the run pauses with "a fight lasted more than 180 s". Kill or release the unit, then
   `.tb run resume <leader>`.
-- **A boss the run cannot reach is waived, not killed.** `.tb run status <leader>` names a waived boss; do not read the
+- **A waived boss gives no kill credit.** `.tb run status <leader>` names a waived boss; do not read the
   end note as a kill.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends

@@ -100,5 +100,53 @@ class DashboardFeedWiring(unittest.TestCase):
         self.assertIn("GetAllSessions()", cycle)
 
 
+    def test_the_roster_and_sheets_go_out_over_the_window(self):
+        cpp = text("forever/src/TbDashboard.cpp")
+        cycle = re.search(r"void SendCycle\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertNotIn("BOT_BATCH", cycle)
+        self.assertNotIn("AppendStats(", cycle)
+        self.assertEqual(cpp.count("std::sort(s.roster."), 2)           # stable order: bots and players by guid
+        self.assertLess(cycle.index("SendDue(0, true)"), cycle.index("HEARTBEAT"))   # what is left goes before the next cycle
+        upd = re.search(r"void Update\(uint32 diff\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertIn("SendDue(s.sinceMs, false)", upd)
+        batch = re.search(r"void SendRosterBatch\(size_t batch\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertIn("mgr.FindBot(", batch)                              # no pointer is kept between ticks
+        self.assertIn("IsBeingTeleported()", batch)
+
+    def test_nobody_listening_skips_the_bot_rows_and_nothing_else(self):
+        cpp = text("forever/src/TbDashboard.cpp")
+        self.assertIn("s.socket->connect(s.target", cpp)                  # only a connected socket hears "port unreachable"
+        self.assertIn("boost::asio::error::connection_refused", cpp)
+        cycle = re.search(r"void SendCycle\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertLess(cycle.index("HEARTBEAT"), cycle.index("NoteBeat("))
+        self.assertEqual(cycle.count("s.listener.quiet"), 1)
+        self.assertNotIn("return;", cycle)
+        rows = cycle[cycle.index("if (!s.listener.quiet)"):]
+        rows = rows[:rows.index("\n    }")]
+        self.assertIn("s.roster.total = total;", rows)
+        # SendRaids keeps the raid tracking and SendServerInfo drives the hourly behaviour log: both run as ever.
+        for kept in ("SendServerInfo(", "SendRaids(", "SendAppearances(", "SendDungeonMobs(", "UpdateFights(", "UpdateRuns(",
+                     "s.sheets", "BOT_EVENTS"):
+            self.assertNotIn(kept, rows)
+            self.assertIn(kept, cycle)
+
+    def test_a_daemon_that_is_back_gets_server_info_and_the_looks_at_once(self):
+        cpp = text("forever/src/TbDashboard.cpp")
+        cycle = re.search(r"void SendCycle\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        back = cycle[cycle.index("if (spread::NoteBeat("):]
+        back = back[:back.index("\n    }")]
+        for part in ("s.serverInfoSent = false;", "s.serverInfoAgain = true;", "s.appearances.clear();"):
+            self.assertIn(part, back)
+        self.assertLess(cycle.index("NoteBeat("), cycle.index("SendServerInfo("))        # both in the same cycle
+        self.assertLess(cycle.index("NoteBeat("), cycle.index("SendAppearances("))
+        # The hourly behaviour log counts the minute's sends only, never the extra one.
+        counted = cycle[cycle.index("if (info.counted)"):]
+        counted = counted[:counted.index("}")]
+        self.assertIn("CountBehaviourMinute();", counted)
+        self.assertIn("s.serverInfoSinceMs = 0;", counted)
+        info = re.search(r"void SendServerInfo\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertNotIn("HourlyLog", info)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,15 +4,24 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "playerbot/strategy/values/InterruptTargetValue.h"
 #include "playerbot/policy/heal/OocRebirthPolicy.h"
 #include "playerbot/policy/class/BearRagePolicy.h"
 #include "playerbot/policy/class/DruidRootsKitePolicy.h"
 #include "playerbot/policy/class/DruidRotationPolicy.h"
+#include "PlayerbotAIStorage.h"
 #include "SpellAuraEffects.h"
 #include "DruidTriggers.h"
 #include "DruidActions.h"
 
+#include <initializer_list>
+
 using namespace ai;
+
+bool BerserkTrigger::IsBonusTarget(Unit* target) const
+{
+    return !ai->IsTank(bot) && bot->GetShapeshiftForm() == FORM_CAT_FORM && BoostTrigger::IsBonusTarget(target);
+}
 
 bool EntanglingRootsKiteTrigger::IsActive()
 {
@@ -115,27 +124,52 @@ bool FerociousBiteTimeTrigger::IsActive()
     if (AI_VALUE2(uint8, "combo", "current target") < 5)
         return false;
 
-    // At 5 CP bite when Rip is absent, or has 4 s or more left and the energy
-    // is there: the points are back before Rip needs them again. Rip lasts
-    // 12 s, so a longer wait meant the bite practically never came.
+    // At 5 CP bite only when Rip is absent (bleed-immune). With Rip up, five
+    // points arrive as a 12 s Rip expires, and when Rip is missing and
+    // castable Rip is the better finisher and outranks the bite.
     Aura* rip = ai->GetAura("rip", target, true);
-    return ShouldTimedBite(rip != nullptr, rip ? rip->GetDuration() : 0, AI_VALUE2(uint8, "energy", "self target"));
+    return ShouldBiteWithoutRip(rip != nullptr);
+}
+
+namespace
+{
+bool KnowsNormalResurrection(Player* member, bool isRealPlayer)
+{
+    auto const knows = [member, isRealPlayer](char const* spell, std::initializer_list<uint32> ranks)
+    {
+        if (isRealPlayer)
+        {
+            for (uint32 rank : ranks)
+                if (member->HasSpell(rank))
+                    return true;
+            return false;
+        }
+        PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        return memberAi && memberAi->HasSpell(spell);
+    };
+
+    // Spell ranks come from forever/data/spell-audit/class-spells.csv.
+    switch (member->GetClass())
+    {
+        case CLASS_PRIEST:
+            return knows("resurrection", {2006, 2010, 10880, 10881, 20770});
+        case CLASS_PALADIN:
+            return knows("redemption", {7328, 10322, 10324, 20772, 20773});
+        case CLASS_SHAMAN:
+            return knows("ancestral spirit", {2008, 20609, 20610, 20776, 20777});
+        default:
+            return false;
+    }
+}
 }
 
 bool OocRebirthTrigger::IsTargetValid(Unit* target)
 {
     if (!RebirthTrigger::IsTargetValid(target))
         return false;
-    // Explicit orders always win: a master-assigned revive target bypasses
-    // the living-resurrector gate below (otherwise an explicit order to rez
-    // is silently ignored while any priest is grouped).
+    // A nearby healer should never override an explicit revive order.
     if (!AI_VALUE(std::list<ObjectGuid>, "revive targets").empty())
         return true;
-    // Single decision source: OocRebirthPolicy::ShouldCastOocRebirth (unit
-    // tested in tools/test_ooc_rebirth_policy.cpp). livingResurrector
-    // counts only members that could actually rez: same map and within
-    // spell range of the corpse — a priest on another map or 500 yd away
-    // vetoes nothing (cf. PartyMemberValue::Check, ReleaseSpiritAction).
     OocRebirthState state{};
     state.partyMemberDead = true;
     state.botKnowsRebirth = ai->HasSpell("rebirth");
@@ -149,12 +183,11 @@ bool OocRebirthTrigger::IsTargetValid(Unit* target)
         {
             if (!member || member == bot || !sServerFacade.IsAlive(member))
                 continue;
-            uint8 cls = member->GetClass();
-            if (cls != CLASS_PRIEST && cls != CLASS_PALADIN && cls != CLASS_SHAMAN)
-                continue;
             if (member->GetMapId() != bot->GetMapId())
                 continue;
             if (sServerFacade.GetDistance2d(member, target) > sPlayerbotAIConfig.sightDistance)
+                continue;
+            if (!KnowsNormalResurrection(member, ai->IsRealPlayer(member)))
                 continue;
             state.livingResurrector = true;
             break;
@@ -181,7 +214,7 @@ bool PrimalBiteTrigger::IsActive()
     if (!SpellCanBeCastedTrigger::IsActive())
         return false;
 
-    return ShouldPrimalBite(AI_VALUE2(uint8, "rage", "self target"), ai->HasAura("clearcasting", bot));
+    return ShouldPrimalBite(AI_VALUE2(uint8, "rage", "self target"), ai->HasAura("clearcasting", bot), BearKeptBashRage(ai));
 }
 
 bool LacerateTrigger::IsActive()
@@ -204,7 +237,7 @@ bool LacerateTrigger::IsActive()
         int32 const duration = aura->GetDuration();
         remainingMs = duration > 0 ? uint32(duration) : 0u;
     }
-    return ShouldLacerate(AI_VALUE2(uint8, "rage", "self target"), stacks, remainingMs);
+    return ShouldLacerate(AI_VALUE2(uint8, "rage", "self target"), stacks, remainingMs, BearKeptBashRage(ai));
 }
 
 bool DemoralizingRoarOnEliteTrigger::IsActive()
@@ -248,4 +281,9 @@ bool ShiftingPowerTrigger::IsActive()
         return false;
 
     return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;
+}
+
+Unit* BearStunTargetValue::Calculate()
+{
+    return CastStunPick(ai, "bash");
 }

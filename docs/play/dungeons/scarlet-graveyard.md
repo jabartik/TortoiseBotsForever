@@ -15,12 +15,17 @@ dungeon: "Scarlet Monastery: Graveyard"
 order: 24
 reference_order: 19
 level: 34
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 34: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 80 of 80 steps, 37 of 37 pulls, both bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, three legs, 37 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run."
 guide_blurb: "the three legs, 37 pulls and 2 boss steps, run to the end at level 34"
 ---
 
 # Scarlet Monastery: Graveyard Guide
+
+**PROOF:** passed once, on 23 December 2026, at level 34 on core 0.1.44: all 80 steps, all 37 pulls and both bosses,
+with no deaths, no wipes, no pauses and no help, in 29 minutes.
 
 The Graveyard is the first Scarlet Monastery wing, on map 189. The `scarlet_graveyard` plan has been run end to end at level 34.
 
@@ -29,11 +34,11 @@ The Graveyard is the first Scarlet Monastery wing, on map 189. The `scarlet_grav
 - **Plan:** `scarlet_graveyard` (3 legs, 80 steps, 37 pulls, 2 boss steps).
 - **Time:** about 29 min in the run on ForeverCore 0.1.44 (34.4 min in the earlier run).
 
-Played on ForeverCore 0.1.44 (2026-12-23, level 34): a full run of all 80 steps in 29 minutes, both bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
-
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -44,11 +49,11 @@ The plan's first step stands at 1689.600 1051.467 18.784. It needs no key and no
 
 
 - **The Monastery wings share one map.** Start the run at the Graveyard door; the plan's first step stands at the Graveyard entrance.
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run of 8 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
-| Key | Proof value | Shipped default | Note |
+| Key | Value on 8 December | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
@@ -80,13 +85,14 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known weak spots
 
-- **Bloodmage Thalnos's room (step 53).** All six deaths of the proof happened here, to the two phantasms (6427 and 6493). The tank died twice, the healer twice, the mage and hunter once each; the rogue survived. The run revived the party, returned to the point of step 50 and passed step 53 on the second try. It counted this as 1 near wipe and 2 lead deaths.
-- **An earlier run died at step 11.** The run before this one lost three members to the Torturer at step 11; the proof run had no death before step 53.
+- **Bloodmage Thalnos's room (step 53).** All six deaths of the run of 8 December happened here, to the two phantasms (6427 and 6493). The tank died twice, the healer twice, the mage and hunter once each; the rogue survived. The run revived the party, returned to the point of step 50 and passed step 53 on the second try. It counted this as 1 near wipe and 2 lead deaths.
+- **An earlier run died at step 11.** The run before this one lost three members to the Torturer at step 11; the run of 8 December had no death before step 53.
 - **Kill first:** the plan names 6490 as the kill-first unit.
 
 ## Proof
 
-- **Proof run (2026-12-08, level 34):** 80 of 80 steps in 34.4 minutes, both bosses dead, 0 wipes counted, 0 pauses, 0 helps, with 6 deaths all at step 53.
+- **Proof run (2026-12-23, level 34, core 0.1.44):** 80 of 80 steps in 29 minutes, 37 of 37 pulls, both bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Earlier run (2026-12-08, level 34):** 80 of 80 steps in 34.4 minutes, both bosses dead, 0 wipes counted, 0 pauses, 0 helps, with 6 deaths all at step 53.
 
 ## Known limits
 

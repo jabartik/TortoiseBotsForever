@@ -431,6 +431,59 @@ int main()
         CHECK(!UninvolvedVeto(OneUnit(jumped), 12.0f));
     }
 
+    // 15. EXPLOSIVE TRAP ---------------------------------------------------------------------------------------------
+    {
+        // The trap ground: a 10 yd Explosive Trap reaches 15 yd for the idle-enemy veto (radius + 5, since the trap lies
+        // up to 60 s and idle enemies wander), while Blizzard keeps its unchanged reach.
+        float const trapReach = ai::UninvolvedReach(13813, 10.0f, 12.0f);
+        CHECK(trapReach == 15.0f);
+        CHECK(ai::UninvolvedReach(14316, 10.0f, 12.0f) == 15.0f);
+        CHECK(ai::UninvolvedReach(14317, 10.0f, 12.0f) == 15.0f);
+        CHECK(ai::UninvolvedReach(13809, 10.0f, 12.0f) == 15.0f);   // Frost Trap lies like the Explosive one
+        CHECK(ai::UninvolvedReach(8190, 8.0f, 10.0f) == 10.0f);     // a fire totem keeps the plain reach
+        CHECK(ai::UninvolvedReach(408341, 10.0f, 12.0f) == 12.0f);
+        CHECK(ai::UninvolvedReach(kBlizzard, radius, Reach()) == Reach());
+
+        // The skeletons one floor below: 5 yd aside and 9.8 yd down are inside the cylinder, so the cast is vetoed.
+        Unit below = Idle(5.0f);
+        below.height = -9.8f;
+        CHECK(UninvolvedVeto(OneUnit(below), trapReach));
+        // The same unit already fighting the group does not veto.
+        Unit fighting = below;
+        fighting.facts.fightsGroup = true;
+        CHECK(!UninvolvedVeto(OneUnit(fighting), trapReach));
+        // Beyond the 15 yd reach: 20 yd aside, 16 yd below.
+        CHECK(!UninvolvedVeto(OneUnit(Idle(20.0f)), trapReach));
+        Unit deeper = Idle(2.0f);
+        deeper.height = -16.0f;
+        CHECK(!UninvolvedVeto(OneUnit(deeper), trapReach));
+
+        // A party of 5 and a raid of 40 get the same answers: the rule reads no group size.
+        for (int size : { 5, 40 })
+        {
+            std::list<Guid> list;
+            Unit units[40];
+            for (int i = 0; i < size; ++i)
+            {
+                units[i] = Idle(20.0f);
+                list.push_back(static_cast<Guid>(i));
+            }
+            units[size - 1] = below;
+            auto const facts = [&units](Guid guid, ai::AreaEnemyFacts& out)
+            {
+                Unit const& unit = units[guid];
+                out = unit.facts;
+                out.horizontalDistance = unit.distance;
+                out.heightDifference = unit.height;
+                return true;
+            };
+            CHECK(ai::AnyUninvolvedEnemyInArea(list, facts, trapReach));
+            for (int i = 0; i < size; ++i)
+                units[i].facts.fightsGroup = true;
+            CHECK(!ai::AnyUninvolvedEnemyInArea(list, facts, trapReach));
+        }
+    }
+
     if (g_failed)
     {
         std::fprintf(stderr, "%d check(s) failed\n", g_failed);

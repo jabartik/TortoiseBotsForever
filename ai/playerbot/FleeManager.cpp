@@ -150,7 +150,7 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
                     continue;
 
                 const TerrainInfo* terrain = startPosition.getTerrain();
-                if (TerrainIsInWaterCompat(terrain, x, y, z))
+                if (!terrain || TerrainIsInWaterCompat(terrain, x, y, z))
                     continue;
 
                 if (/*!bot->IsWithinLOS(x, y, z + bot->GetCollisionHeight(), true) || */(target && !IsWithinLOSCompat(target, x, y, z + bot->GetCollisionHeight(), true)))
@@ -209,12 +209,14 @@ bool FleeManager::isBetterThan(FleePoint* point, FleePoint* other)
 }
 
 FleePoint* FleeManager::selectOptimalDestination(std::list<FleePoint*> &points,
-    FleeFailureMemory const* failures, uint32 nowMs)
+    FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& skip)
 {
     FleePoint* best = nullptr;
     FleePoint* fallback = nullptr;
     for (FleePoint* point : points)
     {
+        if (skip && skip(point->x, point->y, point->z))
+            continue;
         if (!fallback || isBetterThan(point, fallback))
             fallback = point;
         float const heading = startPosition.GetAngleTo(
@@ -229,12 +231,42 @@ FleePoint* FleeManager::selectOptimalDestination(std::list<FleePoint*> &points,
 }
 
 bool FleeManager::CalculateDestination(float* rx, float* ry, float* rz,
-    FleeFailureMemory const* failures, uint32 nowMs)
+    FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& veto)
 {
     std::list<FleePoint*> points;
     calculatePossibleDestinations(points);
 
+    constexpr unsigned maxVetoChecks = 3;
+    float refusedHeadings[maxVetoChecks - 1];
+    unsigned refusedCount = 0;
+    auto headingTo = [this](float x, float y, float z)
+    {
+        return startPosition.GetAngleTo(WorldPosition(startPosition.GetMapId(), x, y, z));
+    };
+    auto nearRefusedHeading = [&](float x, float y, float z)
+    {
+        float const heading = headingTo(x, y, z);
+        for (unsigned i = 0; i < refusedCount; ++i)
+            if (FleeHeadingDistance(heading, refusedHeadings[i]) < M_PI_F / 3.0f)
+                return true;
+        return false;
+    };
+
     FleePoint* point = selectOptimalDestination(points, failures, nowMs);
+    while (point && veto && veto(point->x, point->y, point->z))
+    {
+        if (refusedCount == maxVetoChecks - 1)
+        {
+            point = nullptr;
+            break;
+        }
+        refusedHeadings[refusedCount++] = headingTo(point->x, point->y, point->z);
+        points.remove(point);
+        delete point;
+        point = selectOptimalDestination(points, failures, nowMs, nearRefusedHeading);
+        if (!point)
+            point = selectOptimalDestination(points, failures, nowMs);
+    }
     if (!point)
     {
         cleanup(points);

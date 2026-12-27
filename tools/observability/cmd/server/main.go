@@ -45,6 +45,7 @@ import (
 	"tortoise-observability/internal/model"
 	"tortoise-observability/internal/model3d"
 	"tortoise-observability/internal/plans"
+	"tortoise-observability/internal/replays"
 	"tortoise-observability/internal/ringbuf"
 	"tortoise-observability/internal/scene3d"
 	"tortoise-observability/internal/state"
@@ -236,7 +237,7 @@ func main() {
 	// Optional world-map folder for the World map tab: <map id>.json manifests, their PNG tiles, world.json and the two zone files,
 	// all produced by forever-agent's tools/mapart/export_mapart.py from your own client. Read-only and off by default.
 	mapArtDirRaw := flag.String("map-art-dir", getEnv("TBDASH_MAP_ART_DIR", ""), "Optional folder of pre-baked world-map pictures (<map id>.json, PNG tiles, world.json, zones.json) for the World map tab (env TBDASH_MAP_ART_DIR; empty = the tab explains how to make one)")
-	// The run summaries the module's run trace recorder writes (`.bot trace`, AiPlayerbot.RunTrace.Dir under LogsDir). Read-only.
+	// The run summaries the module's run trace recorder writes (`.tb trace`, AiPlayerbot.RunTrace.Dir under LogsDir). Read-only.
 	// Unset: look in the usual places (logs/traces, traces) next to where the daemon runs, and keep looking until one exists.
 	traceDir := flag.String("trace-dir", getEnv("TBDASH_TRACE_DIR", ""), "Folder of run trace summaries (<run>.summary.json) for the Dungeon runs tab; the module's AiPlayerbot.RunTrace.Dir (env TBDASH_TRACE_DIR)")
 	traceScanSec := flag.Int("trace-scan-sec", getEnvInt("TBDASH_TRACE_SCAN_SEC", 10), "How often the trace folder is checked for new or changed summaries, in seconds")
@@ -273,6 +274,13 @@ func main() {
 	// The fight history sits next to the activity state file by default (the same writable mount); an empty path turns it off.
 	// The default is filled after Parse: it depends on this run's -activity-state-file, which the flag package cannot see while
 	// the defaults are built.
+	replayDir := flag.String("replay-dir", getEnv("TBDASH_REPLAY_DIR", ""),
+		"Where finished fights' replays are saved; default the folder replays next to the activity state file, empty disables (env TBDASH_REPLAY_DIR)")
+	replayMaxFiles := flag.Int("replay-max-files", getEnvInt("TBDASH_REPLAY_MAX_FILES", replays.DefaultMaxFiles),
+		"Replay count limit, kept fights protected (env TBDASH_REPLAY_MAX_FILES)")
+	replayMaxMB := flag.Int("replay-max-mb", getEnvInt("TBDASH_REPLAY_MAX_MB", replays.DefaultMaxBytes>>20),
+		"Replay size limit in MiB, kept fights protected (env TBDASH_REPLAY_MAX_MB)")
+	replayMaxDays := flag.Int("replay-max-days", getEnvInt("TBDASH_REPLAY_MAX_DAYS", int(replays.DefaultMaxAge/(24*time.Hour))), "Most days a saved replay is kept (env TBDASH_REPLAY_MAX_DAYS)")
 	fightHistoryDir := flag.String("fight-history-dir", getEnv("TBDASH_FIGHT_HISTORY_DIR", ""),
 		"Where the fight history keeps its day files (<dir>/<commander>/<YYYY-MM-DD>.jsonl); default next to the activity state file, empty disables (env TBDASH_FIGHT_HISTORY_DIR)")
 	// Client zone art is not shipped: operators generate it from their own
@@ -328,6 +336,9 @@ func main() {
 	}
 	if !flagSet("fight-history-dir") && os.Getenv("TBDASH_FIGHT_HISTORY_DIR") == "" {
 		*fightHistoryDir = defaultHistoryDir(*activityStateFile)
+	}
+	if !flagSet("replay-dir") && os.Getenv("TBDASH_REPLAY_DIR") == "" && *activityStateFile != "" {
+		*replayDir = filepath.Join(filepath.Dir(*activityStateFile), "replays")
 	}
 	if art, _ := filepath.Glob(filepath.Join(*mapsDir, "*.webp")); len(art) > 0 {
 		log.Printf("[Map] Serving %d generated zone maps from %s", len(art), *mapsDir)
@@ -597,7 +608,7 @@ func main() {
 	if m := dungeonIndex.Meta(); m.DirFound {
 		log.Printf("[Dungeons] %d dungeon runs from %s", m.Runs, m.Dir)
 	} else {
-		log.Printf("[Dungeons] no trace folder yet (%s); runs appear once `.bot trace` has written one (set -trace-dir / TBDASH_TRACE_DIR)", m.Dir)
+		log.Printf("[Dungeons] no trace folder yet (%s); runs appear once `.tb trace` has written one (set -trace-dir / TBDASH_TRACE_DIR)", m.Dir)
 	}
 	if *traceScanSec < 2 {
 		*traceScanSec = 2
@@ -731,6 +742,25 @@ func main() {
 	udpListener.SetLiveSink(liveHub)
 	if historyStore != nil {
 		udpListener.SetHistory(historyStore)
+	}
+	// Saved replays (internal/replays): every finished fight that has kept positions, so it replays after a restart.
+	var replayStore *replays.Store
+	if *replayDir != "" {
+		replayStore, err = replays.Open(*replayDir, replays.Limits{MaxFiles: *replayMaxFiles, MaxBytes: int64(*replayMaxMB) << 20,
+			MaxAge: time.Duration(*replayMaxDays) * 24 * time.Hour}, nil)
+		if err != nil {
+			log.Printf("[Replays] saved replays off: %v", err)
+			replayStore = nil
+		} else {
+			var next udp.HistorySink
+			if historyStore != nil {
+				next = historyStore
+			}
+			saver := newReplaySaver(replayStore, store, next)
+			udpListener.SetHistory(saver)
+			defer saver.Close()
+			log.Printf("[Replays] fight replays saved in %s (at most %d files, %d MiB, %d days)", *replayDir, *replayMaxFiles, *replayMaxMB, *replayMaxDays)
+		}
 	}
 	udpListener.SetAcceptReplay(*acceptReplay)
 	if *acceptReplay {
@@ -952,7 +982,7 @@ func main() {
 	// component's own slot picker. /api/state is that picker's contract in the agent's dashboard; a request adds no
 	// world-thread work and no database read.
 	mux.HandleFunc("GET /api/state", requireAuth(view3DStateHandler(store)))
-	mux.HandleFunc("GET /api/view3d/live", requireAuth(view3DLiveHandler(store, combatStore)))
+	mux.HandleFunc("GET /api/view3d/live", requireAuth(view3DLiveHandler(store, combatStore, planSvc)))
 	mux.HandleFunc("GET /api/view3d/scene", requireAuth(view3DSceneHandler(agentURL)))
 	mux.HandleFunc("GET /api/view3d/vmap", requireAuth(view3DVmapHandler(agentURL)))
 	mux.HandleFunc("GET /api/view3d/records", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1101,6 +1131,10 @@ func main() {
 
 	// The fight history across nights: the night picker's days, one day's fights, and the same pack across runs. Fights the
 	// daemon still remembers and ones only on disk answer alike; the history disabled answers the empty shapes.
+	mux.HandleFunc("GET /api/v1/combat/replays", requireAuth(replayListHandler(replayStore)))
+	mux.HandleFunc("POST /api/v1/combat/replays", requireAuth(requireSameOrigin(replayKeepHandler(replayStore, combatStore, historyStore, store))))
+	mux.HandleFunc("GET /api/v1/combat/replays/{id}", requireAuth(replayOpenHandler(replayStore, combatStore)))
+	mux.HandleFunc("DELETE /api/v1/combat/replays/{id}", requireAuth(requireSameOrigin(replayDeleteHandler(replayStore))))
 	mux.HandleFunc("GET /api/v1/combat/history/days", requireAuth(history.DaysHandler(historyStore)))
 	mux.HandleFunc("GET /api/v1/combat/history/commanders", requireAuth(history.CommandersHandler(historyStore)))
 	mux.HandleFunc("GET /api/v1/combat/history", requireAuth(history.ListHandler(historyStore)))
@@ -1601,6 +1635,19 @@ func sessionGate(authService *auth.Service, noAuth bool, next func(http.Response
 	}
 }
 
+// requireSameOrigin rejects state-changing requests without a matching Origin
+// header (same rule as logout: a browser fetch always sends Origin, while a
+// cross-site form or sandboxed frame sends another or null).
+func requireSameOrigin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") == "" || !ws.SameOrigin(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
 // logoutHandler ends the session. Logout is POST-only: a GET or HEAD must not
 // clear the cookie, or a sandboxed page could log a GM out with a plain request.
 // POST alone is not enough: a cross-site HTML form POST is a top-level
@@ -1620,12 +1667,10 @@ func logoutHandler(authService *auth.Service) http.HandlerFunc {
 		// relies on that for non-browser clients). Logout is stricter: the
 		// dashboard's button is a same-origin fetch POST, which every current
 		// browser sends with Origin, so a POST without one is refused too.
-		if r.Header.Get("Origin") == "" || !ws.SameOrigin(r) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		authService.ClearSessionCookie(w)
-		w.WriteHeader(http.StatusNoContent)
+		requireSameOrigin(func(w http.ResponseWriter, _ *http.Request) {
+			authService.ClearSessionCookie(w)
+			w.WriteHeader(http.StatusNoContent)
+		})(w, r)
 	}
 }
 

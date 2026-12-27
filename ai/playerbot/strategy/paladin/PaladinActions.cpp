@@ -3,11 +3,13 @@
 #include "Player.h"
 #include "PaladinActions.h"
 #include "playerbot/policy/combat/InterruptTargetPolicy.h"
+#include "playerbot/policy/combat/TauntHeldTargetPolicy.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/GroupMembers.h"
 #include "PaladinBlessingOrderPolicy.h"
 #include "../generic/ClassChoicePolicy.h"
+#include "runtime/policy/class/ProtStrikePolicy.h"
 
 using namespace ai;
 
@@ -16,7 +18,34 @@ bool CastJudgementAction::isUseful()
     if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", "seal of fury", NULL))
         return false;
 
-    return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.mediumMana;
+    // With Seal of Fury up this is Judgement of Fury (20183, 20411-20414, 1311650, 1311655): a taunt, the top threat matched
+    // and more on top. The rotation never takes an enemy off another tank with it (a player or a bot); a player's order does.
+    if (PlainJudgementStandsDown(playerOrder, ai->HasAura("seal of fury", bot),
+            [this] { return TauntTargetHeldByOtherTank(bot, GetTarget()); }))
+        return false;
+
+    return TortoiseBots::JudgementManaAllows(playerOrder, AI_VALUE2(uint8, "mana", "self target"),
+        static_cast<uint8>(sPlayerbotAIConfig.mediumMana));
+}
+
+bool CastFurySwiftJudgementAction::isUseful()
+{
+    Unit* const target = GetTarget();
+    if (!target || !ai->HasSpell("swift judgement"))
+        return false;
+
+    uint32 const judgementId = AI_VALUE2(uint32, "spell id", "judgement");
+    Creature const* const creature = target->ToCreature();
+
+    TortoiseBots::protstrike::SwiftTauntInput in;
+    in.furySealUp = ai->HasAura("seal of fury", bot);
+    in.judgementOnCooldown = judgementId && bot->GetSpellHistory()->HasCooldown(judgementId);
+    in.enemyTauntable = creature && creature->CanHaveThreatList();
+    in.enemyOnTank = target->GetVictim() == bot;
+    in.tauntUp = target->HasAuraTypeWithCaster(SPELL_AURA_MOD_TAUNT, bot->GetGUID());
+
+    return TortoiseBots::protstrike::OffersSwiftTaunt(in) && !TauntRefusedByGate(ai, bot, target, "swift judgement") &&
+        !TauntTargetHeldByOtherTank(bot, target) && CastSpellAction::isUseful();
 }
 
 bool CastTemplarsBulwarkAction::isUseful()

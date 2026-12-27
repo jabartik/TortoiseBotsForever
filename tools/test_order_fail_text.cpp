@@ -17,6 +17,8 @@ int main()
         "Valace can't rest: in combat with Deep Pool Threshfin.");
     CHECK(Sentence("Valace", "rest", "rest-in-combat", "member", "") == "Valace can't rest: a party member is still fighting.");
     CHECK(Sentence("Reth", "sell", "no-vendor-here", "", "") == "Reth can't sell: no vendor here.");
+    CHECK(Sentence("Reth", "follow", CodeOf("fail:follow-wakes"), "", "") == "Reth can't follow: the way would wake enemies.");
+    CHECK(Sentence("Reth", "follow", CodeOf("fail:follow"), "", "") == "Reth can't follow: it has no place to follow to right now.");
     CHECK(AddonLine("Valace", "rest", "rest-in-combat", "a|b") == "TBM:ORDER_FAIL|Valace|rest|rest-in-combat|a b");
     CHECK(AddonLine("Valace", "", "", "") == "TBM:ORDER_FAIL|Valace|-|-|-");
     CHECK(ShouldTell(false, 0, 5));

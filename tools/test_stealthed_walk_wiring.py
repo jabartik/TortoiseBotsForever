@@ -2,7 +2,9 @@
 
 The stealthed multiplier gives 0 to every action not on its allow-list. A run's `come` and `walk` are walked by "return to
 stay position" and a follow's station walk by "formation station": vetoed, the order is accepted and the bot never moves.
-Each pin reads the class's GetValue and asks it for one action name, as the engine does under the "stealthed" strategy.
+A player's party reads its formation slots against sleeping packs too, so outside a bot-led run a stealthed bot must walk
+to its place as well; a bot-led dungeon run keeps its own check. Each pin reads the class's GetValue and asks it for one
+action name, as the engine does under the "stealthed" strategy.
 """
 import pathlib
 import re
@@ -16,22 +18,32 @@ MULTIPLIERS = {
 }
 WALKS = ("return to stay position", "formation station", "follow")
 
-
 IN_RUN = "TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed"
+NOT_BOT_LED = "TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed"
+STATION_BOT_LED_GATE = "bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid()"
 
 
-def value(name, action, in_run=True):
-    """GetValue of the stealthed multiplier `name` for `action`: its one allow-list gives 1, everything else 0."""
+def listed_body(name):
+    """The allow-list inside GetValue of the stealthed multiplier `name`, comments removed."""
     text = MULTIPLIERS[name].read_text()
     body = text[text.index("class " + name):]
     body = body[:body.index("return 0.0f;")]
     listed = body[body.index("if (("):body.index("return 1.0f;")]
-    listed = re.sub(r"//[^\n]*", "", listed)
-    run_only = re.findall(r'\(\(actionName == "([^"]+)"\) && %s' % re.escape(IN_RUN), listed)
-    assert not run_only or re.search(r"BotLed &&\s*bot->GetMap\(\)->IsDungeon\(\) && !bot->GetMap\(\)->IsRaid\(\)", listed)
-    if action in run_only:
-        return 1.0 if in_run else 0.0
-    return 1.0 if action in re.findall(r'actionName == "([^"]+)"', listed) else 0.0
+    return re.sub(r"//[^\n]*", "", listed)
+
+
+def value(name, action, in_run=True, dungeon=True, raid=False):
+    """GetValue of the stealthed multiplier `name` for `action`: its one allow-list gives 1, everything else 0."""
+    listed = listed_body(name)
+    if action not in re.findall(r'actionName == "([^"]+)"', listed):
+        return 0.0
+    if action == "formation station":
+        assert NOT_BOT_LED in listed and STATION_BOT_LED_GATE in listed, \
+            "formation station must pass outside a bot-led run and keep the bot-led dungeon gate"
+        return 1.0 if (not in_run or (dungeon and not raid)) else 0.0
+    # only the station walk may be gated: every other walk passes whoever leads
+    assert not re.search(r'\(\(actionName == "%s"\)\s*&&' % re.escape(action), listed)
+    return 1.0
 
 
 class StealthedWalk(unittest.TestCase):
@@ -41,12 +53,18 @@ class StealthedWalk(unittest.TestCase):
                 with self.subTest(multiplier=name, action=action):
                     self.assertEqual(value(name, action), 1.0)
 
-    def test_outside_a_bot_led_run_only_the_stay_walk_and_the_follow_pass(self):
+    def test_a_players_party_formation_station_passes_while_stealthed(self):
+        for name in MULTIPLIERS:
+            for action in WALKS:
+                with self.subTest(multiplier=name, action=action):
+                    self.assertEqual(value(name, action, in_run=False), 1.0)
+
+    def test_a_bot_led_run_keeps_its_station_gate(self):
         for name in MULTIPLIERS:
             with self.subTest(multiplier=name):
-                self.assertEqual(value(name, "formation station", in_run=False), 0.0)
-                self.assertEqual(value(name, "return to stay position", in_run=False), 1.0)
-                self.assertEqual(value(name, "follow", in_run=False), 1.0)
+                self.assertEqual(value(name, "formation station", in_run=True, dungeon=True), 1.0)
+                self.assertEqual(value(name, "formation station", in_run=True, dungeon=False), 0.0)
+                self.assertEqual(value(name, "formation station", in_run=True, dungeon=True, raid=True), 0.0)
 
     def test_the_filter_still_vetoes_what_is_no_walk(self):
         for name in MULTIPLIERS:

@@ -43,7 +43,7 @@ class KeyIsReadAndDefaultsOff(unittest.TestCase):
     def test_read_config_reads_the_key_with_default_zero(self):
         glue = text("forever/src/host/run/TbRunFacts.cpp")
         body = function_body(glue, "ReadConfig")
-        self.assertIn(f'c.wipeReturnOwnStand = sConfigMgr->GetBoolDefault("{KEY}", false);', body)
+        self.assertIn("c.wipeReturnOwnStand = tbhost::livekeys::Get().wipeReturnOwnStand;", body)
 
     def test_apply_config_copies_the_key_into_facts(self):
         pure = text("forever/src/host/run/TbRunFactsPure.h")

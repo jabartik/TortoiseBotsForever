@@ -12,6 +12,8 @@
 
 using ai::kHunterKiteMinAttackers;
 using ai::kHunterKiteEngageYd;
+using ai::HunterKiteLandingAllowed;
+using ai::HunterKitePoint;
 using ai::ShouldHunterKite;
 using ai::ShouldHuntersMarkTarget;
 
@@ -40,6 +42,25 @@ int main()
         // Without a usable ranged kit stepping away gains nothing.
         CHECK(!ShouldHunterKite(3, false, 3.0f));
         std::cout << "  [PASS] kites 2+ attackers with a ranged kit, inside the engage edge\n";
+    }
+
+    // A hunter stepping down the stairs can leave the tank's range in three dimensions.
+    {
+        HunterKitePoint const tank{1899.0f, 1252.0f, 35.0f};
+        HunterKitePoint const hunter{1902.0f, 1236.0f, 19.0f};
+        HunterKitePoint const downhill{1904.0f, 1229.0f, 11.0f};
+        CHECK(!HunterKiteLandingAllowed(true, tank, hunter, downhill));
+        CHECK(HunterKiteLandingAllowed(true, tank, hunter, {1919.0f, 1252.0f, 35.0f}));
+        CHECK(HunterKiteLandingAllowed(true, tank, hunter, {1926.0f, 1252.0f, 35.0f}));
+        CHECK(!HunterKiteLandingAllowed(true, tank, hunter, {1899.0f, 1252.0f, 7.0f}));
+
+        HunterKitePoint const outside{1934.0f, 1252.0f, 35.0f};
+        CHECK(HunterKiteLandingAllowed(true, tank, outside, {1929.0f, 1252.0f, 35.0f}));
+        CHECK(!HunterKiteLandingAllowed(true, tank, outside, {1935.0f, 1252.0f, 35.0f}));
+        CHECK(!HunterKiteLandingAllowed(true, tank, outside, outside));
+        CHECK(HunterKiteLandingAllowed(true, std::nullopt, hunter, downhill));
+        CHECK(HunterKiteLandingAllowed(false, tank, hunter, downhill));
+        std::cout << "  [PASS] player-led dungeon steps stay within tank range or move closer\n";
     }
 
     // Hunter's Mark follows the tank's target.

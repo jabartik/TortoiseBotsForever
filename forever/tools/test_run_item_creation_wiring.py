@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """An item a dungeon run creates for a member has one way into its bags: GiveRunItem (memory only, never saved). The only
-other creations in the run's code are supplies the bot keeps (hunter ammunition and its quiver or pouch, rest food and
-water), which are not lent and are pinned here by number.
+other creation in the run's code is the hunter's quiver or pouch supply, which is not lent and is pinned here by number.
 
 Run: python3 -m unittest forever/tools/test_run_item_creation_wiring.py
 """
@@ -36,8 +35,8 @@ class OnlyOneWayIntoTheBags(unittest.TestCase):
         self.assertEqual(found, {
             ("TbRunGiveItems.cpp", "CreateItem"): 1,    # GiveRunItem
             ("TbRunGiveItems.cpp", "StoreItem"): 1,     # GiveRunItem
+            ("TbRunGiveItems.cpp", "EquipItem"): 1,     # GiveRunItem, to an empty ranged slot
             ("TbRunAmmo.cpp", "EquipNewItem"): 1,       # supplies: the quiver or pouch
-            ("TbRunAmmo.cpp", "StoreNewItem"): 2,       # supplies: the ammunition
             ("TbRunAmmo.cpp", "StoreItem"): 1,          # a move of the bot's own stack
         })
 
@@ -62,6 +61,11 @@ class OnlyOneWayIntoTheBags(unittest.TestCase):
         self.assertIn("GiveNeeded(rec, lead, RunItemNeed::SneakGiveOrders(", give)
         potions = code(HOST / "run" / "TbRunPotions.cpp")
         self.assertIn("GiveRunItem(bot, order.item, count, rec.runId, RunGivenItems::Kind::Potion)", potions)
+        ammo = code(HOST / "run" / "TbRunAmmo.cpp")
+        self.assertEqual(ammo.count("GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo"), 1)
+        self.assertIn("GiveAmmoStack(bot, bagSlot, slot, ammoId);", ammo)
+        self.assertIn("if (!GiveAmmoStack(bot, bag, slot, ammoId))", ammo)
+        self.assertNotIn("StoreNewItem(", ammo)
 
     def test_the_run_keeps_no_item_table(self):
         for path in run_sources():

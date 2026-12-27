@@ -23,7 +23,7 @@ DEFAULTS = {
     "RestLines": "80 50 35 90 80 60",
     "LightRestLines": "60 35 25 75 60 45",
     "WalkFloorHealthPct": "50",
-    "RestCapSec": "60",
+    "RestCapSec": "120",
     "SelfAdjust": "0",
     "SelfAdjustMaxPerRun": "6",
     "SelfAdjustMaxKills": "3",
@@ -44,10 +44,15 @@ DEFAULTS = {
     "StandPullAdoptArrival": "1",
     "PostClearTetherYd": "12",
     "RefusedTeleportRetry": "0",
+    "NoPathStepBack": "0",
+    "RetryRefusedMove": "1",
+    "ReturnDropsFarCombat": "0",
     "FleeFinishJoinerPct": "0",
     "RescueArrivalCancel": "0",
     "ReplanWalkToStand": "0",
+    "RestWalksToPoint": "0",
     "StealthPassedDeadClear": "0",
+    "BossDeadNeedsRecord": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",
     "StandPullWanderWaitSec": "20",
@@ -56,6 +61,7 @@ DEFAULTS = {
     "HeldLeadJoinsOwnRow": "0",
     "PatrolGateDirection": "1",
     "PatrolGateEndPull": "1",
+    "LeaveFarPatroller": "0",
     "RepullSharedSpawns": "1",
     "DeferredOpenAnyStep": "1",
     "TorchBodyMarginYd": "8",
@@ -66,18 +72,24 @@ DEFAULTS = {
     "MoveHealerGather": "0",
     "HoldUnreachableLead": "0",
     "RunnerGuard": "0",
+    "FightBackPassIdle": "0",
     "PatrollerShotGate": "0",
     "StandPullShotLosAhead": "0",
     "StallShortStepOff": "0",
     "IgnoreUnattackable": "0",
     "StandPullAwayLocate": "0",
+    "StandPullLeaveLaterRow": "1",
     "BodyPullFloorFilter": "1",
     "StandPullBodyAfterLap": "1",
+    "TankFetchPath": "0",
     "PackMopUp": "1",
     "HazardRest": "1",
     "CrewSweepInsideRadius": "0",
     "GossipWaitCountsFight": "0",
     "QuestLootTooFarNext": "0",
+    "RangedWalkForSight": "0",
+    "TankHoldsKillFirstBoss": "0",
+    "TankTakesReachEnemy": "0",
 }
 
 
@@ -163,11 +175,57 @@ class RunTuningWiring(unittest.TestCase):
         tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
         self.assertIn("bool questLootTooFarNext = false;", tuning)
 
+    def test_far_patroller_uses_the_existing_timeout(self):
+        wait = function_body(POLICY.read_text(), r"inline bool WaitForPatroller\(")
+        self.assertIn("Tuning().leaveFarPatroller", wait)
+        self.assertLess(wait.index("r.patrolWaitMs >= capMs"), wait.index("LeaveFarPatroller(r,"))
+        self.assertLess(wait.index("LeaveFarPatroller(r,"), wait.index("MopUpPull(r,"))
+
+    def test_absent_patrol_waits_before_the_pull_step_ends(self):
+        policy = POLICY.read_text()
+        end = function_body(policy, r"inline FightEnd FightStepEnd\([^;{}]+\)\s*(?=\{)")
+        pending = "PatrolPullPending(r, f, s)"
+        self.assertIn(pending, end)
+        self.assertLess(end.index(pending), end.index("return FightEnd::Friendly;"))
+        self.assertLess(end.index(pending), end.index("return FightEnd::Cleared;"))
+        fight = function_body(policy, r"inline void FightStep\(")
+        self.assertLess(fight.index("WaitForAbsentPatroller(r, f, s, dt)"), fight.index("CompletePullRowClear(r, f, s,"))
+        wait = function_body(policy, r"inline bool WaitForAbsentPatroller\(")
+        self.assertLess(wait.index("r.patrolWaitMs >= capMs"), wait.index("NextStep(r,"))
+        self.assertIn("PatrolWaitCapMs(s)", wait)
+        self.assertIn("r.notCleared.insert(r.step);", wait)
+
+    def test_absent_patrol_wait_defers_to_visible_or_engaged_patrols(self):
+        policy = POLICY.read_text()
+        fight = function_body(policy, r"inline void FightStep\(")
+        absent = "WaitForAbsentPatroller(r, f, s, dt)"
+        self.assertLess(fight.index("WaitForPatroller(r, f, s, dt, order, timedOut)"), fight.index(absent))
+        self.assertIn("timedOut.empty() && " + absent, fight)
+        wait = function_body(policy, r"inline bool WaitForAbsentPatroller\(")
+        self.assertIn("|| StepFightUnitsHold(r, f))\n        return false;", wait)
+
+    def test_absent_patrol_wait_is_outside_the_own_fight_exit(self):
+        policy = POLICY.read_text()
+        end = function_body(policy, r"inline FightEnd FightStepEnd\([^;{}]+\)\s*(?=\{)")
+        self.assertIn("if (spawnHold && PatrolPullPending(r, f, s))", end)
+        wait = function_body(policy, r"inline bool WaitForAbsentPatroller\(")
+        self.assertIn("if (f.anyInCombat ||", wait)
+        self.assertLess(wait.index("return false;"), wait.index("NextStep(r,"))
+
+    def test_a_read_friendly_patrol_does_not_start_the_absent_wait(self):
+        pending = function_body(POLICY.read_text(), r"inline bool PatrolPullPending\(")
+        self.assertIn("spawn.unread || (spawn.alive && spawn.hostile)", pending)
+
     def test_fight_back_ranged_follow_is_read_by_the_policy(self):
         policy = POLICY.read_text()
         self.assertIn("Tuning().fightBackRangedFollow", policy)
         tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
         self.assertIn("bool fightBackRangedFollow = true; ", tuning)
+
+    def test_leave_later_row_is_read_for_bot_led_runs_outside_raids(self):
+        facts = (ROOT / "forever" / "src" / "host" / "run" / "TbRunFacts.cpp").read_text()
+        self.assertIn("bool const leaveLater = fx::LeaveLaterRowOn(DungeonRun::Tuning().standPullLeaveLaterRow, run.playerLed,\n"
+                      "            _c.map && _c.map->IsRaid());", facts)
 
     def test_status_all_reports_default_or_custom(self):
         body = function_body(COMMANDS.read_text(), r"if \(verb == \"status\" && Lower\(leaderName\) == \"all\"\)")

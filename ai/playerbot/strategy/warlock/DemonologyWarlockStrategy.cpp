@@ -49,6 +49,11 @@ void DemonologyWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "corruption on attacker",
         NextAction::array(0, new NextAction("corruption on attacker", ACTION_NORMAL), NULL)));
 
+    if (!PlayerbotAI::IsTank(ai->GetBot()))
+        triggers.push_back(new TriggerNode(
+            "drain life for tap",
+            NextAction::array(0, new NextAction("drain life", ACTION_NORMAL - 1), NULL)));
+
     triggers.push_back(new TriggerNode(
         "no pet",
         NextAction::array(0, new NextAction("fel domination", ACTION_HIGH),

@@ -1,6 +1,7 @@
 
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/playerbot.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "DB2Store.h"
@@ -63,7 +64,8 @@ bool ServerFacade::IsDistanceLessOrEqualThan(float dist1, float dist2)
 
 void ServerFacade::SetFacingTo(Unit* unit, float angle, bool force)
 {
-    MotionMaster &mm = *unit->GetMotionMaster();
+    if (ai::FollowShutDoorKeepsFacing(unit->ToPlayer()))
+        return;
     if (!force && !unit->IsStopped()) unit->SetFacingTo(angle);
     else
     {

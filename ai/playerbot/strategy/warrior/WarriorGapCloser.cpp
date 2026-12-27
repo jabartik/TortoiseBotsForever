@@ -3,11 +3,13 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundKillFirstBoss
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/BossTacticsStand.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "SpellAuraEffects.h"
 
 #include <algorithm>
 #include <vector>
@@ -23,17 +25,6 @@ namespace
             return true;
         PullStrategy const* pull = PullStrategy::Get(ai);
         return pull && pull->IsCommandActive() && !pull->CommandWantsRanged() && pull->GetTarget() == target;
-    }
-
-    // A boss as the paladin and warlock boss checks define it: a rank 3 (world boss) elite or the boss of a dungeon
-    // plan. A creature with only boss-tactics rows (a trash creature's interrupt or dispel row) is no boss.
-    bool IsBossUnit(Unit* unit)
-    {
-        Creature* creature = unit ? dynamic_cast<Creature*>(unit) : nullptr;
-        if (!creature)
-            return false;
-        return WarriorGapCloserBossUnit(creature->isWorldBoss(),
-            DungeonPlanSnapshot()->IsBossEntry(creature->GetMapId(), creature->GetEntry()));
     }
 
     // The tank is the victim of a boss among the fight's attackers (it holds one).
@@ -61,6 +52,18 @@ namespace
     }
 }
 
+unsigned ai::WarriorTacticalMasteryRank(PlayerbotAI* ai, Player* bot)
+{
+    unsigned const bookRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
+        bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
+        bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+    // The auras the core's stance script reads; their amounts carry the trait rank.
+    AuraEffect const* baseline = bot->GetAuraEffect(WARRIOR_TACTICAL_MASTERY_BASELINE, EFFECT_0);
+    AuraEffect const* talent = bot->GetAuraEffect(WARRIOR_TACTICAL_MASTERY_RANK_1, EFFECT_0);
+    int const kept = (baseline ? baseline->GetAmountAsInt() : 0) + (talent ? talent->GetAmountAsInt() : 0);
+    return StanceSwapRank(bookRank, kept, ai->IsTank(bot), sPlayerbotAIConfig.warriorTankKeptRage);
+}
+
 WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
 {
     if (chosen)
@@ -86,11 +89,11 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
 
     uint32 const chargeId = AI_VALUE2(uint32, "spell id", "charge");
     uint32 const interceptId = AI_VALUE2(uint32, "spell id", "intercept");
-    unsigned const tmRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
-        bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
-        bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+    unsigned const tmRank = WarriorTacticalMasteryRank(ai, bot);
     // Only a tank rescue in combat reads it; computed once, after the cheap exits.
     bool const tankHoldsBoss = inCombat && isTank && rescueTarget && TankHoldsBoss(ai, bot);
+    // A bound tank charges at nothing but the kill-first boss.
+    Unit* const boundBoss = isTank ? BoundKillFirstBoss(ai, bot) : nullptr;
     Map* map = bot->GetMap();
     bool const inInstance = map && (map->IsDungeon() || map->IsRaid());
 
@@ -103,6 +106,8 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
             !sServerFacade.IsHostileTo(bot, unit))
             continue;
         if (std::find(units.begin(), units.end(), unit) != units.end())
+            continue;
+        if (boundBoss && unit != boundBoss)
             continue;
         // The pre-placed receiver's chase hold (DungeonRunSeekMeetPrePlaceHold, walk 59 F5): no Intercept or Charge
         // (and no stance swap for one) onto the anchored boss once its pre-place walk began.

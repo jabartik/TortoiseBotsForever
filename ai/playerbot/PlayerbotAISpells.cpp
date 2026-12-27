@@ -13,12 +13,14 @@
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/combat/TargetFacingPolicy.h"
 #include "playerbot/policy/combat/SpellReflectPolicy.h"
+#include "playerbot/policy/combat/ChannelCastDurationPolicy.h"
 #include "playerbot/SchoolSwitchCast.h"
 #include "playerbot/WandPolicy.h"
 #include "playerbot/HunterHawkPolicy.h"
 #include "playerbot/SpellPickPolicy.h"
 #include "host/TbSchool.h"
 #include "strategy/values/LastMovementValue.h"
+#include "host/run/TbRunTuning.h"   // RangedWalkForSightOn
 #include "strategy/values/LastSpellCastValue.h"
 #include "strategy/values/PositionValue.h"
 #include "LootObjectStack.h"
@@ -31,6 +33,7 @@
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "strategy/actions/BossTacticsActions.h"
+#include "strategy/generic/ThreatStrategy.h"
 #include "playerbot/policy/combat/CcPermissionPolicy.h"
 #include "forever/src/host/TbSpellTargetingPure.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
@@ -489,7 +492,9 @@ uint32 PlayerbotAI::GetSpellCastDuration(Spell* spell)
         spellDuration = spell->GetCastTime();
         if (pSpellInfo->IsChanneled())
         {
-            int32 duration = pSpellInfo->GetDuration();
+            // The spell instance carries the channel duration after modifiers (Missile Barrage shortens Arcane
+            // Missiles); the spell info duration is the unmodified base and would leave the bot idle after it.
+            int32 duration = ai::SpellChannelDurationMs(spell->GetChannelDuration(), pSpellInfo->GetDuration());
             if (duration > 0)
             {
                 spellDuration += duration;
@@ -648,6 +653,13 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, b
 
 bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
+    if (ai::ThreatWipeReservesTaunt(bot, target, spellid))
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NOT_READY;
+        return false;
+    }
+
     // A dungeon run's lent item is not spent by a bot's own casting.
     if (TortoiseBots::SpendsLentItem(bot, spellid, itemTarget))
     {
@@ -968,7 +980,18 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
                 // own StopMoving is never reached for a free bot because this
                 // probe refuses first. Stand it for a combat cast; the next
                 // tick's cast passes the gate.
-                if (!HasActivePlayerMaster() && sServerFacade.IsInCombat(bot) && bot->GetVictim())
+                // A walk into sight of the target is not stopped: standing there, no cast would reach it either.
+                bool sightWalk = false;
+                bool const rangedSight = TortoiseBots::run::tuning::RangedWalkForSightOn();
+                bool const ledgeSight = TortoiseBots::run::tuning::LedgeHoldOn() && bot->GetMap()->IsDungeon();
+                if (rangedSight || ledgeSight)
+                {
+                    LastMovement const& walk = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+                    sightWalk = (walk.reachWalkLedge ? ledgeSight : rangedSight) &&
+                        walk.reachWalkSight && walk.reachWalkHostile && walk.reachWalkSplineId &&
+                        bot->movespline->GetId() == walk.reachWalkSplineId;
+                }
+                if (!sightWalk && !HasActivePlayerMaster() && sServerFacade.IsInCombat(bot) && bot->GetVictim())
                     bot->StopMoving();
 
                 if (checkResult)
@@ -1350,6 +1373,9 @@ bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bo
 
 bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
+    if (ai::ThreatWipeReservesTaunt(bot, target, spellId))
+        return false;
+
     if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
         return false;
 
@@ -1646,6 +1672,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     // repeat's shots ignore the GCD anyway.
     if (!wandShootQueued)
         NoteSpellGlobalCooldown(pSpellInfo);
+    if (bot->IsInCombat() && bot->GetMap()->IsDungeon() && TortoiseBots::run::tuning::LedgeHoldOn())
+        aiObjectContext->GetValue<LastMovement&>("last movement")->Get().ledgeSightClock = {};
     if (sPlayerbotAIConfig.castEvents)
         NoteCastEvent(pSpellInfo, target);
     if (sPlayerbotAIConfig.reactionMetrics)

@@ -67,7 +67,8 @@ FollowerRead ReadFollower(Player* follower, Player* lead, Map* map, float x, flo
     float const horizontalToPoint = std::sqrt((x - fx) * (x - fx) + (y - fy) * (y - fy));
     ++read.losQueries;
     bool const seesPoint = IsInLineOfSightCompat(map, fx, fy, fz + h, x, y, ground + h);
-    read.ownLine = RemoteCommander::OwnDirectLineFits(horizontalToPoint, read.verticalToLead, seesPoint);
+    read.ownLine = RemoteCommander::OwnDirectLineFits(horizontalToPoint, read.verticalToLead, seesPoint) &&
+        RemoteCommander::DirectOwnLineDropOk(fz, ground);
     return read;
 }
 }

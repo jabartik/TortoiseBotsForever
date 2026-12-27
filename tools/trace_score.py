@@ -119,37 +119,44 @@ class Trace:
 def load_trace(path):
     """Read a JSONL trace. Unknown kinds and fields are ignored; unreadable
     lines are counted in bad_lines."""
-    trace = Trace()
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                trace.bad_lines += 1
-                continue
-            if not isinstance(rec, dict):
-                trace.bad_lines += 1
-                continue
-            kind = rec.get("k")
-            if not trace.run and isinstance(rec.get("run"), str):
-                trace.run = rec["run"]
-            if kind == "header":
-                trace.header = rec
-            elif kind == "party":
-                trace.party[rec.get("g")] = rec
-            elif kind == "mobs":
-                trace.mobs[rec.get("g")] = rec
-            elif kind == "frame":
-                trace.frames.append(rec)
-            elif kind == "event":
-                trace.events.append(rec)
-            elif kind == "action":
-                trace.actions.append(rec)
-            elif kind == "end":
-                trace.end = rec
+        return trace_from_records(trace_records(fh))
+
+
+def trace_records(lines):
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            record = None
+        yield record if isinstance(record, dict) else None
+
+
+def trace_from_records(records):
+    trace = Trace()
+    for rec in records:
+        if rec is None:
+            trace.bad_lines += 1
+            continue
+        kind = rec.get("k")
+        if not trace.run and isinstance(rec.get("run"), str):
+            trace.run = rec["run"]
+        if kind == "header":
+            trace.header = rec
+        elif kind == "party":
+            trace.party[rec.get("g")] = rec
+        elif kind == "mobs":
+            trace.mobs[rec.get("g")] = rec
+        elif kind == "frame":
+            trace.frames.append(rec)
+        elif kind == "event":
+            trace.events.append(rec)
+        elif kind == "action":
+            trace.actions.append(rec)
+        elif kind == "end":
+            trace.end = rec
     trace.frames.sort(key=lambda r: r.get("t", 0))
     return trace
 

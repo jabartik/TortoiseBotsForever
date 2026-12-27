@@ -41,6 +41,35 @@ def func(text, signature):
 
 
 class TaskModule(unittest.TestCase):
+    def test_guide_open_respects_orders_given_before_the_first_walk(self):
+        begin = func(TASKS, 'OrderAnswer BeginTask(')
+        self.assertIn('task.commandSeq = h3::LastCommandSeq(task.bot)', begin)
+        self.assertLess(begin.index('task.commandSeq = h3::LastCommandSeq(task.bot)'), begin.index('rt.byBot[task.bot]'))
+        ordered = func(TASKS, 'bool OrderedSince(')
+        self.assertIn('return task.Superseded();', ordered)
+        self.assertIn('h3::LastCommandSeq(bot) > std::max(commandSeq, walkSeq)', func(TASKS, 'bool Superseded('))
+        look = func(TASKS, 'bool Look(')
+        self.assertLess(look.index('guideOpen && task.Superseded()'), look.index('Advance('))
+
+    def test_guide_open_checks_party_combat_before_using_the_object(self):
+        look = func(TASKS, 'bool Look(')
+        act = look[look.index('case Do::BeginAct:'):]
+        self.assertIn('guideOpen && (!guidePlayer || !guidePlayer->IsInMap(bot) || GuideOpenBlocked(guidePlayer))', act)
+        self.assertLess(act.index('GuideOpenBlocked('), act.index('BeginObjectAct('))
+        self.assertIn('GuideFightInInstance(player, group)', func(RUNCPP, 'bool GuideOpenBlocked('))
+        self.assertIn('GuideFightInInstance(player, group)', func(RUNCPP, 'void GuideStepAct('))
+
+    def test_guide_open_rechecks_party_deaths_before_using_the_object(self):
+        look = func(TASKS, 'bool Look(')
+        act = look[look.index('case Do::BeginAct:'):]
+        self.assertIn('GuideOpenBlocked(guidePlayer)', act)
+        self.assertLess(act.index('GuideOpenBlocked(guidePlayer)'), act.index('BeginObjectAct('))
+        blocked = func(RUNCPP, 'bool GuideOpenBlocked(')
+        self.assertIn('GuideMemberHoldsOnDeath(player, member)', blocked)
+        holds = func(RUNCPP, 'bool GuideMemberHoldsOnDeath(')
+        self.assertIn('guide::HoldsOnDeath(!member->IsAlive()', holds)
+        self.assertIn('!BotMgr::Instance().IsBot(member->GetGUID())', holds)
+
     def test_item_point_rechecks_the_live_proof_on_each_act(self):
         act = TASKS[TASKS.index("case Do::BeginAct:"):TASKS.index("if (result.how == ActStart::Done)")]
         self.assertIn("ReadItemPointProof(lead, *runRec)", act)
@@ -241,7 +270,11 @@ static Player* g_player = nullptr;
 inline Player* FindPlayerByName(std::string const&) { return g_player; }
 }
 namespace DungeonRun {
-struct Facts { bool carrierHasItem = false; bool partyHasItem = false; std::string carrier = "tank"; };
+struct Facts {
+    bool carrierHasItem = false, partyHasItem = false, taskBagsComplete = true;
+    std::size_t taskBagsRow = 0;
+    std::string carrier = "tank";
+};
 static bool g_torchNotNeeded = false;
 template <typename R> bool TorchRowNotNeeded(R const&, ai::PlanStep const&) { return g_torchNotNeeded; }
 }
@@ -250,6 +283,7 @@ struct RunRec {
         ai::DungeonPlan const* plan = nullptr;
         std::size_t step = 0;
         bool orderSent = false;
+        std::string lootRefusal;
     } run;
 };
 
@@ -286,6 +320,12 @@ int main()
     int const before = bot.storeCalls;
     assert(!BagsFullForStep(rec, f, why));
     assert(bot.storeCalls == before);
+
+    rec.run.lootRefusal = "failed";
+    bot.freeSlots = 1;
+    assert(!BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == before);
+    rec.run.lootRefusal.clear();
 
     // #1265: a torch row no brazier still needs is passed with no order, so full bags do not pause it.
     DungeonRun::g_torchNotNeeded = true;

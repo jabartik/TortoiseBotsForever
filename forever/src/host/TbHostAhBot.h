@@ -35,6 +35,9 @@ namespace tbhost
 namespace ahbot
 {
 
+// Once, at server start: the purchases a version up to 0.4.1 had not finished (TbHostAhBotOld.h).
+void SettleOldPurchases();
+
 // Once, with the module's other scripts: the buyer is told of every listing added to a house.
 void RegisterScripts();
 
@@ -44,6 +47,9 @@ bool Enabled();
 // True while the core's own AuctionHouseBot is configured to run.
 bool CoreAhBotConfigured();
 
+// Prepare the item pool and load any unfinished sell round before world ticks.
+void LoadAtStartup();
+
 // One world tick. Cheap and inert while disabled or while the core AHBot is configured.
 void Update(std::uint32_t diff);
 
@@ -51,8 +57,14 @@ void Update(std::uint32_t diff);
 // Empty when it worked, else why not.
 std::string Reload();
 
-// `.tb ahbot empty`: remove every seller listing (a bidder is mailed his money back).
-std::uint32_t Empty();
+struct EmptyResult
+{
+    std::uint32_t removed = 0;
+    std::string refusal{};
+};
+
+// `.tb ahbot empty`: remove seller listings and refund bids once earlier writes have settled.
+EmptyResult Empty();
 
 // `.tb ahbot update`: run the expiry sweep and one sell and buy cycle now.
 void ForceUpdate();

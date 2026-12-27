@@ -125,7 +125,7 @@ class WalkerPullIsAStationaryShot(unittest.TestCase):
         check = body.index("if (strategy->IsCommandStationary())")
         self.assertIn("strategy->StationaryShotBlocked(target)", body[check:check + 200])
         self.assertLess(check, body.index("NotePullApproach("))
-        self.assertLess(check, body.index("return ReachTargetAction::Execute(event);"))
+        self.assertLess(check, body.index("return ReachTargetAction::ExecuteReach(event);"))
 
     def test_the_block_reads_the_live_action_and_range(self):
         pull = (ROOT / "ai" / "playerbot" / "strategy" / "generic" / "PullStrategy.cpp").read_text()
@@ -214,7 +214,7 @@ class ReviewRoundSeven(unittest.TestCase):
         at = reach.index("class ReachPullAction")
         body = reach[at:reach.index("bool MoveIntoRange(Unit* target, float distance) override", at)]
         stand = body.index("if (strategy->IsCommandStationary())")
-        self.assertLess(stand, body.index("return ReachTargetAction::Execute(event);"))
+        self.assertLess(stand, body.index("return ReachTargetAction::ExecuteReach(event);"))
         self.assertIn("return true;", body[stand:body.index("NotePullApproach(", stand)])
 
 

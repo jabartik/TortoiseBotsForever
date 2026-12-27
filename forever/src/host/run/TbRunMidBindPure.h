@@ -64,8 +64,12 @@ inline StepState PackState(bool anyAlive, bool anyDead, bool anyUnseen)
 
 // A boss step goes by the boss alone, never its adds. Its own spawn proven dead is done whatever the instance reads (a
 // save older than the boss states reads not done); else a done encounter is done; anything else is living.
-inline StepState BossStepState(bool bossDead, BossRecord record)
+// The exception is TortoiseBots.Run.BossDeadNeedsRecord (`needsRecord`): where the instance has a record of him, only
+// its Done counts.
+inline StepState BossStepState(bool bossDead, BossRecord record, bool needsRecord)
 {
+    if (needsRecord && record == BossRecord::NotDone)
+        return StepState::Live;
     return bossDead || record == BossRecord::Done ? StepState::Done : StepState::Live;
 }
 
@@ -75,6 +79,17 @@ inline StepState ReadlessState(ai::PlanStepKind kind, std::uint32_t entry)
 {
     bool const walks = kind == ai::PlanStepKind::Move || kind == ai::PlanStepKind::MoveDirect || kind == ai::PlanStepKind::Rest;
     return walks && !entry ? StepState::Route : StepState::Unknown;
+}
+
+// A wait_clear row, judged now. A spot that reads loaded with no living hostile in the row's radius (the patroller it
+// waited for is dead or not spawned, or the place is empty) has nothing left to wait for: never the start, and no proof
+// of anything behind it. A spawn-bound guard (home inside the radius, no path of its own) outside the radius still
+// holds it, and an unread spawn is no proof it is empty: both stay unread (Unknown), so the start stays at the wait row
+// instead of moving to the next pack. A living patroller of the pull row before it keeps that row living, so it is not
+// skipped.
+inline StepState WaitState(bool loaded, bool hostileNear, bool spawnsClear = true)
+{
+    return loaded && spawnsClear && !hostileNear ? StepState::Route : StepState::Unknown;
 }
 
 // A dungeon encounter is matched to a boss row's creature by name: the module has no other link between the two.

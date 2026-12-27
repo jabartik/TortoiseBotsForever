@@ -100,11 +100,12 @@ namespace ai
 
     // `path` runs from the healer (front) towards the friend (back). The spot is the first one that sees him, a step
     // further on. stepOk(from, to) refuses a leg (door, ledge, cloud): nothing past it is walked to, and nothing past
-    // kHealSightMaxWalkYd of walking. clear(spot) judges the whole walk to a spot and its end: refused, the first spot
+    // maxWalkYd of walking. clear(spot) judges the whole walk to a spot and its end: refused, the first spot
     // with sight and then later ones are tried, kHealSightTries in all. None: no walk.
+    // A caller keeping the path prefix gets the first clear sample and its segment, without the extra step past sight.
     template <typename SeesFn, typename StepFn, typename ClearFn>
     inline RangedApproachChoice SelectHealSightPoint(std::vector<ApproachPoint> const& path, SeesFn sees, StepFn stepOk,
-        ClearFn clear)
+        ClearFn clear, float maxWalkYd = kHealSightMaxWalkYd, std::size_t* nearestSegment = nullptr)
     {
         std::vector<ApproachPoint> seen;   // every spot with sight, in walking order
         std::vector<float> at;             // the yards walked to each
@@ -127,13 +128,21 @@ namespace ai
                 to.y = a.y + (b.y - a.y) * t;
                 to.z = a.z + (b.z - a.z) * t;
                 walked += std::sqrt(ApproachDistanceSq(from, to));
-                open = walked <= kHealSightMaxWalkYd && stepOk(from, to);
+                open = walked <= maxWalkYd && stepOk(from, to);
                 if (open && sees(to))
                 {
-                    seen.push_back(to);
-                    at.push_back(walked);
-                    if (!lost)
-                        stretch = seen.size();
+                    if (!nearestSegment)
+                    {
+                        seen.push_back(to);
+                        at.push_back(walked);
+                        if (!lost)
+                            stretch = seen.size();
+                    }
+                    else if (clear(to))
+                    {
+                        *nearestSegment = i;
+                        return {true, to};
+                    }
                 }
                 else
                     lost = !seen.empty();
@@ -171,9 +180,69 @@ namespace ai
         return choice;
     }
 
-    template <typename SeesFn, typename StepFn>
-    inline RangedApproachChoice SelectHealSightPoint(std::vector<ApproachPoint> const& path, SeesFn sees, StepFn stepOk)
+    // --- the same walk for a ranged damage dealer in a bot-led dungeon run (find-willey-L-1224: a hunter stood 52 s
+    // without sight of Cannon Master Willey; "reach spell" was useless because he was in range).
+
+    constexpr std::uint32_t kRangedSightWaitMs = 2000;   // out of sight for longer than this before he walks
+    constexpr std::uint32_t kLedgeSightWaitMs = 3000;
+    constexpr float kRangedSightMaxWalkYd = 25.0f;
+    constexpr float kRangedSightPackMarginYd = 5.0f;     // added to a sleeping pack's waking range
+
+    struct RangedSightFacts
     {
-        return SelectHealSightPoint(path, sees, stepOk, [](ApproachPoint const&) { return true; });
+        bool botLedRun = false;
+        bool rangedDps = false;   // neither tank nor healer, fighting from range
+        bool fighting = false;    // the bot and its hostile target are in combat
+        bool inRange = false;     // within the bot's spell or shot range
+        bool inSight = false;     // by the reach's ray and by the cast's, which runs from the target
+        bool heldByPull = false;  // a sight pull, a stand pull not arrived, or a "stay"
+    };
+
+    inline bool RangedSightWanted(RangedSightFacts const& f)
+    {
+        return f.botLedRun && f.rangedDps && f.fighting && f.inRange && !f.inSight && !f.heldByPull;
+    }
+
+    struct RangedSightClock
+    {
+        std::uint64_t target = 0;
+        std::uint32_t sinceMs = 0;
+    };
+
+    inline bool RangedSightInRange(float distance, float minRange, float maxRange)
+    {
+        return distance >= minRange && distance < maxRange;
+    }
+
+    inline bool RangedSightDue(RangedSightClock& clock, std::uint64_t target, bool wanted, std::uint32_t nowMs,
+        std::uint32_t waitMs = kRangedSightWaitMs + 1)
+    {
+        if (!wanted)
+        {
+            clock = RangedSightClock();
+            return false;
+        }
+        if (clock.target != target)
+        {
+            clock.target = target;
+            clock.sinceMs = nowMs;
+        }
+        return nowMs - clock.sinceMs >= waitMs;
+    }
+
+    // What a run holds the member to (TortoiseBots.Run.RangedWalkForSight). He walks inside it or stays: no target is
+    // ever changed for want of sight.
+    struct SightWalkFence
+    {
+        bool closed = false;   // a "stay", a sight pull, a ledge line or a stand-pull row
+        bool point = false;    // the run has a fight point: the spot must see it (the same side of the corner)
+        float pointX = 0.0f, pointY = 0.0f, pointZ = 0.0f;
+    };
+
+    template <typename SeesFn, typename StepFn>
+    inline RangedApproachChoice SelectHealSightPoint(std::vector<ApproachPoint> const& path, SeesFn sees, StepFn stepOk,
+        float maxWalkYd = kHealSightMaxWalkYd)
+    {
+        return SelectHealSightPoint(path, sees, stepOk, [](ApproachPoint const&) { return true; }, maxWalkYd);
     }
 }

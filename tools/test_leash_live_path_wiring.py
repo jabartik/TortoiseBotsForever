@@ -40,13 +40,12 @@ class KeyIsReadAndDefaultsOff(unittest.TestCase):
         self.sup = function_body(self.glue, "void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)")
 
     def test_key_read_on_use_with_default_false_and_quiet_after_the_first_read(self):
-        self.assertIn("static std::atomic<bool> livePathQuiet{false};", self.sup)
-        self.assertIn("bool const quiet = livePathQuiet.exchange(true, std::memory_order_relaxed);", self.sup)
-        self.assertIn(f'bool const livePath = sConfigMgr->GetBoolDefault("{KEY}", false, quiet);', self.sup)
+        # Read at config load with the other live keys (TbLiveKeys.cpp), quiet there.
+        self.assertIn("bool const livePath = tbhost::livekeys::Get().leashLivePath;", self.sup)
 
     def test_key_is_read_before_the_run_read_in_the_no_record_branch(self):
         branch = self.sup[self.sup.index("if (it == routes.end())"):]
-        key = branch.index(f'GetBoolDefault("{KEY}", false, quiet)')
+        key = branch.index("livekeys::Get().leashLivePath")
         self.assertIn("if (!livePath)\n            return;", branch)
         self.assertLess(key, branch.index("StandLeashRead(ai, bot, leash, tankFighting, isLead)"))
 

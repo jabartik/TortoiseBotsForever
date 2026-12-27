@@ -26,8 +26,8 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 ## What the bot does in combat
 
 ### Feral (Bear Tank)
-- **Automatic pull-back:** In a dungeon, when the tank starts a pull on its own, it opens from range and then walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
-- Fights in Dire Bear Form throughout combat, generating threat using *Swipe* and *Demoralizing Roar*; the roar also goes on a single elite or boss that lacks it, unless a warrior's *Demoralizing Shout* at least as strong is on it. Bears and cats keep *Faerie Fire* on their target without leaving the form.
+- **Automatic pull-back:** With the default `pull back` strategy, when the tank starts a dungeon pull from range it walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
+- Fights in Bear Form or Dire Bear Form, generating threat using *Swipe* and *Demoralizing Roar*; the roar also goes on a single elite or boss that lacks it, unless a warrior's *Demoralizing Shout* at least as strong is on it. Bears and cats keep *Faerie Fire* on their target without leaving the form.
 - Stacks *Lacerate* to five and refreshes it near expiry (bleed plus high threat), and spends the rage dump on *Primal Bite* (high threat, 6 s cooldown) from 20 rage.
 - Taunts loose mobs using *Growl* and *Challenging Roar*.
 - Keeps *Maul* queued every swing from 15 rage instead of waiting for 40.
@@ -39,10 +39,11 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 - Enters Cat Form and opens from stealth with *Ravage* (the stronger opener) or *Pounce*, both of which need the target's back on this core; it falls back to its normal rotation from the front if it cannot get there.
 - Prowls out of combat as soon as a fight target is inside Prowl's range (30 yd; 20 yd when the mob already has a victim, 10 yd when it is also moving), shifting into Cat Form first when needed. An attack order holds the first auto-attack until the prowl lands, so the opener is not broken by a swing on the way in; with no fight target in range the prowl drops while the cat travels (a bot following its master keeps it while it stays within 10 yd). It never starts Prowl while a party member is in a fight.
 - Walks round to the back while prowling instead of straight into the mob's face: it circles a few yards out until it is behind the target, then closes in and opens. A mob that already turns with the cat, or a run behind that takes longer than about eight seconds, is fought from the front as before.
-- Builds combo points using *Claw*, *Rake*, and *Shred*, spending points on *Rip* and *Ferocious Bite*; fires *Tiger's Fury* as a damage buff.
-- On Forever, a Feral cat with the talent casts *Shifting Power* when its energy is 50 or less and it still has mana: the conversion refills the energy bar, ranked below *Innervate* for a thirsty healer and above the *Faerie Fire* refresh. The row exists only in the Forever build. No trainer on this core teaches the spell and the automated `.tb train` pass did not apply it, so a pooled bot needs `.tb learn` before the row can fire.
+- Builds combo points with *Claw*, *Rake*, and *Shred* and spends them on *Rip* and *Ferocious Bite*.
+- Uses *Tiger's Fury* to boost damage and can use learned cat *Berserk* in hard fights, including [boss fights](overview.md#shared-bot-behaviors).
+- On Forever, a Feral cat with the talent casts *Shifting Power* when its energy is 50 or less and its mana is at or above the low-mana threshold (15% by default): the conversion refills the energy bar, ranked below *Innervate* for a thirsty healer and above the *Faerie Fire* refresh. The row exists only in the Forever build. No trainer on this core teaches the spell and the automated `.tb train` pass did not apply it, so a pooled bot needs `.tb learn` before the row can fire.
 - Drops threat with *Cower* at medium threat (60% or more) in party and raid encounters.
-- Fires *Ferocious Bite* early on targets below 25% health with 1 or more combo points (against targets under 4000 health — bosses stay on Rip). The early execute bite ignores *Rip* and outranks it; the timed 5-combo-point bite fires on a missing *Rip*, or with 4 seconds or more left on it and 60 energy.
+- Fires *Ferocious Bite* early on targets below 25% health with 1 or more combo points (against targets under 4000 health — bosses stay on Rip). The early execute bite ignores *Rip* and outranks it; the timed 5-combo-point bite fires only when *Rip* is absent (a bleed-immune target), because when *Rip* is missing and castable *Rip* is the better finisher and outranks it.
 - Out of combat or in battlegrounds, prowling cats keep normal objective movement and routines.
 - A prowling druid still ends a pull's join window on time.
 - Off-heals wounded allies (*Regrowth*, *Healing Touch* by wound band) per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
@@ -53,7 +54,7 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 - In the low band (20–50%), casts *Regrowth* first and falls through to *Healing Touch* while Regrowth's heal-over-time is still running on the target, or when the druid has not learned Regrowth yet.
 - In the medium band (50–70%, self and party), casts downranked *Healing Touch* first when incoming damage is slow or healer mana is low (falling back to *Regrowth*), and switches to *Regrowth* ahead of *Healing Touch* when incoming melee damage would push the target out of the band before *Healing Touch* lands (or into critical health).
 - While that target still needs no direct heal, keeps *Rejuvenation* on it; idles by blanketing *Rejuvenation* on hurt allies missing it (outbidding grenades), and saves raid *Faerie Fire* for bosses while holding 80% mana.
-- Casts direct heals (*Healing Touch*) downranked to match target wounds per [shared downranking rules](overview.md#shared-bot-behaviors). Heal-over-time spells never downrank.
+- Casts direct heals (*Healing Touch*) downranked to match target wounds per [shared downranking rules](overview.md#shared-bot-behaviors). Heal-over-time spells do not downrank to fit the wound. In combat an unaffordable top rank can drop one rank.
 - Chains *Nature's Swiftness* into an instant *Healing Touch* when allies suffer critical damage (held for that emergency, never popped on a quiet tick).
 - Channels *Tranquility* only when the group is hurt together (never on two scratches).
 - Supports party damage via the `+offdps` strategy per [healer off-DPS rules](overview.md#shared-bot-behaviors), staying in caster form to cast *Moonfire*, *Wrath*, and *Starfire* (the `offdps` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
@@ -98,12 +99,14 @@ Movement slows like daze or chill do not break form. Physical roots break form o
 ## Utility & interrupts
 
 - **Crowd Control:** Casts *Entangling Roots* to peel a melee attacker that is hitting the druid itself; a mob on the tank (or anyone else) is never rooted to kite it. Casts *Hibernate* on assigned CC marks and, with `auto cc` on (the default for a real player's party), on one beast or dragonkin of the pack (casters first): a loose one, in a pack of three or more also one on the tank that nobody means to kill now ([rules](../play/commands/party-actions.md)); *Entangling Roots* is used on an assigned or loose CC target only. A healer druid leaves the add to a damage-dealing party bot (never the tank) whose automatic crowd control fits the creature.
-- **Interrupts & Stuns:** Casts *Bash* in Bear Form to interrupt spells and stun dangerous casters. Uses *Feral Charge* to gap-close on distant targets.
+- **Interrupts & Stuns:** A bear stops a cast with *Bash* when no kick of the party can stop it: the cast of its own target, or another enemy's cast at a party member (the healer or the tank), with that enemy within melee reach. It never bashes an enemy that is not in combat yet (the stun would open the pull), a boss or a stun-immune enemy, and one bot stops one cast. While a mana user that is no boss is among the attackers and *Bash* is ready, *Maul*, *Lacerate* and *Primal Bite* leave its 10 rage behind (a five-stack *Lacerate* about to fall off is still refreshed). This works whatever [`AiPlayerbot.InterruptAllowStun`](../server/settings/combat.md#aiplayerbotinterruptallowstun) says. Uses *Feral Charge* to gap-close on distant targets.
 - **Combat Resurrection:** Casts *Rebirth* on dead party members during combat.
-- **Out-of-Combat Resurrection:** Uses *Rebirth* out of combat only when no priest, paladin, or shaman is available to cast a standard resurrection.
-- **Innervate:** Casts *Innervate* on the lowest-mana party healer below `AiPlayerbot.InnervateManaThreshold` (25% default, must still be below it even when manually boosted), shifting to caster form first. Feral cats will shift out to feed an empty healer.
+- **Out-of-Combat Resurrection:** Saves *Rebirth* if a living priest, paladin, or shaman near the body can revive that ally.
+  Players and bots count if they know at least one rank of their resurrection spell.
+  Explicit revive orders bypass this check.
+- **Innervate:** Casts *Innervate* on the lowest-mana healer of the group below `AiPlayerbot.InnervateManaThreshold` (25% default, must still be below it even when manually boosted), herself included, a player who heals too, and shifts to caster form first. With no healer that low another mana user gets it. A member under `AiPlayerbot.CriticalHealth`, out of range or out of sight is passed over. Feral cats will shift out to feed an empty healer. The [party threat back-off](overview.md#party-threat-back-off) never holds it.
 - **Barkskin:** Casts *Barkskin* at medium health (50–70%) in Balance, Restoration and Feral (Bear) specs; Feral cats skip it.
-- **Party Buffs:** Maintains *Mark of the Wild* (and *Gift of the Wild*) and *Thorns* on allies, prioritizing tanks for *Thorns*. Multiple druids coordinate buff claims to prevent duplicate casts.
+- **Party Buffs:** Maintains *Mark of the Wild* (and *Gift of the Wild*) and *Thorns* on allies, *Mark of the Wild* before *Thorns*, prioritizing tanks for *Thorns*. Multiple druids coordinate buff claims to prevent duplicate casts.
 - **Solo Survival:** Solo druids level 10+ with mana at or above the low-mana line stand their ground and self-heal rather than fleeing when outnumbered.
 
 ---
@@ -112,16 +115,18 @@ Movement slows like daze or chill do not break form. Physical roots break form o
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever druids on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever druids on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Balance / Feral / Restoration) | Key Talents |
 | :--- | :--- | :--- | :--- |
-| **Balance** | Ranged DPS | `38 / 0 / 13` | Moonkin Form, Eclipse, Moonfury, Vengeance, Insect Swarm. |
+| **Balance** | Ranged DPS | `38 / 0 / 13` | Moonkin Form (level 40), Eclipse, Vengeance, Insect Swarm, Genesis, Dreamstate, Improved Starfire. |
 | **Feral (Cat)** | Melee DPS | `9 / 32 / 10` | Predatory Discipline, Shifting Power, Blood Frenzy 2/2, Feral Instinct, Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild. |
 | **Feral (Bear)** | Tank | `9 / 32 / 10` | Thick Hide, Feral Instinct, Blood Frenzy 1/2, Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild; none of the cat's Predatory Discipline or Shifting Power. |
-| **Restoration** | Healer | `13 / 0 / 38` | Swiftmend, Nature's Swiftness, Wild Growth, Bloom, Gift of Nature. |
+| **Restoration** | Healer | `13 / 0 / 38` | Swiftmend (level 29), Wild Growth (level 40), Nature's Swiftness, Bloom, Gift of Nature. |
 
-The bear build is Wowhead's Forever dungeon and raid "Mono Bear" (guide by L0uki, updated 2026-12-02): the census above has no separate bear spec, and its feral picks are mostly cats. The bear spends its points in that guide's levelling order with the bear's talents in place of the cat's, so a level 22 bear already has Thick Hide.
+The client rework of 25 November 2026 changed the Balance tree: *Improved Starfire* has 2 ranks and *Dreamstate* stands where *Moonfury* was. The Balance build keeps its other picks and puts the 3 points that freed into *Genesis*; this has not been measured on a training dummy yet.
+
+The bear build is Wowhead's Forever dungeon and raid "Mono Bear" (updated 2026-12-02): the census above has no separate bear spec, and its feral picks are mostly cats. The bear spends its points in that guide's levelling order with the bear's talents in place of the cat's, so a level 22 bear already has Thick Hide.
 
 A feral druid plays Bear only when it holds the tank role (`.bot role <bot> tank` or `bear`, `.tb role` or `.bot lfg`); otherwise it fights as Cat DPS.
 

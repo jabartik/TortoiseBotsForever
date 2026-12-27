@@ -29,6 +29,11 @@ bool InvalidTargetValue::Calculate()
     if (AttackersValue::CharmedAllyOffLimits(target, bot))
         return true;
 
+    // A neutral or friendly quest giver is dropped only while the one rule blocks him: his victim is no group
+    // member or pet, the player or a tank is not fighting him, and no order names him.
+    if (AttackersValue::FriendlyQuestGiverBlocked(target, bot))
+        return true;
+
     Unit* duelTarget = AI_VALUE(Unit*, "duel target");
     if (duelTarget && duelTarget == target)
     {
@@ -106,6 +111,10 @@ bool InvalidTargetValue::Calculate()
         if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
             return true;
     }
+    // A hit can put a ward in combat without giving it the threat or victim the normal check expects.
+    if (qualifier == "current target" && KillFirstSummonTarget(ai, bot, target))
+        return false;
+
     // An explicit order carries the walk to the target: keep the same wider ceiling
     // here or the order is accepted and then discarded as invalid on the next tick.
     const bool validTarget = PossibleAttackTargetsValue::IsValid(target, bot,

@@ -2,6 +2,7 @@
 #include "playerbot/PlayerbotAI.h"
 
 #include "playerbot/strategy/Action.h"
+#include "playerbot/strategy/Trigger.h"
 
 namespace ai
 {
@@ -25,8 +26,18 @@ namespace ai
                    "crowd of attackers). It needs TortoiseBots.Chat.Say = 1.";
         }
         virtual std::vector<std::string> GetUsedActions() { return {}; }
-        virtual std::vector<std::string> GetUsedValues() { return { "last said" }; }
+        virtual std::vector<std::string> GetUsedValues() { return { "last said", "ammo warning" }; }
 #endif
+
+    private:
+        bool CanSpeak();
+    };
+
+    class AmmoWarningEmptyTrigger : public Trigger
+    {
+    public:
+        AmmoWarningEmptyTrigger(PlayerbotAI* ai) : Trigger(ai, "ammo warning empty", 3) {}
+        bool IsActive() override;
     };
 
     // The `say it` chat command (party chat or a whisper): the bot says the old TB line in /say, once per command. Every

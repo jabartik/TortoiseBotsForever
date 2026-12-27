@@ -3,6 +3,7 @@
 #include "AttackerOfNonTankTargetValue.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "TargetValue.h"
+#include "TankTargetValue.h"
 #include "CcMarkHoldPolicy.h"
 #include "PossibleAttackTargetsValue.h"
 #include "playerbot/ServerFacade.h"
@@ -155,8 +156,13 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
     float const scanRadius = ai->GetRange("spell");
     Player* const master = ai->GetMaster();
 
+    // A living kill-first boss binds the tank: an add is a pick only off a healer under half health.
+    Unit* const boundBoss = BoundKillFirstBoss(ai, bot);
+
     std::vector<AttackerOfNonTankCandidate> candidates;
     std::vector<Unit*> units;
+    // A kill-first boss on this tank: no taunt and no charge for an enemy that does not need him.
+    Unit* const heldBoss = HeldKillFirstBoss(ai, bot);
     auto const consider = [&](Unit* unit, AttackerOfNonTankCandidate candidate)
     {
         for (Unit* have : units)
@@ -189,12 +195,17 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
         if (!candidate.victimIsGroupPlayer)
             continue;
 
+        if (!HeldBossLetsTankTake(ai, bot, heldBoss, unit))
+            continue;
+
         candidate.victimIsTank = ai->IsTank(victimPlayer);
         candidate.victimIsHealer = PlayerbotAI::IsHeal(victimPlayer);
         candidate.distance = sServerFacade.GetDistance2d(bot, unit);
         if (candidate.distance > scanRadius)
             continue;
 
+        candidate.bossBound = boundBoss && unit != boundBoss;
+        candidate.victimUnderHalf = victimPlayer->GetHealthPct() < 50.0f;
         candidate.heldCcMark = ccGuard.IsHeldCcMark(unit);
         if (candidate.heldCcMark)
             candidate.heldMarkTauntAllowed = CcHeldMarkTauntAllowed(tankTaunt,

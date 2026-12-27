@@ -1033,6 +1033,28 @@ static void TestRitualEndReleasesTheWalk()
     CHECK(!R::EndRelease(true, false, 7, 7).interruptCast);
 }
 
+// An ended `open` gives its walk back: the queued walk dropped, the stay cleared, the bot following again.
+static void TestOpenWalkEnds()
+{
+    auto const end = [](tk::Verb verb, uint32_t seq, bool runLead, bool stayOurs)
+    {
+        std::string did;
+        tk::EndOpenWalk(verb, seq, runLead, [&] { did += "cancel "; },
+            [&] { did += "release "; return stayOurs; }, [&] { did += "follow"; });
+        return did;
+    };
+    CHECK(end(tk::Verb::Open, 7, false, true) == "cancel release follow");
+    // A newer order owns the bot (or the walk never ran): no follow over it.
+    CHECK(end(tk::Verb::Open, 7, false, false) == "cancel release ");
+    // The bot stood in range: no walk was ordered.
+    CHECK(end(tk::Verb::Open, 0, false, true).empty());
+    // A bot-led run's lead bot follows nobody.
+    CHECK(end(tk::Verb::Open, 7, true, true).empty());
+    // Only the open order: a loot or NPC walk keeps its own rules.
+    CHECK(end(tk::Verb::Loot, 7, false, true).empty());
+    CHECK(end(tk::Verb::Gossip, 7, false, true).empty());
+}
+
 // The quest step's two orders (DungeonRunPolicy.h QuestStep): the vendor buy and the hand-in, read by the same executor.
 static void TestQuestGrammar()
 {
@@ -1202,6 +1224,7 @@ int main()
     TestRunRitual();
     TestRitualGatherTimeoutText();
     TestRitualEndReleasesTheWalk();
+    TestOpenWalkEnds();
     TestRitualRetryFromFail();
     TestGrammar();
     TestGossip();

@@ -61,12 +61,12 @@ These are `r.note` / `r.stragglerFail` texts from `runtime/DungeonRunPolicy.h`, 
 | `HealSkip` | `HealSkip,execute-refused,spell=<id> <state>` | no cause is available: the execute call returns a bool only |
 | `HealState` | `HealState,snapshot,...` | not a refusal (a state sample) |
 | `LongStuckFallback` | `LongStuckFallback,graveyard\|homebind,<master>` | not a refusal (the fallback moved the bot) |
-| `ReachGiveUp` | `ReachGiveUp,<target>,combat-stuck|entry=..|dist=..|los=..` | the `combat-stuck` prefix |
+| `ReachGiveUp` | `ReachGiveUp,<target>,combat-stuck\|entry=..\|dist=..\|los=..` | the `combat-stuck` prefix |
 | `UnstuckTrip` | `UnstuckTrip,<source>,<repeats>` | not a refusal (an episode starts) |
 | `BotUnstick` | `BotUnstick,<master>,reason=nopath_island secs=<n> master_yd=<n> result=teleported\|refused` | `reason=` |
 
 ## Where the Turtle row inventory went
 
-The long catalogue of boss-tactics rows (`seek pull`, `seek take`, the Son meet, Cause Insanity, the tank-swap and spread rows) and their reason-code tables described the Turtle build's `BossTacticsActions.cpp`. That file is not part of the Forever build, so none of those rows is written here: **Not on ForeverCore yet.** The module still compiles the boss-tactics manager and the threat values, but the actions that emitted those rows are absent.
+The long catalogue of boss-tactics rows (`seek pull`, `seek take`, the Son meet, Cause Insanity, the tank-swap and spread rows) and their reason-code tables described the Turtle build's `BossTacticsActions.cpp`. That file is not part of the Forever build, so none of those rows is written here: **Not on ForeverCore yet.** The Forever build has its own boss actions (`forever/src/slice/SliceBossTactics.cpp`), which write other lines (for example `FiveMan tactic ... rule=<name>` in the server log).
 
 The templates that belonged to that catalogue (walk-out pick tally, take words, meet refusal words, spread verdicts) are therefore gone from this page rather than left to mislead a parser author.

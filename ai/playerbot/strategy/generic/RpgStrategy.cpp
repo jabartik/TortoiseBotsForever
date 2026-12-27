@@ -95,10 +95,6 @@ void RpgStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
         NextAction::array(0, new NextAction("rpg cancel", 1.001f), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "rpg heal",
-        NextAction::array(0, new NextAction("rpg heal", 1.025f), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "rpg use",
         NextAction::array(0, new NextAction("rpg use", 1.001f), NULL)));
 
@@ -125,10 +121,6 @@ void RpgQuestStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "rpg end quest",
         NextAction::array(0, new NextAction("rpg end quest", 1.090f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "rpg repeat quest",
-        NextAction::array(0, new NextAction("rpg start quest", 1.030f), new NextAction("rpg end quest", 1.030f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "rpg gossip talk",
@@ -160,21 +152,6 @@ void RpgVendorStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "rpg sell",
         NextAction::array(0, new NextAction("rpg sell", 1.100f), NULL)));
-}
-
-void RpgExploreStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
-{
-    triggers.push_back(new TriggerNode(
-        "rpg taxi",
-        NextAction::array(0, new NextAction("rpg taxi", 1.005f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "rpg discover",
-        NextAction::array(0, new NextAction("rpg discover", 1.110f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "rpg home bind",
-        NextAction::array(0, new NextAction("rpg home bind", 1.060f), NULL)));
 }
 
 void RpgMaintenanceStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

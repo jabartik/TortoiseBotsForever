@@ -1,19 +1,68 @@
 #pragma once
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundTankLeavesTaunt
 #include "playerbot/strategy/actions/VictimEscapeActions.h"
 #include "playerbot/ServerFacade.h"
+#include "runtime/policy/class/JudgementUpkeepPolicy.h"
+#include "PlayerSealOrder.h"
 
 namespace ai
 {
 	// seals
-	BUFF_ACTION(CastSealOfRighteousnessAction, "seal of righteousness");
-	BUFF_ACTION(CastSealOfJusticeAction, "seal of justice");
-	BUFF_ACTION(CastSealOfLightAction, "seal of light");
-	BUFF_ACTION(CastSealOfWisdomAction, "seal of wisdom");
-	BUFF_ACTION(CastSealOfCommandAction, "seal of command");
+	class CastSealAction : public CastBuffSpellAction
+	{
+	public:
+		CastSealAction(PlayerbotAI* ai, std::string spell) : CastBuffSpellAction(ai, spell) {}
+		bool isUseful() override
+		{
+			// Noted before anything can refuse: the order also counts when this Seal is already up.
+			if (playerOrder)
+				NotePlayerSealOrder(ai, GetSpellName());
+			else if (TortoiseBots::SealOrderHolds(false, PlayerSealHeld(ai, bot)))
+				return false;
+			return CastBuffSpellAction::isUseful();
+		}
+		bool Execute(Event& event) override
+		{
+			bool const cast = CastBuffSpellAction::Execute(event);
+			if (cast && !event.IsPlayerOrder())
+				context->GetValue<std::string>("manual string", kPlayerSealKey)->Set("");
+			return cast;
+		}
+	};
+
+	class CastSealOfRighteousnessAction : public CastSealAction
+	{
+	public:
+		CastSealOfRighteousnessAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of righteousness") {}
+	};
+	class CastSealOfJusticeAction : public CastSealAction
+	{
+	public:
+		CastSealOfJusticeAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of justice") {}
+	};
+	class CastSealOfLightAction : public CastSealAction
+	{
+	public:
+		CastSealOfLightAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of light") {}
+	};
+	class CastSealOfWisdomAction : public CastSealAction
+	{
+	public:
+		CastSealOfWisdomAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of wisdom") {}
+	};
+	class CastSealOfCommandAction : public CastSealAction
+	{
+	public:
+		CastSealOfCommandAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of command") {}
+	};
 	// ForeverCore's tank Seal (level 10); its Judgement (Judgement of Fury) taunts, see CastFuryJudgementAction.
-	BUFF_ACTION(CastSealOfFuryAction, "seal of fury");
+	class CastSealOfFuryAction : public CastSealAction
+	{
+	public:
+		CastSealOfFuryAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of fury") {}
+	};
 
 	class CastJudgementAction : public CastMeleeDebuffSpellAction
 	{
@@ -40,7 +89,8 @@ namespace ai
 		{
 			Unit* const target = GetTarget();
 			return target && ai->HasAura("seal of fury", bot) && target->GetVictim() != bot && CastSpellAction::isUseful() &&
-				!TauntRefusedByGate(ai, bot, target, "judgement") && !TauntTargetHeldByOtherTank(bot, target);
+				!TauntRefusedByGate(ai, bot, target, "judgement") && !TauntTargetHeldByOtherTank(bot, target) &&
+				!BoundTankLeavesTaunt(ai, bot, target, GetSpellName(), range, GetSpellID());
 		}
 	};
 
@@ -49,6 +99,26 @@ namespace ai
 	public:
 		CastFuryJudgementOnAttackerAction(PlayerbotAI* ai) : CastFuryJudgementAction(ai) {}
 		virtual std::string getName() override { return "fury judgement on attacker"; }
+
+	protected:
+		virtual std::string GetTargetName() override { return "attacker of non-tank target"; }
+	};
+
+	// The second taunt: Swift Judgement with Seal of Fury up is Judgement of Fury again, on its own cooldown. Offered on
+	// the same two rows as the judgement above, only while that one is on cooldown (ProtStrikePolicy.h).
+	class CastFurySwiftJudgementAction : public CastSpellAction
+	{
+	public:
+		CastFurySwiftJudgementAction(PlayerbotAI* ai) : CastSpellAction(ai, "swift judgement") { range = 10.0f; }
+		virtual std::string getName() override { return "fury swift judgement"; }
+		virtual bool isUseful() override;
+	};
+
+	class CastFurySwiftJudgementOnAttackerAction : public CastFurySwiftJudgementAction
+	{
+	public:
+		CastFurySwiftJudgementOnAttackerAction(PlayerbotAI* ai) : CastFurySwiftJudgementAction(ai) {}
+		virtual std::string getName() override { return "fury swift judgement on attacker"; }
 
 	protected:
 		virtual std::string GetTargetName() override { return "attacker of non-tank target"; }
@@ -760,7 +830,8 @@ namespace ai
 		virtual bool isUseful() override
 		{
 			return CastSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "hand of reckoning") &&
-				!TauntTargetHeldByOtherTank(bot, GetTarget());
+				!TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+				!BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
 		}
 	};
 

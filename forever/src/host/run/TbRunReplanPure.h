@@ -69,6 +69,13 @@ inline std::string KeptUntilClause(bool typedOnTheLine, std::size_t oldUntilStep
     return oldUntilText;
 }
 
+// The skipped walks a replan carries over: the restarted record is the same run's plan rows reloaded, so its walk-skip count goes on
+// instead of starting at 0 (StartRun makes a fresh run). A new record's own count is added in case the start already counted one.
+inline std::uint32_t KeptMoveSkips(std::uint32_t replacedSkips, std::uint32_t freshSkips)
+{
+    return replacedSkips + freshSkips;
+}
+
 // What the decision reads of the run and of the run table (the caller gathers it: the record, the party's fight, the other runs).
 struct Obs
 {

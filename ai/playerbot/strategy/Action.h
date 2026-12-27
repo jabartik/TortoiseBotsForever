@@ -150,6 +150,12 @@ namespace ai
 #endif
 
         uint32 GetDuration() const { return duration; }
+        // The enemy whose walk-up this sleep covers: it ends when the bot is in melee reach of him. Empty: it runs out.
+        virtual ObjectGuid ArrivalTarget() const { return ObjectGuid(); }
+
+        // True while this action would cut an own area channel that should run on (CastSpellAction); the engine then
+        // treats it as not useful. `ordered`: a player ordered it, so it is carried out.
+        virtual bool HoldsForOwnAreaChannel(bool /*ordered*/) { return false; }
 
     protected:
         void SetDuration(uint32 inDuration) { duration = inDuration; }
@@ -222,7 +228,9 @@ namespace ai
     public:
         Action* getAction() { return action; }
         void setAction(Action* action) { this->action = action; }
-        std::string getName() { return name; }
+        // By reference: the name is a member set in a constructor and never changed, so it lives as long as the node.
+        // A caller that keeps it past the node (a queue merge deletes nodes) takes a copy.
+        std::string const& getName() const { return name; }
 
     public:
         NextAction** getContinuers() { return NextAction::merge(NextAction::clone(continuers), action->getContinuers()); }

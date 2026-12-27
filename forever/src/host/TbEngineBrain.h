@@ -14,6 +14,7 @@
 #include <vector>
 
 class Player;
+class Unit;
 class SpellInfo;
 class WorldPacket;
 
@@ -51,7 +52,8 @@ TickBudgetConfig ReadTickBudgetConfig();
 // calls it when the engine is built in and the module is enabled, so the first bot does not pay for it). Safe to call again:
 // a success is remembered and later calls return at once; a failure is NOT remembered, the next call tries again (the next
 // brain, `.tb engine on`, a config reload). Empty string = ready, else why the engine cannot run.
-std::string EnsureConfig();
+// The startup hook runs after the settings are read and before the engine builds its world data caches.
+std::string EnsureConfig(void (*beforeWorldData)() = nullptr);
 
 // Builds the brain for a bot that is in the world and placed next to `master`: PlayerbotAI, master, default strategies,
 // registration where the legacy code looks a bot's AI up. Null (with `error` set) when it could not be built; the
@@ -99,6 +101,10 @@ void RestoreStandLeashPet(Player* bot);
 // supervise tick parks the pet again. Called from the core's save hook and before the core removes the pet on the owner's death.
 // keepLiveHold: the core's autosave; a live pull or charm hold keeps its passive pet and nothing is written (fu-pet-stays-at-stand-1215).
 void PersistStandLeashPetStance(Player* bot, bool keepLiveHold = false);
+// HoldClearOfIdle: the pet held passive by the idle-pack refusal (PlayerbotAI::RestoreIdlePetHold) goes back on logout, death
+// and dismissal, and a harmful cast of a bot is checked before the core's OwnerAttacked sends its pet.
+void RestoreIdlePetHold(Player* bot);
+void PetIdleHoldOnHarmfulCast(Player* bot, Unit* target);
 
 // S3: a core-started flight (a knockback or another EFFECT_MOTION) began (`start`) or is still going. On a start the engine drops
 // its cast and its old jump target; both calls raise (never lower) the bot's jump time to `jumpUntilMs` (WorldTimer ms), so
@@ -228,6 +234,8 @@ bool HasActiveTravelTarget(Player* bot);
 
 // True while `.tb travel` holds a pinned travel destination on `bot`.
 bool HasPinnedTravelTarget(Player* bot);
+// The bot follows now: "follow" on, neither "stay" nor "guard".
+bool FollowsNow(Player* bot);
 
 // Puts the bot's engine on the player's movement order. None: left as it is; `follow` only takes a stay or guard off. No-op without a brain.
 constexpr float kGuardReturnYd = 60.0f;
@@ -286,8 +294,17 @@ bool RaiseTrigger(Player* bot, char const* trigger, WorldPacket const& packet);
 // this writes the cumulative action_counts.csv rows. No-op without the engine or with the key off.
 void DumpActionCounts();
 
-// Per-role GCD gap and interrupt latency lines (AiPlayerbot.ReactionMetrics) once a minute. Empty without the engine or with the key off.
+// Per-role GCD gap, interrupt latency and hazard exit lines (AiPlayerbot.ReactionMetrics) once a minute. Empty without the engine or
+// with the key off.
 std::vector<std::string> TakeReactionMetricLines();
+std::vector<std::string> TakeTurnCostLines();
+
+// Hazard exit (the same key, #1281): the damage a bot took, the stay and fight lines waiting to be written, and a run's one line for
+// its bots since it was last asked (`runEnds`: their stays still under way are closed and counted first; else a run starts
+// and they count from now). All nothing with the key off.
+void NoteHazardDamage(Player* victim, uint32 spellId, uint32 damage);
+std::vector<std::string> TakeHazardStayLines();
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const& bots, bool runEnds = false);
 
 struct BrainDeleter
 {

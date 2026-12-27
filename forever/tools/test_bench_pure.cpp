@@ -14,6 +14,21 @@ static int g_checks = 0, g_fail = 0;
 
 int main()
 {
+    // A cancelled member can return from its slot or from its original position.
+    CHECK(bn::CanReturnCancelledMember(true, true, false));
+    CHECK(bn::CanReturnCancelledMember(true, false, true));
+    CHECK(!bn::CanReturnCancelledMember(true, false, false));
+    CHECK(!bn::CanReturnCancelledMember(false, true, false));
+
+    CHECK(bn::GroupFactionRefusal(true) == nullptr);
+    CHECK(std::strcmp(bn::GroupFactionRefusal(false), "mixed-faction") == 0);
+
+    // A takeover only blocks the return when a player is at the arena with the bot.
+    CHECK(!bn::GroupMemberMovedAway(true, false, false));
+    CHECK(bn::GroupMemberMovedAway(true, false, true));
+    CHECK(bn::GroupMemberMovedAway(true, true, false));
+    CHECK(bn::GroupMemberMovedAway(false, false, false));
+
     // JudgeBench: running until duration elapses, bot death or unexpected target death.
     CHECK(bn::JudgeBench(false, 1, 0, 60000) == bn::Outcome::Running);
     CHECK(bn::JudgeBench(false, 1, 59999, 60000) == bn::Outcome::Running);

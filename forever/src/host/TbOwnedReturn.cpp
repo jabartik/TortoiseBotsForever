@@ -1,5 +1,6 @@
 // See TbOwnedReturn.h.
 #include "host/TbCoreGlue.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbOwnedReturn.h"
 #include "host/TbOwnedReturnPure.h"
 
@@ -9,7 +10,6 @@
 #include "host/player/TbPlayerCmd.h"
 
 #include "CharacterCache.h"
-#include "Config.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
@@ -40,7 +40,7 @@ std::map<ObjectGuid, Memory> g_memories;      // by the player's character
 
 uint32 Minutes()
 {
-    return uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.ReturnBotsMinutes", 10), 0, 1440));
+    return uint32(tbhost::livekeys::Get().returnBotsMinutes);
 }
 
 bool Due(Memory const& memory)
@@ -158,19 +158,22 @@ void Update(std::uint32_t diffMs)
     clockMs = 0;
     for (auto itr = g_memories.begin(); itr != g_memories.end();)
     {
-        Memory const& memory = itr->second;
+        Memory& memory = itr->second;
         if (!Due(memory))
         {
             itr = g_memories.erase(itr);
             continue;
         }
-        // All of them in his party.
+        // A bot seen in his party again is waited for no longer: put out of it later, the next lost connection does not bring it back.
         Player* const player = memory.added ? ObjectAccessor::FindPlayer(itr->first) : nullptr;
-        if (!player || !player->GetGroup() || !std::all_of(memory.bots.begin(), memory.bots.end(), [player](ObjectGuid const& guid)
-            {
-                Player* const bot = ObjectAccessor::FindPlayer(guid);
-                return bot && bot->GetGroup() == player->GetGroup();
-            }))
+        if (player && player->GetGroup())
+            memory.bots.erase(std::remove_if(memory.bots.begin(), memory.bots.end(), [player](ObjectGuid const& guid)
+                {
+                    Player* const bot = ObjectAccessor::FindPlayer(guid);
+                    return bot && bot->GetGroup() == player->GetGroup();
+                }), memory.bots.end());
+        // All of them in his party.
+        if (!player || !memory.bots.empty())
         {
             ++itr;
             continue;

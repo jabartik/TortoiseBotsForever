@@ -33,11 +33,11 @@ def body(rel, head):
 
 
 class IdleClearWiring(unittest.TestCase):
-    def test_the_key_ships_off_and_is_documented(self):
-        self.assertRegex(text("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(KEY)} = 0$")
-        self.assertIn(f"| `{KEY}` | `0` |", text("docs/server/configuration.md"))
-        self.assertIn(f'holdClearOfIdle = sConfigMgr->GetBoolDefault("{KEY}", false);', text("forever/src/host/run/TbRunTuning.cpp"))
-        self.assertIn("bool holdClearOfIdle = false;", text("runtime/DungeonRunTuning.h"))
+    def test_the_key_ships_on_and_is_documented(self):
+        self.assertRegex(text("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(KEY)} = 1$")
+        self.assertIn(f"| `{KEY}` | `1` |", text("docs/server/configuration.md"))
+        self.assertIn(f'holdClearOfIdle = sConfigMgr->GetBoolDefault("{KEY}", true, true);', text("forever/src/host/run/TbRunTuning.cpp"))
+        self.assertIn("bool holdClearOfIdle = true;", text("runtime/DungeonRunTuning.h"))
 
     def test_the_key_off_returns_before_any_run_is_read(self):
         read = body("forever/src/host/run/TbRun.cpp", "bool IdleClearOfMember(Player* member,")
@@ -55,11 +55,15 @@ class IdleClearWiring(unittest.TestCase):
 
     def test_only_the_start_of_a_reach_is_held(self):
         actions = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
-        self.assertIn("if (!isFriend && IdleClearReachHeld(ai, bot, target, chaseDist))", actions)
-        self.assertLess(actions.index("IdleClearReachHeld(ai, bot, target, chaseDist)"),
+        self.assertIn("if (!isFriend && IdleClearReachHeld(ai, bot, target,", actions)
+        self.assertIn("IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance))", actions)
+        self.assertLess(actions.index("IdleClearReachHeld(ai, bot, target,"),
                         actions.index("MoveIntoRange(target, chaseDist)"))
+        # A cast already in range and sight returns before the rule: no walk, no hold.
+        self.assertLess(actions.index("ownSideStep == OwnSideReachStep::Stop : inLos && inRange"),
+                        actions.index("IdleClearReachHeld(ai, bot, target,"))
         rule = body(REACH, "bool ai::IdleClearReachHeld(")
-        for needle in ("IdleClearHolds(", "ai::IdleClearWalkEnd(", "ai::IdleClearEndHeld(end, packs",
+        for needle in ("IdleClearRoleHeld(", "ai::IdleClearWalkEnd(", "ai::IdleClearEndHeld(end, packs",
                        "IdleClearHurtsHealer(bot, target)", "StandPullPlayerOrdered(ai, target)",
                        "ai::FormationPackSeen(bot, end.x, end.y, end.z, pack)"):
             self.assertIn(needle, rule)
@@ -73,7 +77,7 @@ class IdleClearWiring(unittest.TestCase):
     def test_the_way_out_is_kept_once_a_fight_on_the_lead(self):
         rule = body(REACH, "bool ai::IdleClearReachHeld(")
         self.assertIn("GetAI(lead)", rule)
-        order = [rule.index(n) for n in ("run.fight != fight", "run.stall.off", "IdleClearPartyInReach(ai, bot, health)",
+        order = [rule.index(n) for n in ("run.fight != fight", "run.stall.off", "IdleClearPartyInReach(ai, bot, restRule, health)",
                                          "ai::IdleClearStallTick(run.stall, inReach, health,")]
         self.assertEqual(order, sorted(order))
 
@@ -83,6 +87,77 @@ class IdleClearWiring(unittest.TestCase):
                                               "bot->IsWithinMeleeRange(pick.unit)", "EngagePartyAttackerForLead(")]
         self.assertEqual(order, sorted(order))
         self.assertIn("SuperviseIdleClear(bot, ai);", body(ORDERS, "void BeforeEngineTick("))
+
+    def test_the_climb_rule_is_next_to_the_reach_and_all_its_callers_get_it(self):
+        rule = body(REACH, "bool ai::IdleClearReachHeld(")
+        # Asked before the idle-pack rule and before the rest-only gate: reach melee, reach spell, Charge, Intercept,
+        # Feral Charge and the pet's attack all come through here.
+        self.assertLess(rule.index("IdleClearClimbReachHeld(ai, bot, target)"),
+                        rule.index("IdleClearOfMember("))
+        self.assertLess(rule.index("IdleClearClimbReachHeld(ai, bot, target)"),
+                        rule.index("restOnly && !restRule"))
+        climb = body(REACH, "bool ai::IdleClearClimbReachHeld(")
+        self.assertLess(climb.index("ClearOfIdleStepsOn(bot)"), climb.index("GetAiObjectContext()"))
+        for needle in ("IdleClearTargetFightsParty(bot, target)", "IdleClearClimbElapsedMs(run.climb",
+                       "BotLedRunLead(bot)", "GetAI(lead)", "automated attack target",
+                       "ai::StandPullPlayerOrdered(ai, target)", "IdleClearHurtsHealer(bot, target)",
+                       "IdleClearRouteYd(bot, target)", "IdleClearClimbHeld(true, ordered, hurtsHealer, fightsParty,",
+                       'IdleStepRefusedLog(bot, "reach climb")'):
+            self.assertIn(needle, climb)
+        self.assertLess(climb.index("IdleClearClimbHeld(true, ordered, hurtsHealer, fightsParty,"),
+                        climb.index('IdleStepRefusedLog(bot, "reach climb")'))
+        route = body(REACH, "float IdleClearRouteYd(")
+        self.assertIn("GetPathTo(to, bot)", route)
+        # The time clock lives on the lead bot's memory, keyed by target and party.
+        clock = body(REACH, "bool ai::IdleClearClimbReachHeld(")
+        self.assertGreater(clock.index("GetAI(lead)"), clock.index("BotLedRunLead(bot)"))
+        self.assertIn("run.climb", clock)
+        self.assertIn("TortoiseBots::guid::Key(group->GetGUID())", clock)
+        self.assertIn("TortoiseBots::guid::Key(target->GetGUID())", clock)
+
+    def test_a_formation_place_walk_in_a_fight_asks_walk_wakes_idle_pack(self):
+        guard = body(REACH, "bool ai::FormationWalkGuardOn(")
+        self.assertIn("ClearOfIdleStepsOn(bot)", guard)
+        self.assertIn("bot->IsInCombat()", guard)
+        # The party's fight counts, not only his own: a caster without a target yet walks while the tank fights.
+        self.assertIn("for (Player* member : LiveGroupMembers(group))", guard)
+        self.assertIn("member->IsInCombat())", guard)
+        refused = body(REACH, "bool ai::FormationWalkRefused(")
+        self.assertLess(refused.index("FormationWalkGuardOn(ai, bot)"), refused.index("CollisionIdlePacksRead("))
+        for needle in ("CollisionIdlePacksRead(ai, bot, packs)", "WalkWakesIdlePack(bot, WorldPosition(bot),",
+                       "MoveOutCollisionSearchDue(memory.wakeRetrySet, memory.wakeRetryMs, nowMs)",
+                       "memory.wakeRetrySet = true;", "memory.wakeRetryMs = nowMs;",
+                       'IdleStepRefusedLog(bot, "formation station")'):
+            self.assertIn(needle, refused)
+        # The station's own walk, the follow's formation walk, the follow rescues and a player's follow shortcut.
+        station = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FormationStationAction::Execute(")
+        self.assertLess(station.index("FormationWalkRefused(ai, bot, memory.slotX"),
+                        station.index("MoveTo(memory.slotMap"))
+        follow = body("ai/playerbot/strategy/actions/MovementActions.cpp", "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        self.assertIn("StandLeashFollowDestination(target, bot, distance, angle, slotX, slotY, slotZ)", follow)
+        self.assertLess(follow.index("FormationWalkRefused(ai, bot, slotX, slotY, slotZ)"),
+                        follow.index("GuardedFollow(target, distance, angle)"))
+        rescues = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::RescueStalledDungeonFollow(")
+        self.assertIn("FormationWalkRefused(ai, bot, destination.getX()", rescues)
+        holds = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::FollowHoldingBeforePacks(")
+        # This walk stops before packs by itself; a refusal here would park a healer far behind.
+        self.assertNotIn("FormationWalkRefused(", holds)
+        shortcut = body("ai/playerbot/strategy/actions/ChatShortcutActions.cpp", "bool FollowChatShortcutAction::Execute(")
+        self.assertLess(shortcut.index("FormationWalkRefused(ai, bot, loc.x"),
+                        shortcut.index("MoveTo(loc.mapId"))
+        # A player's follow order refused for a sleeping pack is answered, not dropped in silence.
+        refusedOrder = shortcut[shortcut.index("FormationWalkRefused(ai, bot, loc.x"):shortcut.index("MoveTo(loc.mapId")]
+        # Only to a player who typed the word: a run's or the host's follow was no order of his.
+        self.assertIn('if (announce && event.GetOwner() && source != "tb order" && source != "host summon")', refusedOrder)
+        self.assertIn("I cannot come yet, the way would wake enemies.", refusedOrder)
+        # `.bot follow` gets the same reason: the refusal is noted for the order queue.
+        self.assertIn("ai->NoteFollowWalkRefused();", refusedOrder)
+        follow = body(ORDERS, 'if (o.verb == "follow")')
+        self.assertIn('ai->TakeFollowWalkRefused() ? "fail:follow-wakes" : "fail:follow"', follow)
+        # In a fight the station reads no replacement place: a waking place or way leaves the bot where it stands.
+        trigger = text("ai/playerbot/strategy/triggers/RangeTriggers.h")
+        self.assertIn("if (ai::FormationWalkGuardOn(ai, bot))", trigger)
+        self.assertIn("return FormationSlotRead::Clear;", trigger)
 
 
 if __name__ == "__main__":

@@ -205,6 +205,21 @@ namespace ai
     {
     public:
         BashInterruptSpellTrigger(PlayerbotAI* ai) : InterruptSpellTrigger(ai, "bash") {}
+
+        // The pick is the whole answer (BearStunTargetValue): the generic interrupt probe does not count a stun with
+        // AiPlayerbot.InterruptAllowStun off, and Bash is nothing else. The row's action reads the same value.
+        virtual Value<Unit*>* GetTargetValue() override { return context->GetValue<Unit*>("bear stun target"); }
+        bool IsActive() override { return GetTarget(); }
+    };
+
+    // The casting enemy Bash should stop now (CastStunPick).
+    class BearStunTargetValue : public UnitCalculatedValue
+    {
+    public:
+        BearStunTargetValue(PlayerbotAI* ai) : UnitCalculatedValue(ai, "bear stun target") {}
+
+    protected:
+        Unit* Calculate() override;
     };
 
     class TigersFuryTrigger : public BoostTrigger
@@ -217,6 +232,9 @@ namespace ai
     {
     public:
         NaturesGraspTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "nature's grasp") {}
+
+    protected:
+        bool IsBonusTarget(Unit*) const override { return false; }
     };
 
     class EntanglingRootsTrigger : public HasCcTargetTrigger
@@ -447,11 +465,11 @@ namespace ai
         bool IsActive() override;
     };
 
-    // mod-playerbots parity (DRU-5): Ferocious Bite timing window — at 5
-    // combo points bite only when Rip is absent or healthy (>10 s left),
-    // so bite never clips a Rip refresh. Port of donor
-    // FerociousBiteTimeTrigger minus the savage-roar clause (no such spell
-    // in 1.18.1). Defined in DruidTriggers.cpp.
+    // mod-playerbots parity (DRU-5): Ferocious Bite at 5 combo points only
+    // when Rip is absent (bleed-immune): a 12 s Rip leaves no window for five
+    // points with 4 s or more left, and Rip outranks the bite when castable.
+    // Port of donor FerociousBiteTimeTrigger minus the savage-roar clause (no
+    // such spell in 1.18.1). Defined in DruidTriggers.cpp.
     class FerociousBiteTimeTrigger : public Trigger
     {
     public:
@@ -498,7 +516,14 @@ namespace ai
         bool IsActive() override;
     };
 
-    BOOST_TRIGGER(BerserkTrigger, "berserk");
+    class BerserkTrigger : public BoostTrigger
+    {
+    public:
+        BerserkTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "berserk") {}
+
+    protected:
+        bool IsBonusTarget(Unit* target) const override;
+    };
 
     class RebirthTrigger : public SpellTargetTrigger
     {

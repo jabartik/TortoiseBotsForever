@@ -27,7 +27,42 @@ Technical documentation, architecture invariants, strategy engine details, host 
 ## Contribution Guidelines & Tools
 
 - [Contributing Guidelines](../../CONTRIBUTING.md): Workflow, branching conventions, and submission requirements.
-- [Agentic Guidelines & Invariants](../../AGENTS.md): Coding rules, validation expectations, and donor lookup rules.
-- [Hire Gear Generator](../../tools/hire_gear/README.md): Offline gear and item level scaling tools.
+- [Agentic Guidelines](../../AGENTIC_GUIDELINES.md): Workflow for contributions made with an agent.
+- [Project Invariants](../../AGENTS.md): Coding rules, validation expectations, and donor lookup rules.
+- [Building and Installing](../server/install.md): Linux and Windows builds at the pinned core commit.
+- [Hire Gear Generator](../../tools/hire_gear/README.md): Offline Turtle gear selection, the source for mapped Forever tiers.
 - [Gear Enchants Generator](../../tools/hire_gear/enchants/README.md): Tier-scaled enchantment generator tools.
 - [Observability Daemon](../../tools/observability/README.md): Telemetry pipeline, Prometheus metrics, and live monitoring.
+
+## Offline plan checks
+
+- Run `python3 forever/tools/plan_raid_report.py --out DIR` for one Markdown report per shipped raid.
+- Use `--plan NAME [NAME ...]` or repeat `--plan` to select shipped plans, including dungeons.
+- Each report lists which checks ran and up to 15 places to review, starting with hits immediately before boss steps.
+- Each leg lists separate counts for hits and infos, plus the number of known hits. Warnings are outside these counts.
+- It summarizes rest points, pull reach and boss proximity, and counts new hits against `scout-known.tsv`.
+- The report cannot verify line of sight, terrain height or scripted behavior.
+- The [plan guide](../play/dungeon-run-leader.md#plans-on-the-server) lists the individual scout, rest and pull checks.
+
+## Publishing a release
+
+Run `python3 tools/check_player_defaults.py --release` before publishing to check for undecided player defaults.
+Run the matching manual release job on `main` (`release-patch`, `release-minor`, or `release-major`).
+The shared GitLab workflow handles the tag and release. Use that workflow to publish the downloads for a version
+such as `v1.0.0`. Pushing a tag by itself only marks the source revision.
+
+The release job in [GitLab CI](../../.gitlab-ci.yml) checks the dashboard source, builds both programs and writes
+their SHA-256 checksums. After the job finishes, verify these three downloads open under
+`/-/releases/<tag>/downloads/` and under `/-/releases/permalink/latest/downloads/` when this is the latest release.
+
+- `tortoise-observability-linux-amd64`
+- `tortoise-observability-windows-amd64.exe`
+- `tortoise-observability-sha256.txt`
+
+From the folder with the three files, run `sha256sum -c tortoise-observability-sha256.txt`. The release also carries
+`core-commit.txt` with the ForeverCore commit used for the release.
+
+Until publishing finishes, CMake's default latest-release URL can serve the previous release or return a missing file.
+CMake continues if the download fails and prints the URL that failed. Run configure again once the files are available.
+To test a specific release, use a fresh build folder and set `TORTOISEBOTS_DASHBOARD_RELEASE_URL` to that release's
+downloads URL. See [Dashboard installation](../server/install.md#dashboard-program-and-map-art).

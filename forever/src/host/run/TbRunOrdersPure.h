@@ -11,6 +11,7 @@
 #include "ai/playerbot/PullOpeningPolicy.h"
 #include "ai/playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "runtime/CcOrderFamily.h"
+#include "runtime/NoPathStepBackPolicy.h"
 #include "runtime/RemoteCommanderPolicy.h"
 
 #include <cmath>
@@ -510,7 +511,7 @@ inline Judged JudgeMove(RemoteCommander::MoveFacts const& facts)
             " yd (AiPlayerbot.ReactDistance) from the lead bot. Move in shorter legs.";
     else if (verdict == RemoteCommander::MoveVerdict::NoPath)
     {
-        message = "The lead bot has no walkable path to that point (no navmesh route reaches it).";
+        message = std::string("The lead bot has no walkable path to that point ") + NoPathBack::kNoRouteMark + ".";
         if (RemoteCommander::NoProgressFromLead(facts))
             message += std::string(" Every path from the lead bot ends where it stands") + ".";
     }
@@ -519,14 +520,23 @@ inline Judged JudgeMove(RemoteCommander::MoveFacts const& facts)
     return Refused(RemoteCommander::MoveVerdictCode(verdict), message);
 }
 
-// Direct-step precheck before any height, line-of-sight or follower pathfinding: distance limits first, then the lead's queue room.
-inline Judged DirectStepPrecheck(float horizontal, float vertical, bool leadQueueReady)
+// The direct-step distance refusal's wording: a run's own plan row may drop farther down; a person's command keeps 8 yd down.
+inline std::string DirectStepLimitText(bool runOwned)
 {
-    RemoteCommander::DirectVerdict const step = RemoteCommander::CheckDirectStep(horizontal, vertical);
+    std::string const head = "The point is more than " +
+        std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxDistance)) + " yd (or " +
+        std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxVertical)) + " yd up";
+    if (runOwned)
+        return head + ", " + std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxVerticalRunDown)) + " yd down)";
+    return head + " or down)";
+}
+
+// Direct-step precheck before any height, line-of-sight or follower pathfinding: distance limits first, then the lead's queue room.
+inline Judged DirectStepPrecheck(float horizontal, float vertical, bool leadQueueReady, bool runOwned = false)
+{
+    RemoteCommander::DirectVerdict const step = RemoteCommander::CheckDirectStep(horizontal, vertical, runOwned);
     if (step != RemoteCommander::DirectVerdict::Ok)
-        return Refused(RemoteCommander::DirectVerdictCode(step),
-            "The point is more than " + std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxDistance)) + " yd (or " +
-            std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxVertical)) + " yd up or down). A direct step is short: walk closer first.");
+        return Refused(RemoteCommander::DirectVerdictCode(step), DirectStepLimitText(runOwned) + ". A direct step is short: walk closer first.");
     if (!leadQueueReady)
         return Refused("queue-full", "The lead bot's order queue is full.");
     return Judged();
@@ -539,6 +549,8 @@ struct DirectFollower
     std::string name;
     bool alive = true;
     bool landed = false;                // already on the direct step's landing (within kArriveYd of its point): never crossed
+    bool across = false;                // already past this drop by the chain rule: no crossing, does not refuse the step
+    bool acrossPlain = false;           // already across a plain direct landing (DirectFollowerAcross): no crossing join, no order at all
     float horizontalToLead = 0.0f;      // 2D, the follower to the lead's spot
     float verticalToLead = 0.0f;
     bool seesLead = false;              // line of sight to the lead bot (both ends raised kDirectLosHeight)
@@ -617,10 +629,27 @@ inline bool DirectFollowerPlacesHold(DirectFollowerExec exec)
     return exec == DirectFollowerExec::Hold || exec == DirectFollowerExec::AlreadyLanded;
 }
 
+// #direct-gather: whether this follower has a join to the lead bot, as JudgeDirect and PlanDirectFollower judge it.
+inline bool DirectFollowerJoined(DirectFollower const& f)
+{
+    return RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead, f.pathComplete,
+        f.pathLength, f.ownLine) != RemoteCommander::DirectJoin::None;
+}
+
+// The server's `acrossPlain` of one follower of a run's plain direct step: the shared rule
+// (RemoteCommander::DirectAcrossFollower), never for a landed or a joined one.
+inline bool DirectFollowerAcross(DirectFollower const& f, bool sameMapCopy, bool airborne, float fx, float fy, float fz,
+    float landingX, float landingY, float groundZ, float startX, float startY, bool pathReaches, float pathLengthYd)
+{
+    return !f.landed && RemoteCommander::DirectAcrossFollower(f.alive, sameMapCopy, airborne, DirectFollowerJoined(f),
+        fx, fy, fz, landingX, landingY, groundZ, startX, startY, pathReaches, pathLengthYd);
+}
+
 // What a living follower of a direct step does: a landed one holds (a stay, no crossing route); every other takes its join.
 struct DirectFollowerPlan
 {
     bool hold = false;                  // already on the landing: stay there, no move-direct order
+    bool skip = false;                  // already across the landing: no order at all, his normal follow takes him to it
     RemoteCommander::DirectJoin join = RemoteCommander::DirectJoin::None;
     DirectWalk walk;
 };
@@ -631,6 +660,11 @@ inline DirectFollowerPlan PlanDirectFollower(bool alive, bool landed, DirectFoll
     DirectFollowerPlan plan;
     if (!alive)
         return plan;
+    if (f.acrossPlain)
+    {
+        plan.skip = true;
+        return plan;
+    }
     if (landed)
     {
         plan.hold = true;
@@ -642,19 +676,23 @@ inline DirectFollowerPlan PlanDirectFollower(bool alive, bool landed, DirectFoll
 }
 
 // CommanderMoveDirect's checks for the LEAD (Commander.cpp:3810-3865) and the followers' joins (the lead bot's spot, then its line; TortoiseBots commit
-// 562459f15). `groundValid` false = no floor read.
+// 562459f15). `groundValid` false = no floor read. runOwned: a run's own plan row or a member's own direct crossing, which may drop to
+// kDirectMaxVerticalRunDown and must land on a floor within kDirectDropFloorYd of the row's z.
 inline Judged JudgeDirect(std::string const& leadName, float horizontal, float vertical, bool groundValid, float groundZ, float pointZ, bool leadSees,
-    std::vector<DirectFollower> const& followers)
+    std::vector<DirectFollower> const& followers, bool runOwned = false)
 {
-    RemoteCommander::DirectVerdict const step = RemoteCommander::CheckDirectStep(horizontal, vertical);
+    RemoteCommander::DirectVerdict const step = RemoteCommander::CheckDirectStep(horizontal, vertical, runOwned);
     if (step != RemoteCommander::DirectVerdict::Ok)
         return Refused(RemoteCommander::DirectVerdictCode(step),
-            "The point is more than " + std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxDistance)) + " yd (or " +
-            std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxVertical)) + " yd up or down) from " + leadName +
-            ". A direct step is short: walk closer first.");
-    if (!groundValid || RemoteCommander::CheckDirectGround(groundZ, pointZ) != RemoteCommander::DirectVerdict::Ok)
+            DirectStepLimitText(runOwned) + " from " + leadName + ". A direct step is short: walk closer first.");
+    bool const runDrop = runOwned && vertical < -RemoteCommander::kDirectMaxVertical;
+    bool const groundOk = groundValid && (runDrop
+        ? RemoteCommander::CheckDirectDropLanding(vertical, groundZ, pointZ) == RemoteCommander::DirectVerdict::Ok
+        : RemoteCommander::CheckDirectGround(groundZ, pointZ) == RemoteCommander::DirectVerdict::Ok);
+    if (!groundOk)
         return Refused(RemoteCommander::DirectVerdictCode(RemoteCommander::DirectVerdict::NoGround),
-            "The point has no ground within 3 yd below it (or 0.5 yd above it).");
+            runDrop ? "The point has no landing ground within 1.5 yd below it (or 0.5 yd above it), or the floor lies more than 14.5 yd down."
+                    : "The point has no ground within 3 yd below it (or 0.5 yd above it).");
     if (RemoteCommander::CheckDirectLos(leadSees) != RemoteCommander::DirectVerdict::Ok)
         return Refused(RemoteCommander::DirectVerdictCode(RemoteCommander::DirectVerdict::NoLos),
             leadName + " has no line of sight to the point. A direct step does not cut through walls: walk the lead bot to where it sees it first.");
@@ -675,8 +713,8 @@ inline Judged JudgeDirect(std::string const& leadName, float horizontal, float v
             }
             continue;
         }
-        if (f.landed)
-            continue; // already on the landing: it takes no crossing join (a denied join there never refuses the step)
+        if (f.landed || f.across || f.acrossPlain)
+            continue; // already on the landing or a later landing of the chain: no crossing join (never refuses the step)
         RemoteCommander::DirectJoin const join = RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead,
             f.pathComplete, f.pathLength, f.ownLine);
         if (join != RemoteCommander::DirectJoin::None)

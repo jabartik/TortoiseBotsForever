@@ -4,11 +4,11 @@
 #include "playerbot/strategy/Value.h"
 #include "RtiTargetValue.h"
 #include "TargetValue.h"
+#include "TargetChangeNote.h"
 
 namespace ai
 {
-    // TortoiseBots.Run.RunnerGuard (RunnerGuardPolicy.h; DpsTargetValue.cpp). Every one is false / null with the key off
-    // or outside a running dungeon run.
+    // Shared runner guard for dungeon runs and player-led dungeon parties with the matching setting enabled.
     // `target` runs beside an idle pack: nobody walks to it, no pet is sent. A player's own attack order is obeyed.
     bool RunnerGuardBeside(PlayerbotAI* ai, Player* bot, Unit* target);
     // The same, and `bot` would have to walk: it does not hit the runner from where it stands.
@@ -25,6 +25,14 @@ namespace ai
 
     public:
         Unit* Calculate() override;
+
+    private:
+        // The melee tank-enemy fallback clock: per bot and target, reset on a fight end, target change, step or wipe
+        // (stuckFightKey is the run/step/step-pass key; 0 outside a run).
+        ObjectGuid stuckTarget;
+        std::uint32_t stuckSinceMs = 0;
+        std::uint64_t stuckFightKey = 0;
+        TargetPickNote lastTargetPick;
     };
 
     class DpsAoeTargetValue : public RtiTargetValue

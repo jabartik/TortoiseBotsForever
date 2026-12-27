@@ -5,6 +5,8 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "host/TbBackpackSlots.h"
+#include "host/TbFreeAmmo.h"
+#include "host/run/TbRunGiveItems.h"
 #include "runtime/DungeonRunTuning.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/policy/hire/HireBagPolicy.h"
@@ -83,6 +85,12 @@ bool IsOrdinaryContainer(Item* item)
     ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
     return proto && proto->GetClass() == ITEM_CLASS_CONTAINER &&
         proto->GetSubClass() == ITEM_SUBCLASS_CONTAINER;
+}
+
+// Only a stack the run gave carries the free-ammo guard; the bot's own stack is counted but never topped up.
+bool IsFreeAmmoStack(Item* item)
+{
+    return item && RunGivenItems::Has(item->GetGUID().GetCounter());
 }
 
 Player* InWorldPlayer(ObjectGuid guid)
@@ -184,20 +192,38 @@ void CollectMovableStacks(Player* bot, std::uint32_t ammoId, std::vector<Movable
     }
 }
 
-void FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammoId)
+bool GiveAmmoStack(Player* bot, std::uint8_t bag, std::uint8_t slot, std::uint32_t ammoId)
+{
+    std::uint16_t const wantedPos = static_cast<std::uint16_t>((bag << 8) | slot);
+    InventoryResult result = EQUIP_ERR_OK;
+    bool const given = GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo,
+        wantedPos, true, &result) != 0;
+    if (!given && result != EQUIP_ERR_OK)
+        sLog.outString("[run] ammo refill could not store item %u in an empty slot (inventory error %u)",
+            ammoId, static_cast<unsigned>(result));
+    return given;
+}
+
+bool FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammoId)
 {
     if (!bot || !bag)
-        return;
+        return false;
     std::uint32_t const slotCount = bag->GetBagSize();
     std::vector<QuiverSlot> slots(slotCount);
+    bool hasEmptySlot = false;
+    bool hasOtherItem = false;
     for (std::uint32_t i = 0; i < slotCount; ++i)
     {
         Item* item = bag->GetItemByPos(static_cast<std::uint8_t>(i));
         if (!item)
+        {
+            hasEmptySlot = true;
             continue;
+        }
         slots[i].entry = item->GetEntry();
         slots[i].count = item->GetCount();
-        slots[i].forced = HasForcedUsage(bot, item->GetEntry());
+        slots[i].forced = HasForcedUsage(bot, slots[i].entry);
+        hasOtherItem = hasOtherItem || slots[i].entry != ammoId;
     }
 
     std::vector<MovableStack> movable;
@@ -233,10 +259,7 @@ void FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammo
         std::uint8_t const slot = static_cast<std::uint8_t>(i);
         if (plan[i].action == QuiverFillAction::Create)
         {
-            ItemPosCountVec dest;
-            if (bot->CanStoreNewItem(bagSlot, slot, dest, ammoId, kAmmoStackSize) != EQUIP_ERR_OK)
-                continue;
-            bot->StoreNewItem(dest, ammoId, true, 0, GuidSet(), ItemContext::NONE);
+            GiveAmmoStack(bot, bagSlot, slot, ammoId);
             continue;
         }
         bool const topUp = plan[i].action == QuiverFillAction::TopUp ||
@@ -246,12 +269,10 @@ void FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammo
         Item* item = bag->GetItemByPos(slot);
         if (!item || item->GetEntry() != ammoId)
             continue;
-        if (item->GetCount() < kAmmoStackSize)
-        {
-            item->SetCount(kAmmoStackSize);
-            item->SetState(ITEM_CHANGED, bot);
-        }
+        if (IsFreeAmmoStack(item) && item->GetCount() < kAmmoStackSize)
+            item->SetCount(kAmmoStackSize);     // guard's own stack: memory only, no state change
     }
+    return !hasEmptySlot && hasOtherItem;
 }
 
 void TopUpStack(Player* bot, Item* item, std::uint32_t ammoId, std::uint32_t budget, std::uint32_t& total)
@@ -259,11 +280,8 @@ void TopUpStack(Player* bot, Item* item, std::uint32_t ammoId, std::uint32_t bud
     if (!item || item->GetEntry() != ammoId || total >= budget)
         return;
     std::uint32_t want = std::min(kAmmoStackSize, budget - total);
-    if (item->GetCount() < want)
-    {
-        item->SetCount(want);
-        item->SetState(ITEM_CHANGED, bot);
-    }
+    if (IsFreeAmmoStack(item) && item->GetCount() < want)
+        item->SetCount(want);               // guard's own stack: memory only, no state change
     total += item->GetCount();
 }
 
@@ -271,20 +289,15 @@ bool StoreFullStack(Player* bot, std::uint8_t bag, std::uint8_t slot, std::uint3
 {
     if (total + kAmmoStackSize > budget)
         return false;
-    ItemPosCountVec dest;
-    if (bot->CanStoreNewItem(bag, slot, dest, ammoId, kAmmoStackSize) != EQUIP_ERR_OK)
+    if (!GiveAmmoStack(bot, bag, slot, ammoId))
         return false;
-    if (Item* created = bot->StoreNewItem(dest, ammoId, true, 0, GuidSet(), ItemContext::NONE))
-    {
-        total += created->GetCount();
-        return true;
-    }
-    return false;
+    total += kAmmoStackSize;
+    return true;
 }
 
 // No matching ammo bag and no free bag slot: fill ordinary bags up to four
 // full stacks of the selected ammo and leave every normal bag untouched.
-void FillBags(Player* bot, std::uint32_t ammoId)
+bool FillBags(Player* bot, std::uint32_t ammoId)
 {
     std::uint32_t const budget = SlotsToFill(false, 0) * kAmmoStackSize;
     std::uint32_t total = 0;
@@ -303,8 +316,12 @@ void FillBags(Player* bot, std::uint32_t ammoId)
     }
 
     std::uint32_t const wantStacks = total < budget ? (budget - total) / kAmmoStackSize : 0;
-    std::uint32_t const allowedStacks = NewStacksAllowed(ai::FreePlainBagSlots(bot),
-        DungeonRun::Tuning().ammoFreeSlotReserve, wantStacks);
+    if (wantStacks == 0)
+        return false;
+    std::uint32_t const freeSlots = ai::FreePlainBagSlots(bot);
+    std::uint32_t const allowedStacks = NewStacksAllowed(freeSlots, DungeonRun::Tuning().ammoFreeSlotReserve, wantStacks);
+    if (freeSlots == 0 || allowedStacks == 0)
+        return true;
     std::uint32_t createdStacks = 0;
 
     for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START;
@@ -329,11 +346,14 @@ void FillBags(Player* bot, std::uint32_t ammoId)
                     ++createdStacks;
         }
     }
+    return false;
 }
 
 void RefillBot(Player* bot, std::uint32_t nowMs)
 {
     if (!bot || bot->GetClass() != CLASS_HUNTER || !bot->IsAlive() || bot->IsBeingTeleported())
+        return;
+    if (!freeammo::MayHoldGuardedAmmo(bot))
         return;
 
     Item* ranged = RangedWeapon(bot);
@@ -417,11 +437,13 @@ void RefillBot(Player* bot, std::uint32_t nowMs)
         });
     }
 
+    std::uint32_t const beforeCount = bot->GetItemCount(ammoId);
+    bool noRoomForNewStack = false;
     if (bagSlot >= 0)
     {
         Bag* bag = bot->GetBagByPos(static_cast<std::uint8_t>(bagSlot));
         if (bag)
-            FillAmmoBag(bot, static_cast<std::uint8_t>(bagSlot), bag, ammoId);
+            noRoomForNewStack = FillAmmoBag(bot, static_cast<std::uint8_t>(bagSlot), bag, ammoId);
         else
             bagSlot = -1;
     }
@@ -429,14 +451,18 @@ void RefillBot(Player* bot, std::uint32_t nowMs)
     {
         bagId = 0;
         bagSlots = 0;
-        FillBags(bot, ammoId);
+        noRoomForNewStack = FillBags(bot, ammoId);
     }
 
     std::uint32_t const count = bot->GetItemCount(ammoId);
     if (count && bot->GetAmmoId() != ammoId)
         bot->SetAmmo(ammoId);
 
-    sLog.outString("[run] ammo refill %s: %u x%u (bag %u/%u)", bot->GetName().c_str(), ammoId, count, bagId, bagSlots);
+    if (count > beforeCount)
+        sLog.outString("[run] ammo refill %s: %u x%u given (bag %u/%u)",
+            bot->GetName().c_str(), ammoId, count - beforeCount, bagId, bagSlots);
+    else if (noRoomForNewStack)
+        freeammo::NoteNoAmmoRoom(bot, "run refill");
 }
 }
 

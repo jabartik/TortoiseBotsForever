@@ -107,7 +107,7 @@ def check_pure_core_free(pure_h):
 
 def check_defaults(tbtext_cpp, conf_text, addon_info_text):
     clean = strip_comments(tbtext_cpp)
-    if 'GetBoolDefault("TortoiseBots.Texts.Localize", false)' not in clean:
+    if 'GetBoolDefault("TortoiseBots.Texts.Localize", false, true)' not in clean:
         raise AssertionError("TbText.cpp LoadConfig must read TortoiseBots.Texts.Localize defaulting to false")
     if "bool s_localize = false;" not in clean:
         raise AssertionError("TbText.cpp must initialize s_localize = false")
@@ -176,7 +176,7 @@ def check_bot_texts_wiring(slice_texts, host_texts, conf_text):
     host = strip_comments(host_texts)
     if "TbSqlNames::Query" not in host:
         raise AssertionError("TbBotTexts.cpp must read the table through the guarded TbSqlNames::Query")
-    if 'GetBoolDefault("TortoiseBots.BotTexts.Enable", false)' not in host:
+    if 'GetBoolDefault("TortoiseBots.BotTexts.Enable", false, true)' not in host:
         raise AssertionError("TbBotTexts.cpp must read TortoiseBots.BotTexts.Enable defaulting to false")
     load_body = function_body(host, r"void\s+Load\s*\(\s*\)\s*\{")
     schema_block = re.search(r"if\s*\(\s*schemaMissing\s*\)\s*\{([^}]*)\}", load_body, re.S)
@@ -301,7 +301,7 @@ def run_bot_texts_loader_cpp():
             "#include <string>\n"
             "struct FakeConfigMgr {\n"
             "    bool botTextsEnable = false;\n"
-            "    bool GetBoolDefault(char const*, bool def) const { return botTextsEnable; }\n"
+            "    bool GetBoolDefault(char const*, bool def, bool = false) const { return botTextsEnable; }\n"
             "};\n"
             "inline FakeConfigMgr* sConfigMgrPtr() { static FakeConfigMgr mgr; return &mgr; }\n"
             "#define sConfigMgr sConfigMgrPtr()\n",
@@ -510,8 +510,8 @@ class Mutations(unittest.TestCase):
         tbtext_cpp = read(HOST / "TbText.cpp")
         conf_text = read(CONF)
         addon_info = read(HOST / "TbAddonInfo.cpp")
-        mutated = tbtext_cpp.replace('GetBoolDefault("TortoiseBots.Texts.Localize", false)',
-                                     'GetBoolDefault("TortoiseBots.Texts.Localize", true)', 1)
+        mutated = tbtext_cpp.replace('GetBoolDefault("TortoiseBots.Texts.Localize", false, true)',
+                                     'GetBoolDefault("TortoiseBots.Texts.Localize", true, true)', 1)
         self.assertNotEqual(mutated, tbtext_cpp)
         with self.assertRaises(AssertionError):
             check_defaults(mutated, conf_text, addon_info)

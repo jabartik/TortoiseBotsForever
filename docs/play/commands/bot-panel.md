@@ -123,7 +123,9 @@ The bots' mechanic calls in party and raid chat (`TortoiseBots.RaidChat.Enable`)
 .bot help
 ```
 
-Prints the usage rows for the commands you may use: version, features, offers, who, follow, stay, attack, flee, stats, summon, add, logout, maintenance, totem, behavior, blessing, choice, service and the dungeon-finder fill.
+Prints usage rows for player commands, including version, features, offers, who, follow, stay, attack, flee, stats,
+summon, add, logout, maintenance, totem, behavior, blessing, choice, service and the dungeon-finder fill. The list
+includes commands that need a server switch.
 
 ### `.tb state` (GameMaster)
 
@@ -255,8 +257,8 @@ Writes every AI tick of one bot to the server log for up to 120 seconds (default
 .tb trace status
 ```
 
-The opt-in run recorder (`AiPlayerbot.RunTrace.Enabled`). Schema, files and the scorer: [Run Trace](../../server/run-trace.md).
+The opt-in run recorder (`AiPlayerbot.RunTrace.Enabled`). Up to four traces run at once, each bot in one trace; status lists the running traces the caller may see (and a trace that ended with a write failure until its starter or a GameMaster asks once), and a plain stop ends the caller's own trace when he owns exactly one, else the only running one. Schema, files and the scorer: [Run Trace](../../server/run-trace.md).
 
 ## Not on ForeverCore Yet
 
-`.bot inv`, `.bot professions`, `.bot lootlog`, `.bot item`, `.bot trace` and `.bot why` as player chat commands do not exist here; the addon serves the inventory and profession panels, and the GameMaster uses `.tb` for loot history and diagnosis. There is no `.bot totem ... drop` in chat (the addon sends it), and no persistence for behaviour, totem, blessing or choice values across a logout.
+`.bot inv`, `.bot professions`, `.bot lootlog`, `.bot item`, `.bot trace` and `.bot why` as player chat commands do not exist here; the addon serves the inventory and profession panels, and the GameMaster uses `.tb` for loot history and diagnosis. There is no `.bot totem ... drop` in chat (the addon sends it), and totem, blessing and choice values are cleared on logout. Auto CC choices are saved with the bot’s strategies.

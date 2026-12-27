@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "DB2Stores.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "LootRollAction.h"
@@ -1384,7 +1385,7 @@ namespace
         std::string accountName;
         if (!session || !AccountMgr::GetName(session->GetAccountId(), accountName))
             return false;
-        return TortoiseBots::world::CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", ""));
+        return TortoiseBots::world::CreateAccountAllowed(accountName, tbhost::livekeys::Get().testAccounts);
     }
 
     // How many copies of `itemId` the bot may wear at once: two rings, two trinkets, two one-handers when it dual wields.
@@ -1788,7 +1789,15 @@ bool ai::ServicePendingWonLoot(PlayerbotAI* ai, bool explicitPlayerOrder)
             TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
             sPlayerbotAIConfig.hireLoot);
         if (hireMayLoot && (!itr->queuedForLoot || explicitPlayerOrder))
-            lootStack->NotePlayerOrder(itr->lootGuid);
+        {
+            // A player's explicit sweep is an order; the automatic won-loot pass queues the
+            // source under its own mark so the window never takes a quest/key item the real
+            // player wanted.
+            if (explicitPlayerOrder)
+                lootStack->NotePlayerOrder(itr->lootGuid);
+            else
+                lootStack->NoteWonLootFetch(itr->lootGuid);
+        }
 
         bool const added = lootStack->Add(itr->lootGuid, true);
         if (!added && !lootStack->Contains(itr->lootGuid))

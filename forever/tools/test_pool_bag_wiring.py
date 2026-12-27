@@ -138,11 +138,12 @@ class PoolBagWiring(unittest.TestCase):
         # Every way an item leaves a hire asks HireItemMayLeave; the answer is default deny (policy).
         for path, needle in (("forever/src/host/TbHostTown.cpp", "HireItemMayLeave(bot, item)"),
                              ("ai/playerbot/strategy/actions/SellAction.cpp", "HireItemMayLeave(ai->GetBot(), item)"),
-                             ("ai/playerbot/strategy/actions/TradeAction.cpp", "HireItemMayLeave(bot, itemPtr)"),
+                             ("ai/playerbot/strategy/actions/TradeAction.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostMail.cpp", "HireItemMayLeave(bot, attachment)"),
                              ("forever/src/host/TbHostMail.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostAuction.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostBank.cpp", "HireItemMayLeave(bot, item)"),
+                             ("forever/src/host/TbHostCapitalErrands.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostGuild.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostGuild.cpp", "HireItemMayLeave(sender, sender->GetItemByGuid(attachment))"),
                              ("forever/src/host/TbAddonInv.cpp", "HireItemMayLeave(bot, item)"),
@@ -152,6 +153,20 @@ class PoolBagWiring(unittest.TestCase):
         sell = body(SELL, "bool SellAction::Sell(Player* requester, Item* item, Creature* vendor", "if (!vendor)")
         self.assertIn("hireKitTold", sell)          # one line per order, not one per item
 
+    def test_players_get_one_kit_refusal_for_all_four_transfers(self):
+        surfaces = (
+            ("forever/src/host/TbHostMail.cpp", "SendMailResult HandleSendMailWhisper(", "void HandleTradeGoldWhisper("),
+            ("forever/src/host/TbHostBank.cpp", "void DepositItems(", "void WithdrawItems("),
+            ("ai/playerbot/strategy/actions/TradeAction.cpp", "bool TradeAction::Execute(", "bool TradeAction::TradeItem("),
+            ("ai/playerbot/strategy/actions/AhAction.cpp", "bool AhAction::ExecuteCommand(", "bool AhAction::PostItem("),
+            ("forever/src/host/TbAddonTrade.cpp", "bool PlaceItemInOpenTrade(", "} // namespace trade"),
+        )
+        for path, start, end in surfaces:
+            with self.subTest(path=path):
+                command = body((ROOT / path).read_text(), start, end)
+                self.assertEqual(command.count("poolbags::kKitItemRefusal"), 1)
+                self.assertLess(command.index("HireItemMayLeave(bot, item)"), command.index("kKitItemRefusal"))
+
     def test_both_auction_posts_ask_before_they_post(self):
         # Single items and stacks have their own post function: each asks by itself, before the packet goes out.
         auction = (ROOT / "forever/src/host/TbHostAuction.cpp").read_text()
@@ -160,6 +175,19 @@ class PoolBagWiring(unittest.TestCase):
             text = body(auction, start, end)
             self.assertIn("HireItemMayLeave(bot, item)", text, start)
             self.assertLess(text.index("HireItemMayLeave(bot, item)"), text.index(post), start)
+
+    def test_mixed_trade_and_auction_report_success_and_refusal(self):
+        trade = body((ROOT / "ai/playerbot/strategy/actions/TradeAction.cpp").read_text(),
+                     "bool TradeAction::Execute(", "bool TradeAction::TradeItem(")
+        self.assertLess(trade.index("HireItemMayLeave(bot, item)"), trade.index("traded > 0 && traded >= count"))
+        self.assertIn('if (!kit || tradeChanged)\n        answer = "Trade window is ready";', trade)
+        self.assertIn("answer += TortoiseBots::poolbags::kKitItemRefusal;", trade)
+
+        auction = body((ROOT / "ai/playerbot/strategy/actions/AhAction.cpp").read_text(),
+                       "bool AhAction::ExecuteCommand(", "bool AhAction::PostItem(")
+        self.assertLess(auction.index("HireItemMayLeave(bot, item)"), auction.index("if (isExplicitSell && postedAny)"))
+        self.assertIn('postedAny ? "Auction posted. " : ""', auction)
+        self.assertIn("answer += TortoiseBots::poolbags::kKitItemRefusal;", auction)
 
     def test_received_items_are_noted_at_loot_and_trade(self):
         self.assertIn("NoteHireReceived(player, item)", (ROOT / "forever/src/TbScripts.cpp").read_text())

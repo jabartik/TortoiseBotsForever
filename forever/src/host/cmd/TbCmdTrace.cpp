@@ -25,6 +25,7 @@
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "WorldSession.h"
 #include "runtime/DungeonRunPolicy.h"
 
 namespace TortoiseBots
@@ -48,6 +49,14 @@ bool MayRecordBot(uint64_t /*requesterGuid*/, Player* /*bot*/)
     return true;
 }
 
+// The caller's real security: a chat command runs with the sender's WorldSession;
+// the console has no session and passes every permission.
+bool CallerIsGm(ChatHandler* handler)
+{
+    WorldSession* const session = handler ? handler->GetSession() : nullptr;
+    return !session || session->GetSecurity() >= SEC_GAMEMASTER;
+}
+
 // What the run trace's summary needs from the command side (runtime/RunTraceSummary.h): who drives the run and, while
 // `wantPlan`, the plan whose bosses the outcome is judged against. The ported run leader keeps one run per leader
 // (host/run/TbRun.h); a requester who commands the leader's party is the same run through its commander guid.
@@ -57,17 +66,20 @@ bool TraceContext(uint64_t requesterGuid, Player* anchor, bool wantPlan, RunTrac
     if (!anchor)
         return false;
     run::RunRec* rec = run::Find(anchor->GetGUID());
-    if (!rec)
-        if (Player* requester = PlayerOfGuidKeyCompat(requesterGuid))
-            rec = run::Find(requester->GetGUID());
-    if (!rec)
-        for (run::RunRec* candidate : run::All())
-            if (!run::Ended(*candidate) &&
-                GuidKeyCompat(h3::CommanderGuid(candidate->leader)) == requesterGuid)
-            {
-                rec = candidate;
-                break;
-            }
+    if (requesterGuid != 0)
+    {
+        if (!rec)
+            if (Player* requester = PlayerOfGuidKeyCompat(requesterGuid))
+                rec = run::Find(requester->GetGUID());
+        if (!rec)
+            for (run::RunRec* candidate : run::All())
+                if (!run::Ended(*candidate) &&
+                    GuidKeyCompat(h3::CommanderGuid(candidate->leader)) == requesterGuid)
+                {
+                    rec = candidate;
+                    break;
+                }
+    }
     if (rec && !run::Ended(*rec))
     {
         out.mode = RunTrace::RunMode::RunLeader;
@@ -158,8 +170,11 @@ bool HandleTrace(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return Say(handler, usage);
 
     RunTraceService& service = RunTraceService::Instance();
+    Player* const sender = SenderPlayer(handler);
+    bool const callerIsGm = CallerIsGm(handler);
+    RunTrace::TraceViewer const viewer{ sender ? GuidKeyCompat(sender->GetGUID()) : 0, callerIsGm };
     if (verb == "status")
-        return Say(handler, service.Status(true));
+        return Say(handler, service.Status(viewer));
 
     if (verb == "stop")
     {
@@ -168,11 +183,8 @@ bool HandleTrace(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         std::string const asked = args.w.size() > 1 ? args.w[1] : std::string();
         if (!asked.empty() && !RunTrace::ValidRunId(asked))
             return Say(handler, "Invalid run id: use 1-64 letters, digits, '.', '_' or '-'.");
-        if (char const* refusal = RunTrace::StopRunIdRefusal(service.RunId(), asked))
-            return Say(handler, std::string("The running trace is ") + service.RunId() + ", not " + asked +
-                "; nothing was stopped.");
         std::string message;
-        service.Stop("stop", message);
+        service.Stop(asked, viewer, "stop", message);
         return Say(handler, message);
     }
 
@@ -205,7 +217,6 @@ bool HandleTrace(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return Say(handler, "Invalid run id: use 1-64 letters, digits, '.', '_' or '-'.");
 
     std::string const scope = words.size() > 2 ? Lower(words[2]) : std::string("party");
-    Player* sender = SenderPlayer(handler);
     Player* anchor = nullptr;
     Player* single = nullptr;
     std::string why;
@@ -246,10 +257,11 @@ bool HandleTrace(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     params.driver = driver;
     params.context = &TraceContext;
     params.requester = sender ? sender->GetName() : std::string("console");
-    // The console has no character to resolve each frame: the anchor stands in for it, so the scope's own bots keep the
-    // run alive and the GM-only check above is not re-asked. A GM who typed the command uses their own guid (TB's rule:
-    // the trace ends when the requester leaves).
-    params.requesterGuid = GuidKeyCompat(sender ? sender->GetGUID() : anchor->GetGUID());
+    // The console's trace keeps the console as its one owner: requesterGuid 0 (the recorder treats it as always
+    // online, and the GM-only command's mayRecord stays true), not the party leader's or a bot's guid. A GM who typed
+    // the command uses their real security and their own guid (the trace ends when the requester leaves).
+    params.requesterGuid = sender ? GuidKeyCompat(sender->GetGUID()) : 0;
+    params.requesterIsGm = callerIsGm;
     params.mayRecord = &MayRecordBot;
     params.wholeParty = scope != "bot";
     params.anchorGuid = GuidKeyCompat(anchor->GetGUID());

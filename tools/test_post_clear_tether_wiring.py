@@ -37,7 +37,7 @@ def function_body(source, signature):
 class KeyIsReadAndDefaultsOn(unittest.TestCase):
     def test_loader_reads_the_key_with_default_zero_and_clamp(self):
         loader = text("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn(f'GetFloatDefault("{KEY}", defaults.postClearTetherYd)', loader)
+        self.assertIn(f'GetFloatDefault("{KEY}", defaults.postClearTetherYd, true)', loader)
         self.assertIn(f'BoundedFloat("{KEY}"', loader)
         body = function_body(loader, "void LoadConfig()")
         self.assertIn(f'BoundedFloat("{KEY}"', body)
@@ -80,7 +80,8 @@ class PolicyAndGlue(unittest.TestCase):
         self.assertIn("inline void ArmPostClearTether(", policy)
         self.assertIn("inline void PostClearTetherTick(", policy)
         self.assertIn("TB_RUN_FN ai::PostClearTether PostClearTetherFor(", policy)
-        self.assertIn("kPostClearTetherCapMs = 120000", policy)
+        self.assertIn("inline std::uint32_t PostClearTetherCapMs()", policy)
+        self.assertIn("return Tuning().restCapMs + 60000;", policy)
         self.assertIn("Tuning().postClearTetherYd", policy)
 
     def test_tick_runs_right_after_stand_leash_tick(self):

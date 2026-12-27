@@ -73,7 +73,7 @@ def check_off_touches_nothing(src, conf):
     assert guard, "the AV tick runs only for a live bot before or inside its match, and not after a leave was sent"
     for needle in ("STATUS_WAIT_JOIN", "STATUS_IN_PROGRESS"):
         assert needle in guard.group(0), f"the tick's branch must name {needle}"
-    assert 'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1)' in text, "the code fallback is the template's 1"
+    assert 'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1, true)' in text, "the code fallback is the template's 1"
     assert re.search(r"^TortoiseBots\.Bg\.Av\.Tactics = 1$", conf, re.M), "the template ships Tactics = 1"
     av = src[AV]
     assert "if (!AvTactics()" in av, "the AV layer asks the switch itself"
@@ -474,7 +474,7 @@ class BgAvMutations(unittest.TestCase):
 
     def test_default_mutation(self):
         mutated = sources()
-        mutated[QUEUE] = mutated[QUEUE].replace('GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1)',
+        mutated[QUEUE] = mutated[QUEUE].replace('GetIntDefault("TortoiseBots.Bg.Av.Tactics", 1, true)',
                                                 'GetIntDefault("TortoiseBots.Bg.Av.Tactics", 0)')
         self.assertFails(check_off_touches_nothing, mutated, CONF.read_text())
 

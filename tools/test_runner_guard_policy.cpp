@@ -1,5 +1,6 @@
 // TortoiseBots.Run.RunnerGuard: the pure rules (ai/playerbot/policy/combat/RunnerGuardPolicy.h).
 #include "../ai/playerbot/policy/combat/RunnerGuardPolicy.h"
+#include "../ai/playerbot/policy/death/PartyRaisePolicy.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -45,6 +46,26 @@ static bool BesideAt24Yd()
 
 int main()
 {
+    using Scope = RunnerGuardScope;
+    using TortoiseBots::partyraise::RaiseScope;
+    using TortoiseBots::partyraise::RaiseScopeFor;
+    auto const scopeFor = [](bool runKey, bool playerKey, bool inRun, RaiseScope party)
+    {
+        return RunnerGuardScopeFor(runKey && inRun, playerKey, [=] { return party == RaiseScope::Dungeon; });
+    };
+    auto const run = RaiseScopeFor(true, true, true, false, false, true);
+    auto const dungeon = RaiseScopeFor(true, true, true, false, false, false);
+    auto const raid = RaiseScopeFor(true, true, false, true, false, false);
+    auto const outdoors = RaiseScopeFor(true, true, false, false, false, false);
+    for (bool runKey : {false, true})
+        for (bool playerKey : {false, true})
+        {
+            CHECK(scopeFor(runKey, playerKey, true, run) == (runKey ? Scope::Run : Scope::Off));
+            CHECK(scopeFor(runKey, playerKey, false, dungeon) == (playerKey ? Scope::PlayerDungeon : Scope::Off));
+            CHECK(scopeFor(runKey, playerKey, false, raid) == Scope::Off);
+            CHECK(scopeFor(runKey, playerKey, false, outdoors) == Scope::Off);
+        }
+
     RunnerGuardScene clear;
     RunnerGuardScene beside;
     beside.besidePack = BesideAt24Yd();

@@ -38,7 +38,7 @@ class StoredLegAirGuard(unittest.TestCase):
         start = MOVE.index("if (singlePointMove)")
         branch = MOVE[start:MOVE.index("bool const hazardRewrote =", start)]
         air_idx = branch.index("DispatchPointAirborne(bot, movePosition,")
-        self.assertLess(air_idx, branch.index("mm.MovePoint("))
+        self.assertLess(air_idx, branch.index("ai::RunDoorPoint(ai, bot, movePosition.GetMapId(),"))
         self.assertLess(air_idx, branch.index("WalkChecked("))
         self.assertIn("dispatchMove.moveFailReason = MOVE_FAIL_INVALID_DEST;", branch)
 

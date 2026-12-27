@@ -23,7 +23,7 @@ def body(text, start, end="\n}"):
 
 class RangedReachStopWiringTest(unittest.TestCase):
     def test_hostile_ranged_reach_remembers_the_walk_it_launched(self):
-        execute = body(REACH_H, "virtual bool Execute(Event& event) override", "\n        }\n\n        // How a reach")
+        execute = body(REACH_H, "virtual bool ExecuteReach(Event& event)", "\n        }\n\n        // How a reach")
         self.assertIn("!isFriend && range > ATTACK_DISTANCE && !RequiresAttackableTarget();", execute)
         # Ranged is asked after the move: the hunter's melee fallback walks from inside it.
         self.assertLess(execute.index("MoveIntoRange(target, chaseDist)"), execute.index("ai->IsRanged(bot)"))
@@ -38,8 +38,8 @@ class RangedReachStopWiringTest(unittest.TestCase):
         # The rule itself and its cases: tools/test_ranged_approach_policy.cpp. A hunter gives it Auto Shot's minimum.
         self.assertIn('if (bot->GetClass() == CLASS_HUNTER)\n        ai->GetSpellRange("auto shot", &shotMax, &shotMin);', fn)
         self.assertIn("RangedReachWalkStops(dist, lm.reachWalkRange, shotMin, true, inRun)", fn)
-        self.assertIn("RangedReachWalkStops(dist, lm.reachWalkRange, shotMin,\n"
-                      "            inReach && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS), inRun)", fn)
+        self.assertRegex(fn, r"RangedReachWalkStops\(dist, lm.reachWalkRange, shotMin,\s+"
+                             r"inReach && bot->IsWithinLOSInMap\(target, LINEOFSIGHT_ALL_CHECKS\), inRun\)")
         self.assertIn("bool const inRun = TortoiseBots::run::BotInLiveRun(bot);", fn)
         self.assertIn("ai->StopMoving();", fn)
         # The engine booked a sleep for the whole walk: it wakes to cast.

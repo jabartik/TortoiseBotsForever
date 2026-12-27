@@ -68,5 +68,35 @@ int main()
         CHECK(!ai::IdleClearStallTick(reached, i % 8 == 0, 5000 - i, now));
         CHECK(!ai::IdleClearStallTick(gap, false, 5000 - i, 1000 + i * (ai::kIdleClearGapMs + 1)));
     }
+
+    // The climb rule: more than 6 yd above or below and a walking route longer than twice the straight line plus 10 yd,
+    // for the first 8 s the target is in combat with the party.
+    auto const climb = [](bool key, bool ordered, bool hurtsHealer, bool fightsParty, float heightYd, float routeYd,
+        float straightYd, std::uint32_t inCombatMs) {
+        return ai::IdleClearClimbHeld(key, ordered, hurtsHealer, fightsParty, heightYd, routeYd, straightYd, inCombatMs);
+    };
+    CHECK(climb(true, false, false, true, 12.0f, 60.0f, 20.0f, 1000));      // floor above, a stair route
+    CHECK(climb(true, false, false, true, -12.0f, 60.0f, 20.0f, 1000));     // floor below
+    CHECK(!climb(true, false, false, true, 12.0f, 40.0f, 20.0f, 1000));     // a ramp with a short route
+    CHECK(!climb(true, false, false, true, 12.0f, 50.0f, 20.0f, 1000));     // not longer than 2 * straight + 10
+    CHECK(!climb(true, false, false, true, 6.0f, 90.0f, 10.0f, 1000));      // within 6 yd of height
+    CHECK(climb(true, false, false, true, 6.1f, 90.0f, 10.0f, 1000));
+    CHECK(climb(true, false, false, true, 12.0f, 60.0f, 20.0f, ai::kIdleClearClimbMs - 1));
+    CHECK(!climb(true, false, false, true, 12.0f, 60.0f, 20.0f, ai::kIdleClearClimbMs)); // 8 s over
+    CHECK(!climb(true, false, true, true, 12.0f, 60.0f, 20.0f, 1000));      // the target attacks a healer
+    CHECK(!climb(true, true, false, true, 12.0f, 60.0f, 20.0f, 1000));      // a player's or the run's order
+    CHECK(!climb(false, false, false, true, 12.0f, 60.0f, 20.0f, 1000));    // key 0
+    CHECK(!climb(true, false, false, false, 12.0f, 60.0f, 20.0f, 1000));    // the target is not in combat with the party
+
+    // The clock is per target and party on the lead bot's memory: every member reads the same start.
+    std::vector<ai::IdleClearClimbClock> clocks;
+    CHECK(ai::IdleClearClimbElapsedMs(clocks, 7, 101, true, 1000) == 0);
+    CHECK(ai::IdleClearClimbElapsedMs(clocks, 7, 101, true, 4000) == 3000);
+    CHECK(ai::IdleClearClimbElapsedMs(clocks, 7, 101, true, 5000) == 4000); // another member, same start
+    CHECK(ai::IdleClearClimbElapsedMs(clocks, 7, 202, true, 5000) == 0);    // another target has its own clock
+    CHECK(ai::IdleClearClimbElapsedMs(clocks, 7, 202, true, 7000) == 2000);
+    CHECK(ai::IdleClearClimbElapsedMs(clocks, 9, 101, true, 6000) == 0);    // another party starts anew
+    CHECK(ai::IdleClearClimbElapsedMs(clocks, 7, 101, false, 6500) == 0);   // out of combat with the party: reset
+    CHECK(ai::IdleClearClimbElapsedMs(clocks, 7, 101, true, 8000) == 0);
     return 0;
 }

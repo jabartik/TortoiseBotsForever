@@ -148,8 +148,8 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         reach = REACH.read_text()
         verdict = body(reach, "int ai::StandPullLeashVerdict(")
         self.assertIn("tank && HoldTankHeld(bot, target)", verdict)  # no stand pull to read
-        self.assertLess(verdict.index("if (StandPullTankHeld(ai, bot, target, leash, facts))"),
-                        verdict.index("return HoldTankHeld(bot, target) ? 1 : 0;"))
+        self.assertLess(verdict.index("StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz, &tankPack)"),
+                        verdict.index("if (HoldTankHeld(bot, target))"))
         supervise = body(reach, "bool ai::StandPullLeashSupervise(")
         self.assertIn("HoldTankHeld(bot, chased);", supervise)
         self.assertLess(supervise.index("StandPullTankHeld(ai, bot, chased"), supervise.index("HoldTankHeld(bot, chased);"))
@@ -191,7 +191,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn(".reload config", block)
         self.assertIn("next tick", block)
         loader = (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text()
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldRangedHitKeep", defaults.standHoldRangedHitKeep)', loader)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldRangedHitKeep", defaults.standHoldRangedHitKeep, true)', loader)
         tuning = (ROOT / "runtime/DungeonRunTuning.h").read_text()
         self.assertIn("bool standHoldRangedHitKeep = false;", tuning)
         self.assertIn("Tuning().standHoldRangedHitKeep", POLICY)
@@ -267,7 +267,9 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("else if (baitRow && o.alive && group)", FACTS)
         self.assertIn("formationMembers(std::uint32_t(group->GetLeaderSpawnId()))", FACTS)
         # Host: an own spawn not read sets the unread flag the bait reads (no formation is dead on it).
-        self.assertIn("f.standPullOwnUnread = f.standPullOwnUnread || anyUnread;", FACTS_PURE)
+        # Only an unread spawn whose whole formation is read and left to a later row is resolved.
+        self.assertIn("f.standPullOwnUnread = f.standPullOwnUnread || unresolved;", FACTS_PURE)
+        self.assertIn("if (!resolved)\n                unresolved = true;", FACTS_PURE)
         # Policy: the flag is a Facts field, the death and the clock need a complete read, the engaged test joins by guid.
         self.assertIn("bool standPullOwnUnread = false;", POLICY)
         self.assertIn("if (!anyAlive && !f.standPullOwnUnread)", POLICY)

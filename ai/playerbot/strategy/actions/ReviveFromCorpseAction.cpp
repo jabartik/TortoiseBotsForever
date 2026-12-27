@@ -5,10 +5,12 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "Config.h"
 #include "playerbot/FleeManager.h"
+#include "playerbot/GroupMembers.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/DeadValues.h"
 #include "playerbot/policy/death/SafeRevivePolicy.h"
+#include "playerbot/policy/death/PartyGhostPolicy.h"
 #include "DB2Structure.h"
 #include "playerbot/policy/dungeon/GhostStallPolicy.h"
 #include "playerbot/policy/travel/GraveyardTeleportPolicy.h"
@@ -23,8 +25,11 @@
 #include "ObjectAccessor.h"
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
+#include "WaypointManager.h"
 #include "TbBotMgr.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbGridHelpers.h"
+#include "host/player/TbPlayerCmd.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/run/TbRun.h"
 #endif
@@ -62,7 +67,7 @@ namespace
         // Bots run to their body by default and take the healer only when the
         // body is out of reach or among the mobs that killed them: the sickness
         // on top only sent them back into a fight at a quarter of their stats.
-        if (!sConfigMgr->GetBoolDefault("TortoiseBots.World.BotResurrectionSickness", false))
+        if (!tbhost::livekeys::Get().botResurrectionSickness)
             bot->RemoveAurasDueToSpell(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS);
         return true;
     }
@@ -100,7 +105,10 @@ namespace
             return false;
 
         FleeManager manager(bot, TortoiseBots::kReviveEscapeYd, 0.0f, true, WorldPosition(bot));
-        return manager.CalculateDestination(&x, &y, &z);
+        return manager.CalculateDestination(&x, &y, &z, nullptr, 0, [ai, bot](float px, float py, float pz)
+        {
+            return ai::OwnStepShutDoorPathVetoed(ai, bot, px, py, pz, "revive escape");
+        });
     }
 
     // Alive units near an arbitrary point, the same set "possible targets no
@@ -117,6 +125,98 @@ namespace
                 point.sqDistance(unit) <= rangeSq;
         }
     };
+
+    // The living units around `centre` that could wake on a ghost coming back there: not friendly, open to a fight with a
+    // player, evading ones included (a pack walking home is still there).
+    std::list<ObjectGuid> PartyFoesAround(Player* bot, WorldPosition const& centre, float radius)
+    {
+        std::list<ObjectGuid> foes;
+        std::list<Unit*> found;
+        UnfriendlyNearPointCheck check{ bot, centre, radius * radius };
+        TortoiseBots::units::VisitUnits(bot, found, check, WorldPosition(bot).fDist(centre) + radius);
+        for (Unit* unit : found)
+        {
+            if (unit->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_NOT_ATTACKABLE_1 | UNIT_FLAG_UNINTERACTIBLE |
+                    UNIT_FLAG_IMMUNE_TO_PC)))
+                continue;
+            if (Creature const* creature = unit->ToCreature())
+                if (creature->IsTrigger() || creature->GetCreatureType() == CREATURE_TYPE_CRITTER)
+                    continue;
+            foes.push_back(unit->GetGUID());
+        }
+        return foes;
+    }
+
+    std::vector<TortoiseBots::partyghost::EnemyMovement> PartyFoeMovementAround(Player* bot, WorldPosition const& centre,
+        float radius)
+    {
+        using namespace TortoiseBots::partyghost;
+        auto const spotOf = [](Position const& at)
+        {
+            return Spot{ at.GetPositionX(), at.GetPositionY(), at.GetPositionZ() };
+        };
+        std::vector<EnemyMovement> foes;
+        // A patrol can reach the reclaim area from beyond the range of a stationary enemy.
+        float const scanYd = radius + bot->GetMap()->GetVisibilityRange();
+        for (ObjectGuid const& guid : PartyFoesAround(bot, centre, scanYd))
+        {
+            Unit* const unit = ObjectAccessor::GetUnit(*bot, guid);
+            if (!unit)
+                continue;
+            EnemyMovement& enemy = foes.emplace_back();
+            enemy.now = spotOf(unit->GetPosition());
+            enemy.wakeYd = WorldPosition::ReviveAggroRange(unit, bot);
+            Creature* const creature = unit->ToCreature();
+            if (!creature)
+                continue;
+            if (creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE)
+            {
+                creature->GetRespawnPosition(&enemy.wanderYd);
+                enemy.home = spotOf(creature->GetHomePosition());
+            }
+            bool const waypointActive =
+                creature->GetMotionMaster()->GetCurrentMovementGeneratorType() == WAYPOINT_MOTION_TYPE;
+            if (!waypointActive && creature->GetDefaultMovementType() != WAYPOINT_MOTION_TYPE)
+                continue;
+            uint32 pathId = waypointActive ? creature->GetCurrentWaypointInfo().second : 0;
+            if (!pathId)
+                pathId = creature->GetWaypointPathId();
+            if (WaypointPath const* path = pathId ? sWaypointMgr->GetPath(pathId) : nullptr)
+            {
+                enemy.waypoints.reserve(path->Nodes.size() + 1);
+                for (WaypointNode const& node : path->Nodes)
+                    enemy.waypoints.push_back({ node.X, node.Y, node.Z });
+                if (enemy.waypoints.size() > 1 && !path->Flags.HasFlag(WaypointPathFlags::FollowPathBackwardsFromEndToStart))
+                    enemy.waypoints.push_back(enemy.waypoints.front());
+            }
+        }
+        return foes;
+    }
+
+    // One "I wait as a ghost" line speaks for the whole party (PartyGhostPolicy.h).
+    void TellPartyGhostWait(PlayerbotAI* ai, Player* bot, Player* master, int stage)
+    {
+        static std::mutex mutex;
+        static TortoiseBots::partyghost::PartyLines lines;
+        Group* const group = bot->GetGroup();
+        if (!group)
+            return;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!lines.Take(group->GetGUID().GetCounter(), stage, static_cast<int64>(time(nullptr))))
+                return;
+        }
+        // `.bot revive all` is named when it works for any dead bot here, not only for the one that speaks.
+        bool canRevive = TortoiseBots::player::MayRevive(master, bot);
+        std::uint32_t summonWait = canRevive ? TortoiseBots::player::ReviveHereSummonWait(master, bot) : 0;
+        for (Player* member : LiveGroupMembers(group))
+            if (member != bot && !member->IsAlive() && TortoiseBots::player::MayRevive(master, member))
+            {
+                canRevive = true;
+                summonWait = std::max(summonWait, TortoiseBots::player::ReviveHereSummonWait(master, member));
+            }
+        ai->SayToParty(TortoiseBots::partyghost::WaitLine(canRevive, summonWait));
+    }
 
     // Static spawn data answers for points no loaded grid holds. A spawn with
     // a phase of its own is not visible to a ghost standing in the empty phase.
@@ -800,6 +900,13 @@ uint32 ai::MapEntranceFallbackDoor(Player* bot)
     return loc && loc->Loc.GetMapId() == map->GetId() ? first->ID : 0;
 }
 
+bool ai::PartyReviveSafeHere(Player* bot)
+{
+    WorldPosition const here(bot);
+    return TortoiseBots::partyghost::PartySpotClear({ here.getX(), here.getY(), here.getZ() },
+        PartyFoeMovementAround(bot, here, TortoiseBots::kReviveAggroScanYd));
+}
+
 bool ReviveFromCorpseAction::Execute(Event& event)
 {
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
@@ -857,7 +964,14 @@ bool ReviveFromCorpseAction::Execute(Event& event)
         return false;
     }
 
-    if (!master && !ai->HasActivePlayerMaster())
+    bool const freeReviveCheck = !master && !ai->HasActivePlayerMaster();
+    // A player's party outdoors never comes back among enemies: `find corpse` walks to a free spot or waits.
+    if (TortoiseBots::partyghost::Applies(ai->PlayerPartyRaiseScope()) && !PartyReviveSafeHere(bot))
+    {
+        sLog.outDetail("[BOT CORPSE] %s: revive from corpse - BLOCKED: an enemy would wake on it here", (bot->GetName().c_str()));
+        return false;
+    }
+    if (freeReviveCheck)
     {
         std::list<ObjectGuid> nearUnits = AI_VALUE(std::list<ObjectGuid>, "possible targets no los");
         uint32 const aggro = WorldPosition(bot).GetUnitsAggro(nearUnits, bot);
@@ -878,7 +992,8 @@ bool ReviveFromCorpseAction::Execute(Event& event)
             }
             ai->safeReviveNoSafePoint_ = decision == TortoiseBots::SafeReviveDecision::SpiritHealer;
             sLog.outDetail("[BOT CORPSE] %s: revive from corpse - BLOCKED: %u hostile(s) would aggro here, %s",
-                (bot->GetName().c_str()), aggro, safePointInReach ? "moving to a safe point" : "no safe point, spirit healer");
+                (bot->GetName().c_str()), aggro,
+                safePointInReach ? "moving to a safe point" : "no safe point, spirit healer");
             return false;
         }
     }
@@ -899,6 +1014,7 @@ bool ReviveFromCorpseAction::Execute(Event& event)
         sLog.outDetail("[BOT CORPSE] %s: revive from corpse - RECLAIM DROPPED by core (still dead), retrying next tick", (bot->GetName().c_str()));
         return false;
     }
+    ai->StartPartyReclaimHold();
 
     sLog.outDetail("Bot #%llu %s:%d <%s> revives at body", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
     ai->safeReviveUnsafeSinceMs_ = 0;
@@ -938,12 +1054,168 @@ bool ReviveFromCorpseAction::Execute(Event& event)
     return true;
 }
 
+bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& result)
+{
+    Player* const master = ai->GetLiveMaster();
+    Map* const map = bot->FindMap();
+    if (!master || !map)
+        return false;
+    WorldPosition const corpsePos(corpse);
+    time_t const ghostTime = corpse->GetGhostTime();
+
+    TortoiseBots::partyghost::GraveFacts facts;
+    facts.keyOn = sPlayerbotAIConfig.playerGraveyardRevive;
+    facts.corpseRunOrdered = corpseRunOrdered;
+    facts.playerAlive = master->IsAlive();
+    facts.playerInCombat = master->IsInCombat();
+    facts.playerSameMap = master->FindMap() == map;
+    facts.sightYd = sPlayerbotAIConfig.sightDistance;
+
+    // Walking back to the spirit healer.
+    if (AI_VALUE2(time_t, "manual time", "party grave return") == ghostTime)
+    {
+        if (TortoiseBots::partyghost::GraveReturnHolds(facts))
+        {
+            if (!bot->isMoving())
+            {
+                // To the yard first (the healer is not listed from afar), then the healer's own action.
+                WorldSafeLocsEntry const* const yard = ClosestGraveyardSafe(bot, corpse->GetMapId(), corpsePos.getX(),
+                    corpsePos.getY(), corpsePos.getZ(), bot->GetTeam());
+                if (yard && yard->Loc.GetMapId() == bot->GetMapId() && WorldPosition(bot).fDist(WorldPosition(yard)) > 15.0f)
+                    MoveTo(yard->Loc.GetMapId(), yard->Loc.GetPositionX(), yard->Loc.GetPositionY(), yard->Loc.GetPositionZ(),
+                        false, false, false, true, "move_revive");
+                else
+                    ai->DoSpecificAction("spirit healer", Event(), true);
+            }
+            result = true;
+            return true;
+        }
+        SET_AI_VALUE2(time_t, "manual time", "party grave return", 0);
+    }
+
+    // Sent to the graveyard after five minutes: back to life there, as the host raises a ghost without a player.
+    if (ghostWait_.wayOut && ghostWait_.death == ghostTime)
+    {
+        result = true;
+        if (bot->IsBeingTeleported())
+            return true;
+        ghostWait_.wayOut = false;
+        WorldPosition const here(bot);
+        if (here.GetUnitsAggro(PartyFoesAround(bot, here, TortoiseBots::kReviveAggroScanYd), bot) == 0)
+        {
+            bot->ResurrectPlayer(0.5f, false);
+            if (bot->IsAlive())
+            {
+                bot->SpawnCorpseBones();
+                TortoiseBots::BotMgr::Instance().NoteReviveKind(bot->GetGUID(), 1);
+                sLog.outDetail("[BOT CORPSE] %s: find corpse - waited out, back to life at the graveyard", (bot->GetName().c_str()));
+            }
+            return true;
+        }
+        TellPartyGhostWait(ai, bot, master, 1);
+        return true;
+    }
+
+    // Outside the reclaim range the ordinary walk to the body goes on.
+    if (!corpse->IsWithinDistInMap(bot, (float)CORPSE_RECLAIM_RADIUS, true))
+        return false;
+
+    if (PartyReviveSafeHere(bot))
+    {
+        // A player beside the body: the ordinary walk goes to him, the revive is judged where the ghost stands.
+        if (facts.playerSameMap && master != bot && WorldPosition(master).fDist(corpsePos) < CORPSE_RECLAIM_RADIUS - 5.0f)
+            return false;
+        int64 const reclaimWait = ghostTime +
+            bot->GetCorpseReclaimDelay(corpse->GetType() == CORPSE_RESURRECTABLE_PVP) - time(nullptr);
+        if (reclaimWait > 0)
+            ai->StopMoving();
+        result = reclaimWait > 0;   // false: yield to `revive from corpse`
+        return true;
+    }
+
+    result = true;
+    time_t const now = time(nullptr);
+    if (bot->isMoving() ||
+        now - AI_VALUE2(time_t, "manual time", "party ghost pick failed") < TortoiseBots::partyghost::kPickAgainSec)
+        return true;
+
+    auto const foes = PartyFoeMovementAround(bot, corpsePos,
+        TortoiseBots::partyghost::kOuterRingYd + TortoiseBots::kReviveAggroScanYd);
+    TortoiseBots::partyghost::Spot const body{ corpsePos.getX(), corpsePos.getY(), corpsePos.getZ() };
+    TortoiseBots::partyghost::Spot const ghost{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+    bool const walking = TortoiseBots::partyghost::PickSpot(TortoiseBots::partyghost::Spots(body, ghost),
+        [&](TortoiseBots::partyghost::Spot& spot)
+        {
+            // A spot under the ghost's feet is not a walk: it stands there and it is not free.
+            if (bot->GetExactDist2d(spot.x, spot.y) < 3.0f)
+                return false;
+            spot.z = TortoiseBots::partyghost::SpotHeight(body, spot, INVALID_HEIGHT,
+                [map](float x, float y, float fromZ) { return GhostGroundHeight(map, x, y, fromZ); });
+            if (spot.z <= INVALID_HEIGHT)
+                return false;
+            WorldPosition const point(bot->GetMapId(), spot.x, spot.y, spot.z);
+            return corpsePos.distance(point) < CORPSE_RECLAIM_RADIUS - 2.0f &&
+                TortoiseBots::partyghost::PartySpotClear(spot, foes);
+        },
+        [&](TortoiseBots::partyghost::Spot const& spot)
+        {
+            WorldPosition const point(bot->GetMapId(), spot.x, spot.y, spot.z);
+            // ignoreEnemyTargets: a ghost walks through the pack, the enemy clip would end its route there.
+            // The path must end at the spot, its height too: never a roof or ledge the ghost cannot walk to.
+            return point.isPathTo(WorldPosition(bot).getPathTo(point, bot), 3.0f, 3.0f) &&
+                MoveTo(bot->GetMapId(), spot.x, spot.y, spot.z, false, false, false, true, "move_revive");
+        });
+    if (walking)
+        return true;
+
+    SET_AI_VALUE2(time_t, "manual time", "party ghost pick failed", now);
+    ai->StopMoving();
+    WorldSafeLocsEntry const* const grave = ClosestGraveyardSafe(bot, corpse->GetMapId(), corpsePos.getX(),
+        corpsePos.getY(), corpsePos.getZ(), bot->GetTeam());
+    bool const graveHere = grave && grave->Loc.GetMapId() == bot->GetMapId();
+    if (graveHere)
+    {
+        WorldPosition const gravePos(grave);
+        facts.healerAtGraveyard = HasSpawnedSpiritHealerAt(gravePos);
+        facts.playerFromBodyYd = WorldPosition(master).fDist(corpsePos);
+        facts.playerFromGraveYd = WorldPosition(master).fDist(gravePos);
+        if (TortoiseBots::partyghost::GraveReturnStarts(facts))
+        {
+            SET_AI_VALUE2(time_t, "manual time", "party grave return", ghostTime);
+            sLog.outDetail("[BOT CORPSE] %s: find corpse - no free spot at the body and the player is at the graveyard, coming back at the spirit healer",
+                (bot->GetName().c_str()));
+            return true;
+        }
+    }
+    switch (TortoiseBots::partyghost::NoteWait(ghostWait_, ghostTime, now))
+    {
+        case TortoiseBots::partyghost::WaitStep::Tell:
+            sLog.outDetail("[BOT CORPSE] %s: find corpse - no spot at the body is free of enemies, waiting as a ghost",
+                (bot->GetName().c_str()));
+            TellPartyGhostWait(ai, bot, master, 0);
+            break;
+        case TortoiseBots::partyghost::WaitStep::WayOut:
+            // The way out of a bot without a player, never back among enemies.
+            if (graveHere && !corpseRunOrdered && ScanReviveSpot(ai, bot, WorldPosition(grave), true).hostiles == 0 &&
+                bot->TeleportTo(grave->Loc))
+                ghostWait_.wayOut = true;
+            else
+                TellPartyGhostWait(ai, bot, master, 1);
+            break;
+        case TortoiseBots::partyghost::WaitStep::None:
+            break;
+    }
+    return true;
+}
+
 bool FindCorpseAction::Execute(Event& event)
 {
     if (bot->InBattleground())
         return false;
 
-    Corpse* corpse = bot->GetCorpse();
+    Player* master = ai->GetGroupMaster();
+    Corpse* const returnCorpse = TortoiseBots::BotMgr::Instance().DungeonCorpseForReturn(bot, master);
+    Corpse* corpse = returnCorpse ? returnCorpse : bot->GetCorpse();
     if (!corpse)
     {
         sLog.outDetail("[BOT CORPSE] %s: find corpse - no corpse, abort", (bot->GetName().c_str()));
@@ -955,7 +1227,6 @@ bool FindCorpseAction::Execute(Event& event)
     // resurrect the bot (no res spell / too low level) and would otherwise leave it waiting.
     bool manualCorpseRun = AI_VALUE(bool, "corpse run");
 
-    Player* master = ai->GetGroupMaster();
     WorldPosition botPos(bot), corpsePos(corpse), moveToPos = corpsePos, masterPos(master);
     float reclaimDist = CORPSE_RECLAIM_RADIUS - 5.0f;
     int64 deadTime = time(nullptr) - corpse->GetGhostTime();
@@ -963,6 +1234,15 @@ bool FindCorpseAction::Execute(Event& event)
     MapEntry const* corpseMapEntry = sMapStore.LookupEntry(corpsePos.getMapId());
     bool corpseInDungeon = corpseMapEntry && corpseMapEntry->IsDungeon();
     uint32 dungeonMapId = corpseInDungeon ? corpsePos.getMapId() : 0;
+    uint32 const returnCopy = returnCorpse ? returnCorpse->GetInstanceId() : 0;
+
+    if (TortoiseBots::partyghost::Applies(ai->PlayerPartyRaiseScope()) && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
+        botPos.GetMapId() == corpsePos.GetMapId() && !corpseInDungeon)
+    {
+        bool result = false;
+        if (PartyGhost(corpse, manualCorpseRun, result))
+            return result;
+    }
 
     // Bounded wait for a nearby resurrect-capable master. Past the timeout the run
     // goes anyway: the master may be the wrong class, OOM, mid-fight, or simply not
@@ -1003,7 +1283,7 @@ bool FindCorpseAction::Execute(Event& event)
     // bot there. The walk takes the doors on the ghost's own map; this timeout
     // teleports, so it may also take a door on the map the instance is entered
     // from (CorpseEntrancePolicy.h), with the core's own trigger as the fallback.
-    if (corpseInDungeon && deadTime >= 5 * MINUTE)
+    if (corpseInDungeon && !returnCopy && deadTime >= 5 * MINUTE)
     {
         AreaTriggerEntry const* entranceTrigger = nullptr;
         AreaTriggerTeleport const* entranceTeleport = nullptr;
@@ -1037,18 +1317,18 @@ bool FindCorpseAction::Execute(Event& event)
         AreaTriggerTeleport const* entranceTeleport = nullptr;
         if (FindInstanceEntranceTrigger(corpsePos.GetMapId(), botPos.GetMapId(), botPos, corpsePos, false, entranceTrigger, entranceTeleport))
         {
-            // Near the door: step into the instance. Otherwise walk to it on this map.
+            // A stalled return uses the same door so the bot still revives inside the dungeon.
             float const triggerRadius = std::max(5.0f, entranceTrigger->Radius);
             WorldPosition const portalPos(entranceTrigger->ContinentID, entranceTrigger->Pos.X, entranceTrigger->Pos.Y, entranceTrigger->Pos.Z);
             float const distToPortal = botPos.fDist(portalPos);
-            if (distToPortal <= triggerRadius + 2.0f)
+            if (distToPortal <= triggerRadius + 2.0f || (returnCopy && deadTime >= 5 * MINUTE))
             {
-                sLog.outBasic("[BOT CORPSE] %s: reached instance entrance portal %u (dist=%.1f <= %.1f), entering instance %u",
+                sLog.outBasic("[BOT CORPSE] %s: using instance entrance portal %u (dist=%.1f, range=%.1f), entering map %u",
                     (bot->GetName().c_str()), entranceTrigger->ID, distToPortal, triggerRadius + 2.0f, corpsePos.GetMapId());
                 bot->GetMotionMaster()->Clear();
-                bot->TeleportTo(entranceTeleport->Loc.GetMapId(), entranceTeleport->Loc.GetPositionX(),
-                    entranceTeleport->Loc.GetPositionY(), entranceTeleport->Loc.GetPositionZ(),
-                    entranceTeleport->Loc.GetOrientation());
+                TeleportToOptions const options = returnCopy ? TELE_REVIVE_AT_TELEPORT : TELE_TO_NONE;
+                if (bot->TeleportTo(entranceTeleport->Loc, options) && returnCopy)
+                    ai->SetPartyReturnWaitFor(dungeonMapId, returnCopy);
                 return true;
             }
 
@@ -1361,7 +1641,7 @@ bool FindCorpseAction::isUseful()
     if (bot->InBattleground())
         return false;
 
-    return bot->GetCorpse();
+    return bot->GetCorpse() || TortoiseBots::BotMgr::Instance().DungeonCorpseForReturn(bot, ai->GetGroupMaster());
 }
 
 // Resurrection sickness only for bots a real player answers for. A pool bot

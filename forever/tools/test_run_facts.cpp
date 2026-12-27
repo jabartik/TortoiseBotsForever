@@ -171,6 +171,10 @@ struct Mob
     std::uint64_t formation = 0;
     // the leader's spawn id of that formation (the chase veto's exemption: a joiner with no unit row is the row's too)
     std::uint32_t formationSpawn = 0;
+    // a matched unit row of a later step assigns this spawn (fx::LaterRowAssignsSpawn; scripted for the leave-later rule)
+    bool laterRow = false;
+    std::uint8_t laterLeg = 0;
+    std::uint16_t laterSeq = 0;
 };
 
 class ScriptWorld : public fx::StepWorld
@@ -408,6 +412,35 @@ public:
     bool StandPullOwn(ai::PlanStep const& step, std::vector<fx::StandPullOwnObs>& out,
         std::vector<std::uint32_t>& spawnIds, std::vector<std::uint32_t>& formationSpawnIds) override
     {
+        auto membersOf = [&](std::uint64_t formation)
+        {
+            std::vector<fx::StandPullOwnMemberObs> list;
+            for (Mob const& other : mobs)
+            {
+                if ((other.formation ? other.formation : other.handle) != formation)
+                    continue;
+                fx::StandPullOwnMemberObs mo;
+                mo.spawnId = std::uint32_t(other.handle);
+                mo.entry = other.entry;
+                if (other.spawnLoaded)
+                {
+                    mo.read = true;
+                    mo.alive = other.alive;
+                    if (other.alive)
+                    {
+                        mo.inCombat = other.inCombat;
+                        mo.evading = other.evading;
+                    }
+                }
+                else if (other.respawnPending)
+                    mo.read = true;
+                mo.laterRow = other.laterRow;
+                mo.laterLeg = other.laterLeg;
+                mo.laterSeq = other.laterSeq;
+                list.push_back(mo);
+            }
+            return list;
+        };
         for (Mob const& m : mobs)
         {
             if (m.packSpawn && !m.spawnLoaded && !m.respawnPending)
@@ -416,6 +449,8 @@ public:
                 spawnIds.push_back(std::uint32_t(m.handle));
                 fx::StandPullOwnObs unread;
                 unread.unread = true;
+                unread.spawnId = std::uint32_t(m.handle);
+                unread.ownSpawn = true;
                 out.push_back(unread);
                 continue;
             }
@@ -438,6 +473,8 @@ public:
                 {
                     fx::StandPullOwnObs unread;
                     unread.unread = true;
+                    unread.spawnId = std::uint32_t(m.handle);
+                    unread.ownSpawn = true;
                     out.push_back(unread);
                 }
                 else if (anyAliveStealthed)
@@ -450,10 +487,13 @@ public:
                         if (&other != &m && other.spawnLoaded && other.alive &&
                             (other.formation ? other.formation : other.handle) == o.formation)
                         {
+                            if (!o.spawnId)
+                                o.spawnId = std::uint32_t(other.handle);
                             float const d = fx::Dist3(other.x, other.y, other.z, step.x, step.y, step.z);
                             if (o.distPoint < 0.0f || d < o.distPoint)
                                 o.distPoint = d;
                         }
+                    o.members = membersOf(o.formation);
                     out.push_back(o);
                 }
                 else
@@ -462,6 +502,9 @@ public:
                     // own spawn with no body left to observe).
                     fx::StandPullOwnObs o;
                     o.formation = m.formation ? m.formation : m.handle;
+                    o.spawnId = std::uint32_t(m.handle);
+                    o.ownSpawn = true;
+                    o.members = membersOf(o.formation);
                     out.push_back(o);
                 }
                 continue;
@@ -474,6 +517,8 @@ public:
                 formationSpawnIds.push_back(m.formationSpawn);
             fx::StandPullOwnObs o;
             o.formation = m.formation ? m.formation : m.handle;
+            o.spawnId = std::uint32_t(m.handle);
+            o.ownSpawn = true;
             o.bodyAlive = m.alive;
             if (m.alive)
                 o.distPoint = fx::Dist3(m.x, m.y, m.z, step.x, step.y, step.z);
@@ -502,6 +547,7 @@ public:
             o.formationStealthed = anyAlive && allStealth;
             if (!o.alive && unresolved)
                 o.unread = true;
+            o.members = membersOf(o.formation);
             out.push_back(o);
         }
         return !out.empty();
@@ -3344,6 +3390,105 @@ void LaterRowSpawnChecks(std::vector<std::string>& failures)
     check(fx::LaterRowAssignsSpawn(current, nullptr, true, spawn, ai::kPlanFlagAlliance), false, "no step for the row");
 }
 
+// TortoiseBots.Run.StandPullLeaveLaterRow: FillStandPullOwn lists a formation only when every own spawn of the row is
+// read dead, every configured member is read, every living member is on a matched unit row of a later step, out of
+// combat and not evading; one record per living member. Any gap (own alive/unread, living member not later, in combat
+// or evading, member not loaded/read) lists nothing.
+void StandPullLeaveLaterRowChecks(std::vector<std::string>& failures)
+{
+    // The key is on by default: a player-led run and a raid map read no later-row spawn, so their waits are unchanged.
+    if (!fx::LeaveLaterRowOn(true, false, false))
+        failures.push_back("leave later: off in a bot-led five-man run");
+    if (fx::LeaveLaterRowOn(true, true, false))
+        failures.push_back("leave later: acts in a player-led run");
+    if (fx::LeaveLaterRowOn(true, false, true))
+        failures.push_back("leave later: acts on a raid map");
+    if (fx::LeaveLaterRowOn(false, false, false))
+        failures.push_back("leave later: acts with the key off");
+
+    std::uint64_t const formation = 0x3e;
+    auto make = [&](bool ownAlive, bool ownUnread, bool memberRead, bool memberAlive, bool laterRow, bool inCombat,
+        bool evading, std::uint32_t memberSpawn = 10485)
+    {
+        fx::StandPullOwnObs o;
+        o.formation = formation;
+        o.spawnId = 10481;
+        o.ownSpawn = true;
+        o.bodyAlive = ownAlive;
+        o.alive = ownAlive || (memberRead && memberAlive);
+        o.unread = ownUnread;
+        if (ownUnread)
+            o.formation = 0; // no body and no respawn pending: its grid is not loaded, formation unknown
+        fx::StandPullOwnMemberObs dead;
+        dead.spawnId = 10481;
+        dead.entry = 10481;
+        dead.read = true;
+        fx::StandPullOwnMemberObs living;
+        living.spawnId = memberSpawn;
+        living.entry = memberSpawn;
+        living.read = memberRead;
+        living.alive = memberAlive;
+        living.laterRow = laterRow;
+        living.laterLeg = 4;
+        living.laterSeq = 53;
+        living.inCombat = inCombat;
+        living.evading = evading;
+        o.members = { dead, living };
+        std::vector<fx::StandPullOwnObs> seen = { o };
+        Run run;
+        Facts f;
+        fx::FillStandPullOwn(f, run, seen);
+        return f.standPullOwnLaterRow;
+    };
+    auto const listed = make(false, false, true, true, true, false, false);
+    bool const okListed = listed.size() == 1 && listed[0].formation == formation && listed[0].spawnId == 10485 &&
+        listed[0].entry == 10485 && listed[0].leg == 4 && listed[0].seq == 53;
+    if (!okListed)
+        failures.push_back("leave-later: a dead own spawn with a living later-row member out of combat must list that member");
+    if (!make(false, false, true, true, false, false, false).empty())
+        failures.push_back("leave-later: a living member on no later row must not be listed");
+    if (!make(false, false, true, true, true, true, false).empty())
+        failures.push_back("leave-later: a living member in combat must not be listed");
+    if (!make(false, false, true, true, true, false, true).empty())
+        failures.push_back("leave-later: an evading living member must not be listed");
+    if (!make(false, false, true, true, true, false, false, 0).empty())
+        failures.push_back("leave-later: a member with no later-row spawn must not be listed");
+    if (!make(false, false, false, true, true, false, false).empty())
+        failures.push_back("leave-later: a member not loaded or not read must not be listed");
+    if (!make(false, true, true, true, true, false, false).empty())
+        failures.push_back("leave-later: an unread own spawn must not be listed");
+    if (!make(true, false, true, true, true, false, false).empty())
+        failures.push_back("leave-later: a living own spawn must keep the row open");
+    // A dead own spawn whose body despawned (respawn pending) is read dead even though the formation's stealth read is
+    // unresolved (a living visible member): a living later-row member still lists the formation and clears the unread.
+    {
+        fx::StandPullOwnObs o;
+        o.formation = formation;
+        o.spawnId = 10481;
+        o.ownSpawn = true;
+        o.unread = true;
+        o.bodyAlive = false;
+        fx::StandPullOwnMemberObs own;
+        own.spawnId = 10481;
+        own.entry = 10481;
+        own.read = true;
+        fx::StandPullOwnMemberObs living;
+        living.spawnId = 10485;
+        living.entry = 10485;
+        living.read = true;
+        living.alive = true;
+        living.laterRow = true;
+        living.laterLeg = 4;
+        living.laterSeq = 53;
+        o.members = { own, living };
+        Run run;
+        Facts f;
+        fx::FillStandPullOwn(f, run, { o });
+        if (f.standPullOwnLaterRow.size() != 1 || f.standPullOwnUnread)
+            failures.push_back("leave-later: a despawned dead own spawn with a living later-row member must list and clear unread");
+    }
+}
+
 void TaskBagProbeChecks(std::vector<std::string>& failures)
 {
     ai::DungeonPlan plan;
@@ -3490,6 +3635,63 @@ void TaskBagProbeChecks(std::vector<std::string>& failures)
         if (pf.carrier != "Tanky" || !pf.taskCarrierPinned || !pf.carrierHasItem)
             failures.push_back("task bag probe: a pinned Open order did not keep its carrier");
     }
+    // No key holder first: a living rogue bot whose Lockpicking reaches the lock opens it; a key holder goes first.
+    {
+        auto rogue = [&](std::uint32_t skill, const char* away = "")
+        {
+            fx::BagObs b = bag("Sneak", 12, false, 0, -1, away);
+            b.hostBot = true;
+            b.lockpicking = skill;
+            return b;
+        };
+        auto look = [&](std::vector<fx::BagObs> bags, Facts& f, int party = 0)
+        {
+            Run r = Start(&plan);
+            fx::TaskView v = view(true, 0, std::move(bags));
+            v.lockpickNeeded = 250;
+            if (party > 0)
+            {
+                PlayerFact p;
+                p.name = "Hypeer";
+                f.players.push_back(p);
+                f.botKeysForPlayers = party > 1;
+            }
+            fx::ReadTaskFacts(f, r, open, "Tanky", v);
+            std::string order;
+            TaskStep(r, f, open, order);
+            return r.orderSent ? order : std::string("no order: ") + r.note;
+        };
+        Facts both;
+        if (look({bag("Tanky", 10, false), rogue(300), bag("Rogue", 11, true, 0x77, 200)}, both) != expectOpen ||
+            both.carrier != "Rogue" || both.carrierPicks)
+            failures.push_back("lock pick probe: the key holder did not go before the rogue");
+        Facts alone;
+        std::string const picked = look({bag("Tanky", 10, false), rogue(300)}, alone);
+        if (alone.carrier != "Sneak" || !alone.carrierPicks || picked.rfind("open ", 0) != 0 ||
+            picked.size() < 5 || picked.compare(picked.size() - 5, 5, "Sneak") != 0)
+            failures.push_back("lock pick probe: the rogue with no key was not ordered to open: " + picked);
+        Facts keyDead;
+        look({bag("Tanky", 10, false), rogue(250), bag("Rogue", 11, true, 0x77, 200, "dead")}, keyDead);
+        if (keyDead.carrier != "Sneak" || !keyDead.carrierPicks || !keyDead.itemsSplit.empty())
+            failures.push_back("lock pick probe: a dead key holder kept the living rogue out");
+        Facts weak;
+        if (look({bag("Tanky", 10, false), rogue(249)}, weak).rfind("no order: ", 0) != 0 || weak.carrierPicks ||
+            weak.carrier != "Tanky")
+            failures.push_back("lock pick probe: a rogue with too little skill was ordered");
+        Facts dead;
+        if (look({bag("Tanky", 10, false), rogue(300, "dead")}, dead).rfind("no order: ", 0) != 0 || dead.carrierPicks ||
+            dead.carrier != "Tanky")
+            failures.push_back("lock pick probe: a dead rogue was ordered");
+        Facts playerOff;
+        std::string const playerHeld = look({bag("Tanky", 10, false), rogue(300)}, playerOff, 1);
+        if (playerHeld.rfind("no order: ", 0) != 0 || playerOff.carrierPicks || playerOff.carrier == "Sneak")
+            failures.push_back("lock pick probe: a rogue picked for a real player with BotKeysForPlayers off: " + playerHeld);
+        Facts playerOn;
+        std::string const playerPicked = look({bag("Tanky", 10, false), rogue(300)}, playerOn, 2);
+        if (playerOn.carrier != "Sneak" || !playerOn.carrierPicks || playerPicked.rfind("open ", 0) != 0 ||
+            playerPicked.size() < 5 || playerPicked.compare(playerPicked.size() - 5, 5, "Sneak") != 0)
+            failures.push_back("lock pick probe: the rogue with BotKeysForPlayers on was not ordered to open: " + playerPicked);
+    }
     if (failures.size() == before)
         std::printf("task bag probe (ReadTaskFacts -> TaskStep: completeness retry, dead holder, longest Open, pin): ok\n");
 }
@@ -3596,6 +3798,7 @@ int main(int argc, char** argv)
         StandShotChecks(bad);
         StandPullFillChecks(bad);
         StandPullAwayLocateChecks(bad);
+        StandPullLeaveLaterRowChecks(bad);
         ChaseRowOwnChecks(bad);
         LootCorpseChecks(bad);
         TaskBagProbeChecks(bad);
@@ -3741,6 +3944,15 @@ int main(int argc, char** argv)
             fail("the loot-ahead answer was read as the current step's answer");
         else
             std::printf("loot-ahead answer is kept out of the current step's taskReply: ok\n");
+        v.complete = false;
+        v.loading = true;
+        v.row = 0;
+        v.unresolvedGuids = {2};
+        Facts partial;
+        fx::ReadTaskFacts(partial, current, lootStep, "Tanky", v);
+        if (partial.taskBagsComplete || !partial.taskBagsLoading || partial.taskBagsRow != 0 ||
+            !partial.partyHasItem || partial.itemHolder != "Tanky" || partial.taskItemHolders.size() != 1)
+            fail("a loading member hid a holder from the current loot row's bag read");
         // Cancelled host task (taskCarrierKey 0) or departed carrier sets lootAheadLost.
         Facts cancelled;
         fx::TaskView tvCancel = v;

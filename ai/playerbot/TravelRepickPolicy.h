@@ -26,6 +26,15 @@ namespace ai
     // purpose until::<purpose>" timestamp, which the request gate reads).
     constexpr time_t TRAVEL_FUTURE_INVALID_PARK_SECONDS = 60;
 
+    // How long an empty pick parks its purpose. The quest errand (longPark) waits ten minutes: what refused every
+    // candidate is still true a minute later. A search that ended "moved" (its centre walked on while the search was
+    // spread over turns) refused nothing, so it is asked again soon, like an invalid result.
+    constexpr time_t TRAVEL_EMPTY_QUEST_PARK_SECONDS = 10 * 60;
+    inline time_t TravelEmptyPickParkSeconds(bool longPark, bool searchMoved)
+    {
+        return (longPark && !searchMoved) ? TRAVEL_EMPTY_QUEST_PARK_SECONDS : TRAVEL_FUTURE_INVALID_PARK_SECONDS;
+    }
+
     // Purpose key the invalid-result park is filed under: the empty-search
     // path files an empty purpose as "quest", and the request gate reads the
     // same key back ("quest" for the quest errand, the numeric purpose

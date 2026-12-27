@@ -15,25 +15,31 @@ dungeon: "The Stockade"
 order: 23
 reference_order: 22
 level: 28
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 28: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 96 of 96 steps, 34 of 34 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, five legs, 34 pulls, 5 boss steps, the run keys, the weak spots and the level-28 run."
 guide_blurb: "the five legs, 34 pulls and 5 boss steps, run to the end at level 28"
 ---
 
 # The Stockade Guide
 
-The Stockade is the level-28 Stormwind prison dungeon on map 34. The `stormwind_stockade` plan has been run end to end at level 28.
+**PROOF:** passed once, on 23 December 2026, at level 28 on core 0.1.44: all 96 steps, all 34 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help, in 26 minutes.
+
+The Stockade is the Stormwind prison dungeon on map 34. The bot dungeon finder offers it to Alliance players at
+levels 22-30. The `stormwind_stockade` plan has been run end to end at level 28.
 
 - **Recommended level:** 28 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `stormwind_stockade` (5 legs, 96 steps, 34 pulls, 5 boss steps).
 - **Time:** about 26 min in the run on ForeverCore 0.1.44 (31 min in the earlier run).
 
-Played on ForeverCore 0.1.44 (2026-12-23, level 28): a full run of all 96 steps in 26 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
-
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -42,11 +48,11 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 
 The plan's first step stands at 76.229 0.302 -25.523. It needs no key and no player hand.
 
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run of 8 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
-| Key | Proof value | Shipped default | Note |
+| Key | Value on 8 December | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
@@ -76,19 +82,20 @@ The plan carries five boss steps. The shipped boss-tactic SQL carries a row for 
 | Targorr the Dread (1696) | 0 / 26 | Boss step with adds 1706 and 1707. |
 | Dextren Ward (1663) | 1 / 17 | Boss step with adds 1706 and 1708. |
 | Kam Deepfury (1666) | 2 / 43 | Boss step with adds 1715 and 1708. |
-| Hamhock (1717) | 3 / 4 | Boss step at the start of leg 3. |
+| Hamhock (1717) | 3 / 4 | Boss step at the end of leg 3, after three pulls. |
 | Bazil Thredd (1716) | 4 / 1 | Last boss step with adds 1715 and 1711; the plan ends here. |
 
 The plan's own target lists are in its data rows; automatic crowd control stays off with the recommended setting.
 
 ## Known weak spots
 
-- **No weak spot was recorded.** The proof run had no death, wipe or pause.
+- **No weak spot was recorded.** The proof run of 23 December had no death, wipe or pause.
 - **Crowd control lists.** The plan names 1711, 1715 and 1706 as crowd-control targets and 1711 as always-crowd-control, and 1717 as the kill-first unit; automatic run crowd control stays off with the recommended setting.
 
 ## Proof
 
-- **Proof run (2026-12-08, level 28):** 96 of 96 steps in about 31 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Proof run (2026-12-23, level 28, core 0.1.44):** 96 of 96 steps in 26 minutes, 34 of 34 pulls, all five bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Earlier run (2026-12-08, level 28):** 96 of 96 steps in about 31 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 
 ## Known limits
 

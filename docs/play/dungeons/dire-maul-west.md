@@ -2,7 +2,7 @@
 id: "play-dungeons-dire-maul-west"
 title: "Dire Maul West Guide"
 category: "play"
-summary: "How a party of bots plays Dire Maul West at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits."
+summary: "How a party of bots plays Dire Maul West at level 60: how to start, how long it takes, the bosses in order, the hard spots, the level-60 full run and the known limits."
 tags: [guide, dungeon, dire-maul-west, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -17,20 +17,20 @@ order: 13
 reference_order: 27
 level: 60
 proof: "full run"
-proof_date: "2026-12-24"
-proof_note: "passed once on core 0.1.44: 464 of 464 steps, 89 of 89 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit"
-players_blurb: "Level 60, about three hours, five bosses, the pylons, the hard spots and the hall the run goes around."
-guide_blurb: "level 60, six parts, five bosses"
+proof_date: "2026-12-25"
+proof_note: "passed once on core 0.1.44: 467 of 467 steps, 89 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
+players_blurb: "Level 60, about two hours 20 minutes, five bosses, the pylons, the hard spots and the hall the run goes around."
+guide_blurb: "level 60, six parts, five bosses, run to the end at level 60"
 ---
 
 # Dire Maul West Guide
 
-**PROOF:** passed once, on 24 December 2026, at level 60 on core 0.1.44: all 464 steps, all 89 pulls and all five bosses,
-with no deaths, no wipes, no pauses and no help. The lowest health in the run was 20 %. The run used a resting limit of
-120 seconds (see Settings).
+**PROOF:** passed once, on 25 December 2026, at level 60 on core 0.1.44: all 467 steps, all 89 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help, in 142 minutes. Every door the plan passes read open at the first
+crossing. The lowest health in the party was 24 % (step 286).
 
-Dire Maul West is one wing of Dire Maul. The run has six parts, 464 steps and 89 pulls. It goes around most of the
-big ghost hall on purpose and leaves those creatures alive.
+Dire Maul West is one wing of Dire Maul. The run has six parts, 467 steps and 89 pulls. It goes around most of the big
+ghost hall on purpose and leaves those creatures alive.
 
 ## Level and party
 
@@ -44,8 +44,9 @@ The run leader is a Game Master tool. `<LeadBot>` is your tank bot, which leads 
 Master character, which gives the orders.
 
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
-2. Check that every bot has at least 12 free bag slots. The run will not start without them.
-3. Bring the party into the dungeon and wait until everybody has arrived.
+2. Check that every bot has 12 free slots for ordinary loot. The run clears spare junk first and refuses if that
+   still leaves too few.
+3. Bring the party into the dungeon near the first step (-74.000 184.000 -3.430) and wait until everybody arrives.
 4. Let the bots finish their buffs, then type:
 
 ```text
@@ -55,9 +56,12 @@ Master character, which gives the orders.
 
 To see where the run is, type `.tb run status <LeadBot>`.
 
+Doors 177221 and 179550 take the Crescent Key (18249) or Lockpicking 300. By default the run lends missing keys to
+a bot-only party. If you join the party, bring the key or use your own Lockpicking.
+
 ## How long it takes
 
-The full run took 2 hours and 23 minutes. Expect about two and a half hours.
+The full run took 2 hours and 22 minutes. Expect about two and a half hours.
 
 ## The bosses, in order
 
@@ -96,7 +100,13 @@ safe spot before they go on.
 
 ### The pylons
 
-The run waits for a pylon to switch off before it goes on. This can take a short while.
+The run waits for a pylon to switch off before it goes on. This can take a short while. Before the last pylon the
+party opens door 177211 and waits for it to read open right before crossing it. The door closes by itself.
+
+### The west hall pack
+
+An Eldreth Spectre walks a long round past the place the tank pulls from. The bots rest to 95 % mana before this pull, and
+the Spectre is part of it. It is invisible until it fights, so the run does not stand waiting for it.
 
 ## What you should not do
 
@@ -106,14 +116,14 @@ The run waits for a pylon to switch off before it goes on. This can take a short
 
 ## Settings
 
-The full run used one value that may differ from yours. In `tortoisebots.conf`, the bots rest for at most
-`TortoiseBots.Run.RestCapSec` seconds. Set it to 120 if your file says 60:
+Nothing needs setting: `TortoiseBots.Run.RestCapSec` ships at `120`, the value this run used. A `tortoisebots.conf`
+written for 0.4.1 may still carry `TortoiseBots.Run.RestCapSec = 60`: delete that line or change it to `120`
+(see [How configuration works](../../server/configuration.md#install-and-update)).
 
-```text
-TortoiseBots.Run.RestCapSec = 120
-```
+`AiPlayerbot.DungeonSelfClear` must stay on (it is on as shipped).
 
-All other settings can stay as shipped. `AiPlayerbot.DungeonSelfClear` must stay on (it is on as shipped).
+The full run had `TortoiseBots.Run.BlinkMindsLanding = 1`, which has been the default since then: the mage does not Blink
+into a sleeping pack or over a drop.
 
 ## Known limits
 
@@ -121,6 +131,12 @@ All other settings can stay as shipped. `AiPlayerbot.DungeonSelfClear` must stay
 - The bots do not clear the whole wing. Most of the ghost hall stays alive, including a rare creature.
 - A creature the run cannot reach may be left out. `.tb run status <LeadBot>` then says so. Do not count it as a kill.
 - Bot fights against these bosses use normal class play. There are no special orders for them.
+
+## The proof run
+
+| Run | Party | Result |
+| :--- | :--- | :--- |
+| Full run, 2026-12-25, ForeverCore 0.1.44 | level 60 | Plan done end to end: 467 of 467 steps, 89 of 89 pulls, Tendris Warpwood (11489), Illyanna Ravenoak (11488), Magister Kalendris (11487), Immol'thar (11496) and Prince Tortheldrin (11486) dead, 0 deaths, 0 wipes, 0 pauses, 0 helps, 8510 seconds (about 142 minutes). Lowest health in the party 24 % (step 286). |
 
 ## If the run stops
 

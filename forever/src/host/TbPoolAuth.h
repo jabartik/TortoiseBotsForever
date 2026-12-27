@@ -3,13 +3,43 @@
 #include "DatabaseEnv.h"
 #include "host/pool/TbPoolRegistry.h"
 
+#include <cstdint>
+#include <set>
+#include <string>
 #include <utility>
 
 namespace TortoiseBots::pool
 {
+inline QueryCallback ReadAccountNameAsync(std::uint32_t accountId)
+{
+    std::string const sql = "SELECT `username` FROM `account` WHERE `id` = " + std::to_string(accountId);
+    return LoginDatabase.AsyncQuery(sql.c_str());
+}
+
+// Takes out the ids whose account answers with a name that is no pool name, in one read (AccountMgr::GetName asks once per id).
+// An id without an answer (a deleted account, or the auth database silent) stays: unknown is counted.
+inline void DropForeignAccounts(std::set<std::uint32_t>& ids)
+{
+    if (ids.empty())
+        return;                 // `IN ()` is no SQL
+    std::string list;
+    for (std::uint32_t const id : ids)
+        list += (list.empty() ? "" : ",") + std::to_string(id);
+    QueryResult result = LoginDatabase.Query(("SELECT `id`, `username` FROM `account` WHERE `id` IN (" + list + ")").c_str());
+    if (!result)
+        return;
+    do
+    {
+        Field* fields = result->Fetch();
+        std::string const name = fields[1].GetString();
+        if (!name.empty() && !world::IsPoolAccountName(name))
+            ids.erase(fields[0].GetUInt32());
+    } while (result->NextRow());
+}
+
 // AccountMgr reads the current e-mail but cannot enumerate accounts or prove
 // that the stamp was there at registration. Never infer it from the name.
-inline bool ReadPoolRegistrations(std::vector<Account>& accounts, std::uint32_t& failedId)
+inline bool ReadPoolRegistrations(std::vector<Account>& accounts, std::uint32_t& failedId, std::set<std::uint32_t>& online)
 {
     QueryResult schema = LoginDatabase.Query(
         "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'account' "
@@ -38,12 +68,16 @@ inline bool ReadPoolRegistrations(std::vector<Account>& accounts, std::uint32_t&
             continue;
         account.stamp = f[2].GetString();
         if (account.username == "TBPOOL0000" ||
-            !f[3].IsNull() || !f[4].IsNull() || f[5].GetUInt8() || !world::IsPoolStamp(account.stamp) ||
+            !f[3].IsNull() || !f[4].IsNull() || !world::IsPoolStamp(account.stamp) ||
             CheckAccount(account) != world::PoolAccountCheck::Trusted)
         {
             failedId = account.id;
             return false;
         }
+        // Logged in is the caller's question: it matters only for an account with a character here. (The core marks no bot
+        // session online, so this is a client's doing, not another realm's bots.)
+        if (f[5].GetUInt8())
+            online.insert(account.id);
         accounts.push_back(std::move(account));
     } while (rows->NextRow());
     return true;

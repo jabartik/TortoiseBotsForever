@@ -427,6 +427,33 @@ int main()
     CHECK(TeleportLine("", "worldport", 0, 0, false, 1).find(" bot=- ") != std::string::npos);
     std::cout << "  [PASS] the split ack line carries instance and created\n";
 
+    // A path search over 100 ms writes a line, at most 10 in any minute.
+    SlowPathRule slowPath;
+    CHECK(!slowPath.ShouldLog(100, 0));
+    for (std::int64_t i = 0; i < 10; ++i)
+        CHECK(slowPath.ShouldLog(101, 1000 * i));
+    CHECK(!slowPath.ShouldLog(1600, 59999));
+    CHECK(slowPath.ShouldLog(101, 60000));   // the first of the ten is a minute old
+    CHECK(!slowPath.ShouldLog(101, 60999));
+    CHECK(slowPath.ShouldLog(101, 61000));
+    std::cout << "  [PASS] slow path lines are limited to 10 a minute\n";
+
+    // The line: the step line's fields, then from, to, the straight distance and the core's answer.
+    float const from[3] = { 100.0f, 200.0f, 30.0f };
+    float const to[3] = { 103.0f, 204.0f, 30.0f };
+    Mark pathMark = MakeMark();
+    CopyField(pathMark.step, kStepLen, "pathfind");
+    std::string const pathLine = PathLine(pathMark, 1, from, to, 0x04, 1447);
+    CHECK(pathLine.rfind("TortoiseBots: BOTSLOW ms=1447 bot=Bob guid=4242 map=1 ", 0) == 0);
+    CHECK(pathLine.find(" step=pathfind detail=reach_melee ") != std::string::npos);
+    CHECK(pathLine.find(" from=100.0,200.0,30.0 to=103.0,204.0,30.0 dist=5.0 result=incomplete") != std::string::npos);
+    std::string const unmarked = PathLine(Mark(), 571, from, to, 0x09, 101);
+    CHECK(unmarked.find(" bot=- guid=- map=571 ") != std::string::npos);
+    CHECK(unmarked.find(" result=not-found") != std::string::npos);
+    CHECK(std::string(PathResultName(0x01)) == "complete");
+    CHECK(std::string(PathResultName(0x21)) == "cut-off");
+    std::cout << "  [PASS] the slow path line names from, to, distance and result\n";
+
     std::cout << "RESULT: PASS (test_perf_guard_pure)\n";
     return 0;
 }

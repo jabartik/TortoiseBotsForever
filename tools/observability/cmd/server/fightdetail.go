@@ -187,12 +187,13 @@ func combatFightDetailHandler(combatStore *combat.Store, historyStore *history.S
 		if !ok {
 			if d, hok := historyDetail(historyStore, past, key); hok {
 				writeJSON(w, struct {
-					Fight    combat.Fight     `json:"fight"`
-					Warnings []combat.Warning `json:"warnings"`
-					Hist     bool             `json:"hist,omitempty"`
-					PackKey  string           `json:"pack_key,omitempty"`
-					Meters   *meters.Series   `json:"meters,omitempty"`
-				}{d.fight, combat.Judge(d.fight, combatStore.Rules()), true, d.packKey, d.meters})
+					Fight     combat.Fight          `json:"fight"`
+					Warnings  []combat.Warning      `json:"warnings"`
+					Hist      bool                  `json:"hist,omitempty"`
+					PackKey   string                `json:"pack_key,omitempty"`
+					Meters    *meters.Series        `json:"meters,omitempty"`
+					Decisions []state.TrackDecision `json:"decisions,omitempty"`
+				}{d.fight, combat.Judge(d.fight, combatStore.Rules()), true, d.packKey, d.meters, fightDecisions(src, d.fight)})
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -205,9 +206,10 @@ func combatFightDetailHandler(combatStore *combat.Store, historyStore *history.S
 			ms = metersSeries(src, f)
 		}
 		writeJSON(w, struct {
-			Fight    combat.Fight     `json:"fight"`
-			Warnings []combat.Warning `json:"warnings"`
-			Meters   *meters.Series   `json:"meters,omitempty"`
-		}{f, warnings, ms})
+			Fight     combat.Fight          `json:"fight"`
+			Warnings  []combat.Warning      `json:"warnings"`
+			Meters    *meters.Series        `json:"meters,omitempty"`
+			Decisions []state.TrackDecision `json:"decisions,omitempty"` // t is ms from the fight's start
+		}{f, warnings, ms, fightDecisions(src, f)})
 	}
 }

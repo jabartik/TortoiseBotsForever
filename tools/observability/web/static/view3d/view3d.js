@@ -72,7 +72,7 @@ const state = {
   hover: "", index: null, indexMap: null, navTiles: new Map(), navWalls: [], modelFloorMeshes: [], modelFloorEdges: null, terrain: new Map(), terrainLoading: new Set(), terrainMissing: new Set(),
   placements: new Map(), placementLoading: new Set(), placementMissing: new Set(), placed: new Map(), models: new Map(),
   cutGroups: [],
-  mapSince: 0, miniNone: false, keys: new Set(), navmeshGone: false, assetsGone: false, vmapGone: false, vmapMap: null, vmapMeshes: [], vmapEdges: [], vmapEdgesBuilt: false, vmapKey: "",
+  mapSince: 0, keys: new Set(), navmeshGone: false, assetsGone: false, vmapGone: false, vmapMap: null, vmapMeshes: [], vmapEdges: [], vmapEdgesBuilt: false, vmapKey: "",
   vmapIsCave: false, caveCutHeight: 11.5, autoCutHeight: null, cutHeightManual: false,
   elevMode: initElevMode, elevY: initElevY, elevInfo: { minY: -10, maxY: 20, levels: [] }, vmapElev: null, navElev: null, navSceneRef: null, elevLocalX: NaN, elevLocalZ: NaN, lastElevText: "",
   faded: new Map(), culled: new Set(), lastZoom: 0,
@@ -174,6 +174,7 @@ scene.background = new THREE.Color(0x070913);
 scene.fog = new THREE.Fog(0x070913, 38, 108);
 
 const hudScene = new THREE.Scene();
+const deathMarks = new Map(); // unit id -> where its newest death mark stands
 const hudUnitsGroup = new THREE.Group();
 const hudFctGroup = new THREE.Group();
 hudScene.add(hudUnitsGroup, hudFctGroup);
@@ -3578,7 +3579,7 @@ function updateRings(now) {
     } else {
       rec.icon.visible = !!(m.cast && !m.dead && (m.rank === "boss" || m.rank === "elite"));
       rec.label.visible = m.id === state.hover && !!m.dead;
-      rec.skull.visible = !!m.dead;
+      rec.skull.visible = !!m.dead && !underDeathMark(m);
       if (rec.roleSprite) {
         const camD = camera.position.distanceTo(rec.group.position);
         rec.roleSprite.visible = !m.dead && (m.kind === "agent" || m.kind === "party") && (m.role_kind === "tank" || m.role_kind === "heal") && camD < 40;
@@ -4354,7 +4355,7 @@ function makeMarker(m) {
   let roleSprite = null;
   if (isParty && m.role_kind) {
     roleSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: roleGlyphTex(m.role_kind), transparent: true, depthTest: false, toneMapped: false }));
-    roleSprite.renderOrder = 8;
+    roleSprite.renderOrder = 6.3;
     hudGroup.add(roleSprite);
   }
 
@@ -4385,7 +4386,7 @@ function makeMarker(m) {
   const skull = new THREE.Sprite(new THREE.SpriteMaterial({ map: skullMap(), transparent: true, depthTest: false, toneMapped: false }));
   skull.scale.set(0.85, 0.85, 1);
   skull.position.set(0, 1.15 * scale, 0);
-  skull.renderOrder = 10;
+  skull.renderOrder = 6.4; // under the marks and the name plates
   skull.visible = false;
   group.add(fig, occGroup);
   hudGroup.add(icon, label, skull, plateSprite);
@@ -4422,7 +4423,7 @@ function attachMini(rec, m) {
   const tryNext = (i) => {
     if (state.assetsGone) return;
     // Only a unit that got no model at all counts: several files are tried and a miss on the first is normal.
-    if (i >= urls.length) { state.miniNone = true; return; }
+    if (i >= urls.length) { rec.noModel = true; return; }
     const url = urls[i];
     if (miniMissing.has(url)) return tryNext(i + 1);
     let p = minis.get(url);
@@ -4616,7 +4617,7 @@ function updateMarkers(units, dt) {
       rec.tombMat.opacity = tombAlpha;
       rec.tomb.scale.setScalar(0.82 + 0.18 * tombAlpha);
     }
-    rec.skull.visible = !!(m.dead && rec.fallT > 0.45 && !rec.hidden);
+    rec.skull.visible = !!(m.dead && rec.fallT > 0.45 && !rec.hidden && !underDeathMark(m));
     rec.skull.position.set(0, 0.95 * (rec.scale || 1), 0);
 
     rec.fig.rotation.y = rec.smoothFacing;
@@ -6931,12 +6932,15 @@ function unitAt(e) {
 }
 
 function pickUnit(e) {
-  // A mark is drawn over everything, so it takes the first click; with it open, the next one reaches the unit under it.
-  const mark = markAt(e);
-  if (mark && debugPanels.openId() !== mark) {
+  // A mark is drawn over the unit, so it takes the first click. Marks that lie on each other open one by one, newest
+  // first; after the last one the next click reaches the unit under them and closes the mark, so the one after starts over.
+  const hits = marksAt(e);
+  const mark = hits[hits.indexOf(debugPanels.openId()) + 1];
+  if (mark) {
     debugPanels.open(mark);
     return;
   }
+  if (hits.includes(debugPanels.openId())) debugPanels.open(0);
   const id = unitAt(e);
   if (id) {
     selectUnit(id);
@@ -7001,11 +7005,14 @@ function updateDebugPanels(units) {
     popoverId: state.popoverUnitId,
     history: decisionLog.get,
     marks: watcher.marks(),
+    pack: watcher.pack(),
     hasGround: groundState(),
-    artMissing: state.miniNone,
+    artMissing: [...markers.values()].some((r) => r.noModel),
     version: watcher.version(),
   });
   syncMarkSprites();
+  syncPackRings(run && units && units.length ? watcher.pack() : null);
+  syncPaths(units || []);
 }
 
 // False once a map has had time to load and no ground of any kind came; the demo draws its own floor.
@@ -7020,8 +7027,9 @@ const MARK_LOOK = {
   death: ["\u2620", "#f87171"], wipe: ["W", "#ef4444"], pause: ["II", "#f5b041"],
   stall: ["?", "#f5b041"], switch: ["!", "#fb7185"], late: ["+", "#c084fc"],
 };
+// In the label pass: over a unit's skull and role badges (a click there opens the mark), under the name plates.
 const markGroup = new THREE.Group();
-lineGroup.add(markGroup);
+hudScene.add(markGroup);
 const markTextures = new Map();
 let markSpriteSig = "";
 
@@ -7050,6 +7058,12 @@ function markTexture(kind) {
   return tex;
 }
 
+// A death mark shows the same skull, so the unit's own badge would only cover it.
+function underDeathMark(m) {
+  const at = deathMarks.get(m.id);
+  return !!at && Math.hypot(m.x - at.x, m.z - at.z) < 3;
+}
+
 function syncMarkSprites() {
   const open = debugPanels.openId();
   const sig = watcher.version() + ":" + open;
@@ -7059,35 +7073,165 @@ function syncMarkSprites() {
     markGroup.remove(sp);
     sp.material.dispose();
   }
+  deathMarks.clear();
   for (const m of watcher.marks()) {
     if (!MARK_LOOK[m.kind]) continue; // a hole in the feed has no place on the map
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({
       map: markTexture(m.kind), transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
     }));
     const p = Core.worldPos(m.x, m.y, m.z);
+    if (m.kind === "death" && !deathMarks.has(m.unit)) deathMarks.set(m.unit, p);
     sp.position.set(p.x, p.y + 2.6, p.z);
     const size = m.id === open ? 1.8 : 1.1;
     sp.scale.set(size, size, 1);
-    sp.renderOrder = 13;
+    sp.renderOrder = m.id === open ? 6.6 : 6.5;
     sp.userData.mark = m.id;
     markGroup.add(sp);
   }
   invalidate();
 }
 
-// The mark under the pointer, or 0.
-function markAt(e) {
+// The expected pack's outlines: a ring under each spawn the plan expects on the running pull step, where the unit is, or at
+// its spawn place when it is not in view. Green joined, amber in view but not fighting, grey not in view.
+const packGroup = new THREE.Group();
+scene.add(packGroup);
+const packRingGeo = new THREE.RingGeometry(0.9, 1.15, 32).rotateX(-Math.PI / 2);
+const packMats = new Map([["joined", 0x4ade80], ["waiting", 0xf5b041], ["unseen", 0x94a3b8]].map(([k, color]) =>
+  [k, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, toneMapped: false })]));
+let packSig = "";
+
+function syncPackRings(pack) {
+  const spots = [];
+  if (pack) {
+    const seen = new Map(sceneUnitsArr.map((m) => [String(m.id), m]));
+    for (const r of pack.rows) {
+      const m = r.id ? seen.get(r.id) : null;
+      // A dead mob has no ring, and neither has a joined one that is gone: its spawn place says nothing about it.
+      if (r.state === "dead" || (r.state === "joined" && (!m || m.dead))) continue;
+      const p = m || Core.worldPos(r.x, r.y, r.z);
+      spots.push([r.state === "joined" ? "joined" : m ? "waiting" : "unseen",
+        Math.round(p.x * 2) / 2, Math.round(p.y * 2) / 2, Math.round(p.z * 2) / 2]);
+    }
+  }
+  const sig = JSON.stringify(spots);
+  if (sig === packSig) return;
+  packSig = sig;
+  for (const ring of packGroup.children.slice()) packGroup.remove(ring);
+  for (const [look, x, y, z] of spots) {
+    const ring = new THREE.Mesh(packRingGeo, packMats.get(look));
+    ring.position.set(x, y + 0.1, z);
+    ring.renderOrder = 4;
+    packGroup.add(ring);
+  }
+  invalidate();
+}
+
+// Where bots walk (unit.path, from the module's TortoiseBots.Dashboard.PathCapture): the path, its farthest point and, for
+// a bot in trouble, "partial" or the stall seconds. Only the selected bot and those whose path stops short, was not found
+// or who make no progress are drawn, so a raid does not cover the floor.
+const pathGroup = new THREE.Group();
+scene.add(pathGroup);
+const pathEndGeo = new THREE.OctahedronGeometry(0.45);
+const pathToGeo = new THREE.TorusGeometry(0.6, 0.12, 8, 20).rotateX(Math.PI / 2);
+let pathSig = "";
+
+function pathLabel(u) {
+  const path = u.path, words = [];
+  if (path.st === "partial") words.push("partial");
+  if (path.st === "none") words.push("no path");
+  if (+path.stall_s > 0) words.push("stalled " + Math.trunc(+path.stall_s) + " s");
+  return words.join(" · ");
+}
+
+function pathTag(text, color) {
+  const c = document.createElement("canvas");
+  c.width = 384; c.height = 48;
+  const g = c.getContext("2d");
+  g.font = "800 28px " + bodyFont;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineWidth = 5;
+  g.strokeStyle = "rgba(10, 14, 24, 0.9)";
+  g.strokeText(text, 192, 24);
+  g.fillStyle = color;
+  g.fillText(text, 192, 24);
+  return new THREE.CanvasTexture(c);
+}
+
+function syncPaths(units) {
+  const wanted = [];
+  const spot = (p) => {
+    const at = Core.worldPos(+p[0] || 0, +p[1] || 0, +p[2] || 0);
+    return [Math.round(at.x * 2) / 2, Math.round(at.y * 2) / 2, Math.round(at.z * 2) / 2];
+  };
+  for (const u of units) {
+    const path = u.path;
+    if (!path || !Array.isArray(path.p) || (!path.p.length && !path.to)) continue;
+    // A destination with no path under it is a refused move.
+    const warning = pathLabel(u) || (!path.p.length ? "refused" : "");
+    if (!warning && String(u.id) !== String(state.popoverUnitId)) continue;
+    const label = warning;
+    wanted.push([label, !!warning, path.p.slice(0, 32).map(spot), path.to ? spot(path.to) : null,
+      path.p.length ? null : spot([u.x, u.y, u.z])]);
+  }
+  const sig = JSON.stringify(wanted);
+  if (sig === pathSig) return;
+  pathSig = sig;
+  for (const child of pathGroup.children.slice()) {
+    pathGroup.remove(child);
+    if (child.isLine) child.geometry.dispose();
+    if (child.material.map) child.material.map.dispose();
+    child.material.dispose();
+  }
+  const lift = (p, dy) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
+  for (const [label, warning, points, to, from] of wanted) {
+    const color = warning ? "#f5b041" : "#60a5fa";
+    const look = { color: warning ? 0xf5b041 : 0x60a5fa, transparent: true, opacity: 0.9,
+      depthTest: false, depthWrite: false, toneMapped: false };
+    const add = (thing, order) => { thing.renderOrder = order; pathGroup.add(thing); };
+    const mark = (geometry, p) => {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial(look));
+      mesh.position.copy(lift(p, 0.5));
+      add(mesh, 4);
+    };
+    const end = points.length ? points[points.length - 1] : from;
+    if (points.length) {
+      add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map((p) => lift(p, 0.3))), new THREE.LineBasicMaterial(look)), 4);
+      mark(pathEndGeo, end);
+    }
+    // Where it was asked to go: a dashed line over what the path does not cover, and a mark there.
+    if (to) {
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([lift(end, 0.3), lift(to, 0.3)]),
+        new THREE.LineDashedMaterial({ ...look, dashSize: 1, gapSize: 0.8 }));
+      line.computeLineDistances();
+      add(line, 4);
+      mark(pathToGeo, to);
+    }
+    if (label) {
+      const tag = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: pathTag(label, color), transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+      }));
+      tag.position.copy(lift(end, 1.8));
+      tag.scale.set(6.4, 0.8, 1);
+      add(tag, 6.4);
+    }
+  }
+  invalidate();
+}
+
+// The marks under the pointer, in the list's order (newest first): a second click a few pixels off keeps the order.
+function marksAt(e) {
   const rect = canvasRect;
   const x = e.clientX - rect.left, y = e.clientY - rect.top;
-  let best = 0, bestD = 16;
+  const hits = [];
   camera.updateMatrixWorld();
   for (const sp of markGroup.children) {
     camScratchUnitProj.copy(sp.position).project(camera);
     if (camScratchUnitProj.z < -1 || camScratchUnitProj.z > 1) continue;
     const d = Math.hypot((camScratchUnitProj.x * 0.5 + 0.5) * rect.width - x, (-camScratchUnitProj.y * 0.5 + 0.5) * rect.height - y);
-    if (d < bestD) { bestD = d; best = sp.userData.mark; }
+    if (d < 16) hits.push(sp.userData.mark);
   }
-  return best;
+  return hits;
 }
 
 function updateStatusPill() {
@@ -7120,7 +7264,6 @@ function applyAnswer(raw) {
   if (!isDemo && map != null && map !== state.map) {
     state.map = map;
     state.mapSince = epochNow;
-    state.miniNone = false;
     state.sceneKey = "";
     state.scene = null;
     state.navmeshGone = false;

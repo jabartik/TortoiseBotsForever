@@ -125,12 +125,6 @@ struct AltSumLine
     std::string text;
 };
 
-struct BotStateLine
-{
-    std::string name;
-    std::string fields;
-};
-
 inline std::string JoinTokens(std::vector<std::string> const& tokens)
 {
     std::string out;
@@ -233,9 +227,27 @@ inline std::string BotStateBegin(std::size_t count)
     return "TBM:BOTSTATE_BEGIN|" + std::to_string(count);
 }
 
-inline std::string BotStateText(BotStateLine const& row)
+inline std::string BotStateText(std::string_view botName, std::string_view fields)
 {
-    return "TBM:BOTSTATE|" + addon::pure::Safe(row.name) + "|" + row.fields;
+    std::string line = "TBM:BOTSTATE|" + addon::pure::Safe(botName) + "|";
+    if (line.size() > addon::pure::kMaxLineBytes)
+        return {};
+    std::string_view separator;
+    while (!fields.empty())
+    {
+        std::size_t const comma = fields.find(',');
+        std::string_view const field = fields.substr(0, comma);
+        if (line.size() + separator.size() + field.size() <= addon::pure::kMaxLineBytes)
+        {
+            line += separator;
+            line += field;
+            separator = ",";
+        }
+        if (comma == std::string_view::npos)
+            break;
+        fields.remove_prefix(comma + 1);
+    }
+    return line;
 }
 
 inline std::string VersionLine(std::string_view version)

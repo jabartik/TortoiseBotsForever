@@ -88,6 +88,10 @@ nodes:
     path: play/features.md
     category: play
     summary: Catalog of what the ForeverCore build does, with its player commands, engine, pool, guild orders, market, queues, switches and defaults.
+  - id: play-party-chat
+    path: play/party-chat.md
+    category: play
+    summary: What the bots say in party chat when they drink, are ready, see a party member die, or take a quest or key item, and the limits of those lines; the item-leaving loot rule is not a text.
   - id: play-commands
     path: play/commands/README.md
     category: play
@@ -140,7 +144,7 @@ nodes:
   - id: play-dungeons-gnomeregan
     path: play/dungeons/gnomeregan.md
     category: play
-    summary: The proven Gnomeregan route for the run leader, with its five legs, 79 pulls and four bosses, the level-34 full-run proof, its keys and its limits.
+    summary: The 81-pull Gnomeregan route, the level-34 full-run proof, the run settings and known limits.
   - id: play-dungeons-uldaman
     path: play/dungeons/uldaman.md
     category: play
@@ -188,11 +192,11 @@ nodes:
   - id: play-dungeons-dire-maul-west
     path: play/dungeons/dire-maul-west.md
     category: play
-    summary: 'How a party of bots plays Dire Maul West at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits.'
+    summary: 'How a party of bots plays Dire Maul West at level 60: how to start, how long it takes, the bosses in order, the hard spots, the level-60 full run and the known limits.'
   - id: play-dungeons-dire-maul-north
     path: play/dungeons/dire-maul-north.md
     category: play
-    summary: The Dire Maul North route for the run leader, with its five legs, 74 pulls, four boss steps, the Guard Fengus and ledge-edge stand pulls, the level-60 full run, its keys, its known pauses and its limits.
+    summary: The Dire Maul North route for the run leader, with its two locked doors, four boss steps, hard spots and one passing full run at level 60.
   - id: play-dungeons-alcaz-prison
     path: play/dungeons/alcaz-prison.md
     category: play
@@ -200,7 +204,7 @@ nodes:
   - id: play-dungeons-the-drowned-city
     path: play/dungeons/the-drowned-city.md
     category: play
-    summary: The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 60 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results.
+    summary: The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 59 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results.
   - id: play-dungeons-the-shapers-terrace
     path: play/dungeons/the-shapers-terrace.md
     category: play
@@ -212,7 +216,7 @@ nodes:
   - id: play-dungeons-stratholme-live
     path: play/dungeons/stratholme-live.md
     category: play
-    summary: 'How a party of bots plays the living side of Stratholme at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits.'
+    summary: The living-side route through Stratholme, with its doors, four boss steps and one full run at level 60.
   - id: play-dungeons-ragefire-chasm
     path: play/dungeons/ragefire-chasm.md
     category: play
@@ -228,7 +232,7 @@ nodes:
   - id: play-dungeons-shadowfang-keep
     path: play/dungeons/shadowfang-keep.md
     category: play
-    summary: The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 319 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run.
+    summary: The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 309 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run.
   - id: play-dungeons-the-stockade
     path: play/dungeons/the-stockade.md
     category: play
@@ -240,7 +244,7 @@ nodes:
   - id: play-dungeons-scarlet-library
     path: play/dungeons/scarlet-library.md
     category: play
-    summary: 'The Scarlet Monastery: Library route for the run leader on map 189, with its level-34 party, three legs, 83 steps, 40 pulls, two boss steps, the run keys, the weak spots and the run.'
+    summary: 'The Scarlet Monastery: Library route for the run leader on map 189, with its three legs, 91 steps, 39 pulls, two boss steps, the run keys, the weak spots and the level-35 full-run proof.'
   - id: play-dungeons-scarlet-cathedral
     path: play/dungeons/scarlet-cathedral.md
     category: play
@@ -248,7 +252,7 @@ nodes:
   - id: play-dungeons-scarlet-armory
     path: play/dungeons/scarlet-armory.md
     category: play
-    summary: 'The Scarlet Monastery: Armory route for the run leader on map 189, with its level-40 party, two legs, 75 steps, 35 pulls, 1 boss steps, the run keys, the weak spots and the run.'
+    summary: 'The Scarlet Monastery: Armory route for the run leader on map 189, with its level-40 party, two legs, 75 steps, 35 pulls, 1 boss step, the run keys, the weak spots and the run.'
   - id: play-dungeons-ruins-of-lordaeron
     path: play/dungeons/ruins-of-lordaeron.md
     category: play
@@ -264,11 +268,11 @@ nodes:
   - id: play-dungeons-lower-blackrock-spire
     path: play/dungeons/lower-blackrock-spire.md
     category: play
-    summary: Draft Lower Blackrock Spire route for the run leader on map 229, with its eight legs, 438 steps, 112 pulls, 8 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
+    summary: 'How a party of bots plays Lower Blackrock Spire at level 60: the eight parts, 535 steps, 123 pulls and eight bosses, the walked route, what is special, the two drops, the hard spots and the known limits.'
   - id: play-dungeons-scholomance
     path: play/dungeons/scholomance.md
     category: play
-    summary: Draft Scholomance route for the run leader on map 289, with its eleven legs, 639 steps, 132 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
+    summary: 'How a party of bots plays Scholomance at level 60: the eleven parts, 542 steps, 129 pulls and eleven bosses, the doors and gates, the hatchery sneak, the Gandling side rooms, the hard spots and the known limits.'
   # END generated: dungeon-guides
   - id: play-dungeon-run-leader
     path: play/dungeon-run-leader.md
@@ -303,7 +307,7 @@ nodes:
   - id: world-queues
     path: world/queues.md
     category: world
-    summary: How pool bots fill a player's dungeon party through the module's own queue and play Warsong Gulch, Arathi Basin and Alterac Valley.
+    summary: Group Finder, dungeon party fill, LookingForGroup crews and battlegrounds with pool bots.
   - id: world-economy
     path: world/economy.md
     category: world
@@ -314,10 +318,22 @@ nodes:
     path: server/install.md
     category: server
     summary: How to build, install and update TortoiseBots for ForeverCore, including configuration and database delivery.
+  - id: server-release-notes-1.0
+    path: server/release-notes-1.0.md
+    category: server
+    summary: Draft release notes for 1.0, with update steps, player changes and known limits.
   - id: server-configuration
     path: server/configuration.md
     category: server
     summary: Configuration files, restart rules, a starting preset, the settings index, and keys the Forever build does not read.
+  - id: server-switches
+    path: server/switches.md
+    category: server
+    summary: Behaviour switches that ship on or off in 1.0, why, and how to change them.
+  - id: server-log-messages
+    path: server/log-messages.md
+    category: server
+    summary: Common TortoiseBots log messages, what they mean, and what to do about them.
   - id: server-config-keys
     path: server/config-keys.md
     category: server
@@ -370,6 +386,10 @@ nodes:
     path: server/admin-commands.md
     category: server
     summary: The .tb GameMaster and server console commands for the bot pool, dungeon fill, battlegrounds, guild orders, runs and diagnostics.
+  - id: server-before-a-raid
+    path: server/before-a-raid.md
+    category: server
+    summary: A test-server checklist for forming, preparing, recording and stopping a raid run with bots.
   - id: server-bot-pool
     path: server/bot-pool.md
     category: server
@@ -378,10 +398,22 @@ nodes:
     path: server/dashboard.md
     category: server
     summary: How the ForeverCore build feeds the optional web dashboard, the module settings behind it, and what its tabs and APIs show.
+  - id: server-run-events
+    path: server/run-events.md
+    category: server
+    summary: Read the dungeon run event ring and look up every kind, its fields, and any special help the run gave.
   - id: server-run-trace
     path: server/run-trace.md
     category: server
     summary: The .tb trace recorder for a party's run as a bt-trace v1 JSONL file plus a summary, scored offline.
+  - id: server-test-scenarios
+    path: server/test-scenarios.md
+    category: server
+    summary: Run a shared dummy bench or a dungeon leg without a game client and check the results.
+  - id: server-player-led-check
+    path: server/player-led-check.md
+    category: server
+    summary: Offline checks for wipes, boss kills, tank response, bots left behind, and raises in a player-led dungeon.
   - id: server-decision-capture
     path: server/decision-capture.md
     category: server
@@ -441,8 +473,8 @@ nodes:
   - id: reference-hire-gear
     path: reference/hire-gear.md
     category: reference
-    summary: Static level-60 hire sets per class/spec/tier from the offline generator.
+    summary: Archived Turtle level-60 hire sets per class, spec and tier.
   - id: reference-forever-instances
     path: reference/forever-instances.md
     category: reference
-    summary: Generated table of the Forever instances the bots can enter, with their bosses, spawns, entrance kind and verdict.
+    summary: Generated table of Forever instances, with their bosses, spawns, entrance support and run verdict.

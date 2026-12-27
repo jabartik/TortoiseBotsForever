@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Define.h"
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -12,6 +13,7 @@ namespace gear
 // The index is built once at startup from the world tables. Seasonal and holiday quests are not a source, a holiday
 // item is retired, and a quest-only reward carries the lowest quest level that awards it.
 void InitGearSourceIndex();
+std::vector<uint32> CreatureLootItems(uint32 lootId);
 bool SourceGateAllows(uint32 itemId);
 // SourceGateAllows plus the quest-only level rule: a reward whose only source is a quest more than a couple of levels
 // above the bot is gear the bot's own level could not realistically have earned.

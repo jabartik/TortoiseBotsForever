@@ -187,11 +187,13 @@ namespace ai
                 creators["power infusion"] = [](PlayerbotAI* ai) { return new PowerInfusionTrigger(ai); };
                 creators["inner focus"] = [](PlayerbotAI* ai) { return new InnerFocusTrigger(ai); };
                 creators["inner focus for heal"] = [](PlayerbotAI* ai) { return new InnerFocusForHealTrigger(ai); };
+                creators["healer holy nova"] = [](PlayerbotAI* ai) { return new PriestHolyNovaTrigger(ai); };
                 creators["party member low health loose pack"] = [](PlayerbotAI* ai) { return new PartyMemberLowHealthLoosePackTrigger(ai); };
                 creators["party member medium health loose pack"] = [](PlayerbotAI* ai) { return new PartyMemberMediumHealthLoosePackTrigger(ai); };
                 creators["party member fast damage"] = [](PlayerbotAI* ai) { return new PartyMemberFastDamageTrigger(ai); };
                 creators["tank needs renew"] = [](PlayerbotAI* ai) { return new TankRenewTrigger(ai); };
                 creators["prayer of mending"] = [](PlayerbotAI* ai) { return new PrayerOfMendingTrigger(ai); };
+                creators["prayer of mending first"] = [](PlayerbotAI* ai) { return new PrayerOfMendingFirstTrigger(ai); };
                 creators["low health loose pack"] = [](PlayerbotAI* ai) { return new LowHealthLoosePackTrigger(ai); };
                 creators["prayer of healing party"] = [](PlayerbotAI* ai) { return new PrayerOfHealingPartyTrigger(ai); };
                 // Fade rows arm only while the spell is trained and off
@@ -253,8 +255,8 @@ namespace ai
                 creators["shadowform"] = [](PlayerbotAI* ai) { return new CastShadowformAction(ai); };
                 creators["remove shadowform"] = [](PlayerbotAI* ai) { return new CastRemoveShadowformAction(ai); };
                 creators["discipline nova"] = [](PlayerbotAI* ai) { return new CastHolyNovaAction(ai); };
-                creators["power word: fortitude"] = [](PlayerbotAI* ai) { return new CastPowerWordFortitudeAction(ai); };
-                creators["power word: fortitude on party"] = [](PlayerbotAI* ai) { return new CastPowerWordFortitudeOnPartyAction(ai); };
+                creators["power word: fortitude"] = [](PlayerbotAI* ai) { return new NotedFortitudeCast<CastPowerWordFortitudeAction>(ai); };
+                creators["power word: fortitude on party"] = [](PlayerbotAI* ai) { return new NotedFortitudeCast<CastPowerWordFortitudeOnPartyAction>(ai); };
                 creators["divine spirit"] = [](PlayerbotAI* ai) { return new CastDivineSpiritAction(ai); };
                 creators["divine spirit on party"] = [](PlayerbotAI* ai) { return new CastDivineSpiritOnPartyAction(ai); };
                 creators["power word: shield"] = [](PlayerbotAI* ai) { return new CastPowerWordShieldAction(ai); };
@@ -288,7 +290,7 @@ namespace ai
                 creators["shadow protection on party"] = [](PlayerbotAI* ai) { return new CastShadowProtectionOnPartyAction(ai); };
                 creators["shackle undead"] = [](PlayerbotAI* ai) { return new CastShackleUndeadAction(ai); };
                 creators["shield patchwerk soaker"] = [](PlayerbotAI* ai) { return new ShieldPatchwerkSoakerAction(ai); };
-                creators["prayer of fortitude on party"] = [](PlayerbotAI* ai) { return new CastPrayerOfFortitudeOnPartyAction(ai); };
+                creators["prayer of fortitude on party"] = [](PlayerbotAI* ai) { return new NotedFortitudeCast<CastPrayerOfFortitudeOnPartyAction>(ai); };
                 creators["prayer of spirit on party"] = [](PlayerbotAI* ai) { return new CastPrayerOfSpiritOnPartyAction(ai); };
                 creators["prayer of shadow protection on party"] = [](PlayerbotAI* ai) { return new CastPrayerOfShadowProtectionAction(ai); };
                 creators["silence"] = [](PlayerbotAI* ai) { return new CastSilenceAction(ai); };
@@ -310,7 +312,7 @@ namespace ai
                 creators["chastise"] = [](PlayerbotAI* ai) { return new CastChastiseAction(ai); };
                 creators["shadow word: death"] = [](PlayerbotAI* ai) { return new CastShadowWordDeathAction(ai); };
                 creators["holy fire"] = [](PlayerbotAI* ai) { return new CastHolyFireAction(ai); };
-                creators["holy nova"] = [](PlayerbotAI* ai) { return new CastHolyNovaAction(ai); };
+                creators["holy nova"] = [](PlayerbotAI* ai) { return new CastHolyNovaAction(ai, true); };
                 creators["update pve strats"] = [](PlayerbotAI* ai) { return new UpdatePriestPveStrategiesAction(ai); };
                 creators["update pvp strats"] = [](PlayerbotAI* ai) { return new UpdatePriestPvpStrategiesAction(ai); };
                 creators["update raid strats"] = [](PlayerbotAI* ai) { return new UpdatePriestRaidStrategiesAction(ai); };

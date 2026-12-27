@@ -11,14 +11,18 @@
 #include "TbBotMgr.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "host/TbFreeAmmo.h"
+#include "host/TbPetFactory.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
-#include "host/TbPetFactory.h"
+#include "runtime/HireLifecycle.h"
+#include "runtime/policy/fieldkit/HireThrownPolicy.h"
 #endif
 
 #include <chrono>
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -46,19 +50,26 @@ std::unordered_map<std::uint64_t, std::uint64_t>& CombatTopUpMs()
     return last;
 }
 
-Item* RangedSlot(Player* bot)
+bool IsThrown(Item const* item)
 {
-    return bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+    return proto && proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN;
 }
 
-bool IsThrownEquipped(Player* bot)
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+std::vector<Item*> FindBaggedThrown(Player* bot, bool rangedEmpty)
 {
-    Item* ranged = RangedSlot(bot);
-    if (!ranged || !ranged->GetTemplate())
-        return false;
-    return ranged->GetTemplate()->GetClass() == ITEM_CLASS_WEAPON &&
-        ranged->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN;
+    std::vector<Item*> found;
+    bot->ForEachItem(ItemSearchLocation::Inventory, [&](Item* item)
+    {
+        if (!IsThrown(item))
+            return ItemSearchCallbackResult::Continue;
+        found.push_back(item);
+        return rangedEmpty ? ItemSearchCallbackResult::Continue : ItemSearchCallbackResult::Stop;
+    });
+    return found;
 }
+#endif
 
 KitFacts FactsOf(Player* bot)
 {
@@ -83,6 +94,22 @@ std::uint32_t Grant(Player* bot, KitSlot const& slot)
 {
     if (!slot.itemId || !slot.want || !slot.threshold)
         return 0;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (slot.kind == KitKind::Thrown && HireLifecycle::Instance().IsHired(bot->GetGUID()))
+    {
+        if (!bot->IsAlive() || bot->IsInCombat())
+            return 0;
+        bool const rangedEmpty = !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+        auto const bagged = FindBaggedThrown(bot, rangedEmpty);
+        auto const choice = ChooseHireThrown(rangedEmpty, bagged.size(), [&](std::size_t index)
+        {
+            return freeammo::CanEquipHireThrown(bot, bagged[index]);
+        }, rangedEmpty && freeammo::HasStarterThrownRefusal(bot));
+        if (choice.action == HireThrownAction::EquipBagged)
+            freeammo::EquipHireThrown(bot, bagged[choice.baggedIndex]->GetGUID().GetCounter());
+        return choice.action == HireThrownAction::GiveStarter && freeammo::GiveStarterThrown(bot, slot.itemId) ? 1 : 0;
+    }
+#endif
     std::uint32_t const have = bot->GetItemCount(slot.itemId, false);
     if (have >= slot.threshold)
         return 0;
@@ -107,7 +134,7 @@ std::uint32_t StockKinds(Player* bot, Filter&& wanted)
         if (!wanted(slot.kind))
             continue;
         // A thrown weapon is kept once equipped: the bot's gifted or already-earned one is never replaced.
-        if (slot.kind == KitKind::Thrown && IsThrownEquipped(bot))
+        if (slot.kind == KitKind::Thrown && IsThrown(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED)))
             continue;
         granted += Grant(bot, slot);
     }

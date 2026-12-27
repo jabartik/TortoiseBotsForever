@@ -165,9 +165,20 @@ namespace ai
     // LOOT_OBJECT_TTL_SECONDS, the window a queued corpse stays lootable for).
     inline constexpr std::int64_t kWonLootPendingTimeoutSec = 180;
 
+    // A won-roll fetch refused by the idle-pack walk guard waits this long before it is offered again, while the source
+    // is still there (LootObjectStack::HoldWonLootFetch / IsAbandoned).
+    inline constexpr std::int64_t kWonLootPackHoldSec = 20;
+
     inline bool WonLootPendingExpired(std::int64_t wonAtSec, std::int64_t nowSec)
     {
         return wonAtSec <= 0 || (nowSec - wonAtSec) >= kWonLootPendingTimeoutSec;
+    }
+
+    // The won-roll fetch mark lives the same 180 s as the pending entry and the queued corpse
+    // (LootObjectStack: HasWonLootFetch / TakeWonLootFetch / NoteWonLootFetch pruning).
+    inline bool WonLootFetchMarkFresh(std::int64_t markedAtSec, std::int64_t nowSec)
+    {
+        return nowSec - markedAtSec <= kWonLootPendingTimeoutSec;
     }
 
     // One bag slot a room-making pass may throw out. The call site fills it

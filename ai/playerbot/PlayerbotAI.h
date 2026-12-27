@@ -8,8 +8,11 @@
 #include "PlayerbotTextMgr.h"
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
+#include "host/TbBotGiftPure.h"
+#include <optional>
 #include <queue>
 #include <stack>
+#include <string_view>
 #include <vector>
 #include "strategy/IterateItemsMask.h"
 #include "BotDiagnostics.h"
@@ -19,10 +22,12 @@
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
+#include "playerbot/policy/combat/PetIdleHoldPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
+#include "playerbot/policy/combat/HazardScanCachePolicy.h"
 #include "playerbot/PullJoinWindowPolicy.h"
 #include "playerbot/policy/class/MageFightClockPolicy.h"
 #include "playerbot/SurvivePolicy.h"
@@ -33,6 +38,9 @@
 #include "playerbot/CastEventPolicy.h"
 #include "playerbot/ReactionMetricsPolicy.h"
 #include "playerbot/SharedEnemyScanPolicy.h"
+#include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/death/PartyGhostPolicy.h"
+#include "playerbot/policy/death/PartyWayPolicy.h"
 #include "../../runtime/BotManager.h"
 
 class Player;
@@ -333,24 +341,18 @@ private:
 class ChatCommandHolder
 {
 public:
-    ChatCommandHolder(std::string command, Player* owner = NULL, uint32 type = CHAT_MSG_WHISPER, time_t time = 0) : command(command), owner(owner), type(type), time(time) {}
-    ChatCommandHolder(ChatCommandHolder const& other)
-    {
-        this->command = other.command;
-        this->owner = other.owner;
-        this->type = other.type;
-        this->time = other.time;
-    }
+    // Keeps the sender's GUID, never the Player: a command can wait (a delayed one for many seconds) while he logs out.
+    ChatCommandHolder(std::string command, Player* owner = NULL, uint32 type = CHAT_MSG_WHISPER, time_t time = 0);
 
 public:
     std::string GetCommand() { return command; }
-    Player* GetOwner() { return owner; }
+    ObjectGuid GetOwnerGuid() { return ownerGuid; }
     uint32 GetType() { return type; }
     time_t GetTime() { return time; }
 
 private:
     std::string command;
-    Player* owner;
+    ObjectGuid ownerGuid;
     uint32 type;
     time_t time;
 };
@@ -380,6 +382,8 @@ public:
     size_t QueuedChatCommandCount() const { return chatCommands.size(); }
     void QueueChatCommand(std::string const& command, Player* owner, time_t at) { chatCommands.push(ChatCommandHolder(command, owner, CHAT_MSG_WHISPER, at)); }
 private:
+    bool actionTextAsked = false;
+    uint32 actionTextAskedMs = 0;
     void UpdateAIInternal(uint32 elapsed, bool minimal = false) override;
 public:
     static std::string BotStateToString(BotState state);
@@ -449,6 +453,14 @@ public:
     // rejoins after the fight. Used by the .bot tactical orders and the
     // whispered attack.
     void EndStayForOrder();
+    bool KitPending() const { return kitPending_; }
+    bool KitAdoptionPending() const { return kitAdoptionPending_; }
+    void SetKitPending(bool on, bool adopting)
+    {
+        kitPending_ = on;
+        kitAdoptionPending_ = on && adopting;
+    }
+
     // The run's own hold (`.tb run`'s stay, come and direct steps, and the
     // lead bot's stand between pulls) is marked on the bot it holds, so a
     // fight can lift it without touching a `stay` a player gave the bot. The
@@ -504,6 +516,9 @@ public:
     // World thread. Returns how many queued commands were dropped.
     size_t DropQueuedMovementOrders();
 	std::string HandleRemoteCommand(std::string command);
+    // Somebody reads the engine's action text (`debug action`, the run trace): a bot nobody groups formats it from now on.
+    void NoteActionTextAsked();
+    bool ActionTextAsked() const;
     void HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang = LANG_UNIVERSAL);
 	void HandleBotOutgoingPacket(const WorldPacket& packet);
     // Issue #382: drop a queued outgoing packet (e.g. the provisioning level-up echo).
@@ -591,15 +606,18 @@ public:
     bool SayToLocalDefense(std::string msg);
     bool SayToWorldDefense(std::string msg);
     bool SayToGuildRecruitment(std::string msg);
-    bool SayToParty(std::string msg, bool likePlayer = false);
-    bool SayToRaid(std::string msg);
+    bool SayToParty(std::string msg, bool likePlayer = false, Player const* recipient = nullptr,
+        std::string_view recipientSuffix = {});
+    bool SayToRaid(std::string msg, Player const* recipient = nullptr, std::string_view recipientSuffix = {});
     bool Yell(std::string msg, bool likePlayer = false);
     bool Say(std::string msg, bool likePlayer = false);
     bool Whisper(std::string msg, std::string receiverName, bool likePlayer = false);
     bool TellPlayer(Player* player, std::ostringstream &stream, PlayerbotSecurityLevel securityLevel = PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, bool isPrivate = true, bool ignoreSilent = false) { return TellPlayer(player, stream.str(), securityLevel, isPrivate, ignoreSilent); }
-    bool TellPlayer(Player* player, std::string text, PlayerbotSecurityLevel securityLevel = PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, bool isPrivate = true, bool ignoreSilent = false);
+    bool TellPlayer(Player* player, std::string text, PlayerbotSecurityLevel securityLevel = PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, bool isPrivate = true, bool ignoreSilent = false,
+        std::string_view recipientSuffix = {});
     bool TellPlayerNoFacing(Player* player, std::ostringstream& stream, PlayerbotSecurityLevel securityLevel = PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, bool isPrivate = true, bool noRepeat = true, bool ignoreSilent = false) { return TellPlayerNoFacing(player, stream.str(), securityLevel, isPrivate, noRepeat, ignoreSilent); }
-    bool TellPlayerNoFacing(Player* player, std::string text, PlayerbotSecurityLevel securityLevel = PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, bool isPrivate = true, bool noRepeat = true, bool ignoreSilent = false);
+    bool TellPlayerNoFacing(Player* player, std::string text, PlayerbotSecurityLevel securityLevel = PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, bool isPrivate = true, bool noRepeat = true, bool ignoreSilent = false,
+        std::string_view recipientSuffix = {});
     bool TellDebug(Player* player, std::string text, std::string strategy = "debug", BotState state = BotState::BOT_STATE_NON_COMBAT){ if (HasStrategy(strategy, state)) return TellPlayerNoFacing(player, text, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false); return false;}
     bool TellError(Player* player, std::string text, PlayerbotSecurityLevel securityLevel = PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, bool ignoreSilent = false);
     void SpellInterrupted(uint32 spellid);
@@ -847,6 +865,7 @@ public:
     // between a null check and the deref. Revalidating here clears dangling
     // pointers before any GetSession()/deref.
     Player* GetLiveMaster();
+    Player* GetLiveMaster() const;
     //Bot has a master that is a player.
     bool HasRealPlayerMaster() { Player* m = GetLiveMaster(); return m && m->GetSession() && HasNetworkTransportCompat(m->GetSession()); }
     //Bot has a master that is actively playing.
@@ -863,6 +882,58 @@ public:
     uint64_t GetTransitionGeneration() const { return transitionGeneration; }
     //Get the group leader or the master of the bot.
     Player* GetGroupMaster();
+    // Player-led party scope (design 24 Dec): a real player master online and in the bot's group,
+    // five-man dungeon (or outdoors for the rules marked so), not a raid, battleground or live run.
+    TortoiseBots::partyraise::RaiseScope PlayerPartyRaiseScope() const;
+    bool InPlayerLedDungeon() const;
+    bool InPlayerLedOutdoors() const;
+    // R1: raise a dead party member far from the fight.
+    bool PartyRaiseCanRaise() const;
+    // Pure read: no key, no timer (the release side asks it for each dead body).
+    bool PartyRaiseManaShort(Unit* target) const;
+    // The raise path clears the hold once the healer has mana for the cast, so the next
+    // body's shortage gets its own 60 s instead of the rest of this one's.
+    void PartyRaiseManaHoldReset();
+    bool PartyRaiseManaHoldActive(Unit* target);
+    void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
+    TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
+    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
+    TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
+    bool PartyRaiseBlocked(Unit* target);
+    std::uint32_t PartyRaiseUnreadMs(Unit* target); // since its refused way was last read; never judged: the largest
+    void PartyRaiseNoteUnreachable(Unit* target);
+    void PartyRaiseClearUnreachable(Unit* target);
+    bool PartyRaiseUnreachable(Unit* target);
+    void PartyRaiseSayManaOnce(Unit* target);
+    void PartyRaiseSayEnemiesOnce(Unit* target);
+    void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false);
+    bool PartyRaiseShouldSuppressFollow();
+    void NotePartyRaiseMemberState(Player* member);
+    TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target);
+    // R2: is a living BOT coming nearer or casting its raise on this dead body?
+    bool PartyRaiserOnWay();
+    bool PartyPlayerComingToRaise() const { return partyPlayerComingToRaise_; }
+    void NotePartyPlayerComingToRaise() { partyPlayerComingToRaise_ = true; }
+    // A follow order whose walk was refused because it would wake enemies: the order queue reads it for its reason.
+    void NoteFollowWalkRefused() { followWalkRefused_ = true; }
+    bool TakeFollowWalkRefused() { bool const refused = followWalkRefused_; followWalkRefused_ = false; return refused; }
+    // R3: come back together at the entrance.
+    bool PartyHoldFollow(Unit* followTarget);
+    void StartPartyReclaimHold();
+    bool PartyReclaimHeld();
+    void ClearPartyReclaimHold() { partyReclaimHold_.Clear(); }
+    // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
+    bool PartyRaiseWalkPaused(Unit* target);
+    bool PartyRaiseOwnsWalk();
+    bool PartyReturnMarkActive();
+    bool PartyReturnHoldsMovement();
+    bool PartyReturnWayWakes(Unit* target);
+    void SetPartyReturnWait();
+    void SetPartyReturnWaitFor(uint32 mapId, uint32 instanceId);
+    bool PartyReturnWaitMarked() const { return partyReturnWait_; }
+    void NotePartyReturnOrder();
+    void ClearPartyReturnWait();
+    void EndPartyRaiseFollowHold();
 
     bool IsGroupLeader() { return bot->GetGroup() && bot->GetGroup()->GetLeaderGUID() == bot->GetGUID(); }
     ai::BotPartyFacts BuildBotPartyFacts();
@@ -901,6 +972,14 @@ public:
     // pet/guardian is. Group state only, no grid scan, so it is cheap enough
     // for the per-tick resting wake.
     bool IsGroupMemberNearInCombat();
+    // Player-led drink hold (FollowDrinkHoldPolicy.h): the sleeping healer or
+    // other mana user finishes its running drink while the real player stays
+    // near; follow stands down until this clears.
+    bool IsFollowDrinkHold() const { return followDrinkHold; }
+    // An explicit order of the real player who leads holds drinks and food off
+    // for 20 s (FollowDrinkHoldPolicy.h). NotePlayerOrder stamps or clears it.
+    bool IsFollowDrinkHoldOrderOff() const { return followDrinkHoldOrderOff; }
+    void NotePlayerOrder(std::string const& verb);
 
     // Cache master's GUID alongside the raw pointer so we can revalidate
     // the pointer each tick against ObjectAccessor — if the master Player
@@ -914,12 +993,30 @@ public:
     // but not dangling.
     void SetMaster(Player* m)
     {
+        ObjectGuid const guid = m ? m->GetGUID() : ObjectGuid();
+        if (guid != masterGuid)
+        {
+            addonBagState.recipient.Clear();
+            orderedMs = 0;
+            followDrinkHoldOrderOff = false;
+            masterStillSeen = false;
+            masterStillGuid = ObjectGuid();
+            masterStillSinceMs = 0;
+        }
         this->master = m;
-        this->masterGuid = m ? m->GetGUID() : ObjectGuid();
+        this->masterGuid = guid;
     }
     // Clear only the raw pointer after a human logout. Keep masterGuid so the
     // module can rebind the same owned bot when that character reconnects.
     void ClearMasterPointer() { this->master = nullptr; }
+    struct AddonBagState
+    {
+        bool checked = false;
+        TortoiseBots::gift::Offer offer;
+        ObjectGuid recipient;
+        ObjectGuid item;
+    };
+    AddonBagState& GetAddonBagState() { return addonBagState; }
     AiObjectContext* GetAiObjectContext() { return aiObjectContext; }
     void SetAiObjectContext(AiObjectContext* aiObjectContext) { this->aiObjectContext = aiObjectContext; }
     ChatHelper* GetChatHelper() { return &chatHelper; }
@@ -944,9 +1041,9 @@ public:
     uint8 GetJumpChainLeft() const { return jumpChainLeft; }
     void HearJumpOrder(bool order, bool retry) { keptJumpOrder.Heard(order, retry); }
     // After a player's `jump` order searched: kept for UpdateAI when it came short of time (JumpSearchPolicy.h).
-    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs)
+    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs, bool inCombat)
     {
-        keptJumpOrder.After(noTime, retry, nowMs);
+        keptJumpOrder.After(noTime, retry, nowMs, inCombat);
         keptJumpAsked = asked;
         keptJumpOwner = owner;
     }
@@ -954,6 +1051,15 @@ public:
     bool CanMove(bool ignoreReturnHold = false);
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
     uint32 UpdateTick() const { return aiUpdateTick; }
+    // Per-tick hazard standing answer at one spot (HazardScanCachePolicy.h).
+    bool HazardStandMemoLookup(float x, float y, float z, bool& out) const
+    {
+        return ai::HazardStandMemoLookup(hazardStandMemo, aiUpdateTick, x, y, z, out);
+    }
+    void HazardStandMemoStore(float x, float y, float z, bool standing)
+    {
+        ai::HazardStandMemoStore(hazardStandMemo, aiUpdateTick, x, y, z, standing);
+    }
     // A dungeon run is bringing this bot back (or it was revived far from the run): it stands still
     // (ai::ReturnHoldPolicy, the run leader's mark "return hold until ms").
     bool ReturnHeld();
@@ -1009,6 +1115,7 @@ public:
     void OnCombatEnded();
     void OnDeath();
     void OnResurrected();
+    uint32 DeathSerial() const { return deathSerial_; }
 
     struct LastKillerInfo
     {
@@ -1194,6 +1301,26 @@ public:
     uint32 safeReviveUnsafeSinceMs_ = 0;
     time_t safeReviveCorpseGhostTime_ = 0;
     bool safeReviveNoSafePoint_ = false;
+    // Player-led party death rules (design 24 Dec): R1 blocked bodies, mana hold and
+    // one-line-per-body notes; R3 the entrance return mark.
+    TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
+    TortoiseBots::partyraise::Ways partyWays_;
+    std::map<uint64, uint32> raiseUnreachableUntilMs_;
+    TortoiseBots::partyraise::RaiseManaHold raiseManaHold_;
+    std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;
+    std::map<uint64, uint32> partyMemberDeadSinceMs_;
+    TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
+    std::map<uint64, float> raiserApproachYd_;
+    bool partyPlayerComingToRaise_ = false;
+    bool followWalkRefused_ = false;
+    TortoiseBots::partyghost::ReclaimHold partyReclaimHold_;
+    bool partyReturnWait_ = false;
+    bool partyReturnOrdered_ = false;
+    uint32 partyReturnMapId_ = 0;
+    uint32 partyReturnInstanceId_ = 0;
+    uint32 partyReturnToldMs_ = 0;
+    bool partyReturnSpotSet_ = false;       // where the bot came back, for the words of the wait
+    float partyReturnX_ = 0.0f, partyReturnY_ = 0.0f, partyReturnZ_ = 0.0f;
     // The spirit-healer graveyard chosen for the current death when the
     // ordinary pick sits in a hostile camp (SpiritHealerAction): the
     // world_safe_locs id to walk to (0 = keep the ordinary pick), the corpse
@@ -1236,6 +1363,20 @@ public:
     uint32 mealSleepUntilMs = 0;
     // Seated on a drink (true) or a food (false) aura.
     bool HasSeatedMeal(bool drink) const;
+    // Player-led drink hold state (FollowDrinkHoldPolicy.h).
+    bool followDrinkHold = false;
+    bool followDrinkHoldSeat = false;
+    uint32 followDrinkHoldDrinkSeenMs = 0;
+    bool followDrinkHoldOrderOff = false;
+    // WorldTimer ms of the newest explicit order of the real player who leads; 0 = none or
+    // taken away by rest, drink, eat or stay (FollowDrinkHoldPolicy.h).
+    uint32 orderedMs = 0;
+    // The leading player's stand clock: where he was last seen standing and since when.
+    bool masterStillSeen = false;
+    ObjectGuid masterStillGuid;
+    float masterStillX = 0.0f;
+    float masterStillY = 0.0f;
+    uint32 masterStillSinceMs = 0;
 
     const Action* GetLastExecutedAction(BotState state) const;
     // Trigger source of that engine's last successful action; pairs with GetLastExecutedAction (dashboard).
@@ -1358,6 +1499,7 @@ protected:
 	// alive each tick without dereferencing it. Set in SetMaster().
 	// Used by RevalidateMasterPointer() at the top of UpdateAI.
 	ObjectGuid masterGuid;
+    AddonBagState addonBagState;
 	uint32 accountId;
     AiObjectContext* aiObjectContext;
     Engine* currentEngine;
@@ -1384,6 +1526,9 @@ protected:
     // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
     // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
     uint32 channelWaitSpellId = 0;
+    // The melee reach's sleep, ended on arrival (ReachArrivalPolicy.h): its enemy, and sleepSerial as it was booked.
+    ObjectGuid arrivalTarget_;
+    uint32 arrivalSleepSerial_ = 0;
     // #1296 point 9 (StaleCombatMobPolicy.h): the creatures in combat with this bot that have no victim, since when
     // (getMSTime), and the countdown to the next look.
     std::unordered_map<ObjectGuid, ai::StaleCombatLook> staleCombatNoVictimSince;
@@ -1406,6 +1551,7 @@ protected:
     // Counts UpdateAI calls: the per-tick caches (the boss tactics fight scan in BossTacticsActions.cpp) keep a value
     // for one update only.
     uint32 aiUpdateTick = 0;
+    ai::HazardStandMemo hazardStandMemo;
     bool creatureCharmed = false; // what the last UpdateAI saw, for the possessed/released log line
     // Issue #84 (P2): bumped by HandleTeleportAck, consumed by engines.
     uint64_t transitionGeneration = 0;
@@ -1418,9 +1564,6 @@ protected:
     uint32 m_enemyScanFullRateUpdate = UINT32_MAX;
     uint32 m_reviveGraceUntilMs = 0;
     uint32 m_teleportGraceUntilMs = 0;
-    // Last ms clock InitAmmo ran from the per-tick ammo refill (#401): a
-    // failed resync (bags full) retries at most once a minute, never busy-loops.
-    uint32 m_lastAmmoResyncMs = 0;
     // Last ms clock the pool ration top-up ran; it walks the bags, so once per
     // 30 s per bot is plenty for a stack that is never eaten down.
     uint32 m_lastRationRefillMs = 0;
@@ -1484,10 +1627,13 @@ protected:
     uint32 unfightableCombatSinceMs_ = 0;   // UnfightableCombatDropDue (CombatIdlePolicy.h)
     void UpdateSelfDefenceProbe();
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
+    uint32 deathSerial_ = 0;    // the number of this death (OnDeath): a rule that runs only while dead tells a new death by it
     ai::PullJoinWindow pullWindow_; // see StartPullWindow
     ai::MageFightObserveGate mageFightObserveGate_;
     ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
+    bool kitPending_ = false;
+    bool kitAdoptionPending_ = false;
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
     enum class SightHoldState : uint8 { None, Installed, Owed };
@@ -1522,6 +1668,23 @@ protected:
     // hold's: a pet summoned again is never handed another pet's stance. kNoSavedStance = not parked by the leash.
     int standLeashPetStance_ = kNoSavedStance;
     ObjectGuid standLeashPetGuid_;
+    // TortoiseBots.Run.HoldClearOfIdle: a pet whose attack walk to an idle pack is refused is parked passive and called to
+    // follow; its former stance is saved per bot and comes back on the policy's release paths (PetIdleHoldPolicy.h).
+    ai::PetIdleHoldState idlePetHold_;
+    ObjectGuid idlePetHoldTarget_;
+    ObjectGuid idlePetHoldSeenVictim_;
+    int idlePetHoldStance_ = kNoSavedStance;
+    ObjectGuid idlePetHoldGuid_;
+    // The stances owed to pets that went away while a hold parked them (PetIdleHoldPolicy.h PetOwedStance), and the pet number each
+    // hold's saved stance belongs to.
+    ai::PetOwedStance owedPetStance_;
+    std::uint32_t petStanceOrders_ = 0;
+    std::uint32_t pullHoldPetNumber_ = 0;
+    std::uint32_t standLeashPetNumber_ = 0;
+    std::uint32_t idlePetHoldNumber_ = 0;
+    std::uint32_t charmHoldPetNumber_ = 0;
+    ObjectGuid settledPetGuid_;   // the last pet asked for the owed stance: only a newly appeared pet is
+    void SettlePetStance();
     // The pet of the player's last explicit pet order (NotePlayerPetOrder); empty after a follow order.
     ObjectGuid playerPetOrderGuid_;
     // The player's explicit pet call request (SetPetAction "call"); cleared by any later pet order.
@@ -1541,6 +1704,21 @@ public:
     // stance back on the leash's exits (the supervise's release, logout). Never called at the pull window's end: the leash goes on.
     void ParkPetForStandLeash();
     void RestoreStandLeashPet();
+    // HoldClearOfIdle pet park: passive, stopped, called to follow; the saved stance is kept until ClearIdlePetHold restores it.
+    void ParkPetForIdleHold();
+    void RestoreIdlePetHold();
+    void YieldIdlePetHold();
+    void ReleaseIdlePetHoldStance();
+    void ClearIdlePetHold(bool restore);
+    bool IsIdlePetHoldParked() const { return idlePetHold_.held; }
+    bool IsStandLeashPetParkedByLeash() const { return standLeashPetStance_ != kNoSavedStance; }
+    ai::PetIdleHoldState& IdlePetHold() { return idlePetHold_; }
+    ai::PetIdleHoldState const& IdlePetHold() const { return idlePetHold_; }
+    ObjectGuid const& IdlePetHoldTarget() const { return idlePetHoldTarget_; }
+    void NoteIdlePetHoldTarget(ObjectGuid const& target) { idlePetHoldTarget_ = target; }
+    ObjectGuid const& IdlePetHoldPetGuid() const { return idlePetHoldGuid_; }
+    ObjectGuid const& IdlePetHoldSeenVictim() const { return idlePetHoldSeenVictim_; }
+    void NoteIdlePetHoldSeenVictim(ObjectGuid const& victim) { idlePetHoldSeenVictim_ = victim; }
     // The stance a save or a death writes for the pet: the one the holds kept (leash, then charm, then pull), set on the pet while the
     // park stays on, so the supervise parks it again. keepLiveHold (the core's autosave): a live pull or charm hold keeps the pet passive
     // and nothing is written.
@@ -1551,13 +1729,20 @@ public:
     void FinishPetDismiss(int prevReact, bool dismissed);
     // A player's stance order on the pet supersedes every hold: the holds forget their saved stances and put nothing back.
     void YieldPetStanceHolds();
-    bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance; }
+    // For a pet hold kept outside this class (the Onyxia ground hold): it says when it parks a pet number, what it owes a pet it
+    // could not give its stance back, and it puts nothing back after a player's pet stance order (the count moves).
+    void NoteOutsidePetPark(std::uint32_t petNumber) { owedPetStance_.Parked(petNumber); }
+    bool WasPetStanceWritten(std::uint32_t petNumber) const { return petNumber && owedPetStance_.written == petNumber; }
+    void OweOutsidePetStance(std::uint32_t petNumber, int stance) { owedPetStance_.Owe(petNumber, stance); }
+    std::uint32_t PetStanceOrderCount() const { return petStanceOrders_; }
+    bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance || idlePetHold_.held; }
     // The pet the player last gave an explicit order (attack, stay or a stance); a follow order clears it (ObjectGuid()). The stand leash
     // yields that pet to the player, so neither its supervise nor the legacy recall replaces the order with FOLLOW.
     void NotePlayerPetOrder(ObjectGuid const& petGuid)
     {
         playerPetOrderGuid_ = petGuid;
         playerPetCallOrdered_ = false;
+        ClearIdlePetHold(true);
     }
     void NotePlayerPetCallOrder() { playerPetCallOrdered_ = true; }
     bool PlayerPetOrdered(ObjectGuid const& petGuid) const
@@ -1601,7 +1786,23 @@ protected:
     ai::reaction::BotKickState<ObjectGuid> m_reactionKick;
     void TickReactionKicks(ai::reaction::Role role);
 
+    // Hazard exit (same key, #1281): the stays in harmful ground effects under way, and those of the fight so far. Defined in
+    // NearestGameObjects.cpp.
+    ai::reaction::BotHazardState<ObjectGuid> m_reactionHazard;
+    ai::reaction::HazardCounts m_reactionHazardFight;
+    void TickReactionHazard();
+
 public:
+    // The bot was ordered out of a ground effect (of the cloud at that centre, when the order names one); it took `damage` by
+    // `spellId`; the dungeon run it is in ended.
+    void NoteReactionHazardOrder();
+    void NoteReactionHazardOrder(float cloudX, float cloudY);
+    void CloseReactionHazard();
+    // A dungeon run starts: a stay under way counts from now.
+    void StartReactionHazardRun();
+    void NoteReactionHazardTeleport();
+    void NoteReactionHazardDamage(uint32 spellId, uint32 damage) { m_reactionHazard.OnDamage(spellId, damage); }
+
     // The "interrupt target" pick returned `target`.
     void NoteReactionKickPick(Unit* target);
     // The core's id of the cast on `target`'s bar, read before a kick. Empty without a cast.

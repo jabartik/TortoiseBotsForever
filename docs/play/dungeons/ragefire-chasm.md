@@ -15,25 +15,31 @@ dungeon: "Ragefire Chasm"
 order: 19
 reference_order: 1
 level: 16
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 16: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 78 of 78 steps, 50 of 50 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-16 run."
 guide_blurb: "the nine legs, 50 pulls and 4 boss steps, run to the end at level 16"
 ---
 
 # Ragefire Chasm Guide
 
-Ragefire Chasm is the Orgrimmar starter dungeon on map 389. The `ragefire_chasm` plan has been run end to end at levels 16 and 17.
+**PROOF:** passed once, on 23 December 2026, at level 16 on core 0.1.44: all 78 steps, all 50 pulls and all four bosses,
+with no deaths, no wipes, no pauses and no help, in 31 minutes.
+
+Ragefire Chasm is the Orgrimmar starter dungeon on map 389. The bot dungeon finder offers it to Horde players at
+levels 13-18. The `ragefire_chasm` plan has been run end to end at levels 16 and 17.
 
 - **Recommended level:** 16 (the level of the run on ForeverCore 0.1.44; the earlier run was at 17).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `ragefire_chasm` (9 legs, 78 steps, 50 pulls, 4 boss steps).
 - **Time:** about 31 min in the run on ForeverCore 0.1.44 (33.8 min in the earlier run).
 
-Played on ForeverCore 0.1.44 (2026-12-23, level 16): a full run of all 78 steps in 31 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
-
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -42,11 +48,11 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 
 The plan's first step stands at 0.800 -8.230 -15.530. It needs no key and no player hand.
 
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run of 9 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
-| Key | Proof value | Shipped default | Note |
+| Key | Value on 9 December | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
@@ -86,13 +92,14 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known weak spots
 
-- **Hold events are normal.** The proof logged 12 hold events (a pack beside the route in which one unit never joined the fight, so the run waited 60 s). They resolved by themselves and are not pauses.
-- **The mage's own crowd control runs.** The proof logged 10 crowd-control events (Polymorph and Moon) from the mage bot; automatic run crowd control stayed off.
-- **An earlier run lost the healer once.** The previous run on the same build had one death at the Trogg pack (11318) at step 14; the proof run had none.
+- **Hold events are normal.** The run of 9 December logged 12 hold events (a pack beside the route in which one unit never joined the fight, so the run waited 60 s). They resolved by themselves and are not pauses.
+- **The mage's own crowd control runs.** The run of 9 December logged 10 crowd-control events (Polymorph and Moon) from the mage bot; automatic run crowd control stayed off.
+- **An earlier run lost the healer once.** The previous run on the same build had one death at the Trogg pack (11318) at step 14; the run of 9 December had none.
 
 ## Proof
 
-- **Proof run (2026-12-09, level 17):** the plan ended at step 78 of 78 in 33.8 minutes with all four bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Proof run (2026-12-23, level 16, core 0.1.44):** 78 of 78 steps in 31 minutes, 50 of 50 pulls, all four bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Earlier run (2026-12-09, level 17):** the plan ended at step 78 of 78 in 33.8 minutes with all four bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 
 ## Known limits
 

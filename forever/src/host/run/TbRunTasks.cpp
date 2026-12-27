@@ -101,11 +101,14 @@ struct Task
     bool goTarget = false;          // a game object
     bool npcTarget = false;         // a living NPC (gossip)
     GossipOrder::Request gossip;    // Gossip: the entry, the bot and the menu line the order named (both empty: list the menu)
+    uint32 commandSeq = 0;
     uint32 walkSeq = 0;             // the order seq of the newest `come`
     float walkX = 0.0f, walkY = 0.0f, walkZ = 0.0f;   // the stand that `come` was queued to
     uint32 walkMap = 0;
     std::string order;              // the order the policy sent
     uint32 startedMs = 0;
+
+    bool Superseded() const { return h3::LastCommandSeq(bot) > std::max(commandSeq, walkSeq); }
 };
 
 struct RitualMember
@@ -360,9 +363,33 @@ void ReleaseItemWalk(Task const& task)
         }
 }
 
+// An open task ended, however it ended: the opener is not left on the walk's stay (TbRunTasksPure.h EndOpenWalk). A player-led run's lead bot follows
+// its player like the rest.
+void ReleaseOpenWalk(ObjectGuid owner, Task const& task)
+{
+    RunRec const* const rec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
+    bool const runLead = task.ownerKind == OwnerKind::Run && task.bot == owner && (!rec || rec->commander.IsEmpty());
+    Player* const bot = ObjectAccessor::FindConnectedPlayer(task.bot);
+    if (!bot)
+        return;
+    EndOpenWalk(task.verb, task.walkSeq, runLead,
+        [&] { h3::CancelRunOrders(task.bot, task.walkSeq); },
+        [&] { return h3::ReleasePlaceStay(bot, task.walkSeq, task.walkX, task.walkY, task.walkZ, task.walkMap); },
+        [&]
+        {
+            // The follow forgets the run hold the walk left too (a fight's end would replay it). A bot it cannot reach now (dead, between
+            // maps) takes the movement mode alone.
+            if (!bot->IsInWorld() ||
+                !h3::ReleaseHopStay(bot, ObjectAccessor::FindPlayer(rec && rec->pl.guide ? rec->commander : owner)))
+                if (PlayerbotAI* ai = AiOf(bot))
+                    ai->SetMovementStrategy("follow");
+        });
+}
+
 void Finish(ObjectGuid owner, RunTasks& rt, Task const& task, bool ok, std::string const& code, std::string const& message, uint32 nowMs)
 {
     ReleaseItemWalk(task);
+    ReleaseOpenWalk(owner, task);
     Totals& totals = TotalsRw();
     // The ledger watch is given back whatever the result (a window that never closes must not hold the bot's next corpse).
     RC::LootOrders().Forget(GuidKeyCompat(task.bot));
@@ -1241,6 +1268,10 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
     // A fight only with units the group cannot attack is no fight to the task either (DungeonRun::CombatLetGo): the
     // walk and the act do not stop in it, as the policy's own step does.
     RunRec* const runRec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
+    bool const guideOpen = runRec && task.verb == Verb::Open && runRec->tankGuide.act.running &&
+        StringEqualI(runRec->tankGuide.act.bot, task.botName);
+    if (guideOpen && task.Superseded())
+        return false;
     bool const combatLetGo = runRec && DungeonRun::CombatLetGo(runRec->run);
     bool const lootAheadCombat = task.rec.kind == Kind::Loot && runRec &&
         DungeonRun::LootAheadInCombatAllows(runRec->run, task.order);
@@ -1399,9 +1430,12 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
         }
         case Do::BeginAct:
         {
+            Player* const guidePlayer = guideOpen ? ObjectAccessor::FindPlayer(runRec->commander) : nullptr;
             ActResult result;
             std::string methodWhy;
-            if (task.ownerKind == OwnerKind::Run && !LeadGroupLoot(lead ? lead : bot, methodWhy))
+            if (guideOpen && (!guidePlayer || !guidePlayer->IsInMap(bot) || GuideOpenBlocked(guidePlayer)))
+                result = ActFailed(RC::kCodeInCombat, "The party cannot open the object now.", ActStart::Retry);
+            else if (task.ownerKind == OwnerKind::Run && !LeadGroupLoot(lead ? lead : bot, methodWhy))
                 result = ActFailed("loot-method", methodWhy + ": no loot or object is used while the group's loot method is not group loot or need-before-greed.");
             else if (HoldForAct(ai, bot))
                 result = ActFailed(RC::CastReasonCode("moving"), RC::OpenRefusalText("moving", 0), ActStart::Retry);
@@ -1471,6 +1505,38 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
     }
     return false;
 }
+}
+
+std::uint32_t LockpickingNeeded(Player* bot, GameObject* go)
+{
+    RC::LockFacts const facts = GoLockFacts(bot, go);
+    return facts.skillId == SKILL_LOCKPICKING ? facts.reqSkill : 0;
+}
+
+bool Locked(Player* bot, GameObject* go, std::uint32_t& keyItem, bool& opens)
+{
+    keyItem = 0;
+    opens = false;
+    if (!bot || !go)
+        return false;
+    RC::LockFacts const facts = GoLockFacts(bot, go);
+    keyItem = facts.keyItem;
+    opens = JudgeLock(facts).ok;
+    return facts.keyItem != 0 || facts.skillId != 0;
+}
+
+bool OrderedSince(ObjectGuid leader, std::string const& botName)
+{
+    auto const found = Table().find(leader);
+    if (found == Table().end())
+        return false;
+    for (auto const& entry : found->second.byBot)
+    {
+        Task const& task = entry.second;
+        if (StringEqualI(task.botName, botName))
+            return task.Superseded();
+    }
+    return false;
 }
 
 // The nearest living creature of the entry around the bot (a run's own NPC, by what a client would see in range).
@@ -1680,11 +1746,13 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     task.gossip = order.gossip;
     task.order = order.sourceOrder;
     task.startedMs = nowMs;
+    task.commandSeq = h3::LastCommandSeq(task.bot);
     rt.byBot[task.bot] = task;
     rt.state.carrier = task.bot;
     rt.state.reply = 0;
     rt.state.text.clear();
     rt.state.order = order.sourceOrder;
+    rt.state.lootCorpse = task.rec.corpse;
     BotTaskState& bts = rt.lastByBot[task.bot];
     bts.bot = task.bot;
     bts.botName = task.botName;
@@ -1801,6 +1869,7 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
     {
         if (down(bot))
             return true;
+        float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
         // TeleportBotNextTo refuses a self target. The lead uses the same
         // core primitive and explicit instance as the followers.
         if (bot == lead)
@@ -1824,6 +1893,9 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
             if (!h4::TeleportBotNextTo(bot, lead, false, record, &landing, false, false, route->guarded))
                 return false;
         }
+        NoteTaskEvent(rec, GameTime::GetGameTimeMS(), "portal-bring", -1,
+            DungeonRun::RunMoveText(NameOf(bot), fromX, fromY, fromZ, route->x, route->y, route->z, "portal-bring",
+                "the plan row's crossing the core has no walk for"));
         if (PlayerbotAI* ai = AiOf(bot))
             ai->DropQueuedMovementOrders();
         uint32 seq = 0;
@@ -2152,6 +2224,7 @@ void Cancel(ObjectGuid leader)
     for (auto const& entry : found->second.byBot)
     {
         ReleaseItemWalk(entry.second);
+        ReleaseOpenWalk(leader, entry.second);
         RC::LootOrders().Forget(GuidKeyCompat(entry.first));
         ++TotalsRw().cancelled;
     }

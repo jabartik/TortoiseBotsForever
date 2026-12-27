@@ -18,6 +18,7 @@
 #include "host/hire/TbHireAccounts.h"   // P1: a hire account with room for one more character
 #include "host/TbFieldKit.h"
 #include "host/TbBackpackSlots.h"
+#include "host/TbCharRows.h"
 #include "host/TbPoolBags.h"
 #include "host/gear/TbGearGen.h"
 #include "host/gear/TbGearMode.h"
@@ -209,7 +210,9 @@ void DeleteUnclaimed(ObjectGuid guid, uint32_t accountId)
     if (guid.IsEmpty() || !accountId)
         return;
     Player::DeleteFromDB(guid, accountId, true, true);
-    gear::ForgetGearMode(uint32(guid.GetCounter()));
+    if (!charrows::Purge(guid.GetCounter()))
+        LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: the module rows of {} were not deleted: the database did not say which tables are there",
+            guid.ToString());
     LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: unclaimed companion {} on account {} removed", guid.ToString(), accountId);
 }
 
@@ -747,6 +750,12 @@ std::string AttunementRefusal(Player* hirer, uint32_t mapId)
 Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
 {
     Outcome outcome;
+    if (char const* refusal = BotMgr::Instance().CharacterCreationRefusal())
+    {
+        outcome.status = Status::Failed;
+        outcome.message = refusal;
+        return outcome;
+    }
     if (!hirer || !hirer->GetSession() || !hirer->IsInWorld())
     {
         outcome.status = Status::Failed;

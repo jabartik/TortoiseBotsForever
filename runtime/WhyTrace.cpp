@@ -205,6 +205,7 @@ bool WhyTraceService::Start(Player* bot, unsigned seconds, Player* requester, st
     budget_ = WhyTrace::LineBudget();
     verdicts_.clear();
     tickStart_.clear();
+    latest_.clear();
     engineStrategies_.clear();
     strategyCheckAccumMs_ = 0;
     attachedAi_ = ai;
@@ -506,14 +507,17 @@ std::string WhyTraceService::TickLine(PlayerbotAI* ai, uint32_t nowMs)
     }
 
     std::string lostText;
+    std::vector<std::pair<std::string, WhyTrace::LossReason>> plain;
     for (WhyTrace::Candidate const& candidate : lost)
     {
         WhyTrace::LossReason const reason = WhyTrace::Classify(candidate);
+        plain.emplace_back(candidate.name, reason);
         session_.NoteLoss(reason, nowMs);
         if (!lostText.empty())
             lostText += ',';
         lostText += WhyTrace::FormatLostEntry(candidate.name, candidate.relevance, reason);
     }
+    latest_ = WhyTrace::PlainTick(chosenName, plain);
 
     Unit* target = nullptr;
     if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("current target"))

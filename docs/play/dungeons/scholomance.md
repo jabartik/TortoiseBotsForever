@@ -1,130 +1,156 @@
 ---
-id: play-dungeons-scholomance
+id: "play-dungeons-scholomance"
 title: "Scholomance Guide"
-category: play
-summary: "Draft Scholomance route for the run leader on map 289, with its eleven legs, 639 steps, 132 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished."
+category: "play"
+summary: "How a party of bots plays Scholomance at level 60: the eleven parts, 542 steps, 129 pulls and eleven bosses, the doors and gates, the hatchery sneak, the Gandling side rooms, the hard spots and the known limits."
 tags: [guide, dungeon, scholomance, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
   - play-dungeons-and-raids
   - play-dungeon-run-leader
   - play-known-limitations
-plan: scholomance
+plan: "scholomance"
 map: 289
 dungeon: "Scholomance"
 order: 32
 reference_order: 21
 level: 60
-status: "Not finished. Segments only, no run to the end: the furthest run paused at step 559 of the live plan on 2026-12-22"
-players_blurb: "The draft route, eleven legs, 132 pulls and 11 boss steps, the run keys and the open stops; not finished."
-guide_blurb: "the eleven legs, 132 pulls and 11 boss steps, a draft with open stops"
+proof: "full run"
+proof_date: "2026-12-25"
+proof_note: "passed once on core 0.1.44: 542 of 542 steps, 129 of 129 pulls, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, every listed gate open at each crossing"
+players_blurb: "Level 60, about two hours 40 minutes, eleven parts, 129 pulls and eleven bosses, the doors, the hatchery sneak and the side rooms."
+guide_blurb: "level 60, eleven parts, 129 pulls and eleven bosses, the side rooms"
 ---
 
 # Scholomance Guide
 
-**Draft. This dungeon is not finished.** No run has played the whole plan without wipes, pauses or helps. Scholomance is the level-60 dungeon on map 289. Only segments have been run; the Instructor Malicia room, the Jandice Barov leg and the legs after it are open.
+**PROOF:** passed once, on 25 December 2026, at level 60 on core 0.1.44: all 542 steps, all 129 pulls and all eleven
+bosses, with 0 deaths, no wipes, no pauses and no help. Every listed gate was open at each crossing.
 
-- **Run level:** 60. Every recorded run used a level-60 party.
-- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The recorded runs used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan on dev:** `scholomance` (11 legs, 639 steps, 132 pulls, 11 boss steps).
-- **Live plan:** The plan on dev has 639 steps. The recorded runs used a longer live plan of 818 steps that carries fixes not yet on dev, so every step number below is a step of the live plan, not of the dev plan.
+Scholomance is the level-60 dungeon on map 289. The `scholomance` plan has eleven parts, 542 steps, 129 pull groups,
+281 unit rows and eleven boss steps. The legs run in a geographic order: each hall is cleared once and the party does
+not walk back through a cleared room.
+
+- **Level:** 60.
+- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander.
+- **Time:** about 2 hours 40 minutes.
+- **Plan:** `scholomance` (11 legs, 542 steps, 129 pulls, 11 boss steps, 281 unit rows).
 
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
+Master character, which gives the orders.
+
+1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
+2. Check that every bot has 12 free slots for ordinary loot. The run clears spare junk first and refuses if that
+   still leaves too few.
+3. Bring the party into the dungeon near the first step (190.819 126.329 137.227) and wait until everybody arrives.
+4. Let the bots finish their buffs, then type:
 
 ```text
 .tb master party <LeadBot> <Commander>
 .tb run start <LeadBot> scholomance
 ```
 
-The plan's first step stands at 190.819 126.329 137.227.
+To see where the run is, type `.tb run status <LeadBot>`.
 
-- **Clear the first hall in a full run.** A segment started at step 130 with part of leg 0 left alive wiped at step 169 when the party met those packs; a full run kills them in leg 0.
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+## What is special
 
-**Run keys.** The recorded runs set these. Keys not listed stay at their shipped values.
+- **The side rooms open with the final fight.** The gates to Gandling's side rooms (177371 to 177377) are opened by the
+  boss fight itself; the plan has no open row for them. His portals raise Risen Guardians 11598 in those rooms. The
+  tank stays on Gandling, the damage dealers kill the guardians, and a guardian on the healer is killed first.
+- **The Viewing Room Door needs a key.** The party loots the Viewing Room Key 13873 from Rattlegore (leg 1, seq 52)
+  and opens the Viewing Room Door 175167 with it later in leg 2 (seq 49).
+- **The plan opens the shut gates itself.** Gates 175611, 175612, 175614, 175615, 175617 and 175618 (and the Iron Gate
+  175613) have an open row in the plan before the party crosses them. They need no key.
+- **The hatchery is passed without fighting.** Two sneak rows carry the party past the hatchery to the stair landing
+  and back, using Invisibility Potion (9172; the hatchlings are entries 10678 and 11257).
+- **Geographic order.** Jandice Barov, Rattlegore, Vectus, Ras Frostwhisper, Instructor Malicia, The Ravenian,
+  Lorekeeper Polkelt, Lady Illucia Barov, Doctor Theolen Krastinov, Lord Alexei Barov, then Darkmaster Gandling.
+  The hall Necrofiend is pulled a second time before the ghoul room, which needs `TortoiseBots.Run.RepullSharedSpawns`
+  (on by default; with `0` that row is skipped as already cleared).
 
-| Key | Recorded value | Shipped default | Note |
-| :--- | :---: | :---: | :--- |
-| `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | Shipped at this value since 1.0. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The cap the runs used. |
-| `AiPlayerbot.DungeonRunLowKillFirstPct` | `35` | `35` | A kill-first unit at or below 35% health gets priority. |
-| `TortoiseBots.Run.StandHoldRecallSec` | `6` | `6` | Shipped at this value since 1.0. |
-| `TortoiseBots.Run.StandPullAdoptArrival` | `1` | `1` | Shipped at this value since 1.0. |
-| `TortoiseBots.Run.StandPullBodyAfterLap` | `1` | `1` | Shipped at this value since 1.0. |
-| `TortoiseBots.Run.PostClearTetherYd` | `12` | `12` | Shipped at this value since 1.0. |
-| `TortoiseBots.Run.BodyPullFloorFilter` | `1` | `1` | Shipped at this value since 1.0. |
-| `TortoiseBots.Run.FightBackRangedFollow` | `1` | `1` | Shipped at this value since 1.0. |
-| `TortoiseBots.Run.PatrolGateDirection` | `1` | `1` | Shipped at this value since 1.0. |
-| `TortoiseBots.Run.ChasePathCache` | `1` | `1` | Shipped at this value since 1.0. |
-
-`AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
-
-## The route
-
-The plan on dev is eleven legs, and the run plays them in order.
-
-**A newer leg order, not yet played.** The newest plan files on this branch put the legs in a geographic order, so that no cleared hall is walked twice: Jandice Barov, Rattlegore, Vectus, Ras Frostwhisper, Instructor Malicia, The Ravenian, Lorekeeper Polkelt, Lady Illucia Barov, Doctor Theolen Krastinov, Lord Alexei Barov, Darkmaster Gandling (451 steps). No run has played it in this order. The hall Necrofiend is pulled a second time before the ghoul room; that needs `TortoiseBots.Run.RepullSharedSpawns` (on by default since 1.0; with `0` the row is skipped as not cleared). The table and the step numbers below are those of the older order.
+## The legs in order
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `instructor_malicia` | 97 | 45 | 45 pulls, boss step Instructor Malicia (10505) at seq 96. |
-| 1 | `the_ravenian` | 91 | 4 | 4 pulls, boss step The Ravenian (10507) at seq 90. |
-| 2 | `lorekeeper_polkelt` | 69 | 1 | 1 pull, boss step Lorekeeper Polkelt (10901) at seq 68. |
-| 3 | `lady_illucia_barov` | 96 | 14 | 14 pulls, boss step Lady Illucia Barov (10502) at seq 95. |
-| 4 | `jandice_barov` | 61 | 18 | 18 pulls, boss step Jandice Barov (10503) at seq 60. |
-| 5 | `rattlegore` | 32 | 23 | 23 pulls, boss step Rattlegore (11622) at seq 31. |
-| 6 | `vectus` | 71 | 19 | 19 pulls, boss step Vectus (10432) at seq 70. |
-| 7 | `ras_frostwhisper` | 20 | 3 | 3 pulls, boss step Ras Frostwhisper (10508) at seq 19. |
-| 8 | `doctor_theolen_krastinov` | 69 | 2 | 2 pulls, boss step Doctor Theolen Krastinov (11261) at seq 68. |
-| 9 | `lord_alexei_barov` | 32 | 3 | 3 pulls, boss step Lord Alexei Barov (10504) at seq 31. |
-| 10 | `darkmaster_gandling` | 1 | 0 | boss step Darkmaster Gandling (1853) at seq 0. |
+| 0 | `jandice_barov` | 164 | 50 | The entrance halls, the alchemy and ghoul rooms, Jandice Barov (10503) at seq 160. |
+| 1 | `rattlegore` | 55 | 13 | The hatchery sneak, Rattlegore (11622) at seq 51, his key and the sneak back. |
+| 2 | `vectus` | 100 | 23 | The students' room, the Viewing Room Door and Vectus (10432) at seq 99. |
+| 3 | `ras_frostwhisper` | 21 | 3 | Ras Frostwhisper (10508) at seq 20. |
+| 4 | `instructor_malicia` | 21 | 3 | Instructor Malicia (10505) at seq 20. |
+| 5 | `the_ravenian` | 16 | 2 | The Ravenian (10507) at seq 15. |
+| 6 | `lorekeeper_polkelt` | 99 | 27 | The corpse hall and Lorekeeper Polkelt (10901) at seq 98. |
+| 7 | `lady_illucia_barov` | 20 | 2 | Lady Illucia Barov (10502) at seq 19. |
+| 8 | `doctor_theolen_krastinov` | 40 | 5 | Doctor Theolen Krastinov (11261) at seq 39. |
+| 9 | `lord_alexei_barov` | 4 | 1 | Lord Alexei Barov (10504) at seq 3. |
+| 10 | `darkmaster_gandling` | 2 | 0 | A full rest before Darkmaster Gandling (1853) at seq 1. |
 
 ## The bosses
 
-The shipped boss-tactic SQL carries a row for Instructor Malicia, The Ravenian, Lorekeeper Polkelt, Lady Illucia Barov, Rattlegore, Vectus, Ras Frostwhisper and Lord Alexei Barov; Jandice Barov, Doctor Theolen Krastinov and Darkmaster Gandling have none.
-
-| Boss | Leg / step | What the group does |
+| Boss | Leg / seq | What the group does |
 | :--- | :---: | :--- |
-| Instructor Malicia (10505) | 0 / 96 | Boss step. The room before him is still open. |
-| The Ravenian (10507) | 1 / 90 | Boss step. |
-| Lorekeeper Polkelt (10901) | 2 / 68 | Boss step after the Polkelt room pulls. |
-| Lady Illucia Barov (10502) | 3 / 95 | Boss step. |
-| Jandice Barov (10503) | 4 / 60 | Boss step. |
-| Rattlegore (11622) | 5 / 31 | Boss step with add 10488. |
-| Vectus (10432) | 6 / 70 | Boss step with adds 10433 and 10475. |
-| Ras Frostwhisper (10508) | 7 / 19 | Boss step. |
-| Doctor Theolen Krastinov (11261) | 8 / 68 | Boss step. |
-| Lord Alexei Barov (10504) | 9 / 31 | Boss step with add 10489. |
-| Darkmaster Gandling (1853) | 10 / 0 | Last boss step (timeout 180 s); the plan ends with him. |
+| Jandice Barov (10503) | 0 / 160 | Boss step. |
+| Rattlegore (11622) | 1 / 51 | Boss step; loot the Viewing Room Key 13873 after him. |
+| Vectus (10432) | 2 / 99 | Boss step; the students' room is cleared first. |
+| Ras Frostwhisper (10508) | 3 / 20 | Boss step. |
+| Instructor Malicia (10505) | 4 / 20 | Boss step. |
+| The Ravenian (10507) | 5 / 15 | Boss step. |
+| Lorekeeper Polkelt (10901) | 6 / 98 | Boss step. |
+| Lady Illucia Barov (10502) | 7 / 19 | Boss step. |
+| Doctor Theolen Krastinov (11261) | 8 / 39 | Boss step. |
+| Lord Alexei Barov (10504) | 9 / 3 | Boss step. |
+| Darkmaster Gandling (1853) | 10 / 1 | Last boss step (timeout 180 s); the plan ends with him. |
 
-## Weak spots and open stops
+## The side rooms
 
-These are the places the recorded runs stopped or lost members. Step numbers are live-plan steps. They do not show that the rest of the plan is safe.
+Darkmaster Gandling stands in his chamber at the end of the eleventh leg. During his fight his portals raise Risen
+Guardians 11598 in the six side rooms around the chamber. The gates to those rooms (177371 to 177377) open with the
+boss fight, not by a plan row. The plan's tactic rows keep the tank on Gandling, send the damage dealers at a Risen
+Guardian, and put a guardian on the healer first; if nobody is on the healer, the nearest guardian is killed first.
 
-- **Hall patroller and lap guard (live steps 59 to 60).** The first run paused at step 59 ('a unit still fights at the firing stand of step 60') and near-wiped at step 60 (four of five died; the run recovered). After a live fix the second run passed steps 59 to 91 with no death.
-- **Malicia room (live step 97).** A later segment stopped at the first centre pull on the 120 s timeout of an optional shot hold (since removed), with no death. The room has not been passed and Instructor Malicia has not been killed in a recorded run.
-- **Polkelt room (live step 282).** A back-off pause with 8 deaths at the pull of the Spectral Researcher (10499); a later run passed step 282 and killed Polkelt.
-- **Respawn wipe (live step 426).** The leg 0 lower hall packs respawn after two hours (7,200 s). A segment wiped at step 426 on packs killed two hours earlier; that was a setup effect, not a plan defect, and a full run slower than two hours will meet the same respawns.
-- **Jandice Barov leg (live step 559).** A run from step 414 paused at step 559 with The Ravenian, Polkelt and Lady Illucia Barov dead; a fix request was written and is still open.
+A party member cut off by a side-room gate fights only what it can see and walks back when the gate opens.
 
-## Recorded runs
+## Hard spots
 
-**No full run.** No run has played the whole plan with 0 wipes, 0 pauses and 0 helps.
+- **The entrance halls (leg 0).** The lane walkers, the lap guard and the crossing room are pulled one at a time from
+  exact stands, with full rests in the alcove. Do not pull ahead of the plan.
+- **The ghoul room before Jandice (leg 0).** The east pack is killed before the west pack, with full rests between the
+  packs.
+- **The hatchery (leg 1).** Do not fight the hatchlings: the two sneak rows carry the party past them with an
+  Invisibility Potion 9172.
+- **The students' room (leg 2).** The walking Student is pulled alone first; the rest of the room waits for its own
+  stand pulls.
+- **The corpse hall (leg 6).** The packs are pulled around the hall at their own fight points; a `wait_clear` row
+  holds the party before Polkelt until the outer pulls are dead.
+- **Gandling's side rooms (leg 10).** See above. A guardian on the healer is the first one killed.
 
-- **Entrance segment, steps 0 to 91 (2026-12-22):** passed across two runs: run 1 stopped at step 59, run 2 passed step 59 to the room boundary after one live fix. 0 helps; no boss in that range.
-- **Segment from step 130 (2026-12-22):** killed The Ravenian at step 220 (one death at step 218), paused at step 282, passed it on a later run and killed Lorekeeper Polkelt, then wiped at step 426 on respawned packs; a restart from step 414 killed Lady Illucia Barov and paused at step 559.
-- **Earlier full runs (2026-12-20 to 21)** did not get past the first halls: one paused at step 13 on a patroller wait and one was ended at step 103.
+## What you should not do
+
+- Do not pull or attack anything yourself. The bots decide when to pull.
+- Do not give the bots other orders while the run goes on. It can break the plan.
+- Do not stop the run and start it again in the middle. Enemies come back after two hours.
+- Do not open doors or gates for the bots.
+
+## Settings
+
+You do not need to change any setting. The standard settings of version 1.0 are enough. `AiPlayerbot.DungeonSelfClear`
+must stay on (it is on as shipped).
 
 ## Known limits
 
-- **Draft plan and fixes off dev.** The Polkelt room design, the hall patroller fixes and most of the run's changes are on a branch, not on dev; the dev plan is the older, shorter one and will stop where those runs stopped.
-- **Legs 5 to 10 are unwalked in the recorded notes.** Rattlegore, Vectus, Ras Frostwhisper, Doctor Theolen Krastinov, Lord Alexei Barov and Darkmaster Gandling have boss rows but no recorded kill on the current plan.
-- **The stand-pull keys were all on.** The eight `TortoiseBots.Run.*` keys above and `DungeonRunLosPull` shipped off then and are on by default since 1.0; the dev plan relies on them.
-- **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
+- This is one full proof run. A party can still wipe on the way; the bots then come back, rest and try again.
+- Enemies come back after two hours. A slow run can meet the same patrols twice.
+- The side-room gates open only during the Gandling fight; a party that reaches the side rooms early finds them shut.
 
-See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.
+## If the run stops
+
+The run pauses when it cannot go on safely. A pause is not a wipe. `.tb run status <LeadBot>` tells you the step and
+the reason.
+
+- `.tb run resume <LeadBot>` tries the same step again. This is the first thing to do.
+- `.tb run skip <LeadBot>` leaves the step out.
+- `.tb run stop <LeadBot>` ends the run.
+
+The [run leader](../dungeon-run-leader.md) page lists all commands. The [dungeon reference](../dungeon-reference.md)
+lists every plan.

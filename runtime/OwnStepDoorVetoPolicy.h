@@ -1,0 +1,129 @@
+#pragma once
+// runtime/OwnStepDoorVetoPolicy.h
+//
+// The shut-door gate for bot-led run movement. A crossing hits the same shut door's collision model
+// at both heights. Refusal clocks and event limits do not change whether the route is walkable.
+#include "RunDoorWatchPolicy.h"
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <string>
+
+namespace TortoiseBots
+{
+namespace DoorVeto
+{
+// A vetoed step is not asked again for the same destination and action for this long.
+inline constexpr std::uint32_t kReaskMs = 2000;
+// One log line per member and door in this long.
+inline constexpr std::uint32_t kLogMs = 10000;
+// The destination memory matches another destination within this distance.
+inline constexpr float kSameDestinationYd = 2.0f;
+
+struct Gate
+{
+    bool keyOn = false;
+    bool botLedRun = false;
+    bool raid = false;
+    bool raidKeyOn = false;
+};
+
+inline bool GateOpen(Gate const& gate)
+{
+    return gate.keyOn && gate.botLedRun && (!gate.raid || gate.raidKeyOn);
+}
+
+inline bool WithinPathQueryRange(float x, float y, float z, DoorWatch::NearDoor const& door)
+{
+    return DoorWatch::Distance3d(x, y, z, door.x, door.y, door.z) <= DoorWatch::kNearYd;
+}
+
+// One candidate door against one route: shut now, and both heights hit its own collision model.
+struct Sighting
+{
+    bool shut = false;
+    bool lowHit = false;
+    bool highHit = false;
+};
+
+inline bool SightCrossesShutDoor(Sighting const& sighting)
+{
+    return sighting.shut && DoorWatch::DoorCrossed(sighting.lowHit, sighting.highHit);
+}
+
+inline bool RouteVetoed(Gate const& gate, std::vector<Sighting> const& sightings)
+{
+    if (!GateOpen(gate))
+        return false;
+    for (Sighting const& sighting : sightings)
+        if (SightCrossesShutDoor(sighting))
+            return true;
+    return false;
+}
+
+struct Ask
+{
+    bool has = false;
+    std::uint32_t map = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    std::string action;
+    std::uint32_t refusedMs = 0;
+};
+
+inline bool RefusedBefore(Ask const& ask, std::uint32_t map, float x, float y, float z,
+    std::string const& action, std::uint32_t nowMs)
+{
+    if (!ask.has || ask.map != map || ask.action != action)
+        return false;
+    if (nowMs < ask.refusedMs || nowMs - ask.refusedMs >= kReaskMs)
+        return false;
+    float const dx = ask.x - x, dy = ask.y - y, dz = ask.z - z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz) <= kSameDestinationYd;
+}
+
+inline void NoteRefused(Ask& ask, std::uint32_t map, float x, float y, float z,
+    std::string const& action, std::uint32_t nowMs)
+{
+    ask.has = true;
+    ask.map = map;
+    ask.x = x;
+    ask.y = y;
+    ask.z = z;
+    ask.action = action;
+    ask.refusedMs = nowMs;
+}
+
+// One log line per member and door in kLogMs.
+inline bool LogDue(std::map<std::uint64_t, std::uint32_t>& lastLog, std::uint64_t key, std::uint32_t nowMs)
+{
+    auto const it = lastLog.find(key);
+    if (it != lastLog.end() && nowMs >= it->second && nowMs - it->second < kLogMs)
+        return false;
+    if (lastLog.size() > 4096)
+        lastLog.clear();
+    lastLog[key] = nowMs;
+    return true;
+}
+
+inline constexpr std::uint32_t kVetoEventMs = 5000;
+
+inline bool VetoEventDue(std::map<DoorWatch::MemberId, std::uint32_t>& last, DoorWatch::MemberId member,
+    std::uint32_t nowMs)
+{
+    auto const it = last.find(member);
+    if (it != last.end() && nowMs - it->second < kVetoEventMs)
+        return false;
+    last[member] = nowMs;
+    return true;
+}
+
+inline std::string VetoEventText(std::uint32_t door, std::string const& member, std::size_t step,
+    std::string const& action, float yd)
+{
+    return "door " + std::to_string(door) + " " + member + " step " + std::to_string(step) +
+        ": vetoed (" + action + ", " + DoorWatch::YdText(yd) + " yd)";
+}
+}
+}

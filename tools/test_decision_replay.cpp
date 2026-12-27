@@ -368,7 +368,7 @@ void TestChainNeedsTheGlueDelta()
 }
 
 // The capture records the run tuning each tick read, and a replay applies it before that tick: two ticks of a rest
-// that the shipped 60 s cap would end are recorded under a 300 s cap, replayed from their own record and reproduce;
+// that the shipped 120 s cap would end are recorded under a 300 s cap, replayed from their own record and reproduce;
 // with the `tune` member dropped (a capture from before it existed) the replay uses the shipped cap and ends the rest,
 // so the ticks no longer reproduce.
 void RecordRestTicks(DecisionCapture::Sink& sink, std::uint32_t restCapMs)
@@ -385,7 +385,7 @@ void RecordRestTicks(DecisionCapture::Sink& sink, std::uint32_t restCapMs)
     DungeonRun::SetTuning(tuned);
     DungeonRun::Run run = DungeonRun::Start(&plan);
     run.phase = DungeonRun::Phase::Rest;
-    run.phaseMs = 70000; // past the shipped 60 s cap
+    run.phaseMs = 130000; // past the shipped 120 s cap
     for (std::uint64_t seq = 1; seq <= 2; ++seq)
     {
         DungeonRun::Facts facts;
@@ -408,7 +408,7 @@ void TestRecordedTuningIsReplayed()
     MemSink tunedSink;
     RecordRestTicks(tunedSink, 300000);
     MemSink shippedSink;
-    RecordRestTicks(shippedSink, 60000);
+    RecordRestTicks(shippedSink, 120000);
     Capture capture;
     Capture shipped;
     std::string err;
@@ -443,7 +443,7 @@ void TestRecordedTuningIsReplayed()
     for (const TickResult& tick : report.ticks)
         CHECK(tick.reproduced);
 
-    // The same ticks without the `tune` member: the replay is on the shipped 60 s cap and ends the rest, so neither
+    // The same ticks without the `tune` member: the replay is on the shipped 120 s cap and ends the rest, so neither
     // tick reproduces.
     MiniJson::Value root;
     CHECK(LoadJson(path, root));
@@ -569,6 +569,17 @@ void TestFightBackRangedFollowTuningRoundTrips()
     CHECK(DecodeTuning(written).fightBackRangedFollow == true);
     MiniJson::Value const older = ParseText("{}");
     CHECK(DecodeTuning(older).fightBackRangedFollow == true); // on since 1.0
+}
+
+// The keys 1.0 switched on, the same round trip: a record without them was taken with them off.
+void TestOnePointOhKeysTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    CHECK(tuned.holdClearOfIdle && tuned.sideRoomGates && tuned.retryRefusedMove);
+    DungeonRun::RunTuning const on = DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned)));
+    CHECK(on.holdClearOfIdle && on.sideRoomGates && on.retryRefusedMove);
+    DungeonRun::RunTuning const older = DecodeTuning(ParseText("{}"));
+    CHECK(!older.holdClearOfIdle && !older.sideRoomGates && !older.retryRefusedMove);
 }
 
 // The stand hold's key on the tank's walk back, the same round trip.
@@ -1112,6 +1123,7 @@ int main()
     TestStallShortStepOffTuningRoundTrips();
     TestFightBackRangedFollowTuningRoundTrips();
     TestLaterRunKeysTuningRoundTrips();
+    TestOnePointOhKeysTuningRoundTrips();
     TestStandHoldOwnsTankTuningRoundTrips();
     TestLedgeLetGoTuningRoundTrips();
     TestMoveHealerGatherTuningRoundTrips();

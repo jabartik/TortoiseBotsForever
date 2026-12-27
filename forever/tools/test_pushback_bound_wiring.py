@@ -32,7 +32,7 @@ def deliver_cast_results(brain_cpp):
 
 
 def check_wiring(brain_cpp, brain_h, pure_h, scripts, conf, docs):
-    if 'GetStringDefault("' + KEY + '", "0")' not in brain_cpp:
+    if 'GetStringDefault("' + KEY + '", "0", true)' not in brain_cpp:
         raise AssertionError("TbEngineBrain.cpp must read %s with default 0" % KEY)
     if "ParsePushbackBound(" not in brain_cpp:
         raise AssertionError("TbEngineBrain.cpp must parse the key through sd::ParsePushbackBound")

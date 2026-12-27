@@ -52,7 +52,7 @@ def func(text, signature):
 class Wiring(unittest.TestCase):
     def test_the_key_is_host_scoped_and_off_by_default(self):
         self.assertIn('TortoiseBots.Pool.Reset = "off"', CONF)
-        self.assertIn('GetStringDefault("TortoiseBots.Pool.Reset", "off")', SCRIPTS)
+        self.assertIn('GetStringDefault("TortoiseBots.Pool.Reset", "off", true)', SCRIPTS)
         self.assertIn("| `TortoiseBots.Pool.Reset` | `off` |", DOCS_CONF)
 
     def test_the_reset_is_planned_only_at_world_startup(self):
@@ -115,6 +115,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("s.phase = Phase::Complete;", rebuilding)
         self.assertIn("s.maintenance = false;", rebuilding)
         self.assertLess(rebuilding.index("ApplyGeneration("), rebuilding.index("StartCreate("))
+        self.assertLess(rebuilding.index("RecoverLostRegistry("), rebuilding.index("lineage::store::Reset(stays,"))
         self.assertLess(rebuilding.index("lineage::store::Reset(stays,"), rebuilding.index("ApplyGeneration("))
 
     def test_the_preflight_refuses_before_maintenance_and_deletes_nothing(self):
@@ -335,6 +336,7 @@ class Behaviour(unittest.TestCase):
                         "forever/src/host/pool/TbPoolRegistry.h", "forever/src/host/pool/TbPoolRegistry.cpp",
                         "forever/src/host/pool/TbPoolCreate.h", "forever/src/host/pool/TbPoolCreate.cpp",
                         "forever/src/host/pool/TbPoolDb.h", "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h",
+                        "forever/src/host/TbCharRows.h",
                         "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
                         "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
                         "forever/src/host/gear/TbGearMode.h", "forever/src/host/gear/TbGearMode.cpp",

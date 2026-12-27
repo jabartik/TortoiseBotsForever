@@ -143,13 +143,13 @@ namespace ai
     // 4 special). The event has failed when it reads 2, or 0 again after it was
     // seen started, and when it does not start soon after the hold begins.
     constexpr std::uint32_t kPlanFlagEncounter = 32;
-    // move only: an EXACT waypoint (plan v1's Waypoint.exact, the point a direct
+    // move: an EXACT waypoint (plan v1's Waypoint.exact, the point a direct
     // step after it is launched from). The run leader counts the step done only
     // once the lead bot stands within kExactArriveYd of the point and has stood
     // still there for 2 s (runtime/DungeonRunPolicy.h ExactWalkTo); never by the
     // plain move's 3 yd arrival or its stalled 6 yd arrival, and no stand-in
-    // point (detour) is taken for it. Any other kind with this flag is refused
-    // (BadParam).
+    // point (detour) is taken for it.
+    // rest: walk to the row's point under the ordinary rest-walk rules, even with the global key off.
     constexpr std::uint32_t kPlanFlagExact = 64;
     // loot or open only: the object being GONE (nothing of `entry` spawned near the point, or it despawned on the
     // way: an opened chest that stays gone, a grave opened before a wipe) counts as done, with the note "object gone:
@@ -492,6 +492,10 @@ namespace ai
         std::string how;
     };
 
+    // A Door row names more locked doors of the same leg and key/skill with a suffix in `how`:
+    // " | doors: <object>[, <object>...]". AddLegNeed strips it and adds one PlanLegNeed per door.
+    inline constexpr const char* kPlanLegNeedDoorList = " | doors:";
+
     // Why a leg need row was refused (the loader counts them).
     enum class PlanNeedRefusal : std::uint8_t
     {
@@ -775,7 +779,7 @@ namespace ai
         BadTimeout,       // over kPlanMaxTimeoutS (a hold: kPlanMaxHoldTimeoutS); any timeout_s on an open_proof (the proof wait is kOpenProofWaitMs)
         BadParam,         // wait_object state other than 0-2; hold with both done flags, an encounter
                           // flag without the data flag or a state above 4, an object state above 2;
-                          // the exact flag on a step that is not a move; gossip with an option
+                          // the exact flag on a kind other than move or rest; gossip with an option
                           // outside 1-15, a flag but 512/4096/2/4, or a door on another kind; use_on with a flag
                           // but 2/4 or a param; quest with a repeat outside 1-10, a flag but 2/4, a vendor without its
                           // item and count (or the reverse), an object state above 2 or without a door, or vendor and
@@ -872,7 +876,7 @@ namespace ai
             return PlanStepRefusal::BadParam;
         if (step.timeoutS > (step.kind == PlanStepKind::Hold ? kPlanMaxHoldTimeoutS : kPlanMaxTimeoutS))
             return PlanStepRefusal::BadTimeout;
-        if ((step.flags & kPlanFlagExact) && step.kind != PlanStepKind::Move)
+        if ((step.flags & kPlanFlagExact) && step.kind != PlanStepKind::Move && step.kind != PlanStepKind::Rest)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagGoneIsDone) && step.kind != PlanStepKind::Loot && step.kind != PlanStepKind::Open &&
             step.kind != PlanStepKind::WaitObject)
@@ -958,7 +962,7 @@ namespace ai
         if ((step.flags & kPlanFlagDoneDataAtLeast) &&
             (step.kind != PlanStepKind::Hold || !(step.flags & kPlanFlagDoneData) || (step.flags & kPlanFlagEncounter)))
             return PlanStepRefusal::BadParam;
-        if (step.kind == PlanStepKind::Rest && (step.flags & ~kPlanFlagRestFull) != 0)
+        if (step.kind == PlanStepKind::Rest && (step.flags & ~(kPlanFlagRestFull | kPlanFlagExact)) != 0)
             return PlanStepRefusal::BadParam;
         switch (step.kind)
         {
@@ -1259,11 +1263,12 @@ namespace ai
             return marked;
         }
 
-         // Loading only (the loader reads needs after steps): one ai_dungeon_leg_need row.
-        // At most one row per (plan, leg, item); Door rows carry the key door
-        // (pick at most 300, object required), other modes carry neither.
-        PlanNeedRefusal AddLegNeed(const std::string& planName, PlanLegNeed need)
-        {
+         // Loading only (the loader reads needs after steps): one ai_dungeon_leg_need row. A Door row's `how` may
+         // carry a " | doors: <object>[, <object>...]" list of further doors of the same leg and key/skill: it is
+         // stripped from `how` and each door becomes its own PlanLegNeed row. At most one row per (plan, leg, item,
+         // object); Door rows carry the key door (pick at most 300, object required), other modes carry neither.
+         PlanNeedRefusal AddLegNeed(const std::string& planName, PlanLegNeed need)
+         {
             if (Sealed())
                 return PlanNeedRefusal::Sealed;
             auto it = plans_.find(planName);
@@ -1279,21 +1284,65 @@ namespace ai
             if ((need.object > 0 && need.mode != LegNeedMode::Door) ||
                 (need.mode == LegNeedMode::Door && need.object == 0))
                 return PlanNeedRefusal::BadObject;
-            bool legSeen = false;
-            for (const PlanStep& step : it->second.steps)
-                if (step.leg == need.leg)
+            std::vector<std::uint32_t> objects{need.object};
+            std::string const marker = kPlanLegNeedDoorList;
+            if (std::size_t const at = need.how.find(marker); at != std::string::npos)
+            {
+                if (need.mode != LegNeedMode::Door)
+                    return PlanNeedRefusal::BadObject;
+                std::string const list = need.how.substr(at + marker.size());
+                need.how.resize(at);
+                std::size_t pos = 0;
+                bool any = false;
+                while (pos <= list.size())
                 {
-                    legSeen = true;
-                    break;
+                    std::size_t const comma = list.find(',', pos);
+                    std::string item = list.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+                    std::size_t const b = item.find_first_not_of(" \t");
+                    std::size_t const e = item.find_last_not_of(" \t");
+                    if (b == std::string::npos)
+                        return PlanNeedRefusal::BadObject;
+                    item = item.substr(b, e - b + 1);
+                    std::uint64_t value = 0;
+                    for (char c : item)
+                    {
+                        if (c < '0' || c > '9' || value > 0xFFFFFFFFull / 10)
+                            return PlanNeedRefusal::BadObject;
+                        value = value * 10 + std::uint64_t(c - '0');
+                        if (value > 0xFFFFFFFFull)
+                            return PlanNeedRefusal::BadObject;
+                    }
+                    if (!value)
+                        return PlanNeedRefusal::BadObject;
+                    objects.push_back(static_cast<std::uint32_t>(value));
+                    any = true;
+                    if (comma == std::string::npos)
+                        break;
+                    pos = comma + 1;
                 }
+                if (!any)
+                    return PlanNeedRefusal::BadObject;
+            }
+            bool const legSeen = std::any_of(it->second.steps.begin(), it->second.steps.end(),
+                [&need](const PlanStep& step) { return step.leg == need.leg; });
             if (!legSeen)
                 return PlanNeedRefusal::NoSuchLeg;
-            for (const PlanLegNeed& have : it->second.needs)
-                if (have.leg == need.leg && have.item == need.item)
+            for (std::size_t i = 0; i < objects.size(); ++i)
+            {
+                if (std::find(objects.begin(), objects.begin() + i, objects[i]) != objects.begin() + i)
                     return PlanNeedRefusal::Duplicate;
-            it->second.needs.push_back(std::move(need));
+                for (const PlanLegNeed& have : it->second.needs)
+                    if (have.leg == need.leg && have.item == need.item && have.object == objects[i])
+                        return PlanNeedRefusal::Duplicate;
+            }
+            for (std::uint32_t object : objects)
+            {
+                PlanLegNeed row = need;
+                row.object = object;
+                it->second.needs.push_back(std::move(row));
+            }
             return PlanNeedRefusal::None;
-        }
+         }
 
         // Loading only (before the seal; `tactics` sealed): each boss step gets the subjects of the tactic rows keyed on
         // (the plan's map, the step's boss entry or one of its entries), once each (PlanStep::tacticEntries). Returns the
@@ -1349,7 +1398,8 @@ namespace ai
                 MarkGatedBosses(steps);
                 std::sort(entry.second.legs.begin(), entry.second.legs.end(),
                     [](const PlanLeg& a, const PlanLeg& b) { return a.leg < b.leg; });
-                std::sort(entry.second.needs.begin(), entry.second.needs.end(),
+                // Stable: several Door rows of one leg and key keep the row's door-list order.
+                std::stable_sort(entry.second.needs.begin(), entry.second.needs.end(),
                     [](const PlanLegNeed& a, const PlanLegNeed& b)
                     {
                         return a.leg != b.leg ? a.leg < b.leg : a.item < b.item;

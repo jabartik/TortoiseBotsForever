@@ -2,13 +2,18 @@
 #include "playerbot/playerbot.h"
 #include "AttackersValue.h"
 #include "PossibleTargetsValue.h"
+#include "PossibleAttackTargetsValue.h"
 #include "EnemyPlayerValue.h"
+#include "Map.h"
 #include "WorldPvpSeekChecks.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/policy/combat/LeaderFightJoinPolicy.h"
+#include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "MoveSpline.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "playerbot/policy/combat/TrainingDummyPolicy.h"
+#include "playerbot/policy/combat/OddTargetPolicy.h"
+#include "runtime/BossPlanQuery.h"
 #include "playerbot/CharmYieldPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
@@ -16,6 +21,7 @@
 #include "host/run/TbRunHooks.h"
 #include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.LedgeLetGo
 #include "host/TbGridHelpers.h"
+#include "host/TbPerfGuard.h"
 #include "host/TbGuidKey.h"
 #include "host/TbSpellTargetingPure.h"
 #include <algorithm>
@@ -226,7 +232,8 @@ void AttackersValue::AddTargetsOf(Group* group, std::set<Unit*>& targets, std::s
     Player* const master = GetMaster();
     ObjectGuid const leaderGuid = group->GetLeaderGUID();
     bool const joinAllowed = ai::LeaderFightJoinAllowed(
-        ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
+        ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState())) &&
+        TortoiseBots::partyreturn::JoinAllowed(ai->PartyReturnMarkActive());
     Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
     for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
     {
@@ -268,7 +275,8 @@ bool AttackersValue::IsValidForGroup(Unit* target)
         Player* const master = GetMaster();
         ObjectGuid const leaderGuid = group->GetLeaderGUID();
         bool const joinAllowed = ai::LeaderFightJoinAllowed(
-            ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
+            ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState())) &&
+            TortoiseBots::partyreturn::JoinAllowed(ai->PartyReturnMarkActive());
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {
@@ -473,15 +481,145 @@ bool WieldsWand(Player* member)
     return ranged && ranged->GetTemplate() && ranged->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_WAND;
 }
 
-std::mutex g_charmBreakRecoveryMutex;
-std::unordered_map<std::uint64_t, ai::CharmBreakRecoveryState> g_charmBreakRecovery;
+bool IsRealPlayer(Player* player)
+{
+    return player && player->GetSession() && !player->GetSession()->IsBot();
+}
+
+Player* PartyRealPlayer(Player* viewer)
+{
+    if (!viewer)
+        return nullptr;
+    if (IsRealPlayer(viewer))
+        return viewer;
+    if (PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer))
+        if (Player* master = viewerAi->GetMaster(); IsRealPlayer(master))
+            return master;
+    if (Group* group = viewer->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                if (IsRealPlayer(member) && member->IsInWorld())
+                    return member;
+    return nullptr;
+}
+
+bool RealPlayerAttacks(Player* player, Unit* target)
+{
+    return player && target && RealPlayerAttackCountsAsOrder(IsRealPlayer(player), player->GetVictim() == target);
+}
+
+bool GroupPartyMember(Player* candidate, Player* viewer)
+{
+    if (!candidate || !viewer)
+        return false;
+    if (candidate == viewer)
+        return true;
+    Group* group = viewer->GetGroup();
+    if (group && candidate->GetGroup() == group)
+        return true;
+    PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer);
+    return viewerAi && candidate == viewerAi->GetMaster();
+}
+
+// Rule (a): the quest giver's victim is a member of the group or a pet of one.
+bool QuestGiverVictimIsOurs(Unit* target, Player* viewer)
+{
+    Unit* victim = target ? target->GetVictim() : nullptr;
+    Player* owner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    return GroupPartyMember(owner, viewer);
+}
+
+// Rule (b): a member of the group who is the player or a tank really fights him (his own victim, never a mere
+// selection such as a human tank's GetTarget).
+bool PlayerOrTankFightsQuestGiver(Unit* target, Player* viewer)
+{
+    if (!target || !viewer)
+        return false;
+    auto memberFights = [target](Player* member)
+    {
+        return member && member->IsInWorld() && member->GetVictim() == target &&
+            (IsRealPlayer(member) || PlayerbotAI::IsTank(member));
+    };
+    if (memberFights(viewer))
+        return true;
+    if (Group* group = viewer->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member != viewer && memberFights(member))
+                return true;
+    if (PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer))
+    {
+        Player* master = viewerAi->GetMaster();
+        if (master && master != viewer && memberFights(master))
+            return true;
+    }
+    return false;
+}
+
+bool PlayerOrderedQuestGiver(Player* viewer, Unit* target, ObjectGuid const& guid, bool& runNamed)
+{
+    bool playerOrdered = false;
+    PlayerbotAI* viewerAi = viewer ? PlayerbotAIStorage::Instance().GetAI(viewer) : nullptr;
+    if (viewerAi && viewerAi->GetAiObjectContext())
+    {
+        AiObjectContext* context = viewerAi->GetAiObjectContext();
+        ObjectGuid const explicitGuid = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+        ObjectGuid const automatedGuid = context->GetValue<ObjectGuid>("automated attack target")->Get();
+        if (explicitGuid == guid && automatedGuid != guid)
+            playerOrdered = true;
+        if (automatedGuid == guid)
+            runNamed = true;
+    }
+    if (Group* group = viewer ? viewer->GetGroup() : nullptr)
+        for (uint8 icon = 0; icon < 8; ++icon)
+            if (group->GetTargetIcon(icon) == guid)
+            {
+                if (TortoiseBots::bossplan::IsRunMark(group, guid))
+                    runNamed = true;
+                else
+                    playerOrdered = true;
+            }
+    if (RealPlayerAttacks(PartyRealPlayer(viewer), target))
+        playerOrdered = true;
+    if (!playerOrdered && viewer)
+    {
+        if (PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer))
+            if (RealPlayerAttacks(viewerAi->GetMaster(), target))
+                playerOrdered = true;
+        if (Group* group = viewer->GetGroup())
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                    if (RealPlayerAttacks(member, target))
+                        playerOrdered = true;
+    }
+    return playerOrdered;
+}
+
+FriendlyQuestGiverFacts FriendlyQuestGiverTargetFacts(Unit* target, Player* viewer)
+{
+    FriendlyQuestGiverFacts facts;
+    if (!target || !viewer || !target->IsCreature() || !target->IsInWorld() || !target->IsQuestGiver())
+        return facts;
+    Player* reactionTo = PartyRealPlayer(viewer);
+    if (!reactionTo)
+        reactionTo = viewer;
+    facts.questGiver = true;
+    facts.friendlyOrNeutral = target->GetReactionTo(reactionTo) >= REP_NEUTRAL;
+    facts.playerVersusPlayer = target->IsPlayer() || target->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
+    facts.trainingDummy = AttackersValue::IsTrainingDummyUnit(target);
+    facts.victimIsGroupMemberOrPet = QuestGiverVictimIsOurs(target, viewer);
+    facts.playerOrTankFightsHim = PlayerOrTankFightsQuestGiver(target, viewer);
+    facts.playerOrdered = PlayerOrderedQuestGiver(viewer, target, target->GetGUID(), facts.runNamed);
+    return facts;
+}
+
+std::mutex g_charmBreakMutex;
 std::unordered_map<std::uint64_t, ai::CharmBreakSoleTrackerState> g_charmBreakSoleTracker;
 std::unordered_map<std::uint64_t, ai::CharmBreakPendingHitsState> g_charmBreakPendingHits;
 
-std::uint32_t CountExpectedDamageDealers(Group* group, Player* ally)
+std::uint32_t CountFreeDamageDealers(Group* group, Player* ally)
 {
     if (!group || !ally)
-        return 1u;
+        return 0u;
     std::uint32_t count = 0u;
     for (Player* member : LiveGroupMembers(group))
     {
@@ -492,6 +630,12 @@ std::uint32_t CountExpectedDamageDealers(Group* group, Player* ally)
             continue;
         ++count;
     }
+    return count;
+}
+
+std::uint32_t CountExpectedDamageDealers(Group* group, Player* ally)
+{
+    std::uint32_t const count = CountFreeDamageDealers(group, ally);
     return count > 0u ? count : 1u;
 }
 
@@ -561,30 +705,28 @@ std::uint32_t PendingDamagePctLocked(Player* ally, Player* viewer, std::uint32_t
     return total;
 }
 
-bool RecoveryOpenLocked(Player* ally, std::uint32_t breakBelowPct, std::uint32_t healthPct,
-    std::uint32_t pendingDamagePct, std::uint32_t nowMs)
-{
-    std::uint64_t const key = tbhost::GuidKey(ally->GetGUID());
-    auto it = g_charmBreakRecovery.find(key);
-    if (breakBelowPct == 0 || healthPct >= ai::CharmedAllyStopBelowPct(breakBelowPct, 0u, 1u) ||
-        healthPct < breakBelowPct)
-    {
-        if (it != g_charmBreakRecovery.end())
-            g_charmBreakRecovery.erase(it);
-        return false;
-    }
-    if (it == g_charmBreakRecovery.end())
-    {
-        if (g_charmBreakRecovery.size() >= 128)
-            g_charmBreakRecovery.clear();
-        it = g_charmBreakRecovery.emplace(key, ai::CharmBreakRecoveryState{}).first;
-    }
-    bool const open = ai::CharmBreakRecoveryTick(it->second, true, breakBelowPct, healthPct, ally->GetHealth(),
-        nowMs, pendingDamagePct);
-    if (!it->second.active)
-        g_charmBreakRecovery.erase(it);
-    return open;
 }
+
+bool AttackersValue::CharmBreakAttackerRole(Player* player, Player* ally)
+{
+    if (!player)
+        return false;
+    if (DamageDealerRole(player))
+        return true;
+    Map* const map = player->GetMap();
+    if (!map || !map->IsNonRaidDungeon())
+        return false;
+    Group* const group = player->GetGroup();
+    if (!group || !ally || ally->GetGroup() != group)
+        return false;
+    return ai::CharmBreakTankHelps(PlayerbotAI::IsTank(player), CountFreeDamageDealers(group, ally));
+}
+
+bool AttackersValue::FriendlyQuestGiverBlocked(Unit* target, Player* viewer, bool orderNamesHim)
+{
+    FriendlyQuestGiverFacts facts = FriendlyQuestGiverTargetFacts(target, viewer);
+    facts.playerOrdered = facts.playerOrdered || orderNamesHim;
+    return FriendlyQuestGiverOffLimits(facts);
 }
 
 void AttackersValue::CharmedAllyNoteSpellCast(Unit* target, Player* attacker, uint32 spellId)
@@ -600,13 +742,11 @@ void AttackersValue::CharmedAllyNoteSpellCast(Unit* target, Player* attacker, ui
         return;
     std::uint64_t const key = tbhost::GuidKey(ally->GetGUID());
     std::uint32_t const nowMs = WorldTimer::getMSTime();
-    std::lock_guard<std::mutex> lock(g_charmBreakRecoveryMutex);
+    std::lock_guard<std::mutex> lock(g_charmBreakMutex);
     if (g_charmBreakPendingHits.size() >= 128 && g_charmBreakPendingHits.find(key) == g_charmBreakPendingHits.end())
         g_charmBreakPendingHits.clear();
     ai::CharmBreakNotePendingHit(g_charmBreakPendingHits[key], attacker->GetGUID().GetRawValue(0),
         attacker->GetGUID().GetRawValue(1), nowMs, ai::kCharmBreakExpectedHitPct);
-    if (auto it = g_charmBreakRecovery.find(key); it != g_charmBreakRecovery.end())
-        ai::CharmBreakRecoveryCommit(it->second, nowMs);
 }
 
 void AttackersValue::CharmedAllyNoteHitOutcome(Unit* target, Unit* attacker, uint32 spellId)
@@ -622,7 +762,7 @@ void AttackersValue::CharmedAllyNoteHitOutcome(Unit* target, Unit* attacker, uin
         return;
     std::uint64_t const key = tbhost::GuidKey(ally->GetGUID());
     std::uint32_t const nowMs = WorldTimer::getMSTime();
-    std::lock_guard<std::mutex> lock(g_charmBreakRecoveryMutex);
+    std::lock_guard<std::mutex> lock(g_charmBreakMutex);
     if (auto it = g_charmBreakPendingHits.find(key); it != g_charmBreakPendingHits.end())
     {
         ai::CharmBreakResolvePendingHit(it->second, attacker->GetGUID().GetRawValue(0),
@@ -630,8 +770,6 @@ void AttackersValue::CharmedAllyNoteHitOutcome(Unit* target, Unit* attacker, uin
         if (it->second.hits.empty())
             g_charmBreakPendingHits.erase(it);
     }
-    if (auto it = g_charmBreakRecovery.find(key); it != g_charmBreakRecovery.end())
-        ai::CharmBreakRecoveryCommit(it->second, nowMs);
 }
 
 std::uint32_t AttackersValue::CharmedAllyExpectedAttackerCount(Unit* target, Player* player)
@@ -652,30 +790,8 @@ std::uint32_t AttackersValue::CharmedAllyPendingDamagePct(Unit* target, Player* 
         return 0u;
     std::uint32_t const breakBelowPct = CharmerAuraBreakBelowPct(ally);
     std::uint32_t const nowMs = WorldTimer::getMSTime();
-    std::lock_guard<std::mutex> lock(g_charmBreakRecoveryMutex);
+    std::lock_guard<std::mutex> lock(g_charmBreakMutex);
     return PendingDamagePctLocked(ally, viewer, breakBelowPct, nowMs);
-}
-
-bool AttackersValue::CharmedAllyDamageBreakRecoveryOpen(Unit* target, Player* viewer)
-{
-    Player* const ally = dynamic_cast<Player*>(target);
-    if (!ally)
-        return false;
-    ObjectGuid const charmer = ally->GetCharmerGUID();
-    bool const activeCharm = ally->IsAlive() && !charmer.IsEmpty() && !charmer.IsPlayer();
-    std::uint32_t const breakBelowPct = activeCharm ? CharmerAuraBreakBelowPct(ally) : 0;
-    std::uint32_t const healthPct = UnitHealthPct(ally);
-    std::uint32_t const nowMs = WorldTimer::getMSTime();
-    std::lock_guard<std::mutex> lock(g_charmBreakRecoveryMutex);
-    if (!activeCharm)
-    {
-        std::uint64_t const key = tbhost::GuidKey(ally->GetGUID());
-        g_charmBreakRecovery.erase(key);
-        g_charmBreakPendingHits.erase(key);
-        return false;
-    }
-    std::uint32_t const pendingDamagePct = PendingDamagePctLocked(ally, viewer, breakBelowPct, nowMs);
-    return RecoveryOpenLocked(ally, breakBelowPct, healthPct, pendingDamagePct, nowMs);
 }
 
 bool AttackersValue::CharmedAllyOffLimits(Unit* target, Player* player)
@@ -699,17 +815,15 @@ bool AttackersValue::CharmedAllyShouldStopAttack(Unit* target, Player* player, b
     std::uint32_t const breakBelowPct = CharmerAuraBreakBelowPct(ally);
     if (!ai::CharmedAllyNeedsRoleCheck(true, true, false, breakBelowPct))
         return ai::CharmedAllyIsOffLimits(sPlayerbotAIConfig.dungeonRunCharmYield, true, true, false);
-    bool const damageDealer = DamageDealerRole(player);
+    bool const damageDealer = CharmBreakAttackerRole(player, ally);
     std::uint32_t const healthPct = UnitHealthPct(ally);
     std::uint32_t const expectedAttackers = CountExpectedDamageDealers(group, ally);
     std::uint32_t const pendingDamagePct = CharmedAllyPendingDamagePct(ally, player);
-    bool const recoveryAllowed = healthPct < ai::CharmedAllyStopBelowPct(breakBelowPct, pendingDamagePct, 1u) &&
-        healthPct >= breakBelowPct && CharmedAllyDamageBreakRecoveryOpen(ally, player);
     Player* const sole = ai::CharmedAllyNeedsSoleAttacker(true, true, false, breakBelowPct, healthPct,
-        damageDealer, recoveryAllowed, expectedAttackers, pendingDamagePct)
+        damageDealer, expectedAttackers, pendingDamagePct)
         ? CharmedAllyDamageBreakSoleAttacker(target, player) : nullptr;
     return ai::CharmedAllyStopOngoingAttack(sPlayerbotAIConfig.dungeonRunCharmYield, true, true, false,
-        breakBelowPct, healthPct, damageDealer, sole == player, autoAttack, harmful, recoveryAllowed,
+        breakBelowPct, healthPct, damageDealer, sole == player, autoAttack, harmful,
         expectedAttackers, pendingDamagePct);
 }
 
@@ -733,8 +847,7 @@ Player* AttackersValue::CharmedAllyDamageBreakSoleAttacker(Unit* target, Player*
     std::uint32_t const pendingDamagePct = CharmedAllyPendingDamagePct(ally, player);
     bool const inSoleBand = healthPct < ai::CharmedAllySoleAttackerBelowPct(breakBelowPct, expectedAttackers,
         pendingDamagePct) && healthPct >= breakBelowPct;
-    bool const attackAllowed = healthPct >= ai::CharmedAllyStopBelowPct(breakBelowPct, pendingDamagePct, 1u) ||
-        CharmedAllyDamageBreakRecoveryOpen(ally, player);
+    bool const attackAllowed = healthPct >= breakBelowPct;
 
     // Deterministic candidate ranking + bounded stall handoff (ai::CharmedAllySelectSoleAttacker), so every bot in the
     // group reads the same eligible attacker.
@@ -752,7 +865,7 @@ Player* AttackersValue::CharmedAllyDamageBreakSoleAttacker(Unit* target, Player*
         candidate.inWorld = member->IsInWorld();
         candidate.sameMap = member->GetMap() == ally->GetMap();
         candidate.bot = memberAi && !memberAi->IsRealPlayer();
-        candidate.tank = PlayerbotAI::IsTank(member);
+        candidate.tank = PlayerbotAI::IsTank(member) && !CharmBreakAttackerRole(member, ally);
         candidate.healer = PlayerbotAI::IsHeal(member);
         candidate.charmed = !member->GetCharmerGUID().IsEmpty();
         candidate.wandUser = WieldsWand(member);
@@ -776,14 +889,14 @@ Player* AttackersValue::CharmedAllyDamageBreakSoleAttacker(Unit* target, Player*
     {
         {
             std::uint64_t const key = tbhost::GuidKey(ally->GetGUID());
-            std::lock_guard<std::mutex> lock(g_charmBreakRecoveryMutex);
+            std::lock_guard<std::mutex> lock(g_charmBreakMutex);
             g_charmBreakSoleTracker.erase(key);
         }
         int const best = ai::CharmedAllySoleAttackerIndex(candidates, count);
         return best >= 0 ? members[best] : nullptr;
     }
     std::uint64_t const key = tbhost::GuidKey(ally->GetGUID());
-    std::lock_guard<std::mutex> lock(g_charmBreakRecoveryMutex);
+    std::lock_guard<std::mutex> lock(g_charmBreakMutex);
     if (g_charmBreakSoleTracker.size() >= 128 && g_charmBreakSoleTracker.find(key) == g_charmBreakSoleTracker.end())
         g_charmBreakSoleTracker.clear();
     ai::CharmBreakSoleTrackerState& tracker = g_charmBreakSoleTracker[key];
@@ -812,17 +925,33 @@ bool AttackersValue::CharmedAllyDamageBreakOpen(Unit* target, Player* player)
     std::uint32_t const breakBelowPct = CharmerAuraBreakBelowPct(ally);
     if (!ai::CharmedAllyNeedsRoleCheck(true, true, false, breakBelowPct))
         return false;
-    if (!DamageDealerRole(player))
+    if (!CharmBreakAttackerRole(player, ally))
         return false;
     std::uint32_t const healthPct = UnitHealthPct(ally);
     std::uint32_t const expectedAttackers = CountExpectedDamageDealers(group, ally);
     std::uint32_t const pendingDamagePct = CharmedAllyPendingDamagePct(ally, player);
-    bool const recoveryAllowed = healthPct < ai::CharmedAllyStopBelowPct(breakBelowPct, pendingDamagePct, 1u) &&
-        healthPct >= breakBelowPct && CharmedAllyDamageBreakRecoveryOpen(ally, player);
     Player* const sole = ai::CharmedAllyNeedsSoleAttacker(true, true, false, breakBelowPct, healthPct, true,
-        recoveryAllowed, expectedAttackers, pendingDamagePct) ? CharmedAllyDamageBreakSoleAttacker(target, player) : nullptr;
+        expectedAttackers, pendingDamagePct) ? CharmedAllyDamageBreakSoleAttacker(target, player) : nullptr;
     return ai::CharmedAllyMayAttackWithBreak(true, true, false, true, sole == player, breakBelowPct, healthPct,
-        recoveryAllowed, expectedAttackers, pendingDamagePct);
+        expectedAttackers, pendingDamagePct);
+}
+
+Unit* AttackersValue::CharmedAllyDamageBreakTarget(PlayerbotAI* ai, Player* bot)
+{
+    if (!bot || !bot->GetGroup())
+        return nullptr;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
+            member->GetMapId() != bot->GetMapId())
+            continue;
+        if (!AttackersValue::CharmedAllyDamageBreakOpen(member, bot))
+            continue;
+        if (!PossibleAttackTargetsValue::IsValid(member, bot, sPlayerbotAIConfig.sightDistance, false, false))
+            continue;
+        return member;
+    }
+    return nullptr;
 }
 
 bool AttackersValue::CharmedAllyDamageBreakCharmed(Unit* target, Player* player)
@@ -852,9 +981,15 @@ bool AttackersValue::CharmedAllyForbidsHarmful(Unit* target, Player* player)
         charmer.IsPlayer(), CharmerAuraBreakBelowPct(ally));
 }
 
-bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool checkInCombat, bool validatePossibleTarget)
+bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool checkInCombat, bool validatePossibleTarget,
+    bool ignoreFriendlyQuestGiver)
 {
     Player* playerToCheckAgainst = owner != nullptr ? owner : player;
+
+    // A friendly or neutral quest giver is no bot's own pick while the one rule blocks him (no group victim or
+    // pet, no player/tank fighting him, no order naming him).
+    if (!ignoreFriendlyQuestGiver && FriendlyQuestGiverBlocked(target, playerToCheckAgainst))
+        return false;
 
     // AiPlayerbot.DungeonRunCharmYield: a group member a creature is charming is nobody's target, an explicit attack
     // order included (the order itself is refused on the attack path), except a damage-break charm above its line.
@@ -1116,7 +1251,9 @@ static void ReadRunnerWay(Unit* target, Player* bot, bool& complete, bool& cliff
     }
     PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
+    TortoiseBots::perfguard::PathSearchClock const searchClock;
     path.CalculatePath(tx, ty, tz, false);
+    searchClock.Done(path, bot->GetMapId());
     complete = path.GetPathType() == PATHFIND_NORMAL;
     std::vector<ai::RunnerPathPoint> points;
     ai::RunnerPathPoint front;

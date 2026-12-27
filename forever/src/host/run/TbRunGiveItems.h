@@ -11,6 +11,8 @@
 #include "runtime/RunGivenItemRegistry.h"
 #include "runtime/RunItemNeedPolicy.h"
 
+#include "ItemDefines.h"
+
 #include <string>
 #include <vector>
 
@@ -43,11 +45,16 @@ NeedStart CheckStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fr
 // The run's item facts for the current step (the policy's door and leg gates): the party's bags read once for the leg's items, then
 // Runtime RunItemNeed::FillLegNeedFacts. `f.botKeysForPlayers` is set from the live key.
 void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f);
+// The door a paused run waits at (Run::doorPaused), read the same way into `f`. Unread: no lead bot on the plan's map, or no such door near him.
+DungeonRun::DoorRead ReadPausedDoor(RunRec& rec, Player* lead, DungeonRun::Facts& f);
 
 // The one give: `count` of `item` to `bot`, as a soulbound stack of its own in an empty slot that exists in memory only,
-// recorded for run `run`. Returns its guid; 0 = refused (not in the world, no empty slot, more than a stack, a container or
-// a loot item).
-uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind);
+// recorded for run `run`. `wantedPos` (bag << 8 | slot) pins the slot when given; otherwise the first empty slot is used.
+// An explicit ranged slot equips one item directly. `withLootMark` puts the core's loot mark on the item after equipping
+// or before storing it in the bags. Returns the item's guid or 0 if refused.
+// `storeResult` receives the inventory check result when the core checks the item for an empty slot.
+uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind, uint16 wantedPos = 0,
+    bool withLootMark = true, InventoryResult* storeResult = nullptr);
 
 // The stack of `item` the run lent `bot`, or nullptr: what is drunk or used before a stack of the bot's own.
 Item* LentItemOf(Player* bot, uint32 item);

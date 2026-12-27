@@ -37,9 +37,10 @@ def function_body(source, signature):
 class KeyIsReadAndDefaultsOn(unittest.TestCase):
     def test_run_glue_reads_the_key_with_default_false_and_warns_only_once(self):
         glue = text("forever/src/host/run/TbRun.cpp")
-        self.assertIn("static std::atomic<bool> idleGuardQuiet{false};", glue)
-        self.assertIn("bool const quiet = idleGuardQuiet.exchange(true, std::memory_order_relaxed);", glue)
-        self.assertIn(f'out.idleGuard = sConfigMgr->GetBoolDefault("{KEY}", true, quiet);', glue)
+        # Read at config load with the other live keys (TbLiveKeys.cpp), quiet there.
+        self.assertIn("out.idleGuard = tbhost::livekeys::Get().tetherIdleGuard;", glue)
+        # read at config load (TbLiveKeys.cpp); it ships on
+        self.assertIn('flag("TortoiseBots.Run.TetherIdleGuard", true)', (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text(encoding="utf-8"))
 
     def test_policy_carries_the_flag_and_defaults_off(self):
         policy = text("ai/playerbot/policy/combat/FightTetherPolicy.h")
@@ -126,8 +127,8 @@ class RunningWalkSupervision(unittest.TestCase):
         self.assertLess(tick.index("ai::StandLeashRouteSupervise(ai, bot);"), tick.index("ai::FightTetherIdleGuardSupervise(ai, bot);"))
         self.assertLess(tick.index("ai::FightTetherIdleGuardSupervise(ai, bot);"), tick.index("SuperviseFightTether(bot, ai, leashWalked);"))
         walk = function_body(orders, "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)")
-        self.assertIn("MovePointCompat(*bot->GetMotionMaster(), ai::kFightTetherGuardMoveId,", walk)
-        self.assertLess(walk.index("MovePointCompat("), walk.index("ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz)"))
+        self.assertIn("RunDoorPoint(ai, bot, ai::kFightTetherGuardMoveId,", walk)
+        self.assertLess(walk.index("RunDoorPoint("), walk.index("ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz)"))
         self.assertLess(walk.index("if (!ai::StandLeashWalkBackRemember(ai, bot))"),
                         walk.index("ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz)"))
 
@@ -138,7 +139,7 @@ class RunningWalkSupervision(unittest.TestCase):
         gate = sup.index("if (!FightTetherHoldAwaitsWalk(tether))")
         self.assertLess(gate, sup.index("FightTetherHoldTarget(", gate))
         walk = function_body(orders, "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)")
-        move = walk.index("MovePointCompat(")
+        move = walk.index("RunDoorPoint(")
         veto = walk.index("ai::StandLeashWalkBackVetoed(")
         remember = walk.index("ai::StandLeashWalkBackRemember(")
         guard = walk.index("ai::FightTetherIdleGuardRemember(")
@@ -233,6 +234,23 @@ class RunningWalkSupervision(unittest.TestCase):
         self.assertIn("ReadFightTether(ai, bot, tether, m)", sup)
         self.assertIn("!FightTetherIdleGuardActive(tether)", sup)
         self.assertIn("routes.erase(it);", sup)
+
+
+class GandlingRoomTeleport(unittest.TestCase):
+    """Gandling (Scholomance, map 289): a walk back whose point has no floor (the room wall) heads to the reference's own
+    spot instead. The gate itself is pinned by tools/test_side_room_wiring.py."""
+
+    def setUp(self):
+        self.reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        self.body = function_body(
+            self.reach, "bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz)")
+
+    def test_the_walk_back_to_the_reference_stands_before_the_headway_note_and_no_floor_log(self):
+        block = self.body.index("FightTetherWalksToReference(")
+        self.assertLess(block, self.body.index("FightTetherNoteWalkHeadway(walked"))
+        self.assertLess(block, self.body.index("no floor at"))
+        self.assertIn("FightTetherReference(tether, m", self.body[block:block + 800])
+        self.assertIn("WalkEndFloorAt(bot, wx, wy, wz, z)", self.body[block:block + 800])
 
 
 class PolicyHelpersPresent(unittest.TestCase):

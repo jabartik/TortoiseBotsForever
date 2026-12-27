@@ -7,6 +7,7 @@
 // the targets gone. No query here is built from configuration text: a token is escaped as a string literal and every
 // other value is a number.
 #include "host/pool/TbPoolReset.h"
+#include "host/TbCharRows.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -559,47 +560,6 @@ bool RecheckGuildsOfLeader(std::uint64_t guid, PoolScope const& scope, std::stri
     return true;
 }
 
-// The deletes that clear one bot's module rows. Asked BEFORE its character is deleted: false when the database did not
-// say whether a table is there, so nothing is deleted and no row is left behind for the next character with this guid.
-bool ModuleRowDeletes(std::uint64_t guid, std::vector<std::string>& statements)
-{
-    struct Table
-    {
-        char const* table;
-        char const* column;
-    };
-    // Only tables whose column is proven: the columns are literals, the guid a number.
-    static Table const tables[] = {
-        { "ai_playerbot_db_store", "guid" },
-        { "ai_playerbot_custom_strategy", "owner" },
-        { "tb_commander_binding", "commander_guid" },
-        { "tortoise_bots_guild_order", "bot_guid" },
-        { "tortoise_bots_guild_order_refund", "bot_guid" },
-        { "tortoise_bots_guild_disenchant", "bot_guid" },
-        // The gear store deletes its row only when its own first probe answered: this one does not depend on that.
-        { "tortoise_bots_gear_mode", "guid" },
-    };
-    statements.clear();
-    for (Table const& table : tables)
-    {
-        bool answered = false;
-        bool const there = TbCharStore::HasColumns(table.table, { table.column }, &answered);
-        if (!answered)
-            return false;
-        if (there)
-            statements.push_back(Trinity::StringFormat("DELETE FROM `{}` WHERE `{}` = {}", table.table, table.column, guid));
-    }
-    return true;
-}
-
-void DeleteModuleRows(std::uint64_t guid, std::vector<std::string> const& statements)
-{
-    for (std::string const& statement : statements)
-        TbCharStore::Execute(statement);
-    // The recycled guid must not inherit the old character's gear mode, and the in-memory copy has to go with the row.
-    gear::ForgetGearMode(static_cast<std::uint32_t>(guid));
-}
-
 // The registry's rows as the database answers them now. `ReadRows` also answers an empty list for a failed read and for
 // a pool a config reload has just turned off, so an empty list counts only when the database counted no row.
 bool ReadRegistry(std::vector<Character>& out)
@@ -957,8 +917,9 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
             return Step::Stop;
     }
 
+    // Asked BEFORE the character is deleted: without an answer about the tables nothing is deleted at all.
     std::vector<std::string> moduleRows;
-    if (!ModuleRowDeletes(target.guid, moduleRows))
+    if (!charrows::Statements(target.guid, moduleRows))
     {
         why = Trinity::StringFormat("character {} ({}) is not deleted: the database did not say which module tables hold its rows", target.name, target.guid);
         return Step::Stop;
@@ -969,7 +930,7 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
         why = Trinity::StringFormat("character {} ({}) was deleted, but its pool row could not be removed", target.name, target.guid);
         return Step::Stop;
     }
-    DeleteModuleRows(target.guid, moduleRows);
+    charrows::Delete(target.guid, moduleRows);
     ++s.next;
     return Step::Deleted;
 }
@@ -1886,6 +1847,14 @@ void Update(std::uint32_t diff)
             for (Character const& row : registry)
                 if (row.guid)
                     stays.push_back(std::uint32_t(row.guid));
+            // Registry tables lost before this reset leave their bots alive and unseen by it: they are enrolled again
+            // before the lineage rows are judged, and nothing on a pool account counts as deleted.
+            std::string lost;
+            if (!RecoverLostRegistry(lost, &stays))
+            {
+                Fail(lost + "; no lineage row is deleted");
+                return;
+            }
             // The read above answered, so an empty list here is an empty pool. Before the generation: a stop between
             // the two repeats the delete at the next start, never the other way round.
             if (!lineage::store::Reset(stays, stays.empty()))

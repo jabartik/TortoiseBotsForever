@@ -1,0 +1,56 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+
+namespace tbhost::dungeonwait
+{
+inline constexpr std::uint32_t kAliveGraceMs = 60000;
+
+struct Copy
+{
+    std::uint32_t map = 0;
+    std::uint32_t instance = 0;
+
+    explicit operator bool() const { return instance != 0; }
+    bool Matches(std::uint32_t mapId, std::uint32_t instanceId) const
+    {
+        return instance != 0 && map == mapId && instance == instanceId;
+    }
+};
+
+struct Wait
+{
+    Copy copy;
+    std::optional<std::uint32_t> aliveSince;
+    bool overridden = false;
+
+    bool Holding() const { return copy && !overridden; }
+
+    void Start(Copy from)
+    {
+        if (!copy.Matches(from.map, from.instance))
+            *this = Wait{from, std::nullopt, false};
+    }
+
+    void Override()
+    {
+        // A later outdoor map change can still report the same release.
+        if (copy)
+            overridden = true;
+    }
+
+    void Update(bool playerAlive, bool playerGhost, std::uint32_t now)
+    {
+        if (!Holding())
+            return;
+        if (!playerAlive || playerGhost)
+            aliveSince.reset();
+        else if (!aliveSince)
+            aliveSince = now;
+        else if (now - *aliveSince >= kAliveGraceMs)
+            Override();
+    }
+};
+
+}

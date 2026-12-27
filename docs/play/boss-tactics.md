@@ -13,10 +13,10 @@ relates_to:
 # Boss Tactics
 
 Boss tactics are per-boss rows read once at startup, applied by a bot that has the opt-in `boss tactics` strategy in
-combat. They run on the classic five-mans below. The raid rule engine is in the build too: a bot entering Molten Core,
+combat. They run on the dungeons and raids in [the table below](#which-dungeons-have-rows). The raid rule engine is in the build too: a bot entering Molten Core,
 Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair arms that raid's strategy, and a boss-fight strategy
 starts and stops with each encounter. Naxxramas and Ahn'Qiraj ship raid rows; the other raids keep the fight switch and
-fire no rule until their rows land.
+have no shipped boss rows.
 
 ## What a party sees
 
@@ -27,21 +27,25 @@ fire no rule until their rows land.
   [Dungeon run leader](dungeon-run-leader.md#interrupt-order)).
 - **Kill first**: damage dealers switch to the listed add while it is engaged; explicit orders still win. An add more
   than 40 yards away is not worth the run, and of two adds at the same priority the one chewing on a healer comes first.
+  In Zul'Farrak, damage dealers outside a dungeon run focus visible Greater Healing Wards from the party's fight.
 - **Stay behind**: a non-tank outside melee leaves the boss's front cone/marked radius.
 - **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs. A tank the caster is on
   holds position unless `AiPlayerbot.DungeonRunAvoidCastAll` is on, which sends every role out.
 - **Charmed ally**: while a creature charms a party member, the party's area spells and harmful bolts skip that member
   (`AiPlayerbot.DungeonRunCharmYield`). A member possessed by a damage-breaking possess (Baroness Anastari's Possess)
   is the exception: damage dealers hit it with direct single-target damage only (no area damage, crowd control,
-  interrupts, damage-over-time, channels or big finishers); below 40 % health only one damage dealer attacks it —
+  interrupts, damage-over-time, channels or big finishers; a snare on a damage spell such as Frostbolt still counts
+  as damage, a snare alone does not); below 40 % health only one damage dealer attacks it —
   the same pick for every bot, from the group alone: a melee non-rogue (warrior, paladin, shaman), else a wand user,
   else a hunter, else a rogue, never the tank or a healer — and it only auto-attacks (melee swings, Shoot, Auto
-  Shot), no spell or ability. Below 30 % everyone stops. With no eligible damage dealer nobody attacks
-  it below 40 % and the party stays on the boss. Healers stay off it and the tank keeps the boss. Damage-over-time
+  Shot), no spell or ability. It keeps hitting down to below 25 % health; below 25 % everyone stops. When no damage
+  dealer is free in a five-man dungeon the tank takes over; in a raid the party stays on the boss. Healers stay off
+  it and the tank keeps the boss's place while a damage dealer is free. With only a real player as free damage
+  dealer it is left to the player below 40 %. Damage-over-time
   procs from allowed hits (Deadly Poison, Deep Wounds, Ignite) can still tick on it. This works whether the setting
   is on or off.
 - **Escape**: a non-tank victim of a boss that cannot be taunted uses its own way out (Feign Death, Vanish, Ice Block,
-  Divine Shield), or a paladin puts Blessing of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`).
+  Divine Shield), or a paladin puts Blessing of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`). A hunter whose Feign Death would leave an enemy with nobody of the group on its threat list counts as having no way out of its own.
 - **Stand seat**: the healer and casters walk to seats around the boss's anchor; a tank row keeps the tank at the
   boss. A seat is used only while it fits the fight now: ranged and healer seats stay 8–35 yd from the boss's current
   position with line of sight (a healer seat also within heal range of the tank), a melee seat inside melee reach;
@@ -60,21 +64,26 @@ fire no rule until their rows land.
 
 | Dungeon | Map | Tactic rows | Stand rows |
 |:---|:---|:---|:---|
-| Ragefire Chasm | 389 | 6 | 1 (tank) |
-| Wailing Caverns | 43 | 18 | — |
+| Ragefire Chasm | 389 | 9 | 1 (tank) |
+| Wailing Caverns | 43 | 20 | — |
 | The Deadmines | 36 | 7 | 45 |
 | The Stockade | 34 | 1 | — |
 | Shadowfang Keep | 33 | 1 | — |
 | Blackfathom Deeps | 48 | 2 | — |
-| Uldaman | 70 | 17 | 24 |
-| Zul'Farrak | 209 | 8 | 9 |
-| Scholomance | 289 | 8 | 37 |
-| Stratholme | 329 | 8 | 11 |
+| Uldaman | 70 | 19 | 22 |
+| Gnomeregan | 90 | 2 | — |
+| Sunken Temple | 109 | 1 | — |
+| Zul'Farrak | 209 | 9 | 9 |
+| Blackrock Depths | 230 | 17 | — |
+| Scholomance | 289 | 11 | 30 |
+| Stratholme | 329 | 9 | 19 |
+| Dire Maul | 429 | 6 | — |
+| Hall of Thanes | 3065 | 4 | — |
 | Ahn'Qiraj Temple | 531 | 7 | 28 |
 | Naxxramas | 533 | 24 | 27 |
 
-A map without a row plays exactly as before. The five-mans' rows are
-`forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql`; RFC's and WC's are their own migrations.
+A map without a row plays exactly as before. Most of the five-mans' rows are
+`forever/sql/world/2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql`; RFC's and WC's are their own migrations, and later migrations add and change rows.
 Ahn'Qiraj's rows are `forever/sql/world/2026_11_30_01_tortoisebots_boss_tactics_ahnqiraj.sql`. Every row's boss entry
 and spell id is ForeverCore's own world data (verified against the client DB2 and the world `smart_scripts`/classic
 scripts); a spell ForeverCore does not carry is not listed. Fankriss' Mortal Wound 25646 is a client-DB2 spell the
@@ -145,7 +154,7 @@ seats leaves the extra bot unseated (it keeps the reactive dodge).
 Bots run boss tactics when all of these hold:
 
 - `AiPlayerbot.DungeonTactics` is on (default 1), or the bot is in a group a remote commander has bound.
-- The bot is on a five-man map with rows (a map without rows pays nothing).
+- The bot is on a dungeon or raid map with rows.
 - The bot has the `boss tactics` strategy in combat, which the dungeon strategy adds on that map.
 
 `.tb run start` tours also set it. `AiPlayerbot.BossStandWholeRaid` (default 0) widens "in the fight" to both sides
@@ -172,7 +181,7 @@ A plan can only hold something back: it never turns on something your party has 
 **What wins, highest first**
 
 1. Survival and hard rules: running from a danger, standing still, avoid-cast, hold-kill, gate-hold, one-at-a-time, linked-death, needs-aura and the built-in Fankriss, Viscidus and Four Horsemen logic.
-2. A live order of yours: attack, a raid mark, a crowd-control mark (the skull still yields to the tank's target).
+2. A live order of yours: attack, a raid mark, a crowd-control mark (the skull still yields to the tank's target; with `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit = 1` the run's own skull stays while another living tank of the group holds it).
 3. Your boss plan.
 4. The orders a bot-led dungeon run gives by itself.
 5. The server's default rows.
@@ -183,7 +192,7 @@ A change or a reset works at once, also in combat. If the preferred target canno
 
 ## Raids
 
-The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
+No raid is proven by a live run with these rules yet; raids come after 1.0. The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
 `heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
 `AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows. The raid rule kinds keep their own
@@ -215,7 +224,7 @@ Viscidus spread is a fallback for unseated ranged bots: a valid 18-yard stand se
 
 Naxxramas supplies add priorities, Loatheb's spore gather, Patchwerk threat roles, Gluth tank swaps, Grobbulus runout, Sapphiron spread, Kel'Thuzad add/post/runout rules and never-dispel Horsemen marks. It does not supply Heigan dance/platform seats, Thaddius polarity/platform/pet routing, Sapphiron ice-block hide seats, Horsemen corner seats or Razuvious mind control.
 
-**Part of #537**: those omitted rules/seats and encounter-wide live acceptance remain outstanding; these rows do not close the raid parity issue. Movement ownership is inactive when all five ownership feature keys are off (the shipped defaults).
+**Part of #537**: those omitted rules/seats and encounter-wide live acceptance remain outstanding; these rows do not close the raid parity issue. Movement ownership is inactive when all five ownership feature keys are off, which is the case in a raid with the shipped defaults (`DungeonRunAuraTactics` counts there only with `DungeonRunRaidAuraTactics`).
 
 The rows do not move a bot along a scripted path or pick a side from a charge. Heigan's section walk, Thaddius' polarity
 side by charge and balcony descent, Sapphiron hiding behind an ice block, Razuvious' mind control of an understudy, and

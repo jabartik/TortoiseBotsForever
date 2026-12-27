@@ -26,7 +26,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "forever" / "tools"))
+sys.path.append(str(ROOT / "forever" / "tools"))
 
 import gen_named_locations_sql as gen  # noqa: E402
 

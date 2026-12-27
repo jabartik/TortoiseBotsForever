@@ -1,5 +1,6 @@
 
 #include "host/TbCoreGlue.h"
+#include "host/TbPerfGuard.h"
 #include "EngineValues.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/PlayerbotAI.h"
@@ -33,6 +34,9 @@ bool TriggerActiveValue::Calculate()
     if (!trigger)
         return false;
 
+    // Outside the engine's trigger walk (ThreatStrategy's high-threat read): a stall here names the trigger too.
+    std::string const name = trigger->getName();
+    TortoiseBots::perfguard::ScopedWork perfWork("engine", "triggers.isactive", name.c_str());
     if (!trigger->Check() || !trigger->IsActive())
         return false;
 

@@ -38,37 +38,37 @@ All specs: *Divine Shield*, *Divine Protection* and a self-cast *Lay on Hands* s
 - Casts *Divine Shield* (Bubble) when personally critically wounded.
 
 ### Protection (Tank)
-- **Automatic pull-back:** In a dungeon, when the tank starts a pull on its own, it opens from range and then walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
+- **Automatic pull-back:** With the default `pull back` strategy, when the tank starts a dungeon pull from range it walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
 - Keeps *Righteous Fury* up in and out of combat, and puts it straight back if it drops mid-fight.
-- Keeps *Seal of Fury* up on every target once it is learned (level 10): Holy damage on every swing, and an absorb while a shield is equipped.
-- Taunts with *Judgement*: with Seal of Fury up it is *Judgement of Fury*, which taunts the target. The tank judges a mob it lost, and a mob hitting another party member, the way a warrior uses Taunt. Before Seal of Fury is learned, Judgement is plain ranged threat. *Hand of Reckoning* exists only as a leftover rune spell, and *Righteous Defense* does not exist here.
+- Normally keeps *Seal of Fury* up once it is learned (level 10): Holy damage on every swing, and an absorb while a shield is equipped.
+- Taunts with *Judgement*: with Seal of Fury up it is *Judgement of Fury*, which taunts the target. The tank judges a mob it lost, and a mob hitting another party member, the way a warrior uses Taunt. While Seal of Fury is up, no *Judgement* goes on an enemy that another tank holds (a player or a bot, or the party's pet holding it), neither from the taunt rows nor from the damage rotation; a player's own order still does. Before Seal of Fury is learned, Judgement is plain ranged threat. *Hand of Reckoning* exists only as a leftover rune spell, and *Righteous Defense* does not exist here.
 - Drops *Consecration* against 3 or more attackers in melee reach while above medium mana (40% default), or against 2 at 70%+ mana.
 - Keeps *Holy Shield* active on cooldown for block rating and reflective holy damage, down to `AiPlayerbot.MediumMana` (40 % default); below it the mana is kept for the taunt and the stun.
 - With a mana user among the attackers, keeps *Hammer of Justice* for a cast and spends none on the walk to a pull or on a runner; below the low-health line it still stuns at once. Without one, as before.
 - On Forever, presses *Hammer of the Righteous* on cooldown while the target is in melee and mana is at or above the low-mana floor: a class-line holy-damage hit on the target and the enemies around it, the tank's threat button. It shares its client cooldown category with *Holy Strike*: the hammer row is the only one offered once the bot knows it, so the cheap strike can never spend the category cooldown in the hammer's face. *Holy Strike* covers a bot without the hammer (below level 40, or before the class line teaches it).
-- On Forever, adds *Swift Judgement* beside *Judgement* in the same 10-yard band, listed first so it wins the tie: a second judgement on its own cooldown that needs a Seal up but neither shares Judgement's cooldown nor spends the Seal.
+- On Forever, adds *Swift Judgement* beside *Judgement* in the same 10-yard band, listed first so it wins the tie: a second judgement on its own cooldown that needs a Seal up but neither shares Judgement's cooldown nor spends the Seal. With *Seal of Fury* up it is the tank's second taunt: it is not used for damage, only on an enemy that left the tank or hits another party member while *Judgement* is on cooldown.
 - On Forever, *Templar's Bulwark* replaces *Bulwark of the Righteous*: below the low-health line in combat it casts the self absorb (a share of max health) and stands down while *Forbearance* is up, so the paladin never queues a cast the core will refuse. *Bulwark of the Righteous* is not on Forever.
 - Heals itself in the emergency bands the way Retribution does: *Lay on Hands* first at critical health (the base row), then *Divine Shield* with *Flash of Light* and *Holy Light* behind it, and *Holy Shock*, *Flash of Light*, *Holy Light* through the low band (20–50%). *Divine Shield* gives *Forbearance*, so when *Templar's Bulwark* has just applied it the bubble stands down and the row falls through to the heals. *Templar's Bulwark* keeps its absorb slot above the low-band heals, so the absorb still lands before the cast.
 - Casts *Blessing of Protection* on a non-tank party member in trouble, from the class kit every spec runs: never the tank, never a target under *Forbearance*, and the cached pick is rechecked at cast time.
 - The automated `.tb train` pass does not apply *Templar's Bulwark*, *Hammer of the Righteous* or *Oath of Light*: the class-line pass keys the line by spell family and spell level, and these rows have one or the other missing (*Templar's Bulwark* and *Hammer of the Righteous* carry no paladin spell family, *Templar's Bulwark* and *Oath of Light* no spell level), so a paladin bot needs `.tb learn <bot> 1311015 1328548 407632` before those rows can fire. The class spell lists are not the module's to change.
-- Judges *Seal of Righteousness* on the primary target for sustained threat.
+- Before it learns *Seal of Fury*, the tank can judge with *Seal of Righteousness* for ranged threat.
 
 ### Retribution (Melee DPS)
-- Maintains *Seal of Command* (falling back to *Seal of Righteousness*) and unleashes *Judgement* on cooldown.
+- Maintains *Seal of Command* (falling back to *Seal of Righteousness*) and unleashes *Judgement* on cooldown. After a Wisdom or Light judgement, or once its own mana is back, it puts that Seal up again. A Seal a player ordered (`do seal of ...` or `cast seal of ...`) stays for as long as it lasts, and an ordered *Judgement* is cast below medium mana too.
 - Uses *Holy Strike* as its melee strike. *Crusader Strike* is not on Forever (no class can learn the client's 2537), so the strike row and its action node are compiled out; without that node's melee fallback, *Holy Strike* gets the tick.
 - Fires *Exorcism* instantly upon *Art of War* procs (procced Exorcism hits any enemy; unprocced Exorcism only hits Undead and Demon targets).
 - Casts *Hammer of Wrath* as an execute when targets drop below 20% health.
-- Off-heals wounded allies (*Lay on Hands* at critical health, *Holy Shock* then *Flash of Light* then *Holy Light* at low health) per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`). *Blessing of Protection* on an attacked ally is in the class kit, so every spec keeps it even with the off-spec kit off.
+- Off-heals wounded allies (*Lay on Hands* at critical health and *Holy Light* at low health) per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`). *Blessing of Protection* on an attacked ally is in the class kit, so every spec keeps it even with the off-spec kit off.
 
 <details>
 <summary>Judgement upkeep in groups</summary>
 
-When enabled, paladin bots coordinate to maintain *Judgement of Wisdom* and *Judgement of Light* on bosses or elite targets:
-- **Assignment:** Retribution paladins maintain *Judgement of Wisdom*; Holy paladins maintain *Judgement of Light*. A second non-tank paladin takes the unassigned debuff.
-- **Protection Exemption:** Protection tanks never upkeep group judgements, keeping *Seal of Righteousness* for threat.
+When enabled, paladin bots coordinate to maintain *Judgement of Wisdom* and *Judgement of Light* on bosses, elite targets and the tank's target inside a dungeon or raid while the target has at least 25% health:
+- **Assignment:** Retribution paladins maintain *Judgement of Wisdom* while a healer or caster of the group is short of mana (from below 70% until all are above 85%; otherwise they judge their damage Seal); Holy paladins maintain *Judgement of Light*. A second non-tank paladin takes the unassigned debuff.
+- **Protection:** In a five-player dungeon, a tank can backfill *Judgement of Wisdom* if no non-tank paladin can take it and `AiPlayerbot.ProtPaladinDungeonWisdom` is on.
 - **Timing:** Debuffs are refreshed when 4 seconds or fewer remain.
 - **Mana Gates:** Everyone needs at least medium mana; a healing paladin needs 50% mana and judges only while nobody is below the medium-health line (see [Combat settings](../server/settings/combat.md#aiplayerbotmediumhealth)).
-- **Player Paladins:** Active judgements placed by human players are respected and never overwritten.
+- **Player Paladins:** A player's judgement is respected until it is due for refresh.
 
 </details>
 
@@ -100,7 +100,7 @@ When enabled, paladin bots coordinate to maintain *Judgement of Wisdom* and *Jud
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever paladins on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever paladins on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Holy / Protection / Retribution) | Key Talents |
 | :--- | :--- | :--- | :--- |
@@ -112,6 +112,6 @@ The presets follow the level-60 picks of Forever paladins on aotc.gg (read 2026-
 
 ## Class settings
 
-- [`AiPlayerbot.HolyPaladinMeleeWeave`](../server/settings/class-behaviour.md#aiplayerbotholypaladinmeleeweave): Controls whether grouped Holy paladins walk into melee of non-raid targets to weave *Holy Strike* and *Seal of Wisdom* when no urgent heal is needed.
-- [`AiPlayerbot.PaladinJudgementUpkeep`](../server/settings/class-behaviour.md#aiplayerbotpaladinjudgementupkeep): Controls whether paladins coordinate to maintain Judgement of Wisdom and Judgement of Light on bosses and elite targets.
-- [`AiPlayerbot.ProtPaladinDungeonWisdom`](../server/settings/class-behaviour.md#aiplayerbotprotpaladindungeonwisdom): Controls whether Protection paladins keep Seal of Wisdom on 5-man dungeon trash and backfill Judgement of Wisdom when no non-tank paladin can own it.
+- [`AiPlayerbot.HolyPaladinMeleeWeave`](../server/settings/class-behaviour.md#aiplayerbotholypaladinmeleeweave): Controls whether grouped Holy paladins walk into melee of non-raid targets to weave *Holy Strike* and *Seal of Wisdom* when no urgent heal is needed. On by default.
+- [`AiPlayerbot.PaladinJudgementUpkeep`](../server/settings/class-behaviour.md#aiplayerbotpaladinjudgementupkeep): Controls whether paladins coordinate to maintain Judgement of Wisdom and Judgement of Light on eligible targets. On by default.
+- [`AiPlayerbot.ProtPaladinDungeonWisdom`](../server/settings/class-behaviour.md#aiplayerbotprotpaladindungeonwisdom): Enables Seal of Wisdom on five-player dungeon trash before Seal of Fury is learned and allows the tank to backfill Judgement of Wisdom when no non-tank paladin can own it. On by default.

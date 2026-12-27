@@ -3,9 +3,11 @@
 #include "playerbot/PlayerbotAIAware.h"
 #include "Action.h"
 #include "Value.h"
+#include "ValueLookup.h"
 #include "NamedObjectContext.h"
 #include "Strategy.h"
 #include <set>
+#include <string_view>
 
 namespace ai
 {
@@ -22,45 +24,54 @@ namespace ai
         virtual ~AiObjectContext() {}
 
     public:
-        virtual Strategy* GetStrategy(const std::string& name) { return strategyContexts.GetObject(name, ai); }
+        virtual Strategy* GetStrategy(std::string_view name) { return strategyContexts.GetObject(name, ai); }
         virtual std::set<std::string> GetSiblingStrategy(const std::string& name) { return strategyContexts.GetSiblings(name); }
-        virtual Trigger* GetTrigger(const std::string& name) { return triggerContexts.GetObject(name, ai); }
-        virtual Action* GetAction(const std::string& name) { return actionContexts.GetObject(name, ai); }
-        virtual UntypedValue* GetUntypedValue(const std::string& name) { return valueContexts.GetObject(name, ai); }
+        virtual Trigger* GetTrigger(std::string_view name) { return triggerContexts.GetObject(name, ai); }
+        virtual Action* GetAction(std::string_view name) { return actionContexts.GetObject(name, ai); }
+        virtual UntypedValue* GetUntypedValue(std::string_view name)
+        {
+            return valueContexts.GetObject(name, ai, turnCost);
+        }
+
+        turncost::Turn* TurnCost() const { return turnCost; }
+        turncost::Turn*& TurnCostSlot() { return turnCost; }
 
         template<class T>
-        Value<T>* GetValue(const std::string& name)
+        Value<T>* GetValue(std::string_view name)
         {
-            return dynamic_cast<Value<T>*>(GetUntypedValue(name));
+            UntypedValue* const value = GetUntypedValue(name);
+            return value ? value->AsValue<T>() : nullptr;
         }
 
         template<class T>
-        Value<T>* GetValue(const std::string& name, const std::string& param)
+        Value<T>* GetValue(std::string_view name, std::string_view param)
         {
-            return GetValue<T>((std::string(name) + "::" + param));
+            JoinedValueName const key(name, param);
+            return GetValue<T>(key.View());
         }
 
         template<class T>
-        Value<T>* GetValue(const std::string& name, int32 param)
+        Value<T>* GetValue(std::string_view name, int32 param)
         {
-	std::ostringstream out; out << param;
-            return GetValue<T>(name, out.str());
+            JoinedValueName const key(name, param);
+            return GetValue<T>(key.View());
         }
 
-        bool HasValue(const std::string& name)
+        bool HasValue(std::string_view name)
         {
             return valueContexts.IsCreated(name);
         }
 
-        bool HasValue(const std::string& name, const std::string& param)
+        bool HasValue(std::string_view name, std::string_view param)
         {
-            return HasValue((std::string(name) + "::" + param));
+            JoinedValueName const key(name, param);
+            return HasValue(key.View());
         }
 
-        bool HasValue(const std::string& name, int32 param)
+        bool HasValue(std::string_view name, int32 param)
         {
-            std::ostringstream out; out << param;
-            return HasValue(name, out.str());
+            JoinedValueName const key(name, param);
+            return HasValue(key.View());
         }
 
 
@@ -116,6 +127,7 @@ namespace ai
         std::vector<std::string> performanceStack;
     private:
         uint32 triggerContextGeneration = 0;
+        turncost::Turn* turnCost = nullptr;
     protected:
         NamedObjectContextList<Strategy> strategyContexts;
         NamedObjectContextList<Action> actionContexts;

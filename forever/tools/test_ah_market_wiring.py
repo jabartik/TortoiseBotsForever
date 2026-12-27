@@ -69,7 +69,7 @@ class TestAhMarketWiring(unittest.TestCase):
 
     def test_world_auction_gate(self):
         host = read("forever/src/host/TbHostAuction.cpp")
-        self.assertIn("TortoiseBots.World.Auction", host)
+        self.assertIn("livekeys::Get().worldAuction", host)
         source = read("forever/src/host/TbHostAhMarket.cpp")
         self.assertIn("ah::IsWorldAuctionEnabled()", source)
 

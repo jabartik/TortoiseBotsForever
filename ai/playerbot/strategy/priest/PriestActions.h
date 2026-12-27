@@ -36,9 +36,37 @@ namespace ai
         }
     };
     // disc
+    class PriestPartyBuffAction : public BuffOnPartyAction
+    {
+    public:
+        using BuffOnPartyAction::BuffOnPartyAction;
+        bool isUseful() override;
+    };
+
     BUFF_ACTION(CastPowerWordFortitudeAction, "power word: fortitude");
-    BUFF_PARTY_ACTION(CastPowerWordFortitudeOnPartyAction, "power word: fortitude");
+    class CastPowerWordFortitudeOnPartyAction : public PriestPartyBuffAction
+    {
+    public:
+        CastPowerWordFortitudeOnPartyAction(PlayerbotAI* ai) : PriestPartyBuffAction(ai, "power word: fortitude") {}
+    };
     GREATER_BUFF_PARTY_ACTION(CastPrayerOfFortitudeOnPartyAction, "prayer of fortitude", "power word: fortitude");
+    // Tells the Fortitude-first hold (PriestMultipliers) whether a Fortitude cast went out or was refused.
+    template <class Cast>
+    class NotedFortitudeCast : public Cast
+    {
+    public:
+        NotedFortitudeCast(PlayerbotAI* ai) : Cast(ai) {}
+        bool Execute(Event& event) override
+        {
+            bool const done = Cast::Execute(event);
+            auto* refused = this->context->template GetValue<int32>("manual int", "fortitude refused");
+            refused->Set(done ? 0 : refused->Get() + 1);
+            if (done)
+                this->context->template GetValue<int32>("manual int", "fortitude landed ms")->Set(
+                    int32(WorldTimer::getMSTime()));
+            return done;
+        }
+    };
     class CastPowerWordShieldAction : public CastBuffSpellAction
     {
     public:
@@ -66,18 +94,42 @@ namespace ai
             Unit* target = GetTarget();
             if (target && ai->HasAura(6788, target))
                 return false;
-            // A shield eats the hits a rage tank lives on (absorbed hits
-            // give no rage), so above the critical band the rows fall
-            // through to direct heals, in or out of combat; the critical
+            if (target && !ShieldAllowedOn(target))
+                return false;
+            return HealPartyMemberAction::isUseful();
+        }
+        // Judged again on the unit the shield is about to land on (class test priest-holy-pws-bear-bal: a shield
+        // landed on a bear at full health).
+        bool Execute(Event& event) override
+        {
+            Unit* target = GetTarget();
+            if (target && !ShieldAllowedOn(target))
+                return false;
+            return HealPartyMemberAction::Execute(event);
+        }
+
+    private:
+        bool InTankForm(Player* player)
+        {
+            return (player->GetClass() == CLASS_WARRIOR && ai->HasAura(71, player)) ||
+                (player->GetClass() == CLASS_DRUID && (ai->HasAura(5487, player) || ai->HasAura(9634, player)));
+        }
+
+        bool ShieldAllowedOn(Unit* target)
+        {
+            // Bear form or Defensive Stance with an enemy on it: a tank whatever role is recorded, bot or player.
+            if (target->IsPlayer() && !target->getAttackers().empty() && InTankForm((Player*)target))
+                return ShouldShieldEngagedRageTank(target->GetHealthPct(), target->GetHealth(),
+                    AI_VALUE2(uint32, "incoming damage", GetTargetName()));
+            // Nobody on it yet (before and between pulls): a shield eats the hits a rage tank lives on (absorbed
+            // hits give no rage), so above the critical band the rows fall through to direct heals; the critical
             // rows keep the shield.
-            if (target && !ShouldShieldTarget(TankForShield(target->IsPlayer() && ai->IsTank((Player*)target, false),
+            return ShouldShieldTarget(TankForShield(target->IsPlayer() && ai->IsTank((Player*)target, false),
                 target->IsPlayer() && PlayerbotAI::HasExplicitNonTankRole((Player*)target),
                 target->IsPlayer() && ((Player*)target)->GetClass() == CLASS_WARRIOR && ai->HasAura(71, target),
                 target->IsPlayer() && ((Player*)target)->GetClass() == CLASS_DRUID && (ai->HasAura(5487, target) || ai->HasAura(9634, target))),
                 target->GetPowerType() == POWER_RAGE,
-                target->GetHealthPct(), float(sPlayerbotAIConfig.criticalHealth)))
-                return false;
-            return HealPartyMemberAction::isUseful();
+                target->GetHealthPct(), float(sPlayerbotAIConfig.criticalHealth));
         }
     };
     BUFF_ACTION(CastInnerFireAction, "inner fire");
@@ -105,7 +157,11 @@ namespace ai
     SPELL_ACTION_U(CastManaBurnAction, "mana burn", AI_VALUE2(uint8, "mana", "self target") < 50 && AI_VALUE2(uint8, "mana", "current target") >= 20);
     BUFF_ACTION(CastLevitateAction, "levitate");
     BUFF_ACTION(CastDivineSpiritAction, "divine spirit");
-    BUFF_PARTY_ACTION(CastDivineSpiritOnPartyAction, "divine spirit");
+    class CastDivineSpiritOnPartyAction : public PriestPartyBuffAction
+    {
+    public:
+        CastDivineSpiritOnPartyAction(PlayerbotAI* ai) : PriestPartyBuffAction(ai, "divine spirit") {}
+    };
     GREATER_BUFF_PARTY_ACTION(CastPrayerOfSpiritOnPartyAction, "prayer of spirit", "divine spirit");
 
     // disc talents
@@ -277,7 +333,19 @@ namespace ai
     AOE_HEAL_ACTION(CastLightwellAction, "lightwell");
 
     SPELL_ACTION(CastSmiteAction, "smite");
-    SPELL_ACTION(CastHolyNovaAction, "holy nova");
+    class CastHolyNovaAction : public CastSpellAction
+    {
+    public:
+        CastHolyNovaAction(PlayerbotAI* ai, bool requirePack = false)
+            : CastSpellAction(ai, "holy nova"), requirePack(requirePack) {}
+
+    protected:
+        Unit* GetTarget() override;
+        std::string GetReachActionName() override { return ""; }
+
+    private:
+        bool const requirePack;
+    };
 
     RESS_ACTION(CastResurrectionAction, "resurrection");
 

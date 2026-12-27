@@ -16,6 +16,8 @@
 
 #include <cstdint>
 
+class PathGenerator;
+
 namespace TortoiseBots
 {
 namespace perfguard
@@ -109,6 +111,19 @@ private:
     std::int32_t _checks = -1;
     bool _nested = false;
     bool _active = false;
+};
+
+// One path search of a bot, timed: construct before the core's CalculatePath, Done after it. A search over
+// kSlowPathMs writes its own BOTSLOW line, at most SlowPathRule::kLines a minute. Any thread; off with
+// AiPlayerbot.PerfSlowStepMs = 0.
+class PathSearchClock
+{
+public:
+    PathSearchClock();
+    void Done(PathGenerator const& path, std::uint32_t mapId) const;
+
+private:
+    std::int64_t _startMs = 0;
 };
 
 // One bot's update step. The caller keeps the bot's last BOTSLOW time in its own record; a piece of

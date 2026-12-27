@@ -8,6 +8,7 @@
 // thread only); the AI includes this header instead of the command layer.
 
 #include "ObjectGuid.h"
+#include "RunDoorWatchPolicy.h"
 
 #include <cstdint>
 #include <list>
@@ -16,6 +17,7 @@
 
 class Player;
 class PlayerbotAI;
+namespace ai { struct ApproachPoint; }
 
 namespace TortoiseBots {
 namespace BotCommands {
@@ -49,12 +51,32 @@ uint32_t BoundRunPlanMap(Player* bot);
 // The NPC an escort event of the bot's running run protects (the Disciple of Naralex, while he is alive): the unit a
 // tank's taunt takes a mob off him. Empty = no run, no escort event, or the NPC is not read alive. One lookup.
 ObjectGuid RunEscortNpc(Player* bot);
+// The living boss of the bot-led run's kill order boss row that is first in the order and in the fight (five-man parties
+// only). The tank keeps it as its target (TankTargetValue). Empty = none. One lookup.
+ObjectGuid RunKillFirstBoss(Player* bot);
 // The leader of the bot-led run its party is in (a live run, paused included), empty when there is none or the run is
 // player-led. Its party follows this bot, and the lead itself follows nobody: the binding's commander is never the
 // crew's movement target (host/run/TbRunFollowPure.h). One lookup, world thread.
 ObjectGuid BotLedRunLead(Player* bot);
+// The same, also when a bound player leads the party (the follow's wait at a shut gate).
+ObjectGuid BotLedRunLeadOfParty(Player* bot);
+// The shut DOOR game objects with a collision model near a member of the bot's running bot-led run, as the
+// door watch cached them once a second (null: none, not a bot-led running run). World thread only.
+std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot);
+// Loaded doors with collision models in the run's instance, including open doors, cached for one second.
+// The reader checks the door's live state. World thread only.
+std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot);
+// The lead bot's own recent way in such a run, oldest first (Run::gateTrail; null: none): the walk round a shut door.
+std::vector<ai::ApproachPoint> const* RunLeadTrail(Player* bot);
+// A shut door blocked a bot's route. The run writes at most one `door-veto` event per member every 5 s.
+// Safe from a map thread; nothing in no run.
+void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action, float yd);
 // A bot fired an area trigger: the run that armed it disarms it for good.
 void NoteRunAreaTriggerFired(Player* bot, uint32_t id);
+// The bot AI teleported a bot (kind: place-unstick | ride-place | catch-up): a bot of a live run gets a run event of that
+// kind, so no move of a run goes unrecorded. Nothing for any other bot; it moves nobody. World thread only.
+void NoteRunBotMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
+    char const* why);
 
 // A real player's chat command (whisper, `.bot command`, party chat) reached
 // this bot and passed its authorization. While a run leader (`.bot run`) drives

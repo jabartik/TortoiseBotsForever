@@ -105,6 +105,7 @@ void PriestStrategy::InitCombatMultipliers(std::list<Multiplier*>& multipliers)
 void PriestStrategy::InitNonCombatMultipliers(std::list<Multiplier*>& multipliers)
 {
     multipliers.push_back(new PriestLesserHealMultiplier(ai));
+    multipliers.push_back(new PriestFortitudeFirstMultiplier(ai));
 }
 
 
@@ -700,10 +701,8 @@ void PriestOffdpsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
             new NextAction("starshards", ACTION_DEFAULT + 0.25f),
             new NextAction("mind blast", ACTION_DEFAULT + 0.2f), NULL)));
 
-    // Holy Nova is the 1.12 stand-in for the donor's Mind Sear: point-blank,
-    // so it keys off a melee-range pack.
     triggers.push_back(new TriggerNode(
-        "melee medium aoe and healer should attack",
+        "healer holy nova",
         NextAction::array(0, new NextAction("holy nova", ACTION_DEFAULT + 0.6f), NULL)));
 
     triggers.push_back(new TriggerNode(

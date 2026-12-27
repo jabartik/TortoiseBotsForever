@@ -10,6 +10,7 @@ REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_tex
 SPELLS = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.h").read_text()
 RUN = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
 FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
+AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 
 
 class BuffWalkGlue(unittest.TestCase):
@@ -19,6 +20,15 @@ class BuffWalkGlue(unittest.TestCase):
         self.assertIn('IsBuffReachTarget(Qualified::getMultiQualifierStr(qualifier, 1, "::"))', useful)
         self.assertIn("BuffWalkRefused(ai, bot, target)", useful)
         self.assertIn("walks && !playerOrder", useful)
+        self.assertLess(useful.index("walks && !playerOrder"), useful.index("IsBuffReachTarget("))
+        self.assertLess(useful.index("IsBuffReachTarget("), useful.index("ai->PartyRaiseOwnsWalk()"))
+        self.assertLess(useful.index("ai->PartyRaiseOwnsWalk()"), useful.index("BuffWalkRefused(ai, bot, target)"))
+
+    def test_raise_owns_automatic_buff_walk_only_in_a_player_party(self):
+        body = AI.split("bool PlayerbotAI::PartyRaiseOwnsWalk()", 1)[1].split("\n}", 1)[0]
+        for guard in ("bot->IsAlive()", "bot->IsInCombat()", "InPlayerLedDungeon()", "InPlayerLedOutdoors()",
+                      "PartyRaiseCanRaise()", '"party member to resurrect"', "!PartyRaiseWalkPaused(target)"):
+            self.assertIn(guard, body)
 
     def test_the_buff_target_names_are_the_actions_own(self):
         for name in ("party member without aura", "party tank without aura"):

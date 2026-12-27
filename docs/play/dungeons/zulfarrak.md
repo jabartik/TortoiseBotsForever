@@ -15,31 +15,31 @@ dungeon: Zul'Farrak
 order: 6
 reference_order: 30
 level: 48
-proof: full run
-proof_date: 2026-12-23
-proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 1 death, Gahz'rilla waived"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 292 of 292 steps, 91 of 91 pulls, seven bosses, 1 death, 0 wipes, 0 pauses, 0 helps; Gahz'rilla waived"
 players_blurb: "The proven route, seven bosses, the pyramid event and the level-48 proof's limits."
 guide_blurb: "the ten areas, seven bosses and the pyramid event, proven at level 48"
 ---
 
 # Zul'Farrak Guide
 
-Zul'Farrak is a five-man instance on map 209. The `zulfarrak` plan is proven end to end: a full self-driven run
-finished all 287 steps, with 0 wipes, 0 helps and 0 pauses; one lead death at step 81 was revived by the priest.
-Gahz'rilla, the optional mallet summon, was not fought: this world has no Mallet of
+**PROOF:** passed once, on 23 December 2026, at level 48 on core 0.1.44: all 292 steps, all 91 pulls and all seven fought
+bosses, with one death (the tank at step 265), no wipes, no pauses and no help, in 88 minutes. Gahz'rilla was waived.
+
+Zul'Farrak is a five-man instance on map 209. The `zulfarrak` plan is proven end to end: a full self-driven run on
+core 0.1.44 finished all 292 steps and all 91 pulls, with 0 wipes, 0 pauses, 0 helps and one death (the tank at step
+265 in the pyramid event). Gahz'rilla, the optional mallet summon, was not fought: this world has no Mallet of
 Zul'Farrak, so the plan walks his altar and moves on.
 
-Since that run the plan changed for the newer core and has 292 steps. At step 26 (the amphitheatre) and step 106 (the
+Since the run of 10 December the plan changed for the newer core and has 292 steps. At step 26 (the amphitheatre) and step 106 (the
 altar) the party waits at a fixed spot and pulls the pack to it, so it no longer chases into the next packs; each spot
 was tried twice on its own, with no death at those two pulls, and one creature of a later pack came along every time. A
 group of four creatures north of the altar, which belonged to no pull, now has a pull of its own from a spot up the
 slope; that was tried twice on its own without a death. A full rest was added before the Hydromancer's step, where a
 later full run lost its tank and healer to a second pack.
 
-Played on ForeverCore 0.1.44 (2026-12-23, level 48): a full run of all 292 steps in 88 minutes, 0 wipes, 0 pauses,
-0 helps and one death, the tank at step 265 in the pyramid event.
-
-- **Recommended level:** 48 (44-50 range). The proof runs were at level 48.
+- **Recommended level:** 48 (group finder range 40-50). The proof runs were at level 48.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The run on 0.1.44 had a warrior tank, a
   priest, a mage, a rogue and a hunter.
 - **Time:** about an hour and a half (88 minutes).
@@ -52,7 +52,8 @@ Played on ForeverCore 0.1.44 (2026-12-23, level 48): a full run of all 292 steps
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (1252.300 836.400 9.100). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -70,7 +71,7 @@ The plan is 18 legs; they fall into ten areas, and the run plays them in order. 
 | :---: | :--- | ---: | ---: | :--- |
 | 0-5 | Antu'sul's amphitheatre | 51 | 23 | The amphitheatre route from the entrance to Antu'sul: its packs, then the boss. |
 | 6 | Theka's crypt | 10 | 1 | Theka the Martyr's crypt. |
-| 7-8 | The pool rooms | 41 | 9 | The rooms around the pool, then Hydromancer Velratha. |
+| 7-8 | The pool rooms | 42 | 11 | The rooms around the pool, then Hydromancer Velratha. |
 | 9 | The Gahz'rilla altar | 17 | 9 | The altar's packs along the pool; the boss row is skipped (see below). |
 | 10 | The courtyard | 24 | 7 | The open courtyard on the way to the grave field. |
 | 11 | The grave field | 103 | 31 | All 31 Shallow Graves, the zombies each one releases, and Witch Doctor Zum'rah. |
@@ -94,7 +95,7 @@ Eight boss steps ship; seven were killed. The per-boss rows are the interrupts a
 | Hydromancer Velratha (7795) | pool | Fought with class AI. The healer and ranged take the two stand seats of its boss-tactics rows. | Her spells; no tactic row names her, so a kick is only what a class AI casts. |
 | Gahz'rilla (7273) | altar | Not fought. The Mallet of Zul'Farrak (item 9240) is not in this world's item data, so no bot or player can ring the gong; the run clears the altar's packs and walks on. | Nothing: the boss is waived, not killed. |
 | Witch Doctor Zum'rah (7271) | grave field | The run opens all 31 Shallow Graves (128403); each releases its zombies, and the next pull fights them. Then Zum'rah is pulled as a boss step. | The zombies the graves release; no Zul'Farrak row names him, so his adds are class-AI targets. |
-| Sandfury Executioner (7274) | stairs top | A boss step. He drops the Executioner's Key (8444), and the plan's next step opens door 141073 with it. | The key loot: the earlier `dev` run's one pause was here (see the limits). |
+| Sandfury Executioner (7274) | stairs top | Loot the Executioner's Key (8444) before opening door 141073. | See limits. |
 | Pyramid event (legs 12-14) | stairs | After the door, the party stands with Bly's crew at the ramp head and fights waves 1 and 2 there (40 of 40 trolls in all); the third wave meets it at the stairs' foot with Sezz'ziz and Nekrum. | Weegli must live (see below); do not run down the ramp into the wave stream. |
 | Shadowpriest Sezz'ziz (7275) | stairs' foot | Pulled with Nekrum Gutchewer (7796). Bots can interrupt Renew (8362) and Psychic Scream (13704). | Nekrum and the wave-3 trolls; the plan's wait is done only when every one of them is dead. |
 | Weegli Blastfuse (7607) | stairs' foot | After the event the plan talks to Weegli; he walks over and blows the End Door (146084). The row retries his gossip for 90 seconds while he walks. | Weegli's life: a Weegli killed in the waves pauses the run, and he respawns in about 5 hours. |
@@ -125,11 +126,11 @@ pool's edge, where an earlier try of that day had paused.
 
 - **Gahz'rilla is skipped, not killed.** The Mallet of Zul'Farrak (9240) is not in this world's item data; the plan's
   altar leg clears the packs and waives the boss.
-- **The tactic rows name three bosses.** Antu'sul carries two interrupts and a kill-first, Sezz'ziz two
+- **The tactic rows name four bosses.** Antu'sul carries two interrupts and a kill-first, Sezz'ziz two
   interrupts, Ukorz a stay-behind; Gahz'rilla's two interrupt rows never fire because he is not summoned. Theka and
   Velratha have stand seats. Zum'rah, the Executioner and the crew are class-AI fights.
 - **Automatic crowd control is off in a five-man run** (the default now). The run places no automatic mark.
-- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is forced off, so its
+- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect, so its
   proof value (`0`) changes nothing.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that is
   re-sent without motion and pauses a partial route as `stall:partial`.
@@ -138,7 +139,7 @@ pool's edge, where an earlier try of that day had paused.
   group held; a party with no key cannot open the door.
 - **The grave loot is quest-only.** Each grave is opened and its zombies come; a bot with no quest for the grave
   leaves its loot behind, and the run counts the step done without pausing. Bring the quest for the contents.
-- **A boss that is out of reach is waived, not killed.** `.tb run status <leader>` names a waived boss; do not read
+- **A waived boss gives no kill credit.** `.tb run status <leader>` names a waived boss; do not read
   the end note as a kill.
 - **If the run pauses,** read `.tb run status <leader>` for the step, fix the situation, or move past the step with
   `.tb run skip <leader>`. A pause is not a wipe: no full run had a wipe.
@@ -153,12 +154,12 @@ pool's edge, where an earlier try of that day had paused.
 
 ## The keys the proof used
 
-The table is of the 2026-12-10 run. Nothing needs to be set today: these are the defaults, or are not read.
+The table is of the 2026-12-10 run. Nothing needs to be set today: these are the defaults or have no effect.
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Forced off by this build; the stand-before-pull search is not ported. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole

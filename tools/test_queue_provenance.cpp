@@ -30,7 +30,7 @@ struct FakeNode
 {
     std::string name;
     explicit FakeNode(std::string n) : name(n) {}
-    std::string getName() const { return name; }
+    std::string const& getName() const { return name; }    // by reference, as ActionNode's: a use after free shows
 };
 struct FakeBasket
 {

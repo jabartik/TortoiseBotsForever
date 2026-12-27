@@ -15,28 +15,30 @@ dungeon: Razorfen Downs
 order: 4
 reference_order: 16
 level: 40
-proof: full run
-proof_date: 2026-12-23
-proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 489 of 489 steps, 59 of 59 pulls, all three bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The proven route, the three bosses and the level-40 proof's limits."
 guide_blurb: "the three legs, the 59 pulls and the three bosses, proven at level 40"
 ---
 
 # Razorfen Downs Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 40 on core 0.1.44: all 489 steps, all 59 pulls and all three bosses,
+with no deaths, no wipes, no pauses and no help, in 77.6 minutes.
+
 Razorfen Downs is a five-man instance on map 129. The `razorfen_downs` plan is proven end to end: a full
-self-driven run of the 488-step plan finished all 488 steps, cleared 59 of 59 pulls and killed the three bosses, with 0 deaths, 0 wipes,
-0 pauses and 0 helps, in 4814 seconds (about 80 minutes).
+self-driven run of the 489-step plan on core 0.1.44 finished all 489 steps, cleared 59 of 59 pulls and killed the three
+bosses, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 77.6 minutes.
 
 - **Recommended level:** 40 or higher. The proof ran a level-40 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `razorfen_downs` (3 legs, 489 steps, 59 pulls).
 
-Played on ForeverCore 0.1.44 (2026-12-23, level 40): a full run of all 489 steps in 78 minutes, all three bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
-
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (2591.581 1061.336 53.776). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -62,9 +64,9 @@ straight run spends most of its time in leg 1 and leg 2.
 
 ## Bosses
 
-No per-boss tactic rows ship for Razorfen Downs. The run pulls each boss as a boss step; the tank picks the boss up
-and the party fights it with its ordinary class AI. A movement or add order a script would give is not there, so the
-party leader watches the fight.
+The plan leaves out the Tuten'kash event. No per-boss tactic rows ship for Razorfen Downs. The run pulls each boss as a
+boss step. The tank picks the boss up and the party fights it with its ordinary class AI. A movement or add order a
+script would give is not there, so the party leader watches the fight.
 
 | Boss | Leg | What the bots do | What to watch |
 | :--- | :---: | :--- | :--- |
@@ -77,34 +79,34 @@ him until he is down.
 
 ## The Glutton floor on core 0.1.43
 
-The proof run above is older than ForeverCore 0.1.43. On that core a move row before pull group 20 ended inside the
+An earlier full run was older than ForeverCore 0.1.43. On that core a move row before pull group 20 ended inside the
 pack while Glutton was on his lap, and the party wiped. The rows now pull group 19 and Glutton together on their lane
 first (run step 122), then walk to a stand and pull group 20 (step 124), resting before both. Run steps 113 to 131
 were played 3 times of 3 at level 40 with these rows: 0 deaths, 0 wipes, 0 pauses. In two of the three tries Glutton
 walked into the party before step 122 and died there; the lowest health was 41 %. That was a segment proof; the run on
-ForeverCore 0.1.44 is the first full run with these rows.
+ForeverCore 0.1.44 on 23 December is the first full run with these rows.
 
 ## Known limits
 
 - **No boss scripts for this map.** The boss steps give the party a target and nothing else: interrupts, add control,
   stand seats and movement rules come from the general class AI, not from a Razorfen Downs row.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no automatic
+- **Automatic crowd control was off in the earlier run** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no automatic
   mark; the plan's crowd-control lists were not used.
-- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read on
-  ForeverCore, so its proof value (`0`) changes nothing.
+- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect
+  in this build, so its value in that run (`0`) changes nothing.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that is
   re-sent without motion and pauses a partial route as `stall:partial`.
-- **A boss that is out of reach is waived, not killed.** `.tb run status <leader>` names a waived boss; do not read
+- **A waived boss gives no kill credit.** `.tb run status <leader>` names a waived boss; do not read
   the end note as a kill.
 - **If the run pauses,** read `.tb run status <leader>` for the step, fix the situation, or move past the step with
-  `.tb run skip <leader>`. A pause is not a wipe: the proof had none.
+  `.tb run skip <leader>`. A pause is not a wipe: the proof run of 23 December had none.
 
-## The keys the proof used
+## The keys of the earlier run
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the stand-before-pull search is not ported. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the

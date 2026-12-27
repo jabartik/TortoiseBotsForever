@@ -41,24 +41,19 @@ KNOWN_MISSING = {
 
 
 # Strategy rows that name a trigger or action nobody registers, as of this list's writing. It may only shrink.
+# The rows of the chat words `castnc`, `portal`, `ready`, `rebuff` and `wander` wait for the features that own those
+# words (tools/test_whisper_vocabulary.py FEATURE_WORDS); the whisper page lists the words as not on ForeverCore.
 KNOWN_DEAD_ROWS = {
     'action:bg reset objective force',
     'action:cast custom nc spell',
     'action:force rebuff',
     'action:insect swarm on attacker',
     'action:moonfire on attacker',
-    'action:open random item',
     'action:portal',
-    'action:remember taxi',
     'action:restore spec aura',
-    'action:rpg discover',
-    'action:rpg heal',
-    'action:rpg home bind',
-    'action:rpg taxi',
     'action:sense undead',
     'action:track humanoids',
     'action:wander chat shortcut',
-    'trigger:activate taxi',
     'trigger:aquatic form',
     'trigger:castnc',
     'trigger:insect swarm on attacker',
@@ -70,12 +65,6 @@ KNOWN_DEAD_ROWS = {
     'trigger:ready',
     'trigger:rebuff',
     'trigger:resist aura swap over',
-    'trigger:rpg discover',
-    'trigger:rpg heal',
-    'trigger:rpg home bind',
-    'trigger:rpg repeat quest',
-    'trigger:rpg taxi',
-    'trigger:taxi done',
     'trigger:wander',
 }
 

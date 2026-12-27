@@ -279,13 +279,23 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
     tuning.standPullWanderWaitMs = TuneU32(tune, "standPullWanderWaitMs", tuning.standPullWanderWaitMs);
     if (const MiniJson::Value* found = tune.Find("stealthPassedDeadClear"); found && found->kind == MiniJson::Value::Bool)
         tuning.stealthPassedDeadClear = found->b;
+    if (const MiniJson::Value* found = tune.Find("bossDeadNeedsRecord"); found && found->kind == MiniJson::Value::Bool)
+        tuning.bossDeadNeedsRecord = found->b;
     if (const MiniJson::Value* found = tune.Find("patrollerShotGate"); found && found->kind == MiniJson::Value::Bool)
         tuning.patrollerShotGate = found->b;
+    if (const MiniJson::Value* found = tune.Find("leaveFarPatroller"); found && found->kind == MiniJson::Value::Bool)
+        tuning.leaveFarPatroller = found->b;
     if (const MiniJson::Value* found = tune.Find("stallShortStepOff"); found && found->kind == MiniJson::Value::Bool)
         tuning.stallShortStepOff = found->b;
     tuning.ignoreUnattackable = TuneBool(tune, "ignoreUnattackable", tuning.ignoreUnattackable);
     if (const MiniJson::Value* found = tune.Find("standPullAwayLocate"); found && found->kind == MiniJson::Value::Bool)
         tuning.standPullAwayLocate = found->b;
+    if (const MiniJson::Value* found = tune.Find("standPullLeaveLaterRow"); found && found->kind == MiniJson::Value::Bool)
+        tuning.standPullLeaveLaterRow = found->b;
+    // Carried since 1.0 switched them on: a record without them was taken with them off.
+    tuning.holdClearOfIdle = TuneBool(tune, "holdClearOfIdle", false);
+    tuning.sideRoomGates = TuneBool(tune, "sideRoomGates", false);
+    tuning.retryRefusedMove = TuneBool(tune, "retryRefusedMove", false);
     if (const MiniJson::Value* found = tune.Find("fightBackRangedFollow"); found && found->kind == MiniJson::Value::Bool)
         tuning.fightBackRangedFollow = found->b;
     if (const MiniJson::Value* found = tune.Find("standHoldOwnsTank"); found && found->kind == MiniJson::Value::Bool)
@@ -293,6 +303,8 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
     tuning.restSettleMs = TuneU32(tune, "restSettleMs", tuning.restSettleMs);
     tuning.ledgeLetGo = TuneBool(tune, "ledgeLetGo", tuning.ledgeLetGo);
     tuning.moveHealerGather = TuneBool(tune, "moveHealerGather", tuning.moveHealerGather);
+    tuning.fightBackPassIdle = TuneBool(tune, "fightBackPassIdle", tuning.fightBackPassIdle);
+    tuning.ownStepsShutDoorsRaid = TuneBool(tune, "ownStepsShutDoorsRaid", tuning.ownStepsShutDoorsRaid);
     tuning.holdUnreachableLead = TuneBool(tune, "holdUnreachableLead", tuning.holdUnreachableLead);
     tuning.runnerGuard = TuneBool(tune, "runnerGuard", tuning.runnerGuard);
     tuning.patrolGateEndPull = TuneBool(tune, "patrolGateEndPull", tuning.patrolGateEndPull);

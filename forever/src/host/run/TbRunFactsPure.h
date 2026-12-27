@@ -684,6 +684,8 @@ struct CreatureObs
     bool randomMoves = false;       // its default movement is RANDOM (ReadCreatureRandomMoves; the wander wait's gate)
     bool ownWaypoint = false;       // its default movement type is WAYPOINT
     bool followsWaypointLeader = false;
+    float patrolWakeYd = -1.0f;     // read at the patrol timeout for a walker with no required loot
+    bool coreBoss = false;
     // The formation it walks in (fx::FormationOf: its CreatureGroup's leader handle, or its own handle when it walks in
     // none; 0: not read). Kept on the facts on a stand-pull pull row only (UnitFact::formation, ScopeStandPullFacts).
     std::uint64_t formation = 0;
@@ -966,6 +968,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.spawnId = c.spawnId;
         u.distLead = c.distLead;
         u.distSpot = fromPoint;
+        u.patrolWakeYd = c.patrolWakeYd;
+        u.coreBoss = c.coreBoss;
         u.x = c.x;
         u.y = c.y;
         u.z = c.z;
@@ -1138,6 +1142,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         }
         if (residue)
         {
+            u.patrolWakeYd = c.patrolWakeYd;
+            u.coreBoss = c.coreBoss;
             u.x = c.x;
             u.y = c.y;
             u.distSpot = read.fromPoint2d;
@@ -1361,6 +1367,45 @@ struct AwayRouteObs
     float blockReachYd = 0.0f;
 };
 
+// TortoiseBots.Run.RestWalksToPoint: the walk from the lead bot to a rest row's point (Run::restWalkWanted): a navmesh
+// path reaches it (RestWalkPathOk), and no live hostile's waking reach plus kLiveHostileMarginYd meets the route
+// (blocked; blockEntry 0 means the pack scan could not be read clear).
+struct RestWalkRouteObs
+{
+    bool pathOk = false;
+    bool blocked = false;
+    std::uint32_t blockEntry = 0;
+    std::uint64_t blockGuid = 0;
+    float blockYd = 0.0f;
+    float blockReachYd = 0.0f;
+    std::vector<DungeonRun::PathPoint> points; // the route itself (a raise's walk back measures it)
+};
+
+// A raise's walk back (Run::raiseReturn.wanted) for plan point `idx`: the route read, its length and the first shut
+// door on it. No door reader is no answer: no walk.
+inline void NoteRaisedWalk(DungeonRun::Facts& f, std::size_t idx, bool read, RestWalkRouteObs const& route)
+{
+    f.raisedWalkRead = true;
+    f.raisedWalkFor = idx;
+    if (!read || !f.shutDoorsOnPiece)
+        return;
+    f.raisedWalkPathOk = route.pathOk;
+    f.raisedWalkBlocked = route.blocked;
+    f.raisedWalkBlockEntry = route.blockEntry;
+    for (std::size_t i = 1; i < route.points.size(); ++i)
+    {
+        DungeonRun::PathPoint const& a = route.points[i - 1];
+        DungeonRun::PathPoint const& b = route.points[i];
+        f.raisedWalkYd += std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+        if (!f.raisedWalkDoor)
+            for (std::uint32_t const door : f.shutDoorsOnPiece(a.x, a.y, a.z, b.x, b.y, b.z))
+            {
+                f.raisedWalkDoor = door;
+                break;
+            }
+    }
+}
+
 // The off-lap body's way from the lead bot is a complete navmesh path. NavPathReaches accepts an incomplete path ending
 // within 10 yd of the point; the locate pull walks the whole way, so an incomplete path is refused.
 inline bool AwayRoutePathOk(PathObs const& p, float x, float y, float z)
@@ -1373,6 +1418,14 @@ inline bool AwayRoutePathOk(PathObs const& p, float x, float y, float z)
     auto const& end = p.points.back();
     float const dx = end.x - x, dy = end.y - y, dz = end.z - z;
     return dx * dx + dy * dy + dz * dz <= DungeonRun::kArriveYd * DungeonRun::kArriveYd;
+}
+
+inline bool RestWalkPathOk(PathObs const& p, float x, float y, float z, bool requireComplete = false)
+{
+    if (requireComplete)
+        return AwayRoutePathOk(p, x, y, z);
+    return p.valid && p.calculated && p.points.size() >= 2 &&
+        DungeonRun::NavPathReaches(p.noPath, p.incomplete, p.shortcut, p.notUsingPath, p.endX, p.endY, p.endZ, x, y, z);
 }
 
 // The island reading and the good-path reading of a path toward (x,y,z) (Commander.cpp NoteLeadWay). No path read: both false (P then hops or pauses,
@@ -1616,6 +1669,7 @@ struct LeadObs
     LeadGround ground;
     std::uint64_t icons[8] = {};    // the group's raid marks as guid handles (0: empty)
     bool iconsRead = false;
+    std::uint64_t playerSkull = 0;  // the skull a real player set himself (bossplan::PlayerSkull), 0: none
     // the guard read (only in a fight, GuardRead::Lead)
     bool guardRead = false;
     bool isTank = false;
@@ -1650,6 +1704,7 @@ inline void ReadLeadFacts(Facts& f, LeadObs const& l)
     for (int i = 0; i < 8; ++i)
         f.raidIcons[i] = l.icons[i];
     f.raidIconsRead = l.iconsRead;
+    f.playerSkull = l.playerSkull;
     // The lead's role is a plain read, not the fight's: it is what the escort guard and follow key on while the party is
     // out of combat. The guard block below is a fight read (its stay and its own mob).
     f.leadIsTank = l.isTank;
@@ -2017,6 +2072,44 @@ inline bool ScanStepOffProbes(float sx, float sy, float dx, float dy, float limi
     return false;
 }
 
+
+// Keep the mesh corners in the prefix, including when the sight point falls inside a leg.
+template <class Sees>
+inline bool TankFetchPrefix(const std::vector<ai::ApproachPoint>& path, float maxYd, Sees&& sees,
+    std::vector<ai::ApproachPoint>& prefix, float& length)
+{
+    length = 0.0f;
+    prefix.clear();
+    if (path.empty())
+        return false;
+    prefix.push_back(path.front());
+    for (std::size_t i = 1; i < path.size() && length < maxYd; ++i)
+    {
+        auto const& a = path[i - 1];
+        auto const& b = path[i];
+        float const leg = ai::PlanDistance(a.x, a.y, a.z, b.x, b.y, b.z);
+        if (leg <= 0.0f)
+            continue;
+        float const end = std::min(leg, maxYd - length);
+        for (float yd = std::min(1.0f, end); ; yd = std::min(yd + 1.0f, end))
+        {
+            float const t = yd / leg;
+            ai::ApproachPoint const point{a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)};
+            if (sees(point))
+            {
+                prefix.push_back(point);
+                length += yd;
+                return true;
+            }
+            if (yd >= end)
+                break;
+        }
+        prefix.push_back(b);
+        length += end;
+    }
+    prefix.clear();
+    return false;
+}
 
 // UnitFact::losLead and UnitFact::patrols of a stand-pull row's units, residue and patrollers (the lists
 // PatrolStandPullGate and the boss stand pull judge), read only when the row has a shot (Facts::leadShotYd past the
@@ -2416,6 +2509,22 @@ inline std::size_t FillStandPatrols(Facts& f, const DungeonRun::Run& r, float ro
 }
 
 // ---- a stand-pull pull row's own formations (#942) ----
+// One configured member of a stand-pull row's formation, read raw by the host for TortoiseBots.Run.StandPullLeaveLaterRow
+// (FillStandPullOwn decides). `read` false: no body on the map and no respawn pending (not loaded or not read). `laterRow`
+// is a matched unit row of a later step assigning this spawn (fx::LaterRowAssignsSpawn).
+struct StandPullOwnMemberObs
+{
+    std::uint32_t spawnId = 0;
+    std::uint32_t entry = 0;
+    bool read = false;
+    bool alive = false;
+    bool inCombat = false;
+    bool evading = false;
+    bool laterRow = false;
+    std::uint8_t laterLeg = 0;
+    std::uint16_t laterSeq = 0;
+};
+
 // One DB spawn of a stand-pull pull row (its exactly matched spawns, and the spawns of its entries whose spawn point lies
 // in its radius + kSpawnOwnTolYd), resolved on the map by spawn id: the formation its creature walks in (FormationOf) and
 // whether that formation has a member alive. A spawn the map does not hold (its body gone) is not listed.
@@ -2437,6 +2546,13 @@ struct StandPullOwnObs
     // configured formation is VisibleOrUnknown (a living member visible or not loaded): not read. No formation of the
     // row is listed stealthed while one is, since its members may be visible (FillStandPullOwn).
     bool unread = false;
+    // The own spawn this observation is for (ownSpawn: an observation of the row's own spawn, not a locate escort or
+    // the living member the despawned-spawn formation stealth read observes).
+    std::uint32_t spawnId = 0;
+    bool ownSpawn = false;
+    // The formation's configured members and their raw read this tick (TortoiseBots.Run.StandPullLeaveLaterRow); empty:
+    // the key is off or the formation's members were not read.
+    std::vector<StandPullOwnMemberObs> members;
     // A living body of the formation for the off-lap locate: its run handle, entry, position and pull eligibility. The
     // row's own living creature when it stands, else a living group member when the request asks for the formation.
     std::uint64_t bodyGuid = 0;
@@ -2490,6 +2606,13 @@ inline bool LaterRowAssignsSpawn(ai::PlanStep const& current, ai::PlanStep const
     return ai::StepForTeam(*rowStep, team);
 }
 
+
+// TortoiseBots.Run.StandPullLeaveLaterRow (on by default): only for a run led by bots, never on a raid map. Off, no
+// later-row spawn is read, so no formation is left to a later row.
+inline bool LeaveLaterRowOn(bool keyOn, bool playerLed, bool raidMap)
+{
+    return keyOn && !playerLed && !raidMap;
+}
 
 // The spawn ids that are a stand-pull pull row's own (#942 r8), the read's authored-spawn rule (ClassifyPullRead):
 // - its exactly matched spawns (`matched`, MatchedSpawnsOfStep), always;
@@ -2566,7 +2689,6 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
     bool anyUnread = false;
     for (StandPullOwnObs const& o : seen)
         anyUnread = anyUnread || o.unread;
-    f.standPullOwnUnread = f.standPullOwnUnread || anyUnread; // the stealth bait: no formation is dead on an unread own spawn
     for (StandPullOwnObs const& o : seen)
     {
         // The formation's own read (formationStealthed: every configured member accounted for, the living ones stealthed and out
@@ -2648,6 +2770,72 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
         body.maxHealth = pick->maxHealth;
         f.standPullOwnBodies.push_back(body);
     }
+    // TortoiseBots.Run.StandPullLeaveLaterRow: a formation whose own spawns of the row are all read dead while every
+    // configured member is read and every living member belongs to a unit row of a later step (laterRow), out of combat
+    // and not evading. A member not loaded or not read lists no formation. One fact per living member left.
+    bool hasOwn = false;
+    bool allOwnDead = true;
+    for (StandPullOwnObs const& o : seen)
+        if (o.ownSpawn)
+        {
+            hasOwn = true;
+            if (o.bodyAlive || (o.unread && (!o.formation || o.members.empty())))
+                allOwnDead = false;
+        }
+    if (hasOwn && allOwnDead)
+    {
+        for (StandPullOwnObs const& o : seen)
+        {
+            if (!o.ownSpawn || !o.formation || o.members.empty())
+                continue;
+            if (std::any_of(f.standPullOwnLaterRow.begin(), f.standPullOwnLaterRow.end(),
+                    [&](DungeonRun::StandPullLaterRowFact const& have) { return have.formation == o.formation; }))
+                continue;
+            bool ok = true;
+            bool anyLiving = false;
+            std::vector<DungeonRun::StandPullLaterRowFact> rows;
+            for (StandPullOwnMemberObs const& m : o.members)
+            {
+                if (!m.read)
+                {
+                    ok = false;
+                    break;
+                }
+                if (!m.alive)
+                    continue;
+                anyLiving = true;
+                if (!m.laterRow || !m.spawnId || m.inCombat || m.evading)
+                {
+                    ok = false;
+                    break;
+                }
+                DungeonRun::StandPullLaterRowFact row;
+                row.formation = o.formation;
+                row.spawnId = m.spawnId;
+                row.entry = m.entry;
+                row.leg = m.laterLeg;
+                row.seq = m.laterSeq;
+                rows.push_back(row);
+            }
+            if (!ok || !anyLiving)
+                continue;
+            for (DungeonRun::StandPullLaterRowFact const& row : rows)
+                f.standPullOwnLaterRow.push_back(row);
+        }
+    }
+    // An unread own observation whose formation is fully read and left to a later row is no longer unresolved; any
+    // other unread observation keeps the unseen completion hold and the stealth bait wait.
+    bool unresolved = false;
+    for (StandPullOwnObs const& o : seen)
+        if (o.unread)
+        {
+            bool const resolved = o.ownSpawn && o.formation && !o.members.empty() &&
+                std::any_of(f.standPullOwnLaterRow.begin(), f.standPullOwnLaterRow.end(),
+                    [&](DungeonRun::StandPullLaterRowFact const& row) { return row.formation == o.formation; });
+            if (!resolved)
+                unresolved = true;
+        }
+    f.standPullOwnUnread = f.standPullOwnUnread || unresolved;
 }
 
 // ---- who hurt the party lately (UnitFact::reachesTarget) ----
@@ -3053,6 +3241,7 @@ struct BagObs
 {
     DungeonRun::BagFact fact;
     bool hasStepItem = false;
+    std::uint32_t lockpicking = 0;       // open: its own Lockpicking skill (0 none)
     bool hasEntryItem = false;
     std::uint64_t stepItemGuid = 0;      // the step.item instance carried (0: none/unread)
     std::int32_t stepItemRemainSec = -1; // its remaining lifetime in seconds (-1: unread or no duration)
@@ -3076,12 +3265,15 @@ struct TaskView
 {
     std::vector<BagObs> bags;                       // every party bot, dead ones too (an unavailable one carries `fact.away`)
     std::vector<std::uint32_t> inputs;              // the step's input items
+    std::uint32_t lockpickNeeded = 0;               // open: the Lockpicking the object's lock row asks (0: none, or not found)
     std::uint64_t taskCarrierKey = 0;               // the task module's newest carrier (0 none)
     std::vector<std::uint64_t> busyKeys;            // bots a task runs for
     int reply = 0;                                  // the task module's answer since the order: 0 none, 1 ACK, 2 ERR
     std::string replyText;
     std::string taskOrder;                          // the raw order the newest task answer belongs to (empty: unknown)
+    bool lootCorpse = false;
     bool complete = true;                           // every group member resolved and read (false: unresolved/truncated)
+    bool loading = false;
     std::size_t row = static_cast<std::size_t>(-1); // the run step the bags were read for (-1: unset)
     std::vector<std::uint64_t> unresolvedGuids;     // group member guid keys the read could not resolve
     CorpseObs corpse;
@@ -3098,6 +3290,7 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
     for (BagObs const& b : v.bags)
         bags.push_back(b.fact);
     f.taskBagsComplete = v.complete;
+    f.taskBagsLoading = v.loading;
     f.taskBagsRow = v.row;
     f.taskBagsUnresolved = v.unresolvedGuids;
     f.taskCarrierPinned = false;
@@ -3160,12 +3353,39 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
         if (best && !best->fact.name.empty())
             name = best->fact.name;
     }
+    // No living bot carries the key (a key holder goes first): with bots alone or DungeonRunBotKeysForPlayers = 1 a
+    // living rogue bot whose own Lockpicking reaches the lock opens it; a real player's party with the switch off waits
+    // for the player's own key or Lockpicking, as before.
+    bool const botsOpen = f.players.empty() || f.botKeysForPlayers;
+    bool const picking = botsOpen && step.kind == ai::PlanStepKind::Open && step.item;
+    if (picking && !f.taskCarrierPinned)
+    {
+        std::vector<LockBot> rogues;
+        bool keyHeld = false;
+        for (BagObs const& b : v.bags)
+        {
+            bool const here = b.fact.away.empty();
+            keyHeld = keyHeld || (here && b.hasStepItem);
+            bool rest = true; // the step's other inputs
+            for (std::uint32_t item : v.inputs)
+                rest = rest && (!item || item == step.item || std::find(b.fact.held.begin(), b.fact.held.end(), item) != b.fact.held.end());
+            rogues.push_back({b.fact.name, here && b.hostBot && rest, b.lockpicking});
+        }
+        std::string const rogue = keyHeld ? std::string() : LockPicker(rogues, v.lockpickNeeded);
+        if (!rogue.empty())
+        {
+            name = rogue;
+            f.itemsSplit.clear(); // the key is not needed, wherever it is
+        }
+    }
     f.carrier = name;
     BagObs const* carrier = nullptr;
     for (BagObs const& b : v.bags)
         if (b.fact.name == name)
             carrier = &b;
     f.carrierHasItem = step.item && carrier && carrier->hasStepItem;
+    f.carrierPicks = picking && carrier && !carrier->hasStepItem &&
+        !LockPicker({{name, carrier->hostBot && carrier->fact.away.empty(), carrier->lockpicking}}, v.lockpickNeeded).empty();
     f.carrierHasEntryItem = step.kind == ai::PlanStepKind::UseItem && carrier && carrier->hasEntryItem;
     if (carrier)
     {
@@ -3178,6 +3398,7 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
         {
             f.taskReply = v.reply;
             f.taskText = v.replyText;
+            f.taskLootCorpse = v.lootCorpse;
         }
     }
     if (step.item)
@@ -3581,6 +3802,10 @@ public:
     // standPullAwayLocateWanted): complete, and no other live pack's reach + kLiveHostileMarginYd along it.
     virtual bool AwayRoute(std::uint64_t /*formation*/, std::uint64_t /*bodyGuid*/, float /*x*/, float /*y*/, float /*z*/,
         AwayRouteObs& /*out*/) { return false; }
+    // TortoiseBots.Run.RestWalksToPoint: the way from the lead bot to a rest row's point (Run::restWalkWanted): a navmesh
+    // path reaches it (RestWalkPathOk), and no live hostile's waking reach plus kLiveHostileMarginYd meets the way.
+    virtual bool RestWalkRoute(float /*x*/, float /*y*/, float /*z*/, RestWalkRouteObs& /*out*/,
+        bool /*requireComplete*/ = false) { return false; }
     // Hostile creatures within `range` of the lead that may be hop-pulled around (cx,cy,cz): the world applies the budget (line of sight, at most
     // kMaxHopPaths path queries) and leaves `pathRead` false on the rest.
     virtual void HopCandidates(float range, float cx, float cy, float cz, std::vector<HopObs>& out) = 0;
@@ -4127,11 +4352,13 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             if (!w.TaskBags(*step, view))
             {
                 f.taskBagsComplete = false;
-                f.taskBagsRow = run.step;
+                if (step->kind != ai::PlanStepKind::Loot)
+                    f.taskBagsRow = FactStepIndex(run);
                 f.taskCarrierPinned = false;
                 f.taskItemHolders.clear();
                 break;
             }
+            view.row = FactStepIndex(run);
             // An order whose bot is gone is retired and the step is read again from a fresh pick (a policy that retires keeps no stale answer).
             if (ReadTaskFacts(f, run, *step, lead.name, view))
             {
@@ -4139,7 +4366,10 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
                 f.itemsSplit.clear();
                 TaskView again;
                 if (w.TaskBags(*step, again))
+                {
+                    again.row = view.row;
                     ReadTaskFacts(f, run, *step, lead.name, again);
+                }
             }
             break;
         }
@@ -4399,6 +4629,29 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
     }
     // TortoiseBots.Run.StandPullAwayLocate: the host's read of the away formation's body and the way to it, answered on
     // the tick the policy asked (Run::standPullAwayLocateWanted). The body's facts are the row's own read (FillStandPullOwn).
+    if (run.raiseReturn.wanted != npos && run.raiseReturn.wanted < run.plan->steps.size() && lead.alive)
+    {
+        ai::PlanStep const& back = run.plan->steps[run.raiseReturn.wanted];
+        RestWalkRouteObs route;
+        bool const read = w.RestWalkRoute(back.x, back.y, back.z, route);
+        NoteRaisedWalk(f, run.raiseReturn.wanted, read, route);
+    }
+    if (run.restWalkWanted != npos && run.plan && run.restWalkWanted < run.plan->steps.size() && lead.alive)
+    {
+        ai::PlanStep const& rest = run.plan->steps[run.restWalkWanted];
+        f.restWalkRead = true;
+        f.restWalkFor = run.restWalkWanted;
+        RestWalkRouteObs route;
+        if (w.RestWalkRoute(rest.x, rest.y, rest.z, route, run.restWalkLastReadYd > 0.0f))
+        {
+            f.restWalkPathOk = route.pathOk;
+            f.restWalkBlocked = route.blocked;
+            f.restWalkBlockEntry = route.blockEntry;
+            f.restWalkBlockGuid = route.blockGuid;
+            f.restWalkBlockYd = route.blockYd;
+            f.restWalkBlockReachYd = route.blockReachYd;
+        }
+    }
     if (run.standPullAwayLocateWanted && DungeonRun::Tuning().standPullAwayLocate && !f.anyInCombat)
     {
         f.standPullAwayLocateRead = true;

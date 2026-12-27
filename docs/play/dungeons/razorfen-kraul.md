@@ -15,29 +15,32 @@ dungeon: Razorfen Kraul
 order: 5
 reference_order: 17
 level: 30
-proof: full run
-proof_date: 2026-12-10
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 486 of 486 steps, 108 of 108 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The proven route, six bosses and the level-30 proof's limits."
 guide_blurb: "the nine legs, 108 pulls and six bosses, proven at level 30"
 ---
 
 # Razorfen Kraul Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 30 on core 0.1.44: all 486 steps, all 108 pulls and all six bosses,
+with no deaths, no wipes, no pauses and no help, in 101 minutes.
+
 Razorfen Kraul is a five-man instance on map 47. The `razorfen_kraul` plan is proven end to end: a full
-self-driven run finished all 449 steps, killed every one of the six boss entries in plan order, and ended with
-0 wipes, 1 pause and 1 help; four member deaths were raised by the run's own teleport to the lead bot, and the
-server logged no ASSERT.
+self-driven run on core 0.1.44 finished all 486 steps and all 108 pulls, killed every one of the six boss entries in
+plan order, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 101 minutes.
 
 - **Recommended level:** 30 (25-35 range, the band the plan's own LFG row uses). The proof ran a level-30 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `razorfen_kraul` (9 legs, 486 steps, 108 pulls).
 
-Every row of the plan is a walk, a pull or a boss: the route carries no door, loot, object or gossip step, and
+Every row of the plan is a walk, a rest, a pull or a boss: the route carries no door, loot, object or gossip step, and
 nothing has to be handed to the party.
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+The commands below are for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -53,23 +56,23 @@ The plan is nine legs, one area each, and the run plays them in order. Steps and
 
 | Legs | Area | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | The first hall and terrace | 41 | 23 | The entrance ramp's hall and its packs, the terrace packs pulled from the ramp's top, the mound pulled from the east, then Roogug (6168) with his escort. |
+| 0 | The first hall and terrace | 51 | 21 | The entrance ramp's hall and its packs, the terrace packs pulled from the ramp's top, the mound pulled from the east, then Roogug (6168) with his escort. |
 | 1 | The lower floor | 47 | 20 | Down the ramp and round the lower floor under the terrace, then Aggem Thorncurse (4424). |
 | 2 | Death Speaker Jargba's room | 20 | 8 | The way up into Jargba's room; Death Speaker Jargba (4428) with 4515 and 4523 killed first. |
-| 3 | Overlord Ramtusk's floor | 27 | 8 | Back across the terrace to the north floor; Overlord Ramtusk (4420) with 4438 killed first. |
-| 4 | The way round to the pens | 124 | 6 | The walkable way round from Ramtusk to the pen floor (118 walk points) and the packs on it. |
+| 3 | Overlord Ramtusk's floor | 43 | 11 | Back across the terrace to the north floor; Overlord Ramtusk (4420) with 4438 killed first. |
+| 4 | The way round to the pens | 128 | 6 | The walkable way round from Ramtusk to the pen floor (118 walk points) and the packs on it. |
 | 5 | The pens and Agathelos | 26 | 10 | The pen floor's packs, then Agathelos the Raging (4422). |
 | 6 | The den | 17 | 6 | The den east of the pens and its packs. |
-| 7 | The lower pit | 74 | 22 | The walk back and down to the lower pit and its packs of Agam'ar (4511) and Raging Agam'ar (4514). |
-| 8 | The way up and Charlga Razorflank | 73 | 4 | Back up to the top floor and across the pen floor, then Charlga Razorflank (4421) with 4517 killed first. |
+| 7 | The lower pit | 77 | 22 | The walk back and down to the lower pit and its packs of Agam'ar (4511) and Raging Agam'ar (4514). |
+| 8 | The way up and Charlga Razorflank | 77 | 4 | Back up to the top floor and across the pen floor, then Charlga Razorflank (4421) with 4517 killed first. |
 
-The route is one continuous clear, but most of it is walking: 336 of the 449 steps are walk points. Legs 4, 7
+The route is one continuous clear, but most of it is walking. Legs 4, 7
 and 8 are the long way round, because the plan's own rows note that this world has no ledge route between
-those floors; the proof spent about 115 minutes on the whole run.
+those floors; the run took 101 minutes in all.
 
 ## Bosses
 
-Six boss steps ship, and the proof killed all six. No Razorfen Kraul boss carries a row on the
+Six boss steps ship, and the proof run killed all six. No Razorfen Kraul boss carries a row on the
 [boss tactics](../boss-tactics.md) page, so each fight is the party's ordinary class AI: the tank holds, the
 healer heals, and a kick is only what a class AI casts. What the plan does add is the escort each boss is
 pulled with.
@@ -85,48 +88,48 @@ pulled with.
 
 ## Rows for core 0.1.44
 
-Razorfen Kraul: the way as it is walked, gaps crossed by direct steps. Proven by one full run on core 0.1.44 at level 30: 486 of 486 steps, all six bosses, 0 deaths, 0 wipes and
-0 pauses in 101 minutes. Step numbers in the older runs on this page are those of the earlier rows.
+The rows walk the way as it is played and cross gaps by direct steps. The full run of 23 December played these rows. Step numbers in the older runs on this page are those of the earlier rows.
 
 ## Known limits
 
 - **Most of the time goes to walking.** Legs 4, 7 and 8 are long detours round the floors this world does not
-  link directly, and the proof took 115 minutes. Do not read the step count as a short run.
+  link directly, and the run of 10 December took 115 minutes. Do not read the step count as a short run.
 - **The one pause was a pull that would not come.** At step 148 (leg 4) a pack unit spawned 1.9 yards from its
   pack's centre stood 51.5 yards out and did not close within 60 seconds; the run paused and named it.
   `.tb run resume <leader>` carried the run on without moving the party. A paused step names the unit: pull it
   yourself and resume, or move past the step with `.tb run skip <leader>`.
-- **Members die to a pack's own joins.** The proof lost four members: two at step 9 and one at step 27 to the
+- **Members die to a pack's own joins.** The run of 10 December lost four members: two at step 9 and one at step 27 to the
   terrace's Agam'ar (4511) and Raging Agam'ar (4514) packs, and one at step 256 to a Quilguard Champion (4623).
   The run raised each by teleporting the released member next to the lead bot; the party is not left scattered.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`), so the plan's own
+- **Automatic crowd control was off on 10 December** (`AiPlayerbot.DungeonRunAutoCc = 0`), so the plan's own
   `cc_priority` and `cc_always` entry lists placed nothing.
-- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is forced off,
-  so its proof value (`0`) changes nothing.
+- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect,
+  so its value in that run (`0`) changes nothing.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk
   that is re-sent without motion and pauses a partial route as `stall:partial`.
-- **The plan row still says `draft`.** The proof is recorded on the [dungeon reference](../dungeon-reference.md)
+- **The plan row still says `draft`.** The proof run is recorded on the [dungeon reference](../dungeon-reference.md)
   page; the plan's own `comment` column changes only when the plan is exported again.
 - **If the run pauses,** read `.tb run status <leader>` for the step, fix the situation, or move past the step
-  with `.tb run skip <leader>`. A pause is not a wipe: the proof had none.
+  with `.tb run skip <leader>`. A pause is not a wipe: the proof run of 23 December had none.
 
-## The proof run
+## The proof runs
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 30 | 486 of 486 steps in 101 minutes, 108 of 108 pulls, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps. |
 | Full run, 2026-12-10 | level 30 | Plan done end to end: 449 of 449 steps, 0 wipes, 1 pause and 1 help (step 148's 4623), four member deaths revived by the run, no ASSERT; 6895 seconds (about 115 minutes). |
 
-The run's own minute cap was raised for the proof (205 instead of the default 180) so the cap could not end a
+The run's own minute cap was raised for the run of 10 December (205 instead of the default 180) so the cap could not end a
 run before the run's own limit; the run finished well inside both.
 
-## The keys the proof used
+## The keys of the 10 December run
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Forced off by this build; the stand-before-pull search is not ported. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `205` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `205` | That run's time cap. The default is `720` since 1.0, so there is nothing to set. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the
 whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

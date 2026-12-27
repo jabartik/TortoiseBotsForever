@@ -147,8 +147,8 @@ class TestBotChatWiring(unittest.TestCase):
             self.assertEqual(host.count(f'GetBoolDefault("{key}"'), 1, f"{key} is read outside LoadConfig")
         load = re.search(r"void LoadConfig\(\)\s*\{(.*?)\n\}", host, re.S)
         self.assertIsNotNone(load, "the chat switches are not read by a LoadConfig")
-        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Suggest", false)', load.group(1))
-        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Rpg", false)', load.group(1))
+        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Suggest", false, true)', load.group(1))
+        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Rpg", false, true)', load.group(1))
         for fn, cache in (("SuggestEnabled", "g_suggestEnabled"), ("RpgEnabled", "g_rpgEnabled")):
             body = re.search(fn + r"\(\)\s*\{(.*?)\n\}", host, re.S)
             self.assertIsNotNone(body, f"the host has no {fn}()")

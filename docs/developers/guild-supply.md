@@ -98,7 +98,11 @@ A craft order's reagent leg records the first reagent it found no source for (`H
 
 ## Enchant orders
 
-One enchant order is one row of type `Enchant` whose `itemId` is the enchant spell. `HandleEnchantCreate` (GM and addon share it) stores the spell, the optional hours, `gold=` cap and `bring=` list, and the giver; `AiPlayerbot.GuildOrderEnchants` supplies the permanent-enchant catalogue and each spell's reagents. `TickEnchantOrder` (`host/TbHostGuildOrderEnchant.cpp`, called from the bot manager's pass) owns the lifecycle after that:
+One enchant order is one row of type `Enchant` whose `itemId` is the enchant spell.
+`HandleEnchantCreate` (GM and addon share it) stores the spell, the optional hours, `gold=` cap and `bring=` list, and
+the giver. `GuildOrderEnchants()` supplies the permanent-enchant catalogue and `GuildOrderEnchantReagents()` supplies
+each spell's reagents. `TickEnchantOrder` (`host/TbHostGuildOrderEnchant.cpp`, called from the bot manager's pass) owns
+the lifecycle after that:
 
 1. Materials are counted from the bot's bags only. With one cast together the row is `Ready` and the giver is whispered; otherwise it waits `Waiting`/`needitems` with the missing reagents and stops here. There is no bank or auction leg for enchant reagents.
 2. `HandleEnchantMeet` checks the giver's capital, the failed-meeting cooldown, the bot's tie-up state and the missing materials, then records the Meet request in memory.
@@ -119,8 +123,13 @@ The hours clock is memory-only: it survives neither a restart nor a relog, like 
 
 ## Not in this build
 
-The Turtle order engine's own travel values (`guild order`, `has guild travel order`, `guild order farm item`) are not registered on this core: the host farm leg above owns the zone plan and the move. Sub-orders, the need list, keep/restock rounds, the order time limit and the relist ledger are all wired in the single host store above.
+The Turtle order engine's `guild order` and `guild order farm item` values are not registered on this core. The slice
+registers `has guild travel order` and `has guild order delivery` backed by the host order row. The host farm leg
+above owns the zone plan and the move. Sub-orders, the need list, keep/restock rounds, the order time limit and the
+relist ledger are all wired in the single host store above.
 
-The nearby-management errand (`guild manage nearby`) is not registered here either: the legacy action is outside the slice, so no bot promotes, demotes or invites members on its own. The owner's whispered roster words above are the only path, and the management gate refuses those in a mixed guild.
+The `guild manage nearby` action is registered and can invite nearby unguilded players automatically with
+`AiPlayerbot.RandomBotGuildNearby` on. It cannot promote or demote members. The management gate refuses the
+automatic invite and the owner's whispered roster changes in a mixed guild where bots hold the bot rank.
 
 The host also has no craft-leftover deposit pass: a bought reagent the craft did not consume, or a surplus whose relist was refused, stays in the bot's bags.

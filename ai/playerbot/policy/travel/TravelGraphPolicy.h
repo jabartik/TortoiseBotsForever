@@ -4,6 +4,7 @@
 #include <array>
 #include <type_traits>
 #include <cstdint>
+#include <unordered_set>
 #include <vector>
 
 // Which links of the travel node graph count as a route.
@@ -81,6 +82,7 @@ namespace ai
         {
             std::vector<Node> openList;
             std::vector<Node> closeList;
+            std::unordered_set<Node> visited{start};
             openList.push_back(start);
 
             std::size_t i = 0;
@@ -105,13 +107,11 @@ namespace ai
                     if (mapOnly && mapOf(next) != mapOf(start))
                         continue;
 
-                    if (std::find(openList.begin(), openList.end(), next) != openList.end())
-                        continue;
-
                     if (!ignoreNodes.empty() && std::find(ignoreNodes.begin(), ignoreNodes.end(), next) != ignoreNodes.end())
                         continue;
 
-                    openList.push_back(next);
+                    if (visited.insert(next).second)
+                        openList.push_back(next);
                 }
             }
 

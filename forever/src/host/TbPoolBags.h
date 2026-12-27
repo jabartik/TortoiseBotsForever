@@ -37,10 +37,12 @@ std::uint32_t Sync(Player* bot, char const* why);
 // (#1314). Nothing for a bot that is not a hire.
 void BindHireInventory(Player* bot);
 
-// The one question asked at every way an item leaves a bot (sale, trade, mail, auction, bank): may it? Always yes for a
-// bot that is not a hire. A hire gives away only what it RECEIVED (NoteHireReceived: a player's trade, its own loot),
-// never what we stock for it. See HireBagPolicy.h.
+// The one question asked at every way an item leaves a bot (sale, trade, mail, auction, bank): may it? No for a
+// guarded free stack (the run-item registry or the core's loot mark), and no for a hire's kit item: a hire gives away
+// only what it RECEIVED (NoteHireReceived: a player's trade, its own loot), never what we stock for it. See
+// HireBagPolicy.h.
 bool HireItemMayLeave(Player* bot, Item* item);
+inline constexpr char kKitItemRefusal[] = "That item is part of my kit and must stay with me.";
 void NoteHireReceived(Player* bot, Item* item);
 // The same question for money, asked by the trade and by every purchase: a hire hands over or buys with only what is above
 // the purse it began with (HireTradePolicy.h). Always yes for a bot that is not a hire.

@@ -63,7 +63,7 @@ ENGINE_H = read("forever/src/host/TbEngineBrain.h")
 ENGINE_CPP = read("forever/src/host/TbEngineBrain.cpp")
 UNIT = read("forever/tools/test_alt_level_zone_pure.cpp")
 
-KEY = 'sConfigMgr->GetBoolDefault("TortoiseBots.AltBots.LevelZone", true)'
+KEY = 'sConfigMgr->GetBoolDefault("TortoiseBots.AltBots.LevelZone", true, true)'
 
 ORDER = [
     "if (!g_enabled)",
@@ -262,7 +262,7 @@ class TheWiring(unittest.TestCase):
         # every destination from the client's exploration level while the start check used the world's average.
         world = body(SCRIPTS, "void OnWorldInitialized() override")
         at = world.index("tbhost::altlevelzone::BuildIndex();")
-        config = world.index("LoadEngineConfig();")
+        config = world.index("LoadEngineConfig(")
         enabled = world.rindex("if (BotMgr::Instance().Enabled())", 0, config)
         self.assertLess(enabled, config, "the engine config read is the enabled block's first step")
         self.assertLess(config, at, "the index is built after the engine's area levels are loaded")

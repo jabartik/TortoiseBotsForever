@@ -13,15 +13,15 @@ relates_to:
 
 # Administrator & GM Commands
 
-Every command on this page is a **GameMaster or server-console** command. Players use `.bot` (see [What bots can do](../play/features.md)) and the player-level `.tb` subset (`order`, `role`, `lfg` self, `party` read-out, `master` for their own bots, `pet order`); admins use the rest of `.tb`.
+Most commands on this page are **GameMaster or server-console** commands. Players use `.bot` (see [What bots can do](../play/features.md)) and the player-level `.tb` subset (`order`, `role`, `lfg` self, `party` read-out, `master` for their own bots, `pet order`, `los`); admins use the rest of `.tb`.
 
-All `.tb` commands are registered by the module and are available while it is enabled. Commands that need the bot engine refuse when the module was built with `TORTOISEBOTS_SLICE1=OFF`, naming the missing engine: the command-channel commands answer `error code=engine-not-built`, and a human-facing one says so in its own words (`.tb addonhint` answers `TortoiseBots: addonhint: the engine is not built in (this build has no add-on channel).`).
+The module registers `.tb` commands, including `.tb status` and `.tb version`, which answer even when the module is disabled in the config. Commands that need the bot engine refuse when the module was built with `TORTOISEBOTS_SLICE1=OFF`, naming the missing engine: the command-channel commands answer `error code=engine-not-built`, and a human-facing one says so in its own words (`.tb addonhint` answers `TortoiseBots: addonhint: the engine is not built in (this build has no add-on channel).`).
 
 ## Permissions
 
 | Commands | Who may run them |
 | :--- | :--- |
-| Most `.tb` commands | GameMaster, or the server console. A non-GM player may use the scoped subset: `.tb order`, `.tb role`, `.tb lfg` (self), `.tb party` (read-out), `.tb master` (own bots) and `.tb pet <bot> order`; other words answer one GameMaster-only line. |
+| Most `.tb` commands | GameMaster, or the server console. A non-GM player may use the scoped subset: `.tb order`, `.tb role`, `.tb lfg` (self), `.tb party` (read-out), `.tb master` (own bots), `.tb pet <bot> order` and `.tb los`; other words answer one GameMaster-only line. |
 | `.tb create`, `.tb pool create` | The account-create permission (the same right `.account create` needs). |
 | `.tb pool prune confirm` | The account-delete permission (the same right `.account delete` needs). `.tb pool prune` alone is a dry run and needs only GM. |
 | `.tb pool purge confirm` | The account-delete permission (the same right `.account delete` needs). `.tb pool purge` alone is a read-only preview and needs only GM. |
@@ -57,9 +57,9 @@ The offline seller stocks the neutral, alliance and horde auction houses on its 
 
 | Command | What it does |
 | :--- | :--- |
-| `.tb ahbot status` | One line: on/off, whether the core's own AuctionHouseBot is configured (the seller refuses while it is), the seller account and its characters, the item pool, each house's listings against its target, pending sell and buy work, the seller counters, and the buyer's `Buyer=`/`Bought=`/`Bids=`/`SkippedBid=`/`SkippedPrice=`/`Spent=` counters (`Bids=` counts committed offline bids, `SkippedBid=` listings the configuration refused to bid on), and `buyer-stopped=` with why the buyer may not buy (`no` when it may). |
+| `.tb ahbot status` | Shows the seller as on, off, stopped, or busy, with the reason in `seller-stopped=[...]` for off or stopped and `seller-busy=[...]` for busy. It also shows whether the core's own auction bot is configured, the seller account and its characters, the item pool, each house's listings against its target, pending sell and buy work, the seller counters, the buyer's `Buyer=`/`Bought=`/`Bids=`/`SkippedBid=`/`SkippedPrice=`/`Spent=` counters (`Bids=` counts committed offline bids, `SkippedBid=` counts listings the configuration refused to bid on), and `buyer-stopped=` with why the buyer may not buy (`no` when it may). |
 | `.tb ahbot reload` | Re-reads the `AiPlayerbot.AhBot.*` keys, rebuilds the item pool and prices, and re-reads the seller characters. |
-| `.tb ahbot empty` | Removes every seller listing across the houses; a listing with a bid mails the bidder his money back. |
+| `.tb ahbot empty` | Removes seller listings across the houses and refunds bids by mail. If earlier writes prevent removal, a busy seller gives the reason and asks you to try again in a minute. An off or stopped seller says `AH bot did not remove anything: <reason>.` The command can remove listings with the seller switched off once earlier writes have settled. |
 | `.tb ahbot update` | Runs the expiry sweep and one sell and buy cycle now. |
 
 The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings stay and expire on their own. The buyer is a separate switch, `AiPlayerbot.AhBot.Buyer.Enabled` (default 0), documented in [Economy & auction house settings](settings/economy.md#aiplayerbotahbotbuyerenabled).
@@ -69,7 +69,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | Command | What it does |
 | :--- | :--- |
 | `.tb create <account> <name> <race id> <class id> [gender]` | Create a level 1 character on a pool account, or on an account named in `TortoiseBots.Create.TestAccounts`. A real player's account is refused. |
-| `.tb login <character> [master\|free]` | Log a character in as a bot. With no master it follows the caller; `free` makes it a masterless bot that plays on its own. |
+| `.tb login <character> [<master>\|free]` | Log a character in as a bot. With no master named it uses the in-game caller; `free` makes it a masterless bot that plays on its own. |
 | `.tb logout <character>` | Log a bot out. |
 | `.tb free <bot> on\|off` | Let a logged-in masterless bot play on its own, or make it stand still. |
 | `.tb group <bot> <leader>` / `.tb ungroup <bot>` | Put a bot in a group, or take it out. |
@@ -131,7 +131,7 @@ The order store needs the character-database table `tortoise_bots_guild_order`; 
 | `.tb plan <plan> info` | Show one plan's map, legs and steps. |
 | `.tb plan <plan> check <character>` | Check every unit of the plan against a fresh instance. |
 | `.tb plan reload` | Re-read the plan tables, also while a run is going: a run keeps its plan rows but reads the new unit rows, so change a running plan with `.tb run replan`. After `reload all` the plans are read again only when no run holds one. |
-| `.tb run start <leader> <plan> [from step <N>\|from leg <leg>] [lead=player]` | Start a bot-led run (or the opt-in player-led one). The start sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends. The party must be bound. |
+| `.tb run start <leader> <plan> [from step <N>\|from leg <leg>] [until boss\|step <N>\|leg <leg>] [lead=player]` | Start a bot-led run or choose player-led mode with `lead=player` (allowed by default). The start sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends. The party must be bound. |
 | `.tb run status <leader\|all>` / `.tb run pause\|resume\|stop <leader>` / `.tb run events <leader> [since=<seq>]` | Follow and control the run. |
 | `.tb trace start <run_id> [party [<leader>]\|bot <Name>] [driver=<...>]` / `stop [<run_id>]` / `status` | Record a run trace. Off until `AiPlayerbot.RunTrace.Enabled = 1`. |
 | `.tb why <bot>` | One bot's decision trace (why trace). |
@@ -139,6 +139,15 @@ The order store needs the character-database table `tortoise_bots_guild_order`; 
 Decision capture is not a command: it starts with a run when `AiPlayerbot.DecisionCapture.Enabled = 1`. See [Decision capture](decision-capture.md).
 
 ## Diagnostics
+
+Administrators and the server console can run `.tb arena group <bot>[,<bot>...] dummy [seconds]` with 2 to 10 distinct,
+online, ungrouped free bots from pool or configured test accounts. Only one group bench can run at a time. The bots
+form a temporary party or raid at one passive boss dummy. They use their current roles and return to where they stood.
+The default is 60 seconds and the range is 10 to 600. The server log has `[BENCH] group start` and `[BENCH] group end`
+around the usual `[BENCH] result` and per-spell lines for each bot. If a bot cannot join, the refusal names it and
+gives the reason. The fight starts only after everyone arrives.
+If a bot ends the test more than 60 yards from the dummy, the log names it and says it was left in place. The test
+clears a remaining attack order on the dummy unless a player or dungeon run has taken over the bot.
 
 | Command | What it does |
 | :--- | :--- |
@@ -152,15 +161,22 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 | `.tb gearup <character> [level] [role] [replace]`, `.tb gearup party` | Fill the character's equipment slots (or every host bot of a party) with the best rare, else uncommon, item it can wear at the level. The role may be `tank`, `healer`, `melee`, `caster`, `ranged` or `dps` (`dps` means the class's own damage role: spell damage for a mage or warlock, melee for a warrior or rogue, ranged for a hunter); without it the stored forced role (a hired bot's role, else the `.tb` role order), then the spec the character plays (an ordered spec, else its talent tree), then its class decide. A slot whose best piece cannot be equipped is filled from the next piece in preference order, and a slot the class's top armour type has no blue or green piece for takes the lower armour type the class can still wear. Only empty or worse slots change, `replace` or not (a worse fallback never displaces a better worn piece); with `replace` (only on a bot whose account is a pool or configured test account; any other account keeps the piece, `why=account-not-allowed`) the piece the swap displaces is destroyed on a test or run bot (a real player's bot keeps it). A dead character is refused before anything changes (`code=dead`: revive it first). An Assassination or Subtlety rogue gets daggers, also when the `.tb spec` is still waiting or is given right after; a worn weapon the spec cannot strike with (or a protection tank's two-hander) is swapped out whatever it scores. |
 | `.tb level <bot> <level>`, `.tb train <bot>`, `.tb mount <bot>`, `.tb hurt <bot> <damage>`, `.tb power <bot> <type> <amount>` | Test-kit state changes. |
 | `.tb arena <bot> <creature entry> [count 1-5] [level=<n>]`, `.tb arena <bot> dummy [seconds=60] [level=63] [fightback=0\|1]` | Test arena: the bot fights temporary creatures on GM Island, away from other mobs and players, then goes back where it stood (`[ARENA]` lines in the server log). With `dummy`, runs a timed damage-parity bench against an unkillable dummy with raid-boss armour for its level (default `seconds=60`, `level=63`, passive unless `fightback=1`), logging `[BENCH] result` and per-spell `[BENCH] spell` lines and printing a short summary to GM chat. The `crits` and `misses` fields come from the core's hit roll; damage over time has none, so its ticks count as hits only. `resets=` above 0 on the result line means the dummy left combat mid-fight and lost its debuffs: do not use that fight. |
+| `.tb spellcheck <bot> [spell] [casts=5]`, `.tb spellcheck all [casts=5]`, `.tb spellcheck <bot> export [spell]` | Test tool, level 60 bots only (a lower bot reads `SKIP ... reason=level-60-only`): the bot casts each damage spell of its class at the arena's boss dummy and, for priest, druid, shaman and paladin, its healing spells on itself (the arena sets the bot to half health before each heal); `all` walks one free level 60 bot per class, a class with none reads `SKIP class=<class> reason=no-free-bot`; one `[SPELLCHECK]` line a spell (server log and GM chat). `PASS` needs two things: the server's spell data is the same as in the reference file `forever/data/spell-reference.tsv`, and the hits that land are that data's sum with the bot's spell power, talents and the dummy's armour or resistance. The reference comes from the server's own data, so a value that was already wrong can still pass. The reference file ships with 149 rows from one core across nine classes. Every row records `unknown` because the source build did not report its core version. Spell check still compares those rows. To refresh the snapshot, run `.tb spellcheck <bot> export` once per class bot (it logs one `[SPELLREF]` line per damage or heal effect and does not move the bot), copy those lines without the `[SPELLREF]` prefix into the file, run `python3 forever/tools/gen_data_tables.py`, and rebuild. A difference reads `FAIL data: coefficient 0.857 -> 0.429 (reference core X)`; a spell not in the file reads `SKIP ... reason=no-reference`, and the sum line `done` counts them as `no-reference=<n>`; `all` ends with `[SPELLCHECK] all done ended=finished pass= fail= skip= no-reference=` and, when nothing could be judged because of missing rows, `[SPELLCHECK] FAIL no reference data`, so an empty table is never read as a pass. The bot casts as often as it takes to catch a halved coefficient (at most 60 times), else the line says `not-enough-spell-power-to-judge`. Weapon spells are held to a floor only (half of weapon damage plus the flat part). A spell whose casts all miss is tried once more with double casts; still nothing reads `FAIL ... off=never-landed`. The bot goes back afterwards; its cooldowns are reset and its power filled, reagents and ammunition are used. The bot's AI is held while it casts and given back when the check ends, including on death, logout or server stop, and auras the checked spells left are removed. `all` takes only pool bots nobody owns (never a player's alt) and never one grouped with a player. A bot in a dungeon run (paused included) or played with by another player is refused; when a player invites or groups the bot during a check, or a run takes it, the check ends at once for it (`[SPELLCHECK] SKIP <class>: taken by a player`) and the bot is given back. Our own pool bot that logs in standing on GM Island with no master and no fight running for it is sent to its homebind once. |
 | `.tb onyxia <bot> observe <boss-guid>\|ground <boss-guid> <tank>\|status\|off` | The Onyxia ground/observer test kit. |
 | `.tb los <a> <b> [map=<id>]` | The server's own line of sight between two units, a unit and a position, or two positions, with the distance. Read-only; see [Line of Sight Query](../play/commands/los-query.md). |
 | `.tb snapshot <bot\|party [leader]> [limit=<1-10>] [page=<n>]` | What a bot has, as data: class, spec, level, spent talents, and worn items with level, stats, enchant and source. Read-only; see [Bot Snapshot](../play/commands/bot-snapshot.md). |
 | `.tb camp add [name]`, `.tb camp show [range\|all]`, `.tb camp remove <id>`, `.tb camp check`, `.tb camp now <bot> [spotId\|join]`, `.tb camp status [bot]`, `.tb camp party <player>` | The bots' camp spots: save one where you stand (checked as a bot checks it: floor, outdoors, dry, level ground, not a capital, 50 yd from the next), list, delete, check every spot's ground now (loads its grid; bad ones are set aside until restart). `now` starts a camp at once without the chance roll or the bot's cooldown (a spot id teleports the bot there; `join` sits it at the nearest fire within 30 yd); `status` shows one bot's camp (with the features at its fire, the next feature it would place and its cooldown), or the fire kinds, the number of camp features bots can place and the active bot camps; `party` runs a player's `campfire` order for their group's bots (tests). |
 | `.tb raidchat status` | The party/raid mechanic calls: the master switch, each trigger switch, the bomb spell ids this core knows, the sent and dropped counters per event and per reason, and the groups being tracked. See [Party settings](settings/party.md#raid-and-party-chat-calls). |
 
+Administrators can use `.tb gearup` on player-owned bots they control. A Fury warrior who can dual wield gets one-handed
+weapons in both hands when suitable items are available. In each quality tier, Fury favors a slower main-hand weapon
+among weapons within five percent of the best score. When comparing weapons of different qualities for a worn slot,
+the role score decides, with higher item level breaking a tie.
+An Arms warrior who already has a two-hander keeps that weapon setup, and a tank takes a shield.
+
 ## Configuration reload
 
-`.reload config` re-reads the module's own `worldserver.conf.d/tortoisebots.conf` keys: enable, pool, battleground, dashboard, automation, player commands, commander bindings and their friends. It does **not** re-read `aiplayerbot.conf`: the engine reads that file when the engine configuration loads, so an engine setting needs a restart (or a failed load retried by the reload). `TortoiseBots.Pool.Reset` is read only at world startup; `.reload config` never starts a reset.
+`.reload config` re-reads the module's own `worldserver.conf.d/tortoisebots.conf` keys: enable, pool, battleground, dashboard, automation, player commands, commander bindings and their friends. From `aiplayerbot.conf` it re-reads only the dungeon-run keys and a few others (among them `DungeonSelfClear`, the `BotLfg*` keys and `ObservabilityRaids`); each setting's Restart note on the [settings pages](configuration.md#settings-index) says whether the reload is enough, and the server log then has a `config reload: run leader keys read again` line. Every other engine setting needs a restart (or a failed load retried by the reload). `TortoiseBots.Pool.Reset` is read only at world startup; `.reload config` never starts a reset.
 
 See [Configuration](configuration.md) for the files and their install rules.
 

@@ -57,6 +57,29 @@ static void PicksWrapInsideTheRow()
     CHECK(std::string_view(pure::PickLine(*pure::FindKind("no ammo"), 0)) == "tb_say_no_ammo_1");
 }
 
+static void AmmoWordsMatchTheWeapon()
+{
+    struct Row { std::uint32_t weapon; char const* word; };
+    Row const rows[] = {
+        {ai::kRangedSubGun, "bullets"},
+        {ai::kRangedSubBow, "arrows"},
+        {ai::kRangedSubCrossbow, "arrows"},
+        {ai::kRangedSubThrown, nullptr},
+        {ai::kRangedSubNone, nullptr},
+    };
+    for (Row const& row : rows)
+    {
+        char const* word = pure::AmmoWord(row.weapon);
+        if (row.word)
+            CHECK(word && std::string_view(word) == row.word);
+        else
+            CHECK(!word);
+    }
+    CHECK(pure::IsAmmoCall(pure::SayKind::LowAmmo));
+    CHECK(pure::IsAmmoCall(pure::SayKind::NoAmmo));
+    CHECK(!pure::IsAmmoCall(pure::SayKind::LowMana));
+}
+
 // The value stores when the bot last said any line; a bot says another line (for the same or a different condition)
 // only after the repeat window. The default "never said" stamp is old enough to pass at once.
 static void RepeatWindowIsThirtySeconds()
@@ -76,6 +99,81 @@ static void RepeatWindowIsThirtySeconds()
     CHECK(pure::MaySay(botLastSaid, 105) == false);
     CHECK(pure::MaySay(botLastSaid, 129) == false);
     CHECK(pure::MaySay(botLastSaid, 130));
+}
+
+static void AmmoWarningsFollowTheRemainingRounds()
+{
+    using Kind = pure::SayKind;
+    using Step = pure::AmmoWarning;
+    pure::AmmoWarningState state;
+    struct Row { std::uint32_t rounds; Kind kind; Step expected; };
+    Row const rows[] = {
+        {120, Kind::LowAmmo, Step::None},
+        {99, Kind::LowAmmo, Step::Low},
+        {80, Kind::LowAmmo, Step::None},
+        {31, Kind::LowAmmo, Step::None},
+        {30, Kind::LowAmmo, Step::None},
+        {29, Kind::LowAmmo, Step::VeryLow},
+        {10, Kind::LowAmmo, Step::None},
+        {0, Kind::LowAmmo, Step::None},
+        {0, Kind::NoAmmo, Step::Empty},
+        {0, Kind::NoAmmo, Step::None},
+        {100, Kind::LowAmmo, Step::None},
+        {99, Kind::LowAmmo, Step::Low},
+        {0, Kind::NoAmmo, Step::Empty},
+    };
+    for (Row const& row : rows)
+    {
+        pure::ObserveAmmo(state, ai::kRangedSubBow, row.rounds);
+        Step const step = pure::PendingAmmoWarning(state, row.kind, row.rounds, true);
+        CHECK(step == row.expected);
+        pure::MarkAmmoWarningSaid(state, step);
+    }
+}
+
+static void EmptyAmmoWarningRequiresAGroup()
+{
+    using Kind = pure::SayKind;
+    using Step = pure::AmmoWarning;
+    pure::AmmoWarningState state;
+    pure::ObserveAmmo(state, ai::kRangedSubBow, 0);
+    CHECK(pure::PendingAmmoWarning(state, Kind::NoAmmo, 0, false) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::NoAmmo, 0, true) == Step::Empty);
+}
+
+static void AmmoWarningsSurviveBlockedSpeechAndResetForNewAmmo()
+{
+    using Kind = pure::SayKind;
+    using Step = pure::AmmoWarning;
+    pure::AmmoWarningState state;
+    pure::ObserveAmmo(state, ai::kRangedSubBow, 120);
+    pure::ObserveAmmo(state, ai::kRangedSubBow, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::VeryLow);
+    for (std::int64_t now = 128; now <= 130; ++now)
+    {
+        Step const step = pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true);
+        CHECK(step == Step::VeryLow);
+        if (pure::MaySay(100, now))
+            pure::MarkAmmoWarningSaid(state, step);
+    }
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 50, true) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::NoAmmo, 20, true) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowHealth, 20, true) == Step::None);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowMana, 20, true) == Step::None);
+    pure::ObserveAmmo(state, ai::kRangedSubBow, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::None);
+    pure::ObserveAmmo(state, ai::kRangedSubCrossbow, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::None);
+    pure::ObserveAmmo(state, ai::kRangedSubNone, 0);
+    pure::ObserveAmmo(state, ai::kRangedSubBow, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::None);
+    pure::ObserveAmmo(state, ai::kRangedSubGun, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::VeryLow);
+    pure::MarkAmmoWarningSaid(state, Step::VeryLow);
+    state = {};
+    pure::ObserveAmmo(state, ai::kRangedSubGun, 20);
+    CHECK(pure::PendingAmmoWarning(state, Kind::LowAmmo, 20, true) == Step::VeryLow);
 }
 
 // The four rows the strategy creates are exactly the four the pure table knows: no row can name a line the host cannot
@@ -115,7 +213,11 @@ int main()
     SayItIsNotASayRow();
     QualifiersMapToRows();
     PicksWrapInsideTheRow();
+    AmmoWordsMatchTheWeapon();
     RepeatWindowIsThirtySeconds();
+    AmmoWarningsFollowTheRemainingRounds();
+    EmptyAmmoWarningRequiresAGroup();
+    AmmoWarningsSurviveBlockedSpeechAndResetForNewAmmo();
     TableCoversEveryRow();
 
     if (g_fail == 0)

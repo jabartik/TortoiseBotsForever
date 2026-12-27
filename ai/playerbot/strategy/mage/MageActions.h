@@ -17,6 +17,15 @@ namespace ai
     public:
         CastBlinkAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "blink") {}
         bool isUseful() override;
+        bool Execute(Event& event) override;
+
+    protected:
+        // TortoiseBots.Run.BlinkMindsLanding: the heading a Blink from `facing` may be cast along; false: none.
+        bool LandingHeading(float facing, float& heading);
+        bool CheckPlayerBlinkFloor(float heading);
+
+    private:
+        uint32 landingRefusedLogMs = 0;
     };
 
     // Kite escape ("blink back" trigger, a live target inside 8 yd). Blink
@@ -25,18 +34,20 @@ namespace ai
     // fires, and PlayerbotAI::CastSpell simulates the same point. A mage that
     // just cast at its target faces it, so a plain Blink jumps into the pack.
     // Ported from mod-playerbots CastBlinkBackAction (MageActions.cpp, 79bd428):
-    // turn away from the current target, then cast. The plain "blink" (root
-    // and stun escape) keeps the current facing.
+    // turn away from the current target, then cast. With TortoiseBots.Run.HoldClearOfIdle a bot-led dungeon run's
+    // blink back is not useful while its straight way away from the target or its landing would wake a sleeping pack,
+    // refused for 2 s. The plain "blink" (root and stun escape) keeps the current facing. With
+    // TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h) the landing point decides for both, and either may turn.
     class CastBlinkBackAction : public CastBlinkAction
     {
     public:
         CastBlinkBackAction(PlayerbotAI* ai) : CastBlinkAction(ai) {}
         std::string getName() override { return "blink back"; }
         bool Execute(Event& event) override;
-        bool isUseful() override
-        {
-            return CastBlinkAction::isUseful() && !ai->HasStrategy("hold position", BotState::BOT_STATE_COMBAT);
-        }
+        bool isUseful() override;
+
+    private:
+        uint32 blinkIdleRefusedMs = 0;
     };
 
     class CastFireballAction : public CastSpellAction

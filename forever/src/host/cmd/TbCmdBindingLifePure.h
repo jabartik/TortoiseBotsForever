@@ -52,6 +52,7 @@ enum Flags : uint32_t
     FlagRaid = 2,
     FlagPlayerLed = 4,                  // the commander himself holds the party's lead (a live fact, refreshed with the group)
     FlagSystem = 8,
+    FlagSideLead = 16,                  // the lead did not lead its party at the bind, nor did the commander: never stored
 };
 
 inline bool HasFlag(Stored const& stored, uint32_t flag) { return (stored.flags & flag) != 0; }
@@ -60,6 +61,71 @@ inline bool HasFlag(Stored const& stored, uint32_t flag) { return (stored.flags 
 inline uint32_t FlagsOf(bool inParty, bool raid, bool playerLed, bool system)
 {
     return (inParty ? FlagInParty : 0u) | (raid ? FlagRaid : 0u) | (playerLed ? FlagPlayerLed : 0u) | (system ? FlagSystem : 0u);
+}
+
+// A bind made on a bot that does not lead its party, by a commander who does not lead it either (`.tb master <bot> <member>`). It gives the bot
+// its master and nothing else: a leader or a player in the party ends nothing (the lead never led) and its release never touches the party. It lives
+// in memory only: a restore would have to re-form a party around a bot that does not lead it.
+inline bool SideLead(bool inGroup, bool leadLeads, bool commanderLeads)
+{
+    return inGroup && !leadLeads && !commanderLeads;
+}
+
+// ---- `.tb master <bot> none`: only the named bot loses its master ----
+
+// One host bot of the released bot's party, as h3 binds it now.
+struct PartyBot
+{
+    uint64_t bot = 0;
+    uint64_t commander = 0;             // h3's commander of this bot (0 = none)
+    bool alive = true;
+};
+
+// One member of the record, as the server knows it now.
+struct RecordMember
+{
+    uint64_t bot = 0;
+    uint64_t commander = 0;             // h3's stored entry (kept while the bot is offline)
+    bool ended = false;                 // it can never come back: a deleted character or an ended hire
+    bool bg = false;                    // bound inside a match: no member of the record
+};
+
+// The record's members that stay bound to `commander` when the command releases `released`: offline and departed ones too, ended ones never.
+inline std::vector<uint64_t> Staying(uint64_t commander, std::vector<RecordMember> const& members, std::vector<uint64_t> const& released)
+{
+    std::vector<uint64_t> staying;
+    for (RecordMember const& member : members)
+        if (member.commander == commander && !member.ended && !member.bg &&
+            std::find(released.begin(), released.end(), member.bot) == released.end())
+            staying.push_back(member.bot);
+    return staying;
+}
+
+// A binding is found through its lead, so a release that takes the lead leaves it to another bot: one of `others` (the record's members that stay)
+// that is still `commander`'s and stands in the released lead's party, a living one first, then the record's order. 0 = none can.
+inline uint64_t Successor(uint64_t commander, std::vector<uint64_t> const& others, std::vector<PartyBot> const& party)
+{
+    uint64_t dead = 0;
+    for (uint64_t member : others)
+        for (PartyBot const& candidate : party)
+            if (candidate.bot == member && candidate.commander == commander)
+            {
+                if (candidate.alive)
+                    return member;
+                if (!dead)
+                    dead = member;
+            }
+    return dead;
+}
+
+// Is a bot that stays bound to `bot` (a run binds the party to its tank; the access check resolves that one hop to the tank's commander)? Releasing
+// `bot` alone would cut its commander off from that one.
+inline bool BoundThrough(uint64_t bot, std::vector<uint64_t> const& released, std::vector<PartyBot> const& party)
+{
+    for (PartyBot const& other : party)
+        if (other.commander == bot && std::find(released.begin(), released.end(), other.bot) == released.end())
+            return true;
+    return false;
 }
 
 // May a commander's order use this bot right now? Only while the binding stands, no group hook has recorded its release (the hook's
@@ -472,7 +538,7 @@ inline std::vector<BgVerdict> CheckBg(BgBook const& book, std::vector<BgLive> co
 // A bg member never does: the battleground raid's leader is the match's, not the binding's.
 inline bool ReleaseReachesParty(Kind kind, uint32_t flags)
 {
-    return kind == Kind::Normal && (flags & FlagInParty) != 0;
+    return kind == Kind::Normal && (flags & FlagInParty) != 0 && !(flags & FlagSideLead);
 }
 
 // May the end of a commander's binding take this bot out of the party, and clear its master? Every host bot of it, except a companion the
@@ -506,6 +572,12 @@ struct Facts
     bool commanderInGroup = false;      // an in-party binding needs him there
 };
 
+// The record's flags after another bot took the lead over. The released bot keeps the party's lead, so the SideLead rule applies, as at the bind.
+inline uint32_t HandOverFlags(uint32_t flags, bool inGroup, bool leadLeads, bool commanderLeads)
+{
+    return SideLead(inGroup, leadLeads, commanderLeads) ? flags | FlagSideLead : flags;
+}
+
 // The most specific verdict; None while the binding stands. A classic binding (the commander outside the party) ends on a lead, group, leadership,
 // party-size or joined-player change; an in-party or player-led one also when the commander is gone from the party. The two timers end last, so a
 // binding that already lost its group is released with the group's reason, not with the commander's. Only the normal members reach this; a bg
@@ -526,10 +598,11 @@ inline End Decide(Stored const& stored, Facts const& facts)
     // the party keeps its old rule: its commander joining the lead's party and taking the lead is a leader change, not a reason to stand.
     bool const commanderLeads = HasFlag(stored, FlagInParty) && facts.leaderGuid == stored.commander;
     if (!facts.leadIsLeader && !commanderLeads)
-        return End::LeaderChanged;
+        if (!HasFlag(stored, FlagSideLead))   // its lead never led: somebody else's lead is no change
+            return End::LeaderChanged;
     if (facts.groupIsRaidOrBg && (!HasFlag(stored, FlagRaid) || facts.groupIsBg))
         return End::GroupRaid;
-    if (facts.realPlayerInGroup && !HasFlag(stored, FlagInParty) && !HasFlag(stored, FlagSystem))
+    if (facts.realPlayerInGroup && !HasFlag(stored, FlagInParty) && !HasFlag(stored, FlagSystem) && !HasFlag(stored, FlagSideLead))
         return End::PlayerJoined;
     if (facts.memberCount > (HasFlag(stored, FlagRaid) ? RC::kMaxRaidBindSize : RC::kMaxGroupSize))
         return End::GroupTooLarge;

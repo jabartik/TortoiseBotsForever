@@ -290,6 +290,15 @@ namespace ai
             }
         };
 
+        class ValueFactoryInternal : public NamedObjectContext<UntypedValue>
+        {
+        public:
+            ValueFactoryInternal()
+            {
+                creators["bear stun target"] = [](PlayerbotAI* ai) { return new BearStunTargetValue(ai); };
+            }
+        };
+
         class AiObjectContextInternal : public NamedObjectContext<Action>
         {
         public:
@@ -305,11 +314,13 @@ namespace ai
                 creators["cat form"] = [](PlayerbotAI* ai) { return new CastCatFormAction(ai); };
                 creators["tree form"] = [](PlayerbotAI* ai) { return new CastTreeFormAction(ai); };
                 creators["travel form"] = [](PlayerbotAI* ai) { return new CastTravelFormAction(ai); };
+                creators["solo pack travel form"] = [](PlayerbotAI* ai) { return new CastSoloPackTravelFormAction(ai); };
                 creators["aquatic form"] = [](PlayerbotAI* ai) { return new CastAquaticFormAction(ai); };
                 creators["caster form"] = [](PlayerbotAI* ai) { return new CastCasterFormAction(ai); };
                 creators["mangle (bear)"] = [](PlayerbotAI* ai) { return new CastMangleBearAction(ai); };
                 creators["maul"] = [](PlayerbotAI* ai) { return new CastMaulAction(ai); };
                 creators["bash"] = [](PlayerbotAI* ai) { return new CastBashAction(ai); };
+                creators["bash on casting enemy"] = [](PlayerbotAI* ai) { return new CastBashOnCastingEnemyAction(ai); };
                 creators["swipe"] = [](PlayerbotAI* ai) { return new CastSwipeAction(ai); };
                 creators["growl"] = [](PlayerbotAI* ai) { return new CastGrowlAction(ai); };
                 creators["growl on attacker"] = [](PlayerbotAI* ai) { return new CastGrowlOnAttackerAction(ai); };
@@ -403,4 +414,5 @@ DruidAiObjectContext::DruidAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai
     strategyContexts.Add(new ai::druid::ClassSituationStrategyFactoryInternal());
     actionContexts.Add(new ai::druid::AiObjectContextInternal());
     triggerContexts.Add(new ai::druid::TriggerFactoryInternal());
+    valueContexts.Add(new ai::druid::ValueFactoryInternal());
 }

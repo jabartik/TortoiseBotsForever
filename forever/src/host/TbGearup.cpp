@@ -8,6 +8,7 @@
 // is destroyed again. With `replace` the displaced piece is destroyed too, on a test or run bot on a pool or test account only (DestroyReplaced;
 // a real player's bot keeps it). Engine-facing like the other test-kit commands, so the option-OFF build answers through TbH3Off.cpp.
 #include "host/TbH3.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbLootHelpers.h"
 #include "host/TbPetFactory.h"
@@ -161,7 +162,7 @@ bool WornBlocks(Player* target, gearup::Role role, int specTab, uint8 slot)
     Item* const item = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
     ItemTemplate const* const proto = item ? item->GetTemplate() : nullptr;
     return proto && ai::WornWeaponBlocksSpec(target->GetClass(), gearup::SpecForRole(target->GetClass(), role, specTab), slot,
-        uint8(proto->GetInventoryType()), uint8(proto->GetClass()), uint8(proto->GetSubClass()));
+        uint8(proto->GetInventoryType()), uint8(proto->GetClass()), uint8(proto->GetSubClass()), target->CanDualWield());
 }
 
 int32 ScoreItem(uint32 itemId, gearup::Role role, Player* target, int specTab)
@@ -375,7 +376,7 @@ bool ReplacedPieceAccountAllowed(Player* target)
     std::string accountName;
     if (!session || !AccountMgr::GetName(session->GetAccountId(), accountName))
         return false;
-    return TortoiseBots::world::CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", ""));
+    return TortoiseBots::world::CreateAccountAllowed(accountName, tbhost::livekeys::Get().testAccounts);
 }
 
 // `replace` destroys the piece the swap put in the bags, when TbGearupPure.h DestroysReplacedPiece says so: a test or run bot on a pool or test
@@ -460,6 +461,10 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
         int32 const wornMainScore = current ? ScoreItem(wornEntry, role, target, specTab) : 0;
         int32 const wornOffhandScore = wornOffhand ? ScoreItem(wornOffhand->GetEntry(), role, target, specTab) : 0;
 
+        gearup::Context const context{uint8(target->GetClass()), role, specTab, level, slot, canDualWield,
+            mainHandIsTwoHanded};
+        bool const slowMainHand = gearup::PrefersSlowMainHand(context);
+
         std::vector<gearup::Candidate> pool;
         for (ai::GearItemCandidate const& candidate : gear::SlotCandidates(slot))
         {
@@ -478,9 +483,8 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             // for no gain (two slots holding one entry is not an upgrade).
             if (gearup::DuplicatesPairedSlot(candidate.itemId, wornEntry, pairedEntry))
                 continue;
-            // A unique piece the character already owns cannot be granted again. The one it is already wearing counts as owned, and
-            // the attempt filter never grants a worn piece anyway (it cannot beat itself).
-            if (candidate.unique && target->HasItemCount(candidate.itemId, 1, true))
+            bool canGrant = !candidate.unique || !target->HasItemCount(candidate.itemId, 1, true);
+            if (!canGrant && !slowMainHand)
                 continue;
             if (std::find(picked.begin(), picked.end(), candidate.itemId) != picked.end())
                 continue;
@@ -488,10 +492,23 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             // unique-equip and level, the two-hand and off-hand state). A candidate it would refuse is not a candidate: dropping it
             // here means the slot does not spend one of its attempts on a piece the character can never wear (four untrained weapon
             // skills must not hide a usable fifth piece).
-            if (candidate.itemId != wornEntry)
+            if (canGrant && candidate.itemId != wornEntry)
             {
                 uint16 probe = 0;
-                if (target->CanEquipNewItem(slot, probe, candidate.itemId, true) != EQUIP_ERR_OK)
+                auto const result = target->CanEquipNewItem(slot, probe, candidate.itemId, true);
+                if (slowMainHand && result == EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE &&
+                    wornOffhand && candidate.itemId == wornOffhand->GetEntry())
+                    canGrant = false;
+                else if (result != EQUIP_ERR_OK)
+                    continue;
+            }
+            // A unique weapon in the off hand or bags can still anchor the speed band. Otherwise moving it there would
+            // lower the best score on the next run and could displace the main hand again.
+            if (!canGrant && candidate.itemId != wornEntry)
+            {
+                Item* const owned = wornOffhand && wornOffhand->GetEntry() == candidate.itemId ? wornOffhand :
+                    target->GetItemByEntry(candidate.itemId, ItemSearchLocation::Inventory);
+                if (!owned || target->CanUseItem(owned) != EQUIP_ERR_OK)
                     continue;
             }
 
@@ -507,18 +524,13 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             entry.itemClass = candidate.itemClass;
             entry.subClass = candidate.subClass;
             entry.score = candidateScore;
+            entry.canGrant = canGrant;
             entry.armourRank = gearup::ArmourRank(entry.itemClass, entry.subClass, uint8(target->GetClass()), level);
+            if (slowMainHand)
+                if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(candidate.itemId))
+                    entry.mainHandDelay = proto->GetDelay();
             pool.push_back(entry);
         }
-
-        gearup::Context context;
-        context.playerClass = target->GetClass();
-        context.role = role;
-        context.specTab = specTab;
-        context.level = level;
-        context.slot = slot;
-        context.canDualWield = canDualWield;
-        context.mainHandIsTwoHanded = mainHandIsTwoHanded;
 
         // A worn piece restricts the attempts to real improvements, in both modes: with `replace` the pool is ranked whole, so the
         // worn piece and every weaker piece are in the list, and a lesser fallback must not be equipped over a better worn one.
@@ -530,6 +542,8 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             worn.itemLevel = static_cast<uint16>(currentProto->GetBaseItemLevel());
             worn.quality = static_cast<uint8>(currentProto->GetQuality());
             worn.score = ScoreItem(wornEntry, role, target, specTab);
+            if (slowMainHand)
+                worn.mainHandDelay = currentProto->GetDelay();
             worn.armourRank = gearup::ArmourRank(uint8(currentProto->GetClass()), uint8(currentProto->GetSubClass()),
                 uint8(target->GetClass()), level);
         }
@@ -569,8 +583,7 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             attempts.insert(attempts.end(), part.begin(), part.end());
         }
         bool const wornBlocksSpec = WornBlocks(target, role, specTab, slot);
-        if (hasWorn)
-            attempts = gearup::GrantableAttempts(std::move(attempts), &worn, wornBlocksSpec);
+        attempts = gearup::GrantableAttempts(std::move(attempts), hasWorn ? &worn : nullptr, wornBlocksSpec);
 
         if (attempts.empty())
         {

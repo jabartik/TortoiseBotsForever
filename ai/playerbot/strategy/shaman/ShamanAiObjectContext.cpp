@@ -316,6 +316,7 @@ namespace ai
                 creators["poison cleansing totem reactive"] = [](PlayerbotAI* ai) { return new PoisonCleansingTotemReactiveTrigger(ai); };
                 creators["disease cleansing totem reactive"] = [](PlayerbotAI* ai) { return new DiseaseCleansingTotemReactiveTrigger(ai); };
                 creators["water totem"] = [](PlayerbotAI* ai) { return new WaterTotemTrigger(ai); };
+                creators["mana tide early"] = [](PlayerbotAI* ai) { return new ManaTideEarlyTrigger(ai); };
                 creators["air totem"] = [](PlayerbotAI* ai) { return new AirTotemTrigger(ai); };
                 creators["maelstrom ready"] = [](PlayerbotAI* ai) { return new MaelstromReadyTrigger(ai); };
                 // NOTE: `call of the ...` triggers removed with their
@@ -373,6 +374,7 @@ namespace ai
                 creators["windwall totem"] = [](PlayerbotAI* ai) { return new CastWindwallTotemAction(ai); };
                 creators["mana spring totem"] = [](PlayerbotAI* ai) { return new CastManaSpringTotemAction(ai); };
                 creators["mana tide totem"] = [](PlayerbotAI* ai) { return new CastManaTideTotemAction(ai); };
+                creators["mana tide totem early"] = [](PlayerbotAI* ai) { return new CastManaTideTotemAction(ai); };
                 creators["earthbind totem"] = [](PlayerbotAI* ai) { return new CastEarthbindTotemAction(ai); };
                 creators["tremor totem"] = [](PlayerbotAI* ai) { return new CastTremorTotemAction(ai); };
                 creators["healing stream totem"] = [](PlayerbotAI* ai) { return new CastHealingStreamTotemAction(ai); };

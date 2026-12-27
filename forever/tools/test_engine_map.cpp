@@ -8,7 +8,6 @@
 #include <vector>
 
 using TortoiseBots::EngineKeptOnOtherMap;
-using TortoiseBots::BetterPortal;
 using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
 using TortoiseBots::MovementOrder;
@@ -315,13 +314,124 @@ int main()
     Check(!FollowsThroughPortal(true, true, true, false, true, false, true, false, 3.0f), "told to stay: stays outside");
     Check(!FollowsThroughPortal(true, true, true, false, true, false, false, true, 3.0f), "refused once for this copy: not asked every pass");
 
+    using TortoiseBots::PortalReturnAllowed;
+    auto followsFromRoad = [](bool returning, bool fighting = false, bool stays = false)
+    {
+        return FollowsThroughPortal(true, true, true, false, true, fighting, stays, false, 313.0f, returning);
+    };
+    bool const returning = PortalReturnAllowed(true, true, 7, 7);
+    Check(followsFromRoad(returning), "returns to the same copy from 313 yd");
+    Check(!followsFromRoad(PortalReturnAllowed(true, true, 7, 8)), "another copy keeps the distance limit");
+    Check(!followsFromRoad(PortalReturnAllowed(false, true, 7, 7)), "the disabled option keeps the distance limit");
+    Check(!followsFromRoad(PortalReturnAllowed(true, false, 7, 7)), "a raid keeps the distance limit");
+    Check(!PortalReturnAllowed(true, true, 0, 0), "no recorded copy");
+    Check(!followsFromRoad(returning, false, true), "a return still honors stay");
+    Check(!followsFromRoad(returning, true), "a return waits for combat to end");
+    Check(followsFromRoad(returning, false), "the return can proceed after combat");
+
     TestThePlayersMovementOrder();
 
-    // Two doors within reach (Scarlet Monastery's Library and Armory, 23 yd apart): the one whose far side is by the player, not the
-    // one nearest the bot (args: bot's yards to the door, the player's yards from its far side, the best so far).
-    Check(BetterPortal(30.0f, 5.0f, 1400.0f), "the door the player used wins over a nearer door");
-    Check(!BetterPortal(7.0f, 1400.0f, 5.0f), "the nearer door into another wing does not");
-    Check(!BetterPortal(41.0f, 5.0f, 1400.0f), "a door out of reach is none");
+    // Live 2026-12-24 (Scarlet Monastery): the bots stood by the Graveyard door, their player in the Armory. Two wings.
+    {
+        using TortoiseBots::PickPortalDoor;
+        Check(PickPortalDoor({{3.0f, 1400.0f}, {60.0f, 20.0f}}) == 1, "the wing the player is in, though its door is past reach");
+        Check(PickPortalDoor({{60.0f, 1400.0f}, {3.0f, 20.0f}}) == 1, "the near door that is his");
+        Check(PickPortalDoor({{41.0f, 20.0f}, {900.0f, 1400.0f}}) == -1, "a bot at none of the doors takes none");
+        Check(PickPortalDoor({}) == -1, "no door");
+        Check(PickPortalDoor({{313.0f, 1400.0f}, {400.0f, 20.0f}}, returning) == 1,
+            "return takes the door whose landing is closest to the player");
+        Check(PickPortalDoor({}, returning) == -1, "a return still needs a door");
+        // Two doors in reach (Library and Armory, 23 yd apart): the one by the player, not the one by the bot.
+        Check(PickPortalDoor({{7.0f, 1400.0f}, {30.0f, 5.0f}}) == 1, "the door the player used wins over a nearer door");
+        using TortoiseBots::PortalTransferQuiet;
+        Check(PortalTransferQuiet(false), "a quiet party: the wing transfer runs");
+        Check(!PortalTransferQuiet(true), "the party fights: the wing transfer waits");
+        using TortoiseBots::SummonsAfterEntry;
+        Check(SummonsAfterEntry(1200.0f, true, true, false, false), "a long way, all quiet: summoned");
+        Check(!SummonsAfterEntry(150.0f, true, true, false, false), "150 yd is walked");
+        Check(!SummonsAfterEntry(1200.0f, false, true, false, false), "another copy");
+        Check(!SummonsAfterEntry(1200.0f, true, false, false, false), "a dead player");
+        Check(!SummonsAfterEntry(1200.0f, true, true, true, false), "the party fights");
+        Check(!SummonsAfterEntry(1200.0f, true, true, false, true), "a boss fight");
+        // Live 2026-12-24, scenario 6: 270-320 yd behind, idle, for good, and nothing said.
+        using TortoiseBots::BehindWatch;
+        using TortoiseBots::WatchBehind;
+        auto watch = [](BehindWatch& w, bool follows, float yd, int halfSeconds)
+        {
+            for (int i = 0; i < halfSeconds; ++i)
+                WatchBehind(w, follows, yd, 500);
+            return w.Behind();
+        };
+        BehindWatch w;
+        Check(!watch(w, true, 300.0f, 40), "under 20 s: nothing yet");
+        Check(watch(w, true, 300.0f, 1), "20 s no nearer: behind");
+        Check(watch(w, true, 297.0f, 1), "a few yards is not coming");
+        Check(!watch(w, true, 290.0f, 1), "it comes nearer: the clock starts again");
+        Check(!watch(w, true, 150.0f, 100), "150 yd is not behind");
+        Check(!watch(w, false, 300.0f, 100), "told to stay, dead or run-led: never");
+        using TortoiseBots::BehindLine;
+        Check(BehindLine({"Ab", "Cd"}, 312.6f, true) == "Ab, Cd are 312 yd behind (.bot summon brings them)",
+            "a living player gets summon advice");
+        Check(BehindLine({"Ab", "Cd"}, 312.6f, false) == "Your bots are up to 312 yd behind you.",
+            "a dead player gets a distance without summon advice");
+        using TortoiseBots::FarMembersLine;
+        Check(FarMembersLine({}).empty(), "nobody far: no line");
+        Check(FarMembersLine({"Ab", "Cd"}) == "waiting for Ab, Cd (over 150 yd away)", "one line names them");
+    }
+
+    {
+        using TortoiseBots::PortalOutsideBatch;
+        using TortoiseBots::PortalOutsideLine;
+        PortalOutsideBatch<unsigned> batch;
+        struct Candidate
+        {
+            unsigned id;
+            bool fighting;
+            bool stays;
+        };
+        auto const missedDoor = [&batch](unsigned copy, unsigned now, Candidate bot)
+        {
+            if (FollowsThroughPortal(true, true, true, false, true, bot.fighting, bot.stays, false, 0.0f))
+                batch.Add(copy, now, bot.id);
+        };
+        for (unsigned id : {1u, 2u, 3u, 4u})
+            missedDoor(7, 100, {id, false, false});
+        Check(!batch.Due(7, 2099), "four bots wait for the collection window");
+        Check(batch.Due(7, 2100) && batch.bots == std::vector<unsigned>{1, 2, 3, 4}, "four bots share one line");
+        batch.bots.clear();
+        batch.Finish(true, 2100);
+
+        missedDoor(8, 3000, {1, false, false});
+        missedDoor(8, 3001, {2, false, false});
+        missedDoor(8, 3002, {3, true, false});
+        missedDoor(8, 3003, {4, false, true});
+        Check(batch.Due(8, 5000) && batch.bots == std::vector<unsigned>{1, 2},
+            "the first line omits the fighting bot and the bot told to stay");
+        batch.bots.clear();
+        batch.Finish(true, 5000);
+        missedDoor(8, 6000, {3, false, false});
+        Check(batch.Due(8, 8000) && batch.bots == std::vector<unsigned>{3}, "the finished fight gets a second line");
+        batch.bots.clear();
+        batch.Finish(true, 8000);
+        missedDoor(8, 9000, {4, false, false});
+        Check(!batch.Due(8, 11000), "no third line in the same copy");
+
+        missedDoor(9, 12000, {1, false, false});
+        Check(!batch.Due(0, 13000) && !batch.Due(9, 14000), "leaving in the window cancels the line even on return");
+        missedDoor(10, 14500, {1, false, false});
+        missedDoor(11, 14600, {2, false, false});
+        Check(batch.Due(11, 16600) && batch.bots == std::vector<unsigned>{2}, "a second copy uses its own batch");
+        batch.bots.clear();
+        batch.Finish(true, 16600);
+        missedDoor(8, 17000, {4, false, false});
+        Check(!batch.Due(8, 19000), "returning to a copy does not reset its limit");
+        Check(PortalOutsideLine({}).empty(), "an empty batch has no line");
+        Check(PortalOutsideLine({"Bot1"}) == "Bot1 is still outside. Bring it with .bot summon Bot1.",
+            "one bot gets its own name");
+        Check(PortalOutsideLine({"Bot1", "Bot2", "Bot3"}) ==
+            "Bot1, Bot2 and Bot3 are still outside. Bring them with .bot summon Bot1 (one name at a time).",
+            "one line names the bots and takes one name in the example command");
+    }
 
     // A party that formed inside a dungeon has no copy written down (args: a real player in the party, the copy is the party's own,
     // the copy's id, the id the party has): its copy is recorded, and nobody else's ever.

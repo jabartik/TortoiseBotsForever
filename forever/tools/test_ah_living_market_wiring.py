@@ -35,7 +35,7 @@ class TestLivingAuctionHouseWiring(unittest.TestCase):
         self.adr_index = read("docs/adr/README.md")
 
     def test_world_auction_defaults_agree(self):
-        self.assertIn('GetBoolDefault("TortoiseBots.World.Auction", true)', self.auction_cpp)
+        self.assertIn('tbhost::livekeys::Get().worldAuction', self.auction_cpp)
         self.assertIn("TortoiseBots.World.Auction = 1", self.tortoise_conf)
         self.assertNotIn("TortoiseBots.World.Auction = 0", self.tortoise_conf)
         self.assertIn('{ "world-auction", "TortoiseBots.World.Auction", true, 1,', self.addon_info)
@@ -74,7 +74,7 @@ class TestLivingAuctionHouseWiring(unittest.TestCase):
         self.assertIn("bot->TeleportTo(trip.mapId, trip.x, trip.y, trip.z, trip.orientation)", self.market_cpp)
         self.assertIn("| A bot already heading to or standing near an auctioneer is lifted onto it and posts | Yes |",
                       self.features)
-        self.assertIn("is lifted onto the nearest one", self.economy)
+        self.assertIn("nearest faction auctioneer within 300 yards", self.economy)
         self.assertNotIn("Nobody is teleported", self.economy)
         self.assertIn("trading lease", self.economy_settings)
         self.assertIn("Living auction house", self.living_world)

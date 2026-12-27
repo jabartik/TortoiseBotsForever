@@ -76,7 +76,7 @@ bool SplitFirstWord(std::string_view text, std::string& word, std::string_view& 
 }
 
 // The owner tier of a chat word (PlayerbotAI::IsBotOwnerOrGm): a GM, a guild bot the sender may
-// claim, the bot's own owner account, the master binding a group invite records, or the fresh
+// claim, the bot's own owner account, the master binding (of a bot nobody owns, or of a hire's hirer), or the fresh
 // Battle.net ownership read `.bot` uses.
 bool ChatOwnerOrGm(Player* bot, Player* sender)
 {
@@ -90,7 +90,7 @@ bool ChatOwnerOrGm(Player* bot, Player* sender)
 
     ObjectGuid const master = BotMgr::Instance().MasterOf(bot->GetGUID());
     if (!master.IsEmpty() && master == sender->GetGUID() &&
-        !altbots::IsAutonomous(bot->GetGUID()))
+        !altbots::IsAutonomous(bot->GetGUID()) && player::MasterOwnsBotForChat(*sender, *bot))
         return true;
 
     return player::CallerOwnsBotForChat(*sender, *bot);
@@ -128,28 +128,30 @@ Item* FindBagItem(Player* bot, std::uint32_t itemId)
     return nullptr;
 }
 
-bool SendThroughCore(Player* bot, ObjectGuid const& mailbox, std::string const& recipient,
+enum class MailSend { Refused, Submitted, Sent };
+
+MailSend SendThroughCore(Player* bot, ObjectGuid const& mailbox, std::string const& recipient,
     std::string const& subject, std::string const& body, std::uint64_t copper, std::uint64_t cod,
     Item* attachment)
 {
     if (!bot || !bot->GetSession() || !bot->IsInWorld() || mailbox.IsEmpty())
-        return false;
+        return MailSend::Refused;
     if (attachment && !poolbags::HireItemMayLeave(bot, attachment))
-        return false;
+        return MailSend::Refused;
 
     std::uint64_t const postage = kPostage;
     if (!bot->HasEnoughMoney(copper + postage) || !poolbags::HireMoneyMayLeave(bot, copper + postage))
-        return false;
+        return MailSend::Refused;
 
     // The core resolves the recipient itself; the name is normalised here so the online test
     // below reads the same character. An offline recipient's mail count is checked on a DB
     // callback after this call returns, so only an online recipient can be confirmed now.
     std::string target = recipient;
     if (!normalizePlayerName(target))
-        return false;
+        return MailSend::Refused;
     ObjectGuid const receiverGuid = sCharacterCache->GetCharacterGuidByName(target);
     if (receiverGuid.IsEmpty() || receiverGuid == bot->GetGUID())
-        return false;
+        return MailSend::Refused;
     bool const receiverOnline = ObjectAccessor::FindConnectedPlayer(receiverGuid) != nullptr;
 
     std::uint32_t const entry = attachment ? attachment->GetEntry() : 0;
@@ -175,26 +177,21 @@ bool SendThroughCore(Player* bot, ObjectGuid const& mailbox, std::string const& 
     bot->GetSession()->HandleSendMail(packet);
 
     if (!receiverOnline)
-        return true;
+        return MailSend::Submitted;
 
     std::uint32_t const afterCount = entry ? bot->GetItemCount(entry, false) : 0;
-    return ai::MailSendConfirmed(entry, beforeCount, afterCount, copper + postage, beforeMoney, bot->GetMoney());
+    return ai::MailSendConfirmed(entry, beforeCount, afterCount, copper + postage, beforeMoney, bot->GetMoney())
+        ? MailSend::Sent : MailSend::Refused;
 }
 
-void HandleSendMailWhisper(Player* bot, Player* sender, std::string_view args)
+SendMailResult HandleSendMailWhisper(Player* bot, Player* sender, std::string_view args)
 {
     if (!ChatOwnerOrGm(bot, sender))
-    {
-        bot->Whisper("Only this bot's owner (or a GameMaster) may do that.", LANG_UNIVERSAL, sender);
-        return;
-    }
+        return { "Only this bot's owner (or a GameMaster) may do that.", "not-authorized" };
 
     SendMailArgs const parsed = ParseSendMailArgs(args);
     if (!parsed.valid)
-    {
-        bot->Whisper(RefusalText(Refusal::Invalid), LANG_UNIVERSAL, sender);
-        return;
-    }
+        return { RefusalText(Refusal::Invalid), "usage" };
 
     GameObject* const mailbox = town::FindNearestMailbox(bot);
     MailFacts facts;
@@ -222,34 +219,25 @@ void HandleSendMailWhisper(Player* bot, Player* sender, std::string_view args)
     }
 
     if (item && !poolbags::HireItemMayLeave(bot, item))
-    {
-        bot->Whisper("That is part of my kit, I can't give it away.", LANG_UNIVERSAL, sender);
-        return;
-    }
+        return { poolbags::kKitItemRefusal, "mail-refused" };
 
     MailPlan const plan = JudgeMail(parsed, facts);
     if (plan.refusal != Refusal::None)
-    {
-        bot->Whisper(RefusalText(plan.refusal), LANG_UNIVERSAL, sender);
-        return;
-    }
+        return { RefusalText(plan.refusal), "mail-refused" };
 
     if (!poolbags::HireMoneyMayLeave(bot, plan.copper + kPostage))
-    {
-        bot->Whisper(hiretrade::kHireMoneyRefusal, LANG_UNIVERSAL, sender);
-        return;
-    }
+        return { hiretrade::kHireMoneyRefusal, "mail-refused" };
 
     std::string const subject = item ? "Item you asked for" : "Money you asked for";
     std::string const body = std::string("Here is the ") + (item ? "item" : "money") +
         " you asked for.\n\nThanks,\n" + bot->GetName();
-    if (!SendThroughCore(bot, mailbox->GetGUID(), parsed.recipient, subject, body, plan.copper, plan.cod, item))
-    {
-        bot->Whisper("I could not send that mail.", LANG_UNIVERSAL, sender);
-        return;
-    }
-
-    bot->Whisper("Sent mail to " + parsed.recipient + ".", LANG_UNIVERSAL, sender);
+    MailSend const sent = SendThroughCore(bot, mailbox->GetGUID(), parsed.recipient, subject, body,
+        plan.copper, plan.cod, item);
+    if (sent == MailSend::Sent)
+        return { "Sent mail." };
+    if (sent == MailSend::Submitted)
+        return { "Mail submitted for processing." };
+    return { "I could not send that mail.", "mail-failed" };
 }
 
 void HandleTradeGoldWhisper(Player* bot, Player* sender, std::string_view args)
@@ -291,28 +279,40 @@ void HandleTradeGoldWhisper(Player* bot, Player* sender, std::string_view args)
 }
 } // namespace
 
+std::optional<SendMailResult> TrySendMailWhisper(Player* bot, Player* sender, std::string_view text)
+{
+    std::string word;
+    std::string_view rest;
+    if (!SplitFirstWord(text, word, rest) || Lower(word) != "sendmail")
+        return std::nullopt;
+    WorldSession* session = sender ? sender->GetSession() : nullptr;
+    if (!bot || !session || session->IsBot() || BotMgr::Instance().IsBot(sender->GetGUID()) || !Admitted(bot, sender))
+        return SendMailResult{ "You may not send mail from this bot.", "not-authorized", false };
+    if (!PlayerbotAIStorage::Instance().GetAI(bot))
+        return SendMailResult{ "The bot is not ready to send mail.", "no-engine", false };
+    return HandleSendMailWhisper(bot, sender, rest);
+}
+
 bool HandleWhisper(Player* bot, Player* sender, std::string const& text)
 {
     if (!bot || !sender)
         return false;
+    if (auto result = TrySendMailWhisper(bot, sender, text))
+    {
+        if (result->replyToWhisper)
+            bot->Whisper(result->text, LANG_UNIVERSAL, sender);
+        return true;
+    }
 
     std::string word;
     std::string_view rest;
-    if (!SplitFirstWord(text, word, rest))
-        return false;
-    std::string const lower = Lower(word);
-    if (lower != "sendmail" && lower != "trade")
+    if (!SplitFirstWord(text, word, rest) || Lower(word) != "trade")
         return false;
     if (!Admitted(bot, sender))
         return true;
     // The whisper path's last admission rule: a bot without a brain does nothing with chat commands.
     if (!PlayerbotAIStorage::Instance().GetAI(bot))
         return true;
-    if (lower == "sendmail")
-    {
-        HandleSendMailWhisper(bot, sender, rest);
-        return true;
-    }
     HandleTradeGoldWhisper(bot, sender, rest);
     return true;
 }

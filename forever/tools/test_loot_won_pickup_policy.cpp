@@ -55,6 +55,12 @@ static void pending_window_is_the_loot_stack_window()
     CHECK(!ai::WonLootPendingExpired(now - 179, now));
     CHECK(ai::WonLootPendingExpired(now - 180, now));
     CHECK(ai::WonLootPendingExpired(now - 5000, now));
+    // The fetch mark lives the same 180 s as the pending entry: the last 60 s are not nobody's.
+    CHECK(ai::WonLootFetchMarkFresh(now, now));
+    CHECK(ai::WonLootFetchMarkFresh(now - 179, now));
+    CHECK(ai::WonLootFetchMarkFresh(now - 180, now));
+    CHECK(!ai::WonLootFetchMarkFresh(now - 181, now));
+    CHECK(!ai::WonLootFetchMarkFresh(now - 5000, now));
     // No start time (0 or negative) is never a live pending entry.
     CHECK(ai::WonLootPendingExpired(0, now));
     CHECK(ai::WonLootPendingExpired(-5, now));

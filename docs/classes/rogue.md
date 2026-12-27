@@ -30,10 +30,11 @@ Rogues deliver exceptional single-target physical melee DPS, pre-combat crowd co
 - Uses *Cheap Shot* as a fallback opener or when lockdown stuns are required.
 - The openers are tried only while the rogue is stealthed. Once the fight runs, the spec's own builder decides: *Mutilate* (needs daggers) or *Backstab* for Assassination, *Sinister Strike* for Combat.
 - **Pre-pull Sap:** When assigned a crowd control mark on an unpulled humanoid, a rogue with a live-client master stealths forward and casts *Sap* before combat begins. With the setting on (off by default), the approach keeps clear of the other mobs in the pack and is skipped when no safe route exists ([`AiPlayerbot.SapApproachAvoidPack`](../server/settings/class-behaviour.md#aiplayerbotsapapproachavoidpack)).
+- In bot-led dungeons with `TortoiseBots.Run.OwnStepsShutDoors` on, a refused walk to a Sap waypoint or the final spot makes the rogue skip that target for 30 seconds.
 - A stealthed rogue still ends a pull's join window on time.
 
 ### Combo Points & Finisher Priority
-- **Builders:** Uses *Sinister Strike* (Combat), *Mutilate* with a *Backstab* fallback (Assassination, once Mutilate is trained at 40), or *Hemorrhage* (Subtlety). An Assassination or Subtlety rogue without a dagger in the main hand builds with *Sinister Strike*.
+- **Builders:** Uses *Sinister Strike* (Combat), *Mutilate* with a *Backstab* fallback (Assassination, once Mutilate is trained at 40), or *Hemorrhage* (Subtlety). Assassination falls back to *Sinister Strike* without a main-hand dagger. Subtlety can still use *Hemorrhage*.
 - **Slice and Dice:** Combat prioritizes *Slice and Dice* above *Eviscerate*; Assassination and Subtlety prioritize *Eviscerate*.
 - **Spenders:** At 4 or more combo points, casts *Eviscerate*; *Rupture* fires at 4 combo points for Combat and at 3 or more for Assassination and Subtlety. Dumps banked combo points (1+) into *Eviscerate* if the target falls below 25% health. With a full combo bar, *Death Mark* outranks *Eviscerate* on targets above 30% health, storing the damage for six seconds before it lands.
 - *Expose Armor* is withheld if the target already carries *Sunder Armor*.
@@ -59,7 +60,7 @@ When enabled via configuration, rogues in 5-man dungeons use the same threat-dro
 ## Custom abilities
 
 - **Death Mark:** Forever's delayed-detonation finisher. Spent at a full combo bar on targets above 30% health; the stored damage lands six seconds later.
-- **Shank:** Forever's off-hand strike that generates energy and can trigger the Venom and Boot Knife talents. Used in combat at 5-80 energy (5-65 with Flash of Steel) with a weapon in the off hand, out of stealth and with the target in range; off by default behind [`TortoiseBots.Run.RogueShank`](../server/configuration.md).
+- **Shank:** Forever's off-hand strike that generates energy and can trigger the Venom and Boot Knife talents. Used in combat at 5-80 energy (5-65 with Flash of Steel) with a weapon in the off hand, out of stealth and with the target in range; on by default, turned off with [`TortoiseBots.Run.RogueShank`](../server/configuration.md) = 0.
 - **Mutilate:** Forever's Assassination builder, learned from the class line and the trainer at 40; it replaces Backstab, which stays as the fallback.
 - **Surprise Attack, Noxious Assault, Envenom, Shadow of Death and Mark for Death:** Not on ForeverCore yet.
 
@@ -68,8 +69,8 @@ When enabled via configuration, rogues in 5-man dungeons use the same threat-dro
 ## Utility & interrupts
 
 - **Poisons:** Automatically applies poisons based on context: raid and generic combat use Instant Poison (main hand) and Deadly Poison (off hand); general PvE uses Instant Poison on both hands; PvP uses Crippling Poison (off hand). Gated by poison item required level and stock. [`.bot choice <bot> poison_mh|poison_oh <instant|deadly|crippling|wound|auto>`](../play/commands/bot-panel.md#choices) orders the poison per hand; every automatic poison row for that hand then stands down, so the two never overwrite each other. Without the poison item (and without the item cheat) the rogue keeps what the weapon carries. *Mind Poison* is Not on ForeverCore yet.
-- **Interrupts:** Casts *Kick* immediately to lock out enemy spell casts. Uses *Kidney Shot* as a stun fallback. With `AiPlayerbot.InterruptIgnoresThreat = 1` (recommended) *Kick* also goes out while the rogue is over the threat back-off line, which otherwise holds it, as long as the Kick would not pull the caster off the tank (under 110 % of the tank's threat on it).
-- **Self-Defense CC:** Uses *Gouge* at medium health (50–70%) and *Blind* at critical health (below 20%) to disorient attackers. *Gouge* only works while the target faces the rogue; with `AiPlayerbot.SpellFacingPrecheck = 1` (recommended) a rogue behind its target skips it instead of trying it over and over. *Sap* is a pre-pull CC on an assigned mark (or a marked humanoid out of combat); the automatic `auto cc` pick does not use it because the rogue and target must be out of combat.
+- **Interrupts:** Casts *Kick* immediately to lock out enemy spell casts. Uses *Kidney Shot* as a stun fallback. With `AiPlayerbot.InterruptIgnoresThreat = 1` (off by default) *Kick* also goes out while the rogue is over the threat back-off line, which otherwise holds it, as long as the Kick would not pull the caster off the tank (under 110 % of the tank's threat on it).
+- **Self-Defense CC:** Uses *Gouge* at medium health (50–70%) and *Blind* at critical health (below 20%) to disorient attackers. *Gouge* only works while the target faces the rogue; with `AiPlayerbot.SpellFacingPrecheck = 1` (off by default) a rogue behind its target skips it instead of trying it over and over. *Sap* is a pre-pull CC on an assigned mark (or a marked humanoid out of combat); the automatic `auto cc` pick does not use it because the rogue and target must be out of combat.
 
 ---
 
@@ -77,7 +78,7 @@ When enabled via configuration, rogues in 5-man dungeons use the same threat-dro
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever rogues on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever rogues on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Assassination / Combat / Subtlety) | Key Talents |
 | :--- | :--- | :--- | :--- |
@@ -89,6 +90,6 @@ The presets follow the level-60 picks of Forever rogues on aotc.gg (read 2026-11
 
 ## Class settings
 
-- [`AiPlayerbot.RogueDungeonThreatDrops`](../server/settings/class-behaviour.md#aiplayerbotroguedungeonthreatdrops): Enables Feint on medium threat and Vanish on high threat in 5-man dungeons.
+- [`AiPlayerbot.RogueDungeonThreatDrops`](../server/settings/class-behaviour.md#aiplayerbotroguedungeonthreatdrops): Enables Feint on medium threat and Vanish on high threat in 5-man dungeons. On by default.
 - [`AiPlayerbot.SapApproachAvoidPack`](../server/settings/class-behaviour.md#aiplayerbotsapapproachavoidpack): The pre-pull Sap approach goes round the pack, or the Sap is skipped when no safe route exists. Off by default.
-- [`TortoiseBots.Run.RogueShank`](../server/configuration.md): Adds Shank to the rogue rotation at 5-80 energy with an off-hand weapon. Off by default; read on every check, so `.reload config` applies it.
+- [`TortoiseBots.Run.RogueShank`](../server/configuration.md): Adds Shank to the rogue rotation at 5-80 energy with an off-hand weapon. On by default; set it to 0 to turn it off; read on every check, so `.reload config` applies it.
