@@ -5,6 +5,10 @@
 #include "ObjectGuid.h"
 #include "runtime/RunDoorWatchPolicy.h"
 
+#include <map>
+#include <optional>
+#include <utility>
+
 class GameObject;
 class Player;
 class WorldPacket;
@@ -35,6 +39,8 @@ struct ClickGate
 {
     DoorWatch::NearDoor spot;
     std::optional<uint32> lastClick;
+    std::optional<uint32> fightSince;
+    std::optional<std::pair<ObjectGuid, uint32>> fightWalk;
     std::map<ObjectGuid, ClickGateMember> held;
     std::optional<uint32> firstReady;
     std::optional<uint32> planeBlocked;

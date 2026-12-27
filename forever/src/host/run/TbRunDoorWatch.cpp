@@ -28,6 +28,7 @@
 
 #include "Cell.h"
 #include "CellImpl.h"
+#include "Creature.h"
 #include "GameObject.h"
 #include "GameObjectData.h"
 #include "GameObjectModel.h"
@@ -37,12 +38,15 @@
 #include "Map.h"
 #include "MapManager.h"
 #include "ModelIgnoreFlags.h"
+#include "MoveSpline.h"
+#include "Object.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Phasing/PhaseShift.h"
 #include "Player.h"
 #include "PlayerbotAIStorage.h"
 #include "SharedDefines.h"
+#include "Unit.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldModel.h"
@@ -479,20 +483,123 @@ std::optional<ObjectGuid> ActiveDoorUser(Door& door)
     return std::nullopt;
 }
 
-DoorWatch::Spot AtGate(Player const& member)
+DoorWatch::Spot AtGate(WorldObject const& object)
 {
     DoorWatch::Spot p;
-    p.x = member.GetPositionX();
-    p.y = member.GetPositionY();
-    p.z = member.GetPositionZ();
+    p.x = object.GetPositionX();
+    p.y = object.GetPositionY();
+    p.z = object.GetPositionZ();
     return p;
 }
 
-int GateSide(DoorWatch::DoorBox const& box, Player const& member)
+int GateSide(DoorWatch::DoorBox const& box, WorldObject const& object)
 {
-    DoorWatch::Spot const p = AtGate(member);
+    DoorWatch::Spot const p = AtGate(object);
     float const side = DoorWatch::DoorPlaneOffset(box, p.x, p.y, p.z);
     return side > 0.0f ? 1 : side < 0.0f ? -1 : 0;
+}
+
+DoorWatch::GateFight ReadGateFight(ClickGate const& gate, Player* lead, RunRec const& rec)
+{
+    auto const& box = gate.spot.box;
+    int const leadSide = GateSide(box, *lead);
+    DoorWatch::GateFight fight{true, GateMemberHere(lead, lead), 0, 0, DoorWatch::GatePlaneDistance(box, AtGate(*lead))};
+    if (!fight.partyOneSide || fight.leadGateYd > DoorWatch::kGateFightLeadYd)
+        return fight;
+
+    std::set<ObjectGuid> seen;
+    auto const readFoe = [&](Unit* foe)
+    {
+        if (!foe || !foe->IsAlive() || foe->IsFriendlyTo(lead) || !seen.insert(foe->GetGUID()).second)
+            return;
+        if (GateSide(box, *foe) == -leadSide &&
+            DoorWatch::GatePlaneDistance(box, AtGate(*foe)) <= DoorWatch::kGateFightFoeYd)
+        {
+            Creature const* const creature = foe->ToCreature();
+            if ((!creature || !creature->IsInEvadeMode()) && !foe->HasBreakableByDamageCrowdControlAura() &&
+                !foe->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_ROOT))
+                ++fight.foesBehind;
+        }
+        else if (!foe->IsPet() && !foe->IsTotem())
+            ++fight.foesHere;
+    };
+    auto const readMember = [&](Player* member)
+    {
+        fight.partyOneSide &= GateSide(box, *member) == leadSide;
+        readFoe(member->GetVictim());
+        for (Unit* foe : member->getAttackers())
+            readFoe(foe);
+    };
+    readMember(lead);
+    for (auto const& [guid, binding] : rec.bound)
+        if (Player* const member = ObjectAccessor::FindPlayer(guid); member != lead && GateMemberHere(member, lead))
+            readMember(member);
+    return fight;
+}
+
+void StopGateFightWalk(ClickGate& gate)
+{
+    if (!gate.fightWalk)
+        return;
+    auto const [guid, splineId] = *gate.fightWalk;
+    gate.fightWalk.reset();
+    Player* const bot = ObjectAccessor::FindPlayer(guid);
+    if (bot && bot->IsInWorld() && bot->movespline && !bot->movespline->Finalized() && bot->movespline->GetId() == splineId)
+        bot->StopMoving();
+}
+
+void ClearGateFight(ClickGate& gate)
+{
+    gate.fightSince.reset();
+    StopGateFightWalk(gate);
+}
+
+void ReopenFightGate(ClickGate& gate, Player* lead, GameObject* door, uint32 nowMs, RunRec& rec)
+{
+    auto const canWalk = [lead](Player* bot)
+    {
+        return bot != lead && bot->getAttackers().empty() && !IsTankMember(bot) && !PlayerbotAI::IsHeal(bot);
+    };
+    if (gate.fightWalk)
+    {
+        auto const [guid, splineId] = *gate.fightWalk;
+        Player* const bot = ObjectAccessor::FindPlayer(guid);
+        if (!rec.bound.count(guid) || !GateMemberHere(bot, lead) || !canWalk(bot) || !bot->movespline ||
+            bot->movespline->Finalized() || bot->movespline->GetId() != splineId)
+            StopGateFightWalk(gate);
+    }
+    if (!gate.fightSince)
+        gate.fightSince = nowMs;
+    if (nowMs - *gate.fightSince < DoorWatch::kGateFightMs || (gate.lastClick && nowMs - *gate.lastClick < 1000))
+        return;
+
+    auto const& box = gate.spot.box;
+    std::vector<std::pair<float, Player*>> openers;
+    for (auto const& [guid, binding] : rec.bound)
+        if (Player* const bot = ObjectAccessor::FindPlayer(guid); GateMemberHere(bot, lead) &&
+            bot->GetSession() && bot->GetSession()->IsBot())
+            openers.emplace_back(DoorWatch::GatePlaneDistance(box, AtGate(*bot)), bot);
+    std::stable_sort(openers.begin(), openers.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+    for (auto const& [distance, bot] : openers)
+        if (tasks::ClickHeldGate(bot, door, lead))
+        {
+            gate.lastClick = nowMs;
+            ClearGateFight(gate);
+            NoteTaskEvent(rec, nowMs, "open", int32(door->GetEntry()), "opened for a fight behind it");
+            return;
+        }
+
+    // Clicking can stop a moving opener. Give it the next tick to click before issuing another walk.
+    if (gate.fightWalk)
+        return;
+    for (auto const& [distance, bot] : openers)
+        if (canWalk(bot))
+        {
+            auto const stand = DoorWatch::GatePoint(box, AtGate(*bot), GateSide(box, *lead) * 2.0f, 0.0f);
+            if (tasks::WalkHeldGate(bot, door, box, stand, false))
+                gate.fightWalk = std::pair{bot->GetGUID(), bot->movespline->GetId()};
+            break;
+        }
 }
 
 bool PlanAllowsClick(ai::DungeonPlan const& plan, uint32 entry)
@@ -513,6 +620,7 @@ void RememberGate(std::map<ObjectGuid, ClickGate>& doors, Player* opener, GameOb
     if (!DoorWatch::PlaneUsable(spot.box))
         return;
     ClickGate& gate = doors[door->GetGUID()];
+    ClearGateFight(gate);
     if (gate.leg != leg || gate.spot.map != spot.map || gate.spot.instance != spot.instance)
         gate = {};
     gate.spot = spot;
@@ -546,6 +654,8 @@ void RecoverGate(ClickGate& gate, Player* lead, GameObject* door, uint32 nowMs, 
     auto const& box = gate.spot.box;
     int const leadSide = GateSide(box, *lead);
     bool const shut = ShutWithModel(door);
+    if (!leadSide || !shut)
+        ClearGateFight(gate);
     if (!leadSide)
     {
         ClearGateHold(gate);
@@ -555,6 +665,8 @@ void RecoverGate(ClickGate& gate, Player* lead, GameObject* door, uint32 nowMs, 
     if (!shut && gate.held.empty() && !gate.holdMs)
         return;
 
+    bool const watchFight = rec && shut && tuning::FollowShutDoorWaitSec() > 0;
+    bool partyInCombat = watchFight && lead->IsInCombat();
     std::vector<Player*> waiting;
     bool recover = gate.holdMs.has_value();
     bool planeBlocked = false;
@@ -578,6 +690,8 @@ void RecoverGate(ClickGate& gate, Player* lead, GameObject* door, uint32 nowMs, 
             if (!BotInRunningRun(member) && BotRunNearGates(member, true))
                 continue;
         }
+        if (watchFight && !partyInCombat)
+            partyInCombat = member->IsInCombat();
         int const side = GateSide(box, *member);
         // Already through: he has nothing to cross, also when he stands with his back to the shut leaf.
         if (side == leadSide)
@@ -588,11 +702,16 @@ void RecoverGate(ClickGate& gate, Player* lead, GameObject* door, uint32 nowMs, 
     }
     if (!recover || waiting.empty())
     {
+        if (rec && waiting.empty() && partyInCombat && DoorWatch::FightBehindGate(ReadGateFight(gate, lead, *rec)))
+            ReopenFightGate(gate, lead, door, nowMs, *rec);
+        else
+            ClearGateFight(gate);
         ClearGateHold(gate);
         gate.holdMs.reset();
         return;
     }
 
+    ClearGateFight(gate);
     std::erase_if(gate.held, [&](auto const& held)
     {
         return std::none_of(waiting.begin(), waiting.end(), [&](Player* member) { return member->GetGUID() == held.first; });
@@ -825,8 +944,18 @@ void TickPlayerClickGates(uint32 nowMs)
 
 void TickRunClickGates(RunRec& rec, uint32 nowMs)
 {
-    if (rec.clickGates.empty() || IsPlayerLed(rec))
+    if (rec.clickGates.empty())
         return;
+    auto const clearFights = [&]
+    {
+        for (auto& [guid, gate] : rec.clickGates)
+            ClearGateFight(gate);
+    };
+    if (IsPlayerLed(rec))
+    {
+        clearFights();
+        return;
+    }
     Player* const lead = ObjectAccessor::FindPlayer(rec.leader);
     Group* const group = lead ? lead->GetGroup() : nullptr;
     auto const* row = DungeonRun::Current(rec.run);
@@ -834,6 +963,7 @@ void TickRunClickGates(RunRec& rec, uint32 nowMs)
     {
         for (auto& [guid, gate] : rec.clickGates)
         {
+            ClearGateFight(gate);
             ClearGateHold(gate);
             if (rec.run.state != DungeonRun::State::Running)
                 gate.holdMs.reset();
@@ -841,19 +971,33 @@ void TickRunClickGates(RunRec& rec, uint32 nowMs)
         return;
     }
     if (!row || !group || !lead->IsInWorld() || !lead->GetMap()->IsNonRaidDungeon())
+    {
+        clearFights();
         return;
-    std::erase_if(rec.clickGates, [&](auto const& e)
-        { return e.second.leg != row->leg || e.second.spot.map != lead->GetMapId() ||
-            e.second.spot.instance != lead->GetInstanceId(); });
+    }
+    for (auto it = rec.clickGates.begin(); it != rec.clickGates.end();)
+    {
+        ClickGate& gate = it->second;
+        if (gate.leg != row->leg || gate.spot.map != lead->GetMapId() || gate.spot.instance != lead->GetInstanceId())
+        {
+            ClearGateFight(gate);
+            it = rec.clickGates.erase(it);
+        }
+        else
+            ++it;
+    }
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
         if (RealGroupMember(ObjectAccessor::FindPlayer(slot.guid)))
         {
+            clearFights();
             rec.clickGates.clear();
             return;
         }
     for (auto& [guid, gate] : rec.clickGates)
         if (GameObject* const door = lead->GetMap()->GetGameObject(guid); PlainClickGate(door))
             RecoverGate(gate, lead, door, nowMs, &rec);
+        else
+            ClearGateFight(gate);
 }
 
 void ReadClickGateHold(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
@@ -861,7 +1005,10 @@ void ReadClickGateHold(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 n
     if (!lead || !lead->IsAlive() || !f.leadAlive)
     {
         for (auto& [guid, gate] : rec.clickGates)
+        {
+            ClearGateFight(gate);
             ClearGateHold(gate);
+        }
         return;
     }
     int const sec = tuning::FollowShutDoorWaitSec();
