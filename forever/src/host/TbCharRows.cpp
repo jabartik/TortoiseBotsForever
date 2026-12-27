@@ -1,5 +1,4 @@
 #include "host/TbCharRows.h"
-#include "host/TbCharStoreRead.h"
 #include "Log.h"
 #include "StringFormat.h"
 
@@ -46,7 +45,7 @@ struct HeldAudit
 {
     explicit HeldAudit(std::size_t limit) : limit(limit) {}
 
-    void Log() const
+    void Write() const
     {
         for (HeldRow const& row : rows)
         {
@@ -131,6 +130,8 @@ bool Sweep()
     HeldAudit audit(50);
     for (Table const& table : kTables)
     {
+        if (!table.sweep)
+            continue;
         bool answered = false;
         bool const present = TbCharStore::HasColumns(table.table, { table.column }, &answered);
         if (!answered)
@@ -150,7 +151,7 @@ bool Sweep()
         checks.push_back(check);
     }
 
-    audit.Log();
+    audit.Write();
     TbCharStore::Transaction(statements);
     // The direct commit does not report success to its caller.
     for (std::string const& check : checks)
@@ -172,7 +173,7 @@ bool AuditCreation(std::uint64_t guid)
         if (!answered || (present && !ReadHeldRows(table, CharacterRows(table, guid), audit)))
             return false;
     }
-    audit.Log();
+    audit.Write();
     return true;
 }
 
@@ -193,13 +194,17 @@ bool CreatedGuildRowsCleared(std::uint64_t guid)
 
 bool SweepGone()
 {
-    static TbCharStore::ReadRetry read;
-    if (read.Ready())
-        return true;
-    if (!read.Due())
-        return false;
-    bool const complete = Sweep();
+    static bool started = false;
+    static bool complete = false;
+    if (started)
+        return complete;
+    started = true;
+    complete = Sweep() || Sweep();
     sweepPending.store(!complete);
-    return read.Finish(complete, "startup character row cleanup");
+    if (!complete)
+        TC_LOG_WARN("tortoisebots",
+            "TortoiseBots: saved character rows could not be checked at the start; guild order stores stay closed "
+            "until the next server start");
+    return complete;
 }
 } // namespace TortoiseBots::charrows

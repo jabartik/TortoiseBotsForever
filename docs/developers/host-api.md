@@ -272,8 +272,8 @@ Hire restock uses the guarded equip path for bagged thrown weapons. It logs each
 A failed swap after a successful equip check logs once per hire in the same cache.
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
 The seller uses the write confirmation or a later read of the listing to settle the held listing and update counters.
-World startup clears saved rows for characters that no longer exist and audits any held gold or items before deletion.
-An unanswered sweep keeps the guild stores closed while the world tick retries.
+The first configuration load clears saved rows for characters that no longer exist and audits any held gold or items before deletion.
+If the sweep still fails after one more try, the guild order stores stay closed until the next server start.
 Bot creation clears character rows in the save transaction. The player creation hook clears cached relists and
 disenchant requests after it confirms their rows are gone.
 Auction, vendor, repair and trainer charges use the same guild order spending check.

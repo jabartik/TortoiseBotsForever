@@ -95,6 +95,18 @@ class Creation(unittest.TestCase):
         self.assertLess(MANAGER.index('#include "host/TbCharRows.h"'),
                         MANAGER.index('#include "runtime/HireLifecycle.h"') - len("#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1\n"))
 
+    def test_no_member_hides_the_core_log_class(self):
+        audit = func(ROWS, "struct HeldAudit")
+        self.assertNotRegex(audit, r"\bvoid Log\(\)")
+        self.assertIn("void Write()", audit)
+        self.assertNotIn("audit.Log()", ROWS)
+        self.assertIn("audit.Write()", ROWS)
+
+    def test_the_retired_seller_registry_is_not_swept(self):
+        table = re.search(r'\{\s*"tortoise_bots_ahbot_seller"[^}]*\}', ROW_TABLES).group(0)
+        self.assertRegex(table, r",\s*false\s*\}")
+        self.assertIn("if (!table.sweep)", func(ROWS, "bool Sweep()"))
+
 
 class Deletion(unittest.TestCase):
     def test_a_hire_refused_half_way_leaves_no_rows(self):
@@ -140,8 +152,8 @@ class Startup(unittest.TestCase):
         self.assertRegex(sweep[read:audit], r"if \(!result\)\s*return false;")
         self.assertIn("return false;", sweep[audit:delete])
         self.assertIn("HeldAudit audit(50)", sweep)
-        self.assertLess(delete, sweep.index("audit.Log()"))
-        self.assertLess(sweep.index("audit.Log()"), sweep.index("TbCharStore::Transaction(statements)"))
+        self.assertLess(delete, sweep.index("audit.Write()"))
+        self.assertLess(sweep.index("audit.Write()"), sweep.index("TbCharStore::Transaction(statements)"))
         self.assertEqual(sweep.count("TbCharStore::Transaction("), 1)
 
     def test_sweep_clears_only_gone_characters_in_all_four_guild_tables(self):
@@ -163,16 +175,30 @@ class Startup(unittest.TestCase):
                 self.assertEqual(db.execute(f"SELECT * FROM `{table}` ORDER BY `{column}`").fetchall(),
                                  [(0, 3), (1, 5), (2, 7)], table)
 
-    def test_sweep_precedes_the_guild_loads_and_pool_start(self):
+    def test_sweep_runs_in_the_first_config_load_before_the_loads(self):
+        config = func(SCRIPTS, "void OnConfigLoad(bool reload) override")
+        self.assertEqual(config.count("charrows::SweepGone()"), 1)
+        self.assertRegex(config, r"if \(!reload\)\s*charrows::SweepGone\(\);")
+        sweep = config.index("charrows::SweepGone()")
+        self.assertLess(config.index("tbhost::livekeys::LoadConfig()"), sweep)
+        self.assertLess(sweep, config.index("BotMgr::Instance().LoadConfig()"))
+        self.assertNotIn("SweepGone", func(SCRIPTS, "void OnWorldInitialized() override"))
         startup = func(SCRIPTS, "void OnWorldInitialized() override")
-        sweep = startup.index("charrows::SweepGone()")
         for load in ("guild_orders::LoadOrders()", "LoadGuildRanks()", "guild_orders::LoadDisenchantQueue()",
                      "pool::RefillAtStartup(", "PoolScheduler::StartAtStartup()"):
-            self.assertLess(sweep, startup.index(load))
+            self.assertIn(load, startup)
         self.assertIn("ReloadRelistsLocked(s)", func(ORDERS, "void LoadOrders()"))
         self.assertIn("LoadBotRankAtStartup()", func(SCRIPTS, "void LoadGuildRanks()"))
 
-    def test_unanswered_sweep_keeps_the_stores_closed_until_retry(self):
+    def test_sweep_tries_once_more_then_keeps_the_stores_closed(self):
+        sweep = func(ROWS, "bool SweepGone()")
+        self.assertNotIn("ReadRetry", sweep)
+        self.assertIn("Sweep() || Sweep()", sweep)
+        self.assertIn("sweepPending.store(!complete)", sweep)
+        self.assertEqual(sweep.count("TC_LOG_WARN"), 1)
+        self.assertIn("next server start", sweep)
+
+    def test_unanswered_sweep_keeps_the_stores_closed_without_late_retry(self):
         for source, signature in ((ORDERS, "bool LoadOrdersLocked("), (ORDERS, "bool ReloadRelistsLocked("),
                                   (DISENCHANT, "bool LoadLocked(")):
             self.assertRegex(func(source, signature), r"if \(charrows::SweepPending\(\)\)\s*return false;")
@@ -181,9 +207,13 @@ class Startup(unittest.TestCase):
         self.assertIn("s.relistRead.Defer()", orders)
         self.assertIn("s.read.Defer()", func(DISENCHANT, "void LoadDisenchantQueue()"))
         tick = func(SCRIPTS, "void OnBeforeMapsUpdate(")
-        retry = tick.index("charrows::SweepPending() && charrows::SweepGone()")
+        self.assertNotIn("SweepGone", tick)
         for store in ("RetryOrderStoreReads()", "RetryDisenchantQueueRead()"):
-            self.assertLess(retry, tick.index(store))
+            self.assertIn(store, tick)
+        self.assertRegex(func(ORDERS, "void RetryOrderStoreReads()"),
+                         r"if \(charrows::SweepPending\(\)\)\s*return;")
+        self.assertRegex(func(DISENCHANT, "void RetryDisenchantQueueRead()"),
+                         r"if \(charrows::SweepPending\(\)\)\s*return;")
 
 
 class DeletionCallers(unittest.TestCase):

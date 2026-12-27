@@ -26,6 +26,7 @@ struct Table
     char const* held;
     char const* alsoHeld;
     char const* auditKey = nullptr;
+    bool sweep = true;
 };
 
 // Only tables whose column is proven: the names are literals, the number a number.
@@ -43,7 +44,7 @@ inline constexpr Table kTables[] = {
     { "tortoise_bots_player_flag", "guid", nullptr, nullptr },
     { "tortoise_bots_resist_hold", "guid", nullptr, nullptr },
     { "tortoise_bots_hire_unlock_kills", "guid", nullptr, nullptr },
-    { "tortoise_bots_ahbot_seller", "guid", nullptr, nullptr },
+    { "tortoise_bots_ahbot_seller", "guid", nullptr, nullptr, nullptr, false },
 };
 
 // A statement naming a missing table or column stops the core.

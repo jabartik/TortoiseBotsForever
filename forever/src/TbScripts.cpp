@@ -361,6 +361,10 @@ public:
     void OnConfigLoad(bool reload) override
     {
         tbhost::livekeys::LoadConfig();           // the settings asked for while the server runs, before every other load
+        // Once, before the world opens or any character is made: rows of characters that no longer exist go before
+        // the guild order stores load.
+        if (!reload)
+            charrows::SweepGone();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::ModuleLog::Instance().ApplyConfig();
 #endif
@@ -500,7 +504,6 @@ public:
 
     void OnWorldInitialized() override
     {
-        charrows::SweepGone();
         tbhost::livekeys::LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::ModuleLog::Instance().ApplyConfig();
@@ -673,10 +676,7 @@ public:
         // This call is the module pass the watchdog times; the bot steps inside publish what they are doing.
         TortoiseBots::perfguard::PassScope perfPass;
         BotMgr::Instance().Update(diff);
-        [[maybe_unused]] bool const sweepRecovered = charrows::SweepPending() && charrows::SweepGone();
 #ifdef TORTOISEBOTS_SLICE1
-        if (sweepRecovered && BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
-            LoadGuildRanks();
         tbhost::guild_orders::RetryOrderStoreReads();
         tbhost::guild_orders::RetryDisenchantQueueRead();
         if (!charrows::SweepPending())
