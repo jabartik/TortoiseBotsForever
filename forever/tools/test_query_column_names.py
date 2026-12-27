@@ -23,7 +23,8 @@ def queries(text):
 
 
 def column_names(sql):
-    """The names of the outer SELECT's columns, or None when the list goes on in code."""
+    """The names of the outer SELECT's columns. When the query goes on in code, its last column may be cut off: a cut
+    column counts only when it ends like a finished one."""
     body = re.sub(r"^\s*SELECT\s+(?:DISTINCT\s+)?", "", sql, flags=re.I)
     columns, depth, quote, start, i = [], 0, None, 0, 0
     while i < len(body):
@@ -41,8 +42,10 @@ def column_names(sql):
             break
         i += 1
     else:
-        return None
-    columns.append(body[start:i])
+        if quote or depth or not re.search(r"[\w`)]\s+$", body[start:]):
+            i = start
+    if i > start:
+        columns.append(body[start:i])
     names = []
     for column in (c.strip() for c in columns):
         named = re.search(r"\sAS\s+`?(\w+)`?$", column, re.I)
@@ -54,11 +57,12 @@ def column_names(sql):
 class QueryColumnNames(unittest.TestCase):
     def test_the_check_sees_the_fault(self):
         for sql in ("SELECT '', '' UNION ALL SELECT `a`,`b` FROM t", "SELECT a.guid, b.guid FROM a JOIN b",
-                    "SELECT 1, 1 FROM t"):
+                    "SELECT 1, 1 FROM t", "SELECT mi.`receiver`, m.`receiver` "):
             names = column_names(sql)
             self.assertNotEqual(len(names), len(set(names)), sql)
         for sql in ("SELECT '' AS `key`, '' AS `value` UNION ALL SELECT `a`,`b` FROM t",
-                    "SELECT a.guid, b.guid AS other FROM a JOIN b", "SELECT COUNT(*), MAX(`a`, 1) FROM t"):
+                    "SELECT a.guid, b.guid AS other FROM a JOIN b", "SELECT COUNT(*), MAX(`a`, 1) FROM t",
+                    "SELECT `a`, `b`, `a"):
             names = column_names(sql)
             self.assertEqual(len(names), len(set(names)), sql)
 
