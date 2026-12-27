@@ -50,8 +50,9 @@ inline bool ParseRow(std::string const& row, std::string& name, std::string& sav
 inline std::string SelectValuesSql(uint32_t guid, std::string preset, std::function<void(std::string&)> const& escape)
 {
     escape(preset);
-    // The empty-key row distinguishes a successful empty read from a failed query.
-    return "SELECT '', '' UNION ALL "
+    // The empty-key row distinguishes a successful empty read from a failed query. Its columns need names of their own:
+    // the core stops the server on a result with two columns of the same name.
+    return "SELECT '' AS `key`, '' AS `value` UNION ALL "
         "SELECT `key`,`value` FROM `ai_playerbot_db_store` WHERE `guid` = " + std::to_string(guid) +
         " AND `preset` = '" + preset + "'";
 }

@@ -235,7 +235,7 @@ QueryResult Query(std::string const& sql)
     ++reads;
     if (databaseGone)
         throw std::runtime_error("database gone");
-    bool const hasMarker = sql.find("SELECT '', '' UNION ALL") == 0;
+    bool const hasMarker = sql.find("SELECT '' AS `key`, '' AS `value` UNION ALL") == 0;
     if (queryFailed || (!hasMarker && stored.empty()))
         return nullptr;
     QueryResult result = std::make_shared<Rows>();

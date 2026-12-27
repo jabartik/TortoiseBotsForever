@@ -89,7 +89,7 @@ int main()
 
     // SELECT names only ai_playerbot_db_store, numeric guid unquoted, preset escaped and quoted.
     std::string select = SelectValuesSql(1234, "a'b\\c", FakeEscape);
-    assert(select == "SELECT '', '' UNION ALL SELECT `key`,`value` FROM `ai_playerbot_db_store`"
+    assert(select == "SELECT '' AS `key`, '' AS `value` UNION ALL SELECT `key`,`value` FROM `ai_playerbot_db_store`"
         " WHERE `guid` = 1234 AND `preset` = 'a\\'b\\\\c'");
 
     // SAVE clears exactly this bot+preset's value rows: strategy rows (co/nc/dead/react) are left alone for #135.

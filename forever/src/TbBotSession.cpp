@@ -85,7 +85,8 @@ std::string LoginCountSql(ObjectGuid characterGuid)
         sql += " = ";
         sql += guid;
         sql += check.extraFilter;
-        sql += ')';
+        sql += ") AS n";
+        sql += std::to_string(&check - LoginCounts);
     }
     return sql;
 }
