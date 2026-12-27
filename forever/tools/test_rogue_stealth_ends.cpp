@@ -1,41 +1,58 @@
-// Build with the slice enabled and link against the module and game libraries.
-// The inputs are the observed aura and opener state after each event.
-#include "playerbot/playerbot.h"
-#include "playerbot/strategy/rogue/RogueStrategy.h"
+// Build and run with python3 -m unittest forever/tools/test_rogue_stealth_ends.py.
 
 #include <cstdlib>
 #include <iostream>
+#include <list>
+#include <memory>
+#include <string_view>
 
 namespace
 {
-std::string FirstStealthAction(BotState state, bool hasAura, bool behind, bool openerHasEnergy)
+struct NextAction
 {
-    ai::RogueStealthedStrategy strategy(nullptr);
-    std::list<ai::TriggerNode*> triggers;
-    strategy.InitTriggers(triggers, state);
+    NextAction(std::string_view name, float relevance) : name(name), relevance(relevance) {}
 
-    std::string first;
+    static NextAction* array(int, NextAction* action, NextAction*) { return action; }
+
+    std::string_view name;
+    float relevance;
+};
+
+struct TriggerNode
+{
+    TriggerNode(std::string_view name, NextAction* action) : name(name), action(action) {}
+
+    std::string_view name;
+    std::unique_ptr<NextAction> action;
+};
+
+#include "rogue_stealth_triggers.h"
+
+using InitTriggers = void (*)(std::list<TriggerNode*>&);
+
+std::string_view FirstStealthAction(InitTriggers initTriggers, bool hasAura, bool behind, bool openerHasEnergy)
+{
+    std::list<TriggerNode*> triggers;
+    initTriggers(triggers);
+
+    std::string_view first;
     float priority = 0;
-    for (ai::TriggerNode* row : triggers)
+    for (TriggerNode* row : triggers)
     {
-        std::string const trigger = row->GetName();
+        std::string_view const trigger = row->name;
         bool const active = (trigger == "no stealth" && !hasAura) ||
             (hasAura && openerHasEnergy && trigger == (behind ? "behind target" : "not behind target"));
-        if (active)
+        if (active && row->action->relevance > priority)
         {
-            ai::NextAction const& action = *row->OwnActions()[0];
-            if (action.GetRelevance() > priority)
-            {
-                first = action.GetName();
-                priority = action.GetRelevance();
-            }
+            first = row->action->name;
+            priority = row->action->relevance;
         }
         delete row;
     }
     return first;
 }
 
-void Check(std::string const& action, char const* expected, char const* scenario)
+void Check(std::string_view action, std::string_view expected, char const* scenario)
 {
     if (action != expected)
     {
@@ -47,11 +64,11 @@ void Check(std::string const& action, char const* expected, char const* scenario
 
 int main()
 {
-    Check(FirstStealthAction(BotState::BOT_STATE_COMBAT, false, true, true), "check stealth", "own swing broke Stealth");
-    Check(FirstStealthAction(BotState::BOT_STATE_COMBAT, false, false, true), "check stealth", "damage broke Stealth");
-    Check(FirstStealthAction(BotState::BOT_STATE_NON_COMBAT, false, false, true), "check stealth",
+    Check(FirstStealthAction(InitCombatTriggers, false, true, true), "check stealth", "own swing broke Stealth");
+    Check(FirstStealthAction(InitCombatTriggers, false, false, true), "check stealth", "damage broke Stealth");
+    Check(FirstStealthAction(InitNonCombatTriggers, false, false, true), "check stealth",
         "aura lost out of combat");
-    Check(FirstStealthAction(BotState::BOT_STATE_COMBAT, true, false, true), "cheap shot", "wrong side for Ambush");
-    Check(FirstStealthAction(BotState::BOT_STATE_COMBAT, true, true, false), "", "no energy for an opener");
-    Check(FirstStealthAction(BotState::BOT_STATE_COMBAT, true, true, true), "ambush", "still in Stealth");
+    Check(FirstStealthAction(InitCombatTriggers, true, false, true), "cheap shot", "wrong side for Ambush");
+    Check(FirstStealthAction(InitCombatTriggers, true, true, false), "", "no energy for an opener");
+    Check(FirstStealthAction(InitCombatTriggers, true, true, true), "ambush", "still in Stealth");
 }
