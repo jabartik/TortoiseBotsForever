@@ -105,6 +105,9 @@ Rules the manager enforces:
 - **Seller during shutdown.** The seller pauses its updates and keeps its one-time error log available for creation failures.
 - **Hiring during shutdown.** A shutdown refusal goes to the player without a retry or an error log.
 - **Shutdown saves.** The world script gives pending character saves five seconds total before it saves and logs out bots.
+- **Saved bot settings.** Automatic saves and logout can write the default settings after a successful read,
+  an explicit save, or a reset in that session.
+- **Pool bot settings.** An unassigned pool bot keeps its stored values until it loads them after a player takes it.
 - **Startup travel graph.** `GenTileScope` holds each `TerrainInfo` through startup travel graph loading.
   It tracks newly opened navigation tiles from construction and releases them before dropping its terrain references.
 - **Ship boarding.** A finished movement spline lets the ride start its approach even when a movement flag is still set.
@@ -213,7 +216,7 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
 | Pool | `pool/TbPoolCreate`, `TbPoolRegistry`, `TbPoolReset`, `TbPoolScheduler`, `TbPoolDayRhythm` | Pool accounts/characters, the registry, reset, the login/logout scheduler, and the day rhythm: the world clock, the real-player snapshot, the busy fact, the walking departures and the stored logout points. |
-| Commander/orders | `cmd/TbCmdBinding`, `TbCmdOrders`, `TbCmdFeeds`, `TbPlace`, `TbOrders` | Commander bindings, party orders, position feeds, placement, stored orders. |
+| Commander/orders | `cmd/TbCmdBinding`, `TbCmdOrders`, `TbCmdFeeds`, `TbPlace`, `TbOrders` | Commander bindings, party orders, position feeds, placement, stored orders. Player scope separates ownership from the running-run gate and checks each target before queuing an order. |
 | Guild | `TbHostGuild`, `TbHostGuildJoin`, `TbHostAltGuild`, `TbHostCharterSign`, `TbHostGuildMail`, `TbHostGuildOrders*`, `TbHostGuildOrder*` | Guild participation, the player-asked invite into a bot-run guild, the owner's invite and charter for an owned alt, the security-checked charter answer of every other bot (pool/free and hired), mail, order board, farm/craft/enchant/disenchant/fish services. |
 | Auction house | `TbHostAuction`, `TbHostAhMarket*`, `TbHostAhBot` | Market reads and supply, with a shared tick budget for the offline seller and buyer. |
 | Errands/professions | `TbHostCapitalErrands`, `TbHostDowntime`, `TbHostProfession`, `TbHostFishing`, `TbHostThievery` | Capital errands, the player-ordered downtime town errand (walk to a class trainer, vendor, repair NPC and back; the engine and Think stand down while the window walks the bot), profession travel/craft, fishing, pickpocketing. |

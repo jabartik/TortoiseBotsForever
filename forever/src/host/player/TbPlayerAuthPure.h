@@ -122,7 +122,15 @@ inline bool OwnsBnet(std::uint32_t callerBnet, std::uint32_t botBnet)
     return callerBnet != 0 && botBnet != 0 && callerBnet == botBnet;
 }
 
-inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
+// Ownership is independent of whether the bot can take an order now. A GM is authorized separately.
+inline bool OwnsBot(Caller const& caller, BotFacts const& bot)
+{
+    if (OwnsBnet(caller.account, bot.account) || bot.guildControl)
+        return true;
+    return bot.hirer != 0 && bot.hirer == caller.guid;
+}
+
+inline Verdict DecideScope(Caller const& caller, BotFacts const& bot, Tier tier)
 {
     if (tier == Tier::None)
         return Verdict::Allowed;                 // nothing is addressed, so no bot rule applies
@@ -130,17 +138,9 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
         return Verdict::NotABot;
     if (tier == Tier::OwnedMaster)
         tier = bot.owned ? Tier::OwnerOrHirer : Tier::Tactical;
-    // A running dungeon run refuses every caller, GMs included (`.tb run pause` is the GM's way). With AiPlayerbot.DungeonRunBotKeysForPlayers
-    // on (the player bot-key switch), a TACTICAL order is let through instead and the run sees it as an outside order and pauses itself;
-    // owner verbs stay refused.
-    if (bot.inRun && !(bot.runOrders && tier == Tier::Tactical))
-        return Verdict::InRun;
-    if (caller.gm)
-        return Verdict::Allowed;
-    // The bot's own Battle.net account. Account 0 is "unknown", never a match between two characters without one.
-    if (OwnsBnet(caller.account, bot.account) || bot.guildControl)
-        return Verdict::Allowed;
-    if (tier == Tier::OwnerOrHirer && bot.hirer != 0 && bot.hirer == caller.guid)
+    bool const owner = tier == Tier::OwnerOrHirer ? OwnsBot(caller, bot) :
+        OwnsBnet(caller.account, bot.account) || bot.guildControl;
+    if (caller.gm || owner)
         return Verdict::Allowed;
     if (tier == Tier::Tactical)
     {
@@ -154,14 +154,14 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
     return Verdict::NotYours;
 }
 
-// The owner half of the rule on its own, with no answer about acting now: the bot's own Battle.net account (two game accounts
-// of one Battle.net account own the same bots) or the recorded hirer of a hire. A guid of 0 is never an owner and account 0 is
-// "unknown", never a match; a GameMaster's way in is Decide's, and `.bot revive all` asks `boundToCaller` for a GM instead.
-inline bool OwnsBot(Caller const& caller, BotFacts const& bot)
+inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
 {
-    if (OwnsBnet(caller.account, bot.account) || bot.guildControl)
-        return true;
-    return bot.hirer != 0 && bot.hirer == caller.guid;
+    Verdict const scope = DecideScope(caller, bot, tier);
+    // OwnedMaster restricts who may give a normally tactical order. Standalone owner commands keep their run gate.
+    bool const runOrder = tier == Tier::Tactical || tier == Tier::OwnedMaster;
+    if (tier != Tier::None && bot.isBot && bot.inRun && !(bot.runOrders && runOrder))
+        return Verdict::InRun;
+    return scope;
 }
 
 inline Verdict DecideOwnerOrHirer(Caller const& caller, BotFacts const& bot)

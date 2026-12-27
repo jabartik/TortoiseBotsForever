@@ -109,6 +109,7 @@ namespace ai
     public:
         virtual void Update();
         virtual void Reset();
+        void ResetExternalTriggers();
         virtual void AddShared(NamedObjectContext<UntypedValue>* sharedValues)
         {
             valueContexts.Add(sharedValues);
@@ -122,7 +123,8 @@ namespace ai
         // Counts the trigger contexts added after construction: a trigger name the bot did not know may be known now.
         uint32 TriggerContextGeneration() const { return triggerContextGeneration; }
         std::list<std::string> Save();
-        void Load(std::list<std::string> data);
+        // False if a position row must be preserved in storage.
+        bool Load(std::list<std::string> data);
 
         std::vector<std::string> performanceStack;
     private:

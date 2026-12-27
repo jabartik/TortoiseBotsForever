@@ -603,7 +603,7 @@ bool PullAction::Execute(Event& event)
                 strategy->NotePullApproach(distanceToTarget, sServerFacade.isMoving(bot));
                 // Retry the reach pull action
                 strategy->RequestPull(target, false);
-                ai::Event reachEvent(event.getSource(), "", event.GetOwner());
+                ai::Event reachEvent(event.getSource(), "", event.GetOwnerGuid());
                 ai->DoSpecificAction("reach pull", reachEvent, true);
                 return false;
             }

@@ -116,7 +116,7 @@ A plan's `lua` row raises the named Tortulua run hook once through the run's eve
 
 One difference from `.tb cmd`: `.tb order party loot on|off|status` is the loot toggle, because `.tb cmd loot` is the object-loot task.
 
-A player with no GameMaster account has the single-bot `.bot` orders in chat (`.bot follow`, `stay`, `attack`, `flee` and the rest of the `.bot` verbs), `.tb order` for the bots of their own party or bots they master or command, `.tb role` for those bots, `.tb party`/`.tb master` for their own parties and binding, `.tb pet <bot> order` for a controlled bot's pet, and `.tb los`. Another player's bot or an unowned pool bot is refused with a clear code, and any other `.tb` word answers GameMaster-only. See [Tactical Party Actions](party-actions.md).
+Party leaders, masters and commanders can give tactical orders such as `follow` and `repair`. They can also give other orders and set roles on unowned bots. For owned bots, those orders and role changes require the owner, hirer, guild controller or a GameMaster. A party order reports each refused bot by name and goes ahead for the bots that can accept it. See [Tactical Party Actions](party-actions.md).
 
 ## Player Commander (`.bot`)
 

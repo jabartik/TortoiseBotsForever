@@ -2376,7 +2376,12 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
     return facts;
 }
 
-Verdict CallerVerdict(Player* requester, Player* bot, Tier tier)
+bool IsOwnedForOrders(Player const* bot)
+{
+    return bot && BotOwned(bot->GetGUID());
+}
+
+Verdict CallerVerdict(Player* requester, Player* bot, Tier tier, bool applyRunGate)
 {
     WorldSession* session = requester ? requester->GetSession() : nullptr;
     if (!session)
@@ -2386,7 +2391,8 @@ Verdict CallerVerdict(Player* requester, Player* bot, Tier tier)
     caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
     caller.account = scope.bnet;
     caller.guid = requester->GetGUID().GetCounter();
-    return Decide(caller, FactsOf(requester, bot, scope), tier);
+    BotFacts const facts = FactsOf(requester, bot, scope);
+    return applyRunGate ? Decide(caller, facts, tier) : DecideScope(caller, facts, tier);
 }
 
 bool MaySummonFromParty(Player* requester, Player* bot)
@@ -2820,7 +2826,8 @@ namespace player
 void LoadConfig() { }
 void AddScripts() { }
 bool Dispatch(Player*, std::string_view) { return false; }
-Verdict CallerVerdict(Player*, Player*, Tier) { return Verdict::NotYours; }
+Verdict CallerVerdict(Player*, Player*, Tier, bool) { return Verdict::NotYours; }
+bool IsOwnedForOrders(Player const*) { return false; }
 bool CallerOwnsBotForChat(Player const&, Player const&) { return false; }
 void UpdateSummonAsks() { }
 bool InviteAllowed(Player*, Player*) { return false; }

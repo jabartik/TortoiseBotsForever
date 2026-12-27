@@ -10,6 +10,13 @@ namespace ai
 	public:
         WaitForAttackTimeValue(PlayerbotAI* ai) : ManualSetValue<uint8>(ai, 10), Qualified() {}
         virtual std::string Save() override { return std::to_string(value); }
-        virtual bool Load(std::string inValue) override { value = stoi(inValue); return true; }
+        virtual bool Load(std::string inValue) override
+        {
+            int const seconds = std::stoi(inValue);
+            if (seconds < 0 || seconds > 255)
+                return false;
+            value = static_cast<uint8>(seconds);
+            return true;
+        }
     };
 }

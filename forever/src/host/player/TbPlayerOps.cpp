@@ -275,6 +275,10 @@ bool HandleFormation(Player* player, std::string_view tail)
 
 bool HandleStrategy(Player* player, std::string_view tail)
 {
+    auto const maySave = [player](Player* bot)
+    {
+        return player::CallerVerdict(player, bot, player::Tier::OwnedMaster, false) == player::Verdict::Allowed;
+    };
     std::string const input = Trim(tail);
     if (Lower(input) == "reset")
     {
@@ -290,7 +294,7 @@ bool HandleStrategy(Player* player, std::string_view tail)
         bool denied = false;
         for (Player* bot : scope)
         {
-            if (player::CallerVerdict(player, bot, player::Tier::OwnerOrHirer) != player::Verdict::Allowed)
+            if (!maySave(bot))
             {
                 denied = true;
                 continue;
@@ -299,7 +303,7 @@ bool HandleStrategy(Player* player, std::string_view tail)
             if (!ai)
                 continue;
             ai->ResetStrategies();
-            sPlayerbotDbStore.Save(ai);
+            sPlayerbotDbStore.SaveExplicit(ai);
             tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false, tbhost::downtime::HandBack::ToOrder);
             ++reset;
         }
@@ -395,8 +399,7 @@ bool HandleStrategy(Player* player, std::string_view tail)
             continue;
         if (!RoleMatches(ai, bot, role))
             continue;
-        player::Verdict const owner = player::CallerVerdict(player, bot, player::Tier::OwnerOrHirer);
-        if (owner == player::Verdict::Allowed)
+        if (maySave(bot))
         {
             ai->ClearGroupStrategyChanges();
             ai->ChangeStrategy(change, BotState::BOT_STATE_ALL);

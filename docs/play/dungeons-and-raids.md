@@ -250,7 +250,7 @@ Administrators can use the [raid checklist](../server/before-a-raid.md) to prepa
 
 ## Dungeon guides
 
-The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has had a full run to its end also has a guide, which says whether that run counts as a proof:
+The [dungeon reference](dungeon-reference.md) lists all 34 five-player dungeon plans; a plan that has had a full run to its end also has a guide, which says whether that run counts as a proof:
 
 <!-- BEGIN generated: dungeon-guides -->
 - [Gnomeregan](dungeons/gnomeregan.md): five legs, 81 pulls and four bosses, with proof from an earlier route.
@@ -262,12 +262,12 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Dire Maul East](dungeons/dire-maul-east.md): the four legs, 95 pulls, four bosses and the Conservatory Door, with full-run and trial results.
 - [Krol'dok Stronghold](dungeons/kroldok-stronghold.md): the six legs, 63 pulls and six bosses, proven at level 45.
 - [Maraudon Orange](dungeons/maraudon-orange.md): the seven legs, 139 pulls and six bosses, proven at level 52.
-- [Hall of Thanes](dungeons/hall-of-thanes.md): the five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room.
+- [Hall of Thanes](dungeons/hall-of-thanes.md): the five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room, proven at level 16.
 - [Maraudon Purple](dungeons/maraudon-purple.md): the six legs, 135 pulls and five bosses, run to the end at level 50.
 - [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26.
 - [Dire Maul West](dungeons/dire-maul-west.md): level 60, six parts, five bosses, run to the end at level 60.
 - [Dire Maul North](dungeons/dire-maul-north.md): five legs and four boss steps, proven once at level 60.
-- [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 36 pulls and five bosses at level 55, with a route changed so that nobody walks through a shut door.
+- [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 36 pulls and five bosses at level 55, with a changed route not live-checked.
 - [The Drowned City](dungeons/the-drowned-city.md): the five legs, 59 pulls and five bosses, run to the end at levels 40 and 60.
 - [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, run to the end at level 60.
 - [City of Dalaran Sewers](dungeons/city-of-dalaran-sewers.md): the eight legs, 34 pulls and eight bosses, proven at level 33.

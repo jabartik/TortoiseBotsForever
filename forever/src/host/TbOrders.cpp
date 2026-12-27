@@ -7,6 +7,9 @@
 // world thread (TbH3.h), so the queue is plain data. The outcome of an order is kept per bot and shown by `.tb state` (ord=<seq>:<result>).
 #include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
+#include "host/player/TbPlayerGmContext.h"
+#include "host/player/TbTbPlayerCmd.h"
+#include "host/player/TbTbPlayerScopePure.h"
 #include "host/TbHostAuction.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostTaxi.h"
@@ -4145,13 +4148,14 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!RequireBuilt(handler, args, "order"))
         return false;
     Player* sender = SenderPlayer(handler);
+    bool const playerScope = sender && !player::CallerIsGameMaster(sender);
 
     // A later command from the commander ends a pending `place ... cursor` request.
-    if (sender)
+    if (sender && !playerScope)
         place::CancelPending(sender->GetGUID(), handler);
 
     size_t pos = 0;
-    Address who = ResolveOrderAddress(args, pos, sender);
+    Address who = ResolveOrderAddress(args, pos, sender, !playerScope);
     if (!who.ok())
         return Fail(handler, args, "order", who.code, who.detail);
     if (pos >= args.w.size())
@@ -4176,6 +4180,12 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     if (!IsVerb(verb))
         return Fail(handler, args, "order", "unknown-verb", verb);
+    if (playerScope)
+    {
+        if (!tbplayer::ScopeOrderTargets(sender, *handler, "order", who, player::TbOrderTier(verb)))
+            return false;
+        place::CancelPending(sender->GetGUID(), handler);
+    }
     std::string const rest = JoinFrom(args.w, pos);
 
     // The tactical verbs have their own words (a stance name, the engage seconds) and their own refusal codes.
@@ -4572,9 +4582,13 @@ bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     else
     {
-        who = ResolveAddress(args, pos, SenderPlayer(handler), leaderFollows, true);
+        Player* sender = SenderPlayer(handler);
+        bool const playerScope = sender && !player::CallerIsGameMaster(sender);
+        who = ResolveAddress(args, pos, sender, leaderFollows, true, !playerScope);
         if (!who.ok())
             return Fail(handler, args, "role", who.code, who.detail);
+        if (playerScope && !tbplayer::ScopeOrderTargets(sender, *handler, "role", who, player::Tier::OwnedMaster))
+            return false;
     }
     if (pos >= args.w.size())
         return Fail(handler, args, "role", "missing-role", "tank, healer (heal), dps or none");

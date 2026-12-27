@@ -33,20 +33,31 @@ class OrderPermissions(unittest.TestCase):
     def test_player_order_scope(self):
         path = PLAYER / "TbTbPlayerCmd.cpp"
         scope = function_body(path.read_text(), r"bool ScopeAllows\(")
-        self.assertIn("ResolveOrderAddress(", scope)
-        self.assertIn("TbOrderTier(", scope)
-        self.assertIn("Tier::OwnerOrHirer", scope)
         self.assertIn("Tier::OwnedMaster", scope)
         handler = function_body((HOST / "TbOrders.cpp").read_text(), r"bool HandleOrder\(")
-        self.assertIn('if (!IsVerb(verb))', handler)
+        self.assertIn("ResolveOrderAddress(", handler)
+        self.assertIn("TbOrderTier(", handler)
         self.assertLess(handler.index('if (!IsVerb(verb))'), handler.index("Enqueue("))
+
+    def test_party_order_keeps_allowed_targets(self):
+        source = (PLAYER / "TbTbPlayerCmd.cpp").read_text()
+        scope = function_body(source, r"bool ScopeOrderTargets\(")
+        self.assertIn("JudgeTbBotScope(CheckOf(sender, bot, tier))", scope)
+        self.assertIn("Refuse(handler, word, result)", scope)
+        self.assertIn("who.bots.erase(", scope)
+        self.assertIn("return !who.bots.empty()", scope)
+        orders = (HOST / "TbOrders.cpp").read_text()
+        for name in ("Order", "Role"):
+            with self.subTest(name=name):
+                handler = function_body(orders, rf"bool Handle{name}\(")
+                self.assertLess(handler.index("ScopeOrderTargets("), handler.index("Enqueue("))
 
     def test_strategy_scope(self):
         ops = (PLAYER / "TbPlayerOps.cpp").read_text()
         strategy = function_body(ops, r"bool HandleStrategy\(")
         store = (ROOT / "forever/src/slice/SliceDbStore.cpp").read_text()
         ai = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
-        self.assertIn("Tier::OwnerOrHirer", strategy)
+        self.assertIn("Tier::OwnedMaster", strategy)
         self.assertIn("ChangeGroupStrategy(", strategy)
         self.assertIn("GroupStrategySnapshot(", store)
         self.assertIn("ClearGroupStrategyChanges(", function_body(ai, r"void PlayerbotAI::UpdateAI\("))

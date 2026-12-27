@@ -33,6 +33,8 @@ When enabled, `say it` in whisper or party chat has a separate 10-second cooldow
 
 Temporary bot kit items cannot be mailed, traded, banked or auctioned.
 
+Names in `position <name> set` cannot contain an equals sign, a caret, or a comma.
+
 ### `.bot action` and the addon's `action` verb
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
@@ -112,6 +114,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot run start [<plan>] ...` / `.bot run stop\|pause\|resume\|skip\|status\|events\|list\|mode\|here` | Starts, controls or reads a dungeon run over the group you command (a start with no binding binds your party first, the lead being `tank <Bot>` or the one bot that can tank): the binding's lead bot leads a bot-led plan, or `lead=player` makes you lead and the tank pull. `until boss\|step N\|leg L` stops before a step; `skip` leaves the current step out and goes on. A running run refuses `.bot cmd` orders; pause it first (or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` to have an order obeyed and the run pause itself). | [Commander Commands](commander.md#player-runs-bot-run) |
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
+Bots carry out a waiting order only while its original sender is connected.
 
 The `.bot dungeon` summary reports summons started by the order. Bots can also follow on their own.
 If another dungeon trip orders the same bot, the newer order takes priority even after that trip finishes.
@@ -123,7 +126,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - **Your bots** are the characters on your Battle.net account; a GameMaster may name any bot. Ownership is read fresh on every command, so a moved game account stops being yours at once.
 - **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`, `sell`, `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`, `status`, `command`, `cc`, `ready`, `loot`, `focus`, `release`, `corpse run`/`corpserun`, `learn`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else (`add`, `summon`, `revive`, `goto`, `maintenance`, `autogear`, `role`, `talents`, `trade`, ...) needs the owner, a guild bot the player may control, or a GM; `logout`/`remove`, `summon`, `revive`, `role`, `talents` and `trade` also accept the recorded hirer of a hired companion, and a hire's recorded master may also use `goto` on that hire. `role` and `talents` do not accept the bot's master or a group leader who is not the owner.
 - **Place verbs** (`place`, `rally`, `fallback`, `resume`) address the bots you command (your `.tb master` binding), with the same check as the whisper and party-chat form: a player who commands no bots, even a member of the same group, is refused `not-bound`. During a dungeon run they still move the bots and the run pauses itself (`outside-order`), as in chat.
-- **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then a tactical order is obeyed and the run pauses itself with the outside-order note.
+- **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then player orders such as `.tb order`, `.tb role` and `.bot strategy` can reach eligible bots. A tactical order causes a bot-led run to pause with the outside-order note.
 - The [ground hazard rules](../dungeons-and-raids.md#hazards) apply to a bot's own follow, formation, loot and combat walks.
 - Follow and formation check for [shut doors](../dungeons-and-raids.md#closed-doors) along the route in five-player
   dungeons led by a player.
@@ -139,7 +142,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 
 ## GameMaster commands (`.tb`)
 
-`.tb` is the module's host command table. Its rows need the GameMaster permission and some need extra permissions. Players can give tactical `.tb order` commands to bots they master or command or whose party they lead. Other order verbs, bot roles and changes to the master of an owned bot require the owner, hirer, guild controller or a GameMaster. The player subsets of `.tb lfg`, `.tb party`, `.tb pet` and `.tb los` also have their own scopes. See [Admin Commands](../../server/admin-commands.md#permissions). The GameMaster rows and groups:
+`.tb` is the module's host command table. Its rows need the GameMaster permission and some need extra permissions. Players can give tactical `.tb order` commands, including repair, to bots they master or command or whose party they lead. For unowned bots, they can also give the other order verbs, set roles and change the master. On owned bots, these actions require the owner, hirer, guild controller or a GameMaster. Party orders and role changes report refused bots by name and proceed for the others. The player subsets of `.tb lfg`, `.tb party`, `.tb pet` and `.tb los` also have their own scopes. See [Admin Commands](../../server/admin-commands.md#permissions). The GameMaster rows and groups:
 
 | Group | Examples |
 | :--- | :--- |

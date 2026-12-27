@@ -49,15 +49,36 @@ int main()
             bot.master = bot.hirer;
             bot.guildControl = test.guildControl;
             auto const allowed = [&](p::Tier tier) { return p::Decide(test.caller, bot, tier) == p::Verdict::Allowed; };
-            CHECK(allowed(p::TbOrderTier("stay", {})) == test.tactical);
+            CHECK(allowed(p::TbOrderTier("stay")) == test.tactical);
             CHECK(allowed(p::Tier::OwnerOrHirer) == test.owner);
             CHECK(allowed(p::Tier::OwnedMaster) == test.owner);
             for (char const* verb : {"sell", "buy", "mail", "ah", "train", "role", "co", "new-order"})
-                CHECK(allowed(p::TbOrderTier(verb, {})) == test.owner);
+                CHECK(allowed(p::TbOrderTier(verb)) == test.owner);
         }
-        bot.owned = false;
-        bot.guildControl = false;
-        CHECK(p::Decide(callers[2].caller, bot, p::Tier::OwnedMaster) == p::Verdict::Allowed);
+        for (ScopeCase const& test : callers)
+        {
+            bot.guildControl = test.guildControl;
+            bot.inRun = true;
+            bot.runOrders = true;
+            CHECK((p::Decide(test.caller, bot, p::TbOrderTier("co")) == p::Verdict::Allowed) == test.owner);
+            CHECK((p::Decide(test.caller, bot, p::Tier::OwnedMaster) == p::Verdict::Allowed) == test.owner);
+            CHECK((p::DecideScope(test.caller, bot, p::Tier::OwnedMaster) == p::Verdict::Allowed) == test.owner);
+            bot.runOrders = false;
+            CHECK(p::Decide(test.caller, bot, p::Tier::OwnedMaster) == p::Verdict::InRun);
+            CHECK((p::DecideScope(test.caller, bot, p::Tier::OwnedMaster) == p::Verdict::Allowed) == test.owner);
+            bot.runOrders = true;
+            CHECK((p::Decide(test.caller, bot, p::TbOrderTier("repair")) == p::Verdict::Allowed) == test.tactical);
+        }
+
+        bot = {};
+        bot.isBot = true;
+        bot.groupLeader = callers[2].caller.guid;
+        for (char const* verb : {"role", "co", "train", "repair"})
+        {
+            p::Tier const tier = p::TbOrderTier(verb);
+            CHECK(p::Decide(callers[2].caller, bot, tier) == p::Verdict::Allowed);
+            CHECK(p::Decide(callers[4].caller, bot, tier) == p::Verdict::NotYours);
+        }
     }
 
     // Claim: only a whole `tb` first word; the tail is everything after it.

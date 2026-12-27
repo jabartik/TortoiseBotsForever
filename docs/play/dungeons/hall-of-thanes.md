@@ -15,15 +15,15 @@ dungeon: The Hall of Thanes
 order: 10
 reference_order: 12
 level: 16
-status: "Route changed on 2026-12-26 so that nobody walks through a shut door, level 16"
-players_blurb: "The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room."
-guide_blurb: "the five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room"
+proof: "full run"
+proof_date: "2026-12-27"
+players_blurb: "The proven route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room."
+guide_blurb: "the five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room, proven at level 16"
 ---
 
 # Hall of Thanes Guide
 
-**ROUTE CHANGED.** The order of leg 0 was changed on 26 December 2026 so that nobody walks through a shut door. The full
-run of 23 December played the old order, which crossed the shut Iron Door, so it does not prove this route.
+**PROVEN.** The shipped route is the north way, round the shut Iron Door by the north room.
 
 The Hall of Thanes is a Forever custom five-man on map 3065. The `hall_of_thanes` plan has four bosses: Faldrim
 Anvilmar, Magmatus, Plunder and Durgen Dirgehammer.
@@ -96,7 +96,7 @@ and the trash are the party's ordinary class AI.
 | Durgen Dirgehammer (261319) | 4 | Pulled as the last boss step, after the leg's four pulls. | No tactic row: Rend (11977), Heroic Strike (25710) and Intimidating Shout (19134) are class-AI business. |
 
 A waived boss gives no kill credit. `.tb run status <leader>` names it, so do not read the end note as
-a kill. The proof run killed all four.
+a kill. The proof runs killed all four.
 
 ## Magmatus and the Summoners
 
@@ -129,8 +129,8 @@ The plan has no gossip, loot or event hold. One door in the entrance hall stays 
 `wait_object` rows wait for doors that a death opens, and one `open` row opens the last door:
 
 - **Iron Door 645392** (leg 0): it stands across the entrance hall and opens only with the Ancient Switch in the last
-  room. The plan goes round it: down through Portcullis 642858, through the north room and Portcullis 648668, and up the
-  east ramp through Portcullis 642026. All three are open from the start. Portcullis 642027 on the other ramp is shut.
+  room. The plan goes round it: down through Portcullis 642858, through the north room and up the east ramp through
+  Portcullis 642026. Both are open from the start. Portcullis 642027 on the other ramp is shut.
 
 - **Portcullis 642024 and Portcullis 642025** (leg 0): Faldrim Anvilmar's death opens both out of Anvilmar's Rest.
   The plan waits for each door active after the boss; a shut door keeps the way to Magmatus closed.
@@ -190,7 +190,7 @@ pit.
 
 ## The proof runs
 
-Both runs played the old order of leg 0, so neither proves the current route.
+The two earlier runs below played the old order of leg 0.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |

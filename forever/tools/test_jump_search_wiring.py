@@ -33,7 +33,7 @@ class JumpSearchBudgetWiringTest(unittest.TestCase):
             at = found + len(part)
 
     def test_the_try_runs_on_the_worlds_budget_after_the_bots_wait(self):
-        self.assert_order(EXECUTE, "bool const automatic = !event.GetOwner();", "automatic && retryPause.Waits(",
+        self.assert_order(EXECUTE, "bool const automatic = !owner;", "automatic && retryPause.Waits(",
                           "ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(), GameTime::GetGameTimeMS(), &WorldTimer::getMSTime, !automatic);",
                           "GetPossibleJumpStartForInRange(meter,", "GetPossibleJumpStartFor(meter,",
                           "retryPause.Clear();", "automatic && wasTry", "retryPause.Failed(")
@@ -75,12 +75,13 @@ class JumpSearchBudgetWiringTest(unittest.TestCase):
             self.assert_order(search, "distanceFrom, 0, 1)", "directionResume.stopped &&", before)
 
     def test_every_new_order_drops_the_kept_one(self):
-        self.assert_order(EXECUTE, 'ai->HearJumpOrder(event.GetOwner() != nullptr, event.getSource() == "jump order");',
+        self.assert_order(EXECUTE, 'ai->HearJumpOrder(owner != nullptr, event.getSource() == "jump order");',
                           "jumpInPlace = true;", "GetPossibleJumpStartForInRange(meter,")
 
     def test_an_order_without_time_is_kept_and_tried_again(self):
         self.assert_order(EXECUTE, "noTime = meter.Short();", "if (!automatic)",
-                          'ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwner()->GetGUID(), event.getSource() == "jump order",')
+                          "ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwnerGuid(),",
+                          'event.getSource() == "jump order",')
         ai = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
         self.assert_order(ai, "keptJumpOrder.armed && !IsJumping()", "keptJumpOrder.Due(", "FindPlayer(keptJumpOwner)",
                           'DoSpecificAction("jump", ai::Event("jump order", keptJumpAsked, owner), true);')

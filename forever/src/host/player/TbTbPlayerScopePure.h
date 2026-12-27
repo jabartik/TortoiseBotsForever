@@ -101,28 +101,25 @@ inline TbVerb ParseTbVerb(std::string_view word)
     return TbVerb::GmOnly;
 }
 
-inline Tier TbOrderTier(std::string_view word, std::string_view next)
+inline Tier TbOrderTier(std::string_view word)
 {
-    if (word == "auto" && next == "cc")
-        word = "autocc";
-    else if (word == "corpse" && next == "run")
-        word = "corpserun";
     constexpr std::string_view tactical[] = {
         "follow", "stay", "come", "attack", "pull", "endpull", "end", "hold", "free", "assist", "release",
         "stop", "flee", "guard", "freemove", "stance", "engage", "rebuff", "interrupt", "aoe", "autocc",
-        "sap", "loot", "corpserun", "ride",
+        "sap", "loot", "corpserun", "ride", "repair",
     };
     for (std::string_view verb : tactical)
         if (word == verb)
             return Tier::Tactical;
-    return Tier::OwnerOrHirer;
+    return Tier::OwnedMaster;
 }
 
 inline std::vector<std::string> TbPlayerHelpLines()
 {
     return {
-        "TortoiseBots: .tb help: .tb order <bot|party [leader]> <verb> [arg] - party tactics or orders for your own bots",
-        "TortoiseBots: .tb role <bot|party> <tank|healer|dps|none> - set the role of your own or hired bots",
+        "TortoiseBots: .tb help: .tb order <bot|party [leader]> <verb> [arg] - party tactics, or other orders for your "
+        "own, hired or unowned bots",
+        "TortoiseBots: .tb role <bot|party> <tank|healer|dps|none> - set the role of your own, hired or unowned bots",
         "TortoiseBots: .tb lfg join <dungeon id> <tank|healer|dps> | status | leave - the dungeon fill for your own character",
         "TortoiseBots: .tb party <leader> - read your party (forming a party is GameMaster-only)",
         "TortoiseBots: .tb master <bot|party> <your character|none> - bind or release your own bots",
@@ -169,6 +166,30 @@ inline TbScopeResult RefuseScope(char const* code, std::string text)
     return TbScopeResult{ false, code, std::move(text) };
 }
 
+inline TbScopeResult JudgeTbBotScope(TbBotCheck const& bot)
+{
+    std::string const name = bot.name.empty() ? std::string("that bot") : bot.name;
+    switch (bot.verdict)
+    {
+        case Verdict::Allowed:
+            return {};
+        case Verdict::NotABot:
+            return RefuseScope("not-a-bot", name + " is not a logged-in host bot");
+        case Verdict::NotYours:
+            if (bot.ownerRequired)
+                return RefuseScope("not-yours", "Only the owner or hirer of " + name + " may give that order.");
+            if (bot.foreignCommander)
+                return RefuseScope("foreign-bot", name + " is owned by another commander");
+            if (bot.poolUnowned)
+                return RefuseScope("pool-bot",
+                    name + " is a pool bot; its party leader, master, commander or a GameMaster may order it");
+            return RefuseScope("not-yours", name + " is not in your party and you do not master or command it");
+        case Verdict::InRun:
+            return RefuseScope("in-run", name + " is in a running dungeon run; pause it first");
+    }
+    return {};
+}
+
 inline TbScopeResult JudgeTbScope(TbScopeInput const& in)
 {
     if (in.gm || in.console)
@@ -177,24 +198,9 @@ inline TbScopeResult JudgeTbScope(TbScopeInput const& in)
         return RefuseScope("foreign-lead", in.leaderName + " is another player's party or character; only its owner or a GameMaster may address it");
     for (TbBotCheck const& bot : in.bots)
     {
-        std::string const name = bot.name.empty() ? std::string("that bot") : bot.name;
-        switch (bot.verdict)
-        {
-            case Verdict::Allowed:
-                continue;
-            case Verdict::NotABot:
-                return RefuseScope("not-a-bot", name + " is not a logged-in host bot");
-            case Verdict::NotYours:
-                if (bot.ownerRequired)
-                    return RefuseScope("not-yours", "Only the owner or hirer of " + name + " may give that order.");
-                if (bot.foreignCommander)
-                    return RefuseScope("foreign-bot", name + " is owned by another commander");
-                if (bot.poolUnowned)
-                    return RefuseScope("pool-bot", name + " is a pool bot; only a GameMaster may order it");
-                return RefuseScope("not-yours", name + " is not in your party and you do not master or command it");
-            case Verdict::InRun:
-                return RefuseScope("in-run", name + " is in a running dungeon run; pause it first");
-        }
+        TbScopeResult result = JudgeTbBotScope(bot);
+        if (!result.allowed)
+            return result;
     }
     return {};
 }

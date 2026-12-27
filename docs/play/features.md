@@ -96,7 +96,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | `rest`, `drink`, `eat`, `repair`, `sell`, `learn`, `release` orders | Always | — | [Whisper commands](commands/whispers.md) |
 | Bots follow you onto a boat, zeppelin, tram or city lift, ride with you, and step off with you once you land | Always | — | [Movement](../developers/bot-mechanics.md#3-movement) |
 
-These are the party orders both the `.tb order` command and the addon's `action` verb accept. Chat users can type `.bot action <intent>` or a direct order such as `.bot follow`, `stay`, `attack` or `flee`. A player may also use `.tb order` for the bots of their own party or the bots they master or command; GameMaster-only `.tb` words answer a clear GM-only line.
+These are the party orders both the `.tb order` command and the addon's `action` verb accept. Chat users can type `.bot action <intent>` or a direct order such as `.bot follow`, `stay`, `attack` or `flee`. Party leaders, masters and commanders can give tactical `.tb order` orders and may give other orders to unowned bots. Other orders for owned bots require the owner, hirer, guild controller or a GameMaster.
 
 Bots do not start a fight with a neutral or friendly quest giver on their own; they fight back when he attacks the group, and they attack when you attack him or order it. They may still wait behind when the core keeps them in combat with one. A target the dungeon run names, PvP and training dummies are unaffected.
 
