@@ -19,6 +19,11 @@ struct Copy
     }
 };
 
+inline bool WipeReleaseScope(bool dungeon, bool raid, bool battleground, bool playerLeadsParty, bool botLedRun)
+{
+    return dungeon && !raid && !battleground && playerLeadsParty && !botLedRun;
+}
+
 inline bool WipeRelease(bool leaderRequestedRelease, bool leaderAlive, bool leaderGhost,
     bool livingMemberHere, bool encounter)
 {

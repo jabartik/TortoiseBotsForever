@@ -130,12 +130,32 @@ class DungeonReleaseWait(unittest.TestCase):
         dead = read("ai/playerbot/strategy/generic/DeadStrategy.cpp")
         self.assertIn('new NextAction("self resurrect", relevance + 3.0f)', dead)
 
+    def test_returned_leader_counts_before_and_after_the_wipe_is_recorded(self):
+        scan = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::DungeonWipeReleaseReady(")
+        self.assertNotIn("member == leader", scan)
+        ready = body(MGR, "bool BotMgr::DungeonWipeReleaseReady(", "void BotMgr::NoteDungeonWipeBotReleased(")
+        self.assertNotIn("member->GetGUID() != release.leader", ready)
+
+    def test_wipe_backstop_uses_core_release_when_the_engine_cannot_release(self):
+        backstop = body(MGR, "void BotMgr::DeadBackstop(", "void BotMgr::TrackLife(")
+        self.assertIn("wipeReady = DungeonWipeReleaseReady(me);", backstop)
+        self.assertIn("if (!wipeReady || released)", backstop)
+        fallback = backstop[backstop.index("if (!wipeReady || released)"):]
+        self.assertLess(fallback.index("HandleRepopRequest(packet)"), fallback.index("NoteDungeonWipeBotReleased(me)"))
+        self.assertIn("RelocateDungeonRevive(", fallback)
+        self.assertIn('bot.move.On(me->GetMapId()) == "stay"', backstop)
+
     def test_the_wipe_release_scope_preserves_other_release_paths(self):
         scope = body(MGR, "Player* BotMgr::DungeonWipeLeader(", "void BotMgr::NoteDungeonWipeRelease(")
         self.assertIn("InFivePlayerInstance(member)", scope)
         self.assertIn("PlayerLeadsDungeonParty(member, leader)", scope)
         note = body(MGR, "void BotMgr::NoteDungeonWipeRelease(", "void BotMgr::UpdateDungeonWipeReleases()")
-        self.assertIn("run::BotLedRunLeadOfParty(leader).IsEmpty()", note)
+        self.assertRegex(note, r"if \(!map \|\| !tbhost::dungeonwait::WipeReleaseScope\(map->IsDungeon\(\), "
+                         r"map->IsRaid\(\), map->IsBattlegroundOrArena\(\),\s+"
+                         r"PlayerLeadsDungeonParty\(leader, leader\), !run::BotLedRunLeadOfParty\(leader\).IsEmpty\(\)\)\)"
+                         r"\s+return;\s+_dungeonWipeReleases")
+        ready = body(MGR, "bool BotMgr::DungeonWipeReleaseReady(", "void BotMgr::NoteDungeonWipeBotReleased(")
+        self.assertIn("DungeonWipeLeader(bot)", ready)
         party = body(MGR, "bool InFivePlayerInstance(", "bool PartyInFivePlayerInstance(")
         for gate in ("->IsDungeon()", "!who->GetMap()->IsRaid()", "!group->isRaidGroup()", "group->IsLeader("):
             self.assertIn(gate, party)

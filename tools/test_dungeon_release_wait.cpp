@@ -1,6 +1,5 @@
 #include "../forever/src/host/TbDungeonReleaseWaitPolicy.h"
 #include "../forever/src/host/TbBackstopPure.h"
-#include "../runtime/RunReleaseHold.h"
 
 #include <cassert>
 #include <cstdint>
@@ -8,11 +7,13 @@
 using tbhost::dungeonwait::Copy;
 using tbhost::dungeonwait::Wait;
 using tbhost::dungeonwait::WipeRelease;
+using tbhost::dungeonwait::WipeReleaseScope;
 
 static void TestReleasedLeaderReturns()
 {
     assert(WipeRelease(true, false, true, false, false));
     assert(WipeRelease(true, true, false, false, false));
+    assert(!WipeRelease(true, true, false, true, false));
     assert(!WipeRelease(true, false, false, false, false));
 }
 
@@ -59,28 +60,14 @@ static void TestTwoRealPlayers()
     assert(WipeRelease(true, false, true, false, false));
 }
 
-static void TestOtherGroupsKeepTheirReleaseRule()
+static void TestWipeReleaseDispatch()
 {
-    using TortoiseBots::BotActivity;
-    using namespace TortoiseBots::RunReleaseHold;
-    struct Case
-    {
-        BotActivity lease;
-        bool instance;
-        bool held;
-        AutoRelease before;
-    };
-    Case const cases[] = {
-        {BotActivity::Idle, false, false, AutoRelease::Stock},
-        {BotActivity::Dungeon, true, true, AutoRelease::Wait},
-        {BotActivity::PlayerMaster, true, false, AutoRelease::Stock},
-    };
-    for (Case const& c : cases)
-    {
-        AutoRelease const after = WipeRelease(false, true, false, false, false) ? AutoRelease::Release :
-            Decide(c.lease, c.held, false, false, c.instance);
-        assert(after == c.before);
-    }
+    assert(WipeReleaseScope(true, false, false, true, false));   // Player-led dungeon
+    assert(!WipeReleaseScope(true, false, false, false, true));  // Bot-led run
+    assert(!WipeReleaseScope(true, false, false, true, true));   // Bot-led run with a player leading the party
+    assert(!WipeReleaseScope(true, true, false, true, false));   // Raid
+    assert(!WipeReleaseScope(false, false, true, true, false));  // Battleground
+    assert(!WipeReleaseScope(false, false, false, true, false)); // Open world
 }
 
 int main()
@@ -91,7 +78,7 @@ int main()
     TestBotHealerUsesSoulstone();
     TestLastBotWinsTheFight();
     TestTwoRealPlayers();
-    TestOtherGroupsKeepTheirReleaseRule();
+    TestWipeReleaseDispatch();
 
     Copy const dungeon{209, 17};
     Wait aliveExit;
