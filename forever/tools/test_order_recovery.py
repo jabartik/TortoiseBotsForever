@@ -1095,7 +1095,8 @@ int main()
 
 ORDER_SCOPE = r'''
 #include "host/player/TbTbPlayerScopePure.h"
-using namespace TortoiseBots::player;
+namespace player = TortoiseBots::player;
+using namespace player;
 struct Player
 {
     int GetGUID() const { return id; }
@@ -1115,7 +1116,7 @@ bool CheckPartyLeadAccess(Player* sender, Player* leader, std::string&, std::str
 bool CheckBotAccess(Player*, int, std::string&, std::string&) { return true; }
 }
 
-TbBotCheck CheckOf(Player* sender, Player* bot, Tier tier)
+TbBotCheck CheckOf(Player* sender, Player* bot, player::Tier tier)
 {
     TbBotCheck check;
     check.name = bot->facts.owned ? "Owned bot" : "Pool bot";
