@@ -29,6 +29,7 @@ read from both files, depending on how the summon starts.
 | [`AiPlayerbot.DefaultFormation`](#aiplayerbotdefaultformation) | `chaos` | The idle formation bots take around the leader. |
 | [`AiPlayerbot.RaidFollowWedge`](#aiplayerbotraidfollowwedge) | `0` | Spreads instance followers behind the leader and has stragglers walk its path. |
 | [`AiPlayerbot.FollowOwnerSteps`](#aiplayerbotfollowownersteps) | `0` | A follower repeats your jumps where the navmesh has no route to you (the chains up to Upper Blackrock Spire, a ledge). |
+| `AiPlayerbot.FollowPlayerWaterTrack` | `0` | A swimming follower can retrace your route out of the water in dungeons with the breath watch. |
 | [`AiPlayerbot.CatchUpToOwner`](#aiplayerbotcatchuptoowner) | `0` | A follower that still cannot reach you after 15 seconds is set down beside you. |
 | [`AiPlayerbot.TeleportLandingFall`](#aiplayerbotteleportlandingfall) | `0` | Drops a bot to the floor after a teleport that ends in mid-air. |
 | [`AiPlayerbot.OwnedBotMaintenanceEnabled`](#aiplayerbotownedbotmaintenanceenabled) | `0` | Enables `.bot maintenance`. |

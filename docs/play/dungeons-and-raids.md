@@ -37,7 +37,7 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 - Healers cast from the water as soon as the patient is in spell range and in sight.
 - A bot coming up for air finishes that move before it resumes the approach.
 
-With `AiPlayerbot.FollowOwnerSteps = 1` (off by default), followers in dungeons with the breath watch remember your last
+With `AiPlayerbot.FollowPlayerWaterTrack = 1` (off by default), followers in dungeons with the breath watch remember your last
 120 yards in and out of water. Once you have been dry for a second, a swimming follower takes the latest point it can
 reach directly and follows your recorded route to shore. If it cannot reach the route, it tries surfacing up to three
 times before returning to ordinary follow. Shut doors and hostile packs stop the follower. Combat, a stay or attack

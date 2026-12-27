@@ -5,9 +5,9 @@
 
 namespace ai
 {
-    inline bool OwnerShoreEnabled(bool ownerSteps, bool dungeon, bool breathWatch, bool groupedPlayer)
+    inline bool OwnerShoreEnabled(bool waterTrack, bool dungeon, bool breathWatch, bool groupedPlayer)
     {
-        return ownerSteps && dungeon && breathWatch && groupedPlayer;
+        return waterTrack && dungeon && breathWatch && groupedPlayer;
     }
 
     struct OwnerShoreTrail

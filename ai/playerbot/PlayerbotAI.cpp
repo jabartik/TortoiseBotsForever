@@ -893,7 +893,10 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     UpdateOwnTrail();
     // The player's own way, his jumps included, and the catch-up that brings a bot beside him when it still cannot follow
     // (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner).
-    UpdateOwnerSteps();
+    if (OwnerShoreReady())
+        ownerSteps.ResetWalk();
+    else
+        UpdateOwnerSteps();
 
     if(aiInternalUpdateDelay > elapsed)
     {
@@ -1602,7 +1605,7 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
 
 void PlayerbotAI::UpdateOwnerShoreTrail()
 {
-    if (!sPlayerbotAIConfig.followOwnerSteps && !ownerShoreMap)
+    if (!sPlayerbotAIConfig.followPlayerWaterTrack && !ownerShoreMap)
         return;
     Map const* const map = bot->FindMap();
     bool const dungeon = map && map->IsDungeon() && !map->IsRaid();
@@ -1617,7 +1620,7 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
         if (live)
             StopMoving();
     };
-    if (!ai::OwnerShoreEnabled(sPlayerbotAIConfig.followOwnerSteps, dungeon, watch, grouped) ||
+    if (!ai::OwnerShoreEnabled(sPlayerbotAIConfig.followPlayerWaterTrack, dungeon, watch, grouped) ||
         !bot->IsAlive() || !guide->IsAlive() || !guide->IsInWorld() || !bot->IsInWorld() ||
         guide->IsBeingTeleported() || bot->IsBeingTeleported() || guide->GetTransport() || guide->GetVehicle() ||
         guide->IsFlying() || guide->IsInFlight() || !ai::OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot)))
@@ -1695,11 +1698,6 @@ void PlayerbotAI::UpdateOwnTrail()
 // Free follow and the followers of a player-led run only; a bot-led run keeps its own summons (ai::OwnerFollowRoleAllowed).
 void PlayerbotAI::UpdateOwnerSteps()
 {
-    if (OwnerShoreReady())
-    {
-        ownerSteps.ResetWalk();
-        return;
-    }
     Map* map = bot ? bot->FindMap() : nullptr;
     Group* group = bot ? bot->GetGroup() : nullptr;
     // With the dungeon's hold-before-packs follow on, neither half may carry a bot past the pack it holds the bot short of.
