@@ -30,7 +30,7 @@ void ResetAiAction::ResetStrategies()
     ai->ResetStrategies(loadStrats);
 
     if (fullReset)
-        sPlayerbotDbStore.Save(ai);
+        sPlayerbotDbStore.SaveExplicit(ai);
 }
 
 void ResetAiAction::ResetValues()
@@ -78,7 +78,7 @@ bool SaveAiAction::Execute(Event& event)
       trim(preset);
    }
 
-   sPlayerbotDbStore.Save(ai, preset);
+   sPlayerbotDbStore.SaveExplicit(ai, preset);
 
    if (Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster())
    {

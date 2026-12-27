@@ -27,6 +27,7 @@ public:
     }
 
     void Save(PlayerbotAI *ai, std::string preset = "");
+    void SaveExplicit(PlayerbotAI *ai, std::string preset = "");
     void Load(PlayerbotAI *ai, std::string preset = "");
     void Reset(PlayerbotAI *ai, std::string preset = "");
     // Talent topology changes invalidate complete co/nc/dead/react snapshots,

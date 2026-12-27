@@ -11,13 +11,14 @@ What it proves (each is a bug the build alone does not catch):
     statement runs after the schema probe, through forever/src/host/TbCharStore.h;
   * the characters migration ships the table TB's schema demands, idempotently, and the module's own
     CREATE names the same columns (the two cannot drift);
-  * the brain saves values on teardown by its stored guidLow (no Player touched);
+  * teardown saves by stored guidLow after reading the default settings in that session;
   * the strategy auto-save gate stays off (co/nc/de edits never reach Save; #135 flips it).
 
 Run:  python3 -m unittest forever/tools/test_aistore_wiring.py
 """
 import pathlib
 import re
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -83,6 +84,61 @@ class Registration(unittest.TestCase):
 
 
 class StoreWiring(unittest.TestCase):
+    def test_load_query_returns_a_marker_even_without_saved_rows(self):
+        pure = STORE_H.read_text()
+        expression = pure.split("inline std::string SelectValuesSql(", 1)[1].split("return ", 1)[1].split(";", 1)[0]
+        literals = re.findall(r'"[^"]*"|std::to_string\(guid\)|\bpreset\b', expression)
+        sql = "".join({"std::to_string(guid)": "7", "preset": ""}.get(part, part[1:-1]) for part in literals)
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE ai_playerbot_db_store (guid INTEGER, preset TEXT, key TEXT, value TEXT)")
+            self.assertEqual(db.execute(sql).fetchall(), [("", "")])
+            db.executemany("INSERT INTO ai_playerbot_db_store VALUES (?, ?, ?, ?)", [
+                (7, "", "co", "+first"), (7, "other", "co", "+other"),
+                (8, "", "co", "+unrelated"), (7, "", "co", "+last"),
+            ])
+            self.assertEqual(db.execute(sql).fetchall(), [("", ""), ("co", "+first"), ("co", "+last")])
+            db.execute("DROP TABLE ai_playerbot_db_store")
+            with self.assertRaises(sqlite3.OperationalError):
+                db.execute(sql)
+
+    def test_logout_save_requires_a_read_of_that_characters_default_settings(self):
+        engine = code_only(ENGINE.read_text())
+        dispose = engine.split("void Dispose(Brain* brain)", 1)[1].split("delete brain;", 1)[0]
+        self.assertRegex(dispose, r"if \(brain->ai->GetDefaultValuesReadGuid\(\) == brain->guidLow\)\s*"
+                         r"ai::slice::aistore::SaveValues")
+        load = code_only(STORE_CPP.read_text()).split("void LoadAll(", 1)[1].split("void SaveAll(", 1)[0]
+        self.assertRegex(load, r"if \(positionsRead && preset.empty\(\)\)\s*ai->SetDefaultValuesReadGuid\(guid\);")
+        rebuild = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text().split("void PlayerbotAI::ResetStrategies(", 1)[1]
+        self.assertRegex(rebuild, r"if \(autoLoad && HasPlayerRelation\(\).*sPlayerbotDbStore.Load\(this\)")
+
+    def test_position_load_keeps_valid_entries_and_empty_rows(self):
+        positions = code_only((ROOT / "ai/playerbot/strategy/values/PositionValue.cpp").read_text())
+        load = positions.split("bool PositionValue::Load(", 1)[1].split("PositionEntry SinglePositionValue", 1)[0]
+        self.assertEqual(load.count("continue;"), 2)
+        self.assertRegex(load, r"if \(loaded.empty\(\) && !text.empty\(\)\)\s*return false;\s*value.swap")
+        action = code_only((ROOT / "ai/playerbot/strategy/actions/PositionAction.cpp").read_text())
+        self.assertLess(action.index('name.find_first_of("=^,")'), action.index("posMap[name]"))
+
+    def test_automatic_default_save_requires_read_and_explicit_save_sets_mark(self):
+        store = code_only(STORE_CPP.read_text())
+        auto = store.split("void PlayerbotDbStore::Save(", 1)[1].split("void PlayerbotDbStore::", 1)[0]
+        self.assertRegex(auto, r"if \(preset.empty\(\) && ai->GetDefaultValuesReadGuid\(\) != guid\)\s*return;")
+        save_all = store.split("void SaveAll(", 1)[1].split("void ResetAll(", 1)[0]
+        self.assertEqual(save_all.count("ai->SetDefaultValuesReadGuid(guid);"), 2)
+        for path in ("ai/playerbot/strategy/actions/ResetAiAction.cpp", "forever/src/host/TbAddonAi.cpp"):
+            self.assertEqual(code_only((ROOT / path).read_text()).count("sPlayerbotDbStore.SaveExplicit("), 2)
+
+    def test_empty_strategies_recover_after_all_rows_are_replayed(self):
+        store = code_only(STORE_CPP.read_text())
+        replay = store.split("for (LoadOp const& op : plan.ops)", 1)[1].split("std::list<std::string> values;", 1)[0]
+        handler = replay.split("}, [&](char const*)", 1)[1].split("});", 1)[0]
+        self.assertNotIn("ClearStrategies", handler)
+        self.assertNotIn("ChangeStrategy", handler)
+        after = replay.split("});", 1)[1]
+        self.assertIn("ai->GetStrategies(state).empty()", after)
+        self.assertIn("plan.clearCombat", after)
+        self.assertIn("plan.clearNonCombat", after)
+
     def test_load_save_reset_invalidate_defined_in_slice_store(self):
         store = code_only(STORE_CPP.read_text())
         self.assertIn("void PlayerbotDbStore::Load(PlayerbotAI* ai, std::string preset)", store)

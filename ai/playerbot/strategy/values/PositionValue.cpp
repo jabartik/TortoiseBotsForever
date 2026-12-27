@@ -2,6 +2,11 @@
 #include "playerbot/playerbot.h"
 #include "PositionValue.h"
 
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <sstream>
+
 using namespace ai;
 
 PositionValue::PositionValue(PlayerbotAI* ai, std::string name)
@@ -30,24 +35,28 @@ std::string PositionValue::Save()
 
 bool PositionValue::Load(std::string text)
 {
-    value.clear();
-
-    std::vector<std::string> ss = split(text, '^');
-    for (std::vector<std::string>::iterator i = ss.begin(); i != ss.end(); ++i)
+    PositionMap loaded;
+    for (std::string const& entry : split(text, '^'))
     {
-        std::vector<std::string> s1 = split(*i, '=');
-        if (s1.size() != 2) continue;
-        std::string name = s1[0];
+        std::size_t const separator = entry.find('=');
+        if (separator == 0 || separator == std::string::npos)
+            continue;
 
-        std::vector<std::string> s2 = split(s1[1], ',');
-        if (s2.size() != 4) continue;
-        double x = atof(s2[0].c_str());
-        double y = atof(s2[1].c_str());
-        double z = atof(s2[2].c_str());
-        uint32 mapId = atoi(s2[3].c_str());
+        std::istringstream coordinates(entry.substr(separator + 1));
+        float x, y, z;
+        std::int64_t mapId;
+        char first, second, third;
+        if (!(coordinates >> x >> first >> y >> second >> z >> third >> mapId) ||
+            first != ',' || second != ',' || third != ',' || coordinates.peek() != std::char_traits<char>::eof() ||
+            !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+            mapId < 0 || mapId > std::numeric_limits<uint32>::max())
+            continue;
 
-        value[name].Set(x, y, z, mapId);
+        loaded[entry.substr(0, separator)].Set(x, y, z, static_cast<uint32>(mapId));
     }
+    if (loaded.empty() && !text.empty())
+        return false;
+    value.swap(loaded);
     return true;
 }
 

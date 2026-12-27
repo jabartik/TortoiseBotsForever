@@ -66,6 +66,11 @@ bool PositionAction::Execute(Event& event)
     }
 
     std::string name = params[0];
+    if (name.find_first_of("=^,>") != std::string::npos && params[1] != "?" && params[1] != "reset")
+    {
+        ai->TellPlayer(requester, "Position names cannot contain an equals sign, a caret, a comma, or a greater-than sign.");
+        return false;
+    }
     std::string action = params[1];
 	ai::PositionEntry pos = posMap[name];
 	if (action == "?")
