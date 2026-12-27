@@ -5883,12 +5883,12 @@ void PlayerbotAI::ResetStrategies(bool autoLoad)
     AiFactory::AddDefaultNonCombatStrategies(bot, this, engines[(uint8)BotState::BOT_STATE_NON_COMBAT]);
     AiFactory::AddDefaultDeadStrategies(bot, this, engines[(uint8)BotState::BOT_STATE_DEAD]);
     AiFactory::AddDefaultReactionStrategies(bot, this, reactionEngine);
-    // A load that fails as a whole ends the load only (a single bad row never gets here): the rebuild goes on, so the bot
-    // keeps working triggers, and Save writes nothing over the stored rows until a load has worked.
+    // A load that fails as a whole (a single bad row never gets here) ends the load only: the rebuild goes on, so the bot
+    // keeps working triggers.
     if (autoLoad && HasPlayerRelation() && !TortoiseBots::orderguard::Run([this] { sPlayerbotDbStore.Load(this); },
         [this](char const* what)
         {
-            sLog.outError("TortoiseBots: the stored settings of %s could not be loaded, they are not saved over until a load works: %s", bot->GetName().c_str(), what);
+            sLog.outError("TortoiseBots: the stored settings of %s could not be loaded, the bot goes on without the rest: %s", bot->GetName().c_str(), what);
         }))
         ReleasePullHold();   // the load did not reach its own release of a stored pull anchor
 
@@ -5917,8 +5917,6 @@ void PlayerbotAI::ResetStrategies(bool autoLoad)
     // until the player whispers "follow" (ai::NeedsDefaultMovementMode).
     if (ai::NeedsDefaultMovementMode(bot->InBattleground(), HasActivePlayerMaster(), HasActiveMovementStrategy()))
         SetMovementStrategy(GetDefaultMovementStrategy());
-    if (autoLoad)
-        sPlayerbotDbStore.NoteRebuilt(this);
 
     for (uint8 i = 0; i < (uint8)BotState::BOT_STATE_ALL; i++)
     {

@@ -29,8 +29,6 @@ public:
     void Save(PlayerbotAI *ai, std::string preset = "");
     void Load(PlayerbotAI *ai, std::string preset = "");
     void Reset(PlayerbotAI *ai, std::string preset = "");
-    // The rebuild after a load is done: what it added on top (role, movement mode) is not a new value of a stored row.
-    void NoteRebuilt(PlayerbotAI *ai);
     // Talent topology changes invalidate complete co/nc/dead/react snapshots,
     // but independent value rows (formation, targets, and other durable AI
     // state) remain valid and must be retained.

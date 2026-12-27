@@ -160,7 +160,6 @@ void ResetBotAi(Player* bot, PlayerbotAI* ai)
             TbCharStore::Execute(ai::slice::aipreset::DeleteDefaultValuesSql(guid));
         }
     }
-    ai->GetAiObjectContext()->ForgetUnread();   // a full reset keeps nothing, also what could not be read
     ai->ResetStrategies(false);
     sPlayerbotDbStore.Save(ai, "");
 }

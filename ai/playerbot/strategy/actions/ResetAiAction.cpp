@@ -12,8 +12,6 @@ std::string& trim(std::string& s);
 bool ResetAiAction::Execute(Event& event)
 {
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
-    if (fullReset)
-        context->ForgetUnread();   // a full reset keeps nothing, also what could not be read
     ResetValues();
     ResetStrategies();
 
@@ -60,7 +58,7 @@ void ResetAiAction::ResetValues()
             if (fullReset)
                 value->Reset();
             else
-                context->Load({ val });   // a row that cannot be read is skipped, the next ones are read
+                value->Load(text);
 
         } while (results->NextRow());
 

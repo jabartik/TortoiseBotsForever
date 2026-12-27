@@ -3,8 +3,8 @@
 
 PlayerbotAI::ResetStrategies, the store's LoadAll and SaveAll, AiObjectContext::Load and Save, Engine::ProcessTriggers, Engine::CanExecuteAction and SetValueAction::Execute are compiled as they stand in the source
 against small stand-ins:
-- a stored row that cannot be read: the other rows are read, the bot has working triggers, and Save keeps the row;
-  a load that fails as a whole: the rebuild goes on and Save writes nothing;
+- a stored row that cannot be read: it is skipped with one log line, the other rows are read and saved, and the bot has
+  working triggers; a load that fails as a whole: the rebuild goes on;
 - a trigger that fails: an order held by a later trigger runs at the next tick;
 - `set value`: a number is checked before it is narrowed, so -1 stays "random" and too large a number is refused;
 - a check of an action that fails: the order mark is taken back, the node is freed and the next order runs
@@ -266,7 +266,6 @@ struct Store
 {
     void Load(PlayerbotAI* bot) { ai::slice::aistore::LoadAll(bot, 5, ""); }
     void Save(PlayerbotAI* bot) { ai::slice::aistore::SaveAll(bot, 5, ""); }
-    void NoteRebuilt(PlayerbotAI* bot) { ai::slice::aistore::NoteStrategyLists(bot); }
 } sPlayerbotDbStore;
 '''
 
@@ -288,7 +287,7 @@ int main()
     ai.bot = &bot;
     stored = {
         { "co", "+default,+stored" },
-        { "nc", "+broken,+kept" },
+        { "nc", "+broken,+gone" },
         { "value", "manual saved string::first>alpha" },
         { "value", "manual saved int::middle>not a number" },
         { "value", "manual saved string::third>gamma" },
@@ -311,35 +310,28 @@ int main()
     assert(logged[0].find("nc") != std::string::npos);
     assert(logged[1].find("manual saved int::middle") != std::string::npos);
 
-    sPlayerbotDbStore.Save(&ai);                                     // nothing that was stored is lost
-    assert(saved("value", "manual saved string::first>alpha"));
-    assert(saved("value", "manual saved int::middle>not a number"));
-    assert(saved("value", "manual saved string::third>gamma"));
-    assert(saved("nc", "+broken,+kept"));
-
-    ai.context.GetUntypedValue("manual saved int::middle")->value = 7;   // new values win over the kept rows
-    ai.ChangeStrategy("+extra", BotState::BOT_STATE_NON_COMBAT);
     sPlayerbotDbStore.Save(&ai);
-    assert(saved("value", "manual saved int::middle>7"));
-    assert(!saved("nc", "+broken,+kept"));
+    assert(saved("value", "manual saved string::first>alpha"));
+    assert(saved("value", "manual saved string::third>gamma"));
+    assert(!saved("value", "manual saved int::middle>not a number"));
+    assert(saved("co", "+default,+potions,+stored,+tank"));
+    assert(saved("nc", "+default,+tank"));                           // never an empty list
 
-    ai.context.ForgetUnread();                                       // the load as a whole fails
-    databaseGone = true;
+    ai.ResetStrategies(false);                                       // "reset strats": the kit, and nothing comes back
+    sPlayerbotDbStore.Save(&ai);
+    assert(saved("co", "+default,+tank") && saved("nc", "+default,+tank"));
+    ai.context.GetUntypedValue("manual saved string::first")->text.clear();   // "reset values": the same
+    sPlayerbotDbStore.Save(&ai);
+    assert(!saved("value", "manual saved string::first>alpha"));
+
+    databaseGone = true;                                             // the load as a whole fails
     logged.clear();
-    writes.clear();
     ai.released = 0;
     ai.ResetStrategies(true);
     for (Engine* engine : ai.engines)
         assert(!engine->initMode && engine->activeTriggers > 0);
     assert(ai.released == 1);
     assert(logged.size() == 1 && logged[0].find("Bot") != std::string::npos && logged[0].find("database gone") != std::string::npos);
-    sPlayerbotDbStore.Save(&ai);
-    assert(writes.empty());                                          // and nothing is written over the stored rows
-
-    databaseGone = false;                                            // until a load works
-    ai.ResetStrategies(true);
-    sPlayerbotDbStore.Save(&ai);
-    assert(writes.size() == 1);
     return 0;
 }
 '''
@@ -646,17 +638,14 @@ class OrderRecovery(unittest.TestCase):
             run = subprocess.run([str(exe)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
-    def test_an_unreadable_row_costs_no_other_row_and_is_kept(self):
-        header = read("ai/playerbot/strategy/AiObjectContext.h")
-        at = header.index("        struct UnreadRow")
-        unread = header[at:header.index("\n", header.index("void ForgetUnread()", at))] + "\n"
+    def test_an_unreadable_row_costs_no_other_row(self):
         context = read("ai/playerbot/strategy/AiObjectContext.cpp")
         values = (function(context, "std::list<std::string> AiObjectContext::Save()")
                   + function(context, "void AiObjectContext::Load(std::list<std::string> data)"))
         store = read("forever/src/slice/SliceDbStore.cpp")
-        load_and_save = store[store.index("BotState RowState("):store.index("void ResetAll(")]
+        load_and_save = store[store.index("void LoadAll("):store.index("void ResetAll(")]
         rebuild = function(read("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::ResetStrategies(bool autoLoad)\n")
-        self.play(HEAD + REBUILD + unread + REBUILD_STORE + load_and_save + REBUILD_MAIN + values + rebuild + REBUILD_PLAY)
+        self.play(HEAD + REBUILD + REBUILD_STORE + load_and_save + REBUILD_MAIN + values + rebuild + REBUILD_PLAY)
 
     def test_a_failed_trigger_leaves_the_later_orders(self):
         code = function(read("ai/playerbot/strategy/Engine.cpp"), "void Engine::ProcessTriggers(bool minimal)\n")
