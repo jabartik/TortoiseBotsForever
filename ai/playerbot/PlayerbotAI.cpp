@@ -22,6 +22,7 @@
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
+#include "Corpse.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbOnyxiaGround.h"
 #include "host/TbPerfGuard.h"
@@ -3807,11 +3808,10 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 
     if (!partyRaiseWalkGoal_.IsEmpty())
     {
-        Unit* const body = GetUnit(partyRaiseWalkGoal_);
-        Player* const member = body ? body->ToPlayer() : nullptr;
+        Player* const member = ObjectAccessor::FindPlayer(partyRaiseWalkGoal_);
         if (!bot->IsAlive() || bot->IsInCombat() || !InPlayerLedDungeon() || !member ||
-            !member->IsInWorld() || member->FindMap() != bot->FindMap() || member->GetGroup() != bot->GetGroup() ||
-            member->IsAlive() || member->HasPlayerFlag(PLAYER_FLAGS_GHOST) || member->IsResurrectRequested())
+            member->GetGroup() != bot->GetGroup() || member->IsAlive() || member->IsResurrectRequested() ||
+            !PartyRaiseBody(member))
             ClearPartyRaiseWalkGoal();
     }
 
@@ -5171,7 +5171,9 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         // bot cannot path to a master on another map, so it would wait outside
         // forever (first entry, or after reviving outside from a wipe).
         // Bring it in like the summon on leaving a dungeon brings it out.
-        if (!runLeadHeld && group && group == master->GetGroup() && master->GetMap()->IsDungeon() &&
+        bool const exitHeld = bot->GetMap()->IsDungeon() && bot->GetMap() != master->GetMap() &&
+            TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot);
+        if (!runLeadHeld && !exitHeld && group && group == master->GetGroup() && master->GetMap()->IsDungeon() &&
             bot->GetMapId() != master->GetMapId() && HasActivePlayerMaster() &&
             HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
             time(nullptr) >= m_dungeonCatchUpAt)
@@ -5182,8 +5184,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
                     bot->GetName().c_str(), master->GetName().c_str());
         }
 
-        if (!runLeadHeld && !(bot->GetMap()->IsDungeon() && bot->GetMap() != master->GetMap() &&
-            TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot)))
+        if (!runLeadHeld && !exitHeld)
         {
             UpdatePortalFollow(master, group);
             UpdatePartyFlight(master, group);
@@ -8633,9 +8634,31 @@ bool PlayerbotAI::PartyRaiseCanRaise() const
     return name && HasSpell(name);
 }
 
+Corpse* PlayerbotAI::ReleasedDungeonLeaderCorpse(Unit* target) const
+{
+    Player* const leader = target ? target->ToPlayer() : nullptr;
+    Group* const group = bot->GetGroup();
+    if (!leader || !leader->HasPlayerFlag(PLAYER_FLAGS_GHOST) || leader->IsAlive() || !leader->IsInWorld() ||
+        leader->IsBeingTeleported() || leader->IsResurrectRequested() ||
+        leader->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION) || !leader->GetSession() || leader->GetSession()->IsBot() ||
+        !group || group != leader->GetGroup() || !group->IsLeader(leader->GetGUID()) || group->isRaidGroup() ||
+        !InPlayerLedDungeon())
+        return nullptr;
+    Corpse* const corpse = bot->GetMap()->GetCorpseByPlayer(leader->GetGUID());
+    return corpse && corpse->IsInWorld() && corpse->FindMap() == bot->FindMap() ? corpse : nullptr;
+}
+
+WorldObject* PlayerbotAI::PartyRaiseBody(Unit* target) const
+{
+    if (Player* const member = target ? target->ToPlayer() : nullptr;
+        member && member->HasPlayerFlag(PLAYER_FLAGS_GHOST) && InPlayerLedDungeon())
+        return ReleasedDungeonLeaderCorpse(member);
+    return target && target->IsInWorld() && target->FindMap() == bot->FindMap() ? target : nullptr;
+}
+
 bool PlayerbotAI::PartyRaiseManaShort(Unit* target) const
 {
-    if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
+    if (!bot || !PartyRaiseBody(target))
         return false;
     if (!InPlayerLedDungeon() && !InPlayerLedOutdoors())
         return false;
@@ -8683,7 +8706,8 @@ void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector
 TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs)
 {
     TortoiseBots::partyraise::RaiseScene scene;
-    scene.body = { target->GetPositionX(), target->GetPositionY(), target->GetPositionZ() };
+    if (WorldObject* const body = PartyRaiseBody(target))
+        scene.body = { body->GetPositionX(), body->GetPositionY(), body->GetPositionZ() };
     if (Player* const master = GetLiveMaster())
         scene.player = { master->GetPositionX(), master->GetPositionY(), master->GetPositionZ() };
     for (ObjectGuid const& guid : packs)
@@ -8700,14 +8724,15 @@ TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, 
 
 bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
 {
-    if (!target || !bot)
+    WorldObject* const body = bot ? PartyRaiseBody(target) : nullptr;
+    if (!body)
         return false;
     auto const scope = target == PartyRaiseCompanyPlayer() ? TortoiseBots::partyraise::RaiseScope::Dungeon
                                                            : TortoiseBots::partyraise::RaiseScope::None;
     uint32 const retryMs = TortoiseBots::partyraise::RaiseRetryMs(scope);
-    auto seen = [this, target]() { return bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS); };
+    auto seen = [this, body]() { return bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS); };
     return raiseBlocks_.Blocked(PartyRaiseDeathKey(target), WorldTimer::getMSTime(),
-        [&](float rangeYd) { return bot->GetDistance(target) <= rangeYd && seen(); },
+        [&](float rangeYd) { return bot->GetDistance(body) <= rangeYd && seen(); },
         [&](std::vector<ObjectGuid> const& packs) { return PartyRaiseScene(target, packs); },
         [&](float rangeYd, std::vector<ObjectGuid>& packs)
         {

@@ -21,6 +21,42 @@ AI = read("ai/playerbot/PlayerbotAI.cpp")
 
 
 class DungeonReleaseWait(unittest.TestCase):
+    def test_living_tank_and_healer_keep_the_death_copy_after_release(self):
+        scripts = read("forever/src/TbScripts.cpp")
+        self.assertIn("NoteDungeonLeaderDeath(player)", scripts)
+        self.assertIn("UpdateDungeonLeaderDeaths()", MGR)
+        self.assertLess(THINK.index('reason = "waiting for dungeon return"'), THINK.index("me->TeleportTo(landing)"))
+        self.assertIn("kept = kept || dungeonExitHeld", THINK)
+
+    def test_return_to_death_copy_restores_follow(self):
+        self.assertIn("EndDungeonReleaseWaits(player)", MAP_CHANGE)
+        self.assertIn("bot.dungeonWait.LeaderEndsWait(", THINK)
+
+    def test_released_leader_is_raised_at_the_body_by_a_normal_spell(self):
+        pick = read("ai/playerbot/strategy/values/PartyMemberToResurrect.cpp")
+        reach = read("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        cast = read("ai/playerbot/strategy/actions/GenericSpellActions.cpp")
+        self.assertIn("ReleasedDungeonLeaderCorpse", pick)
+        self.assertIn("PartyRaiseBody(target)", reach)
+        self.assertIn("packet.Cast.Target.Flags = TARGET_FLAG_CORPSE_ALLY", cast)
+        self.assertIn("packet.Cast.Target.Unit = corpse->GetGUID()", cast)
+        self.assertIn("HandleCastSpellOpcode(packet)", cast)
+
+    def test_living_leader_in_town_has_ten_minutes(self):
+        policy = read("forever/src/host/TbDungeonReleaseWaitPolicy.h")
+        self.assertIn("kAliveGraceMs = 10 * 60 * 1000", policy)
+        self.assertIn("now - *aliveSince >= kAliveGraceMs", policy)
+
+    def test_only_summon_overrides_the_wait_as_a_movement_order(self):
+        order = body(MGR, "void BotMgr::NoteMovementOrder(", "void BotMgr::GiveMovementBack(")
+        self.assertIn('if (verb == "summon")', order)
+        self.assertLess(order.index('if (verb == "summon")'), order.index("dungeonWait.Override()"))
+        summon = read("forever/src/host/TbHostSummon.cpp")
+        self.assertLess(summon.index("if (!tele)"), summon.index('NoteMovementOrder(bot, "summon")'))
+        leave = body(MGR, "void BotMgr::NoteTeleportStarted(", "void BotMgr::MarkPractice(")
+        self.assertIn('std::string_view(how) == "order"', leave)
+        self.assertIn("dungeonWait.Override()", leave)
+
     def test_confirmed_wipe_releases_on_the_world_tick(self):
         release = body(MGR, "void BotMgr::UpdateDungeonWipeReleases()", "bool BotMgr::ReleaseHasEntrance(")
         self.assertIn("if (slot.guid == release.leader)", release)
@@ -83,9 +119,9 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertIn("AllowInstanceExit(bot->GetGUID(), player->GetGUID())", MAP_CHANGE)
         self.assertIn("if (releaseCopy)", MAP_CHANGE)
 
-    def test_resurrection_starts_the_sixty_second_wait(self):
-        self.assertIn("dungeonWait.Update(", THINK)
-        self.assertIn("master->HasPlayerFlag(PLAYER_FLAGS_GHOST)", THINK)
+    def test_resurrection_outside_starts_the_wait(self):
+        self.assertIn("dungeonWait.Update(leader->IsAlive(), ghost", THINK)
+        self.assertIn("leader->HasPlayerFlag(PLAYER_FLAGS_GHOST)", THINK)
         self.assertIn('reason = "waiting for dungeon return"', THINK)
 
     def test_entering_an_instance_ends_the_previous_wait(self):
@@ -97,9 +133,7 @@ class DungeonReleaseWait(unittest.TestCase):
         self.assertIn(eligibility_check, party)
         self.assertRegex(
             THINK,
-            r"if \(bot\.dungeonWait\.copy && master->GetMap\(\)->Instanceable\(\)\)\s+"
-            r"bot\.EndDungeonReleaseWait\(\);\s+"
-            r"else if \(bot\.dungeonWait\.Holding\(\) && !PlayerLeadsDungeonParty\(me, master\)\)\s+"
+            r"if \(!PlayerLeadsDungeonParty\(me, leader\)\)\s+"
             r"bot\.dungeonWait\.Override\(\);",
         )
         self.assertIn("bot.instanceExit && bot.instanceExitMaster == master->GetGUID()", THINK)
@@ -109,13 +143,6 @@ class DungeonReleaseWait(unittest.TestCase):
 
     def test_raid_conversion_outside_ends_the_wait_and_keeps_exit_permission(self):
         self.assert_party_change_allows_catch_up("!group->isRaidGroup()")
-
-    def test_follow_and_summon_override_the_wait(self):
-        order = body(MGR, "void BotMgr::NoteMovementOrder(", "void BotMgr::GiveMovementBack(")
-        self.assertIn('if (verb == "follow" || verb == "summon")', order)
-        self.assertIn("dungeonWait.Override()", order)
-        summon = read("forever/src/host/TbHostSummon.cpp")
-        self.assertLess(summon.index("if (!tele)"), summon.index('NoteMovementOrder(bot, "summon")'))
 
     def test_logout_ends_the_wait(self):
         logout = body(MGR, "void BotMgr::OnPlayerLogout(", "auto itr = _bots.find(leaving)")

@@ -84,6 +84,8 @@ static struct
 
 struct Unit;
 struct Player;
+struct Corpse;
+using WorldObject = Unit;
 class PlayerbotAI;
 
 struct PathGenerator { explicit PathGenerator(Unit const*) {} };
@@ -133,6 +135,8 @@ struct WorldPosition
 
 struct Map
 {
+    Corpse* corpse = nullptr;
+    Corpse* GetCorpseByPlayer(ObjectGuid guid) const;
     bool isInLineOfSight(int, float ax, float ay, float, float bx, float by, float, int, VMAP::ModelIgnoreFlags) const
     {
         return !g_world.DoorCuts(ax, ay, bx, by);
@@ -151,6 +155,8 @@ struct Unit
     ObjectGuid GetGUID() const { return guid; }
     std::string const& GetName() const { return name; }
     Player* ToPlayer();
+    Unit* ToUnit() { return this; }
+    Map* FindMap();
     float GetPositionX() const { return x; }
     float GetPositionY() const { return y; }
     float GetPositionZ() const { return z; }
@@ -165,9 +171,23 @@ struct Unit
     float GetExactDist(Unit const* o) const { return GetDistance(o); }
 };
 
+struct Corpse : Unit { ObjectGuid owner; };
+
+Corpse* Map::GetCorpseByPlayer(ObjectGuid guid) const
+{
+    return corpse && corpse->owner == guid ? corpse : nullptr;
+}
+
 enum PlayerFlags { PLAYER_FLAGS_GHOST = 16 };
 enum DeathState { CORPSE = 2 };
-struct Group { std::vector<Player*> members; };
+enum { SPELL_AURA_PREVENT_RESURRECTION };
+struct Group
+{
+    std::vector<Player*> members;
+    ObjectGuid leader;
+    bool IsLeader(ObjectGuid guid) const { return leader == guid; }
+    bool isRaidGroup() const { return false; }
+};
 static std::vector<Player*> LiveGroupMembers(Group* group) { return group ? group->members : std::vector<Player*>{}; }
 
 struct Player : Unit
@@ -183,19 +203,22 @@ struct Player : Unit
     Group* group = nullptr;
     bool realPlayer = false;
     bool released = false;
+    bool preventResurrection = false;
+    struct Session { bool bot = true; bool IsBot() const { return bot; } } session;
+    Session* GetSession() { session.bot = !realPlayer; return &session; }
     Group* GetGroup() const { return group; }
     bool IsBeingTeleported() const { return false; }
     bool HasPlayerFlag(PlayerFlags) const { return released; }
     bool IsResurrectRequested() const { return false; }
+    bool HasAuraType(int) const { return preventResurrection; }
     bool IsVisible() const { return true; }
     Map map;
     Map* GetMap() { return &map; }
-    Map* FindMap() { return mapId || instanceId != 1 ? &g_otherMap : &g_map; }
     int GetPhaseShift() const { return 0; }
     bool inCombat = false;
     bool IsInCombat() const { return inCombat; }
     bool casting = false;
-    bool IsNonMeleeSpellCast(bool) const { return casting; }
+    bool IsNonMeleeSpellCast(bool, bool = false, bool = false) const { return casting; }
     bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
     PlayerbotAI* ai = nullptr;
     inline static Map g_map;
@@ -203,6 +226,7 @@ struct Player : Unit
 };
 
 Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
+Map* Unit::FindMap() { return mapId || instanceId != 1 ? &Player::g_otherMap : &Player::g_map; }
 
 WorldPosition::WorldPosition(Unit const* unit) : x(unit->x), y(unit->y), z(unit->z) {}
 
@@ -444,6 +468,8 @@ public:
     TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target) { return { target->guid.id, deaths }; }
     bool PartyRaiseManaShort(Unit*) const { return manaShort; }
     bool PartyRaiseCanRaise() const { return true; }
+    Corpse* ReleasedDungeonLeaderCorpse(Unit* target) const;
+    WorldObject* PartyRaiseBody(Unit* target) const;
     bool CanMove() const { return canMove; }
     bool PartyReclaimHeld() const { return false; }
     void NotePartyRaiseMove(uint32 spline) { partyRaiseSpline_ = spline; }
@@ -510,7 +536,7 @@ public:
     PlayerbotAI* ai = nullptr;
     Player* bot = nullptr;
     Player* GetMaster() { return ai->master; }
-    bool IsTargetOfSpellCast(Player*, IsTargetOfResurrectSpell&) { return false; }
+    bool IsTargetOfSpellCast(Player*, IsTargetOfResurrectSpell&, ObjectGuid = {}) { return false; }
     Unit* FindPartyMember(FindDeadPlayer&) { return nullptr; }
     Unit* Calculate();
 };
@@ -679,7 +705,8 @@ struct Stage
             value.bot = &bot;
             action->target = value.Calculate();
         }
-        if (action->isUseful() && action->target && ai.CanMove() && bot.GetDistance(action->target) > 30.0f - 0.5f)
+        WorldObject* const targetBody = ai.PartyRaiseBody(action->target);
+        if (action->isUseful() && targetBody && ai.CanMove() && bot.GetDistance(targetBody) > 30.0f - 0.5f)
             action->ExecuteReach(event);
         worstTick = std::max(worstTick, g_world.searches - before);
         if (!g_walk.checked)
@@ -1512,6 +1539,35 @@ static void AReleasedPlayerEndsTheRaiseWalk()
     CHECK(s.ai.PartyRaiseWalkGoal().IsEmpty());
 }
 
+static void AReleasedLeaderIsReachedAtTheCorpseInside()
+{
+    Stage s(95.0f);
+    s.RaisePlayer();
+    s.player.mapId = 1;
+    s.player.x = -500.0f;
+    s.player.released = true;
+    s.player.group = &s.group;
+    s.group.leader = s.player.guid;
+
+    Corpse corpse;
+    corpse.guid.id = 30;
+    corpse.owner = s.player.guid;
+    corpse.x = s.body.x;
+    s.bot.map.corpse = &corpse;
+    Player nearer;
+    nearer.guid.id = 8;
+    nearer.x = 40.0f;
+    nearer.alive = false;
+    s.group.members.push_back(&nearer);
+
+    s.Tick();
+    CHECK(s.action->target == &s.player);
+    CHECK(g_walk.checked && g_walk.x > 0.0f && g_walk.x < corpse.x);
+    s.player.preventResurrection = true;
+    s.Tick();
+    CHECK(s.action->target == &nearer);
+}
+
 static void ASecondBodyDoesNotDivertTheHealer()
 {
     Stage s(100.0f);
@@ -2289,6 +2345,7 @@ int main()
     TheNextRaiseLegStartsWhenTheLastOneStops(false);
     TheNextRaiseLegStartsWhenTheLastOneStops(true);
     AReleasedPlayerEndsTheRaiseWalk();
+    AReleasedLeaderIsReachedAtTheCorpseInside();
     ASecondBodyDoesNotDivertTheHealer();
     AFarSearchThatFindsNothingIsMadeOnceASecond();
     AFarDeadPlayerIsWalkedTo();

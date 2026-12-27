@@ -2494,9 +2494,9 @@ namespace ai
         bool ExecuteReach(Event& event) override
         {
             Unit* const target = GetTarget();
-            if (target && !target->IsAlive() && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
-                ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
-                    target->GetPositionZ(), "raise walk"))
+            WorldObject* const body = ai->PartyRaiseBody(target);
+            if (body && !target->IsAlive() && ai::OwnStepShutDoorPathVetoed(ai, bot,
+                body->GetPositionX(), body->GetPositionY(), body->GetPositionZ(), "raise walk"))
                 return false;
             if (ai->UsesPartyRaiseRoute(target))
                 return MoveIntoRange(target, range);
@@ -2507,15 +2507,19 @@ namespace ai
         virtual bool isUseful() override
         {
             Unit* const target = GetTarget();
-            if (Player* const member = target ? target->ToPlayer() : nullptr;
-                member && ai->InPlayerLedDungeon() && member->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+            WorldObject* const body = ai->PartyRaiseBody(target);
+            if (!body)
+                return false;
+            bool const released = body != target;
+            if (released && (bot->IsInCombat() || ai->HasStrategy("stay", ai->GetState()) ||
+                bot->IsNonMeleeSpellCast(false, true, true)))
                 return false;
             if (target && RaiseTargetInScope(target) && !bot->IsInCombat())
             {
                 bool const committed = ai->PartyRaiseWalkGoal() == target->GetGUID();
                 raiseLeg_.hasLeg = false;
                 if (raiseLeg_.partial && raiseLegTarget_ == target->GetGUID() &&
-                    raiseLegBody_.distance(WorldPosition(target)) > TortoiseBots::partyraise::kWayGoalMovedYd)
+                    raiseLegBody_.distance(WorldPosition(body)) > TortoiseBots::partyraise::kWayGoalMovedYd)
                     ai->StopPartyRaiseMove();
                 if (ai->PartyRaiseBlocked(target))
                 {
@@ -2533,10 +2537,10 @@ namespace ai
                 float const rangeYd = std::max(
                     RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
                 // A body near by but out of sight (behind a wall) needs a walk too, up to the body: its way is checked the same.
-                bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+                bool const seen = bot->IsWithinLOSInMap(body, LINEOFSIGHT_ALL_CHECKS);
                 float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
                 RaiseWalkLeg leg;
-                if (!seen || bot->GetDistance(target) > stopYd)
+                if (!seen || bot->GetDistance(body) > (released ? range : stopYd))
                 {
                     if (!ai->StartPartyRaiseCompany(target, false))
                     {
@@ -2618,11 +2622,13 @@ namespace ai
                         ai->PartyRaiseSayNoWayOnce(target, true);
                     raiseLeg_ = std::move(leg);
                     raiseLegTarget_ = target->GetGUID();
-                    raiseLegBody_ = WorldPosition(target);
+                    raiseLegBody_ = WorldPosition(body);
                     raiseLegMs_ = now;
                 }
                 else
                     raiseStall_.Reset();
+                if (released)
+                    return raiseLeg_.hasLeg;
             }
             else
                 raiseStall_.Reset();
@@ -2638,12 +2644,13 @@ namespace ai
 
         virtual bool MoveIntoRange(Unit* target, float distance) override
         {
+            WorldObject* const body = ai->PartyRaiseBody(target);
             bool const checked = target && raiseLeg_.hasLeg && raiseLegTarget_ == target->GetGUID() &&
                 static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
             if (ai->UsesPartyRaiseRoute(target))
             {
-                if (!checked || (raiseLeg_.partial &&
-                    raiseLegBody_.distance(WorldPosition(target)) > TortoiseBots::partyraise::kWayGoalMovedYd) ||
+                if (!body || !checked || (raiseLeg_.partial &&
+                    raiseLegBody_.distance(WorldPosition(body)) > TortoiseBots::partyraise::kWayGoalMovedYd) ||
                     ai->PartyRaiseWalkPaused(target) || !ai->StartPartyRaiseCompany(target) ||
                     ai->PartyRaiseCompanyWait(target))
                     return false;

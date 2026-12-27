@@ -304,7 +304,8 @@ public:
     void MarkPractice(ObjectGuid botGuid);
     // The bot's master left the instance it is still in: the next catch-up may cross from the instance to the open world.
     void AllowInstanceExit(ObjectGuid characterGuid, ObjectGuid master);
-    void WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy);
+    static void NoteDungeonLeaderDeath(Player* leader);
+    void WaitForDungeonReturn(ObjectGuid characterGuid, tbhost::dungeonwait::Copy copy, ObjectGuid leader);
     void EndDungeonReleaseWaits(Player* master);
     // Map-thread callers pass their own map so the corpse check stays in that copy.
     static tbhost::dungeonwait::Copy DungeonReleaseCopy(Player* leader, Map* source = nullptr);
@@ -424,6 +425,7 @@ private:
         bool instanceExit = false;
         ObjectGuid instanceExitMaster;
         tbhost::dungeonwait::Wait dungeonWait;
+        ObjectGuid dungeonWaitLeader;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::dungeonwait::Copy dungeonDeathCopy;
 #endif
@@ -432,6 +434,7 @@ private:
             if (!dungeonWait.copy)
                 return;
             dungeonWait = {};
+            dungeonWaitLeader.Clear();
             instanceExit = false;
             instanceExitMaster.Clear();
         }
@@ -489,6 +492,7 @@ private:
     void TellPortalOutside();
     bool FollowThroughPortal(Bot& bot, Player* me, Player* master, std::optional<uint32> wipeInsideSince = {});
     void Think(Bot& bot, Player* me);
+    void UpdateDungeonLeaderDeaths();
 public:
     // N1: the one guarded call of Map::PlayerCannotEnter: "" = no objection, else the reason (see TbBotMgr.cpp).
     static std::string CanEnterMap(Player* who, uint32 mapId);

@@ -927,6 +927,7 @@ public:
         if (victim && victim->GetTypeId() == TYPEID_PLAYER)
         {
             Player* player = victim->ToPlayer();
+            BotMgr::NoteDungeonLeaderDeath(player);
             // This hook runs at the start of Unit::Kill; the core then sets JUST_DIED, whose Player::RemovePet saves the pet with its
             // current stance. The parked stance goes back before that save (fu-pet-stays-at-stand-1215).
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

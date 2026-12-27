@@ -359,7 +359,7 @@ void OnPlayerMapChanged(Player* player)
             bool const outsideGhost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && !bot->GetMap()->Instanceable() &&
                 bot->HasCorpse() && bot->GetCorpseLocation().GetMapId() == releaseCopy.map;
             if (bot->GetGroup() == group && !facts.commanded && !facts.dungeonCrew && (inCopy || outsideGhost))
-                manager.WaitForDungeonReturn(bot->GetGUID(), releaseCopy);
+                manager.WaitForDungeonReturn(bot->GetGUID(), releaseCopy, player->GetGUID());
         }
         if (ShouldFollowOutOfInstance(facts))
             manager.AllowInstanceExit(bot->GetGUID(), player->GetGUID());
