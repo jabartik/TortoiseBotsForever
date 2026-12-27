@@ -574,6 +574,9 @@ void RecoverGate(ClickGate& gate, Player* lead, GameObject* door, uint32 nowMs, 
             auto* const ai = PlayerbotAIStorage::Instance().GetAI(member);
             if (!ai || ai::PlayerDungeonRealPlayer(ai, member) != lead)
                 continue;
+            // Under a paused run the run's own door rules hold him on his side.
+            if (!BotInRunningRun(member) && BotRunNearGates(member, true))
+                continue;
         }
         int const side = GateSide(box, *member);
         // Already through: he has nothing to cross, also when he stands with his back to the shut leaf.
