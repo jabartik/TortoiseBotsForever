@@ -184,7 +184,7 @@ class QuestionAndHost(unittest.TestCase):
         self.assertLess(reach.index("bool ai::StandLeashRouteVetoed("), reach.index("bool ai::OwnStepShutDoorVetoed("))
         body = function_body(reach, r"static bool RunRouteDoorVetoed\(")
         path = function_body(reach, r"bool ai::OwnStepShutDoorPathVetoed\(")
-        self.assertIn("FirstShutDoorOnRoute(bot, route)", body)
+        self.assertIn("FirstShutDoorOnRoute(bot, gates, route, nullptr, except)", body)
         collision = function_body(reach, r"DoorWatch::NearDoor const\* FirstShutDoorOnRoute\(Player\* bot, "
                                          r"std::vector<DoorWatch::NearDoor> const\* gates,")
         self.assertIn("for (DoorWatch::NearDoor const& spot : *gates)", collision)

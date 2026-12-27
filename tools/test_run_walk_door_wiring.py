@@ -95,7 +95,8 @@ class RunWalkDoorWiring(unittest.TestCase):
         checked = {
             MOVES: {"Launch": 7, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
                     "MoveJump": 1, "MoveChaseCompat": 1, "MoveChase": 1},
-            REACH: {"Launch": 1},
+            # The second one is the walk to and through a gate that shuts by itself; it asks the door check first.
+            REACH: {"Launch": 2},
             FOLLOW: {"MoveJump": 1},
             ORDERS: {"Launch": 1},
             RAID_TACTICS: {"MoveCharge": 1},
