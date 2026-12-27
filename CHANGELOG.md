@@ -7,7 +7,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - The switch list includes the optional dungeon swim-follow setting.
 - The movement checks account for the swim-follow launch and verify that it checks for shut doors first.
 - The swim replay covers ordinary swimming with shore tracking off.
-- The dungeon release check follows the shared revive routine and verifies the entrance wait.
+- The dungeon release check verifies that a successful release revive starts the entrance wait.
+- The dungeon run check verifies that summons, portal follows and party flights skip the lead bot.
+- The dungeon entry check verifies that a refused portal teleport is reported before the general entry timeout.
+- A fight during a post-wipe dungeon return no longer stops a bot in midair after knockback.
+- The movement order check verifies that distance and queue checks come before follower pathfinding.
 - The door position check covers paths toward a creature on both sides of a closed door.
 - The door walk check covers a door that shuts during a walk toward a creature.
 - The enemy scan source checks cover the current teleport and travel paths.
