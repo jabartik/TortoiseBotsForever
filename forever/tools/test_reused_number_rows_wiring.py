@@ -80,7 +80,7 @@ class SavedRows(unittest.TestCase):
     def test_restart_journals_locked_rows_and_deletes_the_same_keys(self):
         select = func(ROWS, "std::string SelectKeysSql(")
         delete = func(ROWS, "std::string DeleteKeysSql(")
-        sweep = func(ROWS, "bool Sweep()")
+        sweep = func(ROWS, "bool Sweep(")
         self.assertIn("FOR UPDATE", select)
         self.assertIn("tb_character_row_audit", select)
         self.assertIn("a.`guid`", delete)
@@ -90,7 +90,7 @@ class SavedRows(unittest.TestCase):
         self.assertIn("cleared saved row", ROWS)
 
     def test_startup_checks_character_numbers_before_deleting(self):
-        sweep = func(ROWS, "bool Sweep()")
+        sweep = func(ROWS, "bool Sweep(")
         self.assertLess(sweep.index("MAX(`guid`)"), sweep.index("SavedKey("))
         self.assertLess(sweep.index("SavedKey("), sweep.index("BeginTransaction()"))
 
@@ -141,6 +141,30 @@ class SavedRows(unittest.TestCase):
     def test_failed_startup_retries_on_config_load(self):
         config = func(SCRIPTS, "void OnConfigLoad(bool reload) override")
         self.assertRegex(config, r"if \(!reload \|\| charrows::SweepPending\(\)\)")
+
+    def test_missing_audit_table_names_the_migration_and_paused_services(self):
+        migration = "2026_12_27_00_tb_character_row_audit.sql"
+        with self.subTest("installation guide"):
+            install = (ROOT / "docs/server/install.md").read_text()
+            self.assertTrue(f"- `{migration}`" in install, f"Missing {migration} from the manual update list")
+        with self.subTest("SQL catalog"):
+            catalog = (ROOT / "forever/sql/README.md").read_text()
+            self.assertTrue(f"| `characters/{migration}` |" in catalog, f"Missing {migration} from the SQL catalog")
+        with self.subTest("startup warning"):
+            startup = func(ROWS, "bool SweepGone()")
+            self.assertIn(f'auditTableMissing ? "Apply forever/sql/characters/{migration}', startup)
+            self.assertIn("Guild orders stay closed", startup)
+            self.assertIn("bots spend no gold", startup)
+
+    def test_config_reload_reports_committed_cleanup_without_deleting_again(self):
+        config = func(SCRIPTS, "void OnConfigLoad(bool reload) override")
+        self.assertRegex(config, r"if \(!reload \|\| charrows::SweepPending\(\)\)\s*charrows::SweepGone\(\);")
+        sweep = func(ROWS, "bool Sweep(")
+        report_only = re.search(r"static bool (\w+) = false;\s*if \(\1\)\s*return ReportAudit\(\);", sweep)
+        self.assertIsNotNone(report_only)
+        self.assertLess(report_only.end(), sweep.index("BeginTransaction()"))
+        self.assertRegex(sweep, r"AsyncCommitTransaction\(trans\)\.m_future\.get\(\)\)\s*return false;\s*"
+                                rf"{report_only[1]} = true;\s*return ReportAudit\(\);")
 
 
 class Creation(unittest.TestCase):

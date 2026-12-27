@@ -222,7 +222,8 @@ Attack delays outside 0 to 255 seconds leave the current value intact.
 Guild order and pool lineage stores keep loaded state separate from schema availability. Empty reads need a zero count.
 The world update retries unknown reads before resuming guild work or pool lineage rolls.
 Saved rows of permanently deleted characters are locked, journaled and removed on the first configuration load.
-The next configuration load retries a failed sweep before the guild order stores can load.
+The next configuration load retries unfinished cleanup before the guild order stores can load.
+If removal committed, the retry only reads and reports the recorded removals.
 The guild order store is disabled for the run if the schema confirms the order table is absent at startup.
 Pool spawn and scatter wait for lineage data before deciding whether a bot is an alt.
 
