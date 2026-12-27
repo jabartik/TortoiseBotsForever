@@ -81,6 +81,14 @@ class SavedRows(unittest.TestCase):
         self.assertRegex(load, r"if \(!charrows::SweepPending\(\) && KillTableReady\(\)\)\s*\{\s*"
                                r"QueryResult rows = TbCharStore::Query\(")
 
+    def test_contract_kills_pause_before_credit_or_writes(self):
+        tiers = (SRC / "host/hire/TbHireTiers.cpp").read_text()
+        credit = func(tiers, "void CreditKill(")
+        self.assertRegex(credit, r"if \(!AddKill\(GuidLow\(member\), encounter\)\)\s*return;")
+        self.assertLess(credit.index("if (!AddKill("), credit.index("member->KilledMonsterCredit("))
+        add = func(tiers, "bool AddKill(")
+        self.assertRegex(add, r"\{\s*if \(charrows::SweepPending\(\)\)\s*return false;")
+
     def test_rolled_back_deletion_keeps_presets_and_kills(self):
         hook = func(SCRIPTS, "void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override")
         kills = (SRC / "host/hire/TbHireTiers.cpp").read_text()
@@ -336,8 +344,9 @@ class Startup(unittest.TestCase):
         sweep = func(ROWS, "bool SweepGone()")
         self.assertNotIn("ReadRetry", sweep)
         self.assertRegex(sweep, r"complete = Sweep\(auditTableWarning\) \|\| Sweep\(auditTableWarning\);\s*"
-                                r"g_sweepPending.store\(!complete\);")
-        self.assertEqual(sweep.count("TC_LOG_WARN"), 1)
+                                r"bool const wasPending = g_sweepPending.exchange\(!complete\);")
+        self.assertRegex(sweep, r'if \(!wasPending\)\s*TC_LOG_WARN\("tortoisebots",\s*'
+                                r'"TortoiseBots contract kills are paused until saved character cleanup finishes\."')
         self.assertIn("configuration load", sweep)
 
     def test_unanswered_sweep_keeps_the_stores_closed_without_late_retry(self):
@@ -457,33 +466,33 @@ int main()
     CharacterDatabase.answer = true;
     auto const& rows = CharacterDatabase.rows;
     assert(rows.size() == 6 && queue.queued.size() == 1);
+    auto const& statements = queue.queued.front()->statements;
+    assert(statements.size() == 2);
+    assert(statements.front().find("tortoise_bots_gear_mode") != std::string::npos);
+    CharacterDatabase.Apply(statements.front());
     for (int login = 0; login < 2; ++login)
     {
         LoadKills(1);
         assert(CharacterDatabase.killReads == 1 && RecordedKills(1).empty());
+        assert(!AddKill(1, 202));
+        assert(CharacterDatabase.singles == 0 && rows.size() == 5 && RecordedKills(1).empty());
         DropKills(1);
     }
     LoadKills(2);
     assert(CharacterDatabase.killReads == 1 && RecordedKills(2).empty());
     DropKills(2);
-    auto const& statements = queue.queued.front()->statements;
-    assert(statements.size() == 2);
-    for (std::string const& sql : statements)
-        CharacterDatabase.Apply(sql);
+    CharacterDatabase.Apply(statements.back());
     assert(rows.size() == 4);
     for (auto const& row : rows)
         assert(row.columns.at("guid") != 1);
 
-    assert(AddKill(1, 202));
-    assert(rows.size() == 5);
-    DropKills(1);
-    LoadKills(1);
-    assert(CharacterDatabase.killReads == 1 && RecordedKills(1).empty());
-    DropKills(1);
-
     pending = false;
+    assert(AddKill(1, 202));
+    assert(CharacterDatabase.singles == 1 && rows.size() == 5);
+    DropKills(1);
     LoadKills(1);
     assert(CharacterDatabase.killReads == 2 && RecordedKills(1) == std::vector<uint32>{202});
+    assert(!AddKill(1, 202) && CharacterDatabase.singles == 1);
     LoadKills(2);
     assert(CharacterDatabase.killReads == 3 && RecordedKills(2) == std::vector<uint32>{101});
 }

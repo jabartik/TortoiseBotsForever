@@ -315,9 +315,11 @@ bool SweepGone()
         return true;
     char const* auditTableWarning = nullptr;
     complete = Sweep(auditTableWarning) || Sweep(auditTableWarning);
-    g_sweepPending.store(!complete);
+    bool const wasPending = g_sweepPending.exchange(!complete);
     if (!complete)
     {
+        if (!wasPending)
+            TC_LOG_WARN("tortoisebots", "TortoiseBots contract kills are paused until saved character cleanup finishes.");
         ReadPlayerCreationTables();
         TC_LOG_WARN("tortoisebots",
             "TortoiseBots: {} Guild orders stay closed and bots spend no gold (vendor, repair, trainer, auction) "

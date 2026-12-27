@@ -41,6 +41,7 @@ All notable changes to TortoiseBotsForever are documented here.
  - A configuration reload retries an unfinished cleanup report without removing saved rows again.
  - Server start clears guild order, refund, relist and disenchant rows for characters that no longer exist.
  - Saved contract kills are visible again on the next login after startup cleanup succeeds.
+ - Boss kills stop counting toward hire contracts while startup cleanup is pending.
  - Startup cleanup preserves saved rows for character numbers above 4,294,967,295.
  - The route guard tools run on Python 3.9.
  - Updated release checks for saved settings, death counts, deliveries, grouped farm travel and hire creation.

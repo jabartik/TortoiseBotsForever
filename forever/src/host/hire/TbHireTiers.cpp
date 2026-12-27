@@ -161,9 +161,10 @@ void DropKills(uint32 guidLow)
     g_kills.erase(guidLow);
 }
 
-// Records the encounter once per character, ever; false when it was already there.
 bool AddKill(uint32 guidLow, uint32 encounter)
 {
+    if (charrows::SweepPending())
+        return false;
     if (!guidLow)
         return false;
     {
