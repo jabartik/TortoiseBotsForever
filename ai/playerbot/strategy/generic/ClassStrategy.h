@@ -17,9 +17,8 @@ namespace ai
         virtual void InitCombatMultipliers(std::list<Multiplier*>& multipliers) override;
     };
 
-    // Wand casters (mage, priest, warlock) below the wand-mana threshold or
-    // finishing a solo mob with the wand: mana-costing damage spells yield
-    // to the wand, while heals, shields, buffs and crowd control stay.
+    // Grouped dungeon healers keep mana for big pulls. Wand casters also yield
+    // mana-costing damage spells below the wand threshold or to finish a solo enemy.
     class WandManaMultiplier : public Multiplier
     {
     public:

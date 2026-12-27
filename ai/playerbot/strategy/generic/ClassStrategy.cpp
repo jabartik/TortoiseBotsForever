@@ -30,10 +30,24 @@ bool WandCanShootTarget(PlayerbotAI* ai, Player* bot, Unit* target)
     return WandCanShoot(true, true, sServerFacade.IsWithinLOSInMap(bot, target), inReach);
 }
 
+bool HealerOffdpsSpell(std::string const& name)
+{
+    return name == "shadow word: pain" || name == "holy fire" || name == "smite" ||
+        name == "mind blast" || name == "starshards" ||
+        name == "moonfire" || name == "wrath" || name == "starfire" ||
+        name == "lightning bolt" || name == "chain lightning" || name == "flame shock" ||
+        name == "hammer of wrath" || name == "holy shock" || name == "holy strike" ||
+        name == "exorcism" || name == "consecration";
+}
+
+bool SpellCostsMana(Player* bot, SpellInfo const* info)
+{
+    return info && TbSpellHelpers::PowerType(info) == POWER_MANA && TbSpellHelpers::PowerCost(info, bot) > 0;
+}
+
 bool ManaDamageSpell(Player* bot, SpellInfo const* info)
 {
-    if (!bot || !info || TbSpellHelpers::PowerType(info) != POWER_MANA ||
-        TbSpellHelpers::PowerCost(info, bot) == 0)
+    if (!SpellCostsMana(bot, info))
         return false;
     for (size_t i = 0; i < std::min<size_t>(MAX_EFFECT_INDEX, info->GetEffects().size()); ++i)
     {
@@ -52,13 +66,25 @@ float WandManaMultiplier::GetValue(Action* action)
     if (!action)
         return 1.0f;
     Player* const bot = ai->GetBot();
-    if (!bot || !IsWandCasterClass(bot->GetClass()))
+    if (!bot)
+        return 1.0f;
+    bool const wandCaster = IsWandCasterClass(bot->GetClass());
+    if (!wandCaster && !IsGroupedHealer(ai))
         return 1.0f;
     CastSpellAction* const cast = dynamic_cast<CastSpellAction*>(action);
     if (!cast || dynamic_cast<CastHealingSpellAction*>(action) || dynamic_cast<CastShootAction*>(action))
         return 1.0f;
     SpellInfo const* const info = sSpellMgr->GetSpellInfo(cast->GetSpellID(), DIFFICULTY_NONE);
-    if (!ManaDamageSpell(bot, info) || !HasWandEquipped(bot))
+    std::string const& name = cast->GetSpellName();
+    if (HealerOffdpsSpell(name) && SpellCostsMana(bot, info))
+    {
+        Unit* const target = action->GetTarget();
+        bool const centeredOnCaster = target == bot && name == "consecration";
+        if ((centeredOnCaster || !target || !sServerFacade.IsFriendlyTo(bot, target)) &&
+            HealerHoldsDungeonDamage(ai, centeredOnCaster ? AI_VALUE(Unit*, "current target") : target))
+            return 0.0f;
+    }
+    if (!wandCaster || !HasWandEquipped(bot) || !ManaDamageSpell(bot, info))
         return 1.0f;
 
     bool const hasMana = bot->GetMaxPower(POWER_MANA) > 0;
