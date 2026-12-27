@@ -23,6 +23,7 @@ The Turtle-route plans (TBF #546) are also regenerated from their data/sql sourc
 usage: python3 forever/tools/test_plan_rows_forever.py        (exit 0 = PASS)"""
 import atexit
 import collections
+from contextlib import closing
 import glob
 from functools import lru_cache
 import csv
@@ -40151,6 +40152,7 @@ def main():
                       ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
                       ('shadowfang_keep rat walks', test_shadowfang_keep_rat_walks),
                       ('shadowfang_keep yard floor', test_shadowfang_keep_yard_floor),
+                      ('shadowfang_keep yard door', test_shadowfang_keep_yard_door),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
                       ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
@@ -43455,6 +43457,93 @@ def test_shadowfang_keep_yard_floor():
                 problems.append(f'{label}, run {run}: unexpected route or skip records {skips}: {wrong}')
         case.db.close()
     replay.db.close()
+    return problems
+
+
+def test_shadowfang_keep_yard_door():
+    sys.modules.setdefault('test_plan_rows_forever', sys.modules[__name__])
+    import test_route_guard as R
+
+    plan = 'shadowfang_keep'
+    name = '2026_12_27_03_tortoisebots_plan_shadowfang_keep_yard_door.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.isfile(path):
+        return [f'{name} is missing']
+
+    steps, units = final_plan(plan, upto=name)
+    problems = R.problems(_sql_text(path), name)
+    if header_counts(path, plan) != (10, 324, 62, 131):
+        problems.append('expected 10 legs, 324 steps, 62 pull groups and 131 unit rows')
+
+    for team, lever, gate, prisoner in ((2, 18901, 18936, 3850), (4, 18900, 18934, 3849)):
+        entrance = [(r['kind'], r['entry'], r['param'], r['door']) for (leg, seq), r in sorted(steps.items())
+                    if leg == 1 and seq < 9 and ((r['flags'] & 6) in (0, team))]
+        want = [('move', 0, 0, 0), ('open', lever, 0, 0), ('wait_object', gate, 1, 0),
+                ('gossip', prisoner, 1, 18895), ('wait_object', 18895, 1, 0), ('move', 0, 0, 0)]
+        if entrance != want:
+            problems.append(f'team flag {team}: wrong cell and courtyard door sequence {entrance}')
+
+    tables = ('ai_dungeon_step', 'ai_dungeon_step_unit')
+    scope = {'plan': plan}
+    played = ('324:712837318442', '131:270530466196')
+    for table, rows, expected in zip(tables, (steps.values(), units), played):
+        if route_guard.checksum(table, scope, rows, exact_floats=True) != expected:
+            problems.append(f'{table}: plan replay differs from the played rows')
+
+    def state(case):
+        return [[row for row in case.rows(table) if row['plan'] == plan] for table in tables]
+
+    replay = R.Replay(schema_ready=False)
+    with closing(replay.db):
+        for earlier in R.world_files():
+            if os.path.basename(earlier) >= name:
+                break
+            replay.apply_path(earlier)
+        if tuple(map(len, state(replay))) != (309, 135):
+            problems.append('expected 309 steps and 135 unit rows before the migration')
+
+        for label, skip in (('shipped', 0), ('six-digit dump', 0), ('mixed precision', 0),
+                            ('owner step edit', 1), ('owner unit edit', 1)):
+            case = R.Replay(schema_ready=False)
+            with closing(case.db):
+                replay.db.backup(case.db)
+                if label in ('six-digit dump', 'mixed precision'):
+                    case.db.create_function('dump_float', 1, lambda v: None if v is None else float(format(v, '.6g')))
+                    for table in tables:
+                        floats = [f'`{col}` = dump_float(`{col}`)'
+                                  for col, kind, _ in route_guard.COLUMNS[table] if kind == 'f']
+                        where = ' WHERE plan = ?'
+                        if label == 'mixed precision':
+                            where += ' AND NOT (leg = 1 AND seq = 0)'
+                        case.db.execute(f'UPDATE `{table}` SET ' + ', '.join(floats) + where, (plan,))
+                elif label == 'owner step edit':
+                    case.db.execute('UPDATE ai_dungeon_step SET x = x + 0.008 WHERE plan = ? AND leg = 9 AND seq = 0',
+                                    (plan,))
+                elif label == 'owner unit edit':
+                    case.db.execute('UPDATE ai_dungeon_step_unit SET x = x + 0.008 '
+                                    'WHERE plan = ? AND leg = 0 AND seq = 2 AND idx = 0', (plan,))
+
+                before = state(case)
+                wrong = case.apply_path(path)
+                after = state(case)
+                if (skip and after != before) or (not skip and wrong):
+                    problems.append(f'{label}: unexpected changes or guard results {wrong}')
+                if not skip:
+                    for table, rows, expected, original in zip(tables, after, played, (steps.values(), units)):
+                        if label == 'shipped':
+                            matches = route_guard.checksum(table, scope, rows, exact_floats=True) == expected
+                        else:
+                            guard = route_guard.scope_sql('g', table, scope, original, exact_or_restored=True)
+                            _, _, _, count, _, want = route_guard.parse(guard)
+                            matches = route_guard.compare(table, scope, rows, count, want)[0]
+                        if not matches:
+                            problems.append(f'{label}: {table} differs from the played rows')
+                for run in (1, 2):
+                    if run == 2:
+                        case.apply_path(path)
+                    records = [(r['map'], r['skipped']) for r in case.rows('ai_route_skip') if r['file'] == name]
+                    if state(case) != after or records != [(33, skip)]:
+                        problems.append(f'{label}, run {run}: unexpected route or skip records {records}')
     return problems
 
 

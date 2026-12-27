@@ -2,7 +2,7 @@
 id: play-dungeons-shadowfang-keep
 title: "Shadowfang Keep Guide"
 category: play
-summary: "The Shadowfang Keep route on map 33, with 309 steps, 61 pulls, eight bosses and the level-24 run."
+summary: "The Shadowfang Keep route on map 33, with 324 steps, 62 pulls, eight bosses and the level-24 run."
 tags: [guide, dungeon, shadowfang-keep, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,32 +16,33 @@ order: 22
 reference_order: 24
 level: 24
 proof: "full run"
-proof_date: "2026-12-25"
-proof_note: "passed once on core 0.1.44: 309 of 309 steps, all eight bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
-players_blurb: "The route, ten legs, 61 pulls, 8 boss steps, the run keys, the weak spots and the level-24 full-run proof."
-guide_blurb: "the ten legs, 61 pulls and 8 boss steps, with full-run results"
+proof_date: "2026-12-27"
+proof_note: "324 of 324 steps, all eight bosses, no deaths, wipes, pauses or help, and no one under a floor for more than 2 seconds"
+players_blurb: "The route, ten legs, 62 pulls, 8 boss steps, the run keys, the weak spots and the level-24 full-run proof."
+guide_blurb: "the ten legs, 62 pulls and 8 boss steps, with full-run results"
 ---
 
 # Shadowfang Keep Guide
 
-**PROOF:** passed once, on 25 December 2026, at level 24 on core 0.1.44: all 309 steps and all eight bosses, with no
-deaths, no wipes, no pauses and no help, in 56 minutes.
+**PROOF** The strict run on 27 December 2026 completed all 324 steps and defeated all eight bosses, with no deaths,
+wipes, pauses or help. No one spent more than 2 seconds under a floor.
 
 Shadowfang Keep is the Silverpine dungeon on map 33. The `shadowfang_keep` plan has been run to the end at level 24 with all eight bosses dead and 0 wipes. An earlier run at level 22 was much rougher; see the weak spots.
 
 - **Recommended level:** 24 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan:** `shadowfang_keep` (10 legs, 309 steps, 61 pulls, 8 boss steps).
-- **Time:** about 56 min in the run on ForeverCore 0.1.44.
+- **Plan** `shadowfang_keep` (10 legs, 324 steps, 62 pulls, 8 boss steps).
+- **Time** About 56 minutes in the 25 December run.
 
 ## If you lead yourself
 
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
 - Pull the lever at the **Cell Door** and enter the corridor to fight **Rethilgore**.
+- Open your faction's cell with its lever and ask the prisoner to open the **Courtyard Door**. Wait for it to open.
 - Fight **Razorclaw the Butcher**, **Baron Silverlaine** and **Commander Springvale** in that order. Let the healer drink
   before entering Springvale's room.
 - Use the lever on your side of the **Courtyard Door**. Lead the bots across the yard and on to **Odo the Blindwatcher**.
-  The bots won't pull either lever on their own.
+  Click the levers yourself when you lead.
 - Let the healer fill up below the stair to **Fenrus the Devourer**. Climb together and clear the packs on the way up.
 - After Fenrus, wait for the four Voidwalkers and kill them all. The last one opens the **Sorcerer's Gate**.
 - Clear the pack behind the gate and kill **Wolf Master Nandos** to open **Arugal's Lair**. Fight **Archmage Arugal** and
@@ -63,7 +64,11 @@ it, then start the plan:
 The plan's first step stands at -231.683 2111.820 76.994. It needs no key and no player hand.
 
 
-- **Courtyard Door.** Leg 4 clicks lever 101812 on the near side; it opens the Courtyard Door (object 18895) for the later crossings on the way up the keep. Before Rethilgore, leg 0 clicks lever 101811 and waits for Cell Door 18935, the way into his corridor; Cell Door 18934 stays shut. After Fenrus the party waits for the Sorcerer's Gate (object 18972) before pulling the pack behind it. After Wolf Master Nandos it waits for Arugal's Lair (object 18971), which opens when he dies.
+- **Cell doors.** Leg 0 uses lever 101811 and waits for gate 18935 before the first boss.
+- **Alliance prisoner.** Leg 1 uses lever 18901, waits for gate 18936, then speaks to prisoner 3850 at his cell.
+- **Horde prisoner.** Leg 1 uses lever 18900, waits for gate 18934, then speaks to prisoner 3849 at his cell.
+- **Courtyard Door.** The party waits up to 90 seconds for the prisoner to open door 18895, then walks through it into
+  the yard. Leg 4 uses lever 101812 on the yard side for the later crossing.
 - Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
 **Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
@@ -73,7 +78,7 @@ The plan's first step stands at -231.683 2111.820 76.994. It needs no key and no
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The run took 56 min, inside the shipped cap. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The 25 December run took 56 minutes. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | The sight pull. |
 | `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | Holds certain bot moves at shut doors, up to a time limit. |
 | `TortoiseBots.Run.RetryRefusedMove` | `1` | `1` | A refused move is tried again. |
@@ -88,7 +93,7 @@ The plan is ten legs, and the run plays them in order. Steps and pulls are the p
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
 | 0 | `rethilgore` | 10 | 4 | 4 pulls, lever 101811 and the Cell Door 18935 wait at seq 7-8, boss step Rethilgore (3914) at seq 9. |
-| 1 | `razorclaw_the_butcher` | 32 | 16 | 16 pulls, boss step Razorclaw the Butcher (3886) at seq 31. |
+| 1 | `razorclaw_the_butcher` | 47 | 17 | Cell gate, prisoner and yard door, then 17 pulls and the boss at seq 46. |
 | 2 | `baron_silverlaine` | 17 | 9 | 9 pulls, boss step Baron Silverlaine (3887) at seq 16. |
 | 3 | `commander_springvale` | 16 | 3 | 3 pulls, boss step Commander Springvale (4278) at seq 15. |
 | 4 | `courtyard_door` | 24 | 0 | lever 101812 and its Courtyard Door wait at seq 22-23. |
@@ -99,6 +104,8 @@ The plan is ten legs, and the run plays them in order. Steps and pulls are the p
 | 9 | `archmage_arugal` | 9 | 3 | the Arugal's Lair (18971) wait at seq 0, 3 pulls, boss step Archmage Arugal (4275) at seq 8. |
 
 Eight courtyard walk points now cross solid floor (leg 4 steps 17–18, leg 5 steps 9–10 and 70–71, leg 6 steps 8–9).
+Three northern yard pulls start from solid paving in leg 1, with one enemy pulled separately at step 43.
+Four pulls leave the Black Rat (2110) alone.
 
 ## The bosses
 
@@ -107,7 +114,7 @@ The plan carries eight boss steps. The shipped boss-tactic SQL carries a row for
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |
 | Rethilgore (3914) | 0 / 9 | Boss step with adds 3861 and 3851 after four pulls and the Cell Door lever. |
-| Razorclaw the Butcher (3886) | 1 / 31 | Boss step with adds 3875 and 2110. |
+| Razorclaw the Butcher (3886) | 1 / 46 | Boss step with adds 3875 and 2110. |
 | Baron Silverlaine (3887) | 2 / 16 | Boss step. |
 | Commander Springvale (4278) | 3 / 15 | Boss step. Springvale's room is the worst spot of the earlier run (see below). |
 | Odo the Blindwatcher (4279) | 6 / 62 | Boss step with adds 3866 and 3868. |
@@ -119,8 +126,9 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known weak spots
 
-- **Fenrus's leg (step 281 of the 314-step plan).** The one pause of the run: the pull at step 282 took more than 300 s out of combat while one of its own units (2110) was still standing, and one plain resume got the pack. The tank had died to a Lupine Horror at step 280 just before and was revived in place.
-- **Deaths.** 4 member deaths, all revived in place; the run counted 3 lead deaths and no wipe.
+- **Fenrus's leg in the 314-step run.** The run paused at step 281 after a pull spent more than 300 seconds out of
+  combat with a rat still present. The tank died just before the pause and was revived in place.
+- **Deaths in the 314-step run.** All four fallen party members were revived in place. The run counted no wipes.
 - **Warning from the earlier run (level 22).** That run also reached the plan end but with 4 counted wipes, 10 pauses and 42 deaths. It wiped three times in Commander Springvale's room (step 66; 8 member deaths in 5 minutes triggered back-off pauses), again in Fenrus's leg at step 257, and once more at Arugal. Its wipe returns were refused in every logged case and the run revived the party in place. If your party is weaker than the party of the better run, expect trouble in those two rooms.
 - **A leg 6 check passed later.** The progress notes record that the leg 6 check passed on 2026-12-08.
 
@@ -134,6 +142,8 @@ caught up 36 seconds after the tank. A full run with these rows followed; see Pr
 
 ## Proof
 
+- **Strict full run (2026-12-27).** All 324 steps and eight bosses, no deaths, wipes, pauses or help, and no one under
+  a floor for more than 2 seconds.
 - **Full run with the rat walks (2026-12-26).** Completed 309 of 309 steps with one death, no wipes and no pauses.
   Two combat drops and three climbs were flagged during review.
 - **Full run with the door rows (2026-12-25, level 24, core 0.1.44):** 309 of 309 steps in 56 minutes, all eight bosses
